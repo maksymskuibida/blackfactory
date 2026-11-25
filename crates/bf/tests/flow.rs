@@ -911,7 +911,7 @@ fn every_choice_question_takes_an_other_answer_in_the_humans_words() {
     );
     fx.must(&["ask", "--file", q.to_str().unwrap()]);
     // The view says which questions take Other: choice questions by default, not text, and an old `other = false` record too.
-    let v = fx.must(&["view", "questions"]).json();
+    let v = fx.must(&["view", "questions", "architecture"]).json();
     let qs = v["questions"].as_array().unwrap();
     assert_eq!(qs[0]["other"], true);
     assert_eq!(qs[1]["other"], true);
@@ -982,7 +982,7 @@ fn every_choice_question_takes_an_other_answer_in_the_humans_words() {
         listing.contains("Plain text on a USB stick") && !listing.contains("answered: other"),
         "{listing}"
     );
-    let v = fx.must(&["view", "questions"]).json();
+    let v = fx.must(&["view", "questions", "architecture"]).json();
     assert_eq!(
         v["questions"][0]["answer"]["other"],
         "Plain text on a USB stick"

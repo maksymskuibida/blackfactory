@@ -179,14 +179,15 @@ fn questions_are_asked_as_a_list_and_answered_one_by_one() {
     fs::write(&a, json!({"choice": "A", "note": "because"}).to_string()).unwrap();
     fx.human("done, the form is filled in");
     fx.must(&["answer", "Q-1", "--file", a.to_str().unwrap()]);
-    let v = fx.must(&["view", "questions"]).json();
+    let v = fx.must(&["view", "questions", "requirements"]).json();
     assert_eq!(v["questions"][0]["answer"]["choice"], "A");
     assert_eq!(v["questions"][0]["options"][0]["proposed"], true);
-    // render questions needs no id.
+    // render questions names a stage.
     let outp = dir.path().join("q.html");
     fx.must(&[
         "render",
         "questions",
+        "requirements",
         "--template",
         fixture("template.html").to_str().unwrap(),
         "--out",
