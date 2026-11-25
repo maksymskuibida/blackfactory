@@ -1,0 +1,8 @@
+id = "T-8"
+kind = "target"
+title = "A month export of 3000 bookings finishes in under thirty seconds."
+label = "medium"
+links = [
+    "C-13",
+]
+measure = "Thirty seconds"

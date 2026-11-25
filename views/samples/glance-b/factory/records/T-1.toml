@@ -1,0 +1,8 @@
+id = "T-1"
+kind = "target"
+title = "A shelf page loads in under two seconds on an old phone."
+label = "high"
+links = [
+    "C-4",
+]
+measure = "Two seconds on a 3G link"

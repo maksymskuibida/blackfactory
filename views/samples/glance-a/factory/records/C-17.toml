@@ -1,0 +1,13 @@
+id = "C-17"
+kind = "component"
+title = "The harbour notes service serves its part of the harbour berth booking."
+text = "- Layer: application. [assumption]\n"
+label = "main"
+links = []
+depends_on = [
+    "C-9",
+]
+layer = "application"
+files = [
+    "src/app/notes",
+]

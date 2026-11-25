@@ -1,0 +1,17 @@
+id = "C-16"
+kind = "component"
+title = "The mail sender serves its part of the harbour berth booking."
+text = "- Layer: infrastructure. [assumption]\n"
+label = "core"
+links = [
+    "R-11",
+]
+depends_on = []
+layer = "infrastructure"
+files = [
+    "src/mail/sender",
+]
+
+[[entities]]
+name = "Fee"
+fields = ["id", "name", "state"]

@@ -1,0 +1,10 @@
+id = "TH-7"
+kind = "threat"
+title = "The tide source returns wrong data."
+label = "medium"
+links = [
+    "C-8",
+]
+protects = "The tide display"
+attack = "A fault at the source."
+mitigation = "The page shows the age of the data and the source name."

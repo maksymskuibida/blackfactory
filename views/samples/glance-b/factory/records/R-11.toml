@@ -1,0 +1,7 @@
+id = "R-11"
+kind = "requirement"
+title = "A member can pay the yearly fee online."
+label = "core"
+acceptance = [
+    "A test shows it for the neighbourhood tool lending sample.",
+]

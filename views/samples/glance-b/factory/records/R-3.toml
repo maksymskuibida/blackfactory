@@ -1,0 +1,7 @@
+id = "R-3"
+kind = "requirement"
+title = "The volunteer desk can extend a loan."
+label = "minor"
+acceptance = [
+    "A test shows it for the neighbourhood tool lending sample.",
+]

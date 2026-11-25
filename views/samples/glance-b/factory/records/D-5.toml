@@ -1,0 +1,12 @@
+id = "D-5"
+kind = "decision"
+title = "A loan holds exactly one tool."
+text = "- Returns are then simple to record. [assumption]\n"
+label = "medium"
+links = [
+    "C-6",
+]
+chosen = "Returns are then simple to record."
+rejected = "Loans of several tools at once."
+maker = "agent"
+stage = "architecture"

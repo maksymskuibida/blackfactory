@@ -1,0 +1,19 @@
+id = "C-16"
+kind = "component"
+title = "The waiting list service serves its part of the neighbourhood tool lending."
+text = "- Layer: application. [assumption]\n"
+label = "core"
+links = [
+    "R-5",
+]
+depends_on = [
+    "C-3",
+]
+layer = "application"
+files = [
+    "src/app/waiting",
+]
+
+[[entities]]
+name = "Tool"
+fields = ["id", "name", "state"]

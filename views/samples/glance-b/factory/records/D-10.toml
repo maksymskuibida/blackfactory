@@ -1,0 +1,12 @@
+id = "D-10"
+kind = "decision"
+title = "Tools carry a printed label code."
+text = "- Volunteers scan the label at the desk. [assumption]\n"
+label = "high"
+links = [
+    "C-8",
+]
+chosen = "Volunteers scan the label at the desk."
+rejected = "Searching by name."
+maker = "agent"
+stage = "architecture"

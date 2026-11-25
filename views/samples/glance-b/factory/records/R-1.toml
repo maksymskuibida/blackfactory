@@ -1,0 +1,7 @@
+id = "R-1"
+kind = "requirement"
+title = "A member can see which tools are on the shelf today."
+label = "core"
+acceptance = [
+    "A test shows it for the neighbourhood tool lending sample.",
+]

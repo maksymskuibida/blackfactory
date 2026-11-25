@@ -1,0 +1,7 @@
+id = "R-12"
+kind = "requirement"
+title = "The office can export a month of bookings as a table."
+label = "main"
+acceptance = [
+    "A test shows it for the harbour berth booking sample.",
+]

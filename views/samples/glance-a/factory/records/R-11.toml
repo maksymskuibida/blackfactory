@@ -1,0 +1,7 @@
+id = "R-11"
+kind = "requirement"
+title = "A skipper gets a reminder the day before arrival."
+label = "core"
+acceptance = [
+    "A test shows it for the harbour berth booking sample.",
+]

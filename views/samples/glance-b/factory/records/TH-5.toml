@@ -1,0 +1,10 @@
+id = "TH-5"
+kind = "threat"
+title = "The loan history is edited after the fact."
+label = "critical"
+links = [
+    "C-17",
+]
+protects = "The loan history"
+attack = "Changing rows in the database file."
+mitigation = "The log writer only appends, and a nightly copy is kept."

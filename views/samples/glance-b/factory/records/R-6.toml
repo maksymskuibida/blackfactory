@@ -1,0 +1,7 @@
+id = "R-6"
+kind = "requirement"
+title = "The desk can record a tool as damaged."
+label = "main"
+acceptance = [
+    "A test shows it for the neighbourhood tool lending sample.",
+]

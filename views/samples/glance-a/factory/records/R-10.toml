@@ -1,0 +1,7 @@
+id = "R-10"
+kind = "requirement"
+title = "The office can block a berth for repairs."
+label = "minor"
+acceptance = [
+    "A test shows it for the harbour berth booking sample.",
+]

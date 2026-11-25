@@ -1,0 +1,13 @@
+id = "U-1"
+kind = "unit"
+title = "Build the shelf page."
+files = [
+    "src/web/shelf/mod.rs",
+    "src/web/shelf/tests.rs",
+]
+delivers = [
+    "C-4",
+    "R-1",
+]
+checkpoint = "K-1"
+repo = "sample"

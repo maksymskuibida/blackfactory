@@ -1,0 +1,19 @@
+id = "C-10"
+kind = "component"
+title = "The night model serves its part of the harbour berth booking."
+text = "- Layer: domain. [assumption]\n"
+label = "core"
+links = [
+    "R-5",
+]
+depends_on = [
+    "C-9",
+]
+layer = "domain"
+files = [
+    "src/domain/night",
+]
+
+[[entities]]
+name = "Fee"
+fields = ["id", "name", "state"]

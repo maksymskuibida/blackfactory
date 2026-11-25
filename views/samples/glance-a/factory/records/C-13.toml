@@ -1,0 +1,17 @@
+id = "C-13"
+kind = "component"
+title = "The berth store serves its part of the harbour berth booking."
+text = "- Layer: infrastructure. [assumption]\n"
+label = "core"
+links = [
+    "R-8",
+]
+depends_on = []
+layer = "infrastructure"
+files = [
+    "src/store/berth",
+]
+
+[[entities]]
+name = "Berth"
+fields = ["id", "name", "state"]

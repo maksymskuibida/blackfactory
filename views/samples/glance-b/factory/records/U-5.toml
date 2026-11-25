@@ -1,0 +1,13 @@
+id = "U-5"
+kind = "unit"
+title = "Build the tool store."
+files = [
+    "src/store/tool/mod.rs",
+    "src/store/tool/tests.rs",
+]
+delivers = [
+    "C-10",
+    "R-9",
+]
+checkpoint = "K-1"
+repo = "sample"

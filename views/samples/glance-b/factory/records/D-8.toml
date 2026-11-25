@@ -1,0 +1,12 @@
+id = "D-8"
+kind = "decision"
+title = "The card client sits behind a small interface."
+text = "- Another provider can be added later. [assumption]\n"
+label = "medium"
+links = [
+    "C-2",
+]
+chosen = "Another provider can be added later."
+rejected = "Calling the provider straight from the services."
+maker = "agent"
+stage = "architecture"

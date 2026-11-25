@@ -1,0 +1,12 @@
+id = "D-5"
+kind = "decision"
+title = "A booking holds at most one berth per night."
+text = "- Moves are a new booking plus a cancel. [assumption]\n"
+label = "medium"
+links = [
+    "C-5",
+]
+chosen = "Moves are a new booking plus a cancel."
+rejected = "Several berths per booking."
+maker = "agent"
+stage = "architecture"

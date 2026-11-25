@@ -1,0 +1,12 @@
+id = "D-9"
+kind = "decision"
+title = "Every write goes through the booking service."
+text = "- One door makes the audit trail complete. [assumption]\n"
+label = "low"
+links = [
+    "C-4",
+]
+chosen = "One door makes the audit trail complete."
+rejected = "Pages writing to the stores directly."
+maker = "agent"
+stage = "architecture"

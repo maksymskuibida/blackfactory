@@ -1,0 +1,15 @@
+id = "C-8"
+kind = "component"
+title = "The tide alert service serves its part of the harbour berth booking."
+text = "- Layer: application. [assumption]\n"
+label = "main"
+links = [
+    "R-4",
+]
+depends_on = [
+    "C-6",
+]
+layer = "application"
+files = [
+    "src/app/tide",
+]

@@ -1,0 +1,12 @@
+id = "D-1"
+kind = "decision"
+title = "Bookings are stored in one local database file."
+text = "- One file keeps the harbour office setup simple. [assumption]\n"
+label = "high"
+links = [
+    "C-1",
+]
+chosen = "One file keeps the harbour office setup simple."
+rejected = "A hosted database server, which needs a login the office does not have."
+maker = "agent"
+stage = "architecture"
