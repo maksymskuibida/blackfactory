@@ -960,8 +960,19 @@ pub struct Closed {
 /// A counted fix opening by the human's words: (checkpoint, turn, quote, the findings as (round, number)).
 pub type CkPick = (String, u64, String, Vec<(u32, u32)>);
 
+/// One `mockup.attached` event: the snapshot's hash, the canvas link and the time (C-31, D-66).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MockupAttach {
+    pub seq: u64,
+    pub hash: String,
+    pub canvas: String,
+    pub at: String,
+}
+
 #[derive(Default)]
 pub struct State {
+    /// Every snapshot attach, in log order; the last one is the current snapshot.
+    pub mockups: Vec<MockupAttach>,
     pub chain_ok: bool,
     pub chain_error: Option<String>,
     pub head_error: Option<String>,
@@ -1068,6 +1079,10 @@ pub struct State {
 }
 
 impl State {
+    /// The snapshot attached last: it is the current one.
+    pub fn current_mockup(&self) -> Option<&MockupAttach> {
+        self.mockups.last()
+    }
     pub fn active_run(&self) -> Option<&Run> {
         self.runs.iter().rev().find(|r| !r.ended)
     }
@@ -1998,6 +2013,14 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 if let Some(u) = st.units.get_mut(&sv("unit")) {
                     u.cost += c;
                 }
+            }
+            "mockup.attached" => {
+                st.mockups.push(MockupAttach {
+                    seq,
+                    hash: sv("hash"),
+                    canvas: sv("canvas"),
+                    at: at.clone(),
+                });
             }
             "unit.land" => {
                 let u = st.units.entry(sv("unit")).or_default();
