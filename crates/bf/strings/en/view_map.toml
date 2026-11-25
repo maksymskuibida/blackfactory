@@ -1,0 +1,6 @@
+# Strings of the map page, which no unit has built yet. Keys are quoted and flat.
+
+"view.map.not_built.refused" = "build the map page"
+"view.map.not_built.because" = "the map page is not built in this version"
+"view.map.not_built.do_this.1" = "Run `bf view plan` for the units and their waves."
+"view.map.not_built.worked_when" = "`bf view plan --json` prints the page data."

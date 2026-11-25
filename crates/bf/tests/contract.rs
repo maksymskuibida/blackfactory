@@ -15,7 +15,7 @@ fn the_validator_accepts_the_sample_pages_and_rejects_broken_pages() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../views/samples");
     let mut n = 0;
     for e in fs::read_dir(dir).unwrap().flatten() {
-        if e.path().extension().and_then(|x| x.to_str()) != Some("json") {
+        if !e.path().is_file() || e.path().extension().and_then(|x| x.to_str()) != Some("json") {
             continue;
         }
         let v: serde_json::Value =
@@ -274,7 +274,7 @@ fn the_contract_grows_by_additions_only_and_an_old_page_validates_unchanged() {
         "run",
         "checkpoint",
         "coverage",
-        "plan-gate",
+        "gate-plan",
     ] {
         let v = sample(n);
         assert!(
@@ -384,4 +384,123 @@ fn every_label_in_the_new_samples_is_a_key_text_of_the_strings_file() {
         }
     }
     assert!(seen > 40, "{seen}");
+}
+
+fn contract_dir() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../views/contract")
+}
+
+/// Every `required` list of a schema, by JSON pointer.
+fn required_lists(n: &serde_json::Value, p: &str, out: &mut Vec<(String, Vec<String>)>) {
+    match n {
+        serde_json::Value::Object(o) => {
+            for (k, v) in o {
+                if k == "required" {
+                    if let Some(a) = v.as_array() {
+                        let l = a.iter().filter_map(|x| x.as_str().map(String::from)).collect();
+                        out.push((p.to_string(), l));
+                        continue;
+                    }
+                }
+                // a property named `required` holds a schema, not a list
+                required_lists(v, &format!("{p}/{k}"), out);
+            }
+        }
+        serde_json::Value::Array(a) => {
+            for (i, v) in a.iter().enumerate() {
+                required_lists(v, &format!("{p}/{i}"), out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// R-3, D-60, T-5: the split schema keeps contract 1, names every kind file and grows no required list.
+#[test]
+fn the_split_schema_keeps_version_1_and_no_required_list_grows() {
+    let schema = view_schema();
+    assert_eq!(schema["properties"]["contract"]["const"], 1);
+    let kinds: Vec<String> = schema["properties"]["kind"]["enum"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|k| k.as_str().unwrap().to_string())
+        .collect();
+    for k in ["amendment", "map"] {
+        assert!(kinds.contains(&k.to_string()), "kind {k} is missing");
+    }
+    let refs: Vec<&str> = schema["allOf"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["then"]["$ref"].as_str().unwrap())
+        .collect();
+    for k in &kinds {
+        let name = format!("kinds/{k}.schema.json");
+        assert!(refs.contains(&name.as_str()), "{name} is not referred to");
+        let kf: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(contract_dir().join(&name)).unwrap())
+                .unwrap();
+        let mut l = Vec::new();
+        required_lists(&kf, "#", &mut l);
+        assert!(l.is_empty(), "{name} holds a required list");
+    }
+    let row = &schema["$defs"]["row"]["properties"];
+    assert!(row.get("problems").is_some() && row.get("changes").is_some());
+
+    let v1: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(contract_dir().join("v1-required.json")).unwrap(),
+    )
+    .unwrap();
+    let old = v1["required"].as_object().unwrap();
+    let mut now = Vec::new();
+    required_lists(&schema, "#", &mut now);
+    for (p, list) in now {
+        let before: Vec<&str> = old
+            .get(&p)
+            .unwrap_or_else(|| panic!("{p} holds a required list that v1 did not"))
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_str().unwrap())
+            .collect();
+        for r in &list {
+            assert!(before.contains(&r.as_str()), "{p}: `{r}` is newly required");
+        }
+    }
+}
+
+#[test]
+fn only_the_page_data_files_at_the_top_of_samples_are_read() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../views/samples");
+    assert!(dir.join("gate-plan.json").is_file() && !dir.join("plan-gate.json").exists());
+    for e in fs::read_dir(dir).unwrap().flatten() {
+        if !e.path().is_file() || e.path().extension().and_then(|x| x.to_str()) != Some("json") {
+            continue;
+        }
+        let v: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(e.path()).unwrap()).unwrap();
+        assert_eq!(v["contract"], 1, "{}", e.path().display());
+    }
+}
+
+#[test]
+fn a_reference_resolves_against_the_folder_of_the_file_that_holds_it() {
+    let shared = view_schema();
+    let kind: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(contract_dir().join("kinds/gate.schema.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        schema::file_for(&shared, "kinds/gate.schema.json"),
+        "kinds/gate.schema.json"
+    );
+    assert_eq!(
+        schema::file_for(&kind, "../view.schema.json"),
+        "view.schema.json"
+    );
+    assert_eq!(
+        schema::file_for(&kind, "run.schema.json"),
+        "kinds/run.schema.json"
+    );
 }

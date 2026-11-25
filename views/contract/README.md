@@ -100,3 +100,11 @@ The template draws every value from the data as text, never as markup (TH-16): a
 ## The new sections (D-42)
 
 The fix design and the recovery review on a checkpoint page, the cost on a run page, the tests and the heavy limit on a plan page, the links to other intents on a gate page, the decisions and the questions rows are made of the parts above: rows with `tags`, a `table` for the items of a design, a `meter` for a spend against a cap, `refs` for links, `picks` for a lean and a `note` for the reason of an ask. Every label is the text of a key in `views/contract/strings.json`, carried in the data; an empty text hides its element. The samples `workspace`, `space`, `rules`, `checkpoint-fix`, `run-cost`, `plan-tests` and `gate-links` show each.
+
+## The schema files
+
+`view.schema.json` holds the shared rows and blocks and refers, by an if and then rule on `kind`, to one file per page kind under `kinds/`. A kind file holds only the blocks of its kind. `amendment` and `map` are *optional addition* kinds, and a row may carry the optional `problems` and `changes`. `v1-required.json` freezes the required lists of the schema before this change; a test fails when a list grows. The schema stays open on purpose (`additionalProperties` true), so a page made by a newer engine still validates.
+
+The kind files are found by their own `$id`, which is the address the shared file's references resolve to (`https://example.invalid/black-factory/kinds/<kind>.schema.json`). A standard validator needs them in a registry keyed by that `$id`; see `views/dev/preview.py --check` and the command in `views/README.md`. A kind file that refers back to the shared schema writes `../view.schema.json#/$defs/row`.
+
+No block is moved into a kind file today. Every block in use (`meter`, `steps`, `was` and the rest) sits in the `bodyBlock` and `sectionBlock` lists of the shared file, which `v1-required.json` freezes by pointer, and moving one would change those pointers. The kind files stay empty until a page kind unit adds a block of its own, and a kind file holds no `required` list.

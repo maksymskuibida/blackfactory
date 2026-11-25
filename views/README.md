@@ -66,5 +66,5 @@ python3 views/dev/preview.py --one some-view.json --out some-view.html
 The contract has a JSON Schema. With the `jsonschema` Python package installed:
 
 ```bash
-python3 -c "import json,sys,jsonschema; s=json.load(open('views/contract/view.schema.json')); [jsonschema.validate(json.load(open(f)), s) for f in sys.argv[1:]]" views/samples/*.json
+python3 -c "import json,sys,glob,jsonschema; from referencing import Registry, Resource; s=json.load(open('views/contract/view.schema.json')); r=Registry().with_resources((d['\$id'], Resource.from_contents(d)) for d in (json.load(open(f)) for f in glob.glob('views/contract/kinds/*.schema.json'))); v=jsonschema.Draft202012Validator(s, registry=r); [v.validate(json.load(open(f))) for f in sys.argv[1:]]" views/samples/*.json
 ```
