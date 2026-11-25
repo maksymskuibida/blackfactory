@@ -1,0 +1,32 @@
+# Strings of the group `records.k3`: the words of the refusals and schema problems for the new optional record
+# fields (R-15, R-20, R-22, R-29) and the project's layer list (R-16, D-14). Keys are quoted and flat.
+
+"cli.schema.str_or_list" = "`{field}` must be a non-empty string or a non-empty list of non-empty strings"
+"cli.schema.component.entity_name" = "every entry of `entities` needs a non-empty `name`"
+"cli.schema.component.entity_fields" = "the `fields` of an entity in `entities` must be a list of strings"
+"cli.schema.decision.layers" = "`layers` must be a non-empty list of distinct, non-empty layer names"
+"cli.schema.screen.state_name" = "every entry of `states` needs a non-empty `name`"
+"cli.schema.screen.state_twice" = "`states` holds two states named `{name}`: each state of a screen has its own `name`"
+"cli.schema.screen.state_artboard" = "the `artboard` of a state in `states` must be a non-empty path"
+"cli.schema.screen.state_steps" = "the `steps` of a state in `states` must be a list of strings"
+"cli.schema.finding.pin_table" = "`pin` must be a table"
+"cli.schema.finding.pin_mixed" = "`pin` mixes the two shapes: give `screen`, `state` and `element`, or `record`, `field` and `phrase`, not parts of both"
+"cli.schema.finding.pin_empty" = "`pin` names no part: give `screen`, `state` and `element`, or `record`, `field` and `phrase`"
+"cli.schema.finding.pin_part" = "`pin` leaves out `{part}`, or it is empty: a pin names every part of its shape"
+"cli.schema.finding.pin_unknown" = "`pin` holds `{part}`, which is not a part of its shape"
+
+"cli.layers.outside.refused" = "put the component with its `layer` outside the project's layer list"
+"cli.layers.outside.because" = "`layer` is `{layer}`, and the project's layers are {list}"
+"cli.layers.outside.do_this.1" = "Set `layer` to one of: {list}."
+"cli.layers.outside.do_this.2" = "Or change the layers in the decision that holds `layers`, then put the component again."
+"cli.layers.outside.worked_when" = "`bf record get` prints the component with its `layer`."
+
+"cli.layers.second.refused" = "put {id} with `layers`"
+"cli.layers.second.because" = "{other} already holds `layers`, and a project has one list of layers"
+"cli.layers.second.do_this.1" = "Change `layers` in {other} instead, or drop `layers` from {id}."
+"cli.layers.second.worked_when" = "`bf record list --kind decision` shows one decision with `layers`."
+
+"cli.layers.two.refused" = "read the project's layer list"
+"cli.layers.two.because" = "more than one decision holds `layers`: {ids}"
+"cli.layers.two.do_this.1" = "Keep `layers` in one decision, and drop it from the others, starting from {id}."
+"cli.layers.two.worked_when" = "`bf record list --kind decision` shows one decision with `layers`."

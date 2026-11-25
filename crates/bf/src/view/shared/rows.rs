@@ -126,8 +126,12 @@ pub(crate) fn design_row(rec: &Value, round: Option<(&str, String, Option<String
         ("mitigation", "Answered by"),
         ("measure", "Measure"),
     ] {
-        if !s(rec, k).is_empty() {
-            body.push(text(&format!("{label}: {}", s(rec, k))));
+        let line = match rec.get(k).and_then(|v| v.as_array()) {
+            Some(_) => str_list(rec, k).join("; "),
+            None => s(rec, k).to_string(),
+        };
+        if !line.is_empty() {
+            body.push(text(&format!("{label}: {line}")));
         }
     }
     let mut row = json!({
