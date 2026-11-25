@@ -94,6 +94,18 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
     } else {
         crate::gates::snapshot(p, &kind, refr.as_deref()).unwrap_or(Value::Null)
     };
+    // The change list of each record (R-8): the rounds so far, and the records as they stand for a draft page.
+    let revs = super::shared::gate_revisions_with(
+        st,
+        &kind,
+        refr.as_deref(),
+        gate.map(|_| round),
+        if gate.is_some() {
+            None
+        } else {
+            Some(&cur_snapshot)
+        },
+    );
     for k in &kinds {
         let recs = p.list_records(schema::kind_by_name(k))?;
         let mut rows = Vec::new();
@@ -162,6 +174,7 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
             }
         }
         mark_made(&mut rows, &made);
+        super::shared::attach_changes(&mut rows, &revs);
         let (title, hint) = if *k == "plan_settings" {
             (
                 crate::strings::t("pages.k2.settings.title", &[]),

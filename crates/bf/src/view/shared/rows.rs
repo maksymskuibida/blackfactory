@@ -9,7 +9,19 @@ use crate::refusal::R;
 use crate::run;
 use crate::store::{s, str_list, Project};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+
+pub use super::revision::{
+    diff_words, gate_revisions, gate_revisions_with, plain_words, revision_changes,
+};
+
+/// Put each record's change list on its row as `changes` (R-8). The page draws it and works out nothing.
+pub fn attach_changes(rows: &mut [Value], changes: &BTreeMap<String, Vec<Value>>) {
+    for row in rows.iter_mut() {
+        let list = row["id"].as_str().and_then(|id| changes.get(id));
+        row["changes"] = json!(list.cloned().unwrap_or_default());
+    }
+}
 
 pub(crate) fn tone_of_state(state: &str) -> &'static str {
     match state {
