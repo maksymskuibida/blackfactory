@@ -120,10 +120,11 @@ pub fn render(data: &Value, template: &Path) -> R<String> {
     Ok(if title.is_empty() {
         html
     } else {
-        html.replacen(
-            "<title>Black Factory</title>",
-            &format!("<title>{esc} \u{b7} Black Factory</title>"),
-            1,
-        )
+        let titled = format!("<title>{esc} \u{b7} Black Factory</title>");
+        if html.contains("<title>Black Factory</title>") {
+            html.replacen("<title>Black Factory</title>", &titled, 1)
+        } else {
+            html.replacen("<title></title>", &titled, 1)
+        }
     })
 }

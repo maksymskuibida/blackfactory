@@ -1,0 +1,42 @@
+<style>
+/* coverage */
+.cov { display: flex; flex-direction: column; gap: 8px; }
+.covrow { display: grid; grid-template-columns: 64px minmax(0, 1fr) 64px 64px 72px 76px; gap: 4px 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line-soft); font-size: var(--fs-md); }
+.covrow.hd { font-size: var(--fs-sm); color: var(--muted); font-weight: 600; }
+.covrow .m { font: var(--fs-sm) var(--mono); color: var(--fg-2); overflow-wrap: anywhere; }
+.cs-proven { background: var(--ok-bg); color: var(--ok-fg); } .cs-planned { background: var(--warn-bg); color: var(--warn-fg); } .cs-gap { background: var(--crit-bg); color: var(--crit-fg); }
+.covrow .tag { justify-self: start; }
+@media (max-width: 767px) {
+  .covrow { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; } .covrow.hd { display: none; } .covrow > :nth-child(2) { flex: 1 1 calc(100% - 80px); min-width: 0; } .covrow > :nth-child(n+3) { margin-left: 74px; } .covrow > :nth-child(n+4) { margin-left: 0; }
+}
+</style>
+<script>
+window.BF.part('coverage', function (C) {
+  'use strict';
+  var el = C.el, inline = C.inline, SB = C.SB;
+  SB.coverage = function (b) {
+    var t = { proven: 0, planned: 0, gap: 0 };
+    (b.rows || []).forEach(function (r) { t[r.state] = (t[r.state] || 0) + 1; });
+    /* gaps first, then planned, then proven; each group keeps the engine's order */
+    var rank = { gap: 0, planned: 1, proven: 2 };
+    var rows = (b.rows || []).map(function (r, i) { return { r: r, i: i }; }).sort(function (a, c) { return ((rank[a.r.state] === undefined ? 3 : rank[a.r.state]) - (rank[c.r.state] === undefined ? 3 : rank[c.r.state])) || (a.i - c.i); }).map(function (x) { return x.r; });
+    var LIMIT = 12, fold = rows.length > LIMIT, extra = [];
+    var list = rows.map(function (r, i) {
+      var line = el('div', 'covrow', [el('span', 'm', r.id), el('span', null, inline(r.title)), el('span', 'm', r.unit || '–'), el('span', 'm', r.checkpoint || '–'), el('span', 'm', r.checks != null ? String(r.checks) : '–'), el('span', 'tag cs-' + r.state, r.state)]);
+      if (fold && i >= Math.max(LIMIT, t.gap)) { line.hidden = true; extra.push(line); }
+      return line;
+    });
+    var more = null;
+    if (extra.length) {
+      var open = false;
+      more = el('button', 'btn', 'Show ' + extra.length + ' more', { type: 'button' });
+      more.addEventListener('click', function () { open = !open; extra.forEach(function (x) { x.hidden = !open; }); more.textContent = open ? 'Show fewer' : 'Show ' + extra.length + ' more'; });
+    }
+    return el('div', 'cov', [
+      el('div', 'tally', ['gap', 'planned', 'proven'].map(function (k) { return el('span', 'legend', [el('span', 'tag cs-' + k, t[k] || 0), k]); })),
+      el('div', 'covrow hd', ['ID', 'Part', 'Unit', 'Checkpoint', 'Checks', 'State'].map(function (h) { return el('span', null, h); })),
+      list, more
+    ]);
+  };
+});
+</script>

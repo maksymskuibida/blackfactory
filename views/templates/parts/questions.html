@@ -1,0 +1,144 @@
+<style>
+/* questions */
+.qcard { padding: 16px; display: flex; flex-direction: column; gap: 12px; border-bottom: 1px solid var(--line-soft); scroll-margin-top: calc(var(--bar-h) + 16px); }
+.qcard:last-child { border-bottom: 0; }
+.qhead { display: flex; gap: 12px; align-items: flex-start; }
+.qid { flex: none; font: 500 var(--fs-sm)/1 var(--mono); color: var(--fg-2); background: var(--line-soft); padding: 6px 8px; border-radius: 5px; margin-top: 1px; }
+.qt { flex: 1; min-width: 0; font-weight: 600; font-size: var(--fs-lg); overflow-wrap: anywhere; }
+.qtags { flex: none; display: flex; gap: 6px; }
+.qctx { margin: 0; color: var(--fg-2); max-width: 70ch; }
+.qbody { display: flex; flex-direction: column; gap: 12px; padding-left: 46px; }
+.options { display: flex; flex-direction: column; gap: 6px; max-width: var(--text-max); }
+.opt { display: flex; align-items: flex-start; gap: 12px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--control); border-radius: var(--r-box); cursor: pointer; transition: border-color .12s, background .12s; }
+.opt:hover { border-color: var(--accent); background: var(--hover); }
+.opt:has(input:checked) { border-color: var(--accent); background: var(--accent-tint); box-shadow: inset 0 0 0 1px var(--accent); }
+.opt:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.opt input { margin: 3px 0 0; accent-color: var(--accent); width: 16px; height: 16px; flex: none; }
+.opt > span { min-width: 0; flex: 1; display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.optkey { flex: none; font: 500 var(--fs-sm)/20px var(--mono); color: var(--muted); min-width: 14px; }
+.opt:has(input:checked) .optkey { color: var(--accent); }
+.opttext { min-width: 0; overflow-wrap: anywhere; flex: 1 1 200px; }
+.ptag { background: var(--accent-soft); color: var(--accent); }
+.proposal { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; padding: 12px 14px; background: var(--accent-tint); border: 1px solid var(--accent-soft); border-radius: var(--r-box); max-width: var(--text-max); }
+.proposal p { margin: 0; flex: 1 1 280px; min-width: 0; font-size: var(--fs-md); line-height: 1.55; }
+.proposal .tag { margin-right: 8px; }
+.qcard.done .qid { background: var(--ok-bg); color: var(--ok-fg); }
+.otherbox { display: flex; flex-direction: column; gap: 4px; padding: 0 0 0 40px; }
+.otherbox label { font-size: var(--fs-sm); color: var(--muted); }
+.qmiss { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--warn-fg); }
+.donebar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 16px; background: var(--ok-bg); color: var(--ok-fg); font-weight: 500; }
+@media (max-width: 767px) {
+  .qbody { padding-left: 0; }
+  .qtags { display: none; }
+}
+</style>
+<script>
+window.BF.part('questions', function (C) {
+  'use strict';
+  var el = C.el, inline = C.inline, twist = C.twist, seg = C.seg, S = C.S, D = C.D, QS = C.QS, lsSet = C.lsSet, LSK = C.LSK, answerWriter = C.answerWriter, paint = C.paint, $ = C.$, Q = C.Q;
+  /* questions */
+  function qState(q) { var a = S.answers[q.id] || (S.answers[q.id] = { choices: [], note: '', other: '' }); if (typeof a.other !== 'string') a.other = ''; return a; }
+  /* every single and multi question offers "Other" after its own options, unless it says "other": false */
+  function hasOther(q) { return (q.kind === 'single' || q.kind === 'multi') && q.other !== false; }
+  function otherChosen(q) { var a = S.answers[q.id]; return !!(a && hasOther(q) && (a.choices || []).indexOf('other') > -1); }
+  function otherMissing(q) { var a = S.answers[q.id]; return otherChosen(q) && !((a.other || '').trim()); }
+  function qAnswered(q) { var a = S.answers[q.id]; if (!a) return false; if (q.kind === 'text') return !!(a.note && a.note.trim()); return (a.choices || []).length > 0 && !otherMissing(q); }
+  function qRequired(q) { return q.required === true || (q.kind !== 'text' && q.optional !== true); }
+  function allAnswered() { return (D.questions || []).every(function (q) { return !qRequired(q) || qAnswered(q); }); }
+  function buildQuestions(list) {
+    var body = el('div', 'secbody');
+    var so = { open: true };
+    var tw = twist(true, 'Questions');
+    var textOnly = list.every(function (q) { return q.kind === 'text'; });
+    var title = el('button', null, [textOnly ? 'Notes' : 'Questions', el('span', 'hint', textOnly ? 'Write here. It is saved as you type; the decision is given in chat.' : 'Pick an option or write your own answer. A proposal is never chosen for you.')], { type: 'button' });
+    var prog = el('span', 'shown', '', { id: 'qprog' });
+    var head = el('div', 'sechead', [tw, el('h2', null, title), prog]);
+    function toggle() { so.open = !so.open; body.hidden = !so.open; tw.setAttribute('aria-expanded', String(so.open)); }
+    tw.addEventListener('click', toggle); title.addEventListener('click', toggle);
+    list.forEach(function (q) {
+      if (q.answer && !S.answers[q.id]) { var a0 = q.answer, ch0 = (a0.choices || (a0.choice ? [a0.choice] : [])).slice(); if (hasOther(q) && typeof a0.other === 'string' && a0.other && ch0.indexOf('other') < 0) ch0.push('other'); S.answers[q.id] = { choices: ch0, note: a0.note || '', other: typeof a0.other === 'string' ? a0.other : '' }; }
+      body.appendChild(buildQuestion(q));
+    });
+    var db = el('div', 'donebar', null, { id: 'donebar' }); db.hidden = true; body.appendChild(db);
+    QS.root = el('section', 'card', [head, body], { id: 'sec-questions' });
+    return QS.root;
+  }
+  function buildQuestion(q) {
+    var st = qState(q), ui = { q: q, inputs: [] };
+    var multi = q.kind === 'multi';
+    var name = 'q-' + seg(q.id);
+    var tags = el('span', 'qtags');
+    var head = el('div', 'qhead', [el('span', 'qid', q.id), el('div', 'qt', inline(q.title, true)), tags]);
+    var kids = [head];
+    var body = el('div', 'qbody');
+    if (q.context) body.appendChild(el('p', 'qctx', inline(q.context)));
+    var proposed = (q.options || []).filter(function (o) { return o.proposed; });
+    if (q.kind !== 'text') {
+      var opts = el('div', 'options', null, { role: multi ? 'group' : 'radiogroup', 'aria-label': q.title });
+      (q.options || []).forEach(function (o) {
+        var inp = el('input', null, null, { type: multi ? 'checkbox' : 'radio', name: name, value: o.key, id: name + '-' + seg(o.key) });
+        inp.addEventListener('change', function () { choose(q, o.key, inp.checked); });
+        opts.appendChild(el('label', 'opt', [inp, el('span', null, [el('span', 'optkey', o.key), el('span', 'opttext', inline(o.text)), o.proposed ? el('span', 'tag ptag', 'proposed') : null])], { for: inp.id }));
+        ui.inputs.push(inp);
+      });
+      if (hasOther(q)) {
+        var oinp = el('input', null, null, { type: multi ? 'checkbox' : 'radio', name: name, value: 'other', id: name + '-other' });
+        oinp.addEventListener('change', function () { choose(q, 'other', oinp.checked); if (oinp.checked && ui.otherTa) ui.otherTa.focus(); });
+        opts.appendChild(el('label', 'opt', [oinp, el('span', null, [el('span', 'optkey', ' '), el('span', 'opttext', 'Other')])], { for: oinp.id }));
+        ui.inputs.push(oinp);
+        var ota = el('textarea', 'in', null, { id: name + '-othertext', rows: '2', placeholder: 'Write your own answer', 'aria-describedby': name + '-miss' });
+        ota.value = st.other || '';
+        ota.addEventListener('input', function () { qState(q).other = ota.value; persistAnswer(q); paint(); });
+        var miss = el('p', 'qmiss', '', { id: name + '-miss', role: 'status', 'aria-live': 'polite' });
+        ui.otherTa = ota; ui.miss = miss;
+        ui.otherBox = el('div', 'otherbox', [el('label', null, 'Your own answer', { for: ota.id }), ota, miss]);
+        ui.otherBox.hidden = true;
+        opts.appendChild(ui.otherBox);
+      }
+      body.appendChild(opts);
+      var withWhy = proposed.filter(function (o) { return o.why; })[0];
+      if (withWhy) {
+        var ch = el('button', 'btn', 'Choose ' + withWhy.key, { type: 'button' });
+        ch.addEventListener('click', function () { choose(q, withWhy.key, true); });
+        body.appendChild(el('div', 'proposal', [el('p', null, [el('span', 'tag ptag', 'Proposed ' + withWhy.key), inline(withWhy.why)]), ch])); ui.chooseBtn = ch;
+      }
+    }
+    var ta = el('textarea', 'in', null, { id: name + '-note', 'aria-label': 'Note for ' + q.id, placeholder: q.kind === 'text' ? 'Write here' : 'A note, or a different answer' });
+    ta.value = st.note || '';
+    var stat = el('span', 'notestat', '', { 'aria-live': 'polite' });
+    ta.addEventListener('input', function () { qState(q).note = ta.value; persistAnswer(q); paint(); });
+    body.appendChild(el('div', 'notebox', [el('label', null, q.kind === 'text' ? 'Your answer' : 'Note (optional)', { for: ta.id }), ta, stat]));
+    kids.push(body);
+    ui.ta = ta; ui.tags = tags; ui.root = el('div', 'qcard', kids, { id: 'q-' + seg(q.id) });
+    QS[q.id] = ui;
+    return ui.root;
+  }
+  function choose(q, key, on) {
+    var st = qState(q);
+    if (q.kind === 'multi') { var i = st.choices.indexOf(key); if (on && i < 0) st.choices.push(key); if (!on && i > -1) st.choices.splice(i, 1); }
+    else st.choices = on ? [key] : [];
+    if (key === 'other' && on) { var u = QS[q.id]; if (u && u.otherBox) { u.otherBox.hidden = false; } }
+    persistAnswer(q); paint();
+  }
+  function persistAnswer(q) { lsSet(LSK + 'answers', S.answers); answerWriter(q).touch(); }
+  /* the questions' share of the paint: the progress line, the done bar and each question's state */
+  Q.paint = function (qs) {
+    var qp = $('qprog'); if (qp) qp.textContent = qs.every(function (q) { return q.kind === 'text'; }) ? '' : qs.filter(qAnswered).length + ' of ' + qs.length + ' answered';
+    var dbar = $('donebar'); if (dbar) { dbar.hidden = !S.done; dbar.textContent = S.done ? 'Done. Tell Claude in chat that the form is done.' : ''; }
+    qs.forEach(function (q) {
+      var ui = QS[q.id]; if (!ui) return;
+      var a = qState(q), ans = qAnswered(q);
+      ui.root.classList.toggle('done', ans);
+      ui.tags.innerHTML = ''; ui.tags.appendChild(el('span', 'tag ' + (ans ? 'handled ok' : qRequired(q) ? 'need' : 'handled accepted'), ans ? '✓ Answered' : qRequired(q) ? 'Open' : 'Optional'));
+      ui.inputs.forEach(function (inp) { inp.checked = (a.choices || []).indexOf(inp.value) > -1; });
+      if (ui.otherBox) {
+        ui.otherBox.hidden = !otherChosen(q);
+        if (document.activeElement !== ui.otherTa && ui.otherTa.value !== (a.other || '')) ui.otherTa.value = a.other || '';
+        ui.miss.textContent = otherMissing(q) ? 'Write your own answer for Other to count.' : '';
+      }
+      if (document.activeElement !== ui.ta && ui.ta.value !== (a.note || '')) ui.ta.value = a.note || '';
+    });
+  };
+  Q.required = qRequired; Q.answered = qAnswered; Q.all = allAnswered; Q.build = buildQuestions;
+});
+</script>
