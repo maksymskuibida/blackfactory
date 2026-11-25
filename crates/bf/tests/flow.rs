@@ -910,12 +910,12 @@ fn every_choice_question_takes_an_other_answer_in_the_humans_words() {
         ]),
     );
     fx.must(&["ask", "--file", q.to_str().unwrap()]);
-    // The view says which questions take Other: choice questions by default, not text, not when switched off.
+    // The view says which questions take Other: choice questions by default, not text, and an old `other = false` record too.
     let v = fx.must(&["view", "questions"]).json();
     let qs = v["questions"].as_array().unwrap();
     assert_eq!(qs[0]["other"], true);
     assert_eq!(qs[1]["other"], true);
-    assert_eq!(qs[2]["other"], false);
+    assert_eq!(qs[2]["other"], true);
     assert!(qs[3].get("other").is_none(), "{}", qs[3]);
     // `other` is reserved: a question whose own option uses it is refused.
     let bad = ask_file(
@@ -961,7 +961,7 @@ fn every_choice_question_takes_an_other_answer_in_the_humans_words() {
         .json();
     assert_eq!(r["answer"]["other"], "never mind");
     assert_eq!(r["answer"]["choice"], "A");
-    // Other is switched off for Q-3: it cannot be chosen there (a fresh question, since Q-3 is answered).
+    // A question asked with `other = false` still takes an Other answer: an old record reads as taking Other (a fresh question, since Q-3 is answered).
     let off = ask_file(
         &fx,
         "off.json",
@@ -975,8 +975,7 @@ fn every_choice_question_takes_an_other_answer_in_the_humans_words() {
         .to_string();
     fx.human("And this one too.");
     let a = answer_file(&fx, serde_json::json!({"choice": "other", "other": "x"}));
-    let o = fx.refused(&["answer", &id, "--file", a.to_str().unwrap()]);
-    assert!(o.stderr.contains("does not take an Other"), "{}", o.stderr);
+    fx.must(&["answer", &id, "--file", a.to_str().unwrap()]);
     // The human's text is what every view and listing shows, never the bare word.
     let listing = fx.must(&["questions"]).stdout;
     assert!(
