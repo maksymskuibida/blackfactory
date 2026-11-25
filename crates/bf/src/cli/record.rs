@@ -220,6 +220,7 @@ fn cmd_record_put(args: &Args, p: &Project) -> R<()> {
         assigned = true;
     }
     schema::validate_or_refuse(kind, &rec)?;
+    crate::layers::check_put(p, kind.name, &rec)?;
     let mut id = s(&rec, "id").to_string();
     let st = events::require_chain(p)?;
     let old = p.get_record(&id)?;

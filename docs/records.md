@@ -47,8 +47,16 @@ Extra fields by kind:
 | requirement | `acceptance` | list of strings | What must be true when it is done |
 | target | `measure` | string | The number or limit it is held to |
 | threat | `protects` | string | **Required.** What is protected |
-| threat | `attack` | string | **Required.** How it is attacked |
-| threat | `mitigation` | string | **Required.** How the design answers it. The ledger refuses to close while a threat has no check that proves its answer |
+| threat | `attack` | string or list of strings | **Required.** How it is attacked. A string, or a non-empty list of strings so each point is its own item |
+| threat | `mitigation` | string or list of strings | **Required.** How the design answers it, a string or a non-empty list of strings. The ledger refuses to close while a threat has no check that proves its answer |
+| threat | `rejected` | string or list of strings | Optional. What was rejected and why |
+| threat | `not_covered` | string or list of strings | Optional. What the threat does not cover; written by the security expert, never computed |
+| component | `depends_on` | list of `C-` IDs | Optional. The components it depends on |
+| component | `layer` | string | Optional. One name of the project's layer list: the `layers` of the one decision that holds it, or else the preset `interface`, `application`, `domain`, `infrastructure`. Checked only when the component is put, so a later revision of the list leaves it valid |
+| component | `files` | list of strings | Optional. Paths in the code repository |
+| component | `entities` | list of tables | Optional. Each a `name` (required) and a list of strings `fields` |
+| decision | `layers` | list of strings | Optional. The project's own layers, in order; at most one decision holds it |
+| screen | `states` | list of tables | Optional. Each a `name` (required, unique in the screen), an optional `artboard` path and an optional `steps` list of strings, the interaction plan |
 | decision | `chosen` | string | What was chosen |
 | decision | `rejected` | string | What was rejected and why |
 | decision | `maker` | `human` or `agent` | Who made the call. A call the agent makes by itself is a decision with `maker = "agent"`, not a new kind |
@@ -85,7 +93,7 @@ A slice of work that one builder does in its own working copy.
 | `files` | list of strings | yes | File scope: paths or folders (`src/a.rs`, `src/ui/`, `src/*.rs`) the unit may change, relative to its repository |
 | `repo` | string | one repository: no; several: yes | The repository (a name in `factory/workspace.toml`) the unit changes |
 | `checkpoint` | `K-` ID | yes | The checkpoint the unit lands on |
-| `depends_on` | list of `U-` IDs | no | Units that must land first |
+| `depends_on` | list of `U-` or `K-` IDs | no | Units that must land first; a `K-` ID is the checkpoint just before the unit's own |
 | `estimate` | integer | no | Story points |
 | `tier` | `cheap`, `standard` or `strong` | no | Model tier for the builder, overriding the policy |
 
@@ -153,6 +161,7 @@ A problem a reviewer found. Findings are created by `bf report ... --result find
 | `where` | string | no | File and line |
 | `action` | string | no | What must be done |
 | `outcome` | `open`, `fixed` or `accepted` | no | Starts as `open`. `bf report --result fixed` sets `fixed` |
+| `pin` | table | no | A place on the mockup or the record: `screen`, `state` and `element`, or `record`, `field` and `phrase`. Every part of the one shape is required; the shapes are not mixed |
 
 ### Who made a design record
 
