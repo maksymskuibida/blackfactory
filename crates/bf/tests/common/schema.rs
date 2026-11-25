@@ -12,10 +12,44 @@ pub fn validate(schema: &Value, data: &Value) -> Vec<String> {
 
 fn resolve<'a>(root: &'a Value, r: &str) -> &'a Value {
     let mut cur = root;
-    for part in r.trim_start_matches("#/").split('/') {
+    for part in r
+        .trim_start_matches('#')
+        .split('/')
+        .filter(|p| !p.is_empty())
+    {
         cur = &cur[part];
     }
     cur
+}
+
+const ID_BASE: &str = "https://example.invalid/black-factory/";
+
+/// The path under `views/contract` of the file that a reference names, resolved against the
+/// folder of the document that holds the reference (found by its `$id`).
+pub fn file_for(holder: &Value, name: &str) -> String {
+    let id = holder.get("$id").and_then(|i| i.as_str()).unwrap_or("");
+    let own = id.strip_prefix(ID_BASE).unwrap_or("view.schema.json");
+    let mut parts: Vec<&str> = own.split('/').collect();
+    parts.pop();
+    for seg in name.split('/') {
+        match seg {
+            "." | "" => {}
+            ".." => {
+                parts.pop();
+            }
+            s => parts.push(s),
+        }
+    }
+    parts.join("/")
+}
+
+/// A schema file under `views/contract`, named by a path such as `kinds/gate.schema.json`.
+fn load_file(name: &str) -> Value {
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../views/contract")
+        .join(name);
+    let text = std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+    serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
 }
 
 fn type_ok(t: &str, v: &Value) -> bool {
@@ -35,7 +69,20 @@ fn type_ok(t: &str, v: &Value) -> bool {
 
 fn check(root: &Value, sch: &Value, v: &Value, path: &str, errs: &mut Vec<String>) {
     if let Some(r) = sch.get("$ref").and_then(|r| r.as_str()) {
-        return check(root, resolve(root, r), v, path, errs);
+        if r.starts_with('#') {
+            return check(root, resolve(root, r), v, path, errs);
+        }
+        let (file, frag) = r.split_once('#').unwrap_or((r, ""));
+        let doc = load_file(&file_for(root, file));
+        return check(&doc, resolve(&doc, frag), v, path, errs);
+    }
+    if let Some(cond) = sch.get("if") {
+        let mut e = Vec::new();
+        check(root, cond, v, path, &mut e);
+        let branch = if e.is_empty() { "then" } else { "else" };
+        if let Some(b) = sch.get(branch) {
+            check(root, b, v, path, errs);
+        }
     }
     if let Some(t) = sch.get("type") {
         let ok = match t {

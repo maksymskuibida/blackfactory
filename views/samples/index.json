@@ -65,7 +65,7 @@
     {
      "id": "plan-r1",
      "title": "Approve the delivery plan",
-     "href": "plan-gate.html",
+     "href": "gate-plan.html",
      "meta": "15 Jan 10:00",
      "body": [
       {
