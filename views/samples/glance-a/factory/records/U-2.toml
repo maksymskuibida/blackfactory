@@ -1,0 +1,13 @@
+id = "U-2"
+kind = "unit"
+title = "Build the booking service."
+files = [
+    "src/app/booking/mod.rs",
+    "src/app/booking/tests.rs",
+]
+delivers = [
+    "C-4",
+    "R-3",
+]
+checkpoint = "K-1"
+repo = "sample"

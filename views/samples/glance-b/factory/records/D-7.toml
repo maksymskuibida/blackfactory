@@ -1,0 +1,12 @@
+id = "D-7"
+kind = "decision"
+title = "Dates are stored as plain days."
+text = "- Loans run in whole days. [assumption]\n"
+label = "high"
+links = [
+    "C-13",
+]
+chosen = "Loans run in whole days."
+rejected = "Timestamps with hours."
+maker = "agent"
+stage = "architecture"

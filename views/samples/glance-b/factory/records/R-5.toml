@@ -1,0 +1,7 @@
+id = "R-5"
+kind = "requirement"
+title = "A member gets a reminder before a tool is due back."
+label = "core"
+acceptance = [
+    "A test shows it for the neighbourhood tool lending sample.",
+]

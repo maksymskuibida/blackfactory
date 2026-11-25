@@ -1,0 +1,13 @@
+id = "C-18"
+kind = "component"
+title = "The audit log writer serves its part of the harbour berth booking."
+text = "- Layer: infrastructure. [assumption]\n"
+label = "minor"
+links = [
+    "R-12",
+]
+depends_on = []
+layer = "infrastructure"
+files = [
+    "src/audit/log",
+]

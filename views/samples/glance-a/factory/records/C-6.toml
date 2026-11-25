@@ -1,0 +1,15 @@
+id = "C-6"
+kind = "component"
+title = "The notice service serves its part of the harbour berth booking."
+text = "- Layer: application. [assumption]\n"
+label = "minor"
+links = [
+    "R-4",
+]
+depends_on = [
+    "C-7",
+]
+layer = "application"
+files = [
+    "src/app/notice",
+]

@@ -1,0 +1,10 @@
+id = "TH-11"
+kind = "threat"
+title = "A fee is set to a negative amount."
+label = "medium"
+links = [
+    "C-9",
+]
+protects = "The fee income"
+attack = "A mistaken entry at the office."
+mitigation = "The fee model refuses negative amounts."

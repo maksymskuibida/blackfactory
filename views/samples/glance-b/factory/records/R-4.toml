@@ -1,0 +1,7 @@
+id = "R-4"
+kind = "requirement"
+title = "A member can suggest a tool to buy."
+label = "minor"
+acceptance = [
+    "A test shows it for the neighbourhood tool lending sample.",
+]

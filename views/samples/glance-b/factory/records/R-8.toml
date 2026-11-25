@@ -1,0 +1,7 @@
+id = "R-8"
+kind = "requirement"
+title = "A member can join a waiting list for a tool on loan."
+label = "core"
+acceptance = [
+    "A test shows it for the neighbourhood tool lending sample.",
+]

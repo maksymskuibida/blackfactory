@@ -1,0 +1,12 @@
+id = "D-2"
+kind = "decision"
+title = "Money amounts are kept in whole cents."
+text = "- Whole cents avoid rounding drift in fees. [assumption]\n"
+label = "medium"
+links = [
+    "C-4",
+]
+chosen = "Whole cents avoid rounding drift in fees."
+rejected = "Decimal fractions, which drift when summed."
+maker = "agent"
+stage = "architecture"

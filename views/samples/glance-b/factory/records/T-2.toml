@@ -1,0 +1,8 @@
+id = "T-2"
+kind = "target"
+title = "A loan is recorded within one second of the request."
+label = "medium"
+links = [
+    "C-1",
+]
+measure = "One second at the 95th percentile"

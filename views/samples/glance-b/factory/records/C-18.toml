@@ -1,0 +1,16 @@
+id = "C-18"
+kind = "component"
+title = "The loan rules serves its part of the neighbourhood tool lending."
+text = "- Layer: domain. [assumption]\n"
+label = "main"
+links = [
+    "R-7",
+]
+depends_on = [
+    "C-8",
+    "C-13",
+]
+layer = "domain"
+files = [
+    "src/domain/loans",
+]

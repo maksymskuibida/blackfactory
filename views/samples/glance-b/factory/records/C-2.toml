@@ -1,0 +1,13 @@
+id = "C-2"
+kind = "component"
+title = "The card payment client serves its part of the neighbourhood tool lending."
+text = "- Layer: infrastructure. [assumption]\n"
+label = "minor"
+links = [
+    "R-10",
+]
+depends_on = []
+layer = "infrastructure"
+files = [
+    "src/pay/card",
+]

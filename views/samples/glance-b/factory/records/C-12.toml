@@ -1,0 +1,13 @@
+id = "C-12"
+kind = "component"
+title = "The suggestion box service serves its part of the neighbourhood tool lending."
+text = "- Layer: application. [assumption]\n"
+label = "main"
+links = []
+depends_on = [
+    "C-8",
+]
+layer = "application"
+files = [
+    "src/app/suggest",
+]

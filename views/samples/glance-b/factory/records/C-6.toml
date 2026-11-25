@@ -1,0 +1,15 @@
+id = "C-6"
+kind = "component"
+title = "The extension service serves its part of the neighbourhood tool lending."
+text = "- Layer: application. [assumption]\n"
+label = "main"
+links = [
+    "R-3",
+]
+depends_on = [
+    "C-8",
+]
+layer = "application"
+files = [
+    "src/app/extend",
+]

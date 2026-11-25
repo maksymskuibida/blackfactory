@@ -1,0 +1,7 @@
+id = "R-1"
+kind = "requirement"
+title = "A skipper can see which berths are free for a chosen night."
+label = "core"
+acceptance = [
+    "A test shows it for the harbour berth booking sample.",
+]

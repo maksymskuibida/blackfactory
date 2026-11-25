@@ -1,0 +1,10 @@
+id = "TH-1"
+kind = "threat"
+title = "A stranger reads another member's loans."
+label = "critical"
+links = [
+    "C-1",
+]
+protects = "The loan list"
+attack = "Guessing the member address."
+mitigation = "Member addresses carry a long random token."

@@ -1,0 +1,7 @@
+id = "R-5"
+kind = "requirement"
+title = "The tide table is shown next to every booking."
+label = "main"
+acceptance = [
+    "A test shows it for the harbour berth booking sample.",
+]

@@ -1,0 +1,19 @@
+id = "C-7"
+kind = "component"
+title = "The roster service serves its part of the harbour berth booking."
+text = "- Layer: application. [assumption]\n"
+label = "core"
+links = [
+    "R-4",
+]
+depends_on = [
+    "C-8",
+]
+layer = "application"
+files = [
+    "src/app/roster",
+]
+
+[[entities]]
+name = "Berth"
+fields = ["id", "name", "state"]

@@ -1,0 +1,13 @@
+id = "U-2"
+kind = "unit"
+title = "Build the condition model."
+files = [
+    "src/domain/condition/mod.rs",
+    "src/domain/condition_extra.rs",
+]
+delivers = [
+    "C-5",
+    "R-8",
+]
+checkpoint = "K-1"
+repo = "sample"

@@ -1,0 +1,10 @@
+id = "TH-2"
+kind = "threat"
+title = "A stranger extends a loan."
+label = "high"
+links = [
+    "C-1",
+]
+protects = "The loan"
+attack = "Sending an extend request with a guessed token."
+mitigation = "An extension needs the token and the card number."

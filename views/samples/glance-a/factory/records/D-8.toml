@@ -1,0 +1,12 @@
+id = "D-8"
+kind = "decision"
+title = "The payment client sits behind a small interface."
+text = "- A second payment provider can be added later. [assumption]\n"
+label = "medium"
+links = [
+    "C-15",
+]
+chosen = "A second payment provider can be added later."
+rejected = "Calling the provider straight from the services."
+maker = "agent"
+stage = "architecture"

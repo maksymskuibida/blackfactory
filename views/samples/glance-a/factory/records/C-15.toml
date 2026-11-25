@@ -1,0 +1,13 @@
+id = "C-15"
+kind = "component"
+title = "The payment client serves its part of the harbour berth booking."
+text = "- Layer: infrastructure. [assumption]\n"
+label = "minor"
+links = [
+    "R-10",
+]
+depends_on = []
+layer = "infrastructure"
+files = [
+    "src/pay/client",
+]

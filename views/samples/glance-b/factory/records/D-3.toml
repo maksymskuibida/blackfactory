@@ -1,0 +1,12 @@
+id = "D-3"
+kind = "decision"
+title = "The shelf list is rebuilt after every loan."
+text = "- Members see the shelf as it is now. [assumption]\n"
+label = "low"
+links = [
+    "C-8",
+]
+chosen = "Members see the shelf as it is now."
+rejected = "A nightly rebuild, which shows stale data."
+maker = "agent"
+stage = "architecture"

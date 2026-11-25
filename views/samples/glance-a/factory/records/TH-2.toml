@@ -1,0 +1,10 @@
+id = "TH-2"
+kind = "threat"
+title = "A stranger cancels a booking."
+label = "high"
+links = [
+    "C-4",
+]
+protects = "The booking"
+attack = "Sending a cancel request with a guessed token."
+mitigation = "A cancel needs the token and the mail address."

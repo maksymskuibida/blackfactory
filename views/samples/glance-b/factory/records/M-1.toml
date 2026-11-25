@@ -1,0 +1,5 @@
+id = "M-1"
+kind = "markets"
+title = "The sample serves no market: a free lending tool for one neighbourhood group."
+text = "- The volunteer desk runs it for its own members and takes no money through it beyond the yearly fee. [assumption]\n- It carries no accounts beyond the desk login. [assumption]\n"
+markets = []

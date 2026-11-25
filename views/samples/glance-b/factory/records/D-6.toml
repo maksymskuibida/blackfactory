@@ -1,0 +1,12 @@
+id = "D-6"
+kind = "decision"
+title = "Reminders go out by mail only."
+text = "- Mail is the one channel every member gave. [assumption]\n"
+label = "low"
+links = [
+    "C-7",
+]
+chosen = "Mail is the one channel every member gave."
+rejected = "Text messages, which cost per message."
+maker = "agent"
+stage = "architecture"

@@ -1,0 +1,10 @@
+id = "TH-3"
+kind = "threat"
+title = "A script joins every waiting list."
+label = "medium"
+links = [
+    "C-1",
+]
+protects = "The waiting lists"
+attack = "Many requests from one source."
+mitigation = "The waiting list service limits requests per address."
