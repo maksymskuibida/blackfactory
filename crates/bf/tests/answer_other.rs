@@ -28,7 +28,7 @@ fn every_choice_question_takes_other_and_a_text_question_takes_none() {
         ]),
     );
     fx.must(&["ask", "--file", q.to_str().unwrap()]);
-    let v = fx.must(&["view", "questions"]).json();
+    let v = fx.must(&["view", "questions", "architecture"]).json();
     let qs = v["questions"].as_array().unwrap();
     for (i, q) in qs.iter().take(4).enumerate() {
         assert_eq!(q["other"], true, "question {i}: {q}");
