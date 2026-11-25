@@ -1,0 +1,6 @@
+# Strings of the amendment page, which no unit has built yet. Keys are quoted and flat.
+
+"view.amendment.not_built.refused" = "build the amendment page"
+"view.amendment.not_built.because" = "the amendment page is not built in this version"
+"view.amendment.not_built.do_this.1" = "Run `bf view run` for the amendments the run page shows."
+"view.amendment.not_built.worked_when" = "`bf view run --json` prints the page data."
