@@ -7,7 +7,6 @@
   "properties": {
     "amendment": {
       "type": "object",
-      "required": ["id", "title", "status", "reason", "changed", "unchanged"],
       "properties": {
         "id": {"type": "string"},
         "title": {"type": "string"},
@@ -18,7 +17,6 @@
           "description": "The changed records, first.",
           "items": {
             "type": "object",
-            "required": ["id", "title", "how", "fields"],
             "properties": {
               "id": {"type": "string"},
               "title": {"type": "string"},
@@ -28,7 +26,6 @@
                 "type": "array",
                 "items": {
                   "type": "object",
-                  "required": ["field", "old", "new", "changed", "changes"],
                   "properties": {
                     "field": {"type": "string"},
                     "old": {},
@@ -46,13 +43,12 @@
           "description": "The records of the set that did not change, after the changed ones.",
           "items": {
             "type": "object",
-            "required": ["id", "title", "fields"],
             "properties": {
               "id": {"type": "string"},
               "title": {"type": "string"},
               "fields": {
                 "type": "array",
-                "items": {"type": "object", "required": ["field", "value"], "properties": {"field": {"type": "string"}, "value": {}}}
+                "items": {"type": "object", "properties": {"field": {"type": "string"}, "value": {}}}
               }
             }
           }
