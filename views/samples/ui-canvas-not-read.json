@@ -1,0 +1,225 @@
+{
+  "contract": 1,
+  "kind": "gate",
+  "id": "ui-r2",
+  "project": "example-app",
+  "built_at": "2026-01-15T10:00:00Z",
+  "page": {
+    "crumbs": [
+      "All pages",
+      "Example app",
+      "Gates",
+      "ui"
+    ],
+    "status": {
+      "text": "ui gate · Open · answer in chat",
+      "tone": "wait"
+    },
+    "title": "Approve the ui",
+    "lede": "Round 2. Say approve or ask for changes in chat; the page only helps you read.",
+    "facts": [
+      {
+        "label": "Round",
+        "value": "2",
+        "sub": "after your changes"
+      },
+      {
+        "label": "Records",
+        "value": "3",
+        "sub": "shown on this page"
+      }
+    ],
+    "round": {
+      "n": 2,
+      "prev": 1,
+      "changed": 0,
+      "new": 0,
+      "removed": 0
+    }
+  },
+  "sections": [
+    {
+      "id": "screen",
+      "title": "Screens",
+      "hint": "screens in this gate",
+      "open": true,
+      "blocks": [],
+      "rows": [
+        {
+          "id": "S-1",
+          "title": "Report form",
+          "needs_you": true,
+          "body": [
+            {
+              "type": "text",
+              "text": "The form where a person files the condition of a place."
+            },
+            {
+              "type": "list",
+              "items": [
+                "The form names the place.",
+                "A report needs a condition."
+              ]
+            }
+          ],
+          "changes": []
+        },
+        {
+          "id": "S-2",
+          "title": "Place view",
+          "needs_you": true,
+          "body": [
+            {
+              "type": "text",
+              "text": "Shows the latest report for a place."
+            },
+            {
+              "type": "list",
+              "items": [
+                "The latest report shows first."
+              ]
+            }
+          ],
+          "changes": []
+        }
+      ]
+    },
+    {
+      "id": "journey",
+      "title": "Journeys",
+      "hint": "journeys in this gate",
+      "open": true,
+      "blocks": [],
+      "rows": [
+        {
+          "id": "J-1",
+          "title": "File a report",
+          "needs_you": true,
+          "body": [
+            {
+              "type": "text",
+              "text": "A person opens S-1, fills it and then sees S-2."
+            }
+          ],
+          "changes": []
+        }
+      ]
+    }
+  ],
+  "ui": {
+    "canvas": {
+      "link": "https://claude.ai/design/example/canvas",
+      "hash": null,
+      "at": null,
+      "boards": null
+    },
+    "check": {
+      "state": "not_read",
+      "receipt": null,
+      "passed": false,
+      "gap_count": null,
+      "gaps": [],
+      "stale": false,
+      "canvas_not_read": true,
+      "ran_snapshot": "",
+      "now_snapshot": "",
+      "ran_states": "s1",
+      "now_states": "s1",
+      "checked_hash": null,
+      "checked_at": null,
+      "new_hash": null,
+      "new_at": null,
+      "settled_by": null,
+      "settled_at": null
+    },
+    "screens": [
+      {
+        "id": "S-1",
+        "title": "Report form",
+        "state_count": 3,
+        "gap_count": null,
+        "states": [
+          {
+            "name": "filled",
+            "artboard": "mockups/s-1-filled.html",
+            "link": "https://claude.ai/design/example/canvas#artboard-mockups/s-1-filled.html",
+            "steps": [
+              "Open the artboard from its state.",
+              "Read the plan.",
+              "Press Read beside the state."
+            ],
+            "gap": null,
+            "pins": []
+          },
+          {
+            "name": "empty",
+            "artboard": "mockups/s-1-empty.html",
+            "link": "https://claude.ai/design/example/canvas#artboard-mockups/s-1-empty.html",
+            "steps": [],
+            "gap": null,
+            "pins": []
+          },
+          {
+            "name": "error",
+            "artboard": "mockups/s-1-error.html",
+            "link": "https://claude.ai/design/example/canvas#artboard-mockups/s-1-error.html",
+            "steps": [
+              "Look at the error line under the field."
+            ],
+            "gap": null,
+            "pins": []
+          }
+        ]
+      },
+      {
+        "id": "S-2",
+        "title": "Place view",
+        "state_count": 3,
+        "gap_count": null,
+        "states": [
+          {
+            "name": "loaded",
+            "artboard": "mockups/s-2-loaded.html",
+            "link": "https://claude.ai/design/example/canvas#artboard-mockups/s-2-loaded.html",
+            "steps": [
+              "Look at the latest report.",
+              "Press the retry button."
+            ],
+            "gap": null,
+            "pins": []
+          },
+          {
+            "name": "loading",
+            "artboard": "mockups/s-2-loading.html",
+            "link": "https://claude.ai/design/example/canvas#artboard-mockups/s-2-loading.html",
+            "steps": [],
+            "gap": null,
+            "pins": []
+          },
+          {
+            "name": "offline",
+            "artboard": "mockups/s-2-offline.html",
+            "link": "https://claude.ai/design/example/canvas#artboard-mockups/s-2-offline.html",
+            "steps": [
+              "Check the offline banner."
+            ],
+            "gap": null,
+            "pins": []
+          }
+        ]
+      }
+    ],
+    "pins": []
+  },
+  "records": [
+    {
+      "title": "S-1.toml",
+      "format": "toml",
+      "text": "id = \"S-1\"\nkind = \"screen\"\ntitle = \"Report form\"\n"
+    }
+  ],
+  "answer": {
+    "how": "chat",
+    "prompt": "Approve in chat in your own words, or ask for changes. Nothing on this page records a decision."
+  }
+}
