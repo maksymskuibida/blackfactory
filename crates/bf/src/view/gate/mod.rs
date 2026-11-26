@@ -365,7 +365,6 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
     // Each stage's own extra sections, from the stage's file, for its own stage only.
     match kind.as_str() {
         "architecture" => architecture::place(p, &mut sections)?,
-        "ui" => sections.extend(ui::sections(p, gate)?),
         _ => {}
     }
     // R-31: the findings the human accepted at the plan gate, and their problems on the records they name.
@@ -378,6 +377,9 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
     }
     if kind == "architecture" {
         architecture::enrich(p, &mut sections, &mut v)?;
+    }
+    if kind == "ui" {
+        ui::place(p, st, &mut sections, &mut v)?;
     }
     order_problems_first(&mut sections);
     sections.push(policy_section(p));
