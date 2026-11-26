@@ -1,1 +1,12 @@
-{}
+{
+ "read.read": "Read",
+ "read.name": "Read {id}",
+ "read.state_read": "Read",
+ "read.state_unread": "Unread",
+ "read.state_changed": "Changed in this revision",
+ "read.filter": "Unread only",
+ "read.marked": "{id} marked read",
+ "read.mark_unread": "Mark unread",
+ "read.section_marked_one": "{n} record marked read in {name}",
+ "read.section_marked_other": "{n} records marked read in {name}"
+}

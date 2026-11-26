@@ -301,6 +301,349 @@ window.BF = (function () {
   };
 })();
 </script>
+<style>
+.rd-toggle { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 12px; border: 1px solid var(--control); border-radius: var(--r-ctl); background: var(--surface); color: var(--fg); font: 500 var(--fs-md) var(--body); cursor: pointer; }
+.rd-toggle[aria-pressed="true"] { background: var(--ok-bg); color: var(--ok-fg); border-color: var(--ok-fg); }
+.rd-mark { display: inline-block; padding: 1px 8px; border-radius: var(--r-tag); font: 600 var(--fs-xs) var(--body); background: var(--low-bg); color: var(--low-fg); }
+.rd-mark.read { background: var(--ok-bg); color: var(--ok-fg); } .rd-mark.changed { background: var(--warn-bg); color: var(--warn-fg); }
+.rd-filter { min-height: 44px; padding: 0 14px; border: 1px solid var(--control); border-radius: var(--r-pill); background: var(--surface); color: var(--fg); font: 500 var(--fs-md) var(--body); cursor: pointer; }
+.rd-filter[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+</style>
+<script>
+window.BF.part('common-read', function (C) {
+  'use strict';
+  var el = C.el, L = C.L, SB = C.SB, D = C.D || {}, seg = C.seg;
+
+  function lsGet(k) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
+  function lsPut(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
+  function has(o) { return o && typeof o === 'object' && Object.keys(o).length > 0; }
+  function sx() { return SB.sections || {}; }
+  function place(change, opts) { return sx().keepPlace ? sx().keepPlace(change, opts) : change(); }
+
+  /* ---------------------------------------------------------- the store under the purpose key */
+  var rev = String(D.id || '');
+  var idBase = /^(.*)-r\d+$/.exec(rev);
+  var purpose = seg(D.purpose || (D.page && D.page.purpose) || (idBase ? idBase[1] : '') || rev || D.kind || 'page');
+  var PK = 'bf:purpose:' + purpose;
+  var store = null;
+  function oldIds() {
+    var m = /^(.*-r)(\d+)$/.exec(rev), out = [rev];
+    if (m) { out = []; for (var n = +m[2]; n >= 1; n--) out.push(m[1] + n); }
+    return out;
+  }
+  /* open(): reads the purpose key; when the page finds none at all it copies the first old per-round key that holds
+     marks or notes, once, and writes the purpose key at once, so the copy never runs again. The old keys stay. */
+  function open() {
+    if (store) return store;
+    var raw = lsGet(PK);
+    if (raw && typeof raw === 'object') { store = { marks: raw.marks || {}, notes: raw.notes || {}, folds: raw.folds || {} }; return store; }
+    store = { marks: {}, notes: {}, folds: {} };
+    var ids = oldIds();
+    for (var i = 0; i < ids.length; i++) {
+      var base = 'bf:' + seg(ids[i]) + ':', om = lsGet(base + 'marks'), on = lsGet(base + 'notes');
+      if (has(om) || has(on)) {
+        Object.keys(om || {}).forEach(function (k) { store.marks[k] = { s: 'read', h: om[k] }; });
+        Object.keys(on || {}).forEach(function (k) { store.notes[k] = on[k]; });
+        break;
+      }
+    }
+    save();
+    return store;
+  }
+  function save() { lsPut(PK, store); if (SB.read && typeof SB.read.onSave === 'function') SB.read.onSave(store); }
+  function snapshot() { return JSON.parse(JSON.stringify(store.marks)); }
+
+  function key(section, id) { return section + '~' + id; }
+  function changed(rec) { return Array.isArray(rec.changes) && rec.changes.length > 0; }
+
+  /* ---------------------------------------------------------- the three rules of R-9, from the rows' changes only */
+  function apply(recs) {
+    open();
+    var dirty = false;
+    (recs || []).forEach(function (r) {
+      var k = r.key || key(r.section, r.id), e = store.marks[k];
+      if (!e) return;
+      if (e.s === 'read') {
+        if (changed(r)) { if (e.at !== rev) { store.marks[k] = { s: 'changed', at: rev }; dirty = true; } }
+        else if (String(e.h) !== String(r.hash)) { delete store.marks[k]; dirty = true; }
+      } else if (e.s === 'changed') {
+        if (changed(r)) { if (e.at !== rev) { store.marks[k] = { s: 'changed', at: rev }; dirty = true; } }
+        else if (e.at !== rev) { delete store.marks[k]; dirty = true; }
+      } else { delete store.marks[k]; dirty = true; }
+    });
+    if (dirty) save();
+  }
+  /* state(rec): read, changed or unread */
+  function state(rec) {
+    open();
+    var e = store.marks[rec.key || key(rec.section, rec.id)];
+    if (!e) return 'unread';
+    if (e.s === 'read' && String(e.h) === String(rec.hash) && (!changed(rec) || e.at === rev)) return 'read';
+    if (e.s === 'changed') return 'changed';
+    return 'unread';
+  }
+
+  /* ---------------------------------------------------------- the unread filter */
+  var F = { on: true, off: {} };
+  function filterOn(section) { return F.on && !(section && F.off[section]); }
+  function shown(rec) { return !filterOn(rec.section) || state(rec) !== 'read'; }
+
+  function nextToggle(button) {
+    var all = Array.prototype.slice.call(document.querySelectorAll('[data-read-toggle]'));
+    var i = all.indexOf(button), cand = all.slice(i + 1);
+    return cand.filter(function (b) { return !(b.closest && b.closest('[hidden]')); })[0] || null;
+  }
+  function focusTo(node) { if (!node || typeof node.focus !== 'function') return; try { node.focus({ preventScroll: true }); } catch (e) { node.focus(); } }
+
+  /* run(change): every list change of the read part, through keepPlace, with focus kept off a leaving record */
+  function run(render, leaving, focusFrom) {
+    var next = focusFrom ? nextToggle(focusFrom) : null;
+    place(function () { render(); }, { leaving: leaving });
+    if (focusFrom) {
+      var gone = focusFrom.closest && focusFrom.closest('[hidden]') || focusFrom.isConnected === false;
+      if (gone) {
+        var t = next && !(next.closest && next.closest('[hidden]')) && next.isConnected !== false ? next : null;
+        focusTo(t || SB.read.filterButton);
+      }
+    }
+  }
+
+  function put(rec, on) {
+    var k = rec.key || key(rec.section, rec.id);
+    if (on) store.marks[k] = { s: 'read', h: rec.hash, at: rev }; else delete store.marks[k];
+  }
+  /* setRead(rec, on, ctx): ctx = {render(), button, el}; the one way a record's mark changes */
+  function setRead(rec, on, ctx) {
+    open();
+    var before = snapshot(), had = state(rec) === 'read';
+    put(rec, on); save();
+    var leaves = on && !had && filterOn(rec.section) && ctx.el ? [ctx.el] : [];
+    run(ctx.render, leaves, leaves.length ? ctx.button : null);
+    if (leaves.length) {
+      sx().status(L('read.marked', { id: rec.id }), L('read.mark_unread'), function () {
+        store.marks = before; save(); place(ctx.render, { anchor: null });
+      });
+    }
+  }
+  /* markMany(recs, ctx): Mark all read of a section; ctx = {name, render(), els: {key: element}, button} */
+  function markMany(recs, ctx) {
+    open();
+    var todo = recs.filter(function (r) { return state(r) !== 'read'; });
+    if (!todo.length) return;
+    var before = snapshot(), leaves = [];
+    todo.forEach(function (r) { put(r, true); if (filterOn(r.section) && ctx.els && ctx.els[r.key || key(r.section, r.id)]) leaves.push(ctx.els[r.key || key(r.section, r.id)]); });
+    save();
+    run(ctx.render, leaves, null);
+    sx().status(L('read.section_marked' + (todo.length === 1 ? '_one' : '_other'), { n: todo.length, name: ctx.name }), L('sections.undo'), function () {
+      store.marks = before; save(); place(ctx.render, {});
+      if (ctx.button) focusTo(ctx.button);
+    });
+  }
+
+  /* ---------------------------------------------------------- what the page draws */
+  /* toggle(rec, ctx): the ARIA toggle button, named Read plus the record's ID in both states */
+  function toggle(rec, ctx) {
+    var b = el('button', 'rd-toggle', L('read.read'), { type: 'button', 'aria-pressed': String(state(rec) === 'read'), 'aria-label': L('read.name', { id: rec.id }), 'data-read-toggle': '1' });
+    b.addEventListener('click', function (ev) {
+      if (ev && ev.detail > 1) return;
+      ctx.button = b;
+      setRead(rec, state(rec) !== 'read', ctx);
+    });
+    return b;
+  }
+  /* mark(rec): the read, unread or changed mark, in words */
+  function mark(rec) { var s = state(rec); return el('span', 'rd-mark ' + s, L('read.state_' + s)); }
+  /* syncToggle(button, rec): keeps a drawn toggle in step with the store */
+  function syncToggle(b, rec) { b.setAttribute('aria-pressed', String(state(rec) === 'read')); }
+  /* filterButton(render): the unread filter, on when the page opens; it is never stored */
+  function filterButton(render) {
+    var b = el('button', 'rd-filter', L('read.filter'), { type: 'button', 'aria-pressed': String(F.on) });
+    b.addEventListener('click', function () { place(function () { F.on = !F.on; F.off = {}; b.setAttribute('aria-pressed', String(F.on)); render(); }, {}); });
+    SB.read.filterButton = b;
+    return b;
+  }
+  /* showSection(section, all, render): the hidden count of a section turns the filter off for it, or back on */
+  function showSection(section, all, render) { place(function () { if (all) F.off[section] = true; else delete F.off[section]; render(); }, {}); }
+
+  /* fold state, kept under the purpose key; a section a new round changed opens again once */
+  /* foldClosed(section, anyChanged): a section that holds a record this revision changed opens again once */
+  function foldClosed(section, anyChanged) {
+    open(); var f = store.folds[section]; if (!f) return false;
+    if (anyChanged && f.rev !== rev) { delete store.folds[section]; save(); return false; }
+    return !!f.closed;
+  }
+  function setFoldState(section, closed) { open(); if (closed) store.folds[section] = { closed: true, rev: rev }; else delete store.folds[section]; save(); }
+
+  SB.read = { open: open, apply: apply, state: state, shown: shown, filterOn: filterOn, toggle: toggle, mark: mark, syncToggle: syncToggle,
+    filterButton: null, makeFilterButton: filterButton, showSection: showSection, setRead: setRead, markMany: markMany, key: key,
+    foldClosed: foldClosed, setFold: setFoldState, notes: function () { return open().notes; }, save: save, purposeKey: PK, onSave: null };
+  return null;
+});
+</script>
+<style>
+html { overflow-anchor: none; } body { overflow-anchor: none; } #app, main { overflow-anchor: none; }
+.sx-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 96px; padding: 8px 16px; box-sizing: border-box; }
+.sx-head .sx-fold { display: inline-flex; align-items: center; gap: 8px; flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 8px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--fg); font: 600 var(--fs-lg) var(--body); text-align: left; cursor: pointer; }
+.sx-head .sx-fold:hover { background: var(--hover); }
+.sx-head .sx-fold svg { flex: none; transition: transform .12s; } .sx-head .sx-fold[aria-expanded="true"] svg { transform: rotate(90deg); }
+.sx-head .sx-name { min-width: 0; overflow-wrap: anywhere; }
+.sx-head .sx-mark { flex: none; min-width: 44px; min-height: 44px; padding: 0 14px; border: 1px solid var(--control); border-radius: var(--r-ctl); background: var(--surface); color: var(--fg); font: 500 var(--fs-md) var(--body); cursor: pointer; }
+.sx-head .sx-mark:hover { background: var(--hover); }
+.sx-head .sx-mark[aria-disabled="true"] { opacity: .55; cursor: default; }
+.sx-head .sx-counts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; flex: 1 1 100%; min-height: 44px; padding: 0 8px; color: var(--muted); font-size: var(--fs-md); }
+.sx-head .sx-counts .sx-hidden { min-height: 44px; padding: 0 8px; border: 0; background: transparent; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
+.sx-body[hidden] { display: none; }
+#toast button { min-width: 44px; min-height: 44px; }
+</style>
+<script>
+window.BF.part('common-sections', function (C) {
+  'use strict';
+  var el = C.el, L = C.L, SB = C.SB;
+  var CHEV = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M5 2.5 9.5 7 5 11.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  var PLACE = '[data-place], .sx-head, .row, .sechead';
+
+  function count(base, n) { return L(base + (n === 1 ? '_one' : '_other'), { n: n }); }
+
+  /* ------------------------------------------------------------ keepPlace */
+  function barHeight() {
+    var b = document.getElementById('bar');
+    return b && typeof b.getBoundingClientRect === 'function' ? b.getBoundingClientRect().height || 0 : 0;
+  }
+  function usable(n) {
+    if (!n || typeof n.getBoundingClientRect !== 'function') return null;
+    if (n.isConnected === false) return null;
+    var r = n.getBoundingClientRect();
+    return r.height > 0 || r.width > 0 ? r : null;
+  }
+  function order(a, b) { return a === b ? 0 : (a.compareDocumentPosition(b) & 4) ? -1 : 1; }
+  /* keepPlace(change, opts): runs change() and scrolls back, before the next paint, by the move of the anchor.
+     opts.leaving: the elements the change takes out of the list. The anchor is then the first element after them that stays
+     and it must land where the first leaving element's top was; with none after, the one before keeps its top.
+     opts.anchor: an element that must keep its top. With neither, the first element in view keeps its top. */
+  function keepPlace(change, opts) {
+    opts = opts || {};
+    var can = typeof window.scrollBy === 'function' && typeof document.querySelectorAll === 'function';
+    var pick = null;
+    if (can) {
+      try {
+        var bar = barHeight(), all = Array.prototype.slice.call(document.querySelectorAll(PLACE)), leaving = opts.leaving || [];
+        var gone = function (n) { return leaving.some(function (l) { return l === n || (l.contains && l.contains(n)); }); };
+        var cand = all.filter(function (n) { return !gone(n) && usable(n); });
+        if (leaving.length) {
+          var first = leaving.slice().sort(order)[0], last = leaving.slice().sort(order).pop(), fr = usable(first);
+          var after = cand.filter(function (n) { return order(last, n) > 0 && !last.contains(n); })[0];
+          var before = cand.filter(function (n) { return order(n, first) > 0 && !n.contains(first); }).pop();
+          if (fr && after) pick = { n: after, want: fr.top };
+          else if (before) pick = { n: before, want: usable(before).top };
+        } else if (opts.anchor && usable(opts.anchor)) pick = { n: opts.anchor, want: usable(opts.anchor).top };
+        else {
+          var vis = cand.filter(function (n) { var r = usable(n); return r.bottom > bar && r.top < window.innerHeight; })[0];
+          if (vis) pick = { n: vis, want: usable(vis).top };
+        }
+        if (pick) pick.list = cand.filter(function (n) { return order(pick.n, n) < 0; }).reverse().concat([pick.n]);
+      } catch (e) { pick = null; }
+    }
+    var out = change();
+    if (pick) {
+      try {
+        var r = usable(pick.n);
+        if (r) { var d = r.top - pick.want; if (Math.abs(d) > 0.01) window.scrollBy(0, d); }
+      } catch (e) { }
+    }
+    return out;
+  }
+
+  /* ------------------------------------------------------------ status line */
+  var st = { t: null, left: 0, at: 0, inside: false, el: null };
+  function stClear() { clearTimeout(st.t); st.t = null; if (st.el) st.el.hidden = true; }
+  function stArm() { clearTimeout(st.t); st.at = Date.now(); st.t = setTimeout(stClear, st.left); }
+  function stPause() { if (st.t) { clearTimeout(st.t); st.t = null; st.left = Math.max(0, st.left - (Date.now() - st.at)); } }
+  function stCheck() {
+    var box = st.el, inside = !!(box && !box.hidden && ((box.matches && box.matches(':hover')) || (box.contains && box.contains(document.activeElement))));
+    if (inside) stPause(); else if (!st.t && box && !box.hidden) stArm();
+  }
+  /* status(text, label, act): the one status line, 6 seconds long and paused while focus or the pointer is in it */
+  function status(text, label, act, opts) {
+    var box = document.getElementById('toast'); if (!box) return null;
+    if (st.el !== box) {
+      st.el = box;
+      ['mouseenter', 'focusin'].forEach(function (ev) { box.addEventListener(ev, stPause); });
+      ['mouseleave', 'focusout'].forEach(function (ev) { box.addEventListener(ev, function () { setTimeout(stCheck, 0); }); });
+    }
+    box.textContent = '';
+    box.appendChild(el('span', null, text));
+    var b = null;
+    if (label) {
+      b = el('button', null, label, { type: 'button' });
+      b.addEventListener('click', function () { stClear(); if (act) act(); });
+      box.appendChild(b);
+    }
+    box.hidden = false; st.left = (opts && opts.ms) || 6000; stArm();
+    return b;
+  }
+
+  /* ------------------------------------------------------------ section head and folds */
+  /* counts(c): the words of a head's counts from numbers: {records, unread, changed, problems, hidden, onHidden} */
+  function counts(c) {
+    var kids = [];
+    kids.push(el('span', null, count('sections.records', c.records || 0)));
+    if (c.unread) kids.push(el('span', null, count('sections.unread', c.unread)));
+    if (c.changed) kids.push(el('span', null, count('sections.changed', c.changed)));
+    if (c.problems) kids.push(el('span', null, count('sections.problems', c.problems)));
+    if (c.hidden) {
+      if (c.onHidden) { var h = el('button', 'sx-hidden', count('sections.hidden', c.hidden), { type: 'button' }); h.addEventListener('click', c.onHidden); kids.push(h); }
+      else kids.push(el('span', null, count('sections.hidden', c.hidden)));
+    }
+    return kids;
+  }
+  /* foldButton(name, bodyId, open, onFold): the disclosure button, named by the section's name */
+  function foldButton(name, bodyId, open, onFold) {
+    var b = el('button', 'sx-fold', [el('span', 'sx-chev'), el('span', 'sx-name', name)], { type: 'button', 'aria-expanded': String(!!open), 'aria-controls': bodyId });
+    b.firstChild.innerHTML = CHEV;
+    b.addEventListener('click', function () { onFold(b); });
+    return b;
+  }
+  /* applyFold(button, body, open): shows or hides the body and keeps the button's state in step; focus stays on the button */
+  function applyFold(button, body, open) {
+    button.setAttribute('aria-expanded', String(!!open));
+    body.hidden = !open;
+    if (open) body.removeAttribute('inert'); else body.setAttribute('inert', '');
+  }
+  /* head(o): a section head. o = {name, bodyId, open, fold(open), markAll(), canMark, counts:{...}, noMark}
+     The two buttons sit on the first line and the counts on the second, and the height does not depend on the fold. */
+  function head(o) {
+    var body = o.body, open = o.open !== false;
+    var fb = foldButton(o.name, o.bodyId, open, function (b) {
+      var next = b.getAttribute('aria-expanded') !== 'true';
+      keepPlace(function () { applyFold(b, body || document.getElementById(o.bodyId), next); if (o.fold) o.fold(next); }, { anchor: root });
+    });
+    var mk = null;
+    if (!o.noMark) {
+      mk = el('button', 'sx-mark', L('sections.mark_all'), { type: 'button', 'aria-label': L('sections.mark_all_named', { name: o.name }), 'aria-disabled': o.canMark === false ? 'true' : 'false' });
+      mk.addEventListener('click', function () { if (mk.getAttribute('aria-disabled') === 'true') return; if (o.markAll) o.markAll(mk); });
+    }
+    var cn = el('div', 'sx-counts', o.counts ? counts(o.counts) : null);
+    var root = el('div', 'sx-head', [fb, mk, o.noCounts ? null : cn], { 'data-place': '1' });
+    if (body) applyFold(fb, body, open);
+    return { root: root, fold: fb, mark: mk, counts: cn,
+      setCounts: function (c) { cn.textContent = ''; counts(c).forEach(function (n) { cn.appendChild(n); }); },
+      setCanMark: function (can) { if (mk) mk.setAttribute('aria-disabled', can ? 'false' : 'true'); } };
+  }
+  /* foldButtonOnly(name, bodyId, open, onFold): the map's checkpoint pattern, no counts and no Mark all read */
+  function plainFold(name, bodyId, open, body, onFold) {
+    var b = foldButton(name, bodyId, open, function (btn) {
+      var next = btn.getAttribute('aria-expanded') !== 'true';
+      keepPlace(function () { applyFold(btn, body, next); if (onFold) onFold(next); }, { anchor: btn });
+    });
+    if (body) applyFold(b, body, open);
+    return b;
+  }
+
+  SB.sections = { keepPlace: keepPlace, status: status, clearStatus: stClear, counts: counts, head: head, plainFold: plainFold, applyFold: applyFold, count: count };
+  SB.keepPlace = keepPlace;
+  return null;
+});
+</script>
 <script>
 window.BF.part('checkpoint', function () {});
 </script>
@@ -659,7 +1002,7 @@ window.BF.part('workspace', function () {});
 <div class="wrap" id="app"><div class="card msg" id="boot"></div></div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <script type="application/json" id="bf-data">/*BF_DATA*/</script>
-<script type="application/json" id="bf-strings">{"section.fix_design":"Fix design","section.recovery_review":"Recovery review","note.why_held":"Why the findings are held","note.ask_reason":"Why you are asked","section.decisions":"Decisions","pick.accept":"Accept","pick.reject":"Reject","section.tests":"Tests and the heavy limit","table.item":"Item","table.change":"Change","table.test":"Test","table.weight":"Weight","section.questions":"Questions","section.rules":"Rules","blocks.rule_text":"Whole text of the rule","section.cost":"Cost","meter.spent":"Spent against the cap","meter.unit_tokens":"tokens","context.label":"Where this page sits","context.space":"Space","context.intent":"Intent","context.state":"State","tag.state_running":"Running","tag.state_waiting":"Waiting","tag.merged":"Merged","tag.waits":"Waits for you","tag.holds_no_work":"Holds no work","tag.settled":"Settled","tag.proposed":"Proposed","tag.in_force":"In force","crumb.all_pages":"All pages","crumb.workspace":"Workspace","crumb.rules":"Rules","crumb.run":"Run","crumb.plan":"Plan","crumb.gate":"Gate","status.one_waits_for_you":"1 waits for you","status.one_waits":"1 waits","shell.title":"Black Factory","shell.boot":"Loading the page…","shell.open":"Open","shell.utc":" UTC","shell.undo":"Undo","shell.no_data_title":"No page data","shell.no_data_text":"This template renders the JSON that \"bf view\" prints. Render a page with \"bf render <kind> --template views/templates/page.html --out page.html\", or open one from views/dev/out/.","shell.was_label":"Before","shell.ev_passed":"✓ passed","shell.ev_exit":"exit {n}","shell.ev_at":"at {commit}","shell.ev_could_not":"Could not run: ","shell.ev_reason":"Reason: ","shell.image":"Image","shell.save_local":"Kept in this browser","shell.save_busy":"Saving…","shell.save_ok":"Saved","shell.save_retry":"Not saved yet, trying again","shell.save_fail":"Not saved. Still trying; tell Claude in chat if it stays","shell.save_wait":"Connecting…","shell.save_slow":"Saved data cannot be reached yet","shell.answer_how":"answer: {how}","shell.contract":"Contract {n}","shell.built":"built {at}","shell.round":"Round {n}","shell.round_prev":" compared with round {prev}","shell.round_colon":":","shell.round_none":": no changes","shell.round_changed":"changed","shell.round_new":"new","shell.round_removed":"removed","shell.round_tag":"v{n} {round}","shell.show_changed":"Show only changed rows","shell.filter_all":"All","shell.filter_needs":"Needs you","shell.filter_unread":"Unread","shell.filter_changed":"Changed","shell.filter_label":"Filter rows","shell.mark_all":"Mark all read","shell.all_marked":"All rows marked read","shell.done":"Done","shell.reopen":"Reopen","shell.bar_label":"Filters and progress","shell.theme_label":"Theme","shell.theme_to_light":"Light mode","shell.theme_to_dark":"Dark mode","shell.open_named":"Open {title}","shell.mark_section":"Mark this section read","shell.section_marked":"Section marked read","shell.open_all":"Open all rows","shell.close_all":"Close all rows","shell.no_match":"No rows match this filter.","shell.tag_look":"Look first","shell.tag_need":"Needs you","shell.done_read":"✓ Read","shell.done_picked":"✓ Picked","shell.mark_read":"Mark read","shell.mark_unread":"Mark unread","shell.lead_new":"New","shell.lead_changed":"Changed","shell.lead_removed":"Removed","shell.in_round":" in v{n}","shell.lean_on":"Your lean on {row}","shell.this_row":"this row","shell.add_note":"Add a note","shell.show_note":"Show note","shell.hide_note":"Hide note","shell.note_on":"Your note on {row}","shell.note_placeholder":"A note for this row. It stays with you; tell Claude in chat.","shell.marked_read":"Marked read","shell.your_answer":"Your answer","shell.your_answer_hint":"What you picked and wrote. The decision itself is given in chat.","shell.other":"Other","shell.nothing_picked":"Nothing picked or written yet.","shell.records":"Records","shell.records_hint":"The raw records behind this page, in one place","shell.records_one":"{n} record","shell.records_many":"{n} records","shell.dot_read":"Read. Mark unread","shell.dot_unread":"Unread. Mark read","shell.n_of":"{n} of {total}","shell.n_unread":"{n} unread","shell.all_read":"All read","shell.nothing_unread":"All read. Switch to All to see every row.","shell.nothing_needs":"Nothing needs you.","shell.nothing_changed":"Nothing changed in this round.","shell.decision_one":"1 decision left","shell.decisions":"{n} decisions left","shell.question_one":"1 question left","shell.questions":"{n} questions left","shell.done_tell":"Done · tell Claude in chat","shell.all_answered":"All answered","shell.ready":"Ready to answer","shell.jump_next":"Jump to the next one","shell.no_viewer":"Read marks and notes stay in this browser: no viewer id here.","section.links":"Links to other intents","refs.intents":"Other intents","refs.findings":"Findings","refs.records":"Records","section.waiting":"Waiting for you","section.proposals":"Proposals","section.spaces":"Spaces","section.intents":"Intents"}</script>
+<script type="application/json" id="bf-strings">{"read.read":"Read","read.name":"Read {id}","read.state_read":"Read","read.state_unread":"Unread","read.state_changed":"Changed in this revision","read.filter":"Unread only","read.marked":"{id} marked read","read.mark_unread":"Mark unread","read.section_marked_one":"{n} record marked read in {name}","read.section_marked_other":"{n} records marked read in {name}","sections.mark_all":"Mark all read","sections.mark_all_named":"Mark all read, {name}","sections.records_one":"{n} record","sections.records_other":"{n} records","sections.unread_one":"{n} unread","sections.unread_other":"{n} unread","sections.changed_one":"{n} changed","sections.changed_other":"{n} changed","sections.problems_one":"{n} problem","sections.problems_other":"{n} problems","sections.hidden_one":"{n} hidden","sections.hidden_other":"{n} hidden","sections.undo":"Undo","section.fix_design":"Fix design","section.recovery_review":"Recovery review","note.why_held":"Why the findings are held","note.ask_reason":"Why you are asked","section.decisions":"Decisions","pick.accept":"Accept","pick.reject":"Reject","section.tests":"Tests and the heavy limit","table.item":"Item","table.change":"Change","table.test":"Test","table.weight":"Weight","section.questions":"Questions","section.rules":"Rules","blocks.rule_text":"Whole text of the rule","section.cost":"Cost","meter.spent":"Spent against the cap","meter.unit_tokens":"tokens","context.label":"Where this page sits","context.space":"Space","context.intent":"Intent","context.state":"State","tag.state_running":"Running","tag.state_waiting":"Waiting","tag.merged":"Merged","tag.waits":"Waits for you","tag.holds_no_work":"Holds no work","tag.settled":"Settled","tag.proposed":"Proposed","tag.in_force":"In force","crumb.all_pages":"All pages","crumb.workspace":"Workspace","crumb.rules":"Rules","crumb.run":"Run","crumb.plan":"Plan","crumb.gate":"Gate","status.one_waits_for_you":"1 waits for you","status.one_waits":"1 waits","shell.title":"Black Factory","shell.boot":"Loading the page…","shell.open":"Open","shell.utc":" UTC","shell.undo":"Undo","shell.no_data_title":"No page data","shell.no_data_text":"This template renders the JSON that \"bf view\" prints. Render a page with \"bf render <kind> --template views/templates/page.html --out page.html\", or open one from views/dev/out/.","shell.was_label":"Before","shell.ev_passed":"✓ passed","shell.ev_exit":"exit {n}","shell.ev_at":"at {commit}","shell.ev_could_not":"Could not run: ","shell.ev_reason":"Reason: ","shell.image":"Image","shell.save_local":"Kept in this browser","shell.save_busy":"Saving…","shell.save_ok":"Saved","shell.save_retry":"Not saved yet, trying again","shell.save_fail":"Not saved. Still trying; tell Claude in chat if it stays","shell.save_wait":"Connecting…","shell.save_slow":"Saved data cannot be reached yet","shell.answer_how":"answer: {how}","shell.contract":"Contract {n}","shell.built":"built {at}","shell.round":"Round {n}","shell.round_prev":" compared with round {prev}","shell.round_colon":":","shell.round_none":": no changes","shell.round_changed":"changed","shell.round_new":"new","shell.round_removed":"removed","shell.round_tag":"v{n} {round}","shell.show_changed":"Show only changed rows","shell.filter_all":"All","shell.filter_needs":"Needs you","shell.filter_unread":"Unread","shell.filter_changed":"Changed","shell.filter_label":"Filter rows","shell.mark_all":"Mark all read","shell.all_marked":"All rows marked read","shell.done":"Done","shell.reopen":"Reopen","shell.bar_label":"Filters and progress","shell.theme_label":"Theme","shell.theme_to_light":"Light mode","shell.theme_to_dark":"Dark mode","shell.open_named":"Open {title}","shell.mark_section":"Mark this section read","shell.section_marked":"Section marked read","shell.open_all":"Open all rows","shell.close_all":"Close all rows","shell.no_match":"No rows match this filter.","shell.tag_look":"Look first","shell.tag_need":"Needs you","shell.done_read":"✓ Read","shell.done_picked":"✓ Picked","shell.mark_read":"Mark read","shell.mark_unread":"Mark unread","shell.lead_new":"New","shell.lead_changed":"Changed","shell.lead_removed":"Removed","shell.in_round":" in v{n}","shell.lean_on":"Your lean on {row}","shell.this_row":"this row","shell.add_note":"Add a note","shell.show_note":"Show note","shell.hide_note":"Hide note","shell.note_on":"Your note on {row}","shell.note_placeholder":"A note for this row. It stays with you; tell Claude in chat.","shell.marked_read":"Marked read","shell.your_answer":"Your answer","shell.your_answer_hint":"What you picked and wrote. The decision itself is given in chat.","shell.other":"Other","shell.nothing_picked":"Nothing picked or written yet.","shell.records":"Records","shell.records_hint":"The raw records behind this page, in one place","shell.records_one":"{n} record","shell.records_many":"{n} records","shell.dot_read":"Read. Mark unread","shell.dot_unread":"Unread. Mark read","shell.n_of":"{n} of {total}","shell.n_unread":"{n} unread","shell.all_read":"All read","shell.nothing_unread":"All read. Switch to All to see every row.","shell.nothing_needs":"Nothing needs you.","shell.nothing_changed":"Nothing changed in this round.","shell.decision_one":"1 decision left","shell.decisions":"{n} decisions left","shell.question_one":"1 question left","shell.questions":"{n} questions left","shell.done_tell":"Done · tell Claude in chat","shell.all_answered":"All answered","shell.ready":"Ready to answer","shell.jump_next":"Jump to the next one","shell.no_viewer":"Read marks and notes stay in this browser: no viewer id here.","section.links":"Links to other intents","refs.intents":"Other intents","refs.findings":"Findings","refs.records":"Records","section.waiting":"Waiting for you","section.proposals":"Proposals","section.spaces":"Spaces","section.intents":"Intents"}</script>
 <script>
 (function () {
   'use strict';

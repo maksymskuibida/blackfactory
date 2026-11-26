@@ -9,6 +9,10 @@
       "$ref": "gate-architecture.schema.json",
       "description": "Architecture gate only: the graph data, the layer list and the signals (C-19)."
     },
+    "ui": {
+      "$ref": "gate-ui.schema.json",
+      "description": "UI gate only: each screen's states with artboard links, the mockup check result and the pinned findings (C-20)."
+    },
     "open_findings": {
       "type": "object",
       "description": "Plan gate only, and only when a finding is left open: the review findings the human accepted in their own words (R-31).",

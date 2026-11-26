@@ -1,0 +1,179 @@
+<style>
+.rd-toggle { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 12px; border: 1px solid var(--control); border-radius: var(--r-ctl); background: var(--surface); color: var(--fg); font: 500 var(--fs-md) var(--body); cursor: pointer; }
+.rd-toggle[aria-pressed="true"] { background: var(--ok-bg); color: var(--ok-fg); border-color: var(--ok-fg); }
+.rd-mark { display: inline-block; padding: 1px 8px; border-radius: var(--r-tag); font: 600 var(--fs-xs) var(--body); background: var(--low-bg); color: var(--low-fg); }
+.rd-mark.read { background: var(--ok-bg); color: var(--ok-fg); } .rd-mark.changed { background: var(--warn-bg); color: var(--warn-fg); }
+.rd-filter { min-height: 44px; padding: 0 14px; border: 1px solid var(--control); border-radius: var(--r-pill); background: var(--surface); color: var(--fg); font: 500 var(--fs-md) var(--body); cursor: pointer; }
+.rd-filter[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+</style>
+<script>
+window.BF.part('common-read', function (C) {
+  'use strict';
+  var el = C.el, L = C.L, SB = C.SB, D = C.D || {}, seg = C.seg;
+
+  function lsGet(k) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
+  function lsPut(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } }
+  function has(o) { return o && typeof o === 'object' && Object.keys(o).length > 0; }
+  function sx() { return SB.sections || {}; }
+  function place(change, opts) { return sx().keepPlace ? sx().keepPlace(change, opts) : change(); }
+
+  /* ---------------------------------------------------------- the store under the purpose key */
+  var rev = String(D.id || '');
+  var idBase = /^(.*)-r\d+$/.exec(rev);
+  var purpose = seg(D.purpose || (D.page && D.page.purpose) || (idBase ? idBase[1] : '') || rev || D.kind || 'page');
+  var PK = 'bf:purpose:' + purpose;
+  var store = null;
+  function oldIds() {
+    var m = /^(.*-r)(\d+)$/.exec(rev), out = [rev];
+    if (m) { out = []; for (var n = +m[2]; n >= 1; n--) out.push(m[1] + n); }
+    return out;
+  }
+  /* open(): reads the purpose key; when the page finds none at all it copies the first old per-round key that holds
+     marks or notes, once, and writes the purpose key at once, so the copy never runs again. The old keys stay. */
+  function open() {
+    if (store) return store;
+    var raw = lsGet(PK);
+    if (raw && typeof raw === 'object') { store = { marks: raw.marks || {}, notes: raw.notes || {}, folds: raw.folds || {} }; return store; }
+    store = { marks: {}, notes: {}, folds: {} };
+    var ids = oldIds();
+    for (var i = 0; i < ids.length; i++) {
+      var base = 'bf:' + seg(ids[i]) + ':', om = lsGet(base + 'marks'), on = lsGet(base + 'notes');
+      if (has(om) || has(on)) {
+        Object.keys(om || {}).forEach(function (k) { store.marks[k] = { s: 'read', h: om[k] }; });
+        Object.keys(on || {}).forEach(function (k) { store.notes[k] = on[k]; });
+        break;
+      }
+    }
+    save();
+    return store;
+  }
+  function save() { lsPut(PK, store); if (SB.read && typeof SB.read.onSave === 'function') SB.read.onSave(store); }
+  function snapshot() { return JSON.parse(JSON.stringify(store.marks)); }
+
+  function key(section, id) { return section + '~' + id; }
+  function changed(rec) { return Array.isArray(rec.changes) && rec.changes.length > 0; }
+
+  /* ---------------------------------------------------------- the three rules of R-9, from the rows' changes only */
+  function apply(recs) {
+    open();
+    var dirty = false;
+    (recs || []).forEach(function (r) {
+      var k = r.key || key(r.section, r.id), e = store.marks[k];
+      if (!e) return;
+      if (e.s === 'read') {
+        if (changed(r)) { if (e.at !== rev) { store.marks[k] = { s: 'changed', at: rev }; dirty = true; } }
+        else if (String(e.h) !== String(r.hash)) { delete store.marks[k]; dirty = true; }
+      } else if (e.s === 'changed') {
+        if (changed(r)) { if (e.at !== rev) { store.marks[k] = { s: 'changed', at: rev }; dirty = true; } }
+        else if (e.at !== rev) { delete store.marks[k]; dirty = true; }
+      } else { delete store.marks[k]; dirty = true; }
+    });
+    if (dirty) save();
+  }
+  /* state(rec): read, changed or unread */
+  function state(rec) {
+    open();
+    var e = store.marks[rec.key || key(rec.section, rec.id)];
+    if (!e) return 'unread';
+    if (e.s === 'read' && String(e.h) === String(rec.hash) && (!changed(rec) || e.at === rev)) return 'read';
+    if (e.s === 'changed') return 'changed';
+    return 'unread';
+  }
+
+  /* ---------------------------------------------------------- the unread filter */
+  var F = { on: true, off: {} };
+  function filterOn(section) { return F.on && !(section && F.off[section]); }
+  function shown(rec) { return !filterOn(rec.section) || state(rec) !== 'read'; }
+
+  function nextToggle(button) {
+    var all = Array.prototype.slice.call(document.querySelectorAll('[data-read-toggle]'));
+    var i = all.indexOf(button), cand = all.slice(i + 1);
+    return cand.filter(function (b) { return !(b.closest && b.closest('[hidden]')); })[0] || null;
+  }
+  function focusTo(node) { if (!node || typeof node.focus !== 'function') return; try { node.focus({ preventScroll: true }); } catch (e) { node.focus(); } }
+
+  /* run(change): every list change of the read part, through keepPlace, with focus kept off a leaving record */
+  function run(render, leaving, focusFrom) {
+    var next = focusFrom ? nextToggle(focusFrom) : null;
+    place(function () { render(); }, { leaving: leaving });
+    if (focusFrom) {
+      var gone = focusFrom.closest && focusFrom.closest('[hidden]') || focusFrom.isConnected === false;
+      if (gone) {
+        var t = next && !(next.closest && next.closest('[hidden]')) && next.isConnected !== false ? next : null;
+        focusTo(t || SB.read.filterButton);
+      }
+    }
+  }
+
+  function put(rec, on) {
+    var k = rec.key || key(rec.section, rec.id);
+    if (on) store.marks[k] = { s: 'read', h: rec.hash, at: rev }; else delete store.marks[k];
+  }
+  /* setRead(rec, on, ctx): ctx = {render(), button, el}; the one way a record's mark changes */
+  function setRead(rec, on, ctx) {
+    open();
+    var before = snapshot(), had = state(rec) === 'read';
+    put(rec, on); save();
+    var leaves = on && !had && filterOn(rec.section) && ctx.el ? [ctx.el] : [];
+    run(ctx.render, leaves, leaves.length ? ctx.button : null);
+    if (leaves.length) {
+      sx().status(L('read.marked', { id: rec.id }), L('read.mark_unread'), function () {
+        store.marks = before; save(); place(ctx.render, { anchor: null });
+      });
+    }
+  }
+  /* markMany(recs, ctx): Mark all read of a section; ctx = {name, render(), els: {key: element}, button} */
+  function markMany(recs, ctx) {
+    open();
+    var todo = recs.filter(function (r) { return state(r) !== 'read'; });
+    if (!todo.length) return;
+    var before = snapshot(), leaves = [];
+    todo.forEach(function (r) { put(r, true); if (filterOn(r.section) && ctx.els && ctx.els[r.key || key(r.section, r.id)]) leaves.push(ctx.els[r.key || key(r.section, r.id)]); });
+    save();
+    run(ctx.render, leaves, null);
+    sx().status(L('read.section_marked' + (todo.length === 1 ? '_one' : '_other'), { n: todo.length, name: ctx.name }), L('sections.undo'), function () {
+      store.marks = before; save(); place(ctx.render, {});
+      if (ctx.button) focusTo(ctx.button);
+    });
+  }
+
+  /* ---------------------------------------------------------- what the page draws */
+  /* toggle(rec, ctx): the ARIA toggle button, named Read plus the record's ID in both states */
+  function toggle(rec, ctx) {
+    var b = el('button', 'rd-toggle', L('read.read'), { type: 'button', 'aria-pressed': String(state(rec) === 'read'), 'aria-label': L('read.name', { id: rec.id }), 'data-read-toggle': '1' });
+    b.addEventListener('click', function (ev) {
+      if (ev && ev.detail > 1) return;
+      ctx.button = b;
+      setRead(rec, state(rec) !== 'read', ctx);
+    });
+    return b;
+  }
+  /* mark(rec): the read, unread or changed mark, in words */
+  function mark(rec) { var s = state(rec); return el('span', 'rd-mark ' + s, L('read.state_' + s)); }
+  /* syncToggle(button, rec): keeps a drawn toggle in step with the store */
+  function syncToggle(b, rec) { b.setAttribute('aria-pressed', String(state(rec) === 'read')); }
+  /* filterButton(render): the unread filter, on when the page opens; it is never stored */
+  function filterButton(render) {
+    var b = el('button', 'rd-filter', L('read.filter'), { type: 'button', 'aria-pressed': String(F.on) });
+    b.addEventListener('click', function () { place(function () { F.on = !F.on; F.off = {}; b.setAttribute('aria-pressed', String(F.on)); render(); }, {}); });
+    SB.read.filterButton = b;
+    return b;
+  }
+  /* showSection(section, all, render): the hidden count of a section turns the filter off for it, or back on */
+  function showSection(section, all, render) { place(function () { if (all) F.off[section] = true; else delete F.off[section]; render(); }, {}); }
+
+  /* fold state, kept under the purpose key; a section a new round changed opens again once */
+  /* foldClosed(section, anyChanged): a section that holds a record this revision changed opens again once */
+  function foldClosed(section, anyChanged) {
+    open(); var f = store.folds[section]; if (!f) return false;
+    if (anyChanged && f.rev !== rev) { delete store.folds[section]; save(); return false; }
+    return !!f.closed;
+  }
+  function setFoldState(section, closed) { open(); if (closed) store.folds[section] = { closed: true, rev: rev }; else delete store.folds[section]; save(); }
+
+  SB.read = { open: open, apply: apply, state: state, shown: shown, filterOn: filterOn, toggle: toggle, mark: mark, syncToggle: syncToggle,
+    filterButton: null, makeFilterButton: filterButton, showSection: showSection, setRead: setRead, markMany: markMany, key: key,
+    foldClosed: foldClosed, setFold: setFoldState, notes: function () { return open().notes; }, save: save, purposeKey: PK, onSave: null };
+  return null;
+});
+</script>

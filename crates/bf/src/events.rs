@@ -977,7 +977,7 @@ pub struct State {
     pub mockups: Vec<MockupAttach>,
     /// The human's words that settled an unreadable canvas: (the words, seq). Each used up one human
     /// message (R-26, TH-5). One counts only while no snapshot was attached after it.
-    pub mockup_unreadable: Vec<(String, u64)>,
+    pub mockup_unreadable: Vec<(String, u64, String)>,
     /// The seq of each `mockup.hold`: the engine's note that the ui gate was refused for a missing
     /// snapshot. A settling needs a human turn after the latest one (F-157).
     pub mockup_holds: Vec<u64>,
@@ -1110,8 +1110,17 @@ impl State {
         self.mockup_unreadable
             .iter()
             .rev()
-            .find(|(_, q)| *q > last_attach)
-            .map(|(w, _)| w.as_str())
+            .find(|(_, q, _)| *q > last_attach)
+            .map(|(w, _, _)| w.as_str())
+    }
+    /// The time the words of `mockup_unreadable_words` were recorded.
+    pub fn mockup_unreadable_at(&self) -> Option<&str> {
+        let last_attach = self.mockups.last().map(|a| a.seq).unwrap_or(0);
+        self.mockup_unreadable
+            .iter()
+            .rev()
+            .find(|(_, q, _)| *q > last_attach)
+            .map(|(_, _, at)| at.as_str())
     }
     pub fn active_run(&self) -> Option<&Run> {
         self.runs.iter().rev().find(|r| !r.ended)
@@ -2097,7 +2106,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     continue;
                 }
                 st.turns[turn_ix[&tseq]].used = true;
-                st.mockup_unreadable.push((sv("quote"), seq));
+                st.mockup_unreadable.push((sv("quote"), seq, at.clone()));
             }
             "unit.land" => {
                 let u = st.units.entry(sv("unit")).or_default();

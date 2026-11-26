@@ -228,8 +228,6 @@ fn the_shell_holds_the_frame_and_no_page_kind_and_the_parts_exist() {
     let parts = live().join("views/templates/parts");
     for name in [
         "common-text",
-        "common-read",
-        "common-sections",
         "common-records",
         "gate-architecture",
         "gate-ui",
@@ -246,6 +244,8 @@ fn the_shell_holds_the_frame_and_no_page_kind_and_the_parts_exist() {
         );
     }
     for name in [
+        "common-read",
+        "common-sections",
         "gate",
         "questions",
         "index",
