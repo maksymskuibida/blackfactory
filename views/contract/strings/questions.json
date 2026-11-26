@@ -1,4 +1,5 @@
 {
+ "section.questions": "Questions",
  "questions.stage": "Stage {name}",
  "questions.unit": "Unit {name}",
  "questions.answered_of": "{n} of {total} answered",
