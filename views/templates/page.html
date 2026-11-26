@@ -3203,7 +3203,7 @@ window.BF.part('questions', function (C) {
     var h = $('q-hid'); if (h) { h.style.visibility = filterOn ? 'visible' : 'hidden'; h.textContent = L('filter.hidden_answered', { n: hid }); }
     var vis = qs.filter(function (q) { return !gone[q.id]; }).length;
     var done = $('q-done'); if (done) done.hidden = !(filterOn && qs.length > 0 && vis === 0);
-    var b = $('bar'); if (b) document.documentElement.style.setProperty('--bar-h', Math.round(b.getBoundingClientRect().height) + 'px');
+    var b = $('bar'); if (b && typeof b.getBoundingClientRect === 'function') { try { document.documentElement.style.setProperty('--bar-h', Math.round(b.getBoundingClientRect().height) + 'px'); } catch (e) { } }
   }
   function part(label, text) { return el('span', 'pt', [el('b', null, label), L('dock.quoted', { text: text })], { title: L('dock.tip', { label: label, text: text }) }); }
   function drawDock() {
