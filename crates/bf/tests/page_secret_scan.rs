@@ -174,12 +174,13 @@ const KINDS: &[(&str, &[&str])] = &[
 
 /// Kinds whose module still refuses to build, skipped by name until their unit lands.
 /// When one starts to build, the test fails until it is removed from this list.
-const WAITING: &[&str] = &["workspace", "space", "rules", "amendment", "map"];
+const WAITING: &[&str] = &["workspace", "space", "rules", "map"];
 
 #[test]
 fn no_page_data_of_a_started_run_holds_a_token_or_a_state_or_home_path() {
     let fx = Fx::tiny_run();
     fx.set_policy("tokens = false", "tokens = true");
+    fx.must(&["amend", "open", "R-2", "--json"]);
     let next = fx.must(&["next", "--json"]).json();
     let mut live: Vec<String> = Vec::new();
     for d in next["directives"].as_array().cloned().unwrap_or_default() {
