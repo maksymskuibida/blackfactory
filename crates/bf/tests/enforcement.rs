@@ -283,7 +283,9 @@ fn the_plan_check_names_each_required_check_that_has_no_check_record() {
     for c in bf::checks::all() {
         // The threat model and the markets statement are proven by their records.
         // The design reviews are proven by the review of their gate, not by a check record either.
+        // The mockup check is held only by the ui gate and only when screens carry states.
         let proven_by_record = c.name == "threat-model"
+            || c.name == "mockup-check"
             || c.name == "markets-statement"
             || c.name.ends_with("-review") && c.name != "checkpoint-review";
         assert_eq!(
@@ -363,7 +365,7 @@ fn a_checkpoint_closes_only_with_a_passing_receipt_for_each_required_check_it_li
     fx.must_in(&wc, &["evidence", "run", "X-5", "--", "true"]);
     let c = fx.must(&["checkpoint", "close", "K-1", "--json"]).json();
     assert_eq!(c["closed"], true);
-    assert_eq!(c["checks_off"].as_array().unwrap().len(), 13, "{c}");
+    assert_eq!(c["checks_off"].as_array().unwrap().len(), 14, "{c}");
 }
 
 #[test]
