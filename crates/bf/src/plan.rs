@@ -7,6 +7,7 @@ use crate::refusal::{refuse_owned, R};
 use crate::schema;
 use crate::store::{s, str_list, Project};
 use crate::util;
+pub mod map;
 pub mod targets;
 
 use serde_json::Value;
@@ -372,6 +373,16 @@ fn analyse(p: &Project, pl: &mut Plan, ids: &HashSet<String>, landed: &HashSet<S
             }
         }
         for d in str_list(u, "depends_on") {
+            if cp_ids.contains(&d) {
+                // D-62: only the checkpoint just before the unit's own, which raises no wave.
+                if map::previous(pl, s(u, "checkpoint")).as_deref() != Some(d.as_str()) {
+                    bad.push(format!(
+                        "{id} lists checkpoint {d} in `depends_on`, which is not the checkpoint just before its own ({}): `depends_on` takes only that one",
+                        s(u, "checkpoint")
+                    ));
+                }
+                continue;
+            }
             if !unit_ids.contains(&d) {
                 bad.push(format!("{id} depends on {d}, which is not a unit"));
             }
@@ -736,6 +747,13 @@ pub fn not_ready(
 ) -> Option<String> {
     let u = pl.unit(unit)?;
     for d in str_list(u, "depends_on") {
+        // A checkpoint in `depends_on` is met once it is closed (D-62).
+        if pl.checkpoint(&d).is_some() {
+            if !st.closed.contains_key(&d) {
+                return Some(format!("it depends on {d}, which is not closed yet"));
+            }
+            continue;
+        }
         if st.unit_state(&d) != "landed" {
             return Some(format!("it depends on {d}, which has not landed"));
         }
