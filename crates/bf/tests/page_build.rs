@@ -227,18 +227,6 @@ fn the_shell_holds_the_frame_and_no_page_kind_and_the_parts_exist() {
     // no user-facing word is added by the build: the shell's words are the strings block's or the page data's
     let parts = live().join("views/templates/parts");
     for name in [
-        "amendment",
-    ] {
-        assert_eq!(read(&parts.join(format!("{name}.html"))), "", "{name}");
-        assert_eq!(
-            read(&live().join(format!("views/contract/strings/{name}.json")))
-                .trim()
-                .replace([' ', '\n'], ""),
-            "{}",
-            "{name}"
-        );
-    }
-    for name in [
         "common-read",
         "common-records",
         "common-sections",
@@ -258,6 +246,7 @@ fn the_shell_holds_the_frame_and_no_page_kind_and_the_parts_exist() {
         "space",
         "rules",
         "map",
+        "amendment",
     ] {
         assert!(
             read(&parts.join(format!("{name}.html"))).contains(&format!("window.BF.part('{name}'")),
