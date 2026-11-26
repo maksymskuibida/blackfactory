@@ -121,7 +121,7 @@ pub(crate) fn policy_section(p: &Project) -> Value {
     json!({"id": "policy", "title": "Policy in force", "hint": "The tier and effort for each kind of work; only the human changes it", "open": false, "blocks": [], "rows": rows})
 }
 
-pub(crate) fn design_row(rec: &Value, round: Option<(&str, String, Option<String>)>) -> Value {
+pub fn design_row(rec: &Value, round: Option<(&str, String, Option<String>)>) -> Value {
     let mut body = Vec::new();
     if !s(rec, "text").is_empty() {
         body.push(text(s(rec, "text")));
