@@ -273,6 +273,11 @@ pub(crate) fn build(p: &Project, st: &State) -> R<Value> {
                 }
             }
             mark_made(&mut rows, &made);
+            {
+                let live = crate::gates::snapshot(p, c.stage, None).unwrap_or(Value::Null);
+                let revs = super::shared::gate_revisions_with(st, c.stage, None, None, Some(&live));
+                super::shared::attach_changes(&mut rows, &revs);
+            }
             if let (true, "plan") = (edit.is_some(), c.stage) {
                 if let Some(e) = &edit {
                     let touched = e.touched();

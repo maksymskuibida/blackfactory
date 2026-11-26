@@ -275,7 +275,7 @@ fn the_conductor_builder_reviewer_and_verifier_follow_their_instructions_under_a
         refused.code, 2,
         "D-19: a stage's gate waits for its questions"
     );
-    w.render(&["questions"], "questions.html");
+    w.render(&["questions", "requirements"], "questions.html");
     let a = fx.root.join(".bf/drafts/a1.json");
     fs::write(
         &a,

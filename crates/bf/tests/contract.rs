@@ -41,9 +41,13 @@ fn the_validator_accepts_the_sample_pages_and_rejects_broken_pages() {
 fn every_view_kind_validates_against_the_contract() {
     let fx = Fx::new();
     // Before anything exists.
-    for kind in ["index", "questions", "ledger", "plan", "run", "coverage"] {
+    for kind in ["index", "ledger", "plan", "run", "coverage"] {
         assert_contract(kind, &fx.must(&["view", kind, "--json"]).json());
     }
+    assert_contract(
+        "questions",
+        &fx.must(&["view", "questions", "requirements", "--json"]).json(),
+    );
     fx.tiny();
     fs::write(
         fx.root.join("factory/idea.md"),
@@ -97,7 +101,7 @@ fn every_view_kind_validates_against_the_contract() {
         .unwrap()
         .iter()
         .any(|r| r["title"] == "idea.md" && r["format"] == "markdown"));
-    for kind in ["index", "questions", "ledger", "plan", "run", "coverage"] {
+    for kind in ["index", "ledger", "plan", "run", "coverage"] {
         assert_contract(kind, &fx.must(&["view", kind, "--json"]).json());
     }
     for (kind, id) in [
@@ -129,7 +133,7 @@ fn render_with_the_real_template_keeps_valid_json_and_sets_the_title() {
         ("ledger", None),
         ("coverage", None),
         ("run", None),
-        ("questions", None),
+        ("questions", Some("requirements")),
         ("checkpoint", Some("K-1")),
     ] {
         let outp = fx.root.join(format!("out-{kind}.html"));

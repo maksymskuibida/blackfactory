@@ -9,7 +9,19 @@ use crate::refusal::R;
 use crate::run;
 use crate::store::{s, str_list, Project};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+
+pub use super::revision::{
+    diff_words, gate_revisions, gate_revisions_with, plain_words, revision_changes,
+};
+
+/// Put each record's change list on its row as `changes` (R-8). The page draws it and works out nothing.
+pub fn attach_changes(rows: &mut [Value], changes: &BTreeMap<String, Vec<Value>>) {
+    for row in rows.iter_mut() {
+        let list = row["id"].as_str().and_then(|id| changes.get(id));
+        row["changes"] = json!(list.cloned().unwrap_or_default());
+    }
+}
 
 pub(crate) fn tone_of_state(state: &str) -> &'static str {
     match state {
@@ -109,7 +121,7 @@ pub(crate) fn policy_section(p: &Project) -> Value {
     json!({"id": "policy", "title": "Policy in force", "hint": "The tier and effort for each kind of work; only the human changes it", "open": false, "blocks": [], "rows": rows})
 }
 
-pub(crate) fn design_row(rec: &Value, round: Option<(&str, String, Option<String>)>) -> Value {
+pub fn design_row(rec: &Value, round: Option<(&str, String, Option<String>)>) -> Value {
     let mut body = Vec::new();
     if !s(rec, "text").is_empty() {
         body.push(text(s(rec, "text")));
@@ -126,8 +138,12 @@ pub(crate) fn design_row(rec: &Value, round: Option<(&str, String, Option<String
         ("mitigation", "Answered by"),
         ("measure", "Measure"),
     ] {
-        if !s(rec, k).is_empty() {
-            body.push(text(&format!("{label}: {}", s(rec, k))));
+        let line = match rec.get(k).and_then(|v| v.as_array()) {
+            Some(_) => str_list(rec, k).join("; "),
+            None => s(rec, k).to_string(),
+        };
+        if !line.is_empty() {
+            body.push(text(&format!("{label}: {line}")));
         }
     }
     let mut row = json!({

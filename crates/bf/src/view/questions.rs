@@ -1,7 +1,7 @@
 //! The questions page.
 
 use super::shared::*;
-use crate::refusal::R;
+use crate::refusal::{self, R};
 use crate::schema;
 use crate::store::{s, Project};
 use serde_json::{json, Value};
@@ -11,16 +11,22 @@ pub(crate) fn is_stage(name: &str) -> bool {
     crate::gates::DESIGN_ORDER.contains(&name)
 }
 
-/// The page of the questions of one stage (or of every question when no stage is named, the old page).
+/// The page of the questions of one stage or one unit. Neither named is refused, with the words of
+/// `view_questions.toml`.
 /// A time is shown only where the engine recorded the answer's (R-53): the page data holds no time of
 /// its own, not even a build time.
 pub(crate) fn build(p: &Project, arg: Option<&str>) -> R<Value> {
     use crate::strings::t;
+    let Some(arg) = arg else {
+        return Err(refusal::from_key("view.questions.missing_choice", &[]));
+    };
+    let arg = Some(arg);
     let qs = p.list_records(schema::kind_by_name("question"))?;
     let stage = arg.filter(|a| is_stage(a));
+    let unit = arg.filter(|a| !is_stage(a));
     let mut out = Vec::new();
     for q in qs.iter().filter(|q| {
-        arg.map(|a| s(q, "stage") == a || s(q, "id") == a)
+        arg.map(|a| s(q, "stage") == a || s(q, "unit") == a)
             .unwrap_or(true)
     }) {
         let opts: Vec<Value> = q
@@ -59,7 +65,7 @@ pub(crate) fn build(p: &Project, arg: Option<&str>) -> R<Value> {
     if let Some(st) = stage {
         crumbs.push(st.to_string());
     }
-    let status = if out.is_empty() && stage.is_some() {
+    let status = if out.is_empty() {
         (t("cli.design.questions.none", &[]), "ok")
     } else if open > 0 {
         (t("cli.design.questions.status.open", &[]), "wait")
@@ -75,14 +81,14 @@ pub(crate) fn build(p: &Project, arg: Option<&str>) -> R<Value> {
             t("cli.design.questions.lede", &[]),
         ),
         None => (
-            t("cli.design.questions.title_all", &[]),
-            t("cli.design.questions.lede_all", &[]),
+            t(
+                "view.questions.unit_title",
+                &[("unit", arg.unwrap_or("")), ("intent", &intent)],
+            ),
+            t("view.questions.unit_lede", &[]),
         ),
     };
-    let id = match stage {
-        Some(st) => format!("questions-{st}"),
-        None => arg.unwrap_or("all").to_string(),
-    };
+    let id = format!("questions-{}", arg.unwrap_or("all"));
     let mut v = base(
         p,
         "questions",
@@ -106,6 +112,11 @@ pub(crate) fn build(p: &Project, arg: Option<&str>) -> R<Value> {
     );
     if let Some(o) = v.as_object_mut() {
         o.remove("built_at");
+    }
+    if let Some(u) = unit {
+        v["unit"] = json!(u);
+        v["back"] =
+            json!({"text": t("cli.design.questions.other_stages", &[]), "href": "index.html"});
     }
     if stage.is_some() {
         v["intent"] = json!(intent);
