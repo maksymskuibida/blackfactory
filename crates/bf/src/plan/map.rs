@@ -60,6 +60,19 @@ impl Model {
     }
 }
 
+/// Unit IDs in the order of their numbers, so U-2 comes before U-10; IDs with no number go by text.
+pub fn id_order(a: &str, b: &str) -> std::cmp::Ordering {
+    let key = |x: &str| {
+        let n = x.rsplit('-').next().and_then(|d| d.parse::<u64>().ok());
+        (
+            x.split('-').next().unwrap_or("").to_string(),
+            n,
+            x.to_string(),
+        )
+    };
+    key(a).cmp(&key(b))
+}
+
 /// The checkpoint model of a plan on a replayed run log.
 pub fn model(pl: &Plan, st: &State) -> Model {
     let waves = unit_waves(pl);
@@ -79,7 +92,7 @@ pub fn model(pl: &Plan, st: &State) -> Model {
             }
         })
         .collect();
-    units.sort_by(|a, b| a.id.cmp(&b.id));
+    units.sort_by(|a, b| id_order(&a.id, &b.id));
     let checkpoints: Vec<CheckpointPlace> = pl
         .checkpoints
         .iter()
