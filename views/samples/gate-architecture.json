@@ -1,0 +1,67 @@
+{
+  "contract": 1,
+  "kind": "gate",
+  "id": "architecture-r1",
+  "project": "example-app",
+  "built_at": "2026-01-15T10:00:00Z",
+  "page": {
+    "crumbs": ["All pages", "Example app", "Gates", "architecture"],
+    "status": {"text": "architecture gate · Open · answer in chat", "tone": "wait"},
+    "title": "Approve the architecture",
+    "lede": "Round 1. Say approve or ask for changes in chat; the page only helps you read.",
+    "facts": [
+      {"label": "Round", "value": "1", "sub": "first look"},
+      {"label": "Records", "value": "5", "sub": "shown on this page"}
+    ],
+    "round": {"n": 1, "prev": null, "changed": 0, "new": 0, "removed": 0}
+  },
+  "sections": [
+    {
+      "id": "threats_security_legal", "title": "Threats, security and legal", "label_key": "section.threats_security_legal", "hint": "", "open": true, "blocks": [],
+      "rows": [
+        {"id": "TH-1", "title": "Someone steals the stored reports.", "needs_you": true,
+         "threat": {"protects": "the reports of C-1", "attack": ["steal the database file"], "mitigation": ["encrypt at rest", "audit reads"], "rejected": [], "not_covered": ["a stolen phone"]},
+         "body": [
+           {"type": "list", "field": "attack", "items": ["steal the database file"]},
+           {"type": "list", "field": "mitigation", "items": ["encrypt at rest", "audit reads"]},
+           {"type": "list", "field": "rejected", "items": []},
+           {"type": "list", "field": "not_covered", "items": ["a stolen phone"]}
+         ]},
+        {"id": "M-1", "title": "Markets", "needs_you": true,
+         "body": [{"type": "list", "field": "markets", "items": ["EU", "US"]}]},
+        {"id": "L-1", "title": "Reports hold personal data.", "needs_you": true,
+         "body": [{"type": "text", "text": "Severity: high"}]}
+      ]
+    },
+    {
+      "id": "component", "title": "Components", "hint": "components in this gate", "open": true, "blocks": [],
+      "rows": [
+        {"id": "C-1", "title": "Reports", "needs_you": true,
+         "component": {"depends_on": ["C-2"], "layer": "application", "known_layer": true, "files": ["src/reports"], "entities": [{"name": "Report", "fields": ["id", "place"]}]},
+         "body": []},
+        {"id": "C-2", "title": "Store", "needs_you": true,
+         "component": {"depends_on": [], "layer": "domain", "known_layer": true, "files": ["src/store"], "entities": []},
+         "problems": [{"kind": "signal", "signal": "component_without_requirement", "detail": "C-2 serves no requirement", "ids": ["C-2"]}],
+         "body": []}
+      ]
+    }
+  ],
+  "architecture": {
+    "layers": {"list": ["interface", "application", "domain", "infrastructure"], "source": "preset", "decision": null},
+    "nodes": [
+      {"id": "C-1", "title": "Reports", "layer": "application", "known_layer": true},
+      {"id": "C-2", "title": "Store", "layer": "domain", "known_layer": true}
+    ],
+    "edges": [{"from": "C-1", "to": "C-2"}],
+    "components": [
+      {"id": "C-1", "title": "Reports", "layer": "application", "known_layer": true, "depends_on": ["C-2"], "depended_by": [], "files": ["src/reports"], "entities": [{"name": "Report", "fields": ["id", "place"]}], "requirements": [{"id": "R-1", "title": "Report a place"}], "decisions": [], "threats": [{"id": "TH-1", "title": "Someone steals the stored reports."}], "signals": []},
+      {"id": "C-2", "title": "Store", "layer": "domain", "known_layer": true, "depends_on": [], "depended_by": ["C-1"], "files": ["src/store"], "entities": [], "requirements": [], "decisions": [], "threats": [], "signals": [{"kind": "signal", "signal": "component_without_requirement", "detail": "C-2 serves no requirement", "ids": ["C-2"]}]}
+    ],
+    "signals": [{"kind": "component_without_requirement", "ids": ["C-2"], "detail": "C-2 serves no requirement"}],
+    "threats": {"count": 1, "gaps_open": 1}
+  },
+  "records": [
+    {"title": "C-1.toml", "format": "toml", "text": "id = \"C-1\"\nkind = \"component\"\ntitle = \"Reports\"\n"}
+  ],
+  "answer": {"how": "chat", "prompt": "Approve in chat in your own words, or ask for changes. Nothing on this page records a decision."}
+}

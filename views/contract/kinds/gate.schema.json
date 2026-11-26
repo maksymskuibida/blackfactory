@@ -5,6 +5,10 @@
   "description": "The blocks that only a gate page holds. Every addition is optional and the required lists stay those of v1-required.json. Within each section the rows with a non-empty problems list come first, then the others in record order. The architecture and ui gates add their own sections through view/gate/architecture.rs and view/gate/ui.rs; their blocks are described by their own stage files when those exist, and no reference to a missing file is kept here.",
   "type": "object",
   "properties": {
+    "architecture": {
+      "$ref": "gate-architecture.schema.json",
+      "description": "Architecture gate only: the graph data, the layer list and the signals (C-19)."
+    },
     "open_findings": {
       "type": "object",
       "description": "Plan gate only, and only when a finding is left open: the review findings the human accepted in their own words (R-31).",

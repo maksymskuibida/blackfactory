@@ -99,7 +99,14 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
         "idea" => vec!["idea"],
         "requirements" => vec!["requirement"],
         "ui" => vec!["screen", "journey"],
-        "architecture" => vec!["component", "decision", "target", "threat", "markets"],
+        "architecture" => vec![
+            "component",
+            "decision",
+            "target",
+            "threat",
+            "markets",
+            "legal",
+        ],
         "plan" => vec!["unit", "handoff", "checkpoint", "check", "plan_settings"],
         _ => vec![],
     };
@@ -357,7 +364,7 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
     }
     // Each stage's own extra sections, from the stage's file, for its own stage only.
     match kind.as_str() {
-        "architecture" => sections.extend(architecture::sections(p, gate)?),
+        "architecture" => architecture::place(p, &mut sections)?,
         "ui" => sections.extend(ui::sections(p, gate)?),
         _ => {}
     }
@@ -368,6 +375,9 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
         if let Some(b) = plan::block(&open) {
             v["open_findings"] = b;
         }
+    }
+    if kind == "architecture" {
+        architecture::enrich(p, &mut sections, &mut v)?;
     }
     order_problems_first(&mut sections);
     sections.push(policy_section(p));
