@@ -1,0 +1,1060 @@
+{
+ "contract": 1,
+ "kind": "map",
+ "id": "map",
+ "project": "example-app",
+ "built_at": "2026-01-15T10:00:00Z",
+ "page": {
+  "crumbs": [
+   "All pages",
+   "Example app",
+   "Unit map"
+  ],
+  "status": {
+   "text": "Building",
+   "tone": "info"
+  },
+  "title": "Unit map",
+  "facts": [
+   {
+    "label": "Checkpoints",
+    "value": "3"
+   },
+   {
+    "label": "Units",
+    "value": "29"
+   }
+  ]
+ },
+ "sections": [],
+ "checkpoints": [
+  {
+   "id": "K-1",
+   "title": "Core reporting works end to end for one place",
+   "state": "landed",
+   "stops": true,
+   "wave_count": 3,
+   "unit_count": 16,
+   "landed": 16,
+   "unit_states": {
+    "landed": 16
+   },
+   "waves": [
+    {
+     "n": 1,
+     "units": [
+      "U-1",
+      "U-2",
+      "U-3",
+      "U-4"
+     ]
+    },
+    {
+     "n": 2,
+     "units": [
+      "U-5",
+      "U-6",
+      "U-7",
+      "U-8",
+      "U-9",
+      "U-10"
+     ]
+    },
+    {
+     "n": 3,
+     "units": [
+      "U-11",
+      "U-12",
+      "U-13",
+      "U-14",
+      "U-15",
+      "U-16"
+     ]
+    }
+   ],
+   "units": [
+    "U-1",
+    "U-2",
+    "U-3",
+    "U-4",
+    "U-5",
+    "U-6",
+    "U-7",
+    "U-8",
+    "U-9",
+    "U-10",
+    "U-11",
+    "U-12",
+    "U-13",
+    "U-14",
+    "U-15",
+    "U-16"
+   ],
+   "edges_in": [
+    "U-11",
+    "U-12",
+    "U-13",
+    "U-14",
+    "U-15",
+    "U-16"
+   ],
+   "follows_all": true,
+   "checks": [
+    {
+     "id": "X-1",
+     "title": "Reports can be filed"
+    },
+    {
+     "id": "X-2",
+     "title": "Reports are shown"
+    }
+   ],
+   "next": "K-2",
+   "last": false
+  },
+  {
+   "id": "K-2",
+   "title": "Offline sending and clean-up of old reports for every place that people have added to the app so far",
+   "state": "building",
+   "stops": false,
+   "wave_count": 3,
+   "unit_count": 9,
+   "landed": 4,
+   "unit_states": {
+    "landed": 4,
+    "running": 1,
+    "parked": 1,
+    "planned": 1,
+    "blocked": 1,
+    "ready": 1
+   },
+   "waves": [
+    {
+     "n": 1,
+     "units": [
+      "U-17",
+      "U-18",
+      "U-19",
+      "U-20"
+     ]
+    },
+    {
+     "n": 2,
+     "units": [
+      "U-21",
+      "U-22",
+      "U-25"
+     ]
+    },
+    {
+     "n": 3,
+     "units": [
+      "U-23",
+      "U-24"
+     ]
+    }
+   ],
+   "units": [
+    "U-17",
+    "U-18",
+    "U-19",
+    "U-20",
+    "U-21",
+    "U-22",
+    "U-23",
+    "U-24",
+    "U-25"
+   ],
+   "edges_in": [
+    "U-20",
+    "U-23",
+    "U-24",
+    "U-25"
+   ],
+   "follows_all": true,
+   "checks": [
+    {
+     "id": "X-3",
+     "title": "Offline sending works"
+    }
+   ],
+   "next": "K-3",
+   "last": false
+  },
+  {
+   "id": "K-3",
+   "title": "Release",
+   "state": "planned",
+   "stops": true,
+   "wave_count": 2,
+   "unit_count": 4,
+   "landed": 0,
+   "unit_states": {
+    "planned": 4
+   },
+   "waves": [
+    {
+     "n": 1,
+     "units": [
+      "U-26"
+     ]
+    },
+    {
+     "n": 2,
+     "units": [
+      "U-27",
+      "U-28",
+      "U-29"
+     ]
+    }
+   ],
+   "units": [
+    "U-26",
+    "U-27",
+    "U-28",
+    "U-29"
+   ],
+   "edges_in": [
+    "U-27",
+    "U-28",
+    "U-29"
+   ],
+   "follows_all": true,
+   "checks": [],
+   "next": null,
+   "last": true
+  }
+ ],
+ "units": [
+  {
+   "id": "U-1",
+   "checkpoint": "K-1",
+   "wave": 1,
+   "title": "Build part 1 of the first checkpoint",
+   "state": "landed",
+   "file_count": 2,
+   "files": [
+    "src/part1.rs",
+    "tests/part1.rs"
+   ],
+   "needs": [],
+   "waits": [
+    "U-5",
+    "U-6",
+    "U-19"
+   ]
+  },
+  {
+   "id": "U-2",
+   "checkpoint": "K-1",
+   "wave": 1,
+   "title": "Build part 2 of the first checkpoint",
+   "state": "landed",
+   "file_count": 2,
+   "files": [
+    "src/part2.rs",
+    "tests/part2.rs"
+   ],
+   "needs": [],
+   "waits": [
+    "U-7",
+    "U-8"
+   ]
+  },
+  {
+   "id": "U-3",
+   "checkpoint": "K-1",
+   "wave": 1,
+   "title": "Build part 3 of the first checkpoint",
+   "state": "landed",
+   "file_count": 2,
+   "files": [
+    "src/part3.rs",
+    "tests/part3.rs"
+   ],
+   "needs": [],
+   "waits": [
+    "U-8",
+    "U-9"
+   ]
+  },
+  {
+   "id": "U-4",
+   "checkpoint": "K-1",
+   "wave": 1,
+   "title": "Build part 4 of the first checkpoint",
+   "state": "landed",
+   "file_count": 2,
+   "files": [
+    "src/part4.rs",
+    "tests/part4.rs"
+   ],
+   "needs": [],
+   "waits": [
+    "U-10"
+   ]
+  },
+  {
+   "id": "U-5",
+   "checkpoint": "K-1",
+   "wave": 2,
+   "title": "Build part 5 of the first checkpoint",
+   "state": "landed",
+   "file_count": 2,
+   "files": [
+    "src/part5.rs",
+    "tests/part5.rs"
+   ],
+   "needs": [
+    {
+     "id": "U-1",
+     "kind": "unit",
+     "checkpoint": "K-1"
+    }
+   ],
+   "waits": [
+    "U-11"
+   ]
+  },
+  {
+   "id": "U-6",
+   "checkpoint": "K-1",
+   "wave": 2,
+   "title": "Build part 6 of the first checkpoint",
+   "state": "landed",
+   "file_count": 2,
+   "files": [
+    "src/part6.rs",
+    "tests/part6.rs"
+   ],
+   "needs": [
+    {
+     "id": "U-1",
+     "kind": "unit",
+     "checkpoint": "K-1"
+    }
+   ],
+   "waits": [
+    "U-12"
+   ]
+  },
+  {
+   "id": "U-7",
+   "checkpoint": "K-1",
+   "wave": 2,
+   "title": "Build part 7 of the first checkpoint",
+   "state": "landed",
+   "file_count": 2,
+   "files": [
+    "src/part7.rs",
+    "tests/part7.rs"
+   ],
+   "needs": [
+    {
+     "id": "U-2",
+     "kind": "unit",
+     "checkpoint": "K-1"
+    }
+   ],
+   "waits": [
+    "U-13"
+   ]
+  },
+  {
+   "id": "U-8",
+   "checkpoint": "K-1",
+   "wave": 2,
+   "title": "Build part 8 of the first checkpoint",
+   "state": "landed",
+   "file_count": 2,
+   "files": [
+    "src/part8.rs",
+    "tests/part8.rs"
+   ],
+   "needs": [
+    {
+     "id": "U-2",
+     "kind": "unit",
+     "checkpoint": "K-1"
+    },
+    {
+     "id": "U-3",
+     "kind": "unit",
+     "checkpoint": "K-1"
+    }
+   ],
+   "waits": [
+    "U-14"
+   ]
+  },
+  {
+   "id": "U-9",
+   "checkpoint": "K-1",
+   "wave": 2,
+   "title": "Build part 9 of the first checkpoint",
+   "state": "landed",
+   "file_count": 2,
+   "files": [
+    "src/part9.rs",
+    "tests/part9.rs"
+   ],
+   "needs": [
+    {
+     "id": "U-3",
+     "kind": "unit",
+     "checkpoint": "K-1"
+    }
+   ],
+   "waits": [
+    "U-15"
+   ]
+  },
+  {
+   "id": "U-10",
+   "checkpoint": "K-1",
+   "wave": 2,
+   "title": "Build part 10 of the first checkpoint",
+   "state": "landed",
+   "file_count": 2,
+   "files": [
+    "src/part10.rs",
+    "tests/part10.rs"
+   ],
+   "needs": [
+    {
+     "id": "U-4",
+     "kind": "unit",
+     "checkpoint": "K-1"
+    }
+   ],
+   "waits": [
+    "U-16"
+   ]
+  },
+  {
+   "id": "U-11",
+   "checkpoint": "K-1",
+   "wave": 3,
+   "title": "Build part 11 of the first checkpoint",
+   "state": "landed",
+   "file_count": 2,
+   "files": [
+    "src/part11.rs",
+    "tests/part11.rs"
+   ],
+   "needs": [
+    {
+     "id": "U-5",
+     "kind": "unit",
+     "checkpoint": "K-1"
+    }
+   ],
+   "waits": []
+  },
+  {
+   "id": "U-12",
+   "checkpoint": "K-1",
+   "wave": 3,
+   "title": "Build part 12 of the first checkpoint",
+   "state": "landed",
+   "file_count": 2,
+   "files": [
+    "src/part12.rs",
+    "tests/part12.rs"
+   ],
+   "needs": [
+    {
+     "id": "U-6",
+     "kind": "unit",
+     "checkpoint": "K-1"
+    }
+   ],
+   "waits": []
+  },
+  {
+   "id": "U-13",
+   "checkpoint": "K-1",
+   "wave": 3,
+   "title": "Build part 13 of the first checkpoint",
+   "state": "landed",
+   "file_count": 2,
+   "files": [
+    "src/part13.rs",
+    "tests/part13.rs"
+   ],
+   "needs": [
+    {
+     "id": "U-7",
+     "kind": "unit",
+     "checkpoint": "K-1"
+    }
+   ],
+   "waits": []
+  },
+  {
+   "id": "U-14",
+   "checkpoint": "K-1",
+   "wave": 3,
+   "title": "Build part 14 of the first checkpoint",
+   "state": "landed",
+   "file_count": 2,
+   "files": [
+    "src/part14.rs",
+    "tests/part14.rs"
+   ],
+   "needs": [
+    {
+     "id": "U-8",
+     "kind": "unit",
+     "checkpoint": "K-1"
+    }
+   ],
+   "waits": []
+  },
+  {
+   "id": "U-15",
+   "checkpoint": "K-1",
+   "wave": 3,
+   "title": "Build part 15 of the first checkpoint",
+   "state": "landed",
+   "file_count": 2,
+   "files": [
+    "src/part15.rs",
+    "tests/part15.rs"
+   ],
+   "needs": [
+    {
+     "id": "U-9",
+     "kind": "unit",
+     "checkpoint": "K-1"
+    }
+   ],
+   "waits": []
+  },
+  {
+   "id": "U-16",
+   "checkpoint": "K-1",
+   "wave": 3,
+   "title": "Build part 16 of the first checkpoint",
+   "state": "landed",
+   "file_count": 2,
+   "files": [
+    "src/part16.rs",
+    "tests/part16.rs"
+   ],
+   "needs": [
+    {
+     "id": "U-10",
+     "kind": "unit",
+     "checkpoint": "K-1"
+    }
+   ],
+   "waits": []
+  },
+  {
+   "id": "U-17",
+   "checkpoint": "K-2",
+   "wave": 1,
+   "title": "Show the report form",
+   "state": "landed",
+   "file_count": 2,
+   "files": [
+    "src/part17.rs",
+    "tests/part17.rs"
+   ],
+   "needs": [
+    {
+     "id": "K-1",
+     "kind": "checkpoint"
+    }
+   ],
+   "waits": [
+    "U-21"
+   ]
+  },
+  {
+   "id": "U-18",
+   "checkpoint": "K-2",
+   "wave": 1,
+   "title": "Save a report with a nickname",
+   "state": "landed",
+   "file_count": 2,
+   "files": [
+    "src/part18.rs",
+    "tests/part18.rs"
+   ],
+   "needs": [
+    {
+     "id": "K-1",
+     "kind": "checkpoint"
+    }
+   ],
+   "waits": [
+    "U-22"
+   ]
+  },
+  {
+   "id": "U-19",
+   "checkpoint": "K-2",
+   "wave": 1,
+   "title": "Show the latest report on the place page, with its age and the nickname of whoever filed it",
+   "state": "landed",
+   "file_count": 2,
+   "files": [
+    "src/part19.rs",
+    "tests/part19.rs"
+   ],
+   "needs": [
+    {
+     "id": "U-1",
+     "kind": "unit",
+     "checkpoint": "K-1"
+    }
+   ],
+   "waits": [
+    "U-25"
+   ],
+   "missing_link": "K-1"
+  },
+  {
+   "id": "U-20",
+   "checkpoint": "K-2",
+   "wave": 1,
+   "title": "Count reports per place",
+   "state": "landed",
+   "file_count": 2,
+   "files": [
+    "src/part20.rs",
+    "tests/part20.rs"
+   ],
+   "needs": [],
+   "waits": [],
+   "missing_link": "K-1"
+  },
+  {
+   "id": "U-21",
+   "checkpoint": "K-2",
+   "wave": 2,
+   "title": "Send reports filed offline",
+   "state": "running",
+   "file_count": 2,
+   "files": [
+    "src/part21.rs",
+    "tests/part21.rs"
+   ],
+   "needs": [
+    {
+     "id": "K-1",
+     "kind": "checkpoint"
+    },
+    {
+     "id": "U-17",
+     "kind": "unit",
+     "checkpoint": "K-2"
+    }
+   ],
+   "waits": [
+    "U-23"
+   ]
+  },
+  {
+   "id": "U-22",
+   "checkpoint": "K-2",
+   "wave": 2,
+   "title": "Remove reports older than 90 days",
+   "state": "parked",
+   "file_count": 2,
+   "files": [
+    "src/part22.rs",
+    "tests/part22.rs"
+   ],
+   "needs": [
+    {
+     "id": "K-1",
+     "kind": "checkpoint"
+    },
+    {
+     "id": "U-18",
+     "kind": "unit",
+     "checkpoint": "K-2"
+    }
+   ],
+   "waits": [
+    "U-24"
+   ],
+   "why": "A review round found a data loss"
+  },
+  {
+   "id": "U-23",
+   "checkpoint": "K-2",
+   "wave": 3,
+   "title": "Show a sending state",
+   "state": "planned",
+   "file_count": 2,
+   "files": [
+    "src/part23.rs",
+    "tests/part23.rs"
+   ],
+   "needs": [
+    {
+     "id": "U-21",
+     "kind": "unit",
+     "checkpoint": "K-2"
+    }
+   ],
+   "waits": [],
+   "missing_link": "K-1"
+  },
+  {
+   "id": "U-24",
+   "checkpoint": "K-2",
+   "wave": 3,
+   "title": "Retry a failed send",
+   "state": "blocked",
+   "file_count": 2,
+   "files": [
+    "src/part24.rs",
+    "tests/part24.rs"
+   ],
+   "needs": [
+    {
+     "id": "U-22",
+     "kind": "unit",
+     "checkpoint": "K-2"
+    }
+   ],
+   "waits": [],
+   "missing_link": "K-1",
+   "why": "Waiting for the sending state to settle"
+  },
+  {
+   "id": "U-25",
+   "checkpoint": "K-2",
+   "wave": 2,
+   "title": "Link places to their reports",
+   "state": "ready",
+   "file_count": 2,
+   "files": [
+    "src/part25.rs",
+    "tests/part25.rs"
+   ],
+   "needs": [
+    {
+     "id": "U-19",
+     "kind": "unit",
+     "checkpoint": "K-2"
+    }
+   ],
+   "waits": [],
+   "missing_link": "K-1"
+  },
+  {
+   "id": "U-26",
+   "checkpoint": "K-3",
+   "wave": 1,
+   "title": "Publish the first release",
+   "state": "planned",
+   "file_count": 2,
+   "files": [
+    "src/part26.rs",
+    "tests/part26.rs"
+   ],
+   "needs": [
+    {
+     "id": "K-2",
+     "kind": "checkpoint"
+    }
+   ],
+   "waits": [
+    "U-27",
+    "U-28",
+    "U-29"
+   ]
+  },
+  {
+   "id": "U-27",
+   "checkpoint": "K-3",
+   "wave": 2,
+   "title": "Write the release notes",
+   "state": "planned",
+   "file_count": 2,
+   "files": [
+    "src/part27.rs",
+    "tests/part27.rs"
+   ],
+   "needs": [
+    {
+     "id": "K-2",
+     "kind": "checkpoint"
+    },
+    {
+     "id": "U-26",
+     "kind": "unit",
+     "checkpoint": "K-3"
+    }
+   ],
+   "waits": []
+  },
+  {
+   "id": "U-28",
+   "checkpoint": "K-3",
+   "wave": 2,
+   "title": "Announce the release",
+   "state": "planned",
+   "file_count": 2,
+   "files": [
+    "src/part28.rs",
+    "tests/part28.rs"
+   ],
+   "needs": [
+    {
+     "id": "K-2",
+     "kind": "checkpoint"
+    },
+    {
+     "id": "U-26",
+     "kind": "unit",
+     "checkpoint": "K-3"
+    }
+   ],
+   "waits": []
+  },
+  {
+   "id": "U-29",
+   "checkpoint": "K-3",
+   "wave": 2,
+   "title": "Archive the build",
+   "state": "planned",
+   "file_count": 2,
+   "files": [
+    "src/part29.rs",
+    "tests/part29.rs"
+   ],
+   "needs": [
+    {
+     "id": "U-26",
+     "kind": "unit",
+     "checkpoint": "K-3"
+    }
+   ],
+   "waits": [],
+   "missing_link": "K-2"
+  }
+ ],
+ "edges": [
+  {
+   "from": "U-1",
+   "to": "U-5",
+   "kind": "need"
+  },
+  {
+   "from": "U-1",
+   "to": "U-6",
+   "kind": "need"
+  },
+  {
+   "from": "U-2",
+   "to": "U-7",
+   "kind": "need"
+  },
+  {
+   "from": "U-2",
+   "to": "U-8",
+   "kind": "need"
+  },
+  {
+   "from": "U-3",
+   "to": "U-8",
+   "kind": "need"
+  },
+  {
+   "from": "U-3",
+   "to": "U-9",
+   "kind": "need"
+  },
+  {
+   "from": "U-4",
+   "to": "U-10",
+   "kind": "need"
+  },
+  {
+   "from": "U-5",
+   "to": "U-11",
+   "kind": "need"
+  },
+  {
+   "from": "U-6",
+   "to": "U-12",
+   "kind": "need"
+  },
+  {
+   "from": "U-7",
+   "to": "U-13",
+   "kind": "need"
+  },
+  {
+   "from": "U-8",
+   "to": "U-14",
+   "kind": "need"
+  },
+  {
+   "from": "U-9",
+   "to": "U-15",
+   "kind": "need"
+  },
+  {
+   "from": "U-10",
+   "to": "U-16",
+   "kind": "need"
+  },
+  {
+   "from": "K-1",
+   "to": "U-17",
+   "kind": "from_checkpoint"
+  },
+  {
+   "from": "K-1",
+   "to": "U-18",
+   "kind": "from_checkpoint"
+  },
+  {
+   "from": "U-1",
+   "to": "U-19",
+   "kind": "past",
+   "crosses": [
+    "K-1"
+   ]
+  },
+  {
+   "from": "K-1",
+   "to": "U-21",
+   "kind": "from_checkpoint"
+  },
+  {
+   "from": "U-17",
+   "to": "U-21",
+   "kind": "need"
+  },
+  {
+   "from": "K-1",
+   "to": "U-22",
+   "kind": "from_checkpoint"
+  },
+  {
+   "from": "U-18",
+   "to": "U-22",
+   "kind": "need"
+  },
+  {
+   "from": "U-21",
+   "to": "U-23",
+   "kind": "need"
+  },
+  {
+   "from": "U-22",
+   "to": "U-24",
+   "kind": "need"
+  },
+  {
+   "from": "U-19",
+   "to": "U-25",
+   "kind": "need"
+  },
+  {
+   "from": "K-2",
+   "to": "U-26",
+   "kind": "from_checkpoint"
+  },
+  {
+   "from": "K-2",
+   "to": "U-27",
+   "kind": "from_checkpoint"
+  },
+  {
+   "from": "U-26",
+   "to": "U-27",
+   "kind": "need"
+  },
+  {
+   "from": "K-2",
+   "to": "U-28",
+   "kind": "from_checkpoint"
+  },
+  {
+   "from": "U-26",
+   "to": "U-28",
+   "kind": "need"
+  },
+  {
+   "from": "U-26",
+   "to": "U-29",
+   "kind": "need"
+  },
+  {
+   "from": "U-11",
+   "to": "K-1",
+   "kind": "to_checkpoint"
+  },
+  {
+   "from": "U-12",
+   "to": "K-1",
+   "kind": "to_checkpoint"
+  },
+  {
+   "from": "U-13",
+   "to": "K-1",
+   "kind": "to_checkpoint"
+  },
+  {
+   "from": "U-14",
+   "to": "K-1",
+   "kind": "to_checkpoint"
+  },
+  {
+   "from": "U-15",
+   "to": "K-1",
+   "kind": "to_checkpoint"
+  },
+  {
+   "from": "U-16",
+   "to": "K-1",
+   "kind": "to_checkpoint"
+  },
+  {
+   "from": "U-20",
+   "to": "K-2",
+   "kind": "to_checkpoint"
+  },
+  {
+   "from": "U-23",
+   "to": "K-2",
+   "kind": "to_checkpoint"
+  },
+  {
+   "from": "U-24",
+   "to": "K-2",
+   "kind": "to_checkpoint"
+  },
+  {
+   "from": "U-25",
+   "to": "K-2",
+   "kind": "to_checkpoint"
+  },
+  {
+   "from": "U-27",
+   "to": "K-3",
+   "kind": "to_checkpoint"
+  },
+  {
+   "from": "U-28",
+   "to": "K-3",
+   "kind": "to_checkpoint"
+  },
+  {
+   "from": "U-29",
+   "to": "K-3",
+   "kind": "to_checkpoint"
+  }
+ ],
+ "current": "K-2"
+}

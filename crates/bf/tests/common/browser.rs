@@ -116,6 +116,12 @@ pub fn find_chrome() -> Result<PathBuf, String> {
 /// async function in the page) and return what was found. Panics, naming the reason, when no Chrome is found or the
 /// run could not be made.
 pub fn run_sample(sample: &Path, size: Size, scheme: Scheme, script: &str) -> PageRun {
+    run_sample_motion(sample, size, scheme, false, script)
+}
+
+/// As `run_sample`, with `prefers-reduced-motion: reduce` emulated when `reduce` is set. The script may press real
+/// keys with `await window.bfKey('Enter')`.
+pub fn run_sample_motion(sample: &Path, size: Size, scheme: Scheme, reduce: bool, script: &str) -> PageRun {
     let chrome = find_chrome().unwrap_or_else(|why| panic!("the page test runner cannot run: {why}"));
     let tmp = tempfile::TempDir::new().unwrap();
     let out = tmp.path().join("built");
@@ -150,6 +156,7 @@ pub fn run_sample(sample: &Path, size: Size, scheme: Scheme, script: &str) -> Pa
         .arg(&page)
         .args(["--width", &w.to_string(), "--height", &h.to_string()])
         .args(["--scheme", scheme.name()])
+        .args(["--motion", if reduce { "reduce" } else { "no-preference" }])
         .arg("--script")
         .arg(&script_file)
         .output()

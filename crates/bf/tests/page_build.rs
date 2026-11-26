@@ -230,7 +230,6 @@ fn the_shell_holds_the_frame_and_no_page_kind_and_the_parts_exist() {
         "gate-architecture",
         "gate-ui",
         "amendment",
-        "map",
     ] {
         assert_eq!(read(&parts.join(format!("{name}.html"))), "", "{name}");
         assert_eq!(
@@ -258,6 +257,7 @@ fn the_shell_holds_the_frame_and_no_page_kind_and_the_parts_exist() {
         "workspace",
         "space",
         "rules",
+        "map",
     ] {
         assert!(
             read(&parts.join(format!("{name}.html"))).contains(&format!("window.BF.part('{name}'")),
