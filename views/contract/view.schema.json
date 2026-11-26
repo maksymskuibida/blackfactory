@@ -142,7 +142,9 @@
         "href": { "type": "string", "description": "Optional addition, kind index only: the page this row opens." },
         "meta": { "type": "string", "description": "Optional addition, kind index only: a short muted text on the right, such as a date." },
         "problems": { "type": "array", "items": { "type": ["string", "object"] }, "description": "Optional addition (D-60). The problems found on the row; the data units fill it." },
-        "changes": { "type": "array", "items": { "type": ["string", "object"] }, "description": "Optional addition (D-60). The changes the row stands for; the data units fill it." }
+        "changes": { "type": "array", "items": { "type": ["string", "object"] }, "description": "Optional addition (D-60). The changes the row stands for; the data units fill it." },
+        "kind": { "type": "string", "description": "Optional addition, gate pages: the record kind (decision, requirement, threat) that picks the row's card. Absent: the row draws from its body blocks." },
+        "fields": { "type": "object", "description": "Optional addition, gate pages: the record's fields by name (text, chosen, rejected, acceptance, decisions, maker, stage), each a string or a list of strings, for the cards, the changed words and the pins. Absent: the page reads the labelled lines of the body." }
       }
     },
     "bodyBlock": {

@@ -1,0 +1,151 @@
+{
+ "contract": 1,
+ "kind": "gate",
+ "id": "plan-r2",
+ "project": "example-app",
+ "built_at": "2026-01-15T10:00:00Z",
+ "page": {
+  "crumbs": [
+   "All pages",
+   "Example app",
+   "Plan",
+   "Plan gate"
+  ],
+  "status": {
+   "text": "Gate",
+   "tone": "wait"
+  },
+  "title": "Approve the delivery plan",
+  "lede": "Records of the stage, problems first.",
+  "facts": [
+   {
+    "label": "Round",
+    "value": "2"
+   }
+  ],
+  "round": {
+   "n": 2,
+   "prev": 1,
+   "changed": 0,
+   "new": 0,
+   "removed": 0
+  }
+ },
+ "sections": [
+  {
+   "id": "units",
+   "title": "Units",
+   "open": true,
+   "blocks": [],
+   "rows": [
+    {
+     "id": "U-2",
+     "title": "Unit 2 delivers one slice",
+     "label": "main",
+     "body": [
+      {
+       "type": "text",
+       "text": "Unit 2 builds its slice and its tests."
+      }
+     ],
+     "changes": [],
+     "problems": [
+      {
+       "kind": "finding",
+       "id": "F-904",
+       "title": "The sync unit has no check",
+       "level": "high"
+      }
+     ]
+    },
+    {
+     "id": "U-3",
+     "title": "Unit 3 delivers one slice",
+     "label": "main",
+     "body": [
+      {
+       "type": "text",
+       "text": "Unit 3 builds its slice and its tests."
+      }
+     ],
+     "changes": [],
+     "problems": [
+      {
+       "kind": "finding",
+       "id": "F-905",
+       "title": "Unit titles repeat",
+       "level": "medium"
+      }
+     ]
+    },
+    {
+     "id": "U-1",
+     "title": "Unit 1 delivers one slice",
+     "label": "main",
+     "body": [
+      {
+       "type": "text",
+       "text": "Unit 1 builds its slice and its tests."
+      }
+     ],
+     "changes": []
+    },
+    {
+     "id": "U-4",
+     "title": "Unit 4 delivers one slice",
+     "label": "main",
+     "body": [
+      {
+       "type": "text",
+       "text": "Unit 4 builds its slice and its tests."
+      }
+     ],
+     "changes": []
+    }
+   ]
+  }
+ ],
+ "records": [],
+ "answer": {
+  "how": "chat",
+  "prompt": "Approve in chat in your own words, or ask for changes."
+ },
+ "open_findings": {
+  "counts": {
+   "critical": 0,
+   "high": 1,
+   "medium": 1,
+   "low": 1
+  },
+  "findings": [
+   {
+    "id": "F-904",
+    "title": "The sync unit has no check",
+    "level": "high",
+    "where": "U-2",
+    "words": "I accept this: the check comes in the next plan.",
+    "records": [
+     "U-2"
+    ]
+   },
+   {
+    "id": "F-905",
+    "title": "Unit titles repeat",
+    "level": "medium",
+    "where": "U-3 and U-1",
+    "words": "Fine for now.",
+    "records": [
+     "U-3"
+    ]
+   },
+   {
+    "id": "F-906",
+    "title": "A wave is long",
+    "level": "low",
+    "where": "Wave 2",
+    "words": "Noted.",
+    "records": []
+   }
+  ]
+ }
+}

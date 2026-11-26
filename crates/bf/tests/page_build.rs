@@ -369,7 +369,7 @@ fn a_word_of_the_page_comes_from_the_strings_block() {
             .code(),
         Some(0)
     );
-    let drawn = draw(&out.join("page.html"), "gate.json");
+    let drawn = draw(&out.join("page.html"), "plan.json");
     assert!(drawn.contains("Every row zq") && drawn.contains("Read them all zq"));
     // a key that is missing draws nothing: no word is made up
     v.as_object_mut().unwrap().remove("shell.mark_all");
@@ -380,7 +380,7 @@ fn a_word_of_the_page_comes_from_the_strings_block() {
             .code(),
         Some(0)
     );
-    let drawn = draw(&out.join("page.html"), "gate.json");
+    let drawn = draw(&out.join("page.html"), "plan.json");
     assert!(drawn.contains("Every row zq") && !drawn.contains("Mark all read"));
 }
 

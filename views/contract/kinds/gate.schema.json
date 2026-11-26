@@ -13,6 +13,23 @@
       "$ref": "gate-ui.schema.json",
       "description": "UI gate only: each screen's states with artboard links, the mockup check result and the pinned findings (C-20)."
     },
+    "review": {
+      "type": "object",
+      "description": "The review of this gate as the engine keeps it (S-3). When parked is true the page draws the parked-review banner: the rounds used out of max_rounds, the findings still holding and the two ways on.",
+      "properties": {
+        "parked": { "type": "boolean" },
+        "round": { "type": "integer", "minimum": 0, "description": "The review rounds used." },
+        "max_rounds": { "type": "integer", "minimum": 1 },
+        "release_words": { "type": "string" },
+        "findings": {
+          "type": "object",
+          "properties": {
+            "holding": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "severity": { "type": "string" } } } },
+            "low": { "type": "array", "items": { "type": "object" } }
+          }
+        }
+      }
+    },
     "open_findings": {
       "type": "object",
       "description": "Plan gate only, and only when a finding is left open: the review findings the human accepted in their own words (R-31).",
