@@ -1,15 +1,236 @@
-//! The amendment page. Empty until a later unit builds it; the dispatch already calls it.
+//! The amendment page (C-22, R-32): the amendment's reason, its changed records field by field with the
+//! old and the new value and the change list of each field (C-17), then its unchanged records.
+//!
+//! The page reads the amendment's set and its stored changes from the replayed run log and the records as
+//! they stand. It copies the reason and the records' own fields and nothing else of the log: no working copy
+//! path, no branch name and no artifact link reaches the data (TH-13).
 
-use crate::events::State;
+use super::index::page_row;
+use super::shared::*;
+use crate::events::{Amend, State};
 use crate::refusal::{self, R};
 use crate::store::Project;
-use serde_json::Value;
+use crate::strings::t;
+use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
 
-pub(crate) fn build(_p: &Project, _st: &State, _arg: Option<&str>) -> R<Value> {
-    Err(refusal::from_key("view.amendment.not_built", &[]))
+/// A field's value as the page shows it in a line.
+fn show(v: &Value) -> String {
+    match v {
+        Value::Null => String::new(),
+        Value::String(s) => s.clone(),
+        Value::Array(a) => a.iter().map(show).collect::<Vec<_>>().join("; "),
+        other => other.to_string(),
+    }
 }
 
-/// The rows this page kind adds to the index's state section. None until the page is built.
-pub(crate) fn index_rows(_p: &Project, _st: &State) -> R<Vec<Value>> {
-    Ok(Vec::new())
+/// The ID the page names the amendment by, with the records it covers as its title.
+fn amendment_title(a: &Amend) -> String {
+    a.ids.join(", ")
+}
+
+/// Why the amendment was made: the reasons its narrowing gave, once each, or the words of its withdrawal.
+fn reason_of(a: &Amend) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut add = |s: &str| {
+        let s = s.trim();
+        if !s.is_empty() && !out.iter().any(|o| o == s) {
+            out.push(s.to_string());
+        }
+    };
+    match &a.reasons {
+        Value::String(s) => add(s),
+        Value::Object(m) => m.values().for_each(|v| add(&show(v))),
+        Value::Array(l) => l.iter().for_each(|v| add(&show(v))),
+        _ => {}
+    }
+    add(&a.withdrawn_why);
+    out.join("; ")
+}
+
+/// The change list of one record: its words and fields that differ between the approved version and the
+/// version now, worked out by the revision code of C-17, grouped by field.
+fn field_changes(id: &str, was: &Value, now: &Value) -> BTreeMap<String, Vec<Value>> {
+    let mut out: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    if !was.is_object() || !now.is_object() {
+        return out;
+    }
+    let (old, new) = (json!({id: {"rec": was}}), json!({id: {"rec": now}}));
+    let all = revision_changes(&[(1, &old), (2, &new)]);
+    for c in all.get(id).cloned().unwrap_or_default() {
+        let f = c["field"].as_str().unwrap_or("").to_string();
+        out.entry(f).or_default().push(c);
+    }
+    out
+}
+
+/// The fields of a changed record, old and new, in field order, with each field's change list.
+fn changed_fields(id: &str, was: &Value, now: &Value) -> (Vec<Value>, Vec<Value>) {
+    let mut lists = field_changes(id, was, now);
+    let (empty, w, n) = (Map::new(), was.as_object(), now.as_object());
+    let (w, n) = (w.unwrap_or(&empty), n.unwrap_or(&empty));
+    let mut names: Vec<&String> = w.keys().chain(n.keys()).collect();
+    names.sort();
+    names.dedup();
+    let mut fields = Vec::new();
+    let mut all = Vec::new();
+    for f in names {
+        let (o, nv) = (
+            w.get(f).cloned().unwrap_or(Value::Null),
+            n.get(f).cloned().unwrap_or(Value::Null),
+        );
+        let changes = lists.remove(f).unwrap_or_default();
+        all.extend(changes.iter().cloned());
+        fields
+            .push(json!({"field": f, "old": o, "new": nv, "changed": o != nv, "changes": changes}));
+    }
+    (fields, all)
+}
+
+/// The words a changed row carries for how its record changed, read from the strings.
+fn how_word(how: &str) -> String {
+    match how {
+        "new" => t("view.amendment.how.new", &[]),
+        "removed" => t("view.amendment.how.removed", &[]),
+        _ => t("view.amendment.how.changed", &[]),
+    }
+}
+
+fn changed_entry(c: &Value) -> (Value, Value) {
+    let (id, rec, was) = (c["id"].as_str().unwrap_or(""), &c["record"], &c["was"]);
+    let how = c["how"].as_str().unwrap_or("changed");
+    let title = match rec["title"].as_str().filter(|s| !s.is_empty()) {
+        Some(x) => x.to_string(),
+        None => show(&was["title"]),
+    };
+    let (fields, all) = changed_fields(id, was, rec);
+    let entry =
+        json!({"id": id, "title": title, "how": how, "kept": c["kept"] == true, "fields": fields});
+    let mut body = Vec::new();
+    for f in fields.iter().filter(|f| f["changed"] == true) {
+        let name = f["field"].as_str().unwrap_or("");
+        if !f["old"].is_null() {
+            body.push(json!({"type": "was", "label": name, "text": show(&f["old"])}));
+        }
+        if !f["new"].is_null() {
+            body.push(text(&format!("{name}: {}", show(&f["new"]))));
+        }
+    }
+    let row = json!({"id": id, "title": title, "body": body, "changes": all,
+        "handled": {"tone": if c["kept"] == true { "open" } else { "accepted" }, "text": how_word(how)}});
+    (entry, row)
+}
+
+pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
+    let Some(a) = arg.and_then(|id| st.amends.iter().find(|a| a.id == id)) else {
+        return Err(refusal::from_key(
+            "view.amendment.not_amendment",
+            &[("id", arg.unwrap_or(""))],
+        ));
+    };
+    // The set: what the amendment names, what its operations touch and what its narrowing kept.
+    let mut set: Vec<&String> = a
+        .ids
+        .iter()
+        .chain(a.touched.iter())
+        .chain(a.keep.iter())
+        .collect();
+    set.sort();
+    set.dedup();
+    let (mut changed, mut changed_rows) = (Vec::new(), Vec::new());
+    for c in &a.changes {
+        let (e, r) = changed_entry(c);
+        changed.push(e);
+        changed_rows.push(r);
+    }
+    let (mut unchanged, mut unchanged_rows) = (Vec::new(), Vec::new());
+    for id in set {
+        if a.changes.iter().any(|c| c["id"] == id.as_str()) {
+            continue;
+        }
+        let Some(rec) = p.get_record(id)? else {
+            continue;
+        };
+        let title = show(&rec["title"]);
+        let mut fields = Vec::new();
+        let mut body = Vec::new();
+        for (f, v) in rec.as_object().into_iter().flatten() {
+            fields.push(json!({"field": f, "value": v}));
+            if matches!(f.as_str(), "text" | "chosen" | "acceptance") && !show(v).is_empty() {
+                body.push(text(&show(v)));
+            }
+        }
+        unchanged.push(json!({"id": id, "title": title, "fields": fields}));
+        unchanged_rows.push(json!({"id": id, "title": title, "body": body,
+            "handled": {"tone": "accepted", "text": t("view.amendment.unchanged_tag", &[])}}));
+    }
+    let reason = reason_of(a);
+    let title_ids = amendment_title(a);
+    let status = match a.status.as_str() {
+        "approved" => "ok",
+        "withdrawn" => "accepted",
+        _ => "wait",
+    };
+    let page_title = t(
+        "view.amendment.title",
+        &[("id", &a.id), ("title", &title_ids)],
+    );
+    let mut v = base(
+        p,
+        "amendment",
+        &format!("amendment-{}", a.id),
+        vec![
+            t("view.amendment.crumb.all", &[]),
+            p.config.project.clone(),
+            a.id.clone(),
+        ],
+        (&a.status, status),
+        &page_title,
+        &reason,
+        vec![
+            fact(
+                &t("view.amendment.fact.changed", &[]),
+                changed.len(),
+                &t("view.amendment.fact.changed_sub", &[]),
+            ),
+            fact(
+                &t("view.amendment.fact.unchanged", &[]),
+                unchanged.len(),
+                &t("view.amendment.fact.unchanged_sub", &[]),
+            ),
+        ],
+    );
+    if let Some(o) = v.as_object_mut() {
+        o.remove("built_at");
+    }
+    v["amendment"] = json!({"id": a.id, "title": title_ids, "status": a.status, "reason": reason,
+        "changed": changed, "unchanged": unchanged});
+    v["back"] = json!({"text": t("view.amendment.back", &[]), "href": "index.html"});
+    v["sections"] = json!([
+        {"id": "changed", "title": t("view.amendment.section.changed", &[]),
+            "hint": t("view.amendment.section.changed_hint", &[]), "open": true, "blocks": [], "rows": changed_rows},
+        {"id": "unchanged", "title": t("view.amendment.section.unchanged", &[]),
+            "hint": t("view.amendment.section.unchanged_hint", &[]), "open": false, "blocks": [], "rows": unchanged_rows},
+    ]);
+    Ok(v)
+}
+
+/// The rows this page kind adds to the index's state section: one for each amendment.
+pub(crate) fn index_rows(_p: &Project, st: &State) -> R<Vec<Value>> {
+    Ok(st
+        .amends
+        .iter()
+        .map(|a| {
+            page_row(
+                &a.id,
+                &t(
+                    "view.amendment.title",
+                    &[("id", &a.id), ("title", &amendment_title(a))],
+                ),
+                &format!("amendment-{}.html", a.id),
+                "",
+                &a.status,
+            )
+        })
+        .collect())
 }
