@@ -549,12 +549,26 @@ window.BF = (function () {
   /* the parts: each registers its renderer or shared helper with the registry, and the one named by the page's kind is K */
   var QS = {}, Q = {};
   window.BF.start({ L: L, el: el, add: add, T: T, $: $, inline: inline, safeHref: safeHref, plain: plain, plural: plural, twist: twist, seg: seg, fmt: fmt,
-    S: S, D: D, P: P, QS: QS, Q: Q, SB: SB, B: B, LSK: LSK, lsSet: lsSet, answerWriter: answerWriter, paint: paint });
+    S: S, D: D, P: P, QS: QS, Q: Q, SB: SB, B: B, LSK: LSK, lsSet: lsSet, answerWriter: answerWriter, paint: paint, buildTheme: function () { return buildTheme(); } });
   var K = window.BF.spec(kind);
   function build() {
     app.innerHTML = '';
     var q = D.questions || [];
     app.appendChild(buildHead());
+    if (K.page) {
+      /* a part that draws its own page body (its bar, sections and records) puts it here, between the head and the foot */
+      var pm = K.page();
+      /* the questions, the answer summary and the record files belong to every page, so they close the part's main as they close the shell's */
+      if (q.length) pm.appendChild(Q.build(q));
+      var tail = [buildAnswer()];
+      if ((D.records || []).length) tail.push(buildRecords(D.records));
+      tail.forEach(function (t) { t.setAttribute('data-noplace', '1'); pm.appendChild(t); });
+      app.appendChild(pm);
+      if (D.answer && D.answer.prompt) app.appendChild(el('div', 'band', [el('b', null, D.answer.prompt), D.answer.how ? el('span', 'end', L('shell.answer_how', { how: D.answer.how })) : null], { id: 'strip' }));
+      app.appendChild(el('div', 'foot', [L('shell.contract', { n: D.contract || 1 }), D.built_at ? ' · ' + L('shell.built', { at: fmt(D.built_at) }) : '', D.project ? ' · ' + D.project : '']));
+      if (K.endSpace) app.appendChild(el('div', 'endspace', null, { 'aria-hidden': 'true' }));
+      return;
+    }
     if (K.bar !== false) { app.appendChild(buildBar()); app.appendChild(el('p', 'quiet', '', { id: 'nothing', hidden: true })); }
     var main = el('main', null, null, { id: 'main' });
     sections.forEach(function (s) { main.appendChild(buildSection(s)); });

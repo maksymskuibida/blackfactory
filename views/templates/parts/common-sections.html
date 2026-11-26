@@ -47,10 +47,12 @@ window.BF.part('common-sections', function (C) {
         var bar = barHeight(), all = Array.prototype.slice.call(document.querySelectorAll(PLACE)), leaving = opts.leaving || [];
         var gone = function (n) { return leaving.some(function (l) { return l === n || (l.contains && l.contains(n)); }); };
         var cand = all.filter(function (n) { return !gone(n) && usable(n); });
+        /* a part of the page that is not a list (the answer and the record files) never takes a leaving record's place */
+        var inList = function (n) { return !(n.closest && n.closest('[data-noplace]')); };
         if (leaving.length) {
           var first = leaving.slice().sort(order)[0], last = leaving.slice().sort(order).pop(), fr = usable(first);
-          var after = cand.filter(function (n) { return order(last, n) > 0 && !last.contains(n); })[0];
-          var before = cand.filter(function (n) { return order(n, first) > 0 && !n.contains(first); }).pop();
+          var after = cand.filter(function (n) { return inList(n) && order(last, n) < 0 && !last.contains(n); })[0];
+          var before = cand.filter(function (n) { return inList(n) && order(n, first) < 0 && !n.contains(first); }).pop();
           if (fr && after) pick = { n: after, want: fr.top };
           else if (before) pick = { n: before, want: usable(before).top };
         } else if (opts.anchor && usable(opts.anchor)) pick = { n: opts.anchor, want: usable(opts.anchor).top };

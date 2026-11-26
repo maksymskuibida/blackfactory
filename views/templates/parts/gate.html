@@ -22,23 +22,69 @@
 .node small { font-size: var(--fs-sm); color: var(--muted); line-height: 1.3; overflow-wrap: anywhere; }
 .layer.emph .node { background: var(--core-bg); border-color: var(--core-bg); color: var(--core-fg); } .layer.emph .node small { color: var(--core-fg); opacity: .8; }
 .flow { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 28px; color: var(--muted); font-size: var(--fs-sm); padding: 0 4px; }
+/* the gate page */
+.gr-main { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+.gr-bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 8; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; height: var(--bar-h); padding: 3px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: 0 2px 8px var(--shadow); }
+.gr-bar-a { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 44px; }
+.gr-bar-b { display: flex; align-items: center; gap: 8px; }
+.gr-kind { font: 600 var(--fs-md) var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.gr-meter { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; font-size: var(--fs-sm); color: var(--muted); }
+.gr-track { flex: 1 1 60px; max-width: 220px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; display: block; }
+.gr-track i { display: block; height: 100%; background: var(--ok-fg); }
+.gr-mtext { white-space: nowrap; }
+.gr-btn { min-height: 44px; padding: 0 14px; border: 1px solid var(--control); border-radius: var(--r-ctl); background: var(--surface); color: var(--fg); font: 500 var(--fs-md) var(--body); cursor: pointer; }
+.gr-key { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: var(--fs-sm); color: var(--muted); }
+.gr-sec { display: flex; flex-direction: column; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); scroll-margin-top: calc(var(--bar-h) + 16px); }
+.gr-h2 { margin: 0; flex: 1 1 0; min-width: 0; font-size: 17px; font-weight: 600; }
+.gr-h2 .sx-fold { width: 100%; font-size: 17px; }
+.gr-hint { margin: 0; padding: 8px 16px; color: var(--muted); font-size: var(--fs-md); }
+.gr-block { padding: 8px 16px; }
+.gr-lv { font: 600 var(--fs-sm) var(--body); }
+.gr-lv.lvl-critical, .gr-lv.lvl-high { color: var(--crit-fg); } .gr-lv.lvl-medium { color: var(--accent); }
+.gr-rec { border-top: 1px solid var(--line-soft); padding: 4px 16px 8px; min-width: 0; scroll-margin-top: calc(var(--bar-h) + 16px); }
+.gr-rec.prob { box-shadow: inset 3px 0 0 var(--crit-fg); }
+.gr-rec.lvl-critical, .gr-rec.lvl-high { box-shadow: inset 3px 0 0 var(--crit-fg); } .gr-rec.lvl-medium { box-shadow: inset 3px 0 0 var(--accent); } .gr-rec.lvl-low { box-shadow: inset 3px 0 0 var(--muted); }
+.gr-rec[hidden], .gr-sec[hidden], .gr-detail[hidden], .gr-empty[hidden] { display: none; }
+.gr-title { padding: 2px 0; }
+.gr-h { margin: 0; flex: 1 1 220px; min-width: 0; font-size: var(--fs-base); }
+.gr-open { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; width: 100%; min-height: 44px; padding: 4px 6px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--fg); text-align: left; font: inherit; cursor: pointer; }
+.gr-open:hover { background: var(--hover); }
+.gr-title .rd-toggle { margin-left: auto; min-width: 84px; }
+.rd-mark.read::before { content: "\2713\00a0"; } .rd-mark.unread::before { content: "\25CB\00a0"; } .rd-mark.changed::before { content: "\25C6\00a0"; }
+.rd-toggle[aria-pressed="true"]::before { content: "\2713\00a0"; }
+.gr-detail { display: flex; flex-direction: column; gap: 12px; padding: 8px 6px; }
+.gr-blocks { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.gr-roundnote { margin: 0; color: var(--muted); font-size: var(--fs-md); }
+.gr-quote { margin: 0; padding: 8px 12px; border-left: 3px solid var(--control); background: var(--raised); }
+.gr-note { display: flex; flex-direction: column; gap: 4px; }
+.gr-notehead { display: flex; gap: 10px; align-items: baseline; font-size: var(--fs-sm); color: var(--muted); }
+.gr-ta { width: 100%; min-height: 72px; padding: 8px; border: 1px solid var(--control); border-radius: var(--r-ctl); background: var(--surface); color: var(--fg); font: var(--fs-base) var(--body); }
+.gr-parked { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; border: 1px solid var(--crit-fg); border-radius: var(--r-card); background: var(--surface); }
+.gr-ph { flex: none; }
+.gr-rounds, .gr-pf, .gr-ways { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.gr-rmark { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+.gr-rmark.used { color: var(--fg); }
+.gr-rn { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 12px; border: 1px solid var(--control); font: 600 var(--fs-sm) var(--mono); }
+.gr-rmark.used .gr-rn { background: var(--crit-fg); border-color: var(--crit-fg); color: var(--surface); }
+.gr-line { display: flex; flex-wrap: wrap; gap: 4px; align-items: baseline; }
+.gr-empty { padding: 24px 16px; text-align: center; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 8px; }
 </style>
 <script>
 window.BF.part('gate', function (C) {
   'use strict';
-  var el = C.el, inline = C.inline, plural = C.plural, SB = C.SB;
-  var VERD = { holds: 'Holds', fails: 'Fails', partly: 'Partly', na: 'Not applicable' };
+  var el = C.el, inline = C.inline, plural = C.plural, SB = C.SB, L = C.L; var D = C.D, P = C.P, seg = C.seg;
+  function verd(k) { return L('gate.verdict_' + k); }
   SB.criteria = function (b) {
     var tally = { holds: 0, fails: 0, partly: 0, na: 0 }, total = 0;
     (b.groups || []).forEach(function (g) { (g.items || []).forEach(function (i) { tally[i.verdict] = (tally[i.verdict] || 0) + 1; total++; }); });
     var bar = el('span', 'bar2', ['holds', 'partly', 'fails', 'na'].map(function (k) { return tally[k] ? el('i', null, null, { style: 'width:' + (tally[k] / total * 100) + '%;background:var(--' + k + ')' }) : null; }));
     return el('div', 'crit', [
-      el('div', 'tally', [bar].concat(['holds', 'partly', 'fails', 'na'].filter(function (k) { return tally[k]; }).map(function (k) { return el('span', 'legend', [el('i', 'vd ' + k), tally[k] + ' ' + VERD[k].toLowerCase()]); }))),
+      el('div', 'tally', [bar].concat(['holds', 'partly', 'fails', 'na'].filter(function (k) { return tally[k]; }).map(function (k) { return el('span', 'legend', [el('i', 'vd ' + k), tally[k] + ' ' + verd(k).toLowerCase()]); }))),
       (b.groups || []).map(function (g) {
         return el('div', 'cgroup', [
           el('h3', null, [g.name, el('b', null, plural((g.items || []).length, 'item'))]),
           el('ul', 'clist', (g.items || []).map(function (i) {
-            return el('li', i.verdict === 'fails' ? 'fails' : '', [el('i', 'vd ' + i.verdict, null, { title: VERD[i.verdict] || '' }), i.id ? el('b', null, i.id) : null, el('span', null, [inline(i.text), i.verdict !== 'holds' ? el('em', null, VERD[i.verdict]) : null])]);
+            return el('li', i.verdict === 'fails' ? 'fails' : '', [el('i', 'vd ' + i.verdict, null, { title: verd(i.verdict) }), i.id ? el('b', null, i.id) : null, el('span', null, [inline(i.text), i.verdict !== 'holds' ? el('em', null, verd(i.verdict)) : null])]);
           }))
         ]);
       })
@@ -56,6 +102,305 @@ window.BF.part('gate', function (C) {
     });
     return el('div', 'layers', out);
   };
-  return { answerReady: true };
+  /* ------------------------------------------------------------------ the gate page (C-6, S-1, S-3) */
+  var RD = SB.read, SX = SB.sections, RC = SB.records, TX = SB.text, DOC = document;
+  function has(v) { return v != null && String(v).trim() !== ''; }
+  function sid(s) { return 'gr-' + seg(s); }
+  /* The hash the page always made of a row's title and body, so a mark an older page stored still matches. */
+  function cyrb53(str) {
+    var h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+    for (var i = 0; i < str.length; i++) { var ch = str.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); }
+    h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+    h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+    return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
+  }
+  function leaves(v, out) {
+    if (v === null || v === undefined) return out;
+    if (Array.isArray(v)) v.forEach(function (x) { leaves(x, out); });
+    else if (typeof v === 'object') Object.keys(v).forEach(function (k) { if (k !== 'type' && k !== 'path') leaves(v[k], out); });
+    else out.push(String(v));
+    return out;
+  }
+  function djb(s) { var h = 5381; s = String(s); for (var i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); }
+  function revOf(c) { return c && (c.revision != null ? c.revision : c.rev); }
+  function revClass(n) { return 'tx-r' + (((Math.max(1, parseInt(n, 10) || 1) - 1) % 6) + 1); }
+  var CUR = D.page && D.page.round && D.page.round.n ? +D.page.round.n : 0;
+
+  /* The engine's change list of a row (one entry per word) as the text part reads it: one entry per field and revision. */
+  function groupChanges(list) {
+    var by = {}, out = [];
+    (Array.isArray(list) ? list : []).forEach(function (c) {
+      if (!c || typeof c !== 'object') return;
+      var rev = revOf(c), field = c.field == null ? '' : String(c.field), k = field + '\u0000' + rev, g = by[k];
+      if (!g) { g = by[k] = { rev: rev, field: field, words: [] }; out.push(g); }
+      if (c.kind === 'added' || c.kind === 'removed') g.words.push({ at: c.index, word: c.word, removed: c.kind === 'removed' });
+    });
+    return out;
+  }
+  /* The pins of a row: a finding in its problems that names a field and a phrase, and any pin the row carries. */
+  function pinsOf(row) {
+    var out = [];
+    (row.problems || []).forEach(function (p) {
+      if (p && typeof p === 'object' && p.kind === 'finding' && has(p.phrase)) out.push({ phrase: p.phrase, finding: p.id, field: p.field });
+    });
+    (row.pins || []).forEach(function (p) { if (p && typeof p === 'object' && has(p.phrase)) out.push(p); });
+    return out;
+  }
+  function curChanges(row) {
+    var all = Array.isArray(row.changes) ? row.changes : [];
+    return CUR > 0 ? all.filter(function (c) { return String(revOf(c)) === String(CUR); }) : all;
+  }
+  function onlyNote(rev) { return el('div', 'tx', el('span', 'tx-only ' + revClass(rev), L('text.changed_only', { n: rev }), { 'data-rev': String(rev) })); }
+  function field(label, body) { return body ? el('div', 'rc-field', [el('h4', null, label), body]) : null; }
+
+  /* The engine sends a row's record as body blocks, not as fields. A line it labels ("Chosen: a; b") is the field of that
+     label; the first block of text that carries no label is the record's own text, and on the plan gate there is none,
+     since the plan's rows start with "Delivers ..." and are not a record text. The list of a design row is its acceptance. */
+  var LABELS = { 'Chosen': 'chosen', 'Rejected': 'rejected', 'Protects': 'protects', 'Attacked by': 'attack', 'Answered by': 'mitigation', 'Measure': 'measure' };
+  var STAGE = (/^(.*)-r\d+$/.exec(String(D.id || '')) || [])[1] || '';
+  function labelled(text) {
+    var m = /^(Chosen|Rejected|Protects|Attacked by|Answered by|Measure): ([\s\S]*)$/.exec(String(text || ''));
+    return m ? { label: m[1], field: LABELS[m[1]], value: m[2] } : null;
+  }
+  function bodyBlocks(row, ctx) {
+    var out = [], used = {}, firstText = STAGE !== 'plan', firstList = STAGE !== 'plan';
+    var opts = function (f) { return { field: f, changes: ctx.changes, pins: ctx.pins }; };
+    (row.body || []).forEach(function (b) {
+      if (!b || typeof b !== 'object') return;
+      var lab = b.type === 'text' ? labelled(b.text) : null;
+      if (lab && STAGE !== 'plan') {
+        used[lab.field] = true;
+        var head = L('records.' + lab.field), pts = lab.value.split('; ').filter(has);
+        /* a labelled line of a record the cards know is its own list under its own heading; any other keeps the engine's label */
+        if (has(head) && RC.points && pts.length) out.push(field(head, RC.points(pts, false, ctx, lab.field)));
+        else out.push(el('div', 'gr-line', [el('b', null, lab.label + ': '), TX.render(lab.value, opts(lab.field))]));
+      } else if (b.type === 'text') {
+        var f = firstText && !used.text ? 'text' : null;
+        if (f) { firstText = false; used.text = true; }
+        out.push(f ? TX.render(b.text, opts(f)) : TX.render(b.text));
+      } else if (b.type === 'list') {
+        var items = (b.items || []).map(String);
+        if (firstList && RC.points) { firstList = false; used.acceptance = true; out.push(field(L('records.acceptance'), RC.points(items, true, ctx, 'acceptance'))); }
+        else out.push(TX.render(items.map(function (i) { return '- ' + i.replace(/\s*\n\s*/g, ' '); }).join('\n')));
+      } else if (C.B[b.type]) out.push(C.B[b.type](b));
+      else if (has(b.text)) out.push(TX.render(b.text));
+    });
+    return { nodes: out.filter(Boolean), used: used };
+  }
+
+  /* S-3: a parked review shows the rounds used as three numbered marks, the finding still open and the two ways on */
+  function reviewBanner() {
+    var rv = D.review;
+    if (!rv || typeof rv !== 'object' || rv.parked !== true) return null;
+    var max = Math.max(1, parseInt(rv.max_rounds, 10) || 3), done = Math.max(0, parseInt(rv.round, 10) || 0);
+    var marks = [];
+    for (var i = 1; i <= max; i++) marks.push(el('li', 'gr-rmark' + (i <= done ? ' used' : ''), [el('span', 'gr-rn', String(i)), el('span', null, L(i <= done ? 'review.round_used' : 'review.round_unused', { n: i }))]));
+    var held = ((rv.findings && rv.findings.holding) || []).filter(function (f) { return f && typeof f === 'object'; });
+    return el('section', 'gr-parked', [
+      el('h2', 'gr-h2 gr-ph', L('review.parked')),
+      el('p', 'gr-hint', L('review.rounds_used', { n: done, max: max })),
+      el('ol', 'gr-rounds', marks),
+      held.length ? el('ul', 'gr-pf', held.map(function (f) { return el('li', null, [el('b', 'mono', String(f.id || '')), ' ', L('review.still_open', { title: String(f.title || '') })]); })) : null,
+      el('ul', 'gr-ways', [el('li', null, L('review.accept_in_words')), el('li', null, L('review.ask_fix'))])
+    ], { id: 'gr-parked', 'aria-label': L('review.parked') });
+  }
+
+  function page() {
+    var secs = [], all = [], byKey = {}, built = false;
+    var main = el('main', 'gr-main', null, { id: 'main' });
+
+    /* ---- the sections: the open findings of the plan gate first, then the page's own, in the order the data gives */
+    var plan = [];
+    var of = D.open_findings && Array.isArray(D.open_findings.findings) ? D.open_findings.findings.filter(function (f) { return f && typeof f === 'object'; }) : [];
+    if (of.length) plan.push({ id: 'open_findings', title: L('gate.open_findings'), findings: of, rows: of.map(function (f) { return { id: f.id, title: f.title, level: f.level, where: f.where, words: f.words, finding: true }; }) });
+    (D.sections || []).forEach(function (s) { plan.push(s); });
+
+    function recOf(sec, row) {
+      var rec = { id: row.id, title: row.title, kind: row.kind, fields: row.fields && typeof row.fields === 'object' ? row.fields : undefined,
+        section: sec.id, problems: Array.isArray(row.problems) ? row.problems : [], changes: curChanges(row) };
+      rec.key = RD.key(sec.id, row.id == null ? row.title : row.id);
+      rec.hash = cyrb53((row.title || '') + '\n' + leaves(row.body || [], []).join('\n')) + (row.fields || row.where || row.words ? '.' + djb(JSON.stringify([row.fields || null, row.where || null, row.words || null])) : '');
+      return rec;
+    }
+
+    /* ---- one record: title row, then the detail that the title opens */
+    function buildRecord(sec, row, rec) {
+      var ctx = { changes: groupChanges(row.changes), pins: pinsOf(row), render: repaint, el: null, meta: [] };
+      var root = el('div', 'gr-rec' + (rec.problems.length ? ' prob' : '') + (row.finding ? ' lvl-' + String(row.level || '').replace(/[^a-z]/g, '') : ''), null, { 'data-place': '1', 'data-key': rec.key });
+      if (has(row.id) && !DOC.getElementById(String(row.id)) && !built) root.setAttribute('id', String(row.id));
+      ctx.el = root;
+      var bodyId = sid('d-' + rec.key);
+      var detail = el('div', 'gr-detail', null, { id: bodyId, hidden: true });
+      var titleRow, kids = [];
+      if (row.finding) {
+        ctx.meta = [L('gate.level_' + row.level) || row.level];
+        titleRow = RC.titleRow(rec, ctx);
+        kids.push(field(L('gate.finding_where'), has(row.where) ? TX.render(row.where) : null));
+        kids.push(field(L('gate.finding_words'), has(row.words) ? el('blockquote', 'gr-quote', TX.render(row.words)) : null));
+      } else {
+        if (has(row.label)) ctx.meta.push(String(row.label));
+        if (rec.fields) {
+          var card = RC.card(rec, ctx);
+          titleRow = card.querySelector('.rc-title');
+          kids.push(card.querySelector('.rc-body'));
+          var have = {};
+          Object.keys(rec.fields).forEach(function (k) { have[k] = true; });
+          var seen = {};
+          groupChanges(row.changes).forEach(function (g) { if (!have[g.field] && !seen[g.rev]) { seen[g.rev] = true; kids.push(onlyNote(g.rev)); } });
+        } else {
+          titleRow = RC.titleRow(rec, ctx);
+          var bb = bodyBlocks(row, ctx);
+          kids.push(el('div', 'gr-blocks', bb.nodes));
+          var seen2 = {};
+          groupChanges(row.changes).forEach(function (g) { if (!bb.used[g.field] && !seen2[g.rev]) { seen2[g.rev] = true; kids.push(onlyNote(g.rev)); } });
+        }
+      }
+      if (has(row.round_note)) kids.unshift(el('p', 'gr-roundnote', row.round_note));
+      kids.push(noteBox(rec));
+      detail.appendChild(el('div', 'rc-card', kids));
+      /* the title row: the id and title sit in a disclosure button inside a heading; the toggle stays outside it */
+      var q = function (sel) { return titleRow.querySelector(sel); };
+      var markEl = q('.rd-mark'), toggle = q('[data-read-toggle]');
+      var open = el('button', 'gr-open', [q('.rc-id'), q('.rc-name')], { type: 'button', 'aria-expanded': 'false', 'aria-controls': bodyId });
+      open.addEventListener('click', function () {
+        var next = open.getAttribute('aria-expanded') !== 'true';
+        open.setAttribute('aria-expanded', String(next)); detail.hidden = !next;
+      });
+      var head = el('div', 'rc-title gr-title', [markEl, el('h3', 'gr-h', open), q('.rc-meta'), q('.rc-badge'), toggle]);
+      root.appendChild(head); root.appendChild(detail);
+      return { rec: rec, root: root, head: head, mark: markEl, toggle: toggle, open: open, detail: detail, last: null };
+    }
+    function noteBox(rec) {
+      var notes = RD.notes(), had = has(notes[rec.key]);
+      var ta = el('textarea', 'gr-ta', null, { 'aria-label': L('gate.note_on', { id: rec.id }), rows: '3' });
+      ta.value = had ? notes[rec.key] : '';
+      ta.addEventListener('input', function () { var n = RD.notes(); if (ta.value) n[rec.key] = ta.value; else delete n[rec.key]; RD.save(); });
+      return el('div', 'gr-note', [el('div', 'gr-notehead', [el('b', null, L('gate.note_title')), had ? el('span', 'gr-carried', L('gate.note_carried')) : null]), ta]);
+    }
+
+    /* ---- one section */
+    var recs = [];
+    plan.forEach(function (sec) { (sec.rows || []).forEach(function (row) { recs.push({ sec: sec, row: row, rec: recOf(sec, row) }); }); });
+    RD.apply(recs.map(function (r) { return r.rec; }));
+
+    function buildSection(sec) {
+      var so = { id: sec.id, sec: sec, list: [], els: {} };
+      var body = el('div', 'gr-sbody', null, { id: sid('s-' + sec.id) });
+      if (has(sec.hint)) body.appendChild(el('p', 'gr-hint', sec.hint));
+      (sec.blocks || []).forEach(function (b) {
+        var f = SB[b.type];
+        var n = f ? f(b) : (b && has(b.text) ? TX.render(b.text) : null);
+        if (n) body.appendChild(el('div', 'gr-block', n));
+      });
+      var list = el('div', 'gr-list');
+      (sec.rows || []).forEach(function (row) {
+        var rec = recs.filter(function (r) { return r.row === row; })[0].rec;
+        var r = buildRecord(sec, row, rec);
+        so.list.push(r); so.els[rec.key] = r.root; byKey[rec.key] = r; all.push(r); list.appendChild(r.root);
+      });
+      body.appendChild(list);
+      so.body = body; so.rows = !!so.list.length;
+      var anyChanged = so.list.some(function (r) { return r.rec.changes.length > 0; });
+      var closed = so.rows ? RD.foldClosed(sec.id, anyChanged) : false;
+      so.head = SX.head({
+        name: sec.title, bodyId: body.id, body: body, open: !closed, noMark: !so.rows, noCounts: !so.rows,
+        fold: function (openNow) { RD.setFold(sec.id, !openNow); },
+        markAll: function (btn) { RD.markMany(so.list.map(function (r) { return r.rec; }), { name: sec.title, render: repaint, els: so.els, button: btn }); }
+      });
+      var h2 = el('h2', 'gr-h2', so.head.fold);
+      so.head.root.appendChild(h2);
+      if (so.head.mark) so.head.root.appendChild(so.head.mark);
+      so.head.root.appendChild(so.head.counts);
+      so.root = el('section', 'gr-sec', [so.head.root, body], { id: sid('sec-' + sec.id) });
+      return so;
+    }
+
+    /* ---- the bar and the key */
+    var filterBtn = RD.makeFilterButton(repaint);
+    var meterFill = el('i'), meterText = el('span', 'gr-mtext');
+    var meter = el('div', 'gr-meter', [el('span', 'gr-track', meterFill), meterText], { role: 'meter', 'aria-valuemin': '0' });
+    var rd = D.page && D.page.round && D.page.round.n ? D.page.round.n : null;
+    var stage = /^(.*)-r\d+$/.exec(String(D.id || ''));
+    var kindText = [L('gate.kind'), stage ? stage[1] : '', rd ? L('gate.round', { n: rd }) : ''].filter(has).join(' · ');
+    var theme = C.buildTheme();
+    theme.className = 'gr-btn';
+    var bar = el('div', 'gr-bar', [
+      el('div', 'gr-bar-a', [el('span', 'gr-kind', kindText), meter]),
+      el('div', 'gr-bar-b', [filterBtn, theme])
+    ], { id: 'bar', role: 'region', 'aria-label': L('gate.bar_label') });
+    var key = el('ul', 'gr-key', ['unread', 'changed', 'read'].map(function (s) { return el('li', null, el('span', 'rd-mark ' + s, L('read.state_' + s))); }).concat([el('li', 'gr-keyrev', L('gate.key_revision'))]), { 'aria-label': L('gate.key_label') });
+    var empty = el('div', 'gr-empty', [el('p', null, L('gate.empty_all_read')), el('button', 'gr-btn', L('gate.empty_show_all'), { type: 'button' })], { role: 'status', hidden: true });
+    empty.lastChild.addEventListener('click', function () { if (filterBtn.getAttribute('aria-pressed') === 'true') filterBtn.click(); });
+
+    main.appendChild(bar); main.appendChild(key);
+    var banner = reviewBanner();
+    if (banner) main.appendChild(banner);
+    plan.forEach(function (sec) { var so = buildSection(sec); secs.push(so); main.appendChild(so.root); });
+    main.appendChild(empty);
+    built = true;
+
+    /* ---- the one repaint: marks, toggles, what the filter hides, the counts of every head and the bar */
+    function repaint() {
+      var read = 0, total = 0, shownAll = 0;
+      secs.forEach(function (so) {
+        var c = { records: so.list.length, unread: 0, changed: 0, problems: 0, hidden: 0 }, lv = {};
+        so.list.forEach(function (r) {
+          var st = RD.state(r.rec); total++;
+          if (st === 'read') read++; else if (st === 'changed') c.changed++; else c.unread++;
+          if (r.rec.problems.length) c.problems++;
+          var show = RD.shown(r.rec);
+          r.root.hidden = !show;
+          if (show) shownAll++; else c.hidden++;
+          RD.syncToggle(r.toggle, r.rec);
+          if (r.last !== st) {
+            var m = RD.mark(r.rec);
+            if (r.mark && r.mark.parentNode) r.mark.parentNode.replaceChild(m, r.mark);
+            r.mark = m; r.last = st; r.root.setAttribute('data-state', st);
+          }
+        });
+        if (so.id === 'open_findings' && D.open_findings && D.open_findings.counts) lv = D.open_findings.counts;
+        if (so.rows) {
+          c.onHidden = function () { RD.showSection(so.id, true, repaint); var again = so.head.counts.querySelector('.gr-again'); if (again && again.focus) again.focus(); };
+          so.head.setCounts(c);
+          ['critical', 'high', 'medium', 'low'].forEach(function (k) {
+            if (lv[k]) so.head.counts.appendChild(el('span', 'gr-lv lvl-' + k, L('gate.level_count', { level: L('gate.level_' + k) || k, n: lv[k] })));
+          });
+          var pressed = filterBtn.getAttribute('aria-pressed') === 'true';
+          if (pressed && !RD.filterOn(so.id)) {
+            var again = el('button', 'sx-hidden gr-again', L('gate.hide_again'), { type: 'button' });
+            again.addEventListener('click', function () { RD.showSection(so.id, false, repaint); });
+            so.head.counts.appendChild(again);
+          }
+          so.head.setCanMark(c.unread + c.changed > 0);
+        }
+      });
+      meterFill.setAttribute('style', 'width:' + (total ? Math.round(read / total * 100) : 0) + '%');
+      meterText.textContent = L('gate.progress', { n: read, total: total });
+      meter.setAttribute('aria-valuemax', String(total)); meter.setAttribute('aria-valuenow', String(read));
+      meter.setAttribute('aria-label', L('gate.progress', { n: read, total: total }));
+      empty.hidden = !(total > 0 && shownAll === 0);
+    }
+    repaint();
+
+    /* a link to a record in a folded section opens the section first, then puts focus on the record's title row */
+    DOC.addEventListener('click', function (e) {
+      var a = e.target && e.target.closest ? e.target.closest('a') : null;
+      var h = a && a.getAttribute('href');
+      if (!h || h.charAt(0) !== '#' || !main.contains(a)) return;
+      var id; try { id = decodeURIComponent(h.slice(1)); } catch (x) { return; }
+      var t = id ? DOC.getElementById(id) : null;
+      if (!t || !main.contains(t)) return;
+      e.preventDefault();
+      var so = secs.filter(function (s) { return s.body.contains(t); })[0];
+      if (so && so.rows && so.body.hidden) { SX.applyFold(so.head.fold, so.body, true); RD.setFold(so.id, false); }
+      if (t.hidden && so) RD.showSection(so.id, true, repaint);
+      var btn = t.querySelector ? t.querySelector('.gr-open') : null;
+      if (t.scrollIntoView) t.scrollIntoView({ block: 'start' });
+      if (btn && btn.focus) { try { btn.focus({ preventScroll: true }); } catch (x) { btn.focus(); } }
+    });
+    return main;
+  }
+
+  return { answerReady: true, endSpace: true, page: page };
 });
 </script>
