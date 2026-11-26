@@ -1713,6 +1713,382 @@ window.BF.part('index', function (C) {
 window.BF.part('ledger', function () {});
 </script>
 <style>
+/* map */
+html.is-map { --mp-label: 112px; }
+.is-map #sec-map { background: transparent; border: 0; overflow: visible; }
+.is-map #sec-map > .sechead, .is-map #sec-answer { display: none; }
+.is-map #sec-map > .secbody { padding: 0; border-top: 0; } .is-map #sec-map .blocks { padding: 0; border-bottom: 0; }
+.mp-bar { flex-wrap: nowrap; }
+.mp-bt { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: var(--fs-lg); }
+.mp-go { display: inline-flex; align-items: center; gap: 8px; flex: none; min-width: 44px; min-height: 44px; height: auto; padding: 0 14px; background: transparent; color: var(--accent); border-color: var(--accent); font-weight: 500; }
+.mp-go:hover:not(:disabled) { background: var(--accent-soft); }
+.mp-go svg { flex: none; }
+.mp { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
+.mp-main { min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.mp-wrap { position: relative; min-width: 0; }
+.mp-wrap.more::after { content: ""; position: absolute; top: 1px; right: 1px; bottom: 1px; width: 32px; pointer-events: none; border-radius: 0 var(--r-card) var(--r-card) 0; background: linear-gradient(to right, transparent, var(--surface)); z-index: 5; }
+.mp-frame { position: relative; overflow-x: auto; container-type: inline-size; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); }
+.mp-canvas { position: relative; display: flex; flex-direction: column; gap: 32px; width: max-content; min-width: 100%; padding: 16px 0; }
+.mp-block { display: flex; flex-direction: column; gap: 32px; outline-offset: -2px; scroll-margin-top: calc(var(--bar-h) + 16px); }
+.mp-waves { display: flex; flex-direction: column; gap: 32px; }
+.mp-wave { display: flex; flex-wrap: nowrap; gap: 14px; align-items: stretch; padding-right: 16px; }
+.mp-wl { position: sticky; left: 0; z-index: 2; flex: none; width: var(--mp-label); box-sizing: border-box; display: flex; align-items: center; padding: 0 8px 0 16px; background: var(--surface); color: var(--fg-2); font: 500 var(--fs-sm) var(--mono); overflow-wrap: anywhere; }
+.mp-cards { display: flex; flex-wrap: nowrap; gap: 14px; align-items: stretch; }
+.mp-card { --sc: var(--muted); flex: none; width: 200px; display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 8px 10px; border: 1px solid var(--control); border-left: 4px solid var(--sc); border-radius: var(--r-box); background: var(--surface); color: var(--fg); position: relative; }
+.mp-card:hover { background: var(--hover); }
+.mp-card[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.mp-card.is-parked, .mp-card.is-blocked { border-left-color: var(--crit-fg); }
+.mp-ch { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); }
+.mp-ch b { font: 600 var(--fs-sm) var(--mono); }
+.mp-ch .mp-sw { margin-left: auto; color: var(--sc); font-weight: 600; }
+.mp-g { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; color: var(--sc); font-size: 13px; line-height: 1; }
+.mp-g.miss { border: 1.5px dashed var(--fg-2); border-radius: 50%; }
+.mp-ct, .mp-cn, .mp-cw { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.mp-ct { -webkit-line-clamp: 3; line-clamp: 3; font-size: var(--fs-md); }
+.mp-cn { -webkit-line-clamp: 2; line-clamp: 2; color: var(--fg-2); font-size: var(--fs-sm); }
+.mp-cw { -webkit-line-clamp: 1; line-clamp: 1; color: var(--crit-fg); font-size: var(--fs-sm); }
+.mp-cf { color: var(--muted); font-size: var(--fs-sm); }
+.mp-miss { align-self: flex-start; padding: 1px 6px; border: 1px dashed var(--fg-2); border-radius: var(--r-tag); color: var(--fg-2); font-size: var(--fs-xs); }
+.mp-ck { --sc: var(--muted); position: sticky; left: 0; z-index: 2; width: 100cqw; min-height: 56px; box-sizing: border-box; container-type: inline-size; display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; padding: 0 12px 0 4px; overflow: hidden; background: color-mix(in srgb, var(--sc) 9%, var(--surface)); border-top: 2px solid var(--sc); border-bottom: 2px solid var(--sc); font-size: var(--fs-md); white-space: nowrap; }
+.mp-ck > * { flex: none; }
+.t-n { --sc: var(--muted); } .t-b { --sc: var(--accent); } .t-r { --sc: var(--crit-fg); } .t-g { --sc: var(--ok-fg); }
+.mp-ck .sx-fold { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--fg); }
+.mp-ck .sx-fold:hover { background: var(--hover); }
+.mp-ck .sx-fold svg { transition: transform .12s; } .mp-ck .sx-fold[aria-expanded="true"] svg { transform: rotate(90deg); }
+.mp-ck .sx-name, .mp-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.mp-dia { color: var(--sc); font-size: 16px; line-height: 1; }
+.mp-id { min-height: 32px; padding: 0 6px; border: 0; border-radius: var(--r-ctl); background: transparent; font: 600 var(--fs-md) var(--mono); }
+.mp-id:hover { background: var(--hover); } .mp-id[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.mp-st { color: var(--sc); font-weight: 600; }
+.mp-sbar { display: flex; width: 96px; height: 10px; border-radius: 5px; overflow: hidden; background: var(--line-soft); }
+.mp-sbar i { display: block; height: 100%; background: var(--sc); }
+.mp-cnt { color: var(--fg-2); }
+.mp-stop { padding: 1px 8px; border-radius: var(--r-tag); background: var(--warn-bg); color: var(--warn-fg); font-weight: 600; font-size: var(--fs-sm); }
+.mp-after { color: var(--muted); }
+.mp-ttl { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mp-next { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; min-height: 32px; font-weight: 500; }
+.mp-last { margin-left: auto; color: var(--muted); }
+@container (max-width: 740px) { .mp-ttl { display: none; } .mp-next, .mp-last { margin-left: auto; } }
+@container (max-width: 600px) { .mp-after { display: none; } }
+@container (max-width: 460px) { .mp-ck { gap: 2px; padding: 0 4px 0 0; font-size: var(--fs-sm); } .mp-stop { padding: 1px 4px; } .mp-next { gap: 2px; } .mp-sbar { width: 48px; } .mp-id { padding: 0 2px; font-size: var(--fs-sm); } .mp-ck .sx-fold { margin-right: -4px; } }
+.mp-edges { position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; overflow: visible; }
+.mp-e { fill: none; stroke: var(--muted); stroke-width: 1.5; opacity: .45; }
+.mp-e.on { stroke: var(--accent); stroke-width: 2; opacity: 1; } .mp-e.wait { stroke-dasharray: 6 4; } .mp-e.dim { opacity: .12; }
+.mp-gap { fill: none; stroke: var(--surface); stroke-width: 9.5; }
+.mp-ar { fill: var(--muted); } .mp-ar.on { fill: var(--accent); }
+.mp-panel { min-width: 0; display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; position: sticky; top: calc(var(--bar-h) + 16px); max-height: calc(100vh - var(--bar-h) - 32px); overflow-y: auto; }
+.mp-panel h3 { margin: 0; font-size: var(--fs-lg); font-weight: 600; }
+.mp-panel h4 { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--muted); }
+.mp-panel p, .mp-panel ul { margin: 0; } .mp-panel ul { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.mp-panel .mp-mono { font: var(--fs-sm) var(--mono); overflow-wrap: anywhere; }
+.mp-lnk { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 6px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--accent); font: var(--fs-md) var(--body); text-align: left; text-decoration: underline; }
+.mp-lnk:hover { background: var(--accent-soft); }
+.mp-lg { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; }
+.mp-lg h3 { margin: 0; font-size: var(--fs-md); font-weight: 600; color: var(--muted); }
+.mp-lg ul { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: var(--fs-md); }
+.mp-lg li { display: inline-flex; align-items: center; gap: 6px; }
+.mp-lg svg { flex: none; }
+.mp-lg .mp-e { opacity: 1; }
+@media (max-width: 979px) { .mp { grid-template-columns: minmax(0, 1fr); } .mp-panel { position: static; max-height: none; } }
+@media (max-width: 767px) { :root.is-map { --bar-h: 56px; } html.is-map { --mp-label: 96px; } .mp-wrap { margin-inline: -16px; } .mp-frame { border-radius: 0; border-inline: 0; } .mp-wrap.more::after { border-radius: 0; right: 0; } .mp-wl { padding-left: 8px; } .mp-sbar { width: 48px; } }
+</style>
+<script>
+window.BF.part('map', function (C) {
+  'use strict';
+  var el = C.el, L = C.L, D = C.D, SB = C.SB, seg = C.seg;
+  var isMap = !!(D && D.kind === 'map');
+  if (isMap) {
+    document.documentElement.classList.add('is-map');
+    D.sections.push({ id: 'map', title: L('map.title'), open: true, blocks: [{ type: 'map' }] });
+  }
+  var GLYPH = { planned: '○', ready: '◎', running: '◐', review: '◑', fixing: '◒', reviewed: '◕', blocked: '⊘', parked: '‖', landed: '✓' };
+  var TONE = { running: 'b', building: 'b', review: 'b', reviewed: 'b', verification: 'b', fixing: 'r', blocked: 'r', parked: 'r', landed: 'g' };
+  var ORDER = ['landed', 'reviewed', 'review', 'running', 'fixing', 'ready', 'planned', 'blocked', 'parked'];
+  var CHEV = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M5 2.5 9.5 7 5 11.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  var TARGET = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="8" cy="8" r="2" fill="currentColor"/></svg>';
+  var DOWN = '<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 2v8M2.5 6.5 6 10l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  function tone(s) { return 't-' + (TONE[s] || 'n'); }
+  function word(s) { return L('state.' + s); }
+  function count(base, n) { return L(n === 1 ? base + '_one' : base, { n: n }); }
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+  function html(tag, cls, raw, attrs) { var e = el(tag, cls, null, attrs); e.innerHTML = raw; return e; }
+  function sx() { return SB.sections || {}; }
+  function place(change, opts) { return SB.keepPlace ? SB.keepPlace(change, opts) : change(); }
+  function rect(n) { return n && typeof n.getBoundingClientRect === 'function' ? n.getBoundingClientRect() : null; }
+  function reduced() { try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; } }
+
+  SB.map = function () {
+    var CK = D.checkpoints, UN = D.units || [], ED = D.edges || [];
+    if (!Array.isArray(CK)) return el('div', 'card msg', [el('b', null, L('error.contract')), el('p', null, L('error.render_map'))]);
+    var app = document.getElementById('app');
+    var unitBy = {}, ckBy = {}, cardEl = {}, lineEl = {}, wavesEl = {}, foldEl = {}, blockEl = {}, idEl = {};
+    UN.forEach(function (u) { unitBy[u.id] = u; });
+    CK.forEach(function (k) { ckBy[k.id] = k; });
+    var open = {};
+    CK.forEach(function (k) { open[k.id] = k.state !== 'landed'; });
+    var sel = null, selCk = null, last = null;
+
+    /* the bar */
+    var bar = el('div', 'bar mp-bar', [el('span', 'mp-bt', L('map.title'))], { id: 'bar', role: 'region', 'aria-label': L('shell.bar_label') });
+    var cur = D.current && ckBy[D.current] ? D.current : null;
+    if (cur) {
+      var go = html('button', 'btn mp-go', TARGET, { type: 'button', 'aria-label': L('map.go_current_name', { id: cur }) });
+      go.appendChild(el('span', null, L('map.go_current')));
+      go.addEventListener('click', function () { goBlock(cur, true); });
+      bar.appendChild(go);
+    }
+    app.appendChild(bar);
+
+    if (!CK.length) return el('div', 'card msg', el('p', null, L('map.empty')));
+
+    var canvas = el('div', 'mp-canvas');
+    var edgeLayer = html('div', 'mp-edges', '', { 'aria-hidden': 'true' });
+    var frame = el('div', 'mp-frame', canvas, { role: 'region', tabindex: '0', 'aria-label': L('map.frame_name') });
+    var wrap = el('div', 'mp-wrap', frame);
+    var panel = el('aside', 'card mp-panel', null, { 'aria-label': L('map.detail_title') });
+
+    function needsText(u) {
+      var items = (u.needs || []).map(function (n) {
+        if (n.kind === 'checkpoint') return L('map.needs_checkpoint', { id: n.id });
+        return n.checkpoint && n.checkpoint !== u.checkpoint ? L('map.needs_earlier_unit', { id: n.id, checkpoint: n.checkpoint }) : n.id;
+      });
+      return items.length ? L('map.needs', { list: items.join(', ') }) : L('map.needs_nothing');
+    }
+    function card(u) {
+      var name = L('map.unit_name', { id: u.id, state: word(u.state), title: u.title || '' });
+      if (u.missing_link) name += '. ' + L('map.missing_link_name', { checkpoint: u.missing_link });
+      var kids = [
+        el('span', 'mp-ch', [el('span', 'mp-g' + (u.missing_link ? ' miss' : ''), GLYPH[u.state] || GLYPH.planned), el('b', null, u.id), el('span', 'mp-sw', word(u.state))]),
+        el('span', 'mp-ct', u.title || ''),
+        el('span', 'mp-cn', needsText(u)),
+        u.missing_link ? el('span', 'mp-miss', L('map.missing_link', { checkpoint: u.missing_link })) : null,
+        (u.state === 'parked' || u.state === 'blocked') && u.why ? el('span', 'mp-cw', L(u.state === 'parked' ? 'unit.parked_why' : 'unit.blocked_why', { why: u.why })) : null,
+        el('span', 'mp-cf', count('map.files_count', u.file_count || 0))
+      ];
+      var b = el('button', 'mp-card ' + tone(u.state) + ' is-' + u.state, kids, { type: 'button', id: seg(u.id), 'aria-pressed': 'false', 'aria-label': name });
+      b.addEventListener('click', function () { select(sel === u.id ? null : u.id); });
+      cardEl[u.id] = b;
+      return b;
+    }
+    function statBar(k) {
+      var tot = k.unit_count || 0, st = k.unit_states || {};
+      var segs = ORDER.filter(function (s) { return st[s]; }).map(function (s) { return el('i', tone(s), null, { style: 'width:' + (tot ? st[s] / tot * 100 : 0) + '%' }); });
+      return el('span', 'mp-sbar', segs, { role: 'img', 'aria-label': L('checkpoint.landed_of', { landed: k.landed || 0, total: tot }) });
+    }
+    function afterText(k, isOpen) { return isOpen ? L('checkpoint.after_units', { n: k.unit_count || 0 }) : L('map.waves_folded', { waves: k.wave_count || 0, units: k.unit_count || 0 }); }
+
+    CK.forEach(function (k) {
+      var waves = el('div', 'mp-waves', (k.waves || []).map(function (w) {
+        var n = (w.units || []).length;
+        var label = L('map.wave_line', { checkpoint: k.id, n: w.n, count: count('map.units_count', n) });
+        return el('div', 'mp-wave', [el('div', 'mp-wl', label), el('div', 'mp-cards', (w.units || []).map(function (id) { return unitBy[id] ? card(unitBy[id]) : null; }))], { role: 'group', 'aria-label': label });
+      }), { id: 'waves-' + seg(k.id) });
+      var after = el('span', 'mp-after', afterText(k, open[k.id]));
+      var fold = SB.sections.plainFold(L('map.checkpoint_fold_name', { id: k.id }), 'waves-' + seg(k.id), open[k.id], waves, function (next) { afterFold(k, next); });
+      var idb = el('button', 'mp-id', k.id, { type: 'button', 'aria-pressed': 'false', 'aria-label': L('map.checkpoint_id_name', { id: k.id, state: word(k.state), title: k.title || '' }) });
+      idb.addEventListener('click', function () { selectCk(selCk === k.id ? null : k.id); });
+      var next = null;
+      if (k.next && ckBy[k.next]) {
+        next = el('a', 'mp-next', [L('checkpoint.next', { id: k.next }), html('span', null, DOWN, { 'aria-hidden': 'true' })], { href: '#' + seg(k.next) });
+        next.addEventListener('click', function (ev) { if (ev.preventDefault) ev.preventDefault(); goLine(k.next); });
+      }
+      var line = el('div', 'mp-ck ' + tone(k.state), [
+        fold, el('span', 'mp-dia', '◆', { 'aria-hidden': 'true' }), idb, el('span', 'mp-st', word(k.state)),
+        statBar(k), el('span', 'mp-cnt', L('checkpoint.landed_of', { landed: k.landed || 0, total: k.unit_count || 0 })),
+        k.stops ? el('span', 'mp-stop', L('checkpoint.stops')) : null,
+        after, el('span', 'mp-ttl', k.title || '', { title: k.title || '' }),
+        next || el('span', 'mp-last', L('checkpoint.last'))
+      ], { id: 'line-' + seg(k.id) });
+      var block = el('div', 'mp-block', [waves, line], { id: seg(k.id), role: 'group', tabindex: '-1', 'aria-label': L('map.checkpoint_group_name', { id: k.id, state: word(k.state), landed: k.landed || 0, total: k.unit_count || 0 }) });
+      canvas.appendChild(block);
+      lineEl[k.id] = line; wavesEl[k.id] = waves; foldEl[k.id] = fold; blockEl[k.id] = block; idEl[k.id] = idb; k._after = after;
+    });
+    canvas.appendChild(edgeLayer);
+
+    /* the legend */
+    function swatch(raw) { return html('span', null, raw, { 'aria-hidden': 'true' }); }
+    function edgeSw(cls, extra) { return swatch('<svg width="34" height="12" viewBox="0 0 34 12"><path class="mp-e ' + cls + '" d="M2 6H30"' + (extra || '') + '/></svg>'); }
+    var legend = el('div', 'card mp-lg', [
+      el('h3', null, L('map.legend_unit_states')),
+      el('ul', null, ['planned', 'ready', 'running', 'review', 'fixing', 'reviewed', 'blocked', 'parked', 'landed'].map(function (s) { return el('li', tone(s), [el('span', 'mp-g', GLYPH[s], { 'aria-hidden': 'true' }), word(s)]); })),
+      el('h3', null, L('map.legend_checkpoint_states')),
+      el('ul', null, ['planned', 'building', 'review', 'fixing', 'parked', 'verification', 'landed'].map(function (s) { return el('li', tone(s), [el('span', 'mp-dia', '◆', { 'aria-hidden': 'true' }), word(s)]); })),
+      el('h3', null, L('map.legend_marks')),
+      el('ul', null, [
+        el('li', null, [el('span', 'mp-miss', L('map.missing_link', { checkpoint: '' }).trim()), L('map.legend_missing_link_wait')]),
+        el('li', null, [edgeSw(''), L('map.legend_checkpoint_edge')]),
+        el('li', null, [edgeSw('', ' style="stroke-width:3"'), L('map.legend_past_edge')]),
+        el('li', null, [edgeSw('on'), L('map.legend_needs')]),
+        el('li', null, [edgeSw('on wait'), L('map.legend_waits')])
+      ])
+    ]);
+    var root = el('div', 'mp', [el('div', 'mp-main', [wrap, legend]), panel]);
+
+    /* edges */
+    function clamp(x, a, b) { return Math.max(a, Math.min(b, x)); }
+    function geom() {
+      var cr = rect(canvas); if (!cr) return null;
+      var g = { w: cr.width, h: cr.height, card: {}, line: {} };
+      CK.forEach(function (k) { var r = rect(lineEl[k.id]); g.line[k.id] = { l: r.left - cr.left, r: r.right - cr.left, top: r.top - cr.top, bottom: r.bottom - cr.top }; });
+      UN.forEach(function (u) { if (!open[u.checkpoint] || !cardEl[u.id]) return; var r = rect(cardEl[u.id]); g.card[u.id] = { x: r.left - cr.left + r.width / 2, top: r.top - cr.top, bottom: r.bottom - cr.top }; });
+      return g;
+    }
+    function endpoint(g, id, out, hint) {
+      var u = unitBy[id];
+      if (u && g.card[id]) return { x: g.card[id].x, y: out ? g.card[id].bottom : g.card[id].top, key: id };
+      var kid = u ? u.checkpoint : id, ln = g.line[kid];
+      if (!ln) return null;
+      return { x: clamp(hint == null ? ln.l + 40 : hint, ln.l + 24, ln.r - 24), y: out ? ln.bottom : ln.top, key: kid };
+    }
+    var arrowN = 0;
+    function drawEdges() {
+      var g = geom();
+      if (!g) return;
+      var body = '', gaps = '', clips = '';
+      ED.forEach(function (e) {
+        var tx = e.kind === 'from_checkpoint' && g.card[e.to] ? g.card[e.to].x : (unitBy[e.to] && g.card[e.to] ? g.card[e.to].x : null);
+        var sx0 = unitBy[e.from] && g.card[e.from] ? g.card[e.from].x : null;
+        var a = endpoint(g, e.from, true, tx), b = endpoint(g, e.to, false, sx0);
+        if (!a || !b || a.key === b.key) return;
+        var dy = Math.max(14, (b.y - a.y) / 2);
+        var d = Math.abs(a.x - b.x) < 1 ? 'M' + a.x + ' ' + a.y + 'L' + b.x + ' ' + b.y : 'M' + a.x + ' ' + a.y + 'C' + a.x + ' ' + (a.y + dy) + ' ' + b.x + ' ' + (b.y - dy) + ' ' + b.x + ' ' + b.y;
+        var on = !!(sel && (e.from === sel || e.to === sel)), wait = on && e.from === sel;
+        var cls = 'mp-e' + (on ? ' on' : (sel ? ' dim' : '')) + (wait ? ' wait' : '');
+        if (e.kind === 'past') (e.crosses || []).forEach(function (kid) {
+          var ln = g.line[kid]; if (!ln) return; arrowN++;
+          clips += '<clipPath id="mpc' + arrowN + '"><rect x="0" y="' + ln.top + '" width="' + g.w + '" height="' + (ln.bottom - ln.top) + '"/></clipPath>';
+          gaps += '<path class="mp-gap" clip-path="url(#mpc' + arrowN + ')" d="' + d + '"/>';
+        });
+        body += '<path class="' + cls + '" d="' + d + '" marker-end="url(#' + (on ? 'mpa-on' : 'mpa') + ')" data-edge="' + esc(e.from + '>' + e.to) + '"/>';
+      });
+      var defs = '<defs><marker id="mpa" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path class="mp-ar" d="M0 0L8 4L0 8z"/></marker><marker id="mpa-on" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path class="mp-ar on" d="M0 0L8 4L0 8z"/></marker>' + clips + '</defs>';
+      edgeLayer.innerHTML = '<svg width="' + g.w + '" height="' + g.h + '" viewBox="0 0 ' + g.w + ' ' + g.h + '" aria-hidden="true" focusable="false">' + defs + gaps + body + '</svg>';
+    }
+    var queued = false;
+    function redraw() { if (queued) return; queued = true; var f = typeof window.requestAnimationFrame === 'function' ? window.requestAnimationFrame : function (fn) { fn(); }; f.call(window, function () { queued = false; drawEdges(); }); }
+
+    /* folds, selection, panel */
+    function afterFold(k, isOpen) {
+      open[k.id] = isOpen;
+      k._after.textContent = afterText(k, isOpen);
+      drawEdges();
+    }
+    function setOpen(id, want) {
+      if (open[id] === want || !foldEl[id]) return;
+      place(function () { sx().applyFold(foldEl[id], wavesEl[id], want); afterFold(ckBy[id], want); }, { anchor: foldEl[id] });
+    }
+    function unitLink(id) {
+      var b = el('button', 'mp-lnk', id, { type: 'button' });
+      b.addEventListener('click', function () { goCard(id, true); });
+      return b;
+    }
+    function list(title, ids) {
+      return [el('h4', null, title), ids.length ? el('ul', null, ids.map(function (i) { return el('li', null, unitBy[i] ? unitLink(i) : i); })) : el('p', null, L('map.detail_none'))];
+    }
+    function paintPanel() {
+      panel.textContent = '';
+      var kids = [];
+      if (sel && unitBy[sel]) {
+        var u = unitBy[sel];
+        kids.push(el('h3', null, u.id + ' ' + word(u.state)), el('p', null, u.title || ''));
+        if (u.why) kids.push(el('p', null, L(u.state === 'parked' ? 'unit.parked_why' : 'unit.blocked_why', { why: u.why })));
+        kids.push(el('h4', null, L('map.detail_files')), (u.files || []).length ? el('ul', null, u.files.map(function (f) { return el('li', 'mp-mono', f); })) : el('p', null, L('map.detail_none')));
+        kids.push(el('h4', null, L('map.detail_needs')), (u.needs || []).length ? el('ul', null, u.needs.map(function (n) {
+          if (n.kind !== 'checkpoint') return el('li', null, unitLink(n.id));
+          var cb = el('button', 'mp-lnk', n.id, { type: 'button' });
+          cb.addEventListener('click', function () { goLine(n.id); });
+          return el('li', null, cb);
+        })) : el('p', null, L('map.detail_none')));
+        kids.push.apply(kids, list(L('map.detail_waits'), u.waits || []));
+      } else if (selCk && ckBy[selCk]) {
+        var k = ckBy[selCk];
+        kids.push(el('h3', null, k.id + ' ' + word(k.state)), el('p', null, k.title || ''), el('p', null, L('checkpoint.landed_of', { landed: k.landed || 0, total: k.unit_count || 0 })));
+        kids.push(el('h4', null, L('map.detail_checks')), (k.checks || []).length ? el('ul', null, k.checks.map(function (c) { return el('li', null, c.title || c.id); })) : el('p', null, L('map.detail_none')));
+      } else {
+        kids.push(el('h3', null, L('map.detail_checkpoints')), el('ul', null, CK.map(function (k) {
+          var b = el('button', 'mp-lnk', k.id + ' ' + word(k.state) + ', ' + L('checkpoint.landed_of', { landed: k.landed || 0, total: k.unit_count || 0 }), { type: 'button' });
+          b.addEventListener('click', function () { goBlock(k.id, true); });
+          return el('li', null, b);
+        })));
+        var run = UN.filter(function (u) { return u.state === 'running'; }).map(function (u) { return u.id; });
+        var rdy = UN.filter(function (u) { return u.state === 'ready'; }).map(function (u) { return u.id; });
+        kids.push.apply(kids, list(L('map.now_running'), run));
+        kids.push.apply(kids, list(L('map.now_ready'), rdy));
+      }
+      kids.forEach(function (n) { panel.appendChild(n); });
+    }
+    function paintSel() {
+      UN.forEach(function (u) { if (cardEl[u.id]) cardEl[u.id].setAttribute('aria-pressed', String(sel === u.id)); });
+      CK.forEach(function (k) { idEl[k.id].setAttribute('aria-pressed', String(selCk === k.id)); });
+      paintPanel(); drawEdges();
+    }
+    function select(id) { sel = id; selCk = null; paintSel(); }
+    function selectCk(id) { selCk = id; sel = null; paintSel(); }
+
+    /* places */
+    function barH() { var r = rect(document.getElementById('bar')); return r ? r.height : 0; }
+    function scrollToEl(n, smooth) {
+      var r = rect(n);
+      if (!r || typeof window.scrollBy !== 'function') return;
+      var d = r.top - (barH() + 16);
+      try { window.scrollBy({ top: d, left: 0, behavior: smooth && !reduced() ? 'smooth' : 'auto' }); } catch (e) { window.scrollBy(0, d); }
+    }
+    function revealX(n) {
+      var f = rect(frame), r = rect(n); if (!f || !r) return;
+      var lab = (rect(canvas.querySelector ? canvas.querySelector('.mp-wl') : null) || { width: 112 }).width + 16;
+      if (r.left < f.left + lab) frame.scrollLeft -= f.left + lab - r.left;
+      else if (r.right > f.right) frame.scrollLeft += r.right - f.right + 16;
+    }
+    function focusNow(n) { try { n.focus({ preventScroll: true }); } catch (e) { n.focus(); } }
+    function goBlock(id, focus) {
+      setOpen(id, true);
+      var b = blockEl[id]; if (!b) return;
+      scrollToEl(b, true);
+      if (focus) focusNow(b);
+    }
+    function goLine(id) {
+      if (!lineEl[id]) return;
+      scrollToEl(lineEl[id], true);
+      focusNow(idEl[id]);
+    }
+    function goCard(id, focus) {
+      var u = unitBy[id]; if (!u || !cardEl[id]) return;
+      setOpen(u.checkpoint, true);
+      revealX(cardEl[id]); scrollToEl(cardEl[id], false);
+      if (focus) focusNow(cardEl[id]);
+      drawEdges();
+    }
+    function onOpen() {
+      var h = ''; try { h = decodeURIComponent(String(location.hash || '').slice(1)); } catch (e) { h = ''; }
+      if (h && unitBy[h]) { goCard(h, false); return; }
+      if (h && ckBy[h]) { setOpen(h, true); scrollToEl(blockEl[h], false); return; }
+      if (cur) { scrollToEl(blockEl[cur], false); }
+    }
+
+    document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape' && (sel || selCk)) { sel = null; selCk = null; paintSel(); } });
+    frame.addEventListener('scroll', function () {
+      var more = frame.scrollLeft + frame.clientWidth < frame.scrollWidth - 1;
+      wrap.classList.toggle('more', more);
+      redraw();
+    });
+    if (window.addEventListener) {
+      window.addEventListener('resize', redraw);
+      window.addEventListener('hashchange', function () { var h = ''; try { h = decodeURIComponent(String(location.hash || '').slice(1)); } catch (e) { } if (h && unitBy[h]) goCard(h, false); });
+    }
+    paintPanel();
+    Promise.resolve().then(function () {
+      drawEdges();
+      wrap.classList.toggle('more', frame.scrollLeft + frame.clientWidth < frame.scrollWidth - 1);
+      onOpen();
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { drawEdges(); });
+      if (typeof window.ResizeObserver === 'function') new window.ResizeObserver(redraw).observe(canvas);
+    });
+    return root;
+  };
+  return isMap ? { bar: false, endSpace: true } : null;
+});
+</script>
+<style>
 /* waves */
 .waves { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px; align-items: start; }
 .wave { border: 1px solid var(--line); border-radius: var(--r-box); background: var(--raised); display: flex; flex-direction: column; gap: 8px; padding: 10px; min-width: 0; }
@@ -1941,7 +2317,7 @@ window.BF.part('workspace', function () {});
 <div class="wrap" id="app"><div class="card msg" id="boot"></div></div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <script type="application/json" id="bf-data">/*BF_DATA*/</script>
-<script type="application/json" id="bf-strings">{"read.read":"Read","read.name":"Read {id}","read.state_read":"Read","read.state_unread":"Unread","read.state_changed":"Changed in this revision","read.filter":"Unread only","read.marked":"{id} marked read","read.mark_unread":"Mark unread","read.section_marked_one":"{n} record marked read in {name}","read.section_marked_other":"{n} records marked read in {name}","records.problem_count":"{kind} {n}","records.problem_go":"Go to {kind} {n}","records.problem_signal":"Signal","records.problem_gap":"Gap","records.problem_finding":"Open finding","records.problem_pin":"Pin","records.problem_missing_link":"Missing link","records.maker":"By {maker}","records.stage":"Stage {stage}","records.chosen":"Chosen","records.rejected":"Rejected","records.acceptance":"Acceptance","records.decisions":"Decisions","records.protects":"Protects","records.attack":"Attack","records.mitigation":"Mitigation","records.not_covered":"Not covered","sections.mark_all":"Mark all read","sections.mark_all_named":"Mark all read, {name}","sections.records_one":"{n} record","sections.records_other":"{n} records","sections.unread_one":"{n} unread","sections.unread_other":"{n} unread","sections.changed_one":"{n} changed","sections.changed_other":"{n} changed","sections.problems_one":"{n} problem","sections.problems_other":"{n} problems","sections.hidden_one":"{n} hidden","sections.hidden_other":"{n} hidden","sections.undo":"Undo","text.changed_in":"Changed in revision {n}","text.removed_in":"Removed in revision {n}","text.changed_only":"Changed in revision {n}","text.pin_link":"Finding {id}","text.pin_missing":"Phrase not found.","text.pin_more_one":"{n} more place holds it.","text.pin_more_other":"{n} more places hold it.","section.fix_design":"Fix design","section.recovery_review":"Recovery review","note.why_held":"Why the findings are held","note.ask_reason":"Why you are asked","section.decisions":"Decisions","pick.accept":"Accept","pick.reject":"Reject","section.threats_security_legal":"Threats, security and legal","section.security":"Security","section.legal":"Legal","section.markets":"Markets","section.signals":"Problems","section.components":"Components","nav.label":"Sections of this page","threat.protects":"Protects","threat.attack":"Attack points","threat.mitigation":"Mitigation points","threat.rejected":"Rejected points","threat.not_covered":"Not covered","threat.not_covered_none":"Nothing is stated as not covered.","threat.count_one":"{n} threat","threat.count_other":"{n} threats","threat.gaps_one":"{n} threat leaves gaps open","threat.gaps_other":"{n} threats leave gaps open","threat.points_one":"{n} point","threat.points_other":"{n} points","field.none":"None in the record.","signal.requirement_without_component":"Requirement with no component","signal.component_without_requirement":"Component with no requirement","signal.file_outside_component":"Unit file outside its component","signal.layer_rule_broken":"Layer rule broken","signal.dependency_cycle":"Dependency cycle","signal.clear":"None found","signal.hits_one":"{n} signal","signal.hits_other":"{n} signals","layers.title":"Layers","layers.preset":"The preset layer list, in order","layers.project":"This project's own layer list, in order","layer.unknown":"Unknown layer","layer.unknown_named":"Unknown layer {layer}","graph.label":"Component graph","graph.node_name":"{id} {title}, layer {layer}","graph.selected":"{id} {title} selected","graph.empty":"This gate holds no components yet.","edges.title":"Dependencies in words","edges.none":"No component depends on another.","edges.item":"{n}. {from} ({from_layer}) depends on {to} ({to_layer}): {verdict}","edge.follows":"follows the layer rule","edge.breaks":"breaks the layer rule","edge.cycle":"part of a dependency cycle","files.folded":"Open {name}, {n} items","files.opened":"Fold {name}, {n} items","component.entities":"Entities","component.layer":"Layer","component.depends_on":"Depends on","component.requirements":"Serves","component.files":"Files","component.toggle":"Open or fold {id}","panel.title":"Component details","panel.empty":"Press a component in the graph to see its details.","panel.layers":"Layers and their components","panel.layer_count":"{layer}: {n}","markets.statement":"{label}: {list}","nav.count":"{name} ({n})","panel.layer":"Layer","panel.depends_on":"Depends on","panel.depended_by":"Depended on by","panel.files":"Files","panel.entities":"Entities","panel.linked":"Linked records","panel.requirements":"Requirements it serves","panel.decisions":"Decisions","panel.threats":"Threats","panel.signals":"Problems","panel.none":"None","panel.open_record":"Open {id}","section.tests":"Tests and the heavy limit","table.item":"Item","table.change":"Change","table.test":"Test","table.weight":"Weight","section.questions":"Questions","section.rules":"Rules","blocks.rule_text":"Whole text of the rule","section.cost":"Cost","meter.spent":"Spent against the cap","meter.unit_tokens":"tokens","context.label":"Where this page sits","context.space":"Space","context.intent":"Intent","context.state":"State","tag.state_running":"Running","tag.state_waiting":"Waiting","tag.merged":"Merged","tag.waits":"Waits for you","tag.holds_no_work":"Holds no work","tag.settled":"Settled","tag.proposed":"Proposed","tag.in_force":"In force","crumb.all_pages":"All pages","crumb.workspace":"Workspace","crumb.rules":"Rules","crumb.run":"Run","crumb.plan":"Plan","crumb.gate":"Gate","status.one_waits_for_you":"1 waits for you","status.one_waits":"1 waits","shell.title":"Black Factory","shell.boot":"Loading the page…","shell.open":"Open","shell.utc":" UTC","shell.undo":"Undo","shell.no_data_title":"No page data","shell.no_data_text":"This template renders the JSON that \"bf view\" prints. Render a page with \"bf render <kind> --template views/templates/page.html --out page.html\", or open one from views/dev/out/.","shell.was_label":"Before","shell.ev_passed":"✓ passed","shell.ev_exit":"exit {n}","shell.ev_at":"at {commit}","shell.ev_could_not":"Could not run: ","shell.ev_reason":"Reason: ","shell.image":"Image","shell.save_local":"Kept in this browser","shell.save_busy":"Saving…","shell.save_ok":"Saved","shell.save_retry":"Not saved yet, trying again","shell.save_fail":"Not saved. Still trying; tell Claude in chat if it stays","shell.save_wait":"Connecting…","shell.save_slow":"Saved data cannot be reached yet","shell.answer_how":"answer: {how}","shell.contract":"Contract {n}","shell.built":"built {at}","shell.round":"Round {n}","shell.round_prev":" compared with round {prev}","shell.round_colon":":","shell.round_none":": no changes","shell.round_changed":"changed","shell.round_new":"new","shell.round_removed":"removed","shell.round_tag":"v{n} {round}","shell.show_changed":"Show only changed rows","shell.filter_all":"All","shell.filter_needs":"Needs you","shell.filter_unread":"Unread","shell.filter_changed":"Changed","shell.filter_label":"Filter rows","shell.mark_all":"Mark all read","shell.all_marked":"All rows marked read","shell.done":"Done","shell.reopen":"Reopen","shell.bar_label":"Filters and progress","shell.theme_label":"Theme","shell.theme_to_light":"Light mode","shell.theme_to_dark":"Dark mode","shell.open_named":"Open {title}","shell.mark_section":"Mark this section read","shell.section_marked":"Section marked read","shell.open_all":"Open all rows","shell.close_all":"Close all rows","shell.no_match":"No rows match this filter.","shell.tag_look":"Look first","shell.tag_need":"Needs you","shell.done_read":"✓ Read","shell.done_picked":"✓ Picked","shell.mark_read":"Mark read","shell.mark_unread":"Mark unread","shell.lead_new":"New","shell.lead_changed":"Changed","shell.lead_removed":"Removed","shell.in_round":" in v{n}","shell.lean_on":"Your lean on {row}","shell.this_row":"this row","shell.add_note":"Add a note","shell.show_note":"Show note","shell.hide_note":"Hide note","shell.note_on":"Your note on {row}","shell.note_placeholder":"A note for this row. It stays with you; tell Claude in chat.","shell.marked_read":"Marked read","shell.your_answer":"Your answer","shell.your_answer_hint":"What you picked and wrote. The decision itself is given in chat.","shell.other":"Other","shell.nothing_picked":"Nothing picked or written yet.","shell.records":"Records","shell.records_hint":"The raw records behind this page, in one place","shell.records_one":"{n} record","shell.records_many":"{n} records","shell.dot_read":"Read. Mark unread","shell.dot_unread":"Unread. Mark read","shell.n_of":"{n} of {total}","shell.n_unread":"{n} unread","shell.all_read":"All read","shell.nothing_unread":"All read. Switch to All to see every row.","shell.nothing_needs":"Nothing needs you.","shell.nothing_changed":"Nothing changed in this round.","shell.decision_one":"1 decision left","shell.decisions":"{n} decisions left","shell.question_one":"1 question left","shell.questions":"{n} questions left","shell.done_tell":"Done · tell Claude in chat","shell.all_answered":"All answered","shell.ready":"Ready to answer","shell.jump_next":"Jump to the next one","shell.no_viewer":"Read marks and notes stay in this browser: no viewer id here.","section.links":"Links to other intents","refs.intents":"Other intents","refs.findings":"Findings","refs.records":"Records","section.waiting":"Waiting for you","section.proposals":"Proposals","section.spaces":"Spaces","section.intents":"Intents"}</script>
+<script type="application/json" id="bf-strings">{"read.read":"Read","read.name":"Read {id}","read.state_read":"Read","read.state_unread":"Unread","read.state_changed":"Changed in this revision","read.filter":"Unread only","read.marked":"{id} marked read","read.mark_unread":"Mark unread","read.section_marked_one":"{n} record marked read in {name}","read.section_marked_other":"{n} records marked read in {name}","records.problem_count":"{kind} {n}","records.problem_go":"Go to {kind} {n}","records.problem_signal":"Signal","records.problem_gap":"Gap","records.problem_finding":"Open finding","records.problem_pin":"Pin","records.problem_missing_link":"Missing link","records.maker":"By {maker}","records.stage":"Stage {stage}","records.chosen":"Chosen","records.rejected":"Rejected","records.acceptance":"Acceptance","records.decisions":"Decisions","records.protects":"Protects","records.attack":"Attack","records.mitigation":"Mitigation","records.not_covered":"Not covered","sections.mark_all":"Mark all read","sections.mark_all_named":"Mark all read, {name}","sections.records_one":"{n} record","sections.records_other":"{n} records","sections.unread_one":"{n} unread","sections.unread_other":"{n} unread","sections.changed_one":"{n} changed","sections.changed_other":"{n} changed","sections.problems_one":"{n} problem","sections.problems_other":"{n} problems","sections.hidden_one":"{n} hidden","sections.hidden_other":"{n} hidden","sections.undo":"Undo","text.changed_in":"Changed in revision {n}","text.removed_in":"Removed in revision {n}","text.changed_only":"Changed in revision {n}","text.pin_link":"Finding {id}","text.pin_missing":"Phrase not found.","text.pin_more_one":"{n} more place holds it.","text.pin_more_other":"{n} more places hold it.","section.fix_design":"Fix design","section.recovery_review":"Recovery review","note.why_held":"Why the findings are held","note.ask_reason":"Why you are asked","section.decisions":"Decisions","pick.accept":"Accept","pick.reject":"Reject","section.threats_security_legal":"Threats, security and legal","section.security":"Security","section.legal":"Legal","section.markets":"Markets","section.signals":"Problems","section.components":"Components","nav.label":"Sections of this page","threat.protects":"Protects","threat.attack":"Attack points","threat.mitigation":"Mitigation points","threat.rejected":"Rejected points","threat.not_covered":"Not covered","threat.not_covered_none":"Nothing is stated as not covered.","threat.count_one":"{n} threat","threat.count_other":"{n} threats","threat.gaps_one":"{n} threat leaves gaps open","threat.gaps_other":"{n} threats leave gaps open","threat.points_one":"{n} point","threat.points_other":"{n} points","field.none":"None in the record.","signal.requirement_without_component":"Requirement with no component","signal.component_without_requirement":"Component with no requirement","signal.file_outside_component":"Unit file outside its component","signal.layer_rule_broken":"Layer rule broken","signal.dependency_cycle":"Dependency cycle","signal.clear":"None found","signal.hits_one":"{n} signal","signal.hits_other":"{n} signals","layers.title":"Layers","layers.preset":"The preset layer list, in order","layers.project":"This project's own layer list, in order","layer.unknown":"Unknown layer","layer.unknown_named":"Unknown layer {layer}","graph.label":"Component graph","graph.node_name":"{id} {title}, layer {layer}","graph.selected":"{id} {title} selected","graph.empty":"This gate holds no components yet.","edges.title":"Dependencies in words","edges.none":"No component depends on another.","edges.item":"{n}. {from} ({from_layer}) depends on {to} ({to_layer}): {verdict}","edge.follows":"follows the layer rule","edge.breaks":"breaks the layer rule","edge.cycle":"part of a dependency cycle","files.folded":"Open {name}, {n} items","files.opened":"Fold {name}, {n} items","component.entities":"Entities","component.layer":"Layer","component.depends_on":"Depends on","component.requirements":"Serves","component.files":"Files","component.toggle":"Open or fold {id}","panel.title":"Component details","panel.empty":"Press a component in the graph to see its details.","panel.layers":"Layers and their components","panel.layer_count":"{layer}: {n}","markets.statement":"{label}: {list}","nav.count":"{name} ({n})","panel.layer":"Layer","panel.depends_on":"Depends on","panel.depended_by":"Depended on by","panel.files":"Files","panel.entities":"Entities","panel.linked":"Linked records","panel.requirements":"Requirements it serves","panel.decisions":"Decisions","panel.threats":"Threats","panel.signals":"Problems","panel.none":"None","panel.open_record":"Open {id}","map.title":"Unit map","map.frame_name":"Unit map, wave lines and checkpoint lines","map.wave_line":"{checkpoint} wave {n}, {count}","map.units_count":"{n} units","map.units_count_one":"1 unit","map.needs":"needs {list}","map.needs_nothing":"needs nothing","map.needs_checkpoint":"checkpoint {id}","map.needs_earlier_unit":"{id} of {checkpoint}","map.files_count":"{n} files","map.files_count_one":"1 file","map.unit_name":"{id}, {state}, {title}","map.checkpoint_id_name":"{id}, {state}, {title}","map.missing_link":"Does not list {checkpoint}","map.missing_link_name":"Missing link: this unit does not list {checkpoint} in its needs, and the run still waits for it","map.detail_title":"Details","map.detail_checkpoints":"Checkpoints","map.detail_files":"Files","map.detail_needs":"Needs","map.detail_waits":"Waits for it","map.detail_checks":"Checks","map.detail_none":"none","map.now_running":"Running now","map.now_ready":"Ready to start","map.legend_unit_states":"Unit states","map.legend_checkpoint_states":"Checkpoint states","map.legend_marks":"Marks","map.legend_checkpoint_edge":"Edge from a checkpoint line to the units that wait for it","map.legend_missing_link":"Missing link tag","map.legend_missing_link_wait":"The plan does not list the checkpoint before, and the run still waits for it","map.legend_past_edge":"Edge drawn past a checkpoint line, with a gap where it crosses","map.legend_needs":"Selected unit needs: solid edge","map.legend_waits":"Waits for the selected unit: dashed edge","map.checkpoint_fold_name":"Waves of {id}","map.waves_folded":"{waves} waves, {units} units","map.go_current":"Current checkpoint","map.go_current_name":"Current checkpoint, {id}","map.checkpoint_group_name":"{id}, {state}, {landed} of {total} landed","checkpoint.landed_of":"{landed} of {total} landed","checkpoint.after_units":"after all {n} units","checkpoint.stops":"Stops","checkpoint.next":"Next {id}","checkpoint.last":"Last checkpoint","state.planned":"planned","state.ready":"ready","state.running":"running","state.review":"review","state.fixing":"fixing","state.reviewed":"reviewed","state.blocked":"blocked","state.parked":"parked","state.landed":"landed","state.building":"building","state.verification":"verification","unit.parked_why":"Parked: {why}","unit.blocked_why":"Blocked: {why}","map.empty":"There is no plan yet, so there are no checkpoints or units to show. The map fills in once the plan is made.","error.contract":"The map data does not follow the page contract","error.render_map":"Run bf render map to make the map again. No marks or notes are lost.","section.tests":"Tests and the heavy limit","table.item":"Item","table.change":"Change","table.test":"Test","table.weight":"Weight","section.questions":"Questions","section.rules":"Rules","blocks.rule_text":"Whole text of the rule","section.cost":"Cost","meter.spent":"Spent against the cap","meter.unit_tokens":"tokens","context.label":"Where this page sits","context.space":"Space","context.intent":"Intent","context.state":"State","tag.state_running":"Running","tag.state_waiting":"Waiting","tag.merged":"Merged","tag.waits":"Waits for you","tag.holds_no_work":"Holds no work","tag.settled":"Settled","tag.proposed":"Proposed","tag.in_force":"In force","crumb.all_pages":"All pages","crumb.workspace":"Workspace","crumb.rules":"Rules","crumb.run":"Run","crumb.plan":"Plan","crumb.gate":"Gate","status.one_waits_for_you":"1 waits for you","status.one_waits":"1 waits","shell.title":"Black Factory","shell.boot":"Loading the page…","shell.open":"Open","shell.utc":" UTC","shell.undo":"Undo","shell.no_data_title":"No page data","shell.no_data_text":"This template renders the JSON that \"bf view\" prints. Render a page with \"bf render <kind> --template views/templates/page.html --out page.html\", or open one from views/dev/out/.","shell.was_label":"Before","shell.ev_passed":"✓ passed","shell.ev_exit":"exit {n}","shell.ev_at":"at {commit}","shell.ev_could_not":"Could not run: ","shell.ev_reason":"Reason: ","shell.image":"Image","shell.save_local":"Kept in this browser","shell.save_busy":"Saving…","shell.save_ok":"Saved","shell.save_retry":"Not saved yet, trying again","shell.save_fail":"Not saved. Still trying; tell Claude in chat if it stays","shell.save_wait":"Connecting…","shell.save_slow":"Saved data cannot be reached yet","shell.answer_how":"answer: {how}","shell.contract":"Contract {n}","shell.built":"built {at}","shell.round":"Round {n}","shell.round_prev":" compared with round {prev}","shell.round_colon":":","shell.round_none":": no changes","shell.round_changed":"changed","shell.round_new":"new","shell.round_removed":"removed","shell.round_tag":"v{n} {round}","shell.show_changed":"Show only changed rows","shell.filter_all":"All","shell.filter_needs":"Needs you","shell.filter_unread":"Unread","shell.filter_changed":"Changed","shell.filter_label":"Filter rows","shell.mark_all":"Mark all read","shell.all_marked":"All rows marked read","shell.done":"Done","shell.reopen":"Reopen","shell.bar_label":"Filters and progress","shell.theme_label":"Theme","shell.theme_to_light":"Light mode","shell.theme_to_dark":"Dark mode","shell.open_named":"Open {title}","shell.mark_section":"Mark this section read","shell.section_marked":"Section marked read","shell.open_all":"Open all rows","shell.close_all":"Close all rows","shell.no_match":"No rows match this filter.","shell.tag_look":"Look first","shell.tag_need":"Needs you","shell.done_read":"✓ Read","shell.done_picked":"✓ Picked","shell.mark_read":"Mark read","shell.mark_unread":"Mark unread","shell.lead_new":"New","shell.lead_changed":"Changed","shell.lead_removed":"Removed","shell.in_round":" in v{n}","shell.lean_on":"Your lean on {row}","shell.this_row":"this row","shell.add_note":"Add a note","shell.show_note":"Show note","shell.hide_note":"Hide note","shell.note_on":"Your note on {row}","shell.note_placeholder":"A note for this row. It stays with you; tell Claude in chat.","shell.marked_read":"Marked read","shell.your_answer":"Your answer","shell.your_answer_hint":"What you picked and wrote. The decision itself is given in chat.","shell.other":"Other","shell.nothing_picked":"Nothing picked or written yet.","shell.records":"Records","shell.records_hint":"The raw records behind this page, in one place","shell.records_one":"{n} record","shell.records_many":"{n} records","shell.dot_read":"Read. Mark unread","shell.dot_unread":"Unread. Mark read","shell.n_of":"{n} of {total}","shell.n_unread":"{n} unread","shell.all_read":"All read","shell.nothing_unread":"All read. Switch to All to see every row.","shell.nothing_needs":"Nothing needs you.","shell.nothing_changed":"Nothing changed in this round.","shell.decision_one":"1 decision left","shell.decisions":"{n} decisions left","shell.question_one":"1 question left","shell.questions":"{n} questions left","shell.done_tell":"Done · tell Claude in chat","shell.all_answered":"All answered","shell.ready":"Ready to answer","shell.jump_next":"Jump to the next one","shell.no_viewer":"Read marks and notes stay in this browser: no viewer id here.","section.links":"Links to other intents","refs.intents":"Other intents","refs.findings":"Findings","refs.records":"Records","section.waiting":"Waiting for you","section.proposals":"Proposals","section.spaces":"Spaces","section.intents":"Intents"}</script>
 <script>
 (function () {
   'use strict';

@@ -2,7 +2,10 @@
 /* Draw one page in a local headless Chrome and print what happened, as JSON. Test tool only (C-32, D-67, TH-9).
  *
  *   node views/dev/browser.js --chrome PATH --page FILE.html --width 1280 --height 800 --scheme light|dark
- *                             [--script FILE.js] [--timeout MS] [--hash #FRAGMENT]
+ *                             [--script FILE.js] [--timeout MS] [--hash #FRAGMENT] [--motion reduce|no-preference]
+ *
+ * The test script may call `await window.bfKey('Enter')` (or ' ', 'Tab'): the key goes in as real browser key input
+ * on the focused element, not as a script click.
  *
  * Chrome is started by its path with an argument list and no shell, with a fresh temporary profile and its
  * DevTools port bound to 127.0.0.1 on a port Chrome picks itself. Every request that leaves the page is blocked and
@@ -32,6 +35,8 @@ const width = parseInt(arg('width', '1280'), 10);
 const height = parseInt(arg('height', '800'), 10);
 const scheme = arg('scheme', 'light');
 const scriptFile = arg('script');
+const motion = arg('motion', 'no-preference');
+if (motion !== 'reduce' && motion !== 'no-preference') { process.stderr.write('--motion must be reduce or no-preference\n'); process.exit(2); }
 const timeoutMs = parseInt(arg('timeout', '180000'), 10);
 
 let child = null;
@@ -45,7 +50,7 @@ process.on('exit', cleanup);
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { cleanup(); process.exit(2); });
 const watchdog = setTimeout(() => die('the page run took longer than ' + timeoutMs + ' ms'), timeoutMs);
 
-if (!chromePath || !pageFile) die('usage: browser.js --chrome PATH --page FILE.html [--width W --height H --scheme light|dark --script FILE --hash #FRAGMENT]');
+if (!chromePath || !pageFile) die('usage: browser.js --chrome PATH --page FILE.html [--width W --height H --scheme light|dark --script FILE --hash #FRAGMENT --motion reduce|no-preference]');
 if (scheme !== 'light' && scheme !== 'dark') die('the colour scheme is light or dark, not ' + scheme);
 if (typeof WebSocket === 'undefined') die('this node has no built-in WebSocket (node 22 or newer is needed)');
 if (!fs.existsSync(pageFile)) die('the page file does not exist: ' + pageFile);
@@ -151,6 +156,18 @@ async function main() {
       errors.push('console.error: ' + (p.args || []).map(a => a.value !== undefined ? a.value : a.description || a.type).join(' '));
     } else if (method === 'Log.entryAdded' && p.entry.level === 'error' && p.entry.source !== 'network') {
       errors.push('log: ' + p.entry.text);
+    } else if (method === 'Runtime.bindingCalled' && p.name === 'bfKey') {
+      const k = p.payload, code = k === ' ' ? 'Space' : k;
+      const base = { key: k, code, windowsVirtualKeyCode: k === 'Enter' ? 13 : k === ' ' ? 32 : k === 'Tab' ? 9 : 0 };
+      const text = k === 'Enter' ? '\r' : k === ' ' ? ' ' : '';
+      (async () => {
+        await cdp.send('Input.dispatchKeyEvent', Object.assign({ type: text ? 'keyDown' : 'rawKeyDown', text }, base));
+        await cdp.send('Input.dispatchKeyEvent', Object.assign({ type: 'keyUp' }, base));
+        await cdp.send('Runtime.evaluate', { expression: 'window.__bfKeyDone && window.__bfKeyDone()' });
+      })().catch(e => {
+        errors.push('bfKey ' + k + ': ' + (e && e.message ? e.message : String(e)));
+        cdp.send('Runtime.evaluate', { expression: 'window.__bfKeyDone && window.__bfKeyDone()' }).catch(() => {});
+      });
     } else if (method === 'Page.loadEventFired') {
       loaded = true;
     } else if (method === 'Fetch.requestPaused') {
@@ -170,7 +187,9 @@ async function main() {
   await cdp.send('Network.enable');
   await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
   await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
-  await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }] });
+  await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: motion }] });
+  await cdp.send('Runtime.addBinding', { name: 'bfKey' });
+  await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: "window.bfKey = (function (raw) { return function (k) { return new Promise(function (r) { window.__bfKeyDone = r; raw(k); }); }; })(window.bfKey);" });
   await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
   await cdp.send('Page.navigate', { url: pageUrl });
   for (let i = 0; i < 300 && !loaded; i++) await sleep(100);

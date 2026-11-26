@@ -17,6 +17,7 @@ const data = fs.readFileSync(samplePath, 'utf8');
 const byId = {};
 class Node_ {
   constructor() { this.childNodes = []; this.parentNode = null; }
+  get firstChild() { return this.childNodes[0] || null; }
   get lastChild() { return this.childNodes[this.childNodes.length - 1] || null; }
 }
 class Text extends Node_ {
