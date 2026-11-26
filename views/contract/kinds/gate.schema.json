@@ -2,6 +2,72 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://example.invalid/black-factory/kinds/gate.schema.json",
   "title": "Page kind gate, contract version 1",
-  "description": "The blocks that only a gate page holds. Empty today; every addition is optional and the required lists stay those of v1-required.json.",
-  "type": "object"
+  "description": "The blocks that only a gate page holds. Every addition is optional and the required lists stay those of v1-required.json. Within each section the rows with a non-empty problems list come first, then the others in record order. The architecture and ui gates add their own sections through view/gate/architecture.rs and view/gate/ui.rs; their blocks are described by their own stage files when those exist, and no reference to a missing file is kept here.",
+  "type": "object",
+  "properties": {
+    "open_findings": {
+      "type": "object",
+      "description": "Plan gate only, and only when a finding is left open: the review findings the human accepted in their own words (R-31).",
+      "properties": {
+        "counts": {
+          "type": "object",
+          "description": "The number of open findings per level.",
+          "properties": {
+            "critical": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "high": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "medium": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "low": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "level": {
+                "enum": [
+                  "critical",
+                  "high",
+                  "medium",
+                  "low"
+                ]
+              },
+              "where": {
+                "type": "string"
+              },
+              "words": {
+                "type": "string",
+                "description": "The human's words as the engine recorded them."
+              },
+              "records": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The IDs of the records the finding names; each row of those records carries the finding in its problems."
+              }
+            }
+          }
+        }
+      }
+    }
+  }
 }

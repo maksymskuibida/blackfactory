@@ -5,7 +5,6 @@ use crate::events::{Gate, State};
 use crate::evidence;
 use crate::gates::GATE_KINDS;
 use crate::ledger;
-use crate::plan;
 use crate::refusal::{refuse, R};
 use crate::run;
 use crate::schema;
@@ -14,6 +13,7 @@ use crate::util;
 use serde_json::{json, Value};
 
 pub mod architecture;
+pub mod plan;
 pub mod ui;
 
 pub(crate) fn plural(kind: &str) -> String {
@@ -28,6 +28,20 @@ pub(crate) fn plural(kind: &str) -> String {
                 .map(|x| x.to_uppercase().to_string())
                 .unwrap_or_default();
             format!("{first}{}s", c.as_str())
+        }
+    }
+}
+
+/// Whether a row carries a problem, read from its `problems` only.
+fn has_problem(row: &Value) -> bool {
+    row["problems"].as_array().is_some_and(|a| !a.is_empty())
+}
+
+/// Puts the rows with a problem first in each section and keeps record order otherwise (R-7).
+pub fn order_problems_first(sections: &mut [Value]) {
+    for sec in sections.iter_mut() {
+        if let Some(rows) = sec["rows"].as_array_mut() {
+            rows.sort_by_key(|r| !has_problem(r));
         }
     }
 }
@@ -76,7 +90,7 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
         .rev()
         .find(|g| g.kind == kind && g.refr == refr && g.round + 1 == round);
     let prev_snap = prev.map(|g| g.snapshot.clone()).unwrap_or(Value::Null);
-    let pl = plan::load(p)?;
+    let pl = crate::plan::load(p)?;
     let made = crate::gates::made_by(p)?;
     let mut records: Vec<Value> = Vec::new();
     let mut sections = Vec::new();
@@ -347,6 +361,15 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
         "ui" => sections.extend(ui::sections(p, gate)?),
         _ => {}
     }
+    // R-31: the findings the human accepted at the plan gate, and their problems on the records they name.
+    if kind == "plan" {
+        let open = plan::open_findings(p)?;
+        plan::apply_problems(&mut sections, &open);
+        if let Some(b) = plan::block(&open) {
+            v["open_findings"] = b;
+        }
+    }
+    order_problems_first(&mut sections);
     sections.push(policy_section(p));
     v["policy"] = run::work_policy(p);
     v["page"]["round"] = json!({"n": round, "prev": if prev.is_some() { json!(round - 1) } else { Value::Null }, "changed": changed, "new": new, "removed": removed});

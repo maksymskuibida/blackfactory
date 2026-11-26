@@ -459,6 +459,58 @@
    "open": true,
    "rows": [
     {
+     "id": "K-2",
+     "title": "The app works offline and resists abuse (U-5, U-6, U-7).",
+     "label": "main",
+     "refs_label": "Proves",
+     "refs": [
+      {
+       "label": "R-5"
+      },
+      {
+       "label": "R-6"
+      },
+      {
+       "label": "R-7"
+      },
+      {
+       "label": "R-19"
+      },
+      {
+       "label": "R-20"
+      },
+      {
+       "label": "R-21"
+      },
+      {
+       "label": "R-25"
+      },
+      {
+       "label": "R-26"
+      }
+     ],
+     "body": [
+      {
+       "type": "text",
+       "text": "A pull request opens here."
+      }
+     ],
+     "problems": [
+      {
+       "kind": "finding",
+       "id": "F-1",
+       "title": "The offline checkpoint proves too little",
+       "level": "high"
+      },
+      {
+       "kind": "finding",
+       "id": "F-2",
+       "title": "Abuse limits have no number",
+       "level": "low"
+      }
+     ]
+    },
+    {
      "id": "K-1",
      "title": "Reports can be filed and read back (U-1, U-2, U-3, U-4).",
      "label": "core",
@@ -502,44 +554,6 @@
       {
        "type": "text",
        "text": "Human step: file one report from a real phone."
-      }
-     ]
-    },
-    {
-     "id": "K-2",
-     "title": "The app works offline and resists abuse (U-5, U-6, U-7).",
-     "label": "main",
-     "refs_label": "Proves",
-     "refs": [
-      {
-       "label": "R-5"
-      },
-      {
-       "label": "R-6"
-      },
-      {
-       "label": "R-7"
-      },
-      {
-       "label": "R-19"
-      },
-      {
-       "label": "R-20"
-      },
-      {
-       "label": "R-21"
-      },
-      {
-       "label": "R-25"
-      },
-      {
-       "label": "R-26"
-      }
-     ],
-     "body": [
-      {
-       "type": "text",
-       "text": "A pull request opens here."
       }
      ]
     }
@@ -669,5 +683,45 @@
  "answer": {
   "how": "chat",
   "prompt": "Approve the plan or ask for changes in chat."
+ },
+ "open_findings": {
+  "counts": {
+   "critical": 0,
+   "high": 1,
+   "medium": 1,
+   "low": 1
+  },
+  "findings": [
+   {
+    "id": "F-1",
+    "title": "The offline checkpoint proves too little",
+    "level": "high",
+    "where": "K-2",
+    "words": "I accept this; the offline proof is enough for a first release.",
+    "records": [
+     "K-2"
+    ]
+   },
+   {
+    "id": "F-2",
+    "title": "Abuse limits have no number",
+    "level": "low",
+    "where": "K-2",
+    "words": "Leave it, we will tune the limits after launch.",
+    "records": [
+     "K-2"
+    ]
+   },
+   {
+    "id": "F-3",
+    "title": "The coverage list leaves a gap unexplained",
+    "level": "medium",
+    "where": "R-5",
+    "words": "I know about the gap and will cover it in the next round.",
+    "records": [
+     "R-5"
+    ]
+   }
+  ]
  }
 }
