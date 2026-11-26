@@ -92,13 +92,17 @@ pub(crate) fn cmd_ask(args: &Args) -> R<()> {
                 return Err(refuse(
                     format!("ask {}", f.get("title").and_then(|t| t.as_str()).unwrap_or("a question")),
                     "an option uses the key `other`, which is reserved: every choice question already takes an Other answer in the human's own words",
-                    &["Give that option another key (A, B, C ...), or drop it.", "To switch the Other answer off for this question, put `\"other\": false` in it."],
+                    &["Give that option another key (A, B, C ...), or drop it."],
                     "`bf questions` lists the question.",
                 ));
             }
         }
-        if let Some(b) = f.get("other").and_then(|v| v.as_bool()) {
-            rec["other"] = json!(b);
+        if f.get("other").and_then(|v| v.as_bool()) == Some(false) {
+            let title = f
+                .get("title")
+                .and_then(|t| t.as_str())
+                .unwrap_or("a question");
+            return Err(crate::refusal::from_key("ask_other", &[("title", title)]));
         }
         if rec.get("stage").is_none() {
             if let Some(st) = args.flag("stage") {

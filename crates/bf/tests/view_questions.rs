@@ -12,6 +12,17 @@ fn ask(fx: &Fx, body: serde_json::Value) {
     fx.must(&["ask", "--file", f.to_str().unwrap()]);
 }
 
+/// Stores a choice question the way an old engine wrote it, with `other = false`; `bf ask` refuses that now.
+fn put_old_closed(fx: &Fx, id: &str, stage: &str) {
+    let o = fx.put(
+        "question",
+        &format!(
+            "id = \"{id}\"\nkind = \"question\"\ntitle = \"Closed\"\nanswer_kind = \"single\"\nstage = \"{stage}\"\nother = false\n\n[[options]]\nkey = \"A\"\ntext = \"Yes\"\n\n[[options]]\nkey = \"B\"\ntext = \"No\"\n"
+        ),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+}
+
 fn opts() -> serde_json::Value {
     json!([{"key": "A", "text": "Yes"}, {"key": "B", "text": "No"}])
 }
@@ -80,10 +91,11 @@ fn other_is_true_on_an_old_record_with_other_false_and_the_answer_has_time_note_
     ask(
         &fx,
         json!([
-            {"title": "Closed", "kind": "single", "other": false, "stage": "architecture", "options": opts()},
             {"title": "Open", "kind": "single", "stage": "architecture", "options": opts()}
         ]),
     );
+    // An old record: `bf ask` refuses `other = false` now, so the record is put straight into the store.
+    put_old_closed(&fx, "Q-2", "architecture");
     fx.human("I filled in the form.");
     let a = fx.root.join(".bf").join("a.json");
     fs::write(
