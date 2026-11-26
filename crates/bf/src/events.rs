@@ -602,7 +602,7 @@ pub struct SyncRepo {
 }
 
 /// A sync of the main branch into a checkpoint that stopped at a conflict, while agents resolve it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct SyncOpen {
     pub checkpoint: String,
     pub repos: Vec<SyncRepo>,
@@ -1031,6 +1031,10 @@ pub struct State {
     /// Checkpoint ->the review round the human released it at: reviews before it no longer count towards
     /// the number of reviews a checkpoint may have.
     pub ck_review_floor: BTreeMap<String, u32>,
+    /// Checkpoint -> the review round that is open now (opened, not yet reported).
+    pub ck_review_open: BTreeMap<String, u32>,
+    /// Checkpoints whose latest review round reported parked and that the human has not released.
+    pub ck_review_parked: std::collections::BTreeSet<String>,
     /// Checkpoint -> the reviews of a parked checkpoint the human asked for in their own words (D-26).
     pub ck_asks: BTreeMap<String, u32>,
     /// Events that were well-formed but not valid, e.g. a simulated approval outside a test run.
@@ -1362,6 +1366,17 @@ fn open_blocking_checkpoints(
     out
 }
 
+/// Whether the checkpoint has a critical, high or medium finding in the rounds the replay keeps that no one
+/// has settled or fixed.
+fn has_open_blocking(st: &State, rounds: &HashMap<(String, u32), Vec<Value>>, k: &str) -> bool {
+    rounds.iter().any(|((c, round), findings)| {
+        c == k
+            && findings.iter().enumerate().any(|(i, f)| {
+                crate::ckreview::blocking(f) && crate::ckreview::fate(st, k, *round, i, f).is_none()
+            })
+    })
+}
+
 /// The one bound of the words that release a parked sync (`release`: the later of its park and the latest
 /// end of a hold) or record a sync resolved by hand (the later of its opening and the latest end). Words
 /// written before it cannot decide. The commands and the replay both use it.
@@ -1433,6 +1448,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
     let mut marked_seen = false;
     let mut parked_rounds: std::collections::HashSet<(String, u32)> =
         std::collections::HashSet::new();
+    // Checkpoints whose latest review round reported parked and that no release has freed: while one still
+    // holds an open blocking finding and no fix is at work, it is parked again (the engine's own park).
+    let mut park_held: std::collections::HashSet<String> = std::collections::HashSet::new();
     for (ix, ev) in log.events.iter().enumerate() {
         let seq = ev["seq"].as_u64().unwrap_or(0);
         let at = ev["at"].as_str().unwrap_or("").to_string();
@@ -2514,6 +2532,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     st.ck_picks
                         .insert(seq, (sv("checkpoint"), t, q, ids_named.clone()));
                 }
+                // A fix at work is not a parked review: the human's pick or reopen, or the fix a release
+                // opens, ends the review's park until that fix ends.
+                st.ck_review_parked.remove(&sv("checkpoint"));
                 st.ck_fix = Some(CkFixOpen {
                     checkpoint: sv("checkpoint"),
                     source: sv("source"),
@@ -2726,6 +2747,10 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         reason: sv("reason"),
                     });
                 }
+                // The park ends when no blocking finding is left open.
+                if !has_open_blocking(&st, &ck_rounds, &sv("checkpoint")) {
+                    st.ck_review_parked.remove(&sv("checkpoint"));
+                }
             }
             "checkpoint.review.release" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);
@@ -2761,6 +2786,8 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     continue;
                 }
                 st.turns[turn_ix[&tseq]].used = true;
+                st.ck_review_parked.remove(&sv("checkpoint"));
+                park_held.remove(&sv("checkpoint"));
                 st.ck_review_floor.insert(
                     sv("checkpoint"),
                     ev["after_round"].as_u64().unwrap_or(0) as u32,
@@ -2800,7 +2827,19 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 st.turns[turn_ix[&tseq]].used = true;
                 *st.ck_asks.entry(sv("checkpoint")).or_insert(0) += 1;
             }
+            "checkpoint.review.open" => {
+                st.ck_review_open
+                    .insert(sv("checkpoint"), ev["round"].as_u64().unwrap_or(0) as u32);
+            }
             "checkpoint.review.done" => {
+                st.ck_review_open.remove(&sv("checkpoint"));
+                if ev["parked"].as_bool().unwrap_or(false) {
+                    st.ck_review_parked.insert(sv("checkpoint"));
+                    park_held.insert(sv("checkpoint"));
+                } else {
+                    st.ck_review_parked.remove(&sv("checkpoint"));
+                    park_held.remove(&sv("checkpoint"));
+                }
                 if ev["supersedes"].as_bool().unwrap_or(false) {
                     let (k, n) = (sv("checkpoint"), ev["round"].as_u64().unwrap_or(0) as u32);
                     ck_rounds.retain(|(c, r), _| !(*c == k && *r < n));
@@ -2830,6 +2869,12 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             }
             "checkpoint.fix.abort" => {
                 if let Some(o) = st.ck_fix.take() {
+                    // A fix that ends without fixing leaves a held park standing.
+                    if park_held.contains(&o.checkpoint)
+                        && has_open_blocking(&st, &ck_rounds, &o.checkpoint)
+                    {
+                        st.ck_review_parked.insert(o.checkpoint.clone());
+                    }
                     st.ck_end_seq = seq;
                     st.ck_fix_aborts.push(CkFixAbort {
                         checkpoint: o.checkpoint.clone(),
@@ -2875,6 +2920,11 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                             .unwrap_or(0),
                         seq,
                     });
+                    if park_held.contains(&o.checkpoint)
+                        && has_open_blocking(&st, &ck_rounds, &o.checkpoint)
+                    {
+                        st.ck_review_parked.insert(o.checkpoint.clone());
+                    }
                 }
             }
             "page.published" => {
