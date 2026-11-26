@@ -119,9 +119,19 @@ pub fn run_sample(sample: &Path, size: Size, scheme: Scheme, script: &str) -> Pa
     run_sample_motion(sample, size, scheme, false, script)
 }
 
+/// As `run_sample`, with the page opened at `hash` (such as `#C-2`, or empty for none).
+pub fn run_sample_at(sample: &Path, size: Size, scheme: Scheme, hash: &str, script: &str) -> PageRun {
+    run_sample_full(sample, size, scheme, hash, false, script)
+}
+
 /// As `run_sample`, with `prefers-reduced-motion: reduce` emulated when `reduce` is set. The script may press real
 /// keys with `await window.bfKey('Enter')`.
 pub fn run_sample_motion(sample: &Path, size: Size, scheme: Scheme, reduce: bool, script: &str) -> PageRun {
+    run_sample_full(sample, size, scheme, "", reduce, script)
+}
+
+/// The one runner: page opened at `hash`, with reduced motion emulated when `reduce` is set.
+pub fn run_sample_full(sample: &Path, size: Size, scheme: Scheme, hash: &str, reduce: bool, script: &str) -> PageRun {
     let chrome = find_chrome().unwrap_or_else(|why| panic!("the page test runner cannot run: {why}"));
     let tmp = tempfile::TempDir::new().unwrap();
     let out = tmp.path().join("built");
@@ -156,6 +166,7 @@ pub fn run_sample_motion(sample: &Path, size: Size, scheme: Scheme, reduce: bool
         .arg(&page)
         .args(["--width", &w.to_string(), "--height", &h.to_string()])
         .args(["--scheme", scheme.name()])
+        .args(["--hash", hash])
         .args(["--motion", if reduce { "reduce" } else { "no-preference" }])
         .arg("--script")
         .arg(&script_file)
