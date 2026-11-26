@@ -120,19 +120,39 @@ pub fn run_sample(sample: &Path, size: Size, scheme: Scheme, script: &str) -> Pa
 }
 
 /// As `run_sample`, with the page opened at `hash` (such as `#C-2`, or empty for none).
-pub fn run_sample_at(sample: &Path, size: Size, scheme: Scheme, hash: &str, script: &str) -> PageRun {
+pub fn run_sample_at(
+    sample: &Path,
+    size: Size,
+    scheme: Scheme,
+    hash: &str,
+    script: &str,
+) -> PageRun {
     run_sample_full(sample, size, scheme, hash, false, script)
 }
 
 /// As `run_sample`, with `prefers-reduced-motion: reduce` emulated when `reduce` is set. The script may press real
 /// keys with `await window.bfKey('Enter')`.
-pub fn run_sample_motion(sample: &Path, size: Size, scheme: Scheme, reduce: bool, script: &str) -> PageRun {
+pub fn run_sample_motion(
+    sample: &Path,
+    size: Size,
+    scheme: Scheme,
+    reduce: bool,
+    script: &str,
+) -> PageRun {
     run_sample_full(sample, size, scheme, "", reduce, script)
 }
 
 /// The one runner: page opened at `hash`, with reduced motion emulated when `reduce` is set.
-pub fn run_sample_full(sample: &Path, size: Size, scheme: Scheme, hash: &str, reduce: bool, script: &str) -> PageRun {
-    let chrome = find_chrome().unwrap_or_else(|why| panic!("the page test runner cannot run: {why}"));
+pub fn run_sample_full(
+    sample: &Path,
+    size: Size,
+    scheme: Scheme,
+    hash: &str,
+    reduce: bool,
+    script: &str,
+) -> PageRun {
+    let chrome =
+        find_chrome().unwrap_or_else(|why| panic!("the page test runner cannot run: {why}"));
     let tmp = tempfile::TempDir::new().unwrap();
     let out = tmp.path().join("built");
     let b = Command::new("python3")
@@ -147,8 +167,8 @@ pub fn run_sample_full(sample: &Path, size: Size, scheme: Scheme, hash: &str, re
         String::from_utf8_lossy(&b.stdout),
         String::from_utf8_lossy(&b.stderr)
     );
-    let text = std::fs::read_to_string(sample)
-        .unwrap_or_else(|e| panic!("{}: {e}", sample.display()));
+    let text =
+        std::fs::read_to_string(sample).unwrap_or_else(|e| panic!("{}: {e}", sample.display()));
     let data: Value = serde_json::from_str(&text)
         .unwrap_or_else(|e| panic!("{} is not JSON: {e}", sample.display()));
     let html = bf::view::render(&data, &out.join("page.html"))
@@ -178,11 +198,19 @@ pub fn run_sample_full(sample: &Path, size: Size, scheme: Scheme, hash: &str, re
         sample.display(),
         String::from_utf8_lossy(&o.stderr)
     );
-    let v: Value = serde_json::from_slice(&o.stdout)
-        .unwrap_or_else(|e| panic!("the page run printed no JSON ({e}): {}", String::from_utf8_lossy(&o.stdout)));
+    let v: Value = serde_json::from_slice(&o.stdout).unwrap_or_else(|e| {
+        panic!(
+            "the page run printed no JSON ({e}): {}",
+            String::from_utf8_lossy(&o.stdout)
+        )
+    });
     let list = |k: &str| -> Vec<String> {
         v[k].as_array()
-            .map(|a| a.iter().map(|x| x.as_str().unwrap_or("").to_string()).collect())
+            .map(|a| {
+                a.iter()
+                    .map(|x| x.as_str().unwrap_or("").to_string())
+                    .collect()
+            })
             .unwrap_or_default()
     };
     PageRun {

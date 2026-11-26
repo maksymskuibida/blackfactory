@@ -16,22 +16,26 @@
 <script>
 window.BF.part('plan', function (C) {
   'use strict';
-  var el = C.el, inline = C.inline, plural = C.plural, SB = C.SB;
+  var el = C.el, L = C.L, SB = C.SB, TX = SB.text;
+  function inline(s, noLinks) { return TX.inline(s, noLinks); }
+
   SB.waves = function (b) {
     var after = {};
     (b.edges || []).forEach(function (e) { (after[e[1]] = after[e[1]] || []).push(e[0]); });
     return el('div', 'waves', (b.waves || []).map(function (w) {
       return el('div', 'wave', [
-        el('h3', null, ['Wave ' + w.n, el('span', null, plural((w.units || []).length, 'unit'))]),
+        el('h3', null, [L('plan.wave', { n: w.n }), el('span', null, L('plan.units' + ((w.units || []).length === 1 ? '_one' : '_other'), { n: (w.units || []).length }))]),
         (w.units || []).map(function (u) {
           return el('div', 'unit st-' + (u.state || 'planned'), [
-            el('div', 'uh', [el('b', null, u.id), u.points != null ? el('span', 'pts', u.points + ' pt') : null, el('span', 'st st-' + (u.state || 'planned'), u.state || 'planned')]),
+            el('div', 'uh', [el('b', null, u.id), u.points != null ? el('span', 'pts', L('plan.points', { n: u.points })) : null, el('span', 'st st-' + (u.state || 'planned'), L('plan.state_' + (u.state || 'planned')) || u.state)]),
             el('div', 'ut', inline(u.title)),
-            after[u.id] ? el('div', 'after', 'after ' + after[u.id].join(', ')) : null
+            after[u.id] ? el('div', 'after', L('plan.after', { ids: after[u.id].join(L('plan.id_sep')) })) : null
           ]);
         })
       ]);
     }));
   };
+  /* the shell draws the rows' details through the shared text part and their read marks through the shared read part */
+  return { text: true, read: true };
 });
 </script>
