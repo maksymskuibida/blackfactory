@@ -401,6 +401,9 @@ window.BF.part('gate', function (C) {
     return main;
   }
 
+  /* The architecture and ui gates add their own parts to the page the shell draws (C-7, C-8), so on those the shell keeps
+     drawing it; every other gate page is drawn whole by this part. */
+  if (D.architecture || D.ui) return { answerReady: true };
   return { answerReady: true, endSpace: true, page: page };
 });
 </script>
