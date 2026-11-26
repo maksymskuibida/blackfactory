@@ -2,7 +2,7 @@
 /* Draw one page in a local headless Chrome and print what happened, as JSON. Test tool only (C-32, D-67, TH-9).
  *
  *   node views/dev/browser.js --chrome PATH --page FILE.html --width 1280 --height 800 --scheme light|dark
- *                             [--script FILE.js] [--timeout MS] [--motion reduce|no-preference]
+ *                             [--script FILE.js] [--timeout MS] [--hash #FRAGMENT] [--motion reduce|no-preference]
  *
  * The test script may call `await window.bfKey('Enter')` (or ' ', 'Tab'): the key goes in as real browser key input
  * on the focused element, not as a script click.
@@ -50,7 +50,7 @@ process.on('exit', cleanup);
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { cleanup(); process.exit(2); });
 const watchdog = setTimeout(() => die('the page run took longer than ' + timeoutMs + ' ms'), timeoutMs);
 
-if (!chromePath || !pageFile) die('usage: browser.js --chrome PATH --page FILE.html [--width W --height H --scheme light|dark --script FILE]');
+if (!chromePath || !pageFile) die('usage: browser.js --chrome PATH --page FILE.html [--width W --height H --scheme light|dark --script FILE --hash #FRAGMENT --motion reduce|no-preference]');
 if (scheme !== 'light' && scheme !== 'dark') die('the colour scheme is light or dark, not ' + scheme);
 if (typeof WebSocket === 'undefined') die('this node has no built-in WebSocket (node 22 or newer is needed)');
 if (!fs.existsSync(pageFile)) die('the page file does not exist: ' + pageFile);
@@ -147,7 +147,7 @@ async function main() {
 
   const errors = [], blocked = [];
   let loaded = false;
-  const pageUrl = 'file://' + path.resolve(pageFile).split(path.sep).map(encodeURIComponent).join('/');
+  const pageUrl = 'file://' + path.resolve(pageFile).split(path.sep).map(encodeURIComponent).join('/') + arg('hash', '');
   cdp.on((method, p) => {
     if (method === 'Runtime.exceptionThrown') {
       const d = p.exceptionDetails || {};
