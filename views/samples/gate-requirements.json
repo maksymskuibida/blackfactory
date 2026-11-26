@@ -1,0 +1,1176 @@
+{
+ "contract": 1,
+ "kind": "gate",
+ "id": "requirements-r1",
+ "project": "example-app",
+ "built_at": "2026-01-15T10:00:00Z",
+ "page": {
+  "crumbs": [
+   "All pages",
+   "Example app",
+   "Requirements",
+   "Requirements gate"
+  ],
+  "status": {
+   "text": "Gate",
+   "tone": "wait"
+  },
+  "title": "Approve the requirements",
+  "lede": "Records of the stage, problems first.",
+  "facts": [
+   {
+    "label": "Records",
+    "value": "50"
+   },
+   {
+    "label": "With problems",
+    "value": "7"
+   }
+  ],
+  "round": {
+   "n": 1,
+   "prev": null,
+   "changed": 0,
+   "new": 0,
+   "removed": 0
+  }
+ },
+ "sections": [
+  {
+   "id": "idea",
+   "title": "The idea",
+   "hint": "The brief the human wrote",
+   "open": true,
+   "blocks": [],
+   "rows": [
+    {
+     "id": "idea",
+     "title": "Example app brief",
+     "body": [
+      {
+       "type": "text",
+       "text": "# The idea\n\nPeople report **place conditions**.\n\n## Goals\n\n- Fast reports\n- Clear `status`\n\n1. File\n2. Read\n\n```\nGET /places\n```\n\n| Case | Result |\n|---|---|\n| Online | Sent |\n| Offline | Queued |\n\nSee [the guide](https://example.invalid/guide) and [bad](javascript:alert(1)) and [rel](/x/y)."
+      }
+     ],
+     "changes": [],
+     "problems": [
+      {
+       "kind": "signal",
+       "count": 1,
+       "place": "idea"
+      }
+     ]
+    },
+    {
+     "id": "H-1",
+     "title": "Hostile brief",
+     "body": [
+      {
+       "type": "text",
+       "text": "Before <!-- an opener </script> <script>window.__pwned = 1</script> <img src=x onerror=window.__pwned=1> <b onclick=window.__pwned=1>raw</b> [run](javascript:window.__pwned=1) after"
+      }
+     ],
+     "changes": [],
+     "problems": [
+      {
+       "kind": "signal",
+       "count": 1,
+       "place": "H-1"
+      }
+     ]
+    },
+    {
+     "id": "D-9",
+     "title": "Hostile record",
+     "kind": "decision",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "chosen": [
+       "Before <!-- an opener </script> <script>window.__pwned = 1</script> <img src=x onerror=window.__pwned=1> <b onclick=window.__pwned=1>raw</b> [run](javascript:window.__pwned=1) after",
+       "<script>window.__pwned = 1</script>"
+      ],
+      "rejected": [
+       "[run](javascript:window.__pwned=1)"
+      ],
+      "maker": "agent",
+      "stage": "requirements"
+     },
+     "problems": [
+      {
+       "kind": "signal",
+       "count": 1,
+       "place": "D-9"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "decisions",
+   "title": "Decisions",
+   "hint": "Each with what was rejected",
+   "open": true,
+   "blocks": [],
+   "rows": [
+    {
+     "id": "D-4",
+     "title": "Decision 4 says one clear thing",
+     "kind": "decision",
+     "label": "medium",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "chosen": [
+       "Queue reports offline"
+      ],
+      "maker": "agent",
+      "stage": "requirements",
+      "rejected": [
+       "Drop reports offline"
+      ]
+     },
+     "problems": [
+      {
+       "kind": "signal",
+       "count": 1,
+       "place": "D-4"
+      }
+     ]
+    },
+    {
+     "id": "D-6",
+     "title": "Decision 6 says one clear thing",
+     "kind": "decision",
+     "label": "medium",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "chosen": [
+       "Keep 90 days"
+      ],
+      "maker": "human",
+      "stage": "requirements",
+      "rejected": [
+       "Keep 30 days"
+      ]
+     },
+     "problems": [
+      {
+       "kind": "signal",
+       "count": 2,
+       "place": "D-6"
+      }
+     ]
+    },
+    {
+     "id": "D-1",
+     "title": "Decision 1 says one clear thing",
+     "kind": "decision",
+     "label": "medium",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "chosen": [
+       "Plain records"
+      ],
+      "maker": "agent",
+      "stage": "requirements",
+      "rejected": [
+       "Free text"
+      ]
+     }
+    },
+    {
+     "id": "D-2",
+     "title": "Decision 2 says one clear thing",
+     "kind": "decision",
+     "label": "medium",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "chosen": [
+       "Optional accounts"
+      ],
+      "maker": "human",
+      "stage": "requirements"
+     }
+    },
+    {
+     "id": "D-3",
+     "title": "Decision 3 says one clear thing",
+     "kind": "decision",
+     "label": "medium",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "chosen": [
+       "Weekly map refresh"
+      ],
+      "maker": "agent",
+      "stage": "requirements",
+      "rejected": [
+       "Daily refresh"
+      ]
+     }
+    },
+    {
+     "id": "D-5",
+     "title": "Decision 5 says one clear thing",
+     "kind": "decision",
+     "label": "medium",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "chosen": [
+       "No photos in v1"
+      ],
+      "maker": "agent",
+      "stage": "requirements",
+      "rejected": [
+       "Photos now"
+      ]
+     }
+    }
+   ]
+  },
+  {
+   "id": "requirements",
+   "title": "Requirements",
+   "hint": "Problems first",
+   "open": true,
+   "blocks": [],
+   "rows": [
+    {
+     "id": "R-3",
+     "title": "Requirement 3 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 3 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     },
+     "problems": [
+      {
+       "kind": "signal",
+       "count": 1,
+       "place": "R-3"
+      }
+     ]
+    },
+    {
+     "id": "R-10",
+     "title": "Requirement 10 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page responds within two seconds.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1",
+       "D-99"
+      ]
+     },
+     "problems": [
+      {
+       "kind": "signal",
+       "count": 1,
+       "place": "R-10"
+      },
+      {
+       "kind": "finding",
+       "id": "F-901",
+       "title": "Vague timing",
+       "level": "high",
+       "field": "acceptance",
+       "phrase": "responds within two seconds",
+       "found": true
+      }
+     ]
+    },
+    {
+     "id": "R-17",
+     "title": "Requirement 17 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 17 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     },
+     "problems": [
+      {
+       "kind": "signal",
+       "count": 1,
+       "place": "R-17"
+      }
+     ]
+    },
+    {
+     "id": "R-24",
+     "title": "Requirement 24 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 24 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     },
+     "problems": [
+      {
+       "kind": "signal",
+       "count": 1,
+       "place": "R-24"
+      }
+     ]
+    },
+    {
+     "id": "R-31",
+     "title": "Requirement 31 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 31 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     },
+     "problems": [
+      {
+       "kind": "signal",
+       "count": 1,
+       "place": "R-31"
+      }
+     ]
+    },
+    {
+     "id": "R-38",
+     "title": "Requirement 38 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 38 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     },
+     "problems": [
+      {
+       "kind": "signal",
+       "count": 1,
+       "place": "R-38"
+      }
+     ]
+    },
+    {
+     "id": "R-45",
+     "title": "Requirement 45 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 45 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1",
+       "D-99"
+      ]
+     },
+     "problems": [
+      {
+       "kind": "signal",
+       "count": 1,
+       "place": "R-45"
+      }
+     ]
+    },
+    {
+     "id": "R-1",
+     "title": "Requirement 1 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 1 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-2",
+     "title": "Requirement 2 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 2 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-4",
+     "title": "Requirement 4 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 4 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-5",
+     "title": "Requirement 5 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 5 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1",
+       "D-99"
+      ]
+     }
+    },
+    {
+     "id": "R-6",
+     "title": "Requirement 6 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 6 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-7",
+     "title": "Requirement 7 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 7 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-8",
+     "title": "Requirement 8 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 8 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-9",
+     "title": "Requirement 9 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 9 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-11",
+     "title": "Requirement 11 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 11 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-12",
+     "title": "Requirement 12 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 12 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-13",
+     "title": "Requirement 13 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 13 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-14",
+     "title": "Requirement 14 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 14 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-15",
+     "title": "Requirement 15 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 15 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1",
+       "D-99"
+      ]
+     }
+    },
+    {
+     "id": "R-16",
+     "title": "Requirement 16 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 16 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-18",
+     "title": "Requirement 18 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 18 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-19",
+     "title": "Requirement 19 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 19 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-20",
+     "title": "Requirement 20 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 20 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1",
+       "D-99"
+      ]
+     }
+    },
+    {
+     "id": "R-21",
+     "title": "Requirement 21 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 21 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-22",
+     "title": "Requirement 22 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 22 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-23",
+     "title": "Requirement 23 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 23 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-25",
+     "title": "Requirement 25 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 25 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1",
+       "D-99"
+      ]
+     }
+    },
+    {
+     "id": "R-26",
+     "title": "Requirement 26 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 26 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-27",
+     "title": "Requirement 27 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 27 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-28",
+     "title": "Requirement 28 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 28 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-29",
+     "title": "Requirement 29 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 29 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-30",
+     "title": "Requirement 30 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 30 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1",
+       "D-99"
+      ]
+     }
+    },
+    {
+     "id": "R-32",
+     "title": "Requirement 32 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 32 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-33",
+     "title": "Requirement 33 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 33 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-34",
+     "title": "Requirement 34 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 34 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-35",
+     "title": "Requirement 35 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 35 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1",
+       "D-99"
+      ]
+     }
+    },
+    {
+     "id": "R-36",
+     "title": "Requirement 36 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 36 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-37",
+     "title": "Requirement 37 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 37 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-39",
+     "title": "Requirement 39 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 39 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-40",
+     "title": "Requirement 40 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 40 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1",
+       "D-99"
+      ]
+     }
+    },
+    {
+     "id": "R-41",
+     "title": "Requirement 41 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 41 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-42",
+     "title": "Requirement 42 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 42 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-43",
+     "title": "Requirement 43 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 43 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-44",
+     "title": "Requirement 44 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 44 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-46",
+     "title": "Requirement 46 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 46 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-47",
+     "title": "Requirement 47 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 47 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-48",
+     "title": "Requirement 48 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 48 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-49",
+     "title": "Requirement 49 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 49 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-50",
+     "title": "Requirement 50 states one testable thing",
+     "kind": "requirement",
+     "label": "core",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "The page answers request 50 in time.",
+       "It shows the result."
+      ],
+      "decisions": [
+       "D-1",
+       "D-99"
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "records": [
+  {
+   "title": "idea.md",
+   "format": "markdown",
+   "text": "# The idea\n\nPeople report place conditions.\n"
+  }
+ ],
+ "answer": {
+  "how": "chat",
+  "prompt": "Approve in chat in your own words, or ask for changes."
+ }
+}
