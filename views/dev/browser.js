@@ -2,7 +2,7 @@
 /* Draw one page in a local headless Chrome and print what happened, as JSON. Test tool only (C-32, D-67, TH-9).
  *
  *   node views/dev/browser.js --chrome PATH --page FILE.html --width 1280 --height 800 --scheme light|dark
- *                             [--script FILE.js] [--timeout MS]
+ *                             [--script FILE.js] [--timeout MS] [--hash #FRAGMENT]
  *
  * Chrome is started by its path with an argument list and no shell, with a fresh temporary profile and its
  * DevTools port bound to 127.0.0.1 on a port Chrome picks itself. Every request that leaves the page is blocked and
@@ -45,7 +45,7 @@ process.on('exit', cleanup);
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { cleanup(); process.exit(2); });
 const watchdog = setTimeout(() => die('the page run took longer than ' + timeoutMs + ' ms'), timeoutMs);
 
-if (!chromePath || !pageFile) die('usage: browser.js --chrome PATH --page FILE.html [--width W --height H --scheme light|dark --script FILE]');
+if (!chromePath || !pageFile) die('usage: browser.js --chrome PATH --page FILE.html [--width W --height H --scheme light|dark --script FILE --hash #FRAGMENT]');
 if (scheme !== 'light' && scheme !== 'dark') die('the colour scheme is light or dark, not ' + scheme);
 if (typeof WebSocket === 'undefined') die('this node has no built-in WebSocket (node 22 or newer is needed)');
 if (!fs.existsSync(pageFile)) die('the page file does not exist: ' + pageFile);
@@ -142,7 +142,7 @@ async function main() {
 
   const errors = [], blocked = [];
   let loaded = false;
-  const pageUrl = 'file://' + path.resolve(pageFile).split(path.sep).map(encodeURIComponent).join('/');
+  const pageUrl = 'file://' + path.resolve(pageFile).split(path.sep).map(encodeURIComponent).join('/') + arg('hash', '');
   cdp.on((method, p) => {
     if (method === 'Runtime.exceptionThrown') {
       const d = p.exceptionDetails || {};

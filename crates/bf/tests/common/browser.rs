@@ -116,6 +116,11 @@ pub fn find_chrome() -> Result<PathBuf, String> {
 /// async function in the page) and return what was found. Panics, naming the reason, when no Chrome is found or the
 /// run could not be made.
 pub fn run_sample(sample: &Path, size: Size, scheme: Scheme, script: &str) -> PageRun {
+    run_sample_at(sample, size, scheme, "", script)
+}
+
+/// As `run_sample`, with the page opened at `hash` (such as `#C-2`, or empty for none).
+pub fn run_sample_at(sample: &Path, size: Size, scheme: Scheme, hash: &str, script: &str) -> PageRun {
     let chrome = find_chrome().unwrap_or_else(|why| panic!("the page test runner cannot run: {why}"));
     let tmp = tempfile::TempDir::new().unwrap();
     let out = tmp.path().join("built");
@@ -150,6 +155,7 @@ pub fn run_sample(sample: &Path, size: Size, scheme: Scheme, script: &str) -> Pa
         .arg(&page)
         .args(["--width", &w.to_string(), "--height", &h.to_string()])
         .args(["--scheme", scheme.name()])
+        .args(["--hash", hash])
         .arg("--script")
         .arg(&script_file)
         .output()
