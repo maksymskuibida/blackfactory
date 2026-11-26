@@ -108,6 +108,14 @@ fn seal_input(v: &Value) -> String {
             h if h.is_empty() => String::new(),
             h => format!("\x1fscreens_hash={h}"),
         }
+        // The snapshot and the states a mockup check ran on; sealed only when present (R-25).
+        + &["snapshot_hash", "states_hash"]
+            .iter()
+            .map(|k| match f(k) {
+                h if h.is_empty() => String::new(),
+                h => format!("\x1f{k}={h}"),
+            })
+            .collect::<String>()
         // A deliberate repeat's attempt number and a judgement are sealed only when present.
         + &match f("attempt") {
             h if h.is_empty() => String::new(),
@@ -706,6 +714,17 @@ pub fn run_with(
     let top = top.to_path_buf();
     let before = p.content_hash(&top)?;
     refuse_out_of_order(p, &chk, check_id, unit, &before)?;
+    // The mockup check runs in the engine's own process and is not a repeat: it runs again on a new
+    // snapshot or new states with the content unchanged, and its receipt says what it ran on (R-25).
+    if crate::mockup::check_sub(argv) {
+        let v = crate::mockup::run_as_check(p, check_id, unit, argv, &top)?;
+        if v["exit"].as_i64() != Some(0) {
+            if let Some(u) = unit {
+                crate::run::park_if_looping(p, u)?;
+            }
+        }
+        return Ok(v);
+    }
     refuse_repeat(p, check_id, argv, &before, repeat, unit)?;
     // A command check whose command is exactly a scan runs in the engine's process: the sandbox keeps
     // the sealing key from the command a worker passes, so the scan could not write its own receipt there.
