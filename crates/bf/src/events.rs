@@ -973,6 +973,12 @@ pub struct MockupAttach {
 pub struct State {
     /// Every snapshot attach, in log order; the last one is the current snapshot.
     pub mockups: Vec<MockupAttach>,
+    /// The human's words that settled an unreadable canvas: (the words, seq). Each used up one human
+    /// message (R-26, TH-5). One counts only while no snapshot was attached after it.
+    pub mockup_unreadable: Vec<(String, u64)>,
+    /// The seq of each `mockup.hold`: the engine's note that the ui gate was refused for a missing
+    /// snapshot. A settling needs a human turn after the latest one (F-157).
+    pub mockup_holds: Vec<u64>,
     pub chain_ok: bool,
     pub chain_error: Option<String>,
     pub head_error: Option<String>,
@@ -1082,6 +1088,24 @@ impl State {
     /// The snapshot attached last: it is the current one.
     pub fn current_mockup(&self) -> Option<&MockupAttach> {
         self.mockups.last()
+    }
+    /// The seq of the latest hold noted since the last snapshot attach, if any.
+    pub fn mockup_hold_seq(&self) -> Option<u64> {
+        let last_attach = self.mockups.last().map(|a| a.seq).unwrap_or(0);
+        self.mockup_holds
+            .iter()
+            .rev()
+            .copied()
+            .find(|q| *q > last_attach)
+    }
+    /// The human's words that settled the canvas as unreadable, while no snapshot was attached after them.
+    pub fn mockup_unreadable_words(&self) -> Option<&str> {
+        let last_attach = self.mockups.last().map(|a| a.seq).unwrap_or(0);
+        self.mockup_unreadable
+            .iter()
+            .rev()
+            .find(|(_, q)| *q > last_attach)
+            .map(|(w, _)| w.as_str())
     }
     pub fn active_run(&self) -> Option<&Run> {
         self.runs.iter().rev().find(|r| !r.ended)
@@ -2021,6 +2045,34 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     canvas: sv("canvas"),
                     at: at.clone(),
                 });
+            }
+            "mockup.hold" => {
+                st.mockup_holds.push(seq);
+            }
+            "mockup.unreadable" => {
+                let tseq = ev["turn"].as_u64().unwrap_or(0);
+                let Some(hold) = st.mockup_hold_seq() else {
+                    st.ignored.push(format!(
+                        "event {seq}: a canvas settled as unreadable with no hold noted by the engine"
+                    ));
+                    continue;
+                };
+                if !decision_turn_ok(
+                    &st,
+                    &turn_ix,
+                    tseq,
+                    hold,
+                    seq,
+                    &sv("quote"),
+                    Decide::Approve,
+                ) {
+                    st.ignored.push(format!(
+                        "event {seq}: a canvas settled as unreadable cites no valid human turn and quote"
+                    ));
+                    continue;
+                }
+                st.turns[turn_ix[&tseq]].used = true;
+                st.mockup_unreadable.push((sv("quote"), seq));
             }
             "unit.land" => {
                 let u = st.units.entry(sv("unit")).or_default();
