@@ -543,6 +543,8 @@ pub struct UnitSt {
     /// The commit of the checkpoint branch the unit's branch was cut from.
     pub base_commit: String,
     pub notes: Vec<String>,
+    /// The note of the report that last blocked the unit; empty when that report had none.
+    pub blocked_note: String,
     /// Every review round: number, the content it judged, its commit and what it covered.
     pub review_rounds: Vec<Value>,
     /// Paused by the human (`unit.pause`), until `unit.resume`.
@@ -1943,6 +1945,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 u.cost += c;
                 st.cost += c;
                 let note = sv("note");
+                if to == "blocked" {
+                    u.blocked_note = note.clone();
+                }
                 if !note.is_empty() {
                     u.notes.push(note);
                 }
@@ -2019,6 +2024,8 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     u.prev_state = u.state.clone();
                 }
                 u.state = "blocked".into();
+                // The refusal replaces any older note; it carries its own note or none.
+                u.blocked_note = sv("note");
                 if hard {
                     u.attempts += 1;
                     let c = ev["cost"].as_f64().unwrap_or(0.0);
@@ -3942,6 +3949,24 @@ mod tests {
             valid_len: 0,
             file_len: 0,
         }
+    }
+
+    #[test]
+    fn scope_refusal_replaces_an_older_blocked_note() {
+        let log = log_of(&[
+            (
+                "unit.report",
+                json!({"unit":"U-1","from":"running","to":"blocked","result":"blocked","note":"old note"}),
+            ),
+            (
+                "unit.scope.refused",
+                json!({"unit":"U-1","refusal":"hard","files":["a"]}),
+            ),
+        ]);
+        let st = replay_log(&log);
+        let u = &st.units["U-1"];
+        assert_eq!(u.state, "blocked");
+        assert_eq!(u.blocked_note, "");
     }
 
     #[test]

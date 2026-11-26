@@ -174,7 +174,7 @@ const KINDS: &[(&str, &[&str])] = &[
 
 /// Kinds whose module still refuses to build, skipped by name until their unit lands.
 /// When one starts to build, the test fails until it is removed from this list.
-const WAITING: &[&str] = &["workspace", "space", "rules", "map"];
+const WAITING: &[&str] = &["workspace", "space", "rules"];
 
 #[test]
 fn no_page_data_of_a_started_run_holds_a_token_or_a_state_or_home_path() {
