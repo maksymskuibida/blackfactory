@@ -1,0 +1,96 @@
+{
+ "contract": 1,
+ "kind": "questions",
+ "id": "questions-U-3",
+ "project": "example-app",
+ "page": {
+  "crumbs": [
+   "All pages",
+   "Example app",
+   "Questions",
+   "U-3"
+  ],
+  "status": {
+   "text": "U-3 · 3 questions",
+   "tone": "wait"
+  },
+  "title": "Questions of unit U-3 in Example app",
+  "lede": "Your answers decide the requirements. Pick an option or write your own; nothing is chosen for you.",
+  "facts": [
+   {
+    "label": "Questions",
+    "value": "3"
+   }
+  ]
+ },
+ "sections": [],
+ "questions": [
+  {
+   "id": "Q-21",
+   "title": "Question number 21, a single choice",
+   "context": "Context of question 21.\n\nIt has **two** paragraphs, so the card is tall enough to scroll past. Pick the one that fits the project best and add a note when you want to.",
+   "kind": "single",
+   "other": true,
+   "options": [
+    {
+     "key": "A",
+     "text": "Option A of the question",
+     "proposed": true,
+     "why": "This one fits the project."
+    },
+    {
+     "key": "B",
+     "text": "Option B of the question"
+    },
+    {
+     "key": "C",
+     "text": "Option C of the question"
+    }
+   ],
+   "answer": null,
+   "unit": "U-3"
+  },
+  {
+   "id": "Q-22",
+   "title": "Which parts are built first?",
+   "context": "Choose all that apply.",
+   "kind": "multi",
+   "other": true,
+   "unit": "U-3",
+   "options": [
+    {
+     "key": "A",
+     "text": "Option A of the question"
+    },
+    {
+     "key": "B",
+     "text": "Option B of the question"
+    },
+    {
+     "key": "C",
+     "text": "Option C of the question"
+    },
+    {
+     "key": "D",
+     "text": "Option D of the question"
+    }
+   ],
+   "answer": null
+  },
+  {
+   "id": "Q-23",
+   "title": "Anything the unit must not touch?",
+   "context": "Say it in your own words.",
+   "kind": "text",
+   "unit": "U-3",
+   "options": [],
+   "answer": null
+  }
+ ],
+ "answer": {
+  "how": "chat",
+  "prompt": "When you are done, press Done and say \"form is done\" in chat."
+ },
+ "unit": "U-3",
+ "stage": null
+}

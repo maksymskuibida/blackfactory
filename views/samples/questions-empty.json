@@ -1,0 +1,33 @@
+{
+ "contract": 1,
+ "kind": "questions",
+ "id": "questions-idea",
+ "project": "example-app",
+ "page": {
+  "crumbs": [
+   "All pages",
+   "Example app",
+   "Questions",
+   "idea"
+  ],
+  "status": {
+   "text": "Idea · no questions",
+   "tone": "wait"
+  },
+  "title": "Questions of the idea stage in Example app",
+  "lede": "Your answers decide the requirements. Pick an option or write your own; nothing is chosen for you.",
+  "facts": [
+   {
+    "label": "Questions",
+    "value": "0"
+   }
+  ]
+ },
+ "sections": [],
+ "questions": [],
+ "answer": {
+  "how": "chat",
+  "prompt": "When you are done, press Done and say \"form is done\" in chat."
+ },
+ "stage": "idea"
+}
