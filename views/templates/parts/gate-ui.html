@@ -1,0 +1,297 @@
+<style>
+section.card:has(.ui-host) { border: 0; background: transparent; overflow: visible; }
+section.card:has(.ui-host) > .sechead { display: none; }
+section.card:has(.ui-host) > .secbody { border: 0; }
+section.card:has(.ui-host) > .secbody > .blocks { padding: 0; border: 0; gap: 0; }
+.ui-host { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
+.ui-canvas, .ui-screen { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); min-width: 0; }
+.ui-canvas { display: flex; flex-direction: column; gap: var(--sp-3); padding: 16px 20px; }
+.ui-canvas.alert { border-color: var(--crit-fg); background: var(--crit-bg); color: var(--crit-fg); }
+.ui-canvas.alert a { color: inherit; }
+.ui-canvas h2 { flex: none; margin: 0; font-size: var(--fs-lg); }
+.ui-ch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.ui-ch .btn { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
+.ui-facts { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; list-style: none; color: var(--fg-2); font-size: var(--fs-md); }
+.ui-facts .mono { font-family: var(--mono); overflow-wrap: anywhere; }
+.ui-result { display: flex; flex-direction: column; gap: 6px; }
+.ui-result p, .ui-canvas p { margin: 0; line-height: 1.5; max-width: var(--text-max); overflow-wrap: anywhere; }
+.ui-count { font-size: var(--fs-fact); font-weight: 600; }
+.ui-count.red { color: var(--crit-fg); }
+.ui-hashes { display: flex; flex-wrap: wrap; gap: 4px 20px; font-family: var(--mono); font-size: var(--fs-md); }
+.ui-hashes s { text-decoration-thickness: 2px; }
+.ui-proves { display: flex; flex-direction: column; gap: 2px; color: var(--fg-2); font-size: var(--fs-md); }
+.ui-banner { border: 1px solid var(--crit-fg); border-radius: var(--r-box); background: var(--crit-bg); color: var(--crit-fg); padding: 12px 16px; display: flex; flex-direction: column; gap: 6px; }
+.ui-banner p { margin: 0; font-weight: 600; }
+.ui-banner ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; }
+.ui-banner .kinds { font-weight: 400; font-size: var(--fs-md); }
+.ui-allpins { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-md); }
+.ui-allpins h3 { margin: 0; }
+.ui-screen { overflow: hidden; }
+.ui-sbody { display: flex; flex-direction: column; gap: 12px; padding: 4px 16px 16px; border-top: 1px solid var(--line-soft); }
+.ui-sbody[hidden] { display: none; }
+.ui-rowinfo { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding-top: 12px; }
+.ui-rowinfo .ref { min-height: 28px; }
+.ui-note { margin: 0; padding: 6px 10px; border-radius: var(--r-ctl); background: var(--accent-soft); color: var(--accent); font-size: var(--fs-md); }
+.ui-screen .tx p { margin: 0 0 6px; }
+.ui-gapn { color: var(--crit-fg); font-weight: 600; }
+.ui-gapline { margin: 0; color: var(--crit-fg); font-weight: 500; }
+.ui-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 12px; align-items: start; }
+.ui-tile { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--line); border-top: 3px solid var(--control); border-radius: var(--r-box); background: var(--raised); min-width: 0; }
+.ui-tile[hidden] { display: none; }
+.ui-tile.gap { border-top-color: var(--crit-fg); }
+.ui-thumb { display: block; height: 96px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: linear-gradient(var(--line) 0 0) 12px 12px / 40% 8px no-repeat, linear-gradient(var(--line) 0 0) 12px 30px / 70% 8px no-repeat, linear-gradient(var(--line-soft) 0 0) 12px 52px / 55% 24px no-repeat, var(--surface); }
+.ui-thumb.gap { background: repeating-linear-gradient(135deg, var(--crit-bg) 0 8px, var(--surface) 8px 16px); border-color: var(--crit-fg); }
+.ui-path { font: var(--fs-sm) var(--mono); overflow-wrap: anywhere; }
+a.ui-path { display: inline-block; padding: 8px 0; }
+.ui-sname { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; font-size: var(--fs-base); font-weight: 600; }
+.ui-plan h4 { margin: 0 0 2px; font-size: var(--fs-sm); color: var(--muted); font-weight: 600; }
+.ui-plan ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-md); }
+.ui-pins { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-md); }
+.ui-pins li { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; padding: 4px 8px; border-left: 3px solid var(--crit-fg); background: var(--crit-bg); color: var(--crit-fg); border-radius: var(--r-tag); }
+.ui-pins a { color: inherit; display: inline-flex; align-items: center; min-height: 28px; }
+.ui-foot { display: flex; align-items: center; gap: 8px; }
+.bar.ui-bar { min-height: var(--bar-h); padding-block: 4px; }
+.ui-bar-stage { font-weight: 600; font-size: var(--fs-md); }
+.ui-bar-prog { font: var(--fs-md) var(--mono); color: var(--fg-2); }
+.rd-toggle[aria-pressed="true"]::before { content: "\2713\00a0"; }
+@media (max-width: 767px) { .ui-canvas { padding: 14px 16px; } .ui-sbody { padding: 4px 12px 12px; } }
+</style>
+<script>
+window.BF.part('gate-ui', function (C) {
+  'use strict';
+  var el = C.el, L = C.L, SB = C.SB, D = C.D, fmt = C.fmt, safeHref = C.safeHref, B = C.B;
+  var U = D && D.kind === 'gate' && D.ui && typeof D.ui === 'object' ? D.ui : null;
+  if (!U) return null;
+  function arr(x) { return Array.isArray(x) ? x : []; }
+  function has(s) { return s != null && String(s).trim() !== ''; }
+  /* a count in words: the plural key is the base, the singular one ends in _one */
+  function cnt(base, n, vars) { vars = vars || {}; vars.n = n; return L(n === 1 && L(base + '_one') ? base + '_one' : base, vars); }
+  var canvas = U.canvas || {}, check = U.check || {}, screens = arr(U.screens), pins = arr(U.pins);
+  var cstate = check.state || 'not_checked';
+  var rd = function () { return SB.read; };
+
+  /* the page's own bar and the end space, from the spec of the gate kind (the shell reads it after the parts start) */
+  /* only the tiles and the screen heads anchor a change: the sections after the screens never pull the view */
+  SB.sections.placeSelector = '.ui-tile, .sx-head';
+  var K = window.BF.spec('gate'); K.bar = false; K.endSpace = true;
+
+  /* the screens section becomes one section per screen; the canvas card goes on top. Their shell heads are hidden by the styles. */
+  var secs = D.sections, at = -1, rowOf = {};
+  secs.forEach(function (s, i) { if (s.id === 'screen' && at < 0) at = i; });
+  if (at >= 0) arr(secs[at].rows).forEach(function (r) { rowOf[r.id] = r; });
+  if (screens.length) {
+    var made = screens.map(function (sc) { return { id: sc.id, title: L('screens.name', { id: sc.id, title: sc.title }), open: true, blocks: [{ type: 'uiscreen', id: sc.id }], rows: [] }; });
+    if (at >= 0) secs.splice.apply(secs, [at, 1].concat(made)); else secs.unshift.apply(secs, made);
+  }
+  secs.unshift({ id: 'ui-canvas', title: L('canvas.title'), open: true, blocks: [{ type: 'uicanvas' }], rows: [] });
+
+  /* ------------------------------------------------------------ the records of the states */
+  var CARDS = [], ALL = [], progress = null;
+  function stateRec(sc, st) {
+    return { section: sc.id, id: L('state.name', { screen: sc.id, state: st.name }), key: sc.id + '~' + st.name, hash: JSON.stringify([st.artboard || null, arr(st.steps)]) };
+  }
+  screens.forEach(function (sc) { arr(sc.states).forEach(function (st) { ALL.push(stateRec(sc, st)); }); });
+  var applied = false;
+  function applyOnce() { if (!applied && rd() && rd().apply) { applied = true; rd().apply(ALL); } }
+
+  function renderAll() {
+    var read = 0;
+    CARDS.forEach(function (cd) {
+      var unread = 0, changed = 0, hidden = 0;
+      cd.tiles.forEach(function (t) {
+        var s = rd().state(t.rec);
+        if (s === 'read') read++; else unread++;
+        if (s === 'changed') changed++;
+        rd().syncToggle(t.toggle, t.rec);
+        t.mark.textContent = '';
+        t.mark.appendChild(rd().mark(t.rec));
+        var show = rd().shown(t.rec);
+        t.el.hidden = !show;
+        if (!show) hidden++;
+      });
+      cd.update(unread, changed, hidden);
+    });
+    if (progress) progress.textContent = L('progress.read_of', { n: read, total: ALL.length });
+  }
+
+  /* ------------------------------------------------------------ the bar */
+  function themeNow() { var t = document.documentElement.getAttribute('data-theme'); return t === 'dark' || t === 'light' ? t : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); }
+  function themeButton() {
+    var b = el('button', 'btn ghost', '', { type: 'button', id: 'themebtn', 'aria-label': L('shell.theme_label') });
+    function show() { var dark = themeNow() === 'dark'; b.textContent = dark ? L('shell.theme_to_light') : L('shell.theme_to_dark'); b.setAttribute('aria-pressed', String(dark)); }
+    var saved = null; try { saved = JSON.parse(localStorage.getItem('bf:theme')); } catch (e) { }
+    if (saved === 'dark' || saved === 'light') document.documentElement.setAttribute('data-theme', saved);
+    b.addEventListener('click', function () { var next = themeNow() === 'dark' ? 'light' : 'dark'; document.documentElement.setAttribute('data-theme', next); try { localStorage.setItem('bf:theme', JSON.stringify(next)); } catch (e) { } show(); });
+    show();
+    return b;
+  }
+  function buildBar() {
+    var crumbs = arr(D.page && D.page.crumbs), stage = crumbs.length ? crumbs[crumbs.length - 1] : '';
+    var round = D.page && D.page.round && D.page.round.n ? D.page.round.n : 1;
+    progress = el('span', 'ui-bar-prog', '');
+    var fb = rd().makeFilterButton(renderAll);
+    fb.textContent = L('filter.unread');
+    return el('div', 'bar ui-bar', [el('span', 'ui-bar-stage', L('gate.stage_round', { stage: stage, n: round })), progress, el('div', 'barend', [fb, themeButton()])],
+      { id: 'bar', role: 'region', 'aria-label': L('shell.bar_label') });
+  }
+
+  /* ------------------------------------------------------------ the gaps, in words */
+  function gapWhat(g) {
+    if (g.kind === 'no_states') return L('gap.no_states');
+    if (g.kind === 'not_in_snapshot') return L('gap.not_in_snapshot', { artboard: g.artboard || '' });
+    return L('gap.no_artboard');
+  }
+  function gapWhere(g) { return has(g.state) ? L('gap.where', { screen: g.screen, state: g.state }) : L('gap.where_screen', { screen: g.screen }); }
+
+  /* ------------------------------------------------------------ the canvas card */
+  function link(text, href, cls, extra) {
+    var h = safeHref(href);
+    var a = { href: h, target: '_blank', rel: 'noopener' };
+    if (extra) for (var k in extra) a[k] = extra[k];
+    return h ? el('a', cls || null, text, a) : null;
+  }
+  function pinLine(p) {
+    var where = p.kind === 'record' ? L('pin.in_record', { record: p.record || '', field: p.field || '' }) : L('pin.on_element', { element: p.element || '' });
+    return el('li', null, [el('a', 'ref', L('pin.finding', { id: p.finding }), { href: '#' + encodeURIComponent(p.finding), 'data-go': p.finding }), el('span', null, where), el('span', null, p.title || ''), p.found === false ? el('b', null, L('pin.not_found')) : null]);
+  }
+  /* a whole string with a hash placeholder, the hash set in a marked element (struck through when it is the old one) */
+  function hashLine(key, hash, at, struck) {
+    var k = has(at) ? key : key + '_no_time', MARK = '\u0001';
+    var parts = L(k, { hash: MARK, at: has(at) ? fmt(at) : '' }).split(MARK);
+    return el('span', null, [parts[0], el(struck ? 's' : 'b', null, hash || ''), parts.slice(1).join(MARK)]);
+  }
+  SB.uicanvas = function () {
+    var app = document.getElementById('app'), old = document.getElementById('bar');
+    if (app && !old) app.appendChild(buildBar());
+    var kids = [];
+    var head = el('div', 'ui-ch', [el('h2', null, L('canvas.title')),
+      link(L('canvas.open'), canvas.link, 'btn') || el('span', null, L('canvas.no_link'))]);
+    kids.push(head);
+    var facts = [];
+    if (has(canvas.hash)) {
+      facts.push(el('li', null, el('span', 'mono', L('canvas.snapshot', { hash: canvas.hash }))));
+      if (canvas.boards != null) facts.push(el('li', null, cnt('canvas.boards', canvas.boards)));
+      if (has(canvas.at)) facts.push(el('li', null, L('canvas.attached_at', { at: fmt(canvas.at) })));
+    } else facts.push(el('li', null, L('canvas.no_snapshot')));
+    if (has(check.receipt)) facts.push(el('li', null, L('check.receipt', { receipt: check.receipt })));
+    kids.push(el('ul', 'ui-facts', facts));
+    var res = [], alert = false;
+    var title = el('h3', null, L('check.title')); title.style.cssText = 'margin:0;font-size:var(--fs-md);color:var(--muted)';
+    if (cstate === 'gaps' || cstate === 'clean') {
+      var n = check.gap_count == null ? arr(check.gaps).length : check.gap_count;
+      res.push(el('span', 'ui-count' + (n ? ' red' : ''), cnt('check.gaps', n)));
+    } else if (cstate === 'stale') {
+      alert = true;
+      res.push(el('p', null, L(check.ran_snapshot && check.now_snapshot && check.ran_snapshot !== check.now_snapshot ? 'check.stale' : 'check.stale_states')));
+      if (has(check.checked_hash) || has(check.new_hash)) res.push(el('div', 'ui-hashes', [
+        hashLine('check.checked_hash', check.checked_hash, check.checked_at, true),
+        hashLine('check.new_hash', check.new_hash, check.new_at, false)]));
+      res.push(el('p', null, L('check.run_again')));
+    } else if (cstate === 'not_read') {
+      res.push(el('p', null, L('check.not_read')), el('p', null, L('check.not_read_next')), el('p', null, L('check.not_read_way')));
+      if (has(check.settled_by)) res.push(el('p', 'noteb', L('human.words', { at: has(check.settled_at) ? fmt(check.settled_at) : '', words: check.settled_by })));
+    } else res.push(el('p', null, L('check.not_checked')));
+    kids.push(el('div', 'ui-result', [title].concat(res)));
+    kids.push(el('div', 'ui-proves', [el('p', null, L('check.proves')), el('p', null, L('check.proves_not')), el('p', null, L('check.rests_on_look'))]));
+    var loose = pins.filter(function (p) { return p.kind === 'record' || p.found === false; });
+    if (loose.length) kids.push(el('div', null, [el('h3', null, L('pin.list_title')), el('ul', 'ui-allpins', loose.map(pinLine))]));
+    var out = [el('div', 'ui-canvas' + (alert ? ' alert' : ''), kids, { id: 'ui-canvas' })];
+    var gaps = arr(check.gaps);
+    if (cstate === 'gaps' && gaps.length) {
+      out.push(el('div', 'ui-banner', [el('p', null, cnt('gate.held_mockup', gaps.length)),
+        el('ul', null, gaps.map(function (g) { return el('li', null, L('gap.line', { where: gapWhere(g), what: gapWhat(g) })); })),
+        el('span', 'kinds', L('gap.kinds'))], { role: 'group', id: 'ui-banner' }));
+    }
+    return el('div', 'ui-host', out);
+  };
+
+  /* ------------------------------------------------------------ a screen card */
+  function planOf(st) {
+    var steps = arr(st.steps).filter(has);
+    return steps.length ? steps : [L('state.plan_default_1'), L('state.plan_default_2')];
+  }
+  function buildTile(sc, st, rec, cd) {
+    var gap = st.gap && typeof st.gap === 'object' ? st.gap : null;
+    var href = has(st.link) ? safeHref(st.link) : null, path = has(st.artboard) ? String(st.artboard) : '';
+    var cls = gap ? ' gap' : '';
+    var thumb = href ? el('a', 'ui-thumb' + cls, null, { href: href, target: '_blank', rel: 'noopener', 'aria-label': L('state.open_artboard', { path: path }), tabindex: '-1' })
+      : el('div', 'ui-thumb' + cls, null, { 'aria-hidden': 'true' });
+    var pathEl = path ? (href ? el('a', 'ui-path', path, { href: href, target: '_blank', rel: 'noopener' }) : el('span', 'ui-path', path)) : (gap ? null : el('span', 'ui-path', L('state.no_artboard')));
+    var mark = el('span');
+    var tile = el('li', 'ui-tile' + cls, null, { 'data-place': '1', 'data-screen': sc.id, 'data-state': st.name });
+    var toggle = rd().toggle(rec, { render: renderAll, el: tile });
+    toggle.textContent = L('mark.read_toggle');
+    toggle.setAttribute('aria-label', L('mark.read_toggle_name', { screen: sc.id, state: st.name }));
+    var plan = el('div', 'ui-plan', [el('h4', null, L('state.plan')), el('ol', null, planOf(st).map(function (s) { return el('li', null, String(s)); }))]);
+    var stPins = arr(st.pins).map(function (p) {
+      var art = p.link || st.link;
+      return el('li', null, [el('a', null, L('pin.finding', { id: p.finding }), { href: '#' + encodeURIComponent(p.finding), 'data-go': p.finding }),
+        link(L('pin.on_element', { element: p.element || '' }), art, 'ui-pinel') || el('span', null, L('pin.on_element', { element: p.element || '' })), el('span', null, p.title || '')]);
+    });
+    [thumb, pathEl, el('h3', 'ui-sname', [el('span', null, st.name), mark]), gap ? el('p', 'ui-gapline', gapWhat(gap)) : null, plan,
+      stPins.length ? el('ul', 'ui-pins', stPins) : null, el('div', 'ui-foot', toggle)].forEach(function (n) { if (n) tile.appendChild(n); });
+    return { el: tile, rec: rec, toggle: toggle, mark: mark };
+  }
+  function bodyOf(sc) {
+    var row = rowOf[sc.id], out = [];
+    if (!row) return out;
+    var recPins = pins.filter(function (p) { return p.kind === 'record' && p.record === sc.id; }).map(function (p) { return { phrase: p.phrase, finding: p.finding, field: p.field }; });
+    var info = [SB.records && SB.records.badge ? SB.records.badge(row.problems) : null];
+    arr(row.refs).forEach(function (r) { var t = r.target || r.label; if (has(t)) info.push(el('a', 'ref', r.label, { href: '#' + encodeURIComponent(t), title: r.tip || '', 'data-go': t })); });
+    if (info.some(function (x) { return x; })) out.push(el('div', 'ui-rowinfo', info));
+    if (has(row.round_note)) out.push(el('p', 'ui-note', row.round_note));
+    var ctx = { changes: row.changes, pins: recPins }, doneText = false, doneList = false;
+    arr(row.body).forEach(function (b) {
+      var n = null;
+      if (b.type === 'text' && SB.text && !doneText) { doneText = true; n = SB.text.render(b.text || '', { field: 'text', changes: ctx.changes, pins: ctx.pins }); }
+      else if (b.type === 'list' && SB.records && !doneList) { doneList = true; n = SB.records.points(b.items, false, ctx, 'acceptance'); }
+      else if (B[b.type]) n = B[b.type](b);
+      if (n) out.push(n);
+    });
+    return out;
+  }
+  SB.uiscreen = function (b) {
+    var sc = screens.filter(function (x) { return x.id === b.id; })[0];
+    if (!sc) return null;
+    applyOnce();
+    var name = L('screens.name', { id: sc.id, title: sc.title }), bodyId = 'ui-body-' + sc.id.replace(/[^A-Za-z0-9_-]/g, '_');
+    var body = el('div', 'ui-sbody', null, { id: bodyId });
+    var open = !rd().foldClosed(sc.id, false);
+    var cd = { id: sc.id, name: name, tiles: [], els: {} };
+    var head = SB.sections.head({ name: name, bodyId: bodyId, open: open, body: body, noCounts: true,
+      fold: function (o) { rd().setFold(sc.id, !o); },
+      markAll: function (mk) { rd().markMany(cd.tiles.map(function (t) { return t.rec; }), { name: name, render: renderAll, els: cd.els, button: mk }); } });
+    var cn = el('div', 'sx-counts'); head.root.appendChild(cn);
+    var gapsHere = arr(check.gaps).filter(function (g) { return g.screen === sc.id && g.kind === 'no_states'; });
+    var ul = el('ul', 'ui-tiles', null, { 'aria-label': name });
+    arr(sc.states).forEach(function (st) {
+      var t = buildTile(sc, st, stateRec(sc, st), cd);
+      cd.tiles.push(t); cd.els[t.rec.key] = t.el; ul.appendChild(t.el);
+    });
+    bodyOf(sc).forEach(function (n) { body.appendChild(n); });
+    gapsHere.forEach(function (g) { body.appendChild(el('p', 'ui-gapline', gapWhat(g))); });
+    body.appendChild(ul);
+    cd.update = function (unread, changed, hidden) {
+      cn.textContent = '';
+      cn.appendChild(el('span', null, cnt('screens.states_count', cd.tiles.length)));
+      if (unread) cn.appendChild(el('span', null, SB.sections.count('sections.unread', unread)));
+      if (changed) cn.appendChild(el('span', null, SB.sections.count('sections.changed', changed)));
+      if (sc.gap_count) cn.appendChild(el('span', 'ui-gapn', cnt('section.gap_count', sc.gap_count)));
+      if (hidden) {
+        var hb = el('button', 'sx-hidden', cnt('filter.hidden_count', hidden), { type: 'button', 'aria-label': L('filter.show_hidden', { name: name }) });
+        hb.addEventListener('click', function () { rd().showSection(sc.id, true, renderAll); });
+        cn.appendChild(hb);
+      }
+      head.setCanMark(unread > 0);
+    };
+    CARDS.push(cd);
+    var card = el('div', 'ui-screen', [head.root, body], { 'data-place': '1', id: 'ui-card-' + bodyId.slice(8) });
+    var host = el('div', 'ui-host', card);
+    /* the last card draws the marks of every card: the filter, the counts and the progress */
+    if (CARDS.length === screens.length) renderAll();
+    return host;
+  };
+
+  return null;
+});
+</script>

@@ -228,7 +228,6 @@ fn the_shell_holds_the_frame_and_no_page_kind_and_the_parts_exist() {
     let parts = live().join("views/templates/parts");
     for name in [
         "gate-architecture",
-        "gate-ui",
         "amendment",
     ] {
         assert_eq!(read(&parts.join(format!("{name}.html"))), "", "{name}");
@@ -246,6 +245,7 @@ fn the_shell_holds_the_frame_and_no_page_kind_and_the_parts_exist() {
         "common-sections",
         "common-text",
         "gate",
+        "gate-ui",
         "questions",
         "index",
         "ledger",
