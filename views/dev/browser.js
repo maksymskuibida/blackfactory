@@ -32,7 +32,7 @@ const width = parseInt(arg('width', '1280'), 10);
 const height = parseInt(arg('height', '800'), 10);
 const scheme = arg('scheme', 'light');
 const scriptFile = arg('script');
-const timeoutMs = parseInt(arg('timeout', '60000'), 10);
+const timeoutMs = parseInt(arg('timeout', '180000'), 10);
 
 let child = null;
 let profile = null;
@@ -70,7 +70,9 @@ async function startChrome() {
     '--headless=new', '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
     '--user-data-dir=' + profile, '--no-first-run', '--no-default-browser-check', '--disable-extensions',
     '--disable-background-networking', '--disable-component-update', '--disable-sync', '--disable-default-apps',
-    '--disable-breakpad', '--metrics-recording-only', '--mute-audio', '--hide-scrollbars=false', 'about:blank',
+    '--disable-breakpad', '--metrics-recording-only', '--mute-audio', '--hide-scrollbars=false',
+    // Chrome's own sandbox cannot start inside the check sandbox; the page is a local file with every outside request blocked.
+    '--no-sandbox', 'about:blank',
   ];
   let exited = null;
   try {

@@ -159,7 +159,7 @@ fn the_scans_find_what_they_look_for() {
 const KINDS: &[(&str, &[&str])] = &[
     ("index", &[]),
     ("gate", &["plan"]),
-    ("questions", &[]),
+    ("questions", &["idea"]),
     ("ledger", &[]),
     ("plan", &[]),
     ("run", &[]),
@@ -171,6 +171,10 @@ const KINDS: &[(&str, &[&str])] = &[
     ("space", &[]),
     ("rules", &[]),
 ];
+
+/// Kinds whose module still refuses to build, skipped by name until their unit lands.
+/// When one starts to build, the test fails until it is removed from this list.
+const WAITING: &[&str] = &["workspace", "space", "rules", "amendment", "map"];
 
 #[test]
 fn no_page_data_of_a_started_run_holds_a_token_or_a_state_or_home_path() {
@@ -203,13 +207,17 @@ fn no_page_data_of_a_started_run_holds_a_token_or_a_state_or_home_path() {
         a.push("--json");
         let o = fx.bf(&a);
         let all = o.all();
+        let waiting = WAITING.contains(kind);
         if o.code != 0 {
-            if all.contains("is not built in this version") || all.contains("not a page kind") {
+            if waiting
+                && (all.contains("is not built in this version") || all.contains("not a page kind"))
+            {
                 skipped.push(*kind);
                 continue;
             }
             panic!("bf view {kind} failed: {all}");
         }
+        assert!(!waiting, "{kind} now builds: remove it from WAITING so it is scanned");
         scanned += 1;
         for t in &live {
             if o.stdout.contains(t.as_str()) {
@@ -224,6 +232,6 @@ fn no_page_data_of_a_started_run_holds_a_token_or_a_state_or_home_path() {
         }
     }
     eprintln!("page kinds scanned: {scanned}; skipped until their unit lands: {skipped:?}");
-    assert!(scanned >= 6, "most kinds build on the fixture");
+    assert_eq!(scanned, KINDS.len() - WAITING.len(), "every kind not waiting is scanned");
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
