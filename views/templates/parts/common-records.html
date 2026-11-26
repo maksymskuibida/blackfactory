@@ -1,0 +1,152 @@
+<style>
+.rc-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.rc-title .rc-id { font: 500 var(--fs-sm) var(--mono); color: var(--muted); }
+.rc-title .rc-name { flex: 1 1 200px; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.rc-meta { display: inline-flex; flex-wrap: wrap; gap: 2px 10px; color: var(--muted); font-size: var(--fs-sm); }
+.rc-badge { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 1px 8px; border-radius: var(--r-tag); background: var(--crit-bg); color: var(--crit-fg); font: 600 var(--fs-xs) var(--body); }
+.rc-badge a { color: inherit; text-decoration: underline; padding: 0 2px; }
+.rc-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.rc-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rc-field > h4 { margin: 0; font: 600 var(--fs-sm) var(--body); color: var(--muted); text-transform: none; }
+.rc-points { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 2px; }
+.rc-links { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.rc-links a { color: var(--accent); }
+.rc-links .rc-miss { display: inline-flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+</style>
+<script>
+window.BF.part('common-records', function (C) {
+  'use strict';
+  var el = C.el, L = C.L, SB = C.SB, D = C.D || {};
+
+  function has(v) { return v != null && String(v).trim() !== ''; }
+  function list(v) {
+    if (Array.isArray(v)) return v.filter(has).map(String);
+    return has(v) ? [String(v)] : [];
+  }
+  function fieldsOf(rec) { return rec && rec.fields && typeof rec.fields === 'object' ? rec.fields : (rec || {}); }
+  function T() { return SB.text; }
+
+  /* ---------------------------------------------------------- the problem badge, from the row's `problems` only (TH-14) */
+  /* A problem is a string (its kind) or {kind, count, place|href|target}. A place is an id on this page or a # link. */
+  function anchor(at) {
+    if (!has(at)) return null;
+    at = String(at).trim();
+    return at.charAt(0) === '#' ? at : '#' + encodeURIComponent(at);
+  }
+  /* The places a problem names: place, href or target, else its id, else the ids of a signal. */
+  function placeHrefs(p) {
+    if (!p || typeof p !== 'object') return [];
+    var at = p.place || p.href || p.target;
+    var out = has(at) ? [anchor(at)] : [];
+    if (!out.length && has(p.id)) out = [anchor(p.id)];
+    if (!out.length && Array.isArray(p.ids)) out = p.ids.filter(has).map(anchor);
+    return out;
+  }
+  function kindWord(kind) {
+    var w = L('records.problem_' + String(kind).replace(/[^A-Za-z0-9_]/g, '_'));
+    return w || String(kind);
+  }
+  function badge(problems) {
+    var groups = [], by = {};
+    (problems || []).forEach(function (p) {
+      var kind = typeof p === 'string' ? p : (p && p.kind);
+      if (!has(kind)) return;
+      var g = by[kind];
+      if (!g) { g = by[kind] = { kind: String(kind), n: 0, places: [] }; groups.push(g); }
+      g.n += p && typeof p === 'object' && typeof p.count === 'number' ? p.count : 1;
+      placeHrefs(p).forEach(function (h) { g.places.push(h); });
+    });
+    if (!groups.length) return null;
+    return el('span', 'rc-badge', groups.map(function (g) {
+      var word = kindWord(g.kind);
+      return el('span', null, [L('records.problem_count', { kind: word, n: g.n }), g.places.map(function (h, i) {
+        return el('a', null, String(i + 1), { href: h, 'aria-label': L('records.problem_go', { kind: word, n: i + 1 }) });
+      })]);
+    }), { 'data-problems': String(groups.reduce(function (a, g) { return a + g.n; }, 0)) });
+  }
+
+  /* ---------------------------------------------------------- the title row */
+  /* titleRow(rec, ctx): the state mark, the id, the title as written, a maker and stage when it has them, the badge and the
+     read toggle. ctx = {render(), el, toggle: false to leave the toggle out, meta: [text]} */
+  function titleRow(rec, ctx) {
+    ctx = ctx || {};
+    var rd = SB.read, f = fieldsOf(rec);
+    var meta = (ctx.meta || []).filter(has);
+    if (rec.kind === 'decision' || rec.type === 'decision') {
+      if (has(f.maker)) meta.push(L('records.maker', { maker: f.maker }));
+      if (has(f.stage)) meta.push(L('records.stage', { stage: f.stage }));
+    }
+    return el('div', 'rc-title', [
+      rd && rd.mark ? rd.mark(rec) : null,
+      has(rec.id) ? el('span', 'rc-id', String(rec.id)) : null,
+      el('span', 'rc-name', rec.title == null ? '' : String(rec.title)),
+      meta.length ? el('span', 'rc-meta', meta.map(function (m) { return el('span', null, m); })) : null,
+      badge(rec.problems),
+      ctx.toggle !== false && rd && rd.toggle ? rd.toggle(rec, ctx) : null
+    ]);
+  }
+
+  /* ---------------------------------------------------------- fields, through the text part */
+  function textOpts(ctx, field) { return { field: field, changes: ctx && ctx.changes, pins: ctx && ctx.pins }; }
+  function oneLine(s) { return String(s).replace(/\s*\n\s*/g, ' '); }
+  /* points(value, ordered, ctx, field): a string or a list as a list of points; a string is a list of one point */
+  function points(value, ordered, ctx, field) {
+    var items = list(value);
+    if (!items.length) return null;
+    var src = items.map(function (s, i) { return (ordered ? (i + 1) + '. ' : '- ') + oneLine(s); }).join('\n');
+    return T().render(src, textOpts(ctx, field));
+  }
+  function field(label, body) { return body ? el('div', 'rc-field', [el('h4', null, label), body]) : null; }
+  function rowById(id) {
+    var found = null;
+    (D.sections || []).forEach(function (s) { (s.rows || []).forEach(function (r) { if (!found && String(r.id) === String(id)) found = r; }); });
+    return found;
+  }
+  /* links(ids): each linked record by its ID and title, a link when it is on this page, a missing link with a badge when not */
+  function links(values, ctx) {
+    var items = (values || []).filter(has).map(function (v) { return typeof v === 'object' ? v : { id: v }; }).filter(function (v) { return has(v.id); });
+    if (!items.length) return null;
+    var look = ctx && typeof ctx.lookup === 'function' ? ctx.lookup : rowById;
+    return el('ul', 'rc-links', items.map(function (v) {
+      var r = look(v.id);
+      if (r) return el('li', null, el('a', null, [String(v.id), has(r.title) ? ' ' + r.title : ''], { href: '#' + encodeURIComponent(String(v.id)), 'data-go': String(v.id) }));
+      return el('li', null, el('span', 'rc-miss', [String(v.id), has(v.title) ? ' ' + v.title : '', badge([{ kind: 'missing_link' }])]));
+    }));
+  }
+
+  /* ---------------------------------------------------------- the cards: each kind has its own, any other kind is drawn from its fields */
+  var CARDS = {
+    decision: function (rec, ctx) {
+      var f = fieldsOf(rec);
+      return [field(L('records.chosen'), points(f.chosen, false, ctx, 'chosen')), field(L('records.rejected'), points(f.rejected, false, ctx, 'rejected'))];
+    },
+    requirement: function (rec, ctx) {
+      var f = fieldsOf(rec);
+      return [field(L('records.acceptance'), points(f.acceptance, true, ctx, 'acceptance')),
+        field(L('records.decisions'), links([].concat(f.decisions || [], f.links || []), ctx))];
+    },
+    threat: function (rec, ctx) {
+      var f = fieldsOf(rec);
+      return ['protects', 'attack', 'mitigation', 'rejected', 'not_covered'].map(function (k) { return field(L('records.' + k), points(f[k], false, ctx, k)); });
+    }
+  };
+  var SKIP = { id: 1, title: 1, kind: 1, type: 1, section: 1, hash: 1, key: 1, problems: 1, changes: 1, state: 1 };
+  function generic(rec, ctx) {
+    var f = fieldsOf(rec);
+    return Object.keys(f).filter(function (k) { return f === rec.fields || !SKIP[k]; }).map(function (k) {
+      var v = f[k];
+      if (Array.isArray(v)) return field(L('records.field_' + k) || k, points(v, false, ctx, k));
+      if (typeof v === 'string' && has(v)) return field(L('records.field_' + k) || k, T().render(v, textOpts(ctx, k)));
+      return null;
+    });
+  }
+  /* card(rec, ctx): the title row and the body of the record's own card */
+  function card(rec, ctx) {
+    var make = CARDS[rec.kind] || CARDS[rec.type] || generic;
+    return el('div', 'rc-card', [titleRow(rec, ctx), el('div', 'rc-body', make(rec, ctx))], { 'data-record': has(rec.id) ? String(rec.id) : null });
+  }
+
+  SB.records = { titleRow: titleRow, badge: badge, card: card, points: points, links: links };
+  return null;
+});
+</script>

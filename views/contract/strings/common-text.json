@@ -1,1 +1,9 @@
-{}
+{
+ "text.changed_in": "Changed in revision {n}",
+ "text.removed_in": "Removed in revision {n}",
+ "text.changed_only": "Changed in revision {n}",
+ "text.pin_link": "Finding {id}",
+ "text.pin_missing": "Phrase not found.",
+ "text.pin_more_one": "{n} more place holds it.",
+ "text.pin_more_other": "{n} more places hold it."
+}

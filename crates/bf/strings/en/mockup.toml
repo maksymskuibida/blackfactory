@@ -1,0 +1,30 @@
+# Strings of the group `mockup`: the words of `bf mockup` (C-14, R-23). The refusals of a bad snapshot or link
+# are in `mockup_check.toml`. Keys are quoted and flat.
+
+"mockup.attached" = "kept the snapshot {hash}"
+"mockup.attached_again" = "the snapshot {hash} was kept before; it is current again"
+
+"mockup.no_file.refused" = "attach a snapshot"
+"mockup.no_file.because" = "no snapshot file was given"
+"mockup.no_file.do_this.1" = "Run `bf mockup attach <file> --canvas <link>` with the file of the snapshot of `project/canvas.json`."
+"mockup.no_file.worked_when" = "`bf mockup attach` keeps the snapshot and prints its hash."
+
+"mockup.no_canvas.refused" = "attach a snapshot"
+"mockup.no_canvas.because" = "no canvas link was given"
+"mockup.no_canvas.do_this.1" = "Add `--canvas <link>` with the link of the canvas, which starts with `https://claude.ai/`."
+"mockup.no_canvas.worked_when" = "`bf mockup attach` keeps the snapshot and prints its hash."
+
+"mockup.unreadable.refused" = "read the snapshot file"
+"mockup.unreadable.because" = "the file cannot be read: {error}"
+"mockup.unreadable.do_this.1" = "Give the path of an existing file that holds the snapshot."
+"mockup.unreadable.worked_when" = "`bf mockup attach` keeps the snapshot and prints its hash."
+
+"mockup.unknown.refused" = "run `bf mockup`"
+"mockup.unknown.because" = "`bf mockup {word}` is not a subcommand"
+"mockup.unknown.do_this.1" = "Use `bf mockup attach <file> --canvas <link>`, or run the check as `bf evidence run <check> --unit <U> -- bf mockup check`."
+"mockup.unknown.worked_when" = "the command prints its result."
+
+"mockup.check_direct.refused" = "run `bf mockup check` by itself"
+"mockup.check_direct.because" = "the mockup check runs in the engine's own process under `bf evidence run`, so its result is a receipt"
+"mockup.check_direct.do_this.1" = "Run it as `bf evidence run <check> --unit <U> -- bf mockup check`."
+"mockup.check_direct.worked_when" = "the engine keeps a receipt of the mockup check."

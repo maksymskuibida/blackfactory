@@ -481,6 +481,158 @@ window.BF.part('common-read', function (C) {
 });
 </script>
 <style>
+.rc-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.rc-title .rc-id { font: 500 var(--fs-sm) var(--mono); color: var(--muted); }
+.rc-title .rc-name { flex: 1 1 200px; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.rc-meta { display: inline-flex; flex-wrap: wrap; gap: 2px 10px; color: var(--muted); font-size: var(--fs-sm); }
+.rc-badge { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 1px 8px; border-radius: var(--r-tag); background: var(--crit-bg); color: var(--crit-fg); font: 600 var(--fs-xs) var(--body); }
+.rc-badge a { color: inherit; text-decoration: underline; padding: 0 2px; }
+.rc-card { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.rc-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.rc-field > h4 { margin: 0; font: 600 var(--fs-sm) var(--body); color: var(--muted); text-transform: none; }
+.rc-points { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 2px; }
+.rc-links { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.rc-links a { color: var(--accent); }
+.rc-links .rc-miss { display: inline-flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+</style>
+<script>
+window.BF.part('common-records', function (C) {
+  'use strict';
+  var el = C.el, L = C.L, SB = C.SB, D = C.D || {};
+
+  function has(v) { return v != null && String(v).trim() !== ''; }
+  function list(v) {
+    if (Array.isArray(v)) return v.filter(has).map(String);
+    return has(v) ? [String(v)] : [];
+  }
+  function fieldsOf(rec) { return rec && rec.fields && typeof rec.fields === 'object' ? rec.fields : (rec || {}); }
+  function T() { return SB.text; }
+
+  /* ---------------------------------------------------------- the problem badge, from the row's `problems` only (TH-14) */
+  /* A problem is a string (its kind) or {kind, count, place|href|target}. A place is an id on this page or a # link. */
+  function anchor(at) {
+    if (!has(at)) return null;
+    at = String(at).trim();
+    return at.charAt(0) === '#' ? at : '#' + encodeURIComponent(at);
+  }
+  /* The places a problem names: place, href or target, else its id, else the ids of a signal. */
+  function placeHrefs(p) {
+    if (!p || typeof p !== 'object') return [];
+    var at = p.place || p.href || p.target;
+    var out = has(at) ? [anchor(at)] : [];
+    if (!out.length && has(p.id)) out = [anchor(p.id)];
+    if (!out.length && Array.isArray(p.ids)) out = p.ids.filter(has).map(anchor);
+    return out;
+  }
+  function kindWord(kind) {
+    var w = L('records.problem_' + String(kind).replace(/[^A-Za-z0-9_]/g, '_'));
+    return w || String(kind);
+  }
+  function badge(problems) {
+    var groups = [], by = {};
+    (problems || []).forEach(function (p) {
+      var kind = typeof p === 'string' ? p : (p && p.kind);
+      if (!has(kind)) return;
+      var g = by[kind];
+      if (!g) { g = by[kind] = { kind: String(kind), n: 0, places: [] }; groups.push(g); }
+      g.n += p && typeof p === 'object' && typeof p.count === 'number' ? p.count : 1;
+      placeHrefs(p).forEach(function (h) { g.places.push(h); });
+    });
+    if (!groups.length) return null;
+    return el('span', 'rc-badge', groups.map(function (g) {
+      var word = kindWord(g.kind);
+      return el('span', null, [L('records.problem_count', { kind: word, n: g.n }), g.places.map(function (h, i) {
+        return el('a', null, String(i + 1), { href: h, 'aria-label': L('records.problem_go', { kind: word, n: i + 1 }) });
+      })]);
+    }), { 'data-problems': String(groups.reduce(function (a, g) { return a + g.n; }, 0)) });
+  }
+
+  /* ---------------------------------------------------------- the title row */
+  /* titleRow(rec, ctx): the state mark, the id, the title as written, a maker and stage when it has them, the badge and the
+     read toggle. ctx = {render(), el, toggle: false to leave the toggle out, meta: [text]} */
+  function titleRow(rec, ctx) {
+    ctx = ctx || {};
+    var rd = SB.read, f = fieldsOf(rec);
+    var meta = (ctx.meta || []).filter(has);
+    if (rec.kind === 'decision' || rec.type === 'decision') {
+      if (has(f.maker)) meta.push(L('records.maker', { maker: f.maker }));
+      if (has(f.stage)) meta.push(L('records.stage', { stage: f.stage }));
+    }
+    return el('div', 'rc-title', [
+      rd && rd.mark ? rd.mark(rec) : null,
+      has(rec.id) ? el('span', 'rc-id', String(rec.id)) : null,
+      el('span', 'rc-name', rec.title == null ? '' : String(rec.title)),
+      meta.length ? el('span', 'rc-meta', meta.map(function (m) { return el('span', null, m); })) : null,
+      badge(rec.problems),
+      ctx.toggle !== false && rd && rd.toggle ? rd.toggle(rec, ctx) : null
+    ]);
+  }
+
+  /* ---------------------------------------------------------- fields, through the text part */
+  function textOpts(ctx, field) { return { field: field, changes: ctx && ctx.changes, pins: ctx && ctx.pins }; }
+  function oneLine(s) { return String(s).replace(/\s*\n\s*/g, ' '); }
+  /* points(value, ordered, ctx, field): a string or a list as a list of points; a string is a list of one point */
+  function points(value, ordered, ctx, field) {
+    var items = list(value);
+    if (!items.length) return null;
+    var src = items.map(function (s, i) { return (ordered ? (i + 1) + '. ' : '- ') + oneLine(s); }).join('\n');
+    return T().render(src, textOpts(ctx, field));
+  }
+  function field(label, body) { return body ? el('div', 'rc-field', [el('h4', null, label), body]) : null; }
+  function rowById(id) {
+    var found = null;
+    (D.sections || []).forEach(function (s) { (s.rows || []).forEach(function (r) { if (!found && String(r.id) === String(id)) found = r; }); });
+    return found;
+  }
+  /* links(ids): each linked record by its ID and title, a link when it is on this page, a missing link with a badge when not */
+  function links(values, ctx) {
+    var items = (values || []).filter(has).map(function (v) { return typeof v === 'object' ? v : { id: v }; }).filter(function (v) { return has(v.id); });
+    if (!items.length) return null;
+    var look = ctx && typeof ctx.lookup === 'function' ? ctx.lookup : rowById;
+    return el('ul', 'rc-links', items.map(function (v) {
+      var r = look(v.id);
+      if (r) return el('li', null, el('a', null, [String(v.id), has(r.title) ? ' ' + r.title : ''], { href: '#' + encodeURIComponent(String(v.id)), 'data-go': String(v.id) }));
+      return el('li', null, el('span', 'rc-miss', [String(v.id), has(v.title) ? ' ' + v.title : '', badge([{ kind: 'missing_link' }])]));
+    }));
+  }
+
+  /* ---------------------------------------------------------- the cards: each kind has its own, any other kind is drawn from its fields */
+  var CARDS = {
+    decision: function (rec, ctx) {
+      var f = fieldsOf(rec);
+      return [field(L('records.chosen'), points(f.chosen, false, ctx, 'chosen')), field(L('records.rejected'), points(f.rejected, false, ctx, 'rejected'))];
+    },
+    requirement: function (rec, ctx) {
+      var f = fieldsOf(rec);
+      return [field(L('records.acceptance'), points(f.acceptance, true, ctx, 'acceptance')),
+        field(L('records.decisions'), links([].concat(f.decisions || [], f.links || []), ctx))];
+    },
+    threat: function (rec, ctx) {
+      var f = fieldsOf(rec);
+      return ['protects', 'attack', 'mitigation', 'rejected', 'not_covered'].map(function (k) { return field(L('records.' + k), points(f[k], false, ctx, k)); });
+    }
+  };
+  var SKIP = { id: 1, title: 1, kind: 1, type: 1, section: 1, hash: 1, key: 1, problems: 1, changes: 1, state: 1 };
+  function generic(rec, ctx) {
+    var f = fieldsOf(rec);
+    return Object.keys(f).filter(function (k) { return f === rec.fields || !SKIP[k]; }).map(function (k) {
+      var v = f[k];
+      if (Array.isArray(v)) return field(L('records.field_' + k) || k, points(v, false, ctx, k));
+      if (typeof v === 'string' && has(v)) return field(L('records.field_' + k) || k, T().render(v, textOpts(ctx, k)));
+      return null;
+    });
+  }
+  /* card(rec, ctx): the title row and the body of the record's own card */
+  function card(rec, ctx) {
+    var make = CARDS[rec.kind] || CARDS[rec.type] || generic;
+    return el('div', 'rc-card', [titleRow(rec, ctx), el('div', 'rc-body', make(rec, ctx))], { 'data-record': has(rec.id) ? String(rec.id) : null });
+  }
+
+  SB.records = { titleRow: titleRow, badge: badge, card: card, points: points, links: links };
+  return null;
+});
+</script>
+<style>
 html { overflow-anchor: none; } body { overflow-anchor: none; } #app, main { overflow-anchor: none; }
 .sx-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 96px; padding: 8px 16px; box-sizing: border-box; }
 .sx-head .sx-fold { display: inline-flex; align-items: center; gap: 8px; flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 8px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--fg); font: 600 var(--fs-lg) var(--body); text-align: left; cursor: pointer; }
@@ -641,6 +793,271 @@ window.BF.part('common-sections', function (C) {
 
   SB.sections = { keepPlace: keepPlace, status: status, clearStatus: stClear, counts: counts, head: head, plainFold: plainFold, applyFold: applyFold, count: count };
   SB.keepPlace = keepPlace;
+  return null;
+});
+</script>
+<style>
+.tx { display: flex; flex-direction: column; gap: 8px; min-width: 0; overflow-wrap: anywhere; line-height: 1.5; }
+.tx > :first-child { margin-top: 0; } .tx > :last-child { margin-bottom: 0; }
+.tx p, .tx ul, .tx ol, .tx pre, .tx h3, .tx h4, .tx h5, .tx h6 { margin: 0; }
+.tx h3, .tx h4, .tx h5, .tx h6 { font-weight: 600; line-height: 1.3; color: var(--fg); }
+.tx h3 { font-size: var(--fs-lg); } .tx h4 { font-size: var(--fs-md); } .tx h5, .tx h6 { font-size: var(--fs-sm); }
+.tx ul, .tx ol { padding-left: 22px; display: flex; flex-direction: column; gap: 2px; }
+.tx ul ul, .tx ul ol, .tx ol ul, .tx ol ol { margin-top: 2px; }
+.tx code { font: var(--fs-sm) var(--mono); padding: 1px 5px; border-radius: var(--r-tag); background: var(--low-bg); color: var(--fg); }
+.tx pre { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-box); background: var(--low-bg); overflow-x: auto; max-width: 100%; }
+.tx pre code { padding: 0; background: transparent; white-space: pre; }
+.tx .tx-tbl { max-width: 100%; overflow-x: auto; }
+.tx table { border-collapse: collapse; font-size: var(--fs-md); }
+.tx th, .tx td { padding: 4px 10px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
+.tx th { background: var(--low-bg); font-weight: 600; }
+.tx a { color: var(--accent); text-decoration: underline; }
+.tx .tx-r1 { --tx-bg: var(--chg-tint); --tx-fg: var(--chg-fg); --tx-line: var(--chg-bg); }
+.tx .tx-r2 { --tx-bg: var(--r2-tint); --tx-fg: var(--r2-fg); --tx-line: var(--r2-bg); }
+.tx .tx-r3 { --tx-bg: var(--r3-tint); --tx-fg: var(--r3-fg); --tx-line: var(--r3-bg); }
+.tx .tx-r4 { --tx-bg: var(--r4-tint); --tx-fg: var(--r4-fg); --tx-line: var(--r4-bg); }
+.tx .tx-r5 { --tx-bg: var(--r5-tint); --tx-fg: var(--r5-fg); --tx-line: var(--r5-bg); }
+.tx .tx-r6 { --tx-bg: var(--new-tint); --tx-fg: var(--new-fg); --tx-line: var(--new-bg); }
+.tx mark.tx-w, .tx del.tx-rm, .tx .tx-only { background: var(--tx-bg); color: var(--tx-fg); box-shadow: inset 0 -2px var(--tx-line); border-radius: 2px; }
+.tx del.tx-rm { text-decoration: line-through; }
+.tx sup.tx-n { margin-left: 2px; font: 600 var(--fs-xs) var(--body); }
+.tx .tx-only { align-self: flex-start; padding: 1px 8px; border-radius: var(--r-tag); font: 600 var(--fs-xs) var(--body); }
+.tx .tx-pin { background: var(--warn-bg); color: var(--warn-fg); box-shadow: inset 0 -2px var(--warn-dot); border-radius: 2px; text-decoration: none; }
+.tx .tx-notes { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-sm); color: var(--muted); }
+.tx .tx-notes a { color: var(--accent); }
+</style>
+<script>
+window.BF.part('common-text', function (C) {
+  'use strict';
+  var el = C.el, L = C.L, SB = C.SB;
+
+  /* ---------------------------------------------------------- safe markdown: elements made of text nodes only (TH-1) */
+  /* A link is drawn only for https:, http: or #; any other address leaves the link text as plain text. */
+  function okHref(h) {
+    h = String(h == null ? '' : h).trim();
+    if (/[\u0000-\u001f\u007f\s]/.test(h)) return null;
+    return /^(https?:|#)/i.test(h) ? h : null;
+  }
+  var INLINE_SRC = /`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))*)\)/g;
+  /* inline(s, noLinks): the nodes of one line of text */
+  function inline(s, noLinks) {
+    s = s == null ? '' : String(s);
+    var out = [], last = 0, m, INLINE = new RegExp(INLINE_SRC.source, 'g');
+    while ((m = INLINE.exec(s))) {
+      if (m.index > last) out.push(s.slice(last, m.index));
+      if (m[1] !== undefined) out.push(el('code', null, m[1]));
+      else if (m[2] !== undefined) out.push(el('strong', null, inline(m[2], noLinks)));
+      else {
+        var href = noLinks ? null : okHref(m[4]);
+        if (href) out.push(el('a', null, inline(m[3], true), { href: href, target: '_blank', rel: 'noopener noreferrer' }));
+        else out.push.apply(out, inline(m[3], true));
+      }
+      last = m.index + m[0].length;
+    }
+    if (last < s.length) out.push(s.slice(last));
+    return out;
+  }
+
+  var RE_FENCE = /^\s*```/, RE_HEAD = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/, RE_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+  var RE_SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+  function cells(line) {
+    var t = line.trim();
+    if (t.charAt(0) === '|') t = t.slice(1);
+    if (t.charAt(t.length - 1) === '|') t = t.slice(0, -1);
+    return t.split('|').map(function (c) { return c.trim(); });
+  }
+  function startsBlock(line, next) {
+    return RE_FENCE.test(line) || RE_HEAD.test(line) || RE_ITEM.test(line) || (line.indexOf('|') >= 0 && next !== undefined && RE_SEP.test(next));
+  }
+  function indentOf(s) { return s.replace(/\t/g, '    ').length; }
+
+  function listOf(items) {
+    var root = null, stack = [];
+    items.forEach(function (it) {
+      var ordered = /\d/.test(it.mark), li = el('li', null, inline(it.text));
+      while (stack.length > 1 && it.indent < stack[stack.length - 1].indent) stack.pop();
+      var top = stack[stack.length - 1];
+      if (!top) { root = el(ordered ? 'ol' : 'ul'); top = { indent: it.indent, list: root, last: null }; stack.push(top); }
+      else if (it.indent > top.indent && top.last) {
+        var nl = el(ordered ? 'ol' : 'ul'); top.last.appendChild(nl);
+        top = { indent: it.indent, list: nl, last: null }; stack.push(top);
+      }
+      top.list.appendChild(li); top.last = li;
+    });
+    return root;
+  }
+
+  /* markdown(src): the elements of a markdown subset: headings, lists, bold, code, tables and links */
+  function markdown(src) {
+    var lines = String(src == null ? '' : src).replace(/\r\n?/g, '\n').split('\n'), out = [], i = 0;
+    while (i < lines.length) {
+      var line = lines[i], m;
+      if (!line.trim()) { i++; continue; }
+      if (RE_FENCE.test(line)) {
+        var code = []; i++;
+        while (i < lines.length && !RE_FENCE.test(lines[i])) { code.push(lines[i]); i++; }
+        i++;
+        out.push(el('pre', null, el('code', null, code.join('\n'))));
+        continue;
+      }
+      if ((m = RE_HEAD.exec(line))) { out.push(el('h' + Math.min(6, m[1].length + 2), null, inline(m[2]))); i++; continue; }
+      if (line.indexOf('|') >= 0 && i + 1 < lines.length && RE_SEP.test(lines[i + 1])) {
+        var head = cells(line), rows = []; i += 2;
+        while (i < lines.length && lines[i].trim() && lines[i].indexOf('|') >= 0) { rows.push(cells(lines[i])); i++; }
+        out.push(el('div', 'tx-tbl', el('table', null, [
+          el('thead', null, el('tr', null, head.map(function (h) { return el('th', null, inline(h)); }))),
+          el('tbody', null, rows.map(function (r) { return el('tr', null, r.map(function (c) { return el('td', null, inline(c)); })); }))
+        ])));
+        continue;
+      }
+      if (RE_ITEM.test(line)) {
+        var items = [];
+        while (i < lines.length && lines[i].trim()) {
+          var im = RE_ITEM.exec(lines[i]);
+          if (im) items.push({ indent: indentOf(im[1]), mark: im[2], text: im[3] });
+          else if (/^\s+\S/.test(lines[i]) && items.length && !RE_FENCE.test(lines[i])) items[items.length - 1].text += ' ' + lines[i].trim();
+          else break;
+          i++;
+        }
+        out.push(listOf(items));
+        continue;
+      }
+      var para = [];
+      while (i < lines.length && lines[i].trim() && (!para.length || !startsBlock(lines[i], lines[i + 1]))) { para.push(lines[i].trim()); i++; }
+      out.push(el('p', null, inline(para.join(' '))));
+    }
+    return out;
+  }
+
+  /* ---------------------------------------------------------- the engine's words and phrases over the rendered text (TH-3) */
+  function isEl(n) { return n && n.nodeType === 1; }
+  /* textNodes(root, skip): the text nodes in order; skip leaves out the number and removed-word elements */
+  function textNodes(root, skipMarks) {
+    var out = [];
+    (function walk(n) {
+      (n.childNodes || []).forEach(function (c) {
+        if (c.nodeType === 3) out.push(c);
+        else if (isEl(c)) { if (skipMarks && /\btx-(n|rm|only|notes)\b/.test(c.className || '')) return; walk(c); }
+      });
+    })(root);
+    return out;
+  }
+  var CORE = /^([^\p{L}\p{N}]*)(.*?)([^\p{L}\p{N}]*)$/su;
+  function tokens(nodes) {
+    var all = [], n = 0;
+    nodes.forEach(function (node) {
+      var re = /\S+/g, m, list = [], s = node.data || '';
+      while ((m = re.exec(s))) {
+        var c = CORE.exec(m[0]);
+        list.push({ idx: n++, start: m.index, end: m.index + m[0].length, pre: c[1], core: c[2], post: c[3] });
+      }
+      all.push({ node: node, text: s, toks: list });
+    });
+    return { nodes: all, count: n };
+  }
+  function rcls(n) { return 'tx-r' + (((Math.max(1, parseInt(n, 10) || 1) - 1) % 6) + 1); }
+
+  function wordsOf(change) { return Array.isArray(change && change.words) ? change.words : []; }
+  /* markWords(root, changes): returns, per revision, {rev, marked, only}. A revision whose word differs at its place marks
+     nothing and shows the field as changed only. */
+  function markWords(root, changes) {
+    var tk = tokens(textNodes(root, false)), flat = [], mark = {}, before = {}, report = [];
+    tk.nodes.forEach(function (e) { e.toks.forEach(function (t) { flat[t.idx] = t; }); });
+    (changes || []).forEach(function (ch) {
+      if (!ch || typeof ch !== 'object') return;
+      var rev = ch.rev != null ? ch.rev : ch.n, ws = wordsOf(ch), ok = ws.length > 0;
+      ws.forEach(function (w) {
+        if (!w || typeof w !== 'object') { ok = false; return; }
+        var at = typeof w.at === 'number' ? w.at : -1;
+        if (w.removed || w.kind === 'removed') { if (at < 0 || at > tk.count || !w.word) ok = false; return; }
+        var t = flat[at];
+        if (!t || !w.word || (t.core !== w.word && t.pre + t.core + t.post !== w.word)) ok = false;
+      });
+      if (!ok) { report.push({ rev: rev, marked: 0, only: true }); return; }
+      ws.forEach(function (w) {
+        if (w.removed || w.kind === 'removed') (before[w.at] = before[w.at] || []).push({ rev: rev, word: w.word });
+        else mark[w.at] = rev;
+      });
+      report.push({ rev: rev, marked: ws.length, only: false });
+    });
+    function markEl(word, rev) {
+      return el('mark', 'tx-w ' + rcls(rev), [word, el('sup', 'tx-n', String(rev), { title: L('text.changed_in', { n: rev }) })], { 'data-rev': String(rev) });
+    }
+    function delEl(w) { return el('del', 'tx-rm ' + rcls(w.rev), [w.word, el('sup', 'tx-n', String(w.rev), { title: L('text.removed_in', { n: w.rev }) })], { 'data-rev': String(w.rev) }); }
+    tk.nodes.forEach(function (e, ni) {
+      var lastNode = ni === tk.nodes.length - 1, touched = lastNode && before[tk.count];
+      e.toks.forEach(function (t) { if (mark[t.idx] !== undefined || before[t.idx]) touched = true; });
+      if (!touched || !e.node.parentNode) return;
+      var kids = [], at = 0;
+      e.toks.forEach(function (t) {
+        kids.push(e.text.slice(at, t.start));
+        (before[t.idx] || []).forEach(function (w) { kids.push(delEl(w)); kids.push(' '); });
+        if (mark[t.idx] !== undefined) { kids.push(t.pre); kids.push(markEl(t.core, mark[t.idx])); kids.push(t.post); }
+        else kids.push(e.text.slice(t.start, t.end));
+        at = t.end;
+      });
+      kids.push(e.text.slice(at));
+      if (lastNode) (before[tk.count] || []).forEach(function (w) { kids.push(' '); kids.push(delEl(w)); });
+      var run = el('span', 'tx-run', kids.filter(function (k) { return k !== ''; }));
+      e.node.parentNode.replaceChild(run, e.node);
+    });
+    return report;
+  }
+
+  function inLink(n) { for (var x = n.parentNode; x && isEl(x); x = x.parentNode) if (x.tagName === 'A') return true; return false; }
+  /* markPhrase(root, pin): a plain substring search over the field's rendered text, the first place marked; returns
+     {found, more}. No regular expression is built from the phrase. */
+  function markPhrase(root, pin) {
+    var phrase = pin && typeof pin.phrase === 'string' ? pin.phrase : '';
+    var nodes = textNodes(root, true), full = '', starts = [], prev = null;
+    var INLINE = { A: 1, STRONG: 1, EM: 1, CODE: 1, SPAN: 1, B: 1, I: 1, DEL: 1, S: 1, MARK: 1 };
+    function block(n) { var x = n.parentNode; while (x && x !== root && INLINE[x.tagName]) x = x.parentNode; return x; }
+    nodes.forEach(function (n) {
+      var b = block(n);
+      if (prev !== null && b !== prev) full += '\n';
+      prev = b; starts.push(full.length); full += n.data;
+    });
+    var first = phrase ? full.indexOf(phrase) : -1;
+    if (first < 0) return { found: false, more: 0 };
+    var count = 0, from = 0, at;
+    while ((at = full.indexOf(phrase, from)) >= 0) { count++; from = at + phrase.length; }
+    var end = first + phrase.length, id = pin.finding == null ? '' : String(pin.finding);
+    nodes.forEach(function (node, i) {
+      var off = starts[i], len = node.data.length, s = Math.max(first, off) - off, e = Math.min(end, off + len) - off;
+      if (s >= e || !node.parentNode) return;
+      var inner = node.data.slice(s, e), link = !inLink(node) && id;
+      var wrap = link
+        ? el('a', 'tx-pin', inner, { href: '#' + encodeURIComponent(id), 'aria-label': L('text.pin_link', { id: id }), 'data-finding': id })
+        : el('span', 'tx-pin', inner, { 'data-finding': id });
+      node.parentNode.replaceChild(el('span', 'tx-run', [node.data.slice(0, s), wrap, node.data.slice(e)].filter(function (k) { return k !== ''; })), node);
+    });
+    return { found: true, more: count - 1 };
+  }
+
+  /* render(source, opts): a field's markdown as elements. opts = {field, changes: [{rev, words: [{at, word, removed}]}],
+     pins: [{phrase, finding, field}]}. The element's `info` holds what was marked, for the page to read. */
+  function render(source, opts) {
+    opts = opts || {};
+    var root = el('div', 'tx', markdown(source)), info = { changes: [], pins: [] }, notes = [];
+    var changes = (opts.changes || []).filter(function (c) { return c && typeof c === 'object' && (!c.field || !opts.field || c.field === opts.field); });
+    if (changes.length) {
+      info.changes = markWords(root, changes);
+      info.changes.forEach(function (r) { if (r.only) root.appendChild(el('span', 'tx-only ' + rcls(r.rev), L('text.changed_only', { n: r.rev }), { 'data-rev': String(r.rev) })); });
+    }
+    (opts.pins || []).forEach(function (pin) {
+      if (!pin || typeof pin !== 'object' || (pin.field && opts.field && pin.field !== opts.field)) return;
+      var r = markPhrase(root, pin), id = pin.finding == null ? '' : String(pin.finding);
+      info.pins.push({ finding: id, found: r.found, more: r.more });
+      var back = id ? el('a', null, L('text.pin_link', { id: id }), { href: '#' + encodeURIComponent(id) }) : null;
+      if (!r.found) notes.push(el('span', null, [L('text.pin_missing'), ' ', back]));
+      else if (r.more > 0) notes.push(el('span', null, [L('text.pin_more' + (r.more === 1 ? '_one' : '_other'), { n: r.more }), ' ', back]));
+    });
+    if (notes.length) root.appendChild(el('div', 'tx-notes', notes));
+    root.info = info;
+    return root;
+  }
+
+  SB.text = { render: render, markdown: markdown, inline: inline, okHref: okHref, markWords: markWords, markPhrase: markPhrase };
   return null;
 });
 </script>
@@ -1378,7 +1795,7 @@ window.BF.part('workspace', function () {});
 <div class="wrap" id="app"><div class="card msg" id="boot"></div></div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <script type="application/json" id="bf-data">/*BF_DATA*/</script>
-<script type="application/json" id="bf-strings">{"read.read":"Read","read.name":"Read {id}","read.state_read":"Read","read.state_unread":"Unread","read.state_changed":"Changed in this revision","read.filter":"Unread only","read.marked":"{id} marked read","read.mark_unread":"Mark unread","read.section_marked_one":"{n} record marked read in {name}","read.section_marked_other":"{n} records marked read in {name}","sections.mark_all":"Mark all read","sections.mark_all_named":"Mark all read, {name}","sections.records_one":"{n} record","sections.records_other":"{n} records","sections.unread_one":"{n} unread","sections.unread_other":"{n} unread","sections.changed_one":"{n} changed","sections.changed_other":"{n} changed","sections.problems_one":"{n} problem","sections.problems_other":"{n} problems","sections.hidden_one":"{n} hidden","sections.hidden_other":"{n} hidden","sections.undo":"Undo","section.fix_design":"Fix design","section.recovery_review":"Recovery review","note.why_held":"Why the findings are held","note.ask_reason":"Why you are asked","section.decisions":"Decisions","pick.accept":"Accept","pick.reject":"Reject","map.title":"Unit map","map.frame_name":"Unit map, wave lines and checkpoint lines","map.wave_line":"{checkpoint} wave {n}, {count}","map.units_count":"{n} units","map.units_count_one":"1 unit","map.needs":"needs {list}","map.needs_nothing":"needs nothing","map.needs_checkpoint":"checkpoint {id}","map.needs_earlier_unit":"{id} of {checkpoint}","map.files_count":"{n} files","map.files_count_one":"1 file","map.unit_name":"{id}, {state}, {title}","map.checkpoint_id_name":"{id}, {state}, {title}","map.missing_link":"Does not list {checkpoint}","map.missing_link_name":"Missing link: this unit does not list {checkpoint} in its needs, and the run still waits for it","map.detail_title":"Details","map.detail_checkpoints":"Checkpoints","map.detail_files":"Files","map.detail_needs":"Needs","map.detail_waits":"Waits for it","map.detail_checks":"Checks","map.detail_none":"none","map.now_running":"Running now","map.now_ready":"Ready to start","map.legend_unit_states":"Unit states","map.legend_checkpoint_states":"Checkpoint states","map.legend_marks":"Marks","map.legend_checkpoint_edge":"Edge from a checkpoint line to the units that wait for it","map.legend_missing_link":"Missing link tag","map.legend_missing_link_wait":"The plan does not list the checkpoint before, and the run still waits for it","map.legend_past_edge":"Edge drawn past a checkpoint line, with a gap where it crosses","map.legend_needs":"Selected unit needs: solid edge","map.legend_waits":"Waits for the selected unit: dashed edge","map.checkpoint_fold_name":"Waves of {id}","map.waves_folded":"{waves} waves, {units} units","map.go_current":"Current checkpoint","map.go_current_name":"Current checkpoint, {id}","map.checkpoint_group_name":"{id}, {state}, {landed} of {total} landed","checkpoint.landed_of":"{landed} of {total} landed","checkpoint.after_units":"after all {n} units","checkpoint.stops":"Stops","checkpoint.next":"Next {id}","checkpoint.last":"Last checkpoint","state.planned":"planned","state.ready":"ready","state.running":"running","state.review":"review","state.fixing":"fixing","state.reviewed":"reviewed","state.blocked":"blocked","state.parked":"parked","state.landed":"landed","state.building":"building","state.verification":"verification","unit.parked_why":"Parked: {why}","unit.blocked_why":"Blocked: {why}","map.empty":"There is no plan yet, so there are no checkpoints or units to show. The map fills in once the plan is made.","error.contract":"The map data does not follow the page contract","error.render_map":"Run bf render map to make the map again. No marks or notes are lost.","section.tests":"Tests and the heavy limit","table.item":"Item","table.change":"Change","table.test":"Test","table.weight":"Weight","section.questions":"Questions","section.rules":"Rules","blocks.rule_text":"Whole text of the rule","section.cost":"Cost","meter.spent":"Spent against the cap","meter.unit_tokens":"tokens","context.label":"Where this page sits","context.space":"Space","context.intent":"Intent","context.state":"State","tag.state_running":"Running","tag.state_waiting":"Waiting","tag.merged":"Merged","tag.waits":"Waits for you","tag.holds_no_work":"Holds no work","tag.settled":"Settled","tag.proposed":"Proposed","tag.in_force":"In force","crumb.all_pages":"All pages","crumb.workspace":"Workspace","crumb.rules":"Rules","crumb.run":"Run","crumb.plan":"Plan","crumb.gate":"Gate","status.one_waits_for_you":"1 waits for you","status.one_waits":"1 waits","shell.title":"Black Factory","shell.boot":"Loading the page…","shell.open":"Open","shell.utc":" UTC","shell.undo":"Undo","shell.no_data_title":"No page data","shell.no_data_text":"This template renders the JSON that \"bf view\" prints. Render a page with \"bf render <kind> --template views/templates/page.html --out page.html\", or open one from views/dev/out/.","shell.was_label":"Before","shell.ev_passed":"✓ passed","shell.ev_exit":"exit {n}","shell.ev_at":"at {commit}","shell.ev_could_not":"Could not run: ","shell.ev_reason":"Reason: ","shell.image":"Image","shell.save_local":"Kept in this browser","shell.save_busy":"Saving…","shell.save_ok":"Saved","shell.save_retry":"Not saved yet, trying again","shell.save_fail":"Not saved. Still trying; tell Claude in chat if it stays","shell.save_wait":"Connecting…","shell.save_slow":"Saved data cannot be reached yet","shell.answer_how":"answer: {how}","shell.contract":"Contract {n}","shell.built":"built {at}","shell.round":"Round {n}","shell.round_prev":" compared with round {prev}","shell.round_colon":":","shell.round_none":": no changes","shell.round_changed":"changed","shell.round_new":"new","shell.round_removed":"removed","shell.round_tag":"v{n} {round}","shell.show_changed":"Show only changed rows","shell.filter_all":"All","shell.filter_needs":"Needs you","shell.filter_unread":"Unread","shell.filter_changed":"Changed","shell.filter_label":"Filter rows","shell.mark_all":"Mark all read","shell.all_marked":"All rows marked read","shell.done":"Done","shell.reopen":"Reopen","shell.bar_label":"Filters and progress","shell.theme_label":"Theme","shell.theme_to_light":"Light mode","shell.theme_to_dark":"Dark mode","shell.open_named":"Open {title}","shell.mark_section":"Mark this section read","shell.section_marked":"Section marked read","shell.open_all":"Open all rows","shell.close_all":"Close all rows","shell.no_match":"No rows match this filter.","shell.tag_look":"Look first","shell.tag_need":"Needs you","shell.done_read":"✓ Read","shell.done_picked":"✓ Picked","shell.mark_read":"Mark read","shell.mark_unread":"Mark unread","shell.lead_new":"New","shell.lead_changed":"Changed","shell.lead_removed":"Removed","shell.in_round":" in v{n}","shell.lean_on":"Your lean on {row}","shell.this_row":"this row","shell.add_note":"Add a note","shell.show_note":"Show note","shell.hide_note":"Hide note","shell.note_on":"Your note on {row}","shell.note_placeholder":"A note for this row. It stays with you; tell Claude in chat.","shell.marked_read":"Marked read","shell.your_answer":"Your answer","shell.your_answer_hint":"What you picked and wrote. The decision itself is given in chat.","shell.other":"Other","shell.nothing_picked":"Nothing picked or written yet.","shell.records":"Records","shell.records_hint":"The raw records behind this page, in one place","shell.records_one":"{n} record","shell.records_many":"{n} records","shell.dot_read":"Read. Mark unread","shell.dot_unread":"Unread. Mark read","shell.n_of":"{n} of {total}","shell.n_unread":"{n} unread","shell.all_read":"All read","shell.nothing_unread":"All read. Switch to All to see every row.","shell.nothing_needs":"Nothing needs you.","shell.nothing_changed":"Nothing changed in this round.","shell.decision_one":"1 decision left","shell.decisions":"{n} decisions left","shell.question_one":"1 question left","shell.questions":"{n} questions left","shell.done_tell":"Done · tell Claude in chat","shell.all_answered":"All answered","shell.ready":"Ready to answer","shell.jump_next":"Jump to the next one","shell.no_viewer":"Read marks and notes stay in this browser: no viewer id here.","section.links":"Links to other intents","refs.intents":"Other intents","refs.findings":"Findings","refs.records":"Records","section.waiting":"Waiting for you","section.proposals":"Proposals","section.spaces":"Spaces","section.intents":"Intents"}</script>
+<script type="application/json" id="bf-strings">{"read.read":"Read","read.name":"Read {id}","read.state_read":"Read","read.state_unread":"Unread","read.state_changed":"Changed in this revision","read.filter":"Unread only","read.marked":"{id} marked read","read.mark_unread":"Mark unread","read.section_marked_one":"{n} record marked read in {name}","read.section_marked_other":"{n} records marked read in {name}","records.problem_count":"{kind} {n}","records.problem_go":"Go to {kind} {n}","records.problem_signal":"Signal","records.problem_gap":"Gap","records.problem_finding":"Open finding","records.problem_pin":"Pin","records.problem_missing_link":"Missing link","records.maker":"By {maker}","records.stage":"Stage {stage}","records.chosen":"Chosen","records.rejected":"Rejected","records.acceptance":"Acceptance","records.decisions":"Decisions","records.protects":"Protects","records.attack":"Attack","records.mitigation":"Mitigation","records.not_covered":"Not covered","sections.mark_all":"Mark all read","sections.mark_all_named":"Mark all read, {name}","sections.records_one":"{n} record","sections.records_other":"{n} records","sections.unread_one":"{n} unread","sections.unread_other":"{n} unread","sections.changed_one":"{n} changed","sections.changed_other":"{n} changed","sections.problems_one":"{n} problem","sections.problems_other":"{n} problems","sections.hidden_one":"{n} hidden","sections.hidden_other":"{n} hidden","sections.undo":"Undo","text.changed_in":"Changed in revision {n}","text.removed_in":"Removed in revision {n}","text.changed_only":"Changed in revision {n}","text.pin_link":"Finding {id}","text.pin_missing":"Phrase not found.","text.pin_more_one":"{n} more place holds it.","text.pin_more_other":"{n} more places hold it.","section.fix_design":"Fix design","section.recovery_review":"Recovery review","note.why_held":"Why the findings are held","note.ask_reason":"Why you are asked","section.decisions":"Decisions","pick.accept":"Accept","pick.reject":"Reject","map.title":"Unit map","map.frame_name":"Unit map, wave lines and checkpoint lines","map.wave_line":"{checkpoint} wave {n}, {count}","map.units_count":"{n} units","map.units_count_one":"1 unit","map.needs":"needs {list}","map.needs_nothing":"needs nothing","map.needs_checkpoint":"checkpoint {id}","map.needs_earlier_unit":"{id} of {checkpoint}","map.files_count":"{n} files","map.files_count_one":"1 file","map.unit_name":"{id}, {state}, {title}","map.checkpoint_id_name":"{id}, {state}, {title}","map.missing_link":"Does not list {checkpoint}","map.missing_link_name":"Missing link: this unit does not list {checkpoint} in its needs, and the run still waits for it","map.detail_title":"Details","map.detail_checkpoints":"Checkpoints","map.detail_files":"Files","map.detail_needs":"Needs","map.detail_waits":"Waits for it","map.detail_checks":"Checks","map.detail_none":"none","map.now_running":"Running now","map.now_ready":"Ready to start","map.legend_unit_states":"Unit states","map.legend_checkpoint_states":"Checkpoint states","map.legend_marks":"Marks","map.legend_checkpoint_edge":"Edge from a checkpoint line to the units that wait for it","map.legend_missing_link":"Missing link tag","map.legend_missing_link_wait":"The plan does not list the checkpoint before, and the run still waits for it","map.legend_past_edge":"Edge drawn past a checkpoint line, with a gap where it crosses","map.legend_needs":"Selected unit needs: solid edge","map.legend_waits":"Waits for the selected unit: dashed edge","map.checkpoint_fold_name":"Waves of {id}","map.waves_folded":"{waves} waves, {units} units","map.go_current":"Current checkpoint","map.go_current_name":"Current checkpoint, {id}","map.checkpoint_group_name":"{id}, {state}, {landed} of {total} landed","checkpoint.landed_of":"{landed} of {total} landed","checkpoint.after_units":"after all {n} units","checkpoint.stops":"Stops","checkpoint.next":"Next {id}","checkpoint.last":"Last checkpoint","state.planned":"planned","state.ready":"ready","state.running":"running","state.review":"review","state.fixing":"fixing","state.reviewed":"reviewed","state.blocked":"blocked","state.parked":"parked","state.landed":"landed","state.building":"building","state.verification":"verification","unit.parked_why":"Parked: {why}","unit.blocked_why":"Blocked: {why}","map.empty":"There is no plan yet, so there are no checkpoints or units to show. The map fills in once the plan is made.","error.contract":"The map data does not follow the page contract","error.render_map":"Run bf render map to make the map again. No marks or notes are lost.","section.tests":"Tests and the heavy limit","table.item":"Item","table.change":"Change","table.test":"Test","table.weight":"Weight","section.questions":"Questions","section.rules":"Rules","blocks.rule_text":"Whole text of the rule","section.cost":"Cost","meter.spent":"Spent against the cap","meter.unit_tokens":"tokens","context.label":"Where this page sits","context.space":"Space","context.intent":"Intent","context.state":"State","tag.state_running":"Running","tag.state_waiting":"Waiting","tag.merged":"Merged","tag.waits":"Waits for you","tag.holds_no_work":"Holds no work","tag.settled":"Settled","tag.proposed":"Proposed","tag.in_force":"In force","crumb.all_pages":"All pages","crumb.workspace":"Workspace","crumb.rules":"Rules","crumb.run":"Run","crumb.plan":"Plan","crumb.gate":"Gate","status.one_waits_for_you":"1 waits for you","status.one_waits":"1 waits","shell.title":"Black Factory","shell.boot":"Loading the page…","shell.open":"Open","shell.utc":" UTC","shell.undo":"Undo","shell.no_data_title":"No page data","shell.no_data_text":"This template renders the JSON that \"bf view\" prints. Render a page with \"bf render <kind> --template views/templates/page.html --out page.html\", or open one from views/dev/out/.","shell.was_label":"Before","shell.ev_passed":"✓ passed","shell.ev_exit":"exit {n}","shell.ev_at":"at {commit}","shell.ev_could_not":"Could not run: ","shell.ev_reason":"Reason: ","shell.image":"Image","shell.save_local":"Kept in this browser","shell.save_busy":"Saving…","shell.save_ok":"Saved","shell.save_retry":"Not saved yet, trying again","shell.save_fail":"Not saved. Still trying; tell Claude in chat if it stays","shell.save_wait":"Connecting…","shell.save_slow":"Saved data cannot be reached yet","shell.answer_how":"answer: {how}","shell.contract":"Contract {n}","shell.built":"built {at}","shell.round":"Round {n}","shell.round_prev":" compared with round {prev}","shell.round_colon":":","shell.round_none":": no changes","shell.round_changed":"changed","shell.round_new":"new","shell.round_removed":"removed","shell.round_tag":"v{n} {round}","shell.show_changed":"Show only changed rows","shell.filter_all":"All","shell.filter_needs":"Needs you","shell.filter_unread":"Unread","shell.filter_changed":"Changed","shell.filter_label":"Filter rows","shell.mark_all":"Mark all read","shell.all_marked":"All rows marked read","shell.done":"Done","shell.reopen":"Reopen","shell.bar_label":"Filters and progress","shell.theme_label":"Theme","shell.theme_to_light":"Light mode","shell.theme_to_dark":"Dark mode","shell.open_named":"Open {title}","shell.mark_section":"Mark this section read","shell.section_marked":"Section marked read","shell.open_all":"Open all rows","shell.close_all":"Close all rows","shell.no_match":"No rows match this filter.","shell.tag_look":"Look first","shell.tag_need":"Needs you","shell.done_read":"✓ Read","shell.done_picked":"✓ Picked","shell.mark_read":"Mark read","shell.mark_unread":"Mark unread","shell.lead_new":"New","shell.lead_changed":"Changed","shell.lead_removed":"Removed","shell.in_round":" in v{n}","shell.lean_on":"Your lean on {row}","shell.this_row":"this row","shell.add_note":"Add a note","shell.show_note":"Show note","shell.hide_note":"Hide note","shell.note_on":"Your note on {row}","shell.note_placeholder":"A note for this row. It stays with you; tell Claude in chat.","shell.marked_read":"Marked read","shell.your_answer":"Your answer","shell.your_answer_hint":"What you picked and wrote. The decision itself is given in chat.","shell.other":"Other","shell.nothing_picked":"Nothing picked or written yet.","shell.records":"Records","shell.records_hint":"The raw records behind this page, in one place","shell.records_one":"{n} record","shell.records_many":"{n} records","shell.dot_read":"Read. Mark unread","shell.dot_unread":"Unread. Mark read","shell.n_of":"{n} of {total}","shell.n_unread":"{n} unread","shell.all_read":"All read","shell.nothing_unread":"All read. Switch to All to see every row.","shell.nothing_needs":"Nothing needs you.","shell.nothing_changed":"Nothing changed in this round.","shell.decision_one":"1 decision left","shell.decisions":"{n} decisions left","shell.question_one":"1 question left","shell.questions":"{n} questions left","shell.done_tell":"Done · tell Claude in chat","shell.all_answered":"All answered","shell.ready":"Ready to answer","shell.jump_next":"Jump to the next one","shell.no_viewer":"Read marks and notes stay in this browser: no viewer id here.","section.links":"Links to other intents","refs.intents":"Other intents","refs.findings":"Findings","refs.records":"Records","section.waiting":"Waiting for you","section.proposals":"Proposals","section.spaces":"Spaces","section.intents":"Intents"}</script>
 <script>
 (function () {
   'use strict';

@@ -896,6 +896,17 @@ fn answer_file(fx: &Fx, body: serde_json::Value) -> PathBuf {
     ask_file(fx, "answer.json", body)
 }
 
+/// Stores a single question the way an old engine wrote it, with `other = false`; `bf ask` refuses that now.
+fn put_old_closed(fx: &Fx, id: &str, title: &str, stage: &str) {
+    let o = fx.put(
+        "question",
+        &format!(
+            "id = \"{id}\"\nkind = \"question\"\ntitle = \"{title}\"\nanswer_kind = \"single\"\nstage = \"{stage}\"\nother = false\n\n[[options]]\nkey = \"A\"\ntext = \"Yes\"\n"
+        ),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+}
+
 #[test]
 fn every_choice_question_takes_an_other_answer_in_the_humans_words() {
     let fx = Fx::new();
@@ -905,11 +916,17 @@ fn every_choice_question_takes_an_other_answer_in_the_humans_words() {
         serde_json::json!([
             {"title": "Which store?", "kind": "single", "stage": "architecture", "options": [{"key": "A", "text": "Files"}, {"key": "B", "text": "A database"}]},
             {"title": "Which extras?", "kind": "multi", "stage": "architecture", "options": [{"key": "A", "text": "Cache"}, {"key": "B", "text": "Search"}]},
-            {"title": "Closed list", "kind": "single", "other": false, "stage": "architecture", "options": [{"key": "A", "text": "Yes"}]},
-            {"title": "Say it", "kind": "text", "stage": "architecture"}
         ]),
     );
     fx.must(&["ask", "--file", q.to_str().unwrap()]);
+    // An old record with `other = false` (`bf ask` refuses that now, so it is put straight into the store), then a text question.
+    put_old_closed(&fx, "Q-3", "Closed list", "architecture");
+    let t = ask_file(
+        &fx,
+        "text.json",
+        serde_json::json!([{"title": "Say it", "kind": "text", "stage": "architecture"}]),
+    );
+    fx.must(&["ask", "--file", t.to_str().unwrap()]);
     // The view says which questions take Other: choice questions by default, not text, and an old `other = false` record too.
     let v = fx.must(&["view", "questions", "architecture"]).json();
     let qs = v["questions"].as_array().unwrap();
@@ -961,21 +978,12 @@ fn every_choice_question_takes_an_other_answer_in_the_humans_words() {
         .json();
     assert_eq!(r["answer"]["other"], "never mind");
     assert_eq!(r["answer"]["choice"], "A");
-    // A question asked with `other = false` still takes an Other answer: an old record reads as taking Other (a fresh question, since Q-3 is answered).
-    let off = ask_file(
-        &fx,
-        "off.json",
-        serde_json::json!([{"title": "Closed again", "kind": "single", "other": false, "stage": "ui", "options": [{"key": "A", "text": "Yes"}]}]),
-    );
-    let id = fx
-        .must(&["ask", "--file", off.to_str().unwrap(), "--json"])
-        .json()[0]["id"]
-        .as_str()
-        .unwrap()
-        .to_string();
+    // A stored question with `other = false` still takes an Other answer: an old record reads as taking Other (a fresh question, since Q-3 is answered).
+    put_old_closed(&fx, "Q-5", "Closed again", "ui");
+    let id = "Q-5";
     fx.human("And this one too.");
     let a = answer_file(&fx, serde_json::json!({"choice": "other", "other": "x"}));
-    fx.must(&["answer", &id, "--file", a.to_str().unwrap()]);
+    fx.must(&["answer", id, "--file", a.to_str().unwrap()]);
     // The human's text is what every view and listing shows, never the bare word.
     let listing = fx.must(&["questions"]).stdout;
     assert!(

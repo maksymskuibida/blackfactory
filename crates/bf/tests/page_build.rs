@@ -227,8 +227,6 @@ fn the_shell_holds_the_frame_and_no_page_kind_and_the_parts_exist() {
     // no user-facing word is added by the build: the shell's words are the strings block's or the page data's
     let parts = live().join("views/templates/parts");
     for name in [
-        "common-text",
-        "common-records",
         "gate-architecture",
         "gate-ui",
         "amendment",
@@ -244,7 +242,9 @@ fn the_shell_holds_the_frame_and_no_page_kind_and_the_parts_exist() {
     }
     for name in [
         "common-read",
+        "common-records",
         "common-sections",
+        "common-text",
         "gate",
         "questions",
         "index",
