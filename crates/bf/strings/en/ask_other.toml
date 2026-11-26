@@ -1,0 +1,7 @@
+# Strings of the group `ask_other`: the refusal of `bf ask` for a question that sets `other` to false (D-55).
+# Keys are quoted and flat.
+
+"ask_other.refused" = "ask {title}"
+"ask_other.because" = "the question holds the field `other` set to false, but every choice question takes an Other answer in the human's own words"
+"ask_other.do_this.1" = "Remove the field `other` from the question."
+"ask_other.worked_when" = "`bf questions` lists the question."
