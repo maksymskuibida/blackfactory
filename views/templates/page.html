@@ -3552,8 +3552,12 @@ window.BF.part('questions', function (C) {
   function card(title, text, glyph, button) { return el('div', 'q-card', [glyph ? el('span', 'q-glyph', glyph, { 'aria-hidden': 'true' }) : null, el('h2', null, title), text ? el('p', null, text) : null, button]); }
 
   Q.build = function (qs) {
-    var root = el('div', 'q-list', null, { id: 'q-list' });
-    if (!isQ) { root.hidden = true; return root; }
+    var root = el(isQ ? 'div' : 'section', 'q-list', null, { id: isQ ? 'q-list' : 'sec-questions' });
+    if (!isQ) {   /* the questions of another kind of page: the cards alone, with no bar, key or dock */
+      qs.forEach(function (q) { root.appendChild(buildQuestion(q)); });
+      QS.root = root;
+      return root;
+    }
     if (!Array.isArray(D.questions)) { root.appendChild(el('div', 'q-card', [el('h2', null, L('questions.error_title')), el('p', null, L('error.render_questions'))])); return root; }
     var app = $('app');
     app.appendChild(buildBar());
@@ -3576,9 +3580,8 @@ window.BF.part('questions', function (C) {
     return root;
   };
   Q.paint = function (qs) {
-    if (!isQ) return;
     qs.forEach(paintQuestion);
-    drawBar(); drawDock(); evaluate();
+    if (isQ) { drawBar(); drawDock(); evaluate(); }
   };
   return isQ ? { bar: false, endSpace: true, noAnswer: true } : null;
 });
