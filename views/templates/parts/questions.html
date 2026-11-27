@@ -531,6 +531,6 @@ window.BF.part('questions', function (C) {
     qs.forEach(paintQuestion);
     if (isQ) { drawBar(); drawDock(); evaluate(); }
   };
-  return isQ ? { bar: false, endSpace: true, noAnswer: true } : null;
+  return isQ ? { bar: false, endSpace: true, noAnswer: true, drawQuestions: true } : null;
 });
 </script>

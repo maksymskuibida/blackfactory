@@ -573,7 +573,7 @@ window.BF = (function () {
     if (K.bar !== false) { app.appendChild(buildBar()); app.appendChild(el('p', 'quiet', '', { id: 'nothing', hidden: true })); }
     var main = el('main', null, null, { id: 'main' });
     sections.forEach(function (s) { main.appendChild(buildSection(s)); });
-    if (q.length || kind === 'questions') main.appendChild(Q.build(q));
+    if (q.length || K.drawQuestions) main.appendChild(Q.build(q));
     if (!K.noAnswer) main.appendChild(buildAnswer());
     if ((D.records || []).length) main.appendChild(buildRecords(D.records));
     app.appendChild(main);
