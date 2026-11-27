@@ -2,9 +2,9 @@
 /* Draw one page in a local headless Chrome and print what happened, as JSON. Test tool only (C-32, D-67, TH-9).
  *
  *   node views/dev/browser.js --chrome PATH --page FILE.html --width 1280 --height 800 --scheme light|dark
- *                             [--script FILE.js] [--timeout MS] [--hash #FRAGMENT] [--motion reduce|no-preference]
+ *                             [--script FILE.js] [--init FILE.js] [--timeout MS] [--hash #FRAGMENT] [--motion reduce|no-preference]
  *
- * The test script may call `await window.bfKey('Enter')` (or ' ', 'Tab'): the key goes in as real browser key input
+ * The test script may call `await window.bfKey('Enter')` (or ' ', 'Tab', an arrow key, 'Escape'): the key goes in as real browser key input
  * on the focused element, not as a script click.
  *
  * Chrome is started by its path with an argument list and no shell, with a fresh temporary profile and its
@@ -12,6 +12,7 @@
  * its address reported; only the page file itself (file:) and data: and blob: addresses are let through. Chrome is
  * stopped and its profile removed when the run ends, however it ends.
  *
+ * The optional --init file runs in the page before any of its own script (a stand-in for services the page expects).
  * The optional script is the body of an async function run in the page after load; its return value comes back as
  * `result`. The output is one JSON object: errors (script errors and error messages of the page), blocked (each outside
  * address asked for), scroll (page and viewport sizes and positions), focused (the focused element), result.
@@ -55,6 +56,8 @@ if (scheme !== 'light' && scheme !== 'dark') die('the colour scheme is light or 
 if (typeof WebSocket === 'undefined') die('this node has no built-in WebSocket (node 22 or newer is needed)');
 if (!fs.existsSync(pageFile)) die('the page file does not exist: ' + pageFile);
 const script = scriptFile ? fs.readFileSync(scriptFile, 'utf8') : '';
+const initFile = arg('init');
+const initScript = initFile ? fs.readFileSync(initFile, 'utf8') : '';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -158,7 +161,7 @@ async function main() {
       errors.push('log: ' + p.entry.text);
     } else if (method === 'Runtime.bindingCalled' && p.name === 'bfKey') {
       const k = p.payload, code = k === ' ' ? 'Space' : k;
-      const base = { key: k, code, windowsVirtualKeyCode: k === 'Enter' ? 13 : k === ' ' ? 32 : k === 'Tab' ? 9 : 0 };
+      const base = { key: k, code, windowsVirtualKeyCode: { Enter: 13, ' ': 32, Tab: 9, ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, Escape: 27 }[k] || 0 };
       const text = k === 'Enter' ? '\r' : k === ' ' ? ' ' : '';
       (async () => {
         await cdp.send('Input.dispatchKeyEvent', Object.assign({ type: text ? 'keyDown' : 'rawKeyDown', text }, base));
@@ -187,9 +190,12 @@ async function main() {
   await cdp.send('Network.enable');
   await cdp.send('Network.setCacheDisabled', { cacheDisabled: true });
   await cdp.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] });
+  // a page in a headless Chrome is not the focused one: without this its focus and blur events never fire
+  await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
   await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: motion }] });
   await cdp.send('Runtime.addBinding', { name: 'bfKey' });
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: "window.bfKey = (function (raw) { return function (k) { return new Promise(function (r) { window.__bfKeyDone = r; raw(k); }); }; })(window.bfKey);" });
+  if (initScript) await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: initScript });
   await cdp.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
   await cdp.send('Page.navigate', { url: pageUrl });
   for (let i = 0; i < 300 && !loaded; i++) await sleep(100);

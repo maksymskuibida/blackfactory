@@ -151,6 +151,19 @@ pub fn run_sample_full(
     reduce: bool,
     script: &str,
 ) -> PageRun {
+    run_sample_init(sample, size, scheme, hash, reduce, "", script)
+}
+
+/// As `run_sample_full`, with `init` (script text, may be empty) run in the page before any script of its own.
+pub fn run_sample_init(
+    sample: &Path,
+    size: Size,
+    scheme: Scheme,
+    hash: &str,
+    reduce: bool,
+    init: &str,
+    script: &str,
+) -> PageRun {
     let chrome =
         find_chrome().unwrap_or_else(|why| panic!("the page test runner cannot run: {why}"));
     let tmp = tempfile::TempDir::new().unwrap();
@@ -177,6 +190,8 @@ pub fn run_sample_full(
     std::fs::write(&page, html).unwrap();
     let script_file = tmp.path().join("test.js");
     std::fs::write(&script_file, script).unwrap();
+    let init_file = tmp.path().join("init.js");
+    std::fs::write(&init_file, init).unwrap();
     let (w, h) = size.px();
     let o = Command::new("node")
         .arg(views().join("dev/browser.js"))
@@ -190,6 +205,8 @@ pub fn run_sample_full(
         .args(["--motion", if reduce { "reduce" } else { "no-preference" }])
         .arg("--script")
         .arg(&script_file)
+        .arg("--init")
+        .arg(&init_file)
         .output()
         .expect("node is needed to drive Chrome");
     assert!(
