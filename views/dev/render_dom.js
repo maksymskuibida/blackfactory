@@ -64,6 +64,7 @@ class Elem extends Node_ {
   focus() { doc.activeElement = this; }
   blur() {}
   scrollIntoView() {}
+  getBoundingClientRect() { return { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 }; }
   select() {}
   closest(sel) { for (let x = this; x && x.nodeType === 1; x = x.parentNode) if (x.matches(sel)) return x; return null; }
   matches(sel) { return sel.split(',').some(s => matchCompound(this, s.trim())); }
