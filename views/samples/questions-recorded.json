@@ -1,0 +1,115 @@
+{
+ "contract": 1,
+ "kind": "questions",
+ "id": "questions-architecture",
+ "project": "example-app",
+ "page": {
+  "crumbs": [
+   "All pages",
+   "Example app",
+   "Questions",
+   "architecture"
+  ],
+  "status": {
+   "text": "Architecture · 3 questions",
+   "tone": "wait"
+  },
+  "title": "Questions of the architecture stage in Example app",
+  "lede": "Your answers decide the requirements. Pick an option or write your own; nothing is chosen for you.",
+  "facts": [
+   {
+    "label": "Questions",
+    "value": "3"
+   }
+  ]
+ },
+ "sections": [],
+ "questions": [
+  {
+   "id": "Q-9",
+   "title": "Question number 9, a single choice",
+   "context": "Context of question 9.\n\nIt has **two** paragraphs, so the card is tall enough to scroll past. Pick the one that fits the project best and add a note when you want to.",
+   "kind": "single",
+   "other": true,
+   "options": [
+    {
+     "key": "A",
+     "text": "Option A of the question",
+     "proposed": true,
+     "why": "This one fits the project."
+    },
+    {
+     "key": "B",
+     "text": "Option B of the question"
+    },
+    {
+     "key": "C",
+     "text": "Option C of the question"
+    }
+   ],
+   "answer": {
+    "choice": "B",
+    "other": "",
+    "note": "but we have A as preset and the agent proposes to use it unchanged, adjust it, or do something else"
+   },
+   "answered_at": "2026-01-12T18:05:00Z"
+  },
+  {
+   "id": "Q-10",
+   "title": "Question number 10, a single choice",
+   "context": "Context of question 10.\n\nIt has **two** paragraphs, so the card is tall enough to scroll past. Pick the one that fits the project best and add a note when you want to.",
+   "kind": "single",
+   "other": true,
+   "options": [
+    {
+     "key": "A",
+     "text": "Option A of the question",
+     "proposed": true,
+     "why": "This one fits the project."
+    },
+    {
+     "key": "B",
+     "text": "Option B of the question"
+    },
+    {
+     "key": "C",
+     "text": "Option C of the question"
+    }
+   ],
+   "answer": null
+  },
+  {
+   "id": "Q-11",
+   "title": "Question number 11, a single choice",
+   "context": "Context of question 11.\n\nIt has **two** paragraphs, so the card is tall enough to scroll past. Pick the one that fits the project best and add a note when you want to.",
+   "kind": "single",
+   "other": true,
+   "options": [
+    {
+     "key": "A",
+     "text": "Option A of the question",
+     "proposed": true,
+     "why": "This one fits the project."
+    },
+    {
+     "key": "B",
+     "text": "Option B of the question"
+    },
+    {
+     "key": "C",
+     "text": "Option C of the question"
+    }
+   ],
+   "answer": {
+    "choice": "other",
+    "other": "Keep entities in records of their own, linked from each component that uses them."
+   },
+   "answered_at": "2026-01-12T18:05:00Z"
+  }
+ ],
+ "answer": {
+  "how": "chat",
+  "prompt": "When you are done, press Done and say \"form is done\" in chat."
+ },
+ "stage": "architecture"
+}

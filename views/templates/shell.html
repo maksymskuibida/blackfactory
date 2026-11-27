@@ -384,6 +384,21 @@ window.BF = (function () {
   }
   /* the read mark is tied to this hash: the row's title plus the text of its body, nothing else */
   function rowHash(row) { return cyrb53((row.title || '') + '\n' + leaves(row.body || [], []).join('\n')); }
+  /* a part that sets K.read keeps its rows' read marks in the shared read part (SB.read); any other page keeps S.marks */
+  function readRec(ro) { return { key: ro.key, id: ro.row.id || ro.key, hash: ro.hash, section: ro.sec.sec.id }; }
+  function isReadRow(r) { return K.read ? SB.read.state(r.rec) === 'read' : S.marks[r.key] === r.hash; }
+  var MARKS_BEFORE = null;
+  /* only a change the user makes goes to the saved-data service: never a save the read part makes on opening, migrating or dropping a stale mark */
+  function sendMarks() { try { marksWriter().touch(); } catch (e) { } }
+  /* the contract document holds {section~row: hash}; the shared read part holds each mark with its state */
+  function readMarksOut() { var o = {}, m = SB.read.open().marks; Object.keys(m).forEach(function (k) { if (m[k] && m[k].s === 'read') o[k] = m[k].h; }); return o; }
+  function readMarksIn(v) {
+    var st = SB.read.open();
+    Object.keys(st.marks).forEach(function (k) { if (st.marks[k] && st.marks[k].s === 'read') delete st.marks[k]; });
+    Object.keys(v).forEach(function (k) { st.marks[k] = { s: 'read', h: v[k], at: String(D.id || '') }; });
+    SB.read.save();
+  }
+  function marksSnap() { return JSON.parse(JSON.stringify(SB.read.open().marks)); }
   /* data from the saved-data service is frozen: always copy it before it becomes the page's own state */
   function thaw(x) { try { return JSON.parse(JSON.stringify(x)); } catch (e) { return x; } }
   function lsGet(k) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
@@ -485,10 +500,11 @@ window.BF = (function () {
     e.className = 'savestat ' + (s === 'ok' ? 'ok' : s === 'busy' || s === 'wait' || s === 'slow' || s === 'retry' ? 'busy' : s === 'fail' ? 'fail' : '');
     e.title = txt; e.lastChild.textContent = txt;
   }
-  function marksWriter() { return writer('marks', function () { return STORE.db && STORE.uid ? STORE.db.doc('data/users/' + STORE.uid + '/reads-' + PID) : null; }, function () { return { marks: thaw(S.marks), at: new Date().toISOString() }; }, 500); }
+  function marksWriter() { return writer('marks', function () { return STORE.db && STORE.uid ? STORE.db.doc('data/users/' + STORE.uid + '/reads-' + PID) : null; }, function () { return { marks: K.read ? readMarksOut() : thaw(S.marks), at: new Date().toISOString() }; }, 500); }
   function notesWriter() { return writer('notes', function () { return STORE.db && STORE.uid ? STORE.db.doc('data/users/' + STORE.uid + '/notes-' + PID) : null; }, function () { return { notes: thaw(S.notes), at: new Date().toISOString() }; }, 1200); }
   function answerWriter(q) {
     return writer('a:' + q.id, function () { return STORE.db ? STORE.db.doc('answers/' + seg(q.id)) : null; }, function () {
+      if (Q.doc) return Q.doc(q);
       var a = S.answers[q.id] || {};
       var ch = (a.choices || []).slice();
       return { id: q.id, question: q.title || '', choice: ch.join(', '), choices: ch, other: ch.indexOf('other') > -1 ? (a.other || '') : '', note: a.note || '', at: new Date().toISOString() };
@@ -586,11 +602,11 @@ window.BF = (function () {
     if (K.bar !== false) { app.appendChild(buildBar()); app.appendChild(el('p', 'quiet', '', { id: 'nothing', hidden: true })); }
     var main = el('main', null, null, { id: 'main' });
     sections.forEach(function (s) { main.appendChild(buildSection(s)); });
-    if (q.length) main.appendChild(Q.build(q));
-    main.appendChild(buildAnswer());
+    if (q.length || K.drawQuestions) main.appendChild(Q.build(q));
+    if (!K.noAnswer) main.appendChild(buildAnswer());
     if ((D.records || []).length) main.appendChild(buildRecords(D.records));
     app.appendChild(main);
-    if (D.answer && D.answer.prompt) app.appendChild(el('div', 'band', [el('b', null, D.answer.prompt), D.answer.how ? el('span', 'end', L('shell.answer_how', { how: D.answer.how })) : null], { id: 'strip' }));
+    if (D.answer && D.answer.prompt && !K.noAnswer) app.appendChild(el('div', 'band', [el('b', null, D.answer.prompt), D.answer.how ? el('span', 'end', L('shell.answer_how', { how: D.answer.how })) : null], { id: 'strip' }));
     app.appendChild(el('div', 'foot', [L('shell.contract', { n: D.contract || 1 }), D.built_at ? ' · ' + L('shell.built', { at: fmt(D.built_at) }) : '', D.project ? ' · ' + D.project : '']));
     if (K.endSpace) app.appendChild(el('div', 'endspace', null, { 'aria-hidden': 'true' }));
   }
@@ -669,7 +685,7 @@ window.BF = (function () {
     var ps = document.querySelectorAll('.pill'); [].forEach.call(ps, function (p) { p.setAttribute('aria-pressed', p.getAttribute('data-f') === f ? 'true' : 'false'); });
   }
   function matches(r) {
-    var read = S.marks[r.key] === r.hash;
+    var read = isReadRow(r);
     switch (S.filter) {
       case 'needs': return !!r.row.needs_you;
       case 'unread': return !read;
@@ -718,6 +734,7 @@ window.BF = (function () {
   function buildRow(so, row, idx) {
     var key = so.sec.id + '~' + (row.id || idx);
     var ro = { sec: so, row: row, key: key, hash: rowHash(row), open: false, keep: false };
+    if (K.read) { ro.rec = readRec(ro); SB.read.apply([ro.rec]); }
     var tw = twist(false, L('shell.open'));
     var titleBtn = el('button', 'rtitle', inline(row.title, true), { type: 'button' });
     var tags = el('span', 'rtags');
@@ -754,8 +771,10 @@ window.BF = (function () {
         });
         foot.appendChild(pk); ro.pk = pk;
       }
-      var rb = el('button', 'btn', L('shell.mark_read'), { type: 'button' });
-      rb.addEventListener('click', function () { toggleRead(ro); }); foot.appendChild(rb); ro.readBtn = rb;
+      var rb;
+      if (K.read) rb = SB.read.toggle(ro.rec, { render: function () { afterRead(ro); } });
+      else { rb = el('button', 'btn', L('shell.mark_read'), { type: 'button' }); rb.addEventListener('click', function () { toggleRead(ro); }); }
+      foot.appendChild(rb); ro.readBtn = rb;
       if (row.note !== false) {
         var nb = el('button', 'btn ghost', L('shell.add_note'), { type: 'button' }); foot.appendChild(nb);
         var nbox = el('div', 'notebox'); nbox.hidden = true;
@@ -772,7 +791,7 @@ window.BF = (function () {
     ro.fill = fill;
     function tog() { setRowOpen(ro, !ro.open); }
     tw.addEventListener('click', tog); titleBtn.addEventListener('click', tog);
-    dot.addEventListener('click', function () { toggleRead(ro); });
+    dot.addEventListener('click', function () { if (K.read) { ro.fill(); ro.readBtn.click(); } else toggleRead(ro); });
     return ro;
   }
   function syncNote(ro) {
@@ -806,7 +825,24 @@ window.BF = (function () {
     if (gone && had) moveFocusFrom(ROWS.indexOf(ro));
     if (gone) toastUndo(L('shell.marked_read'), before, restoreMarks);
   }
+  /* after the shared read part changed a row's mark: repaint, and when the row left the list keep focus and offer undo */
+  function afterRead(ro) {
+    var active = document.activeElement, had = active && ro.root.contains(active), before = MARKS_BEFORE;
+    ro.keep = false; sendMarks(); paint(true);
+    var gone = ro.root.getAttribute('data-show') === '0';
+    if (gone && had) moveFocusFrom(ROWS.indexOf(ro));
+    if (gone) toastUndo(L('shell.marked_read'), before, restoreRead);
+  }
+  function restoreRead(snap) { SB.read.open().marks = snap; SB.read.save(); sendMarks(); paint(false); }
   function markMany(list, msg) {
+    if (K.read) {
+      var rb4 = marksSnap(), act = document.activeElement, first0 = list.length ? ROWS.indexOf(list[list.length - 1]) : 0;
+      list.forEach(function (r) { r.keep = false; if (!isReadRow(r)) SB.read.setRead(r.rec, true, { render: function () { } }); });
+      sendMarks(); paint(true);
+      if (act && act.closest && act.closest('[data-show="0"]')) moveFocusFrom(first0);
+      toastUndo(msg, rb4, restoreRead);
+      return;
+    }
     var before = cloneMarks(), active = document.activeElement, first = list.length ? ROWS.indexOf(list[list.length - 1]) : 0;
     list.forEach(function (r) { S.marks[r.key] = r.hash; r.keep = false; });
     saveMarks(); paint(true);
@@ -862,14 +898,15 @@ window.BF = (function () {
   /* ------------------------------------------------------------------ paint */
   function count(fn) { var n = 0; ROWS.forEach(function (r) { if (fn(r)) n++; }); return n; }
   function paint(animate) {
-    var isRead = function (r) { return S.marks[r.key] === r.hash; };
+    var isRead = isReadRow;
     var isDone = function (r) { return r.row.picks && r.row.picks.length ? !!S.picks[r.key] : isRead(r); };
     ROWS.forEach(function (r) {
       var read = isRead(r);
       r.root.classList.toggle('read', read);
       r.dot.setAttribute('aria-pressed', String(read)); r.dot.title = read ? L('shell.dot_read') : L('shell.dot_unread');
       r.dot.setAttribute('aria-label', read ? L('shell.dot_read') : L('shell.dot_unread'));
-      if (r.readBtn) r.readBtn.textContent = read ? L('shell.mark_unread') : L('shell.mark_read');
+      if (r.readBtn && K.read) SB.read.syncToggle(r.readBtn, r.rec);
+      else if (r.readBtn) r.readBtn.textContent = read ? L('shell.mark_unread') : L('shell.mark_read');
       if (r.pk) [].forEach.call(r.pk.children, function (b) { b.setAttribute('aria-pressed', String(S.picks[r.key] === b.getAttribute('data-pick'))); });
       r.show = !!(r.keep || matches(r));
       setVisible(r.root, r.show, animate);
@@ -922,10 +959,11 @@ window.BF = (function () {
     var strip = $('strip'); if (strip) strip.hidden = S.filter !== 'all';
     var rec = $('sec-records'); if (rec) rec.hidden = S.filter !== 'all';
     paintAnswer();
+    if (K.read) MARKS_BEFORE = marksSnap();
   }
 
   function jumpNext() {
-    var r = ROWS.filter(function (x) { return x.row.needs_you && S.marks[x.key] !== x.hash; })[0] || ROWS.filter(function (x) { return S.marks[x.key] !== x.hash; })[0];
+    var r = ROWS.filter(function (x) { return x.row.needs_you && !isReadRow(x); })[0] || ROWS.filter(function (x) { return !isReadRow(x); })[0];
     if (r) { go(r.row.id || r.key); return; }
     var q = (D.questions || []).filter(function (x) { return Q.required(x) && !Q.answered(x); })[0];
     if (q && QS[q.id]) { QS[q.id].root.scrollIntoView({ block: 'start' }); }
@@ -984,6 +1022,7 @@ window.BF = (function () {
             if (d.id === 'done.' + PID) { if (!(writers.done && writers.done.dirty)) { S.done = !!v.done; lsSet(LSK + 'done', S.done); } return; }
             var q = (D.questions || []).filter(function (x) { return seg(x.id) === d.id; })[0]; if (!q) return;
             var w = writers['a:' + q.id]; if (w && w.dirty) return;
+            if (Q.merge) { Q.merge(q, v); return; }
             var chs = Array.isArray(v.choices) ? v.choices.slice() : (v.choice ? String(v.choice).split(', ').filter(Boolean) : []), cur0 = S.answers[q.id], oth = typeof v.other === 'string' ? v.other : '';
             if (!oth && chs.indexOf('other') < 0 && cur0 && cur0.other) oth = cur0.other;   // an unticked Other keeps what was typed, on this page
             S.answers[q.id] = { choices: chs, note: typeof v.note === 'string' ? v.note : '', other: oth };
@@ -1002,7 +1041,7 @@ window.BF = (function () {
         if (STORE.uid) {
           db.doc('data/users/' + STORE.uid + '/reads-' + PID).onSnapshot(function (s) {
             var v = s.exists ? s.data() : null;
-            if (v && v.marks && typeof v.marks === 'object' && !(writers.marks && writers.marks.dirty)) { S.marks = thaw(v.marks); lsSet(LSK + 'marks', S.marks); paint(); }
+            if (v && v.marks && typeof v.marks === 'object' && !(writers.marks && writers.marks.dirty)) { if (K.read) readMarksIn(v.marks); else { S.marks = thaw(v.marks); lsSet(LSK + 'marks', S.marks); } paint(); }
           }, function () { });
           db.doc('data/users/' + STORE.uid + '/notes-' + PID).onSnapshot(function (s) {
             var v = s.exists ? s.data() : null;

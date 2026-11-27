@@ -15,16 +15,19 @@
 <script>
 window.BF.part('run', function (C) {
   'use strict';
-  var el = C.el, inline = C.inline, SB = C.SB;
+  var el = C.el, L = C.L, SB = C.SB, TX = SB.text;
+  function inline(s, noLinks) { return TX.inline(s, noLinks); }
   SB.steps = function (b) {
     return el('ol', 'steps', (b.steps || []).map(function (s) { return el('li', 'step' + (s.human ? ' human' : ''), [el('b', null, s.title), s.text ? el('span', null, inline(s.text)) : null]); }));
   };
   SB.meter = function (b) {
     var pct = b.max ? Math.max(0, Math.min(100, b.value / b.max * 100)) : 0;
     return el('div', 'meterb' + (b.value > b.max ? ' over' : pct >= 85 ? ' hot' : ''), [
-      el('div', 'mh', [el('b', null, b.label), el('span', null, b.value + ' of ' + b.max + (b.unit ? ' ' + b.unit : ''))]),
-      el('div', 'mt', el('i', null, null, { style: 'width:' + pct + '%' }), { role: 'img', 'aria-label': Math.round(pct) + ' percent' })
+      el('div', 'mh', [el('b', null, b.label), el('span', null, b.unit ? L('run.meter_of_unit', { value: b.value, max: b.max, unit: b.unit }) : L('run.meter_of', { value: b.value, max: b.max }))]),
+      el('div', 'mt', el('i', null, null, { style: 'width:' + pct + '%' }), { role: 'img', 'aria-label': L('run.percent', { n: Math.round(pct) }) })
     ]);
   };
+  /* the shell draws the rows' details through the shared text part and their read marks through the shared read part */
+  return { text: true, read: true };
 });
 </script>

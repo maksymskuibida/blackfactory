@@ -1,0 +1,90 @@
+{
+ "contract": 1,
+ "kind": "questions",
+ "id": "questions-plan",
+ "project": "example-app",
+ "page": {
+  "crumbs": [
+   "All pages",
+   "Example app",
+   "Questions",
+   "plan"
+  ],
+  "status": {
+   "text": "Plan · 2 questions",
+   "tone": "wait"
+  },
+  "title": "Questions of the plan stage in Example app",
+  "lede": "Your answers decide the requirements. Pick an option or write your own; nothing is chosen for you.",
+  "facts": [
+   {
+    "label": "Questions",
+    "value": "2"
+   }
+  ]
+ },
+ "sections": [],
+ "questions": [
+  {
+   "id": "Q-41",
+   "title": "Question number 41, a single choice",
+   "context": "Context of question 41.\n\nIt has **two** paragraphs, so the card is tall enough to scroll past. Pick the one that fits the project best and add a note when you want to.",
+   "kind": "single",
+   "other": true,
+   "options": [
+    {
+     "key": "A",
+     "text": "Option A of the question",
+     "proposed": true,
+     "why": "This one fits the project."
+    },
+    {
+     "key": "B",
+     "text": "Option B of the question"
+    },
+    {
+     "key": "C",
+     "text": "Option C of the question"
+    }
+   ],
+   "answer": {
+    "choice": "A",
+    "other": ""
+   },
+   "answered_at": "2026-01-12T18:05:00Z"
+  },
+  {
+   "id": "Q-42",
+   "title": "Question number 42, a single choice",
+   "context": "Context of question 42.\n\nIt has **two** paragraphs, so the card is tall enough to scroll past. Pick the one that fits the project best and add a note when you want to.",
+   "kind": "single",
+   "other": true,
+   "options": [
+    {
+     "key": "A",
+     "text": "Option A of the question",
+     "proposed": true,
+     "why": "This one fits the project."
+    },
+    {
+     "key": "B",
+     "text": "Option B of the question"
+    },
+    {
+     "key": "C",
+     "text": "Option C of the question"
+    }
+   ],
+   "answer": {
+    "choice": "B",
+    "other": ""
+   },
+   "answered_at": "2026-01-12T18:06:00Z"
+  }
+ ],
+ "answer": {
+  "how": "chat",
+  "prompt": "When you are done, press Done and say \"form is done\" in chat."
+ },
+ "stage": "plan"
+}
