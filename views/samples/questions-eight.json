@@ -1,0 +1,226 @@
+{
+ "contract": 1,
+ "kind": "questions",
+ "id": "questions-ui",
+ "project": "example-app",
+ "page": {
+  "crumbs": [
+   "All pages",
+   "Example app",
+   "Questions",
+   "ui"
+  ],
+  "status": {
+   "text": "Ui · 8 questions",
+   "tone": "wait"
+  },
+  "title": "Questions of the ui stage in Example app",
+  "lede": "Your answers decide the requirements. Pick an option or write your own; nothing is chosen for you.",
+  "facts": [
+   {
+    "label": "Questions",
+    "value": "8"
+   }
+  ]
+ },
+ "sections": [],
+ "questions": [
+  {
+   "id": "Q-31",
+   "title": "Question number 31, a single choice",
+   "context": "Context of question 31.\n\nIt has **two** paragraphs, so the card is tall enough to scroll past. Pick the one that fits the project best and add a note when you want to.",
+   "kind": "single",
+   "other": true,
+   "options": [
+    {
+     "key": "A",
+     "text": "Option A of the question",
+     "proposed": true,
+     "why": "This one fits the project."
+    },
+    {
+     "key": "B",
+     "text": "Option B of the question"
+    },
+    {
+     "key": "C",
+     "text": "Option C of the question"
+    }
+   ],
+   "answer": null
+  },
+  {
+   "id": "Q-32",
+   "title": "Question number 32, a single choice",
+   "context": "Context of question 32.\n\nIt has **two** paragraphs, so the card is tall enough to scroll past. Pick the one that fits the project best and add a note when you want to.",
+   "kind": "single",
+   "other": true,
+   "options": [
+    {
+     "key": "A",
+     "text": "Option A of the question",
+     "proposed": true,
+     "why": "This one fits the project."
+    },
+    {
+     "key": "B",
+     "text": "Option B of the question"
+    },
+    {
+     "key": "C",
+     "text": "Option C of the question"
+    }
+   ],
+   "answer": null
+  },
+  {
+   "id": "Q-33",
+   "title": "Question number 33, a single choice",
+   "context": "Context of question 33.\n\nIt has **two** paragraphs, so the card is tall enough to scroll past. Pick the one that fits the project best and add a note when you want to.",
+   "kind": "single",
+   "other": true,
+   "options": [
+    {
+     "key": "A",
+     "text": "Option A of the question",
+     "proposed": true,
+     "why": "This one fits the project."
+    },
+    {
+     "key": "B",
+     "text": "Option B of the question"
+    },
+    {
+     "key": "C",
+     "text": "Option C of the question"
+    }
+   ],
+   "answer": null
+  },
+  {
+   "id": "Q-34",
+   "title": "Question number 34, a single choice",
+   "context": "Context of question 34.\n\nIt has **two** paragraphs, so the card is tall enough to scroll past. Pick the one that fits the project best and add a note when you want to.",
+   "kind": "single",
+   "other": true,
+   "options": [
+    {
+     "key": "A",
+     "text": "Option A of the question",
+     "proposed": true,
+     "why": "This one fits the project."
+    },
+    {
+     "key": "B",
+     "text": "Option B of the question"
+    },
+    {
+     "key": "C",
+     "text": "Option C of the question"
+    }
+   ],
+   "answer": null
+  },
+  {
+   "id": "Q-35",
+   "title": "Question number 35, a single choice",
+   "context": "Context of question 35.\n\nIt has **two** paragraphs, so the card is tall enough to scroll past. Pick the one that fits the project best and add a note when you want to.",
+   "kind": "single",
+   "other": true,
+   "options": [
+    {
+     "key": "A",
+     "text": "Option A of the question",
+     "proposed": true,
+     "why": "This one fits the project."
+    },
+    {
+     "key": "B",
+     "text": "Option B of the question"
+    },
+    {
+     "key": "C",
+     "text": "Option C of the question"
+    }
+   ],
+   "answer": null
+  },
+  {
+   "id": "Q-36",
+   "title": "Question number 36, a single choice",
+   "context": "Context of question 36.\n\nIt has **two** paragraphs, so the card is tall enough to scroll past. Pick the one that fits the project best and add a note when you want to.",
+   "kind": "single",
+   "other": true,
+   "options": [
+    {
+     "key": "A",
+     "text": "Option A of the question",
+     "proposed": true,
+     "why": "This one fits the project."
+    },
+    {
+     "key": "B",
+     "text": "Option B of the question"
+    },
+    {
+     "key": "C",
+     "text": "Option C of the question"
+    }
+   ],
+   "answer": null
+  },
+  {
+   "id": "Q-37",
+   "title": "Question number 37, a single choice",
+   "context": "Context of question 37.\n\nIt has **two** paragraphs, so the card is tall enough to scroll past. Pick the one that fits the project best and add a note when you want to.",
+   "kind": "single",
+   "other": true,
+   "options": [
+    {
+     "key": "A",
+     "text": "Option A of the question",
+     "proposed": true,
+     "why": "This one fits the project."
+    },
+    {
+     "key": "B",
+     "text": "Option B of the question"
+    },
+    {
+     "key": "C",
+     "text": "Option C of the question"
+    }
+   ],
+   "answer": null
+  },
+  {
+   "id": "Q-38",
+   "title": "Question number 38, a single choice",
+   "context": "Context of question 38.\n\nIt has **two** paragraphs, so the card is tall enough to scroll past. Pick the one that fits the project best and add a note when you want to.",
+   "kind": "single",
+   "other": true,
+   "options": [
+    {
+     "key": "A",
+     "text": "Option A of the question",
+     "proposed": true,
+     "why": "This one fits the project."
+    },
+    {
+     "key": "B",
+     "text": "Option B of the question"
+    },
+    {
+     "key": "C",
+     "text": "Option C of the question"
+    }
+   ],
+   "answer": null
+  }
+ ],
+ "answer": {
+  "how": "chat",
+  "prompt": "When you are done, press Done and say \"form is done\" in chat."
+ },
+ "stage": "ui"
+}

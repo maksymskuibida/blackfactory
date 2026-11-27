@@ -8,7 +8,8 @@
 <script>
 window.BF.part('index', function (C) {
   'use strict';
-  var el = C.el, inline = C.inline, safeHref = C.safeHref;
+  var el = C.el, SB = C.SB, safeHref = C.safeHref;
+  function inline(s, noLinks) { return SB.text.inline(s, noLinks); }
   function buildIndexRow(r) {
     var sub = (r.body || []).filter(function (b) { return b.type === 'text'; })[0];
     var kids = [el('span', 'lt', [el('b', null, inline(r.title, true)), sub ? el('small', null, inline(sub.text, true)) : null]),

@@ -1,5 +1,8 @@
 {
  "section.cost": "Cost",
  "meter.spent": "Spent against the cap",
- "meter.unit_tokens": "tokens"
+ "meter.unit_tokens": "tokens",
+ "run.meter_of": "{value} of {max}",
+ "run.meter_of_unit": "{value} of {max} {unit}",
+ "run.percent": "{n} percent"
 }

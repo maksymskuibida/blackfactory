@@ -1,6 +1,8 @@
 <script>
 window.BF.part('report', function (C) {
   'use strict';
-  return { decisions: function (n) { return n + ' to do'; } };
+  var L = C.L;
+  /* the shell draws the rows' details through the shared text part */
+  return { text: true, decisions: function (n) { return L('report.decisions', { n: n }); } };
 });
 </script>
