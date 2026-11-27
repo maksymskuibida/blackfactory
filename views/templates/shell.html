@@ -551,6 +551,20 @@ window.BF = (function () {
   window.BF.start({ L: L, el: el, add: add, T: T, $: $, inline: inline, safeHref: safeHref, plain: plain, plural: plural, twist: twist, seg: seg, fmt: fmt,
     S: S, D: D, P: P, QS: QS, Q: Q, SB: SB, B: B, LSK: LSK, lsSet: lsSet, answerWriter: answerWriter, paint: paint, buildTheme: function () { return buildTheme(); } });
   var K = window.BF.spec(kind);
+  /* a part that sets K.text has its rows' details drawn by the shared text part (C-2): text, lists, notes, was lines and table cells */
+  if (K.text) {
+    var XT = SB.text;
+    B.text = function (b) { return XT.render(b.text); };
+    B.list = function (b) { return XT.render((b.items || []).map(function (i) { return '- ' + String(i).replace(/\s*\n\s*/g, ' '); }).join('\n')); };
+    B.was = function (b) { return el('p', 'was', [el('b', null, b.label || L('shell.was_label')), XT.inline(b.text)]); };
+    B.note = function (b) { return has(b.text) ? el('p', 'noteb', [has(b.label) ? el('b', null, b.label) : null, XT.inline(b.text)]) : null; };
+    B.table = function (b) {
+      return el('div', 'tbl', el('table', null, [
+        b.head && b.head.length ? el('thead', null, el('tr', null, b.head.map(function (h) { return el('th', null, XT.inline(h)); }))) : null,
+        el('tbody', null, (b.rows || []).map(function (r) { return el('tr', null, r.map(function (c) { return el('td', null, XT.inline(c)); })); }))
+      ]));
+    };
+  }
   function build() {
     app.innerHTML = '';
     var q = D.questions || [];
