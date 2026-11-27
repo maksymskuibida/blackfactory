@@ -163,6 +163,10 @@ A problem a reviewer found. Findings are created by `bf report ... --result find
 | `outcome` | `open`, `fixed` or `accepted` | no | Starts as `open`. `bf report --result fixed` sets `fixed` |
 | `pin` | table | no | A place on the mockup or the record: `screen`, `state` and `element`, or `record`, `field` and `phrase`. Every part of the one shape is required; the shapes are not mixed |
 
+### Who writes states and pins
+
+The mockup check and the pins work only when someone takes each step, and each step has an owner. The UI/UX designer writes the `states` of each screen record, each state with the `artboard` path that draws it. The verifiers of the ui and design reviews write a `pin` on each finding that is about a place on the mockup or a phrase in a record. The conductor attaches the canvas snapshot with `bf mockup attach` before the ui gate opens (see [engine](engine.md)). The role files of the UI/UX designer and of the verifiers do not point to this section, so in this version the steps live here and in the engine document only. If the designer writes no states, the ui gate holds nothing for the mockup check, and if the verifiers write no pins, the pages show no pin.
+
 ### Who made a design record
 
 A record of a design stage, or of an amendment that is not a plan repair, is put with the token of the designer the engine issued and `--model <the model the designer ran on>`. The record itself holds no extra field: the engine keeps the maker in a `design.made` event of the run log (the record, the role, the model, and the human's words when the rule was lifted), and the pages show that the designer agent made it and on which model. The model is the agent's own report. See `bf roles` in [engine.md](engine.md).
@@ -208,7 +212,7 @@ Asked before a stage's gate.
 | `answer_kind` | `single`, `multi` or `text` | yes | (`kind` in the file given to `bf ask`) |
 | `options` | list of tables | no | Each with `key`, `text`, `proposed` (boolean) and `why` |
 | `stage` | string | one of `stage` and `unit` | The gate kind it must be answered before |
-| `other` | boolean | no | `false` switches off the Other answer of a `single` or `multi` question (default on; text questions have none) |
+| `other` | boolean | no | Not set by a caller. Every choice question takes an Other answer (`single` or `multi`), and `bf ask` refuses a question that holds `other` set to `false`; text questions have none. A record from an earlier build that holds `false` is read as taking Other |
 | `unit` | string | one of `stage` and `unit` | The unit (or checkpoint) that asked: only it waits for the answer. Set by `bf ask` from a working copy or with `--unit` |
 | `answer` | any | set by `bf answer` | The answer as given. For a choice question: `{"choice": "A"}` or `{"choices": ["A", "B"]}`, optionally with `note`; **Other** is `{"choice": "other", "other": "<the human's own answer>"}` (multi: `{"choices": ["A", "other"], "other": "<text>"}`), the text kept in `other`. `other` is a reserved key. Records from earlier builds have no `other` and read as before |
 | `answered_at` | string | set by `bf answer` | |
