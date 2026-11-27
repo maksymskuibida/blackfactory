@@ -489,6 +489,7 @@ window.BF = (function () {
   function notesWriter() { return writer('notes', function () { return STORE.db && STORE.uid ? STORE.db.doc('data/users/' + STORE.uid + '/notes-' + PID) : null; }, function () { return { notes: thaw(S.notes), at: new Date().toISOString() }; }, 1200); }
   function answerWriter(q) {
     return writer('a:' + q.id, function () { return STORE.db ? STORE.db.doc('answers/' + seg(q.id)) : null; }, function () {
+      if (Q.doc) return Q.doc(q);
       var a = S.answers[q.id] || {};
       var ch = (a.choices || []).slice();
       return { id: q.id, question: q.title || '', choice: ch.join(', '), choices: ch, other: ch.indexOf('other') > -1 ? (a.other || '') : '', note: a.note || '', at: new Date().toISOString() };
@@ -572,11 +573,11 @@ window.BF = (function () {
     if (K.bar !== false) { app.appendChild(buildBar()); app.appendChild(el('p', 'quiet', '', { id: 'nothing', hidden: true })); }
     var main = el('main', null, null, { id: 'main' });
     sections.forEach(function (s) { main.appendChild(buildSection(s)); });
-    if (q.length) main.appendChild(Q.build(q));
-    main.appendChild(buildAnswer());
+    if (q.length || K.drawQuestions) main.appendChild(Q.build(q));
+    if (!K.noAnswer) main.appendChild(buildAnswer());
     if ((D.records || []).length) main.appendChild(buildRecords(D.records));
     app.appendChild(main);
-    if (D.answer && D.answer.prompt) app.appendChild(el('div', 'band', [el('b', null, D.answer.prompt), D.answer.how ? el('span', 'end', L('shell.answer_how', { how: D.answer.how })) : null], { id: 'strip' }));
+    if (D.answer && D.answer.prompt && !K.noAnswer) app.appendChild(el('div', 'band', [el('b', null, D.answer.prompt), D.answer.how ? el('span', 'end', L('shell.answer_how', { how: D.answer.how })) : null], { id: 'strip' }));
     app.appendChild(el('div', 'foot', [L('shell.contract', { n: D.contract || 1 }), D.built_at ? ' · ' + L('shell.built', { at: fmt(D.built_at) }) : '', D.project ? ' · ' + D.project : '']));
     if (K.endSpace) app.appendChild(el('div', 'endspace', null, { 'aria-hidden': 'true' }));
   }
@@ -970,6 +971,7 @@ window.BF = (function () {
             if (d.id === 'done.' + PID) { if (!(writers.done && writers.done.dirty)) { S.done = !!v.done; lsSet(LSK + 'done', S.done); } return; }
             var q = (D.questions || []).filter(function (x) { return seg(x.id) === d.id; })[0]; if (!q) return;
             var w = writers['a:' + q.id]; if (w && w.dirty) return;
+            if (Q.merge) { Q.merge(q, v); return; }
             var chs = Array.isArray(v.choices) ? v.choices.slice() : (v.choice ? String(v.choice).split(', ').filter(Boolean) : []), cur0 = S.answers[q.id], oth = typeof v.other === 'string' ? v.other : '';
             if (!oth && chs.indexOf('other') < 0 && cur0 && cur0.other) oth = cur0.other;   // an unticked Other keeps what was typed, on this page
             S.answers[q.id] = { choices: chs, note: typeof v.note === 'string' ? v.note : '', other: oth };
