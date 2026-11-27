@@ -3,5 +3,16 @@
  "table.item": "Item",
  "table.change": "Change",
  "table.test": "Test",
- "table.weight": "Weight"
+ "table.weight": "Weight",
+ "plan.wave": "Wave {n}",
+ "plan.units_one": "{n} unit",
+ "plan.units_other": "{n} units",
+ "plan.points": "{n} pt",
+ "plan.after": "after {ids}",
+ "plan.id_sep": ", ",
+ "plan.state_planned": "planned",
+ "plan.state_ready": "ready",
+ "plan.state_running": "running",
+ "plan.state_landed": "landed",
+ "plan.state_parked": "parked"
 }
