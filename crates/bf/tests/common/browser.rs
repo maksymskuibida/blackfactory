@@ -100,9 +100,7 @@ fn which() -> &'static Result<(PathBuf, String), String> {
                 String::from_utf8_lossy(&o.stdout)
             )
         })?;
-        let p = v["path"]
-            .as_str()
-            .ok_or("browser.js --which named no path")?;
+        let p = v["path"].as_str().ok_or("browser.js --which named no path")?;
         let k = v["kind"].as_str().unwrap_or("").to_string();
         Ok((PathBuf::from(p), k))
     })
@@ -472,7 +470,9 @@ fn via_broker(req: &Value) -> Result<Value, Fail> {
             // the one new start: the broker was going away, so the next reach starts a new one
             Err(Talk::NoQueued) => {
                 if attempt == 1 {
-                    return Err(Fail::Other("the broker sent no queued line twice".into()));
+                    return Err(Fail::Other(
+                        "the broker sent no queued line twice".into(),
+                    ));
                 }
                 std::thread::sleep(Duration::from_millis(300));
             }
@@ -573,7 +573,8 @@ pub fn run_sample_init(
         panic!("the page test runner cannot run: {why}");
     }
     let page_html = joined_page();
-    let text = fs::read_to_string(sample).unwrap_or_else(|e| panic!("{}: {e}", sample.display()));
+    let text =
+        fs::read_to_string(sample).unwrap_or_else(|e| panic!("{}: {e}", sample.display()));
     let data: Value = serde_json::from_str(&text)
         .unwrap_or_else(|e| panic!("{} is not JSON: {e}", sample.display()));
     let html = bf::view::render(&data, &page_html)
