@@ -218,6 +218,77 @@ fn unit_waiting(p: &Project, st: &State, unit: &str) -> Vec<Waiting> {
         .collect()
 }
 
+/// The accepts of the judge that the human has not yet seen, as data for `bf status` and the run page.
+pub fn unseen_json(st: &State) -> Vec<Value> {
+    st.judged_findings
+        .unseen
+        .iter()
+        .map(|u| {
+            json!({"subject": u.subject, "finding": u.finding, "level": u.level,
+            "reason": u.reason, "model": u.model})
+        })
+        .collect()
+}
+
+/// The directives of the judge's turn on findings (R-75 acceptance 1): for each checkpoint or unit whose
+/// review waits for the human's accept and holds an open low or medium finding that no judge turn named,
+/// `judge-findings` for the conductor, while the run's flag and the policy's `judge_findings` are on. A turn
+/// with an open token is listed as waiting, never started twice. The human's step stays listed beside it.
+pub fn directives(
+    p: &Project,
+    st: &State,
+    pl: &crate::plan::Plan,
+    out: &mut Vec<Value>,
+    waiting: &mut Vec<String>,
+) -> R<()> {
+    if !crate::absent::is_on(st) || !p.policy.absent.judge_findings {
+        return Ok(());
+    }
+    let mut subjects: Vec<String> = pl
+        .checkpoints
+        .iter()
+        .map(|k| s(k, "id").to_string())
+        .collect();
+    subjects.extend(st.units.keys().cloned());
+    for subject in subjects {
+        let waits = waiting_of(p, st, &subject)?;
+        let ids: Vec<String> = waits
+            .iter()
+            .filter(|w| judgeable(&w.level))
+            .filter(|w| {
+                !st.judged_findings
+                    .named
+                    .contains(&(subject.clone(), w.id.clone()))
+            })
+            .map(|w| w.id.clone())
+            .collect();
+        if ids.is_empty() {
+            continue;
+        }
+        if latest_token(st, &subject).is_some_and(|(_, tk)| !tk.used) {
+            waiting.push(t(
+                "judge_findings_flow.next.running",
+                &[("subject", &subject)],
+            ));
+            continue;
+        }
+        let is_k = subject.starts_with("K-");
+        let command = if is_k { CMD_CHECKPOINT } else { CMD_UNIT };
+        let mut d = json!({"role": "conductor", "action": "judge-findings", "work": "amender",
+            "subject": subject, "findings": ids, "agent": AGENT_TYPE,
+            "commands": [format!("bf roles token {subject} judge")],
+            "note": t("judge_findings_flow.next.note", &[("subject", &subject),
+                ("ids", &ids.join(", ")), ("command", command)])});
+        d[if is_k { "checkpoint" } else { "unit" }] = json!(subject);
+        out.push(d);
+    }
+    Ok(())
+}
+
+fn waiting_of(p: &Project, st: &State, subject: &str) -> R<Vec<Waiting>> {
+    waiting(p, st, subject)
+}
+
 /// The latest token event of `subject` that the replay took.
 fn latest_token<'a>(st: &'a State, subject: &str) -> Option<(u64, &'a TokenSt)> {
     st.judged_findings

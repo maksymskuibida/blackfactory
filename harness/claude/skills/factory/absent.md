@@ -12,13 +12,14 @@ The human sets the flag with the command `/factory:human-absent` (or `/human-abs
 6. To merge or delete a unit in a repair, first take its ID out of every record that names it (`depends_on`, handoffs, checks), then run `bf record remove <U-n>` while the repair is open. It is refused for a unit that has started and while a record still names the unit.
 7. A block that a builder reported with a reason is `judge-block`: judge it as `build-loop.md` says, with `bf unit unblock`. With `--wait` the step comes back after a later landing; with `--human` it goes to the human.
 8. Every brief written while the flag is on opens with a marked block, the engine's instruction. Pass the instruction on, in the prompt, to a worker whose brief was written before the flag was set; the engine adds it to later briefs and takes it out at the release. Never edit a brief.
-9. Keep a list for your closing report: every repair judged while absent, every finding accepted for the human and every `judge-block` answer. `bf amend seen` is the human's word, never yours.
+9. `judge-findings` names a checkpoint or a unit whose review waits for the human and its open low and medium findings. Issue the token with `bf roles token <K-n|U-n> judge` and start the judge as a subagent of type `repair-judge` with the directive's tier, effort and model; give it the subject and the token and no opinion on the findings. Never start a second judge for the same findings. A high finding and a kept finding stay the human's, and the human's step stays listed as waiting.
+10. Keep a list for your closing report: every repair judged while absent, every finding the judge accepted and every `judge-block` answer. `bf amend seen` and `--seen-judged` are the human's word, never yours.
 
 ## When the human writes
 
 A message of the human in a conductor session of the run, other than the command, marks the flag as returning in that session, and the hook hands you the release question. Answer their message, and in the same turn ask the question as one line with the one answer `yes`. Where the app has a next-step box, ask it as the one button of that box; otherwise use the ask menu with the answers `yes` and `stay absent`. Ask nothing else.
 
-- The answer `yes`, or a message whose whole text is `yes`, releases the flag. After the release report what was done, what waits for the human and every repair judged while absent, with the accepted findings. The instruction leaves the briefs.
+- The answer `yes`, or a message whose whole text is `yes`, releases the flag. After the release report what was done, what waits for the human and every repair judged while absent. Show every finding the judge accepted, with its level and reason (`bf status` lists them), and record that the human saw them with `bf checkpoint finding <K-n> --seen-judged --quote "<their words>"` (or `bf unit accept <U-n> --seen-judged ...`, or `--all`). The instruction leaves the briefs.
 - The answer `stay absent`, or the command sent again, clears the returning marks and the flag is fully on again: go on with `bf next`.
 - A message in a session that another session started changes nothing: the flag is handled in the run's conductor session.
 - Any other message keeps the flag on.

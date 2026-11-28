@@ -679,6 +679,19 @@ pub fn next(p: &Project) -> R<Value> {
     } else {
         next_raw(p)?
     };
+    if !design_only && v["directives"].is_array() && st0.active_run().is_some() {
+        // While the human is away the judge may accept low and medium findings of a review that waits (R-75).
+        let pl0 = plan::load(p)?;
+        let mut ds = Vec::new();
+        let mut ws = Vec::new();
+        crate::judge::findings::directives(p, &st0, &pl0, &mut ds, &mut ws)?;
+        if let Some(a) = v["directives"].as_array_mut() {
+            a.extend(ds);
+        }
+        if let Some(a) = v["waiting"].as_array_mut() {
+            a.extend(ws.into_iter().map(Value::from));
+        }
+    }
     if p.policy.roles.tokens && !design_only {
         sync_tokens(p, &mut v)?;
     }

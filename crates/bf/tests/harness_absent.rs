@@ -138,3 +138,34 @@ fn the_documents_describe_the_flag() {
         assert!(u.contains(needle), "using.md lacks {needle}");
     }
 }
+
+#[test]
+fn the_skill_says_what_to_do_on_judge_findings_and_the_role_file_holds_its_findings_section() {
+    let t = read("harness/claude/skills/factory/absent.md");
+    for needle in [
+        "`judge-findings`",
+        "a subagent of type `repair-judge`",
+        "Never start a second judge for the same findings",
+        "--seen-judged",
+    ] {
+        assert!(t.contains(needle), "absent.md lacks {needle}");
+    }
+    let r = read("harness/claude/agents/repair-judge.md");
+    let f = r.find("## Findings").expect("the findings section");
+    let w = r.find("## Worker rules").expect("worker rules");
+    assert!(f < w);
+    for needle in ["--judge --list", "`accept`", "`keep`", "--judge --file -", "When unsure"] {
+        assert!(r[f..w].contains(needle), "findings section lacks {needle}");
+    }
+    assert!(r.lines().count() <= 200);
+}
+
+#[test]
+fn the_documents_describe_the_judges_accept_of_findings() {
+    let e = read("docs/engine.md");
+    for needle in ["`judge-findings`", "`finding.judge.seen`", "`judged_unseen`", "`--seen-judged`"] {
+        assert!(e.contains(needle), "engine.md lacks {needle}");
+    }
+    let u = read("docs/using.md");
+    assert!(u.contains("never accepts a high or critical finding"));
+}
