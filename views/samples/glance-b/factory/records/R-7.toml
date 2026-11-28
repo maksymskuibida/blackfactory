@@ -1,0 +1,7 @@
+id = "R-7"
+kind = "requirement"
+title = "The desk can print the list of loans due on a day."
+label = "minor"
+acceptance = [
+    "A test shows it for the neighbourhood tool lending sample.",
+]

@@ -1,0 +1,19 @@
+id = "C-1"
+kind = "component"
+title = "The booking page serves its part of the harbour berth booking."
+text = "- Layer: interface. [assumption]\n"
+label = "core"
+links = [
+    "R-1",
+]
+depends_on = [
+    "C-4",
+]
+layer = "interface"
+files = [
+    "src/web/booking",
+]
+
+[[entities]]
+name = "Berth"
+fields = ["id", "name", "state"]

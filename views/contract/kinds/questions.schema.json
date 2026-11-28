@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/black-factory/kinds/questions.schema.json",
+  "title": "Page kind questions, contract version 1",
+  "description": "The questions of one stage or one unit. Every addition is optional and the required lists stay those of v1-required.json.",
+  "type": "object",
+  "properties": {
+    "stage": { "type": ["string", "null"], "description": "The stage of a stage page." },
+    "unit": { "type": "string", "description": "The unit of a unit page." },
+    "questions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "context": { "type": "string" },
+          "kind": { "enum": ["single", "multi", "text"] },
+          "options": { "type": "array", "items": { "type": "object" } },
+          "other": { "type": "boolean", "description": "Whether Other can be selected; present on single and multi questions only." },
+          "answer": {
+            "description": "The recorded answer, null when none. An object holds choice or choices, other and note.",
+            "type": ["object", "string", "null"],
+            "properties": {
+              "choice": { "type": "string" },
+              "choices": { "type": "array", "items": { "type": "string" } },
+              "other": { "type": "string" },
+              "note": { "type": "string" }
+            }
+          },
+          "answered_at": { "type": "string", "description": "The time the engine recorded for the answer." }
+        }
+      }
+    }
+  }
+}

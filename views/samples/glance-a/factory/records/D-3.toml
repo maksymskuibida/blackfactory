@@ -1,0 +1,12 @@
+id = "D-3"
+kind = "decision"
+title = "The tide table is fetched once a day and cached."
+text = "- A daily fetch keeps the page fast and the source calm. [assumption]\n"
+label = "low"
+links = [
+    "C-9",
+]
+chosen = "A daily fetch keeps the page fast and the source calm."
+rejected = "Fetching on every page view."
+maker = "agent"
+stage = "architecture"

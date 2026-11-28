@@ -1,0 +1,452 @@
+//! U-28, C-11, R-33, S-7: the map page part draws only what the page data holds: each checkpoint's wave lines and its
+//! checkpoint line stacked top to bottom, wave lines that scroll sideways inside the map's frame, folded landed
+//! checkpoints, and the opening at the current checkpoint. The page is drawn in a headless Chrome at both sizes.
+
+mod common;
+use common::browser::*;
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn views() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../views")
+}
+
+fn sample(name: &str) -> PathBuf {
+    views().join("samples").join(name)
+}
+
+fn run(name: &str, size: Size, script: &str) -> PageRun {
+    let r = run_sample(&sample(name), size, Scheme::Light, script);
+    assert!(r.errors.is_empty(), "{name}: {:?}", r.errors);
+    assert!(!r.scrolls_sideways(), "{name}: {}", r.scroll);
+    r
+}
+
+const BOTH: [Size; 2] = [Size::Desktop, Size::Phone];
+
+/// Common helpers of the scripts: the bar's height and a card, line or block by ID.
+const HELP: &str = "
+    const bar = () => document.getElementById('bar').getBoundingClientRect().height;
+    const top = (n) => n.getBoundingClientRect().top;
+    const raf = () => new Promise(r => requestAnimationFrame(() => r()));
+    const until = (cond, ms, what) => new Promise((res, rej) => {
+      const t0 = performance.now();
+      const step = () => {
+        let v = false; try { v = cond(); } catch (e) { v = false; }
+        if (v) res(v);
+        else if (performance.now() - t0 > ms) rej(new Error('gave up after ' + ms + ' ms waiting for: ' + (what || String(cond))));
+        else requestAnimationFrame(step);
+      };
+      step();
+    });
+    const still = () => { let last = -1, n = 0; return until(() => { const y = window.scrollY; if (y === last) n++; else { n = 0; last = y; } return n >= 5; }, 10000, 'the scroll comes to rest'); };
+    const block = (k) => document.getElementById(k);
+    const line = (k) => document.getElementById('line-' + k);
+    const fold = (k) => line(k).querySelector('.sx-fold');
+";
+
+fn script(body: &str) -> String {
+    format!("{HELP}\n{body}")
+}
+
+#[test]
+fn lines_stack_top_to_bottom_each_unit_once_and_wave_lines_hold_their_units_side_by_side() {
+    let s = script(
+        "document.querySelectorAll('.sx-fold[aria-expanded=false]').forEach(b => b.click());
+         await raf(); await raf();
+         const order = [...document.querySelectorAll('.mp-wave, .mp-ck')].map(n => n.classList.contains('mp-ck') ? n.id : n.getAttribute('aria-label'));
+         const ids = [...document.querySelectorAll('.mp-card')].map(c => c.id);
+         const waves = [...document.querySelectorAll('.mp-wave')].map(w => {
+           const cs = [...w.querySelectorAll('.mp-card')];
+           const tops = new Set(cs.map(c => Math.round(c.getBoundingClientRect().top)));
+           const xs = cs.map(c => c.getBoundingClientRect().left);
+           return { n: cs.length, one_row: tops.size <= 1, ordered: xs.every((x, i) => i === 0 || x > xs[i - 1]), ids: cs.map(c => c.id) };
+         });
+         return { order, ids, waves };",
+    );
+    for size in BOTH {
+        let r = run("map-filled.json", size, &s).result;
+        let order: Vec<&str> = r["order"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
+        let at = |p: &str| order.iter().position(|x| x.starts_with(p)).unwrap();
+        assert!(at("K-1 wave 1") < at("K-1 wave 2") && at("K-1 wave 2") < at("K-1 wave 3"), "{order:?}");
+        assert!(at("K-1 wave 3") < at("line-K-1") && at("line-K-1") < at("K-2 wave 1"), "{order:?}");
+        assert!(at("K-2 wave 3") < at("line-K-2") && at("line-K-2") < at("K-3 wave 1"), "{order:?}");
+        assert!(order.contains(&"K-1 wave 2, 6 units"), "{order:?}");
+        let mut ids: Vec<&str> = r["ids"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
+        assert_eq!(ids.len(), 29);
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), 29, "every unit once");
+        for w in r["waves"].as_array().unwrap() {
+            assert!(w["one_row"] == true && w["ordered"] == true, "{w}");
+            let mut ids: Vec<(i64, String)> = w["ids"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|x| {
+                    let s = x.as_str().unwrap();
+                    (s[2..].parse().unwrap(), s.to_string())
+                })
+                .collect();
+            let before = ids.clone();
+            ids.sort();
+            assert_eq!(before, ids, "ID order");
+        }
+    }
+}
+
+#[test]
+fn the_page_never_scrolls_sideways_the_wave_frame_does_and_labels_and_checkpoint_lines_stay_pinned() {
+    let s = script(
+        "document.querySelectorAll('.sx-fold[aria-expanded=false]').forEach(b => b.click());
+         await raf(); await raf();
+         const f = document.querySelector('.mp-frame');
+         const before = { w: f.scrollWidth > f.clientWidth + 1, wrapped: [...document.querySelectorAll('.mp-ck')].some(l => l.scrollWidth > l.clientWidth + 1) };
+         const lab = document.querySelector('.mp-wl'), ck = document.querySelector('.mp-ck');
+         const l0 = lab.getBoundingClientRect().left, c0 = ck.getBoundingClientRect().left;
+         f.scrollLeft = 300; await raf(); await raf();
+         const moved = f.scrollLeft;
+         return { before, moved, labShift: Math.abs(lab.getBoundingClientRect().left - l0), ckShift: Math.abs(ck.getBoundingClientRect().left - c0),
+                  docW: document.documentElement.scrollWidth, winW: window.innerWidth };",
+    );
+    for size in BOTH {
+        let r = run("map-wide.json", size, &s).result;
+        assert_eq!(r["before"]["wrapped"], false, "a checkpoint line never wraps or overflows: {r}");
+        assert!(r["docW"].as_f64().unwrap() <= r["winW"].as_f64().unwrap(), "{r}");
+        if size == Size::Phone {
+            assert_eq!(r["before"]["w"], true, "six cards are wider than the frame: {r}");
+            assert!(r["moved"].as_f64().unwrap() > 100.0, "{r}");
+            assert!(r["labShift"].as_f64().unwrap() < 1.0 && r["ckShift"].as_f64().unwrap() < 1.0, "{r}");
+        }
+    }
+}
+
+#[test]
+fn at_390_a_long_title_goes_first_and_the_rest_of_the_checkpoint_line_stays_on_one_line() {
+    let s = script(
+        "const l = line('K-1'); const vis = (sel) => { const n = l.querySelector(sel); return !!n && n.getBoundingClientRect().width > 0; };
+         return { lh: l.getBoundingClientRect().height, over: l.scrollWidth > l.clientWidth + 1, ttl: vis('.mp-ttl'), id: vis('.mp-id'), st: vis('.mp-st'),
+                  bar: l.querySelector('.mp-sbar').getBoundingClientRect().width, cnt: vis('.mp-cnt'), stop: vis('.mp-stop'), next: vis('.mp-next'), fold: vis('.sx-fold'), dia: vis('.mp-dia'),
+                  foldBox: [l.querySelector('.sx-fold').getBoundingClientRect().width, l.querySelector('.sx-fold').getBoundingClientRect().height] };",
+    );
+    let r = run("map-wide.json", Size::Phone, &s).result;
+    assert_eq!(r["over"], false, "{r}");
+    assert_eq!(r["ttl"], false, "{r}");
+    for k in ["id", "st", "cnt", "stop", "next", "fold", "dia"] {
+        assert_eq!(r[k], true, "{k}: {r}");
+    }
+    assert_eq!(r["bar"], 48.0, "{r}");
+    assert!(r["lh"].as_f64().unwrap() < 80.0, "one line: {r}");
+    assert!(r["foldBox"][0].as_f64().unwrap() >= 44.0 && r["foldBox"][1].as_f64().unwrap() >= 44.0, "{r}");
+    let d = run("map-wide.json", Size::Desktop, &s).result;
+    assert_eq!(d["ttl"], true, "the title shows when there is room: {d}");
+}
+
+#[test]
+fn landed_checkpoints_start_folded_with_the_waves_summary_and_a_visit_stores_no_fold() {
+    let s = script(
+        "const st = (k) => ({ expanded: fold(k).getAttribute('aria-expanded'), hidden: document.getElementById('waves-' + k).hidden, after: line(k).querySelector('.mp-after').textContent,
+           name: fold(k).textContent, controls: fold(k).getAttribute('aria-controls') });
+         return { k1: st('K-1'), k2: st('K-2'), k3: st('K-3'), next: !!line('K-1').querySelector('.mp-next'), last: line('K-3').querySelector('.mp-last').textContent,
+                  stop: !!line('K-1').querySelector('.mp-stop') };",
+    );
+    for size in BOTH {
+        let r = run("map-filled.json", size, &s).result;
+        assert_eq!(r["k1"]["expanded"], "false");
+        assert_eq!(r["k1"]["hidden"], true);
+        assert_eq!(r["k1"]["after"], "3 waves, 16 units");
+        assert_eq!(r["k1"]["name"], "Waves of K-1");
+        assert_eq!(r["k1"]["controls"], "waves-K-1");
+        assert_eq!(r["k2"]["expanded"], "true");
+        assert_eq!(r["k3"]["expanded"], "true");
+        assert_eq!(r["k2"]["after"], "after all 9 units");
+        assert_eq!(r["next"], true);
+        assert_eq!(r["stop"], true);
+        assert_eq!(r["last"], "Last checkpoint");
+        // a visit: unfold K-1 and fold K-2, then open the page again (a fresh open) and find nothing stored
+        let visit = script(
+            "fold('K-1').click(); fold('K-2').click(); await raf(); await raf();
+             return { k1: fold('K-1').getAttribute('aria-expanded'), k2: fold('K-2').getAttribute('aria-expanded') };",
+        );
+        let v = run("map-filled.json", size, &visit).result;
+        assert_eq!((v["k1"].as_str().unwrap(), v["k2"].as_str().unwrap()), ("true", "false"), "{v}");
+        let again = run("map-filled.json", size, &s).result;
+        assert_eq!(again["k1"]["expanded"], "false", "K-1 folded again: {again}");
+        assert_eq!(again["k2"]["expanded"], "true", "K-2 unfolded again: {again}");
+    }
+}
+
+#[test]
+fn the_fold_button_hides_the_wave_lines_out_of_the_tab_order_and_keeps_focus() {
+    let s = script(
+        "const b = fold('K-2'); b.focus();
+         const w = document.getElementById('waves-K-2');
+         const cards = [...w.querySelectorAll('.mp-card')];
+         await window.bfKey('Enter'); await raf(); await raf();
+         const off = { expanded: b.getAttribute('aria-expanded'), hidden: w.hidden, inert: w.hasAttribute('inert'), focus: document.activeElement === b,
+                       reachable: cards.filter(c => c.getClientRects().length > 0 && !c.closest('[inert]')).length };
+         await window.bfKey('Tab'); await raf(); await raf();
+         off.tab_into_cards = w.contains(document.activeElement);
+         b.focus();
+         await window.bfKey(' '); await raf(); await raf();
+         return { off, on: { expanded: b.getAttribute('aria-expanded'), hidden: w.hidden, focus: document.activeElement === b } };",
+    );
+    for size in BOTH {
+        let r = run("map-filled.json", size, &s).result;
+        assert_eq!(
+            r["off"],
+            serde_json::json!({"expanded": "false", "hidden": true, "inert": true, "focus": true, "reachable": 0, "tab_into_cards": false}),
+            "{r}"
+        );
+        assert_eq!(r["on"], serde_json::json!({"expanded": "true", "hidden": false, "focus": true}), "{r}");
+    }
+}
+
+#[test]
+fn the_page_opens_with_the_current_checkpoint_16_px_below_the_bar_and_an_address_names_another_target() {
+    let s = script(
+        "await raf(); await raf(); await still();
+         const w = document.getElementById('waves-K-2').querySelector('.mp-wave');
+         const d = top(w) - (bar() + 16);
+         const focus = document.activeElement === document.body;
+         location.hash = 'U-26'; await raf(); await raf(); await still();
+         return { d, y: window.scrollY, focus, card: top(document.getElementById('U-26')) - (bar() + 16) };",
+    );
+    for size in BOTH {
+        let r = run("map-filled.json", size, &s).result;
+        assert!(r["d"].as_f64().unwrap().abs() <= 1.0, "{r}");
+        assert_eq!(r["focus"], true, "focus not moved: {r}");
+        assert!(r["card"].as_f64().unwrap().abs() <= 1.0, "{r}");
+    }
+}
+
+#[test]
+fn the_current_checkpoint_button_unfolds_scrolls_and_focuses_and_the_empty_map_has_none() {
+    let s = script(
+        "await raf(); await raf(); await still();
+         const btn = document.querySelector('.mp-go');
+         const name = btn.getAttribute('aria-label'), words = btn.textContent;
+         const box = btn.getBoundingClientRect();
+         fold('K-2').click(); await raf(); await raf();
+         window.scrollTo(0, document.documentElement.scrollHeight); await raf(); await raf(); await still();
+         btn.click(); await raf(); await raf(); await still();
+         const b = block('K-2');
+         return { name, words, w: box.width, h: box.height, expanded: fold('K-2').getAttribute('aria-expanded'), d: top(b) - (bar() + 16), focus: document.activeElement === b, group: b.getAttribute('aria-label') };",
+    );
+    for size in BOTH {
+        let r = run("map-filled.json", size, &s).result;
+        assert_eq!(r["name"], "Current checkpoint, K-2");
+        assert_eq!(r["words"], "Current checkpoint");
+        assert!(r["w"].as_f64().unwrap() >= 44.0 && r["h"].as_f64().unwrap() >= 44.0, "{r}");
+        assert_eq!(r["expanded"], "true");
+        assert!(r["d"].as_f64().unwrap().abs() <= 1.0, "{r}");
+        assert_eq!(r["focus"], true, "{r}");
+        assert_eq!(r["group"], "K-2, building, 4 of 9 landed");
+    }
+    let e = run("map-empty.json", Size::Desktop, "return { go: !!document.querySelector('.mp-go'), msg: document.querySelector('.msg') ? document.querySelector('.msg').textContent : '' };").result;
+    assert_eq!(e["go"], false);
+    assert!(e["msg"].as_str().unwrap().contains("no plan yet"), "{e}");
+}
+
+#[test]
+fn folding_and_unfolding_keeps_the_checkpoint_line_where_it_was() {
+    let s = script(
+        "await raf(); await raf(); await still();
+         const l = line('K-3'); const b = fold('K-3');
+         window.scrollTo(0, document.documentElement.scrollHeight); await raf(); await raf(); await still();
+         window.scrollBy(0, top(l) - (bar() + 300)); await raf(); await raf(); await still();
+         const t0 = top(l), y0 = window.scrollY, h3 = document.getElementById('waves-K-3').getBoundingClientRect().height;
+         b.click(); await raf(); await raf(); await still(); const t1 = top(l);
+         b.click(); await raf(); await raf(); await still(); const t2 = top(l);
+         return { t0, t1, t2, y0, h3 };",
+    );
+    for size in BOTH {
+        let r = run("map-filled.json", size, &s).result;
+        let t0 = r["t0"].as_f64().unwrap();
+        assert!(r["y0"].as_f64().unwrap() > r["h3"].as_f64().unwrap(), "scroll beyond K-3's wave lines: {r}");
+        for k in ["t1", "t2"] {
+            assert!((r[k].as_f64().unwrap() - t0).abs() <= 1.0, "{k}: {r}");
+        }
+    }
+}
+
+#[test]
+fn pressing_a_unit_card_selects_it_and_a_needs_link_unfolds_the_checkpoint_and_moves_focus() {
+    let s = script(
+        "await raf(); await raf(); await still();
+         const c = document.getElementById('U-19'); c.click(); await raf(); await raf();
+         const panel = document.querySelector('.mp-panel').textContent;
+         const on = document.querySelectorAll('.mp-e.on').length;
+         const link = [...document.querySelectorAll('.mp-panel .mp-lnk')].find(b => b.textContent === 'U-1');
+         const was = fold('K-1').getAttribute('aria-expanded');
+         link.click(); await raf(); await raf(); await still();
+         const r = { pressed: c.getAttribute('aria-pressed'), panel, on, was, now: fold('K-1').getAttribute('aria-expanded'), focus: document.activeElement.id,
+                     mark: c.querySelector('.mp-miss').textContent, name: c.getAttribute('aria-label') };
+         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); await raf(); await raf();
+         r.cleared = c.getAttribute('aria-pressed');
+         return r;",
+    );
+    let r = run("map-filled.json", Size::Desktop, &s).result;
+    assert_eq!(r["pressed"], "true");
+    assert!(r["panel"].as_str().unwrap().contains("Show the latest report"), "{r}");
+    assert!(r["panel"].as_str().unwrap().contains("src/part19.rs"), "{r}");
+    assert!(r["on"].as_i64().unwrap() >= 2, "edges in and out are highlighted: {r}");
+    assert_eq!((r["was"].as_str().unwrap(), r["now"].as_str().unwrap()), ("false", "true"));
+    assert_eq!(r["focus"], "U-1");
+    assert_eq!(r["mark"], "Does not list K-1");
+    assert!(r["name"].as_str().unwrap().contains("Missing link"), "{r}");
+    assert_eq!(r["cleared"], "false");
+}
+
+#[test]
+fn folding_near_the_top_of_the_page_moves_the_line_only_by_what_the_page_cannot_scroll() {
+    let s = script(
+        "await raf(); await raf(); await still();
+         const b = fold('K-1'); if (b.getAttribute('aria-expanded') === 'false') { b.click(); await raf(); await raf(); await still(); }
+         const hbox = document.getElementById('waves-K-1').getBoundingClientRect().height;
+         window.scrollTo(0, 0); await raf(); await raf(); await still();
+         const tOpen = top(line('K-1')); b.click(); await raf(); await raf(); await still(); const tFold = top(line('K-1')); b.click(); await raf(); await raf(); await still();
+         const h = tOpen - tFold;
+         window.scrollTo(0, 40); await raf(); await raf(); await still();
+         const y0 = window.scrollY, t0 = top(line('K-1'));
+         b.click(); await raf(); await raf(); await still();
+         return { h, hbox, y0, y1: window.scrollY, moved: t0 - top(line('K-1')), expected: h - 40 };",
+    );
+    for size in BOTH {
+        let r = run("map-filled.json", size, &s).result;
+        assert!(r["hbox"].as_f64().unwrap() > 40.0, "K-1's wave lines are taller than 40 px: {r}");
+        assert!((r["y0"].as_f64().unwrap() - 40.0).abs() <= 1.0, "{r}");
+        assert_eq!(r["y1"].as_f64().unwrap(), 0.0, "the page is at its top: {r}");
+        assert!((r["moved"].as_f64().unwrap() - r["expected"].as_f64().unwrap()).abs() <= 1.0, "{r}");
+    }
+}
+
+#[test]
+fn the_current_checkpoint_button_scrolls_at_once_with_reduced_motion_and_smoothly_without() {
+    let s = script(
+        "await raf(); await raf(); await still();
+         const btn = document.querySelector('.mp-go');
+         window.scrollTo(0, document.documentElement.scrollHeight); await raf(); await raf(); await still();
+         btn.click();
+         await new Promise(r => requestAnimationFrame(() => r()));
+         const first = top(block('K-2')) - (bar() + 16);
+         await raf(); await raf(); await still();
+         return { first, end: top(block('K-2')) - (bar() + 16) };",
+    );
+    for size in BOTH {
+        let p = sample("map-filled.json");
+        let reduced = run_sample_motion(&p, size, Scheme::Light, true, &s);
+        assert!(reduced.errors.is_empty(), "{:?}", reduced.errors);
+        let r = reduced.result;
+        assert!(r["first"].as_f64().unwrap().abs() <= 1.0, "reduced motion reaches the end in the first frame: {r}");
+        let smooth = run("map-filled.json", size, &s).result;
+        assert!(smooth["first"].as_f64().unwrap().abs() > 20.0, "a smooth scroll is not at its end in the first frame: {smooth}");
+        assert!(smooth["end"].as_f64().unwrap().abs() <= 1.0, "{smooth}");
+    }
+}
+
+#[test]
+fn edges_run_from_checkpoint_lines_past_them_with_a_gap_and_from_a_folded_line() {
+    let s = script(
+        r#"await raf(); await raf(); await still();
+         const sv = () => document.querySelector('.mp-edges svg');
+         const rc = (n) => { const so = sv().getBoundingClientRect(); const r = n.getBoundingClientRect(); return { l: r.left - so.left, r: r.right - so.left, top: r.top - so.top, bottom: r.bottom - so.top, x: r.left - so.left + r.width / 2 }; };
+         const pts = (id) => { const p = sv().querySelector('[data-edge="' + id + '"]'); if (!p) return null; const n = p.getAttribute('d').match(/-?[\d.]+/g).map(Number); return { sx: n[0], sy: n[1], ex: n[n.length - 2], ey: n[n.length - 1] }; };
+         const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+         const gapsOf = () => [...sv().querySelectorAll('.mp-gap')].map(g => { const c = sv().querySelector(g.getAttribute('clip-path').slice(4, -1) + ' rect'); return { y: +c.getAttribute('y'), h: +c.getAttribute('height') }; });
+         const k1 = () => rc(line('K-1'));
+         // K-1 starts folded: the edge into U-19 starts at the bottom of K-1's line, and is clipped to K-1's line by a gap
+         const folded = { past: pts('U-1>U-19'), line: k1(), u19: rc(block('K-2').querySelector('#U-19')), gaps: gapsOf(), into: sv().querySelectorAll('[data-edge$=">K-1"]').length };
+         const e17 = pts('K-1>U-17'), e18 = pts('K-1>U-18');
+         const fromLine = { e17, e18, u17: rc(document.getElementById('U-17')), u18: rc(document.getElementById('U-18')) };
+         fold('K-1').click(); await raf(); await raf(); await still();
+         const svg2 = sv();
+         const open = { past: pts('U-1>U-19'), u1: rc(document.getElementById('U-1')), line: k1(), gaps: gapsOf(),
+                        into: [...svg2.querySelectorAll('[data-edge$=">K-1"]')].map(p => p.getAttribute('data-edge')).sort(),
+                        k1in: pts('U-11>K-1'), u11: rc(document.getElementById('U-11')),
+                        sourcesInto: [...svg2.querySelectorAll('[data-edge$=">K-2"]')].map(p => p.getAttribute('data-edge')).sort() };
+         return { folded, fromLine, open };"#,
+    );
+    let r = run("map-filled.json", Size::Desktop, &s).result;
+    let f = |v: &Value| v.as_f64().unwrap();
+    let near = |a: f64, b: f64, what: &str| assert!((a - b).abs() <= 1.5, "{what}: {a} vs {b}: {r}");
+    // folded K-1: past edge starts at the bottom of K-1's line and ends at U-19's top
+    let fo = &r["folded"];
+    assert!(!fo["past"].is_null(), "{r}");
+    near(f(&fo["past"]["sy"]), f(&fo["line"]["bottom"]), "past edge starts at the bottom of the folded line");
+    near(f(&fo["past"]["ey"]), f(&fo["u19"]["top"]), "past edge ends at U-19's top");
+    assert_eq!(fo["into"], 0, "no unit edge into a folded line: {r}");
+    // the gap: one clip rectangle exactly over K-1's line
+    assert_eq!(fo["gaps"].as_array().unwrap().len(), 1, "{r}");
+    near(f(&fo["gaps"][0]["y"]), f(&fo["line"]["top"]), "gap clip top");
+    near(f(&fo["gaps"][0]["h"]), f(&fo["line"]["bottom"]) - f(&fo["line"]["top"]), "gap clip height");
+    // edges from K-1's line to U-17 and U-18 start at the bottom of the line, below each card's column
+    let fl = &r["fromLine"];
+    for (e, u) in [("e17", "u17"), ("e18", "u18")] {
+        assert!(!fl[e].is_null(), "{e}: {r}");
+        near(f(&fl[e]["sy"]), f(&fo["line"]["bottom"]), "starts at the bottom of K-1's line");
+        near(f(&fl[e]["ey"]), f(&fl[u]["top"]), "ends at the card's top");
+        near(f(&fl[e]["ex"]), f(&fl[u]["x"]), "ends in the card's column");
+        let x = f(&fl[e]["sx"]);
+        let (l, rt) = (f(&fo["line"]["l"]) + 24.0, f(&fo["line"]["r"]) - 24.0);
+        near(x, f(&fl[u]["x"]).max(l).min(rt), "starts below the card's column");
+    }
+    // K-1 unfolded: the past edge starts at U-1's card, still with its gap over K-1's line; edges into K-1's line come
+    // only from the units that nothing else in K-1 depends on
+    let op = &r["open"];
+    near(f(&op["past"]["sy"]), f(&op["u1"]["bottom"]), "past edge starts at U-1's card");
+    near(f(&op["past"]["sx"]), f(&op["u1"]["x"]), "past edge starts in U-1's column");
+    assert_eq!(op["gaps"].as_array().unwrap().len(), 1, "{r}");
+    near(f(&op["gaps"][0]["y"]), f(&op["line"]["top"]), "gap clip top (unfolded)");
+    let into: Vec<&str> = op["into"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
+    let mut want: Vec<String> = (11..=16).map(|n| format!("U-{n}>K-1")).collect();
+    want.sort();
+    assert_eq!(into, want.iter().map(|x| x.as_str()).collect::<Vec<_>>(), "{r}");
+    near(f(&op["k1in"]["sy"]), f(&op["u11"]["bottom"]), "edge into the line starts at the card's bottom");
+    near(f(&op["k1in"]["ey"]), f(&op["line"]["top"]), "edge into the line ends at its top");
+    let k2: Vec<&str> = op["sourcesInto"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
+    assert_eq!(k2, ["U-20>K-2", "U-23>K-2", "U-24>K-2", "U-25>K-2"], "{r}");
+}
+
+#[test]
+fn the_part_draws_in_the_small_dom_without_layout_calls() {
+    let tpl = views().join("templates/page.html");
+    for n in ["map-filled.json", "map-wide.json", "map-empty.json"] {
+        let o = Command::new("node")
+            .arg(views().join("dev/render_dom.js"))
+            .arg(&tpl)
+            .arg(sample(n))
+            .output()
+            .expect("node is needed");
+        assert!(o.status.success(), "{n}: {}", String::from_utf8_lossy(&o.stderr));
+        let v: Value = serde_json::from_slice(&o.stdout).unwrap();
+        assert_eq!(v["errors"], serde_json::json!([]), "{n}");
+        let s = v.to_string();
+        assert!(s.contains("mp-"), "{n}: the map is drawn");
+    }
+}
+
+#[test]
+fn stacking_keeps_connectors_behind_cards_and_cards_behind_the_sticky_labels_and_checkpoint_lines() {
+    let s = script(
+        r#"await raf(); await raf(); await still();
+         const z = (n) => { const v = getComputedStyle(n).zIndex; return v === 'auto' ? 0 : +v; };
+         const frame = document.querySelector('.mp-frame');
+         frame.scrollLeft = 150; await raf(); await raf();
+         const labels = [...document.querySelectorAll('.mp-wl')].filter(l => l.getClientRects().length > 0);
+         const hit = labels.map(l => { const r = l.getBoundingClientRect(); const h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!h && (h === l || l.contains(h)); });
+         const ck = document.querySelector('.mp-ck');
+         const ckr = ck.getBoundingClientRect();
+         const ckHit = document.elementFromPoint(ckr.left + 40, ckr.top + ckr.height / 2);
+         return { edges: z(document.querySelector('.mp-edges')), card: z(document.querySelector('.mp-card')), wl: z(labels[0]), ck: z(ck),
+                  labels: labels.length, hit, ckHit: !!ckHit && ck.contains(ckHit) };"#,
+    );
+    let r = run("map-wide.json", Size::Desktop, &s).result;
+    let n = |k: &str| r[k].as_f64().unwrap();
+    assert!(n("edges") < n("card"), "connectors lie behind cards: {r}");
+    assert!(n("card") < n("wl") && n("card") < n("ck"), "cards lie behind sticky labels and checkpoint lines: {r}");
+    assert!(n("labels") >= 2.0, "{r}");
+    assert!(r["hit"].as_array().unwrap().iter().all(|h| h == true), "a card covers a wave label: {r}");
+    assert_eq!(r["ckHit"], true, "a card covers the checkpoint line: {r}");
+}

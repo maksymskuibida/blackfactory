@@ -1,0 +1,7 @@
+id = "R-2"
+kind = "requirement"
+title = "A skipper can reserve a berth and get a confirmation."
+label = "main"
+acceptance = [
+    "A test shows it for the harbour berth booking sample.",
+]

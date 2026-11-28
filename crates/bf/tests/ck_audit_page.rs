@@ -408,10 +408,12 @@ fn every_new_page_text_comes_from_a_key() {
         .unwrap();
         assert!(text.contains(&format!("\"{k}\" = ")), "{k}");
     }
-    let src =
-        fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/view.rs")).unwrap();
+    let src = fs::read_to_string(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/view/checkpoint.rs"),
+    )
+    .unwrap();
     let start = src.find("fn checkpoint_finding_rows").unwrap();
-    let end = src.find("fn checkpoint_view").unwrap();
+    let end = src.find("fn build").unwrap();
     let body = &src[start..end];
     // No English sentence in the code of the new rows: each text goes through `t(` and a key.
     for word in ["Answered by", "limit of reviews.\"", "Where:", "Fixed by"] {

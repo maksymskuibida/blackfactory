@@ -1,0 +1,429 @@
+//! C-7, R-16, R-17, R-18, R-19, R-21, S-2, D-31, D-36, D-42, D-68: the architecture gate part. Each test draws a sample
+//! through the joined page in a headless Chrome and looks at what the part drew: the threats section first, the layered
+//! graph with its toggle buttons and detail panel, the folded file trees, the entities and the problem signals.
+
+mod common;
+use common::browser::*;
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+fn sample() -> PathBuf {
+    root().join("views/samples/architecture-graph.json")
+}
+fn words() -> Value {
+    serde_json::from_str(
+        &std::fs::read_to_string(root().join("views/contract/strings/gate-architecture.json")).unwrap(),
+    )
+    .unwrap()
+}
+fn word(k: &str) -> String {
+    words()[k].as_str().unwrap_or_else(|| panic!("no string {k}")).to_string()
+}
+
+/// A variant of the sample, written to `dir`, after `edit` changed its page data.
+fn variant(dir: &tempfile::TempDir, edit: impl FnOnce(&mut Value)) -> PathBuf {
+    let mut v: Value = serde_json::from_str(&std::fs::read_to_string(sample()).unwrap()).unwrap();
+    edit(&mut v);
+    let p = dir.path().join("variant.json");
+    std::fs::write(&p, serde_json::to_string(&v).unwrap()).unwrap();
+    p
+}
+
+const PRE: &str = "
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const node = id => $('[data-node=\"' + id + '\"]');
+const raf = () => new Promise(r => requestAnimationFrame(() => r()));
+const key = (e, k) => e.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
+await raf(); await raf();
+";
+
+fn run(path: &Path, size: Size, body: &str) -> PageRun {
+    let r = run_sample(path, size, Scheme::Light, &format!("{PRE}{body}"));
+    assert!(r.errors.is_empty(), "script errors: {:?}", r.errors);
+    r
+}
+
+#[test]
+fn one_node_per_component_one_edge_per_dependency_each_node_a_button() {
+    let r = run(&sample(), Size::Desktop, "
+        return { nodes: $$('[data-node]').map(n => ({ tag: n.tagName, id: n.dataset.node, pressed: n.getAttribute('aria-pressed'), name: n.getAttribute('aria-label'), h: n.getBoundingClientRect().height })),
+                 edges: $$('path.ar-edge').length, tab: $$('[data-node]').every(n => n.tabIndex >= 0) };");
+    let nodes = r.result["nodes"].as_array().unwrap();
+    assert_eq!(nodes.len(), 5);
+    assert_eq!(r.result["edges"], 5);
+    assert_eq!(r.result["tab"], true);
+    for n in nodes {
+        assert_eq!(n["tag"], "BUTTON");
+        assert_eq!(n["pressed"], "false");
+        assert!(n["h"].as_f64().unwrap() >= 24.0);
+    }
+    let c2 = nodes.iter().find(|n| n["id"] == "C-2").unwrap()["name"].as_str().unwrap().to_string();
+    assert!(c2.contains("C-2") && c2.contains("Reports") && c2.contains("application"), "{c2}");
+}
+
+#[test]
+fn the_palette_has_eight_tokens_and_nodes_take_their_layer_colour_or_the_neutral_one() {
+    let tokens: Value = serde_json::from_str(&std::fs::read_to_string(root().join("views/tokens/tokens.json")).unwrap()).unwrap();
+    for theme in ["light", "dark"] {
+        for i in 1..=8 {
+            assert!(tokens[theme][format!("layer-{i}")].is_string(), "{theme} layer-{i}");
+        }
+        assert!(tokens[theme]["layer-neutral"].is_string());
+    }
+    let r = run(&sample(), Size::Desktop, "
+        const col = n => getComputedStyle(n).borderLeftColor;
+        const tok = name => { const p = document.createElement('i'); p.style.color = 'var(--' + name + ')'; document.body.appendChild(p); const c = getComputedStyle(p).color; p.remove(); return c; };
+        return { c1: col(node('C-1')) === tok('layer-1'), c2: col(node('C-2')) === tok('layer-2'), c3: col(node('C-3')) === tok('layer-3'), c4: col(node('C-4')) === tok('layer-4'),
+                 c5: col(node('C-5')) === tok('layer-neutral'), mark5: node('C-5').textContent, mark1: node('C-1').textContent };");
+    for k in ["c1", "c2", "c3", "c4", "c5"] {
+        assert_eq!(r.result[k], true, "{k}");
+    }
+    assert!(r.result["mark5"].as_str().unwrap().contains(&word("layer.unknown")));
+    assert!(!r.result["mark1"].as_str().unwrap().contains(&word("layer.unknown")));
+}
+
+#[test]
+fn a_layer_the_revised_list_leaves_out_turns_its_node_neutral_with_the_unknown_mark() {
+    let d = tempfile::TempDir::new().unwrap();
+    let p = variant(&d, |v| {
+        v["architecture"]["layers"] = serde_json::json!({"list": ["interface", "application", "domain"], "source": "project", "decision": "D-9"});
+        for n in v["architecture"]["nodes"].as_array_mut().unwrap() {
+            if n["layer"] == "infrastructure" { n["known_layer"] = false.into(); }
+        }
+    });
+    let r = run(&p, Size::Desktop, "
+        const tok = name => { const p = document.createElement('i'); p.style.color = 'var(--' + name + ')'; document.body.appendChild(p); const c = getComputedStyle(p).color; p.remove(); return c; };
+        return { neutral: getComputedStyle(node('C-4')).borderLeftColor === tok('layer-neutral'), text: node('C-4').textContent, name: node('C-4').getAttribute('aria-label'),
+                 legend: $$('.ar-legend li').map(l => l.textContent), source: $('.ar-strip').textContent };");
+    assert_eq!(r.result["neutral"], true);
+    assert!(r.result["text"].as_str().unwrap().contains(&word("layer.unknown")));
+    assert!(r.result["name"].as_str().unwrap().contains("C-4"));
+    let legend: Vec<&str> = r.result["legend"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
+    assert_eq!(&legend[..3], ["interface", "application", "domain"]);
+    assert!(legend.iter().any(|l| l.contains(&word("layer.unknown"))));
+}
+
+#[test]
+fn the_legend_lists_the_layers_in_order_and_says_whether_it_is_the_preset() {
+    let r = run(&sample(), Size::Desktop, "
+        return { legend: $$('.ar-legend li').map(l => l.textContent), words: $$('.ar-strip').map(s => s.textContent),
+                 bands: $$('.ar-band').map(b => b.dataset.layer) };");
+    let legend: Vec<&str> = r.result["legend"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
+    assert_eq!(&legend[..4], ["interface", "application", "domain", "infrastructure"]);
+    assert!(r.result["words"].as_array().unwrap().iter().any(|w| w == &Value::String(word("layers.preset"))));
+    let bands: Vec<&str> = r.result["bands"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
+    assert_eq!(&bands[..4], ["interface", "application", "domain", "infrastructure"]);
+}
+
+#[test]
+fn pressing_a_node_selects_it_dims_the_rest_and_fills_the_panel() {
+    let r = run(&sample(), Size::Desktop, "
+        const before = document.activeElement && document.activeElement.id;
+        node('C-2').click(); await raf(); await raf();
+        const edges = $$('path.ar-edge').map(e => ({ from: e.dataset.from, to: e.dataset.to, s: e.dataset.strength }));
+        const panel = $('#ar-panel'), p = k => (panel.querySelector('[data-panel=\"' + k + '\"]') || {}).textContent || '';
+        const links = k => [...panel.querySelectorAll('[data-panel=\"' + k + '\"] li')].map(l => ({ text: l.textContent, link: !!l.querySelector('a') }));
+        return { pressed: $$('[data-node]').filter(n => n.getAttribute('aria-pressed') === 'true').map(n => n.dataset.node),
+                 dimmed: $$('[data-node].dim').map(n => n.dataset.node), edges, head: panel.querySelector('h3').textContent, layer: p('layer'),
+                 dep: links('depends_on'), depby: links('depended_by'), files: [...panel.querySelectorAll('[data-panel=\"files\"] .ft-fold')].map(b => [b.getAttribute('aria-expanded'), b.textContent]),
+                 ents: [...panel.querySelectorAll('[data-panel=\"entities\"] > ul > li')].map(l => [l.dataset.entity, [...l.querySelectorAll('li')].map(x => x.textContent)]),
+                 reqs: links('requirements'), decs: links('decisions'), thr: links('threats'), sigs: [...panel.querySelectorAll('[data-panel=\"signals\"] li')].map(l => l.textContent),
+                 text: panel.textContent, live: $('#ar-live').textContent, focusMoved: (document.activeElement && document.activeElement.id) !== before };");
+    let v = &r.result;
+    assert_eq!(v["pressed"], serde_json::json!(["C-2"]));
+    let mut dim: Vec<String> = v["dimmed"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect();
+    dim.sort();
+    assert_eq!(dim, ["C-1", "C-3", "C-4", "C-5"]);
+    for e in v["edges"].as_array().unwrap() {
+        let touches = e["from"] == "C-2" || e["to"] == "C-2";
+        assert_eq!(e["s"], if touches { "full" } else { "dim" }, "{e}");
+    }
+    assert_eq!(v["head"], "C-2 Reports");
+    assert!(v["layer"].as_str().unwrap().contains("application"));
+    let texts = |k: &str| -> Vec<String> { v[k].as_array().unwrap().iter().map(|x| x["text"].as_str().unwrap().to_string()).collect() };
+    assert_eq!(texts("dep"), ["C-3 Store", "C-4 Disk"]);
+    assert_eq!(texts("depby"), ["C-1 Screen", "C-4 Disk"]);
+    assert!(v["dep"].as_array().unwrap().iter().all(|x| x["link"] == true));
+    // the reports folder holds 6 files and starts folded; the view folder holds 2 and is open
+    let files = v["files"].as_array().unwrap();
+    assert!(files.iter().any(|f| f[0] == "false" && f[1].as_str().unwrap().contains("reports") && f[1].as_str().unwrap().contains('6')), "{files:?}");
+    assert!(files.iter().any(|f| f[0] == "true" && f[1].as_str().unwrap().contains("view")), "{files:?}");
+    assert_eq!(v["ents"], serde_json::json!([["Report", ["id", "place"]], ["Photo", ["path", "taken_at"]]]));
+    assert_eq!(v["reqs"][0]["text"], "R-5 Report a place");
+    assert_eq!(v["reqs"][0]["link"], false);
+    assert_eq!(v["decs"][0]["link"], true);
+    assert_eq!(v["thr"][0]["link"], true);
+    assert!(v["sigs"].as_array().unwrap().iter().any(|s| s.as_str().unwrap().contains("depend on each other")));
+    assert_eq!(v["live"], "C-2 Reports selected");
+    assert_eq!(v["focusMoved"], false);
+}
+
+#[test]
+fn the_panel_lists_what_the_page_data_holds_and_nothing_a_record_outside_it_says() {
+    let r = run(&sample(), Size::Desktop, "
+        node('C-2').click(); await raf(); await raf();
+        const t = $('#ar-panel').textContent;
+        return { text: t, hasR905: t.includes('R-905'), hasF905: t.includes('F-905'), r5link: !!$$('#ar-panel a').find(a => a.textContent.includes('R-5')),
+                 links: $$('#ar-panel [data-ar-go]').map(a => a.dataset.arGo) };");
+    let v = &r.result;
+    assert_eq!(v["hasR905"], false);
+    assert_eq!(v["hasF905"], false);
+    assert_eq!(v["r5link"], false);
+    let t = v["text"].as_str().unwrap();
+    assert!(t.contains("R-5 Report a place") && t.contains("D-905") && t.contains("TH-905"));
+    let links: Vec<&str> = v["links"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
+    assert!(links.contains(&"D-905") && links.contains(&"TH-905") && links.contains(&"C-2"));
+}
+
+#[test]
+fn enter_and_space_select_escape_clears_and_focus_stays() {
+    let r = run(&sample(), Size::Desktop, "
+        node('C-2').focus(); key(node('C-2'), 'Enter'); await raf(); await raf();
+        const a = node('C-2').getAttribute('aria-pressed');
+        node('C-3').focus(); key(node('C-3'), ' '); await raf(); await raf();
+        const b = [node('C-2').getAttribute('aria-pressed'), node('C-3').getAttribute('aria-pressed')];
+        key(document.activeElement, 'Escape'); await raf(); await raf();
+        return { a, b, none: $$('[data-node][aria-pressed=\"true\"]').length, empty: $('#ar-panel [data-empty]').textContent, focus: document.activeElement.dataset.node,
+                 counts: [...$$('#ar-panel li')].map(l => l.textContent.trim()), live: $('#ar-live').textContent };");
+    let v = &r.result;
+    assert_eq!(v["a"], "true");
+    assert_eq!(v["b"], serde_json::json!(["false", "true"]));
+    assert_eq!(v["none"], 0);
+    assert_eq!(v["empty"], word("panel.empty"));
+    assert_eq!(v["focus"], "C-3");
+    assert_eq!(v["live"], "");
+    assert!(v["counts"].as_array().unwrap().iter().any(|c| c == "application: 1"));
+}
+
+#[test]
+fn a_panel_link_selects_that_component_and_open_goes_to_the_card() {
+    let r = run(&sample(), Size::Desktop, "
+        node('C-2').click(); await raf(); await raf();
+        $$('#ar-panel [data-panel=\"depends_on\"] a').find(a => a.textContent.startsWith('C-4')).click(); await raf(); await raf();
+        const sel = $$('[data-node][aria-pressed=\"true\"]').map(n => n.dataset.node);
+        node('C-2').click(); await raf(); await raf();
+        $('#ar-panel [data-open]').click(); await raf(); await raf();
+        const card = $('[data-record=\"C-2\"]');
+        return { sel, open: card.querySelector('.ar-cardbody').hidden === false, expanded: card.querySelector('.ar-fold').getAttribute('aria-expanded'),
+                 focus: document.activeElement === card.querySelector('.rc-title'), sectionOpen: $('#sec-component .ar-body').hidden === false };");
+    let v = &r.result;
+    assert_eq!(v["sel"], serde_json::json!(["C-4"]));
+    assert_eq!(v["open"], true);
+    assert_eq!(v["expanded"], "true");
+    assert_eq!(v["focus"], true);
+    assert_eq!(v["sectionOpen"], true);
+}
+
+#[test]
+fn at_390_the_panel_sits_under_the_graph_frame_and_only_the_frame_scrolls_sideways() {
+    let r = run(&sample(), Size::Phone, "
+        node('C-2').click(); await raf(); await raf();
+        const f = $('[data-frame]').getBoundingClientRect(), p = $('#ar-panel').getBoundingClientRect(), h = $('#ar-panel h3').getBoundingClientRect();
+        const list = $('.ar-edges').getBoundingClientRect();
+        return { frameW: f.width, panelW: p.width, panelTop: p.top + window.scrollY, frameBottom: f.bottom + window.scrollY, hr: [h.top, h.bottom, window.innerHeight, window.scrollY], headInView: h.top >= 0 && h.bottom <= window.innerHeight,
+                 listAfter: list.top + window.scrollY >= p.bottom + window.scrollY - 1, frameScrolls: $('[data-frame]').scrollWidth > $('[data-frame]').clientWidth,
+                 docW: document.documentElement.scrollWidth, view: window.innerWidth };");
+    let v = &r.result;
+    assert!(v["panelTop"].as_f64().unwrap() >= v["frameBottom"].as_f64().unwrap() - 1.0);
+    assert!((v["panelW"].as_f64().unwrap() - v["frameW"].as_f64().unwrap()).abs() < 2.0, "{v}");
+    assert_eq!(v["headInView"], true, "{v}");
+    assert_eq!(v["listAfter"], true);
+    assert!(v["docW"].as_f64().unwrap() <= v["view"].as_f64().unwrap());
+    assert!(!r.scrolls_sideways());
+}
+
+#[test]
+fn the_threats_section_comes_first_and_each_threat_is_point_by_point_and_open() {
+    let r = run(&sample(), Size::Desktop, "
+        const secs = $$('main > section.card').map(s => s.id);
+        const th = id => { const c = $('[data-record=\"' + id + '\"]'); return { open: !c.closest('[hidden]'), fields: ['attack','mitigation','rejected','not_covered'].map(f => { const b = c.querySelector('[data-field=\"' + f + '\"]'); return [f, b.querySelectorAll('li').length, b.textContent]; }), protects: (c.querySelector('[data-field=\"protects\"]') || {}).textContent }; };
+        return { secs, t1: th('TH-1'), t3: th('TH-3'), t4: th('TH-4'), marks: $$('#sec-threats_security_legal .rd-mark').length, toggles: $$('#sec-threats_security_legal [data-read-toggle]').length,
+                 expanded: $('#sec-threats_security_legal .sx-fold').getAttribute('aria-expanded'), head: $('#sec-threats_security_legal .sx-counts').textContent };");
+    let v = &r.result;
+    assert_eq!(v["secs"][0], "sec-threats_security_legal");
+    assert_eq!(v["t1"]["open"], true);
+    assert!(v["t1"]["protects"].as_str().unwrap().contains("the reports of C-1"));
+    let count = |t: &str, f: usize| v[t]["fields"][f][1].as_u64().unwrap();
+    assert_eq!((count("t1", 0), count("t1", 1), count("t1", 2), count("t1", 3)), (2, 2, 1, 1));
+    // a string field is one point, never split
+    assert_eq!((count("t3", 0), count("t3", 3)), (1, 0));
+    assert!(v["t3"]["fields"][3][2].as_str().unwrap().contains(&word("threat.not_covered_none")));
+    assert!(v["t4"]["fields"][2][2].as_str().unwrap().contains(&word("field.none")));
+    assert!(v["t4"]["fields"][3][2].as_str().unwrap().contains(&word("threat.not_covered_none")));
+    assert!(v["marks"].as_u64().unwrap() >= 6 && v["toggles"].as_u64().unwrap() >= 6);
+    assert_eq!(v["expanded"], "true");
+    let head = v["head"].as_str().unwrap();
+    assert!(head.contains("4 threats") && head.contains("2 threats leave gaps open") && head.contains("unread"), "{head}");
+}
+
+#[test]
+fn the_threats_section_folds_to_its_head_and_keeps_its_counts_and_a_record_can_be_marked_read() {
+    let r = run(&sample(), Size::Desktop, "
+        const sec = $('#sec-threats_security_legal');
+        sec.querySelector('.sx-fold').click(); await raf(); await raf();
+        const folded = [sec.querySelector('.ar-body').hidden, sec.querySelector('.sx-fold').getAttribute('aria-expanded'), sec.querySelector('.sx-counts').textContent];
+        sec.querySelector('.sx-fold').click(); await raf(); await raf();
+        const t = sec.querySelector('[data-record=\"TH-1\"] [data-read-toggle]');
+        t.click(); await raf(); await raf();
+        const after = [t.getAttribute('aria-pressed'), sec.querySelector('[data-record=\"TH-1\"] .rd-mark').textContent, sec.querySelector('.sx-counts').textContent];
+        return { folded, after };");
+    let v = &r.result;
+    assert_eq!(v["folded"][0], true);
+    assert_eq!(v["folded"][1], "false");
+    let c = v["folded"][2].as_str().unwrap();
+    assert!(c.contains("4 threats") && c.contains("unread") && c.contains("leave gaps open"), "{c}");
+    assert_eq!(v["after"][0], "true");
+    assert_eq!(v["after"][1], "Read");
+}
+
+#[test]
+fn the_signals_section_folds_has_no_mark_all_read_and_each_signal_sits_beside_its_records() {
+    let r = run(&sample(), Size::Desktop, "
+        const sec = $('#sec-signals');
+        const tiles = $$('#sec-signals [data-signal]').map(t => [t.dataset.signal, t.dataset.count, t.className]);
+        const badge = id => { const b = $('[data-record=\"' + id + '\"] .rc-badge'); return b ? b.textContent : ''; };
+        sec.querySelector('.sx-fold').click(); await raf(); await raf();
+        return { tiles, mark: sec.querySelector('.sx-mark') === null, folded: sec.querySelector('.ar-body').hidden, b2: badge('C-2'), b3: badge('C-3'), b1: badge('C-1'),
+                 order: $$('main > section.card').map(s => s.id) };");
+    let v = &r.result;
+    let tiles = v["tiles"].as_array().unwrap();
+    assert_eq!(tiles.len(), 5);
+    let t = |k: &str| tiles.iter().find(|x| x[0] == k).unwrap();
+    assert_eq!(t("layer_rule_broken")[1], "1");
+    assert!(t("layer_rule_broken")[2].as_str().unwrap().contains("bad"));
+    assert_eq!(t("requirement_without_component")[1], "0");
+    assert!(t("requirement_without_component")[2].as_str().unwrap().contains("good"));
+    assert_eq!(v["mark"], true);
+    assert_eq!(v["folded"], true);
+    assert!(v["b2"].as_str().unwrap().contains("Signal"));
+    assert!(v["b3"].as_str().unwrap().contains("Signal"));
+    assert_eq!(v["b1"], "");
+    assert_eq!(v["order"][1], "sec-signals");
+}
+
+#[test]
+fn files_fold_by_module_entities_list_their_fields_and_a_card_opens_in_place() {
+    let r = run(&sample(), Size::Desktop, "
+        const card = id => $('[data-record=\"' + id + '\"]');
+        card('C-2').querySelector('.ar-fold').click(); await raf(); await raf();
+        const tree = card('C-2').querySelector('.ar-ft');
+        const top = [...tree.children[0].children].map(li => li.dataset.module);
+        const mods = [...tree.querySelectorAll('[data-module]')].map(li => [li.dataset.module, li.querySelector('.ft-fold').getAttribute('aria-expanded'), li.querySelector('.ft-n').textContent]);
+        const filesBefore = tree.querySelectorAll('.ft-file').length;
+        const reports = [...tree.querySelectorAll('.ft-fold')].find(b => b.textContent.startsWith('reports'));
+        const hiddenBefore = reports.nextElementSibling.hidden;
+        reports.click(); await raf(); await raf();
+        const after = [reports.getAttribute('aria-expanded'), reports.nextElementSibling.hidden];
+        const names = [...tree.querySelectorAll('.ft-file')].map(f => f.textContent);
+        card('C-1').querySelector('.ar-fold').click(); await raf(); await raf();
+        return { top, mods, filesBefore, hiddenBefore, after, unique: new Set(names).size === names.length && names.length === 8,
+                 ents: [...card('C-2').querySelectorAll('.ar-ents > li')].map(l => l.dataset.entity + ':' + l.querySelectorAll('li').length), noEnts: card('C-1').querySelector('.ar-ents') === null,
+                 facts: [...card('C-2').querySelectorAll('.ar-facts [data-fact]')].map(f => f.dataset.fact), factsFirst: card('C-2').querySelector('.ar-cardbody').firstElementChild.className };");
+    let v = &r.result;
+    assert_eq!(v["top"], serde_json::json!(["src"]));
+    let mods = v["mods"].as_array().unwrap();
+    let m = |n: &str| mods.iter().find(|x| x[0] == n).unwrap();
+    assert_eq!(m("reports")[1], "false");
+    assert_eq!(m("reports")[2], "6");
+    assert_eq!(m("view")[1], "true");
+    assert_eq!(v["hiddenBefore"], true);
+    assert_eq!(v["after"], serde_json::json!(["true", false]));
+    assert_eq!(v["unique"], true);
+    assert_eq!(v["ents"], serde_json::json!(["Report:2", "Photo:2"]));
+    assert_eq!(v["noEnts"], true);
+    assert_eq!(v["facts"], serde_json::json!(["layer", "depends_on", "requirements"]));
+    assert_eq!(v["factsFirst"], "ar-facts");
+}
+
+#[test]
+fn two_top_level_folders_are_two_branches_and_a_small_one_starts_open() {
+    let d = tempfile::TempDir::new().unwrap();
+    let p = variant(&d, |v| {
+        for c in v["architecture"]["components"].as_array_mut().unwrap() {
+            if c["id"] == "C-1" { c["files"] = serde_json::json!(["src/ui/a.rs", "lib/b.rs"]); }
+        }
+    });
+    let r = run(&p, Size::Desktop, "
+        node('C-1').click(); await raf(); await raf();
+        const t = $('#ar-panel [data-panel=\"files\"] .ar-ft');
+        return { top: [...t.children[0].children].map(li => li.dataset.module), open: [...t.querySelectorAll('.ft-fold')].map(b => b.getAttribute('aria-expanded')) };");
+    assert_eq!(r.result["top"], serde_json::json!(["lib", "src"]));
+    assert!(r.result["open"].as_array().unwrap().iter().all(|o| o == "true"));
+}
+
+#[test]
+fn a_gate_with_no_components_says_so_and_the_threats_stay_first() {
+    let d = tempfile::TempDir::new().unwrap();
+    let p = variant(&d, |v| {
+        v["sections"].as_array_mut().unwrap()[1]["rows"] = serde_json::json!([]);
+        v["architecture"]["nodes"] = serde_json::json!([]);
+        v["architecture"]["edges"] = serde_json::json!([]);
+        v["architecture"]["components"] = serde_json::json!([]);
+    });
+    let r = run(&p, Size::Desktop, "
+        return { empty: ($('[data-empty-graph]') || {}).textContent, canvas: $('.ar-canvas') === null, first: $('main > section.card').id };");
+    assert_eq!(r.result["empty"], word("graph.empty"));
+    assert_eq!(r.result["canvas"], true);
+    assert_eq!(r.result["first"], "sec-threats_security_legal");
+}
+
+#[test]
+fn the_graph_draws_with_no_script_error_and_no_blocked_request_at_390() {
+    let r = run(&sample(), Size::Phone, "return $$('[data-node]').length;");
+    assert_eq!(r.result, 5);
+    assert!(r.blocked.iter().all(|u| u.contains("fonts.g")), "{:?}", r.blocked);
+}
+
+#[test]
+fn the_sample_threat_with_edges_that_break_the_layer_rule_numbers_them_in_the_list() {
+    let r = run(&sample(), Size::Desktop, "
+        return { bad: $$('path.ar-edge.bad').map(e => e.dataset.from + '>' + e.dataset.to), nums: $$('.ar-num').map(n => n.textContent), items: $$('.ar-edges li').map(l => l.textContent) };");
+    let bad: Vec<&str> = r.result["bad"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
+    assert_eq!(bad, ["C-4>C-2", "C-5>C-3"]);
+    assert_eq!(r.result["nums"].as_array().unwrap().len(), 2);
+    let items = r.result["items"].as_array().unwrap();
+    assert_eq!(items.len(), 5);
+    assert!(items.iter().any(|i| i.as_str().unwrap().contains(&word("edge.breaks")) && i.as_str().unwrap().contains(&word("edge.cycle"))));
+}
+
+#[test]
+fn only_the_sections_the_part_draws_again_are_removed_so_a_questions_section_survives() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let q: Value =
+        serde_json::from_str(&std::fs::read_to_string(root().join("views/samples/questions.json")).unwrap()).unwrap();
+    let path = variant(&dir, |v| v["questions"] = q["questions"].clone());
+    let r = run(&path, Size::Desktop, "return { secs: $$('main > section').map(s => s.id), qs: !!$('#sec-questions') };");
+    assert_eq!(r.result["qs"], true, "{}", r.result);
+    assert!(r.result["secs"].as_array().unwrap().iter().any(|s| s == "sec-threats_security_legal"));
+}
+
+#[test]
+fn a_record_link_in_the_url_hash_opens_the_card_and_moves_focus_to_its_title_row() {
+    let body = format!(
+        "{PRE}
+        const c = $('[data-record=\"C-2\"]');
+        return {{ open: c.querySelector('[aria-expanded]').getAttribute('aria-expanded'), focus: c.contains(document.activeElement) }};"
+    );
+    let r = run_sample_at(&sample(), Size::Desktop, Scheme::Light, "#C-2", &body);
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    assert_eq!(r.result["open"], "true");
+    assert_eq!(r.result["focus"], true);
+}
+
+#[test]
+fn the_status_strip_says_what_the_markets_statement_says_and_the_problems_tab_has_its_count() {
+    let r = run(
+        &sample(),
+        Size::Desktop,
+        "return { strip: $('#sec-threats_security_legal .ar-strip').textContent, tab: $('#ar-nav [data-ar-sec=\"signals\"]').textContent };",
+    );
+    let strip = r.result["strip"].as_str().unwrap();
+    assert!(strip.contains(&word("section.markets")) && strip.contains("EU, US"), "{strip}");
+    let tab = r.result["tab"].as_str().unwrap();
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(sample()).unwrap()).unwrap();
+    let n = v["architecture"]["signals"].as_array().map(|a| a.len()).unwrap_or(0);
+    assert!(n > 0 && tab.contains(&format!("({n})")), "{tab}");
+}

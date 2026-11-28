@@ -1,0 +1,7 @@
+id = "R-6"
+kind = "requirement"
+title = "The office can print the arrival list for a day."
+label = "minor"
+acceptance = [
+    "A test shows it for the harbour berth booking sample.",
+]

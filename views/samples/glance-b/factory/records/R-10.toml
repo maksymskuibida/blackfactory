@@ -1,0 +1,7 @@
+id = "R-10"
+kind = "requirement"
+title = "The desk can retire a tool from the shelf."
+label = "minor"
+acceptance = [
+    "A test shows it for the neighbourhood tool lending sample.",
+]

@@ -1,0 +1,5 @@
+id = "M-1"
+kind = "markets"
+title = "The sample serves no market: a free booking tool for one small harbour."
+text = "- The harbour office runs it for its own skippers and takes no money through it beyond the berth fee. [assumption]\n- It carries no accounts beyond the office login. [assumption]\n"
+markets = []

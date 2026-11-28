@@ -23,6 +23,7 @@ mod id;
 mod init;
 mod ledger;
 mod log;
+mod mockup;
 mod next;
 mod page;
 mod plan;
@@ -67,6 +68,7 @@ const VALUE_FLAGS: &[&str] = &[
     "cost",
     "ref",
     "template",
+    "canvas",
     "out",
     "checkpoint",
     "tail",
@@ -573,6 +575,7 @@ fn dispatch(args: &Args) -> R<()> {
         "checkpoint" => checkpoint::cmd_checkpoint(args),
         "gate" => gate::cmd_gate(args),
         "test-mode" => test_mode::cmd_test_mode(args),
+        "mockup" => mockup::cmd_mockup(args),
         "view" => view::cmd_view(args),
         "render" => view::cmd_render(args),
         "ask" => ask::cmd_ask(args),

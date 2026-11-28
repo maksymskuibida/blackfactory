@@ -1,0 +1,33 @@
+<style>
+/* steps */
+.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 8px; counter-reset: st; }
+.step { counter-increment: st; display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: var(--r-box); border: 1px solid var(--control); background: var(--surface); min-width: 0; }
+.step b { font-weight: 600; font-size: var(--fs-md); } .step b::before { content: counter(st); display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; margin-right: 8px; border-radius: 10px; background: var(--line-soft); font: 500 var(--fs-sm) var(--mono); color: var(--fg-2); }
+.step span { font-size: var(--fs-md); color: var(--fg-2); overflow-wrap: anywhere; }
+.step.human { border-style: dashed; border-color: var(--accent); background: var(--accent-tint); } .step.human b::before { background: var(--accent-soft); color: var(--accent); }
+/* meter */
+.meterb { display: flex; flex-direction: column; gap: 6px; }
+.meterb .mh { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: var(--fs-md); }
+.meterb .mh span { font-family: var(--mono); color: var(--fg-2); }
+.meterb .mt { height: 8px; border-radius: 4px; background: var(--line-soft); overflow: hidden; }
+.meterb .mt i { display: block; height: 8px; background: var(--accent); } .meterb.hot .mt i { background: var(--warn-dot); } .meterb.over .mt i { background: var(--crit-fg); }
+</style>
+<script>
+window.BF.part('run', function (C) {
+  'use strict';
+  var el = C.el, L = C.L, SB = C.SB, TX = SB.text;
+  function inline(s, noLinks) { return TX.inline(s, noLinks); }
+  SB.steps = function (b) {
+    return el('ol', 'steps', (b.steps || []).map(function (s) { return el('li', 'step' + (s.human ? ' human' : ''), [el('b', null, s.title), s.text ? el('span', null, inline(s.text)) : null]); }));
+  };
+  SB.meter = function (b) {
+    var pct = b.max ? Math.max(0, Math.min(100, b.value / b.max * 100)) : 0;
+    return el('div', 'meterb' + (b.value > b.max ? ' over' : pct >= 85 ? ' hot' : ''), [
+      el('div', 'mh', [el('b', null, b.label), el('span', null, b.unit ? L('run.meter_of_unit', { value: b.value, max: b.max, unit: b.unit }) : L('run.meter_of', { value: b.value, max: b.max }))]),
+      el('div', 'mt', el('i', null, null, { style: 'width:' + pct + '%' }), { role: 'img', 'aria-label': L('run.percent', { n: Math.round(pct) }) })
+    ]);
+  };
+  /* the shell draws the rows' details through the shared text part and their read marks through the shared read part */
+  return { text: true, read: true };
+});
+</script>

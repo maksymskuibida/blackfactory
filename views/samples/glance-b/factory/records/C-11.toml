@@ -1,0 +1,15 @@
+id = "C-11"
+kind = "component"
+title = "The reminder service serves its part of the neighbourhood tool lending."
+text = "- Layer: application. [assumption]\n"
+label = "minor"
+links = [
+    "R-5",
+]
+depends_on = [
+    "C-16",
+]
+layer = "application"
+files = [
+    "src/app/remind",
+]

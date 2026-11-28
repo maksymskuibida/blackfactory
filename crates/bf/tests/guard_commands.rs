@@ -66,6 +66,14 @@ fn uiux_is_known() {
 }
 
 #[test]
+fn mockup_is_known() {
+    each_known("mockup attach snap.json --canvas LINK");
+    each_known("mockup settle --quote \"it is unreadable\"");
+    each_known("mockup check");
+    each_known("evidence run X-1 -- bf mockup check");
+}
+
+#[test]
 fn a_made_up_command_is_still_refused() {
     let fx = Fx::new();
     let (d, _) = decision(&fx, &fx.root, "bf frobnicate");
@@ -84,6 +92,8 @@ fn a_working_copy_may_not_run_the_new_commands() {
         "legal list",
         "preset list",
         "uiux list",
+        "mockup attach snap.json --canvas LINK",
+        "mockup settle --quote words",
     ] {
         let (d, _) = decision(&fx, &wc, &format!("bf {c}"));
         assert_eq!(d, "deny", "`bf {c}` is the conductor's, not a worker's");

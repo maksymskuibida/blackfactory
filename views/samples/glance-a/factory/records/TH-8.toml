@@ -1,0 +1,10 @@
+id = "TH-8"
+kind = "threat"
+title = "The office desk is used by a stranger."
+label = "low"
+links = [
+    "C-3",
+]
+protects = "The office functions"
+attack = "A shared password leaks."
+mitigation = "Office pages need a personal login."

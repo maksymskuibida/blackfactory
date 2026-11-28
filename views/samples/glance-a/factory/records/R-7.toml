@@ -1,0 +1,7 @@
+id = "R-7"
+kind = "requirement"
+title = "A skipper can cancel a booking up to a day before arrival."
+label = "core"
+acceptance = [
+    "A test shows it for the harbour berth booking sample.",
+]

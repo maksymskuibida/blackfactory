@@ -1,0 +1,8 @@
+id = "T-6"
+kind = "target"
+title = "The nightly backup finishes in under ten minutes."
+label = "medium"
+links = [
+    "C-3",
+]
+measure = "Ten minutes"

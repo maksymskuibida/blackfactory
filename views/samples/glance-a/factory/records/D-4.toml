@@ -1,0 +1,12 @@
+id = "D-4"
+kind = "decision"
+title = "Pages are server rendered with small scripts."
+text = "- Skippers often use slow phones at the quay. [assumption]\n"
+label = "high"
+links = [
+    "C-13",
+]
+chosen = "Skippers often use slow phones at the quay."
+rejected = "A single page app, which is heavy on slow links."
+maker = "agent"
+stage = "architecture"

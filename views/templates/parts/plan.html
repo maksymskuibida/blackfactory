@@ -1,0 +1,41 @@
+<style>
+/* waves */
+.waves { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px; align-items: start; }
+.wave { border: 1px solid var(--line); border-radius: var(--r-box); background: var(--raised); display: flex; flex-direction: column; gap: 8px; padding: 10px; min-width: 0; }
+.wave h3 { margin: 0; display: flex; justify-content: space-between; gap: 8px; font-size: var(--fs-md); font-weight: 600; }
+.wave h3 span { font: var(--fs-sm) var(--mono); color: var(--muted); font-weight: 400; }
+.unit { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: var(--r-ctl); border: 1px solid var(--control); border-left: 4px solid var(--stc, var(--control)); background: var(--surface); min-width: 0; }
+.unit .uh { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.unit .uh b { font: 500 var(--fs-sm) var(--mono); } .unit .ut { font-size: var(--fs-md); overflow-wrap: anywhere; }
+.unit .after { font-size: var(--fs-sm); color: var(--muted); }
+.st { font-size: var(--fs-xs); font-weight: 600; padding: 1px 6px; border-radius: var(--r-tag); background: var(--line-soft); color: var(--fg-2); margin-left: auto; }
+.st-planned { --stc: var(--st-planned); } .st-ready { --stc: var(--st-ready); } .st-running { --stc: var(--st-running); } .st-landed { --stc: var(--st-landed); } .st-parked { --stc: var(--st-parked); }
+.st.st-ready { background: var(--accent-soft); color: var(--accent); } .st.st-running { background: var(--warn-bg); color: var(--warn-fg); } .st.st-landed { background: var(--ok-bg); color: var(--ok-fg); } .st.st-parked { background: var(--crit-bg); color: var(--crit-fg); }
+.pts { font: var(--fs-sm) var(--mono); color: var(--muted); }
+</style>
+<script>
+window.BF.part('plan', function (C) {
+  'use strict';
+  var el = C.el, L = C.L, SB = C.SB, TX = SB.text;
+  function inline(s, noLinks) { return TX.inline(s, noLinks); }
+
+  SB.waves = function (b) {
+    var after = {};
+    (b.edges || []).forEach(function (e) { (after[e[1]] = after[e[1]] || []).push(e[0]); });
+    return el('div', 'waves', (b.waves || []).map(function (w) {
+      return el('div', 'wave', [
+        el('h3', null, [L('plan.wave', { n: w.n }), el('span', null, L('plan.units' + ((w.units || []).length === 1 ? '_one' : '_other'), { n: (w.units || []).length }))]),
+        (w.units || []).map(function (u) {
+          return el('div', 'unit st-' + (u.state || 'planned'), [
+            el('div', 'uh', [el('b', null, u.id), u.points != null ? el('span', 'pts', L('plan.points', { n: u.points })) : null, el('span', 'st st-' + (u.state || 'planned'), L('plan.state_' + (u.state || 'planned')) || u.state)]),
+            el('div', 'ut', inline(u.title)),
+            after[u.id] ? el('div', 'after', L('plan.after', { ids: after[u.id].join(L('plan.id_sep')) })) : null
+          ]);
+        })
+      ]);
+    }));
+  };
+  /* the shell draws the rows' details through the shared text part and their read marks through the shared read part */
+  return { text: true, read: true };
+});
+</script>

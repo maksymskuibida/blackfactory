@@ -54,7 +54,16 @@ export const tokens = {
     "tip-fg": "#FFFFFF",
     "tip-line": "#171A21",
     "on-accent": "#FFFFFF",
-    "shadow": "rgba(23, 26, 33, .06)"
+    "shadow": "rgba(23, 26, 33, .06)",
+    "layer-1": "#2F5FD0",
+    "layer-2": "#1F7A3D",
+    "layer-3": "#4A5160",
+    "layer-4": "#8A5A2B",
+    "layer-5": "#7A3FB5",
+    "layer-6": "#0E7C86",
+    "layer-7": "#C4570F",
+    "layer-8": "#B02A6E",
+    "layer-neutral": "#6B7280"
   },
   "dark": {
     "bg": "#111318",
@@ -109,7 +118,16 @@ export const tokens = {
     "tip-fg": "#E6E8EE",
     "tip-line": "#3A3F4B",
     "on-accent": "#111318",
-    "shadow": "rgba(0, 0, 0, .28)"
+    "shadow": "rgba(0, 0, 0, .28)",
+    "layer-1": "#8FB0FF",
+    "layer-2": "#7FD39A",
+    "layer-3": "#B4BAC6",
+    "layer-4": "#D9A877",
+    "layer-5": "#C9A2F0",
+    "layer-6": "#6FD0D9",
+    "layer-7": "#F0A06A",
+    "layer-8": "#F29AC4",
+    "layer-neutral": "#9AA1AF"
   },
   "type": {
     "xs": 11,

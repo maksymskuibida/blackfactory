@@ -1,0 +1,7 @@
+id = "R-2"
+kind = "requirement"
+title = "A member can borrow a tool for a set number of days."
+label = "main"
+acceptance = [
+    "A test shows it for the neighbourhood tool lending sample.",
+]

@@ -7,7 +7,7 @@
   "required": ["contract", "kind", "id", "page", "sections"],
   "properties": {
     "contract": { "const": 1 },
-    "kind": { "enum": ["index", "gate", "questions", "ledger", "plan", "run", "checkpoint", "coverage", "report", "workspace", "space", "rules"] },
+    "kind": { "enum": ["index", "gate", "questions", "ledger", "plan", "run", "checkpoint", "coverage", "report", "workspace", "space", "rules", "amendment", "map"] },
     "id": { "type": "string", "minLength": 1, "description": "Stable id of the page. Used as the key for stored marks, notes and answers." },
     "project": { "type": "string" },
     "space": { "type": "string", "description": "Optional addition (D-42). The space the page belongs to; a page of the workspace leaves it out." },
@@ -25,6 +25,22 @@
       }
     }
   },
+  "allOf": [
+    { "if": { "properties": { "kind": { "const": "index" } } }, "then": { "$ref": "kinds/index.schema.json" } },
+    { "if": { "properties": { "kind": { "const": "gate" } } }, "then": { "$ref": "kinds/gate.schema.json" } },
+    { "if": { "properties": { "kind": { "const": "questions" } } }, "then": { "$ref": "kinds/questions.schema.json" } },
+    { "if": { "properties": { "kind": { "const": "ledger" } } }, "then": { "$ref": "kinds/ledger.schema.json" } },
+    { "if": { "properties": { "kind": { "const": "plan" } } }, "then": { "$ref": "kinds/plan.schema.json" } },
+    { "if": { "properties": { "kind": { "const": "run" } } }, "then": { "$ref": "kinds/run.schema.json" } },
+    { "if": { "properties": { "kind": { "const": "checkpoint" } } }, "then": { "$ref": "kinds/checkpoint.schema.json" } },
+    { "if": { "properties": { "kind": { "const": "coverage" } } }, "then": { "$ref": "kinds/coverage.schema.json" } },
+    { "if": { "properties": { "kind": { "const": "report" } } }, "then": { "$ref": "kinds/report.schema.json" } },
+    { "if": { "properties": { "kind": { "const": "workspace" } } }, "then": { "$ref": "kinds/workspace.schema.json" } },
+    { "if": { "properties": { "kind": { "const": "space" } } }, "then": { "$ref": "kinds/space.schema.json" } },
+    { "if": { "properties": { "kind": { "const": "rules" } } }, "then": { "$ref": "kinds/rules.schema.json" } },
+    { "if": { "properties": { "kind": { "const": "amendment" } } }, "then": { "$ref": "kinds/amendment.schema.json" } },
+    { "if": { "properties": { "kind": { "const": "map" } } }, "then": { "$ref": "kinds/map.schema.json" } }
+  ],
   "additionalProperties": true,
   "$defs": {
     "tone": { "enum": ["wait", "ok", "info"] },
@@ -124,7 +140,11 @@
         "refs_label": { "type": "string", "description": "Optional addition. The word before the linked ids; default 'Linked'. Use 'Proves' on a check or checkpoint that lists the ids it proves." },
         "note": { "type": "boolean", "default": true, "description": "Optional addition. False hides the 'Add a note' control on this row." },
         "href": { "type": "string", "description": "Optional addition, kind index only: the page this row opens." },
-        "meta": { "type": "string", "description": "Optional addition, kind index only: a short muted text on the right, such as a date." }
+        "meta": { "type": "string", "description": "Optional addition, kind index only: a short muted text on the right, such as a date." },
+        "problems": { "type": "array", "items": { "type": ["string", "object"] }, "description": "Optional addition (D-60). The problems found on the row; the data units fill it." },
+        "changes": { "type": "array", "items": { "type": ["string", "object"] }, "description": "Optional addition (D-60). The changes the row stands for; the data units fill it." },
+        "kind": { "type": "string", "description": "Optional addition, gate pages: the record kind (decision, requirement, threat) that picks the row's card. Absent: the row draws from its body blocks." },
+        "fields": { "type": "object", "description": "Optional addition, gate pages: the record's fields by name (text, chosen, rejected, acceptance, decisions, maker, stage), each a string or a list of strings, for the cards, the changed words and the pins. Absent: the page reads the labelled lines of the body." }
       }
     },
     "bodyBlock": {

@@ -1,0 +1,10 @@
+id = "TH-6"
+kind = "threat"
+title = "A mail link leads to a fake page."
+label = "high"
+links = [
+    "C-16",
+]
+protects = "The skipper's trust"
+attack = "Spoofing the reminder mail."
+mitigation = "Reminders carry the harbour name and no payment link."

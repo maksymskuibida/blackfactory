@@ -1,0 +1,12 @@
+id = "D-11"
+kind = "decision"
+title = "Exports are plain tables with one row per night."
+text = "- Spreadsheets read them without setup. [assumption]\n"
+label = "medium"
+links = [
+    "C-18",
+]
+chosen = "Spreadsheets read them without setup."
+rejected = "A custom report format."
+maker = "agent"
+stage = "architecture"

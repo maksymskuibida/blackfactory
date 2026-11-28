@@ -1,0 +1,17 @@
+id = "C-10"
+kind = "component"
+title = "The tool store serves its part of the neighbourhood tool lending."
+text = "- Layer: infrastructure. [assumption]\n"
+label = "core"
+links = [
+    "R-9",
+]
+depends_on = []
+layer = "infrastructure"
+files = [
+    "src/store/tool",
+]
+
+[[entities]]
+name = "Tool"
+fields = ["id", "name", "state"]

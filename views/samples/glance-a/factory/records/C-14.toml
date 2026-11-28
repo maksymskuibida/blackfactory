@@ -1,0 +1,15 @@
+id = "C-14"
+kind = "component"
+title = "The reservation store serves its part of the harbour berth booking."
+text = "- Layer: infrastructure. [assumption]\n"
+label = "main"
+links = [
+    "R-8",
+]
+depends_on = [
+    "C-11",
+]
+layer = "infrastructure"
+files = [
+    "src/store/reservation",
+]

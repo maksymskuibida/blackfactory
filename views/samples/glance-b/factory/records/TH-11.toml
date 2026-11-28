@@ -1,0 +1,10 @@
+id = "TH-11"
+kind = "threat"
+title = "A loan is set to a negative number of days."
+label = "medium"
+links = [
+    "C-8",
+]
+protects = "The shelf data"
+attack = "A mistaken entry at the desk."
+mitigation = "The loan rules refuse negative periods."

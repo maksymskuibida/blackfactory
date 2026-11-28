@@ -1,0 +1,13 @@
+id = "U-5"
+kind = "unit"
+title = "Build the berth store."
+files = [
+    "src/store/berth/mod.rs",
+    "src/store/berth/tests.rs",
+]
+delivers = [
+    "C-13",
+    "R-8",
+]
+checkpoint = "K-1"
+repo = "sample"

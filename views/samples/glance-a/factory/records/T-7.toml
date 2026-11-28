@@ -1,0 +1,8 @@
+id = "T-7"
+kind = "target"
+title = "The reminder mail leaves the queue within five minutes of its time."
+label = "high"
+links = [
+    "C-16",
+]
+measure = "Five minutes"

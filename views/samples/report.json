@@ -1,0 +1,31 @@
+{
+  "contract": 1, "kind": "report", "id": "report", "project": "example-app", "built_at": "2026-01-15T10:00:00Z",
+  "page": {
+    "crumbs": ["All pages", "Report"],
+    "title": "What the run found",
+    "lede": "A report holds records with details written in **markdown**.",
+    "status": {"text": "1 waits for you", "tone": "wait"}
+  },
+  "sections": [
+    {"id": "summary", "title": "Summary", "open": true,
+     "rows": [
+       {"id": "R-1", "title": "The export is slow on large projects", "needs_you": true,
+        "body": [
+          {"type": "text", "text": "The export takes **40 seconds** for 5,000 records.\n\nSee [the guide](https://example.com/guide) and `bf export`."},
+          {"type": "list", "items": ["Measure again after the index change", "Compare with `bf export --fast`"]},
+          {"type": "note", "label": "Why you are asked", "text": "Only you can say whether 40 seconds is too slow."}
+        ]},
+       {"id": "R-2", "title": "The nightly check passed",
+        "body": [{"type": "text", "text": "All 12 checks passed on the last commit."}]}
+     ]},
+    {"id": "details", "title": "Details", "open": false,
+     "rows": [
+       {"id": "R-3", "title": "Timings per size",
+        "body": [
+          {"type": "table", "head": ["Records", "Seconds"], "rows": [["1,000", "8"], ["5,000", "40"]]},
+          {"type": "code", "text": "bf export --project example-app"}
+        ]}
+     ]}
+  ],
+  "answer": {"how": "chat", "prompt": "Tell Claude in chat what to do with R-1."}
+}

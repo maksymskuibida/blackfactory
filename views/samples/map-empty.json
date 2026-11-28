@@ -1,0 +1,24 @@
+{
+ "contract": 1,
+ "kind": "map",
+ "id": "map",
+ "project": "example-app",
+ "built_at": "2026-01-15T10:00:00Z",
+ "page": {
+  "crumbs": [
+   "All pages",
+   "Example app",
+   "Unit map"
+  ],
+  "status": {
+   "text": "No plan",
+   "tone": "wait"
+  },
+  "title": "Unit map",
+  "facts": []
+ },
+ "sections": [],
+ "checkpoints": [],
+ "units": [],
+ "edges": []
+}

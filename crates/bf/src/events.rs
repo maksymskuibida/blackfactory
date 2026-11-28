@@ -543,6 +543,8 @@ pub struct UnitSt {
     /// The commit of the checkpoint branch the unit's branch was cut from.
     pub base_commit: String,
     pub notes: Vec<String>,
+    /// The note of the report that last blocked the unit; empty when that report had none.
+    pub blocked_note: String,
     /// Every review round: number, the content it judged, its commit and what it covered.
     pub review_rounds: Vec<Value>,
     /// Paused by the human (`unit.pause`), until `unit.resume`.
@@ -602,7 +604,7 @@ pub struct SyncRepo {
 }
 
 /// A sync of the main branch into a checkpoint that stopped at a conflict, while agents resolve it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct SyncOpen {
     pub checkpoint: String,
     pub repos: Vec<SyncRepo>,
@@ -993,8 +995,25 @@ pub struct Closed {
 /// A counted fix opening by the human's words: (checkpoint, turn, quote, the findings as (round, number)).
 pub type CkPick = (String, u64, String, Vec<(u32, u32)>);
 
+/// One `mockup.attached` event: the snapshot's hash, the canvas link and the time (C-31, D-66).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MockupAttach {
+    pub seq: u64,
+    pub hash: String,
+    pub canvas: String,
+    pub at: String,
+}
+
 #[derive(Default)]
 pub struct State {
+    /// Every snapshot attach, in log order; the last one is the current snapshot.
+    pub mockups: Vec<MockupAttach>,
+    /// The human's words that settled an unreadable canvas: (the words, seq). Each used up one human
+    /// message (R-26, TH-5). One counts only while no snapshot was attached after it.
+    pub mockup_unreadable: Vec<(String, u64, String)>,
+    /// The seq of each `mockup.hold`: the engine's note that the ui gate was refused for a missing
+    /// snapshot. A settling needs a human turn after the latest one (F-157).
+    pub mockup_holds: Vec<u64>,
     pub chain_ok: bool,
     pub chain_error: Option<String>,
     pub head_error: Option<String>,
@@ -1081,6 +1100,10 @@ pub struct State {
     /// Checkpoint ->the review round the human released it at: reviews before it no longer count towards
     /// the number of reviews a checkpoint may have.
     pub ck_review_floor: BTreeMap<String, u32>,
+    /// Checkpoint -> the review round that is open now (opened, not yet reported).
+    pub ck_review_open: BTreeMap<String, u32>,
+    /// Checkpoints whose latest review round reported parked and that the human has not released.
+    pub ck_review_parked: std::collections::BTreeSet<String>,
     /// Checkpoint -> the reviews of a parked checkpoint the human asked for in their own words (D-26).
     pub ck_asks: BTreeMap<String, u32>,
     /// Events that were well-formed but not valid, e.g. a simulated approval outside a test run.
@@ -1118,6 +1141,37 @@ pub struct State {
 }
 
 impl State {
+    /// The snapshot attached last: it is the current one.
+    pub fn current_mockup(&self) -> Option<&MockupAttach> {
+        self.mockups.last()
+    }
+    /// The seq of the latest hold noted since the last snapshot attach, if any.
+    pub fn mockup_hold_seq(&self) -> Option<u64> {
+        let last_attach = self.mockups.last().map(|a| a.seq).unwrap_or(0);
+        self.mockup_holds
+            .iter()
+            .rev()
+            .copied()
+            .find(|q| *q > last_attach)
+    }
+    /// The human's words that settled the canvas as unreadable, while no snapshot was attached after them.
+    pub fn mockup_unreadable_words(&self) -> Option<&str> {
+        let last_attach = self.mockups.last().map(|a| a.seq).unwrap_or(0);
+        self.mockup_unreadable
+            .iter()
+            .rev()
+            .find(|(_, q, _)| *q > last_attach)
+            .map(|(w, _, _)| w.as_str())
+    }
+    /// The time the words of `mockup_unreadable_words` were recorded.
+    pub fn mockup_unreadable_at(&self) -> Option<&str> {
+        let last_attach = self.mockups.last().map(|a| a.seq).unwrap_or(0);
+        self.mockup_unreadable
+            .iter()
+            .rev()
+            .find(|(_, q, _)| *q > last_attach)
+            .map(|(_, _, at)| at.as_str())
+    }
     pub fn active_run(&self) -> Option<&Run> {
         self.runs.iter().rev().find(|r| !r.ended)
     }
@@ -1448,6 +1502,21 @@ fn open_blocking_checkpoints(
     out
 }
 
+/// Whether the checkpoint has a critical, high or medium finding in the rounds the replay keeps that no one
+/// has settled or fixed. Human rounds are not counted, as in `ckreview::parked`.
+fn has_open_blocking(st: &State, rounds: &HashMap<(String, u32), Vec<Value>>, k: &str) -> bool {
+    rounds.iter().any(|((c, round), findings)| {
+        c == k
+            && !st
+                .ck_round_source
+                .get(&(k.to_string(), *round))
+                .is_some_and(|src| crate::ckreview::is_human(src))
+            && findings.iter().enumerate().any(|(i, f)| {
+                crate::ckreview::blocking(f) && crate::ckreview::fate(st, k, *round, i, f).is_none()
+            })
+    })
+}
+
 /// The one bound of the words that release a parked sync (`release`: the later of its park and the latest
 /// end of a hold) or record a sync resolved by hand (the later of its opening and the latest end). Words
 /// written before it cannot decide. The commands and the replay both use it.
@@ -1519,6 +1588,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
     let mut marked_seen = false;
     let mut parked_rounds: std::collections::HashSet<(String, u32)> =
         std::collections::HashSet::new();
+    // Checkpoints whose latest review round reported parked and that no release has freed: while one still
+    // holds an open blocking finding and no fix is at work, it is parked again (the engine's own park).
+    let mut park_held: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut was_gap: Option<String> = None;
     for (ix, ev) in log.events.iter().enumerate() {
         let seq = ev["seq"].as_u64().unwrap_or(0);
@@ -1982,6 +2054,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 u.cost += c;
                 st.cost += c;
                 let note = sv("note");
+                if to == "blocked" {
+                    u.blocked_note = note.clone();
+                }
                 if !note.is_empty() {
                     u.notes.push(note);
                 }
@@ -2058,6 +2133,8 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     u.prev_state = u.state.clone();
                 }
                 u.state = "blocked".into();
+                // The refusal replaces any older note; it carries its own note or none.
+                u.blocked_note = sv("note");
                 if hard {
                     u.attempts += 1;
                     let c = ev["cost"].as_f64().unwrap_or(0.0);
@@ -2103,6 +2180,42 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 if let Some(u) = st.units.get_mut(&sv("unit")) {
                     u.cost += c;
                 }
+            }
+            "mockup.attached" => {
+                st.mockups.push(MockupAttach {
+                    seq,
+                    hash: sv("hash"),
+                    canvas: sv("canvas"),
+                    at: at.clone(),
+                });
+            }
+            "mockup.hold" => {
+                st.mockup_holds.push(seq);
+            }
+            "mockup.unreadable" => {
+                let tseq = ev["turn"].as_u64().unwrap_or(0);
+                let Some(hold) = st.mockup_hold_seq() else {
+                    st.ignored.push(format!(
+                        "event {seq}: a canvas settled as unreadable with no hold noted by the engine"
+                    ));
+                    continue;
+                };
+                if !decision_turn_ok(
+                    &st,
+                    &turn_ix,
+                    tseq,
+                    hold,
+                    seq,
+                    &sv("quote"),
+                    Decide::Approve,
+                ) {
+                    st.ignored.push(format!(
+                        "event {seq}: a canvas settled as unreadable cites no valid human turn and quote"
+                    ));
+                    continue;
+                }
+                st.turns[turn_ix[&tseq]].used = true;
+                st.mockup_unreadable.push((sv("quote"), seq, at.clone()));
             }
             "unit.land" => {
                 let u = st.units.entry(sv("unit")).or_default();
@@ -2701,6 +2814,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     st.ck_picks
                         .insert(seq, (sv("checkpoint"), t, q, ids_named.clone()));
                 }
+                // A fix at work is not a parked review: the human's pick or reopen, or the fix a release
+                // opens, ends the review's park until that fix ends.
+                st.ck_review_parked.remove(&sv("checkpoint"));
                 st.ck_fix = Some(CkFixOpen {
                     checkpoint: sv("checkpoint"),
                     source: sv("source"),
@@ -3031,6 +3147,10 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         reason: sv("reason"),
                     });
                 }
+                // The park ends when no blocking finding is left open.
+                if !has_open_blocking(&st, &ck_rounds, &sv("checkpoint")) {
+                    st.ck_review_parked.remove(&sv("checkpoint"));
+                }
             }
             "checkpoint.review.release" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);
@@ -3066,6 +3186,8 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     continue;
                 }
                 st.turns[turn_ix[&tseq]].used = true;
+                st.ck_review_parked.remove(&sv("checkpoint"));
+                park_held.remove(&sv("checkpoint"));
                 st.ck_review_floor.insert(
                     sv("checkpoint"),
                     ev["after_round"].as_u64().unwrap_or(0) as u32,
@@ -3106,6 +3228,8 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 *st.ck_asks.entry(sv("checkpoint")).or_insert(0) += 1;
             }
             "checkpoint.review.open" => {
+                st.ck_review_open
+                    .insert(sv("checkpoint"), ev["round"].as_u64().unwrap_or(0) as u32);
                 st.ck_round_source.insert(
                     (sv("checkpoint"), ev["round"].as_u64().unwrap_or(0) as u32),
                     sv("source"),
@@ -3140,6 +3264,14 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 );
             }
             "checkpoint.review.done" => {
+                st.ck_review_open.remove(&sv("checkpoint"));
+                if ev["parked"].as_bool().unwrap_or(false) {
+                    st.ck_review_parked.insert(sv("checkpoint"));
+                    park_held.insert(sv("checkpoint"));
+                } else {
+                    st.ck_review_parked.remove(&sv("checkpoint"));
+                    park_held.remove(&sv("checkpoint"));
+                }
                 if matches!(sv("result").as_str(), "clean" | "findings") {
                     let n = ev["round"].as_u64().unwrap_or(0) as u32;
                     let source = st
@@ -3190,6 +3322,12 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             }
             "checkpoint.fix.abort" => {
                 if let Some(o) = st.ck_fix.take() {
+                    // A fix that ends without fixing leaves a held park standing.
+                    if park_held.contains(&o.checkpoint)
+                        && has_open_blocking(&st, &ck_rounds, &o.checkpoint)
+                    {
+                        st.ck_review_parked.insert(o.checkpoint.clone());
+                    }
                     st.ck_end_seq = seq;
                     // The human findings the fix held or was to take are open again, with no wait (R-81).
                     st.ck_human_wait.remove(&o.checkpoint);
@@ -3267,6 +3405,11 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                             })
                             .collect(),
                     });
+                    if park_held.contains(&o.checkpoint)
+                        && has_open_blocking(&st, &ck_rounds, &o.checkpoint)
+                    {
+                        st.ck_review_parked.insert(o.checkpoint.clone());
+                    }
                 }
             }
             "page.published" => {
@@ -4227,6 +4370,24 @@ mod tests {
             valid_len: 0,
             file_len: 0,
         }
+    }
+
+    #[test]
+    fn scope_refusal_replaces_an_older_blocked_note() {
+        let log = log_of(&[
+            (
+                "unit.report",
+                json!({"unit":"U-1","from":"running","to":"blocked","result":"blocked","note":"old note"}),
+            ),
+            (
+                "unit.scope.refused",
+                json!({"unit":"U-1","refusal":"hard","files":["a"]}),
+            ),
+        ]);
+        let st = replay_log(&log);
+        let u = &st.units["U-1"];
+        assert_eq!(u.state, "blocked");
+        assert_eq!(u.blocked_note, "");
     }
 
     #[test]

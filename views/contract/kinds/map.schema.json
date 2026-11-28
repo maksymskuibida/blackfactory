@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/black-factory/kinds/map.schema.json",
+  "title": "Page kind map, contract version 1",
+  "description": "The blocks that only a map page holds. Every addition is optional and the required lists stay those of v1-required.json. Only IDs, titles, states, counts and edges: no paths of a working copy, branch names or artifact links (TH-13).",
+  "type": "object",
+  "properties": {
+    "current": { "type": "string", "description": "The current checkpoint's ID: the first in flight, else the first planned, else the last. Left out for a plan with no checkpoint (D-46)." },
+    "checkpoints": {
+      "type": "array",
+      "description": "Every checkpoint in plan order.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "state": { "enum": ["planned", "building", "review", "fixing", "parked", "verification", "landed"] },
+          "stops": { "type": "boolean", "description": "True when the checkpoint stops for the human." },
+          "wave_count": { "type": "integer", "minimum": 0 },
+          "unit_count": { "type": "integer", "minimum": 0 },
+          "landed": { "type": "integer", "minimum": 0 },
+          "unit_states": { "type": "object", "description": "How many units of the checkpoint are in each unit state.", "additionalProperties": { "type": "integer" } },
+          "waves": {
+            "type": "array",
+            "description": "Wave lines in order; each holds the IDs of its units in ID order.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "n": { "type": "integer", "minimum": 1 },
+                "units": { "type": "array", "items": { "type": "string" } }
+              }
+            }
+          },
+          "units": { "type": "array", "items": { "type": "string" } },
+          "edges_in": { "type": "array", "description": "The units no other unit of the checkpoint depends on; an edge runs into the line from each.", "items": { "type": "string" } },
+          "follows_all": { "type": "boolean" },
+          "checks": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" } } } },
+          "next": { "type": ["string", "null"] },
+          "last": { "type": "boolean" }
+        }
+      }
+    },
+    "units": {
+      "type": "array",
+      "description": "Unit cards in ID order.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "checkpoint": { "type": "string" },
+          "wave": { "type": "integer", "minimum": 1 },
+          "title": { "type": "string" },
+          "state": { "enum": ["planned", "ready", "running", "review", "fixing", "reviewed", "blocked", "parked", "landed"] },
+          "file_count": { "type": "integer", "minimum": 0 },
+          "files": { "type": "array", "items": { "type": "string" } },
+          "needs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string" },
+                "kind": { "enum": ["unit", "checkpoint"] },
+                "checkpoint": { "type": "string" }
+              }
+            }
+          },
+          "waits": { "type": "array", "items": { "type": "string" } },
+          "missing_link": { "type": "string", "description": "The checkpoint before the unit's own, which the unit does not list in depends_on." },
+          "why": { "type": "string", "description": "Why a parked unit stopped, or the note of a blocked one." }
+        }
+      }
+    },
+    "edges": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "from": { "type": "string" },
+          "to": { "type": "string" },
+          "kind": { "enum": ["need", "to_checkpoint", "from_checkpoint", "past"] },
+          "crosses": { "type": "array", "description": "For a past edge, the checkpoint lines it passes over.", "items": { "type": "string" } }
+        }
+      }
+    }
+  }
+}
