@@ -584,7 +584,9 @@ const last = () => shown(document).filter(e => e.closest('#gr-sec-requirements')
 let l = last();
 window.scrollBy(0, l[l.length - 1].getBoundingClientRect().bottom - innerHeight); await raf();
 const names = l.slice(-3).map(e => e.id);
-const sy0 = scrollY;
+/* the first press adds a hidden count to the section head, which may wrap it onto one more line above the view
+   (at 390 px with a classic scrollbar), so the page keeps its place by a record in view, not by scrollY */
+const still = l[l.length - 4], st0 = top(still);
 for (const [i, k] of [3, 2, 1].entries()) {
   l = last();
   const target = l[l.length - k], nx = l[l.length - k + 1];
@@ -594,7 +596,7 @@ for (const [i, k] of [3, 2, 1].entries()) {
   tog(target.id).click(); await raf();
   above.forEach(([e, t]) => ok(Math.abs(top(e) - t) <= 1, 'a record above the pressed one stays: ' + e.id));
   if (nx) ok(Math.abs(top(nx) - y2) <= 1, 'the record that followed takes the place: ' + nx.id);
-  else ok(Math.abs(scrollY - sy) <= 1 && Math.abs(scrollY - sy0) <= 1, 'the page does not move when the last record leaves');
+  else ok(Math.abs(scrollY - sy) <= 1 && Math.abs(top(still) - st0) <= 1, 'the page does not move when the last record leaves: ' + (scrollY - sy) + ', ' + (top(still) - st0));
 }
 const before = last().pop();
 await scrollTo(before, barH() + 100);
