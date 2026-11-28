@@ -51,7 +51,7 @@
 "mockup_check.hold_no_snapshot.refused" = "open the `{kind}` gate"
 "mockup_check.hold_no_snapshot.because" = "screens carry states and no canvas snapshot is attached, so the canvas was not read"
 "mockup_check.hold_no_snapshot.do_this.1" = "Read the canvas with the Artifact tool and attach it: `bf mockup attach <file> --canvas <link>`."
-"mockup_check.hold_no_snapshot.do_this.2" = "Know that only the human can settle an unreadable canvas: if it cannot be read, ask the human to say so in chat, in their own words, and record those words with their quote from that message."
+"mockup_check.hold_no_snapshot.do_this.2" = "Know that only the human can settle an unreadable canvas: if it cannot be read, ask the human to say so in chat, in their own words, and record those words with `bf mockup settle --quote \"<their words>\"`, run from the project folder (a working copy cannot run it)."
 "mockup_check.hold_no_snapshot.worked_when" = "`bf gate open {kind}` prints a gate ID."
 
 "mockup_check.hold_no_record.refused" = "open the `{kind}` gate"

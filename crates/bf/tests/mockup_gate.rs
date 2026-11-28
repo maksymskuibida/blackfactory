@@ -24,7 +24,14 @@ fn screen(fx: &Fx, id: &str, states: &[(&str, &str)]) {
     }
     let f = fx.root.join("screen-put.toml");
     fs::write(&f, &t).unwrap();
-    let o = fx.bf(&["record", "put", "screen", "--file", f.to_str().unwrap(), "--replace"]);
+    let o = fx.bf(&[
+        "record",
+        "put",
+        "screen",
+        "--file",
+        f.to_str().unwrap(),
+        "--replace",
+    ]);
     assert_eq!(o.code, 0, "{}", o.all());
 }
 
@@ -37,8 +44,10 @@ fn check_record(fx: &Fx) {
 }
 
 fn run_check(fx: &Fx) -> serde_json::Value {
-    fx.must(&["evidence", "run", CHECK, "--json", "--", "bf", "mockup", "check"])
-        .json()
+    fx.must(&[
+        "evidence", "run", CHECK, "--json", "--", "bf", "mockup", "check",
+    ])
+    .json()
 }
 
 fn blocker(fx: &Fx) -> Result<(), String> {
@@ -54,7 +63,9 @@ fn result(fx: &Fx) -> CheckResult {
 }
 
 fn attach(fx: &Fx, boards: &[&str]) -> String {
-    mockup::attach(&fx.project(), &snap(boards), LINK).unwrap().hash
+    mockup::attach(&fx.project(), &snap(boards), LINK)
+        .unwrap()
+        .hash
 }
 
 #[test]
@@ -62,8 +73,17 @@ fn the_mockup_check_is_a_named_engine_check_on_by_default() {
     let c = bf::checks::by_name("mockup-check").unwrap();
     assert!(c.required);
     assert_eq!(c.proof.name(), "command");
-    assert!(mockup::check_sub(&["bf".into(), "mockup".into(), "check".into()]));
-    assert!(!mockup::check_sub(&["bf".into(), "mockup".into(), "check".into(), "x".into()]));
+    assert!(mockup::check_sub(&[
+        "bf".into(),
+        "mockup".into(),
+        "check".into()
+    ]));
+    assert!(!mockup::check_sub(&[
+        "bf".into(),
+        "mockup".into(),
+        "check".into(),
+        "x".into()
+    ]));
 }
 
 #[test]
@@ -84,7 +104,10 @@ fn states_and_no_snapshot_hold_the_gate_naming_attach_and_the_human() {
     screen(&fx, "S-1", &[("empty", "a.html")]);
     let t = blocker(&fx).unwrap_err();
     assert!(t.contains("bf mockup attach"), "{t}");
-    assert!(t.contains("only the human can settle an unreadable canvas"), "{t}");
+    assert!(
+        t.contains("only the human can settle an unreadable canvas"),
+        "{t}"
+    );
 }
 
 #[test]
@@ -101,7 +124,12 @@ fn the_receipt_holds_both_hashes_and_a_fresh_result_lets_the_gate_open() {
     assert_eq!(v["snapshot_hash"], h);
     let p = fx.project();
     assert_eq!(v["states_hash"], mockup::states_hash(&p).unwrap());
-    let text = fs::read_to_string(fx.root.join("factory/receipts").join(format!("{}.toml", v["id"].as_str().unwrap()))).unwrap();
+    let text = fs::read_to_string(
+        fx.root
+            .join("factory/receipts")
+            .join(format!("{}.toml", v["id"].as_str().unwrap())),
+    )
+    .unwrap();
     assert!(text.contains(&h) && text.contains("states_hash"), "{text}");
     let r = result(&fx);
     assert!(r.passed && !r.stale && !r.canvas_not_read, "{r:?}");
@@ -122,7 +150,10 @@ fn a_new_snapshot_makes_the_result_stale_until_the_check_runs_again() {
     let r = result(&fx);
     assert!(r.stale, "{r:?}");
     let t = blocker(&fx).unwrap_err();
-    assert!(t.contains(&a) && t.contains(&b) && t.contains("bf evidence run"), "{t}");
+    assert!(
+        t.contains(&a) && t.contains(&b) && t.contains("bf evidence run"),
+        "{t}"
+    );
     // Running again on the same content is no repeat, and its result is current.
     let v = run_check(&fx);
     assert_eq!(v["snapshot_hash"], b);
@@ -153,7 +184,10 @@ fn a_change_to_the_states_after_the_check_ran_makes_it_stale() {
     let before = result(&fx);
     screen(&fx, "S-1", &[("empty", "a.html"), ("full", "b.html")]);
     let r = result(&fx);
-    assert!(r.stale && r.ran_states == before.ran_states && r.now_states != r.ran_states, "{r:?}");
+    assert!(
+        r.stale && r.ran_states == before.ran_states && r.now_states != r.ran_states,
+        "{r:?}"
+    );
     assert!(blocker(&fx).unwrap_err().contains("bf evidence run"));
     run_check(&fx);
     assert_eq!(blocker(&fx), Ok(()));
@@ -179,7 +213,10 @@ fn a_receipt_edited_by_hand_does_not_count() {
     let a = attach(&fx, &["a.html"]);
     let v = run_check(&fx);
     let b = attach(&fx, &["a.html", "b.html"]);
-    let path = fx.root.join("factory/receipts").join(format!("{}.toml", v["id"].as_str().unwrap()));
+    let path = fx
+        .root
+        .join("factory/receipts")
+        .join(format!("{}.toml", v["id"].as_str().unwrap()));
     let text = fs::read_to_string(&path).unwrap().replace(&a, &b);
     fs::write(&path, text).unwrap();
     assert!(result(&fx).receipt.is_none());
@@ -206,10 +243,20 @@ fn only_a_quote_from_a_human_turn_settles_an_unreadable_canvas() {
     fx.human("Please carry on with the screens.");
     assert!(mockup::settle_unreadable(&p, "the canvas is unreadable").is_err());
     // A forged event citing no valid turn is ignored by the replay.
-    bf::events::append(&p, "mockup.unreadable", json!({"turn": 999, "quote": "unreadable"})).unwrap();
+    bf::events::append(
+        &p,
+        "mockup.unreadable",
+        json!({"turn": 999, "quote": "unreadable"}),
+    )
+    .unwrap();
     assert!(blocker(&fx).is_err());
     // A forged event citing the older turn is ignored too.
-    bf::events::append(&p, "mockup.unreadable", json!({"turn": 1, "quote": "it is unreadable"})).unwrap();
+    bf::events::append(
+        &p,
+        "mockup.unreadable",
+        json!({"turn": 1, "quote": "it is unreadable"}),
+    )
+    .unwrap();
     assert!(blocker(&fx).is_err());
     // The human's own words after the hold settle it, once.
     fx.human("I opened the canvas link and it is unreadable, go on without it.");
@@ -218,12 +265,44 @@ fn only_a_quote_from_a_human_turn_settles_an_unreadable_canvas() {
     assert_eq!(blocker(&fx), Ok(()));
     let r = result(&fx);
     assert!(r.canvas_not_read);
-    assert_eq!(r.settled_by.as_deref(), Some("it is unreadable, go on without it"));
+    assert_eq!(
+        r.settled_by.as_deref(),
+        Some("it is unreadable, go on without it")
+    );
     assert!(mockup::settle_unreadable(&p, "it is unreadable, go on without it").is_err());
     // A snapshot attached afterwards puts the check back in charge.
     attach(&fx, &["a.html"]);
     assert!(blocker(&fx).is_err());
     assert!(result(&fx).settled_by.is_none());
+}
+
+#[test]
+fn the_bf_binary_settles_an_unreadable_canvas_with_the_humans_quote() {
+    let fx = Fx::with_checks();
+    check_record(&fx);
+    screen(&fx, "S-1", &[("empty", "a.html")]);
+    // The refusal names the command.
+    let o = fx.bf(&["gate", "open", "ui"]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(o.all().contains("bf mockup settle --quote"), "{}", o.all());
+    // No quote, no human turn after the hold: refused.
+    assert_ne!(fx.bf(&["mockup", "settle"]).code, 0);
+    let words = "it is unreadable, go on without it";
+    assert_ne!(fx.bf(&["mockup", "settle", "--quote", words]).code, 0);
+    // A working copy never reaches the word.
+    let wc = fx.project().work_dir().join("U-1");
+    fs::create_dir_all(&wc).unwrap();
+    fx.human("I opened the canvas link and it is unreadable, go on without it.");
+    let o = fx.bf_in(&wc, &["mockup", "settle", "--quote", words]);
+    assert_ne!(o.code, 0, "{}", o.all());
+    assert_eq!(blocker(&fx).is_err(), true);
+    // The human's words after the hold settle it through the binary.
+    let o = fx.bf(&["mockup", "settle", "--quote", words, "--json"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert_eq!(o.json()["settled"], "canvas-unreadable");
+    assert_eq!(blocker(&fx), Ok(()));
+    let o = fx.bf(&["gate", "open", "ui"]);
+    assert_eq!(o.code, 0, "{}", o.all());
 }
 
 #[test]

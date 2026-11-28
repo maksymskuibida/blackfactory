@@ -3,6 +3,12 @@
 
 "mockup.attached" = "kept the snapshot {hash}"
 "mockup.attached_again" = "the snapshot {hash} was kept before; it is current again"
+"mockup.settled" = "recorded the human's words: the canvas is unreadable"
+
+"mockup.no_quote.refused" = "settle the canvas as unreadable"
+"mockup.no_quote.because" = "no quote of the human's words was given"
+"mockup.no_quote.do_this.1" = "Add `--quote <words>` with the human's own words from their chat message that say the canvas is unreadable."
+"mockup.no_quote.worked_when" = "`bf mockup settle` records the words and prints that the canvas is settled."
 
 "mockup.no_file.refused" = "attach a snapshot"
 "mockup.no_file.because" = "no snapshot file was given"
@@ -21,7 +27,7 @@
 
 "mockup.unknown.refused" = "run `bf mockup`"
 "mockup.unknown.because" = "`bf mockup {word}` is not a subcommand"
-"mockup.unknown.do_this.1" = "Use `bf mockup attach <file> --canvas <link>`, or run the check as `bf evidence run <check> --unit <U> -- bf mockup check`."
+"mockup.unknown.do_this.1" = "Use `bf mockup attach <file> --canvas <link>`, `bf mockup settle --quote <words>`, or run the check as `bf evidence run <check> --unit <U> -- bf mockup check`."
 "mockup.unknown.worked_when" = "the command prints its result."
 
 "mockup.check_direct.refused" = "run `bf mockup check` by itself"

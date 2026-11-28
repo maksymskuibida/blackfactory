@@ -9,10 +9,24 @@ use serde_json::json;
 pub(crate) fn cmd_mockup(args: &Args) -> R<()> {
     match args.pos.get(1).map(|x| x.as_str()) {
         Some("attach") => attach(args),
+        Some("settle") => settle(args),
         // The check runs in the engine's own process under `bf evidence run` (U-6); this is its word.
         Some("check") => Err(from_key("mockup.check_direct", &[])),
         other => Err(from_key("mockup.unknown", &[("word", other.unwrap_or(""))])),
     }
+}
+
+/// `bf mockup settle --quote <words>`: records the human's words that settle an unreadable canvas (R-26).
+/// The engine takes the quote from a human turn after the hold; a working copy never reaches this word.
+fn settle(args: &Args) -> R<()> {
+    let p = project(args)?;
+    let quote = match args.flag("quote") {
+        Some(q) if !q.trim().is_empty() => q,
+        _ => return Err(from_key("mockup.no_quote", &[])),
+    };
+    let v = mockup::settle_unreadable(&p, quote)?;
+    out(args, &v, || strings::t("mockup.settled", &[]));
+    Ok(())
 }
 
 fn attach(args: &Args) -> R<()> {
