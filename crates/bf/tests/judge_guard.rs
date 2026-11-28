@@ -955,3 +955,35 @@ fn judge_guard_the_human_marks_a_judged_ask_as_seen_with_their_own_words() {
     let o = fx.refused(&["amend", "seen", "A-7", "--quote", "x"]);
     assert!(o.stderr.contains("A-7"), "{}", o.stderr);
 }
+
+#[test]
+fn judge_guard_a_pass_written_for_a_findings_verdict_serves_no_amend_judge() {
+    let fx = Fx::new();
+    let aid = ready(&fx);
+    let tok = token(&fx, &aid);
+    let cmd = format!(
+        "bf checkpoint finding K-1 --judge --file - --token {tok} --model m <<'EOF'\n{{\"findings\": []}}\nEOF"
+    );
+    hook(&fx, Some(AGENT), "Bash", json!({"command": cmd}));
+    assert!(pass_file(&fx).exists());
+    let o = judge(&fx, &aid, &tok, "go");
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(o.stderr.contains("is not for"), "{}", o.stderr);
+    assert_eq!(kinds(&fx, "amend.judge.failed"), 1);
+    assert_eq!(kinds(&fx, "amend.judge"), 0);
+}
+
+#[test]
+fn judge_guard_the_repair_judge_runs_no_human_form_of_a_finding_accept_or_filing() {
+    let fx = Fx::new();
+    for cmd in [
+        "bf checkpoint finding K-1 --human --file f.json --quote x",
+        "bf checkpoint finding K-1 --accept low --quote x",
+        "bf unit accept U-1 --human --quote x",
+        "bf unit accept U-1 --accept F-1 --quote x",
+    ] {
+        let (d, why) = hook(&fx, Some(AGENT), "Bash", json!({"command": cmd}));
+        assert_eq!(d, "deny", "{cmd}");
+        assert!(why.contains("repair judge"), "{why}");
+    }
+}

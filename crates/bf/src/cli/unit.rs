@@ -8,6 +8,16 @@ use crate::strings::t;
 pub(crate) fn cmd_unit(args: &Args) -> R<()> {
     let p = project(args)?;
     let sub = args.pos_at(1, &t("cli.unit_accept.subcommands", &[]))?;
+    if sub == "accept" && args.has("seen-judged") {
+        let v = crate::judge::findings::seen(
+            &p,
+            args.pos.get(2).map(|x| x.as_str()),
+            args.has("all"),
+            args.flag("quote").unwrap_or(""),
+        )?;
+        out(args, &v, || v["line"].as_str().unwrap_or("").to_string());
+        return Ok(());
+    }
     let unit = args.pos_at(2, "a unit ID")?;
     let paths: Vec<String> = args.pos.iter().skip(3).cloned().collect();
     let v = match sub {
@@ -35,6 +45,9 @@ pub(crate) fn cmd_unit(args: &Args) -> R<()> {
         }
         "pause" => run::pause::unit_pause(&p, unit)?,
         "resume" => run::pause::unit_resume(&p, unit)?,
+        "accept" if args.has("judge") => {
+            super::judge_findings(&p, args, crate::judge::findings::CMD_UNIT, unit)?
+        }
         "accept" => {
             let ids: Vec<String> = paths
                 .iter()

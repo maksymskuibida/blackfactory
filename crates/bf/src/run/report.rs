@@ -267,6 +267,18 @@ pub fn report(
             "the earlier findings and what changed since the round before".to_string()
         });
     }
+    // The level each new finding was filed with, kept in the event: the judge's rule counts it (D-98).
+    if !finding_ids.is_empty() {
+        let levels: serde_json::Map<String, Value> = finding_ids
+            .iter()
+            .filter_map(|id| {
+                mine.iter()
+                    .find(|f| s(f, "id") == id)
+                    .map(|f| (id.clone(), json!(s(f, "severity"))))
+            })
+            .collect();
+        ev["levels"] = Value::Object(levels);
+    }
     if result == "blocked" && matches!(eff.as_str(), "running" | "fixing") {
         // A plain block gets one more look; one made from that look is confirmed and goes to the human.
         ev[if reopen { "confirmed" } else { "reconsider" }] = json!(true);

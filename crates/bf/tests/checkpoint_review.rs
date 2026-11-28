@@ -27,7 +27,11 @@ fn project(fx: &Fx, cmd: &str) {
     fx.must(&[
         "checks",
         "propose",
-        "checkpoint-review=on", "idea-review=off:the test does not exercise it", "requirements-review=off:the test does not exercise it", "architecture-review=off:the test does not exercise it", "plan-review=off:the test does not exercise it",
+        "checkpoint-review=on",
+        "idea-review=off:the test does not exercise it",
+        "requirements-review=off:the test does not exercise it",
+        "architecture-review=off:the test does not exercise it",
+        "plan-review=off:the test does not exercise it",
         "--scope",
         "default",
     ]);
@@ -259,7 +263,11 @@ fn the_review_runs_again_on_new_content_within_the_limit_of_rounds() {
         brief_text(&fx);
         // The review of the round after a fix confirms the finding that fix answered.
         let confirmed = [format!("r{}.1", round - 1)];
-        let confirmed: Vec<&str> = confirmed.iter().take(usize::from(round > 1)).map(|x| x.as_str()).collect();
+        let confirmed: Vec<&str> = confirmed
+            .iter()
+            .take(usize::from(round > 1))
+            .map(|x| x.as_str())
+            .collect();
         assert_eq!(
             findings_confirming(&fx, f.clone(), &confirmed).code,
             0,
@@ -519,7 +527,12 @@ fn the_checkpoint_page_shows_the_review_rounds_and_the_flaky_flag() {
     project(&fx, &format!("test -f {}", flag.display()));
     let page = |fx: &Fx| {
         let v = fx.must(&["view", "checkpoint", "K-1"]).json();
-        v["sections"].as_array().unwrap().iter().find(|s| s["id"] == "proofs").unwrap()["rows"]
+        v["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"] == "proofs")
+            .unwrap()["rows"]
             .as_array()
             .unwrap()
             .iter()
@@ -652,13 +665,87 @@ fn checkpoint_review_settles_when_every_open_finding_is_accepted_and_asks_for_no
     assert!(directive(&fx, "decide-checkpoint-fix").is_some());
     fx.human("The edge case never happens here, accept both.");
     fx.must(&[
-        "checkpoint", "finding", "K-1", "--accept", "r1.1,r1.2", "--quote", "accept both",
+        "checkpoint",
+        "finding",
+        "K-1",
+        "--accept",
+        "r1.1,r1.2",
+        "--quote",
+        "accept both",
     ]);
     // Every finding is accepted: the review is settled, no round 2 is asked for, nobody is asked again.
     assert!(directive(&fx, "review-checkpoint").is_none());
     assert!(directive(&fx, "decide-checkpoint-fix").is_none());
     assert!(directive(&fx, "decide-low-findings").is_none());
     // The engine goes on to the checkpoint's own checks, with no further review round.
+    let run = directive(&fx, "run-checkpoint-checks").expect("the checks run next");
+    assert_eq!(run["checks"], json!(["X-2"]), "{run}");
+}
+
+#[test]
+fn checkpoint_review_the_judge_accepts_a_medium_and_a_low_while_no_fix_is_open_and_the_engine_goes_on(
+) {
+    let fx = Fx::new();
+    project(&fx, "test -f src/a.txt");
+    brief_text(&fx);
+    let o = findings(
+        &fx,
+        json!([
+            {"title": "no edge case", "severity": "medium", "where": "src/a.txt:1", "action": "handle it"},
+            {"title": "a name", "severity": "low", "where": "src/a.txt:1", "action": "rename it"}
+        ]),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
+    assert!(directive(&fx, "decide-checkpoint-fix").is_some());
+    // The run's human-absent flag, set by the command in a conductor session.
+    let payload = json!({"session_id": "c1", "cwd": fx.root.to_string_lossy(),
+        "permission_mode": "default", "hook_event_name": "UserPromptSubmit",
+        "prompt": "/factory:human-absent"});
+    let o = fx.bf_stdin(&fx.root, &["human-turn"], &payload.to_string());
+    assert_eq!(o.code, 0, "{}", o.all());
+    let agents = fx.root.join(".claude/agents");
+    fs::create_dir_all(&agents).unwrap();
+    fs::copy(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../harness/claude/agents/repair-judge.md"),
+        agents.join("repair-judge.md"),
+    )
+    .unwrap();
+    let tok = fx
+        .must(&["roles", "token", "K-1", "judge", "--json"])
+        .json()["token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let body = json!({"findings": [
+        {"id": "r1.1", "verdict": "accept", "reason": "never happens here"},
+        {"id": "r1.2", "verdict": "accept", "reason": "a name"}]});
+    let cmd = format!(
+        "bf checkpoint finding K-1 --judge --file - --token {tok} --model m <<'EOF'\n{body}\nEOF"
+    );
+    let payload = json!({"tool_name": "Bash", "tool_input": {"command": cmd},
+        "cwd": fx.root.to_string_lossy(), "session_id": "s1", "agent_type": "repair-judge", "agent_id": "a1"});
+    fx.bf_stdin(&fx.root, &["guard"], &payload.to_string());
+    let o = fx.bf_stdin(
+        &fx.root,
+        &[
+            "checkpoint",
+            "finding",
+            "K-1",
+            "--judge",
+            "--file",
+            "-",
+            "--token",
+            &tok,
+            "--model",
+            "m",
+        ],
+        &body.to_string(),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(directive(&fx, "decide-checkpoint-fix").is_none());
+    assert!(directive(&fx, "review-checkpoint").is_none());
     let run = directive(&fx, "run-checkpoint-checks").expect("the checks run next");
     assert_eq!(run["checks"], json!(["X-2"]), "{run}");
 }
@@ -688,7 +775,13 @@ fn checkpoint_review_a_fix_reopened_after_an_abort_keeps_the_humans_earlier_word
     assert_eq!(o.code, 2, "{}", o.all());
     fx.human("Yes, fix the edge case.");
     fx.must(&[
-        "checkpoint", "finding", "K-1", "--fix-findings", "r1.1", "--quote", "fix the edge case",
+        "checkpoint",
+        "finding",
+        "K-1",
+        "--fix-findings",
+        "r1.1",
+        "--quote",
+        "fix the edge case",
     ]);
     fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
     // The same findings again need no new words: the human's earlier words stand.
@@ -704,10 +797,15 @@ fn checkpoint_review_a_fix_reopened_after_an_abort_keeps_the_humans_earlier_word
     assert_eq!(open[0]["opened_by"], "pick", "{open:?}");
     assert_eq!(open[1]["opened_by"], "reopen", "{open:?}");
     assert_eq!(open[1]["human"]["earlier"], open[0]["seq"], "{open:?}");
-    assert_eq!(open[0]["human"]["quote"], open[1]["human"]["quote"], "{open:?}");
+    assert_eq!(
+        open[0]["human"]["quote"], open[1]["human"]["quote"],
+        "{open:?}"
+    );
     // The replay counts it: a fix is open for the finding, and no event of the log is ignored.
     let st = bf::events::replay(&fx.project()).unwrap();
-    let f = st.ck_fix.expect("the reopened fix is open in the replayed state");
+    let f = st
+        .ck_fix
+        .expect("the reopened fix is open in the replayed state");
     assert_eq!(f.phase, "fix");
     assert_eq!(f.origin_ids, vec![(1, 1)]);
     assert!(st.ignored.is_empty(), "{:?}", st.ignored);
@@ -718,7 +816,11 @@ fn checkpoint_review_a_fix_reopened_after_an_abort_keeps_the_humans_earlier_word
     let again = again_event(open[1].clone());
     bf::events::append(&fx.project(), "checkpoint.fix.open", again).unwrap();
     let st = bf::events::replay(&fx.project()).unwrap();
-    assert_eq!(st.ck_fix.unwrap().open_seq, first_open_seq, "a second reopen replaced the open fix");
+    assert_eq!(
+        st.ck_fix.unwrap().open_seq,
+        first_open_seq,
+        "a second reopen replaced the open fix"
+    );
     assert!(
         st.ignored.iter().any(|x| x.contains("earlier words")),
         "{:?}",
@@ -738,7 +840,10 @@ fn checkpoint_review_a_fix_reopened_after_an_abort_keeps_the_humans_earlier_word
     let ignored_before = st.ignored.len();
     bf::events::append(&p, "checkpoint.fix.open", again_event(open[1].clone())).unwrap();
     let st = bf::events::replay(&p).unwrap();
-    assert!(st.ck_fix.is_none(), "a reopen with no abort since the opening was counted");
+    assert!(
+        st.ck_fix.is_none(),
+        "a reopen with no abort since the opening was counted"
+    );
     assert_eq!(st.ignored.len(), ignored_before + 1, "{:?}", st.ignored);
 }
 
@@ -755,7 +860,13 @@ fn checkpoint_review_a_reopen_citing_earlier_words_that_are_no_aborted_opening_i
     fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
     fx.human("Yes, fix the edge case.");
     fx.must(&[
-        "checkpoint", "finding", "K-1", "--fix-findings", "r1.1", "--quote", "fix the edge case",
+        "checkpoint",
+        "finding",
+        "K-1",
+        "--fix-findings",
+        "r1.1",
+        "--quote",
+        "fix the edge case",
     ]);
     fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
     let log: Vec<Value> = fs::read_to_string(fx.root.join("factory/log/events.jsonl"))
@@ -794,16 +905,30 @@ fn checkpoint_review_a_reopen_citing_earlier_words_that_are_no_aborted_opening_i
     // An opening that is in the log but that the replay ignored (it cites a turn already used) is no earlier
     // words either, even when a later fix of the same findings is aborted.
     // A pick that cites a turn already used is in the log but the replay ignores it.
-    bf::events::append(&p, "checkpoint.fix.open", fake("pick", open["human"].clone())).unwrap();
+    bf::events::append(
+        &p,
+        "checkpoint.fix.open",
+        fake("pick", open["human"].clone()),
+    )
+    .unwrap();
     let ignored_seq = bf::events::load_log(&p).unwrap().events.last().unwrap()["seq"]
         .as_u64()
         .unwrap();
     let st = bf::events::replay(&p).unwrap();
-    assert!(st.ck_fix.is_none(), "a pick that cites a used turn opened a fix");
+    assert!(
+        st.ck_fix.is_none(),
+        "a pick that cites a used turn opened a fix"
+    );
     // A genuine fix of the same findings, opened on new words and aborted, comes after the ignored opening.
     fx.human("Once more, fix the edge case.");
     fx.must(&[
-        "checkpoint", "finding", "K-1", "--fix-findings", "r1.1", "--quote", "fix the edge case",
+        "checkpoint",
+        "finding",
+        "K-1",
+        "--fix-findings",
+        "r1.1",
+        "--quote",
+        "fix the edge case",
     ]);
     fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
     bf::events::append(
@@ -813,5 +938,79 @@ fn checkpoint_review_a_reopen_citing_earlier_words_that_are_no_aborted_opening_i
     )
     .unwrap();
     let st = bf::events::replay(&p).unwrap();
-    assert!(st.ck_fix.is_none(), "an ignored opening gave its words again");
+    assert!(
+        st.ck_fix.is_none(),
+        "an ignored opening gave its words again"
+    );
+}
+
+#[test]
+fn checkpoint_review_the_judge_accepts_three_lows_of_the_low_step_and_the_engine_goes_on_to_the_checks(
+) {
+    let fx = Fx::new();
+    project(&fx, "test -f src/a.txt");
+    brief_text(&fx);
+    fx.must_in(
+        &fx.work("K-1-review"),
+        &["evidence", "run", "X-2", "--", "test", "-f", "src/a.txt"],
+    );
+    let low =
+        |t: &str| json!({"title": t, "severity": "low", "where": "src/a.txt:1", "action": "tidy"});
+    let o = findings(&fx, json!([low("a"), low("b"), low("c")]));
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(directive(&fx, "decide-low-findings").is_some());
+    let payload = json!({"session_id": "c1", "cwd": fx.root.to_string_lossy(),
+        "permission_mode": "default", "hook_event_name": "UserPromptSubmit",
+        "prompt": "/factory:human-absent"});
+    assert_eq!(
+        fx.bf_stdin(&fx.root, &["human-turn"], &payload.to_string())
+            .code,
+        0
+    );
+    let agents = fx.root.join(".claude/agents");
+    fs::create_dir_all(&agents).unwrap();
+    fs::copy(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../harness/claude/agents/repair-judge.md"),
+        agents.join("repair-judge.md"),
+    )
+    .unwrap();
+    let t = fx
+        .must(&["roles", "token", "K-1", "judge", "--json"])
+        .json();
+    assert_eq!(t["findings"].as_array().unwrap().len(), 3, "{t}");
+    let tok = t["token"].as_str().unwrap().to_string();
+    let body = json!({"findings": [
+        {"id": "r1.1", "verdict": "accept", "reason": "a"},
+        {"id": "r1.2", "verdict": "accept", "reason": "b"},
+        {"id": "r1.3", "verdict": "accept", "reason": "c"}]});
+    let cmd = format!(
+        "bf checkpoint finding K-1 --judge --file - --token {tok} --model m <<'EOF'\n{body}\nEOF"
+    );
+    let payload = json!({"tool_name": "Bash", "tool_input": {"command": cmd},
+        "cwd": fx.root.to_string_lossy(), "session_id": "s1", "agent_type": "repair-judge", "agent_id": "a1"});
+    fx.bf_stdin(&fx.root, &["guard"], &payload.to_string());
+    let o = fx.bf_stdin(
+        &fx.root,
+        &[
+            "checkpoint",
+            "finding",
+            "K-1",
+            "--judge",
+            "--file",
+            "-",
+            "--token",
+            &tok,
+            "--model",
+            "m",
+        ],
+        &body.to_string(),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(directive(&fx, "decide-low-findings").is_none());
+    assert!(directive(&fx, "review-checkpoint").is_none());
+    assert!(
+        directive(&fx, "close-checkpoint").is_some(),
+        "the close comes next"
+    );
 }

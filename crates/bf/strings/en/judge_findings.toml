@@ -1,0 +1,59 @@
+# Strings of the judge's accept of low and medium findings while the human is absent (R-75, D-98, TH-19).
+
+"judge_findings.ignored.token" = "event {seq}: a judge token for findings was written with the run's flag off, for no checkpoint or unit, or with no findings"
+"judge_findings.ignored.verdict" = "event {seq}: a judge verdict on findings names no open token of its subject, or a finding outside the token, or it has a verdict or reason that does not read, or the run's flag was off"
+"judge_findings.ignored.failed" = "event {seq}: a failed judge turn on findings names no open token of its subject"
+"judge_findings.ignored.settle" = "event {seq}: an accept by the judge is not backed by its verdict, its token and a low or medium level, with the flag on"
+"judge_findings.ignored.unit_accept" = "event {seq}: an accept of a unit's finding by the judge is not backed by its verdict, its token and a known low or medium level, with the flag on"
+"judge_findings.ignored.seen" = "event {seq}: the human's sight of the judge's accepts names a subject with no accept to see"
+"judge_findings.ignored.seen_turn" = "event {seq}: the human's sight of the judge's accepts cites no valid human turn after the accepts"
+
+"judge_findings.fate.accepted" = "accepted by the judge: {why}"
+
+"judge_findings.lock" = "take the judge's verdict on the findings of {subject}"
+
+"judge_findings.refused" = "give the judge's turn on the findings of {subject}"
+"judge_findings.refusal.do_this" = "Leave the findings to the human: `bf next` shows what waits for them. Do not start another judge."
+"judge_findings.refusal.worked_when" = "`bf status` shows the findings as the human's to decide."
+
+"judge_findings.token.because.flag_off" = "the run's human-absent flag is off, so every accept of {subject}'s findings is the human's"
+"judge_findings.token.because.switch_off" = "the policy's `judge_findings` in the [absent] section is off, so every accept of {subject}'s findings is the human's"
+"judge_findings.token.because.nothing_waits" = "no review of {subject} waits for the human's accept of its findings"
+"judge_findings.token.because.none_left" = "no open low or medium finding of {subject} is left that no judge turn has named; a high or critical finding is never in a token"
+"judge_findings.token.line" = "{subject}: token issued for {ids}"
+
+"judge_findings.because.flag_off" = "the run's human-absent flag is off, so the command takes no verdict and writes nothing: the findings of {subject} are the human's"
+"judge_findings.because.token" = "the token is not the one issued for {subject}'s findings, or it is spent"
+"judge_findings.because.no_token_event" = "no judge token of {subject} stands in the log"
+"judge_findings.because.had_turn" = "the judge's turn on {subject} is over: its findings are the human's and no second turn is given"
+"judge_findings.because.failed" = "the turn ended with no verdict and the findings are the human's: {reason}"
+
+"judge_findings.list.head" = "Findings of {subject} that wait for your verdict, accept or keep, each with a reason:"
+"judge_findings.list.item" = "- {id} ({level}, round {round}): {title}\n  where: {where}\n  action: {action}\n  text: {text}"
+
+"judge_findings.failed.no_pass" = "no fresh unused pass of the guard for `bf {command} {subject} --judge`: only the judge's own agent type, running the verdict form in the shell, gets one"
+"judge_findings.failed.bad_signature" = "the pass for `bf {command} {subject} --judge` is not signed with this project's key"
+"judge_findings.failed.other_pass" = "the pass the guard wrote is not for `bf {command}` on {subject}, so it is not taken"
+"judge_findings.failed.other_token" = "the pass the guard wrote for `bf {command} {subject} --judge` is for another token, so it is not taken"
+"judge_findings.failed.stale" = "the pass for `bf {command} {subject} --judge` is too old or comes from the future"
+"judge_findings.failed.unreadable_json" = "the verdict is not readable JSON: {error}"
+"judge_findings.failed.no_findings" = "the verdict has no `findings` list"
+"judge_findings.failed.high" = "{id} is a {level} finding: the judge never accepts a high or critical one"
+"judge_findings.failed.outside" = "{id} is not a finding of the token"
+"judge_findings.failed.twice" = "{id} is named twice in the verdict"
+"judge_findings.failed.verdict" = "{id} has the verdict `{verdict}`: it must be `accept` or `keep`"
+"judge_findings.failed.no_reason" = "{id} has no reason"
+"judge_findings.failed.not_open" = "{id} is no longer open"
+"judge_findings.failed.left_out" = "{id} is a finding of the token and the verdict leaves it out"
+
+"judge_findings.verdict.line" = "{subject}: accepted {accepted}; kept for the human {kept}"
+
+"judge_findings.seen.refused" = "mark the judge's accepts of {subject} as seen"
+"judge_findings.seen.because.no_subject" = "it needs a checkpoint or a unit, or --all"
+"judge_findings.seen.because.none" = "the judge has no accept of {subject} that the human has not seen"
+"judge_findings.seen.do_this" = "Run `bf checkpoint finding <K-n> --seen-judged --quote \"<the words of your message that say you saw them>\"` (or `bf unit accept <U-n> --seen-judged ...`, or add `--all`) after you have said so in your own message."
+"judge_findings.seen.worked_when" = "`bf status` no longer lists the accepts."
+"judge_findings.seen.line" = "the judge's accepts of {subjects} are seen"
+
+"judge_findings.cli.need_file" = "the verdict, read from standard input with `--file -`"
+"judge_findings.cli.need_model" = "the name of the model the judge runs on"

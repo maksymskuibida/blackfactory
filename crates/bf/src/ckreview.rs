@@ -174,7 +174,15 @@ pub fn fate_text(st: &State, k: &str, round: u32, index: usize, f: &Value) -> St
             ],
         ),
         Some((x, why)) if x == "accepted" => {
-            if why.is_empty() {
+            let by_judge = st
+                .ck_settled
+                .iter()
+                .rev()
+                .find(|x| x.checkpoint == k && x.round == round && x.index as usize == index + 1)
+                .is_some_and(|x| x.by == crate::judge::findings::BY);
+            if by_judge {
+                crate::strings::t("judge_findings.fate.accepted", &[("why", &why)])
+            } else if why.is_empty() {
                 "accepted by the human".to_string()
             } else {
                 format!("accepted by the human: {why}")
@@ -2262,6 +2270,42 @@ pub fn settle(
     crate::ckaudit::receipt_on_decisions(p, k)?;
     p.write_guard()?;
     Ok(json!({"checkpoint": k, "settled": picked.len(), "fate": fate_name}))
+}
+
+/// The judge's accept of findings of the checkpoint's own review (R-75, D-98): the path of `settle` with no
+/// human turn. Each pick is (round, number inside the round, the judge's reason); one
+/// `checkpoint.finding.settle` is written for each, by `judge`, citing the verdict's log position. The
+/// caller holds the engine lock and has checked the verdict.
+pub fn settle_judged(
+    p: &Project,
+    k: &str,
+    picks: &[(u32, usize, String)],
+    judge_seq: u64,
+) -> R<()> {
+    let st = events::require_chain(p)?;
+    run::need_run(&st)?;
+    let pairs: Vec<(u32, u32)> = picks.iter().map(|x| (x.0, x.1 as u32)).collect();
+    let base = events::put_to_human_seq(&st, k, &pairs);
+    run::observe_holds(p)?;
+    let st = events::require_chain(p)?;
+    if let Err(h) = events::decision_bound(&st, k, base, u64::MAX) {
+        return Err(hold_refusal(
+            &crate::strings::t("accept.fix.hold_what", &[]),
+            k,
+            &h,
+        ));
+    }
+    for (round, index, reason) in picks {
+        events::append(
+            p,
+            "checkpoint.finding.settle",
+            json!({"checkpoint": k, "ids": [{"round": round, "index": index}], "fate": "accepted",
+                   "reason": reason.trim(), "by": crate::judge::findings::BY, "judge_seq": judge_seq}),
+        )?;
+    }
+    crate::ckaudit::receipt_on_decisions(p, k)?;
+    p.write_guard()?;
+    Ok(())
 }
 
 /// The human's words on an earlier fix of these very findings that was aborted: the turn and the quote the fix
