@@ -545,7 +545,9 @@ pub(crate) fn next_raw(p: &Project) -> R<Value> {
                 // An audit is offered to its auditor, never to the verifier (R-77).
                 .filter(|c| !crate::ckaudit::is_source(&pl, kid, c))
                 .collect();
-            let review_needed = crate::ckreview::needed(p, &st, kid, &content)?;
+            // A review held only by its open ask is not run again: the audit of the ask comes first (D-117).
+            let review_needed = crate::ckreview::needed(p, &st, kid, &content)?
+                && !crate::ckreview::held_only_by_ask(p, &st, kid, &content)?;
             let audits = crate::ckaudit::due(p, &st, &pl, kid, &content, &receipts)?;
             let human_needed =
                 crate::enforce::stops(k) && !st.gate_passed("checkpoint-step", Some(kid));

@@ -63,6 +63,9 @@ pub fn is_source(pl: &Plan, k: &str, check: &str) -> bool {
 
 /// The role that audits `check`.
 pub fn role_of(pl: &Plan, check: &str) -> &'static str {
+    if check == ckreview::ASK_SOURCE {
+        return "security-auditor";
+    }
     match named_of(pl, check) {
         "security-audit" => "security-auditor",
         "legal-audit" => "legal-auditor",
@@ -163,7 +166,8 @@ pub fn brief(p: &Project, k: &str, role: &str, check: &str) -> R<PathBuf> {
     let st = events::require_chain(p)?;
     run::need_run(&st)?;
     let pl = plan::load(p)?;
-    if !is_source(&pl, k, check) {
+    let ask = check == ckreview::ASK_SOURCE;
+    if !ask && !is_source(&pl, k, check) {
         return Err(refuse_with(
             what,
             t(
@@ -215,7 +219,22 @@ pub fn brief(p: &Project, k: &str, role: &str, check: &str) -> R<PathBuf> {
     let content = ckreview::cp_content(p, k)?;
     let open_here =
         ckreview::open_round(&ckreview::rounds(p, k)?, check).is_some_and(|o| o.content == content);
-    if !open_here && ckreview::required(&st) && !ckreview::review_passed_at(p, &st, k, &content)? {
+    // The ask of the checkpoint reviewer (D-117) is answered only while one is due.
+    if ask && !open_here && !ask_due(p, &st, k, &content)? {
+        return Err(refuse_with(
+            what,
+            t("ck_expert_request.refuse.no_ask.why", &[("k", k)]),
+            t("ck_expert_request.refuse.no_ask.step", &[("k", k)]),
+            "ck_audit.refuse.check",
+        ));
+    }
+    // For the source of an ask, a review held only by that ask counts as passed.
+    let held_by_ask = ask && ckreview::held_only_by_ask(p, &st, k, &content)?;
+    if !open_here
+        && !held_by_ask
+        && ckreview::required(&st)
+        && !ckreview::review_passed_at(p, &st, k, &content)?
+    {
         return Err(refuse_with(
             what,
             t("ck_audit.refuse.review.why", &[("k", k)]),
@@ -296,6 +315,27 @@ pub fn brief(p: &Project, k: &str, role: &str, check: &str) -> R<PathBuf> {
         .find(|r| r.round == n)
         .map(|r| r.covered.clone())
         .unwrap_or_default();
+    let intro = if ask {
+        t(
+            "ck_expert_request.brief.intro",
+            &[
+                ("k", k),
+                ("n", &n.to_string()),
+                ("covered", &covered),
+                ("ask", &ckreview::ask_text(p, k)),
+            ],
+        )
+    } else {
+        t(
+            "ck_audit.brief.intro",
+            &[
+                ("check", check),
+                ("check_title", s(&record, "title")),
+                ("n", &n.to_string()),
+                ("covered", &covered),
+            ],
+        )
+    };
     let mut md = format!(
         "{}\n\n{}\n\n{}\n\n",
         t(
@@ -308,15 +348,7 @@ pub fn brief(p: &Project, k: &str, role: &str, check: &str) -> R<PathBuf> {
             ]
         ),
         t("ck_audit.brief.checkpoint", &[("title", s(&kr, "title"))]),
-        t(
-            "ck_audit.brief.intro",
-            &[
-                ("check", check),
-                ("check_title", s(&record, "title")),
-                ("n", &n.to_string()),
-                ("covered", &covered),
-            ]
-        )
+        intro
     );
     md.push_str(&t(
         "ck_audit.brief.diff",
@@ -326,15 +358,17 @@ pub fn brief(p: &Project, k: &str, role: &str, check: &str) -> R<PathBuf> {
         ],
     ));
     md.push_str("\n\n");
-    md.push_str(&t(
-        "ck_audit.brief.check",
-        &[
-            ("id", check),
-            ("title", s(&record, "title")),
-            ("proves", &str_list(&record, "proves").join(", ")),
-        ],
-    ));
-    md.push_str("\n\n");
+    if !ask {
+        md.push_str(&t(
+            "ck_audit.brief.check",
+            &[
+                ("id", check),
+                ("title", s(&record, "title")),
+                ("proves", &str_list(&record, "proves").join(", ")),
+            ],
+        ));
+        md.push_str("\n\n");
+    }
     md.push_str(&t("ck_audit.brief.proves", &[]));
     md.push_str("\n\n");
     let mut ids = str_list(&record, "proves");
@@ -586,7 +620,8 @@ pub fn report(
     let st = events::require_chain(p)?;
     run::need_run(&st)?;
     let pl = plan::load(p)?;
-    if !is_source(&pl, k, check) || role_of(&pl, check) != role {
+    let ask = check == ckreview::ASK_SOURCE;
+    if (!ask && !is_source(&pl, k, check)) || role_of(&pl, check) != role {
         return Err(refuse_with(
             what,
             t(
@@ -665,7 +700,8 @@ pub fn report(
         if ckreview::reviews(&st, k, &rs) >= p.policy.limits.checkpoint_reviews {
             done["parked"] = json!(true);
         }
-    } else if covered_ok {
+    } else if covered_ok && !ask {
+        // An ask has no check, so its round writes no receipt.
         receipt = true;
     }
     let parked = done["parked"].as_bool().unwrap_or(false);
@@ -838,24 +874,58 @@ pub fn due(
     content: &str,
     receipts: &[evidence::Receipt],
 ) -> R<Vec<String>> {
-    if ckreview::needed(p, st, k, content)? {
+    let needed = ckreview::needed(p, st, k, content)?;
+    // A review held only by its open ask offers the audit of that ask and no other (D-117).
+    if needed && !ckreview::held_only_by_ask(p, st, k, content)? {
         return Ok(vec![]);
     }
     let rs = ckreview::rounds(p, k)?;
-    Ok(sources(pl, k)
+    let mut out: Vec<String> = if needed {
+        vec![]
+    } else {
+        sources(pl, k)
+            .into_iter()
+            .filter(|c| {
+                !pl.checks
+                    .iter()
+                    .any(|r| s(r, "id") == c && crate::enforce::is_off(st, r))
+            })
+            .filter(|c| evidence::satisfied_at(receipts, c, content).is_none())
+            .filter(|c| evidence::accepted_at(st, k, c, content).is_none())
+            .filter(|c| {
+                !rs.iter()
+                    .any(|r| &r.source == c && r.content == content && ckreview::reported(r))
+            })
+            .collect()
+    };
+    if ask_due(p, st, k, content)? {
+        out.push(ckreview::ASK_SOURCE.to_string());
+    }
+    Ok(out)
+}
+
+/// Whether an audit round of the source `security-ask` is due at `content`: the review asked for one and none
+/// has reported on that content, or an earlier round of that source has findings still open or answered and
+/// waiting for its next round (D-117). The engine never asks by itself.
+pub fn ask_due(p: &Project, st: &State, k: &str, content: &str) -> R<bool> {
+    if !ckreview::required(st) {
+        return Ok(false);
+    }
+    let rs = ckreview::rounds(p, k)?;
+    if rs
+        .iter()
+        .any(|r| r.source == ckreview::ASK_SOURCE && r.content == content && ckreview::reported(r))
+    {
+        return Ok(false);
+    }
+    if ckreview::open_ask(p, st, k, content)?.is_some() {
+        return Ok(true);
+    }
+    let asked: Vec<Round> = rs
         .into_iter()
-        .filter(|c| {
-            !pl.checks
-                .iter()
-                .any(|r| s(r, "id") == c && crate::enforce::is_off(st, r))
-        })
-        .filter(|c| evidence::satisfied_at(receipts, c, content).is_none())
-        .filter(|c| evidence::accepted_at(st, k, c, content).is_none())
-        .filter(|c| {
-            !rs.iter()
-                .any(|r| &r.source == c && r.content == content && ckreview::reported(r))
-        })
-        .collect())
+        .filter(|r| r.source == ckreview::ASK_SOURCE)
+        .collect();
+    Ok(!ckreview::open_blocking(st, k, &asked).is_empty())
 }
 
 /// Whether an audit round of `k` is open.
@@ -869,7 +939,15 @@ pub fn round_open(p: &Project, k: &str) -> R<bool> {
 pub fn directive(p: &Project, st: &State, pl: &Plan, k: &str, check: &str) -> Value {
     let role = role_of(pl, check);
     let kind = crate::roles::get(role).map_or("reviewer", |r| r.tier);
-    json!({"role": role, "action": "audit-checkpoint", "checkpoint": k, "check": check,
+    let ask = if check == ckreview::ASK_SOURCE {
+        t(
+            "ck_expert_request.directive.note",
+            &[("k", k), ("ask", &ckreview::ask_text(p, k))],
+        )
+    } else {
+        String::new()
+    };
+    json!({"role": role, "action": "audit-checkpoint", "checkpoint": k, "check": check, "ask": ask,
         "tier": p.policy.tiers.get(kind),
         "working_copy": p.work_dir().join(k).to_string_lossy(),
         "brief": p.briefs_dir().join(format!("{k}-audit-{check}.md")).to_string_lossy(),
