@@ -29,6 +29,23 @@ fn a_record_with_a_comment_opener_gives_data_that_parses_and_holds_no_opener() {
 }
 
 #[test]
+fn a_title_marker_in_record_text_is_not_filled_and_the_data_stays_json() {
+    let title = "He said \"hi\" \\ back";
+    let data = json!({
+        "contract": 1, "kind": "amendment", "id": "A-1", "project": "p",
+        "page": {"title": title, "crumbs": [], "status": {"text": "x", "tone": "ok"}, "lede": "", "facts": []},
+        "sections": [],
+        "records": [{"title": "A-1.toml", "format": "toml", "text": "before /*BF_TITLE*/ after"}],
+    });
+    let html = bf::view::render(&data, &real_template()).unwrap();
+    let open = html.find("id=\"bf-data\">").unwrap() + "id=\"bf-data\">".len();
+    let raw = &html[open..open + html[open..].find("</script>").unwrap()];
+    let parsed: serde_json::Value = serde_json::from_str(raw).expect("the data is not JSON");
+    assert_eq!(parsed, data);
+    assert!(html.contains("<title>He said \"hi\" \\ back \u{b7} Black Factory</title>"));
+}
+
+#[test]
 fn the_dispatch_names_every_kind_and_refuses_an_unknown_one() {
     for k in [
         "index",
@@ -121,7 +138,10 @@ fn plain_words_hold_no_markdown_marker() {
     let w = words(md);
     assert_eq!(
         w,
-        ["Head", "item", "bold", "one", "second", "code", "a", "b", "cell", "x", "link", "text", "fn"]
+        [
+            "Head", "item", "bold", "one", "second", "code", "a", "b", "cell", "x", "link", "text",
+            "fn"
+        ]
     );
     for x in &w {
         assert!(!x.contains(['|', '[', ']', '*', '`', '(']), "{x}");
@@ -132,15 +152,31 @@ fn plain_words_hold_no_markdown_marker() {
 fn three_changed_words_are_listed_exactly_inside_a_list_a_table_and_a_link() {
     let a = "- first item here\n\n| h1 | h2 |\n|---|---|\n| one | two |\n\nsee [the old link](http://e.x)";
     let b = "- first thing here\n\n| h1 | h2 |\n|---|---|\n| one | three |\n\nsee [the new link](http://e.x)";
-    let c = changes(&[snap(json!({"id": "R-1", "text": a})), snap(json!({"id": "R-1", "text": b}))]);
+    let c = changes(&[
+        snap(json!({"id": "R-1", "text": a})),
+        snap(json!({"id": "R-1", "text": b})),
+    ]);
     let got = pairs(&c);
     assert_eq!(c.len(), 6);
-    for (k, w) in [("added", "thing"), ("added", "three"), ("added", "new"), ("removed", "item"), ("removed", "two"), ("removed", "old")] {
-        assert!(got.contains(&(k.to_string(), 2, w.to_string())), "{k} {w}: {got:?}");
+    for (k, w) in [
+        ("added", "thing"),
+        ("added", "three"),
+        ("added", "new"),
+        ("removed", "item"),
+        ("removed", "two"),
+        ("removed", "old"),
+    ] {
+        assert!(
+            got.contains(&(k.to_string(), 2, w.to_string())),
+            "{k} {w}: {got:?}"
+        );
     }
     let ws = words(b);
     for x in c.iter().filter(|x| x["kind"] == "added") {
-        assert_eq!(ws[x["index"].as_u64().unwrap() as usize], x["word"].as_str().unwrap());
+        assert_eq!(
+            ws[x["index"].as_u64().unwrap() as usize],
+            x["word"].as_str().unwrap()
+        );
         assert_eq!(x["field"], "text");
     }
 }
@@ -151,7 +187,9 @@ fn a_removed_word_is_listed_and_a_changed_link_list_is_marked() {
         snap(json!({"id": "R-1", "text": "keep the old word", "links": ["A-1"]})),
         snap(json!({"id": "R-1", "text": "keep the word", "links": ["A-1", "A-2"]})),
     ]);
-    assert!(c.contains(&json!({"field": "text", "kind": "removed", "revision": 2, "index": 2, "word": "old"})));
+    assert!(c.contains(
+        &json!({"field": "text", "kind": "removed", "revision": 2, "index": 2, "word": "old"})
+    ));
     assert!(c.contains(&json!({"field": "links", "kind": "changed", "revision": 2})));
     assert_eq!(c.len(), 2);
 }
@@ -163,12 +201,31 @@ fn an_earlier_revision_keeps_its_number_when_a_later_one_leaves_it() {
     let r3 = snap(json!({"id": "R-1", "text": "start alpha BETA gamma delta"}));
     let r4 = snap(json!({"id": "R-1", "text": "start alpha BETA gamma delta"}));
     let c = changes(&[r1.clone(), r2.clone()]);
-    assert_eq!(pairs(&c), [("removed".into(), 2, "beta".into()), ("added".into(), 2, "BETA".into())]);
+    assert_eq!(
+        pairs(&c),
+        [
+            ("removed".into(), 2, "beta".into()),
+            ("added".into(), 2, "BETA".into())
+        ]
+    );
     let c = changes(&[r1, r2, r3, r4]);
-    let added: Vec<_> = c.iter().filter(|x| x["kind"] == "added").map(|x| (x["revision"].as_u64().unwrap(), x["index"].as_u64().unwrap(), x["word"].as_str().unwrap())).collect();
+    let added: Vec<_> = c
+        .iter()
+        .filter(|x| x["kind"] == "added")
+        .map(|x| {
+            (
+                x["revision"].as_u64().unwrap(),
+                x["index"].as_u64().unwrap(),
+                x["word"].as_str().unwrap(),
+            )
+        })
+        .collect();
     assert_eq!(added, [(3, 0, "start"), (2, 2, "BETA"), (3, 4, "delta")]);
     let rem = c.iter().find(|x| x["kind"] == "removed").unwrap();
-    assert_eq!((rem["revision"].as_u64(), rem["index"].as_u64()), (Some(2), Some(2)));
+    assert_eq!(
+        (rem["revision"].as_u64(), rem["index"].as_u64()),
+        (Some(2), Some(2))
+    );
 }
 
 #[test]
@@ -188,10 +245,19 @@ fn a_record_changed_by_an_earlier_revision_only_keeps_its_list_and_an_untouched_
 #[test]
 fn inline_code_and_unopened_marks_keep_their_letters() {
     assert_eq!(words("the `a | b` span"), ["the", "a", "|", "b", "span"]);
-    assert_eq!(words("path `~/.claude/*.rs` here"), ["path", "~/.claude/*.rs", "here"]);
+    assert_eq!(
+        words("path `~/.claude/*.rs` here"),
+        ["path", "~/.claude/*.rs", "here"]
+    );
     assert_eq!(words("`x * y ~ z`"), ["x", "*", "y", "~", "z"]);
-    assert_eq!(words("2*3 and [note] and \\*star"), ["2*3", "and", "[note]", "and", "*star"]);
-    assert_eq!(words("**bold** and *it* and ~~gone~~"), ["bold", "and", "it", "and", "gone"]);
+    assert_eq!(
+        words("2*3 and [note] and \\*star"),
+        ["2*3", "and", "[note]", "and", "*star"]
+    );
+    assert_eq!(
+        words("**bold** and *it* and ~~gone~~"),
+        ["bold", "and", "it", "and", "gone"]
+    );
     assert_eq!(words("snake_case_name stays"), ["snake_case_name", "stays"]);
 }
 

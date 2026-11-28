@@ -3087,7 +3087,8 @@ html.is-questions #toast button { min-width: 44px; min-height: 44px; }
 .q-keys li { display: inline-flex; align-items: center; gap: 8px; }
 .q-list { display: flex; flex-direction: column; gap: var(--sp-4); }
 .q { margin: 0; min-width: 0; padding: 16px 20px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); display: flex; flex-direction: column; gap: 12px; scroll-margin-top: calc(var(--bar-h) + 16px); }
-.q-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 0 6px; }
+.q-legend { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+fieldset.q { position: relative; }
 .q-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .amark { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--muted); display: inline-grid; place-items: center; font-size: 12px; font-weight: 700; line-height: 1; }
 .amark.yes { background: var(--ok-fg); border-color: var(--ok-fg); color: var(--surface); }
@@ -3114,7 +3115,7 @@ html.is-questions #toast button { min-width: 44px; min-height: 44px; }
 .ot small { font-size: var(--fs-md); color: var(--fg-2); }
 .ot .wk { font-weight: 600; margin-right: 6px; color: var(--muted); }
 .prop { align-self: flex-start; flex: none; font-size: var(--fs-xs); font-weight: 600; padding: 2px 7px; border-radius: var(--r-tag); background: var(--accent-soft); color: var(--accent); white-space: nowrap; }
-.sep { border: 0; border-top: 1px solid var(--line); margin: 6px 0 2px; width: 100%; }
+.q-opts .q-sep { border: 0; border-top: 1px solid var(--line); margin: 6px 0 2px; width: 100%; }
 .opt.oth .okey { color: var(--accent); font-family: var(--body); }
 .opt.oth:has(input:checked) { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .opt.off { cursor: not-allowed; background: var(--raised); border-style: dashed; }
@@ -3424,7 +3425,7 @@ window.BF.part('questions', function (C) {
           opts.appendChild(el('label', 'opt', [inp, el('span', 'okey', o.key), el('span', 'ot', [el('b', null, String(o.text == null ? '' : o.text)), has(o.why) ? el('small', null, [el('span', 'wk', L('option.why')), String(o.why)]) : null]), o.proposed ? el('span', 'prop', L('option.proposed')) : null]));
           u.inputs.push(inp);
         });
-        opts.appendChild(el('hr', 'sep'));
+        opts.appendChild(el('hr', 'q-sep'));
         var off = q.other === false;
         var oinp = el('input', null, null, { type: multi ? 'checkbox' : 'radio', name: name, value: 'other', id: name + '-other', disabled: off });
         oinp.addEventListener('change', function () { pick(q, 'other', oinp.checked); });
@@ -3456,7 +3457,11 @@ window.BF.part('questions', function (C) {
       kids.push(u.clearRow);
     }
     if (rec) u.root = el('article', 'q rec', [el('div', 'q-head', head)].concat(kids), { id: name });
-    else u.root = el('fieldset', 'q', [el('legend', 'q-legend', head)].concat(kids), { id: name });
+    else {
+      /* the head sits inside the card; the legend carries the same name for assistive tech only */
+      var headBox = el('div', 'q-head', head, { 'aria-hidden': 'true' });
+      u.root = el('fieldset', 'q', [el('legend', 'q-legend', q.id + ' ' + String(q.title == null ? '' : q.title)), headBox].concat(kids), { id: name });
+    }
     u.root.addEventListener('mouseenter', function () { u.ptr = true; evaluate(); });
     u.root.addEventListener('mouseleave', function () { u.ptr = false; setTimeout(evaluate, 0); });
     u.root.addEventListener('focusin', function () { evaluate(); });

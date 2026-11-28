@@ -109,14 +109,20 @@ pub fn render(data: &Value, template: &Path) -> R<String> {
             }
         }
     }
-    let html = format!("{head}{json}{rest}");
     // The page title: a `/*BF_TITLE*/` marker, or the template's default title, takes the page's own.
+    // The marker is replaced in the template's own text before the page data goes in, so record text never matches it.
     let title = data["page"]["title"].as_str().unwrap_or("");
     let esc = title
         .replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;");
-    let html = html.replacen("/*BF_TITLE*/", &esc, 1);
+    let head_t = head.replacen("/*BF_TITLE*/", &esc, 1);
+    let rest_t = if head_t.len() == head.len() && !head.contains("/*BF_TITLE*/") {
+        rest.replacen("/*BF_TITLE*/", &esc, 1)
+    } else {
+        rest.to_string()
+    };
+    let html = format!("{head_t}{json}{rest_t}");
     Ok(if title.is_empty() {
         html
     } else {

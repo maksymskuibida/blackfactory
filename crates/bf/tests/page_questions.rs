@@ -208,6 +208,35 @@ fn context_is_markdown_and_a_unit_sample_holds_its_unit(size: Size) {
 }
 both!(context_is_markdown_and_a_unit_sample_holds_its_unit);
 
+/// The head of every question card, answered or not, is drawn inside the card, and the questions rule for the
+/// Other separator does not reach a crumb separator.
+fn the_head_of_every_card_is_inside_it_and_a_crumb_separator_stays_inline(size: Size) {
+    let r = run(
+        "questions.json",
+        size,
+        "const out = { cards: [], rec: 0, open: 0 };
+         for (const q of document.querySelectorAll('.q-list > .q')) {
+           const c = q.getBoundingClientRect(), h = q.querySelector('.q-head').getBoundingClientRect();
+           const rec = q.classList.contains('rec');
+           if (rec) out.rec++; else out.open++;
+           out.cards.push({ id: q.id, rec, inside: h.top >= c.top && h.bottom <= c.bottom && h.left >= c.left && h.right <= c.right && h.height > 0 });
+         }
+         const cr = document.createElement('div'); cr.className = 'crumbs'; document.body.appendChild(cr);
+         const sp = document.createElement('span'); sp.className = 'sep'; sp.textContent = '>'; cr.appendChild(sp);
+         const sb = sp.getBoundingClientRect(); out.sepW = sb.width; out.sepBorder = getComputedStyle(sp).borderTopWidth;
+         cr.remove();
+         return out;",
+    );
+    assert!(r.result["rec"].as_u64().unwrap() > 0, "{}", r.result);
+    assert!(r.result["open"].as_u64().unwrap() > 0, "{}", r.result);
+    for c in r.result["cards"].as_array().unwrap() {
+        assert_eq!(c["inside"], true, "head outside its card: {c}");
+    }
+    assert!(r.result["sepW"].as_f64().unwrap() < 40.0, "{}", r.result);
+    assert_eq!(r.result["sepBorder"], "0px", "{}", r.result);
+}
+both!(the_head_of_every_card_is_inside_it_and_a_crumb_separator_stays_inline);
+
 /// Other is the last option of every choice question, as a radio or a checkbox, with its word from the strings file.
 fn other_is_last_on_every_choice_question(size: Size) {
     for name in [
