@@ -736,11 +736,18 @@ fn a_builder_cannot_pass_its_own_review() {
         )
         .json();
     assert_eq!(r["state"], "reviewed");
-    // One use only.
+    // One use only: the same report sent again is answered as taken (R-34), and any other report on the
+    // spent token is refused.
+    let again = fx.bf_in(
+        &wc,
+        &["report", "U-1", "--result", "built", "--role", "reviewer", "--token", &rt, "--json"],
+    );
+    assert_eq!(again.code, 0, "{}", again.all());
+    assert_eq!(again.json()["taken"], true, "{}", again.all());
     assert_eq!(
         fx.bf_in(
             &wc,
-            &["report", "U-1", "--result", "built", "--role", "reviewer", "--token", &rt]
+            &["report", "U-1", "--result", "blocked", "--role", "reviewer", "--token", &rt]
         )
         .code,
         2

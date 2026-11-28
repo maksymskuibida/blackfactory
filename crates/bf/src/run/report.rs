@@ -42,7 +42,11 @@ pub fn report(
     }
     if unit.starts_with("K-") {
         let st = events::require_chain(p)?;
-        if crate::ckreview::wants(p, &st, unit, role) {
+        if crate::ckreview::wants(p, &st, unit, role)
+            || (role == Some("reviewer")
+                && st.sync_open.is_none()
+                && crate::ckreview::is_repeat(p, unit, result, findings, token))
+        {
             return crate::ckreview::report(p, unit, result, note, findings, token);
         }
         if crate::ckfix::wants(&st, unit, result, role) {
@@ -50,6 +54,8 @@ pub fn report(
         }
         return sync_report(p, unit, result, role, note, findings, token);
     }
+    // One report on a unit at a time, from the taken check to the last write (R-34).
+    let _unit_lock = crate::lock::unit_report(p, unit)?;
     let st = events::require_chain(p)?;
     need_run(&st)?;
     let pl = plan::load(p)?;
@@ -85,6 +91,24 @@ pub fn report(
             "`bf status` shows the unit without an open request.",
         ));
     }
+    // Findings given in a file, and findings already filed with `bf record put finding`.
+    let listed: Vec<Value> = findings
+        .and_then(|f| {
+            f.as_array()
+                .cloned()
+                .or_else(|| f.get("findings").and_then(|x| x.as_array().cloned()))
+        })
+        .unwrap_or_default();
+    // The same report sent again (same token, result, findings and content) completes what a cut left,
+    // or says it is already taken. Another result, other findings or other content is a new report (TH-13).
+    let rid = token
+        .filter(|_| p.policy.roles.tokens)
+        .map(|t| report_id(p, unit, result, role, t, &listed));
+    if let Some(rid) = &rid {
+        if let Some(ev) = taken_event(p, &st, unit, rid) {
+            return complete_taken(p, unit, &ev, token);
+        }
+    }
     let expected_role = if cur == "review" {
         "reviewer"
     } else {
@@ -111,14 +135,10 @@ pub fn report(
     }
     if cur == "review"
         && ["findings", "built"].contains(&result)
-        && !p.briefs_dir().join(format!("{unit}-reviewer.md")).exists()
+        && !(p.briefs_dir().join(format!("{unit}-reviewer.md")).exists()
+            && brief::written(p, &st, unit, "reviewer"))
     {
-        return Err(refuse(
-            format!("report {result} on {unit}"),
-            format!("the reviewer's brief of {unit} is missing, so the review would not be judged against it"),
-            &[&format!("Run `bf brief {unit} --role reviewer`, give the reviewer that brief, then report again.")],
-            "`bf report` is accepted and the unit moves on.",
-        ));
+        return Err(brief::brief_missing(unit, result));
     }
     if let Some(r) = role {
         if r != expected_role && !cur.is_empty() {
@@ -130,18 +150,11 @@ pub fn report(
             ));
         }
     }
-    // Findings given in a file, and findings already filed with `bf record put finding`.
-    let listed: Vec<Value> = findings
-        .and_then(|f| {
-            f.as_array()
-                .cloned()
-                .or_else(|| f.get("findings").and_then(|x| x.as_array().cloned()))
-        })
-        .unwrap_or_default();
+    let orphans = orphan_ids(p, unit)?;
     let open_filed = p
         .list_records(schema::kind_by_name("finding"))?
         .iter()
-        .filter(|f| s(f, "unit") == unit && is_open(f))
+        .filter(|f| s(f, "unit") == unit && is_open(f) && !orphans.contains(s(f, "id")))
         .count();
     // A reviewer with nothing to report says `findings` with no finding on file: the unit moves on.
     let result = if result == "findings" && cur == "review" && listed.is_empty() && open_filed == 0
@@ -195,6 +208,8 @@ pub fn report(
     if cur != "review" && matches!(result, "built" | "fixed") {
         unit_sync::finish_merge(p, unit)?;
     }
+    // Findings filed by a report that was cut off before its event are dropped, now that this one is judged.
+    drop_orphans(p, &orphans);
     // Findings.
     let mut finding_ids: Vec<String> = Vec::new();
     if result == "findings" {
@@ -202,6 +217,9 @@ pub fn report(
         for f in listed {
             let id = p.next_id(kind)?;
             let mut rec = json!({"id": id, "kind": "finding", "unit": unit, "outcome": "open"});
+            if let Some(r) = &rid {
+                rec["report"] = json!(r);
+            }
             for k in ["title", "severity", "where", "action", "text"] {
                 if let Some(v) = f.get(k) {
                     rec[k] = v.clone();
@@ -212,6 +230,7 @@ pub fn report(
             finding_ids.push(id);
         }
     }
+    super::crash_point("report-after-findings");
     let findings_all = p.list_records(schema::kind_by_name("finding"))?;
     let mine: Vec<&Value> = findings_all
         .iter()
@@ -235,20 +254,24 @@ pub fn report(
             ));
         }
     }
-    if eff == "fixing" {
-        for f in mine.iter().filter(|f| is_open(f)) {
-            let mut r = (*f).clone();
-            r["outcome"] = json!("fixed");
-            p.write_record(&r)?;
-        }
-    }
     let cost_total = cost.max(0.0);
-    if let Some(h) = &token_hash {
-        spend_token(p, h)?;
-    }
     let ev_kind = "unit.report";
     let _ = event_kind;
     let mut ev = json!({"unit": unit, "result": result, "role": expected_role, "from": cur, "to": to, "note": note, "cost": cost_total, "findings": finding_ids});
+    if let Some(r) = &rid {
+        ev["rid"] = json!(r);
+    }
+    ev["fixing"] = json!(eff == "fixing");
+    // The findings this report settles are named in its event: a repeat settles those and no other (TH-13).
+    let settles: Vec<String> = if eff == "fixing" {
+        mine.iter()
+            .filter(|f| is_open(f))
+            .map(|f| s(f, "id").to_string())
+            .collect()
+    } else {
+        Vec::new()
+    };
+    ev["settles"] = json!(settles);
     if cur == "review" {
         // The round this report closes: its number, the content it judged and what it covered.
         let round = st.units.get(unit).map(|u| u.rounds).unwrap_or(0) + 1;
@@ -283,14 +306,18 @@ pub fn report(
         // A plain block gets one more look; one made from that look is confirmed and goes to the human.
         ev[if reopen { "confirmed" } else { "reconsider" }] = json!(true);
     }
-    events::append(p, ev_kind, ev)?;
+    // The events of the report are the last thing written, in one append (R-34).
+    let mut evs = vec![(ev_kind.to_string(), ev)];
     if to == "parked" {
-        events::append(
-            p,
-            "unit.park",
+        evs.push((
+            "unit.park".to_string(),
             json!({"unit": unit, "reason": format!("more than {} review rounds", p.policy.limits.max_rounds)}),
-        )?;
+        ));
     }
+    events::append_many(p, evs)?;
+    super::crash_point("report-after-event");
+    settle(p, &settles, token_hash.as_deref())?;
+    super::crash_point("report-after-token");
     p.write_guard()?;
     let note = match to.as_str() {
         "review" => brief::write_brief(p, unit, "reviewer"),
@@ -303,4 +330,120 @@ pub fn report(
         out["brief_note"] = json!(n);
     }
     Ok(out)
+}
+
+/// What follows the events of a report and is safe to do again: the open findings of a fix round become
+/// fixed and the spent token goes.
+fn settle(p: &Project, ids: &[String], key: Option<&str>) -> R<()> {
+    if !ids.is_empty() {
+        for f in p.list_records(schema::kind_by_name("finding"))? {
+            if ids.iter().any(|i| i == s(&f, "id")) && is_open(&f) {
+                let mut r = f.clone();
+                r["outcome"] = json!("fixed");
+                p.write_record(&r)?;
+            }
+        }
+    }
+    if let Some(k) = key {
+        spend_token(p, k)?;
+    }
+    Ok(())
+}
+
+/// The identity of a report: its token, result, findings and the content it was made on.
+fn report_id(
+    p: &Project,
+    unit: &str,
+    result: &str,
+    role: Option<&str>,
+    token: &str,
+    listed: &[Value],
+) -> String {
+    let content = p.content_hash(&p.work_dir().join(unit)).unwrap_or_default();
+    let text = format!(
+        "{unit}\n{result}\n{}\n{}\n{}\n{content}",
+        role.unwrap_or(""),
+        token.trim(),
+        serde_json::to_string(listed).unwrap_or_default()
+    );
+    util::sha256_hex(text.as_bytes())
+}
+
+/// The event of a report taken already with this identity: it must be the last report of the unit, and the
+/// unit must still stand in the state it led to. A repeat of an older report is a new one (TH-13).
+fn taken_event(p: &Project, st: &State, unit: &str, rid: &str) -> Option<Value> {
+    let last = events::load_log(p)
+        .ok()?
+        .events
+        .into_iter()
+        .rev()
+        .find(|e| e["kind"] == "unit.report" && e["unit"] == unit)?;
+    (last["rid"].as_str() == Some(rid) && st.unit_state(unit) == s(&last, "to")).then_some(last)
+}
+
+/// The findings filed by a report whose event was never written: that report was cut off.
+fn orphan_ids(p: &Project, unit: &str) -> R<std::collections::HashSet<String>> {
+    let log = events::load_log(p)?;
+    let known: std::collections::HashSet<String> = log
+        .events
+        .iter()
+        .filter(|e| e["kind"] == "unit.report")
+        .filter_map(|e| e["rid"].as_str().map(String::from))
+        .collect();
+    Ok(p.list_records(schema::kind_by_name("finding"))?
+        .iter()
+        .filter(|f| {
+            let tag = s(f, "report");
+            s(f, "unit") == unit && !tag.is_empty() && !known.contains(tag)
+        })
+        .map(|f| s(f, "id").to_string())
+        .collect())
+}
+
+fn drop_orphans(p: &Project, orphans: &std::collections::HashSet<String>) {
+    for id in orphans {
+        if let Ok(path) = p.record_path(id) {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
+/// The same report again: finish what a cut left (the fixed findings, the spent token, the brief) and
+/// answer that it was taken.
+fn complete_taken(p: &Project, unit: &str, ev: &Value, token: Option<&str>) -> R<Value> {
+    let to = s(ev, "to").to_string();
+    let from = s(ev, "from").to_string();
+    let key = format!("{unit}:{}", s(ev, "role"));
+    // The token is spent only when it is the one this report holds, never a newer directive's.
+    let held = holds_token(p, &key, token).then_some(key.as_str());
+    // Only the findings the report itself named were open when it was judged; later ones stay as filed.
+    let ids: Vec<String> = ev["settles"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(String::from))
+                .collect()
+        })
+        .unwrap_or_default();
+    settle(p, &ids, held)?;
+    p.write_guard()?;
+    let st = events::replay(p)?;
+    // The brief the report's step needs, when the cut left it unwritten.
+    if st.unit_state(unit) == to {
+        match to.as_str() {
+            "review" if !brief::written(p, &st, unit, "reviewer") => {
+                brief::write_brief(p, unit, "reviewer");
+            }
+            "fixing" if from == "review" => {
+                brief::write_brief(p, unit, "builder");
+            }
+            _ => {}
+        }
+    }
+    let state = st.unit_state(unit).to_string();
+    Ok(
+        json!({"unit": unit, "result": s(ev, "result"), "state": state,
+        "findings": ev["findings"].clone(), "taken": true,
+        "note": crate::strings::t("cli.report.taken.line", &[("unit", unit), ("state", &state)])}),
+    )
 }

@@ -1726,6 +1726,14 @@ pub fn report(
             "`bf status` shows the review.",
         ));
     }
+    // The same report sent again, after a cut or by mistake, finishes what the cut left or says it is taken;
+    // another result, other findings or another report body is a new report and needs a token not spent (TH-13).
+    let rid = review_rid(p, k, result, findings, token);
+    if let Some(r) = &rid {
+        if let Some(done) = review_taken(p, k, r) {
+            return complete_review(p, k, &done, note, token);
+        }
+    }
     if p.policy.roles.tokens && !run::holds_token(p, &format!("{k}:reviewer"), token) {
         return Err(refuse(
             format!("report on the review of {k}"),
@@ -1734,13 +1742,18 @@ pub fn report(
             "`bf status` shows the review.",
         ));
     }
-    let list = {
+    let done = {
         let _lock = crate::lock::engine(p, &format!("report on the review of {k}"))?;
         let st = events::require_chain(p)?;
         run::need_run(&st)?;
         let pl = plan::load(p)?;
         let rs = rounds(p, k)?;
         let Some(round) = open_round(&rs, "").cloned() else {
+            // A report of the same body that took the lock first has closed the round: this one is taken.
+            if let Some(done) = rid.as_deref().and_then(|r| review_taken(p, k, r)) {
+                drop(_lock);
+                return complete_review(p, k, &done, note, token);
+            }
             return Err(refuse(
                 format!("report on the review of {k}"),
                 "no review round is open",
@@ -1748,6 +1761,12 @@ pub fn report(
                 "`bf status` shows the review.",
             ));
         };
+        // R-50: the reviewer's report is refused while the engine has not written the brief of this round.
+        if !(p.briefs_dir().join(format!("{k}-reviewer.md")).exists()
+            && run::written(p, &st, k, "reviewer"))
+        {
+            return Err(run::brief_missing(k, result));
+        }
         let content = cp_content(p, k)?;
         if content != round.content {
             return Err(refuse(
@@ -1790,52 +1809,24 @@ pub fn report(
             let mut done = json!({"checkpoint": k, "round": round.round, "content": content, "result": result,
                        "findings": list, "areas": areas, "probes": probes, "note": note,
                        "confirmed": confirmed, "still_open": still_open});
+            if let Some(r) = &rid {
+                done["rid"] = json!(r);
+            }
             if !asks.is_empty() {
                 done["asks"] = json!(asks);
             }
             if !round.kind.is_empty() && !reopened {
                 // A recovery review, or one the human asked for, that files nothing that holds the close
-                // judged the changed content: the findings of the reviews before it no longer hold it.
+                // judged the changed content: the findings of the reviews before it no longer hold the close.
                 done["supersedes"] = json!(true);
             }
-            events::append(p, "checkpoint.review.done", done)?;
-            // A finding named still open holds the close: the review settles nothing at this content.
             if reopened {
-                remove_copy(p, &pl, k);
-                if p.policy.roles.tokens {
-                    run::spend_token(p, &format!("{k}:reviewer"))?;
-                }
-                p.write_guard()?;
-                return Ok(
-                    json!({"checkpoint": k, "round": round.round, "result": result,
-                    "low_findings": list.len(), "goes_on": false, "still_open": said.still_open.len()}),
-                );
+                done["reopened"] = json!(true);
             }
-            // The review settles the named check at the content it judged.
-            let says = if list.is_empty() {
-                format!(
-                    "The checkpoint reviewer judged the whole of {k} in round {} and found nothing to fix.",
-                    round.round
-                )
-            } else {
-                format!(
-                    "The checkpoint reviewer judged the whole of {k} in round {} and filed no high and no medium finding; {} low finding(s) go to the human.",
-                    round.round,
-                    list.len()
-                )
-            };
-            for c in pl.checks.iter().filter(|c| s(c, "named") == CHECK) {
-                evidence::review_receipt(p, s(c, "id"), &content, &says)?;
-            }
-            remove_copy(p, &pl, k);
-            if p.policy.roles.tokens {
-                run::spend_token(p, &format!("{k}:reviewer"))?;
-            }
-            p.write_guard()?;
-            return Ok(
-                json!({"checkpoint": k, "round": round.round, "result": result,
-                "low_findings": list.len(), "goes_on": asks.is_empty(), "asks": asks.len()}),
-            );
+            let done = events::append(p, "checkpoint.review.done", done)?;
+            run::crash_point("ckreview-report-after-event");
+            let v = finish_review(p, &pl, k, &done, token)?;
+            return Ok(v.unwrap_or_else(|| json!({"checkpoint": k})));
         }
         // The number of reviews the policy allows is reached with a high or medium finding open: the
         // checkpoint parks and the human is asked. No fix opens, and the round says so, so that no report
@@ -1845,30 +1836,197 @@ pub fn report(
         let mut done = json!({"checkpoint": k, "round": round.round, "content": content, "result": "findings",
                    "findings": list, "areas": areas, "probes": probes, "note": note,
                    "confirmed": confirmed, "still_open": still_open});
+        if let Some(r) = &rid {
+            done["rid"] = json!(r);
+        }
         if !asks.is_empty() {
             done["asks"] = json!(asks);
         }
         if parks {
             done["parked"] = json!(true);
         }
-        events::append(p, "checkpoint.review.done", done)?;
-        remove_copy(p, &pl, k);
-        if parks {
-            if p.policy.roles.tokens {
-                run::spend_token(p, &format!("{k}:reviewer"))?;
-            }
-            p.write_guard()?;
-            return Ok(
-                json!({"checkpoint": k, "round": round.round, "result": "findings",
-                "parked": true, "note": "the checkpoint is parked: the human decides"}),
-            );
+        let done = events::append(p, "checkpoint.review.done", done)?;
+        run::crash_point("ckreview-report-after-event");
+        if let Some(v) = finish_review(p, &pl, k, &done, token)? {
+            return Ok(v);
         }
-        list
+        done
     };
-    let v = crate::ckfix::report_from_round(p, k, note, Some(&json!(list)), token)?;
-    if p.policy.roles.tokens {
-        run::spend_token(p, &format!("{k}:reviewer"))?;
+    open_fix_after(p, k, &done, token)
+}
+
+/// The identity of a review report: its result, body and token.
+fn review_rid(
+    p: &Project,
+    k: &str,
+    result: &str,
+    findings: Option<&Value>,
+    token: Option<&str>,
+) -> Option<String> {
+    token.filter(|_| p.policy.roles.tokens).map(|tok| {
+        util::sha256_hex(
+            format!(
+                "{k}\n{result}\nreviewer\n{}\n{}",
+                tok.trim(),
+                findings.map(|v| v.to_string()).unwrap_or_default()
+            )
+            .as_bytes(),
+        )
+    })
+}
+
+/// Whether this report is one the checkpoint's review took already: it goes to the review's report, which
+/// finishes it or says it is taken.
+pub fn is_repeat(
+    p: &Project,
+    k: &str,
+    result: &str,
+    findings: Option<&Value>,
+    token: Option<&str>,
+) -> bool {
+    review_rid(p, k, result, findings, token)
+        .and_then(|r| review_taken(p, k, &r))
+        .is_some()
+}
+
+/// The event of a review report taken already with this identity: it is the checkpoint's last review event
+/// that closed a round, so a repeat of an older report is a new one (TH-13).
+fn review_taken(p: &Project, k: &str, rid: &str) -> Option<Value> {
+    let last = events::load_log(p)
+        .ok()?
+        .events
+        .into_iter()
+        .rev()
+        .find(|e| e["kind"] == "checkpoint.review.done" && e["checkpoint"] == k)?;
+    (last["rid"].as_str() == Some(rid)).then_some(last)
+}
+
+/// What follows the done event of a report and is safe to do again: the receipt of the review, the end of
+/// the reviewer's copy, the spent token and the guard. None when the findings still have to open the fix.
+fn finish_review(
+    p: &Project,
+    pl: &Plan,
+    k: &str,
+    done: &Value,
+    token: Option<&str>,
+) -> R<Option<Value>> {
+    let result = s(done, "result");
+    let round = done["round"].as_u64().unwrap_or(0);
+    let list: Vec<Value> = done["findings"].as_array().cloned().unwrap_or_default();
+    let asks = done["asks"].as_array().map_or(0, |a| a.len());
+    let end = |p: &Project| -> R<()> {
+        remove_copy(p, pl, k);
+        let key = format!("{k}:reviewer");
+        if p.policy.roles.tokens && run::holds_token(p, &key, token) {
+            run::spend_token(p, &key)?;
+        }
+        p.write_guard()
+    };
+    // A finding named still open holds the close: the review settles nothing at this content.
+    if done["reopened"] == json!(true) {
+        end(p)?;
+        return Ok(Some(
+            json!({"checkpoint": k, "round": round, "result": result,
+            "low_findings": list.len(), "goes_on": false,
+            "still_open": done["still_open"].as_array().map_or(0, |a| a.len())}),
+        ));
     }
+    if done["parked"] == json!(true) {
+        end(p)?;
+        return Ok(Some(
+            json!({"checkpoint": k, "round": round, "result": "findings",
+            "parked": true, "note": crate::strings::t("report.review.parked", &[])}),
+        ));
+    }
+    if list.iter().any(blocking) {
+        remove_copy(p, pl, k);
+        return Ok(None);
+    }
+    // The review settles the named check at the content it judged.
+    let content = s(done, "content");
+    let says = if list.is_empty() {
+        crate::strings::t(
+            "report.review.receipt_clean",
+            &[("k", k), ("round", &round.to_string())],
+        )
+    } else {
+        crate::strings::t(
+            "report.review.receipt_low",
+            &[
+                ("k", k),
+                ("round", &round.to_string()),
+                ("n", &list.len().to_string()),
+            ],
+        )
+    };
+    for c in pl.checks.iter().filter(|c| s(c, "named") == CHECK) {
+        let receipts = evidence::load_receipts(p)?;
+        if evidence::satisfied_at(&receipts, s(c, "id"), content).is_none() {
+            evidence::review_receipt(p, s(c, "id"), content, &says)?;
+        }
+    }
+    run::crash_point("ckreview-report-after-receipt");
+    end(p)?;
+    Ok(Some(
+        json!({"checkpoint": k, "round": round, "result": result,
+        "low_findings": list.len(), "goes_on": asks == 0, "asks": asks}),
+    ))
+}
+
+/// The findings of a closed round open the checkpoint fix, unless a cut report did it already; then the
+/// token is spent.
+fn open_fix_after(p: &Project, k: &str, done: &Value, token: Option<&str>) -> R<Value> {
+    let seq = done["seq"].as_u64().unwrap_or(0);
+    let opened = events::load_log(p)?.events.iter().any(|e| {
+        e["seq"].as_u64().unwrap_or(0) > seq
+            && e["kind"] == "checkpoint.fix.open"
+            && e["checkpoint"] == k
+    });
+    let list = done["findings"].clone();
+    let v = if opened {
+        json!({"checkpoint": k, "phase": "fix", "fix_opened": true})
+    } else {
+        crate::ckfix::report_from_round(p, k, s(done, "note"), Some(&list), token)?
+    };
+    run::crash_point("ckreview-report-after-fix");
+    let key = format!("{k}:reviewer");
+    if p.policy.roles.tokens && run::holds_token(p, &key, token) {
+        run::spend_token(p, &key)?;
+    }
+    Ok(v)
+}
+
+/// The same review report again: finish what a cut left and answer that it was taken. A newer round that
+/// is open already is left alone.
+fn complete_review(
+    p: &Project,
+    k: &str,
+    done: &Value,
+    note: &str,
+    token: Option<&str>,
+) -> R<Value> {
+    let _ = note;
+    // None: a newer round is open, nothing is touched. Some(None): the findings still open the fix.
+    let step: Option<Option<Value>> = {
+        let _lock = crate::lock::engine(p, &format!("report on the review of {k}"))?;
+        let pl = plan::load(p)?;
+        let rs = rounds(p, k)?;
+        if open_round(&rs, "").is_some() {
+            None
+        } else {
+            Some(finish_review(p, &pl, k, done, token)?)
+        }
+    };
+    let mut v = match step {
+        None => json!({"checkpoint": k}),
+        Some(Some(v)) => v,
+        Some(None) => open_fix_after(p, k, done, token)?,
+    };
+    v["taken"] = json!(true);
+    v["note"] = json!(crate::strings::t(
+        "cli.report.taken.line",
+        &[("unit", k), ("state", s(done, "result"))]
+    ));
     Ok(v)
 }
 

@@ -86,6 +86,9 @@ fn status_text(v: &Value) -> String {
     if let Some(n) = v["main"]["note"].as_str().filter(|n| !n.is_empty()) {
         t.push_str(&format!("note: {n}\n"));
     }
+    for r in v["report_taken"].as_array().into_iter().flatten() {
+        t.push_str(&format!("note: {}\n", r["note"].as_str().unwrap_or("")));
+    }
     if let Some(n) = v["human_turns_note"].as_str().filter(|n| !n.is_empty()) {
         t.push_str(&format!("note: {n}\n"));
     }

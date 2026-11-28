@@ -953,6 +953,9 @@ pub fn sync_report(
             "`bf status` shows the sync in its new phase.",
         ));
     }
+    if expected == "reviewer" && !written(p, &st, k, "reviewer") {
+        return Err(brief_missing(k, result));
+    }
     let pl = plan::load(p)?;
     match (so.phase.as_str(), result) {
         ("resolve", "blocked") => sync_release::resolver_blocked(p, &so, note),
@@ -1008,9 +1011,15 @@ pub fn sync_report(
                 ev["extra_files"] = json!(extra);
             }
             events::append(p, "checkpoint.sync.built", ev)?;
+            crash_point("sync-report-after-event");
             p.write_guard()?;
+            let note = write_brief(p, k, "reviewer");
             let skipped = skipped_k_checks(p, &pl, k)?;
-            Ok(json!({"checkpoint": k, "phase": "review", "skipped_checks": skipped, "extra_files": extra}))
+            let mut out = json!({"checkpoint": k, "phase": "review", "skipped_checks": skipped, "extra_files": extra});
+            if let Some(n) = note {
+                out["brief_note"] = json!(n);
+            }
+            Ok(out)
         }
         ("review", "findings") => {
             let listed: Vec<Value> = findings
