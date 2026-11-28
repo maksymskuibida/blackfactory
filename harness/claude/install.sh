@@ -407,6 +407,17 @@ for rule in wanted_deny:
         deny.append(rule)
         added.append("deny rule: " + rule)
 
+# The status line: set only when the project has none; an existing one is kept and named (R-47).
+status_note = ""
+want_status = frag.get("statusLine")
+if want_status:
+    if settings.get("statusLine"):
+        status_note = "kept      status line already in %s (not changed)" % rel
+    else:
+        settings["statusLine"] = want_status
+        added.append("statusLine: " + want_status.get("command", ""))
+        status_note = "set       status line of %s to %s" % (rel, want_status.get("command", ""))
+
 hooks = settings.setdefault("hooks", {})
 if not isinstance(hooks, dict):
     print("refused: 'hooks' in %s is not an object." % rel, file=sys.stderr)
@@ -442,6 +453,8 @@ for event, entries in frag.get("hooks", {}).items():
 
 if not added:
     print("  unchanged  %s  (hooks and deny rules already present)" % rel)
+    if status_note:
+        print("  " + status_note)
     sys.exit(0)
 
 os.makedirs(os.path.dirname(settings_path), exist_ok=True)
@@ -459,6 +472,8 @@ with open(settings_path, "w") as f:
 print("  %s %s" % ("updated   " if existed else "created   ", rel))
 for a in added:
     print("    added  " + a)
+if status_note:
+    print("  " + status_note)
 PY
 
 echo

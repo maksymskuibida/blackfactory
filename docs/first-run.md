@@ -49,7 +49,7 @@ The exact steps for trying Black Factory on a project of your own for the first 
    ```
    A code repository outside the workspace works too (`bf repo add app ../app`).
 
-   The installer lists what it created. It adds two hooks and two permission rules to `.claude/settings.json`, keeps a `.bak` copy of anything it changed, touches nothing outside the folder it is given and can be run again safely. `bf status` after the commit may print one `note:` line saying the main branch moved on by a commit the engine did not make. It is information, not an error: an ordinary commit of yours blocks nothing.
+   The installer lists what it created. It adds the hooks and the permission rules to `.claude/settings.json` and sets the status line (`bf progress`), which saves each session's model, effort and context share for the engine; when the project already has a status line the installer keeps it, says so and does not change it (a required-model line is refused until a status line has saved a state), keeps a `.bak` copy of anything it changed, touches nothing outside the folder it is given and can be run again safely. `bf status` after the commit may print one `note:` line saying the main branch moved on by a commit the engine did not make. It is information, not an error: an ordinary commit of yours blocks nothing.
 4. Restart Claude Code if it was already open in that folder, so it reads the new settings.
 
 ## Run it

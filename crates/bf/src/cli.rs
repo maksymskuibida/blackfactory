@@ -566,12 +566,12 @@ fn dispatch(args: &Args) -> R<()> {
     }
     // `--help` and `-h` anywhere print the usage.
     if args.has("help") || args.pos.iter().any(|x| x == "-h") {
-        println!("{}", help::HELP);
+        println!("{}", help::help_text());
         return Ok(());
     }
     match cmd {
         "" | "help" | "--help" | "-h" => {
-            println!("{}", help::HELP);
+            println!("{}", help::help_text());
             Ok(())
         }
         "version" => {

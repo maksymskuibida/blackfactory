@@ -1,0 +1,6 @@
+{
+  "session_id": "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab",
+  "model": {"id": "claude-opus-5-5", "display_name": "Opus 5.5"},
+  "effort": {"level": "high"},
+  "context_window": {"used_percentage": 20.0}
+}
