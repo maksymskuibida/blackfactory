@@ -1,6 +1,7 @@
 # Strings of the judge's accept of low and medium findings while the human is absent (R-75, D-98, TH-19).
 
 "judge_findings.ignored.token" = "event {seq}: a judge token for findings was written with the run's flag off, for no checkpoint or unit, or with no findings"
+"judge_findings.ignored.token_open" = "event {seq}: a judge token for findings was written while the latest token of its subject was still unused, so it is not taken"
 "judge_findings.ignored.verdict" = "event {seq}: a judge verdict on findings names no open token of its subject, or a finding outside the token, or it has a verdict or reason that does not read, or the run's flag was off"
 "judge_findings.ignored.failed" = "event {seq}: a failed judge turn on findings names no open token of its subject"
 "judge_findings.ignored.settle" = "event {seq}: an accept by the judge is not backed by its verdict, its token and a low or medium level, with the flag on"
@@ -20,6 +21,7 @@
 "judge_findings.token.because.switch_off" = "the policy's `judge_findings` in the [absent] section is off, so every accept of {subject}'s findings is the human's"
 "judge_findings.token.because.nothing_waits" = "no review of {subject} waits for the human's accept of its findings"
 "judge_findings.token.because.none_left" = "no open low or medium finding of {subject} is left that no judge turn has named; a high or critical finding is never in a token"
+"judge_findings.token.because.turn_open" = "the judge token at event {seq} for {subject} is still unused, so its turn is running or never reported; a judge that never reported makes the findings the human's, never a second turn"
 "judge_findings.token.line" = "{subject}: token issued for {ids}"
 
 "judge_findings.because.flag_off" = "the run's human-absent flag is off, so the command takes no verdict and writes nothing: the findings of {subject} are the human's"

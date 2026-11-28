@@ -743,3 +743,14 @@ fn judge_findings_seen_judged_on_a_unit_takes_only_the_humans_words() {
         .unseen
         .is_empty());
 }
+
+/// K-9 review probe: a judge that took a token and never reported is not followed by a second token
+/// for the same findings (R-75 acceptance 6, TH-19). The second call must be refused.
+#[test]
+fn k9_probe_second_token_after_a_judge_that_never_reported() {
+    let (fx, _k) = ready(json!([low("name"), low("comment")]));
+    set_flag(&fx);
+    let _first = token(&fx, "K-1");
+    let o = fx.refused(&["roles", "token", "K-1", "judge"]);
+    assert_eq!(events(&fx, "finding.judge.token").len(), 1, "{}", o.all());
+}

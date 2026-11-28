@@ -332,6 +332,13 @@ pub fn token(p: &Project, subject: &str) -> R<Value> {
             &[],
         ));
     }
+    if let Some((seq, _)) = latest_token(&st, subject).filter(|(_, tk)| !tk.used) {
+        return Err(deny(
+            subject,
+            "judge_findings.token.because.turn_open",
+            &[("seq", &seq.to_string())],
+        ));
+    }
     let waits = waiting(p, &st, subject)?;
     if waits.is_empty() {
         return Err(deny(
@@ -754,6 +761,9 @@ pub fn replay_token(st: &mut State, ev: &Value, seq: u64) {
     let ids = str_list(ev, "ids");
     if !st.absent.on || !is_subject(&subject) || ids.is_empty() {
         return ignore(st, "judge_findings.ignored.token", seq);
+    }
+    if latest_token(st, &subject).is_some_and(|(_, tk)| !tk.used) {
+        return ignore(st, "judge_findings.ignored.token_open", seq);
     }
     st.judged_findings.tokens.insert(
         seq,
