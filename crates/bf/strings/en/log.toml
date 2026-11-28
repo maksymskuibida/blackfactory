@@ -1,2 +1,8 @@
 # Strings of the group `log`: keys are quoted and flat, `"cli.log.some.key" = "text"`.
 # Filled by the unit that owns this group (D-62).
+
+# An append to a scope with a kind that is not on the list of this version.
+"events.append_to.unknown_kind.refused" = "append an event of the kind `{kind}`"
+"events.append_to.unknown_kind.because" = "the kind is not on the list of the new event kinds this version appends to an intent or to the workspace"
+"events.append_to.unknown_kind.do_this.1" = "Use a kind of the list: space, intent, session, rule, knowledge, cost or fix design events."
+"events.append_to.unknown_kind.worked_when" = "The event is in the log."
