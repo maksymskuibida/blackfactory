@@ -161,6 +161,55 @@ pub fn config_file(root: &Path) -> PathBuf {
 pub fn workspace_file(root: &Path) -> PathBuf {
     root.join(FACTORY).join("workspace.toml")
 }
+/// The workspace folder above `start` that Project discovery takes first: the nearest folder with
+/// both the workspace file and the config file, so that a code repository with a factory folder of
+/// its own does not hide the workspace above it.
+pub fn workspace_above(start: &Path) -> Option<PathBuf> {
+    start
+        .ancestors()
+        .find(|d| workspace_file(d).is_file() && config_file(d).is_file())
+        .map(|d| d.to_path_buf())
+}
+/// The one root search of Project discovery, with no read of records and no open: the project root
+/// and the top of its repository. A workspace above wins; else the ancestors are walked, a folder
+/// whose git entry is a file (a worktree) is followed to the main repository's root when that root
+/// has the config file, else skipped, and the nearest folder with the config file is taken.
+pub fn find_roots(start: &Path) -> Option<(PathBuf, PathBuf)> {
+    if let Some(dir) = workspace_above(start) {
+        let t = start
+            .ancestors()
+            .find(|d| d.join(".git").exists())
+            .map(|d| d.to_path_buf())
+            .unwrap_or_else(|| dir.clone());
+        return Some((dir, t));
+    }
+    let mut top: Option<PathBuf> = None;
+    for dir in start.ancestors() {
+        let dot = dir.join(".git");
+        if top.is_none() && dot.exists() {
+            top = Some(dir.to_path_buf());
+        }
+        if dot.is_file() {
+            if let Some(gd) = super::read_gitdir_file(&dot) {
+                if let Some(main) = super::main_root_from_gitdir(&gd) {
+                    if config_file(&main).is_file() {
+                        return Some((main, top.unwrap_or_else(|| dir.to_path_buf())));
+                    }
+                }
+            }
+            continue;
+        }
+        if config_file(dir).is_file() {
+            let t = top.unwrap_or_else(|| dir.to_path_buf());
+            return Some((dir.to_path_buf(), t));
+        }
+    }
+    None
+}
+/// The project folder above `start` by the one rule of discovery.
+pub fn project_root(start: &Path) -> Option<PathBuf> {
+    find_roots(start).map(|(r, _)| r)
+}
 pub fn policy_file(root: &Path) -> PathBuf {
     root.join(FACTORY).join("policy.toml")
 }

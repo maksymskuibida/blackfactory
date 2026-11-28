@@ -7,6 +7,7 @@
 "events.k2.ignored.judge_seen_none" = "event {seq}: an amendment seen that has no judge verdict, failed judge or judged approval"
 "events.k2.ignored.judge_seen_turn" = "event {seq}: an amendment seen cites no valid human turn and quote after the judge's turn"
 "events.k2.ignored.judge_approve" = "event {seq}: an approval by the judge that no rule counts; the amendment stays narrowed"
+"events.k2.ignored.amend_approve_turn" = "event {seq}: amendment approval cites no valid human turn after its latest change"
 "events.k2.ignored.fix_scope_request" = "event {seq}: a request for files of a checkpoint fix that is not at work"
 "events.k2.ignored.fix_scope_grant" = "event {seq}: a grant of files to a checkpoint fix that asked for none"
 "events.k2.ignored.fix_scope_refuse" = "event {seq}: a refusal of files for a checkpoint fix that asked for none"

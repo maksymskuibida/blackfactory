@@ -1,2 +1,50 @@
 # Strings of the group `decisions`: keys are quoted and flat, `"cli.decisions.some.key" = "text"`.
 # Filled by the unit that owns this group (D-62).
+
+# A message with its words of a decision: the refusals of the choosing of a human turn (moved from the log's code, text unchanged).
+"decisions.quote_missing.refused" = "record a decision without the words that decide it"
+"decisions.quote_missing.because" = "no quote was given; the engine cannot understand a sentence, so the words taken as the decision are stored and shown for the human to audit"
+"decisions.quote_missing.do_this.1" = "Run the command again with `--quote \"<the words of the human's message that you took as the decision>\"`."
+"decisions.quote_missing.worked_when" = "`bf gate status` shows the quote beside the decision."
+
+"decisions.quote_used.refused" = "record a decision with this quote"
+"decisions.quote_used.because" = "those words were already used for another decision: a message decides once"
+"decisions.quote_used.do_this.1" = "Ask the human in chat for their decision in a new message, in their own words."
+"decisions.quote_used.do_this.2" = "Then run the command again with `--quote` set to the words of that new message."
+"decisions.quote_used.worked_when" = "`bf gate status` shows the decision with its quote."
+
+"decisions.quote_early.refused" = "record a decision with this quote"
+"decisions.quote_early.because" = "no human turn written after this was put to the human can decide it: those words were written before the decision was put to the human (log event {after_seq})"
+"decisions.quote_early.do_this.1" = "Ask the human in chat for their decision in a new message, written now, in their own words."
+"decisions.quote_early.do_this.2" = "Then run the command again with `--quote` set to the words of that new message."
+"decisions.quote_early.worked_when" = "`bf gate status` shows the decision with its quote."
+
+"decisions.no_turn.refused" = "record a decision"
+"decisions.no_turn.because_hook" = "no human turn was recorded at all: the hook that records the human's messages is not loaded"
+"decisions.no_turn.because_wait" = "no human turn was recorded after this opened that can decide it: the human has not written since, or the message was already used for another decision"
+"decisions.no_turn.step_ask" = "Ask the human in chat for their decision, in their own words."
+"decisions.no_turn.step_hook" = "The harness hook records their message with `bf human-turn`; check with `bf log --tail 5`."
+"decisions.no_turn.step_quote" = "Then run the command again with `--quote` set to the sentence that decides it."
+"decisions.no_turn.worked_when" = "`bf gate status` shows the decision with its quote."
+
+"decisions.quote_absent.refused" = "record a decision with this quote"
+"decisions.quote_absent.because" = "the quote is not in the human's message, which says: \"{message}\""
+"decisions.quote_absent.do_this.1" = "Copy the words that decide it from that message exactly, and run the command again with `--quote`."
+"decisions.quote_absent.worked_when" = "`bf gate status` shows the decision with its quote."
+
+"decisions.check_failed.refused" = "record a decision from this message"
+"decisions.check_failed.because" = "{why}. The human's message says: \"{message}\""
+"decisions.check_failed.do_this.1" = "Do not guess what the human meant. Ask them in chat for their decision in their own words."
+"decisions.check_failed.do_this.2" = "Then run the command again with `--quote` set to the words that decide it."
+"decisions.check_failed.worked_when" = "`bf gate status` shows the decision with its quote and the human's whole message."
+
+# What the one judge says of a quote and a message.
+"decisions.judge.not_in_message" = "the quote is not in the human's message"
+"decisions.judge.question_not_approval" = "a question is not an approval"
+"decisions.judge.only_questions" = "a message that only asks questions is not an approval"
+"decisions.judge.grant_needs_test" = "a test-mode grant must speak of a test run: the message does not"
+
+# The caution beside a decision.
+"decisions.caution.can_mean_no" = "a word that can mean no"
+"decisions.caution.can_mean_yes" = "a word that can mean yes"
+"decisions.caution.line" = "the message also contains {what}: \"{word}\""

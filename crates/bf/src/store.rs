@@ -175,43 +175,8 @@ impl Project {
     fn discover_with(start: &Path, chosen: Option<(&str, &str)>) -> R<Project> {
         let start = fs::canonicalize(start)
             .map_err(|e| err(format!("cannot open {}: {e}", start.display())))?;
-        let mut top: Option<PathBuf> = None;
-        // A workspace above wins over anything nearer: a code repository inside it may hold a `factory/`
-        // folder of its own, and a working copy's git data belongs to another repository.
-        for dir in start.ancestors() {
-            if layout::workspace_file(dir).is_file() && layout::config_file(dir).is_file() {
-                let t = start
-                    .ancestors()
-                    .find(|d| d.join(".git").exists())
-                    .map(|d| d.to_path_buf())
-                    .unwrap_or_else(|| dir.to_path_buf());
-                return Project::open(dir.to_path_buf(), t, &start, chosen);
-            }
-        }
-        for dir in start.ancestors() {
-            let dot = dir.join(".git");
-            if top.is_none() && dot.exists() {
-                top = Some(dir.to_path_buf());
-            }
-            if dot.is_file() {
-                if let Some(gd) = read_gitdir_file(&dot) {
-                    if let Some(main) = main_root_from_gitdir(&gd) {
-                        if layout::config_file(&main).is_file() {
-                            return Project::open(
-                                main,
-                                top.unwrap_or_else(|| dir.to_path_buf()),
-                                &start,
-                                chosen,
-                            );
-                        }
-                    }
-                }
-                continue;
-            }
-            if layout::config_file(dir).is_file() {
-                let t = top.unwrap_or_else(|| dir.to_path_buf());
-                return Project::open(dir.to_path_buf(), t, &start, chosen);
-            }
+        if let Some((root, top)) = layout::find_roots(&start) {
+            return Project::open(root, top, &start, chosen);
         }
         Err(refuse(
             "use a Black Factory project here",

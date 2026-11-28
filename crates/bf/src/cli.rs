@@ -98,9 +98,12 @@ const VALUE_FLAGS: &[&str] = &[
     "revert",
     "wave",
     "root",
+    "space",
+    "intent",
     "C",
 ];
 
+#[derive(Clone, Debug)]
 pub struct Args {
     pub pos: Vec<String>,
     pub flags: HashMap<String, String>,
@@ -108,6 +111,8 @@ pub struct Args {
     /// Every value of each value flag, in order, for a flag that may be given more than once.
     pub multi: HashMap<String, Vec<String>>,
     pub rest: Vec<String>,
+    /// The context of the command: the space and the intent it acts on, set once before it runs.
+    pub ctx: Option<crate::session::Ctx>,
 }
 
 impl Args {
@@ -118,6 +123,7 @@ impl Args {
             bools: HashSet::new(),
             multi: HashMap::new(),
             rest: vec![],
+            ctx: None,
         };
         let mut i = 0;
         while i < raw.len() {
@@ -159,6 +165,14 @@ impl Args {
     }
     pub(crate) fn flag(&self, k: &str) -> Option<&str> {
         self.flags.get(k).map(|x| x.as_str())
+    }
+    /// The context of this command. `main_with` sets it before any command runs; an `Args` made
+    /// by hand has the one the flags give, over no workspace.
+    pub fn context(&self) -> R<crate::session::Ctx> {
+        match &self.ctx {
+            Some(c) => Ok(c.clone()),
+            None => resolve_ctx(self),
+        }
     }
     pub(crate) fn has(&self, k: &str) -> bool {
         self.bools.contains(k)
@@ -255,11 +269,17 @@ pub(crate) fn pretty(v: &Value) -> String {
 
 /// Entry point used by the binary and by in-process tests. Returns the exit code.
 pub fn main_with(raw: Vec<String>) -> i32 {
-    let args = Args::parse(&raw);
+    let mut args = Args::parse(&raw);
     let json_mode = args.has("json");
     // Every command asks the account database once, through the resolver, whatever its path (T-16).
     let _ = crate::session::home::account_home();
-    let code = run_command(&args, json_mode);
+    let code = match resolve_ctx(&args) {
+        Ok(c) => {
+            args.ctx = Some(c);
+            run_command(&args, json_mode)
+        }
+        Err(f) => fail_code(&args, json_mode, f),
+    };
     #[cfg(feature = "test_seam")]
     seam_stats();
     code
@@ -333,10 +353,30 @@ fn dispatch_stamped(args: &Args) -> R<()> {
     r
 }
 
+/// The workspace folder above the start directory, found by the file that makes a workspace, with
+/// no read of its records.
+fn workspace_root(start: &Path) -> Option<PathBuf> {
+    let start = fs::canonicalize(start).ok()?;
+    crate::store::layout::project_root(&start)
+}
+
+/// The context of the command from `--space` and `--intent`, else from the workspace's current
+/// intent (D-69).
+fn resolve_ctx(args: &Args) -> R<crate::session::Ctx> {
+    let root = workspace_root(&start_dir(args));
+    crate::session::Ctx::resolve(root.as_deref(), args.flag("space"), args.flag("intent"))
+}
+
 fn run_command(args: &Args, json_mode: bool) -> i32 {
     match dispatch_stamped(args) {
         Ok(()) => 0,
-        Err(Fail::Refused(r)) => {
+        Err(f) => fail_code(args, json_mode, f),
+    }
+}
+
+fn fail_code(args: &Args, json_mode: bool, f: Fail) -> i32 {
+    match f {
+        Fail::Refused(r) => {
             // The hook commands must never block the human's prompt with exit 2.
             let hook = args.pos.first().map(|x| x == "human-turn").unwrap_or(false);
             if json_mode {
@@ -350,7 +390,7 @@ fn run_command(args: &Args, json_mode: bool) -> i32 {
                 2
             }
         }
-        Err(Fail::Error(e)) => {
+        Fail::Error(e) => {
             if json_mode {
                 println!("{}", pretty(&json!({"ok": false, "error": e})));
             } else {
@@ -450,7 +490,16 @@ fn enforce_zone(p: &Project, args: &Args) -> R<()> {
 }
 
 pub(crate) fn project_unchecked(args: &Args) -> R<Project> {
-    let p = Project::discover(&start_dir(args))?;
+    // A call that names its space and intent with the flags acts on them; every other call acts on
+    // the workspace's current intent, as before (D-69).
+    let p = match args.ctx.as_ref() {
+        Some(c) if c.from_flags() && c.intent.is_some() => Project::discover_in(
+            &start_dir(args),
+            &c.space,
+            c.intent.as_deref().unwrap_or_default(),
+        )?,
+        _ => Project::discover(&start_dir(args))?,
+    };
     enforce_zone(&p, args)?;
     Ok(p)
 }
