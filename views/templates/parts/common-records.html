@@ -59,8 +59,8 @@ window.BF.part('common-records', function (C) {
     if (!groups.length) return null;
     return el('span', 'rc-badge', groups.map(function (g) {
       var word = kindWord(g.kind);
-      return el('span', null, [L('records.problem_count', { kind: word, n: g.n }), g.places.map(function (h, i) {
-        return el('a', null, String(i + 1), { href: h, 'aria-label': L('records.problem_go', { kind: word, n: i + 1 }) });
+      return el('span', null, [L('records.problem_count', { kind: word, n: g.n }), g.places.length ? ' ' : null, g.places.map(function (h, i) {
+        return el('a', null, g.places.length === 1 ? '\u2192' : String(i + 1), { href: h, 'aria-label': L('records.problem_go', { kind: word, n: i + 1 }) });
       })]);
     }), { 'data-problems': String(groups.reduce(function (a, g) { return a + g.n; }, 0)) });
   }

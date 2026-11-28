@@ -60,7 +60,7 @@ section.card.ar-sec { overflow: visible; }
 .ar-panel .ar-flat { list-style: none; padding: 0; }
 .ar-panel .ar-red li { color: var(--crit-fg); }
 .ar-panel a { color: var(--accent); }
-.ar-edges { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-md); }
+.ar-edges { margin: 0; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-md); }
 .ar-edges li.bad { color: var(--crit-fg); }
 .ar-ft, .ar-ft ul { list-style: none; margin: 0; padding: 0; } .ar-ft ul { padding-left: 16px; }
 .ar-ft .ft-fold { display: inline-flex; gap: 6px; align-items: center; min-height: 28px; padding: 0 4px; border: 0; background: transparent; color: var(--fg); font: inherit; cursor: pointer; }
@@ -268,8 +268,8 @@ window.BF.part('gate-architecture', function (C) {
       var order = ['threat', 'security', 'markets', 'legal'];
       var mk = [];
       rows.filter(function (r) { return groupOf(r) === 'markets'; }).forEach(function (r) { (r.body || []).forEach(function (b) { if (b.field === 'markets') list(b.items).forEach(function (i) { mk.push(String(i)); }); }); });
-      var strip = el('p', 'ar-strip', [SB.sections.count('threat.count', cnt), SB.sections.count('threat.gaps', gaps)].concat(mk.length ? [el('span', 'ar-markets', L('markets.statement', { label: L('section.markets'), list: mk.join(', ') }), { 'data-ar-markets': '' })] : []));
-      so.body.appendChild(strip);
+      /* the counts are drawn once, in the section head; the strip says only the markets */
+      if (mk.length) so.body.appendChild(el('p', 'ar-strip', [el('span', 'ar-markets', L('markets.statement', { label: L('section.markets'), list: mk.join(', ') }), { 'data-ar-markets': '' })]));
       order.forEach(function (g) {
         var rs = rows.filter(function (r) { return groupOf(r) === g; });
         if (!rs.length) return;

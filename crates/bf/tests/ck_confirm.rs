@@ -334,6 +334,37 @@ fn an_aborted_fix_with_only_answered_findings_held_does_not_park_a_settled_check
     );
 }
 
+/// After the human settled the parking finding, a blocking human finding with a fix that is aborted leaves the
+/// human's finding open; the engine's park never counts a human round, so the replay must not park again.
+#[test]
+fn an_aborted_fix_with_an_open_human_finding_does_not_park_a_settled_checkpoint() {
+    let fx = Fx::new();
+    parked_then_settled(&fx);
+    fx.human("The form is wrong. Please fix it.");
+    let o = fx.bf(&[
+        "checkpoint",
+        "finding",
+        "K-1",
+        "--human",
+        "--quote",
+        "The form is wrong.",
+        "--severity",
+        "high",
+        "--fix",
+        "--fix-quote",
+        "Please fix it.",
+    ]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(bf::events::replay(&fx.project()).unwrap().ck_fix.is_some());
+    fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert!(st.ck_fix.is_none(), "the fix was aborted");
+    assert!(
+        !st.ck_review_parked.contains("K-1"),
+        "parked by the human's own open finding"
+    );
+}
+
 /// Round 1: the review files a low finding, round 2: the audit files a high one that a fix answers, round 3:
 /// the review files a high one and parks the checkpoint at its limit of two reviews; the human then accepts
 /// r3.1 and the park ends, with the replay's held park still standing.

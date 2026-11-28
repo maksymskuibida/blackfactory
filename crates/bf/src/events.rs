@@ -1503,10 +1503,14 @@ fn open_blocking_checkpoints(
 }
 
 /// Whether the checkpoint has a critical, high or medium finding in the rounds the replay keeps that no one
-/// has settled or fixed.
+/// has settled or fixed. Human rounds are not counted, as in `ckreview::parked`.
 fn has_open_blocking(st: &State, rounds: &HashMap<(String, u32), Vec<Value>>, k: &str) -> bool {
     rounds.iter().any(|((c, round), findings)| {
         c == k
+            && !st
+                .ck_round_source
+                .get(&(k.to_string(), *round))
+                .is_some_and(|src| crate::ckreview::is_human(src))
             && findings.iter().enumerate().any(|(i, f)| {
                 crate::ckreview::blocking(f) && crate::ckreview::fate(st, k, *round, i, f).is_none()
             })

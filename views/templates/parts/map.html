@@ -20,7 +20,7 @@ html.is-map { --mp-label: 112px; }
 .mp-wave { display: flex; flex-wrap: nowrap; gap: 14px; align-items: stretch; padding-right: 16px; }
 .mp-wl { position: sticky; left: 0; z-index: 2; flex: none; width: var(--mp-label); box-sizing: border-box; display: flex; align-items: center; padding: 0 8px 0 16px; background: var(--surface); color: var(--fg-2); font: 500 var(--fs-sm) var(--mono); overflow-wrap: anywhere; }
 .mp-cards { display: flex; flex-wrap: nowrap; gap: 14px; align-items: stretch; }
-.mp-card { --sc: var(--muted); flex: none; width: 200px; display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 8px 10px; border: 1px solid var(--control); border-left: 4px solid var(--sc); border-radius: var(--r-box); background: var(--surface); color: var(--fg); position: relative; }
+.mp-card { --sc: var(--muted); flex: none; width: 200px; display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 8px 10px; border: 1px solid var(--control); border-left: 4px solid var(--sc); border-radius: var(--r-box); background: var(--surface); color: var(--fg); position: relative; z-index: 5; }
 .mp-card:hover { background: var(--hover); }
 .mp-card[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
 .mp-card.is-parked, .mp-card.is-blocked { border-left-color: var(--crit-fg); }

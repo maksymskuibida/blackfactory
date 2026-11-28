@@ -546,8 +546,8 @@ window.BF.part('common-records', function (C) {
     if (!groups.length) return null;
     return el('span', 'rc-badge', groups.map(function (g) {
       var word = kindWord(g.kind);
-      return el('span', null, [L('records.problem_count', { kind: word, n: g.n }), g.places.map(function (h, i) {
-        return el('a', null, String(i + 1), { href: h, 'aria-label': L('records.problem_go', { kind: word, n: i + 1 }) });
+      return el('span', null, [L('records.problem_count', { kind: word, n: g.n }), g.places.length ? ' ' : null, g.places.map(function (h, i) {
+        return el('a', null, g.places.length === 1 ? '\u2192' : String(i + 1), { href: h, 'aria-label': L('records.problem_go', { kind: word, n: i + 1 }) });
       })]);
     }), { 'data-problems': String(groups.reduce(function (a, g) { return a + g.n; }, 0)) });
   }
@@ -1077,7 +1077,7 @@ section.card:has(.am-host) > .secbody > .blocks { padding: 0; border: 0; gap: 0;
 .am-host { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 .am-panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); min-width: 0; }
 .am-why { display: flex; flex-direction: column; gap: var(--sp-3); padding: 16px 20px; }
-.am-why h2 { margin: 0; font-size: var(--fs-lg); }
+.am-why h2 { flex: none; margin: 0; font-size: var(--fs-lg); }
 .am-counts { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; list-style: none; color: var(--fg-2); font-size: var(--fs-md); font-weight: 600; }
 .bar.am-bar { box-sizing: border-box; height: var(--bar-h); padding-block: 4px; flex-wrap: nowrap; }
 .am-who { display: flex; align-items: baseline; gap: 4px 10px; flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; }
@@ -1870,7 +1870,7 @@ section.card.ar-sec { overflow: visible; }
 .ar-panel .ar-flat { list-style: none; padding: 0; }
 .ar-panel .ar-red li { color: var(--crit-fg); }
 .ar-panel a { color: var(--accent); }
-.ar-edges { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-md); }
+.ar-edges { margin: 0; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-md); }
 .ar-edges li.bad { color: var(--crit-fg); }
 .ar-ft, .ar-ft ul { list-style: none; margin: 0; padding: 0; } .ar-ft ul { padding-left: 16px; }
 .ar-ft .ft-fold { display: inline-flex; gap: 6px; align-items: center; min-height: 28px; padding: 0 4px; border: 0; background: transparent; color: var(--fg); font: inherit; cursor: pointer; }
@@ -2078,8 +2078,8 @@ window.BF.part('gate-architecture', function (C) {
       var order = ['threat', 'security', 'markets', 'legal'];
       var mk = [];
       rows.filter(function (r) { return groupOf(r) === 'markets'; }).forEach(function (r) { (r.body || []).forEach(function (b) { if (b.field === 'markets') list(b.items).forEach(function (i) { mk.push(String(i)); }); }); });
-      var strip = el('p', 'ar-strip', [SB.sections.count('threat.count', cnt), SB.sections.count('threat.gaps', gaps)].concat(mk.length ? [el('span', 'ar-markets', L('markets.statement', { label: L('section.markets'), list: mk.join(', ') }), { 'data-ar-markets': '' })] : []));
-      so.body.appendChild(strip);
+      /* the counts are drawn once, in the section head; the strip says only the markets */
+      if (mk.length) so.body.appendChild(el('p', 'ar-strip', [el('span', 'ar-markets', L('markets.statement', { label: L('section.markets'), list: mk.join(', ') }), { 'data-ar-markets': '' })]));
       order.forEach(function (g) {
         var rs = rows.filter(function (r) { return groupOf(r) === g; });
         if (!rs.length) return;
@@ -2479,7 +2479,7 @@ window.BF.part('gate-ui', function (C) {
   }
   function pinLine(p) {
     var where = p.kind === 'record' ? L('pin.in_record', { record: p.record || '', field: p.field || '' }) : L('pin.on_element', { element: p.element || '' });
-    return el('li', null, [el('a', 'ref', L('pin.finding', { id: p.finding }), { href: '#' + encodeURIComponent(p.finding), 'data-go': p.finding }), el('span', null, where), el('span', null, p.title || ''), p.found === false ? el('b', null, L('pin.not_found')) : null]);
+    return el('li', null, [el('a', 'ref', L('pin.finding', { id: p.finding }), { href: '#' + encodeURIComponent(p.finding), 'data-go': p.finding }), ' ', el('span', null, where), ' ', el('span', null, p.title || ''), p.found === false ? ' ' : null, p.found === false ? el('b', null, L('pin.not_found')) : null]);
   }
   /* a whole string with a hash placeholder, the hash set in a marked element (struck through when it is the old one) */
   function hashLine(key, hash, at, struck) {
@@ -2672,7 +2672,7 @@ html.is-map { --mp-label: 112px; }
 .mp-wave { display: flex; flex-wrap: nowrap; gap: 14px; align-items: stretch; padding-right: 16px; }
 .mp-wl { position: sticky; left: 0; z-index: 2; flex: none; width: var(--mp-label); box-sizing: border-box; display: flex; align-items: center; padding: 0 8px 0 16px; background: var(--surface); color: var(--fg-2); font: 500 var(--fs-sm) var(--mono); overflow-wrap: anywhere; }
 .mp-cards { display: flex; flex-wrap: nowrap; gap: 14px; align-items: stretch; }
-.mp-card { --sc: var(--muted); flex: none; width: 200px; display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 8px 10px; border: 1px solid var(--control); border-left: 4px solid var(--sc); border-radius: var(--r-box); background: var(--surface); color: var(--fg); position: relative; }
+.mp-card { --sc: var(--muted); flex: none; width: 200px; display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 8px 10px; border: 1px solid var(--control); border-left: 4px solid var(--sc); border-radius: var(--r-box); background: var(--surface); color: var(--fg); position: relative; z-index: 5; }
 .mp-card:hover { background: var(--hover); }
 .mp-card[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
 .mp-card.is-parked, .mp-card.is-blocked { border-left-color: var(--crit-fg); }

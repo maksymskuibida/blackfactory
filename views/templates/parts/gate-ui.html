@@ -152,7 +152,7 @@ window.BF.part('gate-ui', function (C) {
   }
   function pinLine(p) {
     var where = p.kind === 'record' ? L('pin.in_record', { record: p.record || '', field: p.field || '' }) : L('pin.on_element', { element: p.element || '' });
-    return el('li', null, [el('a', 'ref', L('pin.finding', { id: p.finding }), { href: '#' + encodeURIComponent(p.finding), 'data-go': p.finding }), el('span', null, where), el('span', null, p.title || ''), p.found === false ? el('b', null, L('pin.not_found')) : null]);
+    return el('li', null, [el('a', 'ref', L('pin.finding', { id: p.finding }), { href: '#' + encodeURIComponent(p.finding), 'data-go': p.finding }), ' ', el('span', null, where), ' ', el('span', null, p.title || ''), p.found === false ? ' ' : null, p.found === false ? el('b', null, L('pin.not_found')) : null]);
   }
   /* a whole string with a hash placeholder, the hash set in a marked element (struck through when it is the old one) */
   function hashLine(key, hash, at, struck) {
