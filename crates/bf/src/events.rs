@@ -553,6 +553,11 @@ pub struct UnitSt {
     pub open_findings: Vec<String>,
     /// The log position of the report that closed the unit's latest review round; 0 while none did.
     pub review_seq: u64,
+    /// The level each finding of the unit's reports was filed with, as its report event kept it (D-98).
+    /// A finding of a report that kept none has no entry.
+    pub finding_levels: BTreeMap<String, String>,
+    /// The review round whose report filed each finding of the unit.
+    pub finding_rounds: BTreeMap<String, u32>,
 }
 
 /// A finding the human accepted in their own words, of a unit's review or of a checkpoint fix's review (D-91).
@@ -576,6 +581,11 @@ pub struct Accepted {
     /// For a fix: the log position of the opening of the fix the accept was given for, so an accept can
     /// never be taken for a finding of another fix. 0 for a unit.
     pub fix_open: u64,
+    /// `judge` when the judge accepted the finding (R-75); empty for the human's own accept. The quote of
+    /// such an accept is the judge's reason, and `turn` is 0.
+    pub by: String,
+    /// The log position of the judge's verdict that the accept stands on; 0 for the human's.
+    pub judge_seq: u64,
 }
 
 /// A grant of files to a checkpoint fix: for each file its path, the reason and the patch the reviewer saw.
@@ -879,6 +889,8 @@ pub struct CkSettled {
     /// `accepted` or `declined`.
     pub fate: String,
     pub reason: String,
+    /// `judge` when the judge accepted it (R-75); empty for the human's own act.
+    pub by: String,
 }
 
 /// A checkpoint fix that was reviewed clean and whose checks passed again.
@@ -1115,6 +1127,11 @@ pub struct State {
     pub absent_known: std::collections::BTreeSet<String>,
     /// The repairs the judge approved while the run's human-absent flag was on (D-97).
     pub judged_absent: std::collections::BTreeSet<String>,
+    /// The judge's tokens, verdicts and accepts of findings, with the accepts the human has not seen (R-75).
+    pub judged_findings: crate::judge::findings::Judged,
+    /// The level of each finding of a checkpoint review round, as its report event filed it: (checkpoint,
+    /// round) -> the severities in the order of the findings. They never change.
+    pub ck_levels: HashMap<(String, u32), Vec<String>>,
 }
 
 impl State {
@@ -1998,6 +2015,12 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                             if !u.open_findings.iter().any(|o| o == id) {
                                 u.open_findings.push(id.to_string());
                             }
+                            // The level the report filed it with (D-98): a report that kept none leaves none.
+                            if let Some(l) = ev["levels"][id].as_str() {
+                                u.finding_levels.insert(id.to_string(), l.to_string());
+                            }
+                            u.finding_rounds
+                                .insert(id.to_string(), ev["round"].as_u64().unwrap_or(0) as u32);
                         }
                     }
                 } else if ev["from"] == "fixing" {
@@ -3007,7 +3030,33 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         .push(format!("event {seq}: a finding declined with no reason"));
                     continue;
                 }
-                if !decision_turn_ok(
+                let by_judge = sv("by") == crate::judge::findings::BY;
+                if by_judge {
+                    // The judge's accept counts only on its verdict, its token and the flag (R-75, D-98):
+                    // no human turn is used.
+                    let ck = sv("checkpoint");
+                    let named: Vec<(String, String)> = ids
+                        .iter()
+                        .map(|(r, i)| {
+                            let level = st
+                                .ck_levels
+                                .get(&(ck.clone(), *r))
+                                .and_then(|l| l.get((*i as usize).wrapping_sub(1)))
+                                .cloned()
+                                .unwrap_or_default();
+                            (format!("r{r}.{i}"), level)
+                        })
+                        .collect();
+                    if fate != "accepted"
+                        || !crate::judge::findings::counts(&mut st, ev, seq, &ck, &named)
+                    {
+                        st.ignored.push(crate::strings::t(
+                            "judge_findings.ignored.settle",
+                            &[("seq", &seq.to_string())],
+                        ));
+                        continue;
+                    }
+                } else if !decision_turn_ok(
                     &st,
                     &turn_ix,
                     tseq,
@@ -3021,8 +3070,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         "event {seq}: a finding settled with no valid human turn and quote, or words written before the bound"
                     ));
                     continue;
+                } else {
+                    st.turns[turn_ix[&tseq]].used = true;
                 }
-                st.turns[turn_ix[&tseq]].used = true;
                 for id in ev["ids"].as_array().into_iter().flatten() {
                     let pair = (
                         id["round"].as_u64().unwrap_or(0) as u32,
@@ -3037,6 +3087,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         index: id["index"].as_u64().unwrap_or(0) as u32,
                         fate: fate.clone(),
                         reason: sv("reason"),
+                        by: if by_judge { sv("by") } else { String::new() },
                     });
                 }
             }
@@ -3180,6 +3231,17 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     }
                 }
                 let key = (sv("checkpoint"), ev["round"].as_u64().unwrap_or(0) as u32);
+                if sv("result") == "findings" {
+                    st.ck_levels.insert(
+                        key.clone(),
+                        ev["findings"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .map(|f| f["severity"].as_str().unwrap_or("").to_string())
+                            .collect(),
+                    );
+                }
                 if ev["parked"].as_bool().unwrap_or(false) {
                     parked_rounds.insert(key.clone());
                 } else {
@@ -3806,6 +3868,10 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             "unit.finding.accept" => {
                 crate::accept::replay_unit(&mut st, &turn_ix, ev, seq);
             }
+            "finding.judge.token" => crate::judge::findings::replay_token(&mut st, ev, seq),
+            "finding.judge" => crate::judge::findings::replay_verdict(&mut st, ev, seq),
+            "finding.judge.failed" => crate::judge::findings::replay_failed(&mut st, ev, seq),
+            "finding.judge.seen" => crate::judge::findings::replay_seen(&mut st, &turn_ix, ev, seq),
             "unit.scope.resume" => crate::scope::wait::replay(&mut st, ev, seq, &at),
             "unit.pause" | "unit.resume" => crate::run::pause::replay(&mut st, ev, seq, &at),
             "unit.order" => crate::scope::order::replay(&mut st, ev, seq, &at),

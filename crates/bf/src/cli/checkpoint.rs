@@ -202,8 +202,23 @@ pub(crate) fn cmd_checkpoint(args: &Args) -> R<()> {
         });
         return Ok(());
     }
+    if args.pos.get(1).map(|x| x.as_str()) == Some("finding") && args.has("seen-judged") {
+        let v = crate::judge::findings::seen(
+            &p,
+            args.pos.get(2).map(|x| x.as_str()),
+            args.has("all"),
+            args.flag("quote").unwrap_or(""),
+        )?;
+        out(args, &v, || v["line"].as_str().unwrap_or("").to_string());
+        return Ok(());
+    }
     if args.pos.get(1).map(|x| x.as_str()) == Some("finding") {
         let k = args.pos_at(2, "a checkpoint ID")?;
+        if args.has("judge") {
+            let v = super::judge_findings(&p, args, crate::judge::findings::CMD_CHECKPOINT, k)?;
+            out(args, &v, || v["line"].as_str().unwrap_or("").to_string());
+            return Ok(());
+        }
         let quote = args.flag("quote").unwrap_or("");
         let reason = args.flag("reason").unwrap_or("");
         if args.has("human") {

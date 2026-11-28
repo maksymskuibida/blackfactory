@@ -133,7 +133,11 @@ impl Args {
                         .entry(k.to_string())
                         .or_default()
                         .push(v.to_string());
-                } else if VALUE_FLAGS.contains(&f) && i + 1 < raw.len() {
+                } else if VALUE_FLAGS.contains(&f)
+                    && i + 1 < raw.len()
+                    // `--judge` is a switch of the judge's findings turn when a flag follows it.
+                    && !(f == "judge" && raw[i + 1].starts_with("--"))
+                {
                     a.flags.insert(f.to_string(), raw[i + 1].clone());
                     a.multi
                         .entry(f.to_string())
@@ -179,6 +183,29 @@ impl Args {
             )
         })
     }
+}
+
+/// The judge's turn on findings (R-75): `--judge --list --token T` prints the token's findings, and
+/// `--judge --file - --token T --model M` takes the verdict.
+pub(crate) fn judge_findings(
+    p: &Project,
+    args: &Args,
+    command_kind: &str,
+    subject: &str,
+) -> R<Value> {
+    let token = args.flag("token");
+    if args.has("list") {
+        return crate::judge::findings::list(p, subject, token);
+    }
+    let source = args.need(
+        "file",
+        &crate::strings::t("judge_findings.cli.need_file", &[]),
+    )?;
+    let model = args.need(
+        "model",
+        &crate::strings::t("judge_findings.cli.need_model", &[]),
+    )?;
+    crate::judge::findings::verdict(p, command_kind, subject, source, token, model)
 }
 
 pub(crate) fn read_stdin() -> String {

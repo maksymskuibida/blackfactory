@@ -120,3 +120,78 @@ pub fn accept(p: &Project, unit: &str, findings: &[String], quote: &str) -> R<Va
               "line": t("cli.unit_accept.line", &[("unit", unit), ("ids", &ids), ("state", &state)])}),
     )
 }
+
+/// The judge's accept of findings of a parked unit's review (R-75, D-98): the path of `accept` with no human
+/// turn. Each pick is (finding, the judge's reason); one `unit.finding.accept` is written for each, by
+/// `judge`, citing the verdict's log position, with the level that counts. A finding the unit's reports
+/// listed is the only kind the judge accepts. The unit is reviewed once none is left open, as after the
+/// human's accept. The caller holds the engine lock and has checked the verdict.
+pub fn accept_judged(
+    p: &Project,
+    unit: &str,
+    picks: &[(String, String)],
+    judge_seq: u64,
+) -> R<Value> {
+    let what = t("cli.unit_accept.what", &[("unit", unit)]);
+    let st = require_chain(p)?;
+    let waits = |key: &str, vals: &[(&str, &str)]| {
+        refuse(
+            what.clone(),
+            t(key, vals),
+            &[&t("cli.unit_accept.not_parked.step", &[])],
+            t("cli.unit_accept.worked", &[("unit", unit)]),
+        )
+    };
+    let Some(u) = st.units.get(unit) else {
+        return Err(waits("cli.unit_accept.no_unit", &[]));
+    };
+    if u.state != "parked" || !u.parked_in_review {
+        return Err(waits(
+            "cli.unit_accept.not_review",
+            &[("reason", &u.parked_reason), ("prev", &u.prev_state)],
+        ));
+    }
+    // Every open finding of the unit, in the log or in a record: the unit is reviewed when none is left.
+    let mut open: Vec<String> = u.open_findings.clone();
+    for r in p.list_records(crate::schema::kind_by_name("finding"))? {
+        if s(&r, "unit") == unit
+            && crate::run::is_open(&r)
+            && !open.iter().any(|x| x == s(&r, "id"))
+        {
+            open.push(s(&r, "id").to_string());
+        }
+    }
+    let mut taken: Vec<String> = Vec::new();
+    for (id, reason) in picks {
+        if !u.open_findings.contains(id) {
+            return Err(waits(
+                "cli.unit_accept.unknown",
+                &[("ids", id), ("unit", unit)],
+            ));
+        }
+        taken.push(id.clone());
+        let settled_all = open.iter().all(|k| taken.contains(k));
+        let level = crate::judge::findings::level(p, &st, unit, id);
+        events::append(
+            p,
+            "unit.finding.accept",
+            json!({"unit": unit, "findings": [{"id": id, "severity": level}], "records_only": [],
+                   "settled_all": settled_all, "reason": reason.trim(),
+                   "by": crate::judge::findings::BY, "judge_seq": judge_seq}),
+        )?;
+        if let Some(mut rec) = p.get_record(id)? {
+            rec["outcome"] = json!("accepted");
+            p.write_record(&rec)?;
+        }
+    }
+    p.write_guard()?;
+    let st = events::replay(p)?;
+    let state = st
+        .units
+        .get(unit)
+        .map(|u| u.state.clone())
+        .unwrap_or_default();
+    let ids = taken.join(", ");
+    Ok(json!({"unit": unit, "accepted": taken, "state": state,
+              "line": t("cli.unit_accept.line", &[("unit", unit), ("ids", &ids), ("state", &state)])}))
+}

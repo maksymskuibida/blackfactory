@@ -15,6 +15,7 @@ use crate::util;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 
+pub mod findings;
 pub mod free;
 
 /// The role of the judge's token, `<A-n>:judge`.
@@ -28,6 +29,8 @@ pub const AGENT_TYPE: &str = "repair-judge";
 /// one of them by a judged go (review findings M3, L-2).
 pub const PROTECTED: &[&str] = &[
     "crates/bf/src/judge.rs",
+    "crates/bf/src/accept.rs",
+    "crates/bf/src/unitaccept.rs",
     "crates/bf/src/gates.rs",
     "crates/bf/src/amend.rs",
     "crates/bf/src/cli/amend.rs",
@@ -392,6 +395,13 @@ fn take_pass(p: &Project, amend: &str, token: Option<&str>) -> Result<Pass, Stri
     }
     if s(&v, "agent_type") != AGENT_TYPE {
         return Err(none());
+    }
+    // A pass written for a verdict on findings serves no `bf amend judge`.
+    if !s(&v, "for").is_empty() {
+        return Err(strings::t(
+            "judge_findings.failed.other_pass",
+            &[("subject", amend), ("command", "amend judge")],
+        ));
     }
     if s(&v, "amend") != amend {
         return Err(strings::t(

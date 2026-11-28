@@ -5448,7 +5448,8 @@ fn judge_role_denial(tool: &str, cmd: &str) -> Option<Decision> {
     // `cargo run -- record put ...` runs the engine built from this project: its words count too.
     for c in crate::shellparse::engine_calls(cmd) {
         // The plain words the command line parser keeps: flags may stand anywhere, before the subcommand too.
-        let plain = crate::cli::Args::parse(c.words.get(1..).unwrap_or(&[])).pos;
+        let plain_args = crate::cli::Args::parse(c.words.get(1..).unwrap_or(&[]));
+        let plain = plain_args.pos.clone();
         let sub = plain.first().map(|x| x.as_str()).unwrap_or("");
         let second = plain.get(1).map(|x| x.as_str()).unwrap_or("");
         // A word the shell expands at run time (`$E`, `${E}check`) may vanish and leave the barred
@@ -5466,6 +5467,8 @@ fn judge_role_denial(tool: &str, cmd: &str) -> Option<Decision> {
                 "open" | "revise" | "narrow" | "checkpoint" | "approve" | "withdraw" | "seen"
             ),
             "roles" => true,
+            // The human's forms of an accept are never the judge's: only its own `--judge` form runs.
+            _ if human_findings_form(second, &plain, plain_args.has("judge")) => true,
             // The judge runs no check; a check's command would run with words the guard reads only
             // for calls of the engine.
             "evidence" => true,
@@ -5726,6 +5729,37 @@ fn judge_call_amend(cmd: &str) -> Option<String> {
     })
 }
 
+/// The verdict form of the judge's findings turn in a command, run directly: `bf checkpoint finding <K-n>
+/// --judge --file ...` or `bf unit accept <U-n> --judge --file ...`. Gives the command's name and subject.
+/// The list form has no `--file` and gives none (R-75).
+fn judge_findings_call(cmd: &str) -> Option<(&'static str, String)> {
+    crate::shellparse::bf_calls(cmd).into_iter().find_map(|c| {
+        if c.via.is_some() {
+            return None;
+        }
+        let args = crate::cli::Args::parse(bf_rest(&c.words));
+        if !args.has("judge") || args.flag("file").is_none() || args.has("list") {
+            return None;
+        }
+        let kind = match (
+            args.pos.first().map(|x| x.as_str()),
+            args.pos.get(1).map(|x| x.as_str()),
+        ) {
+            (Some("checkpoint"), Some("finding")) => crate::judge::findings::CMD_CHECKPOINT,
+            (Some("unit"), Some("accept")) => crate::judge::findings::CMD_UNIT,
+            _ => return None,
+        };
+        args.pos.get(2).map(|x| (kind, x.clone()))
+    })
+}
+
+/// Whether a call is a human form of `bf checkpoint finding` or `bf unit accept`, with no `--judge`.
+fn human_findings_form(second: &str, plain: &[String], judge: bool) -> bool {
+    !judge
+        && ((plain.first().map(|x| x.as_str()) == Some("checkpoint") && second == "finding")
+            || (plain.first().map(|x| x.as_str()) == Some("unit") && second == "accept"))
+}
+
 /// Write the signed one-use pass of the judge when an allowed call of `bf amend judge <A-n>` came from a
 /// subagent of type `repair-judge`. Any other agent type, or none, writes no pass (TH-17).
 fn write_judge_pass(input: &Value, table: &Value) {
@@ -5734,6 +5768,20 @@ fn write_judge_pass(input: &Value, table: &Value) {
         return;
     }
     let cmd = input["tool_input"]["command"].as_str().unwrap_or("");
+    if let Some((kind, subject)) = judge_findings_call(cmd) {
+        let sd = state_dir(table);
+        if !sd.is_empty() {
+            let _ = crate::judge::findings::write_pass(
+                Path::new(sd),
+                input["session_id"].as_str().unwrap_or(""),
+                input["agent_id"].as_str().unwrap_or(""),
+                kind,
+                &subject,
+                cmd,
+            );
+        }
+        return;
+    }
     let Some(amend) = judge_call_amend(cmd) else {
         return;
     };

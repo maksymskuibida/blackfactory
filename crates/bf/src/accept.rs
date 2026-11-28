@@ -117,6 +117,77 @@ pub fn settle_fix(p: &Project, k: &str, ids: &[(u32, u32)], quote: &str) -> R<Va
     Ok(v)
 }
 
+/// The judge's accept of findings of the open fix's review (R-75, D-98): the path of `settle_fix` with no
+/// human turn. Each pick is (round, number inside the round, the judge's reason); one
+/// `checkpoint.fix.finding.settle` is written for each, by `judge`, citing the verdict's log position. When
+/// no open finding is left the review is settled and the fix goes on to its checks and its end, with no
+/// further round (R-71). The caller holds the engine lock and has checked the verdict.
+pub fn settle_fix_judged(
+    p: &Project,
+    k: &str,
+    picks: &[(u32, u32, String)],
+    judge_seq: u64,
+) -> R<Value> {
+    let st = events::require_chain(p)?;
+    crate::run::need_run(&st)?;
+    let Some(f) = st.ck_fix.clone().filter(|f| f.checkpoint == k) else {
+        return Err(refuse_owned(
+            crate::strings::t("accept.fix.what", &[("k", k)]),
+            crate::strings::t("accept.fix.none_open", &[]),
+            vec![crate::strings::t("accept.fix.step_status", &[])],
+            crate::strings::t("accept.fix.check", &[("k", k)]),
+        ));
+    };
+    let base = picks
+        .iter()
+        .flat_map(|(r, _, _)| {
+            f.round_seqs
+                .iter()
+                .filter(move |(round, _)| round == r)
+                .map(|(_, q)| *q)
+        })
+        .max()
+        .unwrap_or(0);
+    crate::run::observe_holds(p)?;
+    let st = events::require_chain(p)?;
+    if let Err(h) = decision_bound(&st, k, base, u64::MAX) {
+        return Err(crate::ckreview::hold_refusal(
+            &crate::strings::t("accept.fix.hold_what", &[]),
+            k,
+            &h,
+        ));
+    }
+    for (round, index, reason) in picks {
+        events::append(
+            p,
+            "checkpoint.fix.finding.settle",
+            json!({"checkpoint": k, "fate": "accepted",
+                   "ids": [{"round": round, "index": index}],
+                   "reason": reason.trim(), "by": crate::judge::findings::BY, "judge_seq": judge_seq}),
+        )?;
+    }
+    crate::ckfix::write_overlay(p)?;
+    p.write_guard()?;
+    // Every open finding is accepted: the review is settled as clean and the engine goes on.
+    let st = events::require_chain(p)?;
+    let mut v = json!({"checkpoint": k, "settled": picks.len(), "fate": "accepted"});
+    if let Some(g) = st
+        .ck_fix
+        .clone()
+        .filter(|g| g.checkpoint == k && crate::ckfix::settled(g))
+        .filter(|g| {
+            g.rounds_log.len() > f.rounds_log.len()
+                && g.rounds_log.last().map(|r| r["accepted"] == json!(true)) == Some(true)
+        })
+    {
+        let pl = crate::plan::load(p)?;
+        let end = crate::ckfix::go_on(p, &pl, &g)?;
+        v["settled_review"] = json!(true);
+        v["fix"] = end;
+    }
+    Ok(v)
+}
+
 /// Replay of `checkpoint.fix.finding.settle`: counts only with a valid human turn after the fix review
 /// that filed the findings, by the rule of `checkpoint.finding.settle`.
 pub(crate) fn replay_fix(st: &mut State, ix: &HashMap<u64, usize>, ev: &Value, seq: u64) {
@@ -130,11 +201,13 @@ pub(crate) fn replay_fix(st: &mut State, ix: &HashMap<u64, usize>, ev: &Value, s
     let mut levels = Vec::new();
     let mut base = 0;
     let fix_open;
+    let phase;
     {
         let Some(o) = st.ck_fix.as_ref().filter(|o| o.checkpoint == ck) else {
             return ignore(st, "events.k2.ignored.fix_settle_none", seq);
         };
         fix_open = o.open_seq;
+        phase = o.phase.clone();
         if !o.parked_in_review {
             return ignore(st, "events.k2.ignored.fix_settle_not_review", seq);
         }
@@ -164,11 +237,30 @@ pub(crate) fn replay_fix(st: &mut State, ix: &HashMap<u64, usize>, ev: &Value, s
         Ok(b) => b,
         Err(_) => return ignore(st, "events.k2.ignored.fix_settle_hold", seq),
     };
-    let tseq = ev["turn"].as_u64().unwrap_or(0);
-    if !decision_turn_ok(st, ix, tseq, bound, seq, &sv("quote"), Decide::Approve) {
-        return ignore(st, "events.k2.ignored.fix_settle_turn", seq);
+    let by_judge = sv("by") == crate::judge::findings::BY;
+    let mut tseq = ev["turn"].as_u64().unwrap_or(0);
+    let mut quote = sv("quote");
+    if by_judge {
+        // The judge's accept counts only on its verdict, its token and the flag (R-75, D-98), for a fix
+        // that waits for the human's accept; no human turn is used.
+        let named: Vec<(String, String)> = ids
+            .iter()
+            .zip(levels.iter())
+            .map(|((r, i), l)| (format!("f{r}.{i}"), l.clone()))
+            .collect();
+        if !matches!(phase.as_str(), "low" | "parked")
+            || !crate::judge::findings::counts(st, ev, seq, &ck, &named)
+        {
+            return ignore(st, "judge_findings.ignored.settle", seq);
+        }
+        tseq = 0;
+        quote = sv("reason");
+    } else {
+        if !decision_turn_ok(st, ix, tseq, bound, seq, &sv("quote"), Decide::Approve) {
+            return ignore(st, "events.k2.ignored.fix_settle_turn", seq);
+        }
+        st.turns[ix[&tseq]].used = true;
     }
-    st.turns[ix[&tseq]].used = true;
     let mut added = Vec::new();
     for ((round, index), level) in ids.iter().zip(levels) {
         added.push(Accepted {
@@ -179,9 +271,15 @@ pub(crate) fn replay_fix(st: &mut State, ix: &HashMap<u64, usize>, ev: &Value, s
             index: *index,
             level,
             turn: tseq,
-            quote: sv("quote"),
+            quote: quote.clone(),
             seq,
             fix_open,
+            by: if by_judge { sv("by") } else { String::new() },
+            judge_seq: if by_judge {
+                ev["judge_seq"].as_u64().unwrap_or(0)
+            } else {
+                0
+            },
         });
     }
     let Some(o) = st.ck_fix.as_mut() else { return };
@@ -276,11 +374,38 @@ pub(crate) fn replay_unit(st: &mut State, ix: &HashMap<u64, usize>, ev: &Value, 
     if listed.iter().any(|(id, _)| !open.contains(id)) {
         return ignore(st, "events.k2.ignored.unit_accept_unknown", seq);
     }
-    let tseq = ev["turn"].as_u64().unwrap_or(0);
-    if !decision_turn_ok(st, ix, tseq, after, seq, &sv("quote"), Decide::Approve) {
-        return ignore(st, "events.k2.ignored.unit_accept_turn", seq);
+    let by_judge = sv("by") == crate::judge::findings::BY;
+    let mut tseq = ev["turn"].as_u64().unwrap_or(0);
+    let mut quote = sv("quote");
+    if by_judge {
+        // The judge's accept counts only on its verdict, its token and the flag (R-75, D-98), and only for
+        // a finding the unit's reports listed with a level; no human turn is used.
+        let named: Vec<(String, String)> = listed
+            .iter()
+            .map(|(id, _)| {
+                let level = st
+                    .units
+                    .get(&unit)
+                    .and_then(|u| u.finding_levels.get(id))
+                    .cloned()
+                    .unwrap_or_default();
+                (id.clone(), level)
+            })
+            .collect();
+        if !rec_ids.is_empty()
+            || named.iter().any(|(_, l)| l.is_empty())
+            || !crate::judge::findings::counts(st, ev, seq, &unit, &named)
+        {
+            return ignore(st, "judge_findings.ignored.unit_accept", seq);
+        }
+        tseq = 0;
+        quote = sv("reason");
+    } else {
+        if !decision_turn_ok(st, ix, tseq, after, seq, &sv("quote"), Decide::Approve) {
+            return ignore(st, "events.k2.ignored.unit_accept_turn", seq);
+        }
+        st.turns[ix[&tseq]].used = true;
     }
-    st.turns[ix[&tseq]].used = true;
     let mut all = listed.clone();
     all.extend(rec_ids.iter().map(|id| (id.clone(), String::new())));
     for (id, level) in &all {
@@ -292,9 +417,15 @@ pub(crate) fn replay_unit(st: &mut State, ix: &HashMap<u64, usize>, ev: &Value, 
             index: 0,
             level: level.clone(),
             turn: tseq,
-            quote: sv("quote"),
+            quote: quote.clone(),
             seq,
             fix_open: 0,
+            by: if by_judge { sv("by") } else { String::new() },
+            judge_seq: if by_judge {
+                ev["judge_seq"].as_u64().unwrap_or(0)
+            } else {
+                0
+            },
         });
     }
     if let Some(u) = st.units.get_mut(&unit) {
