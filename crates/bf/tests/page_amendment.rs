@@ -38,7 +38,17 @@ const BOTH: [Size; 2] = [Size::Desktop, Size::Phone];
 const SCHEMES: [Scheme; 2] = [Scheme::Light, Scheme::Dark];
 
 const HELP: &str = "
-    const wait = (ms) => new Promise(r => setTimeout(r, ms));
+    const raf = () => new Promise(r => requestAnimationFrame(() => r()));
+    const until = (cond, ms, what) => new Promise((res, rej) => {
+      const t0 = performance.now();
+      const step = () => {
+        let v = false; try { v = cond(); } catch (e) { v = false; }
+        if (v) res(v);
+        else if (performance.now() - t0 > ms) rej(new Error('gave up after ' + ms + ' ms waiting for: ' + (what || String(cond))));
+        else requestAnimationFrame(step);
+      };
+      step();
+    });
     const bar = () => document.getElementById('bar').getBoundingClientRect().height;
     const recs = () => [...document.querySelectorAll('.am-rec, .am-urow')];
     const rec = (id) => document.querySelector('[data-record=\"' + id + '\"]');
@@ -427,8 +437,8 @@ fn pressing_read_hides_the_record_at_once_the_next_takes_its_place_the_status_of
 ) {
     let s = script(
         "const t = rec('U-16');
-         window.scrollTo(0, 0); await wait(30);
-         window.scrollBy(0, t.getBoundingClientRect().top - (bar() + 200)); await wait(50);
+         window.scrollTo(0, 0); await raf(); await raf();
+         window.scrollBy(0, t.getBoundingClientRect().top - (bar() + 200)); await raf(); await raf();
          const topBefore = t.getBoundingClientRect().top, y0 = window.scrollY;
          const next = rec('U-1').querySelector('.am-title');
          const nextHead = sec('unchanged').querySelector('.sx-head'); const nextBefore = nextHead.getBoundingClientRect().top;
@@ -438,14 +448,14 @@ fn pressing_read_hides_the_record_at_once_the_next_takes_its_place_the_status_of
                          btn: toast.querySelector('button').textContent, prog: document.querySelector('.am-prog').textContent,
                          head: sec('changed').querySelector('.sx-counts').textContent, stored: store().marks['changed~U-16'].s,
                          pressed: b.getAttribute('aria-pressed'), name: b.getAttribute('aria-label') };
-         toast.querySelector('button').click(); await wait(60);
+         toast.querySelector('button').click(); await raf(); await raf();
          const back = { shown: shown(t), pressed: toggle('U-16').getAttribute('aria-pressed'), name: toggle('U-16').getAttribute('aria-label'), mark: t.querySelector('.rd-mark').textContent,
                         stored: Object.keys(store().marks), prog: document.querySelector('.am-prog').textContent };
          // the filter off: a read record stays and a second press marks it unread
-         filter().click(); await wait(30);
-         toggle('U-2').click(); await wait(60);
+         filter().click(); await raf(); await raf();
+         toggle('U-2').click(); await raf(); await raf();
          const kept = { shown: shown(rec('U-2')), pressed: toggle('U-2').getAttribute('aria-pressed'), mark: rec('U-2').querySelector('.rd-mark').textContent, name: toggle('U-2').getAttribute('aria-label') };
-         toggle('U-2').click(); await wait(60);
+         toggle('U-2').click(); await raf(); await raf();
          const undone = { pressed: toggle('U-2').getAttribute('aria-pressed'), mark: rec('U-2').querySelector('.rd-mark').textContent, stored: Object.keys(store().marks) };
          return { topBefore, nextBefore, y0, after, back, kept, undone };",
     );
@@ -515,13 +525,13 @@ fn the_read_toggle_works_from_the_keyboard_and_focus_moves_to_the_next_toggle_wh
 {
     let s = script(
         "toggle('U-16').focus();
-         await window.bfKey('Enter'); await wait(60);
+         await window.bfKey('Enter'); await raf(); await raf();
          const one = { gone: !shown(rec('U-16')), focus: document.activeElement.getAttribute('aria-label') };
-         filter().click(); await wait(30);
+         filter().click(); await raf(); await raf();
          const b = toggle('U-3'); b.focus();
-         await window.bfKey(' '); await wait(30); const two = b.getAttribute('aria-pressed');
-         await window.bfKey(' '); await wait(30); const three = b.getAttribute('aria-pressed');
-         await window.bfKey('Enter'); await wait(30); const four = b.getAttribute('aria-pressed');
+         await window.bfKey(' '); await raf(); await raf(); const two = b.getAttribute('aria-pressed');
+         await window.bfKey(' '); await raf(); await raf(); const three = b.getAttribute('aria-pressed');
+         await window.bfKey('Enter'); await raf(); await raf(); const four = b.getAttribute('aria-pressed');
          const on = getComputedStyle(b).backgroundColor, off = getComputedStyle(toggle('U-2')).backgroundColor;
          return { one, two, three, four, on, off, dark: window.matchMedia('(prefers-color-scheme: dark)').matches };",
     );
@@ -553,12 +563,12 @@ fn mark_all_read_in_the_changed_section_is_named_by_the_section_hides_every_card
         "const c = sec('changed'), mk = c.querySelector('.sx-mark'), u = sec('unchanged');
          const label = mk.getAttribute('aria-label'), said = mk.textContent;
          const headTop = c.querySelector('.sx-head').getBoundingClientRect().top, firstTop = rec('U-6').getBoundingClientRect().top, y0 = window.scrollY;
-         mk.click(); await wait(80);
+         mk.click(); await raf(); await raf();
          const toast = document.getElementById('toast');
          const after = { cards: [...c.querySelectorAll('.am-rec')].filter(shown).length, toast: toast.textContent, hidden: c.querySelector('.sx-counts').textContent,
                          head: c.querySelector('.sx-head').getBoundingClientRect().top - headTop, firstTop, y0, y: window.scrollY, nextTop: u.querySelector('.sx-head').getBoundingClientRect().top, disabled: mk.getAttribute('aria-disabled'),
                          unchanged: [...u.querySelectorAll('.am-urow')].filter(shown).length, prog: document.querySelector('.am-prog').textContent };
-         toast.querySelector('button').click(); await wait(80);
+         toast.querySelector('button').click(); await raf(); await raf();
          const undone = { cards: [...c.querySelectorAll('.am-rec')].filter(shown).length, disabled: mk.getAttribute('aria-disabled'), prog: document.querySelector('.am-prog').textContent,
                           stored: Object.keys(store().marks) };
          return { label, said, after, undone, other: u.querySelector('.sx-mark').getAttribute('aria-label') };",
@@ -594,14 +604,14 @@ fn mark_all_read_in_the_changed_section_is_named_by_the_section_hides_every_card
 fn folding_the_unchanged_section_keeps_its_head_its_counts_and_its_place_and_the_fold_is_kept() {
     let s = script(
         "const u = sec('unchanged'), fb = u.querySelector('.sx-fold');
-         window.scrollTo(0, 0); await wait(30);
-         window.scrollBy(0, u.getBoundingClientRect().top - (bar() + 100)); await wait(50);
+         window.scrollTo(0, 0); await raf(); await raf();
+         window.scrollBy(0, u.getBoundingClientRect().top - (bar() + 100)); await raf(); await raf();
          const topBefore = u.querySelector('.sx-head').getBoundingClientRect().top, panelTop = u.getBoundingClientRect().top;
-         fb.focus(); fb.click(); await wait(80);
+         fb.focus(); fb.click(); await raf(); await raf();
          const folded = { expanded: fb.getAttribute('aria-expanded'), rows: [...u.querySelectorAll('.am-urow')].filter(shown).length,
                           counts: u.querySelector('.sx-counts').textContent, top: u.querySelector('.sx-head').getBoundingClientRect().top - topBefore,
                           stored: JSON.stringify(store().folds), body: u.querySelector('.am-sbody').hidden, mark: !!u.querySelector('.sx-mark') };
-         fb.click(); await wait(80);
+         fb.click(); await raf(); await raf();
          return { topBefore, panelTop, folded, open: { expanded: fb.getAttribute('aria-expanded'), rows: [...u.querySelectorAll('.am-urow')].filter(shown).length,
                   stored: store().folds, top: u.querySelector('.sx-head').getBoundingClientRect().top - topBefore } };",
     );
@@ -644,10 +654,10 @@ fn the_page_ends_in_the_fixed_empty_space_and_changes_at_the_end_move_nothing_in
     let s = script(
         "const end = document.querySelector('.endspace');
          const endH = end.getBoundingClientRect().height, expected = window.innerHeight - bar();
-         const u = sec('unchanged'); window.scrollBy(0, u.getBoundingClientRect().bottom - window.innerHeight); await wait(50);
+         const u = sec('unchanged'); window.scrollBy(0, u.getBoundingClientRect().bottom - window.innerHeight); await raf(); await raf();
          const seen = () => [...document.querySelectorAll('[data-place]')].filter(n => { const r = n.getBoundingClientRect(); return r.height > 0 && r.bottom > bar() && r.top < window.innerHeight; }).map(n => ({ n, top: n.getBoundingClientRect().top }));
          const check = async (act) => {
-           const y = window.scrollY, before = seen(); act(); await new Promise(r => requestAnimationFrame(() => r())); await wait(30);
+           const y = window.scrollY, before = seen(); act(); await new Promise(r => requestAnimationFrame(() => r())); await raf(); await raf();
            const moved = before.filter(x => shown(x.n) && x.n.isConnected && Math.abs(x.n.getBoundingClientRect().top - x.top) > 1.01 && !x.n.hidden).length;
            return { moved, y: window.scrollY - y };
          };
@@ -682,21 +692,23 @@ fn a_record_read_before_its_amendment_version_changed_shows_changed_since_and_st
 ) {
     // the page writes the mark itself: press Read on U-6 and U-1, change U-6 in the data, draw the page again
     let s = script(
-        "toggle('U-6').click(); await wait(60); toggle('U-1').click(); await wait(60);
+        "toggle('U-6').click(); await raf(); await raf(); toggle('U-1').click(); await raf(); await raf();
          const written = store().marks;
          const el = document.getElementById('bf-data'), d = JSON.parse(el.textContent);
          d.amendment.changed[0].fields.find(f => f.field === 'proves').new = ['R-4', 'R-9', 'R-10'];
          el.textContent = JSON.stringify(d);
          const html = '<!DOCTYPE html>' + document.documentElement.outerHTML;
-         document.open(); document.write(html); document.close(); await wait(400);
+         document.open(); document.write(html); document.close();
+         await until(() => recs().length > 0 && document.querySelector('.am-prog'), 10000, 'the page is drawn again');
+         await raf(); await raf();
          const r = { written: [written['changed~U-6'].s, written['changed~U-6'].at, written['unchanged~U-1'].s],
                      marks: recs().map(x => x.dataset.record + ':' + x.querySelector('.rd-mark').textContent + ':' + shown(x)),
                      pressed: toggle('U-6').getAttribute('aria-pressed'), prog: document.querySelector('.am-prog').textContent,
                      head: sec('changed').querySelector('.sx-counts').textContent, uhead: sec('unchanged').querySelector('.sx-counts').textContent,
                      stored: store().marks['changed~U-6'], proves: [...rec('U-6').querySelectorAll('tr[data-field=\"proves\"] td.am-new li')].map(l => l.textContent) };
-         toggle('U-6').click(); await wait(80);
+         toggle('U-6').click(); await raf(); await raf();
          r.after = { shown: shown(rec('U-6')), stored: store().marks['changed~U-6'].s, toast: document.getElementById('toast').textContent };
-         document.querySelector('#toast button').click(); await wait(80);
+         document.querySelector('#toast button').click(); await raf(); await raf();
          r.undone = { shown: shown(rec('U-6')), mark: rec('U-6').querySelector('.rd-mark').textContent, stored: store().marks['changed~U-6'] };
          return r;",
     );

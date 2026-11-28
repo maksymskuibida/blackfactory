@@ -29,7 +29,18 @@ const BOTH: [Size; 2] = [Size::Desktop, Size::Phone];
 const HELP: &str = "
     const bar = () => document.getElementById('bar').getBoundingClientRect().height;
     const top = (n) => n.getBoundingClientRect().top;
-    const wait = (ms) => new Promise(r => setTimeout(r, ms));
+    const raf = () => new Promise(r => requestAnimationFrame(() => r()));
+    const until = (cond, ms, what) => new Promise((res, rej) => {
+      const t0 = performance.now();
+      const step = () => {
+        let v = false; try { v = cond(); } catch (e) { v = false; }
+        if (v) res(v);
+        else if (performance.now() - t0 > ms) rej(new Error('gave up after ' + ms + ' ms waiting for: ' + (what || String(cond))));
+        else requestAnimationFrame(step);
+      };
+      step();
+    });
+    const still = () => { let last = -1, n = 0; return until(() => { const y = window.scrollY; if (y === last) n++; else { n = 0; last = y; } return n >= 5; }, 10000, 'the scroll comes to rest'); };
     const block = (k) => document.getElementById(k);
     const line = (k) => document.getElementById('line-' + k);
     const fold = (k) => line(k).querySelector('.sx-fold');
@@ -43,7 +54,7 @@ fn script(body: &str) -> String {
 fn lines_stack_top_to_bottom_each_unit_once_and_wave_lines_hold_their_units_side_by_side() {
     let s = script(
         "document.querySelectorAll('.sx-fold[aria-expanded=false]').forEach(b => b.click());
-         await wait(50);
+         await raf(); await raf();
          const order = [...document.querySelectorAll('.mp-wave, .mp-ck')].map(n => n.classList.contains('mp-ck') ? n.id : n.getAttribute('aria-label'));
          const ids = [...document.querySelectorAll('.mp-card')].map(c => c.id);
          const waves = [...document.querySelectorAll('.mp-wave')].map(w => {
@@ -89,12 +100,12 @@ fn lines_stack_top_to_bottom_each_unit_once_and_wave_lines_hold_their_units_side
 fn the_page_never_scrolls_sideways_the_wave_frame_does_and_labels_and_checkpoint_lines_stay_pinned() {
     let s = script(
         "document.querySelectorAll('.sx-fold[aria-expanded=false]').forEach(b => b.click());
-         await wait(50);
+         await raf(); await raf();
          const f = document.querySelector('.mp-frame');
          const before = { w: f.scrollWidth > f.clientWidth + 1, wrapped: [...document.querySelectorAll('.mp-ck')].some(l => l.scrollWidth > l.clientWidth + 1) };
          const lab = document.querySelector('.mp-wl'), ck = document.querySelector('.mp-ck');
          const l0 = lab.getBoundingClientRect().left, c0 = ck.getBoundingClientRect().left;
-         f.scrollLeft = 300; await wait(50);
+         f.scrollLeft = 300; await raf(); await raf();
          const moved = f.scrollLeft;
          return { before, moved, labShift: Math.abs(lab.getBoundingClientRect().left - l0), ckShift: Math.abs(ck.getBoundingClientRect().left - c0),
                   docW: document.documentElement.scrollWidth, winW: window.innerWidth };",
@@ -155,7 +166,7 @@ fn landed_checkpoints_start_folded_with_the_waves_summary_and_a_visit_stores_no_
         assert_eq!(r["last"], "Last checkpoint");
         // a visit: unfold K-1 and fold K-2, then open the page again (a fresh open) and find nothing stored
         let visit = script(
-            "fold('K-1').click(); fold('K-2').click(); await wait(50);
+            "fold('K-1').click(); fold('K-2').click(); await raf(); await raf();
              return { k1: fold('K-1').getAttribute('aria-expanded'), k2: fold('K-2').getAttribute('aria-expanded') };",
         );
         let v = run("map-filled.json", size, &visit).result;
@@ -172,13 +183,13 @@ fn the_fold_button_hides_the_wave_lines_out_of_the_tab_order_and_keeps_focus() {
         "const b = fold('K-2'); b.focus();
          const w = document.getElementById('waves-K-2');
          const cards = [...w.querySelectorAll('.mp-card')];
-         await window.bfKey('Enter'); await wait(50);
+         await window.bfKey('Enter'); await raf(); await raf();
          const off = { expanded: b.getAttribute('aria-expanded'), hidden: w.hidden, inert: w.hasAttribute('inert'), focus: document.activeElement === b,
                        reachable: cards.filter(c => c.getClientRects().length > 0 && !c.closest('[inert]')).length };
-         await window.bfKey('Tab'); await wait(30);
+         await window.bfKey('Tab'); await raf(); await raf();
          off.tab_into_cards = w.contains(document.activeElement);
          b.focus();
-         await window.bfKey(' '); await wait(50);
+         await window.bfKey(' '); await raf(); await raf();
          return { off, on: { expanded: b.getAttribute('aria-expanded'), hidden: w.hidden, focus: document.activeElement === b } };",
     );
     for size in BOTH {
@@ -195,11 +206,11 @@ fn the_fold_button_hides_the_wave_lines_out_of_the_tab_order_and_keeps_focus() {
 #[test]
 fn the_page_opens_with_the_current_checkpoint_16_px_below_the_bar_and_an_address_names_another_target() {
     let s = script(
-        "await wait(300);
+        "await raf(); await raf(); await still();
          const w = document.getElementById('waves-K-2').querySelector('.mp-wave');
          const d = top(w) - (bar() + 16);
          const focus = document.activeElement === document.body;
-         location.hash = 'U-26'; await wait(300);
+         location.hash = 'U-26'; await raf(); await raf(); await still();
          return { d, y: window.scrollY, focus, card: top(document.getElementById('U-26')) - (bar() + 16) };",
     );
     for size in BOTH {
@@ -213,13 +224,13 @@ fn the_page_opens_with_the_current_checkpoint_16_px_below_the_bar_and_an_address
 #[test]
 fn the_current_checkpoint_button_unfolds_scrolls_and_focuses_and_the_empty_map_has_none() {
     let s = script(
-        "await wait(300);
+        "await raf(); await raf(); await still();
          const btn = document.querySelector('.mp-go');
          const name = btn.getAttribute('aria-label'), words = btn.textContent;
          const box = btn.getBoundingClientRect();
-         fold('K-2').click(); await wait(50);
-         window.scrollTo(0, document.documentElement.scrollHeight); await wait(100);
-         btn.click(); await wait(1200);
+         fold('K-2').click(); await raf(); await raf();
+         window.scrollTo(0, document.documentElement.scrollHeight); await raf(); await raf(); await still();
+         btn.click(); await raf(); await raf(); await still();
          const b = block('K-2');
          return { name, words, w: box.width, h: box.height, expanded: fold('K-2').getAttribute('aria-expanded'), d: top(b) - (bar() + 16), focus: document.activeElement === b, group: b.getAttribute('aria-label') };",
     );
@@ -241,13 +252,13 @@ fn the_current_checkpoint_button_unfolds_scrolls_and_focuses_and_the_empty_map_h
 #[test]
 fn folding_and_unfolding_keeps_the_checkpoint_line_where_it_was() {
     let s = script(
-        "await wait(200);
+        "await raf(); await raf(); await still();
          const l = line('K-3'); const b = fold('K-3');
-         window.scrollTo(0, document.documentElement.scrollHeight); await wait(50);
-         window.scrollBy(0, top(l) - (bar() + 300)); await wait(100);
+         window.scrollTo(0, document.documentElement.scrollHeight); await raf(); await raf(); await still();
+         window.scrollBy(0, top(l) - (bar() + 300)); await raf(); await raf(); await still();
          const t0 = top(l), y0 = window.scrollY, h3 = document.getElementById('waves-K-3').getBoundingClientRect().height;
-         b.click(); await wait(100); const t1 = top(l);
-         b.click(); await wait(100); const t2 = top(l);
+         b.click(); await raf(); await raf(); await still(); const t1 = top(l);
+         b.click(); await raf(); await raf(); await still(); const t2 = top(l);
          return { t0, t1, t2, y0, h3 };",
     );
     for size in BOTH {
@@ -263,16 +274,16 @@ fn folding_and_unfolding_keeps_the_checkpoint_line_where_it_was() {
 #[test]
 fn pressing_a_unit_card_selects_it_and_a_needs_link_unfolds_the_checkpoint_and_moves_focus() {
     let s = script(
-        "await wait(200);
-         const c = document.getElementById('U-19'); c.click(); await wait(50);
+        "await raf(); await raf(); await still();
+         const c = document.getElementById('U-19'); c.click(); await raf(); await raf();
          const panel = document.querySelector('.mp-panel').textContent;
          const on = document.querySelectorAll('.mp-e.on').length;
          const link = [...document.querySelectorAll('.mp-panel .mp-lnk')].find(b => b.textContent === 'U-1');
          const was = fold('K-1').getAttribute('aria-expanded');
-         link.click(); await wait(300);
+         link.click(); await raf(); await raf(); await still();
          const r = { pressed: c.getAttribute('aria-pressed'), panel, on, was, now: fold('K-1').getAttribute('aria-expanded'), focus: document.activeElement.id,
                      mark: c.querySelector('.mp-miss').textContent, name: c.getAttribute('aria-label') };
-         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); await wait(50);
+         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); await raf(); await raf();
          r.cleared = c.getAttribute('aria-pressed');
          return r;",
     );
@@ -291,15 +302,15 @@ fn pressing_a_unit_card_selects_it_and_a_needs_link_unfolds_the_checkpoint_and_m
 #[test]
 fn folding_near_the_top_of_the_page_moves_the_line_only_by_what_the_page_cannot_scroll() {
     let s = script(
-        "await wait(200);
-         const b = fold('K-1'); if (b.getAttribute('aria-expanded') === 'false') { b.click(); await wait(100); }
+        "await raf(); await raf(); await still();
+         const b = fold('K-1'); if (b.getAttribute('aria-expanded') === 'false') { b.click(); await raf(); await raf(); await still(); }
          const hbox = document.getElementById('waves-K-1').getBoundingClientRect().height;
-         window.scrollTo(0, 0); await wait(100);
-         const tOpen = top(line('K-1')); b.click(); await wait(100); const tFold = top(line('K-1')); b.click(); await wait(100);
+         window.scrollTo(0, 0); await raf(); await raf(); await still();
+         const tOpen = top(line('K-1')); b.click(); await raf(); await raf(); await still(); const tFold = top(line('K-1')); b.click(); await raf(); await raf(); await still();
          const h = tOpen - tFold;
-         window.scrollTo(0, 40); await wait(100);
+         window.scrollTo(0, 40); await raf(); await raf(); await still();
          const y0 = window.scrollY, t0 = top(line('K-1'));
-         b.click(); await wait(100);
+         b.click(); await raf(); await raf(); await still();
          return { h, hbox, y0, y1: window.scrollY, moved: t0 - top(line('K-1')), expected: h - 40 };",
     );
     for size in BOTH {
@@ -314,13 +325,13 @@ fn folding_near_the_top_of_the_page_moves_the_line_only_by_what_the_page_cannot_
 #[test]
 fn the_current_checkpoint_button_scrolls_at_once_with_reduced_motion_and_smoothly_without() {
     let s = script(
-        "await wait(300);
+        "await raf(); await raf(); await still();
          const btn = document.querySelector('.mp-go');
-         window.scrollTo(0, document.documentElement.scrollHeight); await wait(100);
+         window.scrollTo(0, document.documentElement.scrollHeight); await raf(); await raf(); await still();
          btn.click();
          await new Promise(r => requestAnimationFrame(() => r()));
          const first = top(block('K-2')) - (bar() + 16);
-         await wait(1200);
+         await raf(); await raf(); await still();
          return { first, end: top(block('K-2')) - (bar() + 16) };",
     );
     for size in BOTH {
@@ -338,7 +349,7 @@ fn the_current_checkpoint_button_scrolls_at_once_with_reduced_motion_and_smoothl
 #[test]
 fn edges_run_from_checkpoint_lines_past_them_with_a_gap_and_from_a_folded_line() {
     let s = script(
-        r#"await wait(300);
+        r#"await raf(); await raf(); await still();
          const sv = () => document.querySelector('.mp-edges svg');
          const rc = (n) => { const so = sv().getBoundingClientRect(); const r = n.getBoundingClientRect(); return { l: r.left - so.left, r: r.right - so.left, top: r.top - so.top, bottom: r.bottom - so.top, x: r.left - so.left + r.width / 2 }; };
          const pts = (id) => { const p = sv().querySelector('[data-edge="' + id + '"]'); if (!p) return null; const n = p.getAttribute('d').match(/-?[\d.]+/g).map(Number); return { sx: n[0], sy: n[1], ex: n[n.length - 2], ey: n[n.length - 1] }; };
@@ -349,7 +360,7 @@ fn edges_run_from_checkpoint_lines_past_them_with_a_gap_and_from_a_folded_line()
          const folded = { past: pts('U-1>U-19'), line: k1(), u19: rc(block('K-2').querySelector('#U-19')), gaps: gapsOf(), into: sv().querySelectorAll('[data-edge$=">K-1"]').length };
          const e17 = pts('K-1>U-17'), e18 = pts('K-1>U-18');
          const fromLine = { e17, e18, u17: rc(document.getElementById('U-17')), u18: rc(document.getElementById('U-18')) };
-         fold('K-1').click(); await wait(200);
+         fold('K-1').click(); await raf(); await raf(); await still();
          const svg2 = sv();
          const open = { past: pts('U-1>U-19'), u1: rc(document.getElementById('U-1')), line: k1(), gaps: gapsOf(),
                         into: [...svg2.querySelectorAll('[data-edge$=">K-1"]')].map(p => p.getAttribute('data-edge')).sort(),

@@ -23,6 +23,18 @@ const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const txt = e => e.textContent.trim();
 const raf = () => new Promise(r => requestAnimationFrame(() => r()));
+const until = (cond, ms, what) => new Promise((res, rej) => {
+  const t0 = performance.now();
+  const step = () => {
+    let v = false; try { v = cond(); } catch (e) { rej(e); return; }
+    if (v) res(v);
+    else if (performance.now() - t0 > ms) rej(new Error('gave up after ' + ms + ' ms waiting for: ' + (what || String(cond))));
+    else requestAnimationFrame(step);
+  };
+  step();
+});
+const holds = (inv, ms, what) => { const t0 = performance.now(); return until(() => { if (!inv()) throw new Error('did not hold for ' + ms + ' ms: ' + what); return performance.now() - t0 >= ms; }, ms + 10000, what); };
+const idle = d => !d.querySelector('#savestat').classList.contains('busy');
 const rowOf = id => $$('.row').filter(r => txt($('.rid', r)) === id)[0];
 const openRow = id => { const r = rowOf(id); $('.rtitle', r).click(); return r; };
 const frame = async (mut, head) => {
@@ -130,33 +142,32 @@ fn keys_open_rows_and_mark_them_read_through_the_shared_toggle() {
         r####"
 const r = rowOf('TH-2');
 const title = $('.rtitle', r);
-const wait = ms => new Promise(x => setTimeout(x, ms));
 title.focus();
-await window.bfKey('Enter'); await wait(30);
+await window.bfKey('Enter'); await raf(); await raf();
 ok(!$('.rowbody', r).hidden, 'Enter opens the row');
 eq(document.activeElement === title, true, 'focus stays on the title after Enter');
-await window.bfKey(' '); await wait(30);
+await window.bfKey(' '); await raf(); await raf();
 ok($('.rowbody', r).hidden, 'Space closes the row');
-await window.bfKey('Tab'); await wait(30);
+await window.bfKey('Tab'); await raf(); await raf();
 const dot = $('.dot', r);
 eq(document.activeElement === dot, true, 'Tab from the title reaches the read dot');
 eq(dot.getAttribute('aria-pressed'), 'false', 'unread');
-await window.bfKey('Enter'); await wait(30);
+await window.bfKey('Enter'); await raf(); await raf();
 eq(dot.getAttribute('aria-pressed'), 'true', 'Enter on the dot marks the row read');
 const tg = $('[data-read-toggle]', r);
 eq(tg.getAttribute('aria-pressed'), 'true', 'the shared toggle follows');
 eq(document.activeElement === dot, true, 'focus stays on the dot');
-await window.bfKey(' '); await wait(30);
+await window.bfKey(' '); await raf(); await raf();
 eq(dot.getAttribute('aria-pressed'), 'false', 'Space on the dot marks it unread');
 eq(tg.getAttribute('aria-pressed'), 'false', 'the shared toggle follows again');
 title.click();
 ok(!$('.rowbody', r).hidden, 'the row is open');
 tg.focus();
 eq(document.activeElement === tg, true, 'the toggle takes focus');
-await window.bfKey('Enter'); await wait(30);
+await window.bfKey('Enter'); await raf(); await raf();
 eq(tg.getAttribute('aria-pressed'), 'true', 'Enter on the shared toggle marks read');
 eq(dot.getAttribute('aria-pressed'), 'true', 'the dot follows');
-await window.bfKey(' '); await wait(30);
+await window.bfKey(' '); await raf(); await raf();
 eq(tg.getAttribute('aria-pressed'), 'false', 'Space on the shared toggle marks unread');
 eq(document.activeElement === tg, true, 'focus stays on the toggle');
 "####,
@@ -192,7 +203,6 @@ fn marks_reach_the_saved_data_writer_and_incoming_marks_show_in_the_rows() {
     everywhere(
         "ledger",
         r####"
-const wait = ms => new Promise(x => setTimeout(x, ms));
 const fake = '<script>window.claude = { use: function (n) {' +
   ' if (n === "user") return Promise.resolve({ id: function () { return Promise.resolve("u1"); } });' +
   ' if (n === "db") { var subs = {}, sets = []; window.__sets = sets; window.__subs = subs;' +
@@ -201,14 +211,14 @@ const fake = '<script>window.claude = { use: function (n) {' +
   ' return Promise.resolve(null); } };<\/script>';
 const f = await frame(null, fake);
 const d = f.d, w = f.w;
-for (let i = 0; i < 40 && !(w.__subs && w.__subs['data/users/u1/reads-ledger']); i++) await wait(50);
+await until(() => w.__subs && w.__subs['data/users/u1/reads-ledger'], 10000, 'the page listens to the reads document');
 const path = 'data/users/u1/reads-ledger';
 ok(!!(w.__subs && w.__subs[path]), 'the page listens to the reads document');
 const row = id => Array.from(d.querySelectorAll('.row')).filter(r => r.querySelector('.rid').textContent.trim() === id)[0];
 const dot = id => row(id).querySelector('.dot');
 row('TH-2').querySelector('.rtitle').click();
 row('TH-2').querySelector('[data-read-toggle]').click();
-await wait(900);
+await until(() => w.__sets.length >= 1 && idle(d), 10000, 'the write of the marks is sent and the page is idle');
 const sets = w.__sets.filter(x => x[0] === path);
 eq(sets.length, 1, 'one write of the marks');
 eq(Object.keys(sets[0][1].marks), ['gaps~TH-2'], 'the written mark');
@@ -222,7 +232,7 @@ w.__subs[path]({ exists: true, data: () => ({ marks: { 'gaps~TH-2': hash, 'gaps~
 await raf();
 eq(dot('TH-2').getAttribute('aria-pressed'), 'true', 'an incoming mark shows in the row');
 eq(dot('S-3').getAttribute('aria-pressed'), 'false', 'a mark with another hash does not count');
-await wait(900);
+await holds(() => w.__sets.filter(x => x[0] === path).length === 1, 1500, 'an incoming snapshot is not written back');
 eq(w.__sets.filter(x => x[0] === path).length, 1, 'an incoming snapshot is not written back');
 f.close();
 const all = $('#markall');
@@ -239,7 +249,6 @@ fn a_page_on_a_fresh_device_writes_nothing_and_takes_the_marks_of_the_service() 
     everywhere(
         "ledger",
         r####"
-const wait = ms => new Promise(x => setTimeout(x, ms));
 const path = 'data/users/u1/reads-ledger';
 /* the page of this frame has a storage of its own that starts empty, and a saved-data service that may hold marks */
 const fake = init => '<script>' +
@@ -253,19 +262,20 @@ const fake = init => '<script>' +
   '       onSnapshot: function (cb) { subs[path] = cb; if (INIT && path === "' + path + '") cb({ exists: true, data: function () { return { marks: INIT }; } }); } }; } }); }' +
   ' return Promise.resolve(null); } };<\/script>';
 const a = await frame(null, fake(null));
-for (let i = 0; i < 40 && !(a.w.__subs && a.w.__subs[path]); i++) await wait(50);
+await until(() => a.w.__subs && a.w.__subs[path], 10000, 'the page listens to the reads document');
 const rowIn = (d, id) => Array.from(d.querySelectorAll('.row')).filter(r => r.querySelector('.rid').textContent.trim() === id)[0];
 rowIn(a.d, 'TH-2').querySelector('.rtitle').click();
 rowIn(a.d, 'TH-2').querySelector('[data-read-toggle]').click();
-await wait(900);
+await until(() => a.w.__sets.length >= 1 && idle(a.d), 10000, 'the write of the marks is sent and the page is idle');
 const mine = a.w.__sets.filter(x => x[0] === path);
 eq(mine.length, 1, 'a change by the user is written once');
 const hash = mine[0][1].marks['gaps~TH-2'];
 eq(typeof hash, 'string', 'with its hash');
 a.close();
 const b = await frame(null, fake({ 'gaps~TH-2': hash }));
-for (let i = 0; i < 40 && !(b.w.__subs && b.w.__subs[path]); i++) await wait(50);
-await wait(900);
+await until(() => b.w.__subs && b.w.__subs[path], 10000, 'the page listens to the reads document');
+await until(() => rowIn(b.d, 'TH-2').querySelector('.dot').getAttribute('aria-pressed') === 'true', 10000, 'the mark of the service shows as read');
+await holds(() => b.w.__sets.length === 0, 1500, 'the page writes nothing after it loaded');
 eq(b.w.__sets.length, 0, 'nothing is written at load');
 eq(rowIn(b.d, 'TH-2').querySelector('.dot').getAttribute('aria-pressed'), 'true', 'the mark of the service shows as read');
 ok(rowIn(b.d, 'TH-2').classList.contains('read'), 'the row is drawn read');
