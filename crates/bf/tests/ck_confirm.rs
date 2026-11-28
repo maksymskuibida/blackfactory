@@ -272,6 +272,18 @@ fn a_finished_fix_leaves_its_findings_answered_and_the_close_refused() {
     assert!(o.all().contains("r1.1"), "{}", o.all());
 }
 
+/// The engine's park does not count answered findings, so neither does the replay: a fix that ends with only
+/// answered findings left does not park the checkpoint.
+#[test]
+fn a_fix_that_leaves_only_answered_findings_does_not_park_the_checkpoint() {
+    let fx = Fx::new();
+    answered_review_finding(&fx);
+    assert_eq!(outcome_of(&fx, 1, "r1.1")["state"], "answered");
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert!(!st.ck_review_parked.contains("K-1"), "parked after the fix");
+    assert!(st.ck_fix.is_none());
+}
+
 #[test]
 fn the_next_review_confirms_a_review_finding_and_it_ends_fixed() {
     let fx = Fx::new();

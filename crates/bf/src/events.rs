@@ -1508,7 +1508,7 @@ fn has_open_blocking(st: &State, rounds: &HashMap<(String, u32), Vec<Value>>, k:
     rounds.iter().any(|((c, round), findings)| {
         c == k
             && findings.iter().enumerate().any(|(i, f)| {
-                crate::ckreview::blocking(f) && crate::ckconfirm::holds(st, k, *round, i, f)
+                crate::ckreview::blocking(f) && crate::ckreview::fate(st, k, *round, i, f).is_none()
             })
     })
 }

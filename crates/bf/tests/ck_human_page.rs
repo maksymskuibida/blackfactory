@@ -319,7 +319,6 @@ fn waiting_on_low(fx: &Fx) {
     assert_eq!(phase(fx), "low");
 }
 
-
 fn page(fx: &Fx) -> Value {
     fx.must(&["view", "checkpoint", "K-1", "--json"]).json()
 }
@@ -539,7 +538,10 @@ fn a_fixs_row_names_the_human_findings_it_took_and_the_round_they_joined() {
     let row = fixes.last().expect("the open fix");
     let body = body_text(row);
     assert!(body.contains("Human findings taken: r2.1"), "{body}");
-    assert!(body.contains("while the fix waited on low findings"), "{body}");
+    assert!(
+        body.contains("while the fix waited on low findings"),
+        "{body}"
+    );
     assert!(body.contains("Outside the stored design: r2.1"), "{body}");
     assert!(!body.contains("held for the release"), "{body}");
 }
@@ -591,7 +593,10 @@ fn bf_status_gives_the_source_human_and_what_a_waiting_finding_waits_for() {
     filed(&fx, "The footer is wrong.");
     let st = fx.must(&["status", "--json"]).json();
     let list = st["checkpoint_reviews"][0]["findings"].as_array().unwrap();
-    let f = list.iter().find(|f| f["id"] == "r2.1").expect("the finding");
+    let f = list
+        .iter()
+        .find(|f| f["id"] == "r2.1")
+        .expect("the finding");
     assert_eq!(f["source"], "human", "{f}");
     assert_eq!(f["state"], "wants_fix", "{f}");
     assert_eq!(f["waits_for"], "round", "{f}");
@@ -627,7 +632,7 @@ fn every_new_page_text_comes_from_a_key() {
         assert!(toml.contains(&format!("\"{k}\" = ")), "{k}");
     }
     assert!(audit.contains("\"page.finding.source.human\" = "));
-    let src = fs::read_to_string(dir.join("src/view.rs")).unwrap();
+    let src = fs::read_to_string(dir.join("src/view/checkpoint.rs")).unwrap();
     let start = src.find("fn human_lines").unwrap();
     let end = src.find("fn fix_rows").unwrap();
     let rows_start = src.find("fn checkpoint_finding_rows").unwrap();
