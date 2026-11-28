@@ -754,3 +754,38 @@ fn k9_probe_second_token_after_a_judge_that_never_reported() {
     let o = fx.refused(&["roles", "token", "K-1", "judge"]);
     assert_eq!(events(&fx, "finding.judge.token").len(), 1, "{}", o.all());
 }
+
+/// K-9 fix r3.1: a judge that never reported ends only its own turn. A finding a later round files gets a
+/// token of its own, and the findings of the dead turn stay the human's.
+#[test]
+fn k9_fix_new_finding_after_a_silent_judge_gets_its_own_token() {
+    let fx = parked_unit();
+    set_flag(&fx);
+    let first = fx
+        .must(&["roles", "token", "U-1", "judge", "--json"])
+        .json();
+    assert_eq!(first["findings"], json!(["F-2"]), "{first}");
+    // The judge never reports. A later round files a new medium finding.
+    let o = fx.put(
+        "finding",
+        "id=\"F-3\"\nkind=\"finding\"\ntitle=\"t F-3\"\nunit=\"U-1\"\nseverity=\"medium\"\n",
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    bf::events::append(
+        &fx.project(),
+        "unit.report",
+        json!({"unit": "U-1", "result": "findings", "from": "review", "to": "parked",
+               "findings": ["F-3"], "levels": {"F-3": "medium"},
+               "round": 2, "content": "c2", "head": "h2", "covered": "all"}),
+    )
+    .unwrap();
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert!(st.units["U-1"].open_findings.contains(&"F-3".to_string()));
+    let second = fx
+        .must(&["roles", "token", "U-1", "judge", "--json"])
+        .json();
+    assert_eq!(second["findings"], json!(["F-3"]), "{second}");
+    assert_eq!(events(&fx, "finding.judge.token").len(), 2);
+    // Nothing is left outside the open turns now.
+    fx.refused(&["roles", "token", "U-1", "judge"]);
+}

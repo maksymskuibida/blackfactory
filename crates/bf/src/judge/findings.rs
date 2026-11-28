@@ -265,7 +265,9 @@ pub fn directives(
         if ids.is_empty() {
             continue;
         }
-        if latest_token(st, &subject).is_some_and(|(_, tk)| !tk.used) {
+        let open = open_ids(st, &subject);
+        let ids: Vec<String> = ids.into_iter().filter(|i| !open.contains(i)).collect();
+        if ids.is_empty() {
             waiting.push(t(
                 "judge_findings_flow.next.running",
                 &[("subject", &subject)],
@@ -297,6 +299,17 @@ fn latest_token<'a>(st: &'a State, subject: &str) -> Option<(u64, &'a TokenSt)> 
         .rev()
         .find(|(_, t)| t.subject == subject)
         .map(|(q, t)| (*q, t))
+}
+
+/// The findings that an unused token of `subject` covers: a turn that may still be running, or one that
+/// died. They stay out of a new token, so a later finding still gets its own turn.
+fn open_ids(st: &State, subject: &str) -> BTreeSet<String> {
+    st.judged_findings
+        .tokens
+        .values()
+        .filter(|t| t.subject == subject && !t.used)
+        .flat_map(|t| t.ids.iter().cloned())
+        .collect()
 }
 
 fn token_key(subject: &str) -> String {
@@ -332,13 +345,6 @@ pub fn token(p: &Project, subject: &str) -> R<Value> {
             &[],
         ));
     }
-    if let Some((seq, _)) = latest_token(&st, subject).filter(|(_, tk)| !tk.used) {
-        return Err(deny(
-            subject,
-            "judge_findings.token.because.turn_open",
-            &[("seq", &seq.to_string())],
-        ));
-    }
     let waits = waiting(p, &st, subject)?;
     if waits.is_empty() {
         return Err(deny(
@@ -356,7 +362,21 @@ pub fn token(p: &Project, subject: &str) -> R<Value> {
                 .contains(&(subject.to_string(), w.id.clone()))
         })
         .collect();
+    let open = open_ids(&st, subject);
+    let held = cover.iter().any(|w| open.contains(&w.id));
+    let cover: Vec<&Waiting> = cover
+        .into_iter()
+        .filter(|w| !open.contains(&w.id))
+        .collect();
     if cover.is_empty() {
+        if held {
+            let seq = latest_token(&st, subject).map(|(q, _)| q).unwrap_or(0);
+            return Err(deny(
+                subject,
+                "judge_findings.token.because.turn_open",
+                &[("seq", &seq.to_string())],
+            ));
+        }
         return Err(deny(subject, "judge_findings.token.because.none_left", &[]));
     }
     let ids: Vec<&str> = cover.iter().map(|w| w.id.as_str()).collect();
@@ -762,7 +782,8 @@ pub fn replay_token(st: &mut State, ev: &Value, seq: u64) {
     if !st.absent.on || !is_subject(&subject) || ids.is_empty() {
         return ignore(st, "judge_findings.ignored.token", seq);
     }
-    if latest_token(st, &subject).is_some_and(|(_, tk)| !tk.used) {
+    let open = open_ids(st, &subject);
+    if ids.iter().all(|i| open.contains(i)) {
         return ignore(st, "judge_findings.ignored.token_open", seq);
     }
     st.judged_findings.tokens.insert(
