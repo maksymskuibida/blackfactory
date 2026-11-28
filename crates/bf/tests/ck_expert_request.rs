@@ -271,7 +271,7 @@ fn an_ask_with_no_title_and_no_text_is_refused() {
     let o = review(&fx, json!([{"asks": "security"}]));
     assert_ne!(o.code, 0, "{}", o.all());
     assert!(o.all().contains("neither a title nor a text"), "{}", o.all());
-    assert!(rounds(&fx).iter().all(|r| r["asks"].as_array().map_or(true, |a| a.is_empty())));
+    assert!(rounds(&fx).iter().all(|r| r["asks"].as_array().is_none_or(|a| a.is_empty())));
 }
 
 #[test]

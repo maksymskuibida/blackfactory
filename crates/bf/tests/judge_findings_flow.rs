@@ -191,7 +191,7 @@ fn parked_unit() -> Fx {
 fn parked_with(list: &[(&str, &str)]) -> Fx {
     let fx = Fx::tiny_run();
     fx.must(&["unit", "start", "U-1"]);
-    for (id, sev) in list.iter().copied() {
+    for &(id, sev) in list {
         let o = fx.put(
             "finding",
             &format!("id=\"{id}\"\nkind=\"finding\"\ntitle=\"t {id}\"\nunit=\"U-1\"\nseverity=\"{sev}\"\n"),
