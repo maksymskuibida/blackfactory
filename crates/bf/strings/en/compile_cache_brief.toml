@@ -1,0 +1,13 @@
+# Strings of the group `compile_cache_brief`: keys are quoted and flat, `"run.brief.compile_cache.some.key" = "text"`.
+"run.brief.compile_cache.title" = "Shared compile cache"
+"run.brief.compile_cache.intro" = "Put this line before every cargo command in this working copy. Your first compile starts this unit's cache server, which stops ten minutes after your last compile."
+"cli.compile_cache.doctor.off" = "the shared compile cache is off: `compile_cache` in the policy is empty"
+"cli.compile_cache.doctor.on" = "the shared compile cache is on: program `{program}`, folder `{folder}`, size {size} bytes"
+"cli.compile_cache.doctor.servers" = "live servers of unit checks in t/: {list}"
+"cli.compile_cache.doctor.sockets" = "builders' sockets in s/: {list}"
+"cli.compile_cache.doctor.none" = "none"
+"cli.compile_cache.doctor.who" = "who uses it: the checks of a unit in its own working copy and the unit's builder; never a checkpoint's, a wave check's or a review's working copy"
+"cli.compile_cache.doctor.clear" = "the human clears the cache by deleting its folder while no unit check and no builder runs; the engine makes it again"
+"cli.compile_cache.doctor.unusable" = "the shared compile cache is set to `{program}` but cannot be used: {why}"
+"cli.compile_cache.doctor.env_entry" = "the policy's `env` list names `{name}`, which is a wrapper or sccache name and is never passed to a check"
+"cli.compile_cache.doctor.cargo_wrapper" = "`{key}` is set to `{value}` in the cargo config `{file}`; a check runs with both wrapper variables empty, and the engine does not change that file"
