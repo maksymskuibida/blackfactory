@@ -277,6 +277,12 @@ pub fn ensure_head(p: &Project) -> R<()> {
 /// Append one event. Takes a file lock so two processes never share a sequence number.
 /// Returns the stored event.
 pub fn append(p: &Project, kind: &str, data: Value) -> R<Value> {
+    let mut out = append_many(p, vec![(kind.to_string(), data)])?;
+    Ok(out.remove(0))
+}
+
+/// Append several events in one write, so a process cut off leaves none of them or all of them (R-34).
+pub fn append_many(p: &Project, items: Vec<(String, Value)>) -> R<Vec<Value>> {
     fs::create_dir_all(p.dot_bf())?;
     fs::create_dir_all(p.log_path().parent().unwrap())?;
     let lock = fs::OpenOptions::new()
@@ -300,18 +306,27 @@ pub fn append(p: &Project, kind: &str, data: Value) -> R<Value> {
         let f = fs::OpenOptions::new().write(true).open(p.log_path())?;
         f.set_len(log.valid_len as u64)?;
     }
-    let mut m = match data {
-        Value::Object(m) => m,
-        _ => Map::new(),
-    };
-    m.insert("seq".into(), json!(log.events.len() as u64 + 1));
-    m.insert("at".into(), json!(util::now()));
-    m.insert("kind".into(), json!(kind));
-    m.insert("prev".into(), json!(log.last_hash));
-    let h = event_hash(&key, &log.last_hash, &m);
-    m.insert("h".into(), json!(h));
-    let mut line = serde_json::to_string(&Value::Object(m.clone()))?;
-    line.push('\n');
+    let mut line = String::new();
+    let mut stored: Vec<Map<String, Value>> = Vec::new();
+    let mut prev = log.last_hash.clone();
+    for (n, (kind, data)) in items.iter().enumerate() {
+        let mut m = match data.clone() {
+            Value::Object(m) => m,
+            _ => Map::new(),
+        };
+        m.insert("seq".into(), json!(log.events.len() as u64 + 1 + n as u64));
+        m.insert("at".into(), json!(util::now()));
+        m.insert("kind".into(), json!(kind));
+        m.insert("prev".into(), json!(prev));
+        let h = event_hash(&key, &prev, &m);
+        m.insert("h".into(), json!(h));
+        prev = h;
+        line.push_str(&serde_json::to_string(&Value::Object(m.clone()))?);
+        line.push('\n');
+        stored.push(m);
+    }
+    let h = prev;
+    let kinds: Vec<String> = items.iter().map(|x| x.0.clone()).collect();
     let mut f = fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -325,7 +340,7 @@ pub fn append(p: &Project, kind: &str, data: Value) -> R<Value> {
         write_head(
             p,
             &Head {
-                count: log.events.len() as u64 + 1,
+                count: log.events.len() as u64 + stored.len() as u64,
                 last_hash: h,
                 repos: old.repos,
                 policy_hash: old.policy_hash,
@@ -336,10 +351,10 @@ pub fn append(p: &Project, kind: &str, data: Value) -> R<Value> {
     let _ = lock.unlock();
     drop(lock);
     // After an event that can start or end a hold, the engine logs the change (never after a hold event).
-    if can_change_hold(kind) {
+    if kinds.iter().any(|k| can_change_hold(k)) {
         let _ = crate::run::observe_holds(p);
     }
-    Ok(Value::Object(m))
+    Ok(stored.into_iter().map(Value::Object).collect())
 }
 
 #[derive(Clone, Debug)]

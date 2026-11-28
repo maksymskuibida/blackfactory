@@ -18,6 +18,15 @@ pub(crate) fn write_brief(p: &Project, unit: &str, role: &str) -> Option<String>
     }
 }
 
+/// The brief again when the cut of an earlier report left it unwritten; nothing when it stands.
+pub(crate) fn write_brief_if_missing(p: &Project, unit: &str, role: &str) -> Option<String> {
+    let st = events::replay(p).ok()?;
+    if written(p, &st, unit, role) && p.briefs_dir().join(format!("{unit}-{role}.md")).exists() {
+        return None;
+    }
+    write_brief(p, unit, role)
+}
+
 /// `bf brief <K> --role <role> --check <X>` is an audit of the checkpoint; without `--check` nothing changes.
 pub fn brief_checked(p: &Project, unit: &str, role: &str, check: Option<&str>) -> R<PathBuf> {
     match check {
@@ -26,7 +35,70 @@ pub fn brief_checked(p: &Project, unit: &str, role: &str, check: Option<&str>) -
     }
 }
 
+/// Write the brief, then record the event that says the engine wrote it (R-50): a reviewer's report is
+/// judged against that event, so a file put at the brief's path by another hand never counts.
 pub fn brief(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
+    let path = brief_file(p, unit, role)?;
+    let piece = events::replay(p)
+        .map(|st| piece_of(p, &st, unit))
+        .unwrap_or_default();
+    events::append(
+        p,
+        "brief.written",
+        json!({"subject": unit, "role": role, "piece": piece, "brief": format!("{unit}-{role}.md")}),
+    )?;
+    Ok(path)
+}
+
+/// The piece of work a brief belongs to: a unit's review round, or the sync or fix a checkpoint's brief
+/// is for, or the open round of a checkpoint's plain review. Empty for a checkpoint with none of these.
+pub(crate) fn piece_of(p: &Project, st: &State, unit: &str) -> String {
+    if unit.starts_with("K-") {
+        if let Some(o) = st.sync_open.as_ref().filter(|o| o.checkpoint == unit) {
+            return format!("sync-{}-{}", o.open_seq, o.rounds);
+        }
+        if let Some(f) = st.ck_fix.as_ref().filter(|f| f.checkpoint == unit) {
+            return format!("fix-{}-{}", f.open_seq, f.rounds);
+        }
+        return crate::ckreview::rounds(p, unit)
+            .ok()
+            .and_then(|rs| {
+                crate::ckreview::open_round(&rs, "").map(|r| format!("review-{}", r.round))
+            })
+            .unwrap_or_default();
+    }
+    format!(
+        "round-{}",
+        st.units.get(unit).map(|u| u.rounds).unwrap_or(0)
+    )
+}
+
+/// Whether the engine wrote the reviewer's brief for the piece of work now open.
+pub(crate) fn written(p: &Project, st: &State, unit: &str, role: &str) -> bool {
+    let piece = piece_of(p, st, unit);
+    if unit.starts_with("K-") && piece.is_empty() {
+        return false;
+    }
+    let Ok(log) = events::load_log(p) else {
+        return false;
+    };
+    log.events
+        .iter()
+        .rev()
+        .find(|e| e["kind"] == "brief.written" && e["subject"] == unit && e["role"] == role)
+        .map(|e| s(e, "piece") == piece)
+        .unwrap_or(false)
+}
+
+/// The refusal of a reviewer's report while the engine has not written that reviewer's brief.
+pub(crate) fn brief_missing(unit: &str, result: &str) -> crate::refusal::Fail {
+    crate::refusal::from_key(
+        "cli.report.brief_missing",
+        &[("unit", unit), ("result", result)],
+    )
+}
+
+fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
     if unit.starts_with("K-") {
         return brief_checkpoint(p, unit, role);
     }

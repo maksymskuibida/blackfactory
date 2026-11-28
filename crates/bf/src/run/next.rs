@@ -700,6 +700,41 @@ pub fn next(p: &Project) -> R<Value> {
             add_work(p, d);
         }
     }
+    // A unit whose report is being taken gets no new directive; the answer says why (R-34).
+    let mut taking: Vec<Value> = Vec::new();
+    if let Some(ds) = v["directives"].as_array_mut() {
+        ds.retain(|d| {
+            let id = d["unit"]
+                .as_str()
+                .or(d["checkpoint"].as_str())
+                .unwrap_or("");
+            match crate::lock::taking_open(p, id).filter(|_| !id.is_empty()) {
+                Some(check) => {
+                    taking.push(json!({"id": id, "check": check}));
+                    false
+                }
+                None => true,
+            }
+        });
+    }
+    if !taking.is_empty() {
+        let lines: Vec<String> = taking
+            .iter()
+            .map(|x| {
+                crate::strings::t(
+                    "cli.report.taking.line",
+                    &[
+                        ("unit", s(x, "id")),
+                        ("check", &taking_check_text(s(x, "check"))),
+                    ],
+                )
+            })
+            .collect();
+        if let Some(w) = v["waiting"].as_array_mut() {
+            w.extend(lines.into_iter().map(Value::from));
+        }
+        v["report_taken"] = json!(taking);
+    }
     let st = events::replay(p)?;
     let pl = plan::load(p)?;
     // Human findings that wait for a fix are listed as information, each with what it waits for (R-81).
@@ -1084,6 +1119,15 @@ fn judge_flow(p: &Project, st: &State, directives: &mut Vec<Value>, waiting: &mu
                 "absent": st.judged_absent.contains(&a.id)}),
             );
         }
+    }
+}
+
+/// The check a report runs, or the words that say none runs yet.
+pub(crate) fn taking_check_text(check: &str) -> String {
+    if check.is_empty() {
+        crate::strings::t("cli.report.taking.check_none", &[])
+    } else {
+        check.to_string()
     }
 }
 

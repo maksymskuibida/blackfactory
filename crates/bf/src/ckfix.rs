@@ -1437,12 +1437,36 @@ fn report_inner(
     via_round: bool,
 ) -> R<Value> {
     let _lock = crate::lock::engine(p, &format!("report on the fix of {k}"))?;
+    let _taking = crate::lock::taking(p, k)?;
     let st = events::require_chain(p)?;
     run::need_run(&st)?;
     let pl = plan::load(p)?;
     let Some(mut f) = st.ck_fix.clone().filter(|f| f.checkpoint == k) else {
         return open_from_review(p, &st, &pl, k, result, role, findings, token, via_round);
     };
+    // The same report sent again, after a cut or by mistake, is taken or says it was; another result,
+    // other findings or other content is a new report (R-34, TH-13).
+    let rid = token
+        .filter(|_| p.policy.roles.tokens && !via_round)
+        .map(|tok| {
+            let content = p.content_hash(&p.work_dir().join(k)).unwrap_or_default();
+            util::sha256_hex(
+                format!(
+                    "{k}\n{result}\n{}\n{}\n{}\n{content}",
+                    role.unwrap_or(""),
+                    tok.trim(),
+                    serde_json::to_string(&finding_list(findings)).unwrap_or_default()
+                )
+                .as_bytes(),
+            )
+        });
+    if let Some(r) = &rid {
+        if let Some(ev) = last_fix_event(p, k, f.open_seq) {
+            if ev["rid"].as_str() == Some(r) {
+                return complete_taken(p, &pl, k, &f, &ev, token);
+            }
+        }
+    }
     // A request for files left open in an old log holds nothing now: the builder goes on.
     if f.phase == "scope" {
         f.phase = "fix".into();
@@ -1510,6 +1534,9 @@ fn report_inner(
             &["`bf next --json` shows the directive with its `token`; pass it with `--token`."],
             "`bf status` shows the fix in its new phase.",
         ));
+    }
+    if expected == "reviewer" && !via_round && !run::written(p, &st, k, "reviewer") {
+        return Err(run::brief_missing(k, result));
     }
     match (f.phase.as_str(), result) {
         // The attempts limit bounds it: the report that reaches the limit parks the fix as any blocked report does.
@@ -1702,11 +1729,13 @@ fn report_inner(
             }
             crate::fixscope::landing(p, &pl, &f)?;
             // A wave fix is tried on the wave checks; it counts only after the reviewer's clean round.
+            let mut deferred: Vec<(String, Value)> = Vec::new();
             let failed = if f.source == "wave" {
                 crate::wavecheck::rerun(p, &pl, k, f.wave, false)?
             } else {
-                run::run_k_checks(p, &pl, k)?
+                run::run_fix_checks(p, &pl, &st, k, Some(&mut deferred))?
             };
+            run::crash_point("fix-report-after-checks");
             if !failed.is_empty() {
                 let to = attempt(p, &f, &failed)?;
                 let mut steps = fail_lines(&failed);
@@ -1731,12 +1760,17 @@ fn report_inner(
                 })
                 .collect();
             fmt_save(p, k, f.open_seq, &accepted)?;
-            events::append(
-                p,
-                "checkpoint.fix.built",
+            // The events of the report are the last thing written, in one append (R-34).
+            deferred.push((
+                "checkpoint.fix.built".to_string(),
                 json!({"checkpoint": k, "files": files.iter().map(|x| x.0.clone()).collect::<Vec<_>>(),
-                    "note": note}),
-            )?;
+                    "note": note, "rid": rid}),
+            ));
+            events::append_many(p, deferred)?;
+            run::crash_point("fix-report-after-event");
+            if rid.is_some() {
+                run::spend_token(p, &format!("{k}:builder"))?;
+            }
             write_overlay(p)?;
             p.write_guard()?;
             // R-70: a fix of only format or lint checks whose every change the failed output names needs
@@ -1749,7 +1783,13 @@ fn report_inner(
                 v["note"] = json!(crate::strings::t("cli.ckfix.lint.finished", &[("k", k)]));
                 return Ok(v);
             }
-            Ok(json!({"checkpoint": k, "phase": "review"}))
+            // The engine writes the reviewer's brief at the step that needs it, as it does for a unit (R-50).
+            let note = run::write_brief(p, k, "reviewer");
+            let mut out = json!({"checkpoint": k, "phase": "review"});
+            if let Some(n) = note {
+                out["brief_note"] = json!(n);
+            }
+            Ok(out)
         }
         ("review", "findings") => {
             crate::ckconfirm::refuse_fix_review_ends(k, findings)?;
@@ -1792,7 +1832,12 @@ fn report_inner(
                     ),
                     _ => String::new(),
                 },
+                rid.as_deref(),
             )?;
+            run::crash_point("fix-report-after-event");
+            if rid.is_some() {
+                run::spend_token(p, &format!("{k}:reviewer"))?;
+            }
             // R-81: the human findings that wait for a fix join the next round, or stay with a fix parked at
             // its limit of rounds.
             let step = if to == "parked" { "park" } else { "review" };
@@ -1806,7 +1851,11 @@ fn report_inner(
         }
         ("review", "built") => {
             crate::ckconfirm::refuse_fix_review_ends(k, findings)?;
-            record_round(p, &pl, &f, "clean", "done", &[], String::new())?;
+            record_round(p, &pl, &f, "clean", "done", &[], String::new(), rid.as_deref())?;
+            if rid.is_some() {
+                run::spend_token(p, &format!("{k}:reviewer"))?;
+            }
+            run::crash_point("fix-report-before-go-on");
             // R-81: a fix that would end goes to a next round for the human findings that wait.
             if crate::ckhuman::join_after_review(p, k, "review")? {
                 return Ok(json!({"checkpoint": k, "phase": "fix", "human_joined": true}));
@@ -1844,7 +1893,8 @@ pub(crate) fn go_on(p: &Project, pl: &Plan, f: &CkFixOpen) -> R<Value> {
             .collect();
         return finish(p, pl, f, again);
     }
-    let failed = run::run_k_checks(p, pl, k)?;
+    let st = events::replay(p)?;
+    let failed = run::run_fix_checks(p, pl, &st, k, None)?;
     if !failed.is_empty() {
         let to = attempt(p, f, &failed)?;
         return Ok(
@@ -1977,7 +2027,81 @@ fn open_from_review(
     Ok(json!({"checkpoint": k, "phase": "fix", "fix_opened": true}))
 }
 
+/// The last event of the open fix that a report writes, after the fix was opened.
+fn last_fix_event(p: &Project, k: &str, open_seq: u64) -> Option<Value> {
+    events::load_log(p)
+        .ok()?
+        .events
+        .into_iter()
+        .rev()
+        .take_while(|e| e["seq"].as_u64().unwrap_or(0) > open_seq)
+        .find(|e| {
+            e["checkpoint"] == k
+                && matches!(
+                    e["kind"].as_str(),
+                    Some("checkpoint.fix.built" | "checkpoint.fix.reviewed")
+                )
+        })
+}
+
+/// The same report again: finish what a cut left (the overlay, the guard, the reviewer's brief and the
+/// spent token) and answer that it was taken.
+fn complete_taken(
+    p: &Project,
+    pl: &Plan,
+    k: &str,
+    f: &CkFixOpen,
+    ev: &Value,
+    token: Option<&str>,
+) -> R<Value> {
+    write_overlay(p)?;
+    p.write_guard()?;
+    let built = ev["kind"] == "checkpoint.fix.built";
+    let key = format!("{k}:{}", if built { "builder" } else { "reviewer" });
+    if run::holds_token(p, &key, token) {
+        run::spend_token(p, &key)?;
+    }
+    let mut out = json!({"checkpoint": k, "phase": f.phase, "taken": true,
+        "note": crate::strings::t("cli.report.taken.line", &[("unit", k), ("state", &f.phase)])});
+    if built && f.phase == "review" {
+        if let Some(n) = run::write_brief_if_missing(p, k, "reviewer") {
+            out["brief_note"] = json!(n);
+        }
+    }
+    // A review report cut after its event: the idempotent rest of its branch still follows, while the fix
+    // stands where the event left it (R-81 for the human findings that wait, the checks for a clean round).
+    if !built {
+        let clean = s(ev, "result") == "clean";
+        let stands = if clean {
+            f.phase == "review"
+        } else {
+            f.phase == s(ev, "to")
+        };
+        if stands {
+            let step = if clean {
+                "review"
+            } else if f.phase == "parked" {
+                "park"
+            } else {
+                "review"
+            };
+            if crate::ckhuman::join_after_review(p, k, step)? {
+                out["human_joined"] = json!(true);
+            } else if clean {
+                let v = go_on(p, pl, f)?;
+                if let Some(m) = v.as_object() {
+                    for (key, val) in m {
+                        out[key.as_str()] = val.clone();
+                    }
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// Record a review round of the fix: its number, the content it judged and what it covered.
+#[allow(clippy::too_many_arguments)]
 fn record_round(
     p: &Project,
     pl: &Plan,
@@ -1986,6 +2110,7 @@ fn record_round(
     to: &str,
     listed: &[Value],
     reason: String,
+    rid: Option<&str>,
 ) -> R<()> {
     let round = f.rounds_log.len() + 1;
     let covered = if round == 1 {
@@ -2004,7 +2129,7 @@ fn record_round(
         "checkpoint.fix.reviewed",
         json!({"checkpoint": f.checkpoint, "round": round, "content": content,
                "heads": heads(p, pl, &f.checkpoint)?, "covered": covered,
-               "result": result, "to": to, "findings": listed, "reason": reason}),
+               "result": result, "to": to, "findings": listed, "reason": reason, "rid": rid}),
     )?;
     write_overlay(p)?;
     p.write_guard()?;
@@ -2354,6 +2479,31 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
                 x["exit"],
                 limited(x["tail"].as_str().unwrap_or("").to_string(), 60)
             ));
+        }
+    }
+    if role == "builder" && f.source != "wave" {
+        let st = events::replay(p)?;
+        let list = run::fix_unit_checks(p, &pl, &st, k);
+        if !list.is_empty() {
+            md.push_str(&format!(
+                "## {}\n\n{}\n\n",
+                crate::strings::t("cli.report.fix_checks.title", &[]),
+                crate::strings::t("cli.report.fix_checks.intro", &[])
+            ));
+            for a in &list {
+                md.push_str(&format!(
+                    "{}\n",
+                    crate::strings::t(
+                        "cli.report.fix_checks.item",
+                        &[
+                            ("id", &a.id()),
+                            ("name", &a.name),
+                            ("command", &a.command_line())
+                        ]
+                    )
+                ));
+            }
+            md.push('\n');
         }
     }
     if role == "builder" && !f.blocked_notes.is_empty() {
