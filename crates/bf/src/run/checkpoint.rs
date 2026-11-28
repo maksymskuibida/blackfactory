@@ -504,6 +504,18 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
             ));
         }
         unproven_names.push(crate::checks::CHECKPOINT_REVIEW.to_string());
+    } else if let Some(r) =
+        crate::ckreview::open_ask(p, &st, k, &content)?.filter(|_| !was_closed_already(&st, k))
+    {
+        check_gaps.push(crate::strings::t(
+            "ck_expert_request.close.ask",
+            &[
+                ("k", k),
+                ("round", &r.round.to_string()),
+                ("ask", &crate::ckreview::ask_text(p, k)),
+            ],
+        ));
+        unproven_names.push(crate::checks::CHECKPOINT_REVIEW.to_string());
     } else if !was_closed_already(&st, k) && crate::ckreview::needed(p, &st, k, &content)? {
         check_gaps.push(format!(
             "the checkpoint review has not run on this content (hash {}): `bf next` gives the reviewer's directive",

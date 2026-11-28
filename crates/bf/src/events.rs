@@ -1208,7 +1208,14 @@ fn mark_unconfirming(p: &Project, st: &mut State) {
             .checks
             .iter()
             .any(|r| crate::store::s(r, "id") == src && crate::enforce::is_off(st, r));
-        if off || !crate::ckaudit::sources(&pl, &k).contains(&src) {
+        // The audit of an ask of the review is no check of the plan: it confirms while the review is on, and
+        // with the review switched off it is offered no more, so it confirms nothing.
+        let gone = if src == crate::ckreview::ASK_SOURCE {
+            !crate::ckreview::required(st)
+        } else {
+            off || !crate::ckaudit::sources(&pl, &k).contains(&src)
+        };
+        if gone {
             st.ck_unconfirming.insert((k, src));
         }
     }

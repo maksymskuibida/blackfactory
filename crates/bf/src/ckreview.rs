@@ -49,6 +49,19 @@ pub struct Round {
     pub supersedes: bool,
     /// The id of the agent check whose audit this round is; empty for the checkpoint review itself.
     pub source: String,
+    /// The entries of the reviewer's report that ask for a security audit (D-117): kept on the round, they are
+    /// no finding and open no fix.
+    pub asks: Vec<Value>,
+}
+
+/// The value of `asks` that names the security audit.
+pub const ASK_VALUE: &str = "security";
+/// The source of the audit rounds that answer an ask of the checkpoint reviewer.
+pub const ASK_SOURCE: &str = "security-ask";
+
+/// Whether an entry of a report asks for a security audit.
+pub fn is_ask(f: &Value) -> bool {
+    s(f, "asks") == ASK_VALUE
 }
 
 /// Every review round of `k`, in log order.
@@ -109,6 +122,7 @@ pub fn rounds(p: &Project, k: &str) -> R<Vec<Round>> {
                     r.areas = ev["areas"].as_array().cloned().unwrap_or_default();
                     r.probes = ev["probes"].as_array().cloned().unwrap_or_default();
                     r.supersedes = ev["supersedes"].as_bool().unwrap_or(false);
+                    r.asks = ev["asks"].as_array().cloned().unwrap_or_default();
                 }
             }
             _ => {}
@@ -252,6 +266,11 @@ fn blocking_held(
 /// audit rounds do not count, so one audit's finding neither stops another audit nor makes the review due
 /// again; the close is held by `open_blocking_named` over every source.
 pub fn passed_at(p: &Project, st: &State, k: &str, content: &str) -> R<bool> {
+    Ok(passed_apart_from_ask(p, st, k, content)? && open_ask(p, st, k, content)?.is_none())
+}
+
+/// The rule of `passed_at` without the hold of an open ask.
+fn passed_apart_from_ask(p: &Project, st: &State, k: &str, content: &str) -> R<bool> {
     let own: Vec<Round> = rounds(p, k)?
         .into_iter()
         .filter(|r| r.source.is_empty())
@@ -261,6 +280,59 @@ pub fn passed_at(p: &Project, st: &State, k: &str, content: &str) -> R<bool> {
         .filter(|r| reported(r) && r.content == content)
         .any(|r| !held_findings(st, k, r).iter().any(|(_, f)| blocking(f)))
         && open_blocking(st, k, &own).is_empty())
+}
+
+/// The latest reported review round when it is at `content`, carries an ask and no audit round of the source
+/// `security-ask` has reported on that content (D-117). A review that is switched off asks nothing.
+pub fn open_ask(p: &Project, st: &State, k: &str, content: &str) -> R<Option<Round>> {
+    if !required(st) {
+        return Ok(None);
+    }
+    let rs = rounds(p, k)?;
+    let Some(r) = rs.iter().rev().find(|r| r.source.is_empty() && reported(r)) else {
+        return Ok(None);
+    };
+    if r.content != content || r.asks.is_empty() {
+        return Ok(None);
+    }
+    if rs
+        .iter()
+        .any(|x| x.source == ASK_SOURCE && x.content == content && reported(x))
+    {
+        return Ok(None);
+    }
+    Ok(Some(r.clone()))
+}
+
+/// Whether the review's pass at `content` is held by its open ask and by nothing else: the latest review round
+/// passed in every other way (no blocking entry of its own, no answered finding waiting, not parked).
+pub fn held_only_by_ask(p: &Project, st: &State, k: &str, content: &str) -> R<bool> {
+    Ok(open_ask(p, st, k, content)?.is_some()
+        && passed_apart_from_ask(p, st, k, content)?
+        && !parked(p, st, k)?)
+}
+
+/// The text of the asks of the latest review round that carries any, one per line.
+pub fn ask_text(p: &Project, k: &str) -> String {
+    let Ok(rs) = rounds(p, k) else {
+        return String::new();
+    };
+    rs.iter()
+        .rev()
+        .find(|r| r.source.is_empty() && reported(r) && !r.asks.is_empty())
+        .map(|r| {
+            r.asks
+                .iter()
+                .map(|a| {
+                    crate::strings::t(
+                        "ck_expert_request.ask_line",
+                        &[("title", s(a, "title")), ("text", s(a, "text"))],
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_default()
 }
 
 /// The same rule under the name the audit module reads.
@@ -1620,7 +1692,22 @@ pub fn report(
     findings: Option<&Value>,
     token: Option<&str>,
 ) -> R<Value> {
-    let list = finding_list(findings);
+    let (list, asks): (Vec<Value>, Vec<Value>) =
+        finding_list(findings).into_iter().partition(|f| !is_ask(f));
+    if asks
+        .iter()
+        .any(|a| s(a, "title").trim().is_empty() && s(a, "text").trim().is_empty())
+    {
+        return Err(refuse_owned(
+            crate::strings::t("ck_expert_request.refuse.empty_ask.refused", &[("k", k)]),
+            crate::strings::t("ck_expert_request.refuse.empty_ask.why", &[("k", k)]),
+            vec![crate::strings::t(
+                "ck_expert_request.refuse.empty_ask.step",
+                &[("k", k)],
+            )],
+            crate::strings::t("ck_expert_request.refuse.empty_ask.worked", &[]),
+        ));
+    }
     let raw_areas = object_list(findings, "areas");
     let raw_probes = object_list(findings, "probes");
     if !matches!(result, "findings" | "built") {
@@ -1695,6 +1782,9 @@ pub fn report(
             let mut done = json!({"checkpoint": k, "round": round.round, "content": content, "result": result,
                        "findings": list, "areas": areas, "probes": probes, "note": note,
                        "confirmed": confirmed, "still_open": still_open});
+            if !asks.is_empty() {
+                done["asks"] = json!(asks);
+            }
             if !round.kind.is_empty() && !reopened {
                 // A recovery review, or one the human asked for, that files nothing that holds the close
                 // judged the changed content: the findings of the reviews before it no longer hold it.
@@ -1736,7 +1826,7 @@ pub fn report(
             p.write_guard()?;
             return Ok(
                 json!({"checkpoint": k, "round": round.round, "result": result,
-                "low_findings": list.len(), "goes_on": true}),
+                "low_findings": list.len(), "goes_on": asks.is_empty(), "asks": asks.len()}),
             );
         }
         // The number of reviews the policy allows is reached with a high or medium finding open: the
@@ -1747,6 +1837,9 @@ pub fn report(
         let mut done = json!({"checkpoint": k, "round": round.round, "content": content, "result": "findings",
                    "findings": list, "areas": areas, "probes": probes, "note": note,
                    "confirmed": confirmed, "still_open": still_open});
+        if !asks.is_empty() {
+            done["asks"] = json!(asks);
+        }
         if parks {
             done["parked"] = json!(true);
         }
@@ -1917,7 +2010,7 @@ pub fn status_json(p: &Project, st: &State, pl: &Plan) -> Value {
             }).collect::<Vec<_>>()).collect::<Vec<_>>(),
             "rounds": rs.iter().map(|r| json!({
             "round": r.round, "source": r.source, "kind": r.kind, "reason": r.reason, "content": r.content, "covered": r.covered,
-            "result": r.result, "findings": r.findings.len(),
+            "result": r.result, "findings": r.findings.len(), "asks": r.asks,
             "areas": r.areas, "probes": r.probes,
             "outcomes": if r.findings.is_empty() { Value::Null } else { outcomes_json(st, k, r) },
         })).collect::<Vec<_>>()}),
