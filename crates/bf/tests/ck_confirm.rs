@@ -279,6 +279,65 @@ fn a_finished_fix_leaves_its_findings_answered_and_the_close_refused() {
 #[test]
 fn a_fix_that_leaves_only_answered_findings_does_not_park_the_checkpoint() {
     let fx = Fx::new();
+    parked_then_settled(&fx);
+}
+
+/// After the settle the park is held in the replay's own table, yet the checkpoint is not parked. A fix of the
+/// open low finding r1.1 ends with the audit's r2.1 still answered and r1.1 answered: the replay must not
+/// park the checkpoint again.
+#[test]
+fn a_fix_that_ends_with_only_answered_findings_left_does_not_park_a_settled_checkpoint() {
+    let fx = Fx::new();
+    parked_then_settled(&fx);
+    fx.human("Fix the small thing.");
+    fx.must(&[
+        "checkpoint",
+        "finding",
+        "K-1",
+        "--fix-findings",
+        "r1.1",
+        "--quote",
+        "Fix the small thing.",
+    ]);
+    fx.pass_checkpoint_fix("changed again by the fix\n");
+    assert_eq!(outcome_of(&fx, 1, "r1.1")["state"], "answered");
+    assert_eq!(outcome_of(&fx, 2, "r2.1")["state"], "answered");
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert!(st.ck_fix.is_none(), "the fix ended");
+    assert!(!st.ck_review_parked.contains("K-1"), "parked after the fix");
+}
+
+/// The same, with the fix of r1.1 aborted: r1.1 is open and low, r2.1 is still answered, and the replay must
+/// not park the checkpoint again.
+#[test]
+fn an_aborted_fix_with_only_answered_findings_held_does_not_park_a_settled_checkpoint() {
+    let fx = Fx::new();
+    parked_then_settled(&fx);
+    fx.human("Fix the small thing.");
+    fx.must(&[
+        "checkpoint",
+        "finding",
+        "K-1",
+        "--fix-findings",
+        "r1.1",
+        "--quote",
+        "Fix the small thing.",
+    ]);
+    assert!(bf::events::replay(&fx.project()).unwrap().ck_fix.is_some());
+    fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
+    assert_eq!(outcome_of(&fx, 2, "r2.1")["state"], "answered");
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert!(st.ck_fix.is_none(), "the fix was aborted");
+    assert!(
+        !st.ck_review_parked.contains("K-1"),
+        "parked after the abort"
+    );
+}
+
+/// Round 1: the review files a low finding, round 2: the audit files a high one that a fix answers, round 3:
+/// the review files a high one and parks the checkpoint at its limit of two reviews; the human then accepts
+/// r3.1 and the park ends, with the replay's held park still standing.
+fn parked_then_settled(fx: &Fx) {
     fx.set_policy("checkpoint_reviews = 3", "checkpoint_reviews = 2");
     project(&fx, &[]);
     // Round 1: the review files a low finding (it parks nothing). Round 2: the security audit files a high one
