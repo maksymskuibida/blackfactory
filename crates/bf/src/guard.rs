@@ -4885,6 +4885,7 @@ const BF_KNOWN: &[&str] = &[
     "preset",
     "uiux",
     "review",
+    "mockup",
 ];
 
 /// What a working copy may run: (subcommand, the second words allowed; empty = any). A unit's
