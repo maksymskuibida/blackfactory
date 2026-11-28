@@ -321,13 +321,22 @@ fn the_batch_render_installs_the_same_tree_and_prints_the_same_output_as_the_per
     assert_eq!(o_new.code, 0, "{}", o_new.all());
     let norm = |o: &Out, p: &Path| {
         // The project and the state folder both lie under the project's parent folder.
+        // The command files came after the fixture installer: their lines are left out of the compare.
         o.stdout
             .replace(p.parent().unwrap().to_str().unwrap(), "<tmp>")
+            .lines()
+            .filter(|l| !l.contains(".claude/commands/") && !l.starts_with("Commands installed:"))
+            .collect::<Vec<_>>()
+            .join("\n")
     };
     assert_eq!(norm(&o_old, &p_old), norm(&o_new, &p_new));
     assert_eq!(o_old.stderr, o_new.stderr);
     let root = |p: &Path| p.join(".claude");
     let (a, b) = (files_below(&root(&p_old)), files_below(&root(&p_new)));
+    let b: Vec<_> = b
+        .into_iter()
+        .filter(|f| !f.starts_with("commands/"))
+        .collect();
     assert_eq!(a, b);
     assert!(a.iter().any(|f| f.starts_with("agents/")), "{a:?}");
     for f in &a {

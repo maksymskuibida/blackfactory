@@ -58,6 +58,7 @@ Run `bf evidence run` as one foreground shell call with the shell's longest time
 - End with a closing message of a few lines: the result, the receipts and anything the human must decide.
 - Read the receipts and do not run the suite again; when the guard refuses a findings report, keep the names of protected folders out of the findings' text.
 - A required check runs only through the engine; never run one in a shell of your own.
+- When your brief opens with the block that says the human is absent, work without waiting: ask no question that waits for an answer, ask for no access, permission or sign-in, change no design record, and when the way on needs a decision of the human, record it with `bf ask`, report blocked with the reason in plain words and stop.
 
 ## May not
 
