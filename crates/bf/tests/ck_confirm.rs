@@ -279,7 +279,7 @@ fn a_finished_fix_leaves_its_findings_answered_and_the_close_refused() {
 #[test]
 fn a_fix_that_leaves_only_answered_findings_does_not_park_the_checkpoint() {
     let fx = Fx::new();
-    fx.set_policy("checkpoint_reviews = 3", "checkpoint_reviews = 1");
+    fx.set_policy("checkpoint_reviews = 3", "checkpoint_reviews = 2");
     project(&fx, &[]);
     // Round 1: the review files a low finding (it parks nothing). Round 2: the security audit files a high one
     // and the human sends it to a fix; the fix ends and the audit's finding is answered, waiting for its source.
@@ -310,7 +310,7 @@ fn a_fix_that_leaves_only_answered_findings_does_not_park_the_checkpoint() {
     ]);
     fx.pass_checkpoint_fix("changed by the fix\n");
     assert_eq!(outcome_of(&fx, 2, "r2.1")["state"], "answered");
-    // Round 3: the next review files a high finding and the checkpoint is parked at its limit of one review.
+    // Round 3: the next review files a high finding and the checkpoint is parked at its limit of two reviews.
     review_brief(&fx);
     let o = review_report(
         &fx,
