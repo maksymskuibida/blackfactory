@@ -272,70 +272,69 @@ fn a_finished_fix_leaves_its_findings_answered_and_the_close_refused() {
     assert!(o.all().contains("r1.1"), "{}", o.all());
 }
 
-/// The engine's park does not count answered findings, so neither does the replay. The review reaches its
-/// limit and parks on a high finding; the human files a finding of their own that opens a fix, and sends the
-/// parked finding to it with no release. The fix ends: the finding is answered, and the replay must not leave
-/// the checkpoint parked (a held park stands only while a finding is still open, never for an answered one).
+/// The engine's park does not count answered findings, so neither does the replay. A review at its limit
+/// parks on an open high finding while an audit's finding is answered by a fix; the human settles the open
+/// one, and the replay must end the park (a held park stands only while a finding is open, never for an
+/// answered one). A settle is the one way to reach this: a pick of findings is refused while parked.
 #[test]
 fn a_fix_that_leaves_only_answered_findings_does_not_park_the_checkpoint() {
     let fx = Fx::new();
     fx.set_policy("checkpoint_reviews = 3", "checkpoint_reviews = 1");
     project(&fx, &[]);
+    // Round 1: the review files a low finding (it parks nothing). Round 2: the security audit files a high one
+    // and the human sends it to a fix; the fix ends and the audit's finding is answered, waiting for its source.
+    review_brief(&fx);
+    let o = review_report(
+        &fx,
+        json!({"areas": areas(), "findings": [finding("a small thing", "low")]}),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert_eq!(audit_brief(&fx, "security-auditor", "X-4").code, 0);
+    let o = audit_report(
+        &fx,
+        "security-auditor",
+        "X-4",
+        json!({"areas": areas(), "findings": [finding("leaks a secret", "high")]}),
+        None,
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    fx.human("Fix the leak.");
+    fx.must(&[
+        "checkpoint",
+        "finding",
+        "K-1",
+        "--fix-findings",
+        "r2.1",
+        "--quote",
+        "Fix the leak.",
+    ]);
+    fx.pass_checkpoint_fix("changed by the fix\n");
+    assert_eq!(outcome_of(&fx, 2, "r2.1")["state"], "answered");
+    // Round 3: the next review files a high finding and the checkpoint is parked at its limit of one review.
     review_brief(&fx);
     let o = review_report(
         &fx,
         json!({"areas": areas(), "findings": [finding("wrong answer", "high")]}),
     );
     assert_eq!(o.code, 0, "{}", o.all());
-    let parked = bf::events::replay(&fx.project()).unwrap();
-    assert!(parked.ck_review_parked.contains("K-1"), "the review parks");
-    assert!(parked.ck_fix.is_none());
-    // The human files a finding of their own with a fix: it opens without a release.
-    fx.human("The footer is wrong. Please fix it.");
-    let o = fx.bf(&[
-        "checkpoint",
-        "finding",
-        "K-1",
-        "--human",
-        "--quote",
-        "The footer is wrong.",
-        "--fix",
-        "--fix-quote",
-        "Please fix it.",
-        "--json",
-    ]);
-    assert_eq!(o.code, 0, "{}", o.all());
-    let phase =
-        |fx: &Fx| fx.must(&["status", "--json"]).json()["checkpoint_fix"]["open"]["phase"].clone();
-    assert_eq!(phase(&fx), "fix");
-    // The builder reports; the fix waits in its review, where the human sends the parked finding to it.
-    let k = fx.work("K-1");
-    fs::write(k.join("src/a.txt"), "changed by the fix\n").unwrap();
-    common::git(&k, &["add", "-A"]);
-    common::git(&k, &["commit", "-q", "-m", "fix"]);
-    fx.must_in(
-        &k,
-        &["report", "K-1", "--role", "builder", "--result", "built"],
-    );
-    fx.human("Send the big one to the fix.");
-    let o = fx.bf(&[
-        "checkpoint",
-        "finding",
-        "K-1",
-        "--fix-findings",
-        "r1.1",
-        "--quote",
-        "Send the big one to the fix.",
-    ]);
-    assert_eq!(o.code, 0, "{}", o.all());
-    fx.must_in(
-        &k,
-        &["report", "K-1", "--role", "reviewer", "--result", "built"],
-    );
     let st = bf::events::replay(&fx.project()).unwrap();
-    assert!(st.ck_fix.is_none(), "the fix ended");
-    assert_eq!(outcome_of(&fx, 1, "r1.1")["state"], "answered");
-    assert!(!st.ck_review_parked.contains("K-1"), "parked after the fix");
+    assert!(st.ck_review_parked.contains("K-1"), "the review parks");
+    // The human accepts the one open finding: only the audit's answered finding is left, and the engine's park
+    // does not count an answered finding, so the replay must not keep the checkpoint parked.
+    fx.human("Accept the wrong answer, I live with it.");
+    let o = fx.bf(&[
+        "checkpoint",
+        "finding",
+        "K-1",
+        "--accept",
+        "r3.1",
+        "--quote",
+        "Accept the wrong answer",
+    ]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert_eq!(outcome_of(&fx, 2, "r2.1")["state"], "answered");
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert!(!st.ck_review_parked.contains("K-1"), "still parked");
 }
 
 #[test]
