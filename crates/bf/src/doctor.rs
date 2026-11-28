@@ -48,6 +48,12 @@ pub fn doctor(p: &Project) -> R<Value> {
             "checks and git run WITHOUT a sandbox (not available here, or switched off in the policy); receipts say `sandbox = \"none\"`".to_string()
         },
     );
+    for (name, note) in crate::sandbox::compile_cache::lines::doctor_lines_in(
+        p,
+        crate::session::home::account_home().as_deref(),
+    ) {
+        add(&name, true, note);
+    }
     for r in &p.repos {
         if r.configured != r.branch {
             add(
