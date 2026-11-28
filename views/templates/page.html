@@ -3087,8 +3087,6 @@ html.is-questions #toast button { min-width: 44px; min-height: 44px; }
 .q-keys li { display: inline-flex; align-items: center; gap: 8px; }
 .q-list { display: flex; flex-direction: column; gap: var(--sp-4); }
 .q { margin: 0; min-width: 0; padding: 16px 20px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); display: flex; flex-direction: column; gap: 12px; scroll-margin-top: calc(var(--bar-h) + 16px); }
-.q-legend { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-fieldset.q { position: relative; }
 .q-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .amark { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--muted); display: inline-grid; place-items: center; font-size: 12px; font-weight: 700; line-height: 1; }
 .amark.yes { background: var(--ok-fg); border-color: var(--ok-fg); color: var(--surface); }
@@ -3411,7 +3409,7 @@ window.BF.part('questions', function (C) {
     u.mark = el('span', 'amark', null, { 'aria-hidden': 'true' });
     u.aword = el('span', 'aword');
     u.tag = el('span', 'notsent', L('answer.not_sent'));
-    var head = [u.mark, el('span', 'q-id', q.id), el(rec ? 'h2' : 'span', 'q-title', String(q.title == null ? '' : q.title)), el('span', 'q-st', [u.aword, u.tag])];
+    var head = [u.mark, el('span', 'q-id', q.id, { id: name + '-qid' }), el(rec ? 'h2' : 'span', 'q-title', String(q.title == null ? '' : q.title), { id: name + '-qt' }),el('span', 'q-st', [u.aword, u.tag])];
     var kids = [];
     if (has(q.context)) kids.push(el('div', 'q-ctx', markdown(q.context)));
     if (rec) kids = kids.concat(buildRecorded(q));
@@ -3458,9 +3456,8 @@ window.BF.part('questions', function (C) {
     }
     if (rec) u.root = el('article', 'q rec', [el('div', 'q-head', head)].concat(kids), { id: name });
     else {
-      /* the head sits inside the card; the legend carries the same name for assistive tech only */
-      var headBox = el('div', 'q-head', head, { 'aria-hidden': 'true' });
-      u.root = el('fieldset', 'q', [el('legend', 'q-legend', q.id + ' ' + String(q.title == null ? '' : q.title)), headBox].concat(kids), { id: name });
+      /* the head sits inside the card as a plain row, so the answer word and the tag are read with it; the fieldset is named by the Q-id and title */
+      u.root = el('fieldset', 'q', [el('div', 'q-head', head)].concat(kids), { id: name, 'aria-labelledby': name + '-qid ' + name + '-qt' });
     }
     u.root.addEventListener('mouseenter', function () { u.ptr = true; evaluate(); });
     u.root.addEventListener('mouseleave', function () { u.ptr = false; setTimeout(evaluate, 0); });

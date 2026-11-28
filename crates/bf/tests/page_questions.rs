@@ -218,6 +218,10 @@ fn the_head_of_every_card_is_inside_it_and_a_crumb_separator_stays_inline(size: 
          for (const q of document.querySelectorAll('.q-list > .q')) {
            const c = q.getBoundingClientRect(), h = q.querySelector('.q-head').getBoundingClientRect();
            const rec = q.classList.contains('rec');
+           const lab = (q.getAttribute('aria-labelledby') || '').split(' ').filter(Boolean).map(i => document.getElementById(i));
+           const hidden = !!q.querySelector('.q-head').closest('[aria-hidden=true]');
+           const reads = q.querySelector('.q-head').textContent.includes(q.querySelector('.aword').textContent);
+           out.access = (out.access || []).concat([{ id: q.id, rec, hidden, reads, named: rec || (lab.length === 2 && lab.every(Boolean) && lab[0].textContent === q.querySelector('.q-id').textContent && lab[1] === q.querySelector('.q-title')) }]);
            if (rec) out.rec++; else out.open++;
            out.cards.push({ id: q.id, rec, inside: h.top >= c.top && h.bottom <= c.bottom && h.left >= c.left && h.right <= c.right && h.height > 0 });
          }
@@ -231,6 +235,14 @@ fn the_head_of_every_card_is_inside_it_and_a_crumb_separator_stays_inline(size: 
     assert!(r.result["open"].as_u64().unwrap() > 0, "{}", r.result);
     for c in r.result["cards"].as_array().unwrap() {
         assert_eq!(c["inside"], true, "head outside its card: {c}");
+    }
+    for a in r.result["access"].as_array().unwrap() {
+        assert_eq!(a["hidden"], false, "head hidden from assistive tech: {a}");
+        assert_eq!(a["reads"], true, "answer word not in the head: {a}");
+        assert_eq!(
+            a["named"], true,
+            "card not named by its Q-id and title: {a}"
+        );
     }
     assert!(r.result["sepW"].as_f64().unwrap() < 40.0, "{}", r.result);
     assert_eq!(r.result["sepBorder"], "0px", "{}", r.result);
