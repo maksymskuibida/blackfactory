@@ -5,6 +5,7 @@ use crate::gates;
 use crate::refusal::{err, R};
 use crate::statusline::{self, SessionState};
 use crate::store::Project;
+use crate::strings::t;
 use crate::util;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -133,25 +134,22 @@ fn check_required(req: &Required, st: Option<&SessionState>, prompt: &str) -> Op
         Some(e) => format!("{} {}", req.model, e),
         None => req.model.clone(),
     };
-    let back = format!("Your message, to send again after switching:\n\n{prompt}");
+    // The prompt is appended raw after the filled text: filling cleans control characters out of
+    // every value, which would join the lines of the message the human has to paste back.
+    let back = format!("{}{prompt}", t("statusline.required.back", &[]));
+    let say = |key: &str| Some(format!("{}{back}", t(key, &[("want", &want)])));
     let Some(st) = st else {
-        return Some(format!(
-            "Refused: this message requires {want}, and the engine could not read the model and the effort of this session (the status line has saved nothing for it yet). Switch to {want} with /model, wait for one reply so the status line runs, then send the message again.\n\n{back}"
-        ));
+        return say("statusline.required.no_status_line");
     };
     let want_tokens = tokens(&req.model);
     let model_ok = (!st.model_id.is_empty() || !st.model_name.is_empty())
         && (names(&want_tokens, &st.model_name) || names(&want_tokens, &st.model_id));
     if st.model_id.is_empty() && st.model_name.is_empty() {
-        return Some(format!(
-            "Refused: this message requires {want}, and the engine could not read the model of this session from the status line. Switch to {want} and send the message again.\n\n{back}"
-        ));
+        return say("statusline.required.no_model");
     }
     if let Some(e) = &req.effort {
         if st.effort.is_empty() {
-            return Some(format!(
-                "Refused: this message requires {want}, and the engine could not read the effort of this session from the status line. Switch to {want} with /model and send the message again.\n\n{back}"
-            ));
+            return say("statusline.required.no_effort");
         }
         if !st.effort.eq_ignore_ascii_case(e) || !model_ok {
             return Some(mismatch(&want, st, &back));
@@ -176,7 +174,9 @@ fn mismatch(want: &str, st: &SessionState, back: &str) -> String {
     } else {
         format!(" {}", st.effort)
     };
-    format!(
-        "Refused: this message requires {want}, and this session runs on {on}{eff}. Switch to {want} with /model, then send the message again.\n\n{back}"
-    )
+    let head = t(
+        "statusline.required.mismatch",
+        &[("want", want), ("on", &on), ("effort", &eff)],
+    );
+    format!("{head}{back}")
 }

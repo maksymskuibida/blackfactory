@@ -193,9 +193,9 @@ pub fn line(p: &Project) -> R<String> {
 }
 
 // What the harness gives the status line command, and what it cannot do (checked against the Claude
-// Code documentation of the status line and of hooks; this build had no network, so the names marked
-// "not confirmed here" come from that documentation as last read and are to be checked on a live
-// session by the human before the limits below are relied on):
+// Code release notes; the fixture `tests/fixtures/statusline_input.json` is written by hand from those
+// notes, not captured from a live session, so every name marked "not confirmed" below is still to be
+// checked on a live session by the human before the limits below are relied on):
 //
 // - Status line input (JSON on stdin, refreshed after each assistant message and when the model or
 //   the permission mode changes, at most every 300 ms):
@@ -205,7 +205,7 @@ pub fn line(p: &Project) -> R<String> {
 //     `context_window.used_percentage`  the share of the context window in use, 0 to 100, and null
 //                                       before the first message of a session;
 //     `effort.level`                    the effort the session runs on ("low", "medium", "high",
-//                                       "xhigh", "max"); not confirmed here, and absent for a model
+//                                       "xhigh", "max"); not confirmed, and absent for a model
 //                                       with no effort setting. A plain string `effort` is read too.
 //   The engine saves these, with the time, per session in `.bf/session-state.json` of the project.
 // - A hook learns the model and the effort only from that file: the payload of the
@@ -216,7 +216,7 @@ pub fn line(p: &Project) -> R<String> {
 //   reply), and it then refuses a required-model message and says what it could not read.
 // - A refused message: the hook prints `{"decision":"block","reason":"..."}` on stdout and exits 0.
 //   The harness does not send the prompt to the model and shows the reason to the human. Whether the
-//   harness puts the text back into the input box depends on its version and is not confirmed here:
+//   harness puts the text back into the input box depends on its version and is not confirmed:
 //   the engine therefore repeats the whole text of the message in the reason, so the human can paste
 //   it. Exit code 2 would erase the prompt, and the hook never uses it.
 // - Limits: the status line runs only in a session with a status line command in its settings; a
@@ -324,10 +324,11 @@ pub fn context_note(p: &Project, session: &str, now: u64) -> Option<String> {
     if now.saturating_sub(st.saved_at) > pol.max_age_seconds || share <= pol.max_share {
         return None;
     }
-    Some(format!(
-        "Note from the engine: this session's context is {share:.0}% full, above the {:.0}% the policy allows. \
-Finish the step in hand, then ask the human which they want: a new session, compact, or continue here. \
-Do not compact yourself: if the human answers compact, the human runs it. On new session, start it as the model policy says.",
-        pol.max_share
+    Some(crate::strings::t(
+        "statusline.context_note",
+        &[
+            ("share", &format!("{share:.0}")),
+            ("max", &format!("{:.0}", pol.max_share)),
+        ],
     ))
 }
