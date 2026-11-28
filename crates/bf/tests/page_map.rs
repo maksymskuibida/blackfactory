@@ -426,3 +426,27 @@ fn the_part_draws_in_the_small_dom_without_layout_calls() {
         assert!(s.contains("mp-"), "{n}: the map is drawn");
     }
 }
+
+#[test]
+fn stacking_keeps_connectors_behind_cards_and_cards_behind_the_sticky_labels_and_checkpoint_lines() {
+    let s = script(
+        r#"await raf(); await raf(); await still();
+         const z = (n) => { const v = getComputedStyle(n).zIndex; return v === 'auto' ? 0 : +v; };
+         const frame = document.querySelector('.mp-frame');
+         frame.scrollLeft = 150; await raf(); await raf();
+         const labels = [...document.querySelectorAll('.mp-wl')].filter(l => l.getClientRects().length > 0);
+         const hit = labels.map(l => { const r = l.getBoundingClientRect(); const h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!h && (h === l || l.contains(h)); });
+         const ck = document.querySelector('.mp-ck');
+         const ckr = ck.getBoundingClientRect();
+         const ckHit = document.elementFromPoint(ckr.left + 40, ckr.top + ckr.height / 2);
+         return { edges: z(document.querySelector('.mp-edges')), card: z(document.querySelector('.mp-card')), wl: z(labels[0]), ck: z(ck),
+                  labels: labels.length, hit, ckHit: !!ckHit && ck.contains(ckHit) };"#,
+    );
+    let r = run("map-wide.json", Size::Desktop, &s).result;
+    let n = |k: &str| r[k].as_f64().unwrap();
+    assert!(n("edges") < n("card"), "connectors lie behind cards: {r}");
+    assert!(n("card") < n("wl") && n("card") < n("ck"), "cards lie behind sticky labels and checkpoint lines: {r}");
+    assert!(n("labels") >= 2.0, "{r}");
+    assert!(r["hit"].as_array().unwrap().iter().all(|h| h == true), "a card covers a wave label: {r}");
+    assert_eq!(r["ckHit"], true, "a card covers the checkpoint line: {r}");
+}

@@ -18,9 +18,9 @@ html.is-map { --mp-label: 112px; }
 .mp-block { display: flex; flex-direction: column; gap: 32px; outline-offset: -2px; scroll-margin-top: calc(var(--bar-h) + 16px); }
 .mp-waves { display: flex; flex-direction: column; gap: 32px; }
 .mp-wave { display: flex; flex-wrap: nowrap; gap: 14px; align-items: stretch; padding-right: 16px; }
-.mp-wl { position: sticky; left: 0; z-index: 2; flex: none; width: var(--mp-label); box-sizing: border-box; display: flex; align-items: center; padding: 0 8px 0 16px; background: var(--surface); color: var(--fg-2); font: 500 var(--fs-sm) var(--mono); overflow-wrap: anywhere; }
+.mp-wl { position: sticky; left: 0; z-index: 3; flex: none; width: var(--mp-label); box-sizing: border-box; display: flex; align-items: center; padding: 0 8px 0 16px; background: var(--surface); color: var(--fg-2); font: 500 var(--fs-sm) var(--mono); overflow-wrap: anywhere; }
 .mp-cards { display: flex; flex-wrap: nowrap; gap: 14px; align-items: stretch; }
-.mp-card { --sc: var(--muted); flex: none; width: 200px; display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 8px 10px; border: 1px solid var(--control); border-left: 4px solid var(--sc); border-radius: var(--r-box); background: var(--surface); color: var(--fg); position: relative; z-index: 5; }
+.mp-card { --sc: var(--muted); flex: none; width: 200px; display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 8px 10px; border: 1px solid var(--control); border-left: 4px solid var(--sc); border-radius: var(--r-box); background: var(--surface); color: var(--fg); position: relative; z-index: 2; }
 .mp-card:hover { background: var(--hover); }
 .mp-card[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
 .mp-card.is-parked, .mp-card.is-blocked { border-left-color: var(--crit-fg); }
@@ -35,7 +35,7 @@ html.is-map { --mp-label: 112px; }
 .mp-cw { -webkit-line-clamp: 1; line-clamp: 1; color: var(--crit-fg); font-size: var(--fs-sm); }
 .mp-cf { color: var(--muted); font-size: var(--fs-sm); }
 .mp-miss { align-self: flex-start; padding: 1px 6px; border: 1px dashed var(--fg-2); border-radius: var(--r-tag); color: var(--fg-2); font-size: var(--fs-xs); }
-.mp-ck { --sc: var(--muted); position: sticky; left: 0; z-index: 2; width: 100cqw; min-height: 56px; box-sizing: border-box; container-type: inline-size; display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; padding: 0 12px 0 4px; overflow: hidden; background: color-mix(in srgb, var(--sc) 9%, var(--surface)); border-top: 2px solid var(--sc); border-bottom: 2px solid var(--sc); font-size: var(--fs-md); white-space: nowrap; }
+.mp-ck { --sc: var(--muted); position: sticky; left: 0; z-index: 3; width: 100cqw; min-height: 56px; box-sizing: border-box; container-type: inline-size; display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; padding: 0 12px 0 4px; overflow: hidden; background: color-mix(in srgb, var(--sc) 9%, var(--surface)); border-top: 2px solid var(--sc); border-bottom: 2px solid var(--sc); font-size: var(--fs-md); white-space: nowrap; }
 .mp-ck > * { flex: none; }
 .t-n { --sc: var(--muted); } .t-b { --sc: var(--accent); } .t-r { --sc: var(--crit-fg); } .t-g { --sc: var(--ok-fg); }
 .mp-ck .sx-fold { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--fg); }
@@ -57,7 +57,7 @@ html.is-map { --mp-label: 112px; }
 @container (max-width: 740px) { .mp-ttl { display: none; } .mp-next, .mp-last { margin-left: auto; } }
 @container (max-width: 600px) { .mp-after { display: none; } }
 @container (max-width: 460px) { .mp-ck { gap: 2px; padding: 0 4px 0 0; font-size: var(--fs-sm); } .mp-stop { padding: 1px 4px; } .mp-next { gap: 2px; } .mp-sbar { width: 48px; } .mp-id { padding: 0 2px; font-size: var(--fs-sm); } .mp-ck .sx-fold { margin-right: -4px; } }
-.mp-edges { position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; overflow: visible; }
+.mp-edges { position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none; overflow: visible; }
 .mp-e { fill: none; stroke: var(--muted); stroke-width: 1.5; opacity: .45; }
 .mp-e.on { stroke: var(--accent); stroke-width: 2; opacity: 1; } .mp-e.wait { stroke-dasharray: 6 4; } .mp-e.dim { opacity: .12; }
 .mp-gap { fill: none; stroke: var(--surface); stroke-width: 9.5; }
