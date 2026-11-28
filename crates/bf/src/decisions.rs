@@ -302,7 +302,7 @@ pub(crate) fn replay(
     match ev["kind"].as_str().unwrap_or("") {
         "absent.session" | "absent.set" | "absent.stay" | "absent.release" => {
             let was_on = st.absent.on;
-            crate::absent::replay(st, turn_ix, ev, seq, &at);
+            crate::absent::replay(st, turn_ix, ev, seq, at);
             if was_on && !st.absent.on {
                 crate::judge::void_absent_turns(st);
             }
@@ -408,15 +408,7 @@ pub(crate) fn replay(
                 ));
                 return Flow::Skip;
             };
-            if !decision_turn_ok(
-                &st,
-                turn_ix,
-                tseq,
-                after,
-                seq,
-                &sv("quote"),
-                Decide::Approve,
-            ) {
+            if !decision_turn_ok(st, turn_ix, tseq, after, seq, &sv("quote"), Decide::Approve) {
                 st.ignored.push(crate::strings::t(
                     "events.k2.ignored.judge_seen_turn",
                     &[("seq", &seq.to_string())],
@@ -452,7 +444,7 @@ pub(crate) fn replay(
                     return Flow::Skip;
                 }
             } else if !decision_turn_ok(
-                &st,
+                st,
                 turn_ix,
                 tseq,
                 changed,
@@ -506,7 +498,7 @@ pub(crate) fn replay(
                         u.last_at = at.clone();
                     }
                 }
-                crate::scope::unblock::replay(st, ev, &id, seq, &at);
+                crate::scope::unblock::replay(st, ev, &id, seq, at);
                 for k in crate::store::str_list(ev, "reopen_checkpoints") {
                     st.closed.remove(&k);
                 }
