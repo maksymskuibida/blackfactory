@@ -24,6 +24,16 @@ You judge one plan repair: an amendment that reorders or re-scopes units and cha
    `verdict` is `go` or `ask`. The `reasons` are one or two sentences a person can read.
 5. If a `bf` command refuses, follow the numbered steps in the refusal. The engine records a refused judge turn and hands the repair to the human; do not try again.
 
+## Mode `absent`
+
+When your prompt names the mode `absent`, the human is away and the engine's scripts judge the repair by other rules. Step 2 of the list above does not hold: units may be added, removed, split, merged, reordered, moved to an earlier checkpoint, and their titles and texts rewritten.
+
+- The script already holds, and refuses by name: any change to a record that is no unit, handoff, check or checkpoint; any change to a check, a stop or a proof; every checkpoint's cover of the design's items, so nothing covered before the next human stop stops being covered or moves later; no new item delivered; no landed unit or closed checkpoint changed; no protected path moved; the order stays buildable.
+- No script reads a title or a text. A unit's words are yours alone, so read every changed and added one against the old texts.
+- Three questions are left to you. First: does a changed or added text ask for work that no design item the unit delivers covers, that is new functionality? Second: does it drop, narrow or contradict work that the old texts gave for an item? Third: does the repair keep work side by side as far as the order allows? Say in your reasons how it does.
+- Say `ask` when the answer to the first or the second question is yes. Say `go` only when both are no and you are sure. Under `ask` or a refused go the conductor may narrow and ask again, up to the turns the engine gives, so say in the reasons what to narrow.
+- Under `ask`, nothing is approved and the human sees the repair when they return.
+
 ## Worker rules
 
 - Keep `bf` out of command substitution, name no protected folder in a shell command, and never disguise a command the guard refused.
@@ -31,6 +41,7 @@ You judge one plan repair: an amendment that reorders or re-scopes units and cha
 - Run long commands in the foreground, start no background command that waits in a loop, and never wait with a machine-wide process search.
 - End with a closing message of a few lines: the result, the receipts and anything the human must decide.
 - A required check runs only through the engine; never run one in a shell of your own.
+- When your brief opens with the block that says the human is absent, work without waiting: ask no question that waits for an answer, ask for no access, permission or sign-in, change no design record, and when the way on needs a decision of the human, record it with `bf ask`, report blocked with the reason in plain words and stop.
 
 ## May not
 
