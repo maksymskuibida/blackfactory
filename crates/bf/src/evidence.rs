@@ -195,7 +195,7 @@ pub fn put_out_by(st: &crate::events::State, r: &Receipt) -> Option<String> {
     Some(st.reopen_by.get(r.check()).cloned().unwrap_or_default())
 }
 
-fn put_out_line(cid: &str, by: &str, unit: &str, wt: &Path) -> String {
+fn put_out_line(cid: &str, by: &str, unit: &str, command: &str, wt: &Path) -> String {
     let key = if by.is_empty() {
         "cli.evidence.put_out.line_other"
     } else {
@@ -207,6 +207,7 @@ fn put_out_line(cid: &str, by: &str, unit: &str, wt: &Path) -> String {
             ("check", cid),
             ("amend", by),
             ("unit", unit),
+            ("command", command),
             ("wt", &wt.display().to_string()),
         ],
     )
@@ -2521,7 +2522,7 @@ pub fn unit_landing_needs<'a>(
                 id: cid.to_string(),
                 attached: false,
                 met,
-                line: put_out_line(cid, by, unit, &wt),
+                line: put_out_line(cid, by, unit, s(c, "command"), &wt),
             });
             continue;
         }
@@ -2553,7 +2554,7 @@ pub fn unit_landing_needs<'a>(
                 id: a.id(),
                 attached: true,
                 met,
-                line: put_out_line(&a.id(), by, unit, &wt),
+                line: put_out_line(&a.id(), by, unit, &a.command_line(), &wt),
             });
             continue;
         }

@@ -33,5 +33,5 @@
 "cli.checks.unit.question.note_tests" = "A unit that names its tests runs them in the suite's place."
 "cli.evidence.put_out.row" = "  {receipt} is put out of count by {amend}: it is from before the amendment's floor"
 "cli.evidence.put_out.row_other" = "  {receipt} is put out of count: it is from before the floor of a re-opening"
-"cli.evidence.put_out.line" = "{check}: its receipts were put out of count by {amend} (they are from before its floor) - run `bf evidence run {check} --unit {unit} -- <its command>` again inside {wt}"
-"cli.evidence.put_out.line_other" = "{check}: its receipts were put out of count by a re-opening (they are from before its floor) - run `bf evidence run {check} --unit {unit} -- <its command>` again inside {wt}"
+"cli.evidence.put_out.line" = "{check}: its receipts were put out of count by {amend} (they are from before its floor) - run `bf evidence run {check} --unit {unit} -- {command}` again inside {wt}"
+"cli.evidence.put_out.line_other" = "{check}: its receipts were put out of count by a re-opening (they are from before its floor) - run `bf evidence run {check} --unit {unit} -- {command}` again inside {wt}"

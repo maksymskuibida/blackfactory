@@ -397,7 +397,23 @@ mod fix {
         assert_eq!(o.code, 0, "{}", o.all());
         assert_eq!(o.json()["phase"], "review");
         assert_eq!(receipts(&fx, "attached:lint"), before, "the same command on the same content ran again");
-        assert!(count(&fx, "checkpoint.check.skip") <= 1);
+        // The reused receipt is in the log: one skip event names the check and the receipt it stood on.
+        let reused = bf::evidence::load_receipts(&fx.project())
+            .unwrap()
+            .into_iter()
+            .filter(|r| r.check() == "attached:lint" && r.passes())
+            .map(|r| r.id().to_string())
+            .next_back()
+            .unwrap();
+        let skips: Vec<_> = bf::events::load_log(&fx.project())
+            .unwrap()
+            .events
+            .into_iter()
+            .filter(|e| e["kind"] == "checkpoint.check.skip" && e["check"] == "attached:lint")
+            .collect();
+        assert_eq!(skips.len(), 1, "{skips:?}");
+        assert_eq!(skips[0]["receipt"], reused, "{skips:?}");
+        assert_eq!(skips[0]["checkpoint"], "K-1", "{skips:?}");
         assert_eq!(phase(&fx), "review");
     }
 
