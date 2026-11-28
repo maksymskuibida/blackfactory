@@ -43,6 +43,28 @@ with `timing_`, or `.config/nextest.toml` names it (both the default filter and 
 override). That file is the one place that says which tests are timing tests. Never run a timing
 test or the extended suite while building a unit.
 
+## Three suites: landing, pages and a unit's own
+
+The browser tests (the page tests that start Chrome) are too slow and too sensitive to load for a unit's
+landing, so a name rule sorts them. A test file of `tests/` is a browser test file when its name begins
+with `page_`, other than the five scans `page_accessibility.rs`, `page_build.rs`, `page_copy_scan.rs`,
+`page_outside_scan.rs` and `page_secret_scan.rs`, which start no browser.
+
+```bash
+cargo nextest run --profile landing                # at every unit's landing: the default suite less the browser tests
+cargo nextest run --package=bf --profile pages     # at the checkpoint: exactly the browser tests, no retries
+cargo nextest run --package=bf page_map::          # a unit's own check: its `view_<kind>::` and `page_<kind>::` names, default profile
+```
+
+- A new page test file that starts a browser (calls `run_sample` or `find_chrome` from `common::browser`, or
+  starts `views/dev/browser.js`) is named `page_<kind>.rs`.
+- A new test file that starts no browser must not be named `page_`, or must join the five named scans in the
+  rule (in `.config/nextest.toml`, `tools/nextest_profiles.py` and `tests/test_profiles.rs`).
+- `test_profiles::` keeps the rule true of the files; `python3 tools/nextest_profiles.py` proves what nextest
+  itself selects: `pages` is the default's browser tests, `landing` is the rest, the two share none.
+- On macOS the page tests need chrome-headless-shell, so no window or Dock icon shows (D-67). Install it once:
+  `npx @puppeteer/browsers install chrome-headless-shell@stable --path ~/.cache/bf`.
+
 ## The sandbox in fixtures
 
 `Fx::new()`, `Fx::with_checks()` and `Fx::workspace(..)` run the engine with the sandbox off, unless `BF_TEST_SANDBOX=all` is set, which turns it on in every fixture.
