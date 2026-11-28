@@ -504,7 +504,10 @@ pub(crate) fn replay(
                 }
                 let floor = ev["receipt_floor"].as_u64().unwrap_or(0);
                 for c in crate::store::str_list(ev, "reopen_checks") {
-                    let e = st.reopen_floor.entry(c).or_insert(0);
+                    let e = st.reopen_floor.entry(c.clone()).or_insert(0);
+                    if floor >= *e {
+                        st.reopen_by.insert(c, id.clone());
+                    }
                     *e = (*e).max(floor);
                 }
             }

@@ -21,12 +21,18 @@ fn wait_ms() -> u64 {
 }
 
 fn take(p: &Project, name: &str, what: &str, ms: u64) -> R<EngineLock> {
-    fs::create_dir_all(p.dot_bf())?;
+    take_at(p.dot_bf().join(name), what, ms)
+}
+
+fn take_at(path: std::path::PathBuf, what: &str, ms: u64) -> R<EngineLock> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
     let file = fs::OpenOptions::new()
         .create(true)
         .write(true)
         .truncate(false)
-        .open(p.dot_bf().join(name))?;
+        .open(path)?;
     let start = std::time::Instant::now();
     loop {
         match file.try_lock() {
@@ -69,12 +75,34 @@ pub fn tokens(p: &Project) -> R<EngineLock> {
 /// A lock around the whole report on one unit, from the taken check to the last write, so two identical
 /// reports sent at once never run together (R-34). A second one waits its turn and then finds the first taken.
 pub fn unit_report(p: &Project, unit: &str) -> R<EngineLock> {
-    take(
-        p,
-        &format!("unit-report-{}.lock", turn_stem(unit)),
-        &format!("report on {unit}"),
+    take_at(
+        p.intent_lock_path(&format!("unit-report-{}.lock", turn_stem(unit))),
+        &crate::strings::t("report.lock.subject_unit", &[("unit", unit)]),
         wait_ms(),
     )
+}
+
+/// The mark the engine writes in the intent's folder before it makes a checkpoint branch, naming the
+/// branch, so a start cut between the branch and its working copy still knows the branch is its own.
+fn branch_mark_path(p: &Project, branch: &str) -> std::path::PathBuf {
+    p.intent_lock_path(&format!("branch-made-{}.mark", turn_stem(branch)))
+}
+
+/// Record that the engine of this intent is about to make `branch`.
+pub fn branch_made(p: &Project, branch: &str) -> R<()> {
+    let path = branch_mark_path(p, branch);
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    fs::write(path, branch)?;
+    Ok(())
+}
+
+/// Whether this intent's engine recorded that it made `branch`.
+pub fn branch_is_made(p: &Project, branch: &str) -> bool {
+    fs::read_to_string(branch_mark_path(p, branch))
+        .map(|t| t.trim() == branch)
+        .unwrap_or(false)
 }
 
 /// The file name of a checkpoint's turn lock and mark: the checkpoint's ID with every character that is
@@ -146,18 +174,25 @@ impl Drop for Taking {
     }
 }
 
+fn taking_lock_path(p: &Project, id: &str) -> std::path::PathBuf {
+    p.intent_lock_path(&format!("report-{}.lock", turn_stem(id)))
+}
+
 fn taking_note_path(p: &Project, id: &str) -> std::path::PathBuf {
-    p.dot_bf().join(format!("report-{}.check", turn_stem(id)))
+    p.intent_lock_path(&format!("report-{}.check", turn_stem(id)))
 }
 
 /// Mark the report of `id` as being taken; `None` when another report of it already is.
 pub fn taking(p: &Project, id: &str) -> R<Option<Taking>> {
-    fs::create_dir_all(p.dot_bf())?;
+    let lock_path = taking_lock_path(p, id);
+    if let Some(dir) = lock_path.parent() {
+        fs::create_dir_all(dir)?;
+    }
     let file = fs::OpenOptions::new()
         .create(true)
         .write(true)
         .truncate(false)
-        .open(p.dot_bf().join(format!("report-{}.lock", turn_stem(id))))?;
+        .open(lock_path)?;
     match file.try_lock() {
         Ok(()) => {
             TAKING_HELD.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -176,11 +211,7 @@ pub fn taking(p: &Project, id: &str) -> R<Option<Taking>> {
 
 /// Say which check the report of `id` runs now. Does nothing unless this process holds the report's mark.
 pub fn taking_check(p: &Project, id: &str, check: &str) {
-    if TAKING_HELD.load(std::sync::atomic::Ordering::SeqCst)
-        && p.dot_bf()
-            .join(format!("report-{}.lock", turn_stem(id)))
-            .exists()
-    {
+    if TAKING_HELD.load(std::sync::atomic::Ordering::SeqCst) && taking_lock_path(p, id).exists() {
         let _ = fs::write(taking_note_path(p, id), check);
     }
 }
@@ -189,7 +220,7 @@ pub fn taking_check(p: &Project, id: &str, check: &str) {
 pub fn taking_open(p: &Project, id: &str) -> Option<String> {
     let file = fs::OpenOptions::new()
         .write(true)
-        .open(p.dot_bf().join(format!("report-{}.lock", turn_stem(id))))
+        .open(taking_lock_path(p, id))
         .ok()?;
     match file.try_lock() {
         Err(fs::TryLockError::WouldBlock) => {

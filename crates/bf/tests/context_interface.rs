@@ -141,3 +141,15 @@ fn inside_a_worktree_of_a_flat_project_the_root_is_the_main_repository() {
     assert_eq!(found, root);
     assert_eq!(top, wt);
 }
+
+#[test]
+fn a_space_flag_without_an_intent_is_refused_and_changes_nothing() {
+    let fx = Fx::new();
+    let before = events::workspace_count(&fx.project()).unwrap();
+    let o = fx.bf(&["status", "--space", "docs"]);
+    assert_ne!(o.code, 0, "{}", o.all());
+    assert!(o.all().contains("--intent"), "{}", o.all());
+    assert_eq!(events::workspace_count(&fx.project()).unwrap(), before);
+    let named = fx.bf(&["status", "--space", "default"]);
+    assert_eq!(named.code, 0, "{}", named.all());
+}

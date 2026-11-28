@@ -57,3 +57,8 @@
 "layout.branch.lookup.because" = "git could not list the branches, so the engine cannot tell whether a branch it is about to create already stands"
 "layout.branch.lookup.do_this.1" = "Run `git for-each-ref` in that repository and put right what it prints, then run the command again."
 "layout.branch.lookup.worked_when" = "The branches are listed and the command goes on."
+
+"layout.space.needs_intent.refused" = "act on the space `{space}` without naming an intent"
+"layout.space.needs_intent.because" = "a space cannot yet name its current intent, so `--space` alone would act on the intent of the space `{opened}` instead"
+"layout.space.needs_intent.do_this.1" = "Name the intent as well: add `--intent <name>` to the command."
+"layout.space.needs_intent.worked_when" = "The command names the space and the intent it acts on."

@@ -169,3 +169,17 @@ fn a_run_on_changed_content_is_not_a_repeat() {
     fs::write(wc.join("src/a.txt"), "two\n").unwrap();
     fx.must_in(&wc, &args(&[]));
 }
+
+#[test]
+fn a_receipt_an_amendment_put_out_of_count_is_marked_with_that_amendment() {
+    let mut st = bf::events::State::default();
+    st.reopen_floor.insert("X-1".into(), 5);
+    st.reopen_by.insert("X-1".into(), "A-9".into());
+    let old = rcpt("rc-00005", "run", 0, "");
+    let new = rcpt("rc-00006", "run", 0, "");
+    assert_eq!(bf::evidence::put_out_by(&st, &old).as_deref(), Some("A-9"));
+    assert_eq!(bf::evidence::put_out_by(&st, &new), None);
+    // A re-opening that is no amendment is marked without a name.
+    st.reopen_by.clear();
+    assert_eq!(bf::evidence::put_out_by(&st, &old).as_deref(), Some(""));
+}

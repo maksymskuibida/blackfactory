@@ -1126,6 +1126,8 @@ pub struct State {
     pub cost: f64,
     /// Check ID -> highest receipt number that no longer counts (an amendment re-opened the work).
     pub reopen_floor: BTreeMap<String, u64>,
+    /// Check ID -> the amendment whose approval set its floor (the latest to raise it).
+    pub reopen_by: BTreeMap<String, String>,
     /// Events of the human's messages, recorded or rejected (`human.turn`, `human.turn.rejected`).
     pub human_events: usize,
     /// Where each page was published: name -> (url, when). The latest event for a name wins.
@@ -2481,7 +2483,10 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 // The checkpoint's own content changed: its checks' earlier receipts no longer count.
                 let floor = ev["receipt_floor"].as_u64().unwrap_or(0);
                 for c in crate::store::str_list(ev, "reopen_checks") {
-                    let e = st.reopen_floor.entry(c).or_insert(0);
+                    let e = st.reopen_floor.entry(c.clone()).or_insert(0);
+                    if floor >= *e {
+                        st.reopen_by.remove(&c);
+                    }
                     *e = (*e).max(floor);
                 }
             }

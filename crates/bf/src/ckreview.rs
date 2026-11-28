@@ -1743,7 +1743,10 @@ pub fn report(
         ));
     }
     let done = {
-        let _lock = crate::lock::engine(p, &format!("report on the review of {k}"))?;
+        let _lock = crate::lock::engine(
+            p,
+            &crate::strings::t("report.lock.subject_review", &[("k", k)]),
+        )?;
         let st = events::require_chain(p)?;
         run::need_run(&st)?;
         let pl = plan::load(p)?;
@@ -2008,7 +2011,10 @@ fn complete_review(
     let _ = note;
     // None: a newer round is open, nothing is touched. Some(None): the findings still open the fix.
     let step: Option<Option<Value>> = {
-        let _lock = crate::lock::engine(p, &format!("report on the review of {k}"))?;
+        let _lock = crate::lock::engine(
+            p,
+            &crate::strings::t("report.lock.subject_review", &[("k", k)]),
+        )?;
         let pl = plan::load(p)?;
         let rs = rounds(p, k)?;
         if open_round(&rs, "").is_some() {

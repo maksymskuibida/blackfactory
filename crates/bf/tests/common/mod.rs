@@ -1785,6 +1785,11 @@ impl TwoIntents {
         }
     }
 
+    /// Run the `bf` binary in the workspace with extra environment variables.
+    pub fn bf_env(&self, args: &[&str], env: &[(&str, &str)]) -> Out {
+        self._fx.bf_env(&self.root, args, "", env)
+    }
+
     /// The project with the intent `space`/`intent` in hand.
     pub fn project(&self, space: &str, intent: &str) -> bf::store::Project {
         let mut p = bf::store::Project::discover_in(&self.root, space, intent).unwrap();

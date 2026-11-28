@@ -185,6 +185,33 @@ fn receipt_number(id: &str) -> Option<u64> {
     id.strip_prefix("rc-")?.parse().ok()
 }
 
+/// The amendment that put the receipt out of count, when an approved amendment did (its ID); an empty
+/// text when a re-opening that is not an amendment (a sync) did; `None` when the receipt is not out of count.
+pub fn put_out_by(st: &crate::events::State, r: &Receipt) -> Option<String> {
+    let floor = st.reopen_floor.get(r.check())?;
+    if receipt_number(r.id()).unwrap_or(0) > *floor {
+        return None;
+    }
+    Some(st.reopen_by.get(r.check()).cloned().unwrap_or_default())
+}
+
+fn put_out_line(cid: &str, by: &str, unit: &str, wt: &Path) -> String {
+    let key = if by.is_empty() {
+        "cli.evidence.put_out.line_other"
+    } else {
+        "cli.evidence.put_out.line"
+    };
+    crate::strings::t(
+        key,
+        &[
+            ("check", cid),
+            ("amend", by),
+            ("unit", unit),
+            ("wt", &wt.display().to_string()),
+        ],
+    )
+}
+
 pub fn load_receipts(p: &Project) -> R<Vec<Receipt>> {
     let key = read_key(p);
     // Receipts that an approved amendment put out of count: for a re-opened check, those up to the
@@ -2484,6 +2511,20 @@ pub fn unit_landing_needs<'a>(
         let cid = s(c, "id");
         let met = satisfied_unit_at(receipts, cid, content);
         let stale = receipts.iter().any(|r| r.check() == cid && r.passes());
+        let out_by = receipts
+            .iter()
+            .filter(|r| r.check() == cid && r.content() == content && r.seal_ok)
+            .filter(|r| r.v["exit"].as_i64() == Some(0))
+            .find_map(|r| put_out_by(st, r));
+        if let (None, Some(by)) = (met, &out_by) {
+            out.push(UnitNeed {
+                id: cid.to_string(),
+                attached: false,
+                met,
+                line: put_out_line(cid, by, unit, &wt),
+            });
+            continue;
+        }
         out.push(UnitNeed {
             id: cid.to_string(),
             attached: false,
@@ -2502,6 +2543,20 @@ pub fn unit_landing_needs<'a>(
     for a in crate::checks::attached_for_unit(p, pl, st, unit).0 {
         let met = crate::checks::attached_receipt(receipts, &a, content);
         let stale = receipts.iter().any(|r| r.check() == a.id() && r.passes());
+        let out_by = receipts
+            .iter()
+            .filter(|r| r.check() == a.id() && r.content() == content && r.seal_ok)
+            .filter(|r| r.v["exit"].as_i64() == Some(0))
+            .find_map(|r| put_out_by(st, r));
+        if let (None, Some(by)) = (met, &out_by) {
+            out.push(UnitNeed {
+                id: a.id(),
+                attached: true,
+                met,
+                line: put_out_line(&a.id(), by, unit, &wt),
+            });
+            continue;
+        }
         out.push(UnitNeed {
             id: a.id(),
             attached: true,
@@ -2572,6 +2627,9 @@ pub struct VerifyRow {
     pub seal_ok: bool,
     pub content_ok: Option<bool>,
     pub exit: Option<i64>,
+    /// The amendment that put this receipt out of count (empty text when a re-opening that is no
+    /// amendment did); `None` when the receipt counts or is out of count for another reason.
+    pub put_out: Option<String>,
     /// The load line of the receipt; empty for one written before the load was kept.
     pub load: String,
 }
@@ -2590,6 +2648,7 @@ pub fn verify_full(p: &Project, unit: Option<&str>, checkpoint: Option<&str>) ->
     // A checkpoint's scope wins when both are given.
     let unit = if checkpoint.is_some() { None } else { unit };
     let receipts = load_receipts(p)?;
+    let floors_st = crate::events::replay(p).unwrap_or_default();
     let mut current: Option<(String, Vec<String>)> = None; // content hash and the checks in scope
     let mut pass_marks: Vec<PassAfterFailure> = Vec::new();
     let mut unmet: Vec<(String, String)> = Vec::new();
@@ -2659,6 +2718,7 @@ pub fn verify_full(p: &Project, unit: Option<&str>, checkpoint: Option<&str>) ->
             seal_ok: r.seal_ok,
             content_ok,
             exit: r.v["exit"].as_i64(),
+            put_out: put_out_by(&floors_st, r),
             load: load_line(&r.v),
         });
     }
@@ -2678,6 +2738,7 @@ pub fn verify_full(p: &Project, unit: Option<&str>, checkpoint: Option<&str>) ->
                 seal_ok: r.seal_ok,
                 content_ok: Some(h == r.content()),
                 exit: r.v["exit"].as_i64(),
+                put_out: None,
                 load: load_line(&r.v),
             });
         }

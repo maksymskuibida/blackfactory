@@ -71,6 +71,7 @@ pub(crate) fn ensure_checkpoint_worktree(p: &Project, k: &str, repo: &Repo) -> R
     // local branch or on a remote, and nothing is built on it (R-11). The flat intent keeps its old way.
     if !p.layout.is_flat() {
         let ours = wt.join(".git").exists()
+            || crate::lock::branch_is_made(p, &cpb)
             || crate::events::load_log(p)?.events.iter().any(|e| {
                 let kind = e["kind"].as_str().unwrap_or("");
                 kind == "unit.start" && e["base"].as_str() == Some(cpb.as_str())
@@ -78,8 +79,10 @@ pub(crate) fn ensure_checkpoint_worktree(p: &Project, k: &str, repo: &Repo) -> R
         crate::store::layout::refuse_foreign_branch(&repo.path, &cpb, ours)?;
     }
     if !gitx::branch_exists(&repo.path, &cpb) {
+        crate::lock::branch_made(p, &cpb)?;
         gitx::must(&repo.path, &["branch", &cpb, &base])?;
     }
+    crate::run::crash_point("checkpoint-branch-before-worktree");
     if !wt.join(".git").exists() {
         if let Some(parent) = wt.parent() {
             fs::create_dir_all(parent)?;
@@ -1026,14 +1029,31 @@ pub(crate) fn run_fix_checks(
     pl: &Plan,
     st: &State,
     k: &str,
-    defer: Option<&mut Vec<(String, Value)>>,
+    mut defer: Option<&mut Vec<(String, Value)>>,
 ) -> R<Vec<Value>> {
     let top = p.work_dir().join(k);
     let mut failed = Vec::new();
     for (unit, a) in fix_unit_checks_by_unit(p, pl, st, k) {
         let argv = a.command.clone();
         let cid = a.id();
-        if passing_receipt(p, &cid, &argv, &top)?.is_some() {
+        // Each skip is logged with the receipt it reused (R-71).
+        if let Some(receipt) = passing_receipt(p, &cid, &argv, &top)? {
+            eprintln!(
+                "{}",
+                crate::strings::t(
+                    "cli.report.running.reused",
+                    &[("unit", k), ("check", &cid), ("receipt", &receipt)]
+                )
+            );
+            let data = json!({"checkpoint": k, "check": cid, "receipt": receipt,
+                       "command": argv.join(" "),
+                       "note": crate::strings::t("accept.checks.skip", &[("k", k), ("check", &cid), ("receipt", &receipt)])});
+            match defer.as_deref_mut() {
+                Some(d) => d.push(("checkpoint.check.skip".to_string(), data)),
+                None => {
+                    events::append(p, "checkpoint.check.skip", data)?;
+                }
+            }
             continue;
         }
         say_running(p, k, &cid, &argv);

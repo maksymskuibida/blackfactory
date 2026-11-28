@@ -498,6 +498,16 @@ pub(crate) fn project_unchecked(args: &Args) -> R<Project> {
             &c.space,
             c.intent.as_deref().unwrap_or_default(),
         )?,
+        Some(c) if c.from_flags() => {
+            let p = Project::discover(&start_dir(args))?;
+            if c.space != p.space() {
+                return Err(crate::refusal::from_key(
+                    "layout.space.needs_intent",
+                    &[("space", &c.space), ("opened", p.space())],
+                ));
+            }
+            p
+        }
         _ => Project::discover(&start_dir(args))?,
     };
     enforce_zone(&p, args)?;

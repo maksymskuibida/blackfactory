@@ -314,3 +314,60 @@ fn layout_paths_state_base_never_reads_home() {
     let text = fs::read_to_string(src_dir().join("store/layout.rs")).unwrap();
     assert!(!text.contains("\"HOME\""));
 }
+
+#[test]
+fn layout_paths_the_report_mark_of_one_intent_is_not_seen_by_another_with_the_same_number() {
+    let w = TwoIntents::new();
+    let a = w.project("default", "alpha");
+    let b = w.project("default", "beta");
+    let next_b = bf::run::next(&b).unwrap();
+    let ids = |v: &serde_json::Value| -> Vec<String> {
+        v["directives"]
+            .as_array()
+            .map(|d| {
+                d.iter()
+                    .filter_map(|x| x["unit"].as_str().or(x["checkpoint"].as_str()))
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let before = ids(&next_b);
+    assert!(!before.is_empty(), "{next_b}");
+    // Hold the taking mark of every unit and checkpoint of intent alpha.
+    let _held: Vec<_> = before
+        .iter()
+        .map(|id| bf::lock::taking(&a, id).unwrap().expect("taken"))
+        .collect();
+    for id in &before {
+        assert!(bf::lock::taking_open(&a, id).is_some());
+        assert!(bf::lock::taking_open(&b, id).is_none(), "{id}");
+    }
+    let after = bf::run::next(&b).unwrap();
+    assert_eq!(ids(&after), before);
+    let st = bf::run::status(&b).unwrap();
+    assert!(
+        st["report_taken"].as_array().map(|x| x.is_empty()).unwrap_or(true),
+        "{st}"
+    );
+    // The unit report lock is of the intent too: both can be held at once.
+    let _la = bf::lock::unit_report(&a, "U-1").unwrap();
+    let _lb = bf::lock::unit_report(&b, "U-1").unwrap();
+}
+
+#[test]
+fn layout_paths_a_start_cut_between_the_checkpoint_branch_and_its_working_copy_goes_on() {
+    let w = TwoIntents::new();
+    let a = w.project("default", "alpha");
+    let cut = w.bf_env(
+        &["--space", "default", "--intent", "alpha", "unit", "start", "U-1"],
+        &[("BF_CRASH_AT", "checkpoint-branch-before-worktree")],
+    );
+    assert_eq!(cut.code, 137, "{}", cut.all());
+    let cpb = a.checkpoint_branch("K-1");
+    assert!(layout::branch_taken(&w.root, &cpb).unwrap());
+    assert!(!a.work_dir().join("K-1").join(".git").exists());
+    let r = bf::run::unit_start(&a, "U-1").unwrap();
+    assert_eq!(r["base"], cpb.as_str());
+    assert!(a.work_dir().join("K-1").join(".git").exists());
+}

@@ -20,3 +20,5 @@
 "report.review.receipt_clean" = "The checkpoint reviewer judged the whole of {k} in round {round} and found nothing to fix."
 "report.review.receipt_low" = "The checkpoint reviewer judged the whole of {k} in round {round} and filed no high and no medium finding; {n} low finding(s) go to the human."
 "report.lock.cannot" = "cannot lock the report: {e}"
+"report.lock.subject_unit" = "report on {unit}"
+"report.lock.subject_review" = "report on the review of {k}"
