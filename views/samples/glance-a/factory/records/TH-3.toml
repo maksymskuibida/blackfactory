@@ -1,0 +1,10 @@
+id = "TH-3"
+kind = "threat"
+title = "A script books every berth for a night."
+label = "medium"
+links = [
+    "C-4",
+]
+protects = "The free berths"
+attack = "Many requests from one source."
+mitigation = "The booking service limits requests per address."

@@ -76,7 +76,11 @@ fn tiny_project_end_to_end_in_a_granted_test_run() {
         "checkpoint",
         "coverage",
     ] {
-        let v = fx.must(&["view", kind, "--json"]).json();
+        let v = if kind == "questions" {
+            fx.must(&["view", kind, "requirements", "--json"]).json()
+        } else {
+            fx.must(&["view", kind, "--json"]).json()
+        };
         assert_eq!(v["contract"], 1, "{kind}");
         assert_eq!(v["kind"], kind);
         assert!(

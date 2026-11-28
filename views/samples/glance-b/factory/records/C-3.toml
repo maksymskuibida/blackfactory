@@ -1,0 +1,15 @@
+id = "C-3"
+kind = "component"
+title = "The fee service serves its part of the neighbourhood tool lending."
+text = "- Layer: application. [assumption]\n"
+label = "main"
+links = [
+    "R-5",
+]
+depends_on = [
+    "C-11",
+]
+layer = "application"
+files = [
+    "src/app/fees",
+]

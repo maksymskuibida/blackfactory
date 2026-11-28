@@ -1,0 +1,15 @@
+{
+ "sections.mark_all": "Mark all read",
+ "sections.mark_all_named": "Mark all read, {name}",
+ "sections.records_one": "{n} record",
+ "sections.records_other": "{n} records",
+ "sections.unread_one": "{n} unread",
+ "sections.unread_other": "{n} unread",
+ "sections.changed_one": "{n} changed",
+ "sections.changed_other": "{n} changed",
+ "sections.problems_one": "{n} problem",
+ "sections.problems_other": "{n} problems",
+ "sections.hidden_one": "{n} hidden",
+ "sections.hidden_other": "{n} hidden",
+ "sections.undo": "Undo"
+}

@@ -1,0 +1,160 @@
+{
+ "contract": 1,
+ "kind": "gate",
+ "id": "requirements-r3",
+ "project": "example-app",
+ "built_at": "2026-01-15T10:00:00Z",
+ "page": {
+  "crumbs": [
+   "All pages",
+   "Example app",
+   "Requirements",
+   "Requirements gate"
+  ],
+  "status": {
+   "text": "Gate",
+   "tone": "wait"
+  },
+  "title": "Approve the requirements, round 3",
+  "lede": "Records of the stage, problems first.",
+  "facts": [
+   {
+    "label": "Round",
+    "value": "3"
+   }
+  ],
+  "round": {
+   "n": 3,
+   "prev": 2,
+   "changed": 2,
+   "new": 0,
+   "removed": 0
+  }
+ },
+ "sections": [
+  {
+   "id": "requirements",
+   "title": "Requirements",
+   "open": true,
+   "blocks": [],
+   "rows": [
+    {
+     "id": "R-1",
+     "title": "Newest report first",
+     "kind": "requirement",
+     "body": [],
+     "fields": {
+      "acceptance": [
+       "It shows the newest report first.",
+       "The page answers in two seconds."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     },
+     "changes": [
+      {
+       "field": "acceptance",
+       "kind": "added",
+       "revision": 2,
+       "index": 3,
+       "word": "newest"
+      },
+      {
+       "field": "acceptance",
+       "kind": "added",
+       "revision": 3,
+       "index": 10,
+       "word": "two"
+      }
+     ],
+     "problems": [
+      {
+       "kind": "signal",
+       "count": 1,
+       "place": "R-1"
+      }
+     ]
+    },
+    {
+     "id": "R-2",
+     "title": "Unchanged requirement",
+     "kind": "requirement",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "Nothing here changed."
+      ],
+      "decisions": [
+       "D-1"
+      ]
+     }
+    },
+    {
+     "id": "R-3",
+     "title": "Unread requirement",
+     "kind": "requirement",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "acceptance": [
+       "Not read yet."
+      ],
+      "decisions": []
+     }
+    },
+    {
+     "id": "R-4",
+     "title": "Changed twice",
+     "kind": "requirement",
+     "body": [],
+     "fields": {
+      "acceptance": [
+       "Old note stays."
+      ],
+      "decisions": []
+     },
+     "changes": [
+      {
+       "field": "acceptance",
+       "kind": "changed",
+       "revision": 3
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "decisions",
+   "title": "Decisions",
+   "open": true,
+   "blocks": [],
+   "rows": [
+    {
+     "id": "D-1",
+     "title": "Decision 1 says one clear thing",
+     "kind": "decision",
+     "label": "medium",
+     "body": [],
+     "changes": [],
+     "fields": {
+      "chosen": [
+       "Plain records"
+      ],
+      "maker": "agent",
+      "stage": "requirements",
+      "rejected": [
+       "Free text"
+      ]
+     }
+    }
+   ]
+  }
+ ],
+ "records": [],
+ "answer": {
+  "how": "chat",
+  "prompt": "Approve in chat in your own words, or ask for changes."
+ }
+}

@@ -1,0 +1,167 @@
+<style>
+html { overflow-anchor: none; } body { overflow-anchor: none; } #app, main { overflow-anchor: none; }
+.sx-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 96px; padding: 8px 16px; box-sizing: border-box; }
+.sx-head .sx-fold { display: inline-flex; align-items: center; gap: 8px; flex: 1 1 0; min-width: 0; min-height: 44px; padding: 0 8px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--fg); font: 600 var(--fs-lg) var(--body); text-align: left; cursor: pointer; }
+.sx-head .sx-fold:hover { background: var(--hover); }
+.sx-head .sx-fold svg { flex: none; transition: transform .12s; } .sx-head .sx-fold[aria-expanded="true"] svg { transform: rotate(90deg); }
+.sx-head .sx-name { min-width: 0; overflow-wrap: anywhere; }
+.sx-head .sx-mark { flex: none; min-width: 44px; min-height: 44px; padding: 0 14px; border: 1px solid var(--control); border-radius: var(--r-ctl); background: var(--surface); color: var(--fg); font: 500 var(--fs-md) var(--body); cursor: pointer; }
+.sx-head .sx-mark:hover { background: var(--hover); }
+.sx-head .sx-mark[aria-disabled="true"] { opacity: .55; cursor: default; }
+.sx-head .sx-counts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; flex: 1 1 100%; min-height: 44px; padding: 0 8px; color: var(--muted); font-size: var(--fs-md); }
+.sx-head .sx-counts .sx-hidden { min-height: 44px; padding: 0 8px; border: 0; background: transparent; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
+.sx-body[hidden] { display: none; }
+#toast button { min-width: 44px; min-height: 44px; }
+</style>
+<script>
+window.BF.part('common-sections', function (C) {
+  'use strict';
+  var el = C.el, L = C.L, SB = C.SB;
+  var CHEV = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M5 2.5 9.5 7 5 11.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  var PLACE = '[data-place], .sx-head, .row, .sechead';
+  /* a page whose list is only some of its elements sets SB.sections.placeSelector to name the ones that anchor a change */
+
+  function count(base, n) { return L(base + (n === 1 ? '_one' : '_other'), { n: n }); }
+
+  /* ------------------------------------------------------------ keepPlace */
+  function barHeight() {
+    var b = document.getElementById('bar');
+    return b && typeof b.getBoundingClientRect === 'function' ? b.getBoundingClientRect().height || 0 : 0;
+  }
+  function usable(n) {
+    if (!n || typeof n.getBoundingClientRect !== 'function') return null;
+    if (n.isConnected === false) return null;
+    var r = n.getBoundingClientRect();
+    return r.height > 0 || r.width > 0 ? r : null;
+  }
+  function order(a, b) { return a === b ? 0 : (a.compareDocumentPosition(b) & 4) ? -1 : 1; }
+  /* keepPlace(change, opts): runs change() and scrolls back, before the next paint, by the move of the anchor.
+     opts.leaving: the elements the change takes out of the list. The anchor is then the first element after them that stays
+     and it must land where the first leaving element's top was; with none after, the one before keeps its top.
+     opts.anchor: an element that must keep its top. With neither, the first element in view keeps its top. */
+  function keepPlace(change, opts) {
+    opts = opts || {};
+    var can = typeof window.scrollBy === 'function' && typeof document.querySelectorAll === 'function';
+    var pick = null;
+    if (can) {
+      try {
+        var bar = barHeight(), all = Array.prototype.slice.call(document.querySelectorAll((SB.sections && SB.sections.placeSelector) || PLACE)), leaving = opts.leaving || [];
+        var gone = function (n) { return leaving.some(function (l) { return l === n || (l.contains && l.contains(n)); }); };
+        var cand = all.filter(function (n) { return !gone(n) && usable(n); });
+        /* a part of the page that is not a list (the answer and the record files) never takes a leaving record's place */
+        var inList = function (n) { return !(n.closest && n.closest('[data-noplace]')); };
+        if (leaving.length) {
+          var first = leaving.slice().sort(order)[0], last = leaving.slice().sort(order).pop(), fr = usable(first);
+          var after = cand.filter(function (n) { return inList(n) && order(last, n) < 0 && !last.contains(n); })[0];
+          var before = cand.filter(function (n) { return inList(n) && order(n, first) < 0 && !n.contains(first); }).pop();
+          if (fr && after) pick = { n: after, want: fr.top };
+          else if (before) pick = { n: before, want: usable(before).top };
+        } else if (opts.anchor && usable(opts.anchor)) pick = { n: opts.anchor, want: usable(opts.anchor).top };
+        else {
+          var vis = cand.filter(function (n) { var r = usable(n); return r.bottom > bar && r.top < window.innerHeight; })[0];
+          if (vis) pick = { n: vis, want: usable(vis).top };
+        }
+        if (pick) pick.list = cand.filter(function (n) { return order(pick.n, n) < 0; }).reverse().concat([pick.n]);
+      } catch (e) { pick = null; }
+    }
+    var out = change();
+    if (pick) {
+      try {
+        var r = usable(pick.n);
+        if (r) { var d = r.top - pick.want; if (Math.abs(d) > 0.01) window.scrollBy(0, d); }
+      } catch (e) { }
+    }
+    return out;
+  }
+
+  /* ------------------------------------------------------------ status line */
+  var st = { t: null, left: 0, at: 0, inside: false, el: null };
+  function stClear() { clearTimeout(st.t); st.t = null; if (st.el) st.el.hidden = true; }
+  function stArm() { clearTimeout(st.t); st.at = Date.now(); st.t = setTimeout(stClear, st.left); }
+  function stPause() { if (st.t) { clearTimeout(st.t); st.t = null; st.left = Math.max(0, st.left - (Date.now() - st.at)); } }
+  function stCheck() {
+    var box = st.el, inside = !!(box && !box.hidden && ((box.matches && box.matches(':hover')) || (box.contains && box.contains(document.activeElement))));
+    if (inside) stPause(); else if (!st.t && box && !box.hidden) stArm();
+  }
+  /* status(text, label, act): the one status line, 6 seconds long and paused while focus or the pointer is in it */
+  function status(text, label, act, opts) {
+    var box = document.getElementById('toast'); if (!box) return null;
+    if (st.el !== box) {
+      st.el = box;
+      ['mouseenter', 'focusin'].forEach(function (ev) { box.addEventListener(ev, stPause); });
+      ['mouseleave', 'focusout'].forEach(function (ev) { box.addEventListener(ev, function () { setTimeout(stCheck, 0); }); });
+    }
+    box.textContent = '';
+    box.appendChild(el('span', null, text));
+    var b = null;
+    if (label) {
+      b = el('button', null, label, { type: 'button' });
+      b.addEventListener('click', function () { stClear(); if (act) act(); });
+      box.appendChild(b);
+    }
+    box.hidden = false; st.left = (opts && opts.ms) || 6000; stArm();
+    return b;
+  }
+
+  /* ------------------------------------------------------------ section head and folds */
+  /* counts(c): the words of a head's counts from numbers: {records, unread, changed, problems, hidden, onHidden} */
+  function counts(c) {
+    var kids = [];
+    kids.push(el('span', null, count('sections.records', c.records || 0)));
+    if (c.unread) kids.push(el('span', null, count('sections.unread', c.unread)));
+    if (c.changed) kids.push(el('span', null, count('sections.changed', c.changed)));
+    if (c.problems) kids.push(el('span', null, count('sections.problems', c.problems)));
+    if (c.hidden) {
+      if (c.onHidden) { var h = el('button', 'sx-hidden', count('sections.hidden', c.hidden), { type: 'button' }); h.addEventListener('click', c.onHidden); kids.push(h); }
+      else kids.push(el('span', null, count('sections.hidden', c.hidden)));
+    }
+    return kids;
+  }
+  /* foldButton(name, bodyId, open, onFold): the disclosure button, named by the section's name */
+  function foldButton(name, bodyId, open, onFold) {
+    var b = el('button', 'sx-fold', [el('span', 'sx-chev'), el('span', 'sx-name', name)], { type: 'button', 'aria-expanded': String(!!open), 'aria-controls': bodyId });
+    b.firstChild.innerHTML = CHEV;
+    b.addEventListener('click', function () { onFold(b); });
+    return b;
+  }
+  /* applyFold(button, body, open): shows or hides the body and keeps the button's state in step; focus stays on the button */
+  function applyFold(button, body, open) {
+    button.setAttribute('aria-expanded', String(!!open));
+    body.hidden = !open;
+    if (open) body.removeAttribute('inert'); else body.setAttribute('inert', '');
+  }
+  /* head(o): a section head. o = {name, bodyId, open, fold(open), markAll(), canMark, counts:{...}, noMark}
+     The two buttons sit on the first line and the counts on the second, and the height does not depend on the fold. */
+  function head(o) {
+    var body = o.body, open = o.open !== false;
+    var fb = foldButton(o.name, o.bodyId, open, function (b) {
+      var next = b.getAttribute('aria-expanded') !== 'true';
+      keepPlace(function () { applyFold(b, body || document.getElementById(o.bodyId), next); if (o.fold) o.fold(next); }, { anchor: root });
+    });
+    var mk = null;
+    if (!o.noMark) {
+      mk = el('button', 'sx-mark', L('sections.mark_all'), { type: 'button', 'aria-label': L('sections.mark_all_named', { name: o.name }), 'aria-disabled': o.canMark === false ? 'true' : 'false' });
+      mk.addEventListener('click', function () { if (mk.getAttribute('aria-disabled') === 'true') return; if (o.markAll) o.markAll(mk); });
+    }
+    var cn = el('div', 'sx-counts', o.counts ? counts(o.counts) : null);
+    var root = el('div', 'sx-head', [fb, mk, o.noCounts ? null : cn], { 'data-place': '1' });
+    if (body) applyFold(fb, body, open);
+    return { root: root, fold: fb, mark: mk, counts: cn,
+      setCounts: function (c) { cn.textContent = ''; counts(c).forEach(function (n) { cn.appendChild(n); }); },
+      setCanMark: function (can) { if (mk) mk.setAttribute('aria-disabled', can ? 'false' : 'true'); } };
+  }
+  /* foldButtonOnly(name, bodyId, open, onFold): the map's checkpoint pattern, no counts and no Mark all read */
+  function plainFold(name, bodyId, open, body, onFold) {
+    var b = foldButton(name, bodyId, open, function (btn) {
+      var next = btn.getAttribute('aria-expanded') !== 'true';
+      keepPlace(function () { applyFold(btn, body, next); if (onFold) onFold(next); }, { anchor: btn });
+    });
+    if (body) applyFold(b, body, open);
+    return b;
+  }
+
+  SB.sections = { keepPlace: keepPlace, status: status, clearStatus: stClear, counts: counts, head: head, plainFold: plainFold, applyFold: applyFold, count: count };
+  SB.keepPlace = keepPlace;
+  return null;
+});
+</script>

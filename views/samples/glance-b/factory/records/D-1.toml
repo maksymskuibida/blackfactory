@@ -1,0 +1,12 @@
+id = "D-1"
+kind = "decision"
+title = "Loans are stored in one local database file."
+text = "- One file keeps the lending desk setup simple. [assumption]\n"
+label = "high"
+links = [
+    "C-4",
+]
+chosen = "One file keeps the lending desk setup simple."
+rejected = "A hosted database server, which the volunteers cannot run."
+maker = "agent"
+stage = "architecture"

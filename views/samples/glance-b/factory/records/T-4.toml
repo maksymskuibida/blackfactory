@@ -1,0 +1,8 @@
+id = "T-4"
+kind = "target"
+title = "One tool is never lent to two members at once."
+label = "medium"
+links = [
+    "C-15",
+]
+measure = "Zero double loans in a year"

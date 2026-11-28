@@ -1,0 +1,7 @@
+id = "R-9"
+kind = "requirement"
+title = "Every change to a loan is kept in a history."
+label = "main"
+acceptance = [
+    "A test shows it for the neighbourhood tool lending sample.",
+]

@@ -1,0 +1,8 @@
+id = "T-3"
+kind = "target"
+title = "The arrival list prints on one sheet for up to 60 berths."
+label = "high"
+links = [
+    "C-6",
+]
+measure = "One sheet of paper"

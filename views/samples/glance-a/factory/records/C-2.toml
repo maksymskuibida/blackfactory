@@ -1,0 +1,15 @@
+id = "C-2"
+kind = "component"
+title = "The arrivals board page serves its part of the harbour berth booking."
+text = "- Layer: interface. [assumption]\n"
+label = "main"
+links = [
+    "R-1",
+]
+depends_on = [
+    "C-4",
+]
+layer = "interface"
+files = [
+    "src/web/arrivals",
+]

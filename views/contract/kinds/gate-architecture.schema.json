@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/black-factory/kinds/gate-architecture.schema.json",
+  "title": "Architecture gate data, contract version 1",
+  "description": "The `architecture` object of a gate page of kind architecture (C-19). Each component row of the components section also holds a `component` object with depends_on, layer, known_layer, files and entities as the record holds them. A row of any section whose ID a signal names holds that signal in its `problems`, as an object with kind `signal`. The threats, markets and legal section comes first in `sections`; it holds `label_key`, the key of its label in `views/contract/strings.json`, and its title comes from the engine's strings. Its legal rows keep their round marks and change lists like every other row, and its markets row holds a `list` block with `field` markets. Its threat rows hold a `threat` object and their lists as body blocks of type `list` with a `field` name. Every addition is optional.",
+  "type": "object",
+  "properties": {
+    "layers": {
+      "type": "object",
+      "description": "The layer list in order, with its source: the preset, or the one decision of the project that holds `layers`.",
+      "properties": {
+        "list": { "type": "array", "items": { "type": "string" } },
+        "source": { "enum": ["preset", "project"] },
+        "decision": { "type": ["string", "null"] }
+      }
+    },
+    "nodes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "layer": { "type": ["string", "null"] },
+          "known_layer": { "type": "boolean", "description": "False for a component with no layer or a layer the list leaves out." }
+        }
+      }
+    },
+    "edges": {
+      "type": "array",
+      "description": "One edge for each depends_on link between components, from the dependant to what it depends on.",
+      "items": {
+        "type": "object",
+        "properties": { "from": { "type": "string" }, "to": { "type": "string" } }
+      }
+    },
+    "components": {
+      "type": "array",
+      "description": "What the detail panel needs for each component, from the page data only: no open finding and no requirement that only links to the component.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "layer": { "type": ["string", "null"] },
+          "known_layer": { "type": "boolean" },
+          "depends_on": { "type": "array", "items": { "type": "string" } },
+          "depended_by": { "type": "array", "items": { "type": "string" } },
+          "files": { "type": "array", "items": { "type": "string" } },
+          "entities": { "type": "array", "items": { "type": "object" } },
+          "requirements": { "type": "array", "description": "The requirements the component's own links name.", "items": { "$ref": "#/$defs/named" } },
+          "decisions": { "type": "array", "description": "The decisions whose links name the component.", "items": { "$ref": "#/$defs/named" } },
+          "threats": { "type": "array", "description": "The threats whose links or `protects` name the component.", "items": { "$ref": "#/$defs/named" } },
+          "signals": { "type": "array", "items": { "$ref": "#/$defs/problem" } }
+        }
+      }
+    },
+    "signals": {
+      "type": "array",
+      "description": "The five problem signals of R-19, computed by the engine.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": { "enum": ["requirement_without_component", "component_without_requirement", "file_outside_component", "layer_rule_broken", "dependency_cycle"] },
+          "ids": { "type": "array", "items": { "type": "string" } },
+          "detail": { "type": "string" }
+        }
+      }
+    },
+    "threats": {
+      "type": "object",
+      "properties": {
+        "count": { "type": "integer", "minimum": 0 },
+        "gaps_open": { "type": "integer", "minimum": 0, "description": "The threats with a non-empty not_covered." }
+      }
+    }
+  },
+  "$defs": {
+    "named": {
+      "type": "object",
+      "properties": { "id": { "type": "string" }, "title": { "type": "string" } }
+    },
+    "problem": {
+      "type": "object",
+      "properties": {
+        "kind": { "const": "signal" },
+        "signal": { "type": "string" },
+        "detail": { "type": "string" },
+        "ids": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

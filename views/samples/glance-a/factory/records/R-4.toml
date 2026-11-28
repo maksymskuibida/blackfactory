@@ -1,0 +1,7 @@
+id = "R-4"
+kind = "requirement"
+title = "A skipper can pay the berth fee online."
+label = "core"
+acceptance = [
+    "A test shows it for the harbour berth booking sample.",
+]

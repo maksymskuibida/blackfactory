@@ -1,0 +1,10 @@
+id = "TH-10"
+kind = "threat"
+title = "The database file is lost."
+label = "high"
+links = [
+    "C-13",
+]
+protects = "All bookings"
+attack = "A disk failure."
+mitigation = "A daily copy goes to a second disk."

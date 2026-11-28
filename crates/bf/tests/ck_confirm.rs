@@ -272,6 +272,161 @@ fn a_finished_fix_leaves_its_findings_answered_and_the_close_refused() {
     assert!(o.all().contains("r1.1"), "{}", o.all());
 }
 
+/// The engine's park does not count answered findings, so neither does the replay. A review at its limit
+/// parks on an open high finding while an audit's finding is answered by a fix; the human settles the open
+/// one, and the replay must end the park (a held park stands only while a finding is open, never for an
+/// answered one). A settle is the one way to reach this: a pick of findings is refused while parked.
+#[test]
+fn a_fix_that_leaves_only_answered_findings_does_not_park_the_checkpoint() {
+    let fx = Fx::new();
+    parked_then_settled(&fx);
+}
+
+/// After the settle the park is held in the replay's own table, yet the checkpoint is not parked. A fix of the
+/// open low finding r1.1 ends with the audit's r2.1 still answered and r1.1 answered: the replay must not
+/// park the checkpoint again.
+#[test]
+fn a_fix_that_ends_with_only_answered_findings_left_does_not_park_a_settled_checkpoint() {
+    let fx = Fx::new();
+    parked_then_settled(&fx);
+    fx.human("Fix the small thing.");
+    fx.must(&[
+        "checkpoint",
+        "finding",
+        "K-1",
+        "--fix-findings",
+        "r1.1",
+        "--quote",
+        "Fix the small thing.",
+    ]);
+    fx.pass_checkpoint_fix("changed again by the fix\n");
+    assert_eq!(outcome_of(&fx, 1, "r1.1")["state"], "answered");
+    assert_eq!(outcome_of(&fx, 2, "r2.1")["state"], "answered");
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert!(st.ck_fix.is_none(), "the fix ended");
+    assert!(!st.ck_review_parked.contains("K-1"), "parked after the fix");
+}
+
+/// The same, with the fix of r1.1 aborted: r1.1 is open and low, r2.1 is still answered, and the replay must
+/// not park the checkpoint again.
+#[test]
+fn an_aborted_fix_with_only_answered_findings_held_does_not_park_a_settled_checkpoint() {
+    let fx = Fx::new();
+    parked_then_settled(&fx);
+    fx.human("Fix the small thing.");
+    fx.must(&[
+        "checkpoint",
+        "finding",
+        "K-1",
+        "--fix-findings",
+        "r1.1",
+        "--quote",
+        "Fix the small thing.",
+    ]);
+    assert!(bf::events::replay(&fx.project()).unwrap().ck_fix.is_some());
+    fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
+    assert_eq!(outcome_of(&fx, 2, "r2.1")["state"], "answered");
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert!(st.ck_fix.is_none(), "the fix was aborted");
+    assert!(
+        !st.ck_review_parked.contains("K-1"),
+        "parked after the abort"
+    );
+}
+
+/// After the human settled the parking finding, a blocking human finding with a fix that is aborted leaves the
+/// human's finding open; the engine's park never counts a human round, so the replay must not park again.
+#[test]
+fn an_aborted_fix_with_an_open_human_finding_does_not_park_a_settled_checkpoint() {
+    let fx = Fx::new();
+    parked_then_settled(&fx);
+    fx.human("The form is wrong. Please fix it.");
+    let o = fx.bf(&[
+        "checkpoint",
+        "finding",
+        "K-1",
+        "--human",
+        "--quote",
+        "The form is wrong.",
+        "--severity",
+        "high",
+        "--fix",
+        "--fix-quote",
+        "Please fix it.",
+    ]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(bf::events::replay(&fx.project()).unwrap().ck_fix.is_some());
+    fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert!(st.ck_fix.is_none(), "the fix was aborted");
+    assert!(
+        !st.ck_review_parked.contains("K-1"),
+        "parked by the human's own open finding"
+    );
+}
+
+/// Round 1: the review files a low finding, round 2: the audit files a high one that a fix answers, round 3:
+/// the review files a high one and parks the checkpoint at its limit of two reviews; the human then accepts
+/// r3.1 and the park ends, with the replay's held park still standing.
+fn parked_then_settled(fx: &Fx) {
+    fx.set_policy("checkpoint_reviews = 3", "checkpoint_reviews = 2");
+    project(&fx, &[]);
+    // Round 1: the review files a low finding (it parks nothing). Round 2: the security audit files a high one
+    // and the human sends it to a fix; the fix ends and the audit's finding is answered, waiting for its source.
+    review_brief(&fx);
+    let o = review_report(
+        &fx,
+        json!({"areas": areas(), "findings": [finding("a small thing", "low")]}),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert_eq!(audit_brief(&fx, "security-auditor", "X-4").code, 0);
+    let o = audit_report(
+        &fx,
+        "security-auditor",
+        "X-4",
+        json!({"areas": areas(), "findings": [finding("leaks a secret", "high")]}),
+        None,
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    fx.human("Fix the leak.");
+    fx.must(&[
+        "checkpoint",
+        "finding",
+        "K-1",
+        "--fix-findings",
+        "r2.1",
+        "--quote",
+        "Fix the leak.",
+    ]);
+    fx.pass_checkpoint_fix("changed by the fix\n");
+    assert_eq!(outcome_of(&fx, 2, "r2.1")["state"], "answered");
+    // Round 3: the next review files a high finding and the checkpoint is parked at its limit of two reviews.
+    review_brief(&fx);
+    let o = review_report(
+        &fx,
+        json!({"areas": areas(), "findings": [finding("wrong answer", "high")]}),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert!(st.ck_review_parked.contains("K-1"), "the review parks");
+    // The human accepts the one open finding: only the audit's answered finding is left, and the engine's park
+    // does not count an answered finding, so the replay must not keep the checkpoint parked.
+    fx.human("Accept the wrong answer, I live with it.");
+    let o = fx.bf(&[
+        "checkpoint",
+        "finding",
+        "K-1",
+        "--accept",
+        "r3.1",
+        "--quote",
+        "Accept the wrong answer",
+    ]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert_eq!(outcome_of(&fx, 2, "r2.1")["state"], "answered");
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert!(!st.ck_review_parked.contains("K-1"), "still parked");
+}
+
 #[test]
 fn the_next_review_confirms_a_review_finding_and_it_ends_fixed() {
     let fx = Fx::new();

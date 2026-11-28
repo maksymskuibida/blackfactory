@@ -1,0 +1,8 @@
+id = "T-8"
+kind = "target"
+title = "A month export of 2000 loans finishes in under thirty seconds."
+label = "medium"
+links = [
+    "C-10",
+]
+measure = "Thirty seconds"

@@ -1,0 +1,15 @@
+id = "C-14"
+kind = "component"
+title = "The volunteer desk page serves its part of the neighbourhood tool lending."
+text = "- Layer: interface. [assumption]\n"
+label = "minor"
+links = [
+    "R-2",
+]
+depends_on = [
+    "C-6",
+]
+layer = "interface"
+files = [
+    "src/web/desk",
+]

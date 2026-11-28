@@ -4,11 +4,13 @@ Every page the factory shows a person comes from one template and one JSON contr
 
 ```
 views/
-  templates/page.html   the one template: inline CSS and JS, renders every kind
+  templates/page.html   the one template: inline CSS and JS, renders every kind. Joined by dev/build.py: never edit it
+  templates/shell.html  the frame every page shares, with the part registry
+  templates/parts/      one part per page kind (and the shared parts), joined at the shell's parts marker
   tokens/tokens.json    colours, type, spacing, radii for both themes: the only place values live
-  contract/             view.schema.json and README.md: what the data means
+  contract/             view.schema.json and README.md: what the data means; strings/ holds one words file per part, joined into strings.json
   samples/              one invented sample per kind
-  dev/build.py          writes the tokens into the template
+  dev/build.py          joins the shell, the parts, the tokens and the strings into page.html and strings.json (--check, --out DIR)
   dev/preview.py        renders the samples (and any JSON) for looking and testing
 ```
 
@@ -64,5 +66,5 @@ python3 views/dev/preview.py --one some-view.json --out some-view.html
 The contract has a JSON Schema. With the `jsonschema` Python package installed:
 
 ```bash
-python3 -c "import json,sys,jsonschema; s=json.load(open('views/contract/view.schema.json')); [jsonschema.validate(json.load(open(f)), s) for f in sys.argv[1:]]" views/samples/*.json
+python3 -c "import json,sys,glob,jsonschema; from referencing import Registry, Resource; s=json.load(open('views/contract/view.schema.json')); r=Registry().with_resources((d['\$id'], Resource.from_contents(d)) for d in (json.load(open(f)) for f in glob.glob('views/contract/kinds/*.schema.json'))); v=jsonschema.Draft202012Validator(s, registry=r); [v.validate(json.load(open(f))) for f in sys.argv[1:]]" views/samples/*.json
 ```

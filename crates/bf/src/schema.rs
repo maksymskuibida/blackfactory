@@ -14,6 +14,8 @@ pub enum Ty {
     /// One ID with the allowed prefix.
     Id(&'static str),
     Tables,
+    /// A non-empty string, or a non-empty list of non-empty strings (R-20).
+    StrOrList,
     Any,
 }
 
@@ -108,13 +110,22 @@ pub static KINDS: &[Kind] = &[
         name: "component",
         prefix: "C",
         designed: true,
-        fields: design_fields!(),
+        // R-15: all four are optional; `layer` is checked against the project's list when put.
+        fields: design_fields!(
+            f("depends_on", Ty::Ids("C"), false),
+            f("layer", Ty::Str, false),
+            f("files", Ty::StrList, false),
+            f("entities", Ty::Tables, false)
+        ),
     },
     Kind {
         name: "screen",
         prefix: "S",
         designed: true,
-        fields: design_fields!(fe("interface", Ty::Str, false, INTERFACES)),
+        fields: design_fields!(
+            fe("interface", Ty::Str, false, INTERFACES),
+            f("states", Ty::Tables, false)
+        ),
     },
     Kind {
         name: "journey",
@@ -134,8 +145,10 @@ pub static KINDS: &[Kind] = &[
         designed: true,
         fields: design_fields!(
             f("protects", Ty::Str, true),
-            f("attack", Ty::Str, true),
-            f("mitigation", Ty::Str, true)
+            f("attack", Ty::StrOrList, true),
+            f("mitigation", Ty::StrOrList, true),
+            f("rejected", Ty::StrOrList, false),
+            f("not_covered", Ty::StrOrList, false)
         ),
     },
     Kind {
@@ -146,7 +159,9 @@ pub static KINDS: &[Kind] = &[
             f("chosen", Ty::Str, false),
             f("rejected", Ty::Str, false),
             fe("maker", Ty::Str, false, MAKERS),
-            fe("stage", Ty::Str, false, DECISION_STAGES)
+            fe("stage", Ty::Str, false, DECISION_STAGES),
+            // D-14: the project's own layer list, in order; one decision at most holds it.
+            f("layers", Ty::StrList, false)
         ),
     },
     Kind {
@@ -171,7 +186,8 @@ pub static KINDS: &[Kind] = &[
             f("title", Ty::Str, true),
             f("text", Ty::Str, false),
             f("delivers", Ty::Ids(""), true),
-            f("depends_on", Ty::Ids("U"), false),
+            // H-20: a unit may also name the checkpoint just before its own (D-62); U-9 holds it to that rule.
+            f("depends_on", Ty::Ids("UK"), false),
             f("files", Ty::StrList, true),
             f("repo", Ty::Str, false),
             f("checkpoint", Ty::Id("K"), true),
@@ -280,6 +296,8 @@ pub static KINDS: &[Kind] = &[
             fe("outcome", Ty::Str, false, &["open", "fixed", "accepted"]),
             // The report that filed it, until the event of that report is written (R-34).
             f("report", Ty::Str, false),
+            // R-29: a screen, state and element, or a record, field and quoted phrase.
+            f("pin", Ty::Any, false),
         ],
     },
     Kind {
@@ -376,6 +394,8 @@ fn id_ok(id: &str, allowed: &str) -> bool {
         Some((p, _)) => {
             if allowed.is_empty() {
                 kind_by_prefix(p).map(|k| k.designed).unwrap_or(false)
+            } else if allowed == "UK" {
+                p == "U" || p == "K"
             } else if allowed == "+H" {
                 // Designed parts, and the handoffs between units.
                 p == "H" || kind_by_prefix(p).map(|k| k.designed).unwrap_or(false)
@@ -566,6 +586,7 @@ pub fn validate(kind: &Kind, rec: &Value) -> Vec<String> {
             }
         }
     }
+    extra_checks(kind, obj, &mut bad);
     if kind.name == "unit" {
         if let Some(a) = obj.get("delivers").and_then(|v| v.as_array()) {
             if a.is_empty() {
@@ -618,6 +639,8 @@ fn check_field(fld: &Field, v: &Value, bad: &mut Vec<String>) {
                                 "designed-part".to_string()
                             } else if p == "+H" {
                                 "designed-part or H-<number>".to_string()
+                            } else if p == "UK" {
+                                "U-<number> or K-<number>".to_string()
                             } else {
                                 format!("{p}-<number>")
                             }
@@ -640,7 +663,123 @@ fn check_field(fld: &Field, v: &Value, bad: &mut Vec<String>) {
                 bad.push(format!("`{n}` must be a list of tables"));
             }
         }
+        Ty::StrOrList => {
+            let good = |x: &Value| x.as_str().is_some_and(|s| !s.trim().is_empty());
+            let ok = match v.as_array() {
+                Some(a) => !a.is_empty() && a.iter().all(good),
+                None => good(v),
+            };
+            if !ok {
+                bad.push(crate::strings::t("cli.schema.str_or_list", &[("field", n)]));
+            }
+        }
         Ty::Any => {}
+    }
+}
+
+fn named(x: &Value, key: &str) -> bool {
+    x.get(key)
+        .and_then(|v| v.as_str())
+        .is_some_and(|s| !s.trim().is_empty())
+}
+
+/// The checks of the new fields that one type cannot say (R-15, R-22, R-29).
+fn extra_checks(kind: &Kind, obj: &serde_json::Map<String, Value>, bad: &mut Vec<String>) {
+    use crate::strings::t;
+    match kind.name {
+        "component" => {
+            if let Some(a) = obj.get("entities").and_then(|v| v.as_array()) {
+                for e in a.iter().filter(|e| e.is_object()) {
+                    if !named(e, "name") {
+                        bad.push(t("cli.schema.component.entity_name", &[]));
+                    }
+                    if let Some(f) = e.get("fields") {
+                        let ok = f
+                            .as_array()
+                            .is_some_and(|l| l.iter().all(|x| x.is_string()));
+                        if !ok {
+                            bad.push(t("cli.schema.component.entity_fields", &[]));
+                        }
+                    }
+                }
+            }
+        }
+        "decision" => {
+            if let Some(a) = obj.get("layers").and_then(|v| v.as_array()) {
+                let names: Vec<&str> = a.iter().filter_map(|x| x.as_str()).collect();
+                let mut seen = std::collections::HashSet::new();
+                if names.is_empty()
+                    || names.iter().any(|n| n.trim().is_empty())
+                    || !names.iter().all(|n| seen.insert(*n))
+                {
+                    bad.push(t("cli.schema.decision.layers", &[]));
+                }
+            }
+        }
+        "screen" => {
+            if let Some(a) = obj.get("states").and_then(|v| v.as_array()) {
+                let mut seen = std::collections::HashSet::new();
+                for st in a.iter().filter(|e| e.is_object()) {
+                    if !named(st, "name") {
+                        bad.push(t("cli.schema.screen.state_name", &[]));
+                    } else if !seen.insert(st["name"].as_str().unwrap_or("").to_string()) {
+                        bad.push(t(
+                            "cli.schema.screen.state_twice",
+                            &[("name", st["name"].as_str().unwrap_or(""))],
+                        ));
+                    }
+                    if st.get("artboard").is_some() && !named(st, "artboard") {
+                        bad.push(t("cli.schema.screen.state_artboard", &[]));
+                    }
+                    if let Some(s) = st.get("steps") {
+                        let ok = s
+                            .as_array()
+                            .is_some_and(|l| l.iter().all(|x| x.is_string()));
+                        if !ok {
+                            bad.push(t("cli.schema.screen.state_steps", &[]));
+                        }
+                    }
+                }
+            }
+        }
+        "finding" => {
+            if let Some(pin) = obj.get("pin") {
+                pin_checks(pin, bad);
+            }
+        }
+        _ => {}
+    }
+}
+
+const PIN_SCREEN: [&str; 3] = ["screen", "state", "element"];
+const PIN_RECORD: [&str; 3] = ["record", "field", "phrase"];
+
+fn pin_checks(pin: &Value, bad: &mut Vec<String>) {
+    use crate::strings::t;
+    let Some(o) = pin.as_object() else {
+        bad.push(t("cli.schema.finding.pin_table", &[]));
+        return;
+    };
+    let has = |set: &[&str; 3]| set.iter().any(|k| o.contains_key(*k));
+    let (a, b) = (has(&PIN_SCREEN), has(&PIN_RECORD));
+    if a && b {
+        bad.push(t("cli.schema.finding.pin_mixed", &[]));
+        return;
+    }
+    if !a && !b {
+        bad.push(t("cli.schema.finding.pin_empty", &[]));
+        return;
+    }
+    let set = if a { &PIN_SCREEN } else { &PIN_RECORD };
+    for k in set {
+        if !named(pin, k) {
+            bad.push(t("cli.schema.finding.pin_part", &[("part", k)]));
+        }
+    }
+    for k in o.keys() {
+        if !set.contains(&k.as_str()) {
+            bad.push(t("cli.schema.finding.pin_unknown", &[("part", k)]));
+        }
     }
 }
 

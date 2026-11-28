@@ -1,0 +1,8 @@
+id = "T-3"
+kind = "target"
+title = "The due list prints on one sheet for up to 80 loans."
+label = "high"
+links = [
+    "C-11",
+]
+measure = "One sheet of paper"

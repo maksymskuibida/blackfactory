@@ -1,0 +1,8 @@
+id = "T-4"
+kind = "target"
+title = "A double booking of one berth and night never happens."
+label = "medium"
+links = [
+    "C-14",
+]
+measure = "Zero double bookings in a season"

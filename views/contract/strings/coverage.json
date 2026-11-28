@@ -1,0 +1,14 @@
+{
+ "coverage.none": "–",
+ "coverage.show_more": "Show {n} more",
+ "coverage.show_fewer": "Show fewer",
+ "coverage.state_gap": "gap",
+ "coverage.state_planned": "planned",
+ "coverage.state_proven": "proven",
+ "coverage.head_id": "ID",
+ "coverage.head_part": "Part",
+ "coverage.head_unit": "Unit",
+ "coverage.head_checkpoint": "Checkpoint",
+ "coverage.head_checks": "Checks",
+ "coverage.head_state": "State"
+}

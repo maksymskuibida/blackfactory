@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/black-factory/kinds/workspace.schema.json",
+  "title": "Page kind workspace, contract version 1",
+  "description": "The blocks that only a workspace page holds. Empty today; every addition is optional and the required lists stay those of v1-required.json.",
+  "type": "object"
+}

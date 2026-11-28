@@ -1,0 +1,15 @@
+id = "C-9"
+kind = "component"
+title = "The due list page serves its part of the neighbourhood tool lending."
+text = "- Layer: interface. [assumption]\n"
+label = "main"
+links = [
+    "R-1",
+]
+depends_on = [
+    "C-1",
+]
+layer = "interface"
+files = [
+    "src/web/due",
+]

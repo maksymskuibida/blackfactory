@@ -1,0 +1,8 @@
+<script>
+window.BF.part('report', function (C) {
+  'use strict';
+  var L = C.L;
+  /* the shell draws the rows' details through the shared text part */
+  return { text: true, decisions: function (n) { return L('report.decisions', { n: n }); } };
+});
+</script>

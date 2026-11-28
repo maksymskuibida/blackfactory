@@ -1,0 +1,630 @@
+{
+ "contract": 1,
+ "kind": "gate",
+ "id": "architecture-graph-r1",
+ "project": "example-app",
+ "built_at": "2026-01-15T10:00:00Z",
+ "page": {
+  "crumbs": [
+   "All pages",
+   "Example app",
+   "Gates",
+   "architecture"
+  ],
+  "status": {
+   "text": "architecture gate \u00b7 Open \u00b7 answer in chat",
+   "tone": "wait"
+  },
+  "title": "Approve the architecture",
+  "lede": "Round 1. Say approve or ask for changes in chat; the page only helps you read.",
+  "facts": [
+   {
+    "label": "Round",
+    "value": "1",
+    "sub": "first look"
+   },
+   {
+    "label": "Records",
+    "value": "12",
+    "sub": "shown on this page"
+   }
+  ],
+  "round": {
+   "n": 1,
+   "prev": null,
+   "changed": 0,
+   "new": 0,
+   "removed": 0
+  }
+ },
+ "sections": [
+  {
+   "id": "threats_security_legal",
+   "title": "Threats, security and legal",
+   "label_key": "section.threats_security_legal",
+   "hint": "",
+   "open": true,
+   "blocks": [],
+   "rows": [
+    {
+     "id": "TH-1",
+     "title": "Someone steals the stored reports.",
+     "needs_you": true,
+     "threat": {
+      "protects": "the reports of C-1",
+      "attack": [
+       "steal the database file",
+       "read the backup"
+      ],
+      "mitigation": [
+       "encrypt at rest",
+       "audit reads"
+      ],
+      "rejected": [
+       "a hardware token"
+      ],
+      "not_covered": [
+       "a stolen phone"
+      ]
+     },
+     "body": []
+    },
+    {
+     "id": "TH-3",
+     "title": "Someone replays a report request.",
+     "needs_you": true,
+     "threat": {
+      "protects": "the requests of C-2",
+      "attack": "an old request is sent again",
+      "mitigation": [
+       "sign each request",
+       "expire it after a minute"
+      ],
+      "rejected": "",
+      "not_covered": ""
+     },
+     "body": []
+    },
+    {
+     "id": "TH-4",
+     "title": "Someone floods the service.",
+     "needs_you": true,
+     "threat": {
+      "protects": "the uptime of C-3",
+      "attack": [
+       "send many requests"
+      ],
+      "mitigation": [
+       "rate limit by address"
+      ],
+      "rejected": [],
+      "not_covered": []
+     },
+     "body": []
+    },
+    {
+     "id": "TH-905",
+     "title": "Someone reads the reports on disk.",
+     "needs_you": true,
+     "threat": {
+      "protects": "the reports of C-2",
+      "attack": [
+       "open the files"
+      ],
+      "mitigation": [
+       "restrict the folder"
+      ],
+      "rejected": [],
+      "not_covered": [
+       "a stolen disk"
+      ]
+     },
+     "body": []
+    },
+    {
+     "id": "M-1",
+     "title": "Markets",
+     "needs_you": true,
+     "body": [
+      {
+       "type": "list",
+       "field": "markets",
+       "items": [
+        "EU",
+        "US"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "L-1",
+     "title": "Reports hold personal data.",
+     "needs_you": true,
+     "body": [
+      {
+       "type": "text",
+       "text": "Severity: high"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "component",
+   "title": "Components",
+   "hint": "components in this gate",
+   "open": true,
+   "blocks": [],
+   "rows": [
+    {
+     "id": "C-1",
+     "title": "Screen",
+     "needs_you": true,
+     "component": {
+      "depends_on": [
+       "C-2"
+      ],
+      "layer": "interface",
+      "known_layer": true,
+      "files": [
+       "src/ui"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-2",
+     "title": "Reports",
+     "needs_you": true,
+     "component": {
+      "depends_on": [
+       "C-3",
+       "C-4"
+      ],
+      "layer": "application",
+      "known_layer": true,
+      "files": [
+       "src/reports/a.rs",
+       "src/reports/b.rs",
+       "src/reports/c.rs",
+       "src/reports/d.rs",
+       "src/reports/e.rs",
+       "src/reports/f.rs",
+       "src/view/one.rs",
+       "src/view/two.rs"
+      ],
+      "entities": [
+       {
+        "name": "Report",
+        "fields": [
+         "id",
+         "place"
+        ]
+       },
+       {
+        "name": "Photo",
+        "fields": [
+         "path",
+         "taken_at"
+        ]
+       }
+      ]
+     },
+     "body": [],
+     "problems": [
+      {
+       "kind": "signal",
+       "signal": "dependency_cycle",
+       "detail": "C-2 and C-4 depend on each other",
+       "ids": [
+        "C-2",
+        "C-4"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "C-3",
+     "title": "Store",
+     "needs_you": true,
+     "component": {
+      "depends_on": [],
+      "layer": "domain",
+      "known_layer": true,
+      "files": [
+       "src/store"
+      ],
+      "entities": []
+     },
+     "body": [],
+     "problems": [
+      {
+       "kind": "signal",
+       "signal": "component_without_requirement",
+       "detail": "C-3 serves no requirement",
+       "ids": [
+        "C-3"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "C-4",
+     "title": "Disk",
+     "needs_you": true,
+     "component": {
+      "depends_on": [
+       "C-2"
+      ],
+      "layer": "infrastructure",
+      "known_layer": true,
+      "files": [
+       "src/disk"
+      ],
+      "entities": []
+     },
+     "body": [],
+     "problems": [
+      {
+       "kind": "signal",
+       "signal": "layer_rule_broken",
+       "detail": "C-4 depends on C-2 above its layer; C-5 has an unknown layer",
+       "ids": [
+        "C-4",
+        "C-5"
+       ]
+      },
+      {
+       "kind": "signal",
+       "signal": "dependency_cycle",
+       "detail": "C-2 and C-4 depend on each other",
+       "ids": [
+        "C-2",
+        "C-4"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "C-5",
+     "title": "Legacy",
+     "needs_you": true,
+     "component": {
+      "depends_on": [
+       "C-3"
+      ],
+      "layer": "legacy",
+      "known_layer": false,
+      "files": [
+       "src/old"
+      ],
+      "entities": []
+     },
+     "body": [],
+     "problems": [
+      {
+       "kind": "signal",
+       "signal": "layer_rule_broken",
+       "detail": "C-4 depends on C-2 above its layer; C-5 has an unknown layer",
+       "ids": [
+        "C-4",
+        "C-5"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "decision",
+   "title": "Decisions",
+   "hint": "",
+   "open": true,
+   "blocks": [],
+   "rows": [
+    {
+     "id": "D-905",
+     "title": "Keep reports on disk",
+     "needs_you": true,
+     "body": [
+      {
+       "type": "text",
+       "text": "Chosen: plain files in one folder."
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "architecture": {
+  "layers": {
+   "list": [
+    "interface",
+    "application",
+    "domain",
+    "infrastructure"
+   ],
+   "source": "preset",
+   "decision": null
+  },
+  "nodes": [
+   {
+    "id": "C-1",
+    "title": "Screen",
+    "layer": "interface",
+    "known_layer": true
+   },
+   {
+    "id": "C-2",
+    "title": "Reports",
+    "layer": "application",
+    "known_layer": true
+   },
+   {
+    "id": "C-3",
+    "title": "Store",
+    "layer": "domain",
+    "known_layer": true
+   },
+   {
+    "id": "C-4",
+    "title": "Disk",
+    "layer": "infrastructure",
+    "known_layer": true
+   },
+   {
+    "id": "C-5",
+    "title": "Legacy",
+    "layer": "legacy",
+    "known_layer": false
+   }
+  ],
+  "edges": [
+   {
+    "from": "C-1",
+    "to": "C-2"
+   },
+   {
+    "from": "C-2",
+    "to": "C-3"
+   },
+   {
+    "from": "C-2",
+    "to": "C-4"
+   },
+   {
+    "from": "C-4",
+    "to": "C-2"
+   },
+   {
+    "from": "C-5",
+    "to": "C-3"
+   }
+  ],
+  "components": [
+   {
+    "id": "C-1",
+    "title": "Screen",
+    "layer": "interface",
+    "known_layer": true,
+    "depends_on": [
+     "C-2"
+    ],
+    "depended_by": [],
+    "files": [
+     "src/ui"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-2",
+    "title": "Reports",
+    "layer": "application",
+    "known_layer": true,
+    "depends_on": [
+     "C-3",
+     "C-4"
+    ],
+    "depended_by": [
+     "C-1",
+     "C-4"
+    ],
+    "files": [
+     "src/reports/a.rs",
+     "src/reports/b.rs",
+     "src/reports/c.rs",
+     "src/reports/d.rs",
+     "src/reports/e.rs",
+     "src/reports/f.rs",
+     "src/view/one.rs",
+     "src/view/two.rs"
+    ],
+    "entities": [
+     {
+      "name": "Report",
+      "fields": [
+       "id",
+       "place"
+      ]
+     },
+     {
+      "name": "Photo",
+      "fields": [
+       "path",
+       "taken_at"
+      ]
+     }
+    ],
+    "requirements": [
+     {
+      "id": "R-5",
+      "title": "Report a place"
+     }
+    ],
+    "decisions": [
+     {
+      "id": "D-905",
+      "title": "Keep reports on disk"
+     }
+    ],
+    "threats": [
+     {
+      "id": "TH-905",
+      "title": "Someone reads the reports on disk."
+     }
+    ],
+    "signals": [
+     {
+      "kind": "signal",
+      "signal": "dependency_cycle",
+      "detail": "C-2 and C-4 depend on each other",
+      "ids": [
+       "C-2",
+       "C-4"
+      ]
+     }
+    ]
+   },
+   {
+    "id": "C-3",
+    "title": "Store",
+    "layer": "domain",
+    "known_layer": true,
+    "depends_on": [],
+    "depended_by": [
+     "C-2",
+     "C-5"
+    ],
+    "files": [
+     "src/store"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": [
+     {
+      "kind": "signal",
+      "signal": "component_without_requirement",
+      "detail": "C-3 serves no requirement",
+      "ids": [
+       "C-3"
+      ]
+     }
+    ]
+   },
+   {
+    "id": "C-4",
+    "title": "Disk",
+    "layer": "infrastructure",
+    "known_layer": true,
+    "depends_on": [
+     "C-2"
+    ],
+    "depended_by": [
+     "C-2"
+    ],
+    "files": [
+     "src/disk"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": [
+     {
+      "kind": "signal",
+      "signal": "layer_rule_broken",
+      "detail": "C-4 depends on C-2 above its layer; C-5 has an unknown layer",
+      "ids": [
+       "C-4",
+       "C-5"
+      ]
+     },
+     {
+      "kind": "signal",
+      "signal": "dependency_cycle",
+      "detail": "C-2 and C-4 depend on each other",
+      "ids": [
+       "C-2",
+       "C-4"
+      ]
+     }
+    ]
+   },
+   {
+    "id": "C-5",
+    "title": "Legacy",
+    "layer": "legacy",
+    "known_layer": false,
+    "depends_on": [
+     "C-3"
+    ],
+    "depended_by": [],
+    "files": [
+     "src/old"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": [
+     {
+      "kind": "signal",
+      "signal": "layer_rule_broken",
+      "detail": "C-4 depends on C-2 above its layer; C-5 has an unknown layer",
+      "ids": [
+       "C-4",
+       "C-5"
+      ]
+     }
+    ]
+   }
+  ],
+  "signals": [
+   {
+    "kind": "layer_rule_broken",
+    "ids": [
+     "C-4",
+     "C-5"
+    ],
+    "detail": "C-4 depends on C-2 above its layer; C-5 has an unknown layer"
+   },
+   {
+    "kind": "dependency_cycle",
+    "ids": [
+     "C-2",
+     "C-4"
+    ],
+    "detail": "C-2 and C-4 depend on each other"
+   },
+   {
+    "kind": "component_without_requirement",
+    "ids": [
+     "C-3"
+    ],
+    "detail": "C-3 serves no requirement"
+   }
+  ],
+  "threats": {
+   "count": 4,
+   "gaps_open": 2
+  }
+ },
+ "records": [
+  {
+   "title": "C-1.toml",
+   "format": "toml",
+   "text": "id = \"C-1\"\nkind = \"component\"\ntitle = \"Reports\"\n"
+  }
+ ],
+ "answer": {
+  "how": "chat",
+  "prompt": "Approve in chat in your own words, or ask for changes. Nothing on this page records a decision."
+ }
+}

@@ -1,0 +1,9 @@
+# Strings of the question page data. Keys are quoted and flat.
+
+"view.questions.missing_choice.refused" = "build the questions page"
+"view.questions.missing_choice.because" = "it names no stage and no unit, and a questions page holds the questions of one stage or one unit"
+"view.questions.missing_choice.do_this.1" = "Name a stage: `bf view questions idea`, `requirements`, `ui`, `architecture` or `plan`."
+"view.questions.missing_choice.do_this.2" = "Or name a unit: `bf view questions U-<n>`."
+"view.questions.missing_choice.worked_when" = "`bf view questions <stage or unit> --json` prints the page data."
+"view.questions.unit_title" = "Questions of {unit} in {intent}"
+"view.questions.unit_lede" = "Answer these so the unit can go on. The other units do not wait for them."

@@ -51,7 +51,9 @@
      "text": "Anyone, but reports from accounts count more"
     }
    ],
-   "answer": null
+   "answer": null,
+   "other": true,
+   "stage": "requirements"
   },
   {
    "id": "Q-2",
@@ -85,7 +87,10 @@
     ],
     "other": "Closures that last more than a week",
     "note": ""
-   }
+   },
+   "other": true,
+   "stage": "requirements",
+   "answered_at": "2026-01-12T09:30:00Z"
   },
   {
    "id": "Q-3",
@@ -93,7 +98,8 @@
    "context": "Anything you would turn the app off for.",
    "kind": "text",
    "options": [],
-   "answer": null
+   "answer": null,
+   "stage": "requirements"
   },
   {
    "id": "Q-4",
@@ -111,11 +117,13 @@
      "text": "Web page"
     }
    ],
-   "answer": null
+   "answer": null,
+   "stage": "requirements"
   }
  ],
  "answer": {
   "how": "chat",
   "prompt": "When you are done, press Done and say \"form is done\" in chat."
- }
+ },
+ "stage": "requirements"
 }

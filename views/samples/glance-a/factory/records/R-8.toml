@@ -1,0 +1,7 @@
+id = "R-8"
+kind = "requirement"
+title = "Every change to a booking is kept in an audit trail."
+label = "main"
+acceptance = [
+    "A test shows it for the harbour berth booking sample.",
+]

@@ -1,0 +1,10 @@
+id = "TH-4"
+kind = "threat"
+title = "A fee payment is claimed twice."
+label = "low"
+links = [
+    "C-2",
+]
+protects = "The fee income"
+attack = "Replaying a payment confirmation."
+mitigation = "A confirmation id is accepted once."

@@ -907,6 +907,11 @@ pub fn open(p: &Project, kind: &str, refr: Option<&str>) -> R<Gate> {
     if p.policy.gates.in_order && DESIGN_ORDER.contains(&kind) {
         check_order_and_content(p, &st, kind)?;
     }
+    // The ui gate waits on the mockup check when its screens carry states (R-26).
+    if let Err(e) = crate::mockup::gate_blocker(p, &st, kind) {
+        crate::mockup::note_hold(p, &st, kind)?;
+        return Err(e);
+    }
     // A required check's design-stage product comes before its gate.
     crate::enforce::design_blocker(p, &st, kind)?;
     // A design gate with its review check on opens after the review of its records as they are now.
@@ -963,19 +968,21 @@ pub fn open(p: &Project, kind: &str, refr: Option<&str>) -> R<Gate> {
 /// or `None` when it would open. `bf next` uses it so that no directive carries a command the engine
 /// would refuse.
 pub fn open_blocker(p: &Project, st: &State, kind: &str) -> Option<String> {
-    let product = crate::enforce::design_blocker(p, st, kind).and_then(|_| {
-        let held = crate::checks::review::gate_blocker(p, st, kind)?;
-        if held.is_empty() {
-            Ok(())
-        } else {
-            Err(refuse(
-                format!("open the `{kind}` gate"),
-                format!("its review holds it: {}", held.join("; ")),
-                &["Have the design reviewer judge the records."],
-                "`bf gate status` lists the gate as open.",
-            ))
-        }
-    });
+    let product = crate::mockup::gate_blocker(p, st, kind)
+        .and_then(|_| crate::enforce::design_blocker(p, st, kind))
+        .and_then(|_| {
+            let held = crate::checks::review::gate_blocker(p, st, kind)?;
+            if held.is_empty() {
+                Ok(())
+            } else {
+                Err(refuse(
+                    format!("open the `{kind}` gate"),
+                    format!("its review holds it: {}", held.join("; ")),
+                    &["Have the design reviewer judge the records."],
+                    "`bf gate status` lists the gate as open.",
+                ))
+            }
+        });
     match check_order_and_content(p, st, kind).and(product) {
         Ok(()) => None,
         Err(crate::refusal::Fail::Refused(r)) => {

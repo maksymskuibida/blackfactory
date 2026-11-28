@@ -1,0 +1,19 @@
+{
+ "records.problem_count": "{kind} {n}",
+ "records.problem_go": "Go to {kind} {n}",
+ "records.problem_signal": "Signal",
+ "records.problem_gap": "Gap",
+ "records.problem_finding": "Open finding",
+ "records.problem_pin": "Pin",
+ "records.problem_missing_link": "Missing link",
+ "records.maker": "By {maker}",
+ "records.stage": "Stage {stage}",
+ "records.chosen": "Chosen",
+ "records.rejected": "Rejected",
+ "records.acceptance": "Acceptance",
+ "records.decisions": "Decisions",
+ "records.protects": "Protects",
+ "records.attack": "Attack",
+ "records.mitigation": "Mitigation",
+ "records.not_covered": "Not covered"
+}

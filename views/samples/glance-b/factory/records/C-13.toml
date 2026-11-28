@@ -1,0 +1,19 @@
+id = "C-13"
+kind = "component"
+title = "The member model serves its part of the neighbourhood tool lending."
+text = "- Layer: domain. [assumption]\n"
+label = "core"
+links = [
+    "R-6",
+]
+depends_on = [
+    "C-8",
+]
+layer = "domain"
+files = [
+    "src/domain/member",
+]
+
+[[entities]]
+name = "Condition"
+fields = ["id", "name", "state"]

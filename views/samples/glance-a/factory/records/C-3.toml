@@ -1,0 +1,15 @@
+id = "C-3"
+kind = "component"
+title = "The office desk page serves its part of the harbour berth booking."
+text = "- Layer: interface. [assumption]\n"
+label = "minor"
+links = [
+    "R-2",
+]
+depends_on = [
+    "C-5",
+]
+layer = "interface"
+files = [
+    "src/web/office",
+]

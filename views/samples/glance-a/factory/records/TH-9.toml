@@ -1,0 +1,10 @@
+id = "TH-9"
+kind = "threat"
+title = "An export leaks skipper mail addresses."
+label = "critical"
+links = [
+    "C-13",
+]
+protects = "Skipper contact data"
+attack = "Sharing an export file."
+mitigation = "Exports leave out mail addresses by default."

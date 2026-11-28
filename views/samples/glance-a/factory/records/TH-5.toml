@@ -1,0 +1,10 @@
+id = "TH-5"
+kind = "threat"
+title = "The audit trail is edited after the fact."
+label = "critical"
+links = [
+    "C-18",
+]
+protects = "The audit trail"
+attack = "Changing rows in the database file."
+mitigation = "The log writer only appends, and a nightly copy is kept."

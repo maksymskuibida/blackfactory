@@ -1,0 +1,12 @@
+id = "D-12"
+kind = "decision"
+title = "Old loans are kept for three years."
+text = "- That covers the insurance period. [assumption]\n"
+label = "low"
+links = [
+    "C-10",
+]
+chosen = "That covers the insurance period."
+rejected = "Deleting loans after the season."
+maker = "agent"
+stage = "architecture"

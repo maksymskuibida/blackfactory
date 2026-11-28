@@ -1,0 +1,13 @@
+id = "C-17"
+kind = "component"
+title = "The history log writer serves its part of the neighbourhood tool lending."
+text = "- Layer: infrastructure. [assumption]\n"
+label = "minor"
+links = [
+    "R-12",
+]
+depends_on = []
+layer = "infrastructure"
+files = [
+    "src/history/log",
+]
