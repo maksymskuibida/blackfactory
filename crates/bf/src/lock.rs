@@ -2,13 +2,87 @@
 //! syncing, starting a unit) hold it for their whole git work, so two of them never run together.
 //! A second one waits its turn, up to a set time, and is refused cleanly only when that time passes.
 
-use crate::refusal::{err, refuse, R};
+use crate::refusal::{err, R};
 use crate::store::Project;
 use std::fs;
 
-/// Held until dropped; the operating system frees it if the process dies.
+/// The rank of a lock in the one order of D-50: the intent's engine lock, the repository locks by
+/// name, the workspace lock, the intent's log lock. A command takes the locks it needs in this order
+/// and never the other way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Rank {
+    Engine = 1,
+    Repo = 2,
+    Workspace = 3,
+    Log = 4,
+}
+
+type HeldList = std::cell::RefCell<Vec<(Rank, String, usize, bool)>>;
+
+thread_local! {
+    /// The locks this thread holds, with how many times each was taken: a lock taken again by the
+    /// thread that holds it is the same hold (no second file lock, which would wait for itself).
+    static HELD: HeldList = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// What a lock file holds about its holder, as data (TH-11): the process, the command, the space and
+/// the intent. It is printed in no line.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Holder {
+    pub pid: u32,
+    pub command: String,
+    pub space: String,
+    pub intent: String,
+}
+
+/// A lock as it stands now: whether it is held, the stored holder, and whether a living process
+/// of that pid is there (a held lock whose file names no living process is held by no engine command).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldLock {
+    pub path: std::path::PathBuf,
+    pub held: bool,
+    pub holder: Option<Holder>,
+    pub engine_command: bool,
+}
+
+/// Held until dropped; the operating system frees it if the process dies. A lock with a holder
+/// empties the holder when it is let go.
 pub struct EngineLock {
-    _file: fs::File,
+    _file: Option<fs::File>,
+    rank: Option<(Rank, String)>,
+    wrote_holder: bool,
+}
+
+impl EngineLock {
+    fn bare(file: fs::File) -> EngineLock {
+        EngineLock {
+            _file: Some(file),
+            rank: None,
+            wrote_holder: false,
+        }
+    }
+}
+
+impl Drop for EngineLock {
+    fn drop(&mut self) {
+        if self.wrote_holder {
+            if let Some(f) = &self._file {
+                let _ = f.set_len(0);
+            }
+        }
+        if let Some((r, name)) = self.rank.take() {
+            HELD.with(|h| {
+                let mut h = h.borrow_mut();
+                if let Some(i) = h.iter().rposition(|(rr, n, _, _)| *rr == r && *n == name) {
+                    if h[i].2 > 1 {
+                        h[i].2 -= 1;
+                    } else {
+                        h.remove(i);
+                    }
+                }
+            });
+        }
+    }
 }
 
 /// How long a command waits for the lock before it is refused, in milliseconds. The default is
@@ -21,44 +95,268 @@ fn wait_ms() -> u64 {
 }
 
 fn take(p: &Project, name: &str, what: &str, ms: u64) -> R<EngineLock> {
-    take_at(p.dot_bf().join(name), what, ms)
+    take_at(p.engine_lock_file(name), what, ms)
 }
 
-fn take_at(path: std::path::PathBuf, what: &str, ms: u64) -> R<EngineLock> {
+fn open_lock_file(path: &std::path::Path) -> R<fs::File> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    let file = fs::OpenOptions::new()
+    Ok(fs::OpenOptions::new()
         .create(true)
-        .write(true)
         .truncate(false)
-        .open(path)?;
+        .read(true)
+        .write(true)
+        .open(path)?)
+}
+
+fn take_at(path: std::path::PathBuf, what: &str, ms: u64) -> R<EngineLock> {
+    let file = open_lock_file(&path)?;
+    wait_for(&file, false, what, ms)?;
+    Ok(EngineLock::bare(file))
+}
+
+/// Wait for the file lock up to `ms`, then refuse with today's refusal (no line about the holder).
+fn wait_for(file: &fs::File, shared: bool, what: &str, ms: u64) -> R<()> {
     let start = std::time::Instant::now();
     loop {
-        match file.try_lock() {
-            Ok(()) => return Ok(EngineLock { _file: file }),
+        let r = if shared {
+            file.try_lock_shared()
+        } else {
+            file.try_lock()
+        };
+        match r {
+            Ok(()) => return Ok(()),
             Err(fs::TryLockError::WouldBlock) => {
                 if start.elapsed().as_millis() as u64 >= ms {
-                    return Err(refuse(
+                    return Err(crate::refusal::refuse_owned(
                         what.to_string(),
-                        "another engine command is running and did not finish in time",
-                        &["Wait for it to finish, then run this command again."],
-                        "The command runs on its own.",
+                        crate::strings::t("lock.wait.because", &[]),
+                        vec![crate::strings::t("lock.wait.do_this.1", &[])],
+                        crate::strings::t("lock.wait.worked_when", &[]),
                     ));
                 }
                 std::thread::sleep(std::time::Duration::from_millis(25));
             }
             Err(fs::TryLockError::Error(e)) => {
-                return Err(err(format!("cannot lock the engine: {e}")));
+                return Err(err(crate::strings::t(
+                    "lock.wait.error",
+                    &[("e", &e.to_string())],
+                )));
             }
         }
     }
 }
 
-/// Take the lock, waiting for it up to the set time; refuse cleanly when the time passes. The
-/// operating system frees the lock if its holder dies, so waiting cannot hang on a crash.
+/// The command of this process as data for a lock file: the first words that are no flag.
+fn command_words() -> String {
+    std::env::args()
+        .skip(1)
+        .filter(|a| !a.starts_with('-'))
+        .take(2)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn write_holder(file: &fs::File, p: &Project) {
+    use std::io::{Seek, Write};
+    let v = serde_json::json!({
+        "pid": std::process::id(),
+        "command": command_words(),
+        "space": p.space(),
+        "intent": p.intent(),
+    });
+    let mut f = file;
+    let _ = file.set_len(0);
+    let _ = f.seek(std::io::SeekFrom::Start(0));
+    let _ = f.write_all(v.to_string().as_bytes());
+}
+
+/// The one function that reads a lock file's holder: `None` for an empty or unreadable file.
+pub fn read_holder(path: &std::path::Path) -> Option<Holder> {
+    let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(path).ok()?).ok()?;
+    Some(Holder {
+        pid: v["pid"].as_u64()? as u32,
+        command: v["command"].as_str().unwrap_or("").to_string(),
+        space: v["space"].as_str().unwrap_or("").to_string(),
+        intent: v["intent"].as_str().unwrap_or("").to_string(),
+    })
+}
+
+fn process_lives(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    // Signal 0 only asks whether the process is there.
+    let r = unsafe { libc::kill(pid as libc::pid_t, 0) };
+    r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+/// One try, no wait: whether a lock file is held now, by whom it says, and whether that process lives.
+pub fn inspect(path: &std::path::Path) -> HeldLock {
+    let held = match fs::OpenOptions::new().read(true).write(true).open(path) {
+        Ok(f) => match f.try_lock() {
+            Ok(()) => {
+                let _ = f.unlock();
+                false
+            }
+            Err(fs::TryLockError::WouldBlock) => true,
+            Err(_) => false,
+        },
+        Err(_) => false,
+    };
+    let holder = if held { read_holder(path) } else { None };
+    let engine_command = holder
+        .as_ref()
+        .map(|h| process_lives(h.pid))
+        .unwrap_or(false);
+    HeldLock {
+        path: path.to_path_buf(),
+        held,
+        holder,
+        engine_command,
+    }
+}
+
+/// Every lock of the workspace that exists as a file, each with its holder (D-50, TH-11): the
+/// engine and log lock of every intent, the repository locks and the workspace lock. Given as data
+/// to `bf doctor --json`; no line of the terminal names a holder.
+pub fn held(p: &Project) -> Vec<HeldLock> {
+    let mut paths: Vec<std::path::PathBuf> = Vec::new();
+    for (space, intent) in crate::store::layout::intents_of(&p.root) {
+        if let Ok(q) = p.clone().with_intent(&space, &intent) {
+            paths.push(q.engine_lock_file("engine.lock"));
+            paths.push(q.engine_lock_file("log.lock"));
+        }
+    }
+    paths.push(p.workspace_lock_path("locks/workspace.lock"));
+    if let Ok(d) = fs::read_dir(p.workspace_lock_path("locks")) {
+        for e in d.flatten() {
+            let path = e.path();
+            if path.extension().map(|x| x == "lock").unwrap_or(false) && !paths.contains(&path) {
+                paths.push(path);
+            }
+        }
+    }
+    paths
+        .into_iter()
+        .filter(|x| x.is_file())
+        .map(|x| inspect(&x))
+        .collect()
+}
+
+/// Take a lock of the one order. A lock this thread holds is taken again as the same hold; a lock
+/// that ranks below one held is refused, because a command never takes the locks the other way.
+fn ordered(
+    p: &Project,
+    rank: Rank,
+    path: std::path::PathBuf,
+    what: &str,
+    shared: bool,
+) -> R<EngineLock> {
+    let name = path.to_string_lossy().to_string();
+    let again = HELD.with(|h| {
+        let mut h = h.borrow_mut();
+        if let Some(e) = h.iter_mut().find(|(r, n, _, _)| *r == rank && *n == name) {
+            if e.3 && !shared {
+                // A shared hold is no exclusive one: the thread cannot raise it by taking it again.
+                return Err(crate::refusal::from_key(
+                    "lock.upgrade",
+                    &[("taken", &format!("{rank:?}"))],
+                ));
+            }
+            e.2 += 1;
+            return Ok(true);
+        }
+        if let Some((r, n, _, _)) = h.iter().max_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1))) {
+            // Repository locks go by name; the other ranks are one lock each of the intent in hand.
+            let by_name = *r == Rank::Repo && rank == Rank::Repo && n.as_str() > name.as_str();
+            if *r > rank || by_name {
+                return Err(crate::refusal::from_key(
+                    "lock.order",
+                    &[("taken", &format!("{rank:?}")), ("held", &format!("{r:?}"))],
+                ));
+            }
+        }
+        Ok(false)
+    })?;
+    if again {
+        return Ok(EngineLock {
+            _file: None,
+            rank: Some((rank, name)),
+            wrote_holder: false,
+        });
+    }
+    // A read makes no lock file: where none exists yet, no append has ever run there.
+    if shared && !path.exists() {
+        return Ok(EngineLock {
+            _file: None,
+            rank: None,
+            wrote_holder: false,
+        });
+    }
+    let file = open_lock_file(&path)?;
+    wait_for(&file, shared, what, wait_ms())?;
+    if !shared {
+        write_holder(&file, p);
+    }
+    HELD.with(|h| h.borrow_mut().push((rank, name.clone(), 1, shared)));
+    Ok(EngineLock {
+        _file: Some(file),
+        rank: Some((rank, name)),
+        wrote_holder: !shared,
+    })
+}
+
+/// Take the intent's engine lock, waiting for it up to the set time; refuse cleanly when the time
+/// passes. The operating system frees the lock if its holder dies, so waiting cannot hang on a crash.
 pub fn engine(p: &Project, what: &str) -> R<EngineLock> {
-    take(p, "engine.lock", what, wait_ms())
+    ordered(
+        p,
+        Rank::Engine,
+        p.engine_lock_file("engine.lock"),
+        what,
+        false,
+    )
+}
+
+/// The lock of one code repository's git writes: a working copy added or removed, a branch made or
+/// deleted, a merge onto the main branch and the note of the main branch. Held for one step only.
+pub fn repo(p: &Project, repo: &str, what: &str) -> R<EngineLock> {
+    ordered(p, Rank::Repo, p.repo_lock_path(repo), what, false)
+}
+
+/// The workspace lock: the workspace log and its head, the guard table, a session's choice, the
+/// files of a space the engine writes, the registry. Held for one step only, never while a check runs.
+pub fn workspace(p: &Project, what: &str) -> R<EngineLock> {
+    ordered(
+        p,
+        Rank::Workspace,
+        p.workspace_lock_path("locks/workspace.lock"),
+        what,
+        false,
+    )
+}
+
+/// The lock of the intent's log, for an append and the change of its head.
+pub fn intent_log(p: &Project, what: &str) -> R<EngineLock> {
+    ordered(p, Rank::Log, p.engine_lock_file("log.lock"), what, false)
+}
+
+/// A shared hold on the workspace lock, for a read of the workspace log.
+pub fn workspace_shared(p: &Project, what: &str) -> R<EngineLock> {
+    ordered(
+        p,
+        Rank::Workspace,
+        p.workspace_lock_path("locks/workspace.lock"),
+        what,
+        true,
+    )
+}
+
+/// A shared hold on the intent's log lock, so a reader never sees a head one event ahead of the log.
+pub fn intent_log_shared(p: &Project, what: &str) -> R<EngineLock> {
+    ordered(p, Rank::Log, p.engine_lock_file("log.lock"), what, true)
 }
 
 /// A short lock around a read and write of the role-token file, so two writers cannot lose each
@@ -121,12 +419,15 @@ fn turn_stem(k: &str) -> String {
 
 /// Open the lock of a checkpoint's landing turn for a test or a take, creating the file.
 fn turn_file(p: &Project, k: &str) -> R<fs::File> {
-    fs::create_dir_all(p.dot_bf())?;
+    let path = p.engine_lock_file(&format!("land-{}.lock", turn_stem(k)));
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
     Ok(fs::OpenOptions::new()
         .create(true)
         .write(true)
         .truncate(false)
-        .open(p.dot_bf().join(format!("land-{}.lock", turn_stem(k))))?)
+        .open(path)?)
 }
 
 /// Take the lock that holds a checkpoint's landing turn, without waiting: `None` when a turn of that
@@ -134,7 +435,7 @@ fn turn_file(p: &Project, k: &str) -> R<fs::File> {
 pub fn turn(p: &Project, k: &str) -> R<Option<EngineLock>> {
     let file = turn_file(p, k)?;
     match file.try_lock() {
-        Ok(()) => Ok(Some(EngineLock { _file: file })),
+        Ok(()) => Ok(Some(EngineLock::bare(file))),
         Err(fs::TryLockError::WouldBlock) => Ok(None),
         Err(fs::TryLockError::Error(e)) => Err(err(crate::strings::t(
             "land_merge.lock.error",
@@ -154,7 +455,7 @@ pub fn turn_open(p: &Project, k: &str) -> bool {
 /// The mark a turn writes beside its lock file before its first merge: the commit each repository's
 /// checkpoint branch stands on and the units of the turn.
 pub fn turn_mark(p: &Project, k: &str) -> std::path::PathBuf {
-    p.dot_bf().join(format!("land-{}.mark", turn_stem(k)))
+    p.engine_lock_file(&format!("land-{}.mark", turn_stem(k)))
 }
 
 /// Held while a report runs checks (R-34): `bf status` and `bf next` read it to say the report is being
@@ -197,7 +498,7 @@ pub fn taking(p: &Project, id: &str) -> R<Option<Taking>> {
         Ok(()) => {
             TAKING_HELD.store(true, std::sync::atomic::Ordering::SeqCst);
             Ok(Some(Taking {
-                _lock: EngineLock { _file: file },
+                _lock: EngineLock::bare(file),
                 note: taking_note_path(p, id),
             }))
         }

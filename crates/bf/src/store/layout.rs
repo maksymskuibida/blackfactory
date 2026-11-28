@@ -139,7 +139,7 @@ pub struct Layout {
 /// has not yet written either).
 pub fn detect_flat(root: &Path) -> bool {
     let f = root.join(FACTORY);
-    if f.join("log/events.jsonl").is_file() {
+    if f.join("log/events.jsonl").is_file() || f.join("log").is_dir() {
         return true;
     }
     if has_entries(&f.join("records")) {
@@ -241,9 +241,22 @@ pub fn work_root(root: &Path) -> PathBuf {
 pub fn workspace_bf_file(root: &Path, name: &str) -> PathBuf {
     root.join(DOT_BF).join(name)
 }
-/// The lock file of a code repository: `.bf/repos/<repo>.lock`.
+/// The lock file of a code repository: `.bf/locks/repo-<repo>.lock`, the name made of letters,
+/// digits, dashes and underscores.
 pub fn repo_lock(root: &Path, repo: &str) -> PathBuf {
-    root.join(DOT_BF).join("repos").join(format!("{repo}.lock"))
+    let stem: String = repo
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    root.join(DOT_BF)
+        .join("locks")
+        .join(format!("repo-{stem}.lock"))
 }
 /// The files of the workspace in the state folder.
 pub fn workspace_head(state_dir: &Path) -> PathBuf {

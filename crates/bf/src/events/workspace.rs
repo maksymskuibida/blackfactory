@@ -1,12 +1,133 @@
-//! The workspace log (component: events workspace): the place of the events that belong to no
-//! intent. Until the per-intent logs land, the workspace log is today's one log, so its count is the
-//! count of that log.
+//! The workspace log (component: events workspace, D-49): the place of the events that belong to no
+//! intent. Its file is `factory/spaces/log/events.jsonl`, its head lies in the state folder, and it is
+//! sealed with the one key of the workspace. A project of an old kind gets this log only when its
+//! first event of the workspace is written. Replaying it gives the state of the spaces, the accepted
+//! hashes of their files, the change that waits and the writes put back, with no read of the log of
+//! any intent (D-65).
 
 use crate::refusal::R;
 use crate::store::Project;
+use std::collections::BTreeMap;
 
-/// The count of events in the workspace log. Until the workspace log has a file of its own this is
-/// the count of today's log, which is what a head records for it.
+/// The count of events in the workspace log, which a human turn stores to tell what came before it
+/// (D-52). A workspace with no log yet has a count of zero.
 pub fn workspace_count(p: &Project) -> R<u64> {
-    Ok(super::load_log(p)?.events.len() as u64)
+    Ok(super::load_workspace_log(p)?.events.len() as u64)
+}
+
+/// One space as the workspace log last left it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SpaceSt {
+    pub archived: bool,
+}
+
+/// One intent as the workspace log last left it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct IntentSt {
+    pub archived: bool,
+}
+
+/// A change of a space's files that waits to be accepted or dropped: its number and its paths.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WaitingChange {
+    pub change: String,
+    pub paths: Vec<String>,
+}
+
+/// The state the workspace log replays into.
+#[derive(Clone, Debug, Default)]
+pub struct WorkspaceState {
+    pub spaces: BTreeMap<String, SpaceSt>,
+    /// Keyed by space and intent.
+    pub intents: BTreeMap<(String, String), IntentSt>,
+    /// The accepted hash of each file of a space: space, then path.
+    pub accepted: BTreeMap<String, BTreeMap<String, String>>,
+    /// The change of a space that waits, if any.
+    pub waiting: BTreeMap<String, WaitingChange>,
+    /// The writes put back, as space and path, in the order they happened.
+    pub put_back: Vec<(String, String)>,
+    pub chain_ok: bool,
+    pub chain_error: Option<String>,
+    pub head_error: Option<String>,
+    pub count: u64,
+}
+
+fn text(ev: &serde_json::Value, key: &str) -> String {
+    ev[key].as_str().unwrap_or("").to_string()
+}
+
+fn paths_of(ev: &serde_json::Value) -> Vec<String> {
+    ev["paths"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Replay the workspace log into the state of the spaces. It reads the workspace log only.
+pub fn replay_workspace(p: &Project) -> R<WorkspaceState> {
+    let log = super::load_workspace_log(p)?;
+    let mut st = WorkspaceState {
+        chain_ok: log.chain_ok,
+        chain_error: log.chain_error.clone(),
+        head_error: log.head_error.clone(),
+        count: log.events.len() as u64,
+        ..Default::default()
+    };
+    for ev in &log.events {
+        let kind = ev["kind"].as_str().unwrap_or("");
+        let space = text(ev, "space");
+        let intent = text(ev, "intent");
+        match kind {
+            "space.created" => {
+                st.spaces.entry(space).or_default();
+            }
+            "space.archived" => {
+                st.spaces.entry(space).or_default().archived = true;
+            }
+            "space.unarchived" => {
+                st.spaces.entry(space).or_default().archived = false;
+            }
+            "intent.created" => {
+                st.intents.entry((space, intent)).or_default();
+            }
+            "intent.archived" => {
+                st.intents.entry((space, intent)).or_default().archived = true;
+            }
+            "intent.unarchived" => {
+                st.intents.entry((space, intent)).or_default().archived = false;
+            }
+            "space.edit.listed" => {
+                st.waiting.insert(
+                    space,
+                    WaitingChange {
+                        change: text(ev, "change"),
+                        paths: paths_of(ev),
+                    },
+                );
+            }
+            "space.edit.accepted" => {
+                if let Some(h) = ev["hashes"].as_object() {
+                    let files = st.accepted.entry(space.clone()).or_default();
+                    for (path, hash) in h {
+                        if let Some(h) = hash.as_str() {
+                            files.insert(path.clone(), h.to_string());
+                        }
+                    }
+                }
+                st.waiting.remove(&space);
+            }
+            "space.edit.dropped" => {
+                st.waiting.remove(&space);
+            }
+            "space.edit.put_back" => {
+                st.put_back.push((space, text(ev, "path")));
+            }
+            _ => {}
+        }
+    }
+    Ok(st)
 }
