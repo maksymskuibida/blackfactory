@@ -100,9 +100,12 @@ const VALUE_FLAGS: &[&str] = &[
     "revert",
     "wave",
     "root",
+    "space",
+    "intent",
     "C",
 ];
 
+#[derive(Clone, Debug)]
 pub struct Args {
     pub pos: Vec<String>,
     pub flags: HashMap<String, String>,
@@ -110,6 +113,8 @@ pub struct Args {
     /// Every value of each value flag, in order, for a flag that may be given more than once.
     pub multi: HashMap<String, Vec<String>>,
     pub rest: Vec<String>,
+    /// The context of the command: the space and the intent it acts on, set once before it runs.
+    pub ctx: Option<crate::session::Ctx>,
 }
 
 impl Args {
@@ -120,6 +125,7 @@ impl Args {
             bools: HashSet::new(),
             multi: HashMap::new(),
             rest: vec![],
+            ctx: None,
         };
         let mut i = 0;
         while i < raw.len() {
@@ -135,7 +141,11 @@ impl Args {
                         .entry(k.to_string())
                         .or_default()
                         .push(v.to_string());
-                } else if VALUE_FLAGS.contains(&f) && i + 1 < raw.len() {
+                } else if VALUE_FLAGS.contains(&f)
+                    && i + 1 < raw.len()
+                    // `--judge` is a switch of the judge's findings turn when a flag follows it.
+                    && !(f == "judge" && raw[i + 1].starts_with("--"))
+                {
                     a.flags.insert(f.to_string(), raw[i + 1].clone());
                     a.multi
                         .entry(f.to_string())
@@ -157,6 +167,14 @@ impl Args {
     }
     pub(crate) fn flag(&self, k: &str) -> Option<&str> {
         self.flags.get(k).map(|x| x.as_str())
+    }
+    /// The context of this command. `main_with` sets it before any command runs; an `Args` made
+    /// by hand has the one the flags give, over no workspace.
+    pub fn context(&self) -> R<crate::session::Ctx> {
+        match &self.ctx {
+            Some(c) => Ok(c.clone()),
+            None => resolve_ctx(self),
+        }
     }
     pub(crate) fn has(&self, k: &str) -> bool {
         self.bools.contains(k)
@@ -181,6 +199,29 @@ impl Args {
             )
         })
     }
+}
+
+/// The judge's turn on findings (R-75): `--judge --list --token T` prints the token's findings, and
+/// `--judge --file - --token T --model M` takes the verdict.
+pub(crate) fn judge_findings(
+    p: &Project,
+    args: &Args,
+    command_kind: &str,
+    subject: &str,
+) -> R<Value> {
+    let token = args.flag("token");
+    if args.has("list") {
+        return crate::judge::findings::list(p, subject, token);
+    }
+    let source = args.need(
+        "file",
+        &crate::strings::t("judge_findings.cli.need_file", &[]),
+    )?;
+    let model = args.need(
+        "model",
+        &crate::strings::t("judge_findings.cli.need_model", &[]),
+    )?;
+    crate::judge::findings::verdict(p, command_kind, subject, source, token, model)
 }
 
 pub(crate) fn read_stdin() -> String {
@@ -230,11 +271,17 @@ pub(crate) fn pretty(v: &Value) -> String {
 
 /// Entry point used by the binary and by in-process tests. Returns the exit code.
 pub fn main_with(raw: Vec<String>) -> i32 {
-    let args = Args::parse(&raw);
+    let mut args = Args::parse(&raw);
     let json_mode = args.has("json");
     // Every command asks the account database once, through the resolver, whatever its path (T-16).
     let _ = crate::session::home::account_home();
-    let code = run_command(&args, json_mode);
+    let code = match resolve_ctx(&args) {
+        Ok(c) => {
+            args.ctx = Some(c);
+            run_command(&args, json_mode)
+        }
+        Err(f) => fail_code(&args, json_mode, f),
+    };
     #[cfg(feature = "test_seam")]
     seam_stats();
     code
@@ -308,10 +355,30 @@ fn dispatch_stamped(args: &Args) -> R<()> {
     r
 }
 
+/// The workspace folder above the start directory, found by the file that makes a workspace, with
+/// no read of its records.
+fn workspace_root(start: &Path) -> Option<PathBuf> {
+    let start = fs::canonicalize(start).ok()?;
+    crate::store::layout::project_root(&start)
+}
+
+/// The context of the command from `--space` and `--intent`, else from the workspace's current
+/// intent (D-69).
+fn resolve_ctx(args: &Args) -> R<crate::session::Ctx> {
+    let root = workspace_root(&start_dir(args));
+    crate::session::Ctx::resolve(root.as_deref(), args.flag("space"), args.flag("intent"))
+}
+
 fn run_command(args: &Args, json_mode: bool) -> i32 {
     match dispatch_stamped(args) {
         Ok(()) => 0,
-        Err(Fail::Refused(r)) => {
+        Err(f) => fail_code(args, json_mode, f),
+    }
+}
+
+fn fail_code(args: &Args, json_mode: bool, f: Fail) -> i32 {
+    match f {
+        Fail::Refused(r) => {
             // The hook commands must never block the human's prompt with exit 2.
             let hook = args.pos.first().map(|x| x == "human-turn").unwrap_or(false);
             if json_mode {
@@ -325,7 +392,7 @@ fn run_command(args: &Args, json_mode: bool) -> i32 {
                 2
             }
         }
-        Err(Fail::Error(e)) => {
+        Fail::Error(e) => {
             if json_mode {
                 println!("{}", pretty(&json!({"ok": false, "error": e})));
             } else {
@@ -425,7 +492,26 @@ fn enforce_zone(p: &Project, args: &Args) -> R<()> {
 }
 
 pub(crate) fn project_unchecked(args: &Args) -> R<Project> {
-    let p = Project::discover(&start_dir(args))?;
+    // A call that names its space and intent with the flags acts on them; every other call acts on
+    // the workspace's current intent, as before (D-69).
+    let p = match args.ctx.as_ref() {
+        Some(c) if c.from_flags() && c.intent.is_some() => Project::discover_in(
+            &start_dir(args),
+            &c.space,
+            c.intent.as_deref().unwrap_or_default(),
+        )?,
+        Some(c) if c.from_flags() => {
+            let p = Project::discover(&start_dir(args))?;
+            if c.space != p.space() {
+                return Err(crate::refusal::from_key(
+                    "layout.space.needs_intent",
+                    &[("space", &c.space), ("opened", p.space())],
+                ));
+            }
+            p
+        }
+        _ => Project::discover(&start_dir(args))?,
+    };
     enforce_zone(&p, args)?;
     Ok(p)
 }
@@ -541,12 +627,12 @@ fn dispatch(args: &Args) -> R<()> {
     }
     // `--help` and `-h` anywhere print the usage.
     if args.has("help") || args.pos.iter().any(|x| x == "-h") {
-        println!("{}", help::HELP);
+        println!("{}", help::help_text());
         return Ok(());
     }
     match cmd {
         "" | "help" | "--help" | "-h" => {
-            println!("{}", help::HELP);
+            println!("{}", help::help_text());
             Ok(())
         }
         "version" => {

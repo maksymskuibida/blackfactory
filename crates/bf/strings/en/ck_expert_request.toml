@@ -1,0 +1,13 @@
+# Strings of the group `ck_expert_request`: keys are quoted and flat.
+# U-108 (D-117): the reviewer of a checkpoint asks for a security audit in its report.
+
+"ck_expert_request.ask_line" = "{title}: {text}"
+"ck_expert_request.refuse.no_ask.why" = "no ask for a security audit of {k} is due: the review filed none at this content, or its audit has reported"
+"ck_expert_request.refuse.no_ask.step" = "`bf next` lists the audits of {k}, each with its role and its command."
+"ck_expert_request.brief.intro" = "You audit the whole built result of the checkpoint {k} for security, because its reviewer asked for it. Round {n} covers: {covered}.\n\nWhat the reviewer asks you to look at:\n{ask}"
+"ck_expert_request.directive.note" = "The reviewer of {k} asked for a security audit. What it asks: {ask}"
+"ck_expert_request.close.ask" = "the review of {k} asked for a security audit (round {round}: {ask}) and no audit round of `security-ask` has reported on this content: `bf next` gives the security auditor's directive"
+"ck_expert_request.refuse.empty_ask.why" = "an entry of the report on {k} asks for a security audit and has neither a title nor a text"
+"ck_expert_request.refuse.empty_ask.step" = "Give the ask a `title` or a `text` that says what the auditor should look at, then report again."
+"ck_expert_request.refuse.empty_ask.refused" = "report findings on {k}"
+"ck_expert_request.refuse.empty_ask.worked" = "The command keeps the ask on the round."

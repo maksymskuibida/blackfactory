@@ -56,8 +56,38 @@ fn status_text(v: &Value) -> String {
             )
         ));
     }
+    if let Some(list) = v["judged_unseen"].as_array().filter(|l| !l.is_empty()) {
+        let items: Vec<String> = list
+            .iter()
+            .map(|u| {
+                let f = |k: &str| u[k].as_str().unwrap_or("").to_string();
+                crate::strings::t(
+                    "judge_findings_flow.status.item",
+                    &[
+                        ("subject", &f("subject")),
+                        ("finding", &f("finding")),
+                        ("level", &f("level")),
+                        ("reason", &f("reason")),
+                    ],
+                )
+            })
+            .collect();
+        t.push_str(&format!(
+            "{}\n",
+            crate::strings::t(
+                "judge_findings_flow.status.line",
+                &[
+                    ("count", &list.len().to_string()),
+                    ("list", &items.join("; ")),
+                ]
+            )
+        ));
+    }
     if let Some(n) = v["main"]["note"].as_str().filter(|n| !n.is_empty()) {
         t.push_str(&format!("note: {n}\n"));
+    }
+    for r in v["report_taken"].as_array().into_iter().flatten() {
+        t.push_str(&format!("note: {}\n", r["note"].as_str().unwrap_or("")));
     }
     if let Some(n) = v["human_turns_note"].as_str().filter(|n| !n.is_empty()) {
         t.push_str(&format!("note: {n}\n"));

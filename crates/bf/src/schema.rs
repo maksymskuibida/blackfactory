@@ -294,6 +294,8 @@ pub static KINDS: &[Kind] = &[
             f("where", Ty::Str, false),
             f("action", Ty::Str, false),
             fe("outcome", Ty::Str, false, &["open", "fixed", "accepted"]),
+            // The report that filed it, until the event of that report is written (R-34).
+            f("report", Ty::Str, false),
             // R-29: a screen, state and element, or a record, field and quoted phrase.
             f("pin", Ty::Any, false),
         ],

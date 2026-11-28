@@ -138,6 +138,20 @@ pub(crate) fn build(p: &Project, st: &State) -> R<Value> {
         if let Some(l) = grants_line(st, id) {
             body.push(text(&l));
         }
+        for a in st
+            .accepted
+            .iter()
+            .filter(|a| a.scope == "unit" && a.subject == *id && a.by == crate::judge::findings::BY)
+        {
+            body.push(text(&crate::strings::t(
+                "judge_findings_flow.view.unit_line",
+                &[
+                    ("level", &a.level),
+                    ("finding", &a.id),
+                    ("reason", &a.quote),
+                ],
+            )));
+        }
         for c in pl.unit_checks(id) {
             if let Some(r) = rc.iter().rfind(|r| r.check() == s(c, "id") && r.is_run()) {
                 body.push(evidence_row(r));
@@ -221,6 +235,7 @@ pub(crate) fn build(p: &Project, st: &State) -> R<Value> {
                     &[("since", &st.absent.since), ("session", &st.absent.session), ("sessions", &list)]))]}]}));
     }
     secs.push(judged_section(st));
+    secs.push(super::checkpoint::judged_findings_section(st));
     secs.push(policy_section(p));
     v["policy"] = run::work_policy(p);
     let made = crate::gates::made_by(p)?;

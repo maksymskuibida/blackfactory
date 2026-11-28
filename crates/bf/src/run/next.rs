@@ -545,7 +545,9 @@ pub(crate) fn next_raw(p: &Project) -> R<Value> {
                 // An audit is offered to its auditor, never to the verifier (R-77).
                 .filter(|c| !crate::ckaudit::is_source(&pl, kid, c))
                 .collect();
-            let review_needed = crate::ckreview::needed(p, &st, kid, &content)?;
+            // A review held only by its open ask is not run again: the audit of the ask comes first (D-117).
+            let review_needed = crate::ckreview::needed(p, &st, kid, &content)?
+                && !crate::ckreview::held_only_by_ask(p, &st, kid, &content)?;
             let audits = crate::ckaudit::due(p, &st, &pl, kid, &content, &receipts)?;
             let human_needed =
                 crate::enforce::stops(k) && !st.gate_passed("checkpoint-step", Some(kid));
@@ -680,6 +682,19 @@ pub fn next(p: &Project) -> R<Value> {
     } else {
         next_raw(p)?
     };
+    if !design_only && v["directives"].is_array() && st0.active_run().is_some() {
+        // While the human is away the judge may accept low and medium findings of a review that waits (R-75).
+        let pl0 = plan::load(p)?;
+        let mut ds = Vec::new();
+        let mut ws = Vec::new();
+        crate::judge::findings::directives(p, &st0, &pl0, &mut ds, &mut ws)?;
+        if let Some(a) = v["directives"].as_array_mut() {
+            a.extend(ds);
+        }
+        if let Some(a) = v["waiting"].as_array_mut() {
+            a.extend(ws.into_iter().map(Value::from));
+        }
+    }
     if p.policy.roles.tokens && !design_only {
         sync_tokens(p, &mut v)?;
     }
@@ -687,6 +702,41 @@ pub fn next(p: &Project) -> R<Value> {
         for d in ds.iter_mut() {
             add_work(p, d);
         }
+    }
+    // A unit whose report is being taken gets no new directive; the answer says why (R-34).
+    let mut taking: Vec<Value> = Vec::new();
+    if let Some(ds) = v["directives"].as_array_mut() {
+        ds.retain(|d| {
+            let id = d["unit"]
+                .as_str()
+                .or(d["checkpoint"].as_str())
+                .unwrap_or("");
+            match crate::lock::taking_open(p, id).filter(|_| !id.is_empty()) {
+                Some(check) => {
+                    taking.push(json!({"id": id, "check": check}));
+                    false
+                }
+                None => true,
+            }
+        });
+    }
+    if !taking.is_empty() {
+        let lines: Vec<String> = taking
+            .iter()
+            .map(|x| {
+                crate::strings::t(
+                    "cli.report.taking.line",
+                    &[
+                        ("unit", s(x, "id")),
+                        ("check", &taking_check_text(s(x, "check"))),
+                    ],
+                )
+            })
+            .collect();
+        if let Some(w) = v["waiting"].as_array_mut() {
+            w.extend(lines.into_iter().map(Value::from));
+        }
+        v["report_taken"] = json!(taking);
     }
     let st = events::replay(p)?;
     let pl = plan::load(p)?;
@@ -1072,6 +1122,15 @@ fn judge_flow(p: &Project, st: &State, directives: &mut Vec<Value>, waiting: &mu
                 "absent": st.judged_absent.contains(&a.id)}),
             );
         }
+    }
+}
+
+/// The check a report runs, or the words that say none runs yet.
+pub(crate) fn taking_check_text(check: &str) -> String {
+    if check.is_empty() {
+        crate::strings::t("cli.report.taking.check_none", &[])
+    } else {
+        check.to_string()
     }
 }
 

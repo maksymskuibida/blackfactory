@@ -169,3 +169,95 @@ fn a_run_on_changed_content_is_not_a_repeat() {
     fs::write(wc.join("src/a.txt"), "two\n").unwrap();
     fx.must_in(&wc, &args(&[]));
 }
+
+#[test]
+fn a_receipt_an_amendment_put_out_of_count_is_marked_with_that_amendment() {
+    let mut st = bf::events::State::default();
+    st.reopen_floor.insert("X-1".into(), 5);
+    st.reopen_by.insert("X-1".into(), "A-9".into());
+    let old = rcpt("rc-00005", "run", 0, "");
+    let new = rcpt("rc-00006", "run", 0, "");
+    assert_eq!(bf::evidence::put_out_by(&st, &old).as_deref(), Some("A-9"));
+    assert_eq!(bf::evidence::put_out_by(&st, &new), None);
+    // A re-opening that is no amendment is marked without a name.
+    st.reopen_by.clear();
+    assert_eq!(bf::evidence::put_out_by(&st, &old).as_deref(), Some(""));
+}
+
+/// Append events (kind and fields) to the log, hash-chained, and move the head with them.
+fn write_log(fx: &Fx, events: &[(&str, serde_json::Value)]) {
+    use serde_json::{json, Map, Value};
+    let p = fx.project();
+    let key = p.read_key().unwrap();
+    let mut out = fs::read_to_string(p.log_path()).unwrap();
+    let last: Value = serde_json::from_str(out.lines().last().unwrap()).unwrap();
+    let mut prev = last["h"].as_str().unwrap().to_string();
+    let mut count = out.lines().count();
+    for (kind, fields) in events {
+        count += 1;
+        let mut m = Map::new();
+        for (k, v) in [("seq", json!(count)), ("at", json!("2026-01-01T00:00:00Z"))] {
+            m.insert(k.into(), v);
+        }
+        m.insert("kind".into(), json!(kind));
+        m.insert("prev".into(), json!(prev));
+        m.extend(fields.as_object().unwrap().clone());
+        prev = bf::events::event_hash(&key, &prev, &m);
+        m.insert("h".into(), json!(prev));
+        out.push_str(&format!("{}\n", Value::Object(m)));
+    }
+    fs::write(p.log_path(), out).unwrap();
+    let mut head = bf::events::read_head(&p).unwrap_or_default();
+    head.count = count as u64;
+    head.last_hash = prev;
+    bf::events::write_head(&p, &head).unwrap();
+}
+
+#[test]
+fn verify_names_the_amendment_that_put_a_passing_receipt_out_of_count() {
+    use serde_json::json;
+    let (fx, wc) = setup();
+    fx.must_in(&wc, &args(&[]));
+    let floor = bf::evidence::highest_receipt_number(&fx.project());
+    let n = fs::read_to_string(fx.project().log_path())
+        .unwrap()
+        .lines()
+        .count() as u64;
+    let events = [
+        (
+            "amend.open",
+            json!({"amend": "A-1", "ids": ["R-1"], "impact": null, "impact_ids": ["U-1"]}),
+        ),
+        (
+            "amend.narrow",
+            json!({"amend": "A-1", "keep": ["U-1"], "waive": [], "reasons": {}}),
+        ),
+        (
+            "human.turn",
+            json!({"text": "Yes, approve it.", "transcript": ""}),
+        ),
+        (
+            "amend.approve",
+            json!({"amend": "A-1", "turn": n + 3, "quote": "approve it", "reopen_units": [],
+                "reopen_checkpoints": [], "reopen_checks": ["X-1"], "receipt_floor": floor, "renamed": []}),
+        ),
+    ];
+    write_log(&fx, &events);
+    let o = fx.bf_in(&wc, &["evidence", "verify", "--unit", "U-1"]);
+    assert_ne!(o.code, 0, "{}", o.all());
+    let all = o.all();
+    // The row names the amendment; the unmet line says the receipts were put out of count by it.
+    assert!(all.contains("is put out of count by A-1"), "{all}");
+    assert!(
+        all.contains("NOT MET X-1: X-1: its receipts were put out of count by A-1"),
+        "{all}"
+    );
+    // The JSON carries put_out_by.
+    let o = fx.bf_in(&wc, &["evidence", "verify", "--unit", "U-1", "--json"]);
+    let v = o.json();
+    assert_eq!(v["receipts"][0]["put_out_by"], "A-1", "{v}");
+    assert!(
+        v["unmet"][0]["line"].as_str().unwrap().contains("-- test -f src/a.txt"),
+        "{v}"
+    );
+}

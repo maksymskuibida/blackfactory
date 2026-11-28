@@ -35,17 +35,9 @@ pub(crate) fn cmd_init(args: &Args) -> R<()> {
             "`bf status` prints the project name.",
         ));
     }
-    let existed = dir.join("factory/config.toml").is_file();
-    for d in [
-        "factory/records",
-        "factory/receipts",
-        "factory/evidence",
-        "factory/log",
-        ".bf/work",
-        ".bf/briefs",
-        ".bf/drafts",
-    ] {
-        fs::create_dir_all(dir.join(d))?;
+    let existed = crate::store::layout::config_file(&dir).is_file();
+    for d in crate::store::layout::init_folders(&dir) {
+        fs::create_dir_all(d)?;
     }
     let project_id = util::random_hex(8)?;
     if !existed {
@@ -64,10 +56,10 @@ pub(crate) fn cmd_init(args: &Args) -> R<()> {
             toml::Value::String(name),
             toml::Value::String(main)
         );
-        fs::write(dir.join("factory/config.toml"), cfg)?;
-        if workspace && !dir.join("factory/workspace.toml").exists() {
+        fs::write(crate::store::layout::config_file(&dir), cfg)?;
+        if workspace && !crate::store::layout::workspace_file(&dir).exists() {
             fs::write(
-                dir.join("factory/workspace.toml"),
+                crate::store::layout::workspace_file(&dir),
                 "# The code repositories this workspace works on. `bf repo add <name> <path>` adds one.\n",
             )?;
         }
@@ -75,15 +67,15 @@ pub(crate) fn cmd_init(args: &Args) -> R<()> {
         let path = std::env::var("PATH").unwrap_or_else(|_| "/usr/bin:/bin".into());
         let git = find_in_path("git", &path).unwrap_or_else(|| "/usr/bin/git".into());
         // A policy that is already there (a cloned project) is kept; the human accepts it below.
-        if !dir.join("factory/policy.toml").exists() {
+        if !crate::store::layout::policy_file(&dir).exists() {
             fs::write(
-                dir.join("factory/policy.toml"),
+                crate::store::layout::policy_file(&dir),
                 default_policy_text(&path, &git),
             )?;
         }
     } else {
         // A project from before the state folder gets its id.
-        let cfg_path = dir.join("factory/config.toml");
+        let cfg_path = crate::store::layout::config_file(&dir);
         let cfg = fs::read_to_string(&cfg_path)?;
         if !cfg
             .lines()

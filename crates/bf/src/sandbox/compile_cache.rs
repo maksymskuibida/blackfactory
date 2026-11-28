@@ -6,6 +6,7 @@
 //! account's home (never `HOME`). Each part is made and opened one at a time without following a
 //! link, and the profiles name the literal path, never a resolved one.
 
+pub mod lines;
 pub mod server;
 
 use crate::session::home::account_home;
@@ -67,33 +68,7 @@ pub fn profile_denial_in(p: &Project, home: Option<&Path>) -> String {
 /// `default/first`, and each folder under `factory/spaces/<space>/intents/` is one; nothing else under
 /// `factory/spaces/` counts. Sorted.
 pub fn intents(p: &Project) -> Vec<(String, String)> {
-    let factory = p.root.join("factory");
-    let mut out = Vec::new();
-    if factory.join("records").is_dir() {
-        out.push(("default".to_string(), "first".to_string()));
-    }
-    let mut spaces: Vec<_> = fs::read_dir(factory.join("spaces"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .collect();
-    spaces.sort_by_key(|e| e.file_name());
-    for sp in spaces {
-        if !sp.path().is_dir() {
-            continue;
-        }
-        let space = sp.file_name().to_string_lossy().to_string();
-        let mut ints: Vec<_> = fs::read_dir(sp.path().join("intents"))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .filter(|e| e.path().is_dir())
-            .map(|e| e.file_name().to_string_lossy().to_string())
-            .collect();
-        ints.sort();
-        out.extend(ints.into_iter().map(|i| (space.clone(), i)));
-    }
-    out
+    crate::store::layout::intents_of(&p.root)
 }
 
 /// The workspace's one intent as (space, intent), or nothing when there are none or several.

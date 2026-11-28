@@ -21,12 +21,35 @@ pub(crate) fn accepted_section(items: &[&events::Accepted]) -> Value {
             };
             let unknown = crate::strings::t("pages.k2.accepted.level_unknown", &[]);
             let level = if a.level.is_empty() { unknown.as_str() } else { a.level.as_str() };
+            if a.by == crate::judge::findings::BY {
+                return json!({"id": format!("{}-{}", a.subject, finding), "title": crate::strings::t("judge_findings_flow.view.accepted_row", &[("finding", &finding), ("level", level)]),
+                    "body": [text(&crate::strings::t("judge_findings_flow.view.accepted_words", &[("reason", &a.quote)]))]});
+            }
             json!({"id": format!("{}-{}", a.subject, finding), "title": crate::strings::t("pages.k2.accepted.row", &[("finding", &finding), ("level", level)]),
                 "body": [text(&crate::strings::t("pages.k2.accepted.words", &[("quote", &a.quote)]))]})
         })
         .collect();
     json!({"id": "accepted", "title": crate::strings::t("pages.k2.accepted.title", &[]),
         "hint": crate::strings::t("pages.k2.accepted.hint", &[]), "open": !rows.is_empty(), "blocks": [], "rows": rows})
+}
+
+/// The findings the judge accepted that the human has not yet seen, each with its subject, level and the
+/// judge's reason (R-75 acceptance 9).
+pub(crate) fn judged_findings_section(st: &State) -> Value {
+    let rows: Vec<Value> = st
+        .judged_findings
+        .unseen
+        .iter()
+        .map(|u| {
+            json!({"id": format!("judged-{}-{}", u.subject, u.finding),
+                "title": crate::strings::t("judge_findings_flow.view.row",
+                    &[("subject", &u.subject), ("finding", &u.finding), ("level", &u.level)]),
+                "needs_you": true,
+                "body": [text(&crate::strings::t("judge_findings_flow.view.reason", &[("reason", &u.reason)]))]})
+        })
+        .collect();
+    json!({"id": "judged-findings", "title": crate::strings::t("judge_findings_flow.view.title", &[]),
+        "hint": crate::strings::t("judge_findings_flow.view.hint", &[]), "open": !rows.is_empty(), "blocks": [], "rows": rows})
 }
 
 /// The grants of the open fix of a checkpoint, each with the reasons given (H-25).
@@ -321,6 +344,19 @@ fn checkpoint_finding_rows(
                     ],
                 ),
                 "fixed" => t("page.finding.fixed.body", &[("by", &reason)]),
+                "accepted"
+                    if st.ck_settled.iter().rev().any(|x| {
+                        x.checkpoint == k
+                            && x.round == r.round
+                            && x.index as usize == i + 1
+                            && x.by == crate::judge::findings::BY
+                    }) =>
+                {
+                    t(
+                        "judge_findings_flow.view.fix_body",
+                        &[("level", s(f, "severity")), ("reason", &reason)],
+                    )
+                }
                 "accepted" | "declined" => t(
                     &format!("page.finding.{state}.body"),
                     &[("reason", &reason)],
@@ -452,10 +488,17 @@ fn checkpoint_finding_rows(
                     )),
                 ];
                 if let Some(a) = decided {
-                    body.push(text(&t(
-                        &format!("page.finding.{state}.body"),
-                        &[("reason", &a.quote)],
-                    )));
+                    body.push(text(&if a.by == crate::judge::findings::BY {
+                        t(
+                            "judge_findings_flow.view.fix_body",
+                            &[("level", sev), ("reason", &a.quote)],
+                        )
+                    } else {
+                        t(
+                            &format!("page.finding.{state}.body"),
+                            &[("reason", &a.quote)],
+                        )
+                    }));
                 } else if cleared {
                     body.push(text(&t(
                         "page.finding.fixed.by_later_round",

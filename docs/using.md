@@ -144,6 +144,20 @@ No unit starts until it is settled, and landed units keep their receipts.
 You hear about it only if it parks (too many rounds, or the resolver is blocked): then you say whether to release it or abort.
 Prefer to merge yourself? Run `git merge <main branch>` in `.bf/work/<K>` (or `.bf/work/<K>/<repo>`), resolve, commit, then tell the conductor, which runs the command with `--resolved`.
 
+### Leave the run alone: the human-absent flag
+
+Use this when you leave the run for a night or until the next stop that needs you.
+
+1. **Pick the permission mode.** A tool that asks before it runs waits for you. Switch the session to a mode that does not ask; the engine names the mode when it sets the flag.
+2. **Send the command.** In the run's conductor session, type `/factory:human-absent` (or `/human-absent`, whichever the app offers) alone in a message. The conductor cannot send it for you, and a longer message sets nothing. The hook tells you on screen what the flag does and what waits for you. An open amendment waits for you, since no plan repair can open while one is open.
+3. **What goes on.** The conductor follows `bf next`, the engine answers no to every question, plan-mode approval, access request and permission prompt, turns an early stop back, and puts its instruction at the top of every brief. The judge may reshuffle the unit plan inside strict checks, and no design record changes. A conductor may put back to work a unit whose builder's reason for a block it judges fixed, at most twice for each unit.
+4. **What waits.** A gate, a checkpoint's stop, a word to push or to sync, the release of a parked review or fix, a fix design that asks, the say on a finding the judge kept, and the accept of a high or critical finding. When only these are left, the run waits there and `bf next` names the step.
+5. **Come back.** Write any message in a conductor session of the run. The conductor answers it and asks one question: answer `yes` to end the flag, or `stay absent` to keep it. Then it reports what was done, what waits and every repair judged while you were away. Say that you saw them with `bf amend seen`.
+   While you are away the judge may accept the low and medium findings of a review that waits for you, with a reason of its own. It never accepts a high or critical finding, and what it keeps stays yours. Read what it accepted on `bf status`, on the run page, on the checkpoint page or in the unit's row, and in the conductor's report after you come back; each stays listed until you say you saw it. An accept stands like your own: to change it, ask for an amendment. The policy's `judge_findings` in `[absent]` turns this off.
+6. **The flag is the run's.** It is released in any conductor session of the run, survives a resume or a compaction, and does not hang on the session that set it. A message in a session that another session started changes nothing.
+
+What still stops a run: the harness's own usage limit and sign-in, a prompt inside a browser page or another app, a sign-in window of a tool server, and a harness that hands an event to no hook. The command is kept from agents as far as the guarded tools reach; a tool that no list of the adapter or the policy names, and an agent that you gave control of the app and that types into its prompt, are not guarded. Try the flag once while you are present, and read `bf absent status` for the hook events the harness never called.
+
 ## 8. Test runs
 
 A test run completes a whole factory run without you approving each gate. It is for trying the factory on a toy project.

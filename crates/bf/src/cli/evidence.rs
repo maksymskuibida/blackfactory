@@ -117,7 +117,7 @@ pub(crate) fn cmd_evidence(args: &Args) -> R<()> {
                 .iter()
                 .map(|m| json!({"check": m.check, "failing": m.failing, "passing": m.passing}))
                 .collect();
-            let mut j = json!({"ok": ok, "receipts": rows.iter().map(|r| json!({"receipt": r.receipt, "load": r.load, "check": r.check, "seal_ok": r.seal_ok, "content_ok": r.content_ok, "exit": r.exit})).collect::<Vec<_>>()});
+            let mut j = json!({"ok": ok, "receipts": rows.iter().map(|r| json!({"receipt": r.receipt, "load": r.load, "check": r.check, "seal_ok": r.seal_ok, "content_ok": r.content_ok, "exit": r.exit, "put_out_by": r.put_out})).collect::<Vec<_>>()});
             if args.flag("unit").is_some() && args.flag("checkpoint").is_none() {
                 j["pass_after_failure"] = json!(marks);
                 j["unmet"] = json!(v
@@ -143,6 +143,17 @@ pub(crate) fn cmd_evidence(args: &Args) -> R<()> {
                             .unwrap_or("-"),
                         r.exit.map(|e| e.to_string()).unwrap_or("-".into())
                     );
+                    if let Some(by) = &r.put_out {
+                        let key = if by.is_empty() {
+                            "cli.evidence.put_out.row_other"
+                        } else {
+                            "cli.evidence.put_out.row"
+                        };
+                        println!(
+                            "{}",
+                            crate::strings::t(key, &[("receipt", &r.receipt), ("amend", by)])
+                        );
+                    }
                 }
                 for m in &v.pass_after_failure {
                     println!(

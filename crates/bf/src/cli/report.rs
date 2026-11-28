@@ -183,6 +183,9 @@ pub(crate) fn cmd_report(args: &Args) -> R<()> {
         args.flag("token"),
     )?;
     out(args, &v, || {
+        if v["taken"] == true {
+            return v["note"].as_str().unwrap_or("").to_string();
+        }
         // A checkpoint's report answers with the phase of its fix, not a unit's state.
         let state = ["state", "phase"]
             .iter()

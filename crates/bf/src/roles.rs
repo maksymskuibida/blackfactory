@@ -650,6 +650,9 @@ pub fn run_with(p: &Project, sub: &str, rest: &[String], quote: Option<&str>) ->
             // The repair judge (R-69) is not one of the new roles: its token is one for an amendment's
             // narrowing, issued only under the limits of `judge::token`.
             if role == crate::judge::ROLE {
+                if crate::judge::findings::is_findings_subject(unit) {
+                    return crate::judge::findings::token(p, unit);
+                }
                 return crate::judge::token(p, unit);
             }
             check_subject(p, unit, role)?;

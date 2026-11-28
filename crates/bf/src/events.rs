@@ -8,6 +8,11 @@
 pub mod head;
 pub mod workspace;
 
+pub use workspace::workspace_count;
+
+pub(crate) use crate::decisions::decision_turn_ok;
+pub use crate::decisions::{caution, check_decision, judge, pick_turn, Decide, Words};
+
 use crate::refusal::{err, refuse, R};
 use crate::store::Project;
 use crate::util;
@@ -274,9 +279,88 @@ pub fn ensure_head(p: &Project) -> R<()> {
     Ok(())
 }
 
+/// Every event kind this version adds to the list (C-4): spaces, intents, sessions, rules, the
+/// changes of a space's files, code knowledge, costs and fix designs. A kind of today is not here.
+pub const NEW_KINDS: &[&str] = &[
+    "space.created",
+    "space.archived",
+    "space.unarchived",
+    "space.edit.listed",
+    "space.edit.accepted",
+    "space.edit.dropped",
+    "space.edit.put_back",
+    "intent.created",
+    "intent.archived",
+    "intent.unarchived",
+    "session.switched",
+    "rule.proposed",
+    "rule.accepted",
+    "rule.declined",
+    "rule.retired",
+    "knowledge.refreshed",
+    "knowledge.put",
+    "cost.recorded",
+    "fix.designed",
+];
+
+/// Where an event is appended: to the log of an intent, or to the workspace log.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Scope {
+    Intent { space: String, intent: String },
+    Workspace,
+}
+
+impl Scope {
+    /// The scope of the intent a context names, or the workspace when it names none.
+    pub fn of(ctx: &crate::session::Ctx) -> Scope {
+        match &ctx.intent {
+            Some(i) => Scope::Intent {
+                space: ctx.space.clone(),
+                intent: i.clone(),
+            },
+            None => Scope::Workspace,
+        }
+    }
+}
+
+/// One event to append: its kind and its fields.
+#[derive(Clone, Debug)]
+pub struct Event {
+    pub kind: String,
+    pub data: Value,
+}
+
+impl Event {
+    pub fn new(kind: &str, data: Value) -> Event {
+        Event {
+            kind: kind.to_string(),
+            data,
+        }
+    }
+}
+
+/// Append an event to a scope. Until the logs of the intents and of the workspace are routed, every
+/// scope writes to today's log. Only a kind of the list of this version is taken here.
+pub fn append_to(p: &Project, scope: &Scope, event: Event) -> R<Value> {
+    if !NEW_KINDS.contains(&event.kind.as_str()) {
+        return Err(crate::refusal::from_key(
+            "events.append_to.unknown_kind",
+            &[("kind", &event.kind)],
+        ));
+    }
+    let _ = scope;
+    append(p, &event.kind, event.data)
+}
+
 /// Append one event. Takes a file lock so two processes never share a sequence number.
 /// Returns the stored event.
 pub fn append(p: &Project, kind: &str, data: Value) -> R<Value> {
+    let mut out = append_many(p, vec![(kind.to_string(), data)])?;
+    Ok(out.remove(0))
+}
+
+/// Append several events in one write, so a process cut off leaves none of them or all of them (R-34).
+pub fn append_many(p: &Project, items: Vec<(String, Value)>) -> R<Vec<Value>> {
     fs::create_dir_all(p.dot_bf())?;
     fs::create_dir_all(p.log_path().parent().unwrap())?;
     let lock = fs::OpenOptions::new()
@@ -300,18 +384,27 @@ pub fn append(p: &Project, kind: &str, data: Value) -> R<Value> {
         let f = fs::OpenOptions::new().write(true).open(p.log_path())?;
         f.set_len(log.valid_len as u64)?;
     }
-    let mut m = match data {
-        Value::Object(m) => m,
-        _ => Map::new(),
-    };
-    m.insert("seq".into(), json!(log.events.len() as u64 + 1));
-    m.insert("at".into(), json!(util::now()));
-    m.insert("kind".into(), json!(kind));
-    m.insert("prev".into(), json!(log.last_hash));
-    let h = event_hash(&key, &log.last_hash, &m);
-    m.insert("h".into(), json!(h));
-    let mut line = serde_json::to_string(&Value::Object(m.clone()))?;
-    line.push('\n');
+    let mut line = String::new();
+    let mut stored: Vec<Map<String, Value>> = Vec::new();
+    let mut prev = log.last_hash.clone();
+    for (n, (kind, data)) in items.iter().enumerate() {
+        let mut m = match data.clone() {
+            Value::Object(m) => m,
+            _ => Map::new(),
+        };
+        m.insert("seq".into(), json!(log.events.len() as u64 + 1 + n as u64));
+        m.insert("at".into(), json!(util::now()));
+        m.insert("kind".into(), json!(kind));
+        m.insert("prev".into(), json!(prev));
+        let h = event_hash(&key, &prev, &m);
+        m.insert("h".into(), json!(h));
+        prev = h;
+        line.push_str(&serde_json::to_string(&Value::Object(m.clone()))?);
+        line.push('\n');
+        stored.push(m);
+    }
+    let h = prev;
+    let kinds: Vec<String> = items.iter().map(|x| x.0.clone()).collect();
     let mut f = fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -325,7 +418,7 @@ pub fn append(p: &Project, kind: &str, data: Value) -> R<Value> {
         write_head(
             p,
             &Head {
-                count: log.events.len() as u64 + 1,
+                count: log.events.len() as u64 + stored.len() as u64,
                 last_hash: h,
                 repos: old.repos,
                 policy_hash: old.policy_hash,
@@ -336,10 +429,10 @@ pub fn append(p: &Project, kind: &str, data: Value) -> R<Value> {
     let _ = lock.unlock();
     drop(lock);
     // After an event that can start or end a hold, the engine logs the change (never after a hold event).
-    if can_change_hold(kind) {
+    if kinds.iter().any(|k| can_change_hold(k)) {
         let _ = crate::run::observe_holds(p);
     }
-    Ok(Value::Object(m))
+    Ok(stored.into_iter().map(Value::Object).collect())
 }
 
 #[derive(Clone, Debug)]
@@ -555,6 +648,11 @@ pub struct UnitSt {
     pub open_findings: Vec<String>,
     /// The log position of the report that closed the unit's latest review round; 0 while none did.
     pub review_seq: u64,
+    /// The level each finding of the unit's reports was filed with, as its report event kept it (D-98).
+    /// A finding of a report that kept none has no entry.
+    pub finding_levels: BTreeMap<String, String>,
+    /// The review round whose report filed each finding of the unit.
+    pub finding_rounds: BTreeMap<String, u32>,
 }
 
 /// A finding the human accepted in their own words, of a unit's review or of a checkpoint fix's review (D-91).
@@ -578,6 +676,11 @@ pub struct Accepted {
     /// For a fix: the log position of the opening of the fix the accept was given for, so an accept can
     /// never be taken for a finding of another fix. 0 for a unit.
     pub fix_open: u64,
+    /// `judge` when the judge accepted the finding (R-75); empty for the human's own accept. The quote of
+    /// such an accept is the judge's reason, and `turn` is 0.
+    pub by: String,
+    /// The log position of the judge's verdict that the accept stands on; 0 for the human's.
+    pub judge_seq: u64,
 }
 
 /// A grant of files to a checkpoint fix: for each file its path, the reason and the patch the reviewer saw.
@@ -881,6 +984,8 @@ pub struct CkSettled {
     /// `accepted` or `declined`.
     pub fate: String,
     pub reason: String,
+    /// `judge` when the judge accepted it (R-75); empty for the human's own act.
+    pub by: String,
 }
 
 /// A checkpoint fix that was reviewed clean and whose checks passed again.
@@ -1040,6 +1145,8 @@ pub struct State {
     pub cost: f64,
     /// Check ID -> highest receipt number that no longer counts (an amendment re-opened the work).
     pub reopen_floor: BTreeMap<String, u64>,
+    /// Check ID -> the amendment whose approval set its floor (the latest to raise it).
+    pub reopen_by: BTreeMap<String, String>,
     /// Events of the human's messages, recorded or rejected (`human.turn`, `human.turn.rejected`).
     pub human_events: usize,
     /// Where each page was published: name -> (url, when). The latest event for a name wins.
@@ -1138,6 +1245,11 @@ pub struct State {
     pub absent_known: std::collections::BTreeSet<String>,
     /// The repairs the judge approved while the run's human-absent flag was on (D-97).
     pub judged_absent: std::collections::BTreeSet<String>,
+    /// The judge's tokens, verdicts and accepts of findings, with the accepts the human has not seen (R-75).
+    pub judged_findings: crate::judge::findings::Judged,
+    /// The level of each finding of a checkpoint review round, as its report event filed it: (checkpoint,
+    /// round) -> the severities in the order of the findings. They never change.
+    pub ck_levels: HashMap<(String, u32), Vec<String>>,
 }
 
 impl State {
@@ -1262,7 +1374,14 @@ fn mark_unconfirming(p: &Project, st: &mut State) {
             .checks
             .iter()
             .any(|r| crate::store::s(r, "id") == src && crate::enforce::is_off(st, r));
-        if off || !crate::ckaudit::sources(&pl, &k).contains(&src) {
+        // The audit of an ask of the review is no check of the plan: it confirms while the review is on, and
+        // with the review switched off it is offered no more, so it confirms nothing.
+        let gone = if src == crate::ckreview::ASK_SOURCE {
+            !crate::ckreview::required(st)
+        } else {
+            off || !crate::ckaudit::sources(&pl, &k).contains(&src)
+        };
+        if gone {
             st.ck_unconfirming.insert((k, src));
         }
     }
@@ -1277,31 +1396,6 @@ pub fn replay_log(log: &Log) -> State {
             refuse: h.refusal_words,
         },
     )
-}
-
-/// A decision is valid only if its turn exists, is unused, comes in the right place, and the quote
-/// and the message pass the decision rules.
-pub(crate) fn decision_turn_ok(
-    st: &State,
-    ix: &HashMap<u64, usize>,
-    tseq: u64,
-    after: u64,
-    before: u64,
-    quote: &str,
-    kind: Decide,
-) -> bool {
-    let Some(&i) = ix.get(&tseq) else {
-        return false;
-    };
-    let t = &st.turns[i];
-    let words = Words {
-        approve: st.words_approve.clone(),
-        refuse: st.words_refuse.clone(),
-    };
-    !t.used
-        && t.seq > after
-        && t.seq < before
-        && check_decision(&t.text, quote, kind, &words).is_ok()
 }
 
 pub(crate) fn id_pairs(v: &Value) -> Vec<(u32, u32)> {
@@ -1640,11 +1734,10 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 });
                 crate::absent::replay_turn(&mut st, seq);
             }
-            "absent.session" | "absent.set" | "absent.stay" | "absent.release" => {
-                let was_on = st.absent.on;
-                crate::absent::replay(&mut st, &turn_ix, ev, seq, &at);
-                if was_on && !st.absent.on {
-                    crate::judge::void_absent_turns(&mut st);
+            k if crate::decisions::replays(k) => {
+                match crate::decisions::replay(&mut st, &turn_ix, ev, seq, &at) {
+                    crate::decisions::Flow::Skip => continue,
+                    crate::decisions::Flow::Done => {}
                 }
             }
             "gate.open" => {
@@ -2066,6 +2159,12 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                             if !u.open_findings.iter().any(|o| o == id) {
                                 u.open_findings.push(id.to_string());
                             }
+                            // The level the report filed it with (D-98): a report that kept none leaves none.
+                            if let Some(l) = ev["levels"][id].as_str() {
+                                u.finding_levels.insert(id.to_string(), l.to_string());
+                            }
+                            u.finding_rounds
+                                .insert(id.to_string(), ev["round"].as_u64().unwrap_or(0) as u32);
                         }
                     }
                 } else if ev["from"] == "fixing" {
@@ -3115,7 +3214,33 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         .push(format!("event {seq}: a finding declined with no reason"));
                     continue;
                 }
-                if !decision_turn_ok(
+                let by_judge = sv("by") == crate::judge::findings::BY;
+                if by_judge {
+                    // The judge's accept counts only on its verdict, its token and the flag (R-75, D-98):
+                    // no human turn is used.
+                    let ck = sv("checkpoint");
+                    let named: Vec<(String, String)> = ids
+                        .iter()
+                        .map(|(r, i)| {
+                            let level = st
+                                .ck_levels
+                                .get(&(ck.clone(), *r))
+                                .and_then(|l| l.get((*i as usize).wrapping_sub(1)))
+                                .cloned()
+                                .unwrap_or_default();
+                            (format!("r{r}.{i}"), level)
+                        })
+                        .collect();
+                    if fate != "accepted"
+                        || !crate::judge::findings::counts(&mut st, ev, seq, &ck, &named)
+                    {
+                        st.ignored.push(crate::strings::t(
+                            "judge_findings.ignored.settle",
+                            &[("seq", &seq.to_string())],
+                        ));
+                        continue;
+                    }
+                } else if !decision_turn_ok(
                     &st,
                     &turn_ix,
                     tseq,
@@ -3129,8 +3254,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         "event {seq}: a finding settled with no valid human turn and quote, or words written before the bound"
                     ));
                     continue;
+                } else {
+                    st.turns[turn_ix[&tseq]].used = true;
                 }
-                st.turns[turn_ix[&tseq]].used = true;
                 for id in ev["ids"].as_array().into_iter().flatten() {
                     let pair = (
                         id["round"].as_u64().unwrap_or(0) as u32,
@@ -3145,6 +3271,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         index: id["index"].as_u64().unwrap_or(0) as u32,
                         fate: fate.clone(),
                         reason: sv("reason"),
+                        by: if by_judge { sv("by") } else { String::new() },
                     });
                 }
                 // The park ends when no blocking finding is left open.
@@ -3304,6 +3431,17 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     }
                 }
                 let key = (sv("checkpoint"), ev["round"].as_u64().unwrap_or(0) as u32);
+                if sv("result") == "findings" {
+                    st.ck_levels.insert(
+                        key.clone(),
+                        ev["findings"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .map(|f| f["severity"].as_str().unwrap_or("").to_string())
+                            .collect(),
+                    );
+                }
                 if ev["parked"].as_bool().unwrap_or(false) {
                     parked_rounds.insert(key.clone());
                 } else {
@@ -3671,215 +3809,6 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     a.fingerprint = sv("set_hash");
                 }
             }
-            "amend.judge" => {
-                let id = sv("amend");
-                let verdict = sv("verdict");
-                let fp = sv("fingerprint");
-                let ok = st.amends.iter().any(|a| {
-                    a.id == id
-                        && a.status == "narrowed"
-                        && a.fingerprint == fp
-                        && !a.from_design
-                        && !a.human_only
-                        && crate::judge::turn_mode_ok(&st, a, &fp)
-                }) && matches!(verdict.as_str(), "go" | "ask");
-                if !ok {
-                    st.ignored.push(crate::strings::t(
-                        "events.k2.ignored.judge_verdict",
-                        &[("seq", &seq.to_string())],
-                    ));
-                    continue;
-                }
-                if let Some(a) = st.amends.iter_mut().find(|a| a.id == id) {
-                    a.verdict = Some(json!({
-                        "verdict": verdict, "reasons": ev["reasons"], "model": ev["model"],
-                        "seq": seq, "fingerprint": fp,
-                    }));
-                }
-                crate::judge::end_turn(&mut st, &id, &fp, verdict == "go");
-            }
-            "amend.judge.token" => {
-                let id = sv("amend");
-                let mode = if sv("mode") == crate::judge::MODE_ABSENT && st.absent.on {
-                    crate::judge::MODE_ABSENT
-                } else {
-                    ""
-                };
-                if let Some(a) = st.amends.iter_mut().find(|a| a.id == id) {
-                    let ids: Vec<String> = a
-                        .changes
-                        .iter()
-                        .filter_map(|c| c["id"].as_str().map(String::from))
-                        .collect();
-                    a.judge_turns
-                        .push(json!({"fingerprint": sv("fingerprint"), "seq": seq,
-                        "at": at, "mode": mode, "limit": ev["limit"].as_u64().unwrap_or(0),
-                        "ids": ids}));
-                } else {
-                    st.ignored.push(crate::strings::t(
-                        "events.k2.ignored.judge_token",
-                        &[("seq", &seq.to_string())],
-                    ));
-                }
-            }
-            "amend.judge.failed" => {
-                let id = sv("amend");
-                let fp = sv("fingerprint");
-                if let Some(a) = st.amends.iter_mut().find(|a| a.id == id) {
-                    a.failed = Some(json!({
-                        "fingerprint": fp, "reason": sv("reason"), "seq": seq,
-                    }));
-                    crate::judge::end_turn(&mut st, &id, &fp, false);
-                } else {
-                    st.ignored.push(crate::strings::t(
-                        "events.k2.ignored.judge_failed",
-                        &[("seq", &seq.to_string())],
-                    ));
-                }
-            }
-            "amend.judge.seen" => {
-                let tseq = ev["turn"].as_u64().unwrap_or(0);
-                let mut ids: Vec<String> = crate::store::str_list(ev, "amends");
-                if ids.is_empty() {
-                    ids.push(sv("amend"));
-                }
-                // The latest verdict or failure of any of them: the human's words come after it.
-                let mut after: Option<u64> = Some(0);
-                for id in &ids {
-                    let one = st
-                        .amends
-                        .iter()
-                        .find(|a| a.id == *id)
-                        .map(|a| {
-                            [
-                                a.verdict.as_ref().and_then(|v| v["seq"].as_u64()),
-                                a.failed.as_ref().and_then(|v| v["seq"].as_u64()),
-                            ]
-                            .into_iter()
-                            .flatten()
-                            .max()
-                        })
-                        .unwrap_or(None);
-                    after = match (after, one) {
-                        (Some(x), Some(y)) => Some(x.max(y)),
-                        _ => None,
-                    };
-                }
-                let Some(after) = after else {
-                    st.ignored.push(crate::strings::t(
-                        "events.k2.ignored.judge_seen_none",
-                        &[("seq", &seq.to_string())],
-                    ));
-                    continue;
-                };
-                if !decision_turn_ok(
-                    &st,
-                    &turn_ix,
-                    tseq,
-                    after,
-                    seq,
-                    &sv("quote"),
-                    Decide::Approve,
-                ) {
-                    st.ignored.push(crate::strings::t(
-                        "events.k2.ignored.judge_seen_turn",
-                        &[("seq", &seq.to_string())],
-                    ));
-                    continue;
-                }
-                st.turns[turn_ix[&tseq]].used = true;
-                for id in &ids {
-                    if let Some(a) = st.amends.iter_mut().find(|a| a.id == *id) {
-                        a.seen = true;
-                    }
-                    st.judged_unseen.retain(|x| x != id);
-                    st.asked.retain(|_, a| a != id);
-                }
-            }
-            "amend.approve" => {
-                let id = sv("amend");
-                let tseq = ev["turn"].as_u64().unwrap_or(0);
-                let by_judge = sv("by") == "judge";
-                let changed = st
-                    .amends
-                    .iter()
-                    .find(|a| a.id == id)
-                    .map(|a| a.changed_seq)
-                    .unwrap_or(0);
-                if by_judge {
-                    // Counts only where the judge module says so (a stub that says no until its unit).
-                    if !crate::judge::approve_counts(&st, ev) {
-                        st.ignored.push(crate::strings::t(
-                            "events.k2.ignored.judge_approve",
-                            &[("seq", &seq.to_string())],
-                        ));
-                        continue;
-                    }
-                } else if !decision_turn_ok(
-                    &st,
-                    &turn_ix,
-                    tseq,
-                    changed,
-                    seq,
-                    &sv("quote"),
-                    Decide::Approve,
-                ) {
-                    st.ignored.push(format!(
-                        "event {seq}: amendment approval cites no valid human turn after its latest change"
-                    ));
-                    continue;
-                }
-                if let Some(a) = st
-                    .amends
-                    .iter_mut()
-                    .find(|a| a.id == id && a.status == "narrowed")
-                {
-                    a.status = "approved".into();
-                    if by_judge {
-                        a.judged = true;
-                        a.seen = false;
-                        st.judged_unseen.push(id.clone());
-                        if st.absent.on {
-                            st.judged_absent.insert(id.clone());
-                        }
-                    }
-                    if let Some(c) = ev.get("content").and_then(|c| c.as_object()) {
-                        let m: BTreeMap<String, Value> =
-                            c.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-                        for (k, v) in &m {
-                            st.approved_content.insert(k.clone(), (seq, v.clone()));
-                        }
-                        a.approved = Some(m);
-                    }
-                    if !by_judge {
-                        st.turns[turn_ix[&tseq]].used = true;
-                    }
-                    // The approved amendment re-opens what it touches: the units go back to work (what
-                    // they landed stays in the log), the checkpoints open again, and the receipts for
-                    // the changed checks that exist now stop counting.
-                    for uid in crate::store::str_list(ev, "reopen_units") {
-                        if let Some(u) = st.units.get_mut(&uid) {
-                            if matches!(u.state.as_str(), "landed" | "reviewed" | "review") {
-                                u.state = "running".into();
-                            }
-                            u.rounds = 0;
-                            u.attempts = 0;
-                            u.reopened_by = id.clone();
-                            u.last_seq = seq;
-                            u.last_at = at.clone();
-                        }
-                    }
-                    crate::scope::unblock::replay(&mut st, ev, &id, seq, &at);
-                    for k in crate::store::str_list(ev, "reopen_checkpoints") {
-                        st.closed.remove(&k);
-                    }
-                    let floor = ev["receipt_floor"].as_u64().unwrap_or(0);
-                    for c in crate::store::str_list(ev, "reopen_checks") {
-                        let e = st.reopen_floor.entry(c).or_insert(0);
-                        *e = (*e).max(floor);
-                    }
-                }
-            }
             "checkpoint.fix.scope.request" => {
                 let ck = sv("checkpoint");
                 match st.ck_fix.as_mut() {
@@ -4090,226 +4019,6 @@ pub fn accept_head(p: &Project, quote: &str) -> R<Value> {
         json!({"turn": t.0, "quote": quote, "events": log.events.len(), "head_was": old.count, "problem": log.head_error.or(log.chain_error)}),
     )?;
     Ok(json!({"accepted": true, "events": log.events.len() + 1, "event": ev["seq"]}))
-}
-
-/// What a human act decides, which sets the words it must hold.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Decide {
-    Approve,
-    Reject,
-    /// A test-mode grant: an approval that also has to speak of a test run.
-    Grant,
-}
-
-/// The policy's word lists, as the engine reads a message.
-#[derive(Clone, Debug, Default)]
-pub struct Words {
-    pub approve: Vec<String>,
-    pub refuse: Vec<String>,
-}
-
-fn tokens_of(text: &str) -> Vec<String> {
-    text.replace('\u{2019}', "'")
-        .to_lowercase()
-        .split(|c: char| !c.is_alphanumeric() && c != '\'')
-        .filter(|t| !t.is_empty())
-        .map(|t| t.to_string())
-        .collect()
-}
-
-/// The first listed word (or phrase) found in the text.
-fn first_hit(text: &str, list: &[String]) -> Option<String> {
-    let lower = text.replace('\u{2019}', "'").to_lowercase();
-    let toks = tokens_of(text);
-    for w in list {
-        let w = w.to_lowercase();
-        if w.contains(' ') {
-            if lower.contains(&w) {
-                return Some(w);
-            }
-        } else if toks.contains(&w) {
-            return Some(w);
-        }
-    }
-    toks.iter().find(|t| t.ends_with("n't")).cloned()
-}
-
-/// The sentences of a message, each trimmed, with its closing punctuation.
-fn sentences(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut cur = String::new();
-    for c in text.chars() {
-        cur.push(c);
-        if matches!(c, '.' | '!' | '?' | '\n') {
-            if !cur.trim().is_empty() {
-                out.push(cur.trim().to_string());
-            }
-            cur.clear();
-        }
-    }
-    if !cur.trim().is_empty() {
-        out.push(cur.trim().to_string());
-    }
-    out
-}
-
-/// A message that is only questions asks; it does not decide.
-fn only_questions(text: &str) -> bool {
-    let ss = sentences(text);
-    !ss.is_empty() && ss.iter().all(|s| s.trim_end().ends_with('?'))
-}
-
-/// A visible caution, never a refusal: the message also holds a word that points the other way
-/// ("the message also contains: not"). Shown beside the decision in `bf gate status` and on the gate
-/// page, so the human can see what the conductor read as a decision.
-pub fn caution(text: &str, kind: Decide, w: &Words) -> String {
-    let (list, what) = match kind {
-        Decide::Approve | Decide::Grant => (&w.refuse, "a word that can mean no"),
-        Decide::Reject => (&w.approve, "a word that can mean yes"),
-    };
-    match first_hit(text, list) {
-        Some(h) => format!("the message also contains {what}: \"{h}\""),
-        None => String::new(),
-    }
-}
-
-/// Is this message, with this quote, a decision of the given kind? The conductor names the words it
-/// took as the decision; the engine checks only what it can check: the quote is in the human's
-/// message, an approval is not a question, and a test-mode grant speaks of a test run. The quote and
-/// the whole message are stored and shown, with a caution when the message holds a word pointing the
-/// other way (see `caution`). The engine does not decide what the human meant.
-pub fn check_decision(text: &str, quote: &str, kind: Decide, _w: &Words) -> Result<(), String> {
-    let q = quote.trim();
-    if q.is_empty() || !text.contains(q) {
-        return Err("the quote is not in the human's message".into());
-    }
-    match kind {
-        Decide::Approve | Decide::Grant => {
-            if q.ends_with('?') {
-                return Err("a question is not an approval".into());
-            }
-            if only_questions(text) {
-                return Err("a message that only asks questions is not an approval".into());
-            }
-            if kind == Decide::Grant {
-                let lower = text.to_lowercase();
-                if !(lower.contains("test") || lower.contains("simulat")) {
-                    return Err(
-                        "a test-mode grant must speak of a test run: the message does not".into(),
-                    );
-                }
-            }
-            Ok(())
-        }
-        Decide::Reject => Ok(()),
-    }
-}
-
-/// Choose the human turn that decides something. It must come after `after_seq`, be unused and hold
-/// the quote; the decision rules above apply. Returns (seq, text).
-pub fn pick_turn(st: &State, after_seq: u64, kind: Decide, quote: &str) -> R<(u64, String)> {
-    let q = quote.trim();
-    if q.is_empty() {
-        return Err(refuse(
-            "record a decision without the words that decide it",
-            "no quote was given; the engine cannot understand a sentence, so the words taken as the decision are stored and shown for the human to audit",
-            &["Run the command again with `--quote \"<the words of the human's message that you took as the decision>\"`."],
-            "`bf gate status` shows the quote beside the decision.",
-        ));
-    }
-    let mut candidates = st
-        .turns
-        .iter()
-        .rev()
-        .filter(|t| t.seq > after_seq && !t.used)
-        .peekable();
-    if !candidates.clone().any(|t| t.text.contains(q)) {
-        if st
-            .turns
-            .iter()
-            .any(|t| t.used && t.text.contains(q) && !crate::gates::recorded_text_is_host(&t.text))
-        {
-            return Err(refuse(
-                "record a decision with this quote",
-                "those words were already used for another decision: a message decides once",
-                &[
-                    "Ask the human in chat for their decision in a new message, in their own words.",
-                    "Then run the command again with `--quote` set to the words of that new message.",
-                ],
-                "`bf gate status` shows the decision with its quote.",
-            ));
-        }
-        if after_seq > 0
-            && st
-                .turns
-                .iter()
-                .any(|t| t.seq <= after_seq && !t.used && t.text.contains(q))
-        {
-            return Err(refuse(
-                "record a decision with this quote",
-                format!("no human turn written after this was put to the human can decide it: those words were written before the decision was put to the human (log event {after_seq})"),
-                &[
-                    "Ask the human in chat for their decision in a new message, written now, in their own words.",
-                    "Then run the command again with `--quote` set to the words of that new message.",
-                ],
-                "`bf gate status` shows the decision with its quote.",
-            ));
-        }
-    }
-    if candidates.peek().is_none() {
-        let cause = st.human_turns_note();
-        let mut steps: Vec<String> = Vec::new();
-        if let Some(c) = &cause {
-            steps.push(c.clone());
-        }
-        steps.push("Ask the human in chat for their decision, in their own words.".to_string());
-        steps.push("The harness hook records their message with `bf human-turn`; check with `bf log --tail 5`.".to_string());
-        steps.push(
-            "Then run the command again with `--quote` set to the sentence that decides it."
-                .to_string(),
-        );
-        return Err(crate::refusal::refuse_owned(
-            "record a decision",
-            if cause.is_some() {
-                "no human turn was recorded at all: the hook that records the human's messages is not loaded"
-            } else {
-                "no human turn was recorded after this opened that can decide it: the human has not written since, or the message was already used for another decision"
-            },
-            steps,
-            "`bf gate status` shows the decision with its quote.",
-        ));
-    }
-    let Some(t) = candidates.find(|t| t.text.contains(q)) else {
-        let last = st
-            .turns
-            .iter()
-            .rev()
-            .find(|t| t.seq > after_seq && !t.used)
-            .map(|t| t.text.clone())
-            .unwrap_or_default();
-        return Err(refuse(
-            "record a decision with this quote",
-            format!("the quote is not in the human's message, which says: \"{}\"", last.chars().take(300).collect::<String>()),
-            &["Copy the words that decide it from that message exactly, and run the command again with `--quote`."],
-            "`bf gate status` shows the decision with its quote.",
-        ));
-    };
-    let words = Words {
-        approve: st.words_approve.clone(),
-        refuse: st.words_refuse.clone(),
-    };
-    if let Err(why) = check_decision(&t.text, q, kind, &words) {
-        return Err(refuse(
-            "record a decision from this message",
-            format!("{why}. The human's message says: \"{}\"", t.text.chars().take(300).collect::<String>()),
-            &[
-                "Do not guess what the human meant. Ask them in chat for their decision in their own words.",
-                "Then run the command again with `--quote` set to the words that decide it.",
-            ],
-            "`bf gate status` shows the decision with its quote and the human's whole message.",
-        ));
-    }
-    Ok((t.seq, t.text.clone()))
 }
 
 /// The checkpoint a `unit.start` belongs to: its `checkpoint` field, or for an event written before that

@@ -317,7 +317,8 @@ pub fn classify_prompt(
             if !Path::new(cwd).starts_with(project_root) {
                 return Err("the session's working directory is outside this project".into());
             }
-            if Path::new(cwd).starts_with(Path::new(project_root).join(".bf/work")) {
+            if Path::new(cwd).starts_with(crate::store::layout::work_root(Path::new(project_root)))
+            {
                 return Err("the session works inside a unit working copy: it is a worker, not the human's session".into());
             }
         }
@@ -501,7 +502,7 @@ pub fn snapshot(p: &Project, kind: &str, refr: Option<&str>) -> R<Value> {
 
 /// The idea brief, `factory/idea.md`, when it exists: its first heading (or line) and its text.
 pub fn idea_brief(p: &Project) -> Option<(String, String)> {
-    let text = std::fs::read_to_string(p.factory().join("idea.md")).ok()?;
+    let text = std::fs::read_to_string(p.idea_path()).ok()?;
     let title = text
         .lines()
         .map(|l| l.trim().trim_start_matches('#').trim())
@@ -1050,7 +1051,7 @@ fn check_order_and_content(p: &Project, st: &State, kind: &str) -> R<()> {
     let count = |k: &str| -> R<usize> { Ok(p.list_records(schema::kind_by_name(k))?.len()) };
     let (empty, what, how): (bool, &str, &str) = match kind {
         "idea" => {
-            let file = std::fs::read_to_string(p.root.join("factory/idea.md"))
+            let file = std::fs::read_to_string(p.idea_path())
                 .map(|t| !t.trim().is_empty())
                 .unwrap_or(false);
             (
@@ -2399,7 +2400,7 @@ pub fn waived_ids(st: &State) -> BTreeMap<String, String> {
 pub fn accept_policy(p: &Project, quote: &str) -> R<Value> {
     let st = events::require_chain(p)?;
     let (seq, _) = events::pick_turn(&st, 0, events::Decide::Approve, quote)?;
-    let disk = std::fs::read(p.root.join("factory/policy.toml"))?;
+    let disk = std::fs::read(p.policy_path())?;
     if let Err(e) = toml::from_str::<crate::store::Policy>(&String::from_utf8_lossy(&disk)) {
         return Err(refuse(
             "accept this policy",
@@ -2443,7 +2444,7 @@ pub fn accept_policy(p: &Project, quote: &str) -> R<Value> {
 /// The lines that differ between the accepted policy and the file on disk, for the human to read.
 pub fn policy_diff(p: &Project) -> String {
     let acc = std::fs::read_to_string(p.accepted_policy_path()).unwrap_or_default();
-    let disk = std::fs::read_to_string(p.root.join("factory/policy.toml")).unwrap_or_default();
+    let disk = std::fs::read_to_string(p.policy_path()).unwrap_or_default();
     let (a, d): (
         std::collections::HashSet<&str>,
         std::collections::HashSet<&str>,

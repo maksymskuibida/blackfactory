@@ -21,12 +21,18 @@ fn wait_ms() -> u64 {
 }
 
 fn take(p: &Project, name: &str, what: &str, ms: u64) -> R<EngineLock> {
-    fs::create_dir_all(p.dot_bf())?;
+    take_at(p.dot_bf().join(name), what, ms)
+}
+
+fn take_at(path: std::path::PathBuf, what: &str, ms: u64) -> R<EngineLock> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
     let file = fs::OpenOptions::new()
         .create(true)
         .write(true)
         .truncate(false)
-        .open(p.dot_bf().join(name))?;
+        .open(path)?;
     let start = std::time::Instant::now();
     loop {
         match file.try_lock() {
@@ -64,6 +70,39 @@ pub fn tokens(p: &Project) -> R<EngineLock> {
         "change the role tokens",
         wait_ms().max(10_000),
     )
+}
+
+/// A lock around the whole report on one unit, from the taken check to the last write, so two identical
+/// reports sent at once never run together (R-34). A second one waits its turn and then finds the first taken.
+pub fn unit_report(p: &Project, unit: &str) -> R<EngineLock> {
+    take_at(
+        p.intent_lock_path(&format!("unit-report-{}.lock", turn_stem(unit))),
+        &crate::strings::t("report.lock.subject_unit", &[("unit", unit)]),
+        wait_ms(),
+    )
+}
+
+/// The mark the engine writes in the intent's folder before it makes a checkpoint branch, naming the
+/// branch, so a start cut between the branch and its working copy still knows the branch is its own.
+fn branch_mark_path(p: &Project, branch: &str) -> std::path::PathBuf {
+    p.intent_lock_path(&format!("branch-made-{}.mark", turn_stem(branch)))
+}
+
+/// Record that the engine of this intent is about to make `branch`.
+pub fn branch_made(p: &Project, branch: &str) -> R<()> {
+    let path = branch_mark_path(p, branch);
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    fs::write(path, branch)?;
+    Ok(())
+}
+
+/// Whether this intent's engine recorded that it made `branch`.
+pub fn branch_is_made(p: &Project, branch: &str) -> bool {
+    fs::read_to_string(branch_mark_path(p, branch))
+        .map(|t| t.trim() == branch)
+        .unwrap_or(false)
 }
 
 /// The file name of a checkpoint's turn lock and mark: the checkpoint's ID with every character that is
@@ -116,4 +155,77 @@ pub fn turn_open(p: &Project, k: &str) -> bool {
 /// checkpoint branch stands on and the units of the turn.
 pub fn turn_mark(p: &Project, k: &str) -> std::path::PathBuf {
     p.dot_bf().join(format!("land-{}.mark", turn_stem(k)))
+}
+
+/// Held while a report runs checks (R-34): `bf status` and `bf next` read it to say the report is being
+/// taken. The operating system frees the lock if the process dies, and the check's name goes with it.
+pub struct Taking {
+    _lock: EngineLock,
+    note: std::path::PathBuf,
+}
+
+/// Set while this process holds a `Taking` guard: the note is written only then.
+static TAKING_HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+impl Drop for Taking {
+    fn drop(&mut self) {
+        TAKING_HELD.store(false, std::sync::atomic::Ordering::SeqCst);
+        let _ = fs::remove_file(&self.note);
+    }
+}
+
+fn taking_lock_path(p: &Project, id: &str) -> std::path::PathBuf {
+    p.intent_lock_path(&format!("report-{}.lock", turn_stem(id)))
+}
+
+fn taking_note_path(p: &Project, id: &str) -> std::path::PathBuf {
+    p.intent_lock_path(&format!("report-{}.check", turn_stem(id)))
+}
+
+/// Mark the report of `id` as being taken; `None` when another report of it already is.
+pub fn taking(p: &Project, id: &str) -> R<Option<Taking>> {
+    let lock_path = taking_lock_path(p, id);
+    if let Some(dir) = lock_path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(false)
+        .open(lock_path)?;
+    match file.try_lock() {
+        Ok(()) => {
+            TAKING_HELD.store(true, std::sync::atomic::Ordering::SeqCst);
+            Ok(Some(Taking {
+                _lock: EngineLock { _file: file },
+                note: taking_note_path(p, id),
+            }))
+        }
+        Err(fs::TryLockError::WouldBlock) => Ok(None),
+        Err(fs::TryLockError::Error(e)) => Err(err(crate::strings::t(
+            "report.lock.cannot",
+            &[("e", &e.to_string())],
+        ))),
+    }
+}
+
+/// Say which check the report of `id` runs now. Does nothing unless this process holds the report's mark.
+pub fn taking_check(p: &Project, id: &str, check: &str) {
+    if TAKING_HELD.load(std::sync::atomic::Ordering::SeqCst) && taking_lock_path(p, id).exists() {
+        let _ = fs::write(taking_note_path(p, id), check);
+    }
+}
+
+/// The check the report of `id` runs now, when a report of it is being taken: one test of its lock.
+pub fn taking_open(p: &Project, id: &str) -> Option<String> {
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .open(taking_lock_path(p, id))
+        .ok()?;
+    match file.try_lock() {
+        Err(fs::TryLockError::WouldBlock) => {
+            Some(fs::read_to_string(taking_note_path(p, id)).unwrap_or_default())
+        }
+        _ => None,
+    }
 }

@@ -60,7 +60,8 @@ fi
 
 # Never write through a symbolic link: it could lead outside the project.
 for p in "$project/.claude" "$project/.claude/skills" "$project/.claude/skills/factory" \
-         "$project/.claude/skills/factory-panel" "$project/.claude/agents" "$project/.claude/settings.json"; do
+         "$project/.claude/skills/factory-panel" "$project/.claude/agents" "$project/.claude/commands" \
+         "$project/.claude/commands/factory" "$project/.claude/settings.json"; do
   if [ -L "$p" ]; then
     echo "refused: $p is a symbolic link; it could point outside the project." >&2
     echo "  1. Replace it with a real folder or file." >&2
@@ -100,6 +101,7 @@ fi
 
 changed=0
 not_installed=0
+command_names=""
 note() { echo "  $1"; }
 
 # install_file <source> <destination>: copy when missing or different; keep a .bak of a replaced file.
@@ -258,6 +260,20 @@ if [ -d "$project/.claude/agents" ]; then
   done
 fi
 
+# The command of the human-absent flag (R-72), in both forms: the file in a `factory` folder of the commands, and the
+# file beside the other commands. The file is marked so that the model cannot start it; the engine sets the flag
+# from the typed text alone. The names are the ones the adapter lists in `absent_commands`.
+for c in "$here"/commands/factory/*.md; do
+  [ -f "$c" ] || break
+  install_file "$c" "$project/.claude/commands/factory/$(basename "$c")"
+  command_names="$command_names /factory:$(basename "$c" .md)"
+done
+for c in "$here"/commands/*.md; do
+  [ -f "$c" ] || break
+  install_file "$c" "$project/.claude/commands/$(basename "$c")"
+  command_names="$command_names /$(basename "$c" .md)"
+done
+
 # The page template the skill renders pages with.
 # It is the joined page that views/dev/build.py writes from the shell and the parts, never the shell or a part.
 tpl="$repo_root/views/templates/page.html"
@@ -389,6 +405,17 @@ for rule in wanted_deny:
         deny.append(rule)
         added.append("deny rule: " + rule)
 
+# The status line: set only when the project has none; an existing one is kept and named (R-47).
+status_note = ""
+want_status = frag.get("statusLine")
+if want_status:
+    if settings.get("statusLine"):
+        status_note = "kept      status line already in %s (not changed)" % rel
+    else:
+        settings["statusLine"] = want_status
+        added.append("statusLine: " + want_status.get("command", ""))
+        status_note = "set       status line of %s to %s" % (rel, want_status.get("command", ""))
+
 hooks = settings.setdefault("hooks", {})
 if not isinstance(hooks, dict):
     print("refused: 'hooks' in %s is not an object." % rel, file=sys.stderr)
@@ -424,6 +451,8 @@ for event, entries in frag.get("hooks", {}).items():
 
 if not added:
     print("  unchanged  %s  (hooks and deny rules already present)" % rel)
+    if status_note:
+        print("  " + status_note)
     sys.exit(0)
 
 os.makedirs(os.path.dirname(settings_path), exist_ok=True)
@@ -441,11 +470,16 @@ with open(settings_path, "w") as f:
 print("  %s %s" % ("updated   " if existed else "created   ", rel))
 for a in added:
     print("    added  " + a)
+if status_note:
+    print("  " + status_note)
 PY
 
 echo
 if [ "$not_installed" -gt 0 ]; then
   echo "warning: $not_installed file(s) could not be installed; each is named above as 'not installed'." >&2
+fi
+if [ -n "$command_names" ]; then
+  echo "Commands installed:$command_names (type one alone in a message to tell the engine that you are absent; see docs/using.md)."
 fi
 if command -v bf >/dev/null 2>&1; then
   echo "bf found at $(command -v bf)."

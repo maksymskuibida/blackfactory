@@ -1,2 +1,9 @@
 # Strings of the group `statusline`: keys are quoted and flat, `"cli.statusline.some.key" = "text"`.
 # Filled by the unit that owns this group (D-62).
+
+"statusline.required.back" = "\n\nYour message, to send again after switching:\n\n"
+"statusline.required.no_status_line" = "Refused: this message requires {want}, and the engine could not read the model and the effort of this session: the status line has saved nothing for it. Either this project has no status line, or this session has not replied yet. Install it: run harness/claude/install.sh on this project (it sets the status line `bf progress`), or add `\"statusLine\": {{\"type\": \"command\", \"command\": \"bf progress\"}}` to .claude/settings.json by hand, then start a new session, wait for one reply so the status line runs, switch to {want} with /model and send the message again."
+"statusline.required.no_model" = "Refused: this message requires {want}, and the engine could not read the model of this session from the status line. Switch to {want} and send the message again."
+"statusline.required.no_effort" = "Refused: this message requires {want}, and the engine could not read the effort of this session from the status line. Switch to {want} with /model and send the message again."
+"statusline.required.mismatch" = "Refused: this message requires {want}, and this session runs on {on}{effort}. Switch to {want} with /model, then send the message again."
+"statusline.context_note" = "Note from the engine: this session's context is {share}% full, above the {max}% the policy allows. Finish the step in hand, then ask the human which they want: a new session, compact, or continue here. Do not compact yourself: if the human answers compact, the human runs it. On new session, start it as the model policy says."

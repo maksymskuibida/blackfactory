@@ -81,6 +81,18 @@ pub fn status(p: &Project) -> R<Value> {
         *c = json!(c.as_u64().unwrap_or(0) + 1);
     }
     let run = st.active_run();
+    let report_taken: Vec<Value> = pl
+        .units
+        .iter()
+        .chain(pl.checkpoints.iter())
+        .filter_map(|x| {
+            let id = s(x, "id");
+            crate::lock::taking_open(p, id).map(|c| {
+                json!({"id": id, "check": c,
+                    "note": crate::strings::t("cli.report.taking.line", &[("unit", id), ("check", &taking_check_text(&c))])})
+            })
+        })
+        .collect();
     let test = match (run.map(|r| r.test_mode), st.pending_grants.is_empty()) {
         (Some(true), _) => "granted",
         (_, false) => "pending",
@@ -103,6 +115,7 @@ pub fn status(p: &Project) -> R<Value> {
             "scope_grants": crate::scope::grants_json(&st, i),
             "checkpoint_fixes": crate::ckfix::fixes_of_unit(&st, i),
             "review_rounds": st.units.get(i).map(|u| u.review_rounds.iter().filter(|r| r["accepted"] != true).cloned().collect::<Vec<_>>()).unwrap_or_default()})).collect::<Vec<_>>(),
+        "report_taken": report_taken,
         "checkpoint_fix": crate::ckfix::status_json(&st),
         "wave_checks": crate::wavecheck::status_json(&st),
         "plan_questions": crate::wavecheck::plan_questions(&st),
@@ -130,6 +143,7 @@ pub fn status(p: &Project) -> R<Value> {
         })),
         "pages": pages_json(&st),
         "absent": crate::absent::status_json(&st),
+        "judged_unseen": crate::judge::findings::unseen_json(&st),
         "human_turns_note": st.human_turns_note().unwrap_or_default(),
         "skipped_gates": st.skipped.iter().map(|(k, q, _)| json!({"gate": k, "quote": q})).collect::<Vec<_>>(),
         "policy": format!("{:?}", p.policy_state),

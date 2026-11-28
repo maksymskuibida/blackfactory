@@ -763,10 +763,7 @@ fn state_value(st: &State) -> Value {
 
 fn write_default(p: &Project, off: &BTreeMap<String, String>) -> R<()> {
     let body = serde_json::to_string_pretty(&json!({"off": off}))?;
-    crate::util::atomic_write(
-        &p.factory().join("checks.json"),
-        format!("{body}\n").as_bytes(),
-    )?;
+    crate::util::atomic_write(&p.checks_mirror_path(), format!("{body}\n").as_bytes())?;
     Ok(())
 }
 
@@ -794,7 +791,7 @@ pub fn run_in(
             let st = events::require_chain(p)?;
             write_default(p, &st.checks_default)?;
             let mut v = state_value(&st);
-            v["mirror"] = json!("factory/checks.json");
+            v["mirror"] = json!(p.layout.root_relative(&p.checks_mirror_path()));
             Ok(v)
         }
         "propose" => {

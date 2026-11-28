@@ -66,10 +66,23 @@ pub(crate) fn ensure_checkpoint_worktree(p: &Project, k: &str, repo: &Repo) -> R
         ));
     }
     let cpb = p.checkpoint_branch(k);
+    let wt = checkpoint_wt(p, &pl, k, repo)?;
+    // A branch of this name that the intent's own log does not show is foreign, whether it stands as a
+    // local branch or on a remote, and nothing is built on it (R-11). The flat intent keeps its old way.
+    if !p.layout.is_flat() {
+        let ours = wt.join(".git").exists()
+            || crate::lock::branch_is_made(p, &cpb)
+            || crate::events::load_log(p)?.events.iter().any(|e| {
+                let kind = e["kind"].as_str().unwrap_or("");
+                kind == "unit.start" && e["base"].as_str() == Some(cpb.as_str())
+            });
+        crate::store::layout::refuse_foreign_branch(&repo.path, &cpb, ours)?;
+    }
     if !gitx::branch_exists(&repo.path, &cpb) {
+        crate::lock::branch_made(p, &cpb)?;
         gitx::must(&repo.path, &["branch", &cpb, &base])?;
     }
-    let wt = checkpoint_wt(p, &pl, k, repo)?;
+    crate::run::crash_point("checkpoint-branch-before-worktree");
     if !wt.join(".git").exists() {
         if let Some(parent) = wt.parent() {
             fs::create_dir_all(parent)?;
@@ -504,6 +517,18 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
             ));
         }
         unproven_names.push(crate::checks::CHECKPOINT_REVIEW.to_string());
+    } else if let Some(r) =
+        crate::ckreview::open_ask(p, &st, k, &content)?.filter(|_| !was_closed_already(&st, k))
+    {
+        check_gaps.push(crate::strings::t(
+            "ck_expert_request.close.ask",
+            &[
+                ("k", k),
+                ("round", &r.round.to_string()),
+                ("ask", &crate::ckreview::ask_text(p, k)),
+            ],
+        ));
+        unproven_names.push(crate::checks::CHECKPOINT_REVIEW.to_string());
     } else if !was_closed_already(&st, k) && crate::ckreview::needed(p, &st, k, &content)? {
         check_gaps.push(format!(
             "the checkpoint review has not run on this content (hash {}): `bf next` gives the reviewer's directive",
@@ -882,6 +907,17 @@ fn passing_receipt(p: &Project, check: &str, argv: &[String], top: &Path) -> R<O
 /// through the engine (real receipts). Returns the failures: check, command, exit, output tail. Agent-judged checks and a
 /// checkpoint with none skip this.
 pub(crate) fn run_k_checks(p: &Project, pl: &Plan, k: &str) -> R<Vec<Value>> {
+    run_k_checks_into(p, pl, k, None)
+}
+
+/// As `run_k_checks`; with `defer` the skip events are handed back to the caller to write in its own last
+/// append (R-34) instead of being written one by one.
+pub(crate) fn run_k_checks_into(
+    p: &Project,
+    pl: &Plan,
+    k: &str,
+    mut defer: Option<&mut Vec<(String, Value)>>,
+) -> R<Vec<Value>> {
     let Some(kr) = pl.checkpoint(k) else {
         return Ok(vec![]);
     };
@@ -900,15 +936,25 @@ pub(crate) fn run_k_checks(p: &Project, pl: &Plan, k: &str) -> R<Vec<Value>> {
         // is not run again: its receipt stands (R-32).
         // Each skip is logged with the receipt it reused (R-71).
         if let Some(receipt) = passing_receipt(p, &cid, &argv, &top)? {
-            events::append(
-                p,
-                "checkpoint.check.skip",
-                json!({"checkpoint": k, "check": cid, "receipt": receipt,
+            eprintln!(
+                "{}",
+                crate::strings::t(
+                    "cli.report.running.reused",
+                    &[("unit", k), ("check", &cid), ("receipt", &receipt)]
+                )
+            );
+            let data = json!({"checkpoint": k, "check": cid, "receipt": receipt,
                        "command": argv.join(" "),
-                       "note": crate::strings::t("accept.checks.skip", &[("k", k), ("check", &cid), ("receipt", &receipt)])}),
-            )?;
+                       "note": crate::strings::t("accept.checks.skip", &[("k", k), ("check", &cid), ("receipt", &receipt)])});
+            match defer.as_mut() {
+                Some(d) => d.push(("checkpoint.check.skip".to_string(), data)),
+                None => {
+                    events::append(p, "checkpoint.check.skip", data)?;
+                }
+            }
             continue;
         }
+        say_running(p, k, &cid, &argv);
         // The engine runs the checks again on content they may already have run on: that is a deliberate
         // repeat, stated as one.
         let attempt = evidence::next_attempt(p, &cid, &argv, &top)?;
@@ -927,4 +973,105 @@ pub(crate) fn run_k_checks(p: &Project, pl: &Plan, k: &str) -> R<Vec<Value>> {
         }
     }
     Ok(failed)
+}
+
+/// Say which check a report runs now, on the error output and in the mark `bf status` reads (R-34).
+fn say_running(p: &Project, k: &str, check: &str, argv: &[String]) {
+    crate::lock::taking_check(p, k, check);
+    eprintln!(
+        "{}",
+        crate::strings::t(
+            "cli.report.running.check",
+            &[("unit", k), ("check", check), ("command", &argv.join(" "))]
+        )
+    );
+}
+
+/// The checks every unit must pass, for a checkpoint fix (R-35): those the checkpoint's units are held to,
+/// each distinct command once, in the order the lists give them. Each comes with the unit whose list holds
+/// it, the unit its run is named for. Entries share an ID when units narrow one check to different commands;
+/// each command is listed and run once, and a receipt is found by ID and command together.
+pub fn fix_unit_checks_by_unit(
+    p: &Project,
+    pl: &Plan,
+    st: &State,
+    k: &str,
+) -> Vec<(String, crate::checks::Attached)> {
+    let mut out: Vec<(String, crate::checks::Attached)> = Vec::new();
+    for u in pl.units.iter().filter(|u| s(u, "checkpoint") == k) {
+        for a in crate::checks::attached_for_unit(p, pl, st, s(u, "id")).0 {
+            if !out.iter().any(|o| o.1.command_line() == a.command_line()) {
+                out.push((s(u, "id").to_string(), a));
+            }
+        }
+    }
+    out
+}
+
+/// The same list without the units, for a brief.
+pub fn fix_unit_checks(
+    p: &Project,
+    pl: &Plan,
+    st: &State,
+    k: &str,
+) -> Vec<crate::checks::Attached> {
+    fix_unit_checks_by_unit(p, pl, st, k)
+        .into_iter()
+        .map(|x| x.1)
+        .collect()
+}
+
+/// Run the checks every unit must pass on the content of the fix, then the checkpoint's own: the failures
+/// of the first group come first and stop the second from running (R-35). A receipt of the same command on
+/// the same content counts, so a command already run is not run again (R-32).
+pub(crate) fn run_fix_checks(
+    p: &Project,
+    pl: &Plan,
+    st: &State,
+    k: &str,
+    mut defer: Option<&mut Vec<(String, Value)>>,
+) -> R<Vec<Value>> {
+    let top = p.work_dir().join(k);
+    let mut failed = Vec::new();
+    for (unit, a) in fix_unit_checks_by_unit(p, pl, st, k) {
+        let argv = a.command.clone();
+        let cid = a.id();
+        // Each skip is logged with the receipt it reused (R-71).
+        if let Some(receipt) = passing_receipt(p, &cid, &argv, &top)? {
+            eprintln!(
+                "{}",
+                crate::strings::t(
+                    "cli.report.running.reused",
+                    &[("unit", k), ("check", &cid), ("receipt", &receipt)]
+                )
+            );
+            let data = json!({"checkpoint": k, "check": cid, "receipt": receipt,
+                       "command": argv.join(" "),
+                       "note": crate::strings::t("accept.checks.skip", &[("k", k), ("check", &cid), ("receipt", &receipt)])});
+            match defer.as_deref_mut() {
+                Some(d) => d.push(("checkpoint.check.skip".to_string(), data)),
+                None => {
+                    events::append(p, "checkpoint.check.skip", data)?;
+                }
+            }
+            continue;
+        }
+        say_running(p, k, &cid, &argv);
+        let attempt = evidence::next_attempt(p, &cid, &argv, &top)?;
+        let why = crate::strings::t("cli.report.fix_checks.repeat", &[]);
+        let repeat = (attempt > 1).then_some((attempt, why.as_str()));
+        match evidence::run_with(p, &cid, Some(&unit), &argv, &top, repeat) {
+            Ok(r) if r["exit"].as_i64() == Some(0) => {}
+            Ok(r) => failed.push(
+                json!({"check": cid, "command": argv.join(" "), "exit": r["exit"], "tail": s(&r, "output_tail")}),
+            ),
+            Err(e) => failed.push(
+                json!({"check": cid, "command": argv.join(" "), "exit": null, "tail": format!("{e:?}")}),
+            ),
+        }
+    }
+    if !failed.is_empty() {
+        return Ok(failed);
+    }
+    run_k_checks_into(p, pl, k, defer)
 }

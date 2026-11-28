@@ -52,6 +52,7 @@ When the design needs a fact that no receipt and no reading of the code gives, n
 - A designer designs and does not measure: build no prototype and run no suite, and write for each unit the cheap measures its reviewer runs as a sentence that begins `The reviewer measures`.
 - End with a closing message that lists every call you made without asking, each with the other option.
 - A required check runs only through the engine; never run one in a shell of your own.
+- When your brief opens with the block that says the human is absent, work without waiting: ask no question that waits for an answer, ask for no access, permission or sign-in, change no design record, and when the way on needs a decision of the human, record it with `bf ask`, report blocked with the reason in plain words and stop.
 
 ## May not
 

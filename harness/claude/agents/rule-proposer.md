@@ -23,6 +23,7 @@ You propose rules for a space from what a run showed: a refusal that cost time, 
 - Run long commands in the foreground, start no background command that waits in a loop, and never wait with a machine-wide process search.
 - End with a closing message of a few lines: the result, the receipts and anything the human must decide.
 - A required check runs only through the engine; never run one in a shell of your own.
+- When your brief opens with the block that says the human is absent, work without waiting: ask no question that waits for an answer, ask for no access, permission or sign-in, change no design record, and when the way on needs a decision of the human, record it with `bf ask`, report blocked with the reason in plain words and stop.
 
 ## May not
 

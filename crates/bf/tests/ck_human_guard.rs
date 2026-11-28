@@ -75,7 +75,8 @@ fn the_guard_refuses_a_human_filing_to_every_agent_type_and_passes_the_conductor
         for a in AGENTS {
             let out = guard(&fx, &cwd, Some(a), cmd);
             assert!(
-                out.contains("deny") && out.contains(a),
+                out.contains("deny")
+                    && (out.contains(a) || (a == "repair-judge" && out.contains("repair judge"))),
                 "{a} in {}: {out}",
                 cwd.display()
             );

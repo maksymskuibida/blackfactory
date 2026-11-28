@@ -123,7 +123,11 @@ pub(crate) fn sync_tokens(p: &Project, v: &mut Value) -> R<()> {
         for (k, t) in o {
             let is_new = k
                 .split_once(':')
-                .map(|(_, r)| crate::roles::is_new_role(r))
+                .map(|(_, r)| {
+                    crate::roles::is_new_role(r)
+                        || r == crate::judge::ROLE
+                        || r.starts_with(&format!("{}:", crate::judge::ROLE))
+                })
                 .unwrap_or(false);
             if is_new && fresh.get(k).is_none() {
                 fresh[k] = t.clone();

@@ -120,6 +120,7 @@ pub fn replay(st: &mut State, ix: &HashMap<u64, usize>, ev: &Value, seq: u64, at
                 return;
             }
             st.turns[ix[&tseq]].used = true;
+            crate::judge::findings::close_open_turns(st);
             st.absent.on = true;
             st.absent.since = at.to_string();
             st.absent.since_seq = seq;
@@ -176,6 +177,7 @@ pub fn replay(st: &mut State, ix: &HashMap<u64, usize>, ev: &Value, seq: u64, at
             if by == "message" {
                 st.turns[ix[&tseq]].used = true;
             }
+            crate::judge::findings::close_open_turns(st);
             st.absent.on = false;
             st.absent.returning.clear();
             st.absent.last_release = Some(Act {
@@ -270,6 +272,9 @@ fn set_say(p: &Project, st: &State, payload: &Value, say: &mut Say) {
             .push(t("absent.set.unreached", &[("events", &unreached)]));
     }
     say.human.push(t("absent.set.waits", &[]));
+    if p.policy.absent.judge_findings {
+        say.human.push(t("judge_findings_flow.set.human", &[]));
+    }
     say.human.push(t("absent.set.limits", &[]));
     say.conductor.push(t("absent.set.conductor", &[]));
 }
@@ -366,6 +371,13 @@ pub fn on_turn(p: &Project, payload: &Value, recorded: bool, turn_ev: &Value) ->
             wrote = true;
             clear_briefs(p)?;
             say.human.push(t("absent.release.human", &[]));
+            let unseen = st.judged_findings.unseen.len();
+            if unseen > 0 {
+                say.human.push(t(
+                    "judge_findings_flow.release.unseen",
+                    &[("count", &unseen.to_string())],
+                ));
+            }
             say.conductor.push(t("absent.release.conductor", &[]));
         } else {
             asked(&mut say);
