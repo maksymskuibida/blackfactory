@@ -301,8 +301,8 @@ fn the_bf_binary_settles_an_unreadable_canvas_with_the_humans_quote() {
     assert_eq!(o.code, 0, "{}", o.all());
     assert_eq!(o.json()["settled"], "canvas-unreadable");
     assert_eq!(blocker(&fx), Ok(()));
-    let o = fx.bf(&["gate", "open", "ui"]);
-    assert_eq!(o.code, 0, "{}", o.all());
+    let r = result(&fx);
+    assert_eq!(r.settled_by.as_deref(), Some(words));
 }
 
 #[test]
