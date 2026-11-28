@@ -55,7 +55,7 @@ const STORE: &str = r#"
 
 /// Helpers every script uses: the question by ID, its mark, the count, the page's own storage and the copied answers.
 const HELP: &str = r#"
-const wait = ms => new Promise(r => setTimeout(r, ms));
+const raf = () => new Promise(r => requestAnimationFrame(() => r()));
 const Qs = id => document.getElementById('q-' + id);
 const word = id => Qs(id).querySelector('.aword').textContent.trim();
 const sent = id => { const t = Qs(id).querySelector('.notsent'); return !!t && !t.hidden; };
@@ -80,7 +80,17 @@ const addNote = id => Qs(id).querySelector('.addnote');
 const clearBtn = id => Qs(id).querySelector('.clearbtn');
 const top = id => Qs(id).getBoundingClientRect().top;
 const barH = () => document.getElementById('bar').getBoundingClientRect().height;
-const until = async (fn, ms) => { const t = Date.now(); while (Date.now() - t < ms) { if (fn()) return true; await wait(100); } return fn(); };
+const until = (cond, ms, what) => new Promise((res, rej) => {
+  const t0 = performance.now();
+  const step = () => {
+    let v; try { v = cond(); } catch (e) { rej(e); return; }
+    if (v) res(true);
+    else if (performance.now() - t0 > ms) rej(new Error('gave up after ' + ms + ' ms waiting for: ' + (what || String(cond))));
+    else requestAnimationFrame(step);
+  };
+  step();
+});
+const holds = (inv, ms, what) => { const t0 = performance.now(); return until(() => { if (!inv()) throw new Error('did not hold for ' + ms + ' ms: ' + what); return performance.now() - t0 >= ms; }, ms + 10000, what); };
 "#;
 
 fn script(body: &str) -> String {
@@ -425,11 +435,11 @@ fn a_note_hidden_under_other_is_left_out_everywhere(size: Size) {
         "act(inp('Q-1', 'A')); act(addNote('Q-1')); type(noteBox('Q-1').querySelector('textarea'), 'kept note');
          act(inp('Q-1', 'other')); type(own('Q-1').querySelector('textarea'), 'other words');
          const hidden = { note: vis(noteBox('Q-1')), add: vis(addNote('Q-1')), copy: copy(), stored: stored()['Q-1'] };
-         await wait(1800);
+         await until(() => doc('Q-1') && doc('Q-1').choice === 'other', 10000, 'the saved document holds the pick Other');
          const docOther = doc('Q-1');
          act(inp('Q-1', 'A'));
          const back = { note: vis(noteBox('Q-1')), value: noteBox('Q-1').querySelector('textarea').value, copy: copy() };
-         await wait(1800);
+         await until(() => doc('Q-1') && doc('Q-1').choice === 'A', 10000, 'the saved document holds the pick A again');
          return { hidden, docOther, back, docA: doc('Q-1') };",
     );
     let h = &r.result["hidden"];
@@ -672,12 +682,12 @@ fn the_filter_waits_for_focus_and_the_pointer_on_a_single_question(size: Size) {
          const hidden0 = hid();
          const q = Qs('Q-1'); into('Q-1');
          act(inp('Q-1', 'B')); act(addNote('Q-1')); type(noteBox('Q-1').querySelector('textarea'), 'typing');
-         await wait(10000);
+         await holds(() => !gone('Q-1') && !toastOn(), 10000, 'Q-1 stays listed with no status line while focus and the pointer are on it');
          const inside = {{ listed: !gone('Q-1'), word: word('Q-1'), toast: toastOn() }};
          outOf('Q-1');
-         await wait(900);
+         await until(() => toastOn(), 10000, 'the status line for Q-1 shows');
          const status = statusOf('Q-1');
-         await wait(6100);
+         await until(() => gone('Q-1') && !toastOn(), 10000, 'Q-1 leaves the list and the status line ends');
          return {{ hidden0, inside, status, after: {{ gone: gone('Q-1'), hid: hid(), toast: toastOn() }} }};"
         ),
     );
@@ -717,13 +727,13 @@ fn the_filter_waits_while_boxes_are_ticked_on_a_multi_question(size: Size) {
             "{LEAVE}
          act(flt());
          act(inp('Q-22', 'A'));
-         await wait(10000);
+         await holds(() => !gone('Q-22') && !toastOn(), 10000, 'Q-22 stays listed with no status line while a box is ticked');
          act(inp('Q-22', 'B'));
          const inside = !gone('Q-22') && !toastOn();
          outOf('Q-22');
-         await wait(900);
+         await until(() => toastOn(), 10000, 'the status line for Q-22 shows');
          const status = statusOf('Q-22');
-         await wait(6100);
+         await until(() => gone('Q-22'), 10000, 'Q-22 leaves the list');
          return {{ inside, status, gone: gone('Q-22') }};"
         ),
     );
@@ -741,10 +751,10 @@ fn other_words_stay_while_focus_is_in_the_field(size: Size) {
             "{LEAVE}
          act(flt());
          act(inp('Q-21', 'other')); type(own('Q-21').querySelector('textarea'), 'typing words');
-         await wait(1500);
+         await holds(() => !gone('Q-21') && !toastOn(), 1500, 'Q-21 stays listed with no status line while focus is in the field');
          const inside = {{ listed: !gone('Q-21'), toast: toastOn(), focus: document.activeElement.tagName }};
          outOf('Q-21');
-         await wait(900);
+         await until(() => toastOn(), 10000, 'the status line for Q-21 shows');
          return {{ inside, status: statusOf('Q-21') }};"
         ),
     );
@@ -764,13 +774,14 @@ fn unticking_the_last_box_cancels_the_status_line(size: Size) {
     let r = run(
         "questions-unit.json",
         size,
-        "act(flt()); act(inp('Q-22', 'A')); outOf('Q-22'); await wait(900);
+        "act(flt()); act(inp('Q-22', 'A')); outOf('Q-22');
+         await until(() => toastOn(), 10000, 'the status line for Q-22 shows');
          const started = toastOn();
-         await wait(2000);
+         await holds(() => !gone('Q-22'), 2000, 'Q-22 stays listed while the status line runs');
          inp('Q-22', 'A').click();
-         await wait(300);
+         await until(() => !toastOn(), 10000, 'unticking the last box ends the status line');
          const a = { toast: toastOn(), listed: !gone('Q-22'), word: word('Q-22') };
-         await wait(7000);
+         await holds(() => !gone('Q-22') && !toastOn(), 7000, 'Q-22 stays listed with no status line');
          return { started, a, still: !gone('Q-22') };",
     );
     assert_eq!(r.result["started"], true);
@@ -786,9 +797,11 @@ fn clear_answer_in_the_status_line_keeps_the_question_and_offers_restore(size: S
     let r = run(
         "questions-unit.json",
         size,
-        "act(flt()); act(inp('Q-21', 'B')); outOf('Q-21'); await wait(900);
+        "act(flt()); act(inp('Q-21', 'B')); outOf('Q-21');
+         await until(() => toastOn() && toast().querySelector('button'), 10000, 'the status line for Q-21 shows its button');
          const btn = toast().querySelector('button'); const named = btn.getAttribute('aria-label');
-         btn.click(); await wait(300);
+         btn.click();
+         await until(() => toast().querySelector('button') && toast().querySelector('button').getAttribute('aria-label') !== named, 10000, 'the status line offers Restore');
          return { named, word: word('Q-21'), listed: !gone('Q-21'), toast: toastOn(), button: toast().querySelector('button').textContent, stored: stored()['Q-21'] || null, copy: copy() };",
     );
     assert_eq!(
@@ -920,7 +933,7 @@ fn clear_answer_takes_every_pick_and_word_back(size: Size) {
          const q = Qs('Q-22');
          const a = { ticked: q.querySelectorAll('input:checked').length, other: q.querySelector('.own textarea').value, note: q.querySelector('.q-note textarea').value,
                      word: word('Q-22'), stored: stored()['Q-22'] || null, copy: copy(), count: cnt() };
-         await wait(1800);
+         await until(() => { const d = doc('Q-22'); return !!d && !d.choice && !d.other && !d.note && (!d.choices || d.choices.length === 0); }, 10000, 'the saved document of Q-22 holds no pick, words or note');
          return { before, a, doc: doc('Q-22') };",
     );
     assert_eq!(r.result["a"]["ticked"], 0);
@@ -947,7 +960,8 @@ fn a_cleared_answer_stays_cleared_after_a_reload(size: Size) {
     let first = run(
         "questions-unit.json",
         size,
-        "act(inp('Q-21', 'A')); act(inp('Q-22', 'B')); act(clearBtn('Q-21')); await wait(1800);
+        "act(inp('Q-21', 'A')); act(inp('Q-22', 'B')); act(clearBtn('Q-21'));
+         await until(() => { const d = doc('Q-22'), c = doc('Q-21'); return !!d && d.choices && d.choices.includes('B') && (!c || (!c.choice && !(c.choices && c.choices.length))); }, 10000, 'the saved documents hold B on Q-22 and no pick on Q-21');
          const ls = {}; Object.keys(localStorage).forEach(k => { ls[k] = localStorage.getItem(k); });
          return { ls, store: window.__store.dump() };",
     );
@@ -960,7 +974,7 @@ fn a_cleared_answer_stays_cleared_after_a_reload(size: Size) {
         size,
         Scheme::Light,
         &seed,
-        "await wait(600);
+        "await until(() => copy()['Q-22'], 10000, 'the page draws the answers the first run left');
          return { a: word('Q-21'), b: word('Q-22'), count: cnt(), copy: copy(), checked: inp('Q-21', 'A').checked, doc: doc('Q-21') };",
     );
     assert_eq!(s(&r.result["a"]), word("answer.unanswered"));
@@ -986,13 +1000,15 @@ fn restore_puts_back_the_same_answer_in_both_stores(size: Size) {
         "questions.json",
         size,
         "act(inp('Q-1', 'B')); act(addNote('Q-1')); type(noteBox('Q-1').querySelector('textarea'), 'keep me');
-         await wait(1800);
+         await until(() => doc('Q-1') && doc('Q-1').choice === 'B' && doc('Q-1').note === 'keep me', 10000, 'the saved document holds B and the note');
          const docBefore = doc('Q-1'), storedBefore = stored()['Q-1'];
-         act(clearBtn('Q-1')); await wait(1800);
+         act(clearBtn('Q-1'));
+         await until(() => doc('Q-1') && !doc('Q-1').choice, 10000, 'the saved document of Q-1 holds no pick');
          const cleared = doc('Q-1');
          const btn = toast().querySelector('button');
          const label = btn.textContent;
-         btn.click(); await wait(1800);
+         btn.click();
+         await until(() => doc('Q-1') && doc('Q-1').choice === 'B' && doc('Q-1').note === 'keep me', 10000, 'the saved document holds B and the note again');
          return { docBefore, storedBefore, cleared, label, stored: stored()['Q-1'], doc: doc('Q-1'), note: noteBox('Q-1').querySelector('textarea').value, word: word('Q-1') };",
     );
     assert_eq!(s(&r.result["label"]), word("answer.restore"));
@@ -1015,13 +1031,13 @@ fn the_restore_status_line_lasts_six_seconds_and_waits_for_focus(size: Size) {
         "questions.json",
         size,
         "act(inp('Q-1', 'A')); act(clearBtn('Q-1'));
-         await wait(5000);
+         await holds(() => toastOn(), 5000, 'the status line is still shown at 5 seconds');
          const at5 = toastOn();
-         await wait(2000);
+         await until(() => !toastOn(), 2000, 'the status line is gone by 7 seconds');
          const at7 = toastOn();
          act(inp('Q-1', 'A')); act(clearBtn('Q-1'));
          toast().querySelector('button').focus();
-         await wait(10000);
+         await holds(() => toastOn(), 10000, 'the status line waits while its button holds focus');
          const held = toastOn();
          return { at5, at7, held };",
     );
@@ -1038,7 +1054,7 @@ fn read_marks_in_storage_are_neither_shown_nor_touched(size: Size) {
         size,
         Scheme::Light,
         seed,
-        "act(inp('Q-1', 'A')); await wait(300);
+        "act(inp('Q-1', 'A')); await raf(); await raf();
          return { marks: localStorage.getItem('bf:questions-requirements:marks'), read: localStorage.getItem('bf:questions-requirements:read'),
                   shown: document.querySelectorAll('.dot, .rdy, .read, #markall, [data-f=unread]').length };",
     );
@@ -1057,7 +1073,7 @@ fn clear_answer_is_named_by_its_question_and_works_from_the_keyboard(size: Size)
          const name = b.getAttribute('aria-label'), tag = b.tagName, text = b.textContent;
          b.focus();
          await window.bfKey('Enter');
-         await wait(200);
+         await raf(); await raf();
          const names = [...document.querySelectorAll('.clearbtn')].map(x => x.getAttribute('aria-label'));
          return { name, tag, text, word: word('Q-1'), names, toast: toast().textContent };",
     );

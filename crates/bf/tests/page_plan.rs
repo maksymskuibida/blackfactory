@@ -136,33 +136,32 @@ fn keys_open_rows_and_mark_them_read_through_the_shared_toggle() {
         r####"
 const r = rowOf('K-1');
 const title = $('.rtitle', r);
-const wait = ms => new Promise(x => setTimeout(x, ms));
 title.focus();
-await window.bfKey('Enter'); await wait(30);
+await window.bfKey('Enter'); await raf(); await raf();
 ok(!$('.rowbody', r).hidden, 'Enter opens the row');
 eq(document.activeElement === title, true, 'focus stays on the title after Enter');
-await window.bfKey(' '); await wait(30);
+await window.bfKey(' '); await raf(); await raf();
 ok($('.rowbody', r).hidden, 'Space closes the row');
-await window.bfKey('Tab'); await wait(30);
+await window.bfKey('Tab'); await raf(); await raf();
 const dot = $('.dot', r);
 eq(document.activeElement === dot, true, 'Tab from the title reaches the read dot');
 eq(dot.getAttribute('aria-pressed'), 'false', 'unread');
-await window.bfKey('Enter'); await wait(30);
+await window.bfKey('Enter'); await raf(); await raf();
 eq(dot.getAttribute('aria-pressed'), 'true', 'Enter on the dot marks the row read');
 const tg = $('[data-read-toggle]', r);
 eq(tg.getAttribute('aria-pressed'), 'true', 'the shared toggle follows');
 eq(document.activeElement === dot, true, 'focus stays on the dot');
-await window.bfKey(' '); await wait(30);
+await window.bfKey(' '); await raf(); await raf();
 eq(dot.getAttribute('aria-pressed'), 'false', 'Space on the dot marks it unread');
 eq(tg.getAttribute('aria-pressed'), 'false', 'the shared toggle follows again');
 title.click();
 ok(!$('.rowbody', r).hidden, 'the row is open');
 tg.focus();
 eq(document.activeElement === tg, true, 'the toggle takes focus');
-await window.bfKey('Enter'); await wait(30);
+await window.bfKey('Enter'); await raf(); await raf();
 eq(tg.getAttribute('aria-pressed'), 'true', 'Enter on the shared toggle marks read');
 eq(dot.getAttribute('aria-pressed'), 'true', 'the dot follows');
-await window.bfKey(' '); await wait(30);
+await window.bfKey(' '); await raf(); await raf();
 eq(tg.getAttribute('aria-pressed'), 'false', 'Space on the shared toggle marks unread');
 eq(document.activeElement === tg, true, 'focus stays on the toggle');
 "####,
@@ -174,13 +173,12 @@ fn a_pick_works_by_enter_and_space() {
     everywhere(
         "plan",
         r####"
-const wait = ms => new Promise(x => setTimeout(x, ms));
 const r = openRow('U-7');
 const pick = $('[data-pick="drop"]', r);
 pick.focus();
-await window.bfKey('Enter'); await wait(30);
+await window.bfKey('Enter'); await raf(); await raf();
 eq(pick.getAttribute('aria-pressed'), 'true', 'Enter presses');
-await window.bfKey(' '); await wait(30);
+await window.bfKey(' '); await raf(); await raf();
 eq(pick.getAttribute('aria-pressed'), 'false', 'Space releases');
 "####,
     );

@@ -35,9 +35,9 @@ fn variant(dir: &tempfile::TempDir, edit: impl FnOnce(&mut Value)) -> PathBuf {
 const PRE: &str = "
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const node = id => $('[data-node=\"' + id + '\"]');
-const tick = () => new Promise(r => setTimeout(r, 30));
+const raf = () => new Promise(r => requestAnimationFrame(() => r()));
 const key = (e, k) => e.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }));
-await tick();
+await raf(); await raf();
 ";
 
 fn run(path: &Path, size: Size, body: &str) -> PageRun {
@@ -122,7 +122,7 @@ fn the_legend_lists_the_layers_in_order_and_says_whether_it_is_the_preset() {
 fn pressing_a_node_selects_it_dims_the_rest_and_fills_the_panel() {
     let r = run(&sample(), Size::Desktop, "
         const before = document.activeElement && document.activeElement.id;
-        node('C-2').click(); await tick();
+        node('C-2').click(); await raf(); await raf();
         const edges = $$('path.ar-edge').map(e => ({ from: e.dataset.from, to: e.dataset.to, s: e.dataset.strength }));
         const panel = $('#ar-panel'), p = k => (panel.querySelector('[data-panel=\"' + k + '\"]') || {}).textContent || '';
         const links = k => [...panel.querySelectorAll('[data-panel=\"' + k + '\"] li')].map(l => ({ text: l.textContent, link: !!l.querySelector('a') }));
@@ -164,7 +164,7 @@ fn pressing_a_node_selects_it_dims_the_rest_and_fills_the_panel() {
 #[test]
 fn the_panel_lists_what_the_page_data_holds_and_nothing_a_record_outside_it_says() {
     let r = run(&sample(), Size::Desktop, "
-        node('C-2').click(); await tick();
+        node('C-2').click(); await raf(); await raf();
         const t = $('#ar-panel').textContent;
         return { text: t, hasR905: t.includes('R-905'), hasF905: t.includes('F-905'), r5link: !!$$('#ar-panel a').find(a => a.textContent.includes('R-5')),
                  links: $$('#ar-panel [data-ar-go]').map(a => a.dataset.arGo) };");
@@ -181,11 +181,11 @@ fn the_panel_lists_what_the_page_data_holds_and_nothing_a_record_outside_it_says
 #[test]
 fn enter_and_space_select_escape_clears_and_focus_stays() {
     let r = run(&sample(), Size::Desktop, "
-        node('C-2').focus(); key(node('C-2'), 'Enter'); await tick();
+        node('C-2').focus(); key(node('C-2'), 'Enter'); await raf(); await raf();
         const a = node('C-2').getAttribute('aria-pressed');
-        node('C-3').focus(); key(node('C-3'), ' '); await tick();
+        node('C-3').focus(); key(node('C-3'), ' '); await raf(); await raf();
         const b = [node('C-2').getAttribute('aria-pressed'), node('C-3').getAttribute('aria-pressed')];
-        key(document.activeElement, 'Escape'); await tick();
+        key(document.activeElement, 'Escape'); await raf(); await raf();
         return { a, b, none: $$('[data-node][aria-pressed=\"true\"]').length, empty: $('#ar-panel [data-empty]').textContent, focus: document.activeElement.dataset.node,
                  counts: [...$$('#ar-panel li')].map(l => l.textContent.trim()), live: $('#ar-live').textContent };");
     let v = &r.result;
@@ -201,11 +201,11 @@ fn enter_and_space_select_escape_clears_and_focus_stays() {
 #[test]
 fn a_panel_link_selects_that_component_and_open_goes_to_the_card() {
     let r = run(&sample(), Size::Desktop, "
-        node('C-2').click(); await tick();
-        $$('#ar-panel [data-panel=\"depends_on\"] a').find(a => a.textContent.startsWith('C-4')).click(); await tick();
+        node('C-2').click(); await raf(); await raf();
+        $$('#ar-panel [data-panel=\"depends_on\"] a').find(a => a.textContent.startsWith('C-4')).click(); await raf(); await raf();
         const sel = $$('[data-node][aria-pressed=\"true\"]').map(n => n.dataset.node);
-        node('C-2').click(); await tick();
-        $('#ar-panel [data-open]').click(); await tick();
+        node('C-2').click(); await raf(); await raf();
+        $('#ar-panel [data-open]').click(); await raf(); await raf();
         const card = $('[data-record=\"C-2\"]');
         return { sel, open: card.querySelector('.ar-cardbody').hidden === false, expanded: card.querySelector('.ar-fold').getAttribute('aria-expanded'),
                  focus: document.activeElement === card.querySelector('.rc-title'), sectionOpen: $('#sec-component .ar-body').hidden === false };");
@@ -220,7 +220,7 @@ fn a_panel_link_selects_that_component_and_open_goes_to_the_card() {
 #[test]
 fn at_390_the_panel_sits_under_the_graph_frame_and_only_the_frame_scrolls_sideways() {
     let r = run(&sample(), Size::Phone, "
-        node('C-2').click(); await tick();
+        node('C-2').click(); await raf(); await raf();
         const f = $('[data-frame]').getBoundingClientRect(), p = $('#ar-panel').getBoundingClientRect(), h = $('#ar-panel h3').getBoundingClientRect();
         const list = $('.ar-edges').getBoundingClientRect();
         return { frameW: f.width, panelW: p.width, panelTop: p.top + window.scrollY, frameBottom: f.bottom + window.scrollY, hr: [h.top, h.bottom, window.innerHeight, window.scrollY], headInView: h.top >= 0 && h.bottom <= window.innerHeight,
@@ -263,11 +263,11 @@ fn the_threats_section_comes_first_and_each_threat_is_point_by_point_and_open() 
 fn the_threats_section_folds_to_its_head_and_keeps_its_counts_and_a_record_can_be_marked_read() {
     let r = run(&sample(), Size::Desktop, "
         const sec = $('#sec-threats_security_legal');
-        sec.querySelector('.sx-fold').click(); await tick();
+        sec.querySelector('.sx-fold').click(); await raf(); await raf();
         const folded = [sec.querySelector('.ar-body').hidden, sec.querySelector('.sx-fold').getAttribute('aria-expanded'), sec.querySelector('.sx-counts').textContent];
-        sec.querySelector('.sx-fold').click(); await tick();
+        sec.querySelector('.sx-fold').click(); await raf(); await raf();
         const t = sec.querySelector('[data-record=\"TH-1\"] [data-read-toggle]');
-        t.click(); await tick();
+        t.click(); await raf(); await raf();
         const after = [t.getAttribute('aria-pressed'), sec.querySelector('[data-record=\"TH-1\"] .rd-mark').textContent, sec.querySelector('.sx-counts').textContent];
         return { folded, after };");
     let v = &r.result;
@@ -285,7 +285,7 @@ fn the_signals_section_folds_has_no_mark_all_read_and_each_signal_sits_beside_it
         const sec = $('#sec-signals');
         const tiles = $$('#sec-signals [data-signal]').map(t => [t.dataset.signal, t.dataset.count, t.className]);
         const badge = id => { const b = $('[data-record=\"' + id + '\"] .rc-badge'); return b ? b.textContent : ''; };
-        sec.querySelector('.sx-fold').click(); await tick();
+        sec.querySelector('.sx-fold').click(); await raf(); await raf();
         return { tiles, mark: sec.querySelector('.sx-mark') === null, folded: sec.querySelector('.ar-body').hidden, b2: badge('C-2'), b3: badge('C-3'), b1: badge('C-1'),
                  order: $$('main > section.card').map(s => s.id) };");
     let v = &r.result;
@@ -308,17 +308,17 @@ fn the_signals_section_folds_has_no_mark_all_read_and_each_signal_sits_beside_it
 fn files_fold_by_module_entities_list_their_fields_and_a_card_opens_in_place() {
     let r = run(&sample(), Size::Desktop, "
         const card = id => $('[data-record=\"' + id + '\"]');
-        card('C-2').querySelector('.ar-fold').click(); await tick();
+        card('C-2').querySelector('.ar-fold').click(); await raf(); await raf();
         const tree = card('C-2').querySelector('.ar-ft');
         const top = [...tree.children[0].children].map(li => li.dataset.module);
         const mods = [...tree.querySelectorAll('[data-module]')].map(li => [li.dataset.module, li.querySelector('.ft-fold').getAttribute('aria-expanded'), li.querySelector('.ft-n').textContent]);
         const filesBefore = tree.querySelectorAll('.ft-file').length;
         const reports = [...tree.querySelectorAll('.ft-fold')].find(b => b.textContent.startsWith('reports'));
         const hiddenBefore = reports.nextElementSibling.hidden;
-        reports.click(); await tick();
+        reports.click(); await raf(); await raf();
         const after = [reports.getAttribute('aria-expanded'), reports.nextElementSibling.hidden];
         const names = [...tree.querySelectorAll('.ft-file')].map(f => f.textContent);
-        card('C-1').querySelector('.ar-fold').click(); await tick();
+        card('C-1').querySelector('.ar-fold').click(); await raf(); await raf();
         return { top, mods, filesBefore, hiddenBefore, after, unique: new Set(names).size === names.length && names.length === 8,
                  ents: [...card('C-2').querySelectorAll('.ar-ents > li')].map(l => l.dataset.entity + ':' + l.querySelectorAll('li').length), noEnts: card('C-1').querySelector('.ar-ents') === null,
                  facts: [...card('C-2').querySelectorAll('.ar-facts [data-fact]')].map(f => f.dataset.fact), factsFirst: card('C-2').querySelector('.ar-cardbody').firstElementChild.className };");
@@ -347,7 +347,7 @@ fn two_top_level_folders_are_two_branches_and_a_small_one_starts_open() {
         }
     });
     let r = run(&p, Size::Desktop, "
-        node('C-1').click(); await tick();
+        node('C-1').click(); await raf(); await raf();
         const t = $('#ar-panel [data-panel=\"files\"] .ar-ft');
         return { top: [...t.children[0].children].map(li => li.dataset.module), open: [...t.querySelectorAll('.ft-fold')].map(b => b.getAttribute('aria-expanded')) };");
     assert_eq!(r.result["top"], serde_json::json!(["lib", "src"]));

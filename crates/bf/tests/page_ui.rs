@@ -40,7 +40,17 @@ const BOTH: [Size; 2] = [Size::Desktop, Size::Phone];
 const SCHEMES: [Scheme; 2] = [Scheme::Light, Scheme::Dark];
 
 const HELP: &str = "
-    const wait = (ms) => new Promise(r => setTimeout(r, ms));
+    const raf = () => new Promise(r => requestAnimationFrame(() => r()));
+    const until = (cond, ms, what) => new Promise((res, rej) => {
+      const t0 = performance.now();
+      const step = () => {
+        let v = false; try { v = cond(); } catch (e) { v = false; }
+        if (v) res(v);
+        else if (performance.now() - t0 > ms) rej(new Error('gave up after ' + ms + ' ms waiting for: ' + (what || String(cond))));
+        else requestAnimationFrame(step);
+      };
+      step();
+    });
     const bar = () => document.getElementById('bar').getBoundingClientRect().height;
     const tiles = () => [...document.querySelectorAll('.ui-tile')];
     const tile = (s, n) => document.querySelector('.ui-tile[data-screen=\"' + s + '\"][data-state=\"' + n + '\"]');
@@ -222,15 +232,15 @@ fn the_canvas_not_read_state_shows_two_ways_on_never_zero_gaps_and_every_screen_
 #[test]
 fn six_toggles_named_read_screen_state_press_store_and_go_back_to_unread() {
     let s = script(
-        "filter().click(); await wait(30);
+        "filter().click(); await raf(); await raf();
          const names = tiles().map(t => t.querySelector('[data-read-toggle]').getAttribute('aria-label'));
          const pressed0 = tiles().map(t => t.querySelector('[data-read-toggle]').getAttribute('aria-pressed'));
-         const b = toggle('S-1', 'filled'); b.click(); await wait(30);
+         const b = toggle('S-1', 'filled'); b.click(); await raf(); await raf();
          const tick = getComputedStyle(b, '::before').content;
          const after = { pressed: b.getAttribute('aria-pressed'), name: b.getAttribute('aria-label'), others: tiles().filter(t => t.querySelector('[data-read-toggle]').getAttribute('aria-pressed') === 'true').length,
                          stored: store() && store().marks['S-1~filled'] && store().marks['S-1~filled'].s, mark: tile('S-1','filled').querySelector('.rd-mark').textContent,
                          progress: document.querySelector('.ui-bar-prog').textContent };
-         b.click(); await wait(30);
+         b.click(); await raf(); await raf();
          const back = { pressed: b.getAttribute('aria-pressed'), stored: Object.keys((store() || {marks: {}}).marks), mark: tile('S-1','filled').querySelector('.rd-mark').textContent,
                         progress: document.querySelector('.ui-bar-prog').textContent };
          return { names, pressed0, after, back, plans: tiles().map(t => t.querySelectorAll('.ui-plan li').length), text: tile('S-1','filled').querySelector('.ui-plan ol').textContent,
@@ -261,13 +271,13 @@ fn six_toggles_named_read_screen_state_press_store_and_go_back_to_unread() {
 #[test]
 fn the_read_toggle_works_from_the_keyboard_with_enter_and_space_and_shows_in_both_colour_schemes() {
     let s = script(
-        "filter().click(); await wait(30);
+        "filter().click(); await raf(); await raf();
          const b = toggle('S-2', 'offline'); b.focus();
-         await window.bfKey('Enter'); await wait(30); const one = b.getAttribute('aria-pressed');
-         await window.bfKey('Enter'); await wait(30); const two = b.getAttribute('aria-pressed');
-         await window.bfKey(' '); await wait(30); const three = b.getAttribute('aria-pressed');
-         await window.bfKey(' '); await wait(30); const four = b.getAttribute('aria-pressed');
-         b.click(); await wait(30);
+         await window.bfKey('Enter'); await raf(); await raf(); const one = b.getAttribute('aria-pressed');
+         await window.bfKey('Enter'); await raf(); await raf(); const two = b.getAttribute('aria-pressed');
+         await window.bfKey(' '); await raf(); await raf(); const three = b.getAttribute('aria-pressed');
+         await window.bfKey(' '); await raf(); await raf(); const four = b.getAttribute('aria-pressed');
+         b.click(); await raf(); await raf();
          const on = getComputedStyle(b).backgroundColor, off = getComputedStyle(toggle('S-2', 'loaded')).backgroundColor;
          return { one, two, three, four, on, off, dark: window.matchMedia('(prefers-color-scheme: dark)').matches };",
     );
@@ -289,20 +299,25 @@ fn the_read_toggle_works_from_the_keyboard_with_enter_and_space_and_shows_in_bot
 fn under_the_unread_filter_a_read_state_leaves_its_card_the_count_rises_and_a_state_marked_unread_there_stays() {
     let s = script(
         "const f0 = filter().getAttribute('aria-pressed');
-         toggle('S-1', 'filled').click(); await wait(250);
+         toggle('S-1', 'filled').click();
+         await until(() => !shown(tile('S-1', 'filled')), 10000, 'the read tile S-1 filled leaves the unread filter');
          const gone = !shown(tile('S-1', 'filled'));
          const toast = document.getElementById('toast');
          const status = { shown: !toast.hidden, text: toast.textContent };
          const hb = () => card('S-1').querySelector('.sx-hidden');
          const count1 = hb() && hb().textContent;
-         toggle('S-1', 'empty').click(); await wait(250);
+         toggle('S-1', 'empty').click();
+         await until(() => !shown(tile('S-1', 'empty')), 10000, 'the read tile S-1 empty leaves the unread filter');
          const count2 = hb().textContent;
-         hb().click(); await wait(50);
+         hb().click(); await raf(); await raf();
          const back = shown(tile('S-1', 'filled')) && toggle('S-1', 'filled').getAttribute('aria-pressed');
          const noneHidden = !hb();
-         toggle('S-1', 'filled').click(); await wait(250);
+         toggle('S-1', 'filled').click();
+         await until(() => toggle('S-1', 'filled').getAttribute('aria-pressed') === 'false', 10000, 'S-1 filled is marked unread');
+         await raf(); await raf();
          const stays = shown(tile('S-1', 'filled')) && toggle('S-1', 'filled').getAttribute('aria-pressed');
-         filter().click(); await wait(30); filter().click(); await wait(250);
+         filter().click(); await raf(); await raf(); filter().click();
+         await until(() => hb() && !shown(tile('S-1', 'empty')), 10000, 'the unread filter hides the read tile S-1 empty again');
          return { f0, gone, status, count1, count2, back, noneHidden, stays, count3: hb() && hb().textContent, other: !!card('S-2').querySelector('.sx-hidden'),
                   progress: document.querySelector('.ui-bar-prog').textContent };",
     );
@@ -329,13 +344,16 @@ fn mark_all_read_on_a_card_is_named_by_the_screen_hides_its_tiles_keeps_its_head
         "const c = card('S-2'); const mk = c.querySelector('.sx-mark');
          const label = mk.getAttribute('aria-label'), words = mk.textContent;
          const headTop = c.querySelector('.sx-head').getBoundingClientRect().top;
-         mk.click(); await wait(250);
+         mk.click();
+         await until(() => !tiles().some(x => x.dataset.screen === 'S-2' && shown(x)), 10000, 'the tiles of S-2 are hidden');
          const after = { shown: tiles().filter(x => x.dataset.screen === 'S-2' && shown(x)).length, hidden: c.querySelector('.sx-hidden').textContent,
                          head: c.querySelector('.sx-head').getBoundingClientRect().top - headTop, toast: document.getElementById('toast').textContent,
                          disabled: mk.getAttribute('aria-disabled'), fold: c.querySelector('.sx-fold').getAttribute('aria-expanded') };
-         document.querySelector('#toast button').click(); await wait(250);
+         document.querySelector('#toast button').click();
+         await until(() => tiles().some(x => x.dataset.screen === 'S-2' && shown(x)), 10000, 'the tiles of S-2 are back');
+         await raf(); await raf();
          const undone = tiles().filter(x => x.dataset.screen === 'S-2' && shown(x)).length;
-         const fb = c.querySelector('.sx-fold'); fb.click(); await wait(50);
+         const fb = c.querySelector('.sx-fold'); fb.click(); await raf(); await raf();
          const folded = { expanded: fb.getAttribute('aria-expanded'), tiles: tiles().filter(x => x.dataset.screen === 'S-2' && shown(x)).length, counts: c.querySelector('.sx-counts').textContent,
                           stored: JSON.stringify(store().folds) };
          return { label, words, after, undone, folded };",
@@ -384,8 +402,8 @@ fn a_press_under_the_filter_keeps_the_place_and_the_next_element_takes_the_press
     for (screen, state, hidden) in [("S-1", "empty", "1 read hidden"), ("S-1", "error", "1 read hidden"), ("S-2", "offline", "1 read hidden")] {
         let s = script(&format!(
             "const t = tile('{screen}', '{state}');
-             window.scrollTo(0, 0); await wait(30);
-             window.scrollBy(0, t.getBoundingClientRect().top - (bar() + 300)); await wait(50);
+             window.scrollTo(0, 0); await raf(); await raf();
+             window.scrollBy(0, t.getBoundingClientRect().top - (bar() + 300)); await raf(); await raf();
              const topBefore = t.getBoundingClientRect().top;
              const all = [...document.querySelectorAll('.ui-tile, .sx-head')].filter(shown);
              const nextEl = all[all.indexOf(t) + 1];
@@ -421,10 +439,10 @@ fn the_last_card_changes_move_nothing_in_view_and_the_page_ends_in_the_fixed_emp
         "const end = document.querySelector('.endspace');
          const endH = end.getBoundingClientRect().height, expected = window.innerHeight - bar();
          const c = card('S-2'); const bottom = () => c.getBoundingClientRect().bottom;
-         window.scrollBy(0, bottom() - window.innerHeight); await wait(50);
+         window.scrollBy(0, bottom() - window.innerHeight); await raf(); await raf();
          const seen = () => [...document.querySelectorAll('[data-place]')].filter(n => { const r = n.getBoundingClientRect(); return r.height > 0 && r.bottom > bar() && r.top < window.innerHeight; }).map(n => ({ n, top: n.getBoundingClientRect().top }));
          const check = async (act) => {
-           const y = window.scrollY, before = seen(); act(); await new Promise(r => requestAnimationFrame(() => r())); await wait(30);
+           const y = window.scrollY, before = seen(); act(); await new Promise(r => requestAnimationFrame(() => r())); await raf(); await raf();
            const moved = before.filter(x => shown(x.n) && x.n.isConnected && Math.abs(x.n.getBoundingClientRect().top - x.top) > 1.01 && !x.n.hidden).length;
            return { moved, y: window.scrollY - y };
          };
