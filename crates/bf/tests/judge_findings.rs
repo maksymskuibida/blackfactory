@@ -789,3 +789,103 @@ fn k9_fix_new_finding_after_a_silent_judge_gets_its_own_token() {
     // Nothing is left outside the open turns now.
     fx.refused(&["roles", "token", "U-1", "judge"]);
 }
+
+/// A later round of U-1 files the medium finding F-3.
+fn later_round(fx: &Fx) {
+    let o = fx.put(
+        "finding",
+        "id=\"F-3\"\nkind=\"finding\"\ntitle=\"t F-3\"\nunit=\"U-1\"\nseverity=\"medium\"\n",
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    bf::events::append(
+        &fx.project(),
+        "unit.report",
+        json!({"unit": "U-1", "result": "findings", "from": "review", "to": "parked",
+               "findings": ["F-3"], "levels": {"F-3": "medium"},
+               "round": 2, "content": "c2", "head": "h2", "covered": "all"}),
+    )
+    .unwrap();
+}
+
+/// K-9 fix round 1: two turns of one absence hold two run tokens. The first judge's verdict is checked
+/// against its own token and never fails the turn of the second.
+#[test]
+fn k9_fix_a_late_verdict_of_the_first_judge_does_not_fail_the_second_turn() {
+    let fx = parked_unit();
+    set_flag(&fx);
+    let first = token(&fx, "U-1");
+    later_round(&fx);
+    let second = token(&fx, "U-1");
+    assert_ne!(first, second);
+    let body = json!({"findings": [{"id": "F-2", "verdict": "accept", "reason": "r"}]});
+    let o = verdict(&fx, Some(AGENT), UNIT, "U-1", &first, &body);
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(events(&fx, "finding.judge.failed").is_empty());
+    let st = bf::events::replay(&fx.project()).unwrap();
+    let toks: Vec<_> = st.judged_findings.tokens.values().collect();
+    assert!(toks[0].used && !toks[1].used, "{toks:?}");
+    let body = json!({"findings": [{"id": "F-3", "verdict": "keep", "reason": "r"}]});
+    let o = verdict(&fx, Some(AGENT), UNIT, "U-1", &second, &body);
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert_eq!(events(&fx, "finding.judge").len(), 2);
+}
+
+/// K-9 fix round 1: a turn that never reported ends with its absence. After a release and a new set the
+/// late report of the old judge is refused and writes nothing, the old finding is the human's and the new
+/// finding gets a token of its own.
+#[test]
+fn k9_fix_a_dead_turn_ends_with_its_absence_and_a_late_report_is_refused() {
+    let fx = parked_unit();
+    set_flag(&fx);
+    let first = token(&fx, "U-1");
+    say(&fx, "c1", "hello again");
+    say(&fx, "c1", "yes");
+    set_flag(&fx);
+    later_round(&fx);
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert!(st.judged_findings.tokens.values().all(|t| t.used));
+    let second = fx
+        .must(&["roles", "token", "U-1", "judge", "--json"])
+        .json();
+    assert_eq!(second["findings"], json!(["F-3"]), "{second}");
+    let body = json!({"findings": [{"id": "F-2", "verdict": "accept", "reason": "r"}]});
+    let o = verdict(&fx, Some(AGENT), UNIT, "U-1", &first, &body);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(events(&fx, "finding.judge").is_empty());
+    assert!(events(&fx, "finding.judge.failed").is_empty());
+    // F-2 stays the human's: no further token names it.
+    fx.refused(&["roles", "token", "U-1", "judge"]);
+}
+
+/// K-9 fix round 1: `bf next` does not list a judge as running once its turn ended with the absence.
+#[test]
+fn k9_fix_next_does_not_show_a_dead_turn_as_running() {
+    let fx = parked_unit();
+    set_flag(&fx);
+    token(&fx, "U-1");
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert!(st.judged_findings.tokens.values().any(|t| !t.used));
+    say(&fx, "c1", "hello again");
+    say(&fx, "c1", "yes");
+    set_flag(&fx);
+    let o = fx.must(&["next", "--json"]);
+    assert!(!o.stdout.contains("judge-findings"), "{}", o.stdout);
+    assert!(!o.stdout.contains("no verdict yet"), "{}", o.stdout);
+}
+
+/// K-9 fix round 1: a token event that names a finding already held by an unused token is not taken.
+#[test]
+fn k9_fix_replay_ignores_a_token_event_naming_a_held_finding() {
+    let fx = parked_unit();
+    set_flag(&fx);
+    token(&fx, "U-1");
+    later_round(&fx);
+    bf::events::append(
+        &fx.project(),
+        "finding.judge.token",
+        json!({"subject": "U-1", "ids": ["F-2", "F-3"], "levels": {"F-2": "medium", "F-3": "medium"}}),
+    )
+    .unwrap();
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert_eq!(st.judged_findings.tokens.len(), 1);
+}

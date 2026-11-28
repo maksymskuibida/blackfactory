@@ -312,8 +312,20 @@ fn open_ids(st: &State, subject: &str) -> BTreeSet<String> {
         .collect()
 }
 
-fn token_key(subject: &str) -> String {
-    format!("{subject}:{}", super::ROLE)
+/// The run token of one judge turn is kept under a key of its own token event, so two turns of a subject
+/// never share a string and a late report of one cannot touch the other.
+fn token_key(subject: &str, seq: u64) -> String {
+    format!("{subject}:{}:{seq}", super::ROLE)
+}
+
+/// Spend the run tokens of every judge turn of `subject`.
+fn spend_all(p: &Project, subject: &str) {
+    let prefix = format!("{subject}:{}:", super::ROLE);
+    if let Some(o) = crate::run::read_tokens(p).as_object() {
+        for k in o.keys().filter(|k| k.starts_with(&prefix)) {
+            let _ = crate::run::spend_token(p, k);
+        }
+    }
 }
 
 fn deny(subject: &str, because_key: &str, because: &[(&str, &str)]) -> Fail {
@@ -384,12 +396,13 @@ pub fn token(p: &Project, subject: &str) -> R<Value> {
         .iter()
         .map(|w| (w.id.as_str(), w.level.as_str()))
         .collect();
-    events::append(
+    let ev = events::append(
         p,
         "finding.judge.token",
         json!({"subject": subject, "ids": ids, "levels": levels}),
     )?;
-    let tok = crate::run::issue_token(p, &token_key(subject))?;
+    let seq = ev["seq"].as_u64().unwrap_or(0);
+    let tok = crate::run::issue_token(p, &token_key(subject, seq))?;
     p.write_guard()?;
     Ok(
         json!({"subject": subject, "role": super::ROLE, "token": tok, "findings": ids,
@@ -405,20 +418,25 @@ fn open_turn<'a>(
     token: Option<&str>,
 ) -> R<(u64, &'a TokenSt)> {
     if !crate::absent::is_on(st) {
-        let _ = crate::run::spend_token(p, &token_key(subject));
+        spend_all(p, subject);
         return Err(deny(subject, "judge_findings.because.flag_off", &[]));
     }
-    if !crate::run::holds_token(p, &token_key(subject), token) {
+    // The token tells its own turn: the run token of each turn is kept under the key of its token event.
+    let held = st
+        .judged_findings
+        .tokens
+        .iter()
+        .rev()
+        .filter(|(_, t)| t.subject == subject)
+        .find(|(q, _)| crate::run::holds_token(p, &token_key(subject, **q), token));
+    let Some((seq, tok)) = held else {
         return Err(deny(subject, "judge_findings.because.token", &[]));
-    }
-    let Some((seq, tok)) = latest_token(st, subject) else {
-        return Err(deny(subject, "judge_findings.because.no_token_event", &[]));
     };
     if tok.used {
-        let _ = crate::run::spend_token(p, &token_key(subject));
+        let _ = crate::run::spend_token(p, &token_key(subject, *seq));
         return Err(deny(subject, "judge_findings.because.had_turn", &[]));
     }
-    Ok((seq, tok))
+    Ok((*seq, tok))
 }
 
 /// `--judge --list --token T`: the token's findings as the engine holds them, so the judge reads them from
@@ -550,7 +568,7 @@ fn finish_failed(
         "finding.judge.failed",
         json!({"subject": subject, "token_seq": token_seq, "ids": ids, "reason": reason}),
     )?;
-    let _ = crate::run::spend_token(p, &token_key(subject));
+    let _ = crate::run::spend_token(p, &token_key(subject, token_seq));
     p.write_guard()?;
     Err(deny(
         subject,
@@ -578,7 +596,7 @@ pub fn verdict(
     // writes nothing: the findings are the human's again.
     let (tseq, tok) = open_turn(p, &st, subject, token)?;
     if !p.policy.absent.judge_findings {
-        let _ = crate::run::spend_token(p, &token_key(subject));
+        let _ = crate::run::spend_token(p, &token_key(subject, tseq));
         return Err(deny(
             subject,
             "judge_findings.token.because.switch_off",
@@ -663,7 +681,7 @@ pub fn verdict(
             "agent": pass.agent, "findings": listed}),
     )?;
     let judge_seq = ev["seq"].as_u64().unwrap_or(0);
-    let _ = crate::run::spend_token(p, &token_key(subject));
+    let _ = crate::run::spend_token(p, &token_key(subject, tseq));
     let accepts: Vec<(String, String)> = tok
         .ids
         .iter()
@@ -783,7 +801,7 @@ pub fn replay_token(st: &mut State, ev: &Value, seq: u64) {
         return ignore(st, "judge_findings.ignored.token", seq);
     }
     let open = open_ids(st, &subject);
-    if ids.iter().all(|i| open.contains(i)) {
+    if ids.iter().any(|i| open.contains(i)) {
         return ignore(st, "judge_findings.ignored.token_open", seq);
     }
     st.judged_findings.tokens.insert(
@@ -853,6 +871,20 @@ pub fn replay_verdict(st: &mut State, ev: &Value, seq: u64) {
             settled: BTreeSet::new(),
         },
     );
+}
+
+/// The turns that no verdict and no failure ended end with the absence they began in (the flag set again or
+/// released): each finding they name is the human's and gets no second turn, and a finding of a later round
+/// or absence gets a token of its own.
+pub fn close_open_turns(st: &mut State) {
+    let mut named = Vec::new();
+    for tok in st.judged_findings.tokens.values_mut().filter(|t| !t.used) {
+        tok.used = true;
+        for id in &tok.ids {
+            named.push((tok.subject.clone(), id.clone()));
+        }
+    }
+    st.judged_findings.named.extend(named);
 }
 
 /// `finding.judge.failed`: a turn that ended with no verdict makes every finding of its token the human's.

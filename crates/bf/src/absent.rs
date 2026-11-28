@@ -120,6 +120,7 @@ pub fn replay(st: &mut State, ix: &HashMap<u64, usize>, ev: &Value, seq: u64, at
                 return;
             }
             st.turns[ix[&tseq]].used = true;
+            crate::judge::findings::close_open_turns(st);
             st.absent.on = true;
             st.absent.since = at.to_string();
             st.absent.since_seq = seq;
@@ -176,6 +177,7 @@ pub fn replay(st: &mut State, ix: &HashMap<u64, usize>, ev: &Value, seq: u64, at
             if by == "message" {
                 st.turns[ix[&tseq]].used = true;
             }
+            crate::judge::findings::close_open_turns(st);
             st.absent.on = false;
             st.absent.returning.clear();
             st.absent.last_release = Some(Act {

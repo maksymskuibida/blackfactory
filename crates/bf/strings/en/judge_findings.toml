@@ -1,7 +1,7 @@
 # Strings of the judge's accept of low and medium findings while the human is absent (R-75, D-98, TH-19).
 
 "judge_findings.ignored.token" = "event {seq}: a judge token for findings was written with the run's flag off, for no checkpoint or unit, or with no findings"
-"judge_findings.ignored.token_open" = "event {seq}: a judge token for findings was written when every finding it names is already named by an unused token of its subject, so it is not taken"
+"judge_findings.ignored.token_open" = "event {seq}: a judge token for findings was written when a finding it names is already named by an unused token of its subject, so it is not taken"
 "judge_findings.ignored.verdict" = "event {seq}: a judge verdict on findings names no open token of its subject, or a finding outside the token, or it has a verdict or reason that does not read, or the run's flag was off"
 "judge_findings.ignored.failed" = "event {seq}: a failed judge turn on findings names no open token of its subject"
 "judge_findings.ignored.settle" = "event {seq}: an accept by the judge is not backed by its verdict, its token and a low or medium level, with the flag on"
