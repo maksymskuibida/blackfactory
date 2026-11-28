@@ -8,12 +8,16 @@
 pub mod head;
 pub mod workspace;
 
-pub use workspace::workspace_count;
+pub use head::{
+    create_head, ensure_head, read_head, read_head_at, set_commits, update_head, write_head,
+    write_head_at, Head, Place, RepoHead,
+};
+pub use workspace::{replay_workspace, workspace_count, WorkspaceState};
 
 pub(crate) use crate::decisions::decision_turn_ok;
 pub use crate::decisions::{caution, check_decision, judge, pick_turn, Decide, Words};
 
-use crate::refusal::{err, refuse, R};
+use crate::refusal::{refuse, R};
 use crate::store::Project;
 use crate::util;
 use serde_json::{json, Map, Value};
@@ -45,133 +49,28 @@ pub fn event_hash(key: &str, prev: &str, ev: &Map<String, Value>) -> String {
     util::hmac_sha256_hex(key.as_bytes(), format!("{prev}\n{body}").as_bytes())
 }
 
-/// The log's head, kept outside the project: how many events there are and the hash of the last.
-/// A log that is shorter than the head, or whose event at that place differs, was rolled back.
-#[derive(Clone, Debug, Default)]
-pub struct Head {
-    pub count: u64,
-    pub last_hash: String,
-    /// Per code repository: the main branch watched and the commit the engine last put there or the
-    /// human accepted. (A project with one repository at `.` has one entry.)
-    pub repos: std::collections::BTreeMap<String, RepoHead>,
-    /// SHA-256 of the policy the human accepted, and when (seconds since the epoch).
-    pub policy_hash: Option<String>,
-    pub policy_at: Option<u64>,
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct RepoHead {
-    /// The branch watched. It is kept here, outside the project, so an edit of `factory/config.toml` or
-    /// `factory/workspace.toml` cannot move the watch; `bf head accept` takes the file's value.
-    pub branch: Option<String>,
-    pub commit: Option<String>,
-}
-
-impl Head {
-    pub fn commit_of(&self, repo: &str) -> Option<String> {
-        self.repos.get(repo).and_then(|r| r.commit.clone())
-    }
-    pub fn set_commit(&mut self, repo: &str, commit: Option<String>) {
-        self.repos.entry(repo.to_string()).or_default().commit = commit;
-    }
-}
-
-pub fn read_head(p: &Project) -> Option<Head> {
-    let v: Value = serde_json::from_str(&fs::read_to_string(p.head_path()).ok()?).ok()?;
-    Some(Head {
-        count: v["count"].as_u64()?,
-        last_hash: v["last_hash"].as_str()?.to_string(),
-        repos: {
-            let mut m = std::collections::BTreeMap::new();
-            if let Some(o) = v["repos"].as_object() {
-                for (k, r) in o {
-                    m.insert(
-                        k.clone(),
-                        RepoHead {
-                            branch: r["branch"].as_str().map(|s| s.to_string()),
-                            commit: r["commit"].as_str().map(|s| s.to_string()),
-                        },
-                    );
-                }
-            } else if v["main_commit"].is_string() || v["main_branch"].is_string() {
-                // The older shape: one repository.
-                m.insert(
-                    crate::store::CLASSIC_REPO.to_string(),
-                    RepoHead {
-                        branch: v["main_branch"].as_str().map(|s| s.to_string()),
-                        commit: v["main_commit"].as_str().map(|s| s.to_string()),
-                    },
-                );
-            }
-            m
-        },
-        policy_hash: v["policy_hash"].as_str().map(|s| s.to_string()),
-        policy_at: v["policy_at"].as_u64(),
-    })
-}
-
-pub fn write_head(p: &Project, h: &Head) -> R<()> {
-    let repos: serde_json::Map<String, Value> = h
-        .repos
-        .iter()
-        .map(|(k, r)| (k.clone(), json!({"branch": r.branch, "commit": r.commit})))
-        .collect();
-    let v = json!({"count": h.count, "last_hash": h.last_hash, "repos": repos,
-        "policy_hash": h.policy_hash, "policy_at": h.policy_at});
-    util::atomic_write(&p.head_path(), serde_json::to_string(&v)?.as_bytes())?;
-    Ok(())
-}
-
-/// Record where repositories' main branches stand in the head, under the log's lock, so an append
-/// at the same moment cannot write an old value back. Each pair is a repository name and a commit.
-pub fn set_commits(p: &Project, commits: &[(String, String)]) -> R<()> {
-    update_head(p, |h| {
-        for (repo, commit) in commits {
-            h.set_commit(repo, Some(commit.clone()));
-        }
-        true
-    })
-}
-
-/// Change the head under the log's lock: read it, let `f` change it, and write it back when `f`
-/// answers true. Any head change that is not an append goes through here, so an append at the same
-/// moment cannot put an old value back.
-pub fn update_head(p: &Project, f: impl FnOnce(&mut Head) -> bool) -> R<()> {
-    fs::create_dir_all(p.dot_bf())?;
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(p.dot_bf().join("log.lock"))?;
-    lock.lock()
-        .map_err(|e| err(format!("cannot lock the log: {e}")))?;
-    let mut h = read_head(p).unwrap_or_default();
-    let r = if f(&mut h) { write_head(p, &h) } else { Ok(()) };
-    let _ = lock.unlock();
-    r
-}
-
-/// Read the log and compare it with the head. A shared hold on the log lock keeps an append from
-/// finishing between the two reads, so a reader never sees a head one event ahead of the log it read.
+/// Read the log of the intent in hand and compare it with its head. A shared hold on the log lock
+/// keeps an append from finishing between the two reads, so a reader never sees a head one event
+/// ahead of the log it read.
 pub fn load_log(p: &Project) -> R<Log> {
-    let guard = fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(p.dot_bf().join("log.lock"))
-        .ok();
-    if let Some(g) = &guard {
-        let _ = g.lock_shared();
-    }
-    let r = load_log_unlocked(p);
-    if let Some(g) = &guard {
-        let _ = g.unlock();
-    }
+    load_log_at(p, Place::Intent)
+}
+
+/// Read the workspace log and compare it with its head.
+pub fn load_workspace_log(p: &Project) -> R<Log> {
+    load_log_at(p, Place::Workspace)
+}
+
+/// Read the log of a place and compare it with its head.
+pub fn load_log_at(p: &Project, place: Place) -> R<Log> {
+    let guard = place.lock_shared(p).ok();
+    let r = load_log_unlocked(p, place);
+    drop(guard);
     r
 }
 
-fn load_log_unlocked(p: &Project) -> R<Log> {
-    let text = match fs::read(p.log_path()) {
+fn load_log_unlocked(p: &Project, place: Place) -> R<Log> {
+    let text = match fs::read(place.log_path(p)) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         Err(e) => return Err(e.into()),
@@ -193,6 +92,7 @@ fn load_log_unlocked(p: &Project) -> R<Log> {
         chain_error = Some("the state key is missing, so no line can be checked".to_string());
     }
     let key_s = key.clone().unwrap_or_default();
+    let want_name = place.seal_name(p);
     for (i, line) in body.lines().enumerate() {
         if line.trim().is_empty() {
             continue;
@@ -212,6 +112,22 @@ fn load_log_unlocked(p: &Project) -> R<Log> {
                     chain_ok = false;
                     chain_error = Some(format!("line {} breaks the hash chain", i + 1));
                 }
+                // The name inside the seal: a line whose name is not the place it lies in is
+                // refused; a line with no name verifies only in the flat place (TH-9).
+                if chain_ok {
+                    let named = m.get(head::PLACE_KEY).and_then(|v| v.as_str());
+                    if named != want_name.as_deref() {
+                        chain_ok = false;
+                        chain_error = Some(crate::strings::t(
+                            "events.place.mismatch",
+                            &[
+                                ("line", &(i + 1).to_string()),
+                                ("place", &place.show(p)),
+                                ("named", named.unwrap_or("")),
+                            ],
+                        ));
+                    }
+                }
                 prev = h;
                 events.push(Value::Object(m));
             }
@@ -225,7 +141,7 @@ fn load_log_unlocked(p: &Project) -> R<Log> {
     }
     // Compare with the head kept outside the project.
     let mut head_error = None;
-    match read_head(p) {
+    match read_head_at(p, place) {
         Some(h) => {
             if (events.len() as u64) < h.count {
                 head_error = Some(format!(
@@ -257,26 +173,6 @@ fn load_log_unlocked(p: &Project) -> R<Log> {
         valid_len,
         file_len,
     })
-}
-
-/// Upgrade path for `bf init` on an existing project: write the head if the state folder has none yet
-/// and the log verifies under the current key.
-pub fn ensure_head(p: &Project) -> R<()> {
-    if read_head(p).is_some() {
-        return Ok(());
-    }
-    let log = load_log(p)?;
-    if log.chain_ok {
-        write_head(
-            p,
-            &Head {
-                count: log.events.len() as u64,
-                last_hash: log.last_hash,
-                ..Default::default()
-            },
-        )?;
-    }
-    Ok(())
 }
 
 /// Every event kind this version adds to the list (C-4): spaces, intents, sessions, rules, the
@@ -339,8 +235,8 @@ impl Event {
     }
 }
 
-/// Append an event to a scope. Until the logs of the intents and of the workspace are routed, every
-/// scope writes to today's log. Only a kind of the list of this version is taken here.
+/// Append an event to a scope: to the log of an intent or to the workspace log, chained and sealed
+/// with the workspace's key. Only a kind of the list of this version is taken here.
 pub fn append_to(p: &Project, scope: &Scope, event: Event) -> R<Value> {
     if !NEW_KINDS.contains(&event.kind.as_str()) {
         return Err(crate::refusal::from_key(
@@ -348,8 +244,14 @@ pub fn append_to(p: &Project, scope: &Scope, event: Event) -> R<Value> {
             &[("kind", &event.kind)],
         ));
     }
-    let _ = scope;
-    append(p, &event.kind, event.data)
+    let mut out = match scope {
+        Scope::Workspace => append_many_at(p, Place::Workspace, vec![(event.kind, event.data)])?,
+        Scope::Intent { space, intent } => {
+            let q = p.clone().with_intent(space, intent)?;
+            append_many_at(&q, Place::Intent, vec![(event.kind, event.data)])?
+        }
+    };
+    Ok(out.remove(0))
 }
 
 /// Append one event. Takes a file lock so two processes never share a sequence number.
@@ -359,17 +261,19 @@ pub fn append(p: &Project, kind: &str, data: Value) -> R<Value> {
     Ok(out.remove(0))
 }
 
-/// Append several events in one write, so a process cut off leaves none of them or all of them (R-34).
+/// Append several events in one write to the log of the intent in hand, so a process cut off leaves
+/// none of them or all of them (R-34).
 pub fn append_many(p: &Project, items: Vec<(String, Value)>) -> R<Vec<Value>> {
-    fs::create_dir_all(p.dot_bf())?;
-    fs::create_dir_all(p.log_path().parent().unwrap())?;
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(p.dot_bf().join("log.lock"))?;
-    lock.lock()
-        .map_err(|e| err(format!("cannot lock the log: {e}")))?;
+    append_many_at(p, Place::Intent, items)
+}
+
+/// Append several events in one write to the log of a place, under that log's lock.
+pub fn append_many_at(p: &Project, place: Place, items: Vec<(String, Value)>) -> R<Vec<Value>> {
+    let log_path = place.log_path(p);
+    if let Some(dir) = log_path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let lock = place.lock(p)?;
     let key = p.read_key().ok_or_else(|| {
         refuse(
             "write to the run log",
@@ -378,12 +282,13 @@ pub fn append_many(p: &Project, items: Vec<(String, Value)>) -> R<Vec<Value>> {
             "`bf doctor` reports `key: ok`.",
         )
     })?;
-    let log = load_log_unlocked(p)?;
+    let log = load_log_unlocked(p, place)?;
     // Heal a torn last line left by a killed process.
     if log.file_len != log.valid_len {
-        let f = fs::OpenOptions::new().write(true).open(p.log_path())?;
+        let f = fs::OpenOptions::new().write(true).open(&log_path)?;
         f.set_len(log.valid_len as u64)?;
     }
+    let name = place.seal_name(p);
     let mut line = String::new();
     let mut stored: Vec<Map<String, Value>> = Vec::new();
     let mut prev = log.last_hash.clone();
@@ -392,10 +297,17 @@ pub fn append_many(p: &Project, items: Vec<(String, Value)>) -> R<Vec<Value>> {
             Value::Object(m) => m,
             _ => Map::new(),
         };
+        if name.is_none() {
+            // The flat place's lines hold no name: a caller's own `_in` would fail its name check.
+            m.remove(head::PLACE_KEY);
+        }
         m.insert("seq".into(), json!(log.events.len() as u64 + 1 + n as u64));
         m.insert("at".into(), json!(util::now()));
         m.insert("kind".into(), json!(kind));
         m.insert("prev".into(), json!(prev));
+        if let Some(nm) = &name {
+            m.insert(head::PLACE_KEY.into(), json!(nm));
+        }
         let h = event_hash(&key, &prev, &m);
         m.insert("h".into(), json!(h));
         prev = h;
@@ -408,15 +320,16 @@ pub fn append_many(p: &Project, items: Vec<(String, Value)>) -> R<Vec<Value>> {
     let mut f = fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(p.log_path())?;
+        .open(&log_path)?;
     f.write_all(line.as_bytes())?;
     f.flush()?;
     // The head moves with the log, but only while the two agree: a log that has been rolled back
     // must not be able to drag the head along with it.
     if log.chain_ok && log.head_error.is_none() {
-        let old = read_head(p).unwrap_or_default();
-        write_head(
+        let old = read_head_at(p, place).unwrap_or_default();
+        write_head_at(
             p,
+            place,
             &Head {
                 count: log.events.len() as u64 + stored.len() as u64,
                 last_hash: h,
@@ -426,10 +339,9 @@ pub fn append_many(p: &Project, items: Vec<(String, Value)>) -> R<Vec<Value>> {
             },
         )?;
     }
-    let _ = lock.unlock();
     drop(lock);
     // After an event that can start or end a hold, the engine logs the change (never after a hold event).
-    if kinds.iter().any(|k| can_change_hold(k)) {
+    if place == Place::Intent && kinds.iter().any(|k| can_change_hold(k)) {
         let _ = crate::run::observe_holds(p);
     }
     Ok(stored.into_iter().map(Value::Object).collect())
@@ -3830,13 +3742,7 @@ pub fn accept_head(p: &Project, quote: &str) -> R<Value> {
             "`bf log --verify` prints `chain ok`.",
         )
     })?;
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(p.dot_bf().join("log.lock"))?;
-    lock.lock()
-        .map_err(|e| err(format!("cannot lock the log: {e}")))?;
+    let lock = Place::Intent.lock(p)?;
     let mut prev = String::new();
     let mut out = String::new();
     for (i, e) in log.events.iter().enumerate() {
@@ -3873,7 +3779,7 @@ pub fn accept_head(p: &Project, quote: &str) -> R<Value> {
             policy_at: old.policy_at,
         },
     )?;
-    let _ = lock.unlock();
+    drop(lock);
     let ev = append(
         p,
         "head.accept",

@@ -8,6 +8,9 @@ use serde_json::{json, Value};
 
 pub(crate) fn cmd_log(args: &Args) -> R<()> {
     let p = project_unchecked(args)?;
+    if args.has("verify") && args.has("all") {
+        return verify_all(args, &p);
+    }
     let log = events::load_log(&p)?;
     if args.has("verify") {
         let v =
@@ -79,6 +82,59 @@ pub(crate) fn cmd_log(args: &Args) -> R<()> {
         if shortened {
             println!("{}", strings::t("cli.log.whole_hint", &[]));
         }
+    }
+    Ok(())
+}
+
+/// `bf log --verify --all`: every intent's log and the workspace log, each against its own head.
+fn verify_all(args: &Args, p: &crate::store::Project) -> R<()> {
+    let mut rows: Vec<(String, events::Log)> = Vec::new();
+    for (space, intent) in crate::store::layout::intents_of(&p.root) {
+        let q = p.clone().with_intent(&space, &intent)?;
+        rows.push((format!("{space}/{intent}"), events::load_log(&q)?));
+    }
+    if p.workspace_log_path().is_file() {
+        rows.push((
+            events::head::WORKSPACE_WORD.to_string(),
+            events::load_workspace_log(p)?,
+        ));
+    }
+    let bad = |l: &events::Log| !l.chain_ok || l.head_error.is_some();
+    let v = json!(rows
+        .iter()
+        .map(
+            |(n, l)| json!({"place": n, "chain_ok": !bad(l), "events": l.events.len(),
+            "error": l.chain_error.clone().or(l.head_error.clone())})
+        )
+        .collect::<Vec<_>>());
+    let any_bad = rows.iter().any(|(_, l)| bad(l));
+    out(args, &v, || {
+        rows.iter()
+            .map(|(n, l)| {
+                let r = if bad(l) {
+                    strings::t(
+                        "cli.log.verify.broken",
+                        &[(
+                            "error",
+                            &l.chain_error
+                                .clone()
+                                .or(l.head_error.clone())
+                                .unwrap_or_default(),
+                        )],
+                    )
+                } else {
+                    strings::t(
+                        "cli.log.verify.ok",
+                        &[("events", &l.events.len().to_string())],
+                    )
+                };
+                strings::t("cli.log.verify.place", &[("place", n), ("result", &r)])
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    });
+    if any_bad {
+        std::process::exit(2);
     }
     Ok(())
 }
