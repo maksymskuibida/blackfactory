@@ -837,7 +837,7 @@ pub fn settings(
 fn write_default_mirror(p: &Project, st: &State) -> R<()> {
     let body = serde_json::to_string_pretty(&json!({"default": st.wave_default}))?;
     util::atomic_write(
-        &p.factory().join("wave.json"),
+        &p.layout.intent_git().join("wave.json"),
         format!("{body}\n").as_bytes(),
     )?;
     Ok(())

@@ -122,7 +122,7 @@ pub fn doctor(p: &Project) -> R<Value> {
             .clone()
             .unwrap_or_else(|| "the log matches the state head".into()),
     );
-    let mirror_path = p.factory().join("checks.json");
+    let mirror_path = p.checks_mirror_path();
     let mirror = std::fs::read_to_string(&mirror_path)
         .ok()
         .and_then(|t| serde_json::from_str::<Value>(&t).ok());

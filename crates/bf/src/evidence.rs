@@ -829,9 +829,10 @@ pub fn run_with(
         let whole = fs::read(&pending).unwrap_or_default();
         failing = failing_tests(&String::from_utf8_lossy(&whole));
         let name = format!("output-{out_hash}.txt");
-        if fs::rename(&pending, p.receipts_dir().join(&name)).is_ok() {
+        let kept = p.receipts_dir().join(&name);
+        if fs::rename(&pending, &kept).is_ok() {
             // Stored relative to the project root, so a committed receipt names no home folder.
-            output_file = format!("factory/receipts/{name}");
+            output_file = p.layout.root_relative(&kept);
             keep_outputs_bounded(p);
         }
     } else {

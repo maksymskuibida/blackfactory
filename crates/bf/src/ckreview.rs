@@ -1574,7 +1574,7 @@ pub(crate) fn store_probes_in(
             let base = rel.file_name().and_then(|b| b.to_str()).unwrap_or("probe");
             let dest = dir.join(format!("{name}-{base}"));
             util::atomic_write(&dest, body.as_bytes())?;
-            stored = format!("factory/evidence/probes/{label}-{round}/{name}-{base}");
+            stored = p.layout.root_relative(&dest);
         } else if let Some(why) = hold.iter().find_map(|t| leak_in(p, t)) {
             return Err(refuse_probe(k, &name, format!("it holds {why}")));
         }

@@ -347,7 +347,7 @@ fn drafts_dir() -> R<PathBuf> {
         _ => std::env::current_dir()?,
     };
     let p = crate::store::Project::discover(&start)?;
-    Ok(p.root.join(".bf/drafts"))
+    Ok(p.drafts_dir())
 }
 
 /// Where the out file of `bf preset fill` goes: inside `.bf/drafts/` of the project, never anywhere

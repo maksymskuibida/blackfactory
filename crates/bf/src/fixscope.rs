@@ -231,7 +231,7 @@ pub fn save_work(p: &Project, pl: &Plan, f: &CkFixOpen) -> R<String> {
             .to_string()
             .as_bytes(),
     )?;
-    Ok(format!("factory/evidence/fix-saves/{k}/{n}"))
+    Ok(p.layout.root_relative(&dir))
 }
 
 /// The folder of saved work the next fix of `k` starts from: the latest abort's, when it saved some and

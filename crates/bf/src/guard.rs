@@ -6737,8 +6737,8 @@ struct Loc {
 /// The project that owns `start`: the outermost folder above it that has a guard table or a `factory/`
 /// folder. The outermost wins, so a table planted deeper (for example inside a working copy) is ignored.
 fn find_exact(dir: &Path) -> Option<Loc> {
-    let text = fs::read_to_string(dir.join(".bf/guard.json")).ok();
-    let has_factory = dir.join("factory/log/events.jsonl").is_file();
+    let text = fs::read_to_string(crate::store::layout::guard_file(dir)).ok();
+    let has_factory = crate::store::layout::flat_log_file(dir).is_file();
     if text.is_some() || has_factory {
         Some(Loc {
             dir: dir.to_path_buf(),
@@ -6754,8 +6754,8 @@ fn find_project(start: &Path) -> Option<Loc> {
     let mut found: Option<Loc> = None;
     let mut dir = Some(start);
     while let Some(d) = dir {
-        let text = fs::read_to_string(d.join(".bf/guard.json")).ok();
-        let has_factory = d.join("factory/log/events.jsonl").is_file();
+        let text = fs::read_to_string(crate::store::layout::guard_file(d)).ok();
+        let has_factory = crate::store::layout::flat_log_file(d).is_file();
         if text.is_some() || has_factory {
             found = Some(Loc {
                 dir: d.to_path_buf(),

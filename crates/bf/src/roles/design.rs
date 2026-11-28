@@ -388,8 +388,9 @@ fn limits_and_tier(p: &Project) -> String {
 
 /// The record as committed before the amendment, if it was; the text of the file now.
 fn before_after(p: &Project, id: &str) -> (Option<String>, Option<String>) {
-    let rel = format!("factory/records/{id}.toml");
-    let now = std::fs::read_to_string(p.root.join(&rel)).ok();
+    let path = p.records_dir().join(format!("{id}.toml"));
+    let rel = p.layout.root_relative(&path);
+    let now = std::fs::read_to_string(&path).ok();
     let before = crate::gitx::run(&p.root, &["show", &format!("HEAD:{rel}")], &[])
         .ok()
         .filter(|o| o.ok)

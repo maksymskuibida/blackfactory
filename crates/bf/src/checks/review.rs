@@ -159,8 +159,8 @@ pub fn kind_records(
         }
     }
     if kind == ReviewKind::Idea {
-        if let Ok(text) = std::fs::read_to_string(p.factory().join("idea.md")) {
-            out.push(("factory/idea.md".to_string(), text));
+        if let Ok(text) = std::fs::read_to_string(p.idea_path()) {
+            out.push((p.layout.root_relative(&p.idea_path()), text));
         }
     }
     out.sort();
