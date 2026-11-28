@@ -66,10 +66,20 @@ pub(crate) fn ensure_checkpoint_worktree(p: &Project, k: &str, repo: &Repo) -> R
         ));
     }
     let cpb = p.checkpoint_branch(k);
+    let wt = checkpoint_wt(p, &pl, k, repo)?;
+    // A branch of this name that the intent's own log does not show is foreign, whether it stands as a
+    // local branch or on a remote, and nothing is built on it (R-11). The flat intent keeps its old way.
+    if !p.layout.is_flat() {
+        let ours = wt.join(".git").exists()
+            || crate::events::load_log(p)?.events.iter().any(|e| {
+                let kind = e["kind"].as_str().unwrap_or("");
+                kind == "unit.start" && e["base"].as_str() == Some(cpb.as_str())
+            });
+        crate::store::layout::refuse_foreign_branch(&repo.path, &cpb, ours)?;
+    }
     if !gitx::branch_exists(&repo.path, &cpb) {
         gitx::must(&repo.path, &["branch", &cpb, &base])?;
     }
-    let wt = checkpoint_wt(p, &pl, k, repo)?;
     if !wt.join(".git").exists() {
         if let Some(parent) = wt.parent() {
             fs::create_dir_all(parent)?;

@@ -28,7 +28,7 @@ pub const CLOSE_STAGE: &str = "close";
 pub const ACK_KEY: &str = "A";
 
 fn detail_dir(p: &Project) -> PathBuf {
-    p.factory().join("legal")
+    p.layout.intent_git().join("legal")
 }
 
 fn detail_path(p: &Project, id: &str) -> PathBuf {

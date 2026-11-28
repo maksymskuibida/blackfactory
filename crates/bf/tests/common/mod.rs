@@ -1720,3 +1720,75 @@ impl Fx {
         fx
     }
 }
+
+/// A project with two intents in the layout of D-48 (`alpha` and `beta` of the space `default`), made
+/// from `Fx::tiny_run`: each intent holds the same records, the unit `U-1` and the checkpoint `K-1`, the
+/// same log and the same head, and both build in the one code repository. The flat folders are gone.
+pub struct TwoIntents {
+    _fx: Fx,
+    pub root: PathBuf,
+    pub state_base: PathBuf,
+}
+
+fn copy_intent_tree(from: &Path, to: &Path) {
+    if from.is_dir() {
+        fs::create_dir_all(to).unwrap();
+        for e in fs::read_dir(from).unwrap().flatten() {
+            copy_intent_tree(&e.path(), &to.join(e.file_name()));
+        }
+    } else if from.is_file() {
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent).unwrap();
+        }
+        fs::copy(from, to).unwrap();
+    }
+}
+
+impl TwoIntents {
+    pub fn new() -> TwoIntents {
+        let fx = Fx::tiny_run();
+        let root = fx.root.clone();
+        let state_base = fx.state_base.clone();
+        let state = fx.project().state_dir();
+        for i in ["alpha", "beta"] {
+            let d = root.join("factory/spaces/default/intents").join(i);
+            for sub in ["records", "receipts", "evidence", "log"] {
+                copy_intent_tree(&root.join("factory").join(sub), &d.join(sub));
+            }
+            let sd = state.join("intents/default").join(i);
+            for f in ["head.json", "tokens.json", "programs.json"] {
+                if state.join(f).is_file() {
+                    fs::create_dir_all(&sd).unwrap();
+                    fs::copy(state.join(f), sd.join(f)).unwrap();
+                }
+            }
+        }
+        let checks = root.join("factory/checks.json");
+        if checks.is_file() {
+            fs::create_dir_all(root.join("factory/spaces/default")).unwrap();
+            fs::copy(&checks, root.join("factory/spaces/default/checks.json")).unwrap();
+            fs::remove_file(&checks).unwrap();
+        }
+        for sub in ["records", "receipts", "evidence", "log"] {
+            let _ = fs::remove_dir_all(root.join("factory").join(sub));
+        }
+        for f in ["head.json", "tokens.json", "programs.json"] {
+            let _ = fs::remove_file(state.join(f));
+        }
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-q", "-m", "two intents"]);
+        TwoIntents {
+            _fx: fx,
+            root,
+            state_base,
+        }
+    }
+
+    /// The project with the intent `space`/`intent` in hand.
+    pub fn project(&self, space: &str, intent: &str) -> bf::store::Project {
+        let mut p = bf::store::Project::discover_in(&self.root, space, intent).unwrap();
+        p.state_base = Some(self.state_base.clone());
+        p.reload_policy().unwrap();
+        p
+    }
+}

@@ -1,2 +1,59 @@
 # Strings of the group `layout`: keys are quoted and flat, `"cli.layout.some.key" = "text"`.
 # Filled by the unit that owns this group (D-62).
+
+# A name of a space or an intent that breaks the rule of D-48.
+"layout.name.space.rule.refused" = "use the space name `{name}`"
+"layout.name.space.rule.because" = "a name starts with a lowercase letter, holds lowercase letters, digits and dashes, is at most 40 characters long, and never starts with one or two letters, a dash and a digit"
+"layout.name.space.rule.do_this.1" = "Give a name that follows the rule, for example `docs` or `new-site`."
+"layout.name.space.rule.worked_when" = "The command accepts the name."
+
+"layout.name.intent.rule.refused" = "use the intent name `{name}`"
+"layout.name.intent.rule.because" = "a name starts with a lowercase letter, holds lowercase letters, digits and dashes, is at most 40 characters long, and never starts with one or two letters, a dash and a digit"
+"layout.name.intent.rule.do_this.1" = "Give a name that follows the rule, for example `docs` or `new-site`."
+"layout.name.intent.rule.worked_when" = "The command accepts the name."
+
+# A reserved name.
+"layout.name.space.reserved.refused" = "use the space name `{name}`"
+"layout.name.space.reserved.because" = "the name is reserved: the engine keeps its own files at that place"
+"layout.name.space.reserved.do_this.1" = "Give another name."
+"layout.name.space.reserved.worked_when" = "The command accepts the name."
+
+"layout.name.intent.reserved.refused" = "use the intent name `{name}`"
+"layout.name.intent.reserved.because" = "the name is reserved: the engine keeps its own files at that place"
+"layout.name.intent.reserved.do_this.1" = "Give another name."
+"layout.name.intent.reserved.worked_when" = "The command accepts the name."
+
+# A session id or a repository name that breaks its form.
+"layout.name.session.form.refused" = "use the session id `{name}`"
+"layout.name.session.form.because" = "it is empty, longer than 64 characters, or holds a character other than a letter, a digit or a dash"
+"layout.name.session.form.do_this.1" = "Give a value made of letters, digits and dashes, at most 64 characters long."
+"layout.name.session.form.worked_when" = "The command accepts the value."
+
+"layout.name.repo.form.refused" = "use the repository name `{name}`"
+"layout.name.repo.form.because" = "it is empty, longer than 64 characters, or holds a character other than a letter, a digit or a dash (an underscore is allowed)"
+"layout.name.repo.form.do_this.1" = "Give a value made of letters, digits, dashes and underscores, at most 64 characters long."
+"layout.name.repo.form.worked_when" = "The command accepts the value."
+
+# A workspace with no flat intent and no intent chosen.
+"layout.intent.unset.refused" = "go on with no intent chosen"
+"layout.intent.unset.because" = "this workspace holds no first intent of an old project, so a command needs the space and the intent to act on"
+"layout.intent.unset.do_this.1" = "Name the space and the intent the command acts on."
+"layout.intent.unset.worked_when" = "The command names an intent and goes on."
+
+# A file the engine knows that is gone.
+"layout.gone.refused" = "go on without `{path}`"
+"layout.gone.because" = "the engine knows this file and it is gone, so it does not read as empty"
+"layout.gone.do_this.1" = "Put the file back from the project's history, then run the command again."
+"layout.gone.worked_when" = "The file is there and the command goes on."
+
+# A branch that stands and was not made for this intent.
+"layout.branch.foreign.refused" = "create the branch `{branch}`"
+"layout.branch.foreign.because" = "the branch already stands in the repository or on a remote and the engine did not make it for this intent"
+"layout.branch.foreign.do_this.1" = "Remove or rename that branch yourself, or work under another intent name, then run the command again."
+"layout.branch.foreign.worked_when" = "The branch does not stand and the command creates it."
+
+# The branches of a repository could not be listed.
+"layout.branch.lookup.refused" = "check the branches of `{repo}`"
+"layout.branch.lookup.because" = "git could not list the branches, so the engine cannot tell whether a branch it is about to create already stands"
+"layout.branch.lookup.do_this.1" = "Run `git for-each-ref` in that repository and put right what it prints, then run the command again."
+"layout.branch.lookup.worked_when" = "The branches are listed and the command goes on."

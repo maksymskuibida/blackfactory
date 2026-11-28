@@ -2,628 +2,13 @@
 
 pub mod layout;
 
+pub use crate::policy::*;
 use crate::refusal::{err, refuse, R};
 use crate::schema::{self, Kind};
 use crate::util;
-use serde::Deserialize;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
-
-/// The default policy file. `exec_path` and `git` are captured from the human's shell at `bf init`.
-pub fn default_policy_text(exec_path: &str, git: &str) -> String {
-    format!(
-        r#"# Black Factory policy. Only the human edits this file.
-[limits]
-max_rounds = 3        # review rounds before a unit is parked
-idle_minutes = 60     # a running unit with no event for this long is stuck
-max_attempts = 10     # failing check runs and blocked reports in a row before a unit is parked
-checkpoint_reviews = 3 # reviews a checkpoint may have before it parks with a high or medium finding open
-
-[context]
-max_share = 40        # percent of the context window a conductor's session may fill before the hook says so
-max_age_seconds = 900 # a saved share older than this is not used: no note is made
-
-[tiers]               # model tier by kind of work: cheap, standard or strong
-conductor = "standard"          # conducting the build loop
-designer = "strong"             # a design stage
-amender = "strong"              # an amendment
-advisor = "strong"              # advising the conductor on a question that needs judgment
-builder = "standard"            # building
-reviewer = "strong"             # reviewing a unit
-checkpoint_reviewer = "strong"  # reviewing a checkpoint
-verifier = "standard"           # verifying
-
-[efforts]             # effort by kind of work: low, medium or high
-conductor = "medium"
-designer = "high"
-amender = "high"
-advisor = "high"
-builder = "medium"
-reviewer = "high"
-checkpoint_reviewer = "high"
-verifier = "low"
-
-# A model named outright for a harness replaces the harness's choice for the tier. Optional, one table
-# per kind of work, for example a [models.builder] table holding claude = "a-model-name".
-
-[budget]
-cap = 0.0             # 0 means no cap; with a cap, every `bf report` must carry --cost
-unit = "USD"
-
-[review]
-required = true       # a unit needs a clean review before it can land
-# A builder that needs a file beyond its unit's list asks for it, and a cold reviewer says whether the
-# unit's original scope needs it. true: a needed file is granted at once, with no step of the human.
-# false: every request goes to the human as a plan repair, as before.
-scope_review = true
-# A plan repair with no design part is judged by a strong model: a straightforward one inside the limits
-# below is approved with no human, any other one asks the human. false: every plan repair goes to the
-# human as before.
-repair_judge = true
-# The limits of that judge (the human's bound): the most a checkpoint's scope may change, in percent of
-# its estimate, counted over this repair and the judged repairs the human has not seen; and the longest
-# run of waves in a row that hold one unit of a checkpoint each that a repair may make or lengthen.
-judge_scope_percent = 30
-judge_chain_waves = 3
-
-[unit_checks]
-# Checks every unit must pass, each with its exact command, for example the lint step and the whole
-# test suite: list = [{{ name = "lint", command = "cargo clippy -- -D warnings" }}]. Empty as shipped.
-list = []
-
-[ledger]
-kinds = ["requirement", "component", "screen", "journey", "target", "threat", "decision"]
-
-[evidence]
-tail_bytes = 4000
-max_attach_bytes = 5242880
-
-[human]
-sessions = []         # session ids that count as the human's own; empty means any session
-# A decision is the quote the conductor names from the human's message; the engine stores both. These
-# two lists only add a visible caution beside the decision ("the message also contains: not"). They
-# never refuse anything.
-approval_words = {approve}
-refusal_words = {refuse}
-transcript_root = "~/.claude/projects"   # where the harness keeps its transcripts
-# "soft" records the turn from the hook payload and only notes what the transcript says (match, differs,
-# unparsed, absent). "strict" refuses a turn unless the transcript, under the root above, already ends
-# with the prompt; the harness may write the transcript only after the hook runs.
-transcript_match = "soft"
-
-[gates]
-in_order = true       # a design gate opens only after the earlier ones are approved, and only with records behind it
-
-[roles]
-tokens = true         # `bf report` needs the one-use token that `bf next` handed out for the role
-
-[exec]
-# Checks run through /bin/sh with exactly this PATH and `git` is this program, whatever the caller's
-# environment says. Captured at `bf init`; only the human edits it.
-path = {path}
-git = {git}
-sandbox = true        # run checks and git under sandbox-exec where it works (macOS); see `bf doctor`
-network = false       # true lets checks reach the network under the sandbox
-env = []              # extra environment variable names a check may see, e.g. ["JAVA_HOME"]
-# {cc_comment}
-compile_cache = ""
-
-[guard]
-allow = "abstain"     # "abstain" prints {{}} and leaves the decision to the harness's own prompts; "allow" approves
-protected_extra = []  # more paths agents may not write
-"#,
-        path = toml::Value::String(exec_path.to_string()),
-        git = toml::Value::String(git.to_string()),
-        cc_comment = crate::strings::t("cli.policy.compile_cache.comment", &[]),
-        approve = toml::Value::Array(
-            DEFAULT_APPROVAL
-                .iter()
-                .map(|w| toml::Value::String(w.to_string()))
-                .collect()
-        ),
-        refuse = toml::Value::Array(
-            DEFAULT_REFUSAL
-                .iter()
-                .map(|w| toml::Value::String(w.to_string()))
-                .collect()
-        ),
-    )
-}
-
-#[derive(Deserialize, Clone, Debug)]
-#[serde(default)]
-pub struct Limits {
-    pub max_rounds: u32,
-    pub idle_minutes: u64,
-    pub max_attempts: u32,
-    /// Reviews a checkpoint may have before it parks with a high or medium finding still open.
-    pub checkpoint_reviews: u32,
-}
-impl Default for Limits {
-    fn default() -> Self {
-        Limits {
-            max_rounds: 3,
-            idle_minutes: 60,
-            max_attempts: 10,
-            checkpoint_reviews: 3,
-        }
-    }
-}
-/// How full a conductor's session may let its context get, and how old a saved share may be.
-#[derive(Deserialize, Clone, Debug)]
-#[serde(default)]
-pub struct ContextPol {
-    /// Percent of the context window; above it the hook adds a note for the conductor.
-    pub max_share: f64,
-    /// A share saved longer ago than this many seconds is not used.
-    pub max_age_seconds: u64,
-}
-impl Default for ContextPol {
-    fn default() -> Self {
-        ContextPol {
-            max_share: 40.0,
-            max_age_seconds: 900,
-        }
-    }
-}
-/// The disk a run holds (D-109): two levels at which the engine warns. It never refuses for the disk.
-#[derive(Deserialize, Clone, Debug)]
-#[serde(default)]
-pub struct DiskPol {
-    /// Gigabytes `.bf/work` may hold before the engine warns.
-    pub warn_gb: u64,
-    /// Gigabytes the volume of `.bf/work` may have free before the engine warns more strongly.
-    pub low_free_gb: u64,
-}
-impl Default for DiskPol {
-    fn default() -> Self {
-        DiskPol {
-            warn_gb: 20,
-            low_free_gb: 10,
-        }
-    }
-}
-/// The kinds of work in the factory, in the order the policy lists them. Each has a tier, an effort
-/// and optionally a model per harness.
-pub const WORK_KINDS: [&str; 8] = [
-    "conductor",
-    "designer",
-    "amender",
-    "advisor",
-    "builder",
-    "reviewer",
-    "checkpoint_reviewer",
-    "verifier",
-];
-
-#[derive(Deserialize, Clone, Debug)]
-#[serde(default)]
-pub struct Tiers {
-    pub conductor: String,
-    pub designer: String,
-    pub amender: String,
-    pub advisor: String,
-    pub builder: String,
-    pub reviewer: String,
-    pub checkpoint_reviewer: String,
-    pub verifier: String,
-}
-impl Default for Tiers {
-    fn default() -> Self {
-        Tiers {
-            conductor: "standard".into(),
-            designer: "strong".into(),
-            amender: "strong".into(),
-            advisor: "strong".into(),
-            builder: "standard".into(),
-            reviewer: "strong".into(),
-            checkpoint_reviewer: "strong".into(),
-            verifier: "standard".into(),
-        }
-    }
-}
-impl Tiers {
-    pub fn get(&self, kind: &str) -> &str {
-        match kind {
-            "conductor" => &self.conductor,
-            "designer" => &self.designer,
-            "amender" => &self.amender,
-            "advisor" => &self.advisor,
-            "reviewer" => &self.reviewer,
-            "checkpoint_reviewer" => &self.checkpoint_reviewer,
-            "verifier" => &self.verifier,
-            _ => &self.builder,
-        }
-    }
-}
-
-#[derive(Deserialize, Clone, Debug)]
-#[serde(default)]
-pub struct Efforts {
-    pub conductor: String,
-    pub designer: String,
-    pub amender: String,
-    pub advisor: String,
-    pub builder: String,
-    pub reviewer: String,
-    pub checkpoint_reviewer: String,
-    pub verifier: String,
-}
-impl Default for Efforts {
-    fn default() -> Self {
-        Efforts {
-            conductor: "medium".into(),
-            designer: "high".into(),
-            amender: "high".into(),
-            advisor: "high".into(),
-            builder: "medium".into(),
-            reviewer: "high".into(),
-            checkpoint_reviewer: "high".into(),
-            verifier: "low".into(),
-        }
-    }
-}
-impl Efforts {
-    pub fn get(&self, kind: &str) -> &str {
-        match kind {
-            "conductor" => &self.conductor,
-            "designer" => &self.designer,
-            "amender" => &self.amender,
-            "advisor" => &self.advisor,
-            "reviewer" => &self.reviewer,
-            "checkpoint_reviewer" => &self.checkpoint_reviewer,
-            "verifier" => &self.verifier,
-            _ => &self.builder,
-        }
-    }
-}
-#[derive(Deserialize, Clone, Debug)]
-#[serde(default)]
-pub struct Budget {
-    pub cap: f64,
-    pub unit: String,
-}
-impl Default for Budget {
-    fn default() -> Self {
-        Budget {
-            cap: 0.0,
-            unit: "USD".into(),
-        }
-    }
-}
-#[derive(Deserialize, Clone, Debug)]
-#[serde(default)]
-pub struct Review {
-    pub required: bool,
-    /// Whether a cold reviewer judges a builder's request for files beyond its unit's list.
-    pub scope_review: bool,
-    /// Whether a plan repair with no design part is judged by the repair judge (R-69, D-90). Off: every
-    /// plan repair goes to the human.
-    pub repair_judge: bool,
-    /// The most a checkpoint's scope may change in a judged go, in percent (D-88).
-    pub judge_scope_percent: u32,
-    /// The longest run of one-unit waves of a checkpoint that a judged go may make or lengthen (D-88).
-    pub judge_chain_waves: u32,
-}
-impl Default for Review {
-    fn default() -> Self {
-        Review {
-            required: true,
-            scope_review: true,
-            repair_judge: true,
-            judge_scope_percent: 30,
-            judge_chain_waves: 3,
-        }
-    }
-}
-/// One check every unit must pass: a name and the exact command.
-#[derive(Deserialize, Clone, Debug, PartialEq)]
-pub struct UnitCheckDef {
-    pub name: String,
-    pub command: String,
-}
-
-/// The checks every unit must pass (R-76). Empty as shipped; only the human edits it.
-#[derive(Deserialize, Clone, Debug, Default)]
-#[serde(default)]
-pub struct UnitChecksPol {
-    pub list: Vec<UnitCheckDef>,
-}
-
-#[derive(Deserialize, Clone, Debug)]
-#[serde(default)]
-pub struct LedgerPol {
-    pub kinds: Vec<String>,
-}
-impl Default for LedgerPol {
-    fn default() -> Self {
-        LedgerPol {
-            kinds: [
-                "requirement",
-                "component",
-                "screen",
-                "journey",
-                "target",
-                "threat",
-                "decision",
-            ]
-            .iter()
-            .map(|s| s.to_string())
-            .collect(),
-        }
-    }
-}
-#[derive(Deserialize, Clone, Debug)]
-#[serde(default)]
-pub struct EvidencePol {
-    pub tail_bytes: usize,
-    pub max_attach_bytes: u64,
-}
-impl Default for EvidencePol {
-    fn default() -> Self {
-        EvidencePol {
-            tail_bytes: 4000,
-            max_attach_bytes: 5_242_880,
-        }
-    }
-}
-#[derive(Deserialize, Clone, Debug)]
-#[serde(default)]
-pub struct GuardPol {
-    pub allow: String,
-    pub protected_extra: Vec<String>,
-    /// Names or prefixes of tools that run a command line or a script, added to the adapter's list (U-69).
-    pub command_tools: Vec<String>,
-    /// Names or prefixes of tools that type or send a message, added to the adapter's list (U-69).
-    pub input_tools: Vec<String>,
-}
-impl Default for GuardPol {
-    fn default() -> Self {
-        GuardPol {
-            allow: "abstain".into(),
-            protected_extra: vec![],
-            command_tools: vec![],
-            input_tools: vec![],
-        }
-    }
-}
-
-/// The `[absent]` section: the human-absent flag (R-72, D-93).
-#[derive(Deserialize, Clone, Debug)]
-#[serde(default)]
-pub struct AbsentPol {
-    /// false: the command sets nothing and says so.
-    pub enabled: bool,
-    pub judge_turns: u32,
-    pub deny_tools: Vec<String>,
-    pub stop_guard: bool,
-    /// Read by the judge of findings (U-74).
-    pub judge_findings: bool,
-}
-impl Default for AbsentPol {
-    fn default() -> Self {
-        AbsentPol {
-            enabled: true,
-            judge_turns: 3,
-            deny_tools: vec![],
-            stop_guard: true,
-            judge_findings: true,
-        }
-    }
-}
-
-#[derive(Deserialize, Clone, Debug)]
-#[serde(default)]
-pub struct HumanPol {
-    /// Session ids that count as the human's. Empty means any session.
-    pub sessions: Vec<String>,
-    /// Words that mark a message as an approval.
-    pub approval_words: Vec<String>,
-    /// Words that mark a message as a refusal; a message holding one cannot approve anything.
-    pub refusal_words: Vec<String>,
-    /// Where the harness keeps its transcripts. A turn is recorded only if its transcript is there.
-    pub transcript_root: String,
-    /// `soft` (the default): the turn is recorded from the payload, and what the transcript says is a
-    /// note only. `strict`: the transcript's last human message must already be the prompt.
-    pub transcript_match: String,
-}
-fn words(l: &[&str]) -> Vec<String> {
-    l.iter().map(|s| s.to_string()).collect()
-}
-impl Default for HumanPol {
-    fn default() -> Self {
-        HumanPol {
-            sessions: vec![],
-            approval_words: words(DEFAULT_APPROVAL),
-            refusal_words: words(DEFAULT_REFUSAL),
-            transcript_root: "~/.claude/projects".into(),
-            transcript_match: "soft".into(),
-        }
-    }
-}
-
-pub const DEFAULT_APPROVAL: &[&str] = &[
-    // English
-    "approve",
-    "approved",
-    "yes",
-    "ok",
-    "okay",
-    "go ahead",
-    "lgtm",
-    "agreed",
-    "accept",
-    "accepted",
-    "fine",
-    "proceed",
-    "merge it",
-    // German
-    "ja",
-    "genehmigt",
-    "freigegeben",
-    "einverstanden",
-    "okay",
-    "passt",
-    "weiter",
-    "los",
-    // French
-    "oui",
-    "approuve",
-    "approuvé",
-    "d'accord",
-    // Spanish
-    "sí",
-    "si",
-    "vale",
-    "aprobado",
-    "adelante",
-];
-pub const DEFAULT_REFUSAL: &[&str] = &[
-    // English
-    "not",
-    "no",
-    "nope",
-    "don't",
-    "dont",
-    "never",
-    "reject",
-    "rejected",
-    "stop",
-    "wait",
-    "hold",
-    "cancel",
-    "disapprove",
-    "change",
-    "changes",
-    "revise",
-    "redo",
-    "rework",
-    "wrong",
-    "instead",
-    // German
-    "nicht",
-    "nein",
-    "kein",
-    "keine",
-    "nie",
-    "niemals",
-    "ablehnen",
-    "abgelehnt",
-    "stopp",
-    "warte",
-    "halt",
-    "ändern",
-    "falsch",
-    // French
-    "non",
-    "pas",
-    "jamais",
-    "rejeter",
-    "arrêtez",
-    "attendez",
-    "changer",
-    // Spanish
-    "nunca",
-    "rechazo",
-    "rechazar",
-    "espera",
-    "cambiar",
-    "incorrecto",
-];
-
-#[derive(Deserialize, Clone, Debug)]
-#[serde(default)]
-pub struct GatesPol {
-    /// Design gates open in order and never empty (see `bf gate open`).
-    pub in_order: bool,
-}
-impl Default for GatesPol {
-    fn default() -> Self {
-        GatesPol { in_order: true }
-    }
-}
-
-#[derive(Deserialize, Clone, Debug)]
-#[serde(default)]
-pub struct RolesPol {
-    pub tokens: bool,
-}
-impl Default for RolesPol {
-    fn default() -> Self {
-        RolesPol { tokens: true }
-    }
-}
-
-#[derive(Deserialize, Clone, Debug)]
-#[serde(default)]
-pub struct ExecPol {
-    pub path: String,
-    pub git: String,
-    /// Run checks and git under the system's sandbox where there is one.
-    pub sandbox: bool,
-    /// Let checks use the network under the sandbox (default no).
-    pub network: bool,
-    /// More environment variable names a check may see, beyond the short built-in list.
-    pub env: Vec<String>,
-    /// The absolute path of the sccache program, or empty for no shared compile cache (R-76).
-    pub compile_cache: String,
-}
-impl Default for ExecPol {
-    fn default() -> Self {
-        ExecPol {
-            path: String::new(),
-            git: String::new(),
-            sandbox: true,
-            network: false,
-            env: Vec::new(),
-            compile_cache: String::new(),
-        }
-    }
-}
-
-#[derive(Deserialize, Clone, Debug, Default)]
-#[serde(default)]
-pub struct Policy {
-    pub gates: GatesPol,
-    pub human: HumanPol,
-    pub roles: RolesPol,
-    pub exec: ExecPol,
-    pub limits: Limits,
-    pub context: ContextPol,
-    pub disk: DiskPol,
-    pub tiers: Tiers,
-    pub efforts: Efforts,
-    /// A model named outright, by kind of work and then by harness.
-    pub models: std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>,
-    pub budget: Budget,
-    pub review: Review,
-    pub ledger: LedgerPol,
-    pub evidence: EvidencePol,
-    pub guard: GuardPol,
-    pub absent: AbsentPol,
-    pub unit_checks: UnitChecksPol,
-}
-
-#[derive(Deserialize, Clone, Debug)]
-#[serde(default)]
-pub struct Config {
-    pub project: String,
-    /// Names the project's state folder (key, log head, role tokens) outside the project tree.
-    pub project_id: String,
-    pub main_branch: String,
-    pub branch_prefix: String,
-}
-impl Default for Config {
-    fn default() -> Self {
-        Config {
-            project: "project".into(),
-            project_id: String::new(),
-            main_branch: "main".into(),
-            branch_prefix: "bf/".into(),
-        }
-    }
-}
 
 /// The name of the one repository of a project that was not set up as a workspace: the folder itself.
 pub const CLASSIC_REPO: &str = "code";
@@ -656,6 +41,8 @@ pub struct Project {
     pub repos: Vec<Repo>,
     /// Whether `factory/workspace.toml` exists (the factory lives apart from its code).
     pub workspace: bool,
+    /// The space and the intent in hand, set once when the command starts (C-1, C-3).
+    pub layout: layout::Layout,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -762,14 +149,6 @@ pub fn answer_text(q: &Value) -> String {
     }
 }
 
-/// An environment variable that holds an absolute path. An empty or relative value counts as unset, so
-/// it cannot put the state folder (and the key) inside the project.
-fn absolute_env(name: &str) -> Option<PathBuf> {
-    std::env::var_os(name)
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute())
-}
-
 /// The same policy once read: a comment, spacing or order changed on disk is not a change.
 fn same_policy(a: &[u8], b: &[u8]) -> bool {
     match (
@@ -782,22 +161,31 @@ fn same_policy(a: &[u8], b: &[u8]) -> bool {
 }
 
 impl Project {
+    /// The project found from `start`, acting on the flat first intent of an old project. A workspace
+    /// with no flat intent has no intent in hand and is refused: use `discover_in` (C-3).
     pub fn discover(start: &Path) -> R<Project> {
+        Project::discover_with(start, None)
+    }
+
+    /// The project found from `start`, acting on the intent `intent` of the space `space`.
+    pub fn discover_in(start: &Path, space: &str, intent: &str) -> R<Project> {
+        Project::discover_with(start, Some((space, intent)))
+    }
+
+    fn discover_with(start: &Path, chosen: Option<(&str, &str)>) -> R<Project> {
         let start = fs::canonicalize(start)
             .map_err(|e| err(format!("cannot open {}: {e}", start.display())))?;
         let mut top: Option<PathBuf> = None;
         // A workspace above wins over anything nearer: a code repository inside it may hold a `factory/`
         // folder of its own, and a working copy's git data belongs to another repository.
         for dir in start.ancestors() {
-            if dir.join("factory/workspace.toml").is_file()
-                && dir.join("factory/config.toml").is_file()
-            {
+            if layout::workspace_file(dir).is_file() && layout::config_file(dir).is_file() {
                 let t = start
                     .ancestors()
                     .find(|d| d.join(".git").exists())
                     .map(|d| d.to_path_buf())
                     .unwrap_or_else(|| dir.to_path_buf());
-                return Project::open(dir.to_path_buf(), t, &start);
+                return Project::open(dir.to_path_buf(), t, &start, chosen);
             }
         }
         for dir in start.ancestors() {
@@ -808,20 +196,21 @@ impl Project {
             if dot.is_file() {
                 if let Some(gd) = read_gitdir_file(&dot) {
                     if let Some(main) = main_root_from_gitdir(&gd) {
-                        if main.join("factory/config.toml").is_file() {
+                        if layout::config_file(&main).is_file() {
                             return Project::open(
                                 main,
                                 top.unwrap_or_else(|| dir.to_path_buf()),
                                 &start,
+                                chosen,
                             );
                         }
                     }
                 }
                 continue;
             }
-            if dir.join("factory/config.toml").is_file() {
+            if layout::config_file(dir).is_file() {
                 let t = top.unwrap_or_else(|| dir.to_path_buf());
-                return Project::open(dir.to_path_buf(), t, &start);
+                return Project::open(dir.to_path_buf(), t, &start, chosen);
             }
         }
         Err(refuse(
@@ -835,17 +224,17 @@ impl Project {
         ))
     }
 
-    fn open(root: PathBuf, top: PathBuf, start: &Path) -> R<Project> {
+    fn open(root: PathBuf, top: PathBuf, start: &Path, chosen: Option<(&str, &str)>) -> R<Project> {
         // Inside `.bf/work/<name>` the working copy is that folder, whatever git repository it belongs
         // to (a checkpoint over several repositories is a plain folder of working copies).
-        let top = match start.strip_prefix(root.join(".bf/work")) {
+        let top = match start.strip_prefix(layout::work_root(&root)) {
             Ok(rel) => match rel.components().next() {
-                Some(c) => root.join(".bf/work").join(c),
+                Some(c) => layout::work_root(&root).join(c),
                 None => top,
             },
             Err(_) => top,
         };
-        let p = Project::open_inner(root, top)?;
+        let p = Project::open_inner(root, top, chosen)?;
         if p.config.project_id.is_empty() {
             return Err(refuse(
                 "use this project",
@@ -868,7 +257,7 @@ impl Project {
                 .and_then(|x| x.branch.clone())
                 .unwrap_or_else(|| r.configured.clone());
         }
-        let disk = fs::read(self.root.join("factory/policy.toml")).unwrap_or_default();
+        let disk = fs::read(layout::policy_file(&self.root)).unwrap_or_default();
         match fs::read(self.accepted_policy_path()) {
             Ok(acc) => {
                 let acc_hash = util::sha256_hex(&acc);
@@ -910,7 +299,7 @@ impl Project {
     /// Make the policy file on disk the accepted policy: copy it into the state folder and record its
     /// hash and the time in the head. Called by `bf init` the first time and by `bf policy accept`.
     pub fn store_accepted_policy(&self) -> R<()> {
-        let disk = fs::read(self.root.join("factory/policy.toml"))?;
+        let disk = fs::read(layout::policy_file(&self.root))?;
         util::atomic_write(&self.accepted_policy_path(), &disk)?;
         crate::events::ensure_head(self)?;
         crate::events::update_head(self, |h| {
@@ -987,7 +376,7 @@ impl Project {
         if target.starts_with(self.state_dir_resolved()) {
             return Err(bad("the state folder"));
         }
-        if target.starts_with(root.join("factory")) {
+        if target.starts_with(layout::workspace_git(root)) {
             return Err(bad("factory/"));
         }
         if target.starts_with(root.join(".git")) {
@@ -997,7 +386,7 @@ impl Project {
         if !tr.is_empty() && target.starts_with(&tr) {
             return Err(bad("the harness's transcripts"));
         }
-        if let Ok(rel) = target.strip_prefix(root.join(".bf")) {
+        if let Ok(rel) = target.strip_prefix(layout::workspace_bf(root)) {
             let r = rel.to_string_lossy();
             if !(r.starts_with("pages/") || r.starts_with("drafts/") || r.starts_with("work/")) {
                 return Err(bad("the private part of .bf/"));
@@ -1010,13 +399,13 @@ impl Project {
         self.state_dir().join("policy.accepted.toml")
     }
 
-    fn open_inner(root: PathBuf, top: PathBuf) -> R<Project> {
-        let config: Config =
-            toml::from_str(&fs::read_to_string(root.join("factory/config.toml"))?)?;
-        let policy: Policy = match fs::read_to_string(root.join("factory/policy.toml")) {
+    fn open_inner(root: PathBuf, top: PathBuf, chosen: Option<(&str, &str)>) -> R<Project> {
+        let config: Config = toml::from_str(&fs::read_to_string(layout::config_file(&root))?)?;
+        let policy: Policy = match fs::read_to_string(layout::policy_file(&root)) {
             Ok(s) => toml::from_str(&s)?,
             Err(_) => Policy::default(),
         };
+        let root_copy = root.clone();
         let mut p = Project {
             root,
             top,
@@ -1026,7 +415,14 @@ impl Project {
             policy_state: PolicyState::NeverAccepted,
             repos: vec![],
             workspace: false,
+            layout: layout::Layout::new(root_copy),
         };
+        if let Some((space, intent)) = chosen {
+            p.layout = p.layout.with_intent(space, intent)?;
+        }
+        if !p.layout.has_intent() {
+            return Err(crate::refusal::from_key("layout.intent.unset", &[]));
+        }
         p.load_repos()?;
         p.reload_policy()?;
         Ok(p)
@@ -1034,7 +430,7 @@ impl Project {
 
     /// Read the repository list: `factory/workspace.toml`, or the project folder as the one repository.
     fn load_repos(&mut self) -> R<()> {
-        let file = self.root.join("factory/workspace.toml");
+        let file = layout::workspace_file(&self.root);
         self.workspace = file.is_file();
         self.repos = if self.workspace {
             let v: toml::Value = toml::from_str(&fs::read_to_string(&file)?)?;
@@ -1188,26 +584,73 @@ impl Project {
         crate::gitx::workdir_hash(dir, !self.workspace)
     }
 
+    /// The workspace's folder in git.
     pub fn factory(&self) -> PathBuf {
-        self.root.join("factory")
+        layout::workspace_git(&self.root)
+    }
+    /// The space and the intent in hand, as set at the command's start.
+    pub fn space(&self) -> &str {
+        &self.layout.space
+    }
+    pub fn intent(&self) -> &str {
+        self.layout.intent.as_deref().unwrap_or("")
+    }
+    /// Act on another space and intent (names checked here), keeping everything else.
+    pub fn with_intent(mut self, space: &str, intent: &str) -> R<Project> {
+        self.layout = self.layout.with_intent(space, intent)?;
+        Ok(self)
     }
     pub fn records_dir(&self) -> PathBuf {
-        self.root.join("factory/records")
+        self.layout.records_dir()
     }
     pub fn receipts_dir(&self) -> PathBuf {
-        self.root.join("factory/receipts")
+        self.layout.receipts_dir()
     }
     pub fn evidence_dir(&self) -> PathBuf {
-        self.root.join("factory/evidence")
+        self.layout.evidence_dir()
     }
     pub fn log_path(&self) -> PathBuf {
-        self.root.join("factory/log/events.jsonl")
+        self.layout.log_file()
     }
+    pub fn workspace_log_path(&self) -> PathBuf {
+        layout::workspace_log(&self.root)
+    }
+    pub fn idea_path(&self) -> PathBuf {
+        self.layout.idea_file()
+    }
+    pub fn checks_mirror_path(&self) -> PathBuf {
+        self.layout.checks_mirror()
+    }
+    pub fn policy_path(&self) -> PathBuf {
+        layout::policy_file(&self.root)
+    }
+    pub fn workspace_file(&self) -> PathBuf {
+        layout::workspace_file(&self.root)
+    }
+    pub fn drafts_dir(&self) -> PathBuf {
+        self.layout.drafts_dir()
+    }
+    /// The workspace's private folder.
     pub fn dot_bf(&self) -> PathBuf {
-        self.root.join(".bf")
+        layout::workspace_bf(&self.root)
+    }
+    /// A lock of the intent in hand.
+    pub fn intent_lock_path(&self, name: &str) -> PathBuf {
+        self.layout.lock_file(name)
+    }
+    /// A lock of the workspace.
+    pub fn workspace_lock_path(&self, name: &str) -> PathBuf {
+        layout::workspace_bf_file(&self.root, name)
+    }
+    /// The lock of a code repository.
+    pub fn repo_lock_path(&self, repo: &str) -> PathBuf {
+        layout::repo_lock(&self.root, repo)
+    }
+    pub fn workspace_head_path(&self) -> PathBuf {
+        layout::workspace_head(&self.state_dir())
     }
     pub fn guard_path(&self) -> PathBuf {
-        self.root.join(".bf/guard.json")
+        layout::guard_file(&self.root)
     }
     /// The per-project state folder, outside the project tree: `<state base>/<project id>/`.
     /// The base is `state_base` (tests), `$BF_STATE_HOME`, `$XDG_STATE_HOME/blackfactory` or
@@ -1216,11 +659,7 @@ impl Project {
         let base = self
             .state_base
             .clone()
-            .or_else(|| absolute_env("BF_STATE_HOME"))
-            .or_else(|| absolute_env("XDG_STATE_HOME").map(|x| x.join("blackfactory")))
-            .or_else(|| {
-                crate::session::home::account_home().map(|h| h.join(".local/state/blackfactory"))
-            })
+            .or_else(|| layout::state_base().map(|(b, _)| b))
             .unwrap_or_else(|| PathBuf::from("/nonexistent-state"));
         base.join(&self.config.project_id)
     }
@@ -1228,10 +667,13 @@ impl Project {
         self.state_dir().join("key")
     }
     pub fn head_path(&self) -> PathBuf {
-        self.state_dir().join("head.json")
+        self.layout.head_file(&self.state_dir())
     }
     pub fn tokens_path(&self) -> PathBuf {
-        self.state_dir().join("tokens.json")
+        self.layout.tokens_file(&self.state_dir())
+    }
+    pub fn programs_path(&self) -> PathBuf {
+        self.layout.programs_file(&self.state_dir())
     }
     pub fn read_key(&self) -> Option<String> {
         fs::read_to_string(self.key_path())
@@ -1253,7 +695,7 @@ impl Project {
             return Ok(false);
         }
         // An older project kept the key in the project tree: move it out.
-        let old = self.root.join(".bf/key");
+        let old = layout::workspace_bf_file(&self.root, "key");
         let text = match fs::read_to_string(&old) {
             Ok(t) if !t.trim().is_empty() => {
                 let _ = fs::remove_file(&old);
@@ -1269,18 +711,26 @@ impl Project {
         }
         Ok(true)
     }
+    /// The folder of the working copies of the intent in hand.
     pub fn work_dir(&self) -> PathBuf {
-        self.root.join(".bf/work")
+        self.layout.work_dir()
+    }
+    /// The one folder of every working copy, which the guard and the sandbox know.
+    pub fn work_root(&self) -> PathBuf {
+        layout::work_root(&self.root)
     }
     pub fn briefs_dir(&self) -> PathBuf {
-        self.root.join(".bf/briefs")
+        self.layout.briefs_dir()
+    }
+    pub fn pages_dir(&self) -> PathBuf {
+        self.layout.pages_dir()
     }
 
     pub fn unit_branch(&self, unit: &str) -> String {
-        format!("{}{}", self.config.branch_prefix, unit)
+        self.layout.branch(&self.config.branch_prefix, unit)
     }
     pub fn checkpoint_branch(&self, k: &str) -> String {
-        format!("{}{}", self.config.branch_prefix, k)
+        self.layout.branch(&self.config.branch_prefix, k)
     }
 
     // ---- records ----
@@ -1456,129 +906,6 @@ impl Project {
         v[kind.prefix] = json!(n);
         util::atomic_write(&path, serde_json::to_string(&v)?.as_bytes())?;
         Ok(id)
-    }
-
-    // ---- guard table ----
-
-    /// The paths no agent may write: the list the signed table holds and the automatic sync reads.
-    pub fn protected_paths(&self) -> Vec<String> {
-        let mut protected: Vec<String> = vec![
-            "factory/".into(),
-            ".bf/".into(),
-            ".claude/settings.json".into(),
-            ".claude/settings.local.json".into(),
-            ".claude/skills/factory-panel/".into(),
-            ".git/hooks/".into(),
-            ".git/config".into(),
-        ];
-        protected.extend(self.policy.guard.protected_extra.iter().cloned());
-        protected
-    }
-
-    /// Rewrite `.bf/guard.json`. Called by every command that changes state.
-    pub fn write_guard(&self) -> R<()> {
-        let state = crate::events::replay(self).ok();
-        let protected = self.protected_paths();
-
-        let mut worktrees: Vec<Value> = Vec::new();
-        let units = self
-            .list_records(schema::kind_by_name("unit"))
-            .unwrap_or_default();
-        let cps = self
-            .list_records(schema::kind_by_name("checkpoint"))
-            .unwrap_or_default();
-        for u in &units {
-            let id = u["id"].as_str().unwrap_or("");
-            let active = state
-                .as_ref()
-                .and_then(|s| s.units.get(id))
-                .map(|us| !matches!(us.state.as_str(), "landed" | "parked"))
-                .unwrap_or(false);
-            if !active {
-                continue;
-            }
-            worktrees.push(json!({
-                "kind": "unit",
-                "id": id,
-                "path": self.work_dir().join(id).to_string_lossy(),
-                // The record's list plus the grants of the run log (R-84).
-                "files": match state.as_ref() {
-                    Some(s) => json!(crate::scope::unit_files(s, u)),
-                    None => u["files"].clone(),
-                },
-            }));
-        }
-        for k in &cps {
-            let id = k["id"].as_str().unwrap_or("");
-            // While a sync of the main branch into this checkpoint waits for its resolver, the resolver may
-            // write exactly the conflicted files here (and report); nothing else changes in a
-            // checkpoint's working copy.
-            let sync_files: Vec<String> = state
-                .as_ref()
-                .and_then(|s| s.sync_open.as_ref())
-                .filter(|o| o.checkpoint == id && o.phase == "resolve")
-                .map(crate::run::sync_allowed)
-                .unwrap_or_default();
-            worktrees.push(json!({
-                "kind": "checkpoint",
-                "id": id,
-                "path": self.work_dir().join(id).to_string_lossy(),
-                "files": sync_files,
-                "sync": state
-                    .as_ref()
-                    .and_then(|s| s.sync_open.as_ref())
-                    .map(|o| o.checkpoint == id && matches!(o.phase.as_str(), "resolve" | "review"))
-                    .unwrap_or(false),
-            }));
-        }
-        // Each table is newer than the last: the guard refuses a signed table older than the counter
-        // kept next to the key, so putting an old table back loosens nothing.
-        let gen_path = self.state_dir().join("guard.gen");
-        let gen = fs::read_to_string(&gen_path)
-            .ok()
-            .and_then(|t| t.trim().parse::<u64>().ok())
-            .unwrap_or(0)
-            + 1;
-        let table = json!({
-            "v": 1,
-            "root": self.root.to_string_lossy(),
-            "allow": self.policy.guard.allow,
-            "protected": protected,
-            "work_prefix": self.work_dir().to_string_lossy(),
-            "deny_commands": [
-                {"words": ["bf", "human-turn"], "reason": "Only the harness hook may record a human turn; an agent that records one could approve its own gate."},
-                {"words": ["git", "push"], "reason": "Nothing is pushed until the human decides; no engine command touches the network."},
-                {"words": ["git", "update-ref"], "reason": "Branch pointers are moved by the engine only."},
-                {"words": ["git", "merge"], "reason": "Merging onto a checkpoint branch or the main branch is done by `bf unit land` and `bf checkpoint close`.", "outside_units_only": true}
-            ],
-            "command_tools": self.policy.guard.command_tools,
-            "input_tools": self.policy.guard.input_tools,
-            "absent": match state.as_ref() {
-                Some(s) => json!({"on": crate::absent::is_on(s), "returning": s.absent.returning.keys().collect::<Vec<_>>(), "deny_tools": self.policy.absent.deny_tools}),
-                None => json!({"on": false, "returning": Vec::<String>::new(), "deny_tools": self.policy.absent.deny_tools}),
-            },
-            "transcript_root": self.transcript_root(),
-            "gen": gen,
-            "state_dir": self.state_dir().to_string_lossy(),
-            "worktrees": worktrees,
-            "main_branch": self.repos.first().map(|r| r.branch.clone()).unwrap_or_else(|| self.config.main_branch.clone()),
-            "workspace": self.workspace,
-            "repos": self.repos.iter().map(|r| json!({"name": r.name, "path": r.path.to_string_lossy(), "branch": r.branch})).collect::<Vec<_>>(),
-            "branch_prefix": self.config.branch_prefix,
-        });
-        // Sign the table with the key, so a table planted or emptied by hand does not pass.
-        let mut table = table;
-        if let Some(key) = self.read_key() {
-            let sig =
-                util::hmac_sha256_hex(key.as_bytes(), serde_json::to_string(&table)?.as_bytes());
-            table["sig"] = json!(sig);
-        }
-        util::atomic_write(
-            &self.guard_path(),
-            serde_json::to_string_pretty(&table)?.as_bytes(),
-        )?;
-        util::atomic_write(&gen_path, gen.to_string().as_bytes())?;
-        Ok(())
     }
 }
 

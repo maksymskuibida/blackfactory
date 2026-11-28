@@ -75,7 +75,7 @@ pub(crate) fn cmd_repo(args: &Args) -> R<()> {
             }
             // Relative to the workspace when it lies beside it, otherwise absolute: the file is tracked.
             let shown = shown_path(&p, &abs);
-            let file = p.root.join("factory/workspace.toml");
+            let file = p.workspace_file();
             let mut text = fs::read_to_string(&file).unwrap_or_default();
             if !text.is_empty() && !text.ends_with('\n') {
                 text.push('\n');

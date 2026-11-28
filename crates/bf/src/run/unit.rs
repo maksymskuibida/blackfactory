@@ -105,6 +105,11 @@ pub fn unit_start(p: &Project, unit: &str) -> R<Value> {
     let ub = p.unit_branch(unit);
     let path = p.work_dir().join(unit);
     let existed = gitx::branch_exists(&repo.path, &ub);
+    // A branch of another intent or of an earlier hand is never built on (R-11): the flat intent keeps
+    // its old behaviour, any other intent refuses a branch that stands before its unit ever started.
+    if !p.layout.is_flat() && cur.is_empty() && !path.join(".git").exists() {
+        crate::store::layout::refuse_foreign_branch(&repo.path, &ub, false)?;
+    }
     let mut behind = 0;
     if existed {
         behind = cleanup::ensure_unit_copy(p, unit)?;
