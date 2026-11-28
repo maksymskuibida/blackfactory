@@ -274,7 +274,7 @@ fn a_built_gate_page_row_carries_its_change_list() {
         for sec in v["sections"].as_array().unwrap() {
             for row in sec["rows"].as_array().into_iter().flatten() {
                 let id = row["id"].as_str().unwrap_or("");
-                let record = id.split_once('-').map_or(false, |(a, b)| {
+                let record = id.split_once('-').is_some_and(|(a, b)| {
                     a.chars().all(|c| c.is_ascii_uppercase())
                         && !b.is_empty()
                         && b.chars().all(|c| c.is_ascii_digit())

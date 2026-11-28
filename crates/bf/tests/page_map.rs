@@ -72,7 +72,7 @@ fn lines_stack_top_to_bottom_each_unit_once_and_wave_lines_hold_their_units_side
         assert!(at("K-1 wave 1") < at("K-1 wave 2") && at("K-1 wave 2") < at("K-1 wave 3"), "{order:?}");
         assert!(at("K-1 wave 3") < at("line-K-1") && at("line-K-1") < at("K-2 wave 1"), "{order:?}");
         assert!(at("K-2 wave 3") < at("line-K-2") && at("line-K-2") < at("K-3 wave 1"), "{order:?}");
-        assert!(order.iter().any(|x| *x == "K-1 wave 2, 6 units"), "{order:?}");
+        assert!(order.contains(&"K-1 wave 2, 6 units"), "{order:?}");
         let mut ids: Vec<&str> = r["ids"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
         assert_eq!(ids.len(), 29);
         ids.sort();

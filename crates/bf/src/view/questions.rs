@@ -20,6 +20,7 @@ pub(crate) fn build(p: &Project, arg: Option<&str>) -> R<Value> {
     let Some(arg) = arg else {
         return Err(refusal::from_key("view.questions.missing_choice", &[]));
     };
+    let name = arg;
     let arg = Some(arg);
     let qs = p.list_records(schema::kind_by_name("question"))?;
     let stage = arg.filter(|a| is_stage(a));
@@ -83,12 +84,12 @@ pub(crate) fn build(p: &Project, arg: Option<&str>) -> R<Value> {
         None => (
             t(
                 "view.questions.unit_title",
-                &[("unit", arg.unwrap_or("")), ("intent", &intent)],
+                &[("unit", name), ("intent", &intent)],
             ),
             t("view.questions.unit_lede", &[]),
         ),
     };
-    let id = format!("questions-{}", arg.unwrap_or("all"));
+    let id = format!("questions-{}", name);
     let mut v = base(
         p,
         "questions",

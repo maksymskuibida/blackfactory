@@ -82,7 +82,7 @@ fn phrases(html: &str) -> Vec<String> {
     let mut found = Vec::new();
     let (mut i, mut text) = (0, String::new());
     while i < b.len() {
-        if b[i] == '<' && b.get(i + 1).map_or(false, |c| c.is_alphabetic() || *c == '/') {
+        if b[i] == '<' && b.get(i + 1).is_some_and(|c| c.is_alphabetic() || *c == '/') {
             if has_letter(&text) {
                 found.push(format!("text: {}", text.trim()));
             }
@@ -117,7 +117,7 @@ fn phrases(html: &str) -> Vec<String> {
                     let before_ok = tag[..at]
                         .chars()
                         .last()
-                        .map_or(true, |c| c.is_whitespace() || c == '"' || c == '\'');
+                        .is_none_or(|c| c.is_whitespace() || c == '"' || c == '\'');
                     let rest = tag[from..].trim_start();
                     if before_ok && rest.starts_with('=') {
                         let v = rest[1..].trim_start();

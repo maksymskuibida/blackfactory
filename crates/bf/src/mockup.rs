@@ -382,8 +382,7 @@ pub fn latest_result(p: &Project, st: &State) -> R<CheckResult> {
     let receipts = crate::evidence::load_receipts(p)?;
     let last = receipts
         .iter()
-        .filter(|r| r.is_run() && r.seal_ok && !r.stale && ids.iter().any(|i| i == r.check()))
-        .next_back();
+        .rfind(|r| r.is_run() && r.seal_ok && !r.stale && ids.iter().any(|i| i == r.check()));
     let (receipt, passed, ran_snapshot, ran_states) = match last {
         Some(r) => (
             Some(r.id().to_string()),
