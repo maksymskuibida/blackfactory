@@ -1,8 +1,23 @@
 # The one place that says which tests are timing tests (tests that hold a time limit):
 # every test of tests/timing.rs, every test whose name begins with timing_, and the tests
 # named one by one below. The default suite leaves them out; the extended suite runs them,
-# each alone. Run the default suite with `cargo nextest run --package=bf` and the extended
-# suite with `cargo nextest run --package=bf --profile extended`.
+# each alone.
+#
+# The profiles and where each runs:
+#   default   `cargo nextest run --package=bf`: the default suite; a unit's own check names
+#             `view_<kind>::` and `page_<kind>::` tests on it.
+#   landing   `cargo nextest run --profile landing`: the suite of every unit's landing; the default
+#             suite less the browser test files, so a landing starts no browser.
+#   pages     `cargo nextest run --package=bf --profile pages`: at the checkpoint; exactly the
+#             browser test files (the default suite's tests of them), no retries.
+#   extended  `cargo nextest run --package=bf --profile extended`: at the checkpoint on a quiet
+#             machine; the default suite plus the timing tests, each alone.
+#   ci        `--profile ci`: continuous integration.
+#
+# The browser rule (a test file of crates/bf/tests/ whose name begins with page_, other than the
+# five scans page_accessibility, page_build, page_copy_scan, page_outside_scan and
+# page_secret_scan) is written twice below, in `landing` and in `pages`;
+# tools/nextest_profiles.py proves with nextest's own listing that the two agree with the files.
 
 [profile.default]
 # Six test threads, so the two unit suites the heavy queue allows start about twelve test processes together.
@@ -12,6 +27,21 @@ slow-timeout = { period = "60s", terminate-after = 5 }
 failure-output = "immediate-final"
 status-level = "pass"
 default-filter = "not (test(/^timing::/) | test(/(^|::)timing_/) | test(=controls::the_sandbox_costs_a_little_and_the_policy_can_switch_it_off))"
+
+[profile.landing]
+test-threads = 6
+slow-timeout = { period = "60s", terminate-after = 5 }
+failure-output = "immediate-final"
+status-level = "pass"
+default-filter = "not (test(/^timing::/) | test(/(^|::)timing_/) | test(=controls::the_sandbox_costs_a_little_and_the_policy_can_switch_it_off)) & not (test(/^page_/) & not test(/^page_(accessibility|build|copy_scan|outside_scan|secret_scan)::/))"
+
+[profile.pages]
+fail-fast = false
+retries = 0
+slow-timeout = { period = "60s", terminate-after = 5 }
+failure-output = "immediate-final"
+status-level = "pass"
+default-filter = "(test(/^page_/) & not test(/^page_(accessibility|build|copy_scan|outside_scan|secret_scan)::/)) & not (test(/^timing::/) | test(/(^|::)timing_/) | test(=controls::the_sandbox_costs_a_little_and_the_policy_can_switch_it_off))"
 
 [profile.ci]
 fail-fast = false
