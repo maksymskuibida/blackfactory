@@ -637,12 +637,35 @@ fn accepted_section(items: &[&events::Accepted]) -> Value {
             };
             let unknown = crate::strings::t("pages.k2.accepted.level_unknown", &[]);
             let level = if a.level.is_empty() { unknown.as_str() } else { a.level.as_str() };
+            if a.by == crate::judge::findings::BY {
+                return json!({"id": format!("{}-{}", a.subject, finding), "title": crate::strings::t("judge_findings_flow.view.accepted_row", &[("finding", &finding), ("level", level)]),
+                    "body": [text(&crate::strings::t("judge_findings_flow.view.accepted_words", &[("reason", &a.quote)]))]});
+            }
             json!({"id": format!("{}-{}", a.subject, finding), "title": crate::strings::t("pages.k2.accepted.row", &[("finding", &finding), ("level", level)]),
                 "body": [text(&crate::strings::t("pages.k2.accepted.words", &[("quote", &a.quote)]))]})
         })
         .collect();
     json!({"id": "accepted", "title": crate::strings::t("pages.k2.accepted.title", &[]),
         "hint": crate::strings::t("pages.k2.accepted.hint", &[]), "open": !rows.is_empty(), "blocks": [], "rows": rows})
+}
+
+/// The findings the judge accepted that the human has not yet seen, each with its subject, level and the
+/// judge's reason (R-75 acceptance 9).
+fn judged_findings_section(st: &State) -> Value {
+    let rows: Vec<Value> = st
+        .judged_findings
+        .unseen
+        .iter()
+        .map(|u| {
+            json!({"id": format!("judged-{}-{}", u.subject, u.finding),
+                "title": crate::strings::t("judge_findings_flow.view.row",
+                    &[("subject", &u.subject), ("finding", &u.finding), ("level", &u.level)]),
+                "needs_you": true,
+                "body": [text(&crate::strings::t("judge_findings_flow.view.reason", &[("reason", &u.reason)]))]})
+        })
+        .collect();
+    json!({"id": "judged-findings", "title": crate::strings::t("judge_findings_flow.view.title", &[]),
+        "hint": crate::strings::t("judge_findings_flow.view.hint", &[]), "open": !rows.is_empty(), "blocks": [], "rows": rows})
 }
 
 /// The grants of the open fix of a checkpoint, each with the reasons given (H-25).
@@ -1252,6 +1275,20 @@ fn run_view(p: &Project, st: &State) -> R<Value> {
         if let Some(l) = grants_line(st, id) {
             body.push(text(&l));
         }
+        for a in st
+            .accepted
+            .iter()
+            .filter(|a| a.scope == "unit" && a.subject == *id && a.by == crate::judge::findings::BY)
+        {
+            body.push(text(&crate::strings::t(
+                "judge_findings_flow.view.unit_line",
+                &[
+                    ("level", &a.level),
+                    ("finding", &a.id),
+                    ("reason", &a.quote),
+                ],
+            )));
+        }
         for c in pl.unit_checks(id) {
             if let Some(r) = rc.iter().rfind(|r| r.check() == s(c, "id") && r.is_run()) {
                 body.push(evidence_row(r));
@@ -1335,6 +1372,7 @@ fn run_view(p: &Project, st: &State) -> R<Value> {
                     &[("since", &st.absent.since), ("session", &st.absent.session), ("sessions", &list)]))]}]}));
     }
     secs.push(judged_section(st));
+    secs.push(judged_findings_section(st));
     secs.push(policy_section(p));
     v["policy"] = run::work_policy(p);
     let made = crate::gates::made_by(p)?;
@@ -1816,6 +1854,19 @@ fn checkpoint_finding_rows(
                     ],
                 ),
                 "fixed" => t("page.finding.fixed.body", &[("by", &reason)]),
+                "accepted"
+                    if st.ck_settled.iter().rev().any(|x| {
+                        x.checkpoint == k
+                            && x.round == r.round
+                            && x.index as usize == i + 1
+                            && x.by == crate::judge::findings::BY
+                    }) =>
+                {
+                    t(
+                        "judge_findings_flow.view.fix_body",
+                        &[("level", s(f, "severity")), ("reason", &reason)],
+                    )
+                }
                 "accepted" | "declined" => t(
                     &format!("page.finding.{state}.body"),
                     &[("reason", &reason)],
@@ -1947,10 +1998,17 @@ fn checkpoint_finding_rows(
                     )),
                 ];
                 if let Some(a) = decided {
-                    body.push(text(&t(
-                        &format!("page.finding.{state}.body"),
-                        &[("reason", &a.quote)],
-                    )));
+                    body.push(text(&if a.by == crate::judge::findings::BY {
+                        t(
+                            "judge_findings_flow.view.fix_body",
+                            &[("level", sev), ("reason", &a.quote)],
+                        )
+                    } else {
+                        t(
+                            &format!("page.finding.{state}.body"),
+                            &[("reason", &a.quote)],
+                        )
+                    }));
                 } else if cleared {
                     body.push(text(&t(
                         "page.finding.fixed.by_later_round",

@@ -34,6 +34,20 @@ When your prompt names the mode `absent`, the human is away and the engine's scr
 - Say `ask` when the answer to the first or the second question is yes. Say `go` only when both are no and you are sure. Under `ask` or a refused go the conductor may narrow and ask again, up to the turns the engine gives, so say in the reasons what to narrow.
 - Under `ask`, nothing is approved and the human sees the repair when they return.
 
+## Findings
+
+When your prompt names a checkpoint or a unit, a one-use token and the model you run on, you judge findings of a review that waits for the human, not a repair. Steps 1 to 5 above do not hold.
+
+1. Read the findings with `bf checkpoint finding <K-n> --judge --list --token <token>` (for a unit, `bf unit accept <U-n> --judge --list --token <token>`), never from the prompt. Read the records and the code each finding names.
+2. For each finding say `accept` only when it is a low or medium finding and leaving it as it is harms nothing that a design record asks for. Otherwise say `keep`. When unsure, say `keep`. Give a reason in plain words for each.
+3. Report once, the verdict's JSON on standard input, with `--judge --file - --token <token> --model <model>` on the same command as the list:
+   ```
+   bf checkpoint finding <K-n> --judge --file - --token <token> --model <model> <<'EOF'
+   {"findings": [{"id": "f1.1", "verdict": "accept", "reason": "a naming nit that no record asks about"}]}
+   EOF
+   ```
+4. List every finding of the token in the verdict. Fix nothing, lower no level, put no record and judge no fix design. A high or critical finding is never yours; the engine refuses it. A kept finding is the human's.
+
 ## Worker rules
 
 - Keep `bf` out of command substitution, name no protected folder in a shell command, and never disguise a command the guard refused.
@@ -47,6 +61,6 @@ When your prompt names the mode `absent`, the human is away and the engine's scr
 
 - Put or remove a record, open, revise, narrow, approve or withdraw an amendment, or ask for a token. The guard refuses each of these for you.
 - Write or edit any file.
-- Run any `bf` command except `bf amend judge`, `bf record get|list`, `bf plan check` and `bf status`.
+- Run any `bf` command except `bf amend judge`, `bf checkpoint finding --judge`, `bf unit accept --judge`, `bf record get|list`, `bf plan check` and `bf status`.
 - Run any other program in the shell but `cat`, `head`, `tail`, `grep`, `egrep`, `fgrep`, `rg`, `ls`, `wc`, `sort`, `uniq`, `cut`, `tr`, `diff`, `jq`, `echo`, `printf`, `print`, `test`, `[`, `[[`, `cd`, `pwd`, `true`, `false`, `:` and `for`, in plain words, with no wrapper or upper-case variable in front and output only to `/dev/null` or a descriptor; read other files with the Read tool. The guard refuses the rest.
 - Use a token that is not yours, push, change branches, or use the network.
