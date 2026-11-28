@@ -58,19 +58,17 @@ pub fn check_put(p: &Project, kind: &str, rec: &Value) -> R<()> {
                 }
             }
         }
-        "decision" => {
-            if rec.get("layers").is_some() {
-                let others: Vec<String> =
-                    holders(&p.list_records(crate::schema::kind_by_name("decision"))?)
-                        .into_iter()
-                        .filter(|o| o != id)
-                        .collect();
-                if let Some(first) = others.first() {
-                    return Err(from_key(
-                        "cli.layers.second",
-                        &[("id", id), ("other", first)],
-                    ));
-                }
+        "decision" if rec.get("layers").is_some() => {
+            let others: Vec<String> =
+                holders(&p.list_records(crate::schema::kind_by_name("decision"))?)
+                    .into_iter()
+                    .filter(|o| o != id)
+                    .collect();
+            if let Some(first) = others.first() {
+                return Err(from_key(
+                    "cli.layers.second",
+                    &[("id", id), ("other", first)],
+                ));
             }
         }
         _ => {}

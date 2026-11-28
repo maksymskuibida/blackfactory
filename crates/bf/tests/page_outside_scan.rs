@@ -71,7 +71,7 @@ fn addresses(text: &str) -> Vec<String> {
         if rest.starts_with(b"//")
             && i > 0
             && matches!(b[i - 1], b'"' | b'\'' | b'`' | b'(' | b'=')
-            && b.get(i + 2).map_or(false, |c| c.is_ascii_alphanumeric())
+            && b.get(i + 2).is_some_and(|c| c.is_ascii_alphanumeric())
         {
             let j = end_of(i + 2);
             found.push(text[i..j].to_string());

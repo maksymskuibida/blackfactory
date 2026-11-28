@@ -295,7 +295,7 @@ fn the_bf_binary_settles_an_unreadable_canvas_with_the_humans_quote() {
     fx.human("I opened the canvas link and it is unreadable, go on without it.");
     let o = fx.bf_in(&wc, &["mockup", "settle", "--quote", words]);
     assert_ne!(o.code, 0, "{}", o.all());
-    assert_eq!(blocker(&fx).is_err(), true);
+    assert!(blocker(&fx).is_err());
     // The human's words after the hold settle it through the binary.
     let o = fx.bf(&["mockup", "settle", "--quote", words, "--json"]);
     assert_eq!(o.code, 0, "{}", o.all());

@@ -169,11 +169,10 @@ fn no_path_branch_or_link_reaches_the_page_data() {
                 }
             }
             serde_json::Value::Array(a) => a.iter().for_each(|x| walk(x, out)),
-            serde_json::Value::String(s) => {
-                if s.starts_with('/') && s.contains(".bf") || s.contains("claude.ai") {
+            serde_json::Value::String(s)
+                if (s.starts_with('/') && s.contains(".bf") || s.contains("claude.ai")) => {
                     out.push(s.clone());
                 }
-            }
             _ => {}
         }
     }

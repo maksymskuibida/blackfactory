@@ -370,18 +370,18 @@ fn an_aborted_fix_with_an_open_human_finding_does_not_park_a_settled_checkpoint(
 /// r3.1 and the park ends, with the replay's held park still standing.
 fn parked_then_settled(fx: &Fx) {
     fx.set_policy("checkpoint_reviews = 3", "checkpoint_reviews = 2");
-    project(&fx, &[]);
+    project(fx, &[]);
     // Round 1: the review files a low finding (it parks nothing). Round 2: the security audit files a high one
     // and the human sends it to a fix; the fix ends and the audit's finding is answered, waiting for its source.
-    review_brief(&fx);
+    review_brief(fx);
     let o = review_report(
-        &fx,
+        fx,
         json!({"areas": areas(), "findings": [finding("a small thing", "low")]}),
     );
     assert_eq!(o.code, 0, "{}", o.all());
-    assert_eq!(audit_brief(&fx, "security-auditor", "X-4").code, 0);
+    assert_eq!(audit_brief(fx, "security-auditor", "X-4").code, 0);
     let o = audit_report(
-        &fx,
+        fx,
         "security-auditor",
         "X-4",
         json!({"areas": areas(), "findings": [finding("leaks a secret", "high")]}),
@@ -399,11 +399,11 @@ fn parked_then_settled(fx: &Fx) {
         "Fix the leak.",
     ]);
     fx.pass_checkpoint_fix("changed by the fix\n");
-    assert_eq!(outcome_of(&fx, 2, "r2.1")["state"], "answered");
+    assert_eq!(outcome_of(fx, 2, "r2.1")["state"], "answered");
     // Round 3: the next review files a high finding and the checkpoint is parked at its limit of two reviews.
-    review_brief(&fx);
+    review_brief(fx);
     let o = review_report(
-        &fx,
+        fx,
         json!({"areas": areas(), "findings": [finding("wrong answer", "high")]}),
     );
     assert_eq!(o.code, 0, "{}", o.all());
@@ -422,7 +422,7 @@ fn parked_then_settled(fx: &Fx) {
         "Accept the wrong answer",
     ]);
     assert_eq!(o.code, 0, "{}", o.all());
-    assert_eq!(outcome_of(&fx, 2, "r2.1")["state"], "answered");
+    assert_eq!(outcome_of(fx, 2, "r2.1")["state"], "answered");
     let st = bf::events::replay(&fx.project()).unwrap();
     assert!(!st.ck_review_parked.contains("K-1"), "still parked");
 }

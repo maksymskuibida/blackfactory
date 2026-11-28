@@ -99,12 +99,16 @@ fn one_state_per_rule() {
     st.ck_review_open.insert("K-1".into(), 1);
     assert_eq!(state_of(&st, "K-1"), "review");
 
-    let mut st = State::default();
-    st.ck_fix = Some(fix("K-1", "fix"));
+    let st = State {
+        ck_fix: Some(fix("K-1", "fix")),
+        ..Default::default()
+    };
     assert_eq!(state_of(&st, "K-1"), "fixing");
 
-    let mut st = State::default();
-    st.sync_open = Some(sync("K-1", "resolve"));
+    let st = State {
+        sync_open: Some(sync("K-1", "resolve")),
+        ..Default::default()
+    };
     assert_eq!(state_of(&st, "K-1"), "fixing");
 
     let mut st = State::default();
@@ -124,11 +128,15 @@ fn the_first_rule_that_holds_gives_the_state() {
     st.ck_review_parked.insert("K-1".into());
     assert_eq!(state_of(&st, "K-1"), "parked");
     // A parked fix and a parked sync are parked, an open one is fixing.
-    let mut st = State::default();
-    st.ck_fix = Some(fix("K-1", "parked"));
+    let st = State {
+        ck_fix: Some(fix("K-1", "parked")),
+        ..Default::default()
+    };
     assert_eq!(state_of(&st, "K-1"), "parked");
-    let mut st = State::default();
-    st.sync_open = Some(sync("K-1", "parked"));
+    let st = State {
+        sync_open: Some(sync("K-1", "parked")),
+        ..Default::default()
+    };
     assert_eq!(state_of(&st, "K-1"), "parked");
     // A fix opened while a review round is open is fixing.
     let mut st = State::default();
@@ -151,9 +159,11 @@ fn the_first_rule_that_holds_gives_the_state() {
     close(&mut st, "K-1");
     assert_eq!(state_of(&st, "K-1"), "landed");
     // Another checkpoint's fix or sync does not touch this one.
-    let mut st = State::default();
-    st.ck_fix = Some(fix("K-2", "fix"));
-    st.sync_open = Some(sync("K-2", "resolve"));
+    let st = State {
+        ck_fix: Some(fix("K-2", "fix")),
+        sync_open: Some(sync("K-2", "resolve")),
+        ..Default::default()
+    };
     assert_eq!(state_of(&st, "K-1"), "planned");
 }
 

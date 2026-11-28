@@ -222,7 +222,7 @@ pub fn enrich(p: &Project, sections: &mut [Value], v: &mut Value) -> R<()> {
             }
             let mine: Vec<Value> = sigs
                 .iter()
-                .filter(|g| g.ids.iter().any(|i| *i == id))
+                .filter(|g| g.ids.contains(&id))
                 .map(problem)
                 .collect();
             if mine.is_empty() {

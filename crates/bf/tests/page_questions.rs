@@ -197,7 +197,7 @@ fn context_is_markdown_and_a_unit_sample_holds_its_unit(size: Size) {
         .as_array()
         .unwrap()
         .iter()
-        .map(|x| s(x))
+        .map(s)
         .collect();
     assert_eq!(ids, ["q-Q-21", "q-Q-22", "q-Q-23"]);
     assert_eq!(r.result["bold"], true);
@@ -336,7 +336,7 @@ fn marks_counts_proposals_and_the_multi_hint(size: Size) {
         .as_array()
         .unwrap()
         .iter()
-        .map(|x| s(x))
+        .map(s)
         .collect();
     let (a, u) = (word("answer.answered"), word("answer.unanswered"));
     assert_eq!(words, [u.as_str(), a.as_str(), u.as_str(), u.as_str()]);
@@ -989,7 +989,7 @@ fn clear_answer_takes_every_pick_and_word_back(size: Size) {
     }
     assert!(
         d.get("choices")
-            .map_or(true, |c| c.as_array().map_or(true, |c| c.is_empty())),
+            .is_none_or(|c| c.as_array().is_none_or(|c| c.is_empty())),
         "{d}"
     );
 }
@@ -1198,7 +1198,7 @@ fn three_documents_say_the_note_and_the_cleared_answer_the_way_the_page_saves_th
                         && w[p.len()..]
                             .chars()
                             .next()
-                            .map_or(false, |c| c.is_ascii_digit())
+                            .is_some_and(|c| c.is_ascii_digit())
                 })
         })
     };

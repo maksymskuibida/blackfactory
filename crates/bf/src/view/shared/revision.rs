@@ -135,21 +135,13 @@ fn inline_text(line: &str, table: bool) -> String {
             }
             match close {
                 Some(j) => {
-                    for x in i..i + l {
-                        k[x] = K::Drop;
-                    }
-                    for x in i + l..j {
-                        k[x] = K::Keep;
-                    }
-                    for x in j..j + l {
-                        k[x] = K::Drop;
-                    }
+                    k[i..i + l].fill(K::Drop);
+                    k[i + l..j].fill(K::Keep);
+                    k[j..j + l].fill(K::Drop);
                     i = j + l;
                 }
                 None => {
-                    for x in i..i + l {
-                        k[x] = K::Keep;
-                    }
+                    k[i..i + l].fill(K::Keep);
                     i += l;
                 }
             }
@@ -200,9 +192,7 @@ fn inline_text(line: &str, table: bool) -> String {
         }
         let Some(e) = end else { continue };
         k[i] = K::Drop;
-        for x in j..=e {
-            k[x] = K::Drop;
-        }
+        k[j..=e].fill(K::Drop);
         if i > 0 && c[i - 1] == '!' && k[i - 1] == K::Plain {
             k[i - 1] = K::Drop;
         }
@@ -250,12 +240,8 @@ fn inline_text(line: &str, table: bool) -> String {
             }
             used[a] = true;
             used[b] = true;
-            for x in s..s + l {
-                k[x] = K::Drop;
-            }
-            for x in s2..s2 + l2 {
-                k[x] = K::Drop;
-            }
+            k[s..s + l].fill(K::Drop);
+            k[s2..s2 + l2].fill(K::Drop);
             break;
         }
     }

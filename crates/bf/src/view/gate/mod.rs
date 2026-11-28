@@ -363,9 +363,8 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
         v["review"] = crate::checks::review::page_section(p, st, &kind)?;
     }
     // Each stage's own extra sections, from the stage's file, for its own stage only.
-    match kind.as_str() {
-        "architecture" => architecture::place(p, &mut sections)?,
-        _ => {}
+    if kind.as_str() == "architecture" {
+        architecture::place(p, &mut sections)?
     }
     // R-31: the findings the human accepted at the plan gate, and their problems on the records they name.
     if kind == "plan" {

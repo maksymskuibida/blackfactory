@@ -2593,15 +2593,11 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         r["main"].as_str().unwrap_or("").to_string(),
                     ));
                 }
-                // The checkpoint's own content changed: its checks' earlier receipts no longer count.
-                let floor = ev["receipt_floor"].as_u64().unwrap_or(0);
-                for c in crate::store::str_list(ev, "reopen_checks") {
-                    let e = st.reopen_floor.entry(c.clone()).or_insert(0);
-                    if floor >= *e {
-                        st.reopen_by.remove(&c);
-                    }
-                    *e = (*e).max(floor);
-                }
+                // No receipt floor is raised here. A receipt names the content it ran at, so a sync that
+                // changes the content already puts the old receipts out of count by that hash. A sync that
+                // leaves the content as it was must not: the audit and the checkpoint review still count
+                // their round at that content as done, so nothing could produce a new receipt. The event
+                // still carries `reopen_checks` and `receipt_floor`; replay ignores them here.
             }
             "checkpoint.fix.open" => {
                 let ck = sv("checkpoint");
