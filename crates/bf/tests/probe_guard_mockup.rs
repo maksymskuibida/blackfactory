@@ -1,4 +1,4 @@
-//! The guard lets the conductor run the mockup words the refusals and docs name.
+//! Probe: the guard lets the conductor run the mockup words the refusals and docs name.
 
 mod common;
 use common::*;
@@ -17,10 +17,7 @@ fn decision(fx: &Fx, cwd: &Path, cmd: &str) -> (String, String) {
             let h = &v["hookSpecificOutput"];
             (
                 h["permissionDecision"].as_str().unwrap().to_string(),
-                h["permissionDecisionReason"]
-                    .as_str()
-                    .unwrap_or("")
-                    .to_string(),
+                h["permissionDecisionReason"].as_str().unwrap_or("").to_string(),
             )
         }
     }
@@ -34,9 +31,6 @@ fn probe_guard_lets_the_conductor_run_bf_mockup() {
         "bf mockup attach snap.json --canvas LINK",
     ] {
         let (d, why) = decision(&fx, &fx.root, line);
-        assert_ne!(
-            d, "deny",
-            "`{line}` is denied from the project folder: {why}"
-        );
+        assert_ne!(d, "deny", "`{line}` is denied from the project folder: {why}");
     }
 }
