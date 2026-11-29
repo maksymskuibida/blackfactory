@@ -197,6 +197,7 @@ pub const NEW_KINDS: &[&str] = &[
     "knowledge.put",
     "cost.recorded",
     "fix.designed",
+    "link.checked",
 ];
 
 /// Where an event is appended: to the log of an intent, or to the workspace log.

@@ -420,6 +420,13 @@ fn amend_brief(p: &Project, amend: &str, r: &Role) -> R<std::path::PathBuf> {
             None => md.push_str(&format!("- {id}: no record yet\n")),
         }
     }
+    let set: Vec<Value> = a
+        .ids
+        .iter()
+        .filter_map(|id| p.get_record(id).ok().flatten())
+        .collect();
+    md.push('\n');
+    md.push_str(&crate::intent_links::brief_section(p, &set));
     md.push_str("\n## You may\n\nRead:\n");
     for x in r.reads {
         md.push_str(&format!("- {x}\n"));
@@ -474,6 +481,11 @@ fn design_brief(p: &Project, r: &Role) -> R<std::path::PathBuf> {
             ));
         }
     }
+    md.push('\n');
+    md.push_str(&crate::intent_links::brief_section(
+        p,
+        &p.list_records(None)?,
+    ));
     md.push_str("\n## You may\n\nRead:\n");
     for x in r.reads {
         md.push_str(&format!("- {x}\n"));

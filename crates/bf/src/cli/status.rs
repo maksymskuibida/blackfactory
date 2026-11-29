@@ -7,7 +7,16 @@ use serde_json::{json, Value};
 
 pub(crate) fn cmd_status(args: &Args) -> R<()> {
     let p = project(args)?;
-    let v = run::status(&p)?;
+    let mut v = run::status(&p)?;
+    // The links of this intent's records to records of other intents, and whether each points at
+    // content that changed since it was checked (R-28, D-68).
+    let (rows, bad) = crate::intent_links::follow_soft(&p);
+    if !rows.is_empty() || !bad.is_empty() {
+        v["links"] = serde_json::json!(rows.iter().map(|r| r.json()).collect::<Vec<_>>());
+        v["links_changed"] = serde_json::json!(rows.iter().filter(|r| r.changed()).count());
+        v["links_refused"] = serde_json::json!(bad);
+        v["links_notes"] = serde_json::json!(rows.iter().map(|r| r.note()).collect::<Vec<_>>());
+    }
     out(args, &v, || status_text(&v));
     Ok(())
 }
@@ -109,6 +118,12 @@ fn status_text(v: &Value) -> String {
                 ]
             )
         ));
+    }
+    for n in v["links_notes"].as_array().into_iter().flatten() {
+        t.push_str(&format!("{}\n", n.as_str().unwrap_or("")));
+    }
+    for n in v["links_refused"].as_array().into_iter().flatten() {
+        t.push_str(&format!("{}\n", n.as_str().unwrap_or("")));
     }
     if let Some(n) = v["main"]["note"].as_str().filter(|n| !n.is_empty()) {
         t.push_str(&format!("note: {n}\n"));

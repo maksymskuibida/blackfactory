@@ -320,7 +320,9 @@ fn gate_view(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
             {
                 plan_row(p, r, &pl)
             } else {
-                design_row(r, mark.clone())
+                let mut row = design_row(r, mark.clone());
+                crate::intent_links::decorate_row(p, &mut row, r);
+                row
             };
             if *k == "plan_settings" {
                 let line = match pl.heavy_limit() {
@@ -1409,7 +1411,14 @@ fn run_view(p: &Project, st: &State) -> R<Value> {
                     "handled": {"tone": "accepted", "text": "not affected"},
                     "body": [text(if s(d, "text").is_empty() { s(d, "chosen") } else { s(d, "text") })]})]
             } else {
-                c.records.iter().map(|r| design_row(r, None)).collect()
+                c.records
+                    .iter()
+                    .map(|r| {
+                        let mut row = design_row(r, None);
+                        crate::intent_links::decorate_row(p, &mut row, r);
+                        row
+                    })
+                    .collect()
             };
             if c.sentence.is_none() {
                 for (row, rec) in rows.iter_mut().zip(c.records.iter()) {
@@ -1475,6 +1484,34 @@ fn run_view(p: &Project, st: &State) -> R<Value> {
                 "hint": "What the narrowing recorded; approval binds exactly this",
                 "open": true, "blocks": [], "rows": rows}));
         }
+    }
+    // The records of other intents that link to what an amendment changes, named before the human
+    // approves it (R-28, J-10).
+    for a in st.amends.iter().filter(|a| a.status != "withdrawn") {
+        let mut set: Vec<String> = a.ids.clone();
+        set.extend(a.touched.iter().cloned());
+        let Some(linking) = crate::intent_links::linked_records(p, &set) else {
+            secs.push(json!({"id": format!("{}-linked", a.id),
+                "title": crate::strings::t("cli.links.page.title", &[("amend", &a.id)]),
+                "hint": crate::strings::t("cli.links.impact.unreadable", &[]),
+                "open": true, "blocks": [], "rows": []}));
+            continue;
+        };
+        if linking.is_empty() {
+            continue;
+        }
+        let rows: Vec<Value> = linking
+            .iter()
+            .map(|l| {
+                json!({"id": format!("{}:{}", l.intent, l.id), "title": l.title,
+                    "handled": {"tone": "open", "text": crate::strings::t("cli.links.page.leans", &[("id", &l.leans_on)])},
+                    "body": []})
+            })
+            .collect();
+        secs.push(json!({"id": format!("{}-linked", a.id),
+            "title": crate::strings::t("cli.links.page.title", &[("amend", &a.id)]),
+            "hint": crate::strings::t("cli.links.page.hint", &[]),
+            "open": true, "blocks": [], "rows": rows}));
     }
     secs.push(json!({"id": "events", "title": "Recent events", "hint": "Newest first", "open": false, "blocks": [], "rows": recent}));
     v["amendment_reviews"] = Value::Object(reviews);

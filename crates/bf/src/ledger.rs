@@ -308,6 +308,7 @@ pub fn impact(p: &Project, pl: &Plan, ids: &[String]) -> R<Value> {
             checks.insert(s(c, "id").to_string());
         }
     }
+    let linked_by = crate::intent_links::linked_by(p, ids);
     let mut cps: BTreeSet<String> = BTreeSet::new();
     for k in &pl.checkpoints {
         let pr = str_list(k, "proves");
@@ -330,6 +331,7 @@ pub fn impact(p: &Project, pl: &Plan, ids: &[String]) -> R<Value> {
         "handoffs": handoffs,
         "checks": checks,
         "checkpoints": cps,
+        "linked_by": linked_by,
         "receipts": rc,
     }))
 }

@@ -528,7 +528,13 @@ pub fn brief_kind(p: &Project, kind: &str, subject: Option<&str>) -> R<PathBuf> 
     linked.sort();
     let mut any = false;
     for id in &linked {
-        if let Some(rec) = p.get_record(id)? {
+        if crate::intent_links::parse(id).is_some() {
+            // A record of another intent of the space, read and never written.
+            if let Some(block) = crate::intent_links::brief_block(p, id) {
+                any = true;
+                md.push_str(&block);
+            }
+        } else if let Some(rec) = p.get_record(id)? {
             any = true;
             md.push_str(&format!(
                 "### {id}\n\n```\n{}\n```\n\n",
@@ -687,6 +693,14 @@ pub fn brief_stage(p: &Project, stage: &str, amend: &str, role: Option<&str>) ->
             None => md.push_str(&format!("### {id}\n\nNot written yet.\n\n")),
         }
     }
+    // The approved records of other intents that these records link to.
+    let mut mine: Vec<Value> = Vec::new();
+    for id in ids.iter().chain(a.ids.iter()) {
+        if let Some(rec) = p.get_record(id)? {
+            mine.push(rec);
+        }
+    }
+    md.push_str(&crate::intent_links::brief_section(p, &mine));
     md.push_str("## You may\n\nRead:\n");
     for x in r.reads {
         md.push_str(&format!("- {x}\n"));
