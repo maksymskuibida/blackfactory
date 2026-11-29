@@ -902,7 +902,14 @@ pub fn run_in(
                     }
                 };
             }
-            let (turn, _) = events::pick_turn(&st, bound, events::Decide::Approve, q)?;
+            let (turn, _) = crate::decisions::decide_turn(
+                p,
+                &st,
+                bound,
+                events::Decide::Approve,
+                crate::decisions::Kind::Release,
+                q,
+            )?;
             events::append(
                 p,
                 "checks.set",

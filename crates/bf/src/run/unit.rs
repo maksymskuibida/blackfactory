@@ -175,7 +175,14 @@ pub fn unit_release(p: &Project, unit: &str, quote: &str) -> R<Value> {
         "fixing" => "fixing",
         _ => "running",
     };
-    let (seq, _) = events::pick_turn(&st, 0, events::Decide::Approve, quote)?;
+    let (seq, _) = crate::decisions::decide_turn(
+        p,
+        &st,
+        0,
+        events::Decide::Approve,
+        crate::decisions::Kind::Release,
+        quote,
+    )?;
     events::append(
         p,
         "unit.release",

@@ -823,7 +823,14 @@ pub fn seen(p: &Project, amends: &[String], all: bool, quote: &str) -> R<Value> 
         }
         after = after.max(t);
     }
-    let (turn, _) = events::pick_turn(&st, after, events::Decide::Approve, quote)?;
+    let (turn, _) = crate::decisions::decide_turn(
+        p,
+        &st,
+        after,
+        events::Decide::Approve,
+        crate::decisions::Kind::Amend,
+        quote,
+    )?;
     let mut data = json!({"amend": ids[0], "amends": ids, "turn": turn, "quote": quote.trim()});
     if ids.len() == 1 {
         data.as_object_mut().map(|o| o.remove("amends"));

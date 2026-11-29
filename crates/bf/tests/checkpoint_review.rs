@@ -683,6 +683,35 @@ fn checkpoint_review_settles_when_every_open_finding_is_accepted_and_asks_for_no
 }
 
 #[test]
+fn checkpoint_review_words_that_name_another_finding_do_not_accept_this_one() {
+    let fx = Fx::new();
+    project(&fx, "test -f src/a.txt");
+    brief_text(&fx);
+    let o = findings(
+        &fx,
+        json!([
+            {"title": "no edge case", "severity": "medium", "where": "src/a.txt:1", "action": "handle it"},
+            {"title": "a name", "severity": "low", "where": "src/a.txt:1", "action": "rename it"}
+        ]),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
+    fx.human("The name one is fine, accept r1.2.");
+    let o = fx.bf(&["checkpoint", "finding", "K-1", "--accept", "r1.1", "--quote", "accept r1.2"]);
+    assert_ne!(o.code, 0, "{}", o.all());
+    assert!(o.stderr.contains("r1.2"), "{}", o.stderr);
+    fx.human("The edge case never happens here, accept r1.1.");
+    fx.must(&["checkpoint", "finding", "K-1", "--accept", "r1.1", "--quote", "accept r1.1"]);
+    let log = fs::read_to_string(fx.root.join("factory/log/events.jsonl")).unwrap();
+    let ev: Vec<Value> = log
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .filter(|e: &Value| e["kind"] == "checkpoint.finding.settle")
+        .collect();
+    assert_eq!(ev.last().unwrap()["read_as"], json!(["r1.1"]));
+}
+
+#[test]
 fn checkpoint_review_the_judge_accepts_a_medium_and_a_low_while_no_fix_is_open_and_the_engine_goes_on(
 ) {
     let fx = Fx::new();

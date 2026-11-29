@@ -2240,7 +2240,14 @@ pub fn command(
                 ))
             }
         };
-        let (turn, _) = events::pick_turn(&st, bound, events::Decide::Approve, quote)?;
+        let (turn, _) = crate::decisions::decide_turn(
+            p,
+            &st,
+            bound,
+            events::Decide::Approve,
+            crate::decisions::Kind::Fix,
+            quote,
+        )?;
         let carried: Vec<String> = if f.phase == "low" {
             open_ids(&f).into_iter().map(|x| x.0).collect()
         } else {

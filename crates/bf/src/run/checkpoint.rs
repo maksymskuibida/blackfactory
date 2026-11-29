@@ -853,10 +853,12 @@ pub fn checkpoint_check_accept(
             "check_accept.step.no_hold",
         ));
     };
-    let (turn, _) = events::pick_turn(
+    let (turn, _) = crate::decisions::decide_turn(
+        p,
         &st,
         hold.seq.max(st.ck_end_seq),
         events::Decide::Approve,
+        crate::decisions::Kind::Release,
         quote,
     )?;
     events::append(
