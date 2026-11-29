@@ -200,6 +200,7 @@ pub const NEW_KINDS: &[&str] = &[
     "policy.listed",
     "policy.accepted",
     "checks.inherited",
+    "link.checked",
 ];
 
 /// Where an event is appended: to the log of an intent, or to the workspace log.
