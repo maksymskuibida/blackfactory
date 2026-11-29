@@ -835,7 +835,11 @@ fn second_intent_builds(case: &str) {
             || k.contains("factory/spaces/default/intents/second/")
             // The check settings the second intent decided are kept for its space, beside the intents
             // folder; the first intent's own `factory/checks.json` is a different file and stays as it was.
-            || k == "project/factory/spaces/default/checks.json";
+            || k == "project/factory/spaces/default/checks.json"
+            // The default of the space is kept in the state folder of the space (R-18): the second
+            // intent's decision on the check settings changes it for the intents made after it. The
+            // first intent's own settings stay in its log, which is checked above.
+            || (k.starts_with("state/") && k.ends_with("/spaces/default/checks.default.json"));
         assert!(
             own,
             "{k} is new and lies outside the second intent's folders"

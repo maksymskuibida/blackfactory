@@ -1,2 +1,84 @@
-# Strings of the group `policy`: keys are quoted and flat, `"cli.policy.some.key" = "text"`.
+# Strings of the group `policy`: keys are quoted and flat, `"policy.some.key" = "text"`.
 # Filled by the unit that owns this group (D-62).
+
+"policy.space.accepted" = "policy accepted for the space {space}"
+"policy.space.key.none" = "(none)"
+"policy.space.key.line" = "{key}: {old} -> {new}"
+"policy.space.diff.head" = "Policy of the space {space}:"
+"policy.space.diff.file_gone" = "The policy file of the space {space} is gone; the accepted copy holds the space until the file is put back or accepted."
+"policy.space.diff.workspace" = "Sections that hold every space (the workspace's own):"
+"policy.space.diff.foreign" = "The section [{section}] belongs to the workspace and may not stand in this file."
+"policy.space.diff.none" = "No difference from the accepted policy."
+"policy.space.diff.no_building" = "No intent of the space {space} is building."
+"policy.space.diff.building" = "Intents of the space {space} that are building and change rules in the middle of a build: {intents}"
+"policy.space.diff.others_building" = "Intents of other spaces that are building and are held by this change: {intents}"
+"policy.space.diff.hash" = "Hash of the file shown: {hash}"
+
+"policy.space.file_missing.refused" = "accept the policy of the space {space}"
+"policy.space.file_missing.because" = "its policy file {file} is gone"
+"policy.space.file_missing.do_this.1" = "Put the file back; the accepted copy holds the space until then."
+"policy.space.file_missing.worked_when" = "`bf policy diff --space {space}` shows the file."
+
+"policy.space.invalid.refused" = "accept the policy of the space {space}"
+"policy.space.invalid.because" = "the file {file} is not a valid policy: {error}"
+"policy.space.invalid.do_this.1" = "Fix the file, or put the accepted one back."
+"policy.space.invalid.worked_when" = "`bf policy diff --space {space}` lists the changed keys."
+
+"policy.space.foreign.refused" = "accept the policy of the space {space}"
+"policy.space.foreign.because" = "the section [{section}] belongs to the workspace, not to a space; the file {file} holds it"
+"policy.space.foreign.do_this.1" = "Take the section out of the file. The workspace sections stand in the default space's file only."
+"policy.space.foreign.worked_when" = "`bf policy diff --space {space}` lists no section of the workspace."
+
+"policy.space.no_default.refused" = "accept the policy of a space"
+"policy.space.no_default.because" = "the default space has no accepted policy, and the workspace sections are read from it"
+"policy.space.no_default.do_this.1" = "The human runs `bf init`, which accepts the policy file of the default space."
+"policy.space.no_default.worked_when" = "`bf status` prints the project."
+
+"policy.space.changed_since.refused" = "accept the policy of the space {space}"
+"policy.space.changed_since.because" = "the file changed since `bf policy diff` showed it"
+"policy.space.changed_since.do_this.1" = "Run `bf policy diff --space {space}` again and show the human what it lists."
+"policy.space.changed_since.do_this.2" = "Accept only after the human has read that difference."
+"policy.space.changed_since.worked_when" = "`bf policy accept` takes the file the diff showed."
+
+"policy.space.holds_other.refused" = "accept the policy of the space {space}"
+"policy.space.holds_other.because" = "it changes a workspace section, which holds the work of other spaces: {intents}"
+"policy.space.holds_other.do_this.1" = "Put the old workspace sections back in the default space file, so that no workspace section changes."
+"policy.space.holds_other.do_this.2" = "Or end the work of those intents first, by archiving each one that builds in the other space; then run `bf policy diff` and accept again."
+"policy.space.holds_other.worked_when" = "`bf policy diff` lists no intent of another space."
+
+"policy.space.in_force_changed.refused" = "run with an unaccepted policy of the space {space}"
+"policy.space.in_force_changed.because" = "the policy file of the space {space}, or a workspace section of the default space file, differs from what the human accepted"
+"policy.space.in_force_changed.do_this.1" = "Do not edit the policy yourself; the human reads the change with `bf policy diff --space {space}`."
+"policy.space.in_force_changed.do_this.2" = "If they agree, they say so in chat and `bf policy accept --space {space} --quote \"<their words>\"` takes it."
+"policy.space.in_force_changed.worked_when" = "`bf status` prints the project."
+
+"policy.space.not_listed.refused" = "accept the policy of the space {space}"
+"policy.space.not_listed.because" = "no `bf policy diff` listed this file, so the human has not been shown what it changes"
+"policy.space.not_listed.do_this.1" = "Run `bf policy diff --space {space}` and show the human what it lists."
+"policy.space.not_listed.do_this.2" = "Then ask for their words and accept again."
+"policy.space.not_listed.worked_when" = "`bf policy accept` takes the file the diff showed."
+
+"policy.state.never.refused" = "run with an unaccepted policy"
+"policy.state.never.because" = "no policy was ever accepted for this project on this machine"
+"policy.state.never.do_this.1" = "The human runs `bf init` in the project: it accepts the policy file that is there."
+"policy.state.never.worked_when" = "`bf status` prints the project."
+
+"policy.state.changed.refused" = "run with an unaccepted policy"
+"policy.state.changed.because" = "factory/policy.toml differs from the policy the human accepted (it was edited, or replaced, since)"
+"policy.state.changed.do_this.1" = "Do not edit the policy yourself; it holds the safety settings (role tokens, the guard, the PATH checks run with)."
+"policy.state.changed.do_this.2" = "The human reads the change with `bf policy diff`."
+"policy.state.changed.do_this.3" = "If they agree, they say so in chat and `bf policy accept --quote \"<their words>\"` takes it. If not, they put the old file back."
+"policy.state.changed.worked_when" = "`bf status` prints the project."
+
+"policy.state.damaged.refused" = "run with an unaccepted policy"
+"policy.state.damaged.because" = "the accepted copy of the policy in the state folder does not match its hash in the log head"
+"policy.state.damaged.do_this.1" = "Tell the human. They read `bf policy diff` and accept the policy again with `bf policy accept --quote \"<their words>\"`."
+"policy.state.damaged.worked_when" = "`bf status` prints the project."
+
+"policy.space.listed_stale.refused" = "accept the policy of the space {space}"
+"policy.space.listed_stale.because" = "the diff that listed this file was made against a policy that is no longer the accepted one"
+"policy.space.listed_stale.do_this.1" = "Run `bf policy diff --space {space}` again and show the human what it lists now."
+"policy.space.listed_stale.do_this.2" = "Then ask for their words and accept again."
+"policy.space.listed_stale.worked_when" = "`bf policy accept` takes the file the new diff showed."
+
+"policy.space.diff.copy_gone" = "The policy file and the accepted copy of the space {space} are both gone, though the log records an accepted policy; the space is held until the file is put back or the human accepts a new one."

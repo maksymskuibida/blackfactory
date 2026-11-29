@@ -2503,9 +2503,14 @@ pub fn waived_ids(st: &State) -> BTreeMap<String, String> {
 
 /// The policy the human accepted is the policy in force. This is how a change on disk becomes one.
 pub fn accept_policy(p: &Project, quote: &str) -> R<Value> {
+    let disk = std::fs::read(p.policy_path())?;
+    accept_policy_bytes(p, quote, &disk)
+}
+
+/// Accept the policy bytes that were checked, and store those same bytes as the accepted copy.
+pub fn accept_policy_bytes(p: &Project, quote: &str, disk: &[u8]) -> R<Value> {
     let st = events::require_chain(p)?;
     let (seq, _) = decisions::decide_turn(p, &st, 0, events::Decide::Approve, Kind::Policy, quote)?;
-    let disk = std::fs::read(p.policy_path())?;
     if let Err(e) = toml::from_str::<crate::store::Policy>(&String::from_utf8_lossy(&disk)) {
         return Err(refuse(
             "accept this policy",
@@ -2541,7 +2546,7 @@ pub fn accept_policy(p: &Project, quote: &str) -> R<Value> {
         "policy.accept",
         json!({"turn": seq, "quote": quote.trim(), "old": old, "new": new}),
     )?;
-    p.store_accepted_policy()?;
+    p.store_accepted_policy_bytes(disk)?;
     p.write_guard()?;
     Ok(json!({"accepted": true, "old": old, "new": new, "reinstall_hook": tools_changed}))
 }
