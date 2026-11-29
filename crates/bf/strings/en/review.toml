@@ -1,2 +1,9 @@
 # Strings of the group `review`: keys are quoted and flat, `"cli.review.some.key" = "text"`.
 # Filled by the unit that owns this group (D-62).
+"report.review.receipt_decided" = "The checkpoint reviewer judged the whole of {k} in round {round}; the human ended each critical, high and medium finding: {ids}. This is no clean review."
+"report.review.receipt_decided.accepted" = "{id} accepted"
+"ck_order.verifier.what" = "brief {k} as verifier"
+"ck_order.verifier.why" = "a review round of {k} is open, and the review reports before the verifier starts"
+"ck_order.verifier.step" = "Wait for the reviewer's report on {k}; `bf next` then offers the verifier."
+"ck_order.verifier.check" = "`bf next` gives the verifier's directive for {k} once the review has reported."
+"report.review.receipt_decided.declined" = "{id} declined"

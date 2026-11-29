@@ -551,7 +551,9 @@ pub(crate) fn next_raw(p: &Project) -> R<Value> {
             let audits = crate::ckaudit::due(p, &st, &pl, kid, &content, &receipts)?;
             let human_needed =
                 crate::enforce::stops(k) && !st.gate_passed("checkpoint-step", Some(kid));
-            if !missing.is_empty() {
+            // The review reports before the verifier starts (R-36).
+            let awaits = crate::ckreview::awaits_report(p, &st, kid, &content)?;
+            if !missing.is_empty() && !awaits {
                 directives.push(json!({"role": "verifier", "action": "run-checkpoint-checks", "checkpoint": kid, "checks": missing,
                     "tier": p.policy.tiers.verifier, "working_copy": wc,
                     "brief": p.briefs_dir().join(format!("{kid}-verifier.md")).to_string_lossy(),

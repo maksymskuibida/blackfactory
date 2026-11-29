@@ -143,8 +143,19 @@ fn a_checkpoint_does_not_close_before_its_review_ran_on_the_content() {
     let d = directive(&fx, "review-checkpoint").expect("a reviewer directive");
     assert_eq!(d["role"], "reviewer", "{d}");
     assert_eq!(d["tier"], "strong", "{d}");
-    // The verifier never settles the review's check.
-    let v = directive(&fx, "run-checkpoint-checks").unwrap();
+    // The review reports before the verifier starts (R-36), and the verifier never settles the review's check.
+    assert!(directive(&fx, "run-checkpoint-checks").is_none());
+    // Once the review has reported (here with a finding), the verifier is asked for the command check and
+    // never for the review's own check X-3.
+    brief_text(&fx);
+    let o = findings(
+        &fx,
+        json!([{"title": "no edge case", "severity": "high", "where": "src/a.txt:1", "action": "handle it"}]),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
+    let v =
+        directive(&fx, "run-checkpoint-checks").expect("the verifier is asked after the report");
     assert_eq!(v["checks"], json!(["X-2"]), "{v}");
 }
 

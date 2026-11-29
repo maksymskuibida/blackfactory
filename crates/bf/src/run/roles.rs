@@ -90,6 +90,14 @@ pub(crate) fn brief_checkpoint(p: &Project, k: &str, role: &str) -> R<PathBuf> {
             "The command prints the path of the brief.",
         ));
     }
+    if crate::ckreview::round_is_open(p, k) {
+        return Err(crate::refusal::refuse_owned(
+            crate::strings::t("ck_order.verifier.what", &[("k", k)]),
+            crate::strings::t("ck_order.verifier.why", &[("k", k)]),
+            vec![crate::strings::t("ck_order.verifier.step", &[("k", k)])],
+            crate::strings::t("ck_order.verifier.check", &[("k", k)]),
+        ));
+    }
     let pl = plan::load(p)?;
     let Some(kr) = pl.checkpoint(k) else {
         return Err(refuse(
