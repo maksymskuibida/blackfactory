@@ -215,6 +215,10 @@ impl OpenWork {
         if self.st.ck_fix.as_ref().is_some_and(|f| f.checkpoint == k) {
             return false;
         }
+        // The review reports before the verifier starts (R-36).
+        if crate::ckreview::round_is_open(p, k) {
+            return false;
+        }
         if matches!(
             events::hold(&self.st, k, u64::MAX),
             Some(events::Hold::Marked { .. })

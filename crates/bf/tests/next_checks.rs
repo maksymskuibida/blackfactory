@@ -27,18 +27,70 @@ fn asked(n: &serde_json::Value) -> Vec<String> {
         .collect()
 }
 
+/// The checkpoint review reports one finding and its fix is aborted: the review has reported (R-36).
+fn review_reported(fx: &Fx) {
+    fx.must(&["brief", "K-1", "--role", "reviewer"]);
+    let body = serde_json::json!({"areas": [{"area": "the files", "how": "read"}], "confirmed": [], "findings": [
+        {"title": "no edge case", "severity": "high", "where": "src/hello.txt:1", "action": "handle it"}]});
+    let o = fx.bf_stdin(
+        &fx.root,
+        &[
+            "report",
+            "K-1",
+            "--role",
+            "reviewer",
+            "--result",
+            "findings",
+            "--findings",
+            "-",
+        ],
+        &body.to_string(),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
+}
+
 #[test]
 fn the_next_step_does_not_ask_for_a_check_the_human_switched_off() {
     let fx = Fx::with_checks();
     two_units_landed(&fx);
     let n = fx.must(&["next", "--json"]).json();
-    assert_eq!(n["directives"][0]["action"], "run-checkpoint-checks", "{n}");
-    // Every named check is on: the verifier is asked for the accessibility check too (X-92).
-    assert!(asked(&n).contains(&"X-92".to_string()), "{n}");
+    // Every named check is on, the review included: the review reports before the verifier starts (R-36).
+    assert_eq!(n["directives"][0]["action"], "review-checkpoint", "{n}");
+    assert!(
+        n["directives"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|d| d["action"] != "run-checkpoint-checks"),
+        "{n}"
+    );
     fx.run_checks_all_off();
     let n = fx.must(&["next", "--json"]).json();
     assert_eq!(n["directives"][0]["action"], "run-checkpoint-checks", "{n}");
     assert_eq!(asked(&n), vec!["X-3".to_string()], "{n}");
+}
+
+#[test]
+fn once_the_review_has_reported_the_verifier_is_asked_for_every_named_check_that_is_on() {
+    let fx = Fx::with_checks();
+    two_units_landed(&fx);
+    review_reported(&fx);
+    let n = fx.must(&["next", "--json"]).json();
+    let v = n["directives"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["action"] == "run-checkpoint-checks")
+        .unwrap_or_else(|| panic!("no verifier directive: {n}"));
+    let asked: Vec<&str> = v["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|c| c.as_str())
+        .collect();
+    // The accessibility check is asked for too (X-92).
+    assert!(asked.contains(&"X-92"), "{n}");
 }
 
 #[test]

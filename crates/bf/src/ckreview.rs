@@ -690,6 +690,24 @@ pub(crate) fn open_round<'a>(rs: &'a [Round], source: &str) -> Option<&'a Round>
         .filter(|r| r.result.is_none())
 }
 
+/// Whether a review round of the checkpoint's own review is open: opened and not yet reported (R-36).
+pub fn round_is_open(p: &Project, k: &str) -> bool {
+    rounds(p, k)
+        .map(|rs| open_round(&rs, "").is_some())
+        .unwrap_or(false)
+}
+
+/// Whether the verifier waits for the review: it is required and no round of it has reported at `content`
+/// (R-36). After a report with findings the verifier is offered, so failed checks join the fix.
+pub fn awaits_report(p: &Project, st: &State, k: &str, content: &str) -> R<bool> {
+    if !required(st) || parked(p, st, k)? {
+        return Ok(false);
+    }
+    Ok(!rounds(p, k)?
+        .iter()
+        .any(|r| r.source.is_empty() && reported(r) && r.content == content))
+}
+
 /// The directive for the reviewer of a checkpoint, or for the human when the rounds are used up.
 pub fn directive(p: &Project, st: &State, k: &str) -> R<Value> {
     let rs = rounds(p, k)?;
@@ -1981,6 +1999,67 @@ fn finish_review(
         json!({"checkpoint": k, "round": round, "result": result,
         "low_findings": list.len(), "goes_on": asks == 0, "asks": asks}),
     ))
+}
+
+/// When the human has ended every critical, high and medium finding of the latest review on the content it
+/// judged, the engine writes the review's receipt and names those findings (R-37). Written only while that
+/// content is the checkpoint's own and no review round is open.
+pub fn receipt_on_decisions(p: &Project, k: &str) -> R<()> {
+    let st = events::require_chain(p)?;
+    if !required(&st) {
+        return Ok(());
+    }
+    let rs = rounds(p, k)?;
+    let Some(r) = rs.iter().rev().find(|r| r.source.is_empty()) else {
+        return Ok(());
+    };
+    if !reported(r) {
+        return Ok(());
+    }
+    let blockers: Vec<(usize, &Value)> = r
+        .findings
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| blocking(f))
+        .collect();
+    if blockers.is_empty() {
+        return Ok(());
+    }
+    let mut named: Vec<String> = Vec::new();
+    for (i, f) in &blockers {
+        let id = format!("r{}.{}", r.round, i + 1);
+        match fate(&st, k, r.round, *i, f).map(|x| x.0).as_deref() {
+            Some("accepted") => named.push(crate::strings::t(
+                "report.review.receipt_decided.accepted",
+                &[("id", &id)],
+            )),
+            Some("declined") => named.push(crate::strings::t(
+                "report.review.receipt_decided.declined",
+                &[("id", &id)],
+            )),
+            _ => return Ok(()),
+        }
+    }
+    match cp_content(p, k) {
+        Ok(now) if now == r.content => {}
+        _ => return Ok(()),
+    }
+    let pl = plan::load(p)?;
+    let says = crate::strings::t(
+        "report.review.receipt_decided",
+        &[
+            ("k", k),
+            ("round", &r.round.to_string()),
+            ("ids", &named.join(", ")),
+        ],
+    );
+    for c in pl.checks.iter().filter(|c| s(c, "named") == CHECK) {
+        let receipts = evidence::load_receipts(p)?;
+        if evidence::satisfied_at(&receipts, s(c, "id"), &r.content).is_none() {
+            evidence::review_receipt(p, s(c, "id"), &r.content, &says)?;
+        }
+    }
+    Ok(())
 }
 
 /// The findings of a closed round open the checkpoint fix, unless a cut report did it already; then the

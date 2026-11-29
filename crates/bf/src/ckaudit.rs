@@ -801,6 +801,7 @@ fn ended_by_human(st: &State, k: &str, rs: &[Round], r: &Round) -> bool {
 /// When the human has ended each blocking finding of an audit round on the content it judged, the engine
 /// writes the check's receipt naming them (R-37 for audits). Called after the human's words are logged.
 pub fn receipt_on_decisions(p: &Project, k: &str) -> R<()> {
+    ckreview::receipt_on_decisions(p, k)?;
     let pl = plan::load(p)?;
     let srcs = sources(&pl, k);
     if srcs.is_empty() {
