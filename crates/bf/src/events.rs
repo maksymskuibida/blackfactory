@@ -11,7 +11,7 @@ pub mod workspace;
 pub use workspace::workspace_count;
 
 pub(crate) use crate::decisions::decision_turn_ok;
-pub use crate::decisions::{caution, check_decision, judge, pick_turn, Decide, Words};
+pub use crate::decisions::{caution, check_decision, Decide, Words};
 
 use crate::refusal::{err, refuse, R};
 use crate::store::Project;
@@ -446,6 +446,16 @@ pub struct Turn {
     pub transcript: String,
     /// The session the hook saw the message in; empty for an older record.
     pub session: String,
+    /// The space and the intent the session worked on when the message was written; empty for an
+    /// older record or a session tied to nothing (D-52).
+    pub space: String,
+    pub intent: String,
+    /// The count of the workspace log when the message was recorded; zero for an older record.
+    pub count: u64,
+    /// The session was tied with no words since its message before (D-52).
+    pub mark: bool,
+    /// The session carried the conductor mark when the message was recorded (D-51).
+    pub conductor: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -1659,6 +1669,11 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     used: machine,
                     transcript: sv("transcript"),
                     session: sv("session"),
+                    space: sv("space"),
+                    intent: sv("intent"),
+                    count: ev["count"].as_u64().unwrap_or(0),
+                    mark: ev["mark"].as_bool().unwrap_or(false),
+                    conductor: ev["conductor"].as_bool().unwrap_or(false),
                 });
                 crate::absent::replay_turn(&mut st, seq);
             }
@@ -3818,7 +3833,14 @@ pub fn require_chain(p: &Project) -> R<State> {
 pub fn accept_head(p: &Project, quote: &str) -> R<Value> {
     let log = load_log(p)?;
     let st = replay_log(&log);
-    let t = pick_turn(&st, 0, Decide::Approve, quote)?;
+    let t = crate::decisions::decide_turn(
+        p,
+        &st,
+        0,
+        Decide::Approve,
+        crate::decisions::Kind::Release,
+        quote,
+    )?;
     let key = p.read_key().ok_or_else(|| {
         refuse(
             "accept the log",

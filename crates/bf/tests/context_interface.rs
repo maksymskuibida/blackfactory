@@ -2,7 +2,7 @@
 //! from the two flags, the append to a scope, the workspace count and the one judge of the human's words.
 
 mod common;
-use bf::decisions::{judge, Decide};
+use bf::decisions::{judge_words as judge, Decide};
 use bf::events::{self, Event, Scope, NEW_KINDS};
 use bf::session::{Ctx, SessionSource};
 use common::*;

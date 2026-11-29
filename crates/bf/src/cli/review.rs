@@ -72,7 +72,7 @@ fn finding(p: &Project, args: &Args) -> R<serde_json::Value> {
     events::append(
         p,
         rules::ACCEPT_EVENT,
-        json!({"subject": subject, "ids": ids, "turn": turn, "quote": quote}),
+        json!({"subject": subject, "ids": ids, "turn": turn, "quote": quote, "read_as": ids}),
     )?;
     for id in &ids {
         let mut rec = p.require_record(id)?;

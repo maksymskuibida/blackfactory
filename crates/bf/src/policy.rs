@@ -419,6 +419,9 @@ pub struct HumanPol {
     /// `soft` (the default): the turn is recorded from the payload, and what the transcript says is a
     /// note only. `strict`: the transcript's last human message must already be the prompt.
     pub transcript_match: String,
+    /// `[human] name_same_wait`: ask for the intent's name whenever the same step waits in more than
+    /// one intent (D-57). Off by default.
+    pub name_same_wait: bool,
 }
 fn words(l: &[&str]) -> Vec<String> {
     l.iter().map(|s| s.to_string()).collect()
@@ -431,6 +434,7 @@ impl Default for HumanPol {
             refusal_words: words(DEFAULT_REFUSAL),
             transcript_root: "~/.claude/projects".into(),
             transcript_match: "soft".into(),
+            name_same_wait: false,
         }
     }
 }

@@ -83,9 +83,49 @@ pub(crate) fn cmd_amend(args: &Args) -> R<()> {
     out(args, &v, || {
         if v["withdrawn"] == true {
             crate::amend::withdraw_text(&v)
+        } else if v["approved"] == true && args.pos.get(1).map(|x| x.as_str()) == Some("approve") {
+            approved_text(args, &p, &v)
         } else {
             pretty(&v)
         }
     });
     Ok(())
+}
+
+/// What an approved amendment prints (S-17): the context, the amendment approved, the quoted words
+/// and the checks it re-opened. The group of other intents whose records link to a changed record
+/// (`cli.decision.amend.linked`) comes with the unit that brings the list of what waits.
+fn approved_text(args: &Args, p: &crate::store::Project, v: &serde_json::Value) -> String {
+    let aid = v["amend"].as_str().unwrap_or("");
+    let ctx = args.context().ok();
+    let (space, intent) = match &ctx {
+        Some(c) => (c.space.clone(), c.intent.clone().unwrap_or_default()),
+        None => (p.space().to_string(), p.intent().to_string()),
+    };
+    let mut lines = vec![
+        strings::t(
+            "cli.decision.context",
+            &[("space", &space), ("intent", &intent)],
+        ),
+        strings::t("cli.decision.amend.approved", &[("amend", aid)]),
+    ];
+    if let Some(q) = args.flag("quote").filter(|q| !q.trim().is_empty()) {
+        lines.push(strings::t("cli.decision.quote", &[("quote", q.trim())]));
+    }
+    if let Ok(st) = crate::events::replay(p) {
+        let ids: Vec<&str> = st
+            .reopen_by
+            .iter()
+            .filter(|(_, a)| a.as_str() == aid)
+            .map(|(c, _)| c.as_str())
+            .collect();
+        if !ids.is_empty() {
+            lines.push(strings::t(
+                "cli.decision.amend.reopened",
+                &[("ids", &ids.join(", "))],
+            ));
+        }
+    }
+    lines.extend(super::gate::next_step_line(p));
+    lines.join("\n")
 }

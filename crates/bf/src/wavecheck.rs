@@ -692,7 +692,14 @@ pub(crate) fn confirm(
         }
     }
     let q = quote.unwrap_or("");
-    let (turn, _) = events::pick_turn(&st, prop.seq, events::Decide::Approve, q)?;
+    let (turn, _) = crate::decisions::decide_turn(
+        p,
+        &st,
+        prop.seq,
+        events::Decide::Approve,
+        crate::decisions::Kind::Finding,
+        q,
+    )?;
     events::append(
         p,
         &format!("{topic}.set"),

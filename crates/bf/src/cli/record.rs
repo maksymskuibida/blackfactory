@@ -342,11 +342,19 @@ fn cmd_record_put(args: &Args, p: &Project) -> R<()> {
             .map(|t| t.seq)
             .max()
             .unwrap_or(0);
-        accepted_by = Some(events::pick_turn(
+        let every: Vec<String> = p
+            .list_records(Some(kind))?
+            .iter()
+            .map(|r| s(r, "id").to_string())
+            .collect();
+        accepted_by = Some(crate::decisions::decide_turn_in(
+            p,
             &st,
             after,
             events::Decide::Approve,
+            crate::decisions::Kind::Finding,
             args.flag("quote").unwrap_or(""),
+            crate::decisions::Judging::for_ids(std::slice::from_ref(&id), every),
         )?);
     }
     // Once a stage's gate is approved, its records change, and new ones appear, only by amendment.
@@ -420,7 +428,7 @@ fn cmd_record_put(args: &Args, p: &Project) -> R<()> {
             p,
             "legal.accept",
             json!({"record": id, "turn": turn, "message": message,
-                "quote": args.flag("quote").unwrap_or("").trim()}),
+                "quote": args.flag("quote").unwrap_or("").trim(), "read_as": [id]}),
         )?;
     }
     out(
