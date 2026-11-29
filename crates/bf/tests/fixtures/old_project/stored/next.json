@@ -1,0 +1,10 @@
+{
+  "can_start": false,
+  "directives": [],
+  "human_needed": false,
+  "human_turns_note": "",
+  "idle_reason": "run done: every unit has landed and every checkpoint is closed",
+  "main_ahead": [],
+  "run": "run-1",
+  "waiting": []
+}

@@ -214,11 +214,33 @@ impl Project {
     ) -> R<Project> {
         // Inside `.bf/work/<name>` the working copy is that folder, whatever git repository it belongs
         // to (a checkpoint over several repositories is a plain folder of working copies).
+        // The working copies of an intent that is not the flat first one lie one level lower, in
+        // `.bf/work/<space>/<intent>/<name>` (D-54): a first part that is a name of a space, and a second
+        // that is a name of an intent, hold no working copy themselves (a unit's or a checkpoint's id
+        // never follows the name rule).
         let top = match start.strip_prefix(layout::work_root(&root)) {
-            Ok(rel) => match rel.components().next() {
-                Some(c) => layout::work_root(&root).join(c),
-                None => top,
-            },
+            Ok(rel) => {
+                let parts: Vec<_> = rel.components().collect();
+                let named = |i: usize| {
+                    parts
+                        .get(i)
+                        .map(|c| layout::name_rule_ok(&c.as_os_str().to_string_lossy()))
+                        .unwrap_or(false)
+                };
+                let depth = if named(0) && named(1) { 3 } else { 1 };
+                if parts.len() >= depth {
+                    let mut t = layout::work_root(&root);
+                    for c in &parts[..depth] {
+                        t = t.join(c);
+                    }
+                    t
+                } else {
+                    match parts.first() {
+                        Some(c) => layout::work_root(&root).join(c),
+                        None => top,
+                    }
+                }
+            }
             Err(_) => top,
         };
         let p = Project::open_inner(root, top, chosen, need_intent)?;
@@ -689,6 +711,11 @@ impl Project {
     }
     pub fn tokens_path(&self) -> PathBuf {
         self.layout.tokens_file(&self.state_dir())
+    }
+    /// A file of the intent in hand in the state folder: the flat first intent keeps it in the folder
+    /// itself, every other intent in its own folder below it (D-48), so two intents never share one.
+    pub fn intent_state_file(&self, name: &str) -> PathBuf {
+        self.layout.intent_state(&self.state_dir()).join(name)
     }
     pub fn programs_path(&self) -> PathBuf {
         self.layout.programs_file(&self.state_dir())

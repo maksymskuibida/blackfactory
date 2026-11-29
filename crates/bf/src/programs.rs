@@ -12,7 +12,7 @@ use std::fs;
 use std::path::PathBuf;
 
 fn path_file(p: &Project) -> PathBuf {
-    p.state_dir().join("programs.json")
+    p.programs_path()
 }
 
 fn read(p: &Project) -> Value {

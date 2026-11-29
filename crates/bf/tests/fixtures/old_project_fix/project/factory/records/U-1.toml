@@ -1,0 +1,11 @@
+checkpoint = "K-1"
+delivers = [
+    "R-1",
+    "C-1",
+]
+estimate = 2
+files = ["src/hello.txt"]
+full_suite = "fixture"
+id = "U-1"
+kind = "unit"
+title = "Greeting"

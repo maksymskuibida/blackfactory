@@ -1,0 +1,31 @@
+{
+  "can_start": true,
+  "directives": [
+    {
+      "action": "build",
+      "brief": "{ROOT}/.bf/briefs/U-2-builder.md",
+      "commands": [
+        "bf brief U-2 --role builder"
+      ],
+      "effort": "medium",
+      "limits": {
+        "budget_left": null,
+        "idle_minutes": 60,
+        "max_rounds": 3,
+        "round": 0
+      },
+      "role": "builder",
+      "tier": "standard",
+      "unit": "U-2",
+      "working_copy": "{ROOT}/.bf/work/U-2"
+    }
+  ],
+  "human_needed": false,
+  "human_turns_note": "",
+  "idle_reason": null,
+  "main_ahead": [],
+  "run": "run-1",
+  "waiting": [
+    "K-1: waiting for its units to land"
+  ]
+}
