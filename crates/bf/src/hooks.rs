@@ -19,11 +19,11 @@ use std::io::Write;
 const KEEP_HEADS: usize = 50;
 
 fn marks_path(p: &Project) -> std::path::PathBuf {
-    p.state_dir().join("hooks.json")
+    p.intent_state_file("hooks.json")
 }
 
 fn journal_path(p: &Project) -> std::path::PathBuf {
-    p.state_dir().join("waits.journal")
+    p.intent_state_file("waits.journal")
 }
 
 #[derive(Default)]
@@ -59,7 +59,11 @@ fn read_marks(p: &Project) -> Marks {
 
 /// Changes the marks under a lock of their own, so two hooks at once keep both changes.
 fn update_marks(p: &Project, f: impl FnOnce(&mut Marks)) -> R<()> {
-    let dir = p.state_dir();
+    let dir = p
+        .intent_state_file("hooks.lock")
+        .parent()
+        .unwrap()
+        .to_path_buf();
     std::fs::create_dir_all(&dir)?;
     let lock = std::fs::OpenOptions::new()
         .create(true)
@@ -100,7 +104,7 @@ pub fn journal_tail(p: &Project, n: usize) -> Vec<String> {
 }
 
 fn append_journal(p: &Project, line: &str) -> R<()> {
-    std::fs::create_dir_all(p.state_dir())?;
+    std::fs::create_dir_all(journal_path(p).parent().unwrap())?;
     let mut f = std::fs::OpenOptions::new()
         .create(true)
         .append(true)

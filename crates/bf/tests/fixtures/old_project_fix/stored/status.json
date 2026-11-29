@@ -1,0 +1,182 @@
+{
+  "absent": {
+    "last_release": null,
+    "last_stay": null,
+    "on": false,
+    "returning": [],
+    "session": null,
+    "since": null
+  },
+  "amendments": [],
+  "bad_records": [],
+  "budget_cap": 0.0,
+  "chain_ok": true,
+  "checkpoint_fix": {
+    "done": [],
+    "open": {
+      "attempts": 0,
+      "checkpoint": "K-1",
+      "may_change": [
+        "src/hello.txt",
+        "src/bye.txt"
+      ],
+      "missing": [],
+      "phase": "fix",
+      "reason": "",
+      "review_rounds": [],
+      "rounds": 0,
+      "source": "review"
+    }
+  },
+  "checkpoint_reviews": [
+    {
+      "checkpoint": "K-1",
+      "findings": [
+        {
+          "fate": "open",
+          "id": "r1.1",
+          "round": 1,
+          "severity": "high",
+          "source": "",
+          "source_kind": "review",
+          "source_text": "the checkpoint review",
+          "state": "open",
+          "title": "leaks a secret"
+        }
+      ],
+      "parked": false,
+      "recovery_line": "",
+      "reviews": 1,
+      "rounds": [
+        {
+          "areas": [
+            {
+              "area": "the greeting",
+              "how": "read"
+            }
+          ],
+          "asks": [],
+          "content": "010cc60e7c16531543e5f669e8cbd252811cb19f",
+          "covered": "the whole checkpoint, cold",
+          "findings": 1,
+          "kind": "",
+          "outcomes": [
+            {
+              "fate": "open",
+              "id": "r1.1",
+              "severity": "high",
+              "source": "",
+              "state": "open",
+              "title": "leaks a secret"
+            }
+          ],
+          "probes": [],
+          "reason": "",
+          "result": "findings",
+          "round": 1,
+          "source": ""
+        }
+      ]
+    }
+  ],
+  "checkpoints_closed": [],
+  "events": 35,
+  "frozen_drift": [],
+  "gates": [
+    {
+      "caution": "",
+      "human_message": "",
+      "human_turn": null,
+      "id": "plan-r1",
+      "kind": "plan",
+      "note": "",
+      "opened_at": "2026-11-29T19:29:09Z",
+      "quote": "",
+      "ref": null,
+      "round": 1,
+      "simulated": true,
+      "status": "approved",
+      "transcript_check": ""
+    }
+  ],
+  "human_turns_note": "",
+  "ignored_events": [],
+  "judged_unseen": [],
+  "main": {
+    "detail": "",
+    "note": "the main branch has moved on from e764280c3e to 2337aa93c4 by commits the engine did not make (2 new); they hold no unlanded or test-run work",
+    "ok": true,
+    "tip": "2337aa93c45b9c190393d8971dd1c7a0ceaa8dc0"
+  },
+  "main_ahead": [],
+  "pages": [],
+  "plan_questions": {
+    "unit_checks_decided": true,
+    "wave_checks_decided": true
+  },
+  "policy": "Accepted",
+  "project": "toy",
+  "repairs": [],
+  "report_taken": [],
+  "repos": [
+    {
+      "branch": "main",
+      "detail": "",
+      "name": "code",
+      "note": "the main branch has moved on from e764280c3e to 2337aa93c4 by commits the engine did not make (2 new); they hold no unlanded or test-run work",
+      "ok": true,
+      "path": "{ROOT}",
+      "tip": "2337aa93c45b9c190393d8971dd1c7a0ceaa8dc0"
+    }
+  ],
+  "run": "run-1",
+  "skipped_gates": [],
+  "spent": 0.0,
+  "sync_open": null,
+  "test_mode": "granted",
+  "unit_counts": {
+    "landed": 2
+  },
+  "units": [
+    {
+      "checkpoint_fixes": [],
+      "id": "U-1",
+      "review_rounds": [
+        {
+          "content": "ce32d7717440561ff6a2ad87a3cbc1b0355c5da1",
+          "covered": "everything in its scope",
+          "head": "2337aa93c45b9c190393d8971dd1c7a0ceaa8dc0",
+          "result": "built",
+          "round": 1
+        }
+      ],
+      "scope_grants": [],
+      "scope_request": null,
+      "state": "landed",
+      "sync_aborted": [],
+      "sync_conflicts": [],
+      "waiting_for": null
+    },
+    {
+      "checkpoint_fixes": [],
+      "id": "U-2",
+      "review_rounds": [
+        {
+          "content": "010cc60e7c16531543e5f669e8cbd252811cb19f",
+          "covered": "everything in its scope",
+          "head": "c91d16e699e84819cbc9285f007d48429d1aa9c1",
+          "result": "built",
+          "round": 1
+        }
+      ],
+      "scope_grants": [],
+      "scope_request": null,
+      "state": "landed",
+      "sync_aborted": [],
+      "sync_conflicts": [],
+      "waiting_for": null
+    }
+  ],
+  "wave_checks": [],
+  "workspace": false
+}

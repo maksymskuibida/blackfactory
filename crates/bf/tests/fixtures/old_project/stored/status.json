@@ -1,0 +1,121 @@
+{
+  "absent": {
+    "last_release": null,
+    "last_stay": null,
+    "on": false,
+    "returning": [],
+    "session": null,
+    "since": null
+  },
+  "amendments": [],
+  "bad_records": [],
+  "budget_cap": 0.0,
+  "chain_ok": true,
+  "checkpoint_fix": {
+    "done": [],
+    "open": null
+  },
+  "checkpoint_reviews": [],
+  "checkpoints_closed": [
+    "K-1"
+  ],
+  "events": 27,
+  "frozen_drift": [],
+  "gates": [
+    {
+      "caution": "",
+      "human_message": "",
+      "human_turn": null,
+      "id": "plan-r1",
+      "kind": "plan",
+      "note": "",
+      "opened_at": "2026-11-18T18:29:12Z",
+      "quote": "",
+      "ref": null,
+      "round": 1,
+      "simulated": true,
+      "status": "approved",
+      "transcript_check": ""
+    }
+  ],
+  "human_turns_note": "",
+  "ignored_events": [],
+  "judged_unseen": [],
+  "main": {
+    "detail": "the main branch `main` does not exist any more",
+    "note": "",
+    "ok": false,
+    "tip": ""
+  },
+  "main_ahead": [],
+  "pages": [],
+  "plan_questions": {
+    "unit_checks_decided": true,
+    "wave_checks_decided": true
+  },
+  "policy": "Accepted",
+  "project": "toy",
+  "repairs": [],
+  "report_taken": [],
+  "repos": [
+    {
+      "branch": "main",
+      "detail": "the main branch `main` does not exist any more",
+      "name": "code",
+      "note": "",
+      "ok": false,
+      "path": "{ROOT}",
+      "tip": ""
+    }
+  ],
+  "run": "run-1",
+  "skipped_gates": [],
+  "spent": 0.0,
+  "sync_open": null,
+  "test_mode": "granted",
+  "unit_counts": {
+    "landed": 2
+  },
+  "units": [
+    {
+      "checkpoint_fixes": [],
+      "id": "U-1",
+      "review_rounds": [
+        {
+          "content": "ce32d7717440561ff6a2ad87a3cbc1b0355c5da1",
+          "covered": "everything in its scope",
+          "head": "657a62324be004338fd3bb317e7a18183acea2df",
+          "result": "built",
+          "round": 1
+        }
+      ],
+      "scope_grants": [],
+      "scope_request": null,
+      "state": "landed",
+      "sync_aborted": [],
+      "sync_conflicts": [],
+      "waiting_for": null
+    },
+    {
+      "checkpoint_fixes": [],
+      "id": "U-2",
+      "review_rounds": [
+        {
+          "content": "010cc60e7c16531543e5f669e8cbd252811cb19f",
+          "covered": "everything in its scope",
+          "head": "1058afe62044a83eaef4f5326cc2553429128d01",
+          "result": "built",
+          "round": 1
+        }
+      ],
+      "scope_grants": [],
+      "scope_request": null,
+      "state": "landed",
+      "sync_aborted": [],
+      "sync_conflicts": [],
+      "waiting_for": null
+    }
+  ],
+  "wave_checks": [],
+  "workspace": false
+}

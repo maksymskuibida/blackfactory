@@ -1,0 +1,5 @@
+# Black Factory project config.
+project = "toy"
+project_id = "058bfec9fb99e5dd"
+main_branch = "main"
+branch_prefix = "bf/"
