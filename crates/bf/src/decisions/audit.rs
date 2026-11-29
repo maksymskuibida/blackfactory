@@ -88,6 +88,33 @@ pub fn rows(events: &[Value], scope: &Scope) -> Vec<Value> {
         if quote.is_empty() && !is_switch(kind) {
             continue;
         }
+        // A creation, an archiving or an unarchiving of the registry stores the whole message with
+        // the quote, since the message lies in the log of another place.
+        if let Some(text) = ev["message"].as_str() {
+            let ev_space = ev["space"].as_str().unwrap_or("");
+            let belongs = match scope {
+                Scope::Intent { space, intent } => {
+                    kind.starts_with("intent.")
+                        && ev["intent"].as_str() == Some(intent.as_str())
+                        && ev_space == space
+                }
+                Scope::Space { space } => {
+                    (kind.starts_with("space.") || kind.starts_with("intent.")) && ev_space == space
+                }
+            };
+            if belongs {
+                out.push(json!({
+                    "kind": kind,
+                    "seq": ev["seq"],
+                    "day": ev["at"].as_str().unwrap_or("").chars().take(10).collect::<String>(),
+                    "ids": ids_of(ev),
+                    "quote": quote,
+                    "message": text,
+                    "message_seq": tseq,
+                }));
+            }
+            continue;
+        }
         let Some(turn) = turns.get(&tseq) else {
             continue;
         };

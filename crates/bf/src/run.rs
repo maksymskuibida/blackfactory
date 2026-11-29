@@ -103,6 +103,16 @@ pub fn run_start(p: &Project) -> R<Value> {
             "`bf status` shows one active run.",
         ));
     }
+    // A complete intent takes no run: a new piece of work is a new intent (R-5, D-2, D-18).
+    if st.gate_passed("plan", None)
+        && crate::intents::derive(p, p.space(), p.intent())
+            .is_ok_and(|d| d.state == crate::intents::State::Complete)
+    {
+        return Err(crate::refusal::from_key(
+            "cli.intents.run_complete",
+            &[("name", p.intent())],
+        ));
+    }
     let pl = plan::load(p)?;
     plan::check_or_refuse(&pl)?;
     let id = format!("run-{}", st.runs.len() + 1);

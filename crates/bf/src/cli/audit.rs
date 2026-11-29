@@ -54,11 +54,10 @@ pub(crate) fn cmd_audit(args: &Args) -> R<()> {
         // which lie in the workspace log.
         Scope::Intent { .. } => {
             let mut l = rows(&log.events, &scope);
-            l.extend(
-                rows(&ws, &scope)
-                    .into_iter()
-                    .filter(|r| r["kind"] == "session.switched"),
-            );
+            l.extend(rows(&ws, &scope).into_iter().filter(|r| {
+                r["kind"] == "session.switched"
+                    || r["kind"].as_str().is_some_and(|k| k.starts_with("intent."))
+            }));
             l
         }
         // The decisions of a space lie in the workspace log; today's engine still writes some to the
