@@ -289,7 +289,7 @@ fn intent_logs_the_log_of_all_verifies_every_intent_and_the_workspace() {
     .unwrap();
     let o = fx.bf(&["log", "--verify", "--all", "--json"]);
     assert_eq!(o.code, 0, "{}", o.all());
-    let v = o.json();
+    let v = o.items();
     let places: Vec<&str> = v
         .as_array()
         .unwrap()
@@ -307,7 +307,7 @@ fn intent_logs_the_log_of_all_verifies_every_intent_and_the_workspace() {
     fs::copy(ps[0].head_path(), ps[1].head_path()).unwrap();
     let o = fx.bf(&["log", "--verify", "--all", "--json"]);
     assert_ne!(o.code, 0);
-    let v = o.json();
+    let v = o.items();
     for r in v.as_array().unwrap() {
         let bad = r["place"] == "default/beta";
         assert_eq!(r["chain_ok"], !bad, "{r}");

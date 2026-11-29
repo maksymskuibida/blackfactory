@@ -1,6 +1,6 @@
 //! `bf evidence run|attach|verify|fail|unreachable`.
 
-use super::{out, pretty, project, Args};
+use super::{out, project, Args};
 use crate::evidence;
 use crate::refusal::{refuse, R};
 use crate::store::s;
@@ -127,8 +127,9 @@ pub(crate) fn cmd_evidence(args: &Args) -> R<()> {
                     .collect::<Vec<_>>());
             }
             if args.has("json") {
-                println!("{}", pretty(&j));
+                println!("{}", super::data_pretty(args, &j));
             } else {
+                super::print_context_line(args);
                 for r in rows {
                     if !r.load.is_empty() {
                         println!("{}", r.load);

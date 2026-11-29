@@ -286,7 +286,7 @@ fn the_conductor_builder_reviewer_and_verifier_follow_their_instructions_under_a
     w.conductor(&["answer", "Q-1", "--file", a.to_str().unwrap()]);
     assert_eq!(
         w.conductor(&["questions", "--open", "--json"])
-            .json()
+            .items()
             .as_array()
             .unwrap()
             .len(),

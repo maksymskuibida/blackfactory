@@ -182,14 +182,92 @@ pub fn items(p: &Project) -> R<Vec<Item>> {
 }
 
 pub fn line(p: &Project) -> R<String> {
+    line_for(p, None)
+}
+
+/// The words of the session's space and intent, in the short form of two names with one separator, or
+/// the word for no space, or the space and the word for no intent (S-23).
+pub fn names(place: Option<(&str, Option<&str>)>) -> String {
+    use crate::strings::t;
+    match place {
+        None => t("cli.progress.no_space", &[]),
+        Some((space, Some(intent))) => t(
+            "cli.progress.names",
+            &[("space", space), ("intent", intent)],
+        ),
+        Some((space, None)) => t(
+            "cli.progress.names",
+            &[
+                ("space", space),
+                ("intent", &t("cli.progress.no_intent", &[])),
+            ],
+        ),
+    }
+}
+
+/// The line of the status line command: the names of the session's space and intent, then a separator
+/// and the progress of that intent. The session is the one the harness names in its input, so a switch
+/// made in another session does not change this line (S-23, R-4). A session tied to no space shows the
+/// word for that and nothing more; an engine that cannot read its state shows the names and the word
+/// for unreadable.
+pub fn line_for(p: &Project, ctx: Option<&crate::session::Ctx>) -> R<String> {
+    let mut payload_id: Option<String> = None;
     // The harness hands its status line command a JSON object on stdin. Saving it must never spoil
     // the line, and a caller with no input (a terminal, an open pipe nobody writes to) must not hang.
-    if let Some(text) = stdin_within(Duration::from_millis(300)) {
+    if let Some(text) = payload_text() {
         if let Ok(v) = serde_json::from_str::<Value>(&text) {
+            payload_id = v
+                .get("session_id")
+                .and_then(|x| x.as_str())
+                .filter(|x| crate::session::id::valid_id(x))
+                .map(str::to_string);
             let _ = save(p, &v);
         }
     }
-    Ok(render(&items(p)?))
+    let Some(ctx) = ctx else {
+        return Ok(render(&items(p)?));
+    };
+    // The session's own file names its place; with none, the context of the command does.
+    let from_file = payload_id
+        .as_deref()
+        .or(ctx.session_id.as_deref())
+        .and_then(|id| crate::session::files::read(p, id).ok().flatten());
+    let (space, intent, none) = match &from_file {
+        Some(f) => match &f.space {
+            Some(sp) => (sp.clone(), f.intent.clone(), false),
+            None => (String::new(), None, true),
+        },
+        None => (ctx.space.clone(), ctx.intent.clone(), ctx.no_space),
+    };
+    if none {
+        return Ok(names(None));
+    }
+    let head = names(Some((&space, intent.as_deref())));
+    let sep = crate::strings::t("cli.progress.separator", &[]);
+    // The progress is that of the intent the session works on.
+    let progress = if intent.is_none() {
+        return Ok(head);
+    } else if from_file.is_some() && intent.as_deref() != p.layout.intent.as_deref() {
+        let q = match intent.as_deref() {
+            Some(i) => Project::discover_in(&p.root, &space, i).ok(),
+            None => None,
+        };
+        match q {
+            Some(q) => items(&q).map(|i| render(&i)),
+            None => Err(err("unreadable")),
+        }
+    } else if intent.is_some() {
+        items(p).map(|i| render(&i))
+    } else {
+        return Ok(head);
+    };
+    Ok(match progress {
+        Ok(t) => format!("{head}{sep}{t}"),
+        Err(_) => format!(
+            "{head}{sep}{}",
+            crate::strings::t("cli.progress.unreadable", &[])
+        ),
+    })
 }
 
 // What the harness gives the status line command, and what it cannot do (checked against the Claude
@@ -236,6 +314,24 @@ pub struct SessionState {
     pub model_name: String,
     pub effort: String,
     pub saved_at: u64,
+}
+
+static PAYLOAD: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+
+/// The harness's input on the standard input, read once for the command.
+fn payload_text() -> Option<String> {
+    PAYLOAD
+        .get_or_init(|| stdin_within(Duration::from_millis(300)))
+        .clone()
+}
+
+/// The session id the harness names in its input, when it is a sound name.
+pub fn payload_session() -> Option<String> {
+    let v: Value = serde_json::from_str(&payload_text()?).ok()?;
+    v.get("session_id")
+        .and_then(|x| x.as_str())
+        .filter(|x| crate::session::id::valid_id(x))
+        .map(str::to_string)
 }
 
 fn stdin_within(limit: Duration) -> Option<String> {

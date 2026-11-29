@@ -191,7 +191,7 @@ fn the_answer_to_a_question_restarts_the_clock() {
     .unwrap();
     let o = fx
         .must(&["ask", "--unit", "U-1", "--file", qf.to_str().unwrap(), "--json"])
-        .json();
+        .items();
     let q = o[0]["id"].as_str().unwrap().to_string();
     assert_eq!(parked_now(&fx), 0);
     fx.human("Blue, please.");

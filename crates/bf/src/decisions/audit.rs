@@ -1,0 +1,155 @@
+//! The rows of the audit view (D-41, S-21): each decision the human's words made, read from the log.
+//!
+//! A decision is an event that names the message it used (`turn`) and holds the quoted words (`quote`).
+//! A row says what was decided, the ids it settled, the recorded day, the quoted words and the whole
+//! message. A switch on the human's words is a row of the place it left and of the place it entered.
+
+use serde_json::{json, Value};
+use std::collections::HashMap;
+
+/// What the audit view is about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Scope {
+    /// The decisions of one intent of one space.
+    Intent { space: String, intent: String },
+    /// The decisions of one space.
+    Space { space: String },
+}
+
+const ID_FIELDS: &[&str] = &[
+    "gate",
+    "amend",
+    "amends",
+    "finding",
+    "findings",
+    "unit",
+    "units",
+    "checkpoint",
+    "rules",
+    "rule",
+    "ids",
+    "id",
+    "space",
+    "intent",
+    "name",
+];
+
+fn strs(v: &Value) -> Vec<String> {
+    match v {
+        Value::String(s) if !s.is_empty() => vec![s.clone()],
+        Value::Array(a) => a
+            .iter()
+            .flat_map(|x| match x {
+                Value::String(s) => vec![s.clone()],
+                Value::Object(_) => x["id"].as_str().map(String::from).into_iter().collect(),
+                _ => vec![],
+            })
+            .collect(),
+        _ => vec![],
+    }
+}
+
+/// The ids a decision event settled.
+fn ids_of(ev: &Value) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for f in ID_FIELDS {
+        if let Some(v) = ev.get(*f) {
+            for s in strs(v) {
+                if !out.contains(&s) {
+                    out.push(s);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn is_switch(kind: &str) -> bool {
+    kind == "session.switched"
+}
+
+/// Every decision of the log that belongs to the scope, newest first, as fields.
+pub fn rows(events: &[Value], scope: &Scope) -> Vec<Value> {
+    let mut turns: HashMap<u64, &Value> = HashMap::new();
+    for ev in events {
+        if ev["kind"] == "human.turn" {
+            if let Some(s) = ev["seq"].as_u64() {
+                turns.insert(s, ev);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for ev in events.iter().rev() {
+        let kind = ev["kind"].as_str().unwrap_or("");
+        let Some(tseq) = ev["turn"].as_u64().or_else(|| ev["message"].as_u64()) else {
+            continue;
+        };
+        let quote = ev["quote"].as_str().unwrap_or("");
+        if quote.is_empty() && !is_switch(kind) {
+            continue;
+        }
+        let Some(turn) = turns.get(&tseq) else {
+            continue;
+        };
+        let t_intent = turn["intent"].as_str().unwrap_or("");
+        let t_space = turn["space"].as_str().unwrap_or("");
+        let belongs = match scope {
+            Scope::Intent { space, intent } => {
+                if is_switch(kind) {
+                    ev["from_intent"].as_str() == Some(intent.as_str())
+                        || ev["to_intent"].as_str() == Some(intent.as_str())
+                        || ev["intent"].as_str() == Some(intent.as_str())
+                } else {
+                    // A message with no intent is an older record and reads as the first intent's.
+                    (t_intent.is_empty() && !is_workspace_kind(kind))
+                        || (t_intent == intent && (t_space.is_empty() || t_space == space))
+                }
+            }
+            Scope::Space { space } => {
+                if is_switch(kind) {
+                    ev["from_space"].as_str() == Some(space.as_str())
+                        || ev["to_space"].as_str() == Some(space.as_str())
+                } else {
+                    is_workspace_kind(kind)
+                        && (t_space.is_empty() || t_space == space)
+                        && ev["space"].as_str().is_none_or(|s| s == space)
+                }
+            }
+        };
+        if !belongs {
+            continue;
+        }
+        let mut row = json!({
+            "kind": kind,
+            "seq": ev["seq"],
+            "day": ev["at"].as_str().unwrap_or("").chars().take(10).collect::<String>(),
+            "ids": ids_of(ev),
+            "quote": quote,
+            "message": turn["text"],
+            "message_seq": tseq,
+        });
+        if let Some(r) = ev.get("read_as") {
+            row["read_as"] = r.clone();
+        }
+        if is_switch(kind) {
+            for f in ["from_space", "from_intent", "to_space", "to_intent"] {
+                row[f] = ev[f].clone();
+            }
+        }
+        out.push(row);
+    }
+    out
+}
+
+/// Decisions that belong to no intent: a space's policy and rules, files, archives, creations and the
+/// switch of a session tied to no intent.
+fn is_workspace_kind(kind: &str) -> bool {
+    kind.starts_with("policy.")
+        || kind.starts_with("rule")
+        || kind.starts_with("space.")
+        || kind.starts_with("spacefiles.")
+        || kind.starts_with("archive")
+        || kind.starts_with("unarchive")
+        || kind.starts_with("intent.archive")
+        || kind.starts_with("intent.unarchive")
+}

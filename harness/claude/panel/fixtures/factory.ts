@@ -369,7 +369,7 @@ export function answer(s: Scenario, argv: readonly string[]): Answer {
   const ok = (v: unknown): Answer => ({ exitCode: 0, stdout: JSON.stringify(v), stderr: '' })
   if (args === 'status --json') return ok(s.status)
   if (args === 'progress --json') return ok({ line: s.progress })
-  if (args === 'record list --json') return ok(s.records)
+  if (args === 'record list --json') return ok({ space: 'default', intent: 'first', items: s.records })
   if (args === 'view index --json') return ok(s.index)
   if (args === 'view plan --json') return ok(planView(s))
   if (args === 'view run --json') return ok(runView(s))

@@ -86,7 +86,34 @@ pub fn accept(p: &Project, unit: &str, findings: &[String], quote: &str) -> R<Va
     }
     log_ids.retain(|id| findings.contains(id));
     // Words that are not the human's, or that come before the review, are refused here.
-    let (turn, _) = events::pick_turn(&st, u.review_seq, events::Decide::Approve, quote)?;
+    // The ids the words are read as are the ones this command settles; every other finding that
+    // exists is one the message may not name instead (D-52, TH-6).
+    let judging = crate::decisions::Judging {
+        same_wait: crate::decisions::same_finding_waiting(p, findings),
+        read_as: findings
+            .iter()
+            .map(|f| crate::decisions::Named::id(f))
+            .collect(),
+        others: recs
+            .iter()
+            .map(|r| s(r, "id").to_string())
+            .chain(open.keys().cloned())
+            .filter(|id| !id.is_empty() && !findings.contains(id))
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .map(|id| crate::decisions::Named::id(&id))
+            .collect(),
+        ..crate::decisions::Judging::default()
+    };
+    let (turn, _) = crate::decisions::decide_turn_in(
+        p,
+        &st,
+        u.review_seq,
+        events::Decide::Approve,
+        crate::decisions::Kind::Finding,
+        quote,
+        judging,
+    )?;
     // A finding only a record holds is marked below, with the ones the log lists.
     let listed: Vec<Value> = log_ids
         .iter()
@@ -99,7 +126,8 @@ pub fn accept(p: &Project, unit: &str, findings: &[String], quote: &str) -> R<Va
         p,
         "unit.finding.accept",
         json!({"unit": unit, "findings": listed, "records_only": only_records,
-               "settled_all": settled_all, "turn": turn, "quote": quote.trim()}),
+               "settled_all": settled_all, "turn": turn, "quote": quote.trim(),
+               "read_as": findings}),
     )?;
     for id in findings {
         if let Some(mut rec) = p.get_record(id)? {

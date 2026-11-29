@@ -87,13 +87,22 @@ pub fn settle_fix(p: &Project, k: &str, ids: &[(u32, u32)], quote: &str) -> R<Va
             ))
         }
     };
-    let (turn, _) = events::pick_turn(&st, bound, Decide::Approve, quote)?;
+    let read_as: Vec<String> = ids.iter().map(|(r, i)| format!("f{r}.{i}")).collect();
+    let (turn, _) = crate::decisions::decide_turn_in(
+        p,
+        &st,
+        bound,
+        Decide::Approve,
+        crate::decisions::Kind::Finding,
+        quote,
+        crate::decisions::Judging::for_ids(&read_as, names.iter().cloned()),
+    )?;
     events::append(
         p,
         "checkpoint.fix.finding.settle",
         json!({"checkpoint": k, "fate": "accepted",
                "ids": ids.iter().map(|(r, i)| json!({"round": r, "index": i})).collect::<Vec<_>>(),
-               "levels": levels, "turn": turn, "quote": quote.trim()}),
+               "levels": levels, "turn": turn, "quote": quote.trim(), "read_as": read_as}),
     )?;
     crate::ckfix::write_overlay(p)?;
     p.write_guard()?;

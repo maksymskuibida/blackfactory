@@ -155,7 +155,7 @@ fn a_worker_asks_the_human_and_only_its_unit_waits() {
             "--json",
         ],
     );
-    let q = o.json();
+    let q = o.items();
     assert_eq!(q[0]["unit"], "U-1", "{q}");
     let n = fx.must(&["next", "--json"]).json();
     let ds = n["directives"].as_array().unwrap();
@@ -879,7 +879,7 @@ fn every_choice_question_takes_an_other_answer_in_the_humans_words() {
     );
     let id = fx
         .must(&["ask", "--file", off.to_str().unwrap(), "--json"])
-        .json()[0]["id"]
+        .items()[0]["id"]
         .as_str()
         .unwrap()
         .to_string();
@@ -1064,7 +1064,7 @@ fn a_new_session_finds_the_pages_an_earlier_one_published() {
     fx.must(&["page", "set", "gate-idea-r1", "https://example.com/p/g1"]);
     // Setting a name again replaces the earlier link.
     fx.must(&["page", "set", "questions", "https://example.com/p/q2"]);
-    let l = fx.must(&["page", "list", "--json"]).json();
+    let l = fx.must(&["page", "list", "--json"]).items();
     let rows = l.as_array().unwrap();
     assert_eq!(rows.len(), 2, "{l}");
     let q = rows.iter().find(|r| r["name"] == "questions").unwrap();

@@ -590,7 +590,14 @@ pub fn ask(p: &Project, k: &str, quote: &str) -> R<Value> {
         Ok(b) => b,
         Err(h) => return Err(hold_refusal("ask for another review", k, &h)),
     };
-    let (turn, _) = events::pick_turn(&st, bound, events::Decide::Approve, quote)?;
+    let (turn, _) = crate::decisions::decide_turn(
+        p,
+        &st,
+        bound,
+        events::Decide::Approve,
+        crate::decisions::Kind::Finding,
+        quote,
+    )?;
     events::append(
         p,
         "checkpoint.review.ask",
@@ -2499,7 +2506,22 @@ pub fn settle(
             ))
         }
     };
-    let (turn, _) = events::pick_turn(&st, bound, events::Decide::Approve, quote)?;
+    // The ids the words are read as are the ones this settles; every other finding of the
+    // checkpoint's reviews is one the message may not name instead.
+    let read_as: Vec<String> = picked.iter().map(|(r, i, _)| format!("r{r}.{i}")).collect();
+    let every: Vec<String> = rounds(p, k)?
+        .iter()
+        .flat_map(|r| (1..=r.findings.len()).map(move |i| format!("r{}.{i}", r.round)))
+        .collect();
+    let (turn, _) = crate::decisions::decide_turn_in(
+        p,
+        &st,
+        bound,
+        events::Decide::Approve,
+        crate::decisions::Kind::Finding,
+        quote,
+        crate::decisions::Judging::for_ids(&read_as, every),
+    )?;
     let ids: Vec<Value> = picked
         .iter()
         .map(|(r, i, _)| json!({"round": r, "index": i}))
@@ -2508,7 +2530,7 @@ pub fn settle(
         p,
         "checkpoint.finding.settle",
         json!({"checkpoint": k, "ids": ids, "fate": fate_name, "reason": reason.trim(),
-               "turn": turn, "quote": quote.trim()}),
+               "turn": turn, "quote": quote.trim(), "read_as": read_as}),
     )?;
     crate::ckaudit::receipt_on_decisions(p, k)?;
     p.write_guard()?;
@@ -2607,7 +2629,14 @@ fn add_to_fix(
             ))
         }
     };
-    let (turn, _) = events::pick_turn(&st, bound, events::Decide::Approve, quote)?;
+    let (turn, _) = crate::decisions::decide_turn(
+        p,
+        &st,
+        bound,
+        events::Decide::Approve,
+        crate::decisions::Kind::Fix,
+        quote,
+    )?;
     let names: Vec<String> = rp
         .iter()
         .map(|x| format!("r{}.{}", x.0, x.1))
@@ -2705,7 +2734,15 @@ pub fn fix_chosen(p: &Project, k: &str, spec: &str, quote: &str) -> R<Value> {
                 }
             };
             Some((
-                events::pick_turn(&st, bound, events::Decide::Approve, quote)?.0,
+                crate::decisions::decide_turn(
+                    p,
+                    &st,
+                    bound,
+                    events::Decide::Approve,
+                    crate::decisions::Kind::Fix,
+                    quote,
+                )?
+                .0,
                 quote.trim().to_string(),
                 None,
             ))
@@ -2777,7 +2814,14 @@ pub fn release(p: &Project, k: &str, quote: &str) -> R<Value> {
         Ok(b) => b,
         Err(h) => return Err(hold_refusal("release the review", k, &h)),
     };
-    let (turn, _) = events::pick_turn(&st, bound, events::Decide::Approve, quote)?;
+    let (turn, _) = crate::decisions::decide_turn(
+        p,
+        &st,
+        bound,
+        events::Decide::Approve,
+        crate::decisions::Kind::Release,
+        quote,
+    )?;
     let pl = plan::load(p)?;
     let held = open_blocking_only(&st, k, &rs);
     let ids: Vec<(u32, u32)> = held.iter().map(|x| (x.0, x.1 as u32)).collect();
@@ -2818,7 +2862,14 @@ pub fn abort(p: &Project, k: &str, quote: &str) -> R<Value> {
             crate::strings::t("ckreview.abort.check", &[("k", k)]),
         ));
     };
-    let (turn, _) = events::pick_turn(&st, st.ck_end_seq, events::Decide::Approve, quote)?;
+    let (turn, _) = crate::decisions::decide_turn(
+        p,
+        &st,
+        st.ck_end_seq,
+        events::Decide::Approve,
+        crate::decisions::Kind::Release,
+        quote,
+    )?;
     events::append(
         p,
         "checkpoint.review.done",

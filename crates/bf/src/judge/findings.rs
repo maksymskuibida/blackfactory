@@ -780,7 +780,14 @@ pub fn seen(p: &Project, subject: Option<&str>, all: bool, quote: &str) -> R<Val
         .map(|u| u.seq)
         .max()
         .unwrap_or(0);
-    let (turn, _) = events::pick_turn(&st, after, Decide::Approve, quote)?;
+    let (turn, _) = crate::decisions::decide_turn(
+        p,
+        &st,
+        after,
+        Decide::Approve,
+        crate::decisions::Kind::Finding,
+        quote,
+    )?;
     events::append(
         p,
         "finding.judge.seen",

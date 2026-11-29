@@ -80,6 +80,30 @@ fn accepting_a_legal_record_appends_an_event_with_the_record_the_message_and_the
 }
 
 #[test]
+fn words_that_name_another_legal_record_do_not_accept_this_one() {
+    let fx = Fx::new();
+    for (id, t) in [("L-1", "One"), ("L-2", "Two")] {
+        assert_eq!(put_legal(&fx, &legal(id, t, "open"), None).code, 0);
+    }
+    backdate(&fx, "L-1");
+    backdate(&fx, "L-2");
+    fx.human("I accept L-2 as it is.");
+    let o = put_legal(&fx, &legal("L-1", "One", "accepted"), Some("accept L-2"));
+    assert_ne!(o.code, 0, "{}", o.all());
+    assert!(o.stderr.contains("L-2"), "{}", o.stderr);
+    fx.human("I accept L-1 as it is.");
+    let o = put_legal(&fx, &legal("L-1", "One", "accepted"), Some("accept L-1"));
+    assert_eq!(o.code, 0, "{}", o.all());
+    let log = fs::read_to_string(fx.project().log_path()).unwrap();
+    let ev: Vec<serde_json::Value> = log
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .filter(|e: &serde_json::Value| e["kind"] == "legal.accept")
+        .collect();
+    assert_eq!(ev.last().unwrap()["read_as"], serde_json::json!(["L-1"]));
+}
+
+#[test]
 fn the_message_that_accepted_one_record_cannot_accept_another() {
     let fx = Fx::new();
     for (id, t) in [("L-1", "One"), ("L-2", "Two")] {

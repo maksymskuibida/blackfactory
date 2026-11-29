@@ -256,3 +256,20 @@ fn accept_findings_a_stop_after_the_accept_leaves_a_fix_that_goes_on_with_no_fur
     assert_eq!(o.json()["phase"], "done", "{}", o.stdout);
     assert_eq!(events(&fx, "checkpoint.fix.done").len(), 1);
 }
+
+#[test]
+fn accept_findings_words_that_name_another_fix_finding_do_not_accept_this_one() {
+    let fx = Fx::new();
+    let k = fix_in_review(&fx);
+    review(&fx, &k, json!([low("name"), low("comment")]));
+    fx.human("Fine, accept f1.2 only.");
+    let o = fx.bf(&["checkpoint", "finding", "K-1", "--accept", "f1.1", "--quote", "accept f1.2 only"]);
+    assert_ne!(o.code, 0, "{}", o.all());
+    assert!(o.stderr.contains("f1.2"), "{}", o.stderr);
+    assert!(events(&fx, "checkpoint.fix.finding.settle").is_empty());
+    // Words that name the finding it settles are taken, and the ids they were read as are kept.
+    fx.human("Fine, accept f1.1 only.");
+    fx.must(&["checkpoint", "finding", "K-1", "--accept", "f1.1", "--quote", "accept f1.1 only"]);
+    let log = events(&fx, "checkpoint.fix.finding.settle");
+    assert_eq!(log.last().unwrap()["read_as"], json!(["f1.1"]));
+}

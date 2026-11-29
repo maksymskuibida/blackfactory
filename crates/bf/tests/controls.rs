@@ -107,7 +107,7 @@ fn a_policy_edited_by_hand_stops_every_command_until_the_human_accepts_it() {
     fx.human("Yes, I accept this policy.");
     fx.must(&["policy", "accept", "--quote", "Yes, I accept this policy."]);
     fx.must(&["status"]);
-    let log = fx.must(&["log", "--json"]).json();
+    let log = fx.must(&["log", "--json"]).items();
     assert!(log
         .as_array()
         .unwrap()

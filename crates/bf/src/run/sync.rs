@@ -287,7 +287,15 @@ pub fn checkpoint_sync(p: &Project, k: &str, quote: &str, mode: SyncMode) -> R<V
     // human's words (a sync with words that cannot be used reaches nothing).
     let mut main_update: Vec<Value> = Vec::new();
     if !resolved {
-        events::pick_turn(&st, 0, events::Decide::Approve, quote)?;
+        crate::decisions::decide_turn_with(
+            p,
+            &st,
+            0,
+            events::Decide::Approve,
+            crate::decisions::Kind::Merge,
+            quote,
+            crate::decisions::same_merge_waiting(p),
+        )?;
         for r in &repos {
             main_update.push(update_main_from_remote(k, r, mode.local)?);
         }
@@ -366,7 +374,15 @@ pub fn checkpoint_sync(p: &Project, k: &str, quote: &str, mode: SyncMode) -> R<V
         );
     }
     // The human's words first: nothing is merged for a sync that could not be recorded.
-    let (turn, _) = events::pick_turn(&st, 0, events::Decide::Approve, quote)?;
+    let (turn, _) = crate::decisions::decide_turn_with(
+        p,
+        &st,
+        0,
+        events::Decide::Approve,
+        crate::decisions::Kind::Merge,
+        quote,
+        crate::decisions::same_merge_waiting(p),
+    )?;
     // Merge, one repository after another. A conflict is left in progress in the checkpoint's working
     // copy for the factory's own agents to resolve; the human's part is the sentence that asked.
     let floor = evidence::highest_receipt_number(p);
@@ -806,7 +822,7 @@ fn sync_release(p: &Project, st: &State, k: &str, quote: &str) -> R<Value> {
             "`bf status` shows the sync back at work.",
         ));
     }
-    let (turn, _) = sync_turn(st, events::sync_bound(st, &so, true), "release", quote)?;
+    let (turn, _) = sync_turn(p, st, events::sync_bound(st, &so, true), "release", quote)?;
     events::append(
         p,
         "checkpoint.sync.release",
@@ -862,13 +878,13 @@ fn sync_hand_resolved(
             "`bf checkpoint sync` records the merge.",
         ));
     }
-    let (turn, _) = sync_turn(st, events::sync_bound(st, so, false), "record", quote)?;
+    let (turn, _) = sync_turn(p, st, events::sync_bound(st, so, false), "record", quote)?;
     finish_sync(p, pl, so, Some((turn, quote)))
 }
 
 /// The human's words for a sync that is open: only words written after `bound` (the park of a sync to
 /// release, the opening of a sync resolved by hand, and the latest end of a hold) can decide.
-fn sync_turn(st: &State, bound: u64, what: &str, quote: &str) -> R<(u64, String)> {
+fn sync_turn(p: &Project, st: &State, bound: u64, what: &str, quote: &str) -> R<(u64, String)> {
     let q = quote.trim();
     let candidates = |after: u64| {
         st.turns
@@ -886,7 +902,15 @@ fn sync_turn(st: &State, bound: u64, what: &str, quote: &str) -> R<(u64, String)
             "`bf next` shows what the sync waits for.",
         ));
     }
-    events::pick_turn(st, bound, events::Decide::Approve, quote)
+    crate::decisions::decide_turn_with(
+        p,
+        st,
+        bound,
+        events::Decide::Approve,
+        crate::decisions::Kind::Merge,
+        quote,
+        crate::decisions::same_merge_waiting(p),
+    )
 }
 
 /// `bf checkpoint sync <K> --unblock --judgment fixed|wait --reason "<why>"` (U-103).

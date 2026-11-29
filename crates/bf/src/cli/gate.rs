@@ -25,11 +25,14 @@ pub(crate) fn cmd_gate(args: &Args) -> R<()> {
                 args.has("simulated"),
                 args.flag("quote").unwrap_or(""),
             )?;
+            let ctx = args.context()?;
             out(args, &gates::gate_json(&g), || {
-                format!(
-                    "approved {}{}",
-                    g.id,
-                    if g.simulated { " (simulated)" } else { "" }
+                decided_text(
+                    &p,
+                    &ctx,
+                    &g,
+                    "cli.decision.gate.approved",
+                    args.flag("quote"),
                 )
             });
         }
@@ -40,7 +43,16 @@ pub(crate) fn cmd_gate(args: &Args) -> R<()> {
                 args.flag("note").unwrap_or(""),
                 args.flag("quote").unwrap_or(""),
             )?;
-            out(args, &gates::gate_json(&g), || format!("rejected {}", g.id));
+            let ctx = args.context()?;
+            out(args, &gates::gate_json(&g), || {
+                decided_text(
+                    &p,
+                    &ctx,
+                    &g,
+                    "cli.decision.gate.rejected",
+                    args.flag("quote"),
+                )
+            });
         }
         "status" => {
             let st = events::replay(&p)?;
@@ -92,4 +104,72 @@ pub(crate) fn cmd_gate(args: &Args) -> R<()> {
         }
     }
     Ok(())
+}
+
+/// The line with the next step of this intent (`cli.decision.next`), from what `bf next` offers first.
+/// Left out when nothing is offered.
+pub(crate) fn next_step_line(p: &crate::store::Project) -> Option<String> {
+    use crate::strings::t;
+    // Read only: `bf next` itself writes (holds, fixes), and a decision's output must not.
+    let st = events::replay(p).ok()?;
+    let design_only = st.active_run().is_none() && !st.gate_passed("plan", None);
+    let step = if design_only {
+        let ds = crate::run::design_directives(p, &st);
+        let d = ds.first()?;
+        ["note", "command", "action"]
+            .iter()
+            .filter_map(|f| d[*f].as_str())
+            .find(|s| !s.is_empty())?
+            .to_string()
+    } else {
+        t("cli.decision.next.run", &[])
+    };
+    Some(t("cli.decision.next", &[("step", &step)]))
+}
+
+/// What a decision on a gate prints (S-17): the context, what was decided, the quoted words, that the
+/// gate decides a merge for a checkpoint step, and the next step of this intent. The groups of the
+/// other intents that wait (`cli.decision.others_untouched`) and of the intents that lack a merged
+/// work (`cli.decision.merge.others_lack`) come with the unit that brings the list of what waits.
+fn decided_text(
+    p: &crate::store::Project,
+    ctx: &crate::session::Ctx,
+    g: &events::Gate,
+    key: &str,
+    quote: Option<&str>,
+) -> String {
+    use crate::strings::t;
+    let intent = ctx.intent.clone().unwrap_or_default();
+    let mut lines = vec![
+        t(
+            "cli.decision.context",
+            &[("space", &ctx.space), ("intent", &intent)],
+        ),
+        t(
+            key,
+            &[
+                ("gate", &g.id),
+                ("round", &g.round.to_string()),
+                (
+                    "simulated",
+                    &if g.simulated {
+                        t("cli.decision.simulated", &[])
+                    } else {
+                        String::new()
+                    },
+                ),
+            ],
+        ),
+    ];
+    if let Some(q) = quote.filter(|q| !q.trim().is_empty()) {
+        lines.push(t("cli.decision.quote", &[("quote", q.trim())]));
+    }
+    if g.kind == "checkpoint-step" && key == "cli.decision.gate.approved" {
+        lines.push(t(
+            "cli.decision.gate.merge",
+            &[("checkpoint", g.refr.as_deref().unwrap_or(""))],
+        ));
+    }
+    lines.extend(next_step_line(p));
+    lines.join("\n")
 }

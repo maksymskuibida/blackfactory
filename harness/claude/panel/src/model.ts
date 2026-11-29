@@ -99,7 +99,9 @@ function outgoing(fields: Obj): string[] {
 function buildRecords(raw: unknown): { records: Record<string, FactoryPanelRecord>; order: string[] } {
   const records: Record<string, FactoryPanelRecord> = {}
   const order: string[] = []
-  for (const item of arr(raw)) {
+  // The engine gives a list as an object with the list under `items`, beside `space` and `intent`.
+  const list = Array.isArray(raw) ? raw : obj(raw).items
+  for (const item of arr(list)) {
     const f = obj(item)
     const id = str(f.id)
     if (!id) continue

@@ -13,9 +13,36 @@ pub(crate) fn cmd_status(args: &Args) -> R<()> {
 }
 
 pub(crate) fn cmd_progress(args: &Args) -> R<()> {
+    // The session is the one the harness names in its input, so its own file names the intent the
+    // line speaks of, also in a workspace with several intents and none chosen (S-23, R-4).
+    let root = crate::store::layout::project_root(&super::start_dir(args));
+    let mut args = args.clone();
+    if let (Some(id), Some(c), Some(root)) = (
+        crate::statusline::payload_session(),
+        args.ctx.as_mut(),
+        root,
+    ) {
+        if !c.from_flags() {
+            let named = crate::store::Project::state_dir_of_root(&root)
+                .and_then(|d| crate::session::files::read_in(&d, &id).ok().flatten());
+            if let Some(f) = named {
+                if let (Some(sp), Some(i)) = (f.space, f.intent) {
+                    c.space = sp;
+                    c.intent = Some(i);
+                    c.named = crate::session::Named::Session;
+                }
+            }
+        }
+    }
+    let args = &args;
     let p = project(args)?;
-    let l = crate::statusline::line(&p)?;
-    out(args, &json!({"line": l}), || l.clone());
+    let l = crate::statusline::line_for(&p, args.ctx.as_ref())?;
+    if args.has("json") {
+        out(args, &json!({"line": l}), || l.clone());
+    } else {
+        // One line and no second one: the harness draws it under the chat (S-23).
+        println!("{l}");
+    }
     Ok(())
 }
 

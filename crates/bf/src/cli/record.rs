@@ -1,6 +1,6 @@
 //! `bf record put|get|list`.
 
-use super::{kind_arg, out, pretty, project, read_data_in, real_zone, Args};
+use super::{kind_arg, out, project, read_data_in, real_zone, Args};
 use crate::refusal::{err, refuse, R};
 use crate::store::{s, str_list, Project};
 use crate::{events, gates, plan, run, schema, util};
@@ -16,8 +16,10 @@ pub(crate) fn cmd_record(args: &Args) -> R<()> {
             let id = args.pos_at(2, "a record ID")?;
             let rec = p.require_record(id)?;
             if args.has("json") {
-                println!("{}", pretty(&rec));
+                // `bf record put` accepts and ignores the two fields, so a record read here goes back.
+                println!("{}", super::data_pretty(args, &rec));
             } else {
+                super::print_context_line(args);
                 print!("{}", toml::to_string_pretty(&rec)?);
             }
         }
@@ -137,6 +139,17 @@ fn cmd_record_remove(args: &Args, p: &Project) -> R<()> {
 fn cmd_record_put(args: &Args, p: &Project) -> R<()> {
     let kind = kind_arg(args.pos_at(2, "a record kind")?)?;
     let mut rec = read_data_in(p, args.need("file", "a record file (TOML or JSON)")?)?;
+    // A record read with `bf record get --json` carries the context's two fields; they are no
+    // part of the record and are never stored (D-38).
+    if let Some(m) = rec.as_object_mut() {
+        if m.get("space").is_some_and(|v| v.is_string() || v.is_null())
+            && m.get("intent")
+                .is_some_and(|v| v.is_string() || v.is_null())
+        {
+            m.remove("space");
+            m.remove("intent");
+        }
+    }
     let _lock = lock_records(p)?;
     // A worker's only record is a new, open finding for a unit that is in review. Marking a finding
     // fixed or accepted is not a worker's to do.
@@ -342,11 +355,19 @@ fn cmd_record_put(args: &Args, p: &Project) -> R<()> {
             .map(|t| t.seq)
             .max()
             .unwrap_or(0);
-        accepted_by = Some(events::pick_turn(
+        let every: Vec<String> = p
+            .list_records(Some(kind))?
+            .iter()
+            .map(|r| s(r, "id").to_string())
+            .collect();
+        accepted_by = Some(crate::decisions::decide_turn_in(
+            p,
             &st,
             after,
             events::Decide::Approve,
+            crate::decisions::Kind::Finding,
             args.flag("quote").unwrap_or(""),
+            crate::decisions::Judging::for_ids(std::slice::from_ref(&id), every),
         )?);
     }
     // Once a stage's gate is approved, its records change, and new ones appear, only by amendment.
@@ -420,7 +441,7 @@ fn cmd_record_put(args: &Args, p: &Project) -> R<()> {
             p,
             "legal.accept",
             json!({"record": id, "turn": turn, "message": message,
-                "quote": args.flag("quote").unwrap_or("").trim()}),
+                "quote": args.flag("quote").unwrap_or("").trim(), "read_as": [id]}),
         )?;
     }
     out(

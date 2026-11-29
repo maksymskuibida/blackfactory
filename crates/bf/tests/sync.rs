@@ -111,7 +111,7 @@ fn walk(fx: &Fx, code: &Path, repo_name: &str) {
     assert_eq!(o.code, 2, "a reviewed unit is not landed: {}", o.all());
     fx.must(&["unit", "land", "U-1"]);
     // Nothing on main yet: nothing to take in, nothing changes.
-    let events = fx.must(&["log", "--json"]).json().as_array().unwrap().len();
+    let events = fx.must(&["log", "--json"]).items().as_array().unwrap().len();
     let o = fx
         .must(&[
             "checkpoint",
@@ -125,7 +125,7 @@ fn walk(fx: &Fx, code: &Path, repo_name: &str) {
         .json();
     assert_eq!(o["nothing_to_take_in"], true, "{o}");
     assert_eq!(
-        fx.must(&["log", "--json"]).json().as_array().unwrap().len(),
+        fx.must(&["log", "--json"]).items().as_array().unwrap().len(),
         events
     );
     // The human works on main: status says the stack lacks it and what to run; `bf next` carries it too.

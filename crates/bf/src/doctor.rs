@@ -39,6 +39,12 @@ pub fn doctor(p: &Project) -> R<Value> {
         ),
     );
     let sb = p.policy.exec.sandbox && crate::sandbox::available();
+    for (name, note) in crate::session::doctor_lines() {
+        add(&name, true, note);
+    }
+    if let Some(line) = crate::session::state::doctor_line(Some(p)) {
+        add("state folder", true, line);
+    }
     add(
         "sandbox",
         true,

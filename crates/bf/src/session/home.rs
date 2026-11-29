@@ -167,3 +167,14 @@ pub fn lookup_nanos() -> u64 {
 pub fn seam_set() -> bool {
     std::env::var_os("BF_TEST_ACCOUNT_HOME").is_some()
 }
+
+/// The folder `.local/state/blackfactory` under the `HOME` of the environment, only as text: where
+/// today's engine kept the state when `HOME` is set and is not the account's home. It is named in a
+/// refusal and never opened (D-48, R-9).
+pub fn env_home_state_text() -> Option<String> {
+    let h = std::env::var_os("HOME").map(PathBuf::from)?;
+    if h.as_os_str().is_empty() || !h.is_absolute() || Some(&h) == account_home().as_ref() {
+        return None;
+    }
+    Some(h.join(".local/state/blackfactory").display().to_string())
+}

@@ -1,5 +1,6 @@
 //! Human turns, gates, test mode and amendments: everything that depends on the human.
 
+use crate::decisions::{self, Kind};
 use crate::events::{self, Gate, State};
 use crate::ledger;
 use crate::plan;
@@ -421,18 +422,49 @@ pub fn transcript_check(payload: &Value) -> &'static str {
 }
 
 /// Record a human turn from the hook payload. Returns Ok(Some(event)) or Ok(None) when rejected.
+/// The fields of a recorded message (D-52): the words, the session id of the payload, the space and
+/// the intent the session works on (none for a session tied to nothing), the count of the workspace
+/// log, the mark of a first tie and the conductor mark.
+fn turn_fields(p: &Project, session: &str, text: &str, payload: &Value, transcript: &str) -> Value {
+    let ctx = crate::session::Ctx::resolve(Some(&p.root), None, None).ok();
+    let (mut space, mut intent, mark, conductor) = match &ctx {
+        Some(c) => (
+            c.space.clone(),
+            c.intent.clone().unwrap_or_default(),
+            c.first_tie,
+            c.conductor,
+        ),
+        None => (String::new(), String::new(), false, false),
+    };
+    // The log the message goes to is the log of the intent in hand: the message is of that intent.
+    if !p.intent().is_empty() {
+        space = p.space().to_string();
+        intent = p.intent().to_string();
+    }
+    json!({
+        "text": text,
+        "session": session,
+        "cwd": payload.get("cwd").and_then(|v| v.as_str()).unwrap_or(""),
+        "transcript": transcript,
+        "space": space,
+        "intent": intent,
+        "count": events::workspace_count(p).unwrap_or(0),
+        "mark": mark,
+        "conductor": conductor,
+    })
+}
+
 pub fn human_turn(p: &Project, payload: &Value) -> R<(bool, Value)> {
     match classify_prompt(payload, &p.root.to_string_lossy(), &p.policy.human) {
         Ok((text, transcript)) => {
+            let session = payload
+                .get("session_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
             let ev = events::append(
                 p,
                 "human.turn",
-                json!({
-                    "text": text,
-                    "session": payload.get("session_id").and_then(|v| v.as_str()).unwrap_or(""),
-                    "cwd": payload.get("cwd").and_then(|v| v.as_str()).unwrap_or(""),
-                    "transcript": transcript,
-                }),
+                turn_fields(p, session, &text, payload, transcript),
             )?;
             p.write_guard()?;
             Ok((true, ev))
@@ -498,6 +530,25 @@ pub fn snapshot(p: &Project, kind: &str, refr: Option<&str>) -> R<Value> {
         }
     }
     Ok(Value::Object(m))
+}
+
+/// The hash of what a gate page shows: the hash of each record of a snapshot, in order of their IDs.
+fn snapshot_hash(snap: &Value) -> Option<String> {
+    let m = snap.as_object()?;
+    let mut lines: Vec<String> = m
+        .iter()
+        .filter_map(|(id, e)| Some(format!("{id}:{}", e.get("h")?.as_str()?)))
+        .collect();
+    lines.sort();
+    Some(util::sha256_hex(lines.join("\n").as_bytes()))
+}
+
+/// The hash the gate's listing stored and the hash of what its page would show now (TH-6): none for a
+/// gate listed before the snapshot was kept.
+fn gate_hashes(p: &Project, g: &Gate) -> Option<(String, String)> {
+    let listed = snapshot_hash(&g.snapshot)?;
+    let now = snapshot_hash(&snapshot(p, &g.kind, g.refr.as_deref()).ok()?)?;
+    Some((listed, now))
 }
 
 /// The idea brief, `factory/idea.md`, when it exists: its first heading (or line) and its text.
@@ -1124,7 +1175,7 @@ pub fn skip(p: &Project, kind: &str, quote: &str) -> R<Value> {
             "`bf gate status` shows the ui gate.",
         ));
     }
-    let (seq, _) = events::pick_turn(&st, 0, events::Decide::Approve, quote)?;
+    let (seq, _) = decisions::decide_turn(p, &st, 0, events::Decide::Approve, Kind::Gate, quote)?;
     events::append(
         p,
         "gate.skip",
@@ -1191,7 +1242,20 @@ pub fn approve(p: &Project, arg: &str, simulated: bool, quote: &str) -> R<Gate> 
             ));
         }
     } else {
-        let (seq, _) = events::pick_turn(&st, g.open_seq, events::Decide::Approve, quote)?;
+        let j = decisions::Judging {
+            same_wait: decisions::same_gate_waiting(p, &g.kind),
+            hashes: gate_hashes(p, &g),
+            ..decisions::Judging::default()
+        };
+        let (seq, _) = decisions::decide_turn_in(
+            p,
+            &st,
+            g.open_seq,
+            events::Decide::Approve,
+            Kind::Gate,
+            quote,
+            j,
+        )?;
         events::append(
             p,
             "gate.approve",
@@ -1227,7 +1291,15 @@ pub fn reject(p: &Project, arg: &str, note: &str, quote: &str) -> R<Gate> {
             "`bf gate status` shows the new round open.",
         ));
     }
-    let (seq, _) = events::pick_turn(&st, g.open_seq, events::Decide::Reject, quote)?;
+    let (seq, _) = decisions::decide_turn_with(
+        p,
+        &st,
+        g.open_seq,
+        events::Decide::Reject,
+        Kind::Gate,
+        quote,
+        decisions::same_gate_waiting(p, &g.kind),
+    )?;
     events::append(
         p,
         "gate.reject",
@@ -1248,7 +1320,7 @@ pub fn gate_json(g: &Gate) -> Value {
 /// `bf test-mode grant`
 pub fn grant(p: &Project, quote: &str) -> R<Value> {
     let st = events::require_chain(p)?;
-    let (seq, _) = events::pick_turn(&st, 0, events::Decide::Grant, quote)?;
+    let (seq, _) = decisions::decide_turn(p, &st, 0, events::Decide::Grant, Kind::Gate, quote)?;
     if st.turns.last().map(|t| t.seq) != Some(seq) {
         return Err(refuse(
             "grant test mode",
@@ -1519,7 +1591,8 @@ pub fn designer_lift(p: &Project, subject: &str, quote: &str) -> R<Value> {
             }
         }
     }
-    let (seq, message) = events::pick_turn(&st, after, events::Decide::Approve, quote)?;
+    let (seq, message) =
+        decisions::decide_turn(p, &st, after, events::Decide::Approve, Kind::Release, quote)?;
     events::append(
         p,
         LIFT_EVENT,
@@ -1951,7 +2024,32 @@ pub fn amend_approve(p: &Project, arg: Option<&str>, quote: &str) -> R<Value> {
             && e["amend"] == aid.as_str()
     });
     let narrow_seq = last_change.and_then(|e| e["seq"].as_u64()).unwrap_or(0);
-    let (seq, _) = events::pick_turn(&st, narrow_seq, events::Decide::Approve, quote)?;
+    // The hash the narrowing stored, and the hash of the set as it stands now (TH-6, TH-12).
+    let hashes = match (a, last_change.and_then(|e| e["set_hash"].as_str())) {
+        (Some(a), Some(listed)) => crate::amend::narrowing(p, &st, a, &a.keep)
+            .ok()
+            .map(|(_, now)| (listed.to_string(), now)),
+        _ => None,
+    };
+    // A set that changed since its narrowing keeps the refusal that says so (its text is the same
+    // as before; the judge compares the same two hashes next).
+    if let (Some((listed, now)), Some(a), Some(e)) = (&hashes, a, last_change) {
+        if listed != now {
+            crate::amend::refuse_if_changed_since_narrowing(p, a, e)?;
+        }
+    }
+    let (seq, _) = decisions::decide_turn_in(
+        p,
+        &st,
+        narrow_seq,
+        events::Decide::Approve,
+        Kind::Amend,
+        quote,
+        decisions::Judging {
+            hashes,
+            ..decisions::Judging::default()
+        },
+    )?;
     let a = a.unwrap();
     approval_checks(p, &st, a, last_change, true)?;
     let edit = approval_edit_of(p, &st, a)?;
@@ -2392,7 +2490,7 @@ pub fn waived_ids(st: &State) -> BTreeMap<String, String> {
 /// The policy the human accepted is the policy in force. This is how a change on disk becomes one.
 pub fn accept_policy(p: &Project, quote: &str) -> R<Value> {
     let st = events::require_chain(p)?;
-    let (seq, _) = events::pick_turn(&st, 0, events::Decide::Approve, quote)?;
+    let (seq, _) = decisions::decide_turn(p, &st, 0, events::Decide::Approve, Kind::Policy, quote)?;
     let disk = std::fs::read(p.policy_path())?;
     if let Err(e) = toml::from_str::<crate::store::Policy>(&String::from_utf8_lossy(&disk)) {
         return Err(refuse(

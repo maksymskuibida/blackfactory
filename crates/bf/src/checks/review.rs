@@ -1119,7 +1119,23 @@ pub fn check_accept(p: &Project, ids: &[String], quote: &str) -> R<u64> {
         bound = bound.max(latest);
     }
     let st = marked_state(p, &evs)?;
-    Ok(events::pick_turn(&st, bound, Decide::Approve, quote)?.0)
+    // The ids the words are read as are the ones named; every other finding record is one the
+    // message may not name instead.
+    let every: Vec<String> = p
+        .list_records(crate::schema::kind_by_name("finding"))?
+        .iter()
+        .map(|r| s(r, "id").to_string())
+        .collect();
+    Ok(crate::decisions::decide_turn_in(
+        p,
+        &st,
+        bound,
+        Decide::Approve,
+        crate::decisions::Kind::Finding,
+        quote,
+        crate::decisions::Judging::for_ids(ids, every),
+    )?
+    .0)
 }
 
 /// The human message that releases a parked review: written after the park, unused, taken once.
@@ -1136,7 +1152,15 @@ pub fn check_release(p: &Project, subject: &str, quote: &str) -> R<u64> {
         ));
     }
     let st = marked_state(p, &evs)?;
-    Ok(events::pick_turn(&st, park, Decide::Approve, quote)?.0)
+    Ok(crate::decisions::decide_turn(
+        p,
+        &st,
+        park,
+        Decide::Approve,
+        crate::decisions::Kind::Release,
+        quote,
+    )?
+    .0)
 }
 
 fn review_json(r: &Review) -> Value {

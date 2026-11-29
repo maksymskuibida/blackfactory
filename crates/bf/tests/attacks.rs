@@ -171,7 +171,7 @@ fn t4_an_approved_amendment_can_stand_in_for_a_receipt() {
 }
 
 fn o_keep(fx: &Fx) -> Vec<String> {
-    let log = fx.must(&["log", "--json"]).json();
+    let log = fx.must(&["log", "--json"]).items();
     let ev = log
         .as_array()
         .unwrap()
@@ -547,7 +547,7 @@ fn t13_only_a_typed_message_counts() {
     ]);
     assert!(o.stderr.contains("no human turn"), "{}", o.stderr);
     // The log keeps the rejected attempts as such.
-    let log = fx.must(&["log", "--json"]).json();
+    let log = fx.must(&["log", "--json"]).items();
     let rejected = log
         .as_array()
         .unwrap()
