@@ -223,7 +223,17 @@ fn a_legal_auditors_legal_finding_command_from_a_checkpoint_copy_is_refused_and_
             && t.contains("bf next"),
         "{t}"
     );
-    assert!(fx.must(&["record", "list", "--kind", "legal"]).stdout.trim().is_empty());
+    // The first line of the output is the context line (D-38); no record is listed after it.
+    let listed = fx.must(&["record", "list", "--kind", "legal"]).stdout;
+    assert_eq!(
+        listed.lines().next(),
+        Some("space: default  intent: first"),
+        "{listed}"
+    );
+    assert!(
+        listed.lines().skip(1).collect::<String>().trim().is_empty(),
+        "{listed}"
+    );
 }
 
 #[test]
@@ -273,7 +283,17 @@ fn an_entry_with_lawyer_check_in_another_source_is_refused() {
     let o = audit_report(&fx, "security-auditor", "X-4", json!({"areas": areas(), "findings": [legal_entry("x")]}), None);
     assert_ne!(o.code, 0, "{}", o.all());
     assert!(o.all().contains("lawyer_check"), "{}", o.all());
-    assert!(fx.must(&["record", "list", "--kind", "legal"]).stdout.trim().is_empty());
+    // The first line of the output is the context line (D-38); no record is listed after it.
+    let listed = fx.must(&["record", "list", "--kind", "legal"]).stdout;
+    assert_eq!(
+        listed.lines().next(),
+        Some("space: default  intent: first"),
+        "{listed}"
+    );
+    assert!(
+        listed.lines().skip(1).collect::<String>().trim().is_empty(),
+        "{listed}"
+    );
 }
 
 #[test]

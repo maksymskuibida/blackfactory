@@ -445,7 +445,7 @@ fn a_later_engine_report_does_not_replace_the_builders_claim() {
     fs::write(fx.work("U-1").join("src/b.txt"), "changed after review\n").unwrap();
     let o = fx.bf(&["unit", "land", "U-1"]);
     assert_eq!(o.code, 2, "{}", o.all());
-    let log = fx.must(&["log", "--json"]).json();
+    let log = fx.must(&["log", "--json"]).items();
     assert!(
         log.as_array()
             .unwrap()

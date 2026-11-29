@@ -1,6 +1,6 @@
 //! `bf view` and `bf render`.
 
-use super::{out, pretty, project, Args};
+use super::{out, project, Args};
 use crate::refusal::R;
 use crate::{util, view};
 use serde_json::json;
@@ -10,7 +10,7 @@ pub(crate) fn cmd_view(args: &Args) -> R<()> {
     let p = project(args)?;
     let kind = args.pos_at(1, "a page kind")?;
     let v = view::build(&p, kind, args.pos.get(2).map(|x| x.as_str()))?;
-    println!("{}", pretty(&v));
+    println!("{}", super::data_pretty(args, &v));
     Ok(())
 }
 

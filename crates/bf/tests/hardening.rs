@@ -186,7 +186,7 @@ fn plain_approvals_are_accepted_and_odd_ones_carry_a_visible_caution() {
     fx.must(&["gate", "open", "idea"]);
     fx.human("Looks good, but wait for the tests tomorrow.");
     fx.must(&["gate", "approve", "idea", "--quote", "Looks good"]);
-    let st = fx.must(&["gate", "status", "--json"]).json();
+    let st = fx.must(&["gate", "status", "--json"]).items();
     let g = &st.as_array().unwrap()[0];
     assert_eq!(g["status"], "approved");
     assert_eq!(g["quote"], "Looks good");
@@ -415,7 +415,7 @@ fn the_human_can_accept_a_rollback_on_purpose_and_it_is_logged() {
         "Yes, I restored the older log on purpose",
     ]);
     fx.must(&["status"]);
-    let l = fx.must(&["log", "--json"]).json();
+    let l = fx.must(&["log", "--json"]).items();
     assert!(l
         .as_array()
         .unwrap()
@@ -1147,7 +1147,7 @@ fn parallel_puts_never_lose_a_record() {
     });
     let l = fx
         .must(&["record", "list", "--kind", "requirement", "--json"])
-        .json();
+        .items();
     assert_eq!(l.as_array().unwrap().len(), 20, "records were lost");
     let mut titles: Vec<String> = l
         .as_array()

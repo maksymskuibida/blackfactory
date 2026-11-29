@@ -16,7 +16,8 @@ pub(crate) fn cmd_ledger(args: &Args) -> R<()> {
             if args.has("json") && !gaps.is_empty() {
                 println!(
                     "{}",
-                    pretty(
+                    super::data_pretty(
+                        args,
                         &json!({"ok": false, "gaps": gaps.iter().map(|g| json!({"id": g.id, "title": g.title, "missing": g.missing})).collect::<Vec<_>>()})
                     )
                 );

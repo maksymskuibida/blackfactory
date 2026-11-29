@@ -70,8 +70,15 @@ impl OldProject {
 
     /// Run the engine at `bin` in the project copy.
     pub fn run_with(&self, bin: &str, args: &[&str]) -> Out {
+        let empty_home = self.state_base.parent().unwrap().join("account-home");
+        fs::create_dir_all(&empty_home).unwrap();
         let o = Command::new(bin)
             .env("BF_STATE_HOME", &self.state_base)
+            // Today's engine reads the old project; the new engine, run from a harness session, must
+            // not tie that session to anything here (C-3): neither the harness's files nor variables.
+            .env_remove("CLAUDE_CODE_SESSION_ID")
+            .env_remove("BF_SESSION")
+            .env("BF_TEST_ACCOUNT_HOME", &empty_home)
             .args(args)
             .current_dir(&self.root)
             .stdin(Stdio::null())

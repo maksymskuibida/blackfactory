@@ -28,7 +28,7 @@ The panel runs only the engine's read commands, as argument lists with no shell:
 
 - `bf status --json`
 - `bf progress --json`
-- `bf record list --json`
+- `bf record list --json` (an object with `space`, `intent` and the records under `items`)
 - `bf view <kind> [id] --json`
 
 `src/reads.ts` is the whole list, and the reader refuses any other argument list. The panel runs no other program and no command that changes state, reads no file and writes none. It hooks no tool call and no prompt, puts nothing into the prompt and sends nothing on the human's behalf. It keeps nothing beyond what the person chose in it (the tab, the open record and the way back, folds, the search), for the session.

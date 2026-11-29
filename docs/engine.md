@@ -139,6 +139,8 @@ Refuses when: any of that fails (all problems are listed). It also refuses while
 
 ### `bf run start` / `bf run stop` / `bf status` / `bf log`
 
+**The data form carries the context.** Every `--json` output that prints data carries the fields `space` and `intent`; a list (`bf record list`, `bf log`, `bf questions`, `bf ask`) is an object with `space`, `intent` and the list under `items`, (`bf checks list` was already an object and keeps its list under `checks`, beside the two fields), and `bf record get --json` carries the two fields beside the record, which `bf record put` accepts and ignores, so a record read with `get` can be put back. The human form opens with the context line (`space: <space>  intent: <intent>`), except `bf brief`, `bf id new` and `bf gate open`, which print one value alone.
+
 `run start` begins a run (it needs a plan that passes `plan check`). `run stop` ends it. `status` prints the project, the run, test mode, every unit's state (`planned`, `ready`, `running`, `review`, `fixing`, `reviewed`, `blocked`, `parked`, `landed`) and every gate. `log` prints events: `--tail N` for the last N, `--verify` to check the hash chain.
 
 `status` also prints `main`: whether the main branch is where the engine left it (see `bf checkpoint close`), with one quiet line when a person committed on it, and `bad_records`: record files that cannot be read, each named with the reason. One unreadable record file never stops `status`; `bf plan check` and `bf doctor` report it as a problem, and a command that asks for that record by id names the file.

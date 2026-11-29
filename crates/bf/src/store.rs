@@ -638,6 +638,16 @@ impl Project {
             .unwrap_or_else(|| PathBuf::from("/nonexistent-state"));
         base.join(&self.config.project_id)
     }
+    /// The state folder of the project at `root`, read from its config alone, so a workspace with
+    /// several intents and none chosen still finds the session files (R-4).
+    pub fn state_dir_of_root(root: &Path) -> Option<PathBuf> {
+        let config: Config =
+            toml::from_str(&fs::read_to_string(layout::config_file(root)).ok()?).ok()?;
+        if config.project_id.is_empty() {
+            return None;
+        }
+        Some(layout::state_base()?.0.join(&config.project_id))
+    }
     pub fn key_path(&self) -> PathBuf {
         self.state_dir().join("key")
     }

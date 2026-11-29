@@ -323,6 +323,7 @@ pub fn append_many_at(p: &Project, place: Place, items: Vec<(String, Value)>) ->
         .open(&log_path)?;
     f.write_all(line.as_bytes())?;
     f.flush()?;
+    crate::session::note_event_kinds(p, &kinds);
     // The head moves with the log, but only while the two agree: a log that has been rolled back
     // must not be able to drag the head along with it.
     if log.chain_ok && log.head_error.is_none() {

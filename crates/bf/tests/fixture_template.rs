@@ -370,7 +370,7 @@ fn pathless(fx: &Fx, text: &str) -> String {
 /// check's code and words, and `bf status`, each with the fixture's folder taken out.
 fn design_view(fx: &Fx) -> Vec<(String, String)> {
     let mut v = Vec::new();
-    let list = fx.must(&["record", "list", "--json"]).json();
+    let list = fx.must(&["record", "list", "--json"]).items();
     v.push(("record list".into(), pathless(fx, &list.to_string())));
     for r in list.as_array().unwrap() {
         let id = r["id"].as_str().unwrap();
@@ -486,7 +486,7 @@ fn a_copied_tiny_project_equals_one_built_by_the_calls() {
     copy.must(&["log", "--verify"]);
     assert_same_view("tiny project", &copy, &real);
     let ids = |fx: &Fx| {
-        let l = fx.must(&["record", "list", "--json"]).json();
+        let l = fx.must(&["record", "list", "--json"]).items();
         l.as_array()
             .unwrap()
             .iter()

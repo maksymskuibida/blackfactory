@@ -136,7 +136,7 @@ fn a_wave_override_with_a_quoted_argument_is_stored_as_words_and_passes() {
     fx.must(&["checks", "wave", "set", "--quote", "use that wave check"]);
     let list = fx
         .must(&["record", "list", "--kind", "check", "--json"])
-        .json();
+        .items();
     let rec = list
         .as_array()
         .cloned()
