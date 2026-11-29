@@ -84,7 +84,10 @@ pub fn remove_unit_copy(p: &Project, unit: &str) -> R<Removal> {
         let _ = gitx::run(&repo.path, &["worktree", "prune"], &[]);
         return Ok(Removal::Removed(path));
     }
-    remove_copy(&repo.path, &path);
+    under_repo(p, &repo.name, || {
+        remove_copy(&repo.path, &path);
+        Ok(())
+    })?;
     Ok(Removal::Removed(path))
 }
 
@@ -126,8 +129,11 @@ pub fn remove_checkpoint_copies(p: &Project, pl: &Plan, k: &str) -> R<()> {
             continue;
         }
         for r in &repos {
-            remove_copy(&r.path, &root);
-            remove_copy(&r.path, &root.join(&r.name));
+            under_repo(p, &r.name, || {
+                remove_copy(&r.path, &root);
+                remove_copy(&r.path, &root.join(&r.name));
+                Ok(())
+            })?;
         }
         if root.exists() {
             let _ = fs::remove_dir_all(&root);
@@ -157,10 +163,12 @@ pub fn ensure_unit_copy(p: &Project, unit: &str) -> R<u64> {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        gitx::must(
-            &repo.path,
-            &["worktree", "add", &path.to_string_lossy(), &ub],
-        )?;
+        under_repo(p, &repo.name, || {
+            gitx::must(
+                &repo.path,
+                &["worktree", "add", &path.to_string_lossy(), &ub],
+            )
+        })?;
     }
     crash_point("unit-start-after-git");
     // A unit whose branch already exists may have fallen behind: a clean one with no commits of its own

@@ -654,6 +654,10 @@ impl Project {
     pub fn repo_lock_path(&self, repo: &str) -> PathBuf {
         layout::repo_lock(&self.root, repo)
     }
+    /// The note of where each repository's main branch stands, one for the workspace (D-55).
+    pub fn main_note_path(&self) -> PathBuf {
+        layout::main_note(&self.state_dir())
+    }
     pub fn workspace_head_path(&self) -> PathBuf {
         layout::workspace_head(&self.state_dir())
     }

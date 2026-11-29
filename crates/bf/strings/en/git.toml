@@ -1,2 +1,45 @@
 # Strings of the group `git`: keys are quoted and flat, `"cli.git.some.key" = "text"`.
 # Filled by the unit that owns this group (D-62).
+
+# The steps a repository's lock is held for (D-50), as the wait for it names them.
+"git.lock.step.write" = "make a branch or a working copy"
+"git.lock.step.merge" = "merge a checkpoint onto the main branch"
+"git.lock.step.sync" = "take the main branch into a checkpoint"
+
+# The names of the steps a refusal about a moved branch is given for.
+"git.step.close" = "close {checkpoint}"
+"git.step.land" = "land {unit}"
+"git.step.merge" = "merge {checkpoint} onto the main branch"
+
+# The main checkout is not on the main branch, or git itself refused the merge.
+"git.merge.not_on_main.refused" = "merge {checkpoint} onto {main}"
+"git.merge.not_on_main.because" = "the main checkout of `{repo}` is not on `{main}`"
+"git.merge.not_on_main.do_this.1" = "Switch the main checkout ({path}) to `{main}` (the human's step)."
+"git.merge.not_on_main.do_this.2" = "Run the command again."
+"git.merge.not_on_main.worked_when" = "The command prints the merge commit."
+"git.merge.git_refused.refused" = "merge {checkpoint} onto {main}"
+"git.merge.git_refused.because" = "git refused the merge in `{repo}`: {why}"
+"git.merge.git_refused.do_this.1" = "Commit or stash local changes that touch the same files, or resolve the conflict by hand (the human's step)."
+"git.merge.git_refused.do_this.2" = "Run the command again."
+"git.merge.git_refused.worked_when" = "The command prints the merge commit."
+
+# A branch whose tip does not descend from the commit the engine left it at (TH-8, D-54).
+"git.tip.moved.refused" = "{step}: the branch `{branch}` is not where the engine left it"
+"git.tip.moved.because" = "the branch stands at {tip}, which does not descend from {recorded}, the commit the intent's log holds for it: it was moved or rewritten outside the engine"
+"git.tip.moved.do_this.1" = "Do not go on with this branch. Tell the human that `{branch}` was moved by hand."
+"git.tip.moved.do_this.2" = "The human puts the branch back to a commit that descends from {recorded}, or has the work on it reviewed and landed again."
+"git.tip.moved.worked_when" = "The branch descends from its recorded commit and the command goes on."
+
+# A checkpoint branch that moved after it was closed: no receipt describes what it holds now.
+"git.merge.no_receipt.refused" = "merge the branch `{branch}` onto the main branch"
+"git.merge.no_receipt.because" = "the branch stands at {tip} but it was closed at {closed}: the content it holds now has no receipt"
+"git.merge.no_receipt.do_this.1" = "Do not merge it. Tell the human that `{branch}` moved after the checkpoint closed."
+"git.merge.no_receipt.do_this.2" = "The human puts it back to {closed}, or the checkpoint is closed again on the content it holds now."
+"git.merge.no_receipt.worked_when" = "The branch stands where the close recorded it and the merge goes on."
+
+# The main branch holds work of another intent that the checkpoint lacks (D-55).
+"git.merge.main_ahead.refused" = "merge {checkpoint} onto the main branch"
+"git.merge.main_ahead.because" = "the main branch `{main}` of `{repo}` holds work that `{by}` merged and this checkpoint lacks; nothing was merged and the main branch is as it was"
+"git.merge.main_ahead.do_this.1" = "Take the main branch in first: `bf checkpoint sync {checkpoint} --quote \"<the human's words>\"`; the checks run again on the joined content."
+"git.merge.main_ahead.do_this.2" = "Then close and merge the checkpoint again."
+"git.merge.main_ahead.worked_when" = "The checkpoint holds the main branch and the merge goes on."
