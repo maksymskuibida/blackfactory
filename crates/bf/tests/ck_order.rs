@@ -136,6 +136,55 @@ fn ck_order_no_verifier_directive_while_the_review_round_is_open() {
 }
 
 #[test]
+fn ck_order_the_verifiers_token_is_kept_only_when_no_review_round_is_open() {
+    let fx = Fx::new();
+    project(&fx);
+    fx.set_policy("tokens = false", "tokens = true");
+    brief_text(&fx);
+    let tokens = fx.state_dir().join("tokens.json");
+    let has_verifier = || {
+        fs::read_to_string(&tokens)
+            .unwrap_or_default()
+            .contains("K-1:verifier")
+    };
+    // A verifier token that exists while the review round is open is not kept by `bf next`.
+    fs::write(&tokens, "{\"K-1:verifier\":\"abc123\"}").unwrap();
+    let n = fx.must(&["next", "--json"]).json();
+    assert!(!has_verifier(), "kept while the round is open");
+    let tok = n["directives"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["action"] == "review-checkpoint")
+        .and_then(|d| d["token"].as_str())
+        .expect("the reviewer's token")
+        .to_string();
+    let body = json!({"areas": [{"area": "the close rule", "how": "read"}], "confirmed": [], "findings": [
+        {"title": "no edge case", "severity": "high", "where": "src/a.txt:1", "action": "handle it"}]});
+    let o = fx.bf_stdin(
+        &fx.root,
+        &[
+            "report",
+            "K-1",
+            "--role",
+            "reviewer",
+            "--result",
+            "findings",
+            "--findings",
+            "-",
+            "--token",
+            &tok,
+        ],
+        &body.to_string(),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
+    // After the report the verifier's directive carries a token and it is kept.
+    fx.must(&["next", "--json"]);
+    assert!(has_verifier(), "no verifier token after the report");
+}
+
+#[test]
 fn ck_order_after_a_findings_report_the_verifiers_brief_is_taken() {
     let fx = Fx::new();
     project(&fx);
