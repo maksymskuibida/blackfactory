@@ -1763,6 +1763,41 @@ fn copy_intent_tree(from: &Path, to: &Path) {
     }
 }
 
+/// Seal the log copied into `default/<intent>` again with the intent's name inside every line, and
+/// move that intent's head to the end of the new chain.
+fn reseal_for_intent(fx: &Fx, root: &Path, state: &Path, intent: &str) {
+    let key = fx.project().read_key().unwrap();
+    let log = root
+        .join("factory/spaces/default/intents")
+        .join(intent)
+        .join("log/events.jsonl");
+    let Ok(text) = fs::read_to_string(&log) else {
+        return;
+    };
+    let mut prev = String::new();
+    let mut out = String::new();
+    let mut n = 0u64;
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        let mut m: serde_json::Map<String, serde_json::Value> = serde_json::from_str(line).unwrap();
+        m.insert("_in".into(), format!("default/{intent}").into());
+        m.insert("prev".into(), prev.clone().into());
+        let h = bf::events::event_hash(&key, &prev, &m);
+        m.insert("h".into(), h.clone().into());
+        prev = h;
+        n += 1;
+        out.push_str(&serde_json::to_string(&m).unwrap());
+        out.push('\n');
+    }
+    fs::write(&log, out).unwrap();
+    let head = state.join("intents/default").join(intent).join("head.json");
+    if let Ok(t) = fs::read_to_string(&head) {
+        let mut v: serde_json::Value = serde_json::from_str(&t).unwrap();
+        v["count"] = n.into();
+        v["last_hash"] = prev.into();
+        fs::write(&head, v.to_string()).unwrap();
+    }
+}
+
 impl TwoIntents {
     pub fn new() -> TwoIntents {
         let fx = Fx::tiny_run();
@@ -1781,6 +1816,11 @@ impl TwoIntents {
                     fs::copy(state.join(f), sd.join(f)).unwrap();
                 }
             }
+        }
+        // The copied log of each intent is sealed again with its own name (TH-9): an unnamed line
+        // verifies only in the flat place, which is gone.
+        for i in ["alpha", "beta"] {
+            reseal_for_intent(&fx, &root, &state, i);
         }
         let checks = root.join("factory/checks.json");
         if checks.is_file() {
