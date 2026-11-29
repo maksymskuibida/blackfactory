@@ -598,6 +598,10 @@ pub(crate) fn start_dir(args: &Args) -> PathBuf {
 /// Where the process really runs: inside a unit's or a checkpoint's working copy, by its own current
 /// directory (not by `-C`). ("unit" | "checkpoint", id)
 pub(crate) fn real_zone(p: &Project) -> Option<(&'static str, String)> {
+    // With no intent in hand there is no folder of working copies to be in.
+    if !p.layout.has_intent() {
+        return None;
+    }
     let cwd = fs::canonicalize(std::env::current_dir().ok()?).ok()?;
     let rel = cwd.strip_prefix(p.work_dir()).ok()?;
     let id = rel.components().next()?.as_os_str().to_str()?.to_string();
@@ -677,12 +681,42 @@ pub(crate) fn project_unchecked(args: &Args) -> R<Project> {
 /// that reads or changes state goes through this, so a rolled-back or damaged log is refused.
 pub(crate) fn project(args: &Args) -> R<Project> {
     let p = project_unchecked(args)?;
+    refuse_archived(args, &p)?;
     require_policy(&p)?;
     events::require_chain(&p)?;
     if let Some(c) = &args.ctx {
         let _ = crate::session::settle(&p, c);
     }
     Ok(p)
+}
+
+/// An archived intent takes no engine work: the work commands are refused and name the way to
+/// unarchive it. The commands that only read still answer (R-7).
+fn refuse_archived(args: &Args, p: &Project) -> R<()> {
+    let cmd = args.pos.first().map(|x| x.as_str()).unwrap_or("");
+    let sub = args.pos.get(1).map(|x| x.as_str()).unwrap_or("");
+    let work = match cmd {
+        "next" | "report" => true,
+        "record" => sub == "put",
+        "gate" => matches!(sub, "open" | "approve"),
+        "run" | "unit" => sub == "start",
+        "amend" => sub == "open",
+        _ => false,
+    };
+    if !work {
+        return Ok(());
+    }
+    let reg = crate::intents::Registry::load(p)?;
+    if reg
+        .intent(p.space(), p.intent())
+        .is_some_and(|i| i.archived)
+    {
+        return Err(crate::refusal::from_key(
+            "cli.intents.work_archived",
+            &[("space", p.space()), ("name", p.intent())],
+        ));
+    }
+    Ok(())
 }
 
 /// Every command runs on the policy the human accepted. A file on disk that differs is refused.

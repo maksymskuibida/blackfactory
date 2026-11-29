@@ -427,20 +427,23 @@ pub fn transcript_check(payload: &Value) -> &'static str {
 /// log, the mark of a first tie and the conductor mark.
 fn turn_fields(p: &Project, session: &str, text: &str, payload: &Value, transcript: &str) -> Value {
     let ctx = crate::session::Ctx::resolve(Some(&p.root), None, None).ok();
-    let (mut space, mut intent, mark, conductor) = match &ctx {
-        Some(c) => (
-            c.space.clone(),
-            c.intent.clone().unwrap_or_default(),
-            c.first_tie,
-            c.conductor,
-        ),
-        None => (String::new(), String::new(), false, false),
+    let (mark, conductor) = match &ctx {
+        Some(c) => (c.first_tie, c.conductor),
+        None => (false, false),
     };
     // The log the message goes to is the log of the intent in hand: the message is of that intent.
-    if !p.intent().is_empty() {
-        space = p.space().to_string();
-        intent = p.intent().to_string();
-    }
+    let (space, intent) = if !p.intent().is_empty() {
+        (p.space().to_string(), p.intent().to_string())
+    } else {
+        // Tied to no intent: a session tied to a space and no intent keeps the space, a session tied
+        // to nothing has none (D-52).
+        let space = crate::session::files::read(p, session)
+            .ok()
+            .flatten()
+            .and_then(|f| f.space)
+            .unwrap_or_default();
+        (space, String::new())
+    };
     json!({
         "text": text,
         "session": session,
@@ -461,21 +464,32 @@ pub fn human_turn(p: &Project, payload: &Value) -> R<(bool, Value)> {
                 .get("session_id")
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
-            let ev = events::append(
-                p,
-                "human.turn",
-                turn_fields(p, session, &text, payload, transcript),
-            )?;
+            let fields = turn_fields(p, session, &text, payload, transcript);
+            // A session tied to no intent has no log of an intent: its message lies in the workspace log.
+            if !p.layout.has_intent() {
+                let mut out = events::append_many_at(
+                    p,
+                    events::Place::Workspace,
+                    vec![("human.turn".to_string(), fields)],
+                )?;
+                return Ok((true, out.remove(0)));
+            }
+            let ev = events::append(p, "human.turn", fields)?;
             p.write_guard()?;
             Ok((true, ev))
         }
         Err(reason) => {
             let text = payload.get("prompt").and_then(|v| v.as_str()).unwrap_or("");
-            let ev = events::append(
-                p,
-                "human.turn.rejected",
-                json!({"reason": reason, "text": text}),
-            )?;
+            let data = json!({"reason": reason, "text": text});
+            if !p.layout.has_intent() {
+                let mut out = events::append_many_at(
+                    p,
+                    events::Place::Workspace,
+                    vec![("human.turn.rejected".to_string(), data)],
+                )?;
+                return Ok((false, out.remove(0)));
+            }
+            let ev = events::append(p, "human.turn.rejected", data)?;
             Ok((false, ev))
         }
     }

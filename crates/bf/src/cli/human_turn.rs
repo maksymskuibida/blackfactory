@@ -18,11 +18,23 @@ pub(crate) fn cmd_human_turn(args: &Args) -> R<()> {
         .and_then(|c| c.as_str())
         .map(PathBuf::from)
         .unwrap_or_else(|| start_dir(args));
-    let p = Project::discover(&dir).or_else(|_| project(args))?;
     let session = payload
         .get("session_id")
         .and_then(|v| v.as_str())
         .unwrap_or("");
+    // The log the message goes to is the log of the intent the session works on, when its file names
+    // one; else the flat first intent of an old project; else the workspace log (no intent in hand).
+    let tied = Project::state_dir_of_root(
+        &crate::store::layout::project_root(&dir).unwrap_or_else(|| dir.clone()),
+    )
+    .and_then(|d| crate::session::files::read_in(&d, session).ok().flatten())
+    .and_then(|f| f.space.zip(f.intent));
+    let p = match tied {
+        Some((space, intent)) => Project::discover_in(&dir, &space, &intent),
+        None => Project::discover(&dir),
+    }
+    .or_else(|_| Project::discover_workspace(&dir))
+    .or_else(|_| project(args))?;
     let prompt = payload.get("prompt").and_then(|v| v.as_str()).unwrap_or("");
     // A message that names a required model is refused, before anything is recorded, when the session
     // runs on another. The refusal exits 0: exit code 2 would erase the prompt.
@@ -37,6 +49,11 @@ pub(crate) fn cmd_human_turn(args: &Args) -> R<()> {
     let (recorded, ev) = gates::human_turn(&p, &payload)?;
     if args.has("json") {
         println!("{}", pretty(&json!({"recorded": recorded, "event": ev})));
+    }
+    // A session tied to no intent has no run and no flag to speak of: the message is recorded in the
+    // workspace log and that is all.
+    if !p.layout.has_intent() {
+        return Ok(());
     }
     // The flag's part of the turn. A failure here never erases the prompt: the hook still exits 0.
     let say = crate::absent::on_turn(&p, &payload, recorded, &ev).unwrap_or_default();

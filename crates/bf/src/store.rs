@@ -172,11 +172,27 @@ impl Project {
         Project::discover_with(start, Some((space, intent)))
     }
 
+    /// The project found from `start` for a command of the registry of spaces and intents: it acts on
+    /// the workspace and needs no intent in hand, so a workspace with no intent, or with every intent
+    /// archived, still opens (C-2, R-15). With the flat first intent of an old project, that intent is
+    /// in hand, as everywhere else.
+    pub fn discover_workspace(start: &Path) -> R<Project> {
+        Project::discover_with_need(start, None, false)
+    }
+
     fn discover_with(start: &Path, chosen: Option<(&str, &str)>) -> R<Project> {
+        Project::discover_with_need(start, chosen, true)
+    }
+
+    fn discover_with_need(
+        start: &Path,
+        chosen: Option<(&str, &str)>,
+        need_intent: bool,
+    ) -> R<Project> {
         let start = fs::canonicalize(start)
             .map_err(|e| err(format!("cannot open {}: {e}", start.display())))?;
         if let Some((root, top)) = layout::find_roots(&start) {
-            return Project::open(root, top, &start, chosen);
+            return Project::open(root, top, &start, chosen, need_intent);
         }
         Err(refuse(
             "use a Black Factory project here",
@@ -189,7 +205,13 @@ impl Project {
         ))
     }
 
-    fn open(root: PathBuf, top: PathBuf, start: &Path, chosen: Option<(&str, &str)>) -> R<Project> {
+    fn open(
+        root: PathBuf,
+        top: PathBuf,
+        start: &Path,
+        chosen: Option<(&str, &str)>,
+        need_intent: bool,
+    ) -> R<Project> {
         // Inside `.bf/work/<name>` the working copy is that folder, whatever git repository it belongs
         // to (a checkpoint over several repositories is a plain folder of working copies).
         // The working copies of an intent that is not the flat first one lie one level lower, in
@@ -221,7 +243,7 @@ impl Project {
             }
             Err(_) => top,
         };
-        let p = Project::open_inner(root, top, chosen)?;
+        let p = Project::open_inner(root, top, chosen, need_intent)?;
         if p.config.project_id.is_empty() {
             return Err(refuse(
                 "use this project",
@@ -236,7 +258,13 @@ impl Project {
     /// Load the policy from the accepted copy in the state folder, never from the file on disk, and
     /// note whether the file on disk still equals it. (`state_base` may be set after `open`.)
     pub fn reload_policy(&mut self) -> R<()> {
-        let head = crate::events::read_head(self);
+        // With no intent in hand there is no intent head to read: the repositories keep the branch
+        // their file names and the policy's hash is not known here (a command of the workspace).
+        let head = if self.layout.has_intent() {
+            crate::events::read_head(self)
+        } else {
+            None
+        };
         for r in self.repos.iter_mut() {
             r.branch = head
                 .as_ref()
@@ -248,7 +276,7 @@ impl Project {
         match fs::read(self.accepted_policy_path()) {
             Ok(acc) => {
                 let acc_hash = util::sha256_hex(&acc);
-                let head_hash = crate::events::read_head(self).and_then(|h| h.policy_hash);
+                let head_hash = head.as_ref().and_then(|h| h.policy_hash.clone());
                 self.policy_state = if head_hash.as_deref() != Some(acc_hash.as_str()) {
                     PolicyState::CopyDamaged
                 } else if util::sha256_hex(&disk) != acc_hash && !same_policy(&disk, &acc) {
@@ -386,7 +414,12 @@ impl Project {
         self.state_dir().join("policy.accepted.toml")
     }
 
-    fn open_inner(root: PathBuf, top: PathBuf, chosen: Option<(&str, &str)>) -> R<Project> {
+    fn open_inner(
+        root: PathBuf,
+        top: PathBuf,
+        chosen: Option<(&str, &str)>,
+        need_intent: bool,
+    ) -> R<Project> {
         let config: Config = toml::from_str(&fs::read_to_string(layout::config_file(&root))?)?;
         let policy: Policy = match fs::read_to_string(layout::policy_file(&root)) {
             Ok(s) => toml::from_str(&s)?,
@@ -407,7 +440,7 @@ impl Project {
         if let Some((space, intent)) = chosen {
             p.layout = p.layout.with_intent(space, intent)?;
         }
-        if !p.layout.has_intent() {
+        if need_intent && !p.layout.has_intent() {
             return Err(crate::refusal::from_key("layout.intent.unset", &[]));
         }
         p.load_repos()?;

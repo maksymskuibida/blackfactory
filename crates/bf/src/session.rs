@@ -139,7 +139,14 @@ impl Ctx {
                     }
                 }
             }
-            None => c.first_tie = true,
+            None => {
+                c.first_tie = true;
+                // A first tie where the workspace has no current intent leaves the session in no
+                // space, and says so from its first command (D-51).
+                if !c.from_flags() && c.intent.is_none() {
+                    c.no_space = true;
+                }
+            }
         }
         Ok(c)
     }
