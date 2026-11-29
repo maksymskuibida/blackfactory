@@ -37,12 +37,18 @@ pub fn create(p: &Project, ctx: &crate::session::Ctx, name: &str, quote: &str) -
     for f in &folders {
         std::fs::create_dir_all(f)?;
     }
+    // The space's policy file is the default space's accepted copy, taken as accepted for the space
+    // by the same words (D-10, TH-6).
+    let policy = crate::policy::space::write_new_space(p, name)?;
     events::append_to(
         p,
         &events::Scope::Workspace,
         events::Event::new("space.created", {
             let mut v = said_fields(&said);
             v["space"] = json!(name);
+            if let Some(h) = &policy {
+                v["policy"] = json!(h);
+            }
             v
         }),
     )?;

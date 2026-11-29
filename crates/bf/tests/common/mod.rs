@@ -1488,6 +1488,7 @@ impl Fx {
         let t = fs::read_to_string(&pol).unwrap();
         assert!(t.contains(from), "policy has no `{from}`");
         fs::write(&pol, t.replace(from, to)).unwrap();
+        self.must(&["policy", "diff"]);
         self.human("Yes, I accept the new policy.");
         self.must(&[
             "policy",

@@ -251,6 +251,21 @@ impl Project {
                 .unwrap_or_else(|| r.configured.clone());
         }
         let disk = fs::read(layout::policy_file(&self.root)).unwrap_or_default();
+        // Another space has its own accepted copy of the space sections; the workspace sections are
+        // the default space's (D-56).
+        if self.layout.has_intent() && self.layout.space != layout::DEFAULT_SPACE {
+            let (pol, state) = crate::policy::space::load_space(self)?;
+            self.policy = pol;
+            self.policy_state = state;
+            crate::gitx::configure(
+                &self.policy.exec.git,
+                &self.policy.exec.path,
+                self.policy.exec.sandbox,
+                &self.state_dir_resolved(),
+                &self.root.to_string_lossy(),
+            );
+            return Ok(());
+        }
         match fs::read(self.accepted_policy_path()) {
             Ok(acc) => {
                 let acc_hash = util::sha256_hex(&acc);
@@ -293,13 +308,30 @@ impl Project {
     /// hash and the time in the head. Called by `bf init` the first time and by `bf policy accept`.
     pub fn store_accepted_policy(&self) -> R<()> {
         let disk = fs::read(layout::policy_file(&self.root))?;
-        util::atomic_write(&self.accepted_policy_path(), &disk)?;
+        self.store_accepted_policy_bytes(&disk)
+    }
+
+    /// Store the given bytes, which were checked, as the accepted policy.
+    pub fn store_accepted_policy_bytes(&self, disk: &[u8]) -> R<()> {
+        crate::policy::space::store_accepted(self, layout::DEFAULT_SPACE, disk)?;
         crate::events::ensure_head(self)?;
-        crate::events::update_head(self, |h| {
+        let mark = |h: &mut crate::events::Head| {
             h.policy_hash = Some(util::sha256_hex(&disk));
             h.policy_at = Some(util::now_secs());
             true
-        })
+        };
+        crate::events::update_head(self, mark)?;
+        // The accepted copy is the workspace's: the flat first intent's head holds its hash for every
+        // space, whichever intent the human accepted it from.
+        if self.layout.flat_exists && !self.layout.is_flat() {
+            if let Ok(flat) = self
+                .clone()
+                .with_intent(layout::DEFAULT_SPACE, layout::FIRST_INTENT)
+            {
+                crate::events::update_head(&flat, mark)?;
+            }
+        }
+        Ok(())
     }
 
     /// The harness's transcript root from the accepted policy, as an absolute path.
