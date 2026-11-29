@@ -25,6 +25,17 @@ impl Out {
             )
         })
     }
+    /// The data form of a list: the list under `items` of the object with the two context fields
+    /// (D-38, R-4). An output that is not so wrapped fails the test.
+    pub fn items(&self) -> serde_json::Value {
+        let v = self.json();
+        assert!(
+            v.get("space").is_some() && v.get("intent").is_some() && v["items"].is_array(),
+            "not a wrapped list: {}",
+            self.stdout
+        );
+        v["items"].clone()
+    }
     pub fn all(&self) -> String {
         format!("{}\n{}", self.stdout, self.stderr)
     }
@@ -196,7 +207,7 @@ pub fn receipt_sandbox(fx: &Fx) -> String {
 fn receipt_sandbox_in_copy(fx: &Fx) -> String {
     let checks = fx
         .must(&["record", "list", "--kind", "check", "--json"])
-        .json();
+        .items();
     let checks = checks.as_array().cloned().unwrap_or_default();
     let words = |c: &serde_json::Value| -> Vec<String> {
         c["command"]
@@ -237,7 +248,7 @@ fn receipt_sandbox_in_copy(fx: &Fx) -> String {
     }
     let cps = fx
         .must(&["record", "list", "--kind", "checkpoint", "--json"])
-        .json();
+        .items();
     for k in cps.as_array().cloned().unwrap_or_default() {
         let kid = k["id"].as_str().unwrap_or("");
         if !fx.work(kid).is_dir() {
@@ -1296,7 +1307,7 @@ impl Fx {
         // Each is listed by the last checkpoint, where a built-stage check counts.
         let list = self
             .bf(&["record", "list", "--kind", "checkpoint", "--json"])
-            .json();
+            .items();
         let last = list.as_array().unwrap().last().unwrap().clone();
         let mut k = self
             .bf(&["record", "get", last["id"].as_str().unwrap(), "--json"])

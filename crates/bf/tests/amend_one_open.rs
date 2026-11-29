@@ -377,9 +377,10 @@ fn amend_one_open_a_narrowing_with_long_reasons_stays_within_the_line_limit() {
         .expect("narrow event");
     assert!(line.len() <= 2000, "{} bytes", line.len());
     assert!(line.ends_with("[contents left out]"), "{line}");
-    let j = fx.must(&["log", "--tail", "3", "--json"]).stdout;
+    let o = fx.must(&["log", "--tail", "3", "--json"]);
+    let j = o.stdout.clone();
     assert!(!j.contains("Farewell wording"), "{j}");
-    let evs: Vec<serde_json::Value> = serde_json::from_str(&j).unwrap();
+    let evs: Vec<serde_json::Value> = serde_json::from_value(o.items()).unwrap();
     let n = evs.iter().find(|e| e["kind"] == "amend.narrow").expect("narrow");
     assert!(n.get("changes").is_none() && n.get("records").is_some(), "{n}");
     let v = fx.must(&["view", "run", "--json"]).json();

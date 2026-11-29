@@ -16,9 +16,8 @@ pub(crate) fn cmd_record(args: &Args) -> R<()> {
             let id = args.pos_at(2, "a record ID")?;
             let rec = p.require_record(id)?;
             if args.has("json") {
-                // The record as it is: callers put it back with `bf record put`, whose schema holds no
-                // other field (D-38 gives the human form its context line).
-                println!("{}", super::pretty(&rec));
+                // `bf record put` accepts and ignores the two fields, so a record read here goes back.
+                println!("{}", super::data_pretty(args, &rec));
             } else {
                 super::print_context_line(args);
                 print!("{}", toml::to_string_pretty(&rec)?);
@@ -140,6 +139,17 @@ fn cmd_record_remove(args: &Args, p: &Project) -> R<()> {
 fn cmd_record_put(args: &Args, p: &Project) -> R<()> {
     let kind = kind_arg(args.pos_at(2, "a record kind")?)?;
     let mut rec = read_data_in(p, args.need("file", "a record file (TOML or JSON)")?)?;
+    // A record read with `bf record get --json` carries the context's two fields; they are no
+    // part of the record and are never stored (D-38).
+    if let Some(m) = rec.as_object_mut() {
+        if m.get("space").is_some_and(|v| v.is_string() || v.is_null())
+            && m.get("intent")
+                .is_some_and(|v| v.is_string() || v.is_null())
+        {
+            m.remove("space");
+            m.remove("intent");
+        }
+    }
     let _lock = lock_records(p)?;
     // A worker's only record is a new, open finding for a unit that is in review. Marking a finding
     // fixed or accepted is not a worker's to do.

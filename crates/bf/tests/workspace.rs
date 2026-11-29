@@ -318,7 +318,7 @@ fn the_same_path_in_two_repositories_is_no_clash_and_repo_add_has_rules() {
     assert!(o.stderr.contains("already lists"), "{}", o.stderr);
     assert_eq!(
         fx.must(&["repo", "list", "--json"])
-            .json()
+            .items()
             .as_array()
             .unwrap()
             .len(),
@@ -331,7 +331,7 @@ fn a_project_that_is_not_a_workspace_cannot_add_repositories() {
     let fx = Fx::new();
     let o = fx.refused(&["repo", "add", "x", "/tmp"]);
     assert!(o.stderr.contains("not a workspace"), "{}", o.stderr);
-    let l = fx.must(&["repo", "list", "--json"]).json();
+    let l = fx.must(&["repo", "list", "--json"]).items();
     assert_eq!(l.as_array().unwrap().len(), 1);
 }
 

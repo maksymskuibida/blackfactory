@@ -218,7 +218,7 @@ fn records_round_trip_and_id_new_counts_up() {
     assert_eq!(g["title"], "Seven");
     let l = fx
         .must(&["record", "list", "--kind", "requirement", "--json"])
-        .json();
+        .items();
     assert_eq!(l.as_array().unwrap().len(), 3);
 }
 

@@ -235,7 +235,7 @@ fn findings_filed_at_the_same_moment_each_keep_their_own_number() {
         }
         let l = fx
             .must(&["record", "list", "--kind", "finding", "--json"])
-            .json();
+            .items();
         assert_eq!(l.as_array().unwrap().len(), 2, "{l}");
     }
 }

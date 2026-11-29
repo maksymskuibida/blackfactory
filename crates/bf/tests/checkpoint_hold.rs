@@ -393,7 +393,7 @@ fn words_written_before_the_answer_to_a_worker_question_decide_nothing() {
     let o = fx.bf(&["ask", "--unit", "K-1", "--title", "Which of the two should win?"]);
     say("a worker asks", &o);
     assert_eq!(o.code, 0, "{}", o.all());
-    let q = fx.must(&["questions", "--open", "--json"]).json()[0]["id"].as_str().unwrap().to_string();
+    let q = fx.must(&["questions", "--open", "--json"]).items()[0]["id"].as_str().unwrap().to_string();
     fx.human(OLD);
     let ends = format!("bf answer {q}");
     refused_by_hold("--accept while the question is unanswered", &accept(&fx, "r1.1", OLD), &format!("a worker's question on K-1 ({q}) is unanswered"), &ends);
@@ -458,7 +458,7 @@ fn a_parked_review_is_not_released_while_a_worker_question_is_unanswered() {
     report(&fx, json!([f("high", "the answer is wrong")]));
     let o = fx.bf(&["ask", "--unit", "K-1", "--title", "Which of the two should win?"]);
     assert_eq!(o.code, 0, "{}", o.all());
-    let q = fx.must(&["questions", "--open", "--json"]).json()[0]["id"].as_str().unwrap().to_string();
+    let q = fx.must(&["questions", "--open", "--json"]).items()[0]["id"].as_str().unwrap().to_string();
     fx.human(OLD);
     refused_by_hold("review --release while the question is unanswered", &release_review(&fx, OLD), &format!("a worker's question on K-1 ({q}) is unanswered"), &format!("bf answer {q}"));
     fx.human("The first one should win.");

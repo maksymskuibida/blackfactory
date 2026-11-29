@@ -453,6 +453,11 @@ fn timing_session_walk_is_short_for_a_command() {
 
 // ---- the session's file and the ties ---------------------------------------------------------------
 
+/// The events of the intent's log in hand: the session's events go to the intent's own log (U-9).
+fn intent_count(p: &bf::store::Project) -> u64 {
+    bf::events::load_log(p).unwrap().events.len() as u64
+}
+
 fn place(space: &str, intent: Option<&str>) -> Place {
     Place {
         space: space.into(),
@@ -465,26 +470,26 @@ fn the_first_tie_goes_to_the_current_intent_with_the_mark_and_one_event() {
     let fx = Fx::new();
     let p = fx.project();
     let cur = Some(place("default", Some("first")));
-    let before = bf::events::workspace_count(&p).unwrap();
+    let before = intent_count(&p);
     let f = files::first_tie(&p, "sess-1", &cur).unwrap();
     assert_eq!(f.intent.as_deref(), Some("first"));
     assert!(f.mark);
-    assert_eq!(bf::events::workspace_count(&p).unwrap(), before + 1);
+    assert_eq!(intent_count(&p), before + 1);
     // A second call changes nothing and writes nothing.
     let again = files::first_tie(&p, "sess-1", &cur).unwrap();
     assert_eq!(again, f);
-    assert_eq!(bf::events::workspace_count(&p).unwrap(), before + 1);
+    assert_eq!(intent_count(&p), before + 1);
 }
 
 #[test]
 fn with_no_open_intent_a_session_is_tied_to_nothing_and_ties_once_one_opens() {
     let fx = Fx::new();
     let p = fx.project();
-    let before = bf::events::workspace_count(&p).unwrap();
+    let before = intent_count(&p);
     let f = files::first_tie(&p, "sess-none", &None).unwrap();
     assert_eq!((f.space, f.intent, f.mark), (None, None, false));
     assert_eq!(
-        bf::events::workspace_count(&p).unwrap(),
+        intent_count(&p),
         before,
         "no tie, no event"
     );
@@ -507,7 +512,7 @@ fn a_move_of_a_tied_session_needs_the_humans_words_and_the_session_stays_put() {
     let p = fx.project();
     let cur = Some(place("default", Some("first")));
     files::first_tie(&p, "sess-m", &cur).unwrap();
-    let before = bf::events::workspace_count(&p).unwrap();
+    let before = intent_count(&p);
     for to in [
         place("default", Some("second")),
         place("docs", None),
@@ -523,7 +528,7 @@ fn a_move_of_a_tied_session_needs_the_humans_words_and_the_session_stays_put() {
     let f = files::read(&p, "sess-m").unwrap().unwrap();
     assert_eq!(f.intent.as_deref(), Some("first"));
     assert_eq!(
-        bf::events::workspace_count(&p).unwrap(),
+        intent_count(&p),
         before,
         "nothing written"
     );
@@ -535,7 +540,9 @@ fn a_move_on_words_writes_both_events_with_the_message_and_sets_no_mark() {
     let p = fx.project();
     let cur = Some(place("default", Some("first")));
     files::first_tie(&p, "sess-w", &cur).unwrap();
-    let before = bf::events::workspace_count(&p).unwrap();
+    let before = intent_count(&p);
+    let entered = p.clone().with_intent("docs", "site").unwrap();
+    let before_entered = intent_count(&entered);
     let words = Words {
         log: "workspace".into(),
         number: 7,
@@ -543,8 +550,14 @@ fn a_move_on_words_writes_both_events_with_the_message_and_sets_no_mark() {
     let f = files::switch(&p, "sess-w", &place("docs", Some("site")), Some(words)).unwrap();
     assert_eq!(f.space.as_deref(), Some("docs"));
     assert!(!f.mark);
-    // One event for the log the session leaves and one for the log it enters.
-    assert_eq!(bf::events::workspace_count(&p).unwrap(), before + 2);
+    // One event in the log the session leaves and one in the log it enters.
+    assert_eq!(intent_count(&p), before + 1);
+    assert_eq!(intent_count(&entered), before_entered + 1, "the log of docs/site");
+    let in_entered = bf::events::load_log(&entered).unwrap();
+    let e = in_entered.events.last().unwrap();
+    assert_eq!(e["kind"], "session.switched");
+    assert_eq!(e["message"], 7);
+    assert_eq!(e["to"]["intent"], "site");
     let log = bf::events::load_log(&p).unwrap();
     let last = log.events.last().unwrap();
     assert_eq!(last["kind"], "session.switched");
@@ -799,7 +812,13 @@ fn two_sessions_each_keep_their_own_place() {
         }),
     )
     .unwrap();
-    assert_eq!(ask("sess-b", &["status", "--json"]).json(), alone_b);
+    // The switch wrote its event to beta's log, so only the count of events differs.
+    let mut after = ask("sess-b", &["status", "--json"]).json();
+    let mut before = alone_b.clone();
+    assert_eq!(after["events"].as_u64(), Some(before["events"].as_u64().unwrap() + 1));
+    after["events"] = serde_json::Value::Null;
+    before["events"] = serde_json::Value::Null;
+    assert_eq!(after, before);
     assert_eq!(ask("sess-a", &["status", "--json"]).json()["intent"], "beta");
     // Both sessions keep their files.
     assert_eq!(
@@ -814,13 +833,9 @@ fn two_sessions_each_keep_their_own_place() {
 fn every_output_that_prints_data_opens_with_the_context_line() {
     let fx = Fx::tiny_run();
     let ctx = "space: default  intent: first";
-    // Every command here must run: a command that fails or prints nothing fails the test. The
-    // arrays are named with the reason: their data form stays a bare array because callers index it,
-    // so the context is in the human form only.
-    let arrays: [&str; 4] = ["record list", "log", "questions", "checks list"];
-    // Exempt from the first line, each with its reason: the status line is one line of its own
-    // (S-23), one event printed whole is the chained event as it is, and the three one-value
-    // outputs are exempt by the human's decision (D-38).
+    // Every command here must run: a command that fails or prints nothing fails the test, and no
+    // command is exempt from the line or from the two fields (the three one-value outputs have a test
+    // of their own).
     let cases: &[&[&str]] = &[
         &["status"],
         &["doctor"],
@@ -864,18 +879,38 @@ fn every_output_that_prints_data_opens_with_the_context_line() {
         assert!(o.code == 0 || o.code == 2, "{j:?}: {}", o.all());
         let v: serde_json::Value = serde_json::from_str(&o.stdout)
             .unwrap_or_else(|e| panic!("{j:?} prints no data form: {e}: {}", o.stdout));
-        if v.is_array() {
-            assert!(arrays.contains(&args[..args.len().min(2)].join(" ").as_str())
-                || arrays.contains(&args[0]), "{j:?} is an array and not named");
-        } else if args.starts_with(&["record", "get"]) {
-            // The record itself, as it is: it is put back with `bf record put`, whose schema
-            // holds no field `space` or `intent`.
-            assert!(v.get("space").is_none() && v["id"] == "U-1", "{}", o.stdout);
-        } else {
-            assert_eq!(v["space"], "default", "{j:?}: {}", o.stdout);
-            assert_eq!(v["intent"], "first", "{j:?}: {}", o.stdout);
+        assert!(v.is_object(), "{j:?} is not an object: {}", o.stdout);
+        assert_eq!(v["space"], "default", "{j:?}: {}", o.stdout);
+        assert_eq!(v["intent"], "first", "{j:?}: {}", o.stdout);
+        if ["record list", "log", "questions"]
+            .contains(&args[..args.len().min(2)].join(" ").as_str())
+            || args[0] == "log" && args.len() > 1 && args[1] == "--tail"
+        {
+            assert!(v["items"].is_array(), "{j:?}: {}", o.stdout);
         }
     }
+    // One event printed whole carries the two fields too, and a record read with `get` goes back
+    // through `put`, which ignores the two fields and stores a record free of them.
+    let o = fx.must(&["log", "--whole", "1"]);
+    assert_eq!(o.json()["space"], "default", "{}", o.stdout);
+    let rec = fx.must(&["record", "get", "U-1", "--json"]).json();
+    assert_eq!((&rec["space"], &rec["intent"]), (&"default".into(), &"first".into()));
+    let f = fx.root.join("round-trip.json");
+    fs::write(&f, rec.to_string()).unwrap();
+    let o = fx.bf(&["record", "put", "unit", "--file", f.to_str().unwrap()]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let stored = fs::read_to_string(
+        fs::read_dir(fx.root.join("factory/records"))
+            .map(|d| d.flatten().map(|e| e.path()).find(|p| p.file_stem().unwrap() == "U-1"))
+            .ok()
+            .flatten()
+            .expect("the stored record"),
+    )
+    .unwrap();
+    assert!(!stored.contains("space") && !stored.contains("intent"), "{stored}");
+    let o = fx.must(&["ask", "--unit", "U-1", "--title", "Which greeting?", "--json"]);
+    assert_eq!(o.json()["space"], "default", "{}", o.stdout);
+    assert!(o.json()["items"].is_array(), "{}", o.stdout);
     // The ledger's gaps in the data form carry the fields too.
     let o = fx.bf(&["ledger", "check", "--json"]);
     assert_eq!(o.code, 2, "{}", o.all());

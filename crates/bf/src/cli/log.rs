@@ -1,6 +1,6 @@
 //! `bf log`.
 
-use super::{out, pretty, project_unchecked, Args};
+use super::{out, project_unchecked, Args};
 use crate::events;
 use crate::refusal::{from_key, R};
 use crate::strings;
@@ -46,7 +46,7 @@ pub(crate) fn cmd_log(args: &Args) -> R<()> {
             .and_then(|n| log.events.iter().find(|e| e["seq"] == n));
         return match found {
             Some(e) => {
-                println!("{}", pretty(e));
+                println!("{}", super::data_pretty(args, e));
                 Ok(())
             }
             None => Err(from_key("cli.log.whole_none", &[("number", &want)])),
@@ -64,7 +64,7 @@ pub(crate) fn cmd_log(args: &Args) -> R<()> {
             .iter()
             .map(|e| crate::amend::shorten_event(e).0)
             .collect();
-        println!("{}", pretty(&json!(short)));
+        println!("{}", super::data_pretty(args, &json!(short)));
     } else {
         super::print_context_line(args);
         let mut shortened = false;

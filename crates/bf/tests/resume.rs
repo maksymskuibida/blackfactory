@@ -35,7 +35,7 @@ fn t2_killed_during_unit_start_resumes_without_a_second_start() {
     let o = fx.must(&["unit", "start", "U-1", "--json"]).json();
     assert_eq!(o["resumed"], false);
     assert_eq!(unit_state(&fx, "U-1"), "running");
-    let log = fx.must(&["log", "--json"]).json();
+    let log = fx.must(&["log", "--json"]).items();
     assert_eq!(
         log.as_array()
             .unwrap()

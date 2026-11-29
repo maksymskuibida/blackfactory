@@ -44,7 +44,7 @@ mod questions {
         }
         let q = fx
             .bf(&["record", "list", "--kind", "question", "--json"])
-            .json();
+            .items();
         let list = q.as_array().unwrap();
         assert_eq!(list.len(), 8, "{q}");
         let mut titles: Vec<String> = list

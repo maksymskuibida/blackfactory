@@ -537,7 +537,7 @@ pub(crate) fn print_context_line(args: &Args) {
 }
 
 /// The data form of an output printed by its own print: the object with its two context fields. An
-/// array is printed as it is, because its callers index it (D-38, R-4).
+/// array is wrapped as an object with the list under `items` (D-38, R-4).
 pub(crate) fn data_pretty(args: &Args, v: &Value) -> String {
     pretty(&with_context(args, v))
 }
@@ -565,6 +565,10 @@ fn context_raw(args: &Args) -> String {
 
 /// The data form of an output with the two fields `space` and `intent` of the context (D-38, R-4).
 fn with_context(args: &Args, v: &Value) -> Value {
+    // A list is an object with the two fields and the list under the key `items` (D-38, R-4).
+    if let (Some(_), Value::Array(_)) = (&args.ctx, v) {
+        return with_context(args, &json!({ "items": v }));
+    }
     let (Some(c), Value::Object(m)) = (&args.ctx, v) else {
         return v.clone();
     };
