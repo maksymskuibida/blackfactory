@@ -8,14 +8,20 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Current UTC time as RFC 3339 with second precision.
 pub fn now() -> String {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    rfc3339(secs)
+    rfc3339(now_secs())
 }
 
 pub fn now_secs() -> u64 {
+    // A test build may be told the time (C-3): a fixture made long ago is read at the minute it was
+    // made, so a unit in flight is not idle for the limit of its policy. A release build has no such
+    // variable.
+    #[cfg(feature = "test_seam")]
+    if let Some(t) = std::env::var("BF_TEST_NOW")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+    {
+        return t;
+    }
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())

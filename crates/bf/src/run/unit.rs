@@ -115,20 +115,31 @@ pub fn unit_start(p: &Project, unit: &str) -> R<Value> {
         behind = cleanup::ensure_unit_copy(p, unit)?;
     } else {
         if !path.join(".git").exists() {
-            gitx::must(
-                &repo.path,
-                &["worktree", "add", "-b", &ub, &path.to_string_lossy(), &cpb],
-            )?;
+            // The working copy and its branch are made under the repository's lock (D-50).
+            under_repo(p, &repo.name, || {
+                gitx::must(
+                    &repo.path,
+                    &["worktree", "add", "-b", &ub, &path.to_string_lossy(), &cpb],
+                )
+            })?;
+            if !cur.is_empty() {
+                record_remade(p, &repo, unit, &ub)?;
+            }
         }
         crash_point("unit-start-after-git");
     }
     if cur.is_empty() {
         let base_commit = gitx::must(&repo.path, &["rev-parse", &ub])?;
-        events::append(
-            p,
-            "unit.start",
-            json!({"unit": unit, "checkpoint": k, "repo": repo.name, "branch": ub, "path": path.to_string_lossy(), "base": cpb, "base_commit": base_commit}),
-        )?;
+        let checkpoint_commit = gitx::must(&repo.path, &["rev-parse", &cpb])?;
+        let mut ev = json!({"unit": unit, "checkpoint": k, "repo": repo.name, "branch": ub, "path": path.to_string_lossy(), "base": cpb, "base_commit": base_commit, "checkpoint_commit": checkpoint_commit});
+        // The commit of the main branch the intent started from, kept once for each repository (D-55).
+        if !st.base.contains_key(&repo.name) {
+            let main = format!("refs/heads/{}", repo.branch);
+            if let Ok(b) = gitx::must(&repo.path, &["merge-base", &cpb, &main]) {
+                ev["main_base"] = json!(b);
+            }
+        }
+        events::append(p, "unit.start", ev)?;
     }
     p.write_guard()?;
     let note = brief::write_brief(p, unit, "builder");

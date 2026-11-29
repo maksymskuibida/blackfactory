@@ -709,7 +709,7 @@ fn existing_test_files(p: &Project, f: &CkFixOpen, live: &Live) -> Vec<String> {
 /// engine's state folder that the guard overlays on the checkpoint's working copy.
 pub fn write_overlay(p: &Project) -> R<()> {
     let st = events::replay(p)?;
-    let path = p.state_dir().join("ckfix.json");
+    let path = p.intent_state_file("ckfix.json");
     match st
         .ck_fix
         .as_ref()
@@ -1081,7 +1081,7 @@ pub(crate) fn locate(
 }
 
 fn fmt_path(p: &Project) -> PathBuf {
-    p.state_dir().join("ckfix_fmt.json")
+    p.intent_state_file("ckfix_fmt.json")
 }
 
 /// The files of the open fix of `k` accepted as format only, with the hash of the content accepted.
@@ -1111,7 +1111,7 @@ fn fmt_save(p: &Project, k: &str, open_seq: u64, files: &BTreeMap<String, String
         .filter(|v: &Value| v.is_object())
         .unwrap_or_else(|| json!({}));
     v[k] = json!({"open_seq": open_seq, "files": files});
-    let _ = fs::create_dir_all(p.state_dir());
+    let _ = fs::create_dir_all(p.intent_state_file("x").parent().unwrap());
     fs::write(fmt_path(p), v.to_string()).map_err(|e| {
         crate::refusal::err(crate::strings::t(
             "cli.ckfix.format.save_failed",
@@ -2953,7 +2953,7 @@ fn claim_section(p: &Project, f: &CkFixOpen) -> String {
 
 /// The file the guard reads, for tests and tools.
 pub fn overlay_path(p: &Project) -> PathBuf {
-    p.state_dir().join("ckfix.json")
+    p.intent_state_file("ckfix.json")
 }
 
 #[cfg(test)]

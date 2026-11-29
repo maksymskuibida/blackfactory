@@ -1,0 +1,12 @@
+# The fields the new engine adds to `bf status --json` and `bf next --json` for a project made by
+# the engine as it was before intents. Every field of the old outputs keeps its name and its value;
+# these are the only new ones. A field is written as a path: `space` is a field of the whole output,
+# `units[].name` a field of each item of the list `units`.
+#
+# The test `old_project::fields_*` reads this file. A field the new engine adds that is not named here
+# fails it, and so does a field named here that the engine does not add. Add a field to the engine and
+# to this list in the same change.
+
+# The space and the intent the command acted on (D-9, D-38). For such a project: `default` and `first`.
+status = ["space", "intent"]
+next = ["space", "intent"]

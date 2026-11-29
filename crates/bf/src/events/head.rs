@@ -102,6 +102,9 @@ pub struct RepoHead {
     /// `factory/workspace.toml` cannot move the watch; `bf head accept` takes the file's value.
     pub branch: Option<String>,
     pub commit: Option<String>,
+    /// The intent (`space/intent`) whose merge or sync put the commit there; none when the project's
+    /// start or the human's acceptance did (D-55).
+    pub by: Option<String>,
 }
 
 impl Head {
@@ -132,6 +135,7 @@ pub fn read_head_at(p: &Project, place: Place) -> Option<Head> {
                         RepoHead {
                             branch: r["branch"].as_str().map(|s| s.to_string()),
                             commit: r["commit"].as_str().map(|s| s.to_string()),
+                            by: None,
                         },
                     );
                 }
@@ -142,8 +146,22 @@ pub fn read_head_at(p: &Project, place: Place) -> Option<Head> {
                     RepoHead {
                         branch: v["main_branch"].as_str().map(|s| s.to_string()),
                         commit: v["main_commit"].as_str().map(|s| s.to_string()),
+                        by: None,
                     },
                 );
+            }
+            // The note of the workspace comes before the copy an intent's head keeps (D-55).
+            if place == Place::Intent {
+                for (k, r) in read_note(p) {
+                    let e: &mut RepoHead = m.entry(k).or_default();
+                    if r.branch.is_some() {
+                        e.branch = r.branch;
+                    }
+                    if r.commit.is_some() {
+                        e.commit = r.commit;
+                        e.by = r.by;
+                    }
+                }
             }
             m
         },
@@ -211,9 +229,24 @@ pub fn set_commits(p: &Project, commits: &[(String, String)]) -> R<()> {
             &crate::strings::t("lock.step.note_main_branch", &[]),
         )?);
     }
-    update_head(p, |h| {
+    let by = p
+        .layout
+        .has_intent()
+        .then(|| format!("{}/{}", p.space(), p.intent()));
+    update_head_by(p, by, |h| {
         for (repo, commit) in commits {
-            h.set_commit(repo, Some(commit.clone()));
+            // The note never goes back: a commit read before the lock was taken may be older than
+            // what another intent's merge wrote meanwhile, and that one stays (D-55).
+            let older = h.commit_of(repo).is_some_and(|cur| {
+                cur != *commit
+                    && p.repos
+                        .iter()
+                        .find(|r| &r.name == repo)
+                        .is_some_and(|r| crate::gitx::is_ancestor(&r.path, commit, &cur))
+            });
+            if !older {
+                h.set_commit(repo, Some(commit.clone()));
+            }
         }
         true
     })
@@ -223,13 +256,137 @@ pub fn set_commits(p: &Project, commits: &[(String, String)]) -> R<()> {
 /// answers true. Any head change that is not an append goes through here, so an append at the same
 /// moment cannot put an old value back.
 pub fn update_head(p: &Project, f: impl FnOnce(&mut Head) -> bool) -> R<()> {
+    update_head_by(p, None, f)
+}
+
+fn update_head_by(p: &Project, by: Option<String>, f: impl FnOnce(&mut Head) -> bool) -> R<()> {
+    // The repositories' locks come before the log's lock, as everywhere (D-50).
+    let _repo_locks = if crate::lock::repo_held() {
+        Vec::new()
+    } else {
+        crate::run::lock_repos(p, &p.repos, "lock.step.note_main_branch")?
+    };
     let _lock = Place::Intent.lock(p)?;
     let mut h = read_head(p).unwrap_or_default();
+    let before = h.repos.clone();
     if f(&mut h) {
+        write_note(p, &before, &h.repos, by)?;
         write_head(p, &h)
     } else {
         Ok(())
     }
+}
+
+/// The note of where each repository's main branch stands, one for the workspace (D-55). A note that
+/// was never written reads as empty, and the copy in an intent's head is used instead.
+pub fn read_note(p: &Project) -> std::collections::BTreeMap<String, RepoHead> {
+    let mut m = std::collections::BTreeMap::new();
+    let Some(v) = fs::read_to_string(p.main_note_path())
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+    else {
+        return m;
+    };
+    if let Some(o) = v["repos"].as_object() {
+        for (k, r) in o {
+            m.insert(
+                k.clone(),
+                RepoHead {
+                    branch: r["branch"].as_str().map(|s| s.to_string()),
+                    commit: r["commit"].as_str().map(|s| s.to_string()),
+                    by: r["by"].as_str().map(|s| s.to_string()),
+                },
+            );
+        }
+    }
+    m
+}
+
+/// Write to the note each repository whose branch or commit differs between `before` and `after`.
+/// The caller holds the repository's lock where the engine merges or syncs (D-55).
+pub fn write_note(
+    p: &Project,
+    before: &std::collections::BTreeMap<String, RepoHead>,
+    after: &std::collections::BTreeMap<String, RepoHead>,
+    by: Option<String>,
+) -> R<()> {
+    write_note_with(p, before, after, by, true)
+}
+
+/// The same for the human's `bf head accept`, which may take the main branch back to an older commit
+/// they put it at by hand: the note then goes back on purpose.
+pub fn write_note_accepted(
+    p: &Project,
+    before: &std::collections::BTreeMap<String, RepoHead>,
+    after: &std::collections::BTreeMap<String, RepoHead>,
+) -> R<()> {
+    write_note_with(p, before, after, None, false)
+}
+
+/// With `monotone`, an entry whose new commit is an ancestor of the commit the note already holds is
+/// left as it is: a write made from a read taken before another intent merged never winds the note
+/// back, whichever command made it.
+fn write_note_with(
+    p: &Project,
+    before: &std::collections::BTreeMap<String, RepoHead>,
+    after: &std::collections::BTreeMap<String, RepoHead>,
+    by: Option<String>,
+    monotone: bool,
+) -> R<()> {
+    // The whole file is read and written again under its own lock, so two intents writing entries of
+    // different repositories never lose each other's entry (D-55).
+    let _file_lock =
+        crate::lock::main_note_file(p, &crate::strings::t("lock.step.note_main_branch", &[]))?;
+    let mut note = read_note(p);
+    let mut changed = false;
+    for (k, r) in after {
+        let was = before.get(k);
+        if was.map(|w| (&w.branch, &w.commit)) == Some((&r.branch, &r.commit)) {
+            continue;
+        }
+        let older = monotone
+            && match (note.get(k).and_then(|n| n.commit.clone()), &r.commit) {
+                (Some(cur), Some(new)) if &cur != new => p
+                    .repos
+                    .iter()
+                    .find(|x| &x.name == k)
+                    .is_some_and(|x| crate::gitx::is_ancestor(&x.path, new, &cur)),
+                _ => false,
+            };
+        if older {
+            continue;
+        }
+        note.insert(
+            k.clone(),
+            RepoHead {
+                branch: r.branch.clone(),
+                commit: r.commit.clone(),
+                by: by.clone(),
+            },
+        );
+        changed = true;
+    }
+    if !changed {
+        return Ok(());
+    }
+    let repos: serde_json::Map<String, Value> = note
+        .iter()
+        .map(|(k, r)| {
+            (
+                k.clone(),
+                json!({"branch": r.branch, "commit": r.commit, "by": r.by}),
+            )
+        })
+        .collect();
+    let path = p.main_note_path();
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    util::atomic_write(
+        &path,
+        serde_json::to_string(&json!({"repos": repos}))?.as_bytes(),
+    )?;
+    Ok(())
 }
 
 /// Upgrade path for `bf init` on an existing project: write the head if the state folder has none yet

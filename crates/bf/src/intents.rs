@@ -125,6 +125,36 @@ fn number_of(id: &str) -> u64 {
 pub fn derive(p: &Project, space: &str, name: &str) -> R<Derived> {
     let q = p.clone().with_intent(space, name)?;
     let st = events::replay(&q)?;
+    derive_from(&q, &st)
+}
+
+/// The file name of a checkpoint record: the only records the state of an intent reads.
+pub fn is_checkpoint_file(name: &str) -> bool {
+    name.starts_with("K-") && name.ends_with(".toml")
+}
+
+/// The ids of the plan's checkpoints, read from the checkpoint files alone (no other record is
+/// opened), so the state costs the same however many records the plan holds.
+fn checkpoint_ids(q: &Project) -> Vec<String> {
+    let mut ids = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(q.records_dir()) {
+        for e in rd.flatten() {
+            if !is_checkpoint_file(&e.file_name().to_string_lossy()) {
+                continue;
+            }
+            let v = std::fs::read_to_string(e.path())
+                .ok()
+                .and_then(|t| toml::from_str::<Value>(&t).ok());
+            if let Some(v) = v.filter(|v| crate::store::s(v, "kind") == "checkpoint") {
+                ids.push(crate::store::s(&v, "id").to_string());
+            }
+        }
+    }
+    ids
+}
+
+/// The same, from a state already replayed. `q` is the project with the intent in hand.
+pub fn derive_from(q: &Project, st: &events::State) -> R<Derived> {
     let mut waits: Vec<String> = Vec::new();
     if st.gates.iter().any(|g| g.status == "open") {
         waits.push("gate".into());
@@ -139,12 +169,7 @@ pub fn derive(p: &Project, space: &str, name: &str) -> R<Derived> {
             waits,
         });
     }
-    let pl = crate::plan::load(&q)?;
-    let ids: Vec<String> = pl
-        .checkpoints
-        .iter()
-        .map(|c| crate::store::s(c, "id").to_string())
-        .collect();
+    let ids = checkpoint_ids(q);
     let all_closed = !ids.is_empty() && ids.iter().all(|k| st.closed.contains_key(k));
     let complete = all_closed && st.active_run().is_none();
     let last = ids.iter().max_by_key(|k| number_of(k));

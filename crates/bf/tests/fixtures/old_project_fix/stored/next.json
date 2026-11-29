@@ -1,0 +1,51 @@
+{
+  "can_start": true,
+  "directives": [
+    {
+      "abort_command": "bf checkpoint fix K-1 --abort",
+      "action": "fix-checkpoint",
+      "brief": "{ROOT}/.bf/briefs/K-1-builder.md",
+      "checkpoint": "K-1",
+      "commands": [
+        "bf brief K-1 --role builder"
+      ],
+      "effort": "medium",
+      "failing_checks": [],
+      "findings": [
+        {
+          "id": "r1.1",
+          "severity": "high",
+          "source": "the checkpoint review",
+          "title": "leaks a secret",
+          "where": "src/hello.txt:1"
+        }
+      ],
+      "from_saved": "",
+      "granted": [],
+      "limits": {
+        "attempts": 0,
+        "budget_left": null,
+        "idle_minutes": 60,
+        "max_attempts": 10,
+        "max_rounds": 3,
+        "round": 0
+      },
+      "may_change": [
+        "src/hello.txt",
+        "src/bye.txt"
+      ],
+      "note_fix": "A fix of K-1 is open; nothing else starts until it is settled.",
+      "role": "builder",
+      "source": "review",
+      "tier": "standard",
+      "wave": 0,
+      "working_copy": "{ROOT}/.bf/work/K-1"
+    }
+  ],
+  "human_needed": false,
+  "human_turns_note": "",
+  "idle_reason": null,
+  "main_ahead": [],
+  "run": "run-1",
+  "waiting": []
+}

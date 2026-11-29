@@ -258,6 +258,11 @@ pub fn repo_lock(root: &Path, repo: &str) -> PathBuf {
         .join("locks")
         .join(format!("repo-{stem}.lock"))
 }
+/// The note of where each repository's main branch stands: one file for the workspace in the state
+/// folder, so every intent reads and writes the same note (D-55).
+pub fn main_note(state_dir: &Path) -> PathBuf {
+    state_dir.join("main-note.json")
+}
 /// The files of the workspace in the state folder.
 pub fn workspace_head(state_dir: &Path) -> PathBuf {
     state_dir.join("workspace.head.json")
