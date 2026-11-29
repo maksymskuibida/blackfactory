@@ -603,6 +603,16 @@ impl Project {
     pub fn intent_lock_path(&self, name: &str) -> PathBuf {
         self.layout.lock_file(name)
     }
+    /// A lock file of the intent in hand, or of the workspace's private folder when no intent is in
+    /// hand. The flat first intent of an old project keeps its two locks at `.bf/engine.lock` and
+    /// `.bf/log.lock`, so an engine of the old kind and of the new kind never write its log at once.
+    pub fn engine_lock_file(&self, name: &str) -> PathBuf {
+        if self.layout.has_intent() {
+            self.layout.lock_file(name)
+        } else {
+            layout::workspace_bf_file(&self.root, name)
+        }
+    }
     /// A lock of the workspace.
     pub fn workspace_lock_path(&self, name: &str) -> PathBuf {
         layout::workspace_bf_file(&self.root, name)
