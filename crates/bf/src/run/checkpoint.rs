@@ -78,39 +78,50 @@ pub(crate) fn ensure_checkpoint_worktree(p: &Project, k: &str, repo: &Repo) -> R
             });
         crate::store::layout::refuse_foreign_branch(&repo.path, &cpb, ours)?;
     }
+    // The branch and the working copy are made under the repository's lock (D-50).
     if !gitx::branch_exists(&repo.path, &cpb) {
         crate::lock::branch_made(p, &cpb)?;
-        gitx::must(&repo.path, &["branch", &cpb, &base])?;
+        under_repo(p, &repo.name, || {
+            gitx::must(&repo.path, &["branch", &cpb, &base])
+        })?;
+        record_remade(p, repo, k, &cpb)?;
     }
     crate::run::crash_point("checkpoint-branch-before-worktree");
     if !wt.join(".git").exists() {
         if let Some(parent) = wt.parent() {
             fs::create_dir_all(parent)?;
         }
-        gitx::must(
-            &repo.path,
-            &["worktree", "add", &wt.to_string_lossy(), &cpb],
-        )?;
+        under_repo(p, &repo.name, || {
+            gitx::must(
+                &repo.path,
+                &["worktree", "add", &wt.to_string_lossy(), &cpb],
+            )
+        })?;
     }
     // Work that landed in the earlier checkpoint after this one was cut (an amendment re-opened it) is
     // brought in before more lands here.
     if let Some(c) = &prev {
         let pb = p.checkpoint_branch(c);
         if gitx::branch_exists(&repo.path, &pb) && !gitx::is_ancestor(&repo.path, &pb, &cpb) {
-            let out = gitx::run(
-                &wt,
-                &[
-                    "merge",
-                    "--no-ff",
-                    "--no-edit",
-                    "-m",
-                    &format!("Bring in {c}"),
-                    &pb,
-                ],
-                &[],
-            )?;
+            let (out, _) = under_repo(p, &repo.name, || {
+                let out = gitx::run(
+                    &wt,
+                    &[
+                        "merge",
+                        "--no-ff",
+                        "--no-edit",
+                        "-m",
+                        &format!("Bring in {c}"),
+                        &pb,
+                    ],
+                    &[],
+                )?;
+                if !out.ok {
+                    let _ = gitx::run(&wt, &["merge", "--abort"], &[]);
+                }
+                Ok((out, ()))
+            })?;
             if !out.ok {
-                let _ = gitx::run(&wt, &["merge", "--abort"], &[]);
                 return Err(refuse(
                     format!("bring {c} into {k}"),
                     format!("the merge conflicts: {}", out.stderr.lines().next().unwrap_or("")),
@@ -319,9 +330,16 @@ fn was_closed_already(st: &events::State, k: &str) -> bool {
 }
 
 pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
-    let _lock = crate::lock::engine(p, &format!("close {k}"))?;
+    let _lock = crate::lock::engine(
+        p,
+        &crate::strings::t("git.step.close", &[("checkpoint", k)]),
+    )?;
     let st = events::require_chain(p)?;
-    gates::refuse_if_drift(p, &st, &format!("close {k}"))?;
+    gates::refuse_if_drift(
+        p,
+        &st,
+        &crate::strings::t("git.step.close", &[("checkpoint", k)]),
+    )?;
     refuse_if_main_moved(p, &st)?;
     let pl = plan::load(p)?;
     let Some(kr) = pl.checkpoint(k) else {
@@ -401,6 +419,17 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
     // units change several.
     let cpwt = p.work_dir().join(k);
     let cp_repos: Vec<Repo> = checkpoint_repos(p, &pl, k)?.into_iter().cloned().collect();
+    // A checkpoint branch that someone moved by hand away from what the engine left is not closed (TH-8).
+    for r in &cp_repos {
+        refuse_moved(
+            p,
+            &st,
+            r,
+            k,
+            &p.checkpoint_branch(k),
+            &crate::strings::t("git.step.close", &[("checkpoint", k)]),
+        )?;
+    }
     // A checkpoint that closed has its working copies removed: a later merge takes the content hash from
     // the close event and merges the branch.
     let closed_hash = st.closed.get(k).map(|c| c.hash.clone());
@@ -583,6 +612,7 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
     }
     let was_closed = st.closed.contains_key(k);
     let mut merged = false;
+    let mut merge_locks: Vec<crate::lock::EngineLock> = Vec::new();
     if merge {
         // Main moves only with a human act after the closure: an approved checkpoint-step gate opened
         // after the close event. (D-16: main moves when a human merges.)
@@ -661,56 +691,16 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
                 "The command prints the merge.",
             ));
         }
-        // Every repository the checkpoint touches: its main checkout must be on its main branch first.
-        for r in &cp_repos {
-            let main = &r.branch;
-            if gitx::current_branch(&r.path).as_deref() != Some(main.as_str()) {
-                return Err(refuse(
-                    format!("merge {k} onto {main}"),
-                    format!("the main checkout of `{}` is not on `{main}`", r.name),
-                    &[
-                        &format!(
-                            "Switch the main checkout ({}) to `{main}` (the human's step).",
-                            r.path.display()
-                        ),
-                        "Run the command again.",
-                    ],
-                    "The command prints the merge commit.",
-                ));
-            }
-        }
-        let cpb = p.checkpoint_branch(k);
-        for r in &cp_repos {
-            let main = r.branch.clone();
-            if !gitx::is_ancestor(&r.path, &cpb, &main) {
-                let out = gitx::run(
-                    &r.path,
-                    &[
-                        "merge",
-                        "--no-ff",
-                        "--no-edit",
-                        "-m",
-                        &format!("Close {k}: {}", s(kr, "title")),
-                        &cpb,
-                    ],
-                    &[],
-                )?;
-                if !out.ok {
-                    let _ = gitx::run(&r.path, &["merge", "--abort"], &[]);
-                    return Err(refuse(
-                        format!("merge {k} onto {main}"),
-                        format!("git refused the merge in `{}`: {}", r.name, out.stderr.lines().next().unwrap_or("")),
-                        &["Commit or stash local changes that touch the same files, or resolve the conflict by hand (the human's step).", "Run the command again."],
-                        "The command prints the merge commit.",
-                    ));
-                }
-            }
-            merged = true;
-            // Remember the commit the engine put on the main branch.
-            if let Ok(tip) = gitx::must(&r.path, &["rev-parse", &main]) {
-                events::set_commits(p, &[(r.name.clone(), tip)])?;
-            }
-        }
+        // Every repository the checkpoint touches is merged one at a time under the repositories' locks:
+        // the merges of other intents wait for this one and then see its result (D-55).
+        let closed_tips = copies_gone
+            .then(|| st.closed.get(k).map(|c| c.tips.clone()))
+            .flatten()
+            .filter(|t| !t.is_empty());
+        // The locks stay held until the merge is recorded in the intent's log below.
+        let (done, locks) = merge_onto_main(p, k, s(kr, "title"), &cp_repos, closed_tips.as_ref())?;
+        merged = !done.is_empty();
+        merge_locks = locks;
     }
     let unproven_off: Vec<Value> = crate::enforce::off_unproven(&pl, &st, kr)
         .into_iter()
@@ -727,14 +717,26 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
     if !was_closed || merged {
         // The waiver is fixed here: the ledger reads it from the log, not from a later run's settings.
         let off_names: Vec<String> = crate::checks::off_closing(&st).keys().cloned().collect();
+        // The commit the checkpoint branch stands at, and, when it merged, where the main branch went.
+        let cpb_name = p.checkpoint_branch(k);
+        let tips: Vec<Value> = cp_repos
+            .iter()
+            .filter_map(|r| {
+                gitx::must(&r.path, &["rev-parse", &format!("refs/heads/{cpb_name}")])
+                    .ok()
+                    .map(|c| json!({"repo": r.name, "commit": c}))
+            })
+            .collect();
         events::append(
             p,
             "checkpoint.close",
-            json!({"checkpoint": k, "merged": merged, "hash": content, "unproven_off": unproven_off, "off_names": off_names, "run": crate::enforce::latest_run_id(&st), "accepted_checks": accepted_checks}),
+            json!({"checkpoint": k, "merged": merged, "hash": content, "unproven_off": unproven_off, "off_names": off_names, "run": crate::enforce::latest_run_id(&st), "accepted_checks": accepted_checks, "tips": tips}),
         )?;
         p.write_guard()?;
         cleanup::remove_checkpoint_copies(p, &pl, k)?;
     }
+    // The merge is recorded: the next merge onto the main branch may go on.
+    drop(merge_locks);
     Ok(
         json!({"checkpoint": k, "closed": true, "already": was_closed && !merged, "merged": merged, "content_hash": content, "amendments": via_amend, "checks_off": crate::enforce::off_summary(&st),
             "unproven_off": unproven_off, "accepted_checks": accepted_checks}),

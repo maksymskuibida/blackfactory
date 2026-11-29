@@ -9,8 +9,8 @@ pub mod head;
 pub mod workspace;
 
 pub use head::{
-    create_head, ensure_head, read_head, read_head_at, set_commits, update_head, write_head,
-    write_head_at, Head, Place, RepoHead,
+    create_head, ensure_head, read_head, read_head_at, read_note, set_commits, update_head,
+    write_head, write_head_at, write_note, write_note_accepted, Head, Place, RepoHead,
 };
 pub use workspace::{replay_workspace, workspace_count, WorkspaceState};
 
@@ -1016,6 +1016,8 @@ pub struct Closed {
     pub off: Vec<String>,
     /// The IDs left unproven at the close because every check that proves them was off, with those names.
     pub waived: BTreeMap<String, Vec<String>>,
+    /// Repository -> the commit the checkpoint branch stood at when the close was recorded (TH-8).
+    pub tips: BTreeMap<String, String>,
 }
 
 /// A counted fix opening by the human's words: (checkpoint, turn, quote, the findings as (round, number)).
@@ -1046,6 +1048,12 @@ pub struct State {
     pub review_parks: BTreeMap<String, u64>,
     pub pending_grants: Vec<u64>,
     pub closed: BTreeMap<String, Closed>,
+    /// (repository, unit or checkpoint ID) -> the commit the engine last left that branch at: the base
+    /// at a unit's start, the result of each landing and of each sync, the head at a close (TH-8, D-54).
+    pub tips: BTreeMap<(String, String), String>,
+    /// Repository -> the commit of its main branch the intent started from, set at its first working
+    /// copy and never changed (D-55).
+    pub base: BTreeMap<String, String>,
     pub cost: f64,
     /// Check ID -> highest receipt number that no longer counts (an amendment re-opened the work).
     pub reopen_floor: BTreeMap<String, u64>,
@@ -1971,7 +1979,17 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             "unit.start" => {
                 let ck = unit_start_checkpoint(ev);
                 if !ck.is_empty() {
-                    st.ck_first_start.entry(ck).or_insert(seq);
+                    st.ck_first_start.entry(ck.clone()).or_insert(seq);
+                }
+                if !sv("repo").is_empty() && !sv("base_commit").is_empty() {
+                    st.tips.insert((sv("repo"), sv("unit")), sv("base_commit"));
+                }
+                if !sv("repo").is_empty() && !ck.is_empty() && !sv("checkpoint_commit").is_empty() {
+                    st.tips
+                        .insert((sv("repo"), ck.clone()), sv("checkpoint_commit"));
+                }
+                if !sv("repo").is_empty() && !sv("main_base").is_empty() {
+                    st.base.entry(sv("repo")).or_insert_with(|| sv("main_base"));
                 }
                 let u = st.units.entry(sv("unit")).or_default();
                 u.state = "running".into();
@@ -1979,6 +1997,11 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 u.started_at = at.clone();
                 u.last_seq = seq;
                 u.last_at = at.clone();
+            }
+            "branch.tip" => {
+                if !sv("repo").is_empty() && !sv("id").is_empty() && !sv("commit").is_empty() {
+                    st.tips.insert((sv("repo"), sv("id")), sv("commit"));
+                }
             }
             "unit.report" => {
                 let u = st.units.entry(sv("unit")).or_default();
@@ -2132,6 +2155,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 }
             }
             "unit.land" => {
+                if !sv("repo").is_empty() && !sv("checkpoint").is_empty() && !sv("tip").is_empty() {
+                    st.tips.insert((sv("repo"), sv("checkpoint")), sv("tip"));
+                }
                 let u = st.units.entry(sv("unit")).or_default();
                 u.state = "landed".into();
                 u.landed_hash = sv("hash");
@@ -2402,6 +2428,15 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     st.ck_end_seq = seq;
                 }
                 for r in ev["repos"].as_array().into_iter().flatten() {
+                    if let Some(t) = r["tip"].as_str().filter(|t| !t.is_empty()) {
+                        st.tips.insert(
+                            (
+                                r["repo"].as_str().unwrap_or("").to_string(),
+                                sv("checkpoint"),
+                            ),
+                            t.to_string(),
+                        );
+                    }
                     st.synced.push((
                         sv("checkpoint"),
                         r["repo"].as_str().unwrap_or("").to_string(),
@@ -3489,6 +3524,16 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 let k = sv("checkpoint");
                 st.ck_human_wait.remove(&k);
                 let merged = ev["merged"].as_bool().unwrap_or(false);
+                for t in ev["tips"].as_array().into_iter().flatten() {
+                    let (r, c) = (
+                        t["repo"].as_str().unwrap_or("").to_string(),
+                        t["commit"].as_str().unwrap_or("").to_string(),
+                    );
+                    if !r.is_empty() && !c.is_empty() {
+                        st.tips.insert((r.clone(), k.clone()), c.clone());
+                        st.closed.entry(k.clone()).or_default().tips.insert(r, c);
+                    }
+                }
                 let e = st.closed.entry(k).or_default();
                 if e.seq == 0 {
                     e.seq = seq;
@@ -3765,6 +3810,11 @@ pub fn accept_head(p: &Project, quote: &str) -> R<Value> {
             "`bf log --verify` prints `chain ok`.",
         )
     })?;
+    let _repo_locks = if crate::lock::repo_held() {
+        Vec::new()
+    } else {
+        crate::run::lock_repos(p, &p.repos, "lock.step.note_main_branch")?
+    };
     let lock = Place::Intent.lock(p)?;
     let mut prev = String::new();
     let mut out = String::new();
@@ -3792,6 +3842,7 @@ pub fn accept_head(p: &Project, quote: &str) -> R<Value> {
             }
         }
     }
+    write_note_accepted(p, &old.repos, &repos)?;
     write_head(
         p,
         &Head {

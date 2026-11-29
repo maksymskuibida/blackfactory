@@ -35,6 +35,7 @@ pub fn main_ahead_in(p: &Project, st: &State, pl: &Plan, heads: &[gitx::Heads]) 
             if n > 0 {
                 out.push(json!({
                     "repo": r.name, "checkpoint": kid, "commits": n,
+                    "base": st.base.get(&r.name),
                     "command": format!("bf checkpoint sync {kid} --quote \"<the human's words>\""),
                 }));
             }
@@ -285,6 +286,9 @@ pub fn checkpoint_sync(p: &Project, k: &str, quote: &str, mode: SyncMode) -> R<V
     }
     // The first step: the main branch comes in from the remote, by fast-forward only, and only on the
     // human's words (a sync with words that cannot be used reaches nothing).
+    // The main tip is read and the checkpoint merged under one hold of the repositories' locks, so no
+    // other intent's merge slips between the read and the note (D-55).
+    let merge_locks = lock_repos(p, &repos, "git.lock.step.sync")?;
     let mut main_update: Vec<Value> = Vec::new();
     if !resolved {
         crate::decisions::decide_turn_with(
@@ -296,6 +300,7 @@ pub fn checkpoint_sync(p: &Project, k: &str, quote: &str, mode: SyncMode) -> R<V
             quote,
             crate::decisions::same_merge_waiting(p),
         )?;
+        // The main branch moves under the repositories' locks (D-50).
         for r in &repos {
             main_update.push(update_main_from_remote(k, r, mode.local)?);
         }
@@ -435,6 +440,7 @@ pub fn checkpoint_sync(p: &Project, k: &str, quote: &str, mode: SyncMode) -> R<V
             open_repos.push(json!({"repo": step.repo.name, "main": step.main_tip, "before": step.old_tip, "files": files, "merge": "", "allowed": allowed}));
         }
     }
+    drop(merge_locks);
     if !conflicted.is_empty() {
         events::append(
             p,
@@ -465,12 +471,20 @@ pub fn checkpoint_sync(p: &Project, k: &str, quote: &str, mode: SyncMode) -> R<V
         );
     }
     let reopen_checks = str_list(kr, "checks");
+    // The commit each checkpoint branch stands at after the sync is recorded (TH-8).
+    let tip_of = |name: &str| -> String {
+        steps
+            .iter()
+            .find(|x| x.repo.name == name)
+            .and_then(|x| gitx::must(&x.wt, &["rev-parse", "HEAD"]).ok())
+            .unwrap_or_default()
+    };
     events::append(
         p,
         "checkpoint.sync",
         json!({
             "checkpoint": k,
-            "repos": done.iter().map(|(r, m, c)| json!({"repo": r, "main": m, "merge": c})).collect::<Vec<_>>(),
+            "repos": done.iter().map(|(r, m, c)| json!({"repo": r, "main": m, "merge": c, "tip": tip_of(r)})).collect::<Vec<_>>(),
             "turn": turn, "quote": quote.trim(),
             "reopen_checks": reopen_checks, "receipt_floor": floor,
         }),
@@ -656,12 +670,16 @@ fn finish_sync(
     so: &events::SyncOpen,
     human: Option<(u64, &str)>,
 ) -> R<Value> {
+    let _locks = lock_repos(p, &p.repos, "git.lock.step.sync")?;
     let kr = pl.checkpoint(&so.checkpoint);
     let reopen_checks = kr.map(|k| str_list(k, "checks")).unwrap_or_default();
     let mut repos: Vec<Value> = Vec::new();
     for r in &so.repos {
         let wt = sync_wt(p, &so.checkpoint, &r.repo)?;
-        repos.push(json!({"repo": r.repo, "main": r.main, "merge": gitx::head_short(&wt)}));
+        let tip = gitx::must(&wt, &["rev-parse", "HEAD"]).unwrap_or_default();
+        repos.push(
+            json!({"repo": r.repo, "main": r.main, "merge": gitx::head_short(&wt), "tip": tip}),
+        );
     }
     let mut ev = json!({
         "checkpoint": so.checkpoint, "repos": repos,
@@ -791,6 +809,7 @@ fn sync_abort(p: &Project, st: &State, k: &str) -> R<Value> {
             "`bf status` shows no open sync.",
         ));
     };
+    let _locks = lock_repos(p, &p.repos, "git.lock.step.sync")?;
     for r in &so.repos {
         let wt = sync_wt(p, k, &r.repo)?;
         let _ = gitx::run(&wt, &["merge", "--abort"], &[]);

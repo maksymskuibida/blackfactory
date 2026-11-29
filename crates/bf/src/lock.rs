@@ -326,6 +326,24 @@ pub fn repo(p: &Project, repo: &str, what: &str) -> R<EngineLock> {
     ordered(p, Rank::Repo, p.repo_lock_path(repo), what, false)
 }
 
+/// Whether this thread holds the lock of some repository already. A caller that holds one has
+/// serialised itself against the other intents for the repositories it named, and may not ask for
+/// a repository that ranks before it (the order goes by name).
+pub fn repo_held() -> bool {
+    HELD.with(|h| h.borrow().iter().any(|(r, _, _, _)| *r == Rank::Repo))
+}
+
+/// The lock of the one file of the note of the main branch (D-55). It is a leaf: nothing else is taken
+/// while it is held, so it never breaks the order of the other locks, and it serves a write of the
+/// whole file from any intent, whichever repositories' locks the caller holds.
+pub fn main_note_file(p: &Project, what: &str) -> R<EngineLock> {
+    take_at(
+        p.workspace_lock_path("locks/main-note.lock"),
+        what,
+        wait_ms(),
+    )
+}
+
 /// The workspace lock: the workspace log and its head, the guard table, a session's choice, the
 /// files of a space the engine writes, the registry. Held for one step only, never while a check runs.
 pub fn workspace(p: &Project, what: &str) -> R<EngineLock> {

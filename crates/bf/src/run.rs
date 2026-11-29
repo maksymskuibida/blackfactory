@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+mod branches;
 mod brief;
 mod checkpoint;
 pub mod cleanup;
@@ -32,6 +33,7 @@ pub mod unblock;
 mod unit;
 pub(crate) mod unit_sync;
 
+pub use branches::*;
 pub use brief::*;
 pub use checkpoint::*;
 pub use land::*;

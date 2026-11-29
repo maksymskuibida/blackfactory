@@ -19,6 +19,7 @@ pub(crate) fn replay(st: &mut State, ev: &Value, _seq: u64, _at: &str) {
 struct Ctx {
     wt: PathBuf,
     repo: PathBuf,
+    name: String,
     cpb: String,
     ub: String,
 }
@@ -26,11 +27,13 @@ struct Ctx {
 fn ctx(p: &Project, unit: &str) -> Option<Ctx> {
     let pl = plan::load(p).ok()?;
     let u = pl.unit(unit)?;
-    let repo = p.repo_of_unit(u).ok()?.path.clone();
+    let rp = p.repo_of_unit(u).ok()?;
+    let (repo, name) = (rp.path.clone(), rp.name.clone());
     let wt = p.work_dir().join(unit);
     wt.join(".git").exists().then(|| Ctx {
         wt,
         repo,
+        name,
         cpb: p.checkpoint_branch(s(u, "checkpoint")),
         ub: p.unit_branch(unit),
     })
@@ -71,7 +74,7 @@ fn take_in(
     } else {
         &["merge", "--no-edit", "-q", &c.cpb]
     };
-    let o = gitx::run(&c.wt, args, &[])?;
+    let o = under_repo(p, &c.name, || gitx::run(&c.wt, args, &[]))?;
     if !o.ok {
         let files =
             gitx::must(&c.wt, &["diff", "--name-only", "--diff-filter=U"]).unwrap_or_default();
@@ -84,7 +87,7 @@ fn take_in(
         let mut ev = if inside {
             json!({"unit": unit, "cause": cause, "old_base": old_base, "new_base": new_base, "how": "merge", "commit": head, "wip_commit": auto.wip, "conflicts": files})
         } else {
-            let _ = gitx::run(&c.wt, &["merge", "--abort"], &[]);
+            let _ = under_repo(p, &c.name, || gitx::run(&c.wt, &["merge", "--abort"], &[]));
             json!({"unit": unit, "cause": cause, "old_base": old_base, "new_base": "", "how": "aborted", "checkpoint_commit": new_base, "commit": head, "wip_commit": auto.wip, "conflicts": [], "files": files})
         };
         events::append(p, "unit.sync", ev.clone())?;
@@ -451,6 +454,7 @@ pub(crate) fn finish_merge(p: &Project, unit: &str) -> R<()> {
             }
         }
     }
+    let _locks = lock_repos(p, &p.repos, "git.lock.step.write")?;
     for f in &files {
         gitx::must(&wt, &["add", "-A", "--", f])?;
     }
@@ -497,9 +501,11 @@ fn auto_inner(p: &Project, st: &State, unit: &str, cause: &str) -> (u64, Option<
     let mut wip = String::new();
     if gitx::has_uncommitted(&c.wt) {
         let msg = crate::strings::t("autosync.commit", &[("unit", unit), ("cause", cause)]);
-        let made = gitx::add_all_without_junk(&c.wt)
-            .and_then(|_| gitx::must(&c.wt, &["commit", "-q", "-m", &msg]))
-            .and_then(|_| gitx::must(&c.wt, &["rev-parse", "HEAD"]));
+        let made = under_repo(p, &c.name, || {
+            gitx::add_all_without_junk(&c.wt)
+                .and_then(|_| gitx::must(&c.wt, &["commit", "-q", "-m", &msg]))
+        })
+        .and_then(|_| gitx::must(&c.wt, &["rev-parse", "HEAD"]));
         match made {
             Ok(h) => wip = h,
             Err(_) => return (behind(&c), None),

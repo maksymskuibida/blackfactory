@@ -266,8 +266,10 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
     *marked = true;
     // The turn's merges sit on a detached head: the checkpoint branch itself stays where it was until the
     // turn passes, so no automatic sync of another unit can take in a merge that is later put back.
-    for (_, wt) in &cps {
-        gitx::must_moving(wt, &["checkout", "-q", "--detach"], &[], true)?;
+    for (r, wt) in &cps {
+        under_repo(p, &r.name, || {
+            gitx::must_moving(wt, &["checkout", "-q", "--detach"], &[], true)
+        })?;
     }
 
     // The merge: each unit into the checkpoint's own working copy, in order. No event yet.
@@ -281,7 +283,10 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
             .iter()
             .position(|(n, _)| n == &r.repo.name)
             .map(|i| at.remove(i).1);
-        match merge_one(&cpwt_of(&r.repo.name), &r, known)? {
+        let merge = under_repo(p, &r.repo.name, || {
+            merge_one(&cpwt_of(&r.repo.name), &r, known)
+        })?;
+        match merge {
             Merge::Done { before, tip } => merged.push(Merged { r, before, tip }),
             Merge::Conflict => conflicted.push(r),
             Merge::Failed(why) => {
@@ -326,7 +331,9 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
                 let m = merged.into_iter().next().unwrap();
                 {
                     let _g = lock::engine(p, &format!("land {unit}"))?;
-                    gitx::must(&cpwt_of(&m.r.repo.name), &["reset", "--hard", &m.before])?;
+                    under_repo(p, &m.r.repo.name, || {
+                        gitx::must(&cpwt_of(&m.r.repo.name), &["reset", "--hard", &m.before])
+                    })?;
                 }
                 blamed.push((m.r, check, tests));
             }
@@ -342,7 +349,7 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
                     let cpwt = cpwt_of(&r.repo.name);
                     let step = {
                         let _g = lock::engine(p, &format!("land {unit}"))?;
-                        merge_one(&cpwt, &r, None)?
+                        under_repo(p, &r.repo.name, || merge_one(&cpwt, &r, None))?
                     };
                     match step {
                         Merge::Conflict => conflicted.push(r),
@@ -371,7 +378,9 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
                                 Verdict::Pass => landed.push((r, tip, content)),
                                 Verdict::Fail { check, tests } => {
                                     let _g = lock::engine(p, &format!("land {unit}"))?;
-                                    gitx::must(&cpwt, &["reset", "--hard", &before])?;
+                                    under_repo(p, &r.repo.name, || {
+                                        gitx::must(&cpwt, &["reset", "--hard", &before])
+                                    })?;
                                     blamed.push((r, check, tests));
                                 }
                             }
@@ -410,8 +419,10 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
     // Only now does each checkpoint branch move, to where the turn's merges end.
     // It moves the checkpoint branch to the commit the copy already has out, so no file of the copy
     // changes: the copy's hash from the check stays in the memo for the events below.
-    for (_, wt) in &cps {
-        gitx::must_moving(wt, &["checkout", "-q", "-B", &cpb, "HEAD"], &[&cpb], false)?;
+    for (r, wt) in &cps {
+        under_repo(p, &r.name, || {
+            gitx::must_moving(wt, &["checkout", "-q", "-B", &cpb, "HEAD"], &[&cpb], false)
+        })?;
     }
     crash_point("land-after-merge");
     for (r, tip, merged_hash) in &landed {
@@ -419,7 +430,7 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
             p,
             "unit.land",
             json!({"unit": r.unit, "repo": r.repo.name, "checkpoint": k, "hash": r.content,
-                "merged_hash": merged_hash, "merge": tip, "run": run}),
+                "merged_hash": merged_hash, "merge": &tip[..tip.len().min(7)], "tip": tip, "run": run}),
         )?;
     }
     let _ = fs::remove_file(lock::turn_mark(p, k));
@@ -557,7 +568,7 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
     }
     Ok(json!({
         "removed": removed, "kept": kept,
-        "unit": unit, "landed": true, "checkpoint": k, "branch": cpb, "merge": tip,
+        "unit": unit, "landed": true, "checkpoint": k, "branch": cpb, "merge": &tip[..tip.len().min(7)],
         "content_hash": me.content, "merged_hash": merged_hash,
         "landed_units": landed.iter().map(|l| l.0.unit.clone()).collect::<Vec<_>>(),
         "left": left.iter().map(|(u, w)| json!({"unit": u, "reason": w})).collect::<Vec<_>>(),
@@ -605,6 +616,11 @@ fn ready(
     let repo = p.repo_of_unit(&u)?.clone();
     let ub = p.unit_branch(unit);
     let wt = p.work_dir().join(unit);
+    // A branch moved by hand away from what the engine left is never landed (TH-8).
+    let step = crate::strings::t("git.step.land", &[("unit", unit)]);
+    refuse_moved(p, st, &repo, unit, &ub, &step)?;
+    let ck = s(&u, "checkpoint");
+    refuse_moved(p, st, &repo, ck, &p.checkpoint_branch(ck), &step)?;
     if !wt.join(".git").exists() {
         return Err(refuse(
             format!("land {unit}"),
@@ -690,12 +706,14 @@ fn ready(
     if gitx::has_uncommitted(&wt) {
         gitx::add_all_without_junk(&wt)?;
         // It moves the unit's branch, the one its copy has out; a commit creates and removes no branch.
-        gitx::must_moving(
-            &wt,
-            &["commit", "-q", "-m", &format!("{unit}: {}", s(&u, "title"))],
-            &[&ub],
-            true,
-        )?;
+        under_repo(p, &repo.name, || {
+            gitx::must_moving(
+                &wt,
+                &["commit", "-q", "-m", &format!("{unit}: {}", s(&u, "title"))],
+                &[&ub],
+                true,
+            )
+        })?;
     }
     let cpb = p.checkpoint_branch(s(&u, "checkpoint"));
     crate::scope::landing_check(st, unit, &repo.path, &format!("{cpb}...{ub}"))?;
@@ -757,7 +775,7 @@ fn merge_one(cpwt: &Path, r: &Ready, known: Option<String>) -> R<Merge> {
     };
     if gitx::is_ancestor(cpwt, &r.ub, "HEAD") {
         return Ok(Merge::Done {
-            tip: gitx::head_short(cpwt),
+            tip: gitx::must(cpwt, &["rev-parse", "HEAD"])?,
             before,
         });
     }
@@ -775,7 +793,7 @@ fn merge_one(cpwt: &Path, r: &Ready, known: Option<String>) -> R<Merge> {
     )?;
     if out.ok {
         return Ok(Merge::Done {
-            tip: gitx::head_short(cpwt),
+            tip: gitx::must(cpwt, &["rev-parse", "HEAD"])?,
             before,
         });
     }
@@ -949,7 +967,7 @@ fn abandon(p: &Project, pl: &Plan, k: &str, cpb: &str, heads: &[(String, String)
         if let Some(repo) = p.repos.iter().find(|r| &r.name == name) {
             let wt = checkpoint_wt(p, pl, k, repo)?;
             if wt.join(".git").exists() {
-                gitx::must(&wt, &["checkout", "-q", "-f", cpb])?;
+                under_repo(p, name, || gitx::must(&wt, &["checkout", "-q", "-f", cpb]))?;
             }
         }
     }
@@ -966,8 +984,10 @@ fn put_back(p: &Project, pl: &Plan, k: &str, heads: &[(String, String)]) -> R<()
         if !wt.join(".git").exists() {
             continue;
         }
-        let _ = gitx::run(&wt, &["merge", "--abort"], &[]);
-        gitx::must(&wt, &["reset", "--hard", commit])?;
+        under_repo(p, name, || {
+            let _ = gitx::run(&wt, &["merge", "--abort"], &[]);
+            gitx::must(&wt, &["reset", "--hard", commit])
+        })?;
     }
     Ok(())
 }
@@ -1063,6 +1083,7 @@ fn recover(p: &Project, st: &State, pl: &Plan, k: &str, unit: &str) -> R<()> {
         }
         resets.push((wt, target));
     }
+    let _locks = lock_repos(p, &p.repos, "git.lock.step.write")?;
     for (wt, target) in resets {
         let _ = gitx::run(&wt, &["merge", "--abort"], &[]);
         // A turn cut off before it passed left the head detached and the branch where it was.
