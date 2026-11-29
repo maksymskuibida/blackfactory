@@ -391,9 +391,39 @@ fn the_hook_records_the_session_the_space_and_the_count() {
         .unwrap();
     assert_eq!(ev["session"], "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab");
     assert_eq!(ev["space"], "default");
-    assert!(ev["count"].as_u64().unwrap() > 0, "{ev}");
+    // The count is that of the workspace log (U-9 gave it a file of its own, which a project of an
+    // old kind has not yet), so it is what the workspace log holds now and not the intent's own log.
+    let ws = bf::events::workspace_count(&fx.project()).unwrap();
+    assert_eq!(ev["count"].as_u64().unwrap(), ws, "{ev}");
     assert_eq!(ev["mark"], false);
     assert_eq!(ev["conductor"], false);
+}
+
+#[test]
+fn the_hook_stores_the_count_of_the_workspace_log_and_not_that_of_the_intents_log() {
+    use bf::events::{self, Event, Scope, NEW_KINDS};
+    let fx = Fx::new();
+    let p = fx.project();
+    // Two or more events of the workspace, so its count is above zero.
+    for k in NEW_KINDS.iter().take(3) {
+        events::append_to(&p, &Scope::Workspace, Event::new(k, json!({"n": 1}))).unwrap();
+    }
+    let ws = events::workspace_count(&p).unwrap();
+    assert!(ws >= 3, "{ws}");
+    let o = fx.human("hello there");
+    assert_eq!(o.code, 0, "{}{}", o.stdout, o.stderr);
+    let log = events::load_log(&p).unwrap();
+    let ev = log
+        .events
+        .iter()
+        .rfind(|e| e["kind"] == "human.turn")
+        .unwrap();
+    let stored = ev["count"].as_u64().unwrap();
+    assert!(stored > 0, "{ev}");
+    assert_eq!(stored, ws, "{ev}");
+    // It is the workspace log's count and not the intent log's length.
+    assert_ne!(stored, log.events.len() as u64, "{ev}");
+    assert_ne!(stored, log.events.len() as u64 - 1, "{ev}");
 }
 
 #[test]
