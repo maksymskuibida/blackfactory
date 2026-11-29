@@ -411,6 +411,7 @@ pub fn append_many(p: &Project, items: Vec<(String, Value)>) -> R<Vec<Value>> {
         .open(p.log_path())?;
     f.write_all(line.as_bytes())?;
     f.flush()?;
+    crate::session::note_event_kinds(p, &kinds);
     // The head moves with the log, but only while the two agree: a log that has been rolled back
     // must not be able to drag the head along with it.
     if log.chain_ok && log.head_error.is_none() {

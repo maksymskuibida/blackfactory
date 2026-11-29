@@ -1396,6 +1396,24 @@ impl Fx {
     pub fn bf_env(&self, dir: &Path, args: &[&str], stdin: &str, env: &[(&str, &str)]) -> Out {
         let mut c = Command::new(bin());
         c.env("BF_STATE_HOME", &self.state_base);
+        // The commands of these tests run as a child of the real harness when a developer runs them in
+        // one: the session's id is neither read from the harness's files nor from its variables, unless
+        // a test says so (C-3). The one seam of the resolver does it: the account's home is an empty
+        // fixture folder, so the walk runs and finds no file of a live process.
+        // A test that set the seam itself, for its own home, keeps it. The guard never walks the
+        // process ancestry, and its tests judge writes into the real account's folders, so it keeps
+        // the real answer of the account lookup.
+        if std::env::var_os("BF_TEST_ACCOUNT_HOME").is_none() && args.first() != Some(&"guard") {
+            let empty_home = self.state_base.parent().unwrap().join("account-home");
+            let moved = self.state_base.parent().unwrap().join("moved-home");
+            fs::create_dir_all(&empty_home).unwrap();
+            fs::create_dir_all(&moved).unwrap();
+            c.env("BF_TEST_ACCOUNT_HOME", &empty_home)
+                .env("HOME", &moved)
+                .env("CLAUDE_CONFIG_DIR", &moved);
+        }
+        c.env_remove("CLAUDE_CODE_SESSION_ID")
+            .env_remove("BF_SESSION");
         c.args(args)
             .current_dir(dir)
             .stdin(Stdio::piped())
@@ -1788,6 +1806,11 @@ impl TwoIntents {
     /// Run the `bf` binary in the workspace with extra environment variables.
     pub fn bf_env(&self, args: &[&str], env: &[(&str, &str)]) -> Out {
         self._fx.bf_env(&self.root, args, "", env)
+    }
+
+    /// Run the `bf` binary in the workspace with a text on its standard input.
+    pub fn bf_stdin(&self, args: &[&str], stdin: &str) -> Out {
+        self._fx.bf_env(&self.root, args, stdin, &[])
     }
 
     /// The project with the intent `space`/`intent` in hand.

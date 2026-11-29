@@ -1,6 +1,6 @@
 //! `bf record put|get|list`.
 
-use super::{kind_arg, out, pretty, project, read_data_in, real_zone, Args};
+use super::{kind_arg, out, project, read_data_in, real_zone, Args};
 use crate::refusal::{err, refuse, R};
 use crate::store::{s, str_list, Project};
 use crate::{events, gates, plan, run, schema, util};
@@ -16,8 +16,11 @@ pub(crate) fn cmd_record(args: &Args) -> R<()> {
             let id = args.pos_at(2, "a record ID")?;
             let rec = p.require_record(id)?;
             if args.has("json") {
-                println!("{}", pretty(&rec));
+                // The record as it is: callers put it back with `bf record put`, whose schema holds no
+                // other field (D-38 gives the human form its context line).
+                println!("{}", super::pretty(&rec));
             } else {
+                super::print_context_line(args);
                 print!("{}", toml::to_string_pretty(&rec)?);
             }
         }

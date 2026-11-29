@@ -1,2 +1,142 @@
 # Strings of the group `session`: keys are quoted and flat, `"cli.session.some.key" = "text"`.
 # Filled by the unit that owns this group (D-62).
+
+# The context line for a session tied to no space (D-38, D-51).
+"cli.context.no_space" = "space: none  intent: none"
+"cli.refusal.with_context" = "{refused} ({context})"
+
+# The names a status line draws: the session's space and intent, then the progress (S-23).
+"cli.progress.names" = "{space}/{intent}"
+"cli.progress.no_space" = "no space"
+"cli.progress.no_intent" = "no intent"
+"cli.progress.unreadable" = "state unreadable"
+"cli.progress.separator" = " · "
+
+# A session id that fails the rule for a name (D-51, TH-10).
+"cli.refusal.session_id_form.refused" = "run the command with this session's id"
+"cli.refusal.session_id_form.because" = "the session's id fails the rule for a name (letters, digits and dashes, at most 64), and nothing was written"
+"cli.refusal.session_id_form.do_this.1" = "Open a new session through the harness's own start and send the command there."
+"cli.refusal.session_id_form.worked_when" = "The command runs in the new session."
+
+# A harness's session file that gives another id than the variable (D-51).
+"cli.refusal.session_id_disagrees.refused" = "run the command in this session"
+"cli.refusal.session_id_disagrees.because" = "the harness's session file gave another id than the environment, and no session's state was read or written"
+"cli.refusal.session_id_disagrees.do_this.1" = "Ask the human to run the command in their own terminal with no session variable set."
+"cli.refusal.session_id_disagrees.do_this.2" = "Or open a new session through the harness's own start and send the command there."
+"cli.refusal.session_id_disagrees.worked_when" = "The command runs and `bf doctor` gives the id as read from the harness's session file."
+
+# No file found and both variables set to different ids (D-51); neither value is printed.
+"cli.refusal.session_vars_differ.refused" = "run the command with these session variables"
+"cli.refusal.session_vars_differ.because" = "no session file of the harness was found, and the variables {harness} and {engine} give different ids ({harness} is the one the harness gave); no session's state was read or written"
+"cli.refusal.session_vars_differ.do_this.1" = "Ask the human to run the command in their own terminal with no session variable set."
+"cli.refusal.session_vars_differ.do_this.2" = "Or open a new session through the harness's own start and send the command there."
+"cli.refusal.session_vars_differ.worked_when" = "The command runs, and `bf doctor` no longer says that the two variables differ."
+
+# A session file of the harness that is not sound (D-51).
+"cli.refusal.session_file_unsound.refused" = "run the command in this session"
+"cli.refusal.session_file_unsound.because" = "the harness's session file of this session is not sound ({why}), and nothing was written"
+"cli.refusal.session_file_unsound.do_this.1" = "Open a new session through the harness's own start and send the command there."
+"cli.refusal.session_file_unsound.worked_when" = "The command runs in the new session."
+"cli.refusal.session_file_unsound.link" = "it is a link"
+"cli.refusal.session_file_unsound.not_regular" = "it is not a regular file"
+"cli.refusal.session_file_unsound.too_large" = "it is larger than 64 KiB"
+"cli.refusal.session_file_unsound.not_parsed" = "it does not parse or lacks a key"
+"cli.refusal.session_file_unsound.bad_id" = "its id fails the rule for a name"
+
+# A command run outside the harness's process while a harness session runs here (D-51, TH-5).
+"cli.refusal.session_outside_harness.refused" = "run the command outside the harness's process"
+"cli.refusal.session_outside_harness.because" = "the command runs outside the harness's process while a harness session runs on this machine (pids {pids}), and no session's state was read or written"
+"cli.refusal.session_outside_harness.do_this.1" = "Ask the human to run the command again in their own terminal with no session variable set."
+"cli.refusal.session_outside_harness.do_this.2" = "Or, when this command runs in a harness session itself, ask the human to close the listed sessions, which may be of an older harness version."
+"cli.refusal.session_outside_harness.worked_when" = "The command runs and `bf doctor` shows the id from the harness's session file or from none."
+
+"cli.refusal.session_outside_harness.full.refused" = "run the command outside the harness's process"
+"cli.refusal.session_outside_harness.full.because" = "the command runs outside the harness's process while the session folder {folder} holds more than 1000 files, which counts as a live session (live pids read: {pids}); closing a listed session does not lift this refusal while the folder holds more than 1000 files, and no session's state was read or written"
+"cli.refusal.session_outside_harness.full.do_this.1" = "Ask the human to run the command again in their own terminal with no session variable set."
+"cli.refusal.session_outside_harness.full.do_this.2" = "Or ask the human to remove from the folder, in their own terminal, the files `bf doctor` lists for removal by their names, to run `bf doctor` again and repeat while the folder is past the limit, and then to send the command again."
+"cli.refusal.session_outside_harness.full.do_this.3" = "Only when the folder is within the limit and the refusal still names live pids, ask the human to close those sessions."
+"cli.refusal.session_outside_harness.full.worked_when" = "`bf doctor` no longer says that the session folder is past the limit."
+
+"cli.refusal.session_outside_harness.full_none.refused" = "run the command outside the harness's process"
+"cli.refusal.session_outside_harness.full_none.because" = "the command runs outside the harness's process while the session folder {folder} holds more than 1000 files, which counts as a live session, and none of the files read is of a live process; no session's state was read or written"
+"cli.refusal.session_outside_harness.full_none.do_this.1" = "Ask the human to run the command again in their own terminal with no session variable set."
+"cli.refusal.session_outside_harness.full_none.do_this.2" = "Or ask the human to remove from the folder, in their own terminal, the files `bf doctor` lists for removal by their names, to run `bf doctor` again and repeat while the folder is past the limit, and then to send the command again."
+"cli.refusal.session_outside_harness.full_none.worked_when" = "`bf doctor` no longer says that the session folder is past the limit."
+
+"cli.refusal.session_outside_harness.folder_unsound.refused" = "run the command outside the harness's process"
+"cli.refusal.session_outside_harness.folder_unsound.because" = "the harness's session folder {folder} is not sound at {part} ({why}), which counts as holding a live session's file; no session's state was read or written"
+"cli.refusal.session_outside_harness.folder_unsound.do_this.1" = "Ask the human to run the command again in their own terminal with no session variable set."
+"cli.refusal.session_outside_harness.folder_unsound.do_this.2" = "If that is not possible: {way}"
+"cli.refusal.session_outside_harness.folder_unsound.worked_when" = "`bf doctor` no longer names a part of the session folder that is not sound."
+"cli.refusal.session_outside_harness.folder_unsound.link" = "it is a link"
+"cli.refusal.session_outside_harness.folder_unsound.not_folder" = "it is not a folder"
+"cli.refusal.session_outside_harness.folder_unsound.unreadable" = "it cannot be read"
+"cli.refusal.session_outside_harness.folder_unsound.part_link_lacks_next" = "it is a link whose target lacks the next part"
+"cli.refusal.session_outside_harness.folder_unsound.part_link_dangling" = "it is a link that leads nowhere"
+"cli.refusal.session_outside_harness.folder_unsound.part_not_folder" = "it is not a folder"
+"cli.refusal.session_outside_harness.folder_unsound.part_unreadable" = "it cannot be read"
+"cli.refusal.way.session_folder_unsound.link" = "Ask the human, in their own terminal, to remove the link that stands there, and then to send the command again."
+"cli.refusal.way.session_folder_unsound.not_folder" = "Ask the human, in their own terminal, to remove the entry that is not a folder and stands there, and then to send the command again."
+"cli.refusal.way.session_folder_unsound.unreadable" = "Ask the human, in their own terminal, to give the account back the right to read it, and then to send the command again."
+"cli.refusal.way.session_folder_unsound.part_link_lacks_next" = "Ask the human, in their own terminal, to make the link lead to a folder the account can read that holds the next part, or to remove it, and then to send the command again."
+"cli.refusal.way.session_folder_unsound.part_link_dangling" = "Ask the human, in their own terminal, to make the link lead to a folder the account can read that holds the next part, or to remove it, and then to send the command again."
+"cli.refusal.way.session_folder_unsound.part_not_folder" = "Ask the human, in their own terminal, to remove the entry that is not a folder and stands there, and then to send the command again."
+"cli.refusal.way.session_folder_unsound.part_unreadable" = "Ask the human, in their own terminal, to give the account back the right to read it, and then to send the command again."
+
+# A move of a session that needs the human's own words (D-51, D-52).
+"cli.refusal.move_no_words.refused" = "move this session from {on} to {to}"
+"cli.refusal.move_no_words.because" = "the session is on {on}, and a move to {to} needs the human's own words that name where the session goes"
+"cli.refusal.move_no_words.do_this.1" = "Ask the human for their words that name {to}."
+"cli.refusal.move_no_words.do_this.2" = "Send the same command again with those words as its quote."
+"cli.refusal.move_no_words.worked_when" = "The session is on {to}."
+
+# `bf doctor`: the source of the session's id and what the folder shows (D-51).
+"cli.doctor.session_source.harness_file" = "the session's id came from the harness's session file"
+"cli.doctor.session_source.variable" = "the session's id came from a variable, because no harness session file was found"
+"cli.doctor.session_source.none" = "the session's id is unknown (source: none)"
+"cli.doctor.session_no_home" = "the account database gives no home for this user id, so no session folder is looked for"
+"cli.doctor.session_no_folder" = "no session folder found in the account's home; the harness's config variable is not read"
+"cli.doctor.session_folder_empty" = "the session folder holds no file of a live process, so the variables were read"
+"cli.doctor.session_folder_link" = "a part above the session folder is a link that was followed: {part}"
+"cli.doctor.session_live_while_none" = "the session folder holds a file of a live process (pids {pids}) while this command's own walk found none"
+"cli.doctor.session_refused" = "other commands are refused: {because}"
+"cli.doctor.session_vars_differ_line" = "the two session variables differ (values are not printed)"
+"cli.doctor.session_folder_unsound" = "the session folder is not sound at {part}: {case}"
+"cli.doctor.session_folder_full" = "the session folder holds {total} files of the name form, more than 1000; {count} of the files read are for removal"
+"cli.doctor.session_remove_file" = "remove {name}"
+"cli.doctor.session_remove_file_why" = "remove {name} ({why})"
+"cli.doctor.session_keep_file" = "keep {name} while its process runs ({why})"
+
+# The two switching commands run from a working copy (C-3, D-51).
+"cli.refusal.switch_from_working_copy.refused" = "move this session from the working copy of {copy}"
+"cli.refusal.switch_from_working_copy.because" = "the commands that tie or move a session are refused from inside a working copy, whatever words they carry, and nothing was written"
+"cli.refusal.switch_from_working_copy.do_this.1" = "Ask the human, or the conductor in the project folder, to run the command there."
+"cli.refusal.switch_from_working_copy.worked_when" = "The command runs from the project folder."
+
+# The state folder cannot serve the command (D-48, C-3, S-20).
+"cli.refusal.state_key_missing.bf_state_home.refused" = "run the command on this project"
+"cli.refusal.state_key_missing.bf_state_home.because" = "the state folder {folder}, chosen by BF_STATE_HOME, holds no key for this project whose log exists, so nothing was written and no key was made"
+"cli.refusal.state_key_missing.bf_state_home.do_this.1" = "Ask the human to run the command where BF_STATE_HOME and XDG_STATE_HOME are set as their own terminal has them, and to send it again."
+"cli.refusal.state_key_missing.bf_state_home.worked_when" = "`bf doctor` reports the key as ok."
+"cli.refusal.state_key_missing.xdg_state_home.refused" = "run the command on this project"
+"cli.refusal.state_key_missing.xdg_state_home.because" = "the state folder {folder}, chosen by XDG_STATE_HOME, holds no key for this project whose log exists, so nothing was written and no key was made"
+"cli.refusal.state_key_missing.xdg_state_home.do_this.1" = "Ask the human to run the command where BF_STATE_HOME and XDG_STATE_HOME are set as their own terminal has them, and to send it again."
+"cli.refusal.state_key_missing.xdg_state_home.worked_when" = "`bf doctor` reports the key as ok."
+"cli.refusal.state_key_missing.home_differs.refused" = "run the command on this project"
+"cli.refusal.state_key_missing.home_differs.because" = "the state folder {folder}, chosen by the account's home, holds no key for this project whose log exists, and HOME points elsewhere: today's engine kept the state in {second}; nothing was written and no key was made"
+"cli.refusal.state_key_missing.home_differs.do_this.1" = "Ask the human to set BF_STATE_HOME to {second} in their own terminal's profile, or to move that folder to {folder}, and to send the command again."
+"cli.refusal.state_key_missing.home_differs.worked_when" = "`bf doctor` reports the key as ok."
+"cli.refusal.state_key_not_on_machine.refused" = "run the command on this project"
+"cli.refusal.state_key_not_on_machine.because" = "no key of this project is on this machine in the state folder {folder}, chosen by the account's home, as on a fresh clone or after a lost state folder; nothing was written and no key was made"
+"cli.refusal.state_key_not_on_machine.do_this.1" = "Ask the human to copy the project's state folder from the machine or the backup where it lies into {folder}, and to send the command again."
+"cli.refusal.state_key_not_on_machine.do_this.2" = "Only when that state folder is lost, ask the human to run `bf init`, which makes a new key there, and then `bf head accept --quote \"<their words>\"`, after which the old receipts are run again."
+"cli.refusal.state_key_not_on_machine.worked_when" = "`bf doctor` reports the key as ok."
+"cli.refusal.state_folder_none.refused" = "run the command with no state folder"
+"cli.refusal.state_folder_none.because" = "the account database gives no home for this user id and neither BF_STATE_HOME nor XDG_STATE_HOME is set, so there is no state folder; nothing was written"
+"cli.refusal.state_folder_none.do_this.1" = "Ask the human to set BF_STATE_HOME to a folder for the state, and to send the command again."
+"cli.refusal.state_folder_none.worked_when" = "`bf doctor` names the state folder."
+"cli.doctor.state_refused" = "other commands are refused: {because}"
+
+# Errors of the session files' locks.
+"cli.session.lock_sessions" = "cannot lock the sessions: {why}"
+"cli.session.lock_marked" = "cannot lock the marked list: {why}"

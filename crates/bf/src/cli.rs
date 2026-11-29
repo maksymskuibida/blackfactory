@@ -364,11 +364,87 @@ fn workspace_root(start: &Path) -> Option<PathBuf> {
 /// intent (D-69).
 fn resolve_ctx(args: &Args) -> R<crate::session::Ctx> {
     let root = workspace_root(&start_dir(args));
-    crate::session::Ctx::resolve(root.as_deref(), args.flag("space"), args.flag("intent"))
+    let cmd = args.pos.first().map(|x| x.as_str()).unwrap_or("");
+    // These take their session from a payload or from nothing, or must never be blocked by the
+    // session's id: the hooks, the guard, help and the version.
+    if args.has("version")
+        || matches!(
+            cmd,
+            "" | "help" | "version" | "guard" | "human-turn" | "hook" | "init"
+        )
+    {
+        return crate::session::Ctx::resolve(
+            root.as_deref(),
+            args.flag("space"),
+            args.flag("intent"),
+        );
+    }
+    let mut resolved = crate::session::current().clone();
+    if let Some(r) = &resolved.refusal {
+        // `bf doctor` and `bf status` run with the id unknown, whatever the refusal but that of the
+        // name rule, and read no session's state (D-51, TH-5, TH-10).
+        if matches!(cmd, "doctor" | "status" | "progress") && r.spared() {
+            resolved.id = None;
+            resolved.source = crate::session::SessionSource::None;
+        } else {
+            return Err(crate::session::refusal_for(r));
+        }
+    }
+    crate::session::Ctx::resolve_for(
+        root.as_deref(),
+        args.flag("space"),
+        args.flag("intent"),
+        &resolved,
+    )
+}
+
+/// A state folder that cannot serve the command is refused before the command reads or writes
+/// anything (C-3, D-48): no state folder at all (only `bf doctor` is spared), and a key missing for a
+/// project whose log or head exists (`bf doctor` and `bf status` are spared). The hooks and the
+/// guard, help and the version never wait on it.
+fn state_gate(args: &Args) -> R<()> {
+    let cmd = args.pos.first().map(|x| x.as_str()).unwrap_or("");
+    if args.has("version")
+        || args.has("help")
+        || matches!(
+            cmd,
+            "" | "help" | "version" | "guard" | "human-turn" | "hook" | "doctor"
+        )
+    {
+        return Ok(());
+    }
+    if let Some(f) = crate::session::state::folder_none() {
+        // Only a command that acts on a project or makes one needs the folder.
+        if cmd == "init" || Project::discover(&start_dir(args)).is_ok() {
+            return Err(f);
+        }
+        return Ok(());
+    }
+    if matches!(cmd, "init" | "status" | "progress") {
+        return Ok(());
+    }
+    if let Ok(p) = Project::discover(&start_dir(args)) {
+        if let Some(f) = crate::session::state::key_missing(&p) {
+            return Err(f);
+        }
+    }
+    Ok(())
+}
+
+/// The two switching commands are refused by the engine from a working copy (C-3, D-51).
+fn switch_zone_gate(args: &Args) -> R<()> {
+    let cmd = args.pos.first().map(|x| x.as_str()).unwrap_or("");
+    let sub = args.pos.get(1).map(|x| x.as_str()).unwrap_or("");
+    if matches!(cmd, "intent" | "space") && sub == "use" {
+        if let Ok(p) = Project::discover(&start_dir(args)) {
+            crate::session::refuse_switch_in_working_copy(&p)?;
+        }
+    }
+    Ok(())
 }
 
 fn run_command(args: &Args, json_mode: bool) -> i32 {
-    match dispatch_stamped(args) {
+    match state_gate(args).and_then(|_| dispatch_stamped(args)) {
         Ok(()) => 0,
         Err(f) => fail_code(args, json_mode, f),
     }
@@ -376,12 +452,20 @@ fn run_command(args: &Args, json_mode: bool) -> i32 {
 
 fn fail_code(args: &Args, json_mode: bool, f: Fail) -> i32 {
     match f {
-        Fail::Refused(r) => {
+        Fail::Refused(mut r) => {
             // The hook commands must never block the human's prompt with exit 2.
             let hook = args.pos.first().map(|x| x == "human-turn").unwrap_or(false);
             if json_mode {
-                println!("{}", pretty(&r.to_json()));
+                println!("{}", pretty(&with_context(args, &r.to_json())));
             } else {
+                // The first part names the space and the intent the command acted on (S-20, D-38).
+                let ctx = context_raw(args);
+                if !ctx.is_empty() {
+                    r.refused = crate::strings::t(
+                        "cli.refusal.with_context",
+                        &[("refused", &r.refused), ("context", &ctx)],
+                    );
+                }
                 eprint!("{}", r.text());
             }
             if hook {
@@ -405,10 +489,11 @@ pub(crate) fn out(args: &Args, v: &Value, human: impl FnOnce() -> String) {
     #[cfg(feature = "test_seam")]
     if let Some((v, line)) = seam_doctor(args, v) {
         if args.has("json") {
-            println!("{}", pretty(&v));
+            println!("{}", pretty(&with_context(args, &v)));
         } else {
             let t = human();
-            let text = [t.trim_end_matches('\n'), line.as_str()]
+            let ctx = context_text(args);
+            let text = [ctx.as_str(), t.trim_end_matches('\n'), line.as_str()]
                 .iter()
                 .filter(|x| !x.is_empty())
                 .copied()
@@ -419,15 +504,85 @@ pub(crate) fn out(args: &Args, v: &Value, human: impl FnOnce() -> String) {
         return;
     }
     if args.has("json") {
-        println!("{}", pretty(v));
+        println!("{}", pretty(&with_context(args, v)));
     } else {
         let t = human();
+        let ctx = context_text(args);
+        if !ctx.is_empty() {
+            println!("{ctx}");
+        }
         if t.ends_with('\n') {
             print!("{t}");
         } else {
             println!("{t}");
         }
     }
+}
+
+/// The context line of D-38 for the command's output: the space and the intent it acted on, or the
+/// word for a session tied to no space. It is the first line of every output that prints data.
+fn context_text(args: &Args) -> String {
+    if one_value_output(args) {
+        return String::new();
+    }
+    context_raw(args)
+}
+
+/// The first line of a human output that prints data by its own print, not through `out` (D-38).
+pub(crate) fn print_context_line(args: &Args) {
+    let ctx = context_text(args);
+    if !ctx.is_empty() {
+        println!("{ctx}");
+    }
+}
+
+/// The data form of an output printed by its own print: the object with its two context fields. An
+/// array is printed as it is, because its callers index it (D-38, R-4).
+pub(crate) fn data_pretty(args: &Args, v: &Value) -> String {
+    pretty(&with_context(args, v))
+}
+
+/// The outputs whose whole answer is one value a caller reads from the output as it stands: the path
+/// `bf brief` prints, the id `bf id` and `bf gate open` print. Their human form carries no context
+/// line, since a first line would break the caller; their data form carries the two fields. This list
+/// departs from D-38 and waits for the human's decision (raised through `bf ask`).
+fn one_value_output(args: &Args) -> bool {
+    let cmd = args.pos.first().map(|x| x.as_str()).unwrap_or("");
+    let sub = args.pos.get(1).map(|x| x.as_str()).unwrap_or("");
+    matches!((cmd, sub), ("brief", _) | ("id", _) | ("gate", "open"))
+}
+
+/// The context of the command in words, whatever the command.
+fn context_raw(args: &Args) -> String {
+    let Some(c) = &args.ctx else {
+        return String::new();
+    };
+    if c.no_space {
+        return crate::strings::t("cli.context.no_space", &[]);
+    }
+    crate::strings::context_line(Some(&c.space), c.intent.as_deref())
+}
+
+/// The data form of an output with the two fields `space` and `intent` of the context (D-38, R-4).
+fn with_context(args: &Args, v: &Value) -> Value {
+    let (Some(c), Value::Object(m)) = (&args.ctx, v) else {
+        return v.clone();
+    };
+    let mut m = m.clone();
+    if !m.contains_key("space") {
+        m.insert(
+            "space".into(),
+            if c.no_space {
+                Value::Null
+            } else {
+                json!(c.space)
+            },
+        );
+    }
+    if !m.contains_key("intent") {
+        m.insert("intent".into(), json!(c.intent));
+    }
+    Value::Object(m)
 }
 
 pub(crate) fn start_dir(args: &Args) -> PathBuf {
@@ -493,7 +648,7 @@ pub(crate) fn project_unchecked(args: &Args) -> R<Project> {
     // A call that names its space and intent with the flags acts on them; every other call acts on
     // the workspace's current intent, as before (D-69).
     let p = match args.ctx.as_ref() {
-        Some(c) if c.from_flags() && c.intent.is_some() => Project::discover_in(
+        Some(c) if c.names_place() && c.intent.is_some() => Project::discover_in(
             &start_dir(args),
             &c.space,
             c.intent.as_deref().unwrap_or_default(),
@@ -520,6 +675,9 @@ pub(crate) fn project(args: &Args) -> R<Project> {
     let p = project_unchecked(args)?;
     require_policy(&p)?;
     events::require_chain(&p)?;
+    if let Some(c) = &args.ctx {
+        let _ = crate::session::settle(&p, c);
+    }
     Ok(p)
 }
 
@@ -623,6 +781,7 @@ fn dispatch(args: &Args) -> R<()> {
     {
         seam_refuse_real_project(args)?;
     }
+    switch_zone_gate(args)?;
     // `--help` and `-h` anywhere print the usage.
     if args.has("help") || args.pos.iter().any(|x| x == "-h") {
         println!("{}", help::help_text());

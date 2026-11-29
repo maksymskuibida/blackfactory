@@ -63,6 +63,7 @@ pub(crate) fn cmd_log(args: &Args) -> R<()> {
             .collect();
         println!("{}", pretty(&json!(short)));
     } else {
+        super::print_context_line(args);
         let mut shortened = false;
         for e in evs {
             let (mut m, cut) = crate::amend::shorten_event(e);

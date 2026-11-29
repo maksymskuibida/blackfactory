@@ -1,6 +1,6 @@
 //! `bf plan check`.
 
-use super::{out, pretty, project, Args};
+use super::{out, project, Args};
 use crate::plan;
 use crate::refusal::{refuse, R};
 use serde_json::json;
@@ -19,7 +19,7 @@ pub(crate) fn cmd_plan(args: &Args) -> R<()> {
     let waves = pl.waves();
     let v = json!({"ok": pl.problems.is_empty(), "problems": pl.problems, "waves": waves, "notes": pl.notes});
     if args.has("json") && !pl.problems.is_empty() {
-        println!("{}", pretty(&v));
+        println!("{}", super::data_pretty(args, &v));
         std::process::exit(2);
     }
     plan::check_or_refuse(&pl)?;
