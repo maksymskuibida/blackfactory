@@ -14,6 +14,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use tempfile::TempDir;
 
+/// The seconds a minute after the last event of the fixture's log.
+fn fixture_clock(src: &Path) -> String {
+    let log = fs::read_to_string(src.join("project/factory/log/events.jsonl")).unwrap();
+    let last: serde_json::Value = serde_json::from_str(log.lines().last().unwrap()).unwrap();
+    (bf::util::parse_rfc3339(last["at"].as_str().unwrap()) + 60).to_string()
+}
+
 /// The path of every file below `dir` (relative, with `/`) and its SHA-256, in path order.
 pub fn hash_tree(dir: &Path) -> BTreeMap<String, String> {
     fn walk(base: &Path, dir: &Path, out: &mut BTreeMap<String, String>) {
@@ -49,6 +56,9 @@ pub struct OldProject {
     /// The copy of the state folder, given to the engine as `BF_STATE_HOME`.
     pub state_base: PathBuf,
     fixture: PathBuf,
+    /// The clock the engine is told (`BF_TEST_NOW`): a minute after the last event of the fixture's
+    /// log, so a unit in flight is not idle for the limit of its policy however old the fixture is.
+    now: String,
 }
 
 impl OldProject {
@@ -75,6 +85,7 @@ impl OldProject {
         let p = OldProject {
             root: base.join("project"),
             state_base: base.join("state"),
+            now: fixture_clock(&src),
             fixture: src.clone(),
             _tmp: tmp,
         };
@@ -139,6 +150,7 @@ impl OldProject {
             .env_remove("CLAUDE_CODE_SESSION_ID")
             .env_remove("BF_SESSION")
             .env("BF_TEST_ACCOUNT_HOME", &empty_home)
+            .env("BF_TEST_NOW", &self.now)
             .args(args)
             .current_dir(&self.root)
             .stdin(Stdio::null())
@@ -285,6 +297,7 @@ impl OldProject {
             .env_remove("CLAUDE_CODE_SESSION_ID")
             .env_remove("BF_SESSION")
             .env("BF_TEST_ACCOUNT_HOME", &empty_home)
+            .env("BF_TEST_NOW", &self.now)
             .args(args)
             .current_dir(&self.root)
             .stdin(Stdio::piped())
@@ -310,6 +323,7 @@ impl OldProject {
             .env_remove("CLAUDE_CODE_SESSION_ID")
             .env_remove("BF_SESSION")
             .env("BF_TEST_ACCOUNT_HOME", &empty_home)
+            .env("BF_TEST_NOW", &self.now)
             .args(args)
             .current_dir(dir)
             .stdin(Stdio::null())
