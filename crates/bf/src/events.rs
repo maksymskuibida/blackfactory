@@ -339,6 +339,13 @@ pub fn append_many_at(p: &Project, place: Place, items: Vec<(String, Value)>) ->
                 policy_at: old.policy_at,
             },
         )?;
+        if place == Place::Intent {
+            // The log already read, with the new lines: no second read of the file (D-63).
+            let mut full = log;
+            full.events
+                .extend(stored.iter().cloned().map(Value::Object));
+            crate::summary::write_after_append(p, &full);
+        }
     }
     drop(lock);
     // After an event that can start or end a hold, the engine logs the change (never after a hold event).
