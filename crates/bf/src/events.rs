@@ -197,6 +197,9 @@ pub const NEW_KINDS: &[&str] = &[
     "knowledge.put",
     "cost.recorded",
     "fix.designed",
+    "policy.listed",
+    "policy.accepted",
+    "checks.inherited",
 ];
 
 /// Where an event is appended: to the log of an intent, or to the workspace log.
@@ -1579,7 +1582,8 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
         }
         match ev["kind"].as_str().unwrap_or("") {
             "human.turn" | "human.turn.rejected" => st.human_events += 1,
-            "project.init" | "head.accept" | "policy.accept" => {}
+            "project.init" | "head.accept" | "policy.accept" | "policy.listed"
+            | "checks.inherited" => {}
             k if k.starts_with("absent.") => {}
             _ => st.work_events += 1,
         }
@@ -1903,6 +1907,16 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         .unwrap_or_default(),
                     used: false,
                 });
+            }
+            // The check settings a new intent started from, copied from its space's default when the
+            // intent was created (R-18). Written by the engine; it holds no decision of its own.
+            "checks.inherited" => {
+                if let Some(off) = ev["off"].as_object() {
+                    for (n, r) in off {
+                        st.checks_default
+                            .insert(n.clone(), r.as_str().unwrap_or("").to_string());
+                    }
+                }
             }
             "checks.set" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);

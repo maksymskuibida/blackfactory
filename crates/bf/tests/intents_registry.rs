@@ -118,7 +118,12 @@ fn creating_an_intent_takes_the_quote_writes_a_head_of_zero_and_moves_the_sessio
     assert_eq!(l.code, 0, "{}", l.all());
     let h = fx.state_dir().join("intents/default/ledger/head.json");
     let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(h).unwrap()).unwrap();
-    assert_eq!(v["count"], 0);
+    // The head counts the one event that gave the intent its space's default check settings (R-18),
+    // which the fixture has decided; nothing else is in the log at creation.
+    let log = fs::read_to_string(fx.root.join("factory/spaces/default/intents/ledger/log/events.jsonl")).unwrap();
+    let kinds: Vec<String> = log.lines().map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap()["kind"].as_str().unwrap().to_string()).collect();
+    assert_eq!(kinds, vec!["checks.inherited".to_string()]);
+    assert_eq!(v["count"], 1);
     let o = new_intent(&fx, "billing", "Please start a new piece of work, billing.");
     assert_eq!(o.code, 0, "{}", o.all());
     assert!(o.stdout.contains("billing"), "{}", o.stdout);

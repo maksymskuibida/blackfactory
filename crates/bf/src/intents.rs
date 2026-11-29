@@ -425,6 +425,8 @@ pub fn create(
             wrote_idea = true;
         }
     }
+    // The check settings of the space's default, kept in the intent's own log (R-18).
+    crate::policy::space::give_checks_default(p, space, name)?;
     events::append_to(
         p,
         &events::Scope::Workspace,

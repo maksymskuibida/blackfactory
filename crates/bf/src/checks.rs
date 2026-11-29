@@ -925,6 +925,8 @@ pub fn run_in(
             let st = events::replay(p)?;
             if prop.scope != "run" {
                 write_default(p, &st.checks_default)?;
+                // The default of the space changes with it, for the intents made after this (R-18).
+                crate::policy::space::write_checks_default(p, p.space(), &st.checks_default)?;
             }
             Ok(state_value(&st))
         }

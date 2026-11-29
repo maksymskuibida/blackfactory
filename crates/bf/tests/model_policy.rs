@@ -63,6 +63,7 @@ fn a_model_named_outright_is_printed_and_changes_only_when_the_human_accepts() {
     .unwrap();
     let w = fx.must(&["policy", "--json"]).json()["work"].clone();
     assert!(w["advisor"]["model"].is_null(), "not accepted yet: {w}");
+    fx.must(&["policy", "diff"]);
     fx.human("Yes, I accept the new policy.");
     fx.must(&["policy", "accept", "--quote", "I accept the new policy"]);
     let w = fx.must(&["policy", "--json"]).json()["work"].clone();
