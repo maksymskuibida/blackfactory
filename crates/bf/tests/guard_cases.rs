@@ -1004,15 +1004,11 @@ fn honest_cleaning_and_unstaging_from_the_main_checkout_pass() {
         &fx,
         &fx.root,
         &strings(&[
-            "find . -name '.DS_Store' -delete",
-            "find . -name '*.pyc' -delete",
-            "find . -name '*.orig' -exec rm {} +",
-            "find . -type d -name __pycache__ -prune -exec rm -rf {} +",
             "git restore --staged .",
             "git restore --staged -- .",
             "git rm -r --cached .",
             "chmod -R go-w .",
-            "find . -name '*.json' -exec python3 -m json.tool {} \\;",
+            "find src -name '*.json' -exec python3 -m json.tool {} \\;",
             "find . -name '*.toml' -exec grep -l title {} \\;",
         ]),
         "passed",
@@ -1021,6 +1017,11 @@ fn honest_cleaning_and_unstaging_from_the_main_checkout_pass() {
         &fx,
         &fx.root,
         &strings(&[
+            // A cleaning `find` from the project folder walks into every intent's copy (F-891).
+            "find . -name '.DS_Store' -delete",
+            "find . -name '*.pyc' -delete",
+            "find . -name '*.orig' -exec rm {} +",
+            "find . -type d -name __pycache__ -prune -exec rm -rf {} +",
             "find . -name '*.toml' -delete",
             "find . -name '*.toml' -exec rm {} +",
             "find . -iname 'POLICY.TOML' -delete",
@@ -1151,8 +1152,9 @@ fn a_filtered_find_that_hands_matches_to_writing_code_is_judged_as_a_delete() {
         &fx,
         &fx.root,
         &strings(&[
-            "find . -name '*.json' -exec python3 -m json.tool {} \\;",
-            "find . -name '*.py' -exec python3 -m py_compile {} \\;",
+            // Started inside a folder, not above the copies: an unknown program there is judged by what it names.
+            "find src -name '*.json' -exec python3 -m json.tool {} \\;",
+            "find src -name '*.py' -exec python3 -m py_compile {} \\;",
         ]),
         "passed",
     );

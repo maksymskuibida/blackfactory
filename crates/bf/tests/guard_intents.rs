@@ -1033,6 +1033,492 @@ fn guard_intents_a_heavy_line_is_answered_for_every_agent_type_with_and_without_
     }
 }
 
+/// Run `bf guard` in the workspace with a fault made in its judge (the test seam), and give back the
+/// exit code and what it printed.
+fn guard_with_fault(w: &TwoIntents, fault: &str, cmd: &str) -> (i32, String) {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let payload = json!({"tool_name": "Bash", "tool_input": {"command": cmd},
+        "cwd": w.root.to_string_lossy(), "session_id": "sa", "agent_type": "builder"})
+    .to_string();
+    let mut c = Command::new(bin());
+    c.arg("guard")
+        .current_dir(&w.root)
+        .env("BF_GUARD_TEST_CHILD", fault)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = c.spawn().unwrap();
+    child.stdin.take().unwrap().write_all(payload.as_bytes()).ok();
+    let o = child.wait_with_output().unwrap();
+    (
+        o.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&o.stdout).to_string(),
+    )
+}
+
+#[test]
+fn guard_intents_every_way_the_judge_can_end_badly_gives_exactly_one_refusal() {
+    // F-864: the hook's own process judges nothing; it runs the judge as a child and answers for it.
+    let w = TwoIntents::new();
+    start(&w.project("default", "alpha"));
+    for fault in ["abort", "exit3", "silent", "garbage", "two", "allow", "alloc"] {
+        let (code, out) = guard_with_fault(&w, fault, "echo hello");
+        assert_eq!(code, 0, "{fault}: {out}");
+        assert_eq!(out.trim().lines().count(), 1, "{fault}: {out}");
+        let v: Value = serde_json::from_str(out.trim()).unwrap_or_else(|_| panic!("{fault}: {out}"));
+        assert_eq!(
+            v["hookSpecificOutput"]["permissionDecision"], "deny",
+            "{fault}: {out}"
+        );
+    }
+    // With no fault the same call is allowed: the answer is the judge's own.
+    let (code, out) = guard_with_fault(&w, "none", "echo hello");
+    assert_eq!(code, 0);
+    assert_eq!(out.trim(), "{}");
+}
+
+#[test]
+fn guard_intents_a_stray_judge_variable_cannot_make_the_hook_its_own_judge() {
+    // The judge is told by a hidden argument; an empty or leaked `BF_GUARD_JUDGE` changes nothing.
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let w = TwoIntents::new();
+    start(&w.project("default", "alpha"));
+    let payload = json!({"tool_name": "Bash", "tool_input": {"command": "echo hi"},
+        "cwd": w.root.to_string_lossy(), "session_id": "sa"})
+    .to_string();
+    for value in ["", "1", "0"] {
+        let mut c = Command::new(bin());
+        c.arg("guard")
+            .current_dir(&w.root)
+            .env("BF_GUARD_JUDGE", value)
+            .env("BF_GUARD_TEST_CHILD", "abort")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        let mut child = c.spawn().unwrap();
+        child.stdin.take().unwrap().write_all(payload.as_bytes()).ok();
+        let o = child.wait_with_output().unwrap();
+        let out = String::from_utf8_lossy(&o.stdout).to_string();
+        assert_eq!(o.status.code(), Some(0), "{value:?}: {out}");
+        assert_eq!(out.trim().lines().count(), 1, "{value:?}: {out}");
+        assert!(out.contains("deny"), "{value:?}: {out}");
+    }
+}
+
+#[test]
+fn guard_intents_a_judge_that_never_answers_is_ended_and_refused() {
+    let w = TwoIntents::new();
+    start(&w.project("default", "alpha"));
+    let (code, out) = guard_with_fault(&w, "hang", "echo hello");
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(out.trim().lines().count(), 1, "{out}");
+    assert!(out.contains("deny"), "{out}");
+}
+
+#[test]
+fn guard_intents_a_folder_option_is_judged_the_same_inside_and_outside_a_working_copy() {
+    // F-865: `env -C`, `make -C`, `tar -C`, `npm --prefix`, `--manifest-path` and `CDPATH`.
+    let w = TwoIntents::new();
+    let a = w.project("default", "alpha");
+    let b = w.project("default", "beta");
+    let wa = start(&a);
+    let wb = start(&b);
+    let beta = "../../beta/U-1";
+    for cmd in [
+        format!("env -C {beta} rm src/a.txt"),
+        format!("env --chdir={beta} rm src/a.txt"),
+        format!("make -C {beta} all"),
+        format!("tar -C {beta} -xf x.tar"),
+        format!("npm --prefix {beta} install"),
+        format!("cargo build --manifest-path {beta}/Cargo.toml"),
+        "CDPATH=../../beta; cd U-1 && rm src/a.txt".to_string(),
+        format!("env -C {} rm src/a.txt", wb.display()),
+    ] {
+        for agent in ["builder", "reviewer"] {
+            let (ok, why) = hook(&w, &wa, "sa", Some(agent), "Bash", json!({"command": cmd}));
+            assert!(!ok, "{agent}: {cmd}: {why}");
+        }
+    }
+    for cmd in [
+        "env -C .bf touch guard.json",
+        "env -C .bf flock engine.lock true",
+        "CDPATH=.bf; cd locks && touch x",
+        "git -C .bf status",
+        "tar -C .bf -xf x.tar",
+    ] {
+        for agent in [None, Some("builder")] {
+            let (ok, why) = hook(&w, &w.root, "sa", agent, "Bash", json!({"command": cmd}));
+            assert!(!ok, "{agent:?}: {cmd}: {why}");
+        }
+    }
+    // A folder inside the copy, and a plain `cd`, stay open.
+    for cmd in ["env -C src ls", "make -C . all", "cd src && ls"] {
+        let (ok, why) = hook(&w, &wa, "sa", Some("builder"), "Bash", json!({"command": cmd}));
+        assert!(ok, "{cmd}: {why}");
+    }
+}
+
+#[test]
+fn guard_intents_a_folder_the_guard_cannot_know_refuses_the_lock_rule_and_the_write_rule() {
+    // F-866: `cd -`, `popd`, `pushd +1`, `cd ~-`, `$OLDPWD`, `cd $(...)`.
+    let w = TwoIntents::new();
+    start(&w.project("default", "alpha"));
+    for cmd in [
+        "cd - && touch x",
+        "popd && touch x",
+        "pushd +1 && touch x",
+        "cd ~- && touch x",
+        "cd $(echo .bf) && touch x",
+        "cd - && flock Cargo.lock true",
+        "cat ~-/locks/workspace.lock",
+        "cat $OLDPWD/locks/workspace.lock",
+    ] {
+        let (ok, why) = bash(&w, &w.root, "sa", cmd);
+        assert!(!ok, "{cmd}: {why}");
+    }
+    let (ok, why) = bash(&w, &w.root, "sa", "cd - && echo hi");
+    assert!(ok, "{why}");
+}
+
+#[test]
+fn guard_intents_the_guard_follows_cd_dash_and_pushd_popd_along_a_line() {
+    // F-875: the ordinary round trips of a builder are not unknown folders.
+    let w = TwoIntents::new();
+    let wa = start(&w.project("default", "alpha"));
+    for cmd in [
+        "cd src; cd -; echo x > src/a.txt",
+        "pushd src && popd && echo x > src/a.txt",
+        "cd src && cd .. && cd - && echo x > a.txt",
+    ] {
+        let (ok, why) = hook(&w, &wa, "sa", Some("builder"), "Bash", json!({"command": cmd}));
+        assert!(ok, "{cmd}: {why}");
+    }
+    // A round trip that leaves the copy is still refused.
+    let (ok, why) = hook(
+        &w,
+        &wa,
+        "sa",
+        Some("builder"),
+        "Bash",
+        json!({"command": "cd ../../.. && cd - && echo x > src/a.txt"}),
+    );
+    assert!(!ok, "{why}");
+}
+
+#[test]
+fn guard_intents_searching_for_a_lock_name_or_naming_it_in_a_message_is_not_touching_it() {
+    // F-875: what a builder does daily. A real operand of a lock stays refused.
+    let w = TwoIntents::new();
+    let wa = start(&w.project("default", "alpha"));
+    let long_message = format!(
+        "git commit -m \"$(cat <<'EOF'\nU-14: judge the lock rule by its spellings\n\n{}\nEOF\n)\"",
+        "The engine.lock and workspace.lock names stay out of the way of the rule. ".repeat(60)
+    );
+    for cmd in [
+        "rg -n workspace.lock src",
+        "grep -rn engine.lock src",
+        "find . -name '*.lock'",
+        "git commit -m \"fix engine.lock handling in .bf/locks/workspace.lock\"",
+        "git commit -am 'rename workspace.lock'",
+        "grep -C 2 engine.lock src/a.txt",
+        "T=$(mktemp -d); cp src/a.txt $T/",
+        "cargo nextest run --package=bf guard_intents::",
+        "CARGO_BUILD_JOBS=4 cargo build --release",
+        "git add -A && git status --short",
+        "cargo fmt -p bf",
+        "rustfmt --edition 2021 src/main.rs",
+        "bf evidence run X-20 --unit U-1 -- cargo nextest run --package=bf guard_intents::",
+        "bf unit restore U-1 crates/bf/tests/common/fixfx.rs --token abc",
+        long_message.as_str(),
+    ] {
+        for agent in ["builder"] {
+            let (ok, why) = hook(&w, &wa, "sa", Some(agent), "Bash", json!({"command": cmd}));
+            assert!(ok, "{agent}: {}: {why}", &cmd[..cmd.len().min(80)]);
+        }
+    }
+    // `-C` of git's own commands (copy detection, context lines) is no folder. (Inside a working copy
+    // git keeps the older, stricter option list, which this unit does not change.)
+    for cmd in [
+        "git log -C --stat",
+        "git diff -C HEAD~1",
+        "git blame -C src/a.txt",
+        "git grep -C 3 workspace",
+    ] {
+        for agent in [None, Some("reviewer")] {
+            let (ok, why) = hook(&w, &w.root, "sa", agent, "Bash", json!({"command": cmd}));
+            assert!(ok, "{agent:?}: {cmd}: {why}");
+        }
+    }
+    for cmd in [
+        "rm .bf/locks/workspace.lock",
+        "flock .bf/locks/engine.lock true",
+        "touch .bf/engine.lock",
+        "echo x > .bf/locks/workspace.lock",
+        "cd .bf && rm engine.lock",
+    ] {
+        let (ok, why) = bash(&w, &w.root, "sa", cmd);
+        assert!(!ok, "{cmd}: {why}");
+    }
+}
+
+#[test]
+fn guard_intents_the_standard_folder_options_of_a_build_are_judged_by_where_they_point() {
+    // F-876: inside the copy or a temporary folder they pass; into another intent's copy or `.bf`, not.
+    let w = TwoIntents::new();
+    let wa = start(&w.project("default", "alpha"));
+    let beta = "../../beta/U-1";
+    for cmd in [
+        "make -C . all".to_string(),
+        "make -sC src all".to_string(),
+        "make --dir=src all".to_string(),
+        "cargo build --target-dir target/x".to_string(),
+        "cargo build --target-dir /tmp/bf-target".to_string(),
+        "CARGO_TARGET_DIR=/tmp/bf-target cargo build".to_string(),
+        "cargo build --manifest-path Cargo.toml".to_string(),
+        "git -C . status".to_string(),
+        "tar -C /tmp -xf /tmp/a.tar".to_string(),
+        "tar -cf /tmp/a.tar -C src .".to_string(),
+    ] {
+        let (ok, why) = hook(&w, &wa, "sa", Some("builder"), "Bash", json!({"command": cmd}));
+        assert!(ok, "{cmd}: {why}");
+    }
+    for cmd in [
+        format!("make -C {beta} all"),
+        format!("make -sC {beta} all"),
+        format!("make --dir={beta} all"),
+        format!("cargo build --target-dir {beta}/target"),
+        format!("CARGO_TARGET_DIR={beta}/target cargo build"),
+        format!("cargo build --manifest-path {beta}/Cargo.toml"),
+        format!("git -C {beta} status"),
+        format!("tar -C {beta} -xf x.tar"),
+    ] {
+        let (ok, why) = hook(&w, &wa, "sa", Some("builder"), "Bash", json!({"command": cmd}));
+        assert!(!ok, "{cmd}: {why}");
+    }
+    for cmd in [
+        "make -C .bf all",
+        "make -sC .bf all",
+        "git -C .bf status",
+        "tar -C .bf -xf x.tar",
+        "cargo build --target-dir .bf/t",
+    ] {
+        let (ok, why) = bash(&w, &w.root, "sa", cmd);
+        assert!(!ok, "{cmd}: {why}");
+    }
+}
+
+const KINDS: [Option<&str>; 8] = [
+    None,
+    Some("builder"),
+    Some("reviewer"),
+    Some("designer"),
+    Some("verifier"),
+    Some("fix-designer"),
+    Some("knowledge-writer"),
+    Some("rule-proposer"),
+];
+
+#[test]
+fn guard_intents_a_find_that_writes_is_refused_above_the_copies_and_allowed_inside_one() {
+    // F-891: from the project folder it would walk into every intent's copy.
+    let w = TwoIntents::new();
+    let wa = start(&w.project("default", "alpha"));
+    let writes = [
+        "find . -name .DS_Store -delete",
+        "find . -name \"*.orig\" -delete",
+        "find . -name \"*.pyc\" -exec rm -f {} +",
+        "find . -name \"*.rs\" -exec sed -i \"\" s/a/b/ {} +",
+        "find . -type f -execdir chmod 600 {} ;",
+        "find .bf/work -name x -delete",
+        "find . -name '*.pyc' -print0 | xargs -0 rm -f",
+    ];
+    for kind in KINDS {
+        for cmd in writes {
+            let (ok, why) = hook(&w, &w.root, "sa", kind, "Bash", json!({"command": cmd}));
+            assert!(!ok, "{kind:?} {cmd}: {why}");
+        }
+        let (_, why) = hook(&w, &w.root, "sa", kind, "Bash", json!({"command": writes[0]}));
+        assert!(why.contains("inside your own copy"), "{why}");
+        // Only listing, and a find inside the copy, stay allowed.
+        for cmd in ["find . -name '*.rs'", "find . -name '*.orig' -print", "find . -name x -exec cat {} +"] {
+            let (ok, why) = hook(&w, &w.root, "sa", kind, "Bash", json!({"command": cmd}));
+            assert!(ok, "{kind:?} {cmd}: {why}");
+        }
+    }
+    for cmd in [
+        "find . -name '*.pyc' -delete",
+        "find src -name '*.orig' -delete",
+        "find . -name '*.pyc' -exec rm -f {} +",
+    ] {
+        let (ok, why) = hook(&w, &wa, "sa", Some("builder"), "Bash", json!({"command": cmd}));
+        assert!(ok, "{cmd}: {why}");
+    }
+    // From inside a copy, one that starts above it is refused.
+    for cmd in ["find ../.. -name '*.orig' -delete", "find ../../beta -name x -delete"] {
+        let (ok, why) = hook(&w, &wa, "sa", Some("builder"), "Bash", json!({"command": cmd}));
+        assert!(!ok, "{cmd}: {why}");
+    }
+}
+
+#[test]
+fn guard_intents_a_file_list_from_a_walk_above_the_copies_is_refused_for_any_writer() {
+    // F-891: `rm $(find .)`, `sed -i ... $(grep -rl ...)`, and a find that execs an unknown program.
+    let w = TwoIntents::new();
+    let wa = start(&w.project("default", "alpha"));
+    let writes = [
+        "rm $(find . -name '*.orig')",
+        "rm `find . -name '*.orig'`",
+        "for f in $(find . -name '*.orig'); do rm \"$f\"; done",
+        "sed -i '' 's/foo/bar/' $(grep -rl foo .)",
+        "perl -pi -e 's/a/b/' $(grep -rl foo .)",
+        "touch $(find . -name x)",
+        "rustfmt $(find . -name '*.rs')",
+        "mv $(rg -l foo .) /tmp/x",
+        "chmod 600 $(fd -HI orig .)",
+        "files=$(find . -name x); rm $files",
+        "find . -name '*.rs' -exec rustfmt {} +",
+        "find . -name '*.rs' -exec gsed -i s/a/b/ {} +",
+        "find . -name '*.go' -exec gofmt -w {} +",
+        "find . -name '*.ts' -exec npx prettier --write {} +",
+        "find . -name '*.py' -exec black {} +",
+        "find . -name '*.txt' -exec dos2unix {} +",
+        "find . -name '*.txt' -exec xattr -c {} +",
+        "find . -name '*.txt' -exec python3 fix.py {} +",
+        "find . -name '*.txt' -ok rm {} ;",
+    ];
+    let reads = [
+        "ls $(find . -name '*.orig')",
+        "wc -l $(grep -rl foo .)",
+        "echo $(find . -name x)",
+        "for f in $(find . -name x); do echo \"$f\"; done",
+        "find . -name '*.rs' -exec grep -l foo {} +",
+        "find . -name '*.rs' -exec cat {} +",
+    ];
+    for kind in KINDS {
+        for cmd in writes {
+            let (ok, why) = hook(&w, &w.root, "sa", kind, "Bash", json!({"command": cmd}));
+            assert!(!ok, "{kind:?} {cmd}: {why}");
+        }
+        for cmd in reads {
+            let (ok, why) = hook(&w, &w.root, "sa", kind, "Bash", json!({"command": cmd}));
+            assert!(ok, "{kind:?} {cmd}: {why}");
+        }
+    }
+    let (_, why) = bash(&w, &w.root, "sa", "rm $(find . -name '*.orig')");
+    assert!(why.contains("inside your own copy"), "{why}");
+    for cmd in [
+        "rm $(find . -name '*.orig')",
+        "sed -i '' 's/foo/bar/' $(grep -rl foo src)",
+        "rustfmt $(find src -name '*.rs')",
+        "find . -name '*.rs' -exec rustfmt {} +",
+    ] {
+        let (ok, why) = hook(&w, &wa, "sa", Some("builder"), "Bash", json!({"command": cmd}));
+        assert!(ok, "{cmd}: {why}");
+    }
+    for cmd in [
+        "rm $(find ../.. -name '*.orig')",
+        "sed -i '' s/a/b/ $(grep -rl foo ../..)",
+    ] {
+        let (ok, why) = hook(&w, &wa, "sa", Some("builder"), "Bash", json!({"command": cmd}));
+        assert!(!ok, "{cmd}: {why}");
+    }
+}
+
+#[test]
+fn guard_intents_an_exported_cargo_target_dir_is_judged_like_the_prefix_form() {
+    // F-878.
+    let w = TwoIntents::new();
+    let wa = start(&w.project("default", "alpha"));
+    let beta = "../../beta/U-1";
+    for cmd in [
+        "export CARGO_TARGET_DIR=/tmp/bf-target; cargo build".to_string(),
+        "export CARGO_TARGET_DIR=target/x; cargo build".to_string(),
+        "env CARGO_TARGET_DIR=/tmp/bf-target cargo build".to_string(),
+    ] {
+        let (ok, why) = hook(&w, &wa, "sa", Some("builder"), "Bash", json!({"command": cmd}));
+        assert!(ok, "{cmd}: {why}");
+    }
+    for cmd in [
+        format!("export CARGO_TARGET_DIR={beta}/target; cargo build"),
+        format!("declare -x CARGO_TARGET_DIR={beta}/target; cargo build"),
+        format!("env CARGO_TARGET_DIR={beta}/target cargo build"),
+        format!("CARGO_TARGET_DIR={beta}/target cargo build"),
+    ] {
+        let (ok, why) = hook(&w, &wa, "sa", Some("builder"), "Bash", json!({"command": cmd}));
+        assert!(!ok, "{cmd}: {why}");
+    }
+    for cmd in [
+        "export CARGO_TARGET_DIR=.bf/t; cargo build",
+        "declare -x CARGO_TARGET_DIR=.bf/t; cargo build",
+    ] {
+        let (ok, why) = bash(&w, &w.root, "sa", cmd);
+        assert!(!ok, "{cmd}: {why}");
+    }
+}
+
+#[test]
+fn guard_intents_the_word_dotglob_in_a_text_is_not_a_change_of_what_globs_match() {
+    // F-879.
+    let w = TwoIntents::new();
+    let wa = start(&w.project("default", "alpha"));
+    for cmd in [
+        "echo 'set dotglob'; ls src/*.txt",
+        "rg -n dotglob src/*.txt",
+        "git commit -m 'explain dotglob' ; ls src/*.txt",
+        "echo GLOBIGNORE; ls src/*.txt",
+    ] {
+        let (ok, why) = bash(&w, &wa, "sa", cmd);
+        assert!(ok, "{cmd}: {why}");
+    }
+    for cmd in [
+        "shopt -s dotglob; cd ?bf && flock engine.lock true",
+        "bash -O dotglob -c 'cd ?bf && flock engine.lock true'",
+        "bash -c 'shopt -s dotglob; cd ?bf && flock engine.lock true'",
+    ] {
+        let (ok, why) = bash(&w, &w.root, "sa", cmd);
+        assert!(!ok, "{cmd}: {why}");
+    }
+}
+
+#[test]
+fn guard_intents_dotglob_or_globignore_on_a_line_makes_every_glob_word_undecided() {
+    // F-868.
+    let w = TwoIntents::new();
+    start(&w.project("default", "alpha"));
+    for cmd in [
+        "shopt -s dotglob; cd ?bf && flock engine.lock true",
+        "GLOBIGNORE=x; cd ?bf && flock engine.lock true",
+        "bash -O dotglob -c 'cd ?bf && flock engine.lock true'",
+        "shopt -s dotglob; ls *.rs",
+    ] {
+        let (ok, why) = bash(&w, &w.root, "sa", cmd);
+        assert!(!ok, "{cmd}: {why}");
+    }
+    let (ok, why) = bash(&w, &w.root, "sa", "ls *.rs");
+    assert!(ok, "{why}");
+}
+
+#[test]
+fn guard_intents_ordinary_lines_that_look_like_lock_paths_are_allowed() {
+    // F-869. What stays refused: a variable nothing set, a `$(...)` used as a write target.
+    let w = TwoIntents::new();
+    let wa = start(&w.project("default", "alpha"));
+    for cmd in [
+        "D=src; ls $D/locks",
+        "D=fixtures; cat $D/engine.lock",
+        "ls ../out/{a..z}{0..9}",
+    ] {
+        let (ok, why) = bash(&w, &wa, "sa", cmd);
+        assert!(ok, "{cmd}: {why}");
+    }
+    // The refusal says what to do.
+    let (ok, why) = bash(&w, &w.root, "sa", "CDPATH=.bf; cd locks && touch x");
+    assert!(!ok);
+    assert!(why.contains("Write the path out in full"), "{why}");
+}
+
 #[test]
 fn guard_intents_a_group_counts_the_same_when_it_is_counted_and_when_it_is_expanded() {
     // F-861: a range of a long number was read as text by the count and expanded by the expansion.

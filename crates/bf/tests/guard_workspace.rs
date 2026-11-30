@@ -97,7 +97,7 @@ fn everyday_commands_on_a_code_repository_still_pass_from_the_workspace_root() {
         format!("cp {a}/README.md /tmp/README.copy"),
         format!("echo x > {a}/notes.txt"),
         format!("cd {a} && git log -1"),
-        "find . -name '.DS_Store' -delete".to_string(),
+        "find app -name '.DS_Store' -delete".to_string(),
         "mkdir -p .bf/drafts && cp /tmp/n.md .bf/drafts/".to_string(),
     ] {
         passes(&fx, &fx.root, &cmd);

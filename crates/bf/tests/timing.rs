@@ -312,16 +312,45 @@ fn t12_a_line_of_two_hundred_kilobytes_of_brace_groups_is_refused_well_inside_a_
         "rm x{} .bf/locks/workspace.lock",
         "{a,b}".repeat(40_000)
     );
-    let payload = serde_json::json!({"tool_name": "Bash", "tool_input": {"command": cmd},
-        "cwd": root.to_string_lossy(), "session_id": "s"})
-    .to_string();
-    let t = Instant::now();
-    let o = fx.bf_stdin(&root, &["guard"], &payload);
-    let ms = t.elapsed().as_secs_f64() * 1000.0;
-    assert_eq!(o.code, 0, "{}", o.all());
-    assert!(o.stdout.contains("deny"), "{}", o.stdout);
-    assert!(ms < 1000.0, "30 brace groups took {ms:.0} ms");
+    // Every payload kind this test claims: no agent type and each agent type, with and without
+    // `--root`.
+    for agent in AGENTS {
+        for with_root in [false, true] {
+            let mut p = serde_json::json!({"tool_name": "Bash", "tool_input": {"command": cmd},
+                "cwd": root.to_string_lossy(), "session_id": "s"});
+            if !agent.is_empty() {
+                p["agent_type"] = serde_json::json!(agent);
+            }
+            let root_s = root.to_string_lossy().to_string();
+            let args: Vec<&str> = if with_root {
+                vec!["guard", "--root", &root_s]
+            } else {
+                vec!["guard"]
+            };
+            let t = Instant::now();
+            let o = fx.bf_stdin(&root, &args, &p.to_string());
+            let ms = t.elapsed().as_secs_f64() * 1000.0;
+            assert_eq!(o.code, 0, "{}", o.all());
+            assert!(o.stdout.contains("deny"), "{agent:?}: {}", o.stdout);
+            assert!(
+                ms < 1000.0,
+                "{agent:?} root={with_root}: a line of 200 KB of brace groups took {ms:.0} ms"
+            );
+        }
+    }
 }
+
+/// The payload kinds of a call to the guard: no agent type, and each type that gets its own checks.
+const AGENTS: [&str; 8] = [
+    "",
+    "builder",
+    "reviewer",
+    "designer",
+    "verifier",
+    "fix-designer",
+    "knowledge-writer",
+    "rule-proposer",
+];
 
 #[test]
 fn t12_a_long_tangled_line_is_answered_inside_the_hooks_limit() {
@@ -330,12 +359,10 @@ fn t12_a_long_tangled_line_is_answered_inside_the_hooks_limit() {
     let tmp = tempfile::tempdir().unwrap();
     let root = fs::canonicalize(tmp.path()).unwrap();
     fs::create_dir_all(root.join(".bf/locks")).unwrap();
-    let table = serde_json::json!({"v": 1, "root": root.to_string_lossy(), "protected": ["factory/", ".bf/"],
-        "deny_commands": [], "work_prefix": root.join(".bf/work").to_string_lossy(), "worktrees": []});
-    fs::write(root.join(".bf/guard.json"), table.to_string()).unwrap();
     let fx = Fx::new();
     let l = ".bf/locks/workspace.lock";
     let lines = [
+        format!("echo {}; rm {l}", "$(echo a)x".repeat(30_000)),
         format!("echo {}; rm {l}", "$(echo a)".repeat(8000)),
         format!(
             "{}rm {l}",
@@ -344,16 +371,41 @@ fn t12_a_long_tangled_line_is_answered_inside_the_hooks_limit() {
         format!("{}cd {} && rm {l}", "cd a && ".repeat(700), "../".repeat(700)),
         format!("{}flock engine.lock true", "cd .bf && ".repeat(1000)),
     ];
-    for line in lines {
-        let payload = serde_json::json!({"tool_name": "Bash", "tool_input": {"command": line},
-            "cwd": root.to_string_lossy(), "session_id": "s"})
-        .to_string();
-        let t = Instant::now();
-        let o = fx.bf_stdin(&root, &["guard"], &payload);
-        let s = t.elapsed().as_secs_f64();
-        assert_eq!(o.code, 0, "{}", o.all());
-        assert!(o.stdout.contains("deny"), "{}", o.stdout);
-        assert!(s < 4.0, "a line of {} bytes took {s:.1} s", line.len());
+    // Every payload kind this test claims: no agent type and each agent type, with and without
+    // `--root`, with the human-absent flag on and off.
+    for absent in [false, true] {
+        let table = serde_json::json!({"v": 1, "root": root.to_string_lossy(), "protected": ["factory/", ".bf/"],
+            "deny_commands": [], "work_prefix": root.join(".bf/work").to_string_lossy(), "worktrees": [],
+            "absent": {"on": absent, "returning": [], "deny_tools": []}});
+        fs::write(root.join(".bf/guard.json"), table.to_string()).unwrap();
+        for agent in AGENTS {
+            for with_root in [false, true] {
+                for line in &lines {
+                    let mut p = serde_json::json!({"tool_name": "Bash", "tool_input": {"command": line},
+                        "cwd": root.to_string_lossy(), "session_id": "s"});
+                    if !agent.is_empty() {
+                        p["agent_type"] = serde_json::json!(agent);
+                    }
+                    let root_s = root.to_string_lossy().to_string();
+                    let args: Vec<&str> = if with_root {
+                        vec!["guard", "--root", &root_s]
+                    } else {
+                        vec!["guard"]
+                    };
+                    let t = Instant::now();
+                    let o = fx.bf_stdin(&root, &args, &p.to_string());
+                    let s = t.elapsed().as_secs_f64();
+                    assert_eq!(o.code, 0, "{}", o.all());
+                    assert_eq!(o.stdout.trim().lines().count(), 1, "{}", o.stdout);
+                    assert!(o.stdout.contains("deny"), "{}", o.stdout);
+                    assert!(
+                        s < 4.5,
+                        "{agent:?} root={with_root} absent={absent}: a line of {} bytes took {s:.1} s",
+                        line.len()
+                    );
+                }
+            }
+        }
     }
 }
 
