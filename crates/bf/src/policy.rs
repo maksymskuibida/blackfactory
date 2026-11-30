@@ -2,6 +2,47 @@
 
 use serde::Deserialize;
 
+pub mod space;
+
+/// The defaults of D-57: what a key that an accepted policy or an old record lacks reads. They live
+/// here and nowhere else in code; no accepted copy, record or log is rewritten to add them.
+pub mod defaults {
+    pub const FIX_DESIGNER_TIER: &str = "strong";
+    pub const FIX_DESIGNER_EFFORT: &str = "high";
+    pub const KNOWLEDGE_WRITER_TIER: &str = "standard";
+    pub const KNOWLEDGE_WRITER_EFFORT: &str = "medium";
+    pub const RULE_PROPOSER_TIER: &str = "strong";
+    pub const RULE_PROPOSER_EFFORT: &str = "medium";
+    /// `[rules] note_bytes`.
+    pub const RULES_NOTE_BYTES: usize = 8000;
+    /// `[budget] unknown_limit`: it holds nothing in a space with no cap.
+    pub const UNKNOWN_LIMIT: u32 = 5;
+    /// `[human] name_same_wait`.
+    pub const NAME_SAME_WAIT: bool = false;
+    /// `[budget] unit` when an accepted copy names none.
+    pub const BUDGET_UNIT: &str = "USD";
+}
+
+/// The sections that describe the machine, the human and the guard: one for the workspace, held in
+/// the default space's file (D-56). `absent` and `disk` describe the machine and the human's flag, so
+/// they stay with them.
+pub const WORKSPACE_SECTIONS: [&str; 8] = [
+    "exec", "guard", "human", "roles", "context", "evidence", "absent", "disk",
+];
+/// The sections that steer the work: each space's own (D-56).
+pub const SPACE_SECTIONS: [&str; 10] = [
+    "gates",
+    "limits",
+    "tiers",
+    "efforts",
+    "models",
+    "budget",
+    "review",
+    "unit_checks",
+    "ledger",
+    "rules",
+];
+
 /// The default policy file. `exec_path` and `git` are captured from the human's shell at `bf init`.
 pub fn default_policy_text(exec_path: &str, git: &str) -> String {
     format!(
@@ -200,6 +241,9 @@ pub struct Tiers {
     pub reviewer: String,
     pub checkpoint_reviewer: String,
     pub verifier: String,
+    pub fix_designer: String,
+    pub knowledge_writer: String,
+    pub rule_proposer: String,
 }
 impl Default for Tiers {
     fn default() -> Self {
@@ -212,6 +256,9 @@ impl Default for Tiers {
             reviewer: "strong".into(),
             checkpoint_reviewer: "strong".into(),
             verifier: "standard".into(),
+            fix_designer: defaults::FIX_DESIGNER_TIER.into(),
+            knowledge_writer: defaults::KNOWLEDGE_WRITER_TIER.into(),
+            rule_proposer: defaults::RULE_PROPOSER_TIER.into(),
         }
     }
 }
@@ -225,6 +272,9 @@ impl Tiers {
             "reviewer" => &self.reviewer,
             "checkpoint_reviewer" => &self.checkpoint_reviewer,
             "verifier" => &self.verifier,
+            "fix_designer" => &self.fix_designer,
+            "knowledge_writer" => &self.knowledge_writer,
+            "rule_proposer" => &self.rule_proposer,
             _ => &self.builder,
         }
     }
@@ -241,6 +291,9 @@ pub struct Efforts {
     pub reviewer: String,
     pub checkpoint_reviewer: String,
     pub verifier: String,
+    pub fix_designer: String,
+    pub knowledge_writer: String,
+    pub rule_proposer: String,
 }
 impl Default for Efforts {
     fn default() -> Self {
@@ -253,6 +306,9 @@ impl Default for Efforts {
             reviewer: "high".into(),
             checkpoint_reviewer: "high".into(),
             verifier: "low".into(),
+            fix_designer: defaults::FIX_DESIGNER_EFFORT.into(),
+            knowledge_writer: defaults::KNOWLEDGE_WRITER_EFFORT.into(),
+            rule_proposer: defaults::RULE_PROPOSER_EFFORT.into(),
         }
     }
 }
@@ -266,6 +322,9 @@ impl Efforts {
             "reviewer" => &self.reviewer,
             "checkpoint_reviewer" => &self.checkpoint_reviewer,
             "verifier" => &self.verifier,
+            "fix_designer" => &self.fix_designer,
+            "knowledge_writer" => &self.knowledge_writer,
+            "rule_proposer" => &self.rule_proposer,
             _ => &self.builder,
         }
     }
@@ -275,12 +334,34 @@ impl Efforts {
 pub struct Budget {
     pub cap: f64,
     pub unit: String,
+    /// How many spends of unknown cost the work may add before it stops (D-58). It holds nothing in a
+    /// space with no cap.
+    pub unknown_limit: u32,
+    /// The price table by model, then by kind of token; the cost unit reads it (H-14). With none, a
+    /// cost in money is unknown and the tokens are still recorded.
+    pub prices: std::collections::BTreeMap<String, std::collections::BTreeMap<String, f64>>,
 }
 impl Default for Budget {
     fn default() -> Self {
         Budget {
             cap: 0.0,
-            unit: "USD".into(),
+            unit: defaults::BUDGET_UNIT.into(),
+            unknown_limit: defaults::UNKNOWN_LIMIT,
+            prices: Default::default(),
+        }
+    }
+}
+
+/// The `[rules]` section of a space (D-56).
+#[derive(Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct RulesPol {
+    pub note_bytes: usize,
+}
+impl Default for RulesPol {
+    fn default() -> Self {
+        RulesPol {
+            note_bytes: defaults::RULES_NOTE_BYTES,
         }
     }
 }
@@ -434,7 +515,7 @@ impl Default for HumanPol {
             refusal_words: words(DEFAULT_REFUSAL),
             transcript_root: "~/.claude/projects".into(),
             transcript_match: "soft".into(),
-            name_same_wait: false,
+            name_same_wait: defaults::NAME_SAME_WAIT,
         }
     }
 }
@@ -599,6 +680,7 @@ pub struct Policy {
     pub guard: GuardPol,
     pub absent: AbsentPol,
     pub unit_checks: UnitChecksPol,
+    pub rules: RulesPol,
 }
 
 #[derive(Deserialize, Clone, Debug)]

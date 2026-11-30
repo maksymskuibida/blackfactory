@@ -11,6 +11,14 @@ pub(crate) fn cmd_log(args: &Args) -> R<()> {
     if args.has("verify") && args.has("all") {
         return verify_all(args, &p);
     }
+    // A session tied to a space and to no intent reads the workspace log (D-49, D-51, D-65).
+    let outside = args
+        .ctx
+        .as_ref()
+        .is_some_and(|c| c.intent.is_none() && !c.no_space && !c.from_flags());
+    if outside && !args.has("verify") && !args.has("whole") {
+        return workspace_view(args, &p);
+    }
     let log = events::load_log(&p)?;
     if args.has("verify") {
         let v =
@@ -136,6 +144,54 @@ fn verify_all(args: &Args, p: &crate::store::Project) -> R<()> {
     });
     if any_bad {
         std::process::exit(2);
+    }
+    Ok(())
+}
+
+/// The fields of a space-file change event that hold no text of a file: the engine keeps none, and
+/// the view prints only these.
+const EDIT_FIELDS: [&str; 7] = ["seq", "at", "kind", "space", "paths", "path", "hashes"];
+
+/// The workspace log, each event with the space it names and a space-file change event with no text of
+/// a file.
+fn workspace_view(args: &Args, p: &crate::store::Project) -> R<()> {
+    let log = events::load_workspace_log(p)?;
+    let n = args
+        .flag("tail")
+        .and_then(|x| x.parse::<usize>().ok())
+        .unwrap_or(log.events.len());
+    let skip = log.events.len().saturating_sub(n);
+    let evs: Vec<Value> = log
+        .events
+        .iter()
+        .skip(skip)
+        .map(|e| {
+            let mut m = e.clone();
+            if let Some(o) = m.as_object_mut() {
+                if !o.contains_key("space") {
+                    o.insert("space".into(), json!(""));
+                }
+                if o.get("kind")
+                    .and_then(|k| k.as_str())
+                    .is_some_and(|k| k.starts_with("space.edit."))
+                {
+                    o.retain(|k, _| EDIT_FIELDS.contains(&k.as_str()));
+                } else {
+                    for k in ["prev", "h"] {
+                        o.remove(k);
+                    }
+                }
+            }
+            m
+        })
+        .collect();
+    if args.has("json") {
+        println!("{}", super::data_pretty(args, &json!(evs)));
+    } else {
+        super::print_context_line(args);
+        for e in &evs {
+            println!("{}", serde_json::to_string(e).unwrap_or_default());
+        }
     }
     Ok(())
 }

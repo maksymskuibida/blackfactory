@@ -301,3 +301,128 @@ fn the_mirror_file_is_written_again_from_the_log() {
     let s = fx.must(&["checks", "state", "--json"]).json();
     assert_eq!(names_off(&s, "default"), vec!["secret-scan".to_string()]);
 }
+
+// ---- R-18: a new intent starts from the default of its space ----
+
+const SPACE_SESSION: &str = "sess-chk";
+
+fn sbf(fx: &Fx, args: &[&str]) -> common::Out {
+    fx.bf_env(&fx.root, args, "", &[("BF_SESSION", SPACE_SESSION)])
+}
+
+fn say_as_space_session(fx: &Fx, text: &str) {
+    use std::io::Write;
+    let tr = fx.transcript_root().join("transcript.jsonl");
+    let payload = serde_json::json!({
+        "session_id": SPACE_SESSION,
+        "transcript_path": tr.to_string_lossy(),
+        "cwd": fx.root.to_string_lossy(),
+        "permission_mode": "default",
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": text
+    });
+    let o = fx.bf_stdin(&fx.root, &["human-turn"], &payload.to_string());
+    assert_eq!(o.code, 0, "{}", o.all());
+    let line = format!(
+        "{}\n",
+        serde_json::json!({"type": "user", "message": {"role": "user", "content": text}})
+    );
+    let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&tr).unwrap();
+    f.write_all(line.as_bytes()).unwrap();
+}
+
+fn make_space(fx: &Fx, name: &str) {
+    let words = format!("Make a new space called {name}.");
+    say_as_space_session(fx, &words);
+    let o = sbf(fx, &["space", "new", name, "--quote", &words]);
+    assert_eq!(o.code, 0, "{}", o.all());
+}
+
+fn make_intent(fx: &Fx, space: &str, name: &str) {
+    let words = format!("Start the work {name} in space {space}.");
+    say_as_space_session(fx, &words);
+    let o = sbf(fx, &["--space", space, "intent", "new", name, "--quote", &words]);
+    assert_eq!(o.code, 0, "{}", o.all());
+}
+
+fn default_off_of(fx: &Fx, space: &str, intent: &str) -> Vec<String> {
+    let o = sbf(fx, &["--space", space, "--intent", intent, "checks", "state", "--json"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    names_off(&o.json(), "default")
+}
+
+#[test]
+fn a_check_off_as_the_default_of_one_space_is_off_for_its_new_intents_only() {
+    let fx = Fx::new();
+    let first_before = default_off_of(&fx, "default", "first");
+    make_space(&fx, "docs");
+    make_space(&fx, "ops");
+    make_intent(&fx, "docs", "early");
+    make_intent(&fx, "docs", "manual");
+    // The human changes the default of the space docs, in the intent manual.
+    let o = sbf(&fx, &["--space", "docs", "--intent", "manual", "checks", "propose", OFF, "--json"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    say_as_space_session(&fx, "yes, switch that one off for docs");
+    let o = sbf(&fx, &["--space", "docs", "--intent", "manual", "checks", "set", "--quote", "switch that one off for docs"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert_eq!(default_off_of(&fx, "docs", "manual"), vec!["secret-scan".to_string()]);
+    // An intent of docs made before the change keeps its own settings.
+    assert!(default_off_of(&fx, "docs", "early").is_empty());
+    // A new intent of docs starts from the default of its space; one of another space does not.
+    make_intent(&fx, "docs", "guide");
+    make_intent(&fx, "ops", "runbook");
+    assert_eq!(default_off_of(&fx, "docs", "guide"), vec!["secret-scan".to_string()]);
+    assert!(default_off_of(&fx, "ops", "runbook").is_empty());
+    // The default of docs shows no change in the default space.
+    assert_eq!(default_off_of(&fx, "default", "first"), first_before);
+    // The setting copied into the new intent is its own: changing the space again changes
+    // no intent that exists.
+    make_intent(&fx, "docs", "third");
+    let o = sbf(&fx, &["--space", "docs", "--intent", "third", "checks", "propose", "secret-scan=on", "--json"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    say_as_space_session(&fx, "yes, switch it on again for docs");
+    let o = sbf(&fx, &["--space", "docs", "--intent", "third", "checks", "set", "--quote", "switch it on again for docs"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert_eq!(default_off_of(&fx, "docs", "guide"), vec!["secret-scan".to_string()]);
+    make_intent(&fx, "docs", "later");
+    assert!(default_off_of(&fx, "docs", "later").is_empty());
+}
+
+#[test]
+fn a_check_off_for_one_run_and_the_plan_questions_do_not_reach_a_new_intent_of_the_space() {
+    let fx = Fx::new();
+    make_space(&fx, "docs");
+    make_intent(&fx, "docs", "manual");
+    let at = ["--space", "docs", "--intent", "manual"];
+    let run = |extra: &[&str]| {
+        let mut a: Vec<&str> = at.to_vec();
+        a.extend_from_slice(extra);
+        sbf(&fx, &a)
+    };
+    say_as_space_session(&fx, "yes, make this a test run with simulated approvals");
+    let o = run(&["test-mode", "grant", "--quote", "make this a test run with simulated approvals"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let o = run(&["run", "start"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    // The two plan questions wait in this intent.
+    let o = run(&["checks", "wave", "propose", "none"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    say_as_space_session(&fx, "No wave checks for this run.");
+    let o = run(&["checks", "wave", "set", "--quote", "No wave checks"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    // A check switched off for this run only.
+    let o = run(&["checks", "propose", "legal-audit=off:the run changes no code", "--scope", "run", "--json"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    say_as_space_session(&fx, "fine, do it for this run only");
+    let o = run(&["checks", "set", "--quote", "do it for this run only"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    // A new intent of the same space has the check on and the questions still unanswered.
+    make_intent(&fx, "docs", "guide");
+    // The answer given in manual answers nothing here: no proposal waits in this intent.
+    say_as_space_session(&fx, "No wave checks for this run either.");
+    let o = sbf(&fx, &["--space", "docs", "--intent", "guide", "checks", "wave", "set", "--quote", "No wave checks"]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(!default_off_of(&fx, "docs", "guide").contains(&"legal-audit".to_string()));
+    let s = sbf(&fx, &["--space", "docs", "--intent", "guide", "checks", "state", "--json"]).json();
+    assert!(!names_off(&s, "checks").contains(&"legal-audit".to_string()));
+}

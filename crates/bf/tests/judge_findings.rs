@@ -414,6 +414,7 @@ fn judge_findings_no_token_while_the_policy_switch_is_off() {
         "the fixture policy has an [absent] section now"
     );
     fs::write(&pol, format!("{t}\n[absent]\njudge_findings = false\n")).unwrap();
+    fx.must(&["policy", "diff"]);
     fx.human("Yes, I accept the new policy.");
     fx.must(&[
         "policy",

@@ -722,31 +722,16 @@ fn refuse_archived(args: &Args, p: &Project) -> R<()> {
 /// Every command runs on the policy the human accepted. A file on disk that differs is refused.
 fn require_policy(p: &Project) -> R<()> {
     use crate::store::PolicyState::*;
-    let (because, steps): (&str, Vec<&str>) = match p.policy_state {
+    let key = match p.policy_state {
         Accepted => return Ok(()),
-        NeverAccepted => (
-            "no policy was ever accepted for this project on this machine",
-            vec!["The human runs `bf init` in the project: it accepts the policy file that is there."],
-        ),
-        Changed => (
-            "factory/policy.toml differs from the policy the human accepted (it was edited, or replaced, since)",
-            vec![
-                "Do not edit the policy yourself; it holds the safety settings (role tokens, the guard, the PATH checks run with).",
-                "The human reads the change with `bf policy diff`.",
-                "If they agree, they say so in chat and `bf policy accept --quote \"<their words>\"` takes it. If not, they put the old file back.",
-            ],
-        ),
-        CopyDamaged => (
-            "the accepted copy of the policy in the state folder does not match its hash in the log head",
-            vec!["Tell the human. They read `bf policy diff` and accept the policy again with `bf policy accept --quote \"<their words>\"`."],
-        ),
+        Changed if p.space() != crate::store::layout::DEFAULT_SPACE => {
+            "policy.space.in_force_changed"
+        }
+        NeverAccepted => "policy.state.never",
+        Changed => "policy.state.changed",
+        CopyDamaged => "policy.state.damaged",
     };
-    Err(refuse(
-        "run with an unaccepted policy",
-        because,
-        &steps,
-        "`bf status` prints the project.",
-    ))
+    Err(crate::refusal::from_key(key, &[("space", p.space())]))
 }
 
 /// Whether this build is the test build of C-3 (the cargo feature `test_seam`).

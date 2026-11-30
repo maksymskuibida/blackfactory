@@ -197,6 +197,10 @@ pub const NEW_KINDS: &[&str] = &[
     "knowledge.put",
     "cost.recorded",
     "fix.designed",
+    "policy.listed",
+    "policy.accepted",
+    "checks.inherited",
+    "link.checked",
 ];
 
 /// Where an event is appended: to the log of an intent, or to the workspace log.
@@ -338,6 +342,13 @@ pub fn append_many_at(p: &Project, place: Place, items: Vec<(String, Value)>) ->
                 policy_at: old.policy_at,
             },
         )?;
+        if place == Place::Intent {
+            // The log already read, with the new lines: no second read of the file (D-63).
+            let mut full = log;
+            full.events
+                .extend(stored.iter().cloned().map(Value::Object));
+            crate::summary::write_after_append(p, &full);
+        }
     }
     drop(lock);
     // The conductor mark is set once the log's lock is let go, so the renewal of the guard table, which
@@ -1574,7 +1585,8 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
         }
         match ev["kind"].as_str().unwrap_or("") {
             "human.turn" | "human.turn.rejected" => st.human_events += 1,
-            "project.init" | "head.accept" | "policy.accept" => {}
+            "project.init" | "head.accept" | "policy.accept" | "policy.listed"
+            | "checks.inherited" => {}
             k if k.starts_with("absent.") => {}
             _ => st.work_events += 1,
         }
@@ -1898,6 +1910,16 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         .unwrap_or_default(),
                     used: false,
                 });
+            }
+            // The check settings a new intent started from, copied from its space's default when the
+            // intent was created (R-18). Written by the engine; it holds no decision of its own.
+            "checks.inherited" => {
+                if let Some(off) = ev["off"].as_object() {
+                    for (n, r) in off {
+                        st.checks_default
+                            .insert(n.clone(), r.as_str().unwrap_or("").to_string());
+                    }
+                }
             }
             "checks.set" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);
