@@ -128,6 +128,21 @@ fn a_builder_in_a_workspace_cannot_reach_a_code_repositorys_git_folder() {
 }
 
 #[test]
+fn a_working_copy_of_a_workspace_cannot_stash_and_nobody_names_the_engines_lock_files() {
+    let fx = Fx::workspace(&["app"]);
+    records(&fx, "\"src/**\"");
+    let wc = working_copy(&fx);
+    let r = fx.root.display().to_string();
+    refused(&fx, &wc, "git stash");
+    refused(&fx, &wc, "git stash list");
+    refused(&fx, &wc, "git branch -D bf/default/other/U-1");
+    refused(&fx, &fx.root, &format!("flock {r}/.bf/locks/workspace.lock true"));
+    refused(&fx, &wc, &format!("rm {r}/.bf/engine.lock"));
+    passes(&fx, &wc, "git status --short");
+    passes(&fx, &wc, "cat Cargo.lock");
+}
+
+#[test]
 fn copying_a_record_out_by_its_absolute_path_is_a_read() {
     let fx = Fx::tiny_project();
     let r = fx.root.display().to_string();

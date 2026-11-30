@@ -195,6 +195,44 @@ struct Zone<'a> {
     sync: bool,
     /// The working copy is in the signed table: a unit running or fixing, or a checkpoint's copy.
     at_work: bool,
+    /// The space and the intent the working copy belongs to; empty for the main checkout and for a copy
+    /// whose intent the path does not tell.
+    space: String,
+    intent: String,
+    /// The full name of the branch of this working copy, when the table names it.
+    branch: String,
+}
+
+impl Zone<'_> {
+    /// Is this a working copy of another intent than `other`'s? Two copies of one number in two intents
+    /// are two places, told apart by their paths and their intents (R-12).
+    fn other_intent_than(&self, other: &Zone) -> bool {
+        !self.intent.is_empty()
+            && !other.intent.is_empty()
+            && (self.space != other.space || self.intent != other.intent)
+    }
+}
+
+/// The space and the intent a working copy lies in, read from its path below the work folder: a folder
+/// of a space and of an intent come before the copy's own, for an intent that is not the flat first one.
+fn place_of_copy(wp: &str, abs: &str) -> (String, String, String) {
+    let rel = under(abs, wp).unwrap_or("");
+    let parts: Vec<&str> = rel.split('/').filter(|p| !p.is_empty()).collect();
+    if parts.len() >= 2
+        && crate::store::layout::name_rule_ok(parts[0])
+        && crate::store::layout::name_rule_ok(parts[1])
+    {
+        return (
+            parts[0].to_string(),
+            parts[1].to_string(),
+            parts.get(2).map(|s| s.to_string()).unwrap_or_default(),
+        );
+    }
+    (
+        crate::store::layout::DEFAULT_SPACE.to_string(),
+        crate::store::layout::FIRST_INTENT.to_string(),
+        parts.first().map(|s| s.to_string()).unwrap_or_default(),
+    )
 }
 
 fn zone_of<'a>(table: &'a Value, abs: &'a str) -> Zone<'a> {
@@ -225,33 +263,71 @@ fn zone_of<'a>(table: &'a Value, abs: &'a str) -> Zone<'a> {
                 .unwrap_or_default(),
             sync: w["sync"].as_bool().unwrap_or(false),
             at_work: true,
+            // A row of a table in today's form names no intent: it is the first intent's.
+            space: w["space"]
+                .as_str()
+                .unwrap_or(crate::store::layout::DEFAULT_SPACE)
+                .to_string(),
+            intent: w["intent"]
+                .as_str()
+                .unwrap_or(crate::store::layout::FIRST_INTENT)
+                .to_string(),
+            branch: w["branch"].as_str().unwrap_or("").to_string(),
         },
         None => {
             // A working copy of a unit that has landed is no longer in the table. It is still a unit's
-            // working copy (nothing may be written in it), not the main checkout.
+            // working copy (nothing may be written in it), not the main checkout. A path under the work
+            // folder that no row names stays closed (D-53): the folder of an intent's copies is named by
+            // its space and its intent, so the copy's own name is the third part there.
             let wp = table["work_prefix"].as_str().unwrap_or("");
             if !wp.is_empty() {
                 if let Some(rel) = under(abs, wp) {
-                    if let Some(name) = rel.split('/').next().filter(|n| !n.is_empty()) {
+                    let (space, intent, _) = place_of_copy(wp, abs);
+                    let wp_trim = wp.trim_end_matches('/');
+                    let parts: Vec<&str> = rel.split('/').filter(|p| !p.is_empty()).collect();
+                    let nested = parts.len() >= 2
+                        && crate::store::layout::name_rule_ok(parts[0])
+                        && crate::store::layout::name_rule_ok(parts[1]);
+                    // The folder of an intent's copies holds none of its own: a write there is judged as
+                    // in an idle copy, so it stays closed.
+                    let name: &str = if nested {
+                        parts.get(2).copied().unwrap_or(parts[1])
+                    } else {
+                        parts.first().copied().unwrap_or("")
+                    };
+                    let base_of = |n: &str| {
+                        if nested {
+                            format!("{wp_trim}/{space}/{intent}/{n}")
+                        } else {
+                            format!("{wp_trim}/{n}")
+                        }
+                    };
+                    if !name.is_empty() {
                         if name.starts_with("K-") && name.ends_with("-review") {
                             // A checkpoint reviewer's own copy: it builds, runs and probes there.
                             return Zone {
                                 kind: "review",
                                 id: name,
-                                base: format!("{}/{}", wp.trim_end_matches('/'), name),
+                                base: base_of(name),
                                 files: vec![],
                                 sync: false,
                                 at_work: false,
+                                space,
+                                intent,
+                                branch: String::new(),
                             };
                         }
                         if !name.starts_with("K-") {
                             return Zone {
                                 kind: "unit",
                                 id: name,
-                                base: format!("{}/{}", wp.trim_end_matches('/'), name),
+                                base: base_of(name),
                                 files: vec![],
                                 sync: false,
                                 at_work: false,
+                                space,
+                                intent,
+                                branch: String::new(),
                             };
                         }
                     }
@@ -264,6 +340,9 @@ fn zone_of<'a>(table: &'a Value, abs: &'a str) -> Zone<'a> {
                 files: vec![],
                 sync: false,
                 at_work: false,
+                space: String::new(),
+                intent: String::new(),
+                branch: String::new(),
             }
         }
     }
@@ -303,13 +382,169 @@ fn is_protected_in_wc(table: &Value, rel: &str) -> bool {
 /// folder is its source and stays open there (see `workspace.rs`); landing and the reviewer hold it.
 const WORKSPACE_PROTECTED: [&str; 2] = [".claude", ".bf"];
 
-/// Where the conductor and planners may write inside the protected folders.
-fn is_open_rel(rel: &str) -> bool {
-    rel.starts_with(".bf/drafts/")
-        || rel == ".bf/drafts"
-        || rel.starts_with(".bf/pages/")
-        || rel == ".bf/pages"
-        || rel == "factory/idea.md"
+thread_local! {
+    /// The session id of the payload judged now, empty when the payload has none.
+    static SESSION: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// What the table says of the session judged now (D-53, TH-7).
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Tie {
+    /// A table in today's form holds no sessions: today's rules.
+    Legacy,
+    /// Tied to an intent of a space.
+    Intent {
+        space: String,
+        intent: String,
+        conductor: bool,
+    },
+    /// Tied to a space and no intent.
+    Space { space: String, conductor: bool },
+    /// Tied to nothing, or a session the table has no row for.
+    Outside,
+}
+
+/// The intent entry a path is in the drafts, the pages or the idea file of.
+fn entry_of_path<'a>(table: &'a Value, rel: &str) -> Option<(&'a Value, bool)> {
+    let low = rel.to_lowercase();
+    for e in table["intents"].as_array()? {
+        for key in ["drafts", "pages"] {
+            let d = e[key]
+                .as_str()
+                .unwrap_or("")
+                .trim_end_matches('/')
+                .to_lowercase();
+            if !d.is_empty() && (low == d || low.starts_with(&format!("{d}/"))) {
+                return Some((e, false));
+            }
+        }
+        let idea = e["idea"].as_str().unwrap_or("").to_lowercase();
+        if !idea.is_empty() && low == idea {
+            return Some((e, true));
+        }
+    }
+    None
+}
+
+fn session_tie(table: &Value) -> Tie {
+    let Some(intents) = table["intents"].as_array() else {
+        return Tie::Legacy;
+    };
+    let sid = SESSION.with(|s| s.borrow().clone());
+    if sid.is_empty() {
+        // A payload with no session id, which the harness never sends: with one intent in the workspace
+        // it is that intent's, as today's rules always read it; with several it is outside every one.
+        if let [only] = intents.as_slice() {
+            return Tie::Intent {
+                space: only["space"].as_str().unwrap_or("").to_string(),
+                intent: only["intent"].as_str().unwrap_or("").to_string(),
+                conductor: false,
+            };
+        }
+        return Tie::Outside;
+    }
+    let Some(row) = table["sessions"]
+        .as_array()
+        .and_then(|a| a.iter().find(|r| r["id"].as_str() == Some(sid.as_str())))
+    else {
+        return Tie::Outside;
+    };
+    let conductor = row["conductor"].as_bool().unwrap_or(false);
+    match (row["space"].as_str(), row["intent"].as_str()) {
+        (Some(s), Some(i)) => Tie::Intent {
+            space: s.to_string(),
+            intent: i.to_string(),
+            conductor,
+        },
+        (Some(s), None) => Tie::Space {
+            space: s.to_string(),
+            conductor,
+        },
+        _ => Tie::Outside,
+    }
+}
+
+/// The human-absent entry the call is judged by: the section of the intent the payload's session is tied
+/// to. A table in today's form holds one entry for the run; a session tied to no intent has none (R-74,
+/// D-53).
+fn absent_entry(table: &Value, _input: &Value) -> Value {
+    let Some(sections) = table["sections"].as_array() else {
+        return table["absent"].clone();
+    };
+    if let Tie::Intent { space, intent, .. } = session_tie(table) {
+        if let Some(s) = sections.iter().find(|s| {
+            s["space"].as_str() == Some(space.as_str())
+                && s["intent"].as_str() == Some(intent.as_str())
+        }) {
+            return s["absent"].clone();
+        }
+    }
+    // A session the table has no intent or no section for (an archived intent's) gets the rule of any
+    // intent whose flag is on: it could act in that intent, and must not ask the human while it is on.
+    sections
+        .iter()
+        .map(|s| &s["absent"])
+        .find(|a| a["on"].as_bool() == Some(true))
+        .cloned()
+        .unwrap_or(Value::Null)
+}
+
+/// Where the conductor and planners may write inside the protected folders: the drafts and the pages of
+/// the intent the session is tied to, and, from the main checkout, its idea file. No other intent's, and
+/// none for a session outside any intent (D-53).
+fn is_open_rel(table: &Value, rel: &str, from_main: bool) -> bool {
+    match session_tie(table) {
+        Tie::Legacy => {
+            rel.starts_with(".bf/drafts/")
+                || rel == ".bf/drafts"
+                || rel.starts_with(".bf/pages/")
+                || rel == ".bf/pages"
+                || rel == "factory/idea.md"
+        }
+        Tie::Intent { space, intent, .. } => match entry_of_path(table, rel) {
+            Some((e, idea)) => {
+                e["space"].as_str() == Some(space.as_str())
+                    && e["intent"].as_str() == Some(intent.as_str())
+                    && (!idea || from_main)
+            }
+            None => false,
+        },
+        _ => false,
+    }
+}
+
+/// Is a path inside the drafts or the pages of some intent, whichever session asks? For a walk that
+/// leaves those folders out, and not for a decision about a write.
+fn is_intent_folder_rel(table: &Value, rel: &str) -> bool {
+    match entry_of_path(table, rel) {
+        Some((_, idea)) => !idea,
+        None => {
+            table["intents"].is_null()
+                && (rel.starts_with(".bf/drafts/")
+                    || rel == ".bf/drafts"
+                    || rel.starts_with(".bf/pages/")
+                    || rel == ".bf/pages")
+        }
+    }
+}
+
+/// A space's edit copy: `.bf/spaces/<space>/edit/`. Open only to a call from the main checkout whose
+/// session the table names as tied to that space and no intent, and as carrying no conductor mark.
+fn edit_copy_space(rel: &str) -> Option<String> {
+    let low = rel.to_lowercase();
+    let parts: Vec<&str> = low.split('/').collect();
+    if parts.len() >= 4 && parts[0] == ".bf" && parts[1] == "spaces" && parts[3] == "edit" {
+        return Some(parts[2].to_string());
+    }
+    None
+}
+
+fn edit_copy_open(table: &Value, rel: &str, from_main: bool) -> bool {
+    let Some(space) = edit_copy_space(rel) else {
+        return false;
+    };
+    from_main
+        && matches!(session_tie(table), Tie::Space { space: s, conductor: false } if s.to_lowercase() == space)
 }
 
 fn transcript_root(table: &Value) -> &str {
@@ -341,6 +576,75 @@ fn state_denial() -> Decision {
         "it holds the key that seals receipts and the log, the head of the log and the role tokens; an agent that could read or write it could forge evidence and approvals",
         &["Use the engine's own commands: `bf evidence run`, `bf report`, `bf status`."],
         "`bf evidence verify` lists your receipt as sealed.",
+    )
+}
+
+/// Does a path name a lock file of the engine under `.bf/`, the folder of the workspace's locks, or the
+/// folder of the places of heavy checks (TH-11)? A lock file is a name that ends in `.lock` below `.bf/`.
+fn names_lock(table: &Value, abs: &str) -> bool {
+    let places = table["places_dir"].as_str().unwrap_or("");
+    if !places.is_empty() && under(abs, places).is_some() {
+        return true;
+    }
+    let root = table["root"].as_str().unwrap_or("");
+    let Some(rel) = under(abs, root) else {
+        return false;
+    };
+    let low = rel.to_lowercase();
+    let parts: Vec<&str> = low.split('/').filter(|p| !p.is_empty()).collect();
+    // A working copy's own files (a `Cargo.lock` in it) are the work, not the engine's locks.
+    if parts.first() != Some(&".bf") || parts.len() < 2 || parts[1] == "work" {
+        return false;
+    }
+    // The engine's lock folder is `.bf/locks` and nothing deeper elsewhere (a draft folder named `locks`
+    // is a draft folder); a lock file is a name that ends in `.lock` below `.bf/`.
+    parts[1] == "locks" || parts.last().is_some_and(|l| l.ends_with(".lock"))
+}
+
+/// The names of the engine's lock files, which a pattern in a command may mean.
+const LOCK_NAMES: &[&str] = &[
+    "engine.lock",
+    "log.lock",
+    "workspace.lock",
+    "tokens.lock",
+    "main-note.lock",
+    "sessions.lock",
+    "marked.lock",
+    "repo-code.lock",
+    "land-k-1.lock",
+    "unit-report-u-1.lock",
+];
+
+/// Does a word with a pattern character (`*`, `?`, `[`) in a path inside `.bf` name the lock folder or a
+/// lock file? The pattern is read against the names the engine uses (TH-11).
+fn glob_names_lock(table: &Value, t: &str, dir: &str) -> bool {
+    if !t.contains(['*', '?', '[']) {
+        return false;
+    }
+    let root = table["root"].as_str().unwrap_or("");
+    let abs = normalize(&absolutize(t, dir));
+    let Some(rel) = under(&abs, root) else {
+        return false;
+    };
+    let low = rel.to_lowercase();
+    let parts: Vec<&str> = low.split('/').filter(|p| !p.is_empty()).collect();
+    if parts.len() < 2 || !seg_matches(parts[0], ".bf") || parts[1] == "work" {
+        return false;
+    }
+    // A part of nothing but stars names every file; it is the folder's own listing, not a lock.
+    let names = |pat: &str, hit: &dyn Fn(&str) -> bool| !pat.chars().all(|c| c == '*') && hit(pat);
+    names(parts[1], &|p| seg_matches(p, "locks"))
+        || parts
+            .last()
+            .is_some_and(|l| names(l, &|p| LOCK_NAMES.iter().any(|n| seg_matches(p, n))))
+}
+
+fn lock_denial() -> Decision {
+    deny(
+        &crate::strings::t("guard_intents.lock.refused", &[]),
+        &crate::strings::t("guard_intents.lock.because", &[]),
+        &[&crate::strings::t("guard_intents.lock.step", &[])],
+        &crate::strings::t("guard_intents.lock.worked", &[]),
     )
 }
 
@@ -416,6 +720,95 @@ fn is_scratch(abs: &str) -> bool {
     roots.iter().any(|r| under(abs, r).is_some())
 }
 
+/// The refusal of a write into the drafts, the pages or the idea file of an intent that the session is not
+/// tied to, or that a call from a working copy makes (D-53, TH-7).
+fn intent_folder_denial(table: &Value, rel: &str, here: &Zone) -> Option<Decision> {
+    let (e, _) = entry_of_path(table, rel)?;
+    let owner = format!(
+        "{}/{}",
+        e["space"].as_str().unwrap_or(""),
+        e["intent"].as_str().unwrap_or("")
+    );
+    let _ = here;
+    Some(deny(
+        &crate::strings::t("guard_intents.folder.refused", &[("path", rel)]),
+        &crate::strings::t("guard_intents.folder.because", &[("owner", &owner)]),
+        &[&crate::strings::t("guard_intents.folder.step", &[])],
+        &crate::strings::t("guard_intents.folder.worked", &[]),
+    ))
+}
+
+/// The refusal of a write from the working copy of one intent into the working copy of another (R-12).
+/// How many intents of the table have a unit at work (every intent lists its checkpoints' copies, which
+/// a builder does not work in until a unit has started).
+fn intents_with_copies(table: &Value) -> usize {
+    table["sections"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter(|s| {
+                    s["worktrees"].as_array().is_some_and(|w| {
+                        w.iter().any(|r| {
+                            r["kind"] == "unit"
+                                // An open checkpoint fix is work too: its copy takes writes.
+                                || (r["kind"] == "checkpoint"
+                                    && (r["sync"].as_bool().unwrap_or(false)
+                                        || r["files"].as_array().is_some_and(|f| !f.is_empty())))
+                        })
+                    })
+                })
+                .count()
+        })
+        .unwrap_or(0)
+}
+
+fn across_intents_denial(
+    table: &Value,
+    cwd: &str,
+    here: &Zone,
+    zone: &Zone,
+    raw: &str,
+) -> Option<Decision> {
+    // Where the call comes from: the working copy it runs in, or, for a builder agent whose folder is the
+    // workspace root, the intent its session is tied to.
+    let builder = ROLE.with(|r| r.get()) == 1;
+    let mine = if here.kind != "main" && here.other_intent_than(zone) {
+        Some(format!("{}/{}", here.space, here.intent))
+    } else if (builder || here.kind == "main") && !zone.intent.is_empty() {
+        // A call from the main checkout, of any role, and a builder agent wherever it runs, are told
+        // by the intent their session is tied to.
+        match session_tie(table) {
+            Tie::Intent { space, intent, .. } if space != zone.space || intent != zone.intent => {
+                Some(format!("{space}/{intent}"))
+            }
+            Tie::Intent { .. } => None,
+            // A session tied to no intent (no row, a space only, or no id), with several intents at work,
+            // writes only in the working copy it runs in: the guard cannot tell which intent it serves.
+            // With one intent at work the old rule stands.
+            _ if intents_with_copies(table) > 1 && under(cwd, &zone.base).is_none() => {
+                Some(crate::strings::t("guard_intents.across.untied", &[]))
+            }
+            _ => None,
+        }
+    } else {
+        None
+    }?;
+    Some(deny(
+        &crate::strings::t("guard_intents.across.refused", &[("path", raw)]),
+        &crate::strings::t(
+            "guard_intents.across.because",
+            &[
+                ("base", cwd),
+                ("mine", &mine),
+                ("other", zone.base.as_str()),
+                ("theirs", &format!("{}/{}", zone.space, zone.intent)),
+            ],
+        ),
+        &[&crate::strings::t("guard_intents.across.step", &[])],
+        &crate::strings::t("guard_intents.across.worked", &[]),
+    ))
+}
+
 fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
     let abs = resolve(raw, cwd);
     if in_state(table, &abs) {
@@ -488,8 +881,15 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
                 "The write goes to a path inside your unit's working copy.",
             );
         }
-        if here.kind != "unit" && is_open_rel(rel) {
+        let from_main = here.kind == "main";
+        if here.kind != "unit" && is_open_rel(table, rel, from_main) {
             return allow();
+        }
+        if edit_copy_open(table, rel, from_main) {
+            return allow();
+        }
+        if let Some(d) = intent_folder_denial(table, rel, &here) {
+            return d;
         }
         if is_protected_rel(table, rel) {
             return deny(
@@ -531,9 +931,12 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
             &crate::strings::t("guard_recommended.protected.worked", &[]),
         );
     }
+    if let Some(d) = across_intents_denial(table, cwd, &here, &zone, raw) {
+        return d;
+    }
     if zone.kind == "review" {
         // Its check runs become the checkpoint's receipts, so only the reviewer working in it writes there.
-        if here.kind == "review" && here.id == zone.id {
+        if here.kind == "review" && here.base.eq_ignore_ascii_case(&zone.base) {
             return allow();
         }
         return deny(
@@ -545,7 +948,21 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
     }
     // The list is a recommendation only for a session that works in this very copy (D-115, D-116); a
     // session anywhere else keeps the old rule.
-    let same_copy = builder_in_copy(cwd, &zone.base);
+    let mut same_copy = builder_in_copy(cwd, &zone.base);
+    if same_copy
+        && ROLE.with(|r| r.get()) == 1
+        && table["sections"].is_array()
+        && intents_with_copies(table) > 1
+    {
+        // A builder agent is taken for the builder of the copy only when its session is tied to the
+        // intent that copy belongs to; any other builder is held to the copy it runs in, and elsewhere
+        // to the files of the list (R-12).
+        let tied_here = matches!(session_tie(table),
+            Tie::Intent { space, intent, .. } if space == zone.space && intent == zone.intent);
+        if !tied_here {
+            same_copy = under(cwd, &zone.base).is_some();
+        }
+    }
     if zone.kind == "checkpoint" && zone.sync && !zone.files.is_empty() && same_copy {
         // An open sync (its resolver) or an open checkpoint fix: the builder writes any file of this
         // working copy that is not protected.
@@ -559,7 +976,7 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
             "`bf unit land` merges your change.",
         );
     }
-    if here.kind == "unit" && here.id != zone.id {
+    if here.kind == "unit" && !here.base.eq_ignore_ascii_case(&zone.base) {
         return deny(
             &format!("write {rel} in {}", zone.id),
             &format!("you work in the working copy of {}", here.id),
@@ -647,7 +1064,7 @@ fn is_protected_abs(table: &Value, abs: &str) -> bool {
     if let Some(rel) = under(abs, root) {
         if rel.to_lowercase() == ".bf/work" || rel.to_lowercase().starts_with(".bf/work/") {
             // A working copy: its own factory/ copy is protected, its source is not.
-        } else if !is_open_rel(rel) && is_protected_rel(table, rel) {
+        } else if !is_open_rel(table, rel, true) && is_protected_rel(table, rel) {
             return true;
         }
     }
@@ -3167,7 +3584,7 @@ fn walk_for_match(
     let text = path.to_string_lossy().to_string();
     let root = table["root"].as_str().unwrap_or("");
     if let Some(rel) = under(&text, root) {
-        if rel == ".bf/work" || rel.starts_with(".bf/work/") || is_open_rel(rel) {
+        if rel == ".bf/work" || rel.starts_with(".bf/work/") || is_intent_folder_rel(table, rel) {
             return None;
         }
     }
@@ -4610,13 +5027,161 @@ fn wc_git_gate(dir: &str, w: &[String], i: usize, sub: &str, rest: &[&str]) -> O
     }
 }
 
+/// The branch rule of a working copy (TH-8, D-54): a git command that makes, moves, renames or deletes a
+/// branch passes only when every branch it names is the copy's own, by its full name, which carries the
+/// space and the intent; and `git stash` is denied, because its list is shared by every working copy of a
+/// repository.
+fn branch_rule(sub: &str, rest: &[&str], own: &str) -> Option<Decision> {
+    let refuse = |what: &str, name: &str| {
+        Some(deny(
+            &crate::strings::t(
+                "guard_intents.branch.refused",
+                &[("what", what), ("name", name)],
+            ),
+            &crate::strings::t("guard_intents.branch.because", &[("own", own)]),
+            &[&crate::strings::t("guard_intents.branch.step", &[])],
+            &crate::strings::t("guard_intents.branch.worked", &[]),
+        ))
+    };
+    if sub == "stash" {
+        return Some(deny(
+            &crate::strings::t("guard_intents.stash.refused", &[]),
+            &crate::strings::t("guard_intents.stash.because", &[]),
+            &[&crate::strings::t("guard_intents.stash.step", &[])],
+            &crate::strings::t("guard_intents.stash.worked", &[]),
+        ));
+    }
+    let own_only = |names: Vec<&str>, what: &str| -> Option<Decision> {
+        names
+            .into_iter()
+            .find(|n| *n != own)
+            .and_then(|n| refuse(what, n))
+    };
+    match sub {
+        "branch" => {
+            const MAKES: &[&str] = &[
+                "-d",
+                "-D",
+                "-m",
+                "-M",
+                "-c",
+                "-C",
+                "-f",
+                "--force",
+                "--delete",
+                "--move",
+                "--copy",
+                "--set-upstream-to",
+                "-u",
+                "--unset-upstream",
+                "--edit-description",
+            ];
+            const LISTS: &[&str] = &[
+                "-l",
+                "--list",
+                "-a",
+                "--all",
+                "-r",
+                "--remotes",
+                "-v",
+                "-vv",
+                "--verbose",
+                "--show-current",
+                "--contains",
+                "--no-contains",
+                "--merged",
+                "--no-merged",
+                "--points-at",
+                "--sort",
+                "--format",
+                "--column",
+                "--no-column",
+                "-i",
+                "--ignore-case",
+                "--abbrev",
+            ];
+            let flags_make = rest.iter().any(|a| {
+                MAKES.contains(a)
+                    || a.starts_with("--set-upstream-to=")
+                    || a.starts_with("--delete")
+                    || a.starts_with("--move")
+                    || a.starts_with("--copy")
+            });
+            let lists = rest.iter().any(|a| {
+                LISTS.contains(a)
+                    || a.starts_with("--contains=")
+                    || a.starts_with("--merged=")
+                    || a.starts_with("--no-merged=")
+                    || a.starts_with("--points-at=")
+                    || a.starts_with("--sort=")
+                    || a.starts_with("--format=")
+            });
+            if flags_make || !lists {
+                return own_only(
+                    rest.iter()
+                        .copied()
+                        .filter(|a| !a.starts_with('-'))
+                        .collect(),
+                    "branch",
+                );
+            }
+            None
+        }
+        "checkout" | "switch" => {
+            // The name after a flag that makes a branch, and the start point after it, which is a
+            // revision and not a branch made.
+            let makes: &[&str] = &[
+                "-b",
+                "-B",
+                "--orphan",
+                "-c",
+                "-C",
+                "--create",
+                "--force-create",
+            ];
+            let mut names: Vec<&str> = Vec::new();
+            let mut it = rest.iter().copied();
+            while let Some(a) = it.next() {
+                if makes.contains(&a) {
+                    if let Some(n) = it.next() {
+                        names.push(n);
+                    }
+                } else if let Some(n) = a
+                    .strip_prefix("--orphan=")
+                    .or_else(|| a.strip_prefix("--create="))
+                    .or_else(|| a.strip_prefix("--force-create="))
+                {
+                    names.push(n);
+                } else if a.len() > 2
+                    && (a.starts_with("-b") || a.starts_with("-B"))
+                    && !a.starts_with("--")
+                {
+                    names.push(&a[2..]);
+                }
+            }
+            own_only(names, sub)
+        }
+        "fetch" => {
+            // A fetch into a branch names it as the right side of a refspec.
+            let into: Vec<&str> = rest
+                .iter()
+                .copied()
+                .filter(|a| !a.starts_with('-'))
+                .filter_map(|a| a.trim_start_matches('+').split_once(':').map(|(_, r)| r))
+                .collect();
+            own_only(into, "fetch")
+        }
+        _ => None,
+    }
+}
+
 fn judge_git(table: &Value, dir: &str, w: &[String]) -> Decision {
     let main_branch = table["main_branch"].as_str().unwrap_or("main");
     let prefix = table["branch_prefix"].as_str().unwrap_or("bf/");
     let Some((i, sub)) = git_sub(w) else {
         return allow();
     };
-    let target = {
+    let (target, own_branch, own_id) = {
         let mut d = dir.to_string();
         let mut j = 1;
         while j + 1 < w.len() && j < i {
@@ -4625,7 +5190,15 @@ fn judge_git(table: &Value, dir: &str, w: &[String]) -> Decision {
             }
             j += 1;
         }
-        zone_of(table, &d).kind.to_string()
+        let z = zone_of(table, &d);
+        (z.kind.to_string(), z.branch.clone(), z.id.to_string())
+    };
+    // A row of a table in today's form names no branch: the flat first intent's name is the prefix and
+    // the ID.
+    let own_branch = if own_branch.is_empty() {
+        format!("{prefix}{own_id}")
+    } else {
+        own_branch
     };
     let in_unit = target == "unit";
     let in_wc = in_unit || target == "checkpoint";
@@ -4705,6 +5278,13 @@ fn judge_git(table: &Value, dir: &str, w: &[String]) -> Decision {
     if session_wc {
         if let Some(m) = wc_git_gate(dir, w, i, sub, &rest) {
             return why(&m);
+        }
+    }
+    // In a working copy a branch is made, moved, renamed or deleted only if it is the copy's own, by its
+    // full name, and the stash, whose list all working copies of a repository share, is not used (TH-8).
+    if in_wc || target == "review" {
+        if let Some(d) = branch_rule(sub, &rest, &own_branch) {
+            return d;
         }
     }
     // An unknown subcommand is usually the user's own alias; setting one up is refused below
@@ -5830,7 +6410,13 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
                     .contains(|c: char| c.is_whitespace() || "\"'`$;|&<>()\\*?~{}[]!#".contains(c));
             if plain {
                 let abs = resolve(t, cwd);
-                if matches!(zone_of(table, &abs).kind, "unit" | "checkpoint") {
+                let z = zone_of(table, &abs);
+                if matches!(z.kind, "unit" | "checkpoint") {
+                    if let Some(d) =
+                        across_intents_denial(table, cwd, &zone_of(table, cwd), &z, &abs)
+                    {
+                        return d;
+                    }
                     return check_bash(table, &abs, rest);
                 }
             }
@@ -5990,10 +6576,31 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
         }
         // A path in the state folder, whatever the program and however it is spelled.
         for w in p.words.iter().chain(p.redirects.iter()) {
+            // The whole word first: a brace list or a bracket class is cut apart by `tokens`, so the
+            // lock rule judges each spelling the shell would make of the raw word.
+            if w.contains(['{', '[']) {
+                for v in brace_expand(w) {
+                    let lockish = v.contains('/') || v.to_lowercase().ends_with(".lock");
+                    if (lockish && names_lock(table, &resolve(&v, &dir_str)))
+                        || glob_names_lock(table, &v, &dir_str)
+                    {
+                        return lock_denial();
+                    }
+                }
+            }
             for t in tokens(w) {
                 if (t.contains('/') || t == "~") && in_state_or_base(table, &resolve(&t, &dir_str))
                 {
                     return state_denial();
+                }
+                // A bare name counts too when the command runs in `.bf` (after a `cd`): it is judged from the
+                // folder it runs in, so `Cargo.lock` in a working copy stays open.
+                let lockish = t.contains('/') || t.to_lowercase().ends_with(".lock");
+                if lockish && names_lock(table, &resolve(&t, &dir_str)) {
+                    return lock_denial();
+                }
+                if glob_names_lock(table, &t, &dir_str) {
+                    return lock_denial();
                 }
             }
         }
@@ -6044,11 +6651,54 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
                             );
                         }
                     }
+                    if !(in_worker || in_cp) {
+                        let abs = resolve(target, &dir_str);
+                        let z = zone_of(table, &abs);
+                        if matches!(z.kind, "unit" | "checkpoint") {
+                            if let Some(d) = across_intents_denial(table, cwd, &here, &z, &abs) {
+                                return d;
+                            }
+                        }
+                    }
                     after = if target == "-" || prog == "popd" {
                         None
                     } else {
                         target_abs(target, &start)
                     };
+                }
+
+                // -- a program told to run in another folder (`git -C`, `make -C`, `env -C`) is judged for
+                // that folder as a `cd` is
+                if !(in_worker || in_cp)
+                    && (matches!(prog.as_str(), "git" | "make" | "gmake" | "env")
+                        || p.words[..i].iter().any(|x| basename(x) == "env"))
+                {
+                    let mut dirs: Vec<&str> = Vec::new();
+                    for (k, a) in p.words.iter().enumerate() {
+                        if matches!(a.as_str(), "-C" | "--directory" | "--chdir") {
+                            if let Some(n) = p.words.get(k + 1) {
+                                dirs.push(n);
+                            }
+                        } else if let Some(v) = a
+                            .strip_prefix("--directory=")
+                            .or_else(|| a.strip_prefix("--chdir="))
+                            .or_else(|| {
+                                a.strip_prefix("-C")
+                                    .filter(|v| !v.is_empty() && !v.starts_with('-'))
+                            })
+                        {
+                            dirs.push(v);
+                        }
+                    }
+                    for d in dirs {
+                        let abs = resolve(d, &dir_str);
+                        let z = zone_of(table, &abs);
+                        if matches!(z.kind, "unit" | "checkpoint") {
+                            if let Some(den) = across_intents_denial(table, cwd, &here, &z, &abs) {
+                                return den;
+                            }
+                        }
+                    }
                 }
 
                 // -- git
@@ -6556,6 +7206,17 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
                             "Every path you write is inside your working copy.",
                         );
                         }
+                        // -- a call from the main checkout into a working copy of an intent the session is not
+                        // tied to is judged as the write tool judges it (R-12)
+                        if !(in_cp || in_worker) {
+                            let z = zone_of(table, &abs);
+                            if z.kind != "main" {
+                                if let Some(d) = across_intents_denial(table, cwd, &here, &z, &abs)
+                                {
+                                    return d;
+                                }
+                            }
+                        }
                         // -- inside the unit's own copy, the unit's file scope governs, as for any write tool
                         // (A folder given as a whole, and the folder before a wildcard, are judged for where
                         // they are, not for the scope of the files in them.)
@@ -6652,6 +7313,7 @@ pub fn decide(input: &Value, table: &Value) -> Decision {
     } else {
         resolve(cwd_raw, "/")
     };
+    SESSION.with(|s| *s.borrow_mut() = input["session_id"].as_str().unwrap_or("").to_string());
     GETS_COPY.with(|g| g.set(COPY_ROLES.contains(&agent_type(input))));
     ROLE.with(|r| {
         r.set(match agent_type(input) {
@@ -6818,9 +7480,61 @@ fn load_table(loc: &Loc) -> Result<Value, String> {
     if table["gen"].as_u64().unwrap_or(0) < counter {
         return Err("the guard table is older than the newest one the engine wrote: an old copy was put back".into());
     }
+    if table["sections"].is_array() {
+        flatten_sections(&mut table);
+    } else if second_intent_has_copies(&table) {
+        // A table in today's form is the first intent's section only while no second intent has working
+        // copies (D-53, TH-7): after that it is a table that does not verify.
+        return Err(crate::strings::t("guard_intents.old_table", &[]));
+    }
     // While a checkpoint fix is open, the engine hands the guard the files that fix may change.
     crate::ckfix::overlay(&mut table);
     Ok(table)
+}
+
+/// Put the rows of every section into one list of working copies, each row with the folder of its
+/// intent's state, so a path finds its row whichever intent it belongs to.
+fn flatten_sections(table: &mut Value) {
+    let mut rows: Vec<Value> = Vec::new();
+    if let Some(sections) = table["sections"].as_array() {
+        for s in sections {
+            let state = s["state"].clone();
+            for w in s["worktrees"].as_array().into_iter().flatten() {
+                let mut w = w.clone();
+                w["state"] = state.clone();
+                rows.push(w);
+            }
+        }
+    }
+    table["worktrees"] = Value::Array(rows);
+}
+
+/// Does a folder of the work root hold the working copies of a second intent (`<space>/<intent>/<id>`)?
+fn second_intent_has_copies(table: &Value) -> bool {
+    let wp = table["work_prefix"].as_str().unwrap_or("");
+    if wp.is_empty() {
+        return false;
+    }
+    let named = |e: &fs::DirEntry| {
+        e.path().is_dir() && crate::store::layout::name_rule_ok(&e.file_name().to_string_lossy())
+    };
+    let Ok(spaces) = fs::read_dir(wp) else {
+        return false;
+    };
+    for sp in spaces.flatten().filter(named) {
+        let Ok(intents) = fs::read_dir(sp.path()) else {
+            continue;
+        };
+        for it in intents.flatten().filter(named) {
+            if fs::read_dir(it.path())
+                .map(|mut d| d.next().is_some())
+                .unwrap_or(false)
+            {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 pub fn render(d: &Decision, explicit_allow: bool) -> String {
@@ -7543,5 +8257,176 @@ mod tests {
     fn bad_payload_is_denied_not_allowed() {
         let out = run_hook("not json", Path::new("/"), None);
         assert!(out.contains("deny"));
+    }
+
+    /// The rules that fence one intent from another, on tables made by hand (U-14).
+    mod guard_intents {
+        use super::*;
+
+        const OWN: &str = "bf/default/alpha/U-1";
+
+        #[test]
+        fn a_branch_is_changed_in_a_working_copy_only_when_it_is_the_copys_own() {
+            for cmd in [
+                vec!["branch", "-D", "bf/default/beta/U-1"],
+                vec!["branch", "-D", "bf/U-1"],
+                vec!["branch", "-m", OWN, "bf/default/beta/U-9"],
+                vec!["branch", "-f", "bf/default/beta/K-1", "HEAD"],
+                vec!["branch", "other"],
+                vec!["checkout", "-b", "other"],
+                vec!["checkout", "-B", "bf/default/beta/U-1"],
+                vec!["checkout", "-bother"],
+                vec!["switch", "-c", "bf/U-1"],
+                vec!["switch", "--create=bf/default/beta/U-1"],
+                vec!["fetch", ".", "HEAD:bf/default/beta/U-1"],
+                vec!["fetch", ".", "+x:bf/default/beta/U-1"],
+            ] {
+                let d = branch_rule(cmd[0], &cmd[1..], OWN);
+                assert!(d.is_some_and(|d| !d.allow), "{cmd:?}");
+            }
+            for cmd in [
+                vec!["branch"],
+                vec!["branch", "--list"],
+                vec!["branch", "-a", "-v"],
+                vec!["branch", "--show-current"],
+                vec!["branch", "--merged", "main"],
+                vec!["branch", OWN],
+                vec!["branch", "-d", OWN],
+                vec!["checkout", "-b", OWN],
+                vec!["switch", "-c", OWN],
+                vec!["fetch", "origin", "main"],
+                vec!["status"],
+                vec!["log", "-3"],
+            ] {
+                assert!(branch_rule(cmd[0], &cmd[1..], OWN).is_none(), "{cmd:?}");
+            }
+        }
+
+        #[test]
+        fn the_stash_is_denied_in_a_working_copy_whatever_it_does() {
+            for rest in [
+                vec![],
+                vec!["list"],
+                vec!["pop"],
+                vec!["show"],
+                vec!["push", "-m", "x"],
+            ] {
+                let d = branch_rule("stash", &rest, OWN).expect("denied");
+                assert!(!d.allow, "{rest:?}");
+            }
+        }
+
+        fn two_intents() -> Value {
+            json!({
+                "v": 2, "root": "/p", "allow": "abstain",
+                "protected": ["factory/", ".bf/"],
+                "work_prefix": "/p/.bf/work",
+                "state_dir": "/state/abc123def4567890",
+                "sections": [
+                    {"space": "default", "intent": "alpha", "absent": {"on": true, "returning": [], "deny_tools": []}, "worktrees": []},
+                    {"space": "default", "intent": "beta", "absent": {"on": false, "returning": [], "deny_tools": []}, "worktrees": []},
+                ],
+                "intents": [
+                    {"space": "default", "intent": "alpha", "flat": false,
+                     "drafts": ".bf/intents/default/alpha/drafts", "pages": ".bf/intents/default/alpha/pages",
+                     "idea": "factory/spaces/default/intents/alpha/idea.md"},
+                    {"space": "default", "intent": "beta", "flat": false,
+                     "drafts": ".bf/intents/default/beta/drafts", "pages": ".bf/intents/default/beta/pages",
+                     "idea": "factory/spaces/default/intents/beta/idea.md"},
+                ],
+                "sessions": [
+                    {"id": "sa", "space": "default", "intent": "alpha", "conductor": true},
+                    {"id": "sb", "space": "default", "intent": "beta", "conductor": false},
+                    {"id": "sp", "space": "default", "intent": null, "conductor": false},
+                ],
+                "main_branch": "main", "branch_prefix": "bf/",
+            })
+        }
+
+        fn write_by(session: &str, file: &str) -> bool {
+            decide(
+                &json!({"tool_name": "Write", "tool_input": {"file_path": file}, "cwd": "/p", "session_id": session}),
+                &two_intents(),
+            )
+            .allow
+        }
+
+        #[test]
+        fn a_session_writes_the_folders_of_its_own_intent_only() {
+            let a = "/p/.bf/intents/default/alpha/drafts/n.md";
+            let b = "/p/.bf/intents/default/beta/pages/n.html";
+            assert!(write_by("sa", a) && !write_by("sa", b));
+            assert!(write_by("sb", b) && !write_by("sb", a));
+            for s in ["sp", "unknown"] {
+                assert!(!write_by(s, a) && !write_by(s, b), "{s}");
+            }
+            // Whole segments: a folder that starts like the drafts folder is not it.
+            assert!(!write_by("sa", "/p/.bf/intents/default/alpha/draftsx/n.md"));
+            assert!(!write_by("sa", "/p/.bf/intents/default/alpha/engine.lock"));
+            assert!(!write_by("sa", "/p/.bf/intents/default/alpha/briefs/b.md"));
+        }
+
+        #[test]
+        fn the_idea_file_is_the_one_path_under_factory_a_session_writes() {
+            let idea = "/p/factory/spaces/default/intents/alpha/idea.md";
+            assert!(write_by("sa", idea));
+            assert!(!write_by("sb", idea) && !write_by("sp", idea));
+            assert!(!write_by(
+                "sa",
+                "/p/factory/spaces/default/intents/alpha/records/R-1.toml"
+            ));
+            assert!(!write_by("sa", "/p/factory/spaces/default/rules.toml"));
+        }
+
+        #[test]
+        fn the_absent_entry_is_the_one_of_the_sessions_intent() {
+            let ask = |s: &str| {
+                decide(
+                    &json!({"tool_name": "AskUserQuestion", "tool_input": {"questions": [{"question": "q", "options": []}]},
+                        "cwd": "/p", "session_id": s}),
+                    &two_intents(),
+                )
+                .allow
+            };
+            assert!(!ask("sa"), "the first intent's flag is on");
+            assert!(ask("sb"), "the second intent's flag is off");
+            // A session tied to no intent, or with no row, is judged by the intent whose flag is on.
+            assert!(!ask("sp"), "tied to the space and no intent");
+            assert!(!ask("unknown"), "no row");
+        }
+
+        #[test]
+        fn a_working_copy_of_another_intent_is_a_place_of_its_own() {
+            let mut t = two_intents();
+            t["worktrees"] = json!([
+                {"kind": "unit", "id": "U-1", "path": "/p/.bf/work/default/alpha/U-1", "files": ["src/a.txt"], "space": "default", "intent": "alpha"},
+                {"kind": "unit", "id": "U-1", "path": "/p/.bf/work/default/beta/U-1", "files": ["src/a.txt"], "space": "default", "intent": "beta"},
+            ]);
+            let w = |cwd: &str, file: &str, agent: Option<&str>, s: &str| {
+                let mut v = json!({"tool_name": "Write", "tool_input": {"file_path": file}, "cwd": cwd, "session_id": s});
+                if let Some(a) = agent {
+                    v["agent_type"] = json!(a);
+                }
+                decide(&v, &t).allow
+            };
+            let (a, b) = (
+                "/p/.bf/work/default/alpha/U-1",
+                "/p/.bf/work/default/beta/U-1",
+            );
+            assert!(w(a, &format!("{a}/src/a.txt"), None, "sa"));
+            assert!(w(b, &format!("{b}/src/a.txt"), None, "sb"));
+            assert!(!w(a, &format!("{b}/src/a.txt"), None, "sa"));
+            assert!(!w(b, &format!("{a}/src/a.txt"), None, "sb"));
+            // A builder agent whose folder is the root is told by its session's intent.
+            assert!(!w("/p", &format!("{b}/src/a.txt"), Some("builder"), "sa"));
+            // A path no row names, under the folder of an intent's copies, stays closed.
+            assert!(!w(
+                "/p",
+                "/p/.bf/work/default/beta/U-9/src/a.txt",
+                None,
+                "sb"
+            ));
+            assert!(!w("/p", "/p/.bf/work/default/beta/x.txt", None, "sb"));
+        }
     }
 }

@@ -1,0 +1,47 @@
+# Strings of the guard table with a section for each intent and of the rules that fence one intent from
+# another (C-6, D-53, TH-7, TH-8, TH-11). Keys are quoted and flat.
+
+# The step a command that renews the table names when it waits for the workspace lock.
+"guard_intents.table.lock_step" = "write the guard table"
+
+# The reasons the table holds for the commands it names.
+"guard_intents.deny.human_turn" = "Only the harness hook may record a human turn; an agent that records one could approve its own gate."
+"guard_intents.deny.push" = "Nothing is pushed until the human decides; no engine command touches the network."
+"guard_intents.deny.update_ref" = "Branch pointers are moved by the engine only."
+"guard_intents.deny.merge" = "Merging onto a checkpoint branch or the main branch is done by `bf unit land` and `bf checkpoint close`."
+
+# A table in today's form once a second intent has working copies.
+"guard_intents.old_table" = "the guard table is in the form of an older engine, and a second intent has working copies: it must be written again with a section for each intent"
+
+# A write into the drafts, the pages or the idea file of an intent the session is not tied to.
+"guard_intents.folder.refused" = "write {path}, a file of an intent's drafts, pages or idea"
+"guard_intents.folder.because" = "those files belong to the intent {owner}, and only a session tied to it writes them (its idea file only from the main checkout); a session tied to another intent, or to none, does not"
+"guard_intents.folder.step" = "Write the drafts and the pages of the intent this session is tied to, or ask the human to move the session with `bf intent use`."
+"guard_intents.folder.worked" = "The path lies in the drafts or pages folder of the intent this session is tied to."
+
+# A write from one intent into a working copy of another.
+"guard_intents.across.refused" = "write {path} in a working copy of another intent"
+"guard_intents.across.because" = "you work for the intent {mine} (from {base}); the path lies in {other}, a working copy of the intent {theirs}, and a worker of one intent writes nothing of another"
+"guard_intents.across.step" = "Write inside your own working copy."
+"guard_intents.across.worked" = "The path starts with the folder of your own working copy."
+
+# The name a refusal gives to a builder whose session is tied to no intent.
+"guard_intents.across.untied" = "no intent (the session is tied to none)"
+
+# A git command that changes a branch which is not the working copy's own.
+"guard_intents.branch.refused" = "run `git {what}` on the branch {name}"
+"guard_intents.branch.because" = "a working copy changes only its own branch, {own}, by its full name; another working copy's branch, another intent's branch and the main branch are changed by the engine"
+"guard_intents.branch.step" = "Name your own branch by its full name, which carries the space and the intent, or leave branches to the engine."
+"guard_intents.branch.worked" = "The branch the command names is the working copy's own."
+
+# `git stash` in a working copy.
+"guard_intents.stash.refused" = "run `git stash` in a working copy"
+"guard_intents.stash.because" = "the stash list is shared by every working copy of a repository, so a stash made here could be taken or lost by another unit or another intent"
+"guard_intents.stash.step" = "Keep your changes in your working copy, or commit them; do not stash."
+"guard_intents.stash.worked" = "The command does not use the stash."
+
+# A command line that names a lock file or the folder of the places of heavy checks.
+"guard_intents.lock.refused" = "name a lock file or the folder of the places of heavy checks"
+"guard_intents.lock.because" = "the engine's locks and the places of heavy checks keep commands in order across intents; a command that opens, moves or removes one could let two of them run at once"
+"guard_intents.lock.step" = "Use the engine's own commands; `bf doctor` shows who holds a lock."
+"guard_intents.lock.worked" = "The command names no lock file and no folder of places."

@@ -818,9 +818,8 @@ fn second_intent_builds(case: &str) {
     let after = p.project_hashes();
     for (k, v) in &first_before {
         // The guard table (`guard.gen` here, `.bf/guard.json` outside this hash) is the workspace's, and
-        // is written again whenever an intent acts. Its per-intent sections belong to U-14 (K-11); today
-        // `write_guard` lists only the acting intent's working copies, so the first intent's in-flight
-        // copies drop out of `.bf/guard.json` whenever a second intent acts (follow-up FU-93).
+        // is written again whenever an intent acts; it holds a section for each intent, and the first
+        // intent's section keeps its in-flight working copies when a second intent acts (`guard_intents`).
         // `judge-pass.json` stays one file for the workspace until U-15 (K-12). The files of the
         // second intent are its own.
         if k.ends_with("/guard.gen") || k.contains("/intents/") {

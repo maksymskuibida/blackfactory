@@ -411,6 +411,8 @@ pub fn create(
             ),
         ),
     )?;
+    // The new intent has its section, and its own folders are known to the guard (D-53).
+    let _ = p.write_guard();
     drop(lock);
     Ok(Created {
         space: space.to_string(),
@@ -512,6 +514,8 @@ pub fn archive(
         let q = p.clone().with_intent(space, name)?;
         let _ = crate::util::atomic_write(&q.tokens_path(), b"{}");
         drop_sessions_of(p, space, name);
+        // The section of an archived intent is dropped, so its working copies are closed (D-53).
+        let _ = p.write_guard();
     }
     Ok(said)
 }
@@ -604,6 +608,7 @@ pub fn unarchive(
             merge(said_fields(&said), json!({"space": space, "intent": name})),
         ),
     )?;
+    let _ = p.write_guard();
     Ok((space, said))
 }
 

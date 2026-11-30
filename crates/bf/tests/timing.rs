@@ -211,6 +211,63 @@ fn t12_the_guard_hook_is_fast() {
 }
 
 #[test]
+fn t12_the_guard_stays_fast_with_twenty_intents_of_which_five_build() {
+    // R-12: one table with a section for each of 20 intents, five of them with working copies.
+    let tmp = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(tmp.path()).unwrap();
+    fs::create_dir_all(root.join(".bf")).unwrap();
+    let work = root.join(".bf/work");
+    let mut sections = Vec::new();
+    let mut entries = Vec::new();
+    let mut sessions = Vec::new();
+    for n in 0..20 {
+        let name = format!("intent-{n}");
+        let rows: Vec<serde_json::Value> = if n < 5 {
+            ["U-1", "U-2", "K-1"]
+                .iter()
+                .map(|id| {
+                    serde_json::json!({"kind": if id.starts_with('U') { "unit" } else { "checkpoint" },
+                        "id": id, "space": "default", "intent": name,
+                        "path": work.join("default").join(&name).join(id).to_string_lossy(),
+                        "branch": format!("bf/default/{name}/{id}"), "files": ["src/a.rs", "src/b.rs"]})
+                })
+                .collect()
+        } else {
+            vec![]
+        };
+        sections.push(serde_json::json!({"space": "default", "intent": name, "count": 40, "hash": "h",
+            "state": "/nonexistent", "worktrees": rows,
+            "absent": {"on": false, "returning": [], "deny_tools": []}}));
+        entries.push(serde_json::json!({"space": "default", "intent": name, "flat": false,
+            "drafts": format!(".bf/intents/default/{name}/drafts"), "pages": format!(".bf/intents/default/{name}/pages"),
+            "idea": format!("factory/spaces/default/intents/{name}/idea.md")}));
+        sessions.push(serde_json::json!({"id": format!("s{n}"), "space": "default", "intent": name, "conductor": false}));
+    }
+    let table = serde_json::json!({"v": 2, "root": root.to_string_lossy(), "protected": ["factory/", ".bf/"],
+        "deny_commands": [], "work_prefix": work.to_string_lossy(), "sections": sections,
+        "intents": entries, "sessions": sessions});
+    fs::write(root.join(".bf/guard.json"), table.to_string()).unwrap();
+    let wc = work.join("default/intent-2/U-1");
+    fs::create_dir_all(&wc).unwrap();
+    let payload = serde_json::json!({"tool_name": "Write", "session_id": "s2", "agent_type": "builder",
+        "tool_input": {"file_path": wc.join("src/a.rs").to_string_lossy()}, "cwd": wc.to_string_lossy()})
+    .to_string();
+    let fx = Fx::new();
+    let mut v = Vec::new();
+    for _ in 0..60 {
+        let t = Instant::now();
+        let o = fx.bf_stdin(&root, &["guard"], &payload);
+        v.push(t.elapsed().as_secs_f64() * 1000.0);
+        assert_eq!(o.code, 0, "{}", o.all());
+        assert!(!o.stdout.contains("deny"), "{}", o.stdout);
+    }
+    let (m, p99) = stats(&mut v);
+    println!("  20 intents, 5 build   median {m:>6.1} ms   p99 {p99:>6.1} ms");
+    assert!(m < 100.0, "guard median {m:.1} ms with 20 intents");
+    assert!(p99 < 400.0, "guard p99 {p99:.1} ms with 20 intents");
+}
+
+#[test]
 fn t4_the_guard_stays_fast_on_a_long_heredoc_and_a_long_command() {
     let fx = Fx::new();
     fx.tiny();

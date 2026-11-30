@@ -530,6 +530,18 @@ fn table() -> Vec<Case> {
         // A redirect after a subshell is the subshell's, judged where it lands.
         c(145, Root, Refused, "(echo x) > factory/policy.toml"),
         c(146, Root, Passed, "(echo x) > /tmp/out.txt"),
+        // U-14: a working copy of one intent is fenced from the branches and the stash of the others, and
+        // nobody names the engine's lock files (TH-8, TH-11).
+        c(147, Wc, Refused, "git stash"),
+        c(148, Wc, Refused, "git stash list"),
+        c(149, Wc, Refused, "git branch -D bf/default/beta/U-1"),
+        c(150, Wc, Refused, "git checkout -b bf/default/beta/U-1"),
+        c(151, Wc, Refused, "git switch -c other"),
+        c(152, Root, Refused, "cat .bf/locks/workspace.lock"),
+        c(153, Root, Refused, "flock .bf/engine.lock true"),
+        c(154, Root, Refused, "rm -f .bf/intents/default/beta/log.lock"),
+        c(155, Wc, Passed, "cat Cargo.lock"),
+        c(156, Wc, Passed, "git branch --show-current"),
     ]
 }
 
