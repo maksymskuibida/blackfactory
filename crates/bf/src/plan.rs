@@ -680,6 +680,8 @@ fn analyse(p: &Project, pl: &mut Plan, ids: &HashSet<String>, landed: &HashSet<S
             "record file {name} cannot be read ({e}), so what it holds is not in the plan"
         ));
     }
+    // Links to records of other intents: each target exists and is approved in its own intent.
+    bad.extend(crate::intent_links::problems(p, &pl.designed));
     pl.problems = bad;
 }
 

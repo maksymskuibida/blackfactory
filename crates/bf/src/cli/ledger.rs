@@ -29,6 +29,8 @@ pub(crate) fn cmd_ledger(args: &Args) -> R<()> {
             } else {
                 enforce::refuse_if_unproven(&p, &pl)?
             };
+            let links = crate::intent_links::follow_all(&p)?;
+            crate::intent_links::keep(&p, &links)?;
             let unproven: Vec<Value> = rows
                 .iter()
                 .filter(|r| !r.off.is_empty())
@@ -36,7 +38,8 @@ pub(crate) fn cmd_ledger(args: &Args) -> R<()> {
                 .collect();
             out(
                 args,
-                &json!({"ok": true, "parts": rows.len(), "checks_off": off, "unproven_off": unproven}),
+                &json!({"ok": true, "parts": rows.len(), "checks_off": off, "unproven_off": unproven,
+                    "links": links.iter().map(|l| l.json()).collect::<Vec<_>>()}),
                 || {
                     let o: Vec<Value> = off.as_array().cloned().unwrap_or_default();
                     let mut t = format!("ledger closed: {} designed parts linked", rows.len());
@@ -48,6 +51,10 @@ pub(crate) fn cmd_ledger(args: &Args) -> R<()> {
                             "\nnot demanded, their checks are off: {}",
                             enforce::unproven_text(&unproven)
                         ));
+                    }
+                    for l in &links {
+                        t.push('\n');
+                        t.push_str(&l.note());
                     }
                     t
                 },

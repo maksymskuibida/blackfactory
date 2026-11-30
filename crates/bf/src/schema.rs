@@ -611,6 +611,7 @@ fn check_field(fld: &Field, v: &Value, bad: &mut Vec<String>) {
                 for x in a {
                     match x.as_str() {
                         Some(s) if id_ok(s, p) => {}
+                        Some(s) if n == "links" && crate::intent_links::form_ok(s) => {}
                         _ => bad.push(format!(
                             "`{n}` holds {} which is not a valid {} ID",
                             x,
