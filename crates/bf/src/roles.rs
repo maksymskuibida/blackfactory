@@ -17,6 +17,9 @@ pub mod design;
 /// One new role and its limits.
 pub struct Role {
     pub name: &'static str,
+    /// Whether the role's brief names the note of code knowledge: the designers and the design
+    /// reviewers do; a builder, a reviewer, a verifier and the roles of a checkpoint fix do not.
+    pub note: bool,
     /// The stage it works at: `design` or `built`.
     pub stage: &'static str,
     pub summary: &'static str,
@@ -42,6 +45,45 @@ pub struct Role {
 pub const DESIGN: &str = "design";
 
 impl Role {
+    /// What the role is, in a sentence: the table's text, or the strings' text for a role that keeps it there.
+    pub fn summary_text(&self) -> String {
+        if self.summary.is_empty() {
+            crate::strings::t(
+                &format!("roles.summary.{}", self.name.replace('-', "_")),
+                &[],
+            )
+        } else {
+            self.summary.to_string()
+        }
+    }
+
+    /// A list of the role: the table's items, then the items the strings add under
+    /// `roles.<list>.<name>` (one per line). The text this unit adds lives in the strings.
+    fn list(&self, which: &str, table: &'static [&'static str]) -> Vec<String> {
+        let mut v: Vec<String> = table.iter().map(|x| x.to_string()).collect();
+        let key = format!("roles.{which}.{}", self.name.replace('-', "_"));
+        v.extend(
+            crate::strings::t(&key, &[])
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .map(str::to_string),
+        );
+        v
+    }
+
+    pub fn reads_list(&self) -> Vec<String> {
+        self.list("reads", self.reads)
+    }
+
+    pub fn writes_list(&self) -> Vec<String> {
+        self.list("writes", self.writes)
+    }
+
+    pub fn runs_list(&self) -> Vec<String> {
+        self.list("runs", self.runs)
+    }
+
     /// Whether the role works at the design stage.
     pub fn at_design(&self) -> bool {
         self.stage == "design" || self.also_design
@@ -51,6 +93,7 @@ impl Role {
 pub const ROLES: &[Role] = &[
     Role {
         name: "uiux-verifier",
+        note: false,
         kinds: &[],
         amendment_kinds: &[],
         stage: "built",
@@ -71,6 +114,7 @@ pub const ROLES: &[Role] = &[
     },
     Role {
         name: "security-expert",
+        note: true,
         kinds: &[],
         amendment_kinds: &[],
         stage: "design",
@@ -91,6 +135,7 @@ pub const ROLES: &[Role] = &[
     },
     Role {
         name: "security-auditor",
+        note: false,
         kinds: &[],
         amendment_kinds: &[],
         stage: "built",
@@ -112,6 +157,7 @@ pub const ROLES: &[Role] = &[
     },
     Role {
         name: "lawyer",
+        note: true,
         kinds: &[],
         amendment_kinds: &[],
         stage: "design",
@@ -141,6 +187,7 @@ pub const ROLES: &[Role] = &[
     },
     Role {
         name: "legal-auditor",
+        note: false,
         kinds: &[],
         amendment_kinds: &[],
         stage: "built",
@@ -168,6 +215,7 @@ pub const ROLES: &[Role] = &[
     },
     Role {
         name: "design-reviewer",
+        note: true,
         kinds: &["idea", "requirements", "architecture", "plan"],
         amendment_kinds: &["amendment", "requirements", "architecture", "legal", "plan"],
         stage: "design",
@@ -193,6 +241,7 @@ pub const ROLES: &[Role] = &[
     },
     Role {
         name: "uiux-designer",
+        note: true,
         kinds: &[],
         amendment_kinds: &[],
         stage: "design",
@@ -217,6 +266,7 @@ pub const ROLES: &[Role] = &[
     },
     Role {
         name: "designer",
+        note: true,
         kinds: &[],
         amendment_kinds: &[],
         stage: "design",
@@ -235,6 +285,52 @@ pub const ROLES: &[Role] = &[
         family: "",
         also_design: false,
     },
+    // The three roles below keep their summary in the strings (`roles.summary.<name>`).
+    Role {
+        name: "fix-designer",
+        note: false,
+        kinds: &[],
+        amendment_kinds: &[],
+        stage: "built",
+        summary: "",
+        reads: &[],
+        writes: &[],
+        runs: &[],
+        blind: false,
+        tier: "builder",
+        family: "",
+        also_design: false,
+    },
+    Role {
+        name: "knowledge-writer",
+        note: false,
+        kinds: &[],
+        amendment_kinds: &[],
+        stage: "design",
+        summary: "",
+        reads: &[],
+        writes: &[],
+        runs: &[],
+        blind: false,
+        tier: "builder",
+        family: "",
+        also_design: false,
+    },
+    Role {
+        name: "rule-proposer",
+        note: false,
+        kinds: &[],
+        amendment_kinds: &[],
+        stage: "design",
+        summary: "",
+        reads: &[],
+        writes: &[],
+        runs: &[],
+        blind: false,
+        tier: "builder",
+        family: "",
+        also_design: false,
+    },
 ];
 
 /// The role named `name`, if it is one of the eight.
@@ -247,7 +343,7 @@ pub fn writers_of(kind: &str) -> Vec<&'static str> {
     let needle = format!("`bf record put {kind}`");
     ROLES
         .iter()
-        .filter(|r| r.writes.iter().any(|w| w.contains(&needle)))
+        .filter(|r| r.writes_list().iter().any(|w| w.contains(&needle)))
         .map(|r| r.name)
         .collect()
 }
@@ -258,7 +354,7 @@ pub fn finding_auditors() -> Vec<&'static str> {
         .iter()
         .filter(|r| {
             r.stage == "built"
-                && r.writes
+                && r.writes_list()
                     .iter()
                     .any(|w| w.contains("`bf record put finding`"))
         })
@@ -274,9 +370,9 @@ pub fn is_new_role(name: &str) -> bool {
 
 fn describe(r: &Role) -> Value {
     json!({
-        "name": r.name, "stage": r.stage, "also_design": r.also_design, "family": r.family, "summary": r.summary, "blind": r.blind, "tier": r.tier,
+        "name": r.name, "stage": r.stage, "also_design": r.also_design, "family": r.family, "summary": r.summary_text(), "note": r.note, "blind": r.blind, "tier": r.tier,
         "kinds": r.kinds, "amendment_kinds": r.amendment_kinds,
-        "reads": r.reads, "writes": r.writes, "runs": r.runs,
+        "reads": r.reads_list(), "writes": r.writes_list(), "runs": r.runs_list(),
         "may_write_code": false,
     })
 }
@@ -411,7 +507,7 @@ fn amend_brief(p: &Project, amend: &str, r: &Role) -> R<std::path::PathBuf> {
     let mut md = format!("# Brief: {amend} as {role}\n\n");
     md.push_str(&format!(
         "## Your role\n\n{} Amendment: {amend}. Its set: {}.\n\n## The records of the set\n\n",
-        r.summary,
+        r.summary_text(),
         a.ids.join(", ")
     ));
     for id in &a.ids {
@@ -421,15 +517,15 @@ fn amend_brief(p: &Project, amend: &str, r: &Role) -> R<std::path::PathBuf> {
         }
     }
     md.push_str("\n## You may\n\nRead:\n");
-    for x in r.reads {
+    for x in r.reads_list() {
         md.push_str(&format!("- {x}\n"));
     }
     md.push_str("\nWrite:\n");
-    for x in r.writes {
+    for x in r.writes_list() {
         md.push_str(&format!("- {x}\n"));
     }
     md.push_str("\nRun:\n");
-    for x in r.runs {
+    for x in r.runs_list() {
         md.push_str(&format!("- `{x}`\n"));
     }
     md.push_str("- `bf review split` with your own token, to hand stages of the amendment to stage agents\n");
@@ -453,7 +549,7 @@ fn design_brief(p: &Project, r: &Role) -> R<std::path::PathBuf> {
     let mut md = format!("# Brief: {DESIGN} as {role}\n\n");
     md.push_str(&format!(
         "## Your role\n\n{} Stage: design. No plan exists yet.\n\n## The design records\n\n",
-        r.summary
+        r.summary_text()
     ));
     for kind in [
         "requirement",
@@ -475,18 +571,18 @@ fn design_brief(p: &Project, r: &Role) -> R<std::path::PathBuf> {
         }
     }
     md.push_str("\n## You may\n\nRead:\n");
-    for x in r.reads {
+    for x in r.reads_list() {
         md.push_str(&format!("- {x}\n"));
     }
     md.push_str("\nWrite:\n");
-    if r.writes.is_empty() {
+    if r.writes_list().is_empty() {
         md.push_str("- nothing\n");
     }
-    for x in r.writes {
+    for x in r.writes_list() {
         md.push_str(&format!("- {x}\n"));
     }
     md.push_str("\nRun:\n");
-    for x in r.runs {
+    for x in r.runs_list() {
         md.push_str(&format!("- `{x}`\n"));
     }
     if role == "designer" {
@@ -514,6 +610,10 @@ pub fn brief(p: &Project, unit: &str, role: &str) -> R<std::path::PathBuf> {
     if is_amendment(unit) {
         return amend_brief(p, unit, r);
     }
+    if role == "fix-designer" {
+        // The review's report and the layers come from the caller of `design::fix_designer_brief`.
+        return design::fix_designer_brief(p, unit, "", &[]);
+    }
     let pl = plan::load(p)?;
     // A checkpoint is briefed like a unit: what it proves stands where a unit's deliveries stand.
     let (u, what, ids, label) = match pl.unit(unit) {
@@ -540,7 +640,8 @@ pub fn brief(p: &Project, unit: &str, role: &str) -> R<std::path::PathBuf> {
     }
     md.push_str(&format!(
         "## Your role\n\n{} Stage: {}.\n\n",
-        r.summary, r.stage
+        r.summary_text(),
+        r.stage
     ));
     if what == "checkpoint" {
         md.push_str("## What this checkpoint proves\n\n");
@@ -585,19 +686,29 @@ pub fn brief(p: &Project, unit: &str, role: &str) -> R<std::path::PathBuf> {
             }
         }
     }
+    if r.tier == "reviewer" {
+        // A reviewer sees the findings already filed (R-40).
+        let units = if what == "checkpoint" {
+            str_list(u, "after")
+        } else {
+            vec![unit.to_string()]
+        };
+        md.push_str(&"\n".to_string());
+        md.push_str(&run::findings_filed_md(p, &units)?);
+    }
     md.push_str("\n## You may\n\nRead:\n");
-    for x in r.reads {
+    for x in r.reads_list() {
         md.push_str(&format!("- {x}\n"));
     }
     md.push_str("\nWrite:\n");
-    if r.writes.is_empty() {
+    if r.writes_list().is_empty() {
         md.push_str("- nothing\n");
     }
-    for x in r.writes {
+    for x in r.writes_list() {
         md.push_str(&format!("- {x}\n"));
     }
     md.push_str("\nRun:\n");
-    for x in r.runs {
+    for x in r.runs_list() {
         md.push_str(&format!("- `{x}`\n"));
     }
     md.push_str("\n## Where you work\n\n");
@@ -616,7 +727,7 @@ pub fn brief(p: &Project, unit: &str, role: &str) -> R<std::path::PathBuf> {
     md.push_str(&format!(
         "\n## Rules\n\n- Report with `bf report <unit> --result built|blocked --role {role} --token <token>`; the report spends your token and does not move the unit.\n- Never edit anything under the factory or engine folders.\n- Never run `bf gate`, `bf human-turn`, `git push` or `git merge`.\n- If you cannot go on without the human's decision, ask: `bf ask --title \"<the question>\"`.\n- A check counts only when `bf evidence run` ran it.\n"
     ));
-    if r.stage == "built" && !r.writes.is_empty() {
+    if r.stage == "built" && !r.writes_list().is_empty() {
         md.push_str("- Put each record from the working copy with `--token <token>`; a finding names the `unit` it is about, a unit that has started.\n");
     }
     let path = p.briefs_dir().join(format!("{unit}-{role}.md"));

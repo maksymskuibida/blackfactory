@@ -992,7 +992,30 @@ pub fn may_put_finding(
     };
     if reviewed && p.policy.roles.tokens {
         let key = token_key(&subject, &kind);
-        if !crate::run::holds_token(p, &key, token) {
+        // The UI/UX verifier's stage token also files findings of the amendment it judges (R-51).
+        // Only for a finding with no gate or the ui gate, with no request for a stage review, and
+        // new or one the verifier filed itself (its gate is ui): never another stage's finding.
+        let own_or_new = existing.map_or(true, |e| {
+            s(e, "gate") == UI_STAGE && s(e, "amendment") == amend && s(e, "asks").is_empty()
+        });
+        let verifier = !amend.is_empty()
+            && (gate.is_empty() || gate == UI_STAGE)
+            && s(rec, "asks").is_empty()
+            && own_or_new
+            && crate::run::holds_token(p, &token_key(&subject, UI_STAGE), token);
+        // A finding on file is re-put only with the token of the kind that filed it.
+        let filed_by_other = existing.is_some_and(|e| {
+            let ea = s(e, "amendment");
+            let ek = if s(e, "gate").is_empty() {
+                "amendment"
+            } else {
+                s(e, "gate")
+            };
+            !ea.is_empty()
+                && (ek != kind || ea != subject)
+                && !crate::run::holds_token(p, &token_key(ea, ek), token)
+        });
+        if filed_by_other || (!verifier && !crate::run::holds_token(p, &key, token)) {
             return Err(no(
                 format!("a finding of {subject} is put only with the token of its kind ({kind}); none, or the wrong one, was given"),
                 &["The design reviewer passes the token `bf review token` issued for its kind."],

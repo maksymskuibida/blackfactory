@@ -1136,7 +1136,7 @@ fn refuse_out_of_order(
     unit: Option<&str>,
     content: &str,
 ) -> R<()> {
-    let needs = str_list(chk, "needs");
+    let needs = crate::checks::check_needs(chk);
     let attached = check_id.starts_with(crate::checks::ATTACHED_PREFIX);
     if needs.is_empty() && !attached {
         return Ok(());

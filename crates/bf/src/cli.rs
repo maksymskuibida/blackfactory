@@ -633,7 +633,9 @@ fn enforce_zone(p: &Project, args: &Args) -> R<()> {
         ("checkpoint", "report") => true,
         ("unit", "report") => true,
         // A builder puts a file it changed by mistake back to its base (U-103).
-        ("unit", "unit") => sub == "restore",
+        ("unit", "unit") => matches!(sub, "restore" | "owns"),
+        // A checkpoint fix's builder asks whether a path is inside its recommended list (R-48).
+        ("checkpoint", "unit") => sub == "owns",
         (_, "record") => matches!(sub, "get" | "list" | "put"),
         // A checkpoint's copy reaches `bf legal finding` only to be refused with the audit round named (D-164).
         ("checkpoint", "legal") => sub == "finding",
@@ -647,7 +649,7 @@ fn enforce_zone(p: &Project, args: &Args) -> R<()> {
     Err(refuse(
         format!("run `bf {cmd}` from the working copy of {id}"),
         "commands run from inside a working copy are a worker's or a verifier's: they may run evidence, read the status, and (a unit's worker, or an auditor with its token) report and file findings; planning, gates, briefs, landing, the log and the pages belong to the conductor and the human",
-        &["Run the command from the project folder, as the conductor.", "From a working copy use `bf report`, `bf evidence run|verify|fail|unreachable|attach`, `bf scan secrets|licences` (run in the working copy, or as `bf evidence run <check> -- bf scan secrets|licences`: its receipt is for this copy's content), `bf record put finding`, `bf record get|list`, `bf unit restore <U> <path>... --token <token>` or `bf status`."],
+        &["Run the command from the project folder, as the conductor.", crate::strings::t("briefs_roles.zone.step_from_copy", &[]).as_str()],
         "The command runs from the project folder.",
     ))
 }

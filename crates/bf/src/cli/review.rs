@@ -127,6 +127,7 @@ pub(crate) fn cmd_review(args: &Args) -> R<()> {
             } else {
                 design::brief_kind(&p, what, subject)?
             };
+            crate::run::stamp_place(&p, &path)?;
             json!({"path": path.to_string_lossy()})
         }
         _ => {

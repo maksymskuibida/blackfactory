@@ -11,6 +11,35 @@ use std::collections::BTreeMap;
 pub mod review;
 pub use review::{kind_records, records_hash, ReviewKind, REVIEW_KINDS};
 
+/// Whether an entry of a check's `needs` is shaped like the ID of a check (`X-` and digits, in any
+/// case, with nothing but letters and digits after the dash). Such an entry is the ID of another check
+/// that must have passed first (D-59) and must name a check of the plan; any other entry is a path
+/// pattern, a file the check reads (D-60).
+pub fn needs_is_check(entry: &str) -> bool {
+    let b = entry.as_bytes();
+    b.len() > 2
+        && b[0].eq_ignore_ascii_case(&b'x')
+        && b[1] == b'-'
+        && b[2].is_ascii_digit()
+        && b[2..].iter().all(|c| c.is_ascii_alphanumeric())
+}
+
+/// The path patterns of a check's `needs` (D-60): the entries that are no check IDs.
+pub fn path_needs(check: &Value) -> Vec<String> {
+    crate::store::str_list(check, "needs")
+        .into_iter()
+        .filter(|e| !needs_is_check(e))
+        .collect()
+}
+
+/// The check IDs of a check's `needs` (D-59).
+pub fn check_needs(check: &Value) -> Vec<String> {
+    crate::store::str_list(check, "needs")
+        .into_iter()
+        .filter(|e| needs_is_check(e))
+        .collect()
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Family {
     Uiux,

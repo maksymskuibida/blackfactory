@@ -155,7 +155,10 @@ fn cmd_record_put(args: &Args, p: &Project) -> R<()> {
     // fixed or accepted is not a worker's to do.
     if let Some((_, zone_id)) = real_zone(p) {
         // At a checkpoint an auditor files only through its audit round (D-164): the report names it.
-        if zone_id.starts_with("K-") && matches!(kind.name, "finding" | "legal") {
+        // The UI/UX verifier files its findings on a checkpoint under its own token (R-51).
+        let uiux_finding = kind.name == "finding"
+            && run::holds_token(p, &format!("{zone_id}:uiux-verifier"), args.flag("token"));
+        if zone_id.starts_with("K-") && matches!(kind.name, "finding" | "legal") && !uiux_finding {
             let role = if kind.name == "legal" {
                 "legal-auditor"
             } else {
