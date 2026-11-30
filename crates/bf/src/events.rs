@@ -327,7 +327,6 @@ pub fn append_many_at(p: &Project, place: Place, items: Vec<(String, Value)>) ->
         .open(&log_path)?;
     f.write_all(line.as_bytes())?;
     f.flush()?;
-    crate::session::note_event_kinds(p, &kinds);
     // The head moves with the log, but only while the two agree: a log that has been rolled back
     // must not be able to drag the head along with it.
     if log.chain_ok && log.head_error.is_none() {
@@ -352,6 +351,9 @@ pub fn append_many_at(p: &Project, place: Place, items: Vec<(String, Value)>) ->
         }
     }
     drop(lock);
+    // The conductor mark is set once the log's lock is let go, so the renewal of the guard table, which
+    // takes the workspace lock that ranks before it, is not refused (D-51, D-53).
+    crate::session::note_event_kinds(p, &kinds);
     // After an event that can start or end a hold, the engine logs the change (never after a hold event).
     if place == Place::Intent && kinds.iter().any(|k| can_change_hold(k)) {
         let _ = crate::run::observe_holds(p);

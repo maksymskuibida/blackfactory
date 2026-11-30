@@ -134,16 +134,49 @@ pub fn live(p: &Project, pl: &Plan, st: &State, f: &CkFixOpen) -> Live {
             set.allowed.push(path);
         }
     }
+    for path in probe_files(f) {
+        if !set.allowed.contains(&path) {
+            set.allowed.push(path);
+        }
+    }
     Live {
         allowed: set.allowed,
         test_dirs: set.test_dirs,
     }
 }
 
-/// The list the fix was opened with, for when the records cannot be read.
+/// The files that hold the probes the fix's own review asked for: the path the engine stored with each
+/// finding that a probe exposed, never a path the builder names (R-41, D-72).
+pub fn probe_files(f: &CkFixOpen) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    // The findings now to fix, which each review round of the fix replaces, and the findings the fix was
+    // opened for: `probe_tests_missing` asks for the files of both.
+    for x in f.findings.iter().chain(f.origin_findings.iter()) {
+        let file = s(x, "probe_file");
+        if !s(x, "probe").is_empty()
+            && !s(x, "probe_stored").is_empty()
+            && !file.is_empty()
+            && !file.starts_with('/')
+            && !file.split('/').any(|p| p == "..")
+            && !out.iter().any(|o| o == file)
+        {
+            out.push(file.to_string());
+        }
+    }
+    out
+}
+
+/// The list the fix was opened with, for when the records cannot be read (the stored design or none): the
+/// probe files of its own review are named all the same.
 fn frozen(f: &CkFixOpen) -> Live {
+    let mut allowed = f.allowed.clone();
+    for path in probe_files(f) {
+        if !allowed.contains(&path) {
+            allowed.push(path);
+        }
+    }
     Live {
-        allowed: f.allowed.clone(),
+        allowed,
         test_dirs: f.test_dirs.clone(),
     }
 }
@@ -743,33 +776,48 @@ pub fn write_overlay(p: &Project) -> R<()> {
     Ok(())
 }
 
-/// The guard's side: put the file set of the open fix on the checkpoint's working copy in `table`. A file
-/// that is missing, unsigned or signed with another key changes nothing.
+/// The guard's side: put the file set of each intent's open fix on that intent's checkpoint working copy in
+/// `table`. A row of a working copy carries the folder of its intent's state (`state`), where that
+/// intent's `ckfix.json` lies (D-53); a row with none reads the workspace's own state folder, as a table
+/// in today's form does. A file that is missing, unsigned or signed with another key changes nothing.
 pub fn overlay(table: &mut Value) {
-    let Some(dir) = table["state_dir"].as_str().map(PathBuf::from) else {
+    let Some(base) = table["state_dir"].as_str().map(PathBuf::from) else {
         return;
     };
-    let Ok(text) = fs::read_to_string(dir.join("ckfix.json")) else {
+    let base_text = base.to_string_lossy().to_string();
+    let Ok(key) = fs::read_to_string(base.join("key")) else {
         return;
     };
-    let Ok(v) = serde_json::from_str::<Value>(&text) else {
-        return;
-    };
-    let Ok(key) = fs::read_to_string(dir.join("key")) else {
-        return;
-    };
-    let body = v["body"].clone();
-    let want = util::hmac_sha256_hex(key.trim().as_bytes(), body.to_string().as_bytes());
-    if v["sig"].as_str() != Some(want.as_str()) {
-        return;
+    let mut states: Vec<String> = Vec::new();
+    if let Some(ws) = table["worktrees"].as_array() {
+        for w in ws.iter().filter(|w| w["kind"] == "checkpoint") {
+            let st = w["state"].as_str().unwrap_or(&base_text).to_string();
+            if !states.contains(&st) {
+                states.push(st);
+            }
+        }
     }
-    let id = body["checkpoint"].as_str().unwrap_or("").to_string();
-    if let Some(ws) = table["worktrees"].as_array_mut() {
-        for w in ws.iter_mut() {
-            if w["kind"] == "checkpoint" && w["id"].as_str() == Some(id.as_str()) {
-                w["files"] = body["files"].clone();
-                w["existing"] = body["existing"].clone();
-                w["sync"] = json!(true);
+    for state in states {
+        let Ok(text) = fs::read_to_string(PathBuf::from(&state).join("ckfix.json")) else {
+            continue;
+        };
+        let Ok(v) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
+        let body = v["body"].clone();
+        let want = util::hmac_sha256_hex(key.trim().as_bytes(), body.to_string().as_bytes());
+        if v["sig"].as_str() != Some(want.as_str()) {
+            continue;
+        }
+        let id = body["checkpoint"].as_str().unwrap_or("").to_string();
+        if let Some(ws) = table["worktrees"].as_array_mut() {
+            for w in ws.iter_mut() {
+                let own = w["state"].as_str().unwrap_or(&base_text) == state;
+                if own && w["kind"] == "checkpoint" && w["id"].as_str() == Some(id.as_str()) {
+                    w["files"] = body["files"].clone();
+                    w["existing"] = body["existing"].clone();
+                    w["sync"] = json!(true);
+                }
             }
         }
     }

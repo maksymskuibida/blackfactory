@@ -211,6 +211,63 @@ fn t12_the_guard_hook_is_fast() {
 }
 
 #[test]
+fn t12_the_guard_stays_fast_with_twenty_intents_of_which_five_build() {
+    // R-12: one table with a section for each of 20 intents, five of them with working copies.
+    let tmp = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(tmp.path()).unwrap();
+    fs::create_dir_all(root.join(".bf")).unwrap();
+    let work = root.join(".bf/work");
+    let mut sections = Vec::new();
+    let mut entries = Vec::new();
+    let mut sessions = Vec::new();
+    for n in 0..20 {
+        let name = format!("intent-{n}");
+        let rows: Vec<serde_json::Value> = if n < 5 {
+            ["U-1", "U-2", "K-1"]
+                .iter()
+                .map(|id| {
+                    serde_json::json!({"kind": if id.starts_with('U') { "unit" } else { "checkpoint" },
+                        "id": id, "space": "default", "intent": name,
+                        "path": work.join("default").join(&name).join(id).to_string_lossy(),
+                        "branch": format!("bf/default/{name}/{id}"), "files": ["src/a.rs", "src/b.rs"]})
+                })
+                .collect()
+        } else {
+            vec![]
+        };
+        sections.push(serde_json::json!({"space": "default", "intent": name, "count": 40, "hash": "h",
+            "state": "/nonexistent", "worktrees": rows,
+            "absent": {"on": false, "returning": [], "deny_tools": []}}));
+        entries.push(serde_json::json!({"space": "default", "intent": name, "flat": false,
+            "drafts": format!(".bf/intents/default/{name}/drafts"), "pages": format!(".bf/intents/default/{name}/pages"),
+            "idea": format!("factory/spaces/default/intents/{name}/idea.md")}));
+        sessions.push(serde_json::json!({"id": format!("s{n}"), "space": "default", "intent": name, "conductor": false}));
+    }
+    let table = serde_json::json!({"v": 2, "root": root.to_string_lossy(), "protected": ["factory/", ".bf/"],
+        "deny_commands": [], "work_prefix": work.to_string_lossy(), "sections": sections,
+        "intents": entries, "sessions": sessions});
+    fs::write(root.join(".bf/guard.json"), table.to_string()).unwrap();
+    let wc = work.join("default/intent-2/U-1");
+    fs::create_dir_all(&wc).unwrap();
+    let payload = serde_json::json!({"tool_name": "Write", "session_id": "s2", "agent_type": "builder",
+        "tool_input": {"file_path": wc.join("src/a.rs").to_string_lossy()}, "cwd": wc.to_string_lossy()})
+    .to_string();
+    let fx = Fx::new();
+    let mut v = Vec::new();
+    for _ in 0..60 {
+        let t = Instant::now();
+        let o = fx.bf_stdin(&root, &["guard"], &payload);
+        v.push(t.elapsed().as_secs_f64() * 1000.0);
+        assert_eq!(o.code, 0, "{}", o.all());
+        assert!(!o.stdout.contains("deny"), "{}", o.stdout);
+    }
+    let (m, p99) = stats(&mut v);
+    println!("  20 intents, 5 build   median {m:>6.1} ms   p99 {p99:>6.1} ms");
+    assert!(m < 100.0, "guard median {m:.1} ms with 20 intents");
+    assert!(p99 < 400.0, "guard p99 {p99:.1} ms with 20 intents");
+}
+
+#[test]
 fn t4_the_guard_stays_fast_on_a_long_heredoc_and_a_long_command() {
     let fx = Fx::new();
     fx.tiny();
@@ -238,6 +295,117 @@ fn t4_the_guard_stays_fast_on_a_long_heredoc_and_a_long_command() {
         println!("  T-4 long command  median {m:>6.1} ms   p99 {p99:>6.1} ms");
         assert!(m < 100.0, "guard median {m:.1} ms on a long command");
         assert!(p99 < 400.0, "guard p99 {p99:.1} ms on a long command");
+    }
+}
+
+#[test]
+fn t12_a_line_of_two_hundred_kilobytes_of_brace_groups_is_refused_well_inside_a_second() {
+    // The brace expansion of the lock rule is counted before it is made, so its work stays bounded.
+    let tmp = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(tmp.path()).unwrap();
+    fs::create_dir_all(root.join(".bf")).unwrap();
+    let table = serde_json::json!({"v": 1, "root": root.to_string_lossy(), "protected": ["factory/", ".bf/"],
+        "deny_commands": [], "work_prefix": root.join(".bf/work").to_string_lossy(), "worktrees": []});
+    fs::write(root.join(".bf/guard.json"), table.to_string()).unwrap();
+    let fx = Fx::new();
+    let cmd = format!(
+        "rm x{} .bf/locks/workspace.lock",
+        "{a,b}".repeat(40_000)
+    );
+    // Every payload kind this test claims: no agent type and each agent type, with and without
+    // `--root`.
+    for agent in AGENTS {
+        for with_root in [false, true] {
+            let mut p = serde_json::json!({"tool_name": "Bash", "tool_input": {"command": cmd},
+                "cwd": root.to_string_lossy(), "session_id": "s"});
+            if !agent.is_empty() {
+                p["agent_type"] = serde_json::json!(agent);
+            }
+            let root_s = root.to_string_lossy().to_string();
+            let args: Vec<&str> = if with_root {
+                vec!["guard", "--root", &root_s]
+            } else {
+                vec!["guard"]
+            };
+            let t = Instant::now();
+            let o = fx.bf_stdin(&root, &args, &p.to_string());
+            let ms = t.elapsed().as_secs_f64() * 1000.0;
+            assert_eq!(o.code, 0, "{}", o.all());
+            assert!(o.stdout.contains("deny"), "{agent:?}: {}", o.stdout);
+            assert!(
+                ms < 1000.0,
+                "{agent:?} root={with_root}: a line of 200 KB of brace groups took {ms:.0} ms"
+            );
+        }
+    }
+}
+
+/// The payload kinds of a call to the guard: no agent type, and each type that gets its own checks.
+const AGENTS: [&str; 8] = [
+    "",
+    "builder",
+    "reviewer",
+    "designer",
+    "verifier",
+    "fix-designer",
+    "knowledge-writer",
+    "rule-proposer",
+];
+
+#[test]
+fn t12_a_long_tangled_line_is_answered_inside_the_hooks_limit() {
+    // The guard spends a budget on one shell line (about 2 s) and refuses past it: the hook's own limit
+    // is 5 s, and a call that runs past that is let through.
+    let tmp = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(tmp.path()).unwrap();
+    fs::create_dir_all(root.join(".bf/locks")).unwrap();
+    let fx = Fx::new();
+    let l = ".bf/locks/workspace.lock";
+    let lines = [
+        format!("echo {}; rm {l}", "$(echo a)x".repeat(30_000)),
+        format!("echo {}; rm {l}", "$(echo a)".repeat(8000)),
+        format!(
+            "{}rm {l}",
+            (0..8000).map(|i| format!("A{i}=x; ")).collect::<String>()
+        ),
+        format!("{}cd {} && rm {l}", "cd a && ".repeat(700), "../".repeat(700)),
+        format!("{}flock engine.lock true", "cd .bf && ".repeat(1000)),
+    ];
+    // Every payload kind this test claims: no agent type and each agent type, with and without
+    // `--root`, with the human-absent flag on and off.
+    for absent in [false, true] {
+        let table = serde_json::json!({"v": 1, "root": root.to_string_lossy(), "protected": ["factory/", ".bf/"],
+            "deny_commands": [], "work_prefix": root.join(".bf/work").to_string_lossy(), "worktrees": [],
+            "absent": {"on": absent, "returning": [], "deny_tools": []}});
+        fs::write(root.join(".bf/guard.json"), table.to_string()).unwrap();
+        for agent in AGENTS {
+            for with_root in [false, true] {
+                for line in &lines {
+                    let mut p = serde_json::json!({"tool_name": "Bash", "tool_input": {"command": line},
+                        "cwd": root.to_string_lossy(), "session_id": "s"});
+                    if !agent.is_empty() {
+                        p["agent_type"] = serde_json::json!(agent);
+                    }
+                    let root_s = root.to_string_lossy().to_string();
+                    let args: Vec<&str> = if with_root {
+                        vec!["guard", "--root", &root_s]
+                    } else {
+                        vec!["guard"]
+                    };
+                    let t = Instant::now();
+                    let o = fx.bf_stdin(&root, &args, &p.to_string());
+                    let s = t.elapsed().as_secs_f64();
+                    assert_eq!(o.code, 0, "{}", o.all());
+                    assert_eq!(o.stdout.trim().lines().count(), 1, "{}", o.stdout);
+                    assert!(o.stdout.contains("deny"), "{}", o.stdout);
+                    assert!(
+                        s < 4.5,
+                        "{agent:?} root={with_root} absent={absent}: a line of {} bytes took {s:.1} s",
+                        line.len()
+                    );
+                }
+            }
+        }
     }
 }
 

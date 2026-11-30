@@ -164,6 +164,21 @@ fn write_switched(
 /// mark set. With no open intent the session is tied to nothing, with no mark and no event, and its
 /// file is written all the same so that its cost is known. Old files are removed under the lock.
 pub fn first_tie(p: &Project, id: &str, current: &Option<Place>) -> R<SessionFile> {
+    let f = first_tie_locked(p, id, current)?;
+    renew_table(p);
+    Ok(f)
+}
+
+/// The guard table holds each session's space, intent and conductor mark (D-53), so a tie, a move and a
+/// mark renew it, after the session files' own lock is let go and under the workspace lock the renewal
+/// takes. A caller never holds a lock that ranks after the workspace lock here (the mark is set after
+/// the log's lock is let go). A table that still cannot be renewed keeps the old rows until the next
+/// command that changes state renews it: a session's old row stands until then, for a switch as well.
+fn renew_table(p: &Project) {
+    let _ = p.write_guard();
+}
+
+fn first_tie_locked(p: &Project, id: &str, current: &Option<Place>) -> R<SessionFile> {
     locked(p, || {
         if let Some(f) = read(p, id)? {
             return Ok(f);
@@ -187,6 +202,18 @@ pub fn first_tie(p: &Project, id: &str, current: &Option<Place>) -> R<SessionFil
 /// Tie a session that is tied to nothing to the current intent once one is open, with the mark set,
 /// as a first tie (D-51).
 pub fn tie_from_nothing(p: &Project, id: &str, current: &Option<Place>) -> R<Option<SessionFile>> {
+    let f = tie_from_nothing_locked(p, id, current)?;
+    if f.is_some() {
+        renew_table(p);
+    }
+    Ok(f)
+}
+
+fn tie_from_nothing_locked(
+    p: &Project,
+    id: &str,
+    current: &Option<Place>,
+) -> R<Option<SessionFile>> {
     let Some(cur) = current.as_ref().filter(|c| c.intent.is_some()) else {
         return Ok(None);
     };
@@ -212,6 +239,12 @@ pub fn tie_from_nothing(p: &Project, id: &str, current: &Option<Place>) -> R<Opt
 /// with no file or tied to nothing to any intent, a session tied to a space and no intent to an intent
 /// of its own space. Everything else needs words and is refused until they are given (D-51, D-52).
 pub fn switch(p: &Project, id: &str, to: &Place, words: Option<Words>) -> R<SessionFile> {
+    let f = switch_locked(p, id, to, words)?;
+    renew_table(p);
+    Ok(f)
+}
+
+fn switch_locked(p: &Project, id: &str, to: &Place, words: Option<Words>) -> R<SessionFile> {
     super::refuse_switch_in_working_copy(p)?;
     locked(p, || {
         let cur = read(p, id)?.unwrap_or_default();
@@ -308,6 +341,8 @@ pub fn mark_conductor(p: &Project, id: &str) -> R<()> {
         f.conductor = true;
         write(p, id, &f)?;
     }
+    drop(lock);
+    renew_table(p);
     Ok(())
 }
 

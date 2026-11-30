@@ -445,6 +445,10 @@ fn git_from_a_working_copy_runs_only_the_allowed_forms() {
         "git stash pop",
         "git stash apply",
         "git stash store abc",
+        // The stash list is shared by every working copy of a repository, so even its reading is
+        // closed in a working copy (TH-8).
+        "git stash list",
+        "git stash show",
         "git restore --source=v1.0 -- ':(icase)FACTORY'",
         "git restore --source=v1.0 -- ':(exclude)z'",
         "git restore --source=v1.0 -- src/hello.txt",
@@ -507,7 +511,6 @@ fn git_from_a_working_copy_runs_only_the_allowed_forms() {
         "git restore --source=HEAD -- src/hello.txt",
         "git reset HEAD src/hello.txt",
         "git reset --hard",
-        "git stash list",
         "git -C . status",
         "git --no-pager log",
     ] {

@@ -1,0 +1,100 @@
+# Strings of the guard table with a section for each intent and of the rules that fence one intent from
+# another (C-6, D-53, TH-7, TH-8, TH-11). Keys are quoted and flat.
+
+# The step a command that renews the table names when it waits for the workspace lock.
+"guard_intents.table.lock_step" = "write the guard table"
+
+# The reasons the table holds for the commands it names.
+"guard_intents.deny.human_turn" = "Only the harness hook may record a human turn; an agent that records one could approve its own gate."
+"guard_intents.deny.push" = "Nothing is pushed until the human decides; no engine command touches the network."
+"guard_intents.deny.update_ref" = "Branch pointers are moved by the engine only."
+"guard_intents.deny.merge" = "Merging onto a checkpoint branch or the main branch is done by `bf unit land` and `bf checkpoint close`."
+
+# A table in today's form once a second intent has working copies.
+"guard_intents.old_table" = "the guard table is in the form of an older engine, and a second intent has working copies: it must be written again with a section for each intent"
+
+# A write into the drafts, the pages or the idea file of an intent the session is not tied to.
+"guard_intents.folder.refused" = "write {path}, a file of an intent's drafts, pages or idea"
+"guard_intents.folder.because" = "those files belong to the intent {owner}, and only a session tied to it writes them (its idea file only from the main checkout); a session tied to another intent, or to none, does not"
+"guard_intents.folder.step" = "Write the drafts and the pages of the intent this session is tied to, or ask the human to move the session with `bf intent use`."
+"guard_intents.folder.worked" = "The path lies in the drafts or pages folder of the intent this session is tied to."
+
+# A write from one intent into a working copy of another.
+"guard_intents.across.refused" = "write {path} in a working copy of another intent"
+"guard_intents.across.because" = "you work for the intent {mine} (from {base}); the path lies in {other}, a working copy of the intent {theirs}, and a worker of one intent writes nothing of another"
+"guard_intents.across.step" = "Write inside your own working copy."
+"guard_intents.across.worked" = "The path starts with the folder of your own working copy."
+
+# The name a refusal gives to a builder whose session is tied to no intent.
+"guard_intents.across.untied" = "no intent (the session is tied to none)"
+
+# A git command that changes a branch which is not the working copy's own.
+"guard_intents.branch.refused" = "run `git {what}` on the branch {name}"
+"guard_intents.branch.because" = "a working copy changes only its own branch, {own}, by its full name; another working copy's branch, another intent's branch and the main branch are changed by the engine"
+"guard_intents.branch.step" = "Name your own branch by its full name, which carries the space and the intent, or leave branches to the engine."
+"guard_intents.branch.worked" = "The branch the command names is the working copy's own."
+
+# `git stash` in a working copy.
+"guard_intents.stash.refused" = "run `git stash` in a working copy"
+"guard_intents.stash.because" = "the stash list is shared by every working copy of a repository, so a stash made here could be taken or lost by another unit or another intent"
+"guard_intents.stash.step" = "Keep your changes in your working copy, or commit them; do not stash."
+"guard_intents.stash.worked" = "The command does not use the stash."
+
+# A `find` that deletes or edits and starts where it walks into other working copies.
+"guard_intents.find.refused" = "run a `find` that deletes or edits from `{start}`, a folder above the working copies"
+"guard_intents.find.because" = "from there the `find` walks into every intent's working copy, and its deletes and edits would reach files that are not this unit's"
+"guard_intents.find.step" = "Start the `find` inside your own copy: `find src -name '*.orig' -delete`, or `cd <your copy> && find . -name '*.orig' -delete`. A `find` that only lists stays allowed."
+"guard_intents.find.worked" = "The `find` starts inside the working copy."
+
+# A command line that names a lock file or the folder of the places of heavy checks.
+"guard_intents.lock.refused" = "name a lock file or the folder of the places of heavy checks"
+"guard_intents.lock.because" = "the engine's locks and the places of heavy checks keep commands in order across intents; a command that opens, moves or removes one could let two of them run at once"
+"guard_intents.lock.step" = "Use the engine's own commands; `bf doctor` shows who holds a lock."
+"guard_intents.lock.worked" = "The command names no lock file and no folder of places."
+
+# A command line that takes more work to judge than the guard may spend on one call.
+"guard_intents.budget.refused" = "run a command line that is too long or too tangled to judge in time"
+"guard_intents.budget.because" = "the guard must answer within the hook's time limit, and a call that is not answered in time is let through; a line it cannot judge in its budget is refused instead"
+"guard_intents.budget.step" = "Split the work into shorter commands, with fewer chained steps, variables and substitutions on one line."
+"guard_intents.budget.worked" = "The guard judges the line within its budget."
+
+# A word, a folder or a line the guard cannot decide cheaply and with certainty.
+"guard_intents.undecided.refused" = "run a command whose path or folder the guard cannot decide"
+"guard_intents.undecided.because" = "the guard refuses what it cannot judge with certainty: a glob, a brace group or a variable that could reach the engine's folder, a folder it cannot know (`cd -`, `popd`, `cd $(...)`, `CDPATH`), `dotglob` or `GLOBIGNORE`, or a program told to run in the engine's folder"
+"guard_intents.undecided.step" = "Write the path out in full, without variables, globs or brace groups that stand for a folder, and change folder with a plain `cd <path>`."
+"guard_intents.undecided.worked" = "Every path and folder in the command is written out and the guard can decide it."
+
+# A `cd`, `pushd` or `popd` that would take a session out of its working copy, or into one.
+"guard_intents.cd_leave.refused" = "leave your working copy"
+"guard_intents.cd_leave.because" = "from a working copy, commands run in that working copy; changing folder would let later commands run as if from the project"
+"guard_intents.cd_leave.step" = "Stay inside {base}."
+"guard_intents.cd_leave.worked" = "Every command runs in your working copy."
+"guard_intents.cd_enter.refused" = "enter a working copy"
+
+# A program told, from a working copy, to run in or look in a folder outside it.
+"guard_intents.leave.refused" = "point a program at a folder outside your working copy"
+"guard_intents.leave.because" = "from a working copy, commands run in that working copy; a folder option (`-C`, `--chdir`, `--directory`, `--prefix`) that leads out of it would let the command act on another working copy or on the project"
+"guard_intents.leave.step" = "Stay inside {base}."
+"guard_intents.leave.worked" = "Every folder the command names is inside your working copy."
+
+# A call whose judge ended without an answer (a crash, a kill, or no output).
+"guard_intents.judge.refused" = "run a call the guard's judge could not answer"
+"guard_intents.judge.because" = "the process that judges the call ended without a usable answer; a call with no answer is refused, never let through"
+"guard_intents.judge.step" = "Run the call again; if it is refused again, tell the human, and run `bf doctor`."
+"guard_intents.judge.worked" = "The judge answers the call."
+
+# The hook's payload could not be read, or the project's guard table is damaged.
+"guard_intents.payload.refused" = "run this tool call"
+"guard_intents.payload.because" = "the guard could not read the hook payload as JSON"
+"guard_intents.payload.step" = "Check that the hook is configured as a PreToolUse command hook for `bf guard`."
+"guard_intents.payload.worked" = "The payload on stdin is the hook's JSON."
+"guard_intents.table_fault.refused" = "run this tool call"
+"guard_intents.table_fault.step1" = "Ask the human to run any state-changing `bf` command in the project, which writes a fresh signed table."
+"guard_intents.table_fault.step2" = "Or run `bf doctor` to see what is wrong."
+"guard_intents.table_fault.worked" = "`bf doctor` reports `guard table: ok`."
+
+# The guard met a fault of its own while it judged a call.
+"guard_intents.fault.refused" = "run a call the guard could not judge"
+"guard_intents.fault.because" = "the guard failed inside while it judged this call; a call it cannot judge is refused, never let through"
+"guard_intents.fault.step" = "Run the call again; if it is refused again, tell the human, and run `bf doctor`."
+"guard_intents.fault.worked" = "The guard judges the call without a fault."
