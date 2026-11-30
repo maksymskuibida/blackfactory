@@ -959,6 +959,143 @@ fn guard_intents_a_unit_of_each_of_two_intents_starts_at_the_same_moment() {
 }
 
 #[test]
+fn guard_intents_a_line_of_two_hundred_kilobytes_of_brace_groups_is_judged_and_the_guard_survives() {
+    // F-859: the count of spellings is one pass, so a very long line neither runs long nor overflows
+    // the stack (the extended timing test holds the time).
+    let w = TwoIntents::new();
+    start(&w.project("default", "alpha"));
+    let flat = "{a,b}".repeat(40_000);
+    let nested = "{a,{b,c}}".repeat(22_000);
+    let deep = format!("{}x{}", "{".repeat(100_000), "}".repeat(100_000));
+    for groups in [&flat, &nested, &deep] {
+        let line = format!("echo y {groups}; rm .bf/locks/workspace.lock");
+        assert!(line.len() > 190_000);
+        let (ok, why) = bash(&w, &w.root, "sa", &line);
+        assert!(!ok, "{why}");
+        let (ok, why) = bash(&w, &w.root, "sa", &format!("echo y {groups}"));
+        assert!(ok, "{why}");
+    }
+    // A long word that could name a lock is refused for it.
+    let (ok, _) = bash(
+        &w,
+        &w.root,
+        "sa",
+        &format!("flock .bf/{flat}workspace.lock true"),
+    );
+    assert!(!ok);
+}
+
+#[test]
+fn guard_intents_a_heavy_line_is_answered_for_every_agent_type_with_and_without_the_root_flag() {
+    // F-863: the deadline holds for the whole decision, not for the shell pass alone, so an agent type
+    // (whose own checks read the line first), the human-absent flag and the project search that runs
+    // without `--root` are all inside it. Each call must come back refused.
+    let w = TwoIntents::new();
+    let a = w.project("default", "alpha");
+    start(&a);
+    let heavy = format!(
+        "echo {}; rm .bf/locks/workspace.lock",
+        "$(echo a)x".repeat(30_000)
+    );
+    let root = w.root.to_string_lossy().to_string();
+    for absent in [false, true] {
+        if absent {
+            let mut t = table(&a);
+            for s in t["sections"].as_array_mut().unwrap() {
+                s["absent"]["on"] = json!(true);
+            }
+            resign(&a, &mut t);
+        }
+        for agent in [None, Some("builder"), Some("reviewer"), Some("designer"), Some("verifier")] {
+            if absent && !matches!(agent, None | Some("builder")) {
+                continue;
+            }
+            for with_root in [false, true] {
+                let mut payload = json!({"tool_name": "Bash", "tool_input": {"command": heavy},
+                    "cwd": root, "session_id": "sa"});
+                if let Some(t) = agent {
+                    payload["agent_type"] = json!(t);
+                }
+                let args: Vec<&str> = if with_root {
+                    vec!["guard", "--root", &root]
+                } else {
+                    vec!["guard"]
+                };
+                let o = w.bf_stdin(&args, &payload.to_string());
+                assert_eq!(o.code, 0, "{}", o.all());
+                assert!(
+                    o.stdout.contains("deny"),
+                    "{agent:?} root={with_root} absent={absent}: {}",
+                    o.stdout
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn guard_intents_a_group_counts_the_same_when_it_is_counted_and_when_it_is_expanded() {
+    // F-861: a range of a long number was read as text by the count and expanded by the expansion.
+    let w = TwoIntents::new();
+    start(&w.project("default", "alpha"));
+    let zeros = "0".repeat(50);
+    for k in [20, 24, 30] {
+        let groups = format!("{{{zeros}1..2}}").repeat(k);
+        let (ok, why) = bash(&w, &w.root, "sa", &format!("echo x{groups}"));
+        assert!(ok, "{k}: {why}");
+        let (ok, why) = bash(
+            &w,
+            &w.root,
+            "sa",
+            &format!("echo x{groups}; rm .bf/locks/workspace.lock"),
+        );
+        assert!(!ok, "{k}: {why}");
+        // The write-target path expands the same groups; it must come back too.
+        let _ = bash(&w, &w.root, "sa", &format!("rm x{groups}"));
+    }
+}
+
+#[test]
+fn guard_intents_a_group_too_big_to_list_that_could_spell_the_engines_folder_is_refused() {
+    let w = TwoIntents::new();
+    start(&w.project("default", "alpha"));
+    let fill = "{,}".repeat(8);
+    for cmd in [
+        format!("python3 -c 'import os,sys; os.remove(sys.argv[1])' .bf/{{engine.lock,x}}{fill}"),
+        format!("flock .bf/{{engine.lock,x}}{fill} true"),
+        format!("cat .bf/{{locks/workspace.lock,x}}{fill}"),
+        format!("ls .bf/{{locks,x}}{fill}"),
+    ] {
+        let (ok, why) = bash(&w, &w.root, "sa", &cmd);
+        assert!(!ok, "{cmd}: {why}");
+    }
+    // A big group of numbers or of names with no dot is no path of the engine.
+    for cmd in [format!("echo x{fill}{fill}"), "echo {1..100} {a..z}{a..z}{a..z}".to_string()] {
+        let (ok, why) = bash(&w, &w.root, "sa", &cmd);
+        assert!(ok, "{cmd}: {why}");
+    }
+}
+
+#[test]
+fn guard_intents_lines_that_made_the_other_passes_run_long_are_decided() {
+    // F-862: the lines the review measured; each names a lock file, so each is refused, by its
+    // content or, when the guard runs out of its budget, for that.
+    let w = TwoIntents::new();
+    start(&w.project("default", "alpha"));
+    let l = ".bf/locks/workspace.lock";
+    let lines = [
+        format!("echo {}; rm {l}", "$(echo a)".repeat(8000)),
+        format!("{}rm {l}", (0..8000).map(|i| format!("A{i}=x; ")).collect::<String>()),
+        format!("{}cd {} && rm {l}", "cd a && ".repeat(700), "../".repeat(700)),
+        format!("{}flock engine.lock true", "cd .bf && ".repeat(1000)),
+    ];
+    for line in lines {
+        let (ok, why) = bash(&w, &w.root, "sa", &line);
+        assert!(!ok, "{}: {why}", &line[..40]);
+    }
+}
+
+#[test]
 fn guard_intents_an_untied_builder_cannot_step_into_another_intents_copy_by_a_folder_change() {
     let w = TwoIntents::new();
     let a = w.project("default", "alpha");
@@ -1065,6 +1202,80 @@ fn guard_intents_brace_lists_and_bracket_classes_cannot_name_a_lock() {
         let (ok, why) = bash(&w, &w.root, "sa", cmd);
         assert!(!ok, "{cmd}: {why}");
     }
+    // A range of letters or numbers can spell a lock too.
+    for cmd in [
+        "flock .bf/engine.loc{j..l} true",
+        "cd .bf && flock workspace.loc{j..l} true",
+        "flock .bf/lo{b..d}ks/x true",
+    ] {
+        let (ok, why) = bash(&w, &w.root, "sa", cmd);
+        assert!(!ok, "{cmd}: {why}");
+    }
+    // A word the guard cannot judge by its spellings that could reach the engine's folder without
+    // spelling it (a glob, or a climb out of the folder) is refused as well.
+    let f7 = "{,}".repeat(7);
+    for cmd in [
+        format!("flock .?f/{{engine.lock,x}}{f7} true"),
+        format!("flock .*f/{{engine.lock,x}}{f7} true"),
+        format!("flock */{{engine.lock,x}}{f7} true"),
+        format!("ls .?f/{{locks,x}}{f7}"),
+        // A brace that never closes, or a quoted one, does not hide a group after it.
+        "flock x{/../.bf/engine.loc{k,j} true".to_string(),
+        "flock x'{'/../.bf/engine.loc{k,j} true".to_string(),
+        "python3 -c 'import os,sys; os.remove(sys.argv[1])' x{/../.bf/engine.loc{k,j}".to_string(),
+        "ls x{/../.bf/lo{c,x}ks".to_string(),
+        // A variable the line set, in the plain form and in the braced one, and one nothing set.
+        "D=.bf; flock $D/engine.lock true".to_string(),
+        "D=.bf; flock ${D}/engine.lock true".to_string(),
+        "D=.bf; cat $D/locks/workspace.lock".to_string(),
+        "flock $UNSET/engine.lock true".to_string(),
+        "D=.bf; cd $D && flock engine.lock true".to_string(),
+        "cd .?f && flock engine.lock true".to_string(),
+    ] {
+        let (ok, why) = bash(&w, &w.root, "sa", &cmd);
+        assert!(!ok, "{cmd}: {why}");
+    }
+    let (ok, why) = bash(
+        &w,
+        &wa,
+        "sa",
+        &format!("flock ../../../../{{engine.lock,x}}{f7} true"),
+    );
+    assert!(!ok, "{why}");
+    // Ordinary words with a big range are not for the engine's folder.
+    for cmd in [
+        "touch buffer.{1..100}",
+        "echo file{1..70}.bak",
+        "mkdir -p build/{a..z}{0..9}",
+        "D=src; ls $D/main.rs",
+    ] {
+        let (ok, why) = bash(&w, &w.root, "sa", cmd);
+        assert!(ok, "{cmd}: {why}");
+    }
+    // Stepped ranges too, also inside `bash -c`.
+    for cmd in [
+        "flock .bf/engine.loc{k..k..1} true",
+        "flock .bf/engine.loc{j..l..1} true",
+        "cd .bf && flock engine.loc{j..l..1} true",
+        "flock .bf/lo{b..d..1}ks/x true",
+        "bash -c \"flock .bf/engine.loc{j..l..1} true\"",
+        "flock .bf/engine.loc{j..l..0} true",
+    ] {
+        let (ok, why) = bash(&w, &w.root, "sa", cmd);
+        assert!(!ok, "{cmd}: {why}");
+    }
+    // More spellings than the cap are not expanded: a word is refused when a lock could be named, and
+    // only then.
+    let many = format!("flock .bf/{}workspace.lock true", "{a,b}".repeat(30));
+    let (ok, why) = bash(&w, &w.root, "sa", &many);
+    assert!(!ok, "{why}");
+    for cmd in ["echo {1..100}", "for i in {1..100}; do echo $i; done", "echo {1..3} {a..c}"] {
+        let (ok, why) = bash(&w, &w.root, "sa", cmd);
+        assert!(ok, "{cmd}: {why}");
+    }
+    let many = format!("echo x{}", "{a,b}".repeat(30));
+    let (ok, why) = bash(&w, &w.root, "sa", &many);
+    assert!(ok, "{why}");
     for cmd in ["ls .bf/briefs/*", "cd .bf && grep -r locks briefs", "ls .bf/{briefs,x}"] {
         let (ok, why) = bash(&w, &w.root, "sa", cmd);
         assert!(ok, "{cmd}: {why}");

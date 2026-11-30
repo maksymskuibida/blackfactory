@@ -45,3 +45,15 @@
 "guard_intents.lock.because" = "the engine's locks and the places of heavy checks keep commands in order across intents; a command that opens, moves or removes one could let two of them run at once"
 "guard_intents.lock.step" = "Use the engine's own commands; `bf doctor` shows who holds a lock."
 "guard_intents.lock.worked" = "The command names no lock file and no folder of places."
+
+# A command line that takes more work to judge than the guard may spend on one call.
+"guard_intents.budget.refused" = "run a command line that is too long or too tangled to judge in time"
+"guard_intents.budget.because" = "the guard must answer within the hook's time limit, and a call that is not answered in time is let through; a line it cannot judge in its budget is refused instead"
+"guard_intents.budget.step" = "Split the work into shorter commands, with fewer chained steps, variables and substitutions on one line."
+"guard_intents.budget.worked" = "The guard judges the line within its budget."
+
+# The guard met a fault of its own while it judged a call.
+"guard_intents.fault.refused" = "run a call the guard could not judge"
+"guard_intents.fault.because" = "the guard failed inside while it judged this call; a call it cannot judge is refused, never let through"
+"guard_intents.fault.step" = "Run the call again; if it is refused again, tell the human, and run `bf doctor`."
+"guard_intents.fault.worked" = "The guard judges the call without a fault."

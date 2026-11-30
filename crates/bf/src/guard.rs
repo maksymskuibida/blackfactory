@@ -639,6 +639,198 @@ fn glob_names_lock(table: &Value, t: &str, dir: &str) -> bool {
             .is_some_and(|l| names(l, &|p| LOCK_NAMES.iter().any(|n| seg_matches(p, n))))
 }
 
+/// Whether a folder is the engine's own (`.bf`, apart from the working copies), where any bare name
+/// may be a lock.
+fn in_engine_dir(table: &Value, dir: &str) -> bool {
+    let root = table["root"].as_str().unwrap_or("");
+    let Some(rel) = under(dir, root) else {
+        return false;
+    };
+    let low = rel.to_lowercase();
+    let mut parts = low.split('/').filter(|p| !p.is_empty());
+    parts.next() == Some(".bf") && parts.next() != Some("work")
+}
+
+/// Whether a word could spell the engine's folder `.bf` somewhere, in any way its braces, globs or
+/// variables allow: the word read left to right as a machine that follows the three characters, where a
+/// brace group gives any of the characters in it (a range gives its own), and a `*`, `?`, `[` or `$`
+/// gives anything. One pass; the work grows with the word and no faster.
+fn could_spell_engine_folder(w: &str) -> bool {
+    could_spell_engine_folder_as(w, false)
+}
+
+/// `could_spell_engine_folder`; with `dotted_globs` a glob counts only after a written dot, as the shell
+/// matches it (for the folder a `cd` names, where a plain `cd out*` must stay open).
+fn could_spell_engine_folder_as(w: &str, dotted_globs: bool) -> bool {
+    const PAT: [char; 3] = ['.', 'b', 'f'];
+    // The states are how many characters of the folder's name were just spelled (bit 0 always holds).
+    fn within(mut s: u8, set: &dyn Fn(char) -> bool) -> u8 {
+        loop {
+            let mut n = s | 1;
+            for (k, p) in PAT.iter().enumerate() {
+                if s >> k & 1 == 1 && set(*p) {
+                    n |= 1 << (k + 1);
+                }
+            }
+            if n == s {
+                return s;
+            }
+            s = n;
+        }
+    }
+    let c: Vec<char> = w.chars().collect();
+    let mut close = vec![usize::MAX; c.len()];
+    let mut open = Vec::new();
+    for (i, ch) in c.iter().enumerate() {
+        match ch {
+            '{' => open.push(i),
+            '}' => {
+                if let Some(o) = open.pop() {
+                    close[o] = i;
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut s: u8 = 1;
+    let mut i = 0;
+    while i < c.len() {
+        match c[i] {
+            '{' if close[i] != usize::MAX => {
+                let inner = &c[i + 1..close[i]];
+                let plain = !inner.iter().any(|x| matches!(x, '{' | '}' | ','));
+                let range = if plain {
+                    range_alts(&inner.iter().collect::<String>())
+                } else {
+                    None
+                };
+                s = match range {
+                    Some(r) => {
+                        let chars: Vec<char> = r.iter().flat_map(|x| x.chars()).collect();
+                        within(s, &|p| chars.iter().any(|x| x.eq_ignore_ascii_case(&p)))
+                    }
+                    None => within(s, &|p| {
+                        inner.iter().any(|x| x.eq_ignore_ascii_case(&p)) || inner.contains(&'$')
+                    }),
+                };
+                i = close[i] + 1;
+            }
+            '*' | '?' | '[' | '$' | '`' => {
+                // A glob does not match a leading dot in a path part: for a folder named by a glob, it
+                // counts only after a dot written out (`.?f`, `.*`).
+                let after_dot = i > 0 && c[i - 1] == '.';
+                if !dotted_globs || after_dot || matches!(c[i], '$' | '`') {
+                    s = within(s, &|_| true);
+                } else {
+                    s = 1;
+                }
+                i += 1;
+            }
+            ch => {
+                let mut n = 1u8;
+                for (k, p) in PAT.iter().enumerate() {
+                    if s >> k & 1 == 1 && ch.eq_ignore_ascii_case(p) {
+                        n |= 1 << (k + 1);
+                    }
+                }
+                s = n;
+                i += 1;
+            }
+        }
+        if s & 0b1000 != 0 {
+            return true;
+        }
+    }
+    false
+}
+
+/// The refusal of a word that names the state folder or a lock, however its braces and globs spell it.
+fn word_path_denial(table: &Value, w: &str, dir_str: &str) -> Option<Decision> {
+    // The whole word first: a brace list or a bracket class is cut apart by `tokens`, so the lock rule
+    // judges each spelling the shell would make of the raw word.
+    if w.contains(['{', '[']) {
+        match brace_expand_bounded(w) {
+            Some(spellings) => {
+                for v in spellings {
+                    let lockish = v.contains('/') || v.to_lowercase().ends_with(".lock");
+                    if (lockish && names_lock(table, &resolve(&v, dir_str)))
+                        || glob_names_lock(table, &v, dir_str)
+                    {
+                        return Some(lock_denial());
+                    }
+                }
+            }
+            // Too many spellings, too long a word, or a brace that never closes: the word is not judged
+            // by its spellings, and it is refused when it could name a lock or reach the engine's
+            // folder, in the folder or out of it.
+            None => {
+                if glob_names_lock(table, &braces_to_star(w), dir_str)
+                    || in_engine_dir(table, dir_str)
+                    || undecided_word_could_reach_engine(w)
+                {
+                    return Some(lock_denial());
+                }
+            }
+        }
+    }
+    for t in tokens(w) {
+        if (t.contains('/') || t == "~") && in_state_or_base(table, &resolve(&t, dir_str)) {
+            return Some(state_denial());
+        }
+        // A bare name counts too when the command runs in `.bf` (after a `cd`): it is judged from the
+        // folder it runs in, so `Cargo.lock` in a working copy stays open.
+        let lockish = t.contains('/') || t.to_lowercase().ends_with(".lock");
+        if lockish && names_lock(table, &resolve(&t, dir_str)) {
+            return Some(lock_denial());
+        }
+        if glob_names_lock(table, &t, dir_str) {
+            return Some(lock_denial());
+        }
+    }
+    None
+}
+
+/// A word with a variable nothing set in the line (`$D/engine.lock`, `${D}/locks/x`) whose path after the
+/// last variable names a lock file or the folder of the locks or of the places.
+fn var_tail_names_lock(table: &Value, w: &str) -> bool {
+    let Some(at) = w.rfind('$') else {
+        return false;
+    };
+    let rest = &w[at + 1..];
+    let after = match rest.chars().next() {
+        Some('{') => rest.find('}').map(|e| e + 1),
+        Some('(') => rest.find(')').map(|e| e + 1),
+        Some(_) => Some(
+            rest.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(rest.len()),
+        ),
+        None => None,
+    };
+    let Some(after) = after else {
+        return false;
+    };
+    let tail = &rest[after..];
+    if !tail.starts_with('/') {
+        return false;
+    }
+    let places = table["places_dir"]
+        .as_str()
+        .and_then(|p| p.trim_end_matches('/').rsplit('/').next())
+        .unwrap_or("")
+        .to_lowercase();
+    tail.split('/').filter(|s| !s.is_empty()).any(|s| {
+        let s = s.to_lowercase();
+        s == "locks" || (!places.is_empty() && s == places) || LOCK_NAMES.contains(&s.as_str())
+    })
+}
+
+/// A word that cannot be judged by its spellings (too many, too long, a brace that never closes) could
+/// reach the engine's folder when it holds a path separator and either could spell `.bf` or climbs out
+/// of the folder it runs in with `..`.
+fn undecided_word_could_reach_engine(w: &str) -> bool {
+    w.contains('/') && (w.split('/').any(|s| s == "..") || could_spell_engine_folder(w))
+}
+
 fn lock_denial() -> Decision {
     deny(
         &crate::strings::t("guard_intents.lock.refused", &[]),
@@ -674,6 +866,54 @@ thread_local! {
     static ROLE: std::cell::Cell<u8> = const { std::cell::Cell::new(0) };
     /// Is the session judged now an agent of a type in `COPY_ROLES`?
     static GETS_COPY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+// ---------------------------------------------------------------- the work budget of one shell call
+
+/// The time one shell command line may take to judge. The hook's own limit is 5 s and a call that runs
+/// past it is let through, so the guard answers (with a refusal) before that.
+const BASH_DEADLINE: std::time::Duration = std::time::Duration::from_secs(2);
+/// The steps (one for each command, word or variable value looked at) one call may take.
+const BASH_STEPS: u64 = 20_000_000;
+
+thread_local! {
+    /// The steps taken for the call judged now, and the most it may take.
+    static STEPS: std::cell::Cell<(u64, u64)> = const { std::cell::Cell::new((0, BASH_STEPS)) };
+}
+
+/// Count `n` steps of work. False when the call has spent its budget.
+fn spend(n: usize) -> bool {
+    STEPS.with(|s| {
+        let (used, limit) = s.get();
+        let used = used.saturating_add(n as u64);
+        s.set((used, limit));
+        used <= limit
+    })
+}
+
+fn budget_spent() -> bool {
+    STEPS.with(|s| s.get().0 > s.get().1)
+}
+
+fn budget_denial() -> Decision {
+    deny(
+        &crate::strings::t("guard_intents.budget.refused", &[]),
+        &crate::strings::t("guard_intents.budget.because", &[]),
+        &[&crate::strings::t("guard_intents.budget.step", &[])],
+        &crate::strings::t("guard_intents.budget.worked", &[]),
+    )
+}
+
+/// Judge a shell command line with the step budget of the call: a line that spends it is refused.
+/// (The deadline in time is held by `run_hook` for the whole call.)
+fn check_bash_budgeted(table: &Value, cwd: &str, cmd: &str) -> Decision {
+    STEPS.with(|s| s.set((0, s.get().1)));
+    let d = check_bash(table, cwd, cmd);
+    if budget_spent() {
+        budget_denial()
+    } else {
+        d
+    }
 }
 
 /// A name part that is not ASCII but folds to an ASCII letter (`ſ`, the Kelvin sign, `ß`, a ligature)
@@ -4273,13 +4513,35 @@ fn seg_tokens(seg: &str) -> Vec<Tok> {
     out
 }
 
+/// Whether the tokens can stand for the whole of `s`. One row of a table for each token, so the work is
+/// the product of the two lengths whatever the stars (a word of many stars is not a way to stall).
 fn tok_match(toks: &[Tok], s: &[char]) -> bool {
-    match toks.split_first() {
-        None => s.is_empty(),
-        Some((Tok::Lit(c), rest)) => s.first() == Some(c) && tok_match(rest, &s[1..]),
-        Some((Tok::Glob(false), rest)) => !s.is_empty() && tok_match(rest, &s[1..]),
-        Some((_, rest)) => (0..=s.len()).any(|k| tok_match(rest, &s[k..])),
+    let mut cur = vec![false; s.len() + 1];
+    cur[0] = true;
+    for t in toks {
+        let mut next = vec![false; s.len() + 1];
+        match t {
+            Tok::Lit(c) => {
+                for j in 0..s.len() {
+                    next[j + 1] = cur[j] && s[j] == *c;
+                }
+            }
+            Tok::Glob(false) => {
+                for j in 0..s.len() {
+                    next[j + 1] = cur[j];
+                }
+            }
+            _ => {
+                let mut seen = false;
+                for j in 0..=s.len() {
+                    seen |= cur[j];
+                    next[j] = seen;
+                }
+            }
+        }
+        cur = next;
     }
+    cur[s.len()]
 }
 
 fn seg_matches(pat: &str, lit: &str) -> bool {
@@ -4401,63 +4663,206 @@ fn could_land(table: &Value, segs: &[String], free_prefix: bool) -> Option<Strin
     None
 }
 
-/// The alternatives of the brace groups in a word (`{a,b}/x` gives `a/x` and `b/x`). A group without a
-/// comma (`{}`) is text. At most 64 alternatives; a larger set stays as it is.
-fn brace_expand(t: &str) -> Vec<String> {
+/// The most alternatives a word's brace groups are expanded to.
+const BRACE_CAP: usize = 64;
+
+/// The alternatives inside one brace group: a comma list, or a numeric or single-letter range
+/// (`j..l`, `1..3`). A range is cut at one more than the cap. `None` for text (`{}`, `{x}`).
+fn brace_alts(inner: &str) -> Option<Vec<String>> {
+    let mut parts: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    let mut d = 0;
+    for ch in inner.chars() {
+        match ch {
+            '{' => {
+                d += 1;
+                cur.push(ch);
+            }
+            '}' => {
+                d -= 1;
+                cur.push(ch);
+            }
+            ',' if d == 0 => parts.push(std::mem::take(&mut cur)),
+            _ => cur.push(ch),
+        }
+    }
+    parts.push(cur);
+    if parts.len() >= 2 {
+        return Some(parts);
+    }
+    range_alts(inner)
+}
+
+/// A numeric or single-letter range, with or without a step (`j..l`, `1..9..2`, `a..e..2`), as its
+/// words, cut at one more than the cap. A step of 0 counts as 1, as in bash; a step that is no number
+/// leaves the group as text.
+fn range_alts(inner: &str) -> Option<Vec<String>> {
+    let mut it = inner.splitn(3, "..");
+    let (a, b) = (it.next()?, it.next()?);
+    let step = match it.next() {
+        None => 1,
+        Some(s) => s.parse::<i64>().ok()?.unsigned_abs().max(1),
+    };
+    let cap = BRACE_CAP as u64 + 1;
+    if let (Ok(x), Ok(y)) = (a.parse::<i64>(), b.parse::<i64>()) {
+        let n = (x.abs_diff(y) / step).saturating_add(1).min(cap);
+        let sign = if y >= x { 1i128 } else { -1 };
+        return Some(
+            (0..n as i128)
+                .map(|k| (x as i128 + sign * k * step as i128).to_string())
+                .collect(),
+        );
+    }
+    let (mut ca, mut cb) = (a.chars(), b.chars());
+    if let (Some(x), Some(y), None, None) = (ca.next(), cb.next(), ca.next(), cb.next()) {
+        if x.is_ascii_alphabetic() && y.is_ascii_alphabetic() {
+            let (x, y) = (x as i64, y as i64);
+            let n = ((x.abs_diff(y)) / step).saturating_add(1).min(cap);
+            let sign = if y >= x { 1i64 } else { -1 };
+            return Some(
+                (0..n as i64)
+                    .map(|k| ((x + sign * k * step as i64) as u8 as char).to_string())
+                    .collect(),
+            );
+        }
+    }
+    None
+}
+
+/// The first top-level brace group of a word that has alternatives: what comes before it, the
+/// alternatives, and what follows.
+fn first_group(t: &str) -> Option<(String, Vec<String>, String)> {
     let c: Vec<char> = t.chars().collect();
     let mut depth = 0;
-    let mut start = None;
+    let mut start = 0;
     for (i, ch) in c.iter().enumerate() {
         match ch {
             '{' => {
                 if depth == 0 {
-                    start = Some(i);
+                    start = i;
                 }
                 depth += 1;
             }
             '}' if depth > 0 => {
                 depth -= 1;
                 if depth == 0 {
-                    let s = start.unwrap();
-                    let inner: Vec<char> = c[s + 1..i].to_vec();
-                    // Split the inside at top-level commas.
-                    let mut parts: Vec<String> = Vec::new();
-                    let mut cur = String::new();
-                    let mut d = 0;
-                    for ch in &inner {
-                        match ch {
-                            '{' => {
-                                d += 1;
-                                cur.push(*ch);
-                            }
-                            '}' => {
-                                d -= 1;
-                                cur.push(*ch);
-                            }
-                            ',' if d == 0 => parts.push(std::mem::take(&mut cur)),
-                            _ => cur.push(*ch),
-                        }
+                    let inner: String = c[start + 1..i].iter().collect();
+                    if let Some(alts) = brace_alts(&inner) {
+                        return Some((
+                            c[..start].iter().collect(),
+                            alts,
+                            c[i + 1..].iter().collect(),
+                        ));
                     }
-                    parts.push(cur);
-                    if parts.len() < 2 {
-                        continue;
-                    }
-                    let pre: String = c[..s].iter().collect();
-                    let post: String = c[i + 1..].iter().collect();
-                    let mut out = Vec::new();
-                    for p in parts {
-                        out.extend(brace_expand(&format!("{pre}{p}{post}")));
-                        if out.len() > 64 {
-                            return vec![braces_to_star(t)];
-                        }
-                    }
-                    return out;
                 }
             }
             _ => {}
         }
     }
-    vec![t.to_string()]
+    None
+}
+
+/// How many words a word's brace groups make, counted without making them (saturating at one more
+/// than the cap).
+/// One pass, no recursion: the work and the stack grow with the length of the word and no faster.
+/// Gives the words made and the groups with alternatives that make them.
+fn brace_shape(t: &str) -> (usize, usize, bool) {
+    struct Frame {
+        start: usize,
+        seq: usize,
+        sum: usize,
+        groups: usize,
+        comma: bool,
+        nested: bool,
+    }
+    let cap = BRACE_CAP + 1;
+    let new = |start| Frame {
+        start,
+        seq: 1,
+        sum: 0,
+        groups: 0,
+        comma: false,
+        nested: false,
+    };
+    let mut stack = vec![new(0)];
+    for (i, b) in t.bytes().enumerate() {
+        match b {
+            b'{' => stack.push(new(i)),
+            b',' if stack.len() > 1 => {
+                let f = stack.last_mut().unwrap();
+                f.sum = f.sum.saturating_add(f.seq).min(cap);
+                f.seq = 1;
+                f.comma = true;
+            }
+            b'}' if stack.len() > 1 => {
+                let f = stack.pop().unwrap();
+                let inner = &t[f.start + 1..i];
+                // The same rule as `brace_alts`: a group that expands is a group that is counted.
+                let range = if !f.comma && !f.nested {
+                    range_alts(inner)
+                } else {
+                    None
+                };
+                let (factor, eff) = match range {
+                    _ if f.comma => (f.sum.saturating_add(f.seq).min(cap), 1),
+                    Some(r) => (r.len(), 1),
+                    None => (f.seq, 0),
+                };
+                let p = stack.last_mut().unwrap();
+                p.seq = p.seq.saturating_mul(factor).min(cap);
+                p.groups = p.groups.saturating_add(f.groups + eff).min(cap);
+                p.nested = true;
+            }
+            _ => {}
+        }
+    }
+    // A brace that never closed is text to the shell, and it may hide a group after it from a reader
+    // that stops at it: such a word is not judged by its spellings (see `brace_expand_bounded`).
+    let unmatched = stack.len() > 1;
+    while stack.len() > 1 {
+        let f = stack.pop().unwrap();
+        let p = stack.last_mut().unwrap();
+        p.seq = p
+            .seq
+            .saturating_mul(f.sum.saturating_add(f.seq).min(cap))
+            .min(cap);
+        p.groups = p.groups.saturating_add(f.groups).min(cap);
+    }
+    let base = &stack[0];
+    (base.seq, base.groups, unmatched)
+}
+
+/// The most groups with alternatives, and the longest word, that are expanded.
+const BRACE_GROUPS: usize = 8;
+const BRACE_LONGEST: usize = 4096;
+
+/// The words a word's brace groups make (`{a,b}/x` gives `a/x` and `b/x`; `{j..l}` gives `j`, `k`, `l`),
+/// or `None` when they are more than the cap, or the word is long, or has many groups: the work is
+/// counted first in one pass, so it stays small whatever the word.
+fn brace_expand_bounded(t: &str) -> Option<Vec<String>> {
+    if t.len() > BRACE_LONGEST {
+        return None;
+    }
+    let (n, groups, unmatched) = brace_shape(t);
+    if unmatched || n > BRACE_CAP || groups > BRACE_GROUPS {
+        return None;
+    }
+    Some(expand_counted(t))
+}
+
+fn expand_counted(t: &str) -> Vec<String> {
+    match first_group(t) {
+        None => vec![t.to_string()],
+        Some((pre, alts, post)) => alts
+            .into_iter()
+            .flat_map(|a| expand_counted(&format!("{pre}{a}{post}")))
+            .collect(),
+    }
+}
+
+/// `brace_expand_bounded`, with a word over the cap read as a wildcard in place of each group.
+fn brace_expand(t: &str) -> Vec<String> {
+    brace_expand_bounded(t).unwrap_or_else(|| vec![braces_to_star(t)])
 }
 
 /// A word with every brace group read as a wildcard.
@@ -4720,6 +5125,10 @@ fn var_readings(vars: &HashMap<String, Vec<String>>) -> Vec<HashMap<String, Stri
     }
     for (k, v) in vars {
         for x in v {
+            // Each reading is a copy of every name: the work grows with the square of the names.
+            if !spend(last.len() + 1) {
+                return out;
+            }
             let mut m = last.clone();
             m.insert(k.clone(), x.clone());
             out.push(m);
@@ -6433,12 +6842,18 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
     if let Some(d) = absent::shell_denial(cmd) {
         return d;
     }
+    if budget_spent() {
+        return budget_denial();
+    }
     for c in &calls {
         if let Some(d) = judge_call(c) {
             return d;
         }
     }
     let parsed = crate::shellparse::commands(cmd);
+    if !spend(cmd.len() / 16 + parsed.len()) {
+        return budget_denial();
+    }
     // The engine's name followed by `human-turn` in any argument position, behind any wrapper program the
     // parse does not know (`stdbuf -o0 bf human-turn`, `find . -exec bf human-turn ;`), is the same call.
     if parsed.iter().any(|p| names_human_turn_call(&p.words)) {
@@ -6466,6 +6881,9 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
     // of a heredoc is not a word.
     for p in &parsed {
         for w in p.words.iter().chain(p.redirects.iter()) {
+            if !spend(w.len() / 16 + 1) {
+                return budget_denial();
+            }
             if names_state(table, w) {
                 return state_denial();
             }
@@ -6540,6 +6958,9 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
         .collect();
     let readings = var_readings(&all_vars);
     let unread = unread_vars(&parsed, &all_vars);
+    if budget_spent() {
+        return budget_denial();
+    }
     let mut dirs: HashMap<usize, Option<String>> = HashMap::new();
     dirs.insert(0, Some(cwd.to_string()));
     // The shells whose code sets its own positional parameters with `set --`.
@@ -6554,6 +6975,9 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
         .map(|q| q.scope)
         .collect();
     for p in &parsed {
+        if !spend(1 + p.words.len()) {
+            return budget_denial();
+        }
         let start: Option<String> = match dirs.get(&p.scope) {
             Some(d) => d.clone(),
             None => dirs
@@ -6562,6 +6986,10 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
                 .unwrap_or_else(|| Some(cwd.to_string())),
         };
         let dir_str = start.clone().unwrap_or_else(|| cwd.to_string());
+        // A long chain of `cd` makes a long folder, and each later command works on it.
+        if !spend(dir_str.len() / 16) {
+            return budget_denial();
+        }
         let mut after = start.clone();
 
         // The variables that point git at another folder, index or object store, set in any way:
@@ -6576,30 +7004,27 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
         }
         // A path in the state folder, whatever the program and however it is spelled.
         for w in p.words.iter().chain(p.redirects.iter()) {
-            // The whole word first: a brace list or a bracket class is cut apart by `tokens`, so the
-            // lock rule judges each spelling the shell would make of the raw word.
-            if w.contains(['{', '[']) {
-                for v in brace_expand(w) {
-                    let lockish = v.contains('/') || v.to_lowercase().ends_with(".lock");
-                    if (lockish && names_lock(table, &resolve(&v, &dir_str)))
-                        || glob_names_lock(table, &v, &dir_str)
-                    {
-                        return lock_denial();
+            if !spend(1 + w.len() / 16) {
+                return budget_denial();
+            }
+            if let Some(d) = word_path_denial(table, w, &dir_str) {
+                return d;
+            }
+            // A variable the line set earlier: the word is judged under each value it may have, and a
+            // variable nothing set, followed by the path of a lock, is refused.
+            if w.contains('$') {
+                for r in &readings {
+                    if !spend(1 + w.len() / 16) {
+                        return budget_denial();
+                    }
+                    let f = subst_vars(w, r);
+                    if f != *w {
+                        if let Some(d) = word_path_denial(table, &f, &dir_str) {
+                            return d;
+                        }
                     }
                 }
-            }
-            for t in tokens(w) {
-                if (t.contains('/') || t == "~") && in_state_or_base(table, &resolve(&t, &dir_str))
-                {
-                    return state_denial();
-                }
-                // A bare name counts too when the command runs in `.bf` (after a `cd`): it is judged from the
-                // folder it runs in, so `Cargo.lock` in a working copy stays open.
-                let lockish = t.contains('/') || t.to_lowercase().ends_with(".lock");
-                if lockish && names_lock(table, &resolve(&t, &dir_str)) {
-                    return lock_denial();
-                }
-                if glob_names_lock(table, &t, &dir_str) {
+                if var_tail_names_lock(table, w) {
                     return lock_denial();
                 }
             }
@@ -6659,6 +7084,13 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
                                 return d;
                             }
                         }
+                    }
+                    // A folder named by a glob or a brace group that could be the engine's own: the commands
+                    // that follow would run there, and the guard cannot tell where that is.
+                    if target.contains(['*', '?', '[', '{'])
+                        && could_spell_engine_folder_as(target, true)
+                    {
+                        return lock_denial();
                     }
                     after = if target == "-" || prog == "popd" {
                         None
@@ -7382,7 +7814,7 @@ pub fn decide(input: &Value, table: &Value) -> Decision {
         }
         "Bash" => {
             let cmd = ti["command"].as_str().unwrap_or("");
-            check_bash(table, &cwd, cmd)
+            check_bash_budgeted(table, &cwd, cmd)
         }
         _ => allow(),
     }
@@ -7590,6 +8022,73 @@ pub fn run_hook(stdin: &str, process_cwd: &Path, root: Option<&str>) -> String {
             )
         }
     };
+    // Everything after the payload is read, whatever the tool and the agent type, runs in one worker
+    // under one deadline. Past it, on a panic, or when the worker cannot start, the call is refused: a
+    // hook that answers late or not at all lets the call through.
+    install_fault_hook();
+    let limit = STEPS.with(|s| s.get().1);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (cwd0, root0) = (process_cwd.to_path_buf(), root.map(str::to_string));
+    let spawned = std::thread::Builder::new()
+        .name(GUARD_WORKER.into())
+        .stack_size(256 << 20)
+        .spawn(move || {
+            STEPS.with(|s| s.set((0, limit)));
+            let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                #[cfg(test)]
+                if input["tool_input"]["command"].as_str() == Some(TEST_PANIC) {
+                    panic!("injected");
+                }
+                run_hook_body(input, &cwd0, root0.as_deref())
+            }));
+            let _ = tx.send(out.unwrap_or_else(|_| render(&fault_denial(), false)));
+        });
+    let Ok(_handle) = spawned else {
+        return render(&fault_denial(), false);
+    };
+    match rx.recv_timeout(BASH_DEADLINE) {
+        Ok(s) => s,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => render(&budget_denial(), false),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => render(&fault_denial(), false),
+    }
+}
+
+const GUARD_WORKER: &str = "bf-guard-worker";
+
+/// The command that makes the worker panic in the unit tests (the one place a panic can be injected).
+#[cfg(test)]
+const TEST_PANIC: &str = "__bf_test_injected_panic__";
+
+fn fault_denial() -> Decision {
+    deny(
+        &crate::strings::t("guard_intents.fault.refused", &[]),
+        &crate::strings::t("guard_intents.fault.because", &[]),
+        &[&crate::strings::t("guard_intents.fault.step", &[])],
+        &crate::strings::t("guard_intents.fault.worked", &[]),
+    )
+}
+
+/// A build that aborts on a panic cannot catch it: its panic hook answers for the worker instead, with a
+/// refusal, and ends the process.
+fn install_fault_hook() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        if cfg!(panic = "abort") {
+            let prior = std::panic::take_hook();
+            std::panic::set_hook(Box::new(move |info| {
+                if std::thread::current().name() == Some(GUARD_WORKER) {
+                    println!("{}", render(&fault_denial(), false));
+                    use std::io::Write;
+                    let _ = std::io::stdout().flush();
+                    std::process::exit(0);
+                }
+                prior(info);
+            }));
+        }
+    });
+}
+
+fn run_hook_body(input: Value, process_cwd: &Path, root: Option<&str>) -> String {
     let cwd = input["cwd"]
         .as_str()
         .map(PathBuf::from)
@@ -8427,6 +8926,72 @@ mod tests {
                 "sb"
             ));
             assert!(!w("/p", "/p/.bf/work/default/beta/x.txt", None, "sb"));
+        }
+
+        #[test]
+        fn a_line_that_takes_more_steps_than_the_budget_is_refused_with_its_own_reason() {
+            let t = json!({"v": 1, "root": "/p", "protected": ["factory/", ".bf/"],
+                "deny_commands": [], "work_prefix": "/p/.bf/work", "worktrees": []});
+            let call = |cmd: &str| {
+                let v = json!({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": "/p",
+                    "session_id": "s"});
+                decide(&v, &t)
+            };
+            let line = "echo a && ".repeat(200) + "echo b";
+            // With the usual budget the line is judged and allowed.
+            assert!(call(&line).allow);
+            // With a budget of 50 steps the same line is refused, and the reason says why.
+            STEPS.with(|s| s.set((0, 50)));
+            let d = call(&line);
+            let short = call("echo a");
+            STEPS.with(|s| s.set((0, BASH_STEPS)));
+            assert!(!d.allow);
+            assert!(d
+                .reason
+                .contains(&crate::strings::t("guard_intents.budget.refused", &[])));
+            assert!(short.allow, "a short line is within the budget");
+        }
+
+        #[test]
+        fn a_panic_in_the_worker_is_a_refusal() {
+            let dir = tempfile::tempdir().unwrap();
+            let root = fs::canonicalize(dir.path()).unwrap();
+            let file = crate::store::layout::guard_file(&root);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            let t = json!({"v": 1, "root": root.to_string_lossy(), "protected": ["factory/", ".bf/"],
+                "deny_commands": [], "work_prefix": "/nowhere/work", "worktrees": []});
+            fs::write(&file, t.to_string()).unwrap();
+            let payload = |cmd: &str| {
+                json!({"tool_name": "Bash", "tool_input": {"command": cmd},
+                    "cwd": root.to_string_lossy(), "session_id": "s", "agent_type": "builder"})
+                .to_string()
+            };
+            let out = run_hook(&payload(TEST_PANIC), &root, Some(&root.to_string_lossy()));
+            assert!(out.contains("deny"), "{out}");
+            assert!(
+                out.contains(&crate::strings::t("guard_intents.fault.refused", &[])),
+                "{out}"
+            );
+            // The same call without the injected panic is judged as before.
+            let out = run_hook(&payload("echo hi"), &root, Some(&root.to_string_lossy()));
+            assert!(!out.contains("deny"), "{out}");
+        }
+
+        #[test]
+        fn a_word_naming_the_engines_folder_through_a_group_too_big_to_list_is_refused() {
+            assert!(could_spell_engine_folder(
+                ".bf/{engine.lock,x}{,}{,}{,}{,}{,}{,}{,}"
+            ));
+            assert!(could_spell_engine_folder("{.,x}{a..z}{a..z}/y"));
+            assert!(could_spell_engine_folder(
+                ".?f/{engine.lock,x}{,}{,}{,}{,}{,}{,}{,}"
+            ));
+            assert!(could_spell_engine_folder("x{/../.bf/engine.loc{k,j}"));
+            assert!(!could_spell_engine_folder("buffer.{1..100}"));
+            assert!(!could_spell_engine_folder("file{1..70}.bak"));
+            assert!(!could_spell_engine_folder("build/{a..z}{0..9}"));
+            assert!(!could_spell_engine_folder("{1..100}"));
+            assert!(!could_spell_engine_folder("x{a,b}{a,b}{a,b}"));
         }
     }
 }

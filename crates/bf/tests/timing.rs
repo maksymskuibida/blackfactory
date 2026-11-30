@@ -299,6 +299,65 @@ fn t4_the_guard_stays_fast_on_a_long_heredoc_and_a_long_command() {
 }
 
 #[test]
+fn t12_a_line_of_two_hundred_kilobytes_of_brace_groups_is_refused_well_inside_a_second() {
+    // The brace expansion of the lock rule is counted before it is made, so its work stays bounded.
+    let tmp = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(tmp.path()).unwrap();
+    fs::create_dir_all(root.join(".bf")).unwrap();
+    let table = serde_json::json!({"v": 1, "root": root.to_string_lossy(), "protected": ["factory/", ".bf/"],
+        "deny_commands": [], "work_prefix": root.join(".bf/work").to_string_lossy(), "worktrees": []});
+    fs::write(root.join(".bf/guard.json"), table.to_string()).unwrap();
+    let fx = Fx::new();
+    let cmd = format!(
+        "rm x{} .bf/locks/workspace.lock",
+        "{a,b}".repeat(40_000)
+    );
+    let payload = serde_json::json!({"tool_name": "Bash", "tool_input": {"command": cmd},
+        "cwd": root.to_string_lossy(), "session_id": "s"})
+    .to_string();
+    let t = Instant::now();
+    let o = fx.bf_stdin(&root, &["guard"], &payload);
+    let ms = t.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(o.stdout.contains("deny"), "{}", o.stdout);
+    assert!(ms < 1000.0, "30 brace groups took {ms:.0} ms");
+}
+
+#[test]
+fn t12_a_long_tangled_line_is_answered_inside_the_hooks_limit() {
+    // The guard spends a budget on one shell line (about 2 s) and refuses past it: the hook's own limit
+    // is 5 s, and a call that runs past that is let through.
+    let tmp = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(tmp.path()).unwrap();
+    fs::create_dir_all(root.join(".bf/locks")).unwrap();
+    let table = serde_json::json!({"v": 1, "root": root.to_string_lossy(), "protected": ["factory/", ".bf/"],
+        "deny_commands": [], "work_prefix": root.join(".bf/work").to_string_lossy(), "worktrees": []});
+    fs::write(root.join(".bf/guard.json"), table.to_string()).unwrap();
+    let fx = Fx::new();
+    let l = ".bf/locks/workspace.lock";
+    let lines = [
+        format!("echo {}; rm {l}", "$(echo a)".repeat(8000)),
+        format!(
+            "{}rm {l}",
+            (0..8000).map(|i| format!("A{i}=x; ")).collect::<String>()
+        ),
+        format!("{}cd {} && rm {l}", "cd a && ".repeat(700), "../".repeat(700)),
+        format!("{}flock engine.lock true", "cd .bf && ".repeat(1000)),
+    ];
+    for line in lines {
+        let payload = serde_json::json!({"tool_name": "Bash", "tool_input": {"command": line},
+            "cwd": root.to_string_lossy(), "session_id": "s"})
+        .to_string();
+        let t = Instant::now();
+        let o = fx.bf_stdin(&root, &["guard"], &payload);
+        let s = t.elapsed().as_secs_f64();
+        assert_eq!(o.code, 0, "{}", o.all());
+        assert!(o.stdout.contains("deny"), "{}", o.stdout);
+        assert!(s < 4.0, "a line of {} bytes took {s:.1} s", line.len());
+    }
+}
+
+#[test]
 fn t12_the_guard_needs_only_stdin_and_one_file() {
     // A directory with nothing but .bf/guard.json: no git repository, no factory folder.
     let tmp = tempfile::tempdir().unwrap();
