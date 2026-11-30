@@ -116,11 +116,18 @@ fn an_auditor_files_a_finding_while_the_unit_is_still_running() {
 fn a_finding_needs_the_token_and_the_units_own_copy() {
     let fx = Fx::new();
     let wc = running_unit(&fx);
-    // No token, a wrong token, and the token of a role that files no findings.
+    // No token, a wrong token.
     assert!(put_in(&fx, &wc, "finding", FINDING, "").code != 0);
     assert!(put_in(&fx, &wc, "finding", FINDING, "0123456789abcdef01234567").code != 0);
+    // The token of a role that files no findings (the fix designer writes nothing) is refused, with no
+    // fall back to the worker rule.
+    let none = token(&fx, "U-1", "fix-designer");
+    assert!(put_in(&fx, &wc, "finding", FINDING, &none).code != 0);
+    // The UI/UX verifier's role files findings too, under its own token (R-51).
     let other = token(&fx, "U-1", "uiux-verifier");
-    assert!(put_in(&fx, &wc, "finding", FINDING, &other).code != 0);
+    let own = FINDING.replace("A secret in the diff", "A screen state is missing");
+    let o = put_in(&fx, &wc, "finding", &own, &other);
+    assert_eq!(o.code, 0, "{}", o.all());
     // A token for another unit does not open this one.
     let tok = token(&fx, "U-2", "security-auditor");
     assert!(put_in(&fx, &wc, "finding", FINDING, &tok).code != 0);
@@ -182,11 +189,15 @@ fn an_auditor_reports_and_files_from_the_checkpoints_working_copy() {
     let k = fx.work("K-1");
     assert!(k.exists(), "the checkpoint has a working copy");
     let tok = token(&fx, "K-1", "security-auditor");
-    // No token, and the token of a role that files no findings: refused, with no fall back to the
-    // token-less worker rule.
+    // No token: refused, with no fall back to the token-less worker rule. The UI/UX verifier files a
+    // finding on a checkpoint under its own token (R-51).
     assert!(put_in(&fx, &k, "finding", FINDING, "").code != 0);
+    let none = token(&fx, "K-1", "fix-designer");
+    assert!(put_in(&fx, &k, "finding", FINDING, &none).code != 0);
     let verifier = token(&fx, "K-1", "uiux-verifier");
-    assert!(put_in(&fx, &k, "finding", FINDING, &verifier).code != 0);
+    let own = FINDING.replace("A secret in the diff", "A screen state is missing");
+    let o = put_in(&fx, &k, "finding", &own, &verifier);
+    assert_eq!(o.code, 0, "{}", o.all());
     let other = FINDING.replace("U-1", "U-9");
     assert!(put_in(&fx, &k, "finding", &other, &tok).code != 0);
     // A started unit of another checkpoint is not this checkpoint's unit.

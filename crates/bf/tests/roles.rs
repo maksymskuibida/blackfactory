@@ -17,8 +17,9 @@ fn the_roles_are_listed_with_their_limits() {
     let fx = Fx::new();
     let v = fx.must(&["roles", "list", "--json"]).json();
     let roles = v["roles"].as_array().unwrap();
-    // The five roles of this file, the design reviewer, the UI/UX designer and the designer.
-    assert_eq!(roles.len(), 8);
+    // The five roles of this file, the design reviewer, the UI/UX designer, the designer and the
+    // fix designer, the knowledge writer and the rule proposer.
+    assert_eq!(roles.len(), 11);
     for n in ["design-reviewer", "uiux-designer"] {
         assert!(roles.iter().any(|r| r["name"] == n), "{n}");
     }

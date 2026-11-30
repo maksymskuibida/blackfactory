@@ -30,7 +30,11 @@ pub(crate) fn write_brief_if_missing(p: &Project, unit: &str, role: &str) -> Opt
 /// `bf brief <K> --role <role> --check <X>` is an audit of the checkpoint; without `--check` nothing changes.
 pub fn brief_checked(p: &Project, unit: &str, role: &str, check: Option<&str>) -> R<PathBuf> {
     match check {
-        Some(c) if unit.starts_with("K-") => crate::ckaudit::brief(p, unit, role, c),
+        Some(c) if unit.starts_with("K-") => {
+            let path = crate::ckaudit::brief(p, unit, role, c)?;
+            stamp_place(p, &path)?;
+            Ok(path)
+        }
         _ => brief(p, unit, role),
     }
 }
@@ -39,6 +43,7 @@ pub fn brief_checked(p: &Project, unit: &str, role: &str, check: Option<&str>) -
 /// judged against that event, so a file put at the brief's path by another hand never counts.
 pub fn brief(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
     let path = brief_file(p, unit, role)?;
+    stamp_place(p, &path)?;
     let piece = events::replay(p)
         .map(|st| piece_of(p, &st, unit))
         .unwrap_or_default();
@@ -48,6 +53,155 @@ pub fn brief(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
         json!({"subject": unit, "role": role, "piece": piece, "brief": format!("{unit}-{role}.md")}),
     )?;
     Ok(path)
+}
+
+/// Every brief names its space and its intent right after its title (it lies in its intent's own
+/// folder). Written once: a brief that already names them is left as it is.
+pub(crate) fn stamp_place(p: &Project, path: &Path) -> R<()> {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return Ok(());
+    };
+    let line = crate::strings::t(
+        "briefs_roles.place",
+        &[("space", p.space()), ("intent", p.intent())],
+    );
+    let Some((first, rest)) = text.split_once('\n') else {
+        return Ok(());
+    };
+    if rest.trim_start().starts_with(&line) {
+        return Ok(());
+    }
+    util::atomic_write(path, format!("{first}\n\n{line}\n{rest}").as_bytes())?;
+    Ok(())
+}
+
+/// Whether a path pattern of a check's `needs` and a file or pattern of the content under review
+/// name some of the same files.
+fn touches(need: &str, entry: &str) -> bool {
+    util::path_matches(need, entry) || util::path_matches(entry, need)
+}
+
+/// The checks of the checkpoints after `checkpoint` whose `needs` name a path pattern that touches
+/// one of `content` (files or patterns), with the content entries each touches (R-61, D-60). A check
+/// with no path pattern in `needs` is listed by no brief. An entry of `needs` that is a check ID
+/// (`X-n`) orders checks (D-59) and is no path.
+pub(crate) fn later_checks(
+    pl: &plan::Plan,
+    checkpoint: &str,
+    content: &[String],
+) -> Vec<(String, String, String, Vec<String>)> {
+    let mine = pl
+        .checkpoints
+        .iter()
+        .position(|k| s(k, "id") == checkpoint)
+        .map(|i| i + 1)
+        .unwrap_or(pl.checkpoints.len());
+    let mut out = Vec::new();
+    for k in pl.checkpoints.iter().skip(mine) {
+        let kid = s(k, "id");
+        let mut ids = str_list(k, "checks");
+        for u in pl.units.iter().filter(|u| s(u, "checkpoint") == kid) {
+            for c in pl.unit_checks(s(u, "id")) {
+                ids.push(s(c, "id").to_string());
+            }
+        }
+        for c in pl
+            .checks
+            .iter()
+            .filter(|c| ids.iter().any(|i| i == s(c, "id")))
+        {
+            let needs: Vec<String> = crate::checks::path_needs(c);
+            let hit: Vec<String> = content
+                .iter()
+                .filter(|e| needs.iter().any(|n| touches(n, e)))
+                .cloned()
+                .collect();
+            if hit.is_empty() {
+                continue;
+            }
+            let cmd = match c.get("command") {
+                Some(Value::String(x)) => x.clone(),
+                Some(Value::Array(a)) => a
+                    .iter()
+                    .filter_map(|x| x.as_str())
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                _ => String::new(),
+            };
+            let row = (s(c, "id").to_string(), kid.to_string(), cmd, hit);
+            if !out
+                .iter()
+                .any(|r: &(String, String, String, Vec<String>)| r.0 == row.0)
+            {
+                out.push(row);
+            }
+        }
+    }
+    out
+}
+
+/// The section of a review's or a fix's brief that lists those later checks; empty when none touches
+/// the content (R-61).
+pub(crate) fn later_checks_md(pl: &plan::Plan, checkpoint: &str, content: &[String]) -> String {
+    let rows = later_checks(pl, checkpoint, content);
+    if rows.is_empty() {
+        return String::new();
+    }
+    let mut md = format!(
+        "## {}\n\n{}\n\n",
+        crate::strings::t("briefs_roles.later.title", &[]),
+        crate::strings::t("briefs_roles.later.intro", &[])
+    );
+    for (id, k, cmd, files) in rows {
+        md.push_str(&format!(
+            "{}\n",
+            crate::strings::t(
+                "briefs_roles.later.item",
+                &[
+                    ("check", &id),
+                    ("checkpoint", &k),
+                    ("command", &cmd),
+                    ("files", &files.join(", ")),
+                ]
+            )
+        ));
+    }
+    md.push('\n');
+    md
+}
+
+/// The findings already filed for the units named, one section, for a reviewer's brief (R-40).
+pub(crate) fn findings_filed_md(p: &Project, units: &[String]) -> R<String> {
+    let all = p.list_records(schema::kind_by_name("finding"))?;
+    let mine: Vec<&Value> = all
+        .iter()
+        .filter(|f| units.iter().any(|u| u == s(f, "unit")))
+        .collect();
+    if mine.is_empty() {
+        return Ok(String::new());
+    }
+    let mut md = format!(
+        "## {}\n\n",
+        crate::strings::t("briefs_roles.findings.title", &[])
+    );
+    for f in mine {
+        md.push_str(&format!(
+            "{}\n",
+            crate::strings::t(
+                "briefs_roles.findings.item",
+                &[
+                    ("id", s(f, "id")),
+                    ("severity", s(f, "severity")),
+                    ("title", s(f, "title")),
+                    ("where", s(f, "where")),
+                    ("action", s(f, "action")),
+                    ("outcome", s(f, "outcome")),
+                ]
+            )
+        ));
+    }
+    md.push('\n');
+    Ok(md)
 }
 
 /// The piece of work a brief belongs to: a unit's review round, or the sync or fix a checkpoint's brief
@@ -269,6 +423,12 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
             md.push_str(&format!("- `{f}`\n"));
         }
         md.push('\n');
+        if role == "builder" {
+            md.push_str(&format!(
+                "{}\n\n",
+                crate::strings::t("briefs_roles.owns.hint", &[("unit", unit)])
+            ));
+        }
         md.push_str(&crate::scope::undo_md(&st, unit));
         if role == "reviewer" {
             md.push_str(&crate::scope::grants_md_unit(&st, unit));
@@ -450,6 +610,10 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
         }
         md.push_str("In any round you may read outside the changes, anywhere in the working copy, when you need to in order to judge them: what a change touches, calls or could break, and the code it relies on.\n\n");
     }
+    if role == "reviewer" {
+        let content = unit_content(p, &st, u, unit);
+        md.push_str(&later_checks_md(&pl, s(u, "checkpoint"), &content));
+    }
     if role == "builder" {
         md.push_str(&unblock::brief_md(p, &st, unit));
         md.push_str(&unit_sync::brief_md(p, unit));
@@ -547,6 +711,34 @@ fn retry_md(p: &Project, unit: &str, r: &Value) -> String {
         t("scope.retry.brief.plain", &[])
     ));
     md
+}
+
+/// The content of a unit under review: the entries of its file list and the files its working copy
+/// changed since the base.
+fn unit_content(p: &Project, st: &events::State, u: &Value, unit: &str) -> Vec<String> {
+    let mut v = crate::scope::unit_files(st, u);
+    let wc = p.work_dir().join(unit);
+    if wc.exists() {
+        let ck = p.checkpoint_branch(s(u, "checkpoint"));
+        let base = gitx::must(&wc, &["merge-base", &ck, "HEAD"])
+            .ok()
+            .map(|b| b.trim().to_string())
+            .filter(|b| !b.is_empty())
+            .or_else(|| {
+                st.units
+                    .get(unit)
+                    .map(|x| x.base_commit.clone())
+                    .filter(|b| !b.is_empty())
+            });
+        if let Some(base) = base {
+            for o in crate::outside::changed(&wc, &base, "", &[]) {
+                if !v.contains(&o.path) {
+                    v.push(o.path);
+                }
+            }
+        }
+    }
+    v
 }
 
 /// The files changed outside the unit's list, for the reviewer's and the builder's brief.
