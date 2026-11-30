@@ -316,7 +316,7 @@ pub fn doctor_lines() -> Vec<(String, String)> {
                 ));
             }
             if matches!(r.refusal, Some(IdRefusal::Outside { full: true, .. }))
-                || r.live_pids.len() > 0
+                || !r.live_pids.is_empty()
             {
                 let s = id::scan(dir);
                 if !r.live_pids.is_empty() && r.source == SessionSource::None {

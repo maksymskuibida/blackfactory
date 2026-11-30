@@ -705,7 +705,7 @@ pub fn brief(p: &Project, unit: &str, role: &str) -> R<std::path::PathBuf> {
         } else {
             vec![unit.to_string()]
         };
-        md.push_str(&"\n".to_string());
+        md.push('\n');
         md.push_str(&run::findings_filed_md(p, &units)?);
     }
     md.push_str("\n## You may\n\nRead:\n");

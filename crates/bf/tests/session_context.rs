@@ -422,7 +422,7 @@ fn the_walk_is_bounded_and_resolves_from_the_library() {
     // only from a child, so here the folder is the real one, and the call must never panic or hang.
     let r = id::resolve(&Vars::default());
     let _ = r.refusal;
-    assert!(id::MAX_STEPS == 64 && id::MAX_FILES == 1000 && id::MAX_FILE == 64 * 1024);
+    const { assert!(id::MAX_STEPS == 64 && id::MAX_FILES == 1000 && id::MAX_FILE == 64 * 1024) };
     assert!(matches!(
         id::open_folder(),
         Folder::NoHome | Folder::Absent | Folder::Sound { .. } | Folder::Unsound { .. }

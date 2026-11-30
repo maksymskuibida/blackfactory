@@ -807,15 +807,17 @@ fn guard_intents_a_stamp_is_never_newer_than_the_rows_it_stands_on() {
 #[test]
 fn guard_intents_a_fix_names_the_probe_files_its_review_asked_for_and_no_other_path() {
     // R-41, D-72: the files come from the probes the engine stored with the findings.
-    let mut f = bf::events::CkFixOpen::default();
-    f.findings = vec![
-        json!({"title": "t", "probe": "p1", "probe_file": "tests/p1.rs", "probe_stored": "evidence/p1.rs"}),
-        // Never stored by the engine, or not a path inside the copy: no file.
-        json!({"title": "u", "probe": "p2", "probe_file": "tests/p2.rs"}),
-        json!({"title": "v", "probe": "p3", "probe_file": "../x.rs", "probe_stored": "evidence/p3.rs"}),
-        json!({"title": "w", "probe": "p4", "probe_file": "/etc/x", "probe_stored": "evidence/p4.rs"}),
-        json!({"title": "x", "probe_file": "tests/p5.rs", "probe_stored": "evidence/p5.rs"}),
-    ];
+    let mut f = bf::events::CkFixOpen {
+        findings: vec![
+            json!({"title": "t", "probe": "p1", "probe_file": "tests/p1.rs", "probe_stored": "evidence/p1.rs"}),
+            // Never stored by the engine, or not a path inside the copy: no file.
+            json!({"title": "u", "probe": "p2", "probe_file": "tests/p2.rs"}),
+            json!({"title": "v", "probe": "p3", "probe_file": "../x.rs", "probe_stored": "evidence/p3.rs"}),
+            json!({"title": "w", "probe": "p4", "probe_file": "/etc/x", "probe_stored": "evidence/p4.rs"}),
+            json!({"title": "x", "probe_file": "tests/p5.rs", "probe_stored": "evidence/p5.rs"}),
+        ],
+        ..Default::default()
+    };
     assert_eq!(bf::ckfix::probe_files(&f), vec!["tests/p1.rs".to_string()]);
     // A fix that went through a review round: the findings now to fix are replaced, and the findings
     // the fix was opened for keep their probe files in the rows.
@@ -1233,7 +1235,8 @@ fn guard_intents_searching_for_a_lock_name_or_naming_it_in_a_message_is_not_touc
         "bf unit restore U-1 crates/bf/tests/common/fixfx.rs --token abc",
         long_message.as_str(),
     ] {
-        for agent in ["builder"] {
+        {
+            let agent = "builder";
             let (ok, why) = hook(&w, &wa, "sa", Some(agent), "Bash", json!({"command": cmd}));
             assert!(ok, "{agent}: {}: {why}", &cmd[..cmd.len().min(80)]);
         }

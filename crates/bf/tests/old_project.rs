@@ -287,34 +287,7 @@ fn a_plan_approved_before_the_tests_rule_is_not_faulted_for_unnamed_tests() {
 }
 
 impl OldProject {
-    /// Run the engine under test with text on its standard input.
-    pub fn run_stdin(&self, args: &[&str], stdin: &str) -> Out {
-        use std::io::Write;
-        let empty_home = self.state_base.parent().unwrap().join("account-home");
-        fs::create_dir_all(&empty_home).unwrap();
-        let mut c = Command::new(bin())
-            .env("BF_STATE_HOME", &self.state_base)
-            .env_remove("CLAUDE_CODE_SESSION_ID")
-            .env_remove("BF_SESSION")
-            .env("BF_TEST_ACCOUNT_HOME", &empty_home)
-            .env("BF_TEST_NOW", &self.now)
-            .args(args)
-            .current_dir(&self.root)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        c.stdin.take().unwrap().write_all(stdin.as_bytes()).ok();
-        let o = c.wait_with_output().unwrap();
-        Out {
-            code: o.status.code().unwrap_or(-1),
-            stdout: String::from_utf8_lossy(&o.stdout).to_string(),
-            stderr: String::from_utf8_lossy(&o.stderr).to_string(),
-        }
-    }
-
-    /// The same, run in `dir` (a unit's working copy).
+    /// Run the engine under test in `dir` (a unit's working copy).
     pub fn run_in(&self, dir: &Path, args: &[&str]) -> Out {
         let empty_home = self.state_base.parent().unwrap().join("account-home");
         fs::create_dir_all(&empty_home).unwrap();

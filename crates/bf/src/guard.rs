@@ -4984,9 +4984,7 @@ fn tok_match(toks: &[Tok], s: &[char]) -> bool {
                 }
             }
             Tok::Glob(false) => {
-                for j in 0..s.len() {
-                    next[j + 1] = cur[j];
-                }
+                next[1..(s.len() + 1)].copy_from_slice(&cur[..s.len()]);
             }
             _ => {
                 let mut seen = false;
@@ -7635,18 +7633,16 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
                         Some(resolve(target, &dir_str))
                     };
                     if let Some(abs) = &abs_to {
-                        if in_worker || in_cp {
-                            if under(abs, &here.base).is_none() {
-                                return deny(
-                                    &crate::strings::t("guard_intents.cd_leave.refused", &[]),
-                                    &crate::strings::t("guard_intents.cd_leave.because", &[]),
-                                    &[&crate::strings::t(
-                                        "guard_intents.cd_leave.step",
-                                        &[("base", here.base.as_str())],
-                                    )],
-                                    &crate::strings::t("guard_intents.cd_leave.worked", &[]),
-                                );
-                            }
+                        if (in_worker || in_cp) && under(abs, &here.base).is_none() {
+                            return deny(
+                                &crate::strings::t("guard_intents.cd_leave.refused", &[]),
+                                &crate::strings::t("guard_intents.cd_leave.because", &[]),
+                                &[&crate::strings::t(
+                                    "guard_intents.cd_leave.step",
+                                    &[("base", here.base.as_str())],
+                                )],
+                                &crate::strings::t("guard_intents.cd_leave.worked", &[]),
+                            );
                         }
                         if !(in_worker || in_cp) && !GETS_COPY.with(|g| g.get()) {
                             // A session outside every working copy does not step into one: it would stand

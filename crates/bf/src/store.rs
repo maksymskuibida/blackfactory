@@ -338,7 +338,7 @@ impl Project {
         crate::policy::space::store_accepted(self, layout::DEFAULT_SPACE, disk)?;
         crate::events::ensure_head(self)?;
         let mark = |h: &mut crate::events::Head| {
-            h.policy_hash = Some(util::sha256_hex(&disk));
+            h.policy_hash = Some(util::sha256_hex(disk));
             h.policy_at = Some(util::now_secs());
             true
         };

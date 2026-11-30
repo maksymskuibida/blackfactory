@@ -995,7 +995,7 @@ pub fn may_put_finding(
         // The UI/UX verifier's stage token also files findings of the amendment it judges (R-51).
         // Only for a finding with no gate or the ui gate, with no request for a stage review, and
         // new or one the verifier filed itself (its gate is ui): never another stage's finding.
-        let own_or_new = existing.map_or(true, |e| {
+        let own_or_new = existing.is_none_or(|e| {
             s(e, "gate") == UI_STAGE && s(e, "amendment") == amend && s(e, "asks").is_empty()
         });
         let verifier = !amend.is_empty()

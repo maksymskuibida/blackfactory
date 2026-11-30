@@ -2511,7 +2511,7 @@ pub fn accept_policy(p: &Project, quote: &str) -> R<Value> {
 pub fn accept_policy_bytes(p: &Project, quote: &str, disk: &[u8]) -> R<Value> {
     let st = events::require_chain(p)?;
     let (seq, _) = decisions::decide_turn(p, &st, 0, events::Decide::Approve, Kind::Policy, quote)?;
-    if let Err(e) = toml::from_str::<crate::store::Policy>(&String::from_utf8_lossy(&disk)) {
+    if let Err(e) = toml::from_str::<crate::store::Policy>(&String::from_utf8_lossy(disk)) {
         return Err(refuse(
             "accept this policy",
             format!("the file on disk is not a valid policy: {e}"),
@@ -2539,8 +2539,8 @@ pub fn accept_policy_bytes(p: &Project, quote: &str, disk: &[u8]) -> R<Value> {
             .unwrap_or_default()
     };
     let tools_changed = tool_lists(&String::from_utf8_lossy(&old_bytes))
-        != tool_lists(&String::from_utf8_lossy(&disk));
-    let new = util::sha256_hex(&disk);
+        != tool_lists(&String::from_utf8_lossy(disk));
+    let new = util::sha256_hex(disk);
     events::append(
         p,
         "policy.accept",
