@@ -5887,7 +5887,7 @@ const UNIT_BF: &[(&str, &[&str])] = &[
         &["run", "verify", "fail", "unreachable", "attach"],
     ),
     ("record", &["get", "list", "put"]),
-    ("unit", &["restore"]),
+    ("unit", &["restore", "owns"]),
     ("scan", &["secrets", "licences", "licenses"]),
 ];
 /// The record kinds a working copy may put: a finding (builders' reviewers and the security and legal
@@ -5901,6 +5901,7 @@ const CP_BF: &[(&str, &[&str])] = &[
         &["run", "verify", "fail", "unreachable", "attach"],
     ),
     ("record", &["get", "list", "put"]),
+    ("unit", &["owns"]),
     ("scan", &["secrets", "licences", "licenses"]),
 ];
 

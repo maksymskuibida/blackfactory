@@ -438,7 +438,7 @@ pub fn brief_kind(p: &Project, kind: &str, subject: Option<&str>) -> R<PathBuf> 
     let mut md = format!("# Brief: {subj} as design reviewer, {kind}\n\n");
     md.push_str(&format!(
         "## Your role\n\n{} Kind: {kind}. Stage: design.\n\n",
-        r.summary
+        r.summary_text()
     ));
     md.push_str("## The records you judge\n\n");
     if recs.is_empty() {
@@ -601,11 +601,11 @@ pub fn brief_kind(p: &Project, kind: &str, subject: Option<&str>) -> R<PathBuf> 
         }
     }
     md.push_str("\n## You may\n\nRead only what this brief names or links to.\n\nWrite:\n");
-    for x in r.writes {
+    for x in r.writes_list() {
         md.push_str(&format!("- {x}\n"));
     }
     md.push_str("\nRun:\n");
-    for x in r.runs {
+    for x in r.runs_list() {
         md.push_str(&format!("- `{x}`\n"));
     }
     md.push_str("\n## Your rules\n\n");
@@ -666,7 +666,7 @@ pub fn brief_stage(p: &Project, stage: &str, amend: &str, role: Option<&str>) ->
     let mut md = format!("# Brief: {amend} as {role}, stage {stage}\n\n");
     md.push_str(&format!(
         "## Your role\n\n{} Stage: {stage}. You work on one stage of the amendment {amend} and no other.\n\n",
-        r.summary
+        r.summary_text()
     ));
     md.push_str(&format!("## What to do\n\n{}\n\n", what_to_draft(stage)));
     md.push_str("## The records you may write\n\n");
@@ -702,19 +702,19 @@ pub fn brief_stage(p: &Project, stage: &str, amend: &str, role: Option<&str>) ->
     }
     md.push_str(&crate::intent_links::brief_section(p, &mine));
     md.push_str("## You may\n\nRead:\n");
-    for x in r.reads {
+    for x in r.reads_list() {
         md.push_str(&format!("- {x}\n"));
     }
     md.push_str("\nWrite:\n");
-    if r.writes.is_empty() || is_reviewing_role(role) {
+    if r.writes_list().is_empty() || is_reviewing_role(role) {
         md.push_str("- nothing\n");
     } else {
-        for x in r.writes {
+        for x in r.writes_list() {
             md.push_str(&format!("- {x}\n"));
         }
     }
     md.push_str("\nRun:\n");
-    for x in r.runs {
+    for x in r.runs_list() {
         md.push_str(&format!("- `{x}`\n"));
     }
     md.push_str(&design_only_section(is_reviewing_role(role)));
@@ -745,4 +745,134 @@ pub fn design_only_section(reviewer: bool) -> String {
 /// Whether `name` is a stage of a split that no kind of design review carries (`ui`, `threats`).
 pub fn stage_only(name: &str) -> bool {
     STAGES.contains(&name) && review_kind(name, true).is_err()
+}
+
+/// The brief of the designer of a checkpoint fix (H-10, R-64): the checkpoint, where its code is, the
+/// review's report, the findings filed, the records the checkpoint proves and the rule layers it is
+/// given. It names no note of code knowledge: the fix is designed from the findings and the code.
+pub fn fix_designer_brief(
+    p: &Project,
+    checkpoint: &str,
+    report: &str,
+    layers: &[(String, String)],
+) -> R<PathBuf> {
+    use crate::strings::t;
+    let role = "fix-designer";
+    let r = crate::roles::get(role).expect("the fix designer is a role");
+    let pl = crate::plan::load(p)?;
+    let Some(kr) = pl.checkpoint(checkpoint) else {
+        return Err(crate::refusal::refuse_owned(
+            t(
+                "briefs_roles.fixdesigner.no_checkpoint.what",
+                &[("k", checkpoint)],
+            ),
+            t("briefs_roles.fixdesigner.no_checkpoint.because", &[]),
+            vec![t("briefs_roles.fixdesigner.no_checkpoint.step", &[])],
+            t("briefs_roles.fixdesigner.no_checkpoint.worked", &[]),
+        ));
+    };
+    let mut md = format!(
+        "{}\n\n",
+        t(
+            "briefs_roles.fixdesigner.title",
+            &[("k", checkpoint), ("role", role)]
+        )
+    );
+    md.push_str(&format!(
+        "{}\n\n{}\n\n",
+        t(
+            "briefs_roles.fixdesigner.checkpoint",
+            &[("title", s(kr, "title"))]
+        ),
+        r.summary_text(),
+    ));
+    // Where the checkpoint's code is: its branch, its working copy and the base its diff is read against.
+    let base = crate::run::previous_checkpoint(&pl, checkpoint)
+        .map(|c| p.checkpoint_branch(&c))
+        .or_else(|| p.repos.first().map(|r| r.branch.clone()))
+        .unwrap_or_default();
+    md.push_str(&format!(
+        "## {}\n\n{}\n\n",
+        t("briefs_roles.fixdesigner.code_title", &[]),
+        t(
+            "briefs_roles.fixdesigner.code",
+            &[
+                ("branch", &p.checkpoint_branch(checkpoint)),
+                ("wc", &p.work_dir().join(checkpoint).display().to_string()),
+                ("base", &base),
+            ]
+        )
+    ));
+    md.push_str(&format!(
+        "## {}\n\n",
+        t("briefs_roles.fixdesigner.proves", &[])
+    ));
+    for id in str_list(kr, "proves") {
+        if let Some(rec) = p.get_record(&id)? {
+            md.push_str(&format!("- {} {}\n", id, s(&rec, "title")));
+        }
+    }
+    md.push_str(&format!(
+        "\n## {}\n\n",
+        t("briefs_roles.fixdesigner.report", &[])
+    ));
+    if report.trim().is_empty() {
+        md.push_str(&format!(
+            "{}\n\n",
+            t("briefs_roles.fixdesigner.report_none", &[])
+        ));
+    } else {
+        md.push_str(&format!("{}\n\n", report.trim()));
+    }
+    md.push_str(&run::findings_filed_md(p, &str_list(kr, "after"))?);
+    let set = crate::ckfix::file_set_of(p, &pl, checkpoint, None);
+    let mut content = set.allowed;
+    content.extend(set.test_dirs);
+    md.push_str(&run::later_checks_md(&pl, checkpoint, &content));
+    if !layers.is_empty() {
+        md.push_str(&format!(
+            "## {}\n\n",
+            t("briefs_roles.fixdesigner.layers", &[])
+        ));
+        for (name, text) in layers {
+            md.push_str(&format!("### {name}\n\n{}\n\n", text.trim()));
+        }
+    }
+    md.push_str(&format!(
+        "## {}\n\n{}\n",
+        t("briefs_roles.fixdesigner.may", &[]),
+        t("briefs_roles.fixdesigner.read", &[])
+    ));
+    for x in r.reads_list() {
+        md.push_str(&format!("- {x}\n"));
+    }
+    md.push_str(&format!(
+        "\n{}\n{}\n\n{}\n",
+        t("briefs_roles.fixdesigner.write", &[]),
+        t("briefs_roles.fixdesigner.nothing", &[]),
+        t("briefs_roles.fixdesigner.run", &[])
+    ));
+    for x in r.runs_list() {
+        md.push_str(&format!("- `{x}`\n"));
+    }
+    md.push_str(&format!(
+        "\n## {}\n\n{}\n",
+        t("briefs_roles.fixdesigner.limits", &[]),
+        t(
+            "briefs_roles.fixdesigner.limits_body",
+            &[
+                ("rounds", &p.policy.limits.max_rounds.to_string()),
+                ("minutes", &p.policy.limits.idle_minutes.to_string()),
+            ]
+        )
+    ));
+    md.push_str(&format!(
+        "\n## {}\n\n{}\n",
+        t("briefs_roles.fixdesigner.rules_title", &[]),
+        t("briefs_roles.fixdesigner.rules", &[("k", checkpoint)])
+    ));
+    let path = p.briefs_dir().join(format!("{checkpoint}-{role}.md"));
+    util::atomic_write(&path, md.as_bytes())?;
+    run::stamp_place(p, &path)?;
+    Ok(path)
 }

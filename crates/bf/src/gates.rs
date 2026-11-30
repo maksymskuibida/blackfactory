@@ -1374,7 +1374,7 @@ fn design_writers(kind: &str) -> Vec<&'static str> {
         .filter(|r| {
             r.at_design()
                 && r.stage == "design"
-                && (r.name == "designer" || r.writes.iter().any(|w| w.contains(&needle)))
+                && (r.name == "designer" || r.writes_list().iter().any(|w| w.contains(&needle)))
         })
         .map(|r| r.name)
         .collect()
@@ -1457,7 +1457,7 @@ pub fn designer_accept(
             for stage in crate::roles::design::STAGES {
                 for r in crate::roles::ROLES
                     .iter()
-                    .filter(|r| r.at_design() && !r.writes.is_empty())
+                    .filter(|r| r.at_design() && !r.writes_list().is_empty())
                 {
                     if crate::run::holds_token(p, &format!("{subject}:{}:{stage}", r.name), token)
                         && crate::roles::design::stage_may_put(p, &subject, stage, id)

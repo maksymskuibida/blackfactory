@@ -1317,6 +1317,14 @@ pub fn brief(p: &Project, k: &str) -> R<PathBuf> {
         md.push('\n');
     }
     md.push_str(&crate::ckconfirm::brief_section(p, &st, &pl, &rs, k, "")?);
+    {
+        let set = crate::ckfix::file_set_of(p, &pl, k, None);
+        let mut content = set.allowed;
+        content.extend(set.test_dirs);
+        md.push_str(&run::later_checks_md(&pl, k, &content));
+        let units = str_list(&kr, "after");
+        md.push_str(&run::findings_filed_md(p, &units)?);
+    }
     // The verification commands.
     md.push_str("## Verification commands\n\nRun these through the engine, from inside your copy, and never on your own. Run each at most once: a check that already has a passing receipt at this content is not run again. A repeat needs `--attempt <n> --reason \"<why>\"`.\n\n");
     let receipts = evidence::load_receipts(p)?;

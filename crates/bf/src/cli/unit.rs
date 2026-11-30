@@ -18,6 +18,20 @@ pub(crate) fn cmd_unit(args: &Args) -> R<()> {
         out(args, &v, || v["line"].as_str().unwrap_or("").to_string());
         return Ok(());
     }
+    if sub == "owns" {
+        // From a working copy the unit is the copy's own; from anywhere it can be named first.
+        let (subject, path) = if args.pos.len() >= 4 {
+            (
+                Some(args.pos_at(2, "a unit ID")?),
+                args.pos_at(3, "a path")?,
+            )
+        } else {
+            (None, args.pos_at(2, "a path")?)
+        };
+        let v = crate::scope::owns::owns(&p, subject, path)?;
+        out(args, &v, || v["line"].as_str().unwrap_or("").to_string());
+        return Ok(());
+    }
     let unit = args.pos_at(2, "a unit ID")?;
     let paths: Vec<String> = args.pos.iter().skip(3).cloned().collect();
     let v = match sub {

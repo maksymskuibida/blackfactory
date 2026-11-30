@@ -823,10 +823,47 @@ fn heavy_problems(pl: &Plan, bad: &mut Vec<String>, notes: &mut Vec<String>) {
             continue;
         }
         for c in pl.unit_checks(id).into_iter().skip(1) {
-            if str_list(c, "needs").is_empty() {
+            if crate::checks::check_needs(c).is_empty() {
                 notes.push(crate::strings::t(
                     "cli.evidence.plan.later_without_needs",
                     &[("check", s(c, "id")), ("unit", id)],
+                ));
+            }
+        }
+    }
+    // D-59/D-60: an entry of `needs` shaped like a check ID must name a check of the plan.
+    for c in &pl.checks {
+        for e in crate::checks::check_needs(c) {
+            if !pl.checks.iter().any(|x| s(x, "id") == e) {
+                bad.push(crate::strings::t(
+                    "briefs_roles.plan.needs_unknown",
+                    &[("check", s(c, "id")), ("entry", &e)],
+                ));
+            }
+        }
+    }
+    // D-60: a check of a later checkpoint that names no path in `needs` is listed in no review's or
+    // fix's brief of an earlier checkpoint. Told, not refused.
+    for k in pl.checkpoints.iter().skip(1) {
+        // The checkpoint's own checks and the checks of its units, as the briefs list them.
+        let mut ids = str_list(k, "checks");
+        for u in pl.units.iter().filter(|u| s(u, "checkpoint") == s(k, "id")) {
+            ids.extend(
+                pl.unit_checks(s(u, "id"))
+                    .iter()
+                    .map(|c| s(c, "id").to_string()),
+            );
+        }
+        ids.sort();
+        ids.dedup();
+        for cid in ids {
+            let Some(c) = pl.checks.iter().find(|c| s(c, "id") == cid) else {
+                continue;
+            };
+            if crate::checks::path_needs(c).is_empty() {
+                notes.push(crate::strings::t(
+                    "briefs_roles.plan.later_without_paths",
+                    &[("check", &cid), ("checkpoint", s(k, "id"))],
                 ));
             }
         }

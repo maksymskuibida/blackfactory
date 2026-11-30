@@ -2698,6 +2698,13 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
         }
         md.push('\n');
     }
+    {
+        let st = events::replay(p)?;
+        let lv = live(p, &pl, &st, f);
+        let mut content = lv.allowed.clone();
+        content.extend(lv.test_dirs.iter().cloned());
+        md.push_str(&run::later_checks_md(&pl, k, &content));
+    }
     let accepted = fmt_load(p, k, f.open_seq);
     if role == "reviewer" && !accepted.is_empty() {
         md.push_str(&crate::strings::t(
@@ -2720,7 +2727,7 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
             crate::strings::t("ckfix_recommended.brief.list_title", &[]),
             crate::strings::t("ckfix_recommended.brief.list_intro", &[])
         ));
-        for g in lv.allowed.iter().take(80) {
+        for g in lv.allowed.iter() {
             md.push_str(&format!("- `{g}`\n"));
         }
         for g in &lv.test_dirs {
@@ -2729,6 +2736,10 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
                 crate::strings::t("fix.scope.brief.new_tests", &[])
             ));
         }
+        md.push_str(&format!(
+            "\n{}\n",
+            crate::strings::t("briefs_roles.owns.hint", &[("unit", k)])
+        ));
         md.push_str(&builder_extras(p, &st, f));
         md.push('\n');
         md.push_str(&outside_section(p, &pl, f, role)?);

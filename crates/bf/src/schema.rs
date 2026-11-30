@@ -240,7 +240,7 @@ pub static KINDS: &[Kind] = &[
             // D-59: a check that starts devices, containers or a build of the whole product; and the checks
             // that must have passed on the same content before this one runs.
             f("heavy", Ty::Bool, false),
-            f("needs", Ty::Ids("X"), false),
+            f("needs", Ty::StrList, false),
         ],
     },
     Kind {
