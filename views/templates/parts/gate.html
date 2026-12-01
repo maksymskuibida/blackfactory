@@ -55,33 +55,6 @@
 .gr-detail { display: flex; flex-direction: column; gap: 12px; padding: 8px 6px; }
 .gr-blocks { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .gr-roundnote { margin: 0; color: var(--muted); font-size: var(--fs-md); }
-.gr-quote { margin: 0; padding: 8px 12px; border-left: 3px solid var(--control); background: var(--raised); }
-.gr-note { display: flex; flex-direction: column; gap: 4px; }
-.gr-notehead { display: flex; gap: 10px; align-items: baseline; font-size: var(--fs-sm); color: var(--muted); }
-.gr-notebody { display: flex; flex-direction: column; gap: 4px; }
-.gr-notebody[hidden], .gr-note .addnote[hidden] { display: none; }
-.gr-ta { width: 100%; min-height: 72px; padding: 8px; border: 1px solid var(--control); border-radius: var(--r-ctl); background: var(--surface); color: var(--fg); font: var(--fs-base) var(--body); }
-/* the review findings: one card per finding, always open, the read mark a small circle in the corner */
-.gr-fcards { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 12px; border-top: 1px solid var(--line-soft); }
-.gr-rec.gr-fcard { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 12px 52px 12px 14px; border: 1px solid var(--line); border-radius: var(--r-box); background: var(--surface); }
-.gr-rec.gr-fcard.settled { background: var(--raised); border-color: var(--line-soft); box-shadow: inset 4px 0 0 var(--control); }
-.gr-fhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; }
-.gr-fhead .rc-id { font: 500 var(--fs-sm) var(--mono); color: var(--muted); }
-.gr-fname { margin: 0; flex: 1 1 220px; min-width: 0; font-size: var(--fs-base); font-weight: 600; overflow-wrap: anywhere; }
-.gr-fcard.settled .gr-fname { font-weight: 500; color: var(--fg-2); }
-.gr-fhead .rc-meta { display: inline-flex; gap: 10px; font-size: var(--fs-sm); color: var(--muted); }
-.gr-fcard.lvl-critical .rc-meta span:first-child, .gr-fcard.lvl-high .rc-meta span:first-child { color: var(--crit-fg); font-weight: 600; }
-.gr-fcard.lvl-medium .rc-meta span:first-child { color: var(--accent); font-weight: 600; }
-.gr-fcard.settled .rc-meta span:first-child { color: var(--muted); font-weight: 400; }
-.gr-fbody { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.gr-fcard.settled .gr-fbody { color: var(--fg-2); }
-.gr-fcard .gr-ta { min-height: 60px; }
-.gr-dot { position: absolute; top: 4px; right: 4px; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; background: transparent; cursor: pointer; border-radius: var(--r-ctl); }
-.gr-dot::before { content: ""; box-sizing: border-box; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--muted); background: transparent; }
-.gr-dot:hover::before { border-color: var(--fg); }
-.gr-dot[aria-pressed="true"]::before { background: var(--ok-fg); border-color: var(--ok-fg); }
-.gr-fcard[data-state="changed"] .gr-dot::before { background: var(--accent-soft); border-color: var(--accent); }
-.gr-dot:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
 .gr-parked { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; border: 1px solid var(--crit-fg); border-radius: var(--r-card); background: var(--surface); }
 .gr-ph { flex: none; }
 .gr-rounds, .gr-pf, .gr-ways { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 16px; }
@@ -95,7 +68,7 @@
 <script>
 window.BF.part('gate', function (C) {
   'use strict';
-  var el = C.el, inline = C.inline, plural = C.plural, SB = C.SB, L = C.L; var D = C.D, P = C.P, seg = C.seg, PICKS = C.PICKS;
+  var el = C.el, inline = C.inline, plural = C.plural, SB = C.SB, L = C.L; var D = C.D, P = C.P, seg = C.seg;
   function verd(k) { return L('gate.verdict_' + k); }
   SB.criteria = function (b) {
     var tally = { holds: 0, fails: 0, partly: 0, na: 0 }, total = 0;
@@ -236,23 +209,15 @@ window.BF.part('gate', function (C) {
     var plan = [];
     var of = D.open_findings && Array.isArray(D.open_findings.findings) ? D.open_findings.findings.filter(function (f) { return f && typeof f === 'object'; }) : [];
     if (of.length) plan.push({ id: 'open_findings', title: L('gate.open_findings'), findings: of, rows: of.map(function (f) { return { id: f.id, title: f.title, level: f.level, where: f.where, words: f.words, finding: true }; }) });
-    /* every finding of the design review, open first, then accepted, then fixed; by severity, then id */
-    var rf = D.review && D.review.findings && typeof D.review.findings === 'object' ? D.review.findings : {};
-    var SEV = ['critical', 'high', 'medium', 'low'], OUT = ['open', 'accepted', 'fixed'];
-    var rall = [].concat(Array.isArray(rf.holding) ? rf.holding : [], Array.isArray(rf.low) ? rf.low : []).filter(function (f) { return f && typeof f === 'object'; });
-    function outOf(f) { var i = OUT.indexOf(f.outcome); return i < 0 ? 0 : i; }
-    function sevOf(f) { var i = SEV.indexOf(f.severity); return i < 0 ? SEV.length : i; }
-    rall.sort(function (a, b) { return outOf(a) - outOf(b) || sevOf(a) - sevOf(b) || String(a.id).localeCompare(String(b.id), undefined, { numeric: true }); });
-    var rcounts = {};
-    rall.forEach(function (f) { if (outOf(f) === 0 && SEV.indexOf(f.severity) >= 0) rcounts[f.severity] = (rcounts[f.severity] || 0) + 1; });
-    if (rall.length) plan.push({ id: 'review_findings', title: L('gate.review_findings'), counts: rcounts, rows: rall.map(function (f) {
-      return { id: f.id, title: f.title, level: f.severity, outcome: OUT[outOf(f)], action: f.action, asks: f.asks, words: f.words, finding: true, review: true };
-    }) });
+    /* every finding of the design review, as cards (the shared findings part) */
+    var rv = SB.findings.rows(D.review);
+    if (rv.rows.length) plan.push({ id: 'review_findings', title: L('gate.review_findings'), counts: rv.counts, rows: rv.rows });
     (D.sections || []).forEach(function (s) { plan.push(s); });
 
     function recOf(sec, row) {
+      if (row.review) return SB.findings.rec(sec.id, row);
       var rec = { id: row.id, title: row.title, kind: row.kind, fields: row.fields && typeof row.fields === 'object' ? row.fields : undefined,
-        section: sec.id, problems: Array.isArray(row.problems) ? row.problems : [], changes: curChanges(row), settled: !!(row.review && row.outcome !== 'open') };
+        section: sec.id, problems: Array.isArray(row.problems) ? row.problems : [], changes: curChanges(row) };
       rec.key = RD.key(sec.id, row.id == null ? row.title : row.id);
       rec.hash = cyrb53((row.title || '') + '\n' + leaves(row.body || [], []).join('\n')) + (row.fields || row.where || row.words || row.action ? '.' + djb(JSON.stringify([row.fields || null, row.where || null, row.words || null, row.outcome || null, row.action || null, row.asks || null])) : '');
       return rec;
@@ -261,21 +226,19 @@ window.BF.part('gate', function (C) {
     /* ---- one record: title row, then the detail that the title opens */
     function buildRecord(sec, row, rec) {
       var ctx = { changes: groupChanges(row.changes), pins: pinsOf(row), render: repaint, el: null, meta: [] };
+      if (row.review) {
+        var fc = SB.findings.card(row, rec, { render: repaint, takeId: !built });
+        return { rec: rec, root: fc.root, head: fc.head, mark: null, toggle: fc.toggle, last: null };
+      }
       var root = el('div', 'gr-rec' + (rec.problems.length ? ' prob' : '') + (row.finding ? ' lvl-' + String(row.level || '').replace(/[^a-z]/g, '') : ''), null, { 'data-place': '1', 'data-key': rec.key });
       if (has(row.id) && !DOC.getElementById(String(row.id)) && !built) root.setAttribute('id', String(row.id));
       ctx.el = root;
       var bodyId = sid('d-' + rec.key);
-      if (row.review) return buildCard(row, rec, root);
       var detail = el('div', 'gr-detail', null, { id: bodyId, hidden: true });
       var titleRow, kids = [];
       if (row.finding) {
         ctx.meta = [L('gate.level_' + row.level) || row.level];
-        if (row.review && has(L('gate.outcome_' + row.outcome))) ctx.meta.push(L('gate.outcome_' + row.outcome));
         titleRow = RC.titleRow(rec, ctx);
-        if (row.review) {
-          kids.push(field(L('gate.finding_action'), has(row.action) ? TX.render(row.action) : null));
-          kids.push(field(L('gate.finding_asks'), has(row.asks) ? TX.render(String(row.asks)) : null));
-        }
         kids.push(field(L('gate.finding_where'), has(row.where) ? TX.render(row.where) : null));
         kids.push(field(L('gate.finding_words'), has(row.words) ? el('blockquote', 'gr-quote', TX.render(row.words)) : null));
       } else {
@@ -297,10 +260,7 @@ window.BF.part('gate', function (C) {
         }
       }
       if (has(row.round_note)) kids.unshift(el('p', 'gr-roundnote', row.round_note));
-      /* a review finding still open takes a lean (Fix, Accept, Reject) and a note the conductor reads; the pick and the note
-         are one shared document, so this row has no private note box beside it */
-      if (row.review && row.outcome === 'open') kids.push(pickBox(row, rec, root));
-      else kids.push(noteBox(rec));
+      kids.push(noteBox(rec));
       detail.appendChild(el('div', 'rc-card', kids));
       /* the title row: the id and title sit in a disclosure button inside a heading; the toggle stays outside it */
       var q = function (sel) { return titleRow.querySelector(sel); };
@@ -314,66 +274,6 @@ window.BF.part('gate', function (C) {
       root.appendChild(head); root.appendChild(detail);
       return { rec: rec, root: root, head: head, mark: markEl, toggle: toggle, open: open, detail: detail, last: null };
     }
-    /* a review finding: a card that is always open. Header: id, title, level, outcome; body: what fixes it, the human's words, what it asks;
-       for an open one the lean and its note. The read mark is the circle in the corner. */
-    function buildCard(row, rec, root) {
-      var settled = row.outcome !== 'open';
-      root.className += ' gr-fcard ' + (settled ? 'settled' : 'open');
-      var meta = [L('gate.level_' + row.level) || row.level];
-      if (has(L('gate.outcome_' + row.outcome))) meta.push(L('gate.outcome_' + row.outcome));
-      var tr = RC.titleRow(rec, { meta: meta, toggle: false });
-      var q = function (sel) { return tr.querySelector(sel); };
-      var dot = RD.toggle(rec, { render: repaint });
-      dot.className = 'gr-dot'; dot.textContent = '';
-      var head = el('div', 'gr-fhead', [q('.rc-id'), el('h3', 'gr-fname', q('.rc-name')), q('.rc-meta')]);
-      var kids = [
-        field(L('gate.finding_action'), has(row.action) ? TX.render(row.action) : null),
-        field(L('gate.finding_words'), has(row.words) ? el('blockquote', 'gr-quote', TX.render(row.words)) : null),
-        field(L('gate.finding_asks'), has(row.asks) ? TX.render(String(row.asks)) : null)
-      ];
-      if (!settled) kids.push(pickBox(row, rec, root));
-      root.appendChild(head); root.appendChild(el('div', 'gr-fbody', kids)); root.appendChild(dot);
-      return { rec: rec, root: root, head: head, mark: null, toggle: dot, last: null };
-    }
-    var pickViews = [];
-    var PICKKEYS = ['fix', 'accept', 'reject'];
-    function pickBox(row, rec, root) {
-      var group = el('div', 'picks gr-picks', null, { role: 'group', 'aria-label': L('gate.finding_pick_label', { id: row.id }) });
-      PICKKEYS.forEach(function (k) {
-        var t = L('gate.finding_pick_' + k);
-        if (!has(t)) return;
-        var b = el('button', null, t, { type: 'button', 'data-pick': k, 'aria-pressed': 'false' });
-        b.addEventListener('click', function () {
-          var on = PICKS.get(row.id) !== k;
-          PICKS.set(row.id, { pick: on ? k : '' });
-          /* giving a lean marks the finding read, as its circle does; clearing the lean leaves the mark as it is */
-          if (on && RD.state(rec) !== 'read') RD.setRead(rec, true, { render: repaint, el: root, button: b });
-        });
-        group.appendChild(b);
-      });
-      var ta = el('textarea', 'gr-ta', null, { 'aria-label': L('gate.finding_pick_note_on', { id: row.id }), placeholder: L('gate.finding_pick_note_hint') || null, rows: '3' });
-      ta.value = PICKS.note(row.id);
-      ta.addEventListener('input', function () { PICKS.set(row.id, { note: ta.value }); });
-      /* the note is as on the questions page: only an Add a note button until there is a note or the button is pressed */
-      var add = el('button', 'addnote', [el('span', null, '+', { 'aria-hidden': 'true' }), L('answer.note_add')], { type: 'button' });
-      var view = { id: row.id, group: group, ta: ta, add: add, wrap: null, opened: false };
-      add.addEventListener('click', function () { view.opened = true; syncPicks(); ta.focus(); });
-      pickViews.push(view);
-      var lab = L('gate.finding_pick_note');
-      view.wrap = el('div', 'gr-notebody', [has(lab) ? el('div', 'gr-notehead', el('b', null, lab)) : null, ta]);
-      return el('div', 'gr-note', [group, add, view.wrap]);
-    }
-    function syncPicks() {
-      pickViews.forEach(function (v) {
-        var cur = PICKS.get(v.id);
-        [].forEach.call(v.group.children, function (b) { b.setAttribute('aria-pressed', String(cur === b.getAttribute('data-pick'))); });
-        var n = PICKS.note(v.id);
-        if (v.ta.value !== n && DOC.activeElement !== v.ta) v.ta.value = n;
-        var showTa = v.opened || has(n);
-        v.wrap.hidden = !showTa; v.add.hidden = showTa;
-      });
-    }
-    PICKS.listen(syncPicks);
     function noteBox(rec) {
       var notes = RD.notes(), had = has(notes[rec.key]);
       var ta = el('textarea', 'gr-ta', null, { 'aria-label': L('gate.note_on', { id: rec.id }), rows: '3' });
@@ -486,7 +386,7 @@ window.BF.part('gate', function (C) {
       meter.setAttribute('aria-label', L('gate.progress', { n: read, total: total }));
       empty.hidden = !(total > 0 && shownAll === 0);
     }
-    repaint(); syncPicks();
+    repaint(); SB.findings.sync();
 
     /* a link to a record in a folded section opens the section first, then puts focus on the record's title row */
     DOC.addEventListener('click', function (e) {

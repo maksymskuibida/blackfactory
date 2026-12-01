@@ -13,7 +13,7 @@
       "text": "narrowed",
       "tone": "wait"
     },
-    "title": "Amendment A-1: U-1, U-2",
+    "title": "The wording of the unit notes changed, and no record needed a new version",
     "lede": "The wording of the unit notes changed, and no record needed a new version.",
     "facts": [
       {
@@ -30,7 +30,7 @@
   },
   "amendment": {
     "id": "A-1",
-    "title": "U-1, U-2",
+    "title": "The wording of the unit notes changed, and no record needed a new version",
     "status": "narrowed",
     "reason": "The wording of the unit notes changed, and no record needed a new version.",
     "changed": [],

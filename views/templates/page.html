@@ -307,6 +307,137 @@ window.BF = (function () {
 })();
 </script>
 <style>
+.gr-quote { margin: 0; padding: 8px 12px; border-left: 3px solid var(--control); background: var(--raised); }
+.gr-note { display: flex; flex-direction: column; gap: 4px; }
+.gr-notehead { display: flex; gap: 10px; align-items: baseline; font-size: var(--fs-sm); color: var(--muted); }
+.gr-notebody { display: flex; flex-direction: column; gap: 4px; }
+.gr-notebody[hidden], .gr-note .addnote[hidden] { display: none; }
+.gr-ta { width: 100%; min-height: 72px; padding: 8px; border: 1px solid var(--control); border-radius: var(--r-ctl); background: var(--surface); color: var(--fg); font: var(--fs-base) var(--body); }
+/* the review findings: one card per finding, always open, the read mark a small circle in the corner */
+.gr-fcards { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 12px; border-top: 1px solid var(--line-soft); }
+.gr-rec.gr-fcard { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 12px 52px 12px 14px; border: 1px solid var(--line); border-radius: var(--r-box); background: var(--surface); }
+.gr-rec.gr-fcard.settled { background: var(--raised); border-color: var(--line-soft); box-shadow: inset 4px 0 0 var(--control); }
+.gr-fhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; }
+.gr-fhead .rc-id { font: 500 var(--fs-sm) var(--mono); color: var(--muted); }
+.gr-fname { margin: 0; flex: 1 1 220px; min-width: 0; font-size: var(--fs-base); font-weight: 600; overflow-wrap: anywhere; }
+.gr-fcard.settled .gr-fname { font-weight: 500; color: var(--fg-2); }
+.gr-fhead .rc-meta { display: inline-flex; gap: 10px; font-size: var(--fs-sm); color: var(--muted); }
+.gr-fcard.lvl-critical .rc-meta span:first-child, .gr-fcard.lvl-high .rc-meta span:first-child { color: var(--crit-fg); font-weight: 600; }
+.gr-fcard.lvl-medium .rc-meta span:first-child { color: var(--accent); font-weight: 600; }
+.gr-fcard.settled .rc-meta span:first-child { color: var(--muted); font-weight: 400; }
+.gr-fbody { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.gr-fcard.settled .gr-fbody { color: var(--fg-2); }
+.gr-fcard .gr-ta { min-height: 60px; }
+.gr-dot { position: absolute; top: 4px; right: 4px; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; background: transparent; cursor: pointer; border-radius: var(--r-ctl); }
+.gr-dot::before { content: ""; box-sizing: border-box; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--muted); background: transparent; }
+.gr-dot:hover::before { border-color: var(--fg); }
+.gr-dot[aria-pressed="true"]::before { background: var(--ok-fg); border-color: var(--ok-fg); }
+.gr-fcard[data-state="changed"] .gr-dot::before { background: var(--accent-soft); border-color: var(--accent); }
+.gr-dot:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
+</style>
+<script>
+/* The review findings of a design review as cards, for every page that shows them (the gate and the amendment page):
+   SB.findings.rows(review) gives the sorted rows and the counts of the open ones, rec(sectionId, row) the record the read part
+   keeps its mark on, card(row, rec, opts) one card, and sync() brings the pick buttons and notes in step with the store. */
+window.BF.part('common-findings', function (C) {
+  'use strict';
+  var el = C.el, L = C.L, SB = C.SB, PICKS = C.PICKS, DOC = document;
+  function has(v) { return v != null && String(v).trim() !== ''; }
+  function djb(s) { var h = 5381; s = String(s); for (var i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); }
+  function field(label, body) { return body ? el('div', 'rc-field', [el('h4', null, label), body]) : null; }
+
+  var SEV = ['critical', 'high', 'medium', 'low'], OUT = ['open', 'accepted', 'fixed'], PICKKEYS = ['fix', 'accept', 'reject'];
+  function outOf(f) { var i = OUT.indexOf(f.outcome); return i < 0 ? 0 : i; }
+  function sevOf(f) { var i = SEV.indexOf(f.severity); return i < 0 ? SEV.length : i; }
+
+  /* every finding of the review, open first, then accepted, then fixed; by severity, then id */
+  function rows(review) {
+    var rf = review && review.findings && typeof review.findings === 'object' ? review.findings : {};
+    var all = [].concat(Array.isArray(rf.holding) ? rf.holding : [], Array.isArray(rf.low) ? rf.low : []).filter(function (f) { return f && typeof f === 'object'; });
+    all.sort(function (a, b) { return outOf(a) - outOf(b) || sevOf(a) - sevOf(b) || String(a.id).localeCompare(String(b.id), undefined, { numeric: true }); });
+    var counts = {};
+    all.forEach(function (f) { if (outOf(f) === 0 && SEV.indexOf(f.severity) >= 0) counts[f.severity] = (counts[f.severity] || 0) + 1; });
+    return { counts: counts, rows: all.map(function (f) {
+      return { id: f.id, title: f.title, level: f.severity, outcome: OUT[outOf(f)], action: f.action, asks: f.asks, words: f.words, finding: true, review: true };
+    }) };
+  }
+
+  function rec(sectionId, row) {
+    return { id: row.id, title: row.title, section: sectionId, problems: [], changes: [], settled: row.outcome !== 'open',
+      key: SB.read.key(sectionId, row.id), hash: djb(JSON.stringify([row.title, row.outcome, row.action, row.asks, row.words])) };
+  }
+
+  var views = [];
+  function sync() {
+    views.forEach(function (v) {
+      var cur = PICKS.get(v.id);
+      [].forEach.call(v.group.children, function (b) { b.setAttribute('aria-pressed', String(cur === b.getAttribute('data-pick'))); });
+      var n = PICKS.note(v.id);
+      if (v.ta.value !== n && DOC.activeElement !== v.ta) v.ta.value = n;
+      var showTa = v.opened || has(n);
+      v.wrap.hidden = !showTa; v.add.hidden = showTa;
+    });
+  }
+  PICKS.listen(sync);
+
+  /* the lean (Fix, Accept, Reject) and a note the conductor reads: one shared document with the pick. The note is as on the
+     questions page: only an Add a note button until there is a note or the button is pressed. */
+  function pickBox(row, r, root, render) {
+    var group = el('div', 'picks gr-picks', null, { role: 'group', 'aria-label': L('gate.finding_pick_label', { id: row.id }) });
+    PICKKEYS.forEach(function (k) {
+      var t = L('gate.finding_pick_' + k);
+      if (!has(t)) return;
+      var b = el('button', null, t, { type: 'button', 'data-pick': k, 'aria-pressed': 'false' });
+      b.addEventListener('click', function () {
+        var on = PICKS.get(row.id) !== k;
+        PICKS.set(row.id, { pick: on ? k : '' });
+        /* giving a lean marks the finding read, as its circle does; clearing the lean leaves the mark as it is */
+        if (on && SB.read.state(r) !== 'read') SB.read.setRead(r, true, { render: render, el: root, button: b });
+      });
+      group.appendChild(b);
+    });
+    var ta = el('textarea', 'gr-ta', null, { 'aria-label': L('gate.finding_pick_note_on', { id: row.id }), placeholder: L('gate.finding_pick_note_hint') || null, rows: '3' });
+    ta.value = PICKS.note(row.id);
+    ta.addEventListener('input', function () { PICKS.set(row.id, { note: ta.value }); });
+    var add = el('button', 'addnote', [el('span', null, '+', { 'aria-hidden': 'true' }), L('answer.note_add')], { type: 'button' });
+    var view = { id: row.id, group: group, ta: ta, add: add, wrap: null, opened: false };
+    add.addEventListener('click', function () { view.opened = true; sync(); ta.focus(); });
+    views.push(view);
+    var lab = L('gate.finding_pick_note');
+    view.wrap = el('div', 'gr-notebody', [has(lab) ? el('div', 'gr-notehead', el('b', null, lab)) : null, ta]);
+    return el('div', 'gr-note', [group, add, view.wrap]);
+  }
+
+  /* one finding: a card that is always open. Header: id, title, level, outcome; body: what fixes it, the human's words, what it
+     asks; for an open one the lean and its note. The read mark is the circle in the corner.
+     opts = {render(): redraws the page's counts, takeId: whether the card may carry the finding's id as its element id} */
+  function card(row, r, opts) {
+    var settled = row.outcome !== 'open';
+    var root = el('div', 'gr-rec gr-fcard lvl-' + String(row.level || '').replace(/[^a-z]/g, '') + ' ' + (settled ? 'settled' : 'open'), null, { 'data-place': '1', 'data-key': r.key });
+    if (opts.takeId && has(row.id) && !DOC.getElementById(String(row.id))) root.setAttribute('id', String(row.id));
+    var meta = [L('gate.level_' + row.level) || row.level];
+    if (has(L('gate.outcome_' + row.outcome))) meta.push(L('gate.outcome_' + row.outcome));
+    var tr = SB.records.titleRow(r, { meta: meta, toggle: false });
+    var q = function (sel) { return tr.querySelector(sel); };
+    var dot = SB.read.toggle(r, { render: opts.render, el: root });
+    dot.className = 'gr-dot'; dot.textContent = '';
+    var head = el('div', 'gr-fhead', [q('.rc-id'), el('h3', 'gr-fname', q('.rc-name')), q('.rc-meta')]);
+    var TX = SB.text;
+    var kids = [
+      field(L('gate.finding_action'), has(row.action) ? TX.render(row.action) : null),
+      field(L('gate.finding_words'), has(row.words) ? el('blockquote', 'gr-quote', TX.render(row.words)) : null),
+      field(L('gate.finding_asks'), has(row.asks) ? TX.render(String(row.asks)) : null)
+    ];
+    if (!settled) kids.push(pickBox(row, r, root, opts.render));
+    root.appendChild(head); root.appendChild(el('div', 'gr-fbody', kids)); root.appendChild(dot);
+    return { root: root, head: head, toggle: dot };
+  }
+
+  SB.findings = { rows: rows, rec: rec, card: card, sync: sync };
+  return null;
+});
+</script>
+<style>
 .rd-toggle { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 12px; border: 1px solid var(--control); border-radius: var(--r-ctl); background: var(--surface); color: var(--fg); font: 500 var(--fs-md) var(--body); cursor: pointer; }
 .rd-toggle[aria-pressed="true"] { background: var(--ok-bg); color: var(--ok-fg); border-color: var(--ok-fg); }
 .rd-mark { display: inline-block; padding: 1px 8px; border-radius: var(--r-tag); font: 600 var(--fs-xs) var(--body); background: var(--low-bg); color: var(--low-fg); }
@@ -1097,6 +1228,7 @@ section.card:has(.am-host) > .secbody > .blocks { padding: 0; border: 0; gap: 0;
 .am-sbody { padding: 0; border-top: 1px solid var(--line-soft); }
 .am-sbody[hidden] { display: none; }
 .am-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.am-list.gr-fcards { padding: 10px 12px 12px; gap: 10px; }
 .am-rec, .am-urow { padding: 14px 16px; border-bottom: 1px solid var(--line-soft); min-width: 0; }
 .am-rec:last-child, .am-urow:last-child { border-bottom: 0; }
 .am-rec[hidden], .am-urow[hidden] { display: none; }
@@ -1168,15 +1300,19 @@ window.BF.part('amendment', function (C) {
     UN.push({ e: e, rec: { section: 'unchanged', id: String(e.id), title: e.title, key: 'unchanged~' + e.id, changes: [],
       hash: JSON.stringify([e.title, arr(e.fields).map(function (f) { return isObj(f) ? [f.field, f.value] : f; })]) } });
   });
-  var ALL = CH.concat(UN).map(function (x) { return x.rec; });
+  /* the design review's findings, as the shared cards, before the changed records */
+  var FR = SB.findings.rows(D.review);
+  var FI = FR.rows.map(function (r) { return { e: r, rec: SB.findings.rec('review_findings', r) }; });
+  var ALL = FI.concat(CH).concat(UN).map(function (x) { return x.rec; });
   var nNew = changed.filter(function (e) { return how(e) === 'new'; }).length;
   var nGone = changed.filter(function (e) { return how(e) === 'removed'; }).length;
   var nChanged = changed.length - nNew - nGone;
 
   /* the page's own bar, the why card and the end space; the spec of the kind is read after the parts start */
-  SB.sections.placeSelector = '.am-rec, .am-urow, .sx-head';
+  SB.sections.placeSelector = '.am-rec, .am-urow, .am-fitem, .sx-head';
   P.lede = ''; P.facts = [];
   var out = [{ id: 'amend-why', title: L('amend.why'), open: true, blocks: [{ type: 'amwhy' }], rows: [] }];
+  if (FI.length) out.push({ id: 'review_findings', title: L('gate.review_findings'), open: true, blocks: [{ type: 'amfindings' }], rows: [] });
   if (CH.length) out.push({ id: 'changed', title: L('amend.changed'), open: true, blocks: [{ type: 'amchanged' }], rows: [] });
   out.push({ id: 'unchanged', title: L('amend.unchanged'), open: true, blocks: [{ type: 'amunchanged' }], rows: [] });
   secs.splice.apply(secs, [0, secs.length].concat(out));
@@ -1220,15 +1356,20 @@ window.BF.part('amendment', function (C) {
         if (s === 'read') read++; else unread++;
         if (s === 'changed') chg++;
         rd().syncToggle(it.toggle, it.rec);
-        it.slot.textContent = '';
-        it.slot.appendChild(rd().mark(it.rec));
+        if (it.slot) { it.slot.textContent = ''; it.slot.appendChild(rd().mark(it.rec)); }
         var show = rd().shown(it.rec);
         it.el.hidden = !show;
         if (!show) hidden++;
       });
       sc.head.setCounts({ records: sc.items.length, unread: unread, changed: chg, hidden: hidden, onHidden: function () { rd().showSection(sc.id, true, renderAll); } });
       sc.head.setCanMark(unread > 0);
+      if (sc.id === 'review_findings' && sc.head.counts) {
+        ['critical', 'high', 'medium', 'low'].forEach(function (k) {
+          if (FR.counts[k]) sc.head.counts.appendChild(el('span', 'gr-lv lvl-' + k, L('gate.level_count', { level: L('gate.level_' + k) || k, n: FR.counts[k] })));
+        });
+      }
     });
+    SB.findings.sync();
     if (progress) progress.textContent = L('amend.progress', { n: read, total: total });
   }
   var applied = false;
@@ -1279,11 +1420,17 @@ window.BF.part('amendment', function (C) {
     sc.head = SB.sections.head({ name: name, bodyId: bodyId, open: !rd().foldClosed(id, any), body: body, counts: { records: items.length },
       fold: function (o) { rd().setFold(id, !o); },
       markAll: function (mk) { rd().markMany(sc.items.map(function (i) { return i.rec; }), { name: name, render: renderAll, els: sc.els, button: mk }); } });
-    var ul = el('ul', 'am-list', null, { 'aria-label': name });
+    var ul = el('ul', id === 'review_findings' ? 'am-list gr-fcards' : 'am-list', null, { 'aria-label': name });
     items.forEach(function (x) { var it = make(x); sc.items.push(it); sc.els[x.rec.key] = it.el; ul.appendChild(it.el); });
     body.appendChild(ul);
     SECS.push(sc);
     return el('div', 'am-panel am-sec', [sc.head.root, body], { id: 'am-sec-' + seg(id), 'data-place': '1' });
+  }
+  function findingItem(x) {
+    var c = SB.findings.card(x.e, x.rec, { render: renderAll, takeId: true });
+    var li = el('li', 'am-fitem', c.root, { 'data-place': '1', 'data-record': x.rec.id });
+    c.root.removeAttribute('data-place');
+    return { e: x.e, rec: x.rec, el: li, toggle: c.toggle };
   }
   function recItem(x) {
     var it = { e: x.e, rec: x.rec };
@@ -1336,6 +1483,7 @@ window.BF.part('amendment', function (C) {
     kids.push(el('ul', 'am-counts', counts));
     return el('div', 'am-host', el('div', 'am-panel am-why', kids, { id: 'am-why' }));
   };
+  SB.amfindings = function () { applyOnce(); return el('div', 'am-host', buildSection('review_findings', L('gate.review_findings'), FI, true, findingItem)); };
   SB.amchanged = function () { applyOnce(); return el('div', 'am-host', buildSection('changed', L('amend.changed'), CH, true, recItem)); };
   SB.amunchanged = function () {
     applyOnce();
@@ -1460,33 +1608,6 @@ window.BF.part('coverage', function (C) {
 .gr-detail { display: flex; flex-direction: column; gap: 12px; padding: 8px 6px; }
 .gr-blocks { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .gr-roundnote { margin: 0; color: var(--muted); font-size: var(--fs-md); }
-.gr-quote { margin: 0; padding: 8px 12px; border-left: 3px solid var(--control); background: var(--raised); }
-.gr-note { display: flex; flex-direction: column; gap: 4px; }
-.gr-notehead { display: flex; gap: 10px; align-items: baseline; font-size: var(--fs-sm); color: var(--muted); }
-.gr-notebody { display: flex; flex-direction: column; gap: 4px; }
-.gr-notebody[hidden], .gr-note .addnote[hidden] { display: none; }
-.gr-ta { width: 100%; min-height: 72px; padding: 8px; border: 1px solid var(--control); border-radius: var(--r-ctl); background: var(--surface); color: var(--fg); font: var(--fs-base) var(--body); }
-/* the review findings: one card per finding, always open, the read mark a small circle in the corner */
-.gr-fcards { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 12px; border-top: 1px solid var(--line-soft); }
-.gr-rec.gr-fcard { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 12px 52px 12px 14px; border: 1px solid var(--line); border-radius: var(--r-box); background: var(--surface); }
-.gr-rec.gr-fcard.settled { background: var(--raised); border-color: var(--line-soft); box-shadow: inset 4px 0 0 var(--control); }
-.gr-fhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; }
-.gr-fhead .rc-id { font: 500 var(--fs-sm) var(--mono); color: var(--muted); }
-.gr-fname { margin: 0; flex: 1 1 220px; min-width: 0; font-size: var(--fs-base); font-weight: 600; overflow-wrap: anywhere; }
-.gr-fcard.settled .gr-fname { font-weight: 500; color: var(--fg-2); }
-.gr-fhead .rc-meta { display: inline-flex; gap: 10px; font-size: var(--fs-sm); color: var(--muted); }
-.gr-fcard.lvl-critical .rc-meta span:first-child, .gr-fcard.lvl-high .rc-meta span:first-child { color: var(--crit-fg); font-weight: 600; }
-.gr-fcard.lvl-medium .rc-meta span:first-child { color: var(--accent); font-weight: 600; }
-.gr-fcard.settled .rc-meta span:first-child { color: var(--muted); font-weight: 400; }
-.gr-fbody { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.gr-fcard.settled .gr-fbody { color: var(--fg-2); }
-.gr-fcard .gr-ta { min-height: 60px; }
-.gr-dot { position: absolute; top: 4px; right: 4px; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; background: transparent; cursor: pointer; border-radius: var(--r-ctl); }
-.gr-dot::before { content: ""; box-sizing: border-box; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--muted); background: transparent; }
-.gr-dot:hover::before { border-color: var(--fg); }
-.gr-dot[aria-pressed="true"]::before { background: var(--ok-fg); border-color: var(--ok-fg); }
-.gr-fcard[data-state="changed"] .gr-dot::before { background: var(--accent-soft); border-color: var(--accent); }
-.gr-dot:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
 .gr-parked { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; border: 1px solid var(--crit-fg); border-radius: var(--r-card); background: var(--surface); }
 .gr-ph { flex: none; }
 .gr-rounds, .gr-pf, .gr-ways { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 16px; }
@@ -1500,7 +1621,7 @@ window.BF.part('coverage', function (C) {
 <script>
 window.BF.part('gate', function (C) {
   'use strict';
-  var el = C.el, inline = C.inline, plural = C.plural, SB = C.SB, L = C.L; var D = C.D, P = C.P, seg = C.seg, PICKS = C.PICKS;
+  var el = C.el, inline = C.inline, plural = C.plural, SB = C.SB, L = C.L; var D = C.D, P = C.P, seg = C.seg;
   function verd(k) { return L('gate.verdict_' + k); }
   SB.criteria = function (b) {
     var tally = { holds: 0, fails: 0, partly: 0, na: 0 }, total = 0;
@@ -1641,23 +1762,15 @@ window.BF.part('gate', function (C) {
     var plan = [];
     var of = D.open_findings && Array.isArray(D.open_findings.findings) ? D.open_findings.findings.filter(function (f) { return f && typeof f === 'object'; }) : [];
     if (of.length) plan.push({ id: 'open_findings', title: L('gate.open_findings'), findings: of, rows: of.map(function (f) { return { id: f.id, title: f.title, level: f.level, where: f.where, words: f.words, finding: true }; }) });
-    /* every finding of the design review, open first, then accepted, then fixed; by severity, then id */
-    var rf = D.review && D.review.findings && typeof D.review.findings === 'object' ? D.review.findings : {};
-    var SEV = ['critical', 'high', 'medium', 'low'], OUT = ['open', 'accepted', 'fixed'];
-    var rall = [].concat(Array.isArray(rf.holding) ? rf.holding : [], Array.isArray(rf.low) ? rf.low : []).filter(function (f) { return f && typeof f === 'object'; });
-    function outOf(f) { var i = OUT.indexOf(f.outcome); return i < 0 ? 0 : i; }
-    function sevOf(f) { var i = SEV.indexOf(f.severity); return i < 0 ? SEV.length : i; }
-    rall.sort(function (a, b) { return outOf(a) - outOf(b) || sevOf(a) - sevOf(b) || String(a.id).localeCompare(String(b.id), undefined, { numeric: true }); });
-    var rcounts = {};
-    rall.forEach(function (f) { if (outOf(f) === 0 && SEV.indexOf(f.severity) >= 0) rcounts[f.severity] = (rcounts[f.severity] || 0) + 1; });
-    if (rall.length) plan.push({ id: 'review_findings', title: L('gate.review_findings'), counts: rcounts, rows: rall.map(function (f) {
-      return { id: f.id, title: f.title, level: f.severity, outcome: OUT[outOf(f)], action: f.action, asks: f.asks, words: f.words, finding: true, review: true };
-    }) });
+    /* every finding of the design review, as cards (the shared findings part) */
+    var rv = SB.findings.rows(D.review);
+    if (rv.rows.length) plan.push({ id: 'review_findings', title: L('gate.review_findings'), counts: rv.counts, rows: rv.rows });
     (D.sections || []).forEach(function (s) { plan.push(s); });
 
     function recOf(sec, row) {
+      if (row.review) return SB.findings.rec(sec.id, row);
       var rec = { id: row.id, title: row.title, kind: row.kind, fields: row.fields && typeof row.fields === 'object' ? row.fields : undefined,
-        section: sec.id, problems: Array.isArray(row.problems) ? row.problems : [], changes: curChanges(row), settled: !!(row.review && row.outcome !== 'open') };
+        section: sec.id, problems: Array.isArray(row.problems) ? row.problems : [], changes: curChanges(row) };
       rec.key = RD.key(sec.id, row.id == null ? row.title : row.id);
       rec.hash = cyrb53((row.title || '') + '\n' + leaves(row.body || [], []).join('\n')) + (row.fields || row.where || row.words || row.action ? '.' + djb(JSON.stringify([row.fields || null, row.where || null, row.words || null, row.outcome || null, row.action || null, row.asks || null])) : '');
       return rec;
@@ -1666,21 +1779,19 @@ window.BF.part('gate', function (C) {
     /* ---- one record: title row, then the detail that the title opens */
     function buildRecord(sec, row, rec) {
       var ctx = { changes: groupChanges(row.changes), pins: pinsOf(row), render: repaint, el: null, meta: [] };
+      if (row.review) {
+        var fc = SB.findings.card(row, rec, { render: repaint, takeId: !built });
+        return { rec: rec, root: fc.root, head: fc.head, mark: null, toggle: fc.toggle, last: null };
+      }
       var root = el('div', 'gr-rec' + (rec.problems.length ? ' prob' : '') + (row.finding ? ' lvl-' + String(row.level || '').replace(/[^a-z]/g, '') : ''), null, { 'data-place': '1', 'data-key': rec.key });
       if (has(row.id) && !DOC.getElementById(String(row.id)) && !built) root.setAttribute('id', String(row.id));
       ctx.el = root;
       var bodyId = sid('d-' + rec.key);
-      if (row.review) return buildCard(row, rec, root);
       var detail = el('div', 'gr-detail', null, { id: bodyId, hidden: true });
       var titleRow, kids = [];
       if (row.finding) {
         ctx.meta = [L('gate.level_' + row.level) || row.level];
-        if (row.review && has(L('gate.outcome_' + row.outcome))) ctx.meta.push(L('gate.outcome_' + row.outcome));
         titleRow = RC.titleRow(rec, ctx);
-        if (row.review) {
-          kids.push(field(L('gate.finding_action'), has(row.action) ? TX.render(row.action) : null));
-          kids.push(field(L('gate.finding_asks'), has(row.asks) ? TX.render(String(row.asks)) : null));
-        }
         kids.push(field(L('gate.finding_where'), has(row.where) ? TX.render(row.where) : null));
         kids.push(field(L('gate.finding_words'), has(row.words) ? el('blockquote', 'gr-quote', TX.render(row.words)) : null));
       } else {
@@ -1702,10 +1813,7 @@ window.BF.part('gate', function (C) {
         }
       }
       if (has(row.round_note)) kids.unshift(el('p', 'gr-roundnote', row.round_note));
-      /* a review finding still open takes a lean (Fix, Accept, Reject) and a note the conductor reads; the pick and the note
-         are one shared document, so this row has no private note box beside it */
-      if (row.review && row.outcome === 'open') kids.push(pickBox(row, rec, root));
-      else kids.push(noteBox(rec));
+      kids.push(noteBox(rec));
       detail.appendChild(el('div', 'rc-card', kids));
       /* the title row: the id and title sit in a disclosure button inside a heading; the toggle stays outside it */
       var q = function (sel) { return titleRow.querySelector(sel); };
@@ -1719,66 +1827,6 @@ window.BF.part('gate', function (C) {
       root.appendChild(head); root.appendChild(detail);
       return { rec: rec, root: root, head: head, mark: markEl, toggle: toggle, open: open, detail: detail, last: null };
     }
-    /* a review finding: a card that is always open. Header: id, title, level, outcome; body: what fixes it, the human's words, what it asks;
-       for an open one the lean and its note. The read mark is the circle in the corner. */
-    function buildCard(row, rec, root) {
-      var settled = row.outcome !== 'open';
-      root.className += ' gr-fcard ' + (settled ? 'settled' : 'open');
-      var meta = [L('gate.level_' + row.level) || row.level];
-      if (has(L('gate.outcome_' + row.outcome))) meta.push(L('gate.outcome_' + row.outcome));
-      var tr = RC.titleRow(rec, { meta: meta, toggle: false });
-      var q = function (sel) { return tr.querySelector(sel); };
-      var dot = RD.toggle(rec, { render: repaint });
-      dot.className = 'gr-dot'; dot.textContent = '';
-      var head = el('div', 'gr-fhead', [q('.rc-id'), el('h3', 'gr-fname', q('.rc-name')), q('.rc-meta')]);
-      var kids = [
-        field(L('gate.finding_action'), has(row.action) ? TX.render(row.action) : null),
-        field(L('gate.finding_words'), has(row.words) ? el('blockquote', 'gr-quote', TX.render(row.words)) : null),
-        field(L('gate.finding_asks'), has(row.asks) ? TX.render(String(row.asks)) : null)
-      ];
-      if (!settled) kids.push(pickBox(row, rec, root));
-      root.appendChild(head); root.appendChild(el('div', 'gr-fbody', kids)); root.appendChild(dot);
-      return { rec: rec, root: root, head: head, mark: null, toggle: dot, last: null };
-    }
-    var pickViews = [];
-    var PICKKEYS = ['fix', 'accept', 'reject'];
-    function pickBox(row, rec, root) {
-      var group = el('div', 'picks gr-picks', null, { role: 'group', 'aria-label': L('gate.finding_pick_label', { id: row.id }) });
-      PICKKEYS.forEach(function (k) {
-        var t = L('gate.finding_pick_' + k);
-        if (!has(t)) return;
-        var b = el('button', null, t, { type: 'button', 'data-pick': k, 'aria-pressed': 'false' });
-        b.addEventListener('click', function () {
-          var on = PICKS.get(row.id) !== k;
-          PICKS.set(row.id, { pick: on ? k : '' });
-          /* giving a lean marks the finding read, as its circle does; clearing the lean leaves the mark as it is */
-          if (on && RD.state(rec) !== 'read') RD.setRead(rec, true, { render: repaint, el: root, button: b });
-        });
-        group.appendChild(b);
-      });
-      var ta = el('textarea', 'gr-ta', null, { 'aria-label': L('gate.finding_pick_note_on', { id: row.id }), placeholder: L('gate.finding_pick_note_hint') || null, rows: '3' });
-      ta.value = PICKS.note(row.id);
-      ta.addEventListener('input', function () { PICKS.set(row.id, { note: ta.value }); });
-      /* the note is as on the questions page: only an Add a note button until there is a note or the button is pressed */
-      var add = el('button', 'addnote', [el('span', null, '+', { 'aria-hidden': 'true' }), L('answer.note_add')], { type: 'button' });
-      var view = { id: row.id, group: group, ta: ta, add: add, wrap: null, opened: false };
-      add.addEventListener('click', function () { view.opened = true; syncPicks(); ta.focus(); });
-      pickViews.push(view);
-      var lab = L('gate.finding_pick_note');
-      view.wrap = el('div', 'gr-notebody', [has(lab) ? el('div', 'gr-notehead', el('b', null, lab)) : null, ta]);
-      return el('div', 'gr-note', [group, add, view.wrap]);
-    }
-    function syncPicks() {
-      pickViews.forEach(function (v) {
-        var cur = PICKS.get(v.id);
-        [].forEach.call(v.group.children, function (b) { b.setAttribute('aria-pressed', String(cur === b.getAttribute('data-pick'))); });
-        var n = PICKS.note(v.id);
-        if (v.ta.value !== n && DOC.activeElement !== v.ta) v.ta.value = n;
-        var showTa = v.opened || has(n);
-        v.wrap.hidden = !showTa; v.add.hidden = showTa;
-      });
-    }
-    PICKS.listen(syncPicks);
     function noteBox(rec) {
       var notes = RD.notes(), had = has(notes[rec.key]);
       var ta = el('textarea', 'gr-ta', null, { 'aria-label': L('gate.note_on', { id: rec.id }), rows: '3' });
@@ -1891,7 +1939,7 @@ window.BF.part('gate', function (C) {
       meter.setAttribute('aria-label', L('gate.progress', { n: read, total: total }));
       empty.hidden = !(total > 0 && shownAll === 0);
     }
-    repaint(); syncPicks();
+    repaint(); SB.findings.sync();
 
     /* a link to a record in a folded section opens the section first, then puts focus on the record's title row */
     DOC.addEventListener('click', function (e) {

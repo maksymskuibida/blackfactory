@@ -24,9 +24,42 @@ fn show(v: &Value) -> String {
     }
 }
 
-/// The ID the page names the amendment by, with the records it covers as its title.
-fn amendment_title(a: &Amend) -> String {
-    a.ids.join(", ")
+/// What the amendment is, in words: the first sentence of its reason, else the titles of the records it names,
+/// else their IDs. The ID itself is shown beside it, small.
+fn amendment_title(p: &Project, a: &Amend) -> String {
+    let reason = reason_of(a);
+    let first = reason
+        .split(". ")
+        .next()
+        .unwrap_or("")
+        .trim()
+        .trim_end_matches('.')
+        .to_string();
+    if !first.is_empty() {
+        return shorten(&first, 140);
+    }
+    let titles: Vec<String> = a
+        .ids
+        .iter()
+        .filter_map(|id| p.get_record(id).ok().flatten())
+        .map(|r| show(&r["title"]))
+        .filter(|t| !t.is_empty())
+        .collect();
+    if titles.is_empty() {
+        a.ids.join(", ")
+    } else {
+        shorten(&titles.join("; "), 140)
+    }
+}
+
+/// A text cut at a word boundary to at most `max` characters.
+fn shorten(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    let cut: String = s.chars().take(max).collect();
+    let cut = cut.rsplit_once(' ').map_or(cut.as_str(), |(h, _)| h);
+    format!("{}...", cut.trim_end_matches([',', ';', ' ']))
 }
 
 /// Why the amendment was made: the reasons its narrowing gave, once each, or the words of its withdrawal.
@@ -165,7 +198,7 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
             "handled": {"tone": "accepted", "text": t("view.amendment.unchanged_tag", &[])}}));
     }
     let reason = reason_of(a);
-    let title_ids = amendment_title(a);
+    let title_ids = amendment_title(p, a);
     let status = match a.status.as_str() {
         "approved" => "ok",
         "withdrawn" => "accepted",
@@ -206,6 +239,8 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
     v["amendment"] = json!({"id": a.id, "title": title_ids, "status": a.status, "reason": reason,
         "changed": changed, "unchanged": unchanged});
     v["back"] = json!({"text": t("view.amendment.back", &[]), "href": "index.html"});
+    // The findings of the amendment's design review, as a gate page carries them.
+    v["review"] = crate::checks::review::page_section(p, st, &a.id)?;
     v["sections"] = json!([
         {"id": "changed", "title": t("view.amendment.section.changed", &[]),
             "hint": t("view.amendment.section.changed_hint", &[]), "open": true, "blocks": [], "rows": changed_rows},
@@ -216,7 +251,7 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
 }
 
 /// The rows this page kind adds to the index's state section: one for each amendment.
-pub(crate) fn index_rows(_p: &Project, st: &State) -> R<Vec<Value>> {
+pub(crate) fn index_rows(p: &Project, st: &State) -> R<Vec<Value>> {
     Ok(st
         .amends
         .iter()
@@ -225,7 +260,7 @@ pub(crate) fn index_rows(_p: &Project, st: &State) -> R<Vec<Value>> {
                 &a.id,
                 &t(
                     "view.amendment.title",
-                    &[("id", &a.id), ("title", &amendment_title(a))],
+                    &[("id", &a.id), ("title", &amendment_title(p, a))],
                 ),
                 &format!("amendment-{}.html", a.id),
                 "",

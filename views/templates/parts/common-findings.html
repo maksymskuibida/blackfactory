@@ -1,0 +1,131 @@
+<style>
+.gr-quote { margin: 0; padding: 8px 12px; border-left: 3px solid var(--control); background: var(--raised); }
+.gr-note { display: flex; flex-direction: column; gap: 4px; }
+.gr-notehead { display: flex; gap: 10px; align-items: baseline; font-size: var(--fs-sm); color: var(--muted); }
+.gr-notebody { display: flex; flex-direction: column; gap: 4px; }
+.gr-notebody[hidden], .gr-note .addnote[hidden] { display: none; }
+.gr-ta { width: 100%; min-height: 72px; padding: 8px; border: 1px solid var(--control); border-radius: var(--r-ctl); background: var(--surface); color: var(--fg); font: var(--fs-base) var(--body); }
+/* the review findings: one card per finding, always open, the read mark a small circle in the corner */
+.gr-fcards { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 12px; border-top: 1px solid var(--line-soft); }
+.gr-rec.gr-fcard { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 12px 52px 12px 14px; border: 1px solid var(--line); border-radius: var(--r-box); background: var(--surface); }
+.gr-rec.gr-fcard.settled { background: var(--raised); border-color: var(--line-soft); box-shadow: inset 4px 0 0 var(--control); }
+.gr-fhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; }
+.gr-fhead .rc-id { font: 500 var(--fs-sm) var(--mono); color: var(--muted); }
+.gr-fname { margin: 0; flex: 1 1 220px; min-width: 0; font-size: var(--fs-base); font-weight: 600; overflow-wrap: anywhere; }
+.gr-fcard.settled .gr-fname { font-weight: 500; color: var(--fg-2); }
+.gr-fhead .rc-meta { display: inline-flex; gap: 10px; font-size: var(--fs-sm); color: var(--muted); }
+.gr-fcard.lvl-critical .rc-meta span:first-child, .gr-fcard.lvl-high .rc-meta span:first-child { color: var(--crit-fg); font-weight: 600; }
+.gr-fcard.lvl-medium .rc-meta span:first-child { color: var(--accent); font-weight: 600; }
+.gr-fcard.settled .rc-meta span:first-child { color: var(--muted); font-weight: 400; }
+.gr-fbody { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.gr-fcard.settled .gr-fbody { color: var(--fg-2); }
+.gr-fcard .gr-ta { min-height: 60px; }
+.gr-dot { position: absolute; top: 4px; right: 4px; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; background: transparent; cursor: pointer; border-radius: var(--r-ctl); }
+.gr-dot::before { content: ""; box-sizing: border-box; width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--muted); background: transparent; }
+.gr-dot:hover::before { border-color: var(--fg); }
+.gr-dot[aria-pressed="true"]::before { background: var(--ok-fg); border-color: var(--ok-fg); }
+.gr-fcard[data-state="changed"] .gr-dot::before { background: var(--accent-soft); border-color: var(--accent); }
+.gr-dot:focus-visible { outline: 2px solid var(--accent); outline-offset: -4px; }
+</style>
+<script>
+/* The review findings of a design review as cards, for every page that shows them (the gate and the amendment page):
+   SB.findings.rows(review) gives the sorted rows and the counts of the open ones, rec(sectionId, row) the record the read part
+   keeps its mark on, card(row, rec, opts) one card, and sync() brings the pick buttons and notes in step with the store. */
+window.BF.part('common-findings', function (C) {
+  'use strict';
+  var el = C.el, L = C.L, SB = C.SB, PICKS = C.PICKS, DOC = document;
+  function has(v) { return v != null && String(v).trim() !== ''; }
+  function djb(s) { var h = 5381; s = String(s); for (var i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); }
+  function field(label, body) { return body ? el('div', 'rc-field', [el('h4', null, label), body]) : null; }
+
+  var SEV = ['critical', 'high', 'medium', 'low'], OUT = ['open', 'accepted', 'fixed'], PICKKEYS = ['fix', 'accept', 'reject'];
+  function outOf(f) { var i = OUT.indexOf(f.outcome); return i < 0 ? 0 : i; }
+  function sevOf(f) { var i = SEV.indexOf(f.severity); return i < 0 ? SEV.length : i; }
+
+  /* every finding of the review, open first, then accepted, then fixed; by severity, then id */
+  function rows(review) {
+    var rf = review && review.findings && typeof review.findings === 'object' ? review.findings : {};
+    var all = [].concat(Array.isArray(rf.holding) ? rf.holding : [], Array.isArray(rf.low) ? rf.low : []).filter(function (f) { return f && typeof f === 'object'; });
+    all.sort(function (a, b) { return outOf(a) - outOf(b) || sevOf(a) - sevOf(b) || String(a.id).localeCompare(String(b.id), undefined, { numeric: true }); });
+    var counts = {};
+    all.forEach(function (f) { if (outOf(f) === 0 && SEV.indexOf(f.severity) >= 0) counts[f.severity] = (counts[f.severity] || 0) + 1; });
+    return { counts: counts, rows: all.map(function (f) {
+      return { id: f.id, title: f.title, level: f.severity, outcome: OUT[outOf(f)], action: f.action, asks: f.asks, words: f.words, finding: true, review: true };
+    }) };
+  }
+
+  function rec(sectionId, row) {
+    return { id: row.id, title: row.title, section: sectionId, problems: [], changes: [], settled: row.outcome !== 'open',
+      key: SB.read.key(sectionId, row.id), hash: djb(JSON.stringify([row.title, row.outcome, row.action, row.asks, row.words])) };
+  }
+
+  var views = [];
+  function sync() {
+    views.forEach(function (v) {
+      var cur = PICKS.get(v.id);
+      [].forEach.call(v.group.children, function (b) { b.setAttribute('aria-pressed', String(cur === b.getAttribute('data-pick'))); });
+      var n = PICKS.note(v.id);
+      if (v.ta.value !== n && DOC.activeElement !== v.ta) v.ta.value = n;
+      var showTa = v.opened || has(n);
+      v.wrap.hidden = !showTa; v.add.hidden = showTa;
+    });
+  }
+  PICKS.listen(sync);
+
+  /* the lean (Fix, Accept, Reject) and a note the conductor reads: one shared document with the pick. The note is as on the
+     questions page: only an Add a note button until there is a note or the button is pressed. */
+  function pickBox(row, r, root, render) {
+    var group = el('div', 'picks gr-picks', null, { role: 'group', 'aria-label': L('gate.finding_pick_label', { id: row.id }) });
+    PICKKEYS.forEach(function (k) {
+      var t = L('gate.finding_pick_' + k);
+      if (!has(t)) return;
+      var b = el('button', null, t, { type: 'button', 'data-pick': k, 'aria-pressed': 'false' });
+      b.addEventListener('click', function () {
+        var on = PICKS.get(row.id) !== k;
+        PICKS.set(row.id, { pick: on ? k : '' });
+        /* giving a lean marks the finding read, as its circle does; clearing the lean leaves the mark as it is */
+        if (on && SB.read.state(r) !== 'read') SB.read.setRead(r, true, { render: render, el: root, button: b });
+      });
+      group.appendChild(b);
+    });
+    var ta = el('textarea', 'gr-ta', null, { 'aria-label': L('gate.finding_pick_note_on', { id: row.id }), placeholder: L('gate.finding_pick_note_hint') || null, rows: '3' });
+    ta.value = PICKS.note(row.id);
+    ta.addEventListener('input', function () { PICKS.set(row.id, { note: ta.value }); });
+    var add = el('button', 'addnote', [el('span', null, '+', { 'aria-hidden': 'true' }), L('answer.note_add')], { type: 'button' });
+    var view = { id: row.id, group: group, ta: ta, add: add, wrap: null, opened: false };
+    add.addEventListener('click', function () { view.opened = true; sync(); ta.focus(); });
+    views.push(view);
+    var lab = L('gate.finding_pick_note');
+    view.wrap = el('div', 'gr-notebody', [has(lab) ? el('div', 'gr-notehead', el('b', null, lab)) : null, ta]);
+    return el('div', 'gr-note', [group, add, view.wrap]);
+  }
+
+  /* one finding: a card that is always open. Header: id, title, level, outcome; body: what fixes it, the human's words, what it
+     asks; for an open one the lean and its note. The read mark is the circle in the corner.
+     opts = {render(): redraws the page's counts, takeId: whether the card may carry the finding's id as its element id} */
+  function card(row, r, opts) {
+    var settled = row.outcome !== 'open';
+    var root = el('div', 'gr-rec gr-fcard lvl-' + String(row.level || '').replace(/[^a-z]/g, '') + ' ' + (settled ? 'settled' : 'open'), null, { 'data-place': '1', 'data-key': r.key });
+    if (opts.takeId && has(row.id) && !DOC.getElementById(String(row.id))) root.setAttribute('id', String(row.id));
+    var meta = [L('gate.level_' + row.level) || row.level];
+    if (has(L('gate.outcome_' + row.outcome))) meta.push(L('gate.outcome_' + row.outcome));
+    var tr = SB.records.titleRow(r, { meta: meta, toggle: false });
+    var q = function (sel) { return tr.querySelector(sel); };
+    var dot = SB.read.toggle(r, { render: opts.render, el: root });
+    dot.className = 'gr-dot'; dot.textContent = '';
+    var head = el('div', 'gr-fhead', [q('.rc-id'), el('h3', 'gr-fname', q('.rc-name')), q('.rc-meta')]);
+    var TX = SB.text;
+    var kids = [
+      field(L('gate.finding_action'), has(row.action) ? TX.render(row.action) : null),
+      field(L('gate.finding_words'), has(row.words) ? el('blockquote', 'gr-quote', TX.render(row.words)) : null),
+      field(L('gate.finding_asks'), has(row.asks) ? TX.render(String(row.asks)) : null)
+    ];
+    if (!settled) kids.push(pickBox(row, r, root, opts.render));
+    root.appendChild(head); root.appendChild(el('div', 'gr-fbody', kids)); root.appendChild(dot);
+    return { root: root, head: head, toggle: dot };
+  }
+
+  SB.findings = { rows: rows, rec: rec, card: card, sync: sync };
+  return null;
+});
+</script>

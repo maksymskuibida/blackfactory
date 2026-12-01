@@ -5,6 +5,19 @@
   "description": "The blocks that only an amendment page holds. Every addition is optional and the required lists stay those of v1-required.json. The page holds the amendment's reason and the records' own fields, and never a path, a branch name or an artifact link.",
   "type": "object",
   "properties": {
+    "review": {
+      "type": "object",
+      "description": "The design review of this amendment as the engine keeps it, the same object a gate page carries: its findings are drawn as cards before the changed records.",
+      "properties": {
+        "findings": {
+          "type": "object",
+          "properties": {
+            "holding": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "severity": {"enum": ["critical", "high", "medium", "low"]}, "title": {"type": "string"}, "outcome": {"enum": ["open", "fixed", "accepted"]}, "action": {"type": "string", "description": "What fixes the finding."}, "asks": {"type": "string"}, "words": {"type": "string", "description": "The human's words when the finding was accepted."}}}},
+            "low": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "severity": {"enum": ["critical", "high", "medium", "low"]}, "title": {"type": "string"}, "outcome": {"enum": ["open", "fixed", "accepted"]}, "action": {"type": "string", "description": "What fixes the finding."}, "asks": {"type": "string"}, "words": {"type": "string", "description": "The human's words when the finding was accepted."}}}}
+          }
+        }
+      }
+    },
     "amendment": {
       "type": "object",
       "properties": {

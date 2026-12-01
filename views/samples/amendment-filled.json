@@ -13,7 +13,7 @@
       "text": "narrowed",
       "tone": "wait"
     },
-    "title": "Amendment A-1: U-16, U-6, U-9",
+    "title": "The report must keep one file for each month, so U-6 changes, U-16 is new and U-9 goes",
     "lede": "The report must keep one file for each month, so U-6 changes, U-16 is new and U-9 goes.",
     "facts": [
       {
@@ -30,7 +30,7 @@
   },
   "amendment": {
     "id": "A-1",
-    "title": "U-16, U-6, U-9",
+    "title": "The report must keep one file for each month, so U-6 changes, U-16 is new and U-9 goes",
     "status": "narrowed",
     "reason": "The report must keep one file for each month, so U-6 changes, U-16 is new and U-9 goes.",
     "changed": [

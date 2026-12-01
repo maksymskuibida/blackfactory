@@ -406,9 +406,9 @@ The per-tool-call hook. See the section on the guard below.
 
 ### `bf view <kind> [id] [--json]` / `bf render <kind> [id] --template <file> --out <file>`
 
-`view` prints the page data in the view contract (version 1, `contract: 1`). Kinds: `index`, `gate` (id is a gate ID or kind; a kind never opened gives a draft page), `questions` (id is a stage), `ledger`, `plan`, `run`, `checkpoint` (id is a checkpoint), `coverage`. The output is always JSON.
+`view` prints the page data in the view contract (version 1, `contract: 1`). Kinds: `index`, `gate` (id is a gate ID or kind; a kind never opened gives a draft page), `questions` (id is a stage), `ledger`, `plan`, `run`, `checkpoint` (id is a checkpoint), `amendment` (id is an amendment), `coverage`. The output is always JSON.
 
-The `index` page is a list of pages: sections of rows, each with `href` and `meta`. The links follow one naming convention, so a conductor that renders each page under that name gets working links: `gate-<gate id>.html`, `questions-<stage>.html` (one page per stage; the old name `questions` is still read), `plan.html`, `run.html`, `ledger.html`, `coverage.html`, `checkpoint-<K>.html`.
+The `index` page is a list of pages: sections of rows, each with `href` and `meta`. The links follow one naming convention, so a conductor that renders each page under that name gets working links: `gate-<gate id>.html`, `questions-<stage>.html` (one page per stage; the old name `questions` is still read), `plan.html`, `run.html`, `ledger.html`, `coverage.html`, `checkpoint-<K>.html`, `amendment-<A-n>.html`.
 
 `render` also sets the page title: if the template's title is `<title>Black Factory</title>` it becomes `<page title> · Black Factory`, and a `/*BF_TITLE*/` marker, if the template has one, becomes the page title.
 
