@@ -136,7 +136,7 @@ fn place_json(place: &Option<Place>) -> Value {
 }
 
 /// Write `session.switched` to the log the session leaves and to the one it enters (once when they
-/// are the same), each with the log and the number of the message, or none for a tie with no words.
+/// are the same), each with the log and the number of the message used.
 fn write_switched(
     p: &Project,
     id: &str,
@@ -151,10 +151,10 @@ fn write_switched(
         "log": words.as_ref().map(|w| w.log.clone()),
         "message": words.as_ref().map(|w| w.number),
     });
-    // A tie from nothing leaves no log: the event lies in the log the session enters only.
+    // The log a session with no intent leaves is the workspace log, where its messages lay (D-52).
     let (a, b) = (scope_of(to), scope_of(from));
     events::append_to(p, &a, Event::new("session.switched", data.clone()))?;
-    if from.is_some() && a != b {
+    if a != b {
         events::append_to(p, &b, Event::new("session.switched", data))?;
     }
     Ok(())
@@ -194,9 +194,9 @@ fn settle_new_locked(p: &Project, id: &str) -> R<SessionFile> {
 }
 
 /// Tie or move a session to a place. `words` is the message the judge of words used for it, with its
-/// log and number; with none, only the tie the agent may make is made (U-145 takes it out): a session
-/// with no file or tied to nothing to any intent, a session tied to a space and no intent to an intent
-/// of its own space. Everything else needs words and is refused until they are given (D-51, D-52).
+/// log and number: every tie and every move is made on the human's words, so with none the call is
+/// refused and nothing is written, and the engine writes no `session.switched` event with no message
+/// (D-51, D-52).
 pub fn switch(p: &Project, id: &str, to: &Place, words: Option<Words>) -> R<SessionFile> {
     let f = switch_locked(p, id, to, words)?;
     renew_table(p);
@@ -208,30 +208,27 @@ fn switch_locked(p: &Project, id: &str, to: &Place, words: Option<Words>) -> R<S
     locked(p, || {
         let cur = read(p, id)?.unwrap_or_default();
         let from = cur.place();
-        if words.is_none() {
-            let to_intent = to.intent.is_some();
-            let free = to_intent
-                && match &cur {
-                    c if c.space.is_none() => true,
-                    c if c.intent.is_none() => c.space.as_deref() == Some(to.space.as_str()),
-                    _ => false,
-                };
-            if !free {
-                let on = from
-                    .as_ref()
-                    .map(|f| format!("{} {}", f.space, f.intent.clone().unwrap_or_default()))
-                    .unwrap_or_default();
-                let goes = format!("{} {}", to.space, to.intent.clone().unwrap_or_default());
-                return Err(from_key(
-                    "cli.refusal.move_no_words",
-                    &[("on", on.trim()), ("to", goes.trim())],
-                ));
-            }
-        }
+        let Some(words) = words else {
+            let goes = format!("{} {}", to.space, to.intent.clone().unwrap_or_default());
+            let goes = goes.trim();
+            return Err(match from.as_ref().filter(|f| f.intent.is_some()) {
+                Some(f) => {
+                    let on = format!("{} {}", f.space, f.intent.clone().unwrap_or_default());
+                    from_key("cli.refusal.move_no_words", &[("on", &on), ("to", goes)])
+                }
+                None => from_key(
+                    "cli.refusal.tie_no_words",
+                    &[
+                        ("to", goes),
+                        ("name", to.intent.as_deref().unwrap_or(&to.space)),
+                    ],
+                ),
+            });
+        };
         let mut f = cur;
         f.space = Some(to.space.clone());
         f.intent = to.intent.clone();
-        write_switched(p, id, &from, &Some(to.clone()), &words)?;
+        write_switched(p, id, &from, &Some(to.clone()), &Some(words))?;
         write(p, id, &f)?;
         remove_old(p);
         Ok(read(p, id)?.unwrap_or(f))

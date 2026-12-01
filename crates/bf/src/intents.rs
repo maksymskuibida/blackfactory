@@ -298,16 +298,24 @@ pub fn decide(
     })
 }
 
-/// The words of a move of the session to an intent or a space, judged by the switch judge.
+/// The words of a tie or a move of the session to an intent or a space, judged by the one judge as a
+/// switch (H-30): a message of the same session, or with no session id for a command with none, in the
+/// log the session's messages go to now, free, holding the target's name, and, for a session with no
+/// intent, written after the notice. Returns the message's log and number.
 pub fn judge_move(p: &Project, ctx: &crate::session::Ctx, target: &Named, quote: &str) -> R<Said> {
     let place = session_place(p, ctx)?;
     let (log, st) = turns_of(p, &place)?;
-    let id = ctx.session_id.clone().unwrap_or_default();
     let from = place
         .as_ref()
         .and_then(|(_, i)| i.clone())
         .unwrap_or_default();
-    let turn = decisions::switch_turn(&st, &id, &from, target, quote)?;
+    let mut thing = Thing::new(&st, &target.name, &ctx.space, Some(from.as_str()));
+    thing.session = Some(ctx.session_id.clone().unwrap_or_default());
+    thing.read_as = vec![target.clone()];
+    // A tie of a session with no intent to an intent answers the notice (D-51); a move to a space is
+    // not held by it, and neither is the move of a session already tied to an intent.
+    thing.answer_needed = !target.space && from.is_empty();
+    let turn = decisions::judge(&thing, Kind::Switch, quote)?;
     Ok(Said {
         log,
         seq: turn.seq,
@@ -636,14 +644,14 @@ pub fn unarchive(
     Ok((space, said))
 }
 
-/// Move the session to an intent of the registry on the words given (or none, for the ties the agent
-/// may make), through the session's own call.
+/// Move the session to an intent or a space of the registry on the human's words, through the
+/// session's own call: every tie takes words (D-51).
 pub fn move_session(
     p: &Project,
     ctx: &crate::session::Ctx,
     space: &str,
     intent: Option<&str>,
-    said: Option<&Said>,
+    said: &Said,
 ) -> R<()> {
     let Some(id) = ctx.session_id.as_deref() else {
         return Ok(());
@@ -656,9 +664,9 @@ pub fn move_session(
         p,
         id,
         &to,
-        said.map(|s| Words {
-            log: s.log.clone(),
-            number: s.seq,
+        Some(Words {
+            log: said.log.clone(),
+            number: said.seq,
         }),
     )?;
     Ok(())

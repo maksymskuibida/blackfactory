@@ -129,10 +129,15 @@ fn t2_a_torn_last_line_in_the_log_is_ignored_and_healed() {
     fx.human("second");
     let text = fs::read_to_string(&log).unwrap();
     assert!(!text.contains("human.tu\""), "{text}");
-    // The human's words tie the speaking session to the intent first, as the fixture stands in for them
-    // (D-51): init, the tie, first turn, absent.session, second turn.
-    assert_eq!(text.lines().count(), 5);
-    assert_eq!(text.matches("\"kind\":\"session.switched\"").count(), 1, "{text}");
+    // The fixture stands in for the human's words that tie the speaking session by writing its file, with
+    // no `session.switched` event, since the engine writes none with no message (D-51): init, first
+    // turn, absent.session, second turn.
+    assert_eq!(text.lines().count(), 4);
+    assert_eq!(
+        text.matches("\"kind\":\"session.switched\"").count(),
+        0,
+        "{text}"
+    );
     fx.must(&["log", "--verify"]);
 }
 

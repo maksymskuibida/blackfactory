@@ -260,7 +260,7 @@ impl Old {
         .unwrap();
         self.must(&["amend", "narrow", "--file", f.to_str().unwrap()]);
         fs::remove_file(f).unwrap();
-        self.say("Yes, approve the change.");
+        self.say("Yes, approve the change for first.");
         self.run(&["amend", "approve", &aid, "--quote", "approve the change"])
     }
 }

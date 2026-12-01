@@ -124,7 +124,7 @@ impl Old {
         .unwrap();
         self.must(&["amend", "narrow", "--file", f.to_str().unwrap()]);
         fs::remove_file(f).unwrap();
-        self.human("Yes, approve the change.");
+        self.human("Yes, approve the change for first.");
         self.must(&["amend", "approve", &aid, "--quote", "approve the change"]);
     }
 
@@ -187,7 +187,7 @@ impl Old {
 
     /// The human says yes and approves `aid`: the exit code and the output.
     fn try_approve(&self, aid: &str) -> (i32, String) {
-        self.human("Yes, approve the change.");
+        self.human("Yes, approve the change for first.");
         self.run(
             &["amend", "approve", aid, "--quote", "approve the change"],
             "",
@@ -350,7 +350,7 @@ fn plan_old_units_a_change_by_an_approval_without_the_marker_leaves_the_unit_old
             assert_ne!(c, 0, "{out}");
             assert!(faulted(&out, "U-1"), "{out}");
         } else {
-            p.human("Yes, approve the change.");
+            p.human("Yes, approve the change for first.");
         }
         p.seal_approval(&aid, marker);
         let out = p.check();

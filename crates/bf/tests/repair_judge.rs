@@ -141,10 +141,9 @@ impl Old {
         .unwrap();
         self.must(&["amend", "narrow", "--file", f.to_str().unwrap()]);
         fs::remove_file(f).unwrap();
-        self.human("Yes, approve the change.");
+        self.human("Yes, approve the change for first.");
         self.must(&["amend", "approve", &aid, "--quote", "approve the change"]);
     }
-
 }
 
 fn with_line(rec: &str, from: &str, to: &str) -> String {
@@ -210,8 +209,15 @@ fn repair_judge_the_a8_repair_is_a_go_on_an_old_project_and_leaves_no_problem() 
     p.pass("A-2", tok["token"].as_str().unwrap());
     let (c, out) = p.run(
         &[
-            "amend", "judge", "A-2", "--file", "-", "--token",
-            tok["token"].as_str().unwrap(), "--model", "m",
+            "amend",
+            "judge",
+            "A-2",
+            "--file",
+            "-",
+            "--token",
+            tok["token"].as_str().unwrap(),
+            "--model",
+            "m",
         ],
         &json!({"verdict": "go", "reasons": "U-5 waits for U-2: one entry added."}).to_string(),
     );
@@ -219,11 +225,17 @@ fn repair_judge_the_a8_repair_is_a_go_on_an_old_project_and_leaves_no_problem() 
     let log = p.log();
     let ap = log.iter().rfind(|e| e["kind"] == "amend.approve").unwrap();
     assert_eq!(ap["by"], "judge", "{ap}");
-    assert!(ap.get("turn").is_none() && ap.get("tests_rule").is_none(), "{ap}");
+    assert!(
+        ap.get("turn").is_none() && ap.get("tests_rule").is_none(),
+        "{ap}"
+    );
     let check = p.check();
     assert!(!check.contains(NEITHER), "{check}");
     assert!(!check.contains("problem"), "{check}");
-    assert!(!check.contains("U-1 neither") && !check.contains("U-2 neither"), "{check}");
+    assert!(
+        !check.contains("U-1 neither") && !check.contains("U-2 neither"),
+        "{check}"
+    );
     let st: Value = serde_json::from_str(&p.must(&["status", "--json"])).unwrap();
     let a2 = st["amendments"]
         .as_array()
@@ -233,8 +245,14 @@ fn repair_judge_the_a8_repair_is_a_go_on_an_old_project_and_leaves_no_problem() 
         .unwrap();
     assert_eq!(a2["status"], "approved", "{a2}");
     // No human message came after the narrowing of A-2.
-    let nar = log.iter().rposition(|e| e["kind"] == "amend.narrow").unwrap();
-    let apr = log.iter().rposition(|e| e["kind"] == "amend.approve").unwrap();
+    let nar = log
+        .iter()
+        .rposition(|e| e["kind"] == "amend.narrow")
+        .unwrap();
+    let apr = log
+        .iter()
+        .rposition(|e| e["kind"] == "amend.approve")
+        .unwrap();
     assert!(
         !log[nar..apr].iter().any(|e| e["kind"] == "human.turn"),
         "a human turn came between"
@@ -255,8 +273,11 @@ fn repair_judge_a_human_approval_that_adds_a_plan_problem_is_refused() {
     )
     .unwrap();
     p.must(&["amend", "narrow", "--file", f.to_str().unwrap()]);
-    p.human("Yes, approve the change.");
-    let (c, out) = p.run(&["amend", "approve", "A-1", "--quote", "approve the change"], "");
+    p.human("Yes, approve the change for first.");
+    let (c, out) = p.run(
+        &["amend", "approve", "A-1", "--quote", "approve the change"],
+        "",
+    );
     assert_eq!(c, 2, "{out}");
     assert!(out.contains("U-1") && out.contains(NEITHER), "{out}");
 }
@@ -276,8 +297,11 @@ fn repair_judge_a_human_approval_that_adds_a_plan_problem_through_a_handoff_is_r
     )
     .unwrap();
     p.must(&["amend", "narrow", "--file", f.to_str().unwrap()]);
-    p.human("Yes, approve the change.");
-    let (c, out) = p.run(&["amend", "approve", "A-1", "--quote", "approve the change"], "");
+    p.human("Yes, approve the change for first.");
+    let (c, out) = p.run(
+        &["amend", "approve", "A-1", "--quote", "approve the change"],
+        "",
+    );
     assert_eq!(c, 2, "{out}");
     assert!(out.contains("H-1") && out.contains("itself"), "{out}");
 }
@@ -357,10 +381,17 @@ pub(crate) fn require_sandbox_for_states() {
 /// repair is approved by a go as in the same state built through the full `bf` calls in the test.
 pub(crate) fn copies_behave_as_their_sources() {
     let go = |fx: &Fx| -> (String, Value) {
-        let aid = repair(fx, &["U-2"], &[("unit", unit("U-2", "K-1", "src/f2.txt", &["U-1"], 5))]);
+        let aid = repair(
+            fx,
+            &["U-2"],
+            &[("unit", unit("U-2", "K-1", "src/f2.txt", &["U-1"], 5))],
+        );
         let o = turn(fx, &aid, "go");
         assert_eq!(o.code, 0, "{}", o.all());
-        let j = events(fx).into_iter().rfind(|e| e["kind"] == "amend.judge").unwrap();
+        let j = events(fx)
+            .into_iter()
+            .rfind(|e| e["kind"] == "amend.judge")
+            .unwrap();
         (status_of(fx, &aid), j["measures"].clone())
     };
     let src = Fx::new();
@@ -378,7 +409,14 @@ pub(crate) fn copies_behave_as_their_sources() {
 pub(crate) fn put_replace(fx: &Fx, kind: &str, text: &str) {
     let f = fx.root.join("edit.toml");
     fs::write(&f, text).unwrap();
-    fx.must(&["record", "put", kind, "--file", f.to_str().unwrap(), "--replace"]);
+    fx.must(&[
+        "record",
+        "put",
+        kind,
+        "--file",
+        f.to_str().unwrap(),
+        "--replace",
+    ]);
     fs::remove_file(f).unwrap();
 }
 
@@ -393,7 +431,11 @@ pub(crate) fn repair(fx: &Fx, ids: &[&str], edits: &[(&str, String)]) -> String 
     }
     let aid = o["amend"].as_str().unwrap().to_string();
     let f = fx.root.join("narrow.json");
-    fs::write(&f, json!({"amend": aid, "keep": o["impact_ids"], "waive": []}).to_string()).unwrap();
+    fs::write(
+        &f,
+        json!({"amend": aid, "keep": o["impact_ids"], "waive": []}).to_string(),
+    )
+    .unwrap();
     fx.must(&["amend", "narrow", "--file", f.to_str().unwrap()]);
     aid
 }
@@ -429,7 +471,17 @@ pub(crate) fn pass_for(fx: &Fx, aid: &str, tok: &str) {
 pub(crate) fn judge(fx: &Fx, aid: &str, tok: &str, verdict: &str) -> Out {
     fx.bf_stdin(
         &fx.root,
-        &["amend", "judge", aid, "--file", "-", "--token", tok, "--model", "strong-model"],
+        &[
+            "amend",
+            "judge",
+            aid,
+            "--file",
+            "-",
+            "--token",
+            tok,
+            "--model",
+            "strong-model",
+        ],
         &json!({"verdict": verdict, "reasons": "plain words"}).to_string(),
     )
 }
@@ -474,7 +526,10 @@ fn refused_naming(fx: &Fx, aid: &str, verdict: &str, words: &[&str]) {
         assert!(o.stderr.contains(w), "{w} missing: {}", o.stderr);
     }
     assert_eq!(status_of(fx, aid), "open");
-    let failed = events(fx).into_iter().rfind(|e| e["kind"] == "amend.judge.failed").unwrap();
+    let failed = events(fx)
+        .into_iter()
+        .rfind(|e| e["kind"] == "amend.judge.failed")
+        .unwrap();
     assert_eq!(failed["amend"], aid);
 }
 
@@ -483,17 +538,21 @@ fn repair_judge_a_depends_on_repair_is_approved_by_a_go_with_no_human() {
     // Built through the full `bf` calls, so that the path of building the state stays covered.
     let fx = Fx::new();
     planned_state(&fx);
-    let aid = repair(&fx, &["U-2"], &[(
-        "unit",
-        unit("U-2", "K-1", "src/f2.txt", &["U-1"], 5),
-    )]);
+    let aid = repair(
+        &fx,
+        &["U-2"],
+        &[("unit", unit("U-2", "K-1", "src/f2.txt", &["U-1"], 5))],
+    );
     let o = turn(&fx, &aid, "go");
     assert_eq!(o.code, 0, "{}", o.all());
     assert_eq!(status_of(&fx, &aid), "approved");
     let ev = events(&fx);
     let ap = ev.iter().rfind(|e| e["kind"] == "amend.approve").unwrap();
     assert_eq!(ap["by"], "judge");
-    assert!(ap.get("turn").is_none() && ap.get("tests_rule").is_none(), "{ap}");
+    assert!(
+        ap.get("turn").is_none() && ap.get("tests_rule").is_none(),
+        "{ap}"
+    );
     let j = ev.iter().rfind(|e| e["kind"] == "amend.judge").unwrap();
     assert_eq!(ap["judge_seq"], j["seq"]);
     assert_eq!(j["model"], "strong-model");
@@ -505,13 +564,21 @@ fn repair_judge_a_depends_on_repair_is_approved_by_a_go_with_no_human() {
 #[test]
 fn repair_judge_a_second_token_and_a_token_after_a_verdict_are_refused() {
     let fx = planned();
-    let aid = repair(&fx, &["U-2"], &[("unit", unit("U-2", "K-1", "src/f2.txt", &["U-1"], 5))]);
+    let aid = repair(
+        &fx,
+        &["U-2"],
+        &[("unit", unit("U-2", "K-1", "src/f2.txt", &["U-1"], 5))],
+    );
     token(&fx, &aid);
     let o = fx.refused(&["roles", "token", &aid, "judge"]);
     assert!(o.stderr.contains("already issued"), "{}", o.stderr);
     // After a verdict on the latest narrowing a token is refused too.
     let fx = planned();
-    let aid = repair(&fx, &["U-2"], &[("unit", unit("U-2", "K-1", "src/f2.txt", &["U-1"], 5))]);
+    let aid = repair(
+        &fx,
+        &["U-2"],
+        &[("unit", unit("U-2", "K-1", "src/f2.txt", &["U-1"], 5))],
+    );
     let o = turn(&fx, &aid, "ask");
     assert_eq!(o.code, 0, "{}", o.all());
     let o = fx.refused(&["roles", "token", &aid, "judge"]);
@@ -524,7 +591,9 @@ fn repair_judge_the_switch_off_refuses_the_token() {
     let fx = Fx::tiny_project();
     fx.set_policy("repair_judge = true", "repair_judge = false");
     fx.start_test_run();
-    let opened = fx.must(&["amend", "open", "--repair", "U-2", "--json"]).json();
+    let opened = fx
+        .must(&["amend", "open", "--repair", "U-2", "--json"])
+        .json();
     let f = fx.root.join("narrow.json");
     fs::write(&f, json!({"amend": "A-1", "keep": open_only(&opened["impact_ids"]), "waive": [], "reasons": landed_reasons()}).to_string()).unwrap();
     fx.must(&["amend", "narrow", "--file", f.to_str().unwrap()]);
@@ -536,17 +605,35 @@ fn repair_judge_the_switch_off_refuses_the_token() {
 #[test]
 fn repair_judge_a_repair_from_a_design_and_an_amendment_with_a_design_part_get_no_token() {
     let fx = planned();
-    let o = fx.must(&["amend", "open", "--repair", "--from-design", "K-1", "U-2", "--json"]).json();
+    let o = fx
+        .must(&[
+            "amend",
+            "open",
+            "--repair",
+            "--from-design",
+            "K-1",
+            "U-2",
+            "--json",
+        ])
+        .json();
     assert_eq!(o["from_design"], "K-1", "{o}");
     let f = fx.root.join("narrow.json");
-    fs::write(&f, json!({"amend": "A-1", "keep": o["impact_ids"], "waive": []}).to_string()).unwrap();
+    fs::write(
+        &f,
+        json!({"amend": "A-1", "keep": o["impact_ids"], "waive": []}).to_string(),
+    )
+    .unwrap();
     fx.must(&["amend", "narrow", "--file", f.to_str().unwrap()]);
     let t = fx.refused(&["roles", "token", "A-1", "judge"]);
     assert!(t.stderr.contains("the human's for good"), "{}", t.stderr);
     fx.must(&["amend", "withdraw", "A-1", "--reason", "try"]);
     // Not a repair, and a design part.
     let o = fx.must(&["amend", "open", "R-1", "--json"]).json();
-    fs::write(&f, json!({"amend": "A-2", "keep": o["impact_ids"], "waive": []}).to_string()).unwrap();
+    fs::write(
+        &f,
+        json!({"amend": "A-2", "keep": o["impact_ids"], "waive": []}).to_string(),
+    )
+    .unwrap();
     fx.must(&["amend", "narrow", "--file", f.to_str().unwrap()]);
     let t = fx.refused(&["roles", "token", "A-2", "judge"]);
     assert!(t.stderr.contains("not a plan repair"), "{}", t.stderr);
@@ -555,7 +642,11 @@ fn repair_judge_a_repair_from_a_design_and_an_amendment_with_a_design_part_get_n
 #[test]
 fn repair_judge_a_missing_pass_writes_a_failure_and_no_second_token() {
     let fx = planned();
-    let aid = repair(&fx, &["U-2"], &[("unit", unit("U-2", "K-1", "src/f2.txt", &["U-1"], 5))]);
+    let aid = repair(
+        &fx,
+        &["U-2"],
+        &[("unit", unit("U-2", "K-1", "src/f2.txt", &["U-1"], 5))],
+    );
     let t = token(&fx, &aid);
     let o = judge(&fx, &aid, &t, "go");
     assert_eq!(o.code, 2, "{}", o.all());
@@ -569,13 +660,19 @@ fn repair_judge_a_missing_pass_writes_a_failure_and_no_second_token() {
 #[test]
 fn repair_judge_an_unreadable_verdict_fails_the_turn() {
     let fx = planned();
-    let aid = repair(&fx, &["U-2"], &[("unit", unit("U-2", "K-1", "src/f2.txt", &["U-1"], 5))]);
+    let aid = repair(
+        &fx,
+        &["U-2"],
+        &[("unit", unit("U-2", "K-1", "src/f2.txt", &["U-1"], 5))],
+    );
     let t = token(&fx, &aid);
     pass(&fx, &aid);
     pass_for(&fx, &aid, &t);
     let o = fx.bf_stdin(
         &fx.root,
-        &["amend", "judge", &aid, "--file", "-", "--token", &t, "--model", "m"],
+        &[
+            "amend", "judge", &aid, "--file", "-", "--token", &t, "--model", "m",
+        ],
         "not json",
     );
     assert_eq!(o.code, 2, "{}", o.all());
@@ -601,7 +698,11 @@ fn repair_judge_an_ask_waits_for_the_human_and_binds_its_records_after_a_withdra
 #[test]
 fn repair_judge_an_ask_is_approved_by_the_human_as_before() {
     let fx = planned();
-    let aid = repair(&fx, &["U-2"], &[("unit", unit("U-2", "K-1", "src/f2.txt", &["U-1"], 5))]);
+    let aid = repair(
+        &fx,
+        &["U-2"],
+        &[("unit", unit("U-2", "K-1", "src/f2.txt", &["U-1"], 5))],
+    );
     turn(&fx, &aid, "ask");
     fx.human("Yes, approve it.");
     fx.must(&["amend", "approve", &aid, "--quote", "approve it"]);
@@ -611,7 +712,11 @@ fn repair_judge_an_ask_is_approved_by_the_human_as_before() {
 #[test]
 fn repair_judge_an_approval_written_by_hand_does_not_count() {
     let fx = planned();
-    let aid = repair(&fx, &["U-2"], &[("unit", unit("U-2", "K-1", "src/f2.txt", &["U-1"], 5))]);
+    let aid = repair(
+        &fx,
+        &["U-2"],
+        &[("unit", unit("U-2", "K-1", "src/f2.txt", &["U-1"], 5))],
+    );
     bf::events::append(
         &fx.project(),
         "amend.approve",
@@ -639,7 +744,11 @@ fn repair_judge_an_approval_written_by_hand_does_not_count() {
     assert_eq!(status_of(&fx, &aid), "open");
     // A go written by hand with no judge token behind it does not count either.
     let fx = planned();
-    let aid = repair(&fx, &["U-2"], &[("unit", unit("U-2", "K-1", "src/f2.txt", &["U-1"], 5))]);
+    let aid = repair(
+        &fx,
+        &["U-2"],
+        &[("unit", unit("U-2", "K-1", "src/f2.txt", &["U-1"], 5))],
+    );
     let go = bf::events::append(
         &fx.project(),
         "amend.judge",
@@ -672,24 +781,40 @@ fn repair_judge_a_go_outside_the_limits_is_refused_naming_each_limit() {
     refused_naming(&fx, &aid, "go", &["X-1"]);
     // A moved checkpoint.
     let fx = planned();
-    let aid = repair(&fx, &["U-2"], &[("unit", unit("U-2", "K-2", "src/f2.txt", &[], 5))]);
+    let aid = repair(
+        &fx,
+        &["U-2"],
+        &[("unit", unit("U-2", "K-2", "src/f2.txt", &[], 5))],
+    );
     refused_naming(&fx, &aid, "go", &["`checkpoint`"]);
     // A removed unit check.
     let fx = planned();
-    let o = fx.must(&["amend", "open", "--repair", "U-2", "--json"]).json();
+    let o = fx
+        .must(&["amend", "open", "--repair", "U-2", "--json"])
+        .json();
     fs::remove_file(fx.root.join("factory/records/X-12.toml")).unwrap();
     let aid = o["amend"].as_str().unwrap().to_string();
     let f = fx.root.join("narrow.json");
-    fs::write(&f, json!({"amend": aid, "keep": o["impact_ids"], "waive": []}).to_string()).unwrap();
+    fs::write(
+        &f,
+        json!({"amend": aid, "keep": o["impact_ids"], "waive": []}).to_string(),
+    )
+    .unwrap();
     fx.must(&["amend", "narrow", "--file", f.to_str().unwrap()]);
     refused_naming(&fx, &aid, "go", &["X-12"]);
     // A checkpoint operation: U-2 and its check go onto a new checkpoint.
     let fx = Fx::tiny_run();
-    let o = fx.must(&["amend", "open", "--repair", "K-1", "--json"]).json();
+    let o = fx
+        .must(&["amend", "open", "--repair", "K-1", "--json"])
+        .json();
     fx.must(&["amend", "checkpoint", "after", "K-1", "U-2"]);
     let aid = o["amend"].as_str().unwrap().to_string();
     let f = fx.root.join("narrow.json");
-    fs::write(&f, json!({"amend": aid, "keep": o["impact_ids"], "waive": []}).to_string()).unwrap();
+    fs::write(
+        &f,
+        json!({"amend": aid, "keep": o["impact_ids"], "waive": []}).to_string(),
+    )
+    .unwrap();
     fx.must(&["amend", "narrow", "--file", f.to_str().unwrap()]);
     refused_naming(&fx, &aid, "go", &["checkpoint operation"]);
 }
@@ -697,21 +822,46 @@ fn repair_judge_a_go_outside_the_limits_is_refused_naming_each_limit() {
 #[test]
 fn repair_judge_a_protected_path_a_later_checkpoint_and_a_removed_dependency_are_refused() {
     let fx = planned();
-    let aid = repair(&fx, &["U-2"], &[("unit", unit("U-2", "K-1", "src/f2.txt\", \"crates/bf/src/judge.rs", &[], 5))]);
+    let aid = repair(
+        &fx,
+        &["U-2"],
+        &[(
+            "unit",
+            unit(
+                "U-2",
+                "K-1",
+                "src/f2.txt\", \"crates/bf/src/judge.rs",
+                &[],
+                5,
+            ),
+        )],
+    );
     refused_naming(&fx, &aid, "go", &["crates/bf/src/judge.rs", "U-2"]);
     fx.must(&["amend", "withdraw", &aid, "--reason", "no"]);
     // A depends_on entry that names a unit of a later checkpoint.
-    let aid = repair(&fx, &["U-3"], &[("unit", unit("U-3", "K-1", "src/f3.txt", &["U-7"], 5))]);
+    let aid = repair(
+        &fx,
+        &["U-3"],
+        &[("unit", unit("U-3", "K-1", "src/f3.txt", &["U-7"], 5))],
+    );
     refused_naming(&fx, &aid, "go", &["U-3", "U-7", "K-2"]);
 }
 
 #[test]
 fn repair_judge_a_removed_depends_on_entry_is_refused() {
     let fx = planned();
-    let a1 = repair(&fx, &["U-2"], &[("unit", unit("U-2", "K-1", "src/f2.txt", &["U-1"], 5))]);
+    let a1 = repair(
+        &fx,
+        &["U-2"],
+        &[("unit", unit("U-2", "K-1", "src/f2.txt", &["U-1"], 5))],
+    );
     turn(&fx, &a1, "go");
     assert_eq!(status_of(&fx, &a1), "approved");
-    let a2 = repair(&fx, &["U-2"], &[("unit", unit("U-2", "K-1", "src/f2.txt", &[], 5))]);
+    let a2 = repair(
+        &fx,
+        &["U-2"],
+        &[("unit", unit("U-2", "K-1", "src/f2.txt", &[], 5))],
+    );
     refused_naming(&fx, &a2, "go", &["U-1", "depends_on"]);
 }
 
@@ -750,17 +900,29 @@ fn repair_judge_three_one_unit_waves_are_allowed() {
 #[test]
 fn repair_judge_a_scope_change_of_forty_percent_is_refused() {
     let fx = planned();
-    let aid = repair(&fx, &["U-1"], &[("unit", unit("U-1", "K-1", "src/f1.txt", &[], 12))]);
+    let aid = repair(
+        &fx,
+        &["U-1"],
+        &[("unit", unit("U-1", "K-1", "src/f1.txt", &[], 12))],
+    );
     refused_naming(&fx, &aid, "go", &["scope of K-1", "40 percent"]);
 }
 
 #[test]
 fn repair_judge_a_second_repair_of_twenty_percent_counts_the_first_until_it_is_seen() {
     let fx = planned();
-    let a1 = repair(&fx, &["U-1"], &[("unit", unit("U-1", "K-1", "src/f1.txt", &[], 6))]);
+    let a1 = repair(
+        &fx,
+        &["U-1"],
+        &[("unit", unit("U-1", "K-1", "src/f1.txt", &[], 6))],
+    );
     let o = turn(&fx, &a1, "go");
     assert_eq!(o.code, 0, "{}", o.all());
-    let a2 = repair(&fx, &["U-2"], &[("unit", unit("U-2", "K-1", "src/f2.txt", &[], 6))]);
+    let a2 = repair(
+        &fx,
+        &["U-2"],
+        &[("unit", unit("U-2", "K-1", "src/f2.txt", &[], 6))],
+    );
     refused_naming(&fx, &a2, "go", &["scope of K-1", "40 percent"]);
 }
 
@@ -771,7 +933,10 @@ fn repair_judge_a_moved_file_counts_both_units_whole() {
         &fx,
         &["U-1", "U-2"],
         &[
-            ("unit", unit("U-1", "K-1", "src/f1.txt\", \"src/f2.txt", &[], 5)),
+            (
+                "unit",
+                unit("U-1", "K-1", "src/f1.txt\", \"src/f2.txt", &[], 5),
+            ),
             ("unit", unit("U-2", "K-1", "src/f9.txt", &[], 5)),
         ],
     );
@@ -782,7 +947,20 @@ fn repair_judge_a_moved_file_counts_both_units_whole() {
 #[test]
 fn repair_judge_a_new_test_file_is_allowed() {
     let fx = planned();
-    let aid = repair(&fx, &["U-1"], &[("unit", unit("U-1", "K-1", "src/f1.txt\", \"crates/bf/tests/new_one.rs", &[], 5))]);
+    let aid = repair(
+        &fx,
+        &["U-1"],
+        &[(
+            "unit",
+            unit(
+                "U-1",
+                "K-1",
+                "src/f1.txt\", \"crates/bf/tests/new_one.rs",
+                &[],
+                5,
+            ),
+        )],
+    );
     let o = turn(&fx, &aid, "go");
     assert_eq!(o.code, 0, "{}", o.all());
 }
@@ -794,10 +972,32 @@ fn repair_judge_an_existing_test_file_given_to_a_unit_is_refused() {
     let fx = Fx::new();
     plan(&fx);
     fs::create_dir_all(fx.root.join("crates/bf/tests")).unwrap();
-    fs::write(fx.root.join("crates/bf/tests/existing_guard.rs"), "#[test]\nfn holds() {}\n").unwrap();
+    fs::write(
+        fx.root.join("crates/bf/tests/existing_guard.rs"),
+        "#[test]\nfn holds() {}\n",
+    )
+    .unwrap();
     fx.commit_all("an existing test file");
-    let aid = repair(&fx, &["U-1"], &[("unit", unit("U-1", "K-1", "src/f1.txt\", \"crates/bf/tests/existing_guard.rs", &[], 5))]);
-    refused_naming(&fx, &aid, "go", &["crates/bf/tests/existing_guard.rs", "U-1"]);
+    let aid = repair(
+        &fx,
+        &["U-1"],
+        &[(
+            "unit",
+            unit(
+                "U-1",
+                "K-1",
+                "src/f1.txt\", \"crates/bf/tests/existing_guard.rs",
+                &[],
+                5,
+            ),
+        )],
+    );
+    refused_naming(
+        &fx,
+        &aid,
+        "go",
+        &["crates/bf/tests/existing_guard.rs", "U-1"],
+    );
 }
 
 #[test]
@@ -805,7 +1005,11 @@ fn repair_judge_a_glob_or_a_folder_under_a_tests_folder_is_refused() {
     for path in ["crates/bf/tests/*.rs", "crates/bf/tests/more/"] {
         let fx = planned();
         let file = format!("src/f1.txt\", \"{path}");
-        let aid = repair(&fx, &["U-1"], &[("unit", unit("U-1", "K-1", &file, &[], 5))]);
+        let aid = repair(
+            &fx,
+            &["U-1"],
+            &[("unit", unit("U-1", "K-1", &file, &[], 5))],
+        );
         refused_naming(&fx, &aid, "go", &[path, "U-1"]);
     }
 }
@@ -830,15 +1034,38 @@ fn repair_judge_the_token_guard_roles_and_plan_code_are_protected() {
                 ("unit", unit("U-3", "K-1", "src/f3.txt", &[], 5)),
             ],
         );
-        refused_naming(&fx, &aid, "go", &["overlaps the protected path", path, "U-2"]);
+        refused_naming(
+            &fx,
+            &aid,
+            "go",
+            &["overlaps the protected path", path, "U-2"],
+        );
     }
 }
 
 #[test]
 fn repair_judge_a_glob_under_a_nested_tests_folder_is_refused() {
     let fx = planned();
-    let aid = repair(&fx, &["U-1"], &[("unit", unit("U-1", "K-1", "src/f1.txt\", \"crates/bf/tests/sub/*.rs", &[], 5))]);
-    refused_naming(&fx, &aid, "go", &["crates/bf/tests/sub/*.rs", "not a new test file"]);
+    let aid = repair(
+        &fx,
+        &["U-1"],
+        &[(
+            "unit",
+            unit(
+                "U-1",
+                "K-1",
+                "src/f1.txt\", \"crates/bf/tests/sub/*.rs",
+                &[],
+                5,
+            ),
+        )],
+    );
+    refused_naming(
+        &fx,
+        &aid,
+        "go",
+        &["crates/bf/tests/sub/*.rs", "not a new test file"],
+    );
 }
 
 #[test]
@@ -854,12 +1081,37 @@ fn repair_judge_a_test_file_that_exists_only_on_the_checkpoint_branch_is_refused
         .map(|l| std::path::PathBuf::from(l.trim_start_matches("worktree ")))
         .expect("the checkpoint worktree");
     fs::create_dir_all(ck.join("crates/bf/tests")).unwrap();
-    fs::write(ck.join("crates/bf/tests/only_on_branch.rs"), "#[test]\nfn holds() {}\n").unwrap();
+    fs::write(
+        ck.join("crates/bf/tests/only_on_branch.rs"),
+        "#[test]\nfn holds() {}\n",
+    )
+    .unwrap();
     git(&ck, &["add", "-A"]);
-    git(&ck, &["commit", "-q", "-m", "a test file on the checkpoint branch"]);
+    git(
+        &ck,
+        &["commit", "-q", "-m", "a test file on the checkpoint branch"],
+    );
     assert!(!fx.root.join("crates/bf/tests/only_on_branch.rs").exists());
-    let aid = repair(&fx, &["U-2"], &[("unit", unit("U-2", "K-1", "src/f2.txt\", \"crates/bf/tests/only_on_branch.rs", &[], 5))]);
-    refused_naming(&fx, &aid, "go", &["crates/bf/tests/only_on_branch.rs", "U-2"]);
+    let aid = repair(
+        &fx,
+        &["U-2"],
+        &[(
+            "unit",
+            unit(
+                "U-2",
+                "K-1",
+                "src/f2.txt\", \"crates/bf/tests/only_on_branch.rs",
+                &[],
+                5,
+            ),
+        )],
+    );
+    refused_naming(
+        &fx,
+        &aid,
+        "go",
+        &["crates/bf/tests/only_on_branch.rs", "U-2"],
+    );
 }
 
 #[test]
@@ -881,8 +1133,15 @@ fn repair_judge_a_landed_units_record_is_refused() {
     p.pass("A-1", tok["token"].as_str().unwrap());
     let (c, out) = p.run(
         &[
-            "amend", "judge", "A-1", "--file", "-", "--token",
-            tok["token"].as_str().unwrap(), "--model", "m",
+            "amend",
+            "judge",
+            "A-1",
+            "--file",
+            "-",
+            "--token",
+            tok["token"].as_str().unwrap(),
+            "--model",
+            "m",
         ],
         &json!({"verdict": "go", "reasons": "small."}).to_string(),
     );

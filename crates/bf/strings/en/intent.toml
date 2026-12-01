@@ -60,11 +60,6 @@
 "cli.intents.busy_part.sync" = "a sync of the checkpoint {id} is at work"
 "cli.intents.busy_part.wave" = "a wave check of the checkpoint {id}, wave {wave}, is at work"
 
-"cli.intents.use_needs_session.refused" = "move or tie a session"
-"cli.intents.use_needs_session.because" = "the command could not read the id of the session that runs it"
-"cli.intents.use_needs_session.do_this.1" = "Run it from inside the Claude Code session whose work it moves."
-"cli.intents.use_needs_session.worked_when" = "The session works on the intent named."
-
 "cli.intents.use_archived.refused" = "work on the intent {name} of the space {space}"
 "cli.intents.use_archived.because" = "it is archived and takes no work"
 "cli.intents.use_archived.do_this.1" = "Ask the human to bring it back with their words that name it, then run `bf intent unarchive {name} --quote <their words>`."
@@ -115,7 +110,7 @@
 "cli.intents.created.not_included" = "Work of these intents is not in the new one"
 "cli.intents.created.session_now" = "This session now works on {name}."
 "cli.intents.created.first_step" = "First step: {step}."
-"cli.intents.tied" = "This session now works on {name}: {state}; {step}."
+"cli.intents.tied" = "This session now works on {name} in the space {space}: {state}; {step}."
 "cli.intents.switched" = "Left {from}; this session now works on {name}: {state}; {step}."
 "cli.intents.switched.space" = "Left {from} of the space {from_space}; this session now works on {name} of the space {space}: {state}; {step}."
 "cli.intents.archived" = "Archived the intent {name} of the space {space}. It takes no work, and nothing of it was deleted."
