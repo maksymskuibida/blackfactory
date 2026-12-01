@@ -163,9 +163,50 @@ impl OldProject {
         }
     }
 
-    /// Run the engine under test.
+    /// Run the engine under test as the human's own terminal does: no session id, so on a project of
+    /// today's engine no intent is current and the command names the first intent by its flag
+    /// `--intent` (R-9 acceptance 10, D-51). A call that names an intent already keeps its own.
     pub fn run(&self, args: &[&str]) -> Out {
+        let mut v: Vec<&str> = args.to_vec();
+        if !args.contains(&"--intent") {
+            v.extend(["--intent", "first"]);
+        }
+        self.run_with(bin(), &v)
+    }
+
+    /// Run the engine under test with no flag and no session id: the command as the human's terminal
+    /// sends it before the human's words made an intent current.
+    pub fn run_bare(&self, args: &[&str]) -> Out {
         self.run_with(bin(), args)
+    }
+
+    /// Run the engine under test as a session of the harness, with its id in its variable and the given
+    /// standard input, which is where the hook's payload comes in.
+    pub fn run_session(&self, session: &str, args: &[&str], stdin: &str) -> Out {
+        let empty_home = self.state_base.parent().unwrap().join("account-home");
+        fs::create_dir_all(&empty_home).unwrap();
+        let mut c = Command::new(bin());
+        c.env("BF_STATE_HOME", &self.state_base)
+            .env_remove("CLAUDE_CODE_SESSION_ID")
+            .env("BF_SESSION", session)
+            .env("BF_TEST_ACCOUNT_HOME", &empty_home)
+            .env("BF_TEST_NOW", &self.now)
+            .args(args)
+            .current_dir(&self.root)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = c.spawn().unwrap();
+        {
+            use std::io::Write;
+            child.stdin.take().unwrap().write_all(stdin.as_bytes()).ok();
+        }
+        let o = child.wait_with_output().unwrap();
+        Out {
+            code: o.status.code().unwrap_or(-1),
+            stdout: String::from_utf8_lossy(&o.stdout).to_string(),
+            stderr: String::from_utf8_lossy(&o.stderr).to_string(),
+        }
     }
 
     /// The hash of every file of the copy, project and state folder.
@@ -291,13 +332,17 @@ impl OldProject {
     pub fn run_in(&self, dir: &Path, args: &[&str]) -> Out {
         let empty_home = self.state_base.parent().unwrap().join("account-home");
         fs::create_dir_all(&empty_home).unwrap();
+        let mut v: Vec<&str> = args.to_vec();
+        if !args.contains(&"--intent") {
+            v.extend(["--intent", "first"]);
+        }
         let o = Command::new(bin())
             .env("BF_STATE_HOME", &self.state_base)
             .env_remove("CLAUDE_CODE_SESSION_ID")
             .env_remove("BF_SESSION")
             .env("BF_TEST_ACCOUNT_HOME", &empty_home)
             .env("BF_TEST_NOW", &self.now)
-            .args(args)
+            .args(&v)
             .current_dir(dir)
             .stdin(Stdio::null())
             .output()
@@ -909,4 +954,319 @@ fn space_the_folders_of_the_default_space_start_empty_with_no_step_and_no_note_i
             "{name}: a space folder appeared"
         );
     }
+}
+
+// ---- U-146 (D-51, D-5, T-5, D-57, R-9): no intent is chosen on an old project until the human's words ----
+
+const TEST_SESSION: &str = "old-test-session";
+
+impl OldProject {
+    /// The hook delivers a message of the human, from a session or with no session id.
+    fn say(&self, session: Option<&str>, text: &str) -> Out {
+        let mut payload = serde_json::json!({
+            "transcript_path": self.root.join("no-transcript.jsonl").to_string_lossy(),
+            "cwd": self.root.to_string_lossy(),
+            "permission_mode": "default",
+            "hook_event_name": "UserPromptSubmit",
+            "prompt": text
+        });
+        if let Some(s) = session {
+            payload["session_id"] = serde_json::json!(s);
+        }
+        let o = self.run_session("unused-variable", &["human-turn"], &payload.to_string());
+        assert_eq!(o.code, 0, "{}", o.all());
+        o
+    }
+
+    /// The project as the library reads it, over the test's state folder.
+    fn project(&self) -> bf::store::Project {
+        let mut p = bf::store::Project::discover(&self.root).unwrap();
+        p.state_base = Some(self.state_base.clone());
+        p
+    }
+
+    /// The workspace log's turns and the first intent's turns, read by the library.
+    fn turns(&self) -> (Vec<serde_json::Value>, bf::events::State) {
+        let mut p = bf::store::Project::discover(&self.root).unwrap();
+        p.state_base = Some(self.state_base.clone());
+        let ws = bf::events::load_workspace_log(&p).unwrap();
+        let turns = ws
+            .events
+            .iter()
+            .filter(|e| e["kind"] == "human.turn")
+            .cloned()
+            .collect();
+        (turns, bf::events::replay(&p).unwrap())
+    }
+}
+
+/// The two messages of R-9 acceptance 1: the first gets the notice, the second names the first intent
+/// and ties the test session with `bf intent use first --quote`. Every refusal on the way names the
+/// answer or the flag, and nothing else is asked of the human.
+fn tie_test_session(p: &OldProject, said: &mut Vec<String>) {
+    let o = p.say(Some(TEST_SESSION), "Hello, where does the work stand?");
+    assert!(o.stdout.contains("additionalContext"), "{}", o.all());
+    said.push(o.all());
+    let o = p.run_session(TEST_SESSION, &["next"], "");
+    assert_eq!(o.code, 0, "{}", o.all());
+    let o = p.run_session(TEST_SESSION, &["plan", "check"], "");
+    assert_eq!(
+        o.code,
+        2,
+        "a command that needs an intent is refused: {}",
+        o.all()
+    );
+    said.push(o.all());
+    let words = "Please go on with first.";
+    p.say(Some(TEST_SESSION), words);
+    let o = p.run_session(
+        TEST_SESSION,
+        &["intent", "use", "first", "--quote", words],
+        "",
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    said.push(o.all());
+}
+
+#[test]
+fn the_old_project_test_session_is_tied_by_an_answer_after_the_notice() {
+    for name in CASES {
+        let p = open_case(name);
+        let mut said = Vec::new();
+        // Before any tie, today's status and next, run as the human's terminal with the flag, hold every
+        // field of the stored output with the same value, `events` included.
+        let first_log_before = bf::events::load_log(&p.project()).unwrap().events;
+        for (args, stored) in [
+            (["status", "--json"], "status.json"),
+            (["next", "--json"], "next.json"),
+        ] {
+            let o = p.run(&args);
+            assert_eq!(o.code, 0, "{name} {args:?}: {}", o.all());
+            let old: serde_json::Value = serde_json::from_str(&p.stored(stored)).unwrap();
+            compare("", &old, &o.json(), &mut Vec::new());
+        }
+        // Before the tie, the session shows that no intent is chosen.
+        p.say(Some(TEST_SESSION), "Hello, where does the work stand?");
+        let st = p
+            .run_session(TEST_SESSION, &["status", "--json"], "")
+            .json();
+        assert!(st["intent"].is_null(), "{name}: {st}");
+        assert_eq!(st["state"], "none-chosen", "{name}: {st}");
+        // The words of the first message are no answer to the notice.
+        let o = p.run_session(
+            TEST_SESSION,
+            &[
+                "intent",
+                "use",
+                "first",
+                "--quote",
+                "Hello, where does the work stand?",
+            ],
+            "",
+        );
+        assert_eq!(o.code, 2, "{name}: {}", o.all());
+        let words = "Please go on with first.";
+        p.say(Some(TEST_SESSION), words);
+        let o = p.run_session(
+            TEST_SESSION,
+            &["intent", "use", "first", "--quote", words],
+            "",
+        );
+        assert_eq!(o.code, 0, "{name}: {}", o.all());
+        said.push(o.all());
+        // After the tie, both outputs hold every field today's engine prints, with the same value, but
+        // for `events` (the named deviation below).
+        let first_log_after = bf::events::load_log(&p.project()).unwrap().events;
+        for (args, stored) in [
+            (["status", "--json"], "status.json"),
+            (["next", "--json"], "next.json"),
+        ] {
+            let o = p.run_session(TEST_SESSION, &args, "");
+            assert_eq!(o.code, 0, "{name} {args:?}: {}", o.all());
+            let old: serde_json::Value = serde_json::from_str(&p.stored(stored)).unwrap();
+            let mut new = o.json();
+            // DEVIATION FROM "same value" (R-9 acceptance 1, D-5) THE HUMAN MUST SEE: the tie on the
+            // human's words writes one `session.switched` into the first intent's log (D-51), so after
+            // the tie the field `events` of `bf status` is exactly the stored value plus one. It is
+            // checked as its own step below; here only that field is set back to the stored value.
+            if let Some(stored_events) = old["events"].as_u64() {
+                assert_eq!(
+                    new["events"],
+                    serde_json::json!(stored_events + 1),
+                    "{name} {args:?}: `events` is the stored value plus the tie's own event"
+                );
+                new["events"] = old["events"].clone();
+            }
+            compare("", &old, &new, &mut Vec::new());
+            assert_eq!(o.json()["space"], "default");
+            assert_eq!(o.json()["intent"], "first");
+        }
+        // Step, named: the one extra event is the tie's own `session.switched`, and nothing else.
+        assert_eq!(
+            first_log_after.len(),
+            first_log_before.len() + 1,
+            "{name}: the tie wrote one event into the first intent's log"
+        );
+        assert_eq!(
+            first_log_after.last().unwrap()["kind"],
+            "session.switched",
+            "{name}: the one extra event is the tie's session.switched"
+        );
+        assert_eq!(
+            &first_log_after[..first_log_before.len()],
+            &first_log_before[..],
+            "{name}: the old events of the first intent are untouched"
+        );
+    }
+}
+
+#[test]
+fn the_first_message_on_the_old_project_comes_with_the_notice() {
+    let p = open_case("old_project");
+    let (_, st_before) = p.turns();
+    let first_turns = st_before.turns.len();
+    for session in [Some(TEST_SESSION), None] {
+        let o = p.say(session, "Hello, where does the work stand?");
+        let v: serde_json::Value = serde_json::from_str(&o.stdout).unwrap_or_default();
+        let notice = v["hookSpecificOutput"]["additionalContext"]
+            .as_str()
+            .unwrap_or("");
+        assert!(
+            notice.contains(&bf::strings::t(
+                "cli.hook.no_intent_notice.item",
+                &[("name", "first"), ("space", "default")]
+            )),
+            "{session:?}: the notice lists the first intent: {}",
+            o.stdout
+        );
+    }
+    // Both messages lie in the workspace log with no intent, and none in the first intent's log.
+    let (ws, st) = p.turns();
+    assert_eq!(ws.len(), 2, "{ws:?}");
+    for t in &ws {
+        assert!(t["intent"].as_str().unwrap_or("").is_empty(), "{t}");
+        assert_eq!(t["notice"], true, "{t}");
+    }
+    assert_eq!(
+        st.turns.len(),
+        first_turns,
+        "the first intent's turns are the old ones"
+    );
+}
+
+#[test]
+fn a_command_with_no_session_id_on_the_old_project_names_the_flag() {
+    for name in CASES {
+        let p = open_case(name);
+        let before = p.hashes();
+        let o = p.run_bare(&["status"]);
+        assert_eq!(o.code, 0, "{}", o.all());
+        assert!(o.stdout.contains("--intent <name>"), "{name}: {}", o.stdout);
+        assert!(
+            o.stdout.lines().any(|l| l.contains("first")),
+            "{name}: {}",
+            o.stdout
+        );
+        let o = p.run_bare(&["next"]);
+        assert_eq!(o.code, 2, "{name}: {}", o.all());
+        assert!(o.stderr.contains("--intent"), "{name}: {}", o.stderr);
+        assert!(!o.stderr.contains("bf intent use"), "{name}: {}", o.stderr);
+        let o = p.run_bare(&["plan", "check"]);
+        assert_eq!(o.code, 2, "{name}: {}", o.all());
+        assert!(
+            o.stderr.contains(&bf::strings::t(
+                "cli.refusal.no_intent_chosen.no_id.because",
+                &[("command", "plan"), ("intents", "first (space default)")]
+            )),
+            "{name}: refused with the reason of no_intent_chosen.no_id: {}",
+            o.stderr
+        );
+        assert!(o.stderr.contains("--intent"), "{name}: {}", o.stderr);
+        assert!(
+            o.stderr.contains("first (space default)"),
+            "{name}: {}",
+            o.stderr
+        );
+        assert_eq!(p.hashes(), before, "{name}: the refusals wrote nothing");
+        // The command that was refused, with the flag, acts on the first intent and changes no session
+        // and no current intent.
+        let o = p.run_bare(&["plan", "check", "--intent", "first"]);
+        assert_eq!(o.code, 0, "{name}: {}", o.all());
+        let o = p.run_bare(&["next", "--json", "--intent", "first"]);
+        assert_eq!(o.code, 0, "{name}: {}", o.all());
+        assert_eq!(o.json()["intent"], "first");
+        assert_eq!(p.hashes(), before, "{name}: nothing was written");
+    }
+}
+
+#[test]
+fn the_old_project_asks_no_act_beyond_the_answer_or_the_intent_flag() {
+    let p = open_case("old_project");
+    let mut said = Vec::new();
+    tie_test_session(&p, &mut said);
+    // With the flag, in the human's terminal.
+    for args in [["status", "--json"], ["next", "--json"], ["plan", "check"]] {
+        let o = p.run(&args);
+        said.push(o.all());
+    }
+    // The steps the engine asked of the human, counted: no acceptance, no confirmation, no migration,
+    // and the only quote is the one that names the intent in the answer (D-5, T-5).
+    for text in &said {
+        for asked in [
+            "policy accept",
+            "head accept",
+            "migrate",
+            "confirm",
+            "bf init",
+        ] {
+            assert!(
+                !text.contains(asked),
+                "an act beyond the answer: {asked}\n{text}"
+            );
+        }
+    }
+    let quotes = said
+        .iter()
+        .filter(|t| t.contains("intent use first --quote"))
+        .count();
+    assert!(quotes <= 1, "{said:?}");
+    // With no session id the only thing asked is `--intent`.
+    let o = p.run_bare(&["next"]);
+    assert!(
+        o.stderr.contains("--intent") && !o.stderr.contains("--quote"),
+        "{}",
+        o.stderr
+    );
+}
+
+#[test]
+fn a_workspace_log_turn_with_no_intent_is_not_a_turn_of_the_first_intent() {
+    let p = open_case("old_project");
+    let (_, before) = p.turns();
+    // The turns of the old flat log read as turns of the first intent, and serve as no answer to the
+    // notice: none holds the fields of the notice.
+    assert!(!before.turns.is_empty());
+    assert!(
+        before.turns.iter().all(|t| !t.after_notice),
+        "{:?}",
+        before.turns.len()
+    );
+    // A message with no session id, none current: it lies in the workspace log with no intent.
+    let said = "Yes, approved for first.";
+    p.say(None, said);
+    let (ws, after) = p.turns();
+    assert_eq!(ws.len(), 1);
+    assert!(
+        ws[0]["intent"].as_str().unwrap_or("").is_empty(),
+        "{}",
+        ws[0]
+    );
+    // It is not counted as a turn of the first intent, and the first intent's decisions do not take it.
+    assert_eq!(after.turns.len(), before.turns.len());
+    assert!(after.turns.iter().all(|t| t.text != said));
+    let o = p.run(&["gate", "approve", "plan-r1", "--quote", said]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    // Nor is it listed in the first intent's status.
+    let st = p.run(&["status", "--json"]).json();
+    assert!(!st.to_string().contains(said), "{st}");
 }

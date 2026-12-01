@@ -40,6 +40,21 @@ impl Old {
     }
 
     fn run(&self, args: &[&str], stdin: &str) -> (i32, String) {
+        // STAND-IN (U-146, D-51): the human's words made the first intent the workspace's current one,
+        // as before the engine stopped making any intent current on its own.
+        if let Some(id) = std::fs::read_to_string(self.root.join("factory/config.toml"))
+            .ok()
+            .and_then(|t| toml::from_str::<toml::Table>(&t).ok())
+            .and_then(|t| {
+                t.get("project_id")
+                    .and_then(|v| v.as_str().map(str::to_string))
+            })
+        {
+            let f = self.base.join("state").join(id).join("current.json");
+            if f.parent().is_some_and(|d| d.is_dir()) && !f.exists() {
+                let _ = std::fs::write(&f, "{\"space\":\"default\",\"intent\":\"first\"}");
+            }
+        }
         use std::io::Write;
         let mut c = hermetic(Command::new(bin()))
             .env("BF_STATE_HOME", self.base.join("state"))

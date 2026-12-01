@@ -3,9 +3,12 @@
 //! `Ctx` is what every command is handed: the space and the intent it acts on, the session id and
 //! where the id came from and the conductor mark. Until the session's own
 //! file is read (a later unit), a context is resolved from the two global flags `--space` and
-//! `--intent` (D-69), and else from the workspace's current intent, which is the flat first intent
-//! of an old project. The flags name what one call acts on and change no session (D-51).
+//! `--intent` (D-69), and else, for a command with no session id, from the workspace's current intent
+//! (`current.json`), which is none until the human's words set it: the flat first intent of an old
+//! project is never current by itself. The flags name what one call acts on and change no session (D-51).
 
+pub mod current;
+pub use current::workspace_current;
 pub mod files;
 pub mod home;
 pub mod id;
@@ -62,9 +65,28 @@ impl Ctx {
     /// The context of a command from its two flags, over the workspace at `root` (when there is one).
     /// A name that breaks the rules of D-48 is refused here, whatever the command.
     pub fn resolve(root: Option<&Path>, space: Option<&str>, intent: Option<&str>) -> R<Ctx> {
+        Ctx::resolve_with(root, space, intent, true)
+    }
+
+    /// The context of the commands that never act on an intent (the guard): no current intent read.
+    pub fn resolve_plain(root: Option<&Path>, space: Option<&str>, intent: Option<&str>) -> R<Ctx> {
+        Ctx::resolve_with(root, space, intent, false)
+    }
+
+    /// The same, with the workspace's current intent read only when `with_current` (a command with no
+    /// session id): it serves no session that has an id (D-51).
+    fn resolve_with(
+        root: Option<&Path>,
+        space: Option<&str>,
+        intent: Option<&str>,
+        with_current: bool,
+    ) -> R<Ctx> {
         let base = root.map(|r| Layout::new(r.to_path_buf()));
-        let current_space = layout::DEFAULT_SPACE.to_string();
-        let current_intent = base.as_ref().and_then(|l| l.intent.clone());
+        let current = if with_current && intent.is_none() {
+            root.and_then(current::of_root)
+        } else {
+            None
+        };
         let named = if space.is_some() || intent.is_some() {
             Named::Flags
         } else {
@@ -73,7 +95,11 @@ impl Ctx {
         if let Some(s) = space {
             layout::check_space(s)?;
         }
-        let space_name = space.map(str::to_string).unwrap_or(current_space);
+        let space_name = match (space, &current) {
+            (Some(s), _) => s.to_string(),
+            (None, Some((cs, _))) => cs.clone(),
+            (None, None) => layout::DEFAULT_SPACE.to_string(),
+        };
         let intent_name = match intent {
             Some(i) => {
                 // The flat first intent is the one reserved name allowed, and only where it lies.
@@ -85,10 +111,12 @@ impl Ctx {
                 }
                 Some(i.to_string())
             }
-            // A named space with no named intent has no intent in hand; the workspace's current
-            // intent belongs to its own space.
-            None if space.is_some_and(|s| s != layout::DEFAULT_SPACE) => None,
-            None => current_intent,
+            // The workspace's current intent belongs to its own space; the flat first intent of an old
+            // project is never current by itself (D-51).
+            None => current
+                .as_ref()
+                .filter(|(cs, _)| *cs == space_name)
+                .map(|(_, ci)| ci.clone()),
         };
         Ok(Ctx {
             space: space_name,
@@ -111,7 +139,7 @@ impl Ctx {
         intent: Option<&str>,
         resolved: &id::Resolved,
     ) -> R<Ctx> {
-        let mut c = Ctx::resolve(root, space, intent)?;
+        let mut c = Ctx::resolve_with(root, space, intent, resolved.id.is_none())?;
         c.session_id = resolved.id.clone();
         c.source = resolved.source;
         let (Some(sid), Some(root)) = (resolved.id.as_deref(), root) else {

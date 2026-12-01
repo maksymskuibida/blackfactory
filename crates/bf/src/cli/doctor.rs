@@ -5,7 +5,33 @@ use crate::doctor;
 use crate::refusal::{err, R};
 
 pub(crate) fn cmd_doctor(args: &Args) -> R<()> {
-    let p = project_unchecked(args)?;
+    // A command with no session id while none of the open intents is current names no intent and
+    // prints the lines of `none-chosen-no-id` (S-11, D-51).
+    let none_chosen = args
+        .ctx
+        .as_ref()
+        .is_some_and(|c| c.session_id.is_none() && c.intent.is_none() && !c.from_flags());
+    let p = match project_unchecked(args) {
+        Ok(p) => p,
+        Err(e) if none_chosen => {
+            crate::store::Project::discover_workspace(&super::start_dir(args)).map_err(|_| e)?
+        }
+        Err(e) => return Err(e),
+    };
+    let open: Vec<(String, String, String)> = if none_chosen {
+        crate::session::notice::open_intents(&p)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(s, i)| {
+                let st = crate::intents::derive(&p, &s, &i)
+                    .map(|d| super::intent::state_text(d.state))
+                    .unwrap_or_default();
+                (s, i, st)
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     if args.has("perf") {
         let exe = std::env::current_exe().map_err(|e| err(format!("cannot find myself: {e}")))?;
         let v = doctor::perf(&p, &exe)?;
@@ -26,7 +52,14 @@ pub(crate) fn cmd_doctor(args: &Args) -> R<()> {
                 .join("\n")
         });
     } else {
-        let v = doctor::doctor(&p)?;
+        let mut v = doctor::doctor(&p)?;
+        if !open.is_empty() {
+            v["state"] = serde_json::json!("none-chosen-no-id");
+            v["intents"] = serde_json::json!(open
+                .iter()
+                .map(|(s, i, st)| serde_json::json!({"space": s, "intent": i, "state": st}))
+                .collect::<Vec<_>>());
+        }
         out(args, &v, || {
             let mut lines: Vec<String> = v["checks"]
                 .as_array()
@@ -41,6 +74,17 @@ pub(crate) fn cmd_doctor(args: &Args) -> R<()> {
                     )
                 })
                 .collect();
+            if !open.is_empty() {
+                let tt = crate::strings::t;
+                lines.push(tt("cli.status.no_intent_chosen.no_id", &[]));
+                for (s, i, st) in &open {
+                    lines.push(tt(
+                        "cli.status.no_intent_chosen.item",
+                        &[("name", i), ("space", s), ("state", st)],
+                    ));
+                }
+                lines.push(tt("cli.status.no_intent_chosen.no_id.way", &[]));
+            }
             lines.extend(
                 v["heavy_waits"]
                     .as_array()

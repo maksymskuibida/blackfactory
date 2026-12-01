@@ -189,6 +189,7 @@ pub const NEW_KINDS: &[&str] = &[
     "intent.archived",
     "intent.unarchived",
     "session.switched",
+    "intent.current.set",
     "rule.proposed",
     "rule.accepted",
     "rule.declined",

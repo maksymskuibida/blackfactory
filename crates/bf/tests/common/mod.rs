@@ -1456,7 +1456,33 @@ impl Fx {
         let _ = p.write_guard();
     }
 
+    /// STAND-IN for the human's words that made the flat first intent the workspace's current one
+    /// (D-51): the engine makes no intent current on its own, and no project made by today's engine has
+    /// one, so a fixture of these tests that acts with no session id on its flat first intent is given
+    /// the record such words leave, once, before its first command. A test of the old project itself, or
+    /// of a workspace with none current, passes `BF_TEST_NO_CURRENT` to leave it out.
+    fn stand_in_current(&self, args: &[&str], env: &[(&str, &str)]) {
+        if args.first() == Some(&"init") || env.iter().any(|(k, _)| *k == "BF_TEST_NO_CURRENT") {
+            return;
+        }
+        let Ok(text) = fs::read_to_string(self.root.join("factory/config.toml")) else {
+            return;
+        };
+        let Some(id) = toml::from_str::<toml::Table>(&text).ok().and_then(|t| {
+            t.get("project_id")
+                .and_then(|v| v.as_str().map(str::to_string))
+        }) else {
+            return;
+        };
+        let dir = self.state_base.join(id);
+        let file = dir.join("current.json");
+        if dir.is_dir() && !file.exists() && bf::store::layout::detect_flat(&self.root) {
+            let _ = fs::write(&file, "{\"space\":\"default\",\"intent\":\"first\"}");
+        }
+    }
+
     pub fn bf_env(&self, dir: &Path, args: &[&str], stdin: &str, env: &[(&str, &str)]) -> Out {
+        self.stand_in_current(args, env);
         // The hook records the message of a session tied to nothing in the workspace log and ties
         // nothing itself (D-51). A session of these tests that speaks through the hook is, unless the
         // test says `BF_TEST_UNTIED`, one the human's words tied to the intent in hand before the

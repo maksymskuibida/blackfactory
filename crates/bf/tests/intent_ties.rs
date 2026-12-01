@@ -213,22 +213,31 @@ fn a_plain_intent_use_with_no_session_id_is_refused_with_its_own_key() {
     create(&fx, B, "billing");
     let log_before = fs::read(fx.root.join("factory/log/events.jsonl")).unwrap();
     let ws_before = ws_switched(&fx).len();
-    for args in [
-        &["intent", "use", "billing"][..],
-        &["intent", "use", "billing", "--quote", "Please use billing."][..],
-    ] {
-        let o = fx.bf(args);
-        assert_eq!(o.code, 2, "{args:?}: {}", o.all());
-        assert!(
-            o.stderr.contains(&because(
-                "cli.refusal.use_no_id_no_words",
-                &[("name", "billing")]
-            )),
-            "{}",
-            o.stderr
-        );
-        assert!(!o.stderr.contains("tie_no_words"), "{}", o.stderr);
-    }
+    // A plain switch with no quote is refused under its own key. With a quote it is judged (U-146): a
+    // quote that is no message with no session id is refused too, and changes nothing (was: refused
+    // under the same key whatever the quote).
+    let o = fx.bf(&["intent", "use", "billing"]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(
+        o.stderr.contains(&because(
+            "cli.refusal.use_no_id_no_words",
+            &[("name", "billing")]
+        )),
+        "{}",
+        o.stderr
+    );
+    assert!(!o.stderr.contains("tie_no_words"), "{}", o.stderr);
+    let o = fx.bf(&["intent", "use", "billing", "--quote", "Please use billing."]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(
+        o.stderr.contains(&bf::strings::t(
+            "decisions.quote_absent.because",
+            &[("message", "")]
+        )),
+        "the judge refuses a quote that is no message: {}",
+        o.stderr
+    );
+    assert!(!o.stderr.contains("tie_no_words"), "{}", o.stderr);
     assert_eq!(
         fs::read(fx.root.join("factory/log/events.jsonl")).unwrap(),
         log_before
@@ -452,18 +461,20 @@ fn space_use_needs_words_in_every_session() {
 #[test]
 fn a_message_with_no_session_id_decides_only_when_it_names_the_intent() {
     let fx = Fx::new();
-    // Two open intents; the one a message with no session id lands in is `first`.
+    // Two open intents; the creation in another session made `billing` the workspace's current one.
     create(&fx, B, "billing");
     fx.must(&["gate", "open", "idea"]);
-    // Between the ask and the answer another session creates a third intent. The creation makes that
-    // intent the workspace's current one only with the next unit (U-146: `current.json` and
-    // `intent.current.set`), so here the message with no session id still lands in `first`; once
-    // U-146 lands, it lands in `invoicing` and the name looked for changes with it. Everything before
-    // that part, the creation by another session and the refusal of the bare approval, is held here.
+    // Between the ask and the answer another session creates a third intent: it is the workspace's
+    // current one now (U-146), so the message with no session id lands in `invoicing` and the name
+    // looked for is `invoicing` (was: the message landed in `first` and `first` was looked for).
+    // Everything before that part, the creation by another session and the refusal of the bare
+    // approval, is held here.
     create(&fx, C, "invoicing");
+    fx.must(&["gate", "open", "idea"]);
     let o = hook(&fx, None, "Yes, approved.");
     assert!(o.stdout.is_empty() || o.code == 0, "{}", o.all());
-    let t = intent_turns(&fx).pop().unwrap();
+    let q = fx.project().with_intent("default", "invoicing").unwrap();
+    let t = turns(&events::load_log(&q).unwrap()).pop().unwrap();
     assert_eq!(
         (t["text"].as_str(), t["session"].as_str()),
         (Some("Yes, approved."), Some(""))
@@ -473,30 +484,30 @@ fn a_message_with_no_session_id_decides_only_when_it_names_the_intent() {
     assert!(
         o.stderr.contains(&because(
             "cli.refusal.no_id_needs_name",
-            &[("name", "first"), ("kind", "intent")]
+            &[("name", "invoicing"), ("kind", "intent")]
         )),
         "{}",
         o.stderr
     );
     // Words that name the intent and approve decide its gate, whatever the number of open intents.
-    hook(&fx, None, "Yes, approved for first.");
+    hook(&fx, None, "Yes, approved for invoicing.");
     let o = fx.bf(&[
         "gate",
         "approve",
         "idea",
         "--quote",
-        "Yes, approved for first.",
+        "Yes, approved for invoicing.",
     ]);
     assert_eq!(o.code, 0, "{}", o.all());
-    // A message that names another intent (billing, invoicing) is not the name it looked for.
+    // A message that names another intent (billing, first) is not the name it looked for.
     fx.must(&["gate", "open", "requirements"]);
-    hook(&fx, None, "Yes, approved for billing and invoicing.");
+    hook(&fx, None, "Yes, approved for billing and first.");
     let o = fx.bf(&[
         "gate",
         "approve",
         "requirements",
         "--quote",
-        "Yes, approved for billing and invoicing.",
+        "Yes, approved for billing and first.",
     ]);
     assert_eq!(o.code, 2, "{}", o.all());
 }
@@ -575,7 +586,14 @@ fn a_policy_acceptance_with_a_session_id_needs_no_space_name_in_the_words() {
     let o = bfs(
         &fx,
         B,
-        &["policy", "accept", "--space", "docs", "--quote", "accept it"],
+        &[
+            "policy",
+            "accept",
+            "--space",
+            "docs",
+            "--quote",
+            "accept it",
+        ],
     );
     assert_eq!(o.code, 0, "{}", o.all());
 }
@@ -596,12 +614,15 @@ fn marked_turn(fx: &Fx, text: &str) {
 fn a_marked_turn_of_a_fixture_log_decides_only_with_the_intent_name_while_two_are_open() {
     let fx = Fx::new();
     create(&fx, B, "billing");
-    fx.must(&["gate", "open", "idea"]);
+    // U-146: the creation made `billing` current, so the command names `first` by its flag.
+    fx.must(&["gate", "open", "idea", "--intent", "first"]);
     marked_turn(&fx, "Looks good, approved.");
     let o = fx.bf(&[
         "gate",
         "approve",
         "idea",
+        "--intent",
+        "first",
         "--quote",
         "Looks good, approved.",
     ]);
@@ -623,6 +644,8 @@ fn a_marked_turn_of_a_fixture_log_decides_only_with_the_intent_name_while_two_ar
         "gate",
         "approve",
         "idea",
+        "--intent",
+        "first",
         "--quote",
         "Looks good, approved for first.",
     ]);
@@ -638,12 +661,15 @@ fn an_archived_intent_does_not_count_as_open_for_a_marked_turn() {
     let o = bfs(&fx, B, &["intent", "archive", "billing", "--quote", words]);
     assert_eq!(o.code, 0, "{}", o.all());
     // One intent is not archived: the mark binds nothing, and a bare approval decides.
-    fx.must(&["gate", "open", "idea"]);
+    // U-146: the creation made `billing` current, so the command names `first` by its flag.
+    fx.must(&["gate", "open", "idea", "--intent", "first"]);
     marked_turn(&fx, "Looks good, approved.");
     let o = fx.bf(&[
         "gate",
         "approve",
         "idea",
+        "--intent",
+        "first",
         "--quote",
         "Looks good, approved.",
     ]);

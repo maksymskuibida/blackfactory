@@ -373,11 +373,16 @@ fn resolve_ctx(args: &Args) -> R<crate::session::Ctx> {
             "" | "help" | "version" | "guard" | "human-turn" | "hook" | "init"
         )
     {
-        return crate::session::Ctx::resolve(
-            root.as_deref(),
-            args.flag("space"),
-            args.flag("intent"),
-        );
+        let plain = args.has("version") || matches!(cmd, "" | "help" | "version" | "guard");
+        return if plain {
+            crate::session::Ctx::resolve_plain(
+                root.as_deref(),
+                args.flag("space"),
+                args.flag("intent"),
+            )
+        } else {
+            crate::session::Ctx::resolve(root.as_deref(), args.flag("space"), args.flag("intent"))
+        };
     }
     let mut resolved = crate::session::current().clone();
     if let Some(r) = &resolved.refusal {
@@ -670,7 +675,7 @@ pub(crate) fn project_unchecked(args: &Args) -> R<Project> {
     // A call that names its space and intent with the flags acts on them; every other call acts on
     // the workspace's current intent, as before (D-69).
     let p = match args.ctx.as_ref() {
-        Some(c) if c.names_place() && c.intent.is_some() => Project::discover_in(
+        Some(c) if c.intent.is_some() => Project::discover_in(
             &start_dir(args),
             &c.space,
             c.intent.as_deref().unwrap_or_default(),
@@ -835,7 +840,8 @@ fn worker_place(args: &Args) -> Option<(String, String)> {
 /// workspace's current intent and however many intents are open (D-51).
 fn no_intent_ctx(args: &Args) -> Option<&crate::session::Ctx> {
     let c = args.ctx.as_ref()?;
-    if c.session_id.is_none() || c.from_flags() || c.intent.is_some() {
+    // A command with no session id and no current intent acts in none either (D-51).
+    if c.from_flags() || c.intent.is_some() {
         return None;
     }
     Some(c)
@@ -860,6 +866,15 @@ pub(crate) fn refuse_no_intent(args: &Args) -> R<()> {
     if worker_form(args) {
         return Ok(());
     }
+    // A command with no session id and no current intent, as in the human's own terminal: the steps
+    // name `--intent` and never `bf intent use` (D-51, S-20).
+    if no_intent_ctx(args).is_some_and(|c| c.session_id.is_none()) {
+        // Where no workspace lies the command's own refusal says so.
+        if Project::discover_workspace(&start_dir(args)).is_err() {
+            return Ok(());
+        }
+        return Err(no_id_refusal(args, cmd));
+    }
     // A policy is accepted for a space the session works in (D-52): the steps name the space.
     if cmd == "policy" {
         return Err(crate::refusal::from_key(
@@ -871,6 +886,46 @@ pub(crate) fn refuse_no_intent(args: &Args) -> R<()> {
         "cli.refusal.session_no_intent",
         &[("command", cmd)],
     ))
+}
+
+/// The open intents of the workspace of the command, by space and name, with their states, or none
+/// when the workspace cannot be read.
+fn open_with_states(args: &Args) -> Vec<(String, String, String)> {
+    let Ok(p) = Project::discover_workspace(&start_dir(args)) else {
+        return Vec::new();
+    };
+    let open = crate::session::notice::open_intents(&p).unwrap_or_default();
+    open.into_iter()
+        .map(|(s, i)| {
+            let st = crate::intents::derive(&p, &s, &i)
+                .map(|d| intent::state_text(d.state))
+                .unwrap_or_default();
+            (s, i, st)
+        })
+        .collect()
+}
+
+/// The refusal of a command that needs an intent when it carries no session id and no intent is
+/// current: the reason says so, and the steps list the open intents and name `--intent` (S-20).
+fn no_id_refusal(args: &Args, cmd: &str) -> crate::refusal::Fail {
+    use crate::strings::t;
+    let open = open_with_states(args);
+    let list = open
+        .iter()
+        .map(|(s, i, _)| {
+            t(
+                "cli.refusal.no_intent_chosen.item",
+                &[("name", i), ("space", s)],
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let stem = if open.is_empty() {
+        "cli.refusal.no_intent_chosen.no_id_none_open"
+    } else {
+        "cli.refusal.no_intent_chosen.no_id"
+    };
+    crate::refusal::from_key(stem, &[("command", cmd), ("intents", &list)])
 }
 
 /// The answer of `bf status` and `bf next` for a session that works on no intent: the open intents of
@@ -887,11 +942,45 @@ fn no_intent_answer(args: &Args) -> R<()> {
         .as_ref()
         .filter(|c| !c.no_space)
         .map(|c| c.space.clone());
+    let no_id = args.ctx.as_ref().is_some_and(|c| c.session_id.is_none());
+    let rows = open_with_states(args);
     let v = json!({
         "open_intents": open.iter().map(|(s, i)| json!({"space": s, "intent": i})).collect::<Vec<_>>(),
+        "intents": rows.iter().map(|(s, i, st)| json!({"space": s, "intent": i, "state": st, "current": false})).collect::<Vec<_>>(),
+        "state": if open.is_empty() { "empty" } else if no_id { "none-chosen-no-id" } else { "none-chosen" },
     });
+    let cmd_status = args.pos.first().map(|x| x.as_str()) == Some("status");
     out(args, &v, || {
-        crate::session::notice::lines(&crate::strings::t, Some(&open), space.as_deref()).join("\n")
+        let tt = crate::strings::t;
+        let chosen = cmd_status && !open.is_empty() && (no_id || space.is_none());
+        if !chosen {
+            return crate::session::notice::lines(
+                &crate::strings::t,
+                Some(&open),
+                space.as_deref(),
+            )
+            .join("\n");
+        }
+        // none-chosen and none-chosen-no-id: the open intents by name, space and state, none marked
+        // as current or as a default (S-11).
+        let mut lines: Vec<String> = Vec::new();
+        if no_id {
+            lines.push(tt("cli.status.no_intent_chosen.no_id", &[]));
+        } else {
+            lines.push(tt("cli.status.no_space", &[]));
+            lines.push(tt("cli.status.no_intent_chosen", &[]));
+        }
+        for (s, i, st) in &rows {
+            lines.push(tt(
+                "cli.status.no_intent_chosen.item",
+                &[("name", i), ("space", s), ("state", st)],
+            ));
+        }
+        if no_id {
+            lines.push(tt("cli.status.no_intent_chosen.no_id.way", &[]));
+        }
+        lines.retain(|l| !l.trim().is_empty());
+        lines.join("\n")
     });
     Ok(())
 }
@@ -1032,6 +1121,10 @@ fn dispatch(args: &Args) -> R<()> {
     }
     // A session that works on no intent opens none for its reads (D-51).
     if matches!(cmd, "status" | "next") && no_intent_ctx(args).is_some() && !worker_form(args) {
+        // `bf next` with no session id and no current intent is refused with the `--intent` step.
+        if cmd == "next" && args.ctx.as_ref().is_some_and(|c| c.session_id.is_none()) {
+            return Err(no_id_refusal(args, cmd));
+        }
         return no_intent_answer(args);
     }
     match cmd {

@@ -1,0 +1,26 @@
+# The workspace's current intent and the answers of a command with no intent in hand (D-51, S-11, S-12, S-20).
+
+"cli.intents.created.current" = "{name} is now the workspace's current intent: a command with no session id acts on it."
+"cli.intents.created.current_kept" = "The workspace's current intent stays {current}; {name} is not made current."
+"cli.intents.created.current_kept.none" = "No intent is current, and {name} is not made current."
+"cli.intents.current_set" = "{name} (space {space}) is now the workspace's current intent: a command with no session id acts on it."
+"cli.intents.archived.no_current" = "No intent is current now: the archived intent was the workspace's current one, and no other was picked."
+
+"cli.status.no_space" = "This session is in no space."
+"cli.status.no_intent_chosen" = "No intent is chosen. The open intents are listed below, none is current or a default. The human's answer that names one ties the session to it, and describing new work creates one."
+"cli.status.no_intent_chosen.item" = "  {name}  space {space}  {state}"
+"cli.status.no_intent_chosen.no_id" = "This command has no session id and no intent is current. The open intents are listed below."
+"cli.status.no_intent_chosen.no_id.way" = "Act on one with `--intent <name>` on each command, and `--space <space>` for an intent of another space."
+
+"cli.refusal.no_intent_chosen.item" = "{name} (space {space})"
+"cli.refusal.no_intent_chosen.no_id.refused" = "run `bf {command}` with no session id and no current intent"
+"cli.refusal.no_intent_chosen.no_id.because" = "the command carries no session id and no intent is current, so it acts on none and wrote nothing; the open intents are: {intents}"
+"cli.refusal.no_intent_chosen.no_id.do_this.1" = "Run the command again with `--intent <name>`, naming one of the open intents above, and `--space <space>` for an intent of another space."
+"cli.refusal.no_intent_chosen.no_id.do_this.2" = "Or run it in a harness session whose tie the human's words made."
+"cli.refusal.no_intent_chosen.no_id.worked_when" = "The command acts on the intent the flag names and changes no session and no current intent."
+"cli.refusal.no_intent_chosen.no_id_none_open.refused" = "run `bf {command}` with no session id and no current intent"
+"cli.refusal.no_intent_chosen.no_id_none_open.because" = "the command carries no session id, no intent is current and no intent is open, so it acts on none and wrote nothing"
+"cli.refusal.no_intent_chosen.no_id_none_open.do_this.1" = "Create an intent on the human's words that describe the work, in a message the hook recorded: `bf intent new <name> --quote \"<their words>\"`."
+"cli.refusal.no_intent_chosen.no_id_none_open.do_this.2" = "Or, when every intent is archived, unarchive one by its name on the human's words."
+"cli.refusal.no_intent_chosen.no_id_none_open.worked_when" = "`bf status` names an open intent."
+"cli.intents.workspace_current" = "current for commands with no session id"

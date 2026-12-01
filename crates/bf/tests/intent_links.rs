@@ -44,12 +44,7 @@ fn two(approve: bool) -> Fx {
     fx.tiny();
     if approve {
         fx.human("yes, this is a test run");
-        fx.must(&[
-            "test-mode",
-            "grant",
-            "--quote",
-            "yes, this is a test run",
-        ]);
+        fx.must(&["test-mode", "grant", "--quote", "yes, this is a test run"]);
         for kind in ["idea", "requirements", "ui", "architecture", "plan"] {
             if kind != "idea" {
                 fx.must(&["gate", "open", kind]);
@@ -105,14 +100,23 @@ fn put_beta(fx: &Fx, id: &str, links: &str) -> Out {
         .iter()
         .map(|c| format!("{}=off:the test does not exercise it", c.name))
         .collect();
-    let mut args: Vec<&str> = vec!["checks", "propose", "--scope", "default", "--intent", "beta"];
+    let mut args: Vec<&str> = vec![
+        "checks", "propose", "--scope", "default", "--intent", "beta",
+    ];
     args.extend(changes.iter().map(|x| x.as_str()));
     let o = bfs(fx, &args);
     assert_eq!(o.code, 0, "{}", o.all());
     say(fx, "Yes, switch those checks off for this test.");
     let o = bfs(
         fx,
-        &["checks", "set", "--quote", "switch those checks off for this test", "--intent", "beta"],
+        &[
+            "checks",
+            "set",
+            "--quote",
+            "switch those checks off for this test",
+            "--intent",
+            "beta",
+        ],
     );
     assert_eq!(o.code, 0, "{}", o.all());
     for (k, text) in rest {
@@ -157,7 +161,11 @@ fn intent_links_a_link_to_another_space_is_refused_and_says_links_stay_in_one_sp
     put_beta(&fx, "R-1", "\"other/first:R-1\"");
     let c = plan_check_beta(&fx);
     assert_ne!(c.code, 0, "{}", c.all());
-    assert!(c.all().contains("links stay inside one space"), "{}", c.all());
+    assert!(
+        c.all().contains("links stay inside one space"),
+        "{}",
+        c.all()
+    );
 }
 
 #[test]
@@ -185,7 +193,10 @@ fn intent_links_a_link_writes_nothing_in_the_intent_it_points_to() {
     let fx = two(true);
     let snap = |fx: &Fx| -> Vec<(String, Vec<u8>)> {
         let mut v = Vec::new();
-        for e in fs::read_dir(fx.root.join("factory/records")).unwrap().flatten() {
+        for e in fs::read_dir(fx.root.join("factory/records"))
+            .unwrap()
+            .flatten()
+        {
             v.push((
                 e.file_name().to_string_lossy().to_string(),
                 fs::read(e.path()).unwrap(),
@@ -214,7 +225,11 @@ fn intent_links_the_ledger_stores_the_hash_and_names_a_changed_target() {
     assert_eq!(l.code, 0, "{}", l.all());
     assert!(l.stdout.contains("first:R-1"), "{}", l.all());
     assert!(!l.stdout.contains("changed since"), "{}", l.all());
-    let j = bfs(&fx, &["ledger", "check", "--plan", "--json", "--intent", "beta"]).json();
+    let j = bfs(
+        &fx,
+        &["ledger", "check", "--plan", "--json", "--intent", "beta"],
+    )
+    .json();
     assert_eq!(j["links"][0]["intent"], "first", "{j}");
     assert_eq!(j["links"][0]["changed"], false, "{j}");
     // The stored hash is the one the log holds: a log that holds another says the target changed.
@@ -222,14 +237,21 @@ fn intent_links_the_ledger_stores_the_hash_and_names_a_changed_target() {
     p.state_base = Some(fx.state_base.clone());
     p.reload_policy().unwrap();
     let log = bf::events::load_log(&p).unwrap();
-    let kept: Vec<_> = log.events.iter().filter(|e| e["kind"] == "link.checked").collect();
+    let kept: Vec<_> = log
+        .events
+        .iter()
+        .filter(|e| e["kind"] == "link.checked")
+        .collect();
     assert_eq!(kept.len(), 1, "{:?}", log.events);
     let mut forged = kept[0].clone();
     forged["hash"] = json!("0000");
     let data = forged.clone();
     bf::events::append_to(
         &p,
-        &bf::events::Scope::Intent { space: "default".into(), intent: "beta".into() },
+        &bf::events::Scope::Intent {
+            space: "default".into(),
+            intent: "beta".into(),
+        },
         bf::events::Event::new("link.checked", data),
     )
     .unwrap();
@@ -253,7 +275,10 @@ fn intent_links_each_intent_numbers_its_own_records() {
 fn intent_links_the_impact_of_an_amendment_names_the_linking_records_of_other_intents() {
     let fx = two(true);
     put_beta(&fx, "R-1", "\"first:R-1\"");
-    let o = bfs(&fx, &["ledger", "impact", "R-1", "--intent", "first", "--json"]);
+    let o = bfs(
+        &fx,
+        &["ledger", "impact", "R-1", "--intent", "first", "--json"],
+    );
     assert_eq!(o.code, 0, "{}", o.all());
     assert_eq!(o.json()["linked_by"], json!(["beta:R-1"]), "{}", o.all());
 }
@@ -278,7 +303,11 @@ fn first_put(fx: &Fx, kind: &str, text: &str, replace: bool) {
 
 /// An amendment A-1 of the first intent's R-2, narrowed and waiting for the human.
 fn amend_target_waiting(fx: &Fx) -> serde_json::Value {
-    let opened = first(fx, &["amend", "open", "R-2", "C-9", "D-91", "D-92", "--json"]).json();
+    let opened = first(
+        fx,
+        &["amend", "open", "R-2", "C-9", "D-91", "D-92", "--json"],
+    )
+    .json();
     first_put(
         fx,
         "component",
@@ -306,7 +335,11 @@ fn amend_target_waiting(fx: &Fx) -> serde_json::Value {
         .map(|x| x.as_str().unwrap().to_string())
         .collect();
     let f = fx.root.join("narrow.json");
-    fs::write(&f, json!({"amend": "A-1", "keep": keep, "waive": []}).to_string()).unwrap();
+    fs::write(
+        &f,
+        json!({"amend": "A-1", "keep": keep, "waive": []}).to_string(),
+    )
+    .unwrap();
     let o = first(fx, &["amend", "narrow", "--file", f.to_str().unwrap()]);
     assert_eq!(o.code, 0, "{}", o.all());
     opened
@@ -345,7 +378,10 @@ fn intent_links_an_approved_amendment_of_the_target_shows_changed_in_ledger_and_
     assert_eq!(o.code, 0, "{}", o.all());
     amend_target_waiting(&fx);
     fx.human("Yes, approve the change to the second requirement.");
-    let o = first(&fx, &["amend", "approve", "A-1", "--quote", "approve the change"]);
+    let o = first(
+        &fx,
+        &["amend", "approve", "A-1", "--quote", "approve the change"],
+    );
     assert_eq!(o.code, 0, "{}", o.all());
     let l = ledger_beta(&fx);
     assert_eq!(l.code, 0, "{}", l.all());
@@ -407,10 +443,23 @@ fn intent_links_get_and_list_read_the_named_intent_and_write_nothing() {
         v
     };
     let before = snap(&fx);
-    let g = bfs(&fx, &["record", "get", "R-1", "--intent", "first", "--json"]);
+    let g = bfs(
+        &fx,
+        &["record", "get", "R-1", "--intent", "first", "--json"],
+    );
     assert_eq!(g.code, 0, "{}", g.all());
     assert_eq!(g.json()["title"], "A greeting exists", "{}", g.all());
-    let l = bfs(&fx, &["record", "list", "--kind", "requirement", "--intent", "first"]);
+    let l = bfs(
+        &fx,
+        &[
+            "record",
+            "list",
+            "--kind",
+            "requirement",
+            "--intent",
+            "first",
+        ],
+    );
     assert_eq!(l.code, 0, "{}", l.all());
     assert!(l.stdout.contains("R-2"), "{}", l.all());
     // The second intent has no record of that number.
@@ -430,7 +479,11 @@ fn intent_links_a_link_into_an_archived_intent_passes_and_is_shown_as_archived()
     let l = ledger_beta(&fx);
     assert_eq!(l.code, 0, "{}", l.all());
     assert!(l.stdout.contains("archived intent"), "{}", l.all());
-    let j = bfs(&fx, &["ledger", "check", "--plan", "--json", "--intent", "beta"]).json();
+    let j = bfs(
+        &fx,
+        &["ledger", "check", "--plan", "--json", "--intent", "beta"],
+    )
+    .json();
     assert_eq!(j["links"][0]["archived"], true, "{j}");
 }
 
@@ -438,7 +491,12 @@ fn intent_links_a_link_into_an_archived_intent_passes_and_is_shown_as_archived()
 fn intent_links_the_designer_brief_carries_the_linked_records_of_other_intents() {
     let fx = two(true);
     put_beta(&fx, "R-1", "\"first:R-2\"");
-    let b = bfs(&fx, &["brief", "design", "--role", "designer", "--json", "--intent", "beta"]);
+    let b = bfs(
+        &fx,
+        &[
+            "brief", "design", "--role", "designer", "--json", "--intent", "beta",
+        ],
+    );
     assert_eq!(b.code, 0, "{}", b.all());
     let md = fs::read_to_string(b.json()["path"].as_str().unwrap()).unwrap();
     assert!(md.contains("first:R-2"), "{md}");
@@ -449,13 +507,22 @@ fn intent_links_the_designer_brief_carries_the_linked_records_of_other_intents()
 fn intent_links_the_gate_view_of_the_linking_stage_lists_the_linked_record() {
     let fx = two(false);
     // The first intent approves its design; the second links to a record of it and opens its gates.
+    // U-146: the creation of `beta` made it the current intent, so the first intent is named by its flag.
     fx.human("yes, this is a test run");
-    fx.must(&["test-mode", "grant", "--quote", "yes, this is a test run"]);
+    let g = first(
+        &fx,
+        &["test-mode", "grant", "--quote", "yes, this is a test run"],
+    );
+    assert_eq!(g.code, 0, "{}", g.all());
     for kind in ["idea", "requirements"] {
         if kind != "idea" {
-            fx.must(&["gate", "open", kind]);
+            let o = first(&fx, &["gate", "open", kind]);
+            assert_eq!(o.code, 0, "{}", o.all());
         }
-        fx.bf(&["gate", "approve", &format!("{kind}-r1"), "--simulated"]);
+        first(
+            &fx,
+            &["gate", "approve", &format!("{kind}-r1"), "--simulated"],
+        );
     }
     let o = put_in_beta(
         &fx,
@@ -464,10 +531,16 @@ fn intent_links_the_gate_view_of_the_linking_stage_lists_the_linked_record() {
     );
     assert_eq!(o.code, 0, "{}", o.all());
     let g = bfs(&fx, &["gate", "open", "requirements", "--intent", "beta"]);
-    let v = bfs(&fx, &["view", "gate", "requirements", "--json", "--intent", "beta"]);
+    let v = bfs(
+        &fx,
+        &["view", "gate", "requirements", "--json", "--intent", "beta"],
+    );
     assert_eq!(v.code, 0, "{}{}", g.all(), v.all());
     let text = v.stdout.clone();
-    assert!(text.contains("\"intent\": \"first\"") || text.contains("\"intent\":\"first\""), "{text}");
+    assert!(
+        text.contains("\"intent\": \"first\"") || text.contains("\"intent\":\"first\""),
+        "{text}"
+    );
     assert!(text.contains("A farewell exists"), "{text}");
     let page = bfs(&fx, &["view", "gate", "requirements", "--intent", "beta"]);
     assert!(page.all().contains("first:R-2"), "{}", page.all());
@@ -490,12 +563,29 @@ fn intent_links_bf_log_outside_an_intent_names_the_space_and_leaves_out_file_tex
     p.state_base = Some(fx.state_base.clone());
     p.reload_policy().unwrap();
     for (kind, data) in [
-        ("space.edit.listed", json!({"space": "docs", "change": "SECRET TEXT OF A FILE", "paths": ["a.md"]})),
-        ("space.edit.accepted", json!({"space": "docs", "hashes": {"a.md": "abc"}, "quote": "SECRET QUOTE"})),
-        ("space.edit.dropped", json!({"space": "docs", "change": "SECRET TEXT OF A FILE"})),
-        ("space.edit.put_back", json!({"space": "docs", "path": "a.md", "text": "SECRET TEXT OF A FILE"})),
+        (
+            "space.edit.listed",
+            json!({"space": "docs", "change": "SECRET TEXT OF A FILE", "paths": ["a.md"]}),
+        ),
+        (
+            "space.edit.accepted",
+            json!({"space": "docs", "hashes": {"a.md": "abc"}, "quote": "SECRET QUOTE"}),
+        ),
+        (
+            "space.edit.dropped",
+            json!({"space": "docs", "change": "SECRET TEXT OF A FILE"}),
+        ),
+        (
+            "space.edit.put_back",
+            json!({"space": "docs", "path": "a.md", "text": "SECRET TEXT OF A FILE"}),
+        ),
     ] {
-        bf::events::append_to(&p, &bf::events::Scope::Workspace, bf::events::Event::new(kind, data)).unwrap();
+        bf::events::append_to(
+            &p,
+            &bf::events::Scope::Workspace,
+            bf::events::Event::new(kind, data),
+        )
+        .unwrap();
     }
     let l = bfs(&fx, &["log"]);
     assert_eq!(l.code, 0, "{}", l.all());
@@ -529,7 +619,11 @@ fn beta_put(fx: &Fx, kind: &str, text: &str, replace: bool) {
 
 /// An amendment A-1 of beta's R-1 (which keeps its link), with the new text put and narrowed.
 fn amend_beta_waiting(fx: &Fx, title: &str, aid: &str) {
-    let opened = beta(fx, &["amend", "open", "R-1", "C-9", "D-91", "D-92", "--json"]).json();
+    let opened = beta(
+        fx,
+        &["amend", "open", "R-1", "C-9", "D-91", "D-92", "--json"],
+    )
+    .json();
     beta_put(
         fx,
         "component",
@@ -557,21 +651,36 @@ fn amend_beta_waiting(fx: &Fx, title: &str, aid: &str) {
         .map(|x| x.as_str().unwrap().to_string())
         .collect();
     let f = fx.root.join("narrow-beta.json");
-    fs::write(&f, json!({"amend": aid, "keep": keep, "waive": []}).to_string()).unwrap();
+    fs::write(
+        &f,
+        json!({"amend": aid, "keep": keep, "waive": []}).to_string(),
+    )
+    .unwrap();
     let o = beta(fx, &["amend", "narrow", "--file", f.to_str().unwrap()]);
     assert_eq!(o.code, 0, "{}", o.all());
 }
 
 fn approve_beta_requirements(fx: &Fx) {
     say(fx, "yes, this is a beta test run");
-    let g = beta(fx, &["test-mode", "grant", "--quote", "yes, this is a beta test run"]);
+    let g = beta(
+        fx,
+        &[
+            "test-mode",
+            "grant",
+            "--quote",
+            "yes, this is a beta test run",
+        ],
+    );
     assert_eq!(g.code, 0, "{}", g.all());
     for kind in ["idea", "requirements"] {
         if kind != "idea" {
             let o = beta(fx, &["gate", "open", kind]);
             assert_eq!(o.code, 0, "{}", o.all());
         }
-        let o = beta(fx, &["gate", "approve", &format!("{kind}-r1"), "--simulated"]);
+        let o = beta(
+            fx,
+            &["gate", "approve", &format!("{kind}-r1"), "--simulated"],
+        );
         if kind != "idea" {
             assert_eq!(o.code, 0, "{}", o.all());
         }
@@ -579,7 +688,8 @@ fn approve_beta_requirements(fx: &Fx) {
 }
 
 #[test]
-fn intent_links_the_changed_note_stays_through_a_waiting_or_withdrawn_edit_and_clears_when_approved() {
+fn intent_links_the_changed_note_stays_through_a_waiting_or_withdrawn_edit_and_clears_when_approved(
+) {
     let fx = two(true);
     put_beta(&fx, "R-1", "\"first:R-2\"");
     approve_beta_requirements(&fx);
@@ -587,7 +697,10 @@ fn intent_links_the_changed_note_stays_through_a_waiting_or_withdrawn_edit_and_c
     assert_eq!(o.code, 0, "{}", o.all());
     amend_target_waiting(&fx);
     fx.human("Yes, approve the change to the second requirement.");
-    let o = first(&fx, &["amend", "approve", "A-1", "--quote", "approve the change"]);
+    let o = first(
+        &fx,
+        &["amend", "approve", "A-1", "--quote", "approve the change"],
+    );
     assert_eq!(o.code, 0, "{}", o.all());
     let l = ledger_beta(&fx);
     assert!(l.stdout.contains("changed since"), "{}", l.all());
@@ -605,8 +718,14 @@ fn intent_links_the_changed_note_stays_through_a_waiting_or_withdrawn_edit_and_c
     // An approved amendment of its own that names the linking record clears it.
     amend_beta_waiting(&fx, "Leans on the first, reworded again", "A-2");
     assert!(changed(&fx));
-    say(&fx, "Yes, approve the change to the first requirement of beta.");
-    let o = beta(&fx, &["amend", "approve", "A-2", "--quote", "approve the change"]);
+    say(
+        &fx,
+        "Yes, approve the change to the first requirement of beta.",
+    );
+    let o = beta(
+        &fx,
+        &["amend", "approve", "A-2", "--quote", "approve the change"],
+    );
     assert_eq!(o.code, 0, "{}", o.all());
     assert!(!changed(&fx));
 }
@@ -629,7 +748,10 @@ fn beta_amending() -> Fx {
 #[test]
 fn intent_links_the_design_reviewer_brief_carries_the_linked_records() {
     let fx = beta_amending();
-    let o = beta(&fx, &["review", "brief", "amendment", "--subject", "A-1", "--json"]);
+    let o = beta(
+        &fx,
+        &["review", "brief", "amendment", "--subject", "A-1", "--json"],
+    );
     let md = brief_text(&o);
     assert!(md.contains("first:R-2"), "{md}");
     assert!(md.contains("A farewell exists"), "{md}");
@@ -644,12 +766,29 @@ fn intent_links_the_amendment_stage_brief_carries_the_linked_records() {
         .to_string();
     let s = beta(
         &fx,
-        &["review", "split", "A-1", "--stage", "requirements=R-1", "--token", &tok],
+        &[
+            "review",
+            "split",
+            "A-1",
+            "--stage",
+            "requirements=R-1",
+            "--token",
+            &tok,
+        ],
     );
     assert_eq!(s.code, 0, "{}", s.all());
     let o = beta(
         &fx,
-        &["review", "brief", "requirements", "--subject", "A-1", "--role", "designer", "--json"],
+        &[
+            "review",
+            "brief",
+            "requirements",
+            "--subject",
+            "A-1",
+            "--role",
+            "designer",
+            "--json",
+        ],
     );
     let md = brief_text(&o);
     assert!(md.contains("first:R-2"), "{md}");
@@ -673,7 +812,11 @@ fn intent_links_a_waiting_edit_of_the_target_is_never_shown_as_approved() {
     first(&fx, &["amend", "open", "R-1", "--json"]);
     let f = fx.root.join("factory/records/R-1.toml");
     let text = fs::read_to_string(&f).unwrap();
-    fs::write(&f, text.replace("A greeting exists", "SNEAKY UNAPPROVED WORDS")).unwrap();
+    fs::write(
+        &f,
+        text.replace("A greeting exists", "SNEAKY UNAPPROVED WORDS"),
+    )
+    .unwrap();
     let b = beta(&fx, &["brief", "design", "--role", "designer", "--json"]);
     let md = brief_text(&b);
     assert!(!md.contains("SNEAKY"), "{md}");
