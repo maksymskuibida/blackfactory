@@ -376,6 +376,47 @@ fn an_acceptance_with_no_listing_of_the_file_is_refused() {
 }
 
 #[test]
+fn a_session_in_a_space_with_no_intent_accepts_that_spaces_policy_and_a_session_tied_to_nothing_does_not() {
+    use bf::session::files::{self, SessionFile};
+    let fx = Fx::new();
+    new_space(&fx, "docs");
+    new_intent(&fx, "docs", "manual");
+    edit(&space_file(&fx, "docs"), "builder = \"standard\"", "builder = \"strong\"");
+    // The session works in the space docs and in no intent.
+    files::write(
+        &fx.project(),
+        SESSION,
+        &SessionFile {
+            space: Some("docs".into()),
+            intent: None,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let d = bfs(&fx, &["policy", "diff", "--json"]);
+    assert_eq!(d.code, 0, "{}", d.all());
+    assert_eq!(d.json()["space"], "docs", "{}", d.all());
+    assert_eq!(d.json()["changed"], true, "{}", d.all());
+    let words = "Yes, accept the policy of space docs.";
+    say(&fx, words);
+    let o = bfs(&fx, &["policy", "accept", "--quote", "accept the policy of space docs", "--json"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert_eq!(o.json()["space"], "docs", "{}", o.all());
+    assert_eq!(o.json()["accepted"], true, "{}", o.all());
+    let ws = fs::read_to_string(bf::store::layout::workspace_log(&fx.root)).unwrap();
+    assert!(ws.contains("policy.accepted"), "{ws}");
+    // A session tied to nothing is refused, and the refusal says so.
+    let o = fx.bf_env(
+        &fx.root,
+        &["policy", "accept", "--quote", "accept the policy of space docs", "--json"],
+        "",
+        &[("BF_SESSION", "sess-none")],
+    );
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(o.all().contains("tied to no space"), "{}", o.all());
+}
+
+#[test]
 fn an_accepted_copy_replaced_in_the_state_folder_holds_the_space() {
     let fx = Fx::new();
     new_space(&fx, "docs");
@@ -481,8 +522,7 @@ fn the_default_acceptance_is_refused_while_another_space_builds_and_names_that_i
     let d = bfs(&fx, &["policy", "diff", "--space", "default", "--json"]);
     assert_eq!(d.code, 0, "{}", d.all());
     assert!(d.json()["others_building"].as_array().unwrap().is_empty(), "{}", d.all());
-    // Archiving dropped the session's file, so this message is the first of a new tie, which marks it: the
-    // words name the space with the word space beside it (TH-4).
+    // Archiving dropped the session's file; the words name the space with the word space beside it (TH-4).
     say(&fx, "Yes, accept the policy of space default now.");
     let o = bfs(&fx, &["policy", "accept", "--space", "default", "--quote", "accept the policy of space default now"]);
     assert_eq!(o.code, 0, "{}", o.all());

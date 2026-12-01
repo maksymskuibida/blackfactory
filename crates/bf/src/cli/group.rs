@@ -19,7 +19,7 @@ pub(crate) fn cmd_group(args: &Args, group: &str) -> R<()> {
         "checks" => crate::checks::run_in(&p, sub, &rest, args.flag("scope"), args.flag("quote"))?,
         "scan" => crate::scan::run_in(&p, sub, &rest)?,
         "legal" => crate::legal::run_in(&p, sub, &rest)?,
-        "preset" => crate::preset::run(sub, &rest)?,
+        "preset" => crate::preset::run_in(&p, sub, &rest)?,
         "uiux" => crate::uiux::run_in(&p, sub, &rest)?,
         _ => crate::roles::run_with(&p, sub, &rest, args.flag("quote"))?,
     };

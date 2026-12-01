@@ -330,7 +330,8 @@ pub fn judge(thing: &Thing, kind: Kind, quote: &str) -> R<Turn> {
     // A message with no session id decides a thing only with the name of the thing in its words, whatever
     // the number of open intents (D-51, D-52, TH-4). A creation and a switch are not held by it.
     if turn.no_id && !matches!(kind, Kind::Create | Kind::Switch) {
-        if kind.in_intent() {
+        // Archiving an intent is held as unarchiving it is: its words hold the intent's name.
+        if kind.in_intent() || (kind == Kind::Archive && !thing.about_space) {
             if let Some(i) = &thing.intent {
                 if !holds_name(&turn.text, i) {
                     return Err(from_key(

@@ -11,8 +11,6 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 
 pub(crate) fn cmd_human_turn(args: &Args) -> R<()> {
-    // The harness ends this hook after 5 s: no lock it takes waits longer than that allows.
-    let _cap = crate::lock::cap_wait(crate::lock::HOOK_WAIT_MS);
     let payload: Value = serde_json::from_str(&read_stdin())
         .map_err(|e| err(format!("the hook payload is not JSON: {e}")))?;
     let dir = payload

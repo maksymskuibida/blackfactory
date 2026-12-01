@@ -258,24 +258,49 @@ pub fn repo_lock(root: &Path, repo: &str) -> PathBuf {
         .join("locks")
         .join(format!("repo-{stem}.lock"))
 }
-/// The working copy a directory lies in, from the path alone: the id of the copy and the intent that
-/// owns it. The flat first intent's copies lie in `.bf/work/<id>` (the owner is `None`), every other
-/// intent's in `.bf/work/<space>/<intent>/<id>` (D-54). A flag or a session file never moves it.
-pub fn copy_of(root: &Path, cwd: &Path) -> Option<(Option<(String, String)>, String)> {
-    let rel = cwd.strip_prefix(work_root(root)).ok()?;
+/// How a path under `.bf/work` splits (D-54): the folder of the working copy it lies in, and the
+/// intent and the id of that copy. This is the one place that reads the rule, for the opening of a
+/// project and for the fence of a working copy alike.
+pub struct WorkSplit {
+    /// The folder of the copy, or of the first part when the path names no copy.
+    pub folder: PathBuf,
+    /// The intent that owns the copy: `None` for a copy of the flat first intent.
+    pub owner: Option<(String, String)>,
+    /// The id of the copy; `None` when the path is a space's or an intent's own folder.
+    pub id: Option<String>,
+}
+
+/// Split `path` by the rule: the flat first intent's copies lie in `.bf/work/<id>`, every other
+/// intent's in `.bf/work/<space>/<intent>/<id>`. A first part that is a name of a space and a second
+/// that is a name of an intent hold no copy themselves (a copy's id never follows the name rule).
+/// `None` when the path is not under `.bf/work` or is that folder itself.
+pub fn split_work_path(root: &Path, path: &Path) -> Option<WorkSplit> {
+    let work = work_root(root);
+    let rel = path.strip_prefix(&work).ok()?;
     let parts: Vec<String> = rel
         .components()
         .map(|c| c.as_os_str().to_string_lossy().to_string())
         .collect();
-    if parts.len() >= 3 && name_rule_ok(&parts[0]) && name_rule_ok(&parts[1]) {
-        return Some((Some((parts[0].clone(), parts[1].clone())), parts[2].clone()));
-    }
     let first = parts.first()?;
-    if name_rule_ok(first) {
-        // A space's or an intent's own folder holds no copy.
-        return None;
+    if parts.len() >= 3 && name_rule_ok(first) && name_rule_ok(&parts[1]) {
+        return Some(WorkSplit {
+            folder: work.join(first).join(&parts[1]).join(&parts[2]),
+            owner: Some((first.clone(), parts[1].clone())),
+            id: Some(parts[2].clone()),
+        });
     }
-    Some((None, first.clone()))
+    Some(WorkSplit {
+        folder: work.join(first),
+        owner: None,
+        id: (!name_rule_ok(first)).then(|| first.clone()),
+    })
+}
+
+/// The working copy a directory lies in, from the path alone: the id of the copy and the intent that
+/// owns it. A flag or a session file never moves it.
+pub fn copy_of(root: &Path, cwd: &Path) -> Option<(Option<(String, String)>, String)> {
+    let s = split_work_path(root, cwd)?;
+    Some((s.owner, s.id?))
 }
 /// The note of where each repository's main branch stands: one file for the workspace in the state
 /// folder, so every intent reads and writes the same note (D-55).

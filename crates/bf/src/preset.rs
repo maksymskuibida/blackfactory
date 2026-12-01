@@ -272,7 +272,7 @@ fn fill_body(body: &str, vals: &BTreeMap<String, String>) -> String {
     out
 }
 
-fn fill(rest: &[String]) -> R<Value> {
+fn fill(project: &crate::store::Project, rest: &[String]) -> R<Value> {
     let need = |i: usize, what: &str| -> R<&str> {
         rest.get(i).map(|x| x.as_str()).ok_or_else(|| {
             refuse(
@@ -328,7 +328,7 @@ fn fill(rest: &[String]) -> R<Value> {
         "source": p.file.display().to_string(), "shipped": p.shipped,
     });
     if let Some(o) = rest.get(3) {
-        let target = draft_path(o)?;
+        let target = draft_path(&project.drafts_dir(), o)?;
         util::atomic_write(&target, text.as_bytes())?;
         out["written"] = json!(o);
         out["path"] = json!(target.display().to_string());
@@ -338,22 +338,10 @@ fn fill(rest: &[String]) -> R<Value> {
     Ok(out)
 }
 
-/// The folder a draft may be written to: `.bf/drafts/` in the project folder. No record, hook
-/// setting or other protected file lives there.
-fn drafts_dir() -> R<PathBuf> {
-    let raw: Vec<String> = std::env::args().collect();
-    let start = match raw.iter().position(|a| a == "-C") {
-        Some(i) if i + 1 < raw.len() => PathBuf::from(&raw[i + 1]),
-        _ => std::env::current_dir()?,
-    };
-    let p = crate::store::Project::discover_workspace(&start)?;
-    Ok(p.drafts_dir())
-}
-
 /// Where the out file of `bf preset fill` goes: inside `.bf/drafts/` of the project, never anywhere
 /// else. A bare file name is placed there; a path must resolve (links followed) to a place inside
 /// it.
-fn draft_path(out: &str) -> R<PathBuf> {
+fn draft_path(dir: &Path, out: &str) -> R<PathBuf> {
     let refused = |why: String| {
         refuse(
             format!("write the draft to `{out}`"),
@@ -362,7 +350,6 @@ fn draft_path(out: &str) -> R<PathBuf> {
             "The command writes the draft inside `.bf/drafts/`, or prints it.",
         )
     };
-    let dir = drafts_dir()?;
     let given = Path::new(out);
     let cand = if given.components().count() == 1 {
         dir.join(given)
@@ -377,8 +364,8 @@ fn draft_path(out: &str) -> R<PathBuf> {
     {
         return Err(refused("a draft is written only inside `.bf/drafts/` of the project, and this path leaves it with `..`".into()));
     }
-    fs::create_dir_all(&dir)?;
-    let real_dir = fs::canonicalize(&dir)?;
+    fs::create_dir_all(dir)?;
+    let real_dir = fs::canonicalize(dir)?;
     // Resolve the deepest part of the path that exists, then put the rest back.
     let mut existing = cand.clone();
     let mut tail: Vec<std::ffi::OsString> = Vec::new();
@@ -404,11 +391,22 @@ fn draft_path(out: &str) -> R<PathBuf> {
     Ok(real)
 }
 
-/// Entry point of `bf preset <sub> ...`.
+/// Entry point of `bf preset <sub> ...` from the folder alone.
 pub fn run(sub: &str, rest: &[String]) -> R<Value> {
+    let raw: Vec<String> = std::env::args().collect();
+    let start = match raw.iter().position(|a| a == "-C") {
+        Some(i) if i + 1 < raw.len() => PathBuf::from(&raw[i + 1]),
+        _ => std::env::current_dir()?,
+    };
+    run_in(&crate::store::Project::discover(&start)?, sub, rest)
+}
+
+/// The same on the project the command opened, so the flags that name the
+/// intent are honoured and a draft lands in that intent's `.bf/drafts/`.
+pub fn run_in(p: &crate::store::Project, sub: &str, rest: &[String]) -> R<Value> {
     match sub {
         "list" | "" => list(),
-        "fill" => fill(rest),
+        "fill" => fill(p, rest),
         _ => Err(refuse(
             format!("run `bf preset {sub}`"),
             "this command group has `list` and `fill` only",

@@ -88,33 +88,47 @@ impl Drop for EngineLock {
 /// How long a command waits for the lock before it is refused, in milliseconds. The default is
 /// three minutes; `BF_LOCK_WAIT_MS` shortens or lengthens it (the tests use it).
 fn wait_ms() -> u64 {
-    std::env::var("BF_LOCK_WAIT_MS")
+    let asked = std::env::var("BF_LOCK_WAIT_MS")
         .ok()
         .and_then(|v| v.trim().parse().ok())
-        .unwrap_or(180_000)
-        .min(WAIT_CAP.load(std::sync::atomic::Ordering::Relaxed))
+        .unwrap_or(180_000);
+    match *WAIT_END.lock().unwrap_or_else(|e| e.into_inner()) {
+        Some(end) => asked.min(
+            end.saturating_duration_since(std::time::Instant::now())
+                .as_millis() as u64,
+        ),
+        None => asked,
+    }
 }
 
-static WAIT_CAP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(u64::MAX);
+/// The end of the time every lock wait of this process shares, while a cap is held.
+static WAIT_END: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
 
-/// A cap on every lock wait of this process while it lives. A hook runs under a time limit of its own
+/// A cap on the lock waits of this process while it lives. A hook runs under a time limit of its own
 /// (5 s for the prompt hook), and a wait of three minutes would have the harness kill it with its work
-/// undone, so a hook takes the cap first: every lock it takes, whichever module takes it, then waits
-/// at most `ms` and is refused as any wait is.
-pub struct WaitCap(u64);
+/// undone, so a hook takes the cap first: all the locks it takes, whichever module takes them, wait
+/// together at most `ms` from now, and a wait that finds the time spent is refused as any wait is.
+pub struct WaitCap(Option<std::time::Instant>);
 
 pub fn cap_wait(ms: u64) -> WaitCap {
-    WaitCap(WAIT_CAP.swap(ms, std::sync::atomic::Ordering::Relaxed))
+    let end = std::time::Instant::now() + std::time::Duration::from_millis(ms);
+    WaitCap(
+        WAIT_END
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .replace(end),
+    )
 }
 
 impl Drop for WaitCap {
     fn drop(&mut self) {
-        WAIT_CAP.store(self.0, std::sync::atomic::Ordering::Relaxed);
+        *WAIT_END.lock().unwrap_or_else(|e| e.into_inner()) = self.0;
     }
 }
 
-/// The wait of a hook for any lock, in milliseconds: well under the hook's limit of 5 s, which the
-/// harness sets in its settings, with room for the tie, the recording and the clearing of a mark.
+/// The wait of a hook for all its locks together, in milliseconds: well under the hook's limit of 5 s, which the
+/// harness sets in its settings, with room for what the hook does: it records the message, gives the
+/// notice and reads the conductor flag from the session's file. It ties nothing and clears no mark.
 pub const HOOK_WAIT_MS: u64 = 1_200;
 
 fn take(p: &Project, name: &str, what: &str, ms: u64) -> R<EngineLock> {

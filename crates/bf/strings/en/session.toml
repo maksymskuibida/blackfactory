@@ -130,8 +130,6 @@
 "cli.refusal.state_folder_none.worked_when" = "`bf doctor` names the state folder."
 "cli.doctor.state_refused" = "other commands are refused: {because}"
 
-# Errors of the session files' locks.
-
 # A command that needs an intent, run by a session tied to nothing or to a space and no intent (D-51).
 "cli.refusal.session_no_intent.refused" = "run `bf {command}` in this session"
 "cli.refusal.session_no_intent.because" = "this session works on no intent, and the engine ties nothing on its own, so the command acts on none and wrote nothing"

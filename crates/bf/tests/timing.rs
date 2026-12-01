@@ -476,3 +476,29 @@ fn t13_status_on_a_long_log_stays_quick() {
     println!("next on a 20,000-event log: median {med:.0} ms");
     assert!(med < 1500.0, "next took {med:.0} ms");
 }
+
+/// K-11 r2.6: the prompt hook is ended by the harness after 5 s, so every lock it takes waits within
+/// one shared limit (`HOOK_WAIT_MS`), from its first step on, and the hook is refused as a wait is.
+#[test]
+fn k11_the_prompt_hook_under_a_held_lock_returns_within_its_wait_cap() {
+    let fx = Fx::new();
+    let p = fx.project();
+    let held = bf::lock::workspace(&p, "hold the workspace lock").unwrap();
+    let payload = serde_json::json!({
+        "cwd": fx.root.to_string_lossy(),
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": "hello there",
+        "session_id": "sess-capped",
+    })
+    .to_string();
+    let t = Instant::now();
+    let o = fx.bf_env(&fx.root, &["human-turn"], &payload, &[("BF_TEST_UNTIED", "1")]);
+    let took = t.elapsed();
+    drop(held);
+    // The lock was waited for, up to the cap and no further, and the refusal says so.
+    assert_ne!(o.code, 0, "{}", o.all());
+    assert!(o.all().contains("did not finish in time"), "{}", o.all());
+    let cap = std::time::Duration::from_millis(bf::lock::HOOK_WAIT_MS);
+    assert!(took >= cap - std::time::Duration::from_millis(200), "no wait at all: {took:?}");
+    assert!(took < cap + std::time::Duration::from_millis(2500), "the hook waited {took:?}");
+}

@@ -271,6 +271,10 @@ pub(crate) fn pretty(v: &Value) -> String {
 pub fn main_with(raw: Vec<String>) -> i32 {
     let mut args = Args::parse(&raw);
     let json_mode = args.has("json");
+    // The harness ends the prompt hook after 5 s: every lock the hook takes, from its first step on,
+    // waits within one shared limit.
+    let _cap = (args.pos.first().map(|x| x.as_str()) == Some("human-turn"))
+        .then(|| crate::lock::cap_wait(crate::lock::HOOK_WAIT_MS));
     // Every command asks the account database once, through the resolver, whatever its path (T-16).
     let _ = crate::session::home::account_home();
     let code = match resolve_ctx(&args) {
@@ -963,8 +967,23 @@ pub(crate) fn refuse_no_intent(args: &Args) -> R<()> {
         }
         return Err(no_id_refusal(args, cmd));
     }
-    // A policy is accepted for a space the session works in (D-52): the steps name the space.
+    // A policy is accepted for a space the session works in (D-52): a session in a space with no intent
+    // takes the policy of that space, and the policy of the default space is held by an intent's log.
     if cmd == "policy" {
+        if session_without_intent(args) {
+            let space = args
+                .ctx
+                .as_ref()
+                .map(|c| c.space.as_str())
+                .unwrap_or_default();
+            if space != crate::store::layout::DEFAULT_SPACE {
+                return Ok(());
+            }
+            return Err(crate::refusal::from_key(
+                "layout.space.session_needs_intent",
+                &[("space", space)],
+            ));
+        }
         return Err(crate::refusal::from_key(
             "decisions.turn.tied_to_nothing",
             &[("space", crate::store::layout::DEFAULT_SPACE)],

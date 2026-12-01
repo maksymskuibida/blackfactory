@@ -214,35 +214,8 @@ impl Project {
     ) -> R<Project> {
         // Inside `.bf/work/<name>` the working copy is that folder, whatever git repository it belongs
         // to (a checkpoint over several repositories is a plain folder of working copies).
-        // The working copies of an intent that is not the flat first one lie one level lower, in
-        // `.bf/work/<space>/<intent>/<name>` (D-54): a first part that is a name of a space, and a second
-        // that is a name of an intent, hold no working copy themselves (a unit's or a checkpoint's id
-        // never follows the name rule).
-        let top = match start.strip_prefix(layout::work_root(&root)) {
-            Ok(rel) => {
-                let parts: Vec<_> = rel.components().collect();
-                let named = |i: usize| {
-                    parts
-                        .get(i)
-                        .map(|c| layout::name_rule_ok(&c.as_os_str().to_string_lossy()))
-                        .unwrap_or(false)
-                };
-                let depth = if named(0) && named(1) { 3 } else { 1 };
-                if parts.len() >= depth {
-                    let mut t = layout::work_root(&root);
-                    for c in &parts[..depth] {
-                        t = t.join(c);
-                    }
-                    t
-                } else {
-                    match parts.first() {
-                        Some(c) => layout::work_root(&root).join(c),
-                        None => top,
-                    }
-                }
-            }
-            Err(_) => top,
-        };
+        // The rule of where the copies of each intent lie is `layout::split_work_path`'s alone (D-54).
+        let top = layout::split_work_path(&root, start).map_or(top, |s| s.folder);
         let p = Project::open_inner(root, top, chosen, need_intent)?;
         if p.config.project_id.is_empty() {
             return Err(refuse(

@@ -211,6 +211,12 @@ fn r2_3_a_command_in_a_working_copy_acts_on_the_intent_that_owns_it() {
     ] {
         let o = w.bf_in(&copy, args);
         assert_eq!(o.code, 2, "{args:?}: {}", o.all());
+        // The fence's own refusal, not the worker zone's: it says whose copy it is.
+        assert!(
+            o.all().contains("belongs to the intent `default/alpha`"),
+            "{args:?}: {}",
+            o.all()
+        );
         assert!(o.all().contains("U-1"), "{}", o.all());
     }
     // Naming its own intent is no escape and no refusal of the flag itself.
@@ -257,6 +263,11 @@ fn r2_3_the_fence_holds_in_the_working_copy_of_the_flat_first_intent_too() {
     fs::create_dir_all(&copy).unwrap();
     let o = fx.bf_in(&copy, &["--intent", "other", "status", "--json"]);
     assert_eq!(o.code, 2, "{}", o.all());
+    assert!(
+        o.all().contains("belongs to the intent `default/first`"),
+        "{}",
+        o.all()
+    );
     let o = fx.bf_in(&copy, &["status", "--json"]);
     assert_eq!(o.code, 0, "{}", o.all());
     assert_eq!(o.json()["intent"], "first", "{}", o.all());
@@ -357,6 +368,42 @@ fn r2_4_archiving_the_current_intent_leaves_none_current() {
     assert_eq!(current_of(&w, &[]), "epsilon");
 }
 
+#[test]
+fn r2_4_an_archive_on_a_message_with_no_session_id_needs_the_name_of_the_intent() {
+    let w = TwoIntents::new();
+    make(&w, "gamma", &[]);
+    make(&w, "delta", &[]);
+    assert_eq!(current_of(&w, &[]), "delta");
+    let log_before = fs::read_to_string(bf::store::layout::workspace_log(&w.root)).unwrap();
+    // The words name no intent: the current one and another are both refused, for the same reason.
+    let plain = "archive that one please";
+    w.bf_stdin(&["human-turn"], &payload(&w.root, None, plain));
+    for name in ["delta", "gamma"] {
+        let o = w.bf_env(&["intent", "archive", name, "--quote", plain], &[]);
+        assert_eq!(o.code, 2, "{name}: {}", o.all());
+        assert!(
+            o.all().contains("carries no session id") && o.all().contains(name),
+            "{name}: {}",
+            o.all()
+        );
+    }
+    let log_after = fs::read_to_string(bf::store::layout::workspace_log(&w.root)).unwrap();
+    assert!(!log_after.contains("intent.archived"), "an intent was archived");
+    assert!(!log_before.contains("intent.archived"));
+    assert_eq!(current_of(&w, &[]), "delta");
+    // Words that hold the name archive a non-current intent, and the current one.
+    let words = "archive the intent gamma";
+    w.bf_stdin(&["human-turn"], &payload(&w.root, None, words));
+    let o = w.bf_env(&["intent", "archive", "gamma", "--quote", words], &[]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert_eq!(current_of(&w, &[]), "delta");
+    let words = "archive the intent delta";
+    w.bf_stdin(&["human-turn"], &payload(&w.root, None, words));
+    let o = w.bf_env(&["intent", "archive", "delta", "--quote", words], &[]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(current_of(&w, &[]).is_null());
+}
+
 // ---- r2.5 ------------------------------------------------------------------------------------------
 
 #[test]
@@ -377,6 +424,13 @@ fn r2_5_the_holder_of_a_place_names_the_space_and_the_intent() {
 fn r2_6_the_sessions_lock_waits_with_a_limit_names_its_holder_and_is_listed() {
     let w = TwoIntents::new();
     let pa = w.project("default", "alpha");
+    // The session has the notice and then the human's answer, so its move on those words is allowed.
+    make(&w, "gamma", &["--do-not-make-current"]);
+    let untied = [("BF_TEST_UNTIED", "1")];
+    for text in ["hello there", "please work on gamma"] {
+        let o = w.bf_env_stdin(&["human-turn"], &payload(&w.root, Some("waiting-one"), text), &untied);
+        assert_eq!(o.code, 0, "{}", o.all());
+    }
     let held = bf::lock::state_leaf(&pa, "sessions.lock", "tie or move a session").unwrap();
     let l = bf::lock::held(&pa)
         .into_iter()
@@ -385,18 +439,49 @@ fn r2_6_the_sessions_lock_waits_with_a_limit_names_its_holder_and_is_listed() {
     assert!(l.held);
     assert_eq!(l.holder.as_ref().unwrap().intent, "alpha");
     assert!(l.engine_command);
-    // A move of a session meets the held lock and is refused after the wait limit, with no endless wait.
-    let words = "create the intent zeta";
-    w.bf_stdin(&["human-turn"], &payload(&w.root, None, words));
-    let o = w.bf_env(
-        &["intent", "use", "alpha", "--quote", words],
-        &[("BF_SESSION", "waiting-one"), ("BF_LOCK_WAIT_MS", "300")],
-    );
+    // The move meets the held lock and is refused after the wait limit, with no endless wait.
+    let args = ["intent", "use", "gamma", "--quote", "please work on gamma"];
+    let env = [("BF_SESSION", "waiting-one"), ("BF_LOCK_WAIT_MS", "300")];
+    let t = std::time::Instant::now();
+    let o = w.bf_env(&args, &env);
     assert_eq!(o.code, 2, "{}", o.all());
+    assert!(t.elapsed() >= std::time::Duration::from_millis(250), "refused before the wait limit");
+    assert!(o.all().contains("tie or move a session"), "{}", o.all());
+    assert!(o.all().contains("did not finish in time"), "{}", o.all());
+    assert!(
+        files::read(&pa, "waiting-one").unwrap().is_none_or(|f| f.intent.is_none()),
+        "the session was moved though the lock was held"
+    );
+    // The lock was the cause: the same command goes through once it is let go.
     drop(held);
     assert!(!bf::lock::held(&pa)
         .iter()
         .any(|l| l.path.ends_with("sessions.lock") && l.held));
+    let o = w.bf_env(&args, &env);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let f = files::read(&pa, "waiting-one").unwrap().unwrap();
+    assert_eq!(f.intent.as_deref(), Some("gamma"));
+}
+
+#[test]
+fn r2_6_the_conductor_list_goes_through_its_own_leaf_lock_with_a_wait_limit_and_a_holder() {
+    let w = TwoIntents::new();
+    let pa = w.project("default", "alpha");
+    let held = bf::lock::state_leaf(&pa, "marked.lock", "mark the conductor").unwrap();
+    let l = bf::lock::held(&pa)
+        .into_iter()
+        .find(|l| l.path.ends_with("marked.lock"))
+        .expect("listed by lock::held");
+    assert!(l.held && l.engine_command);
+    assert_eq!(l.holder.as_ref().unwrap().intent, "alpha");
+    std::env::set_var("BF_LOCK_WAIT_MS", "200");
+    let e = bf::session::files::mark_conductor(&pa, "sess-m").unwrap_err();
+    assert!(format!("{e:?}").contains("mark the conductor"), "{e:?}");
+    assert!(files::read(&pa, "sess-m").unwrap().is_none_or(|f| !f.conductor));
+    // Let go, the same call marks the session.
+    drop(held);
+    bf::session::files::mark_conductor(&pa, "sess-m").unwrap();
+    assert!(bf::session::files::marked_ids(&pa).iter().any(|i| i == "sess-m"));
 }
 
 #[test]
