@@ -449,13 +449,14 @@ window.BF = (function () {
   }
 
   /* ------------------------------------------------------------------ state and store */
-  var S = { marks: {}, notes: {}, answers: {}, picks: {}, done: false, filter: 'all', status: 'local', statusText: '' };
+  var S = { marks: {}, notes: {}, answers: {}, picks: {}, pickNotes: {}, done: false, filter: 'all', status: 'local', statusText: '' };
   var LSK = 'bf:' + PID + ':';
   (function () {
     var m = lsGet(LSK + 'marks'); if (m && typeof m === 'object') S.marks = m;
     var n = lsGet(LSK + 'notes'); if (n && typeof n === 'object') S.notes = n;
     var a = lsGet(LSK + 'answers'); if (a && typeof a === 'object') S.answers = a;
     var p = lsGet(LSK + 'picks'); if (p && typeof p === 'object') S.picks = p;
+    var pn = lsGet(LSK + 'picknotes'); if (pn && typeof pn === 'object') S.pickNotes = pn;
     var d = lsGet(LSK + 'done'); if (d === true) S.done = true;
   })();
   var STORE = { db: null, uid: null, pending: !!(window.claude && window.claude.use) };
@@ -512,9 +513,29 @@ window.BF = (function () {
   }
   function pickWriter(key, row) {
     return writer('p:' + key, function () { return STORE.db ? STORE.db.doc('picks/' + PID + '.' + seg(row.id || key)) : null; }, function () {
-      return { page: PID, row: row.id || key, pick: S.picks[key] || '', at: new Date().toISOString() };
+      var doc = { page: PID, row: row.id || key, pick: S.picks[key] || '' };
+      if (has(S.pickNotes[key])) doc.note = S.pickNotes[key];   // the note rides in the same shared document as the pick
+      doc.at = new Date().toISOString();
+      return doc;
     }, 100);
   }
+  /* The picks a part draws itself (the findings of a gate page): the same documents, the same writer, keyed by the row id.
+     set(id, {pick, note}) changes what is given; listen(fn) is called after a change from here or from another viewer. */
+  var PICKLIS = [];
+  function pickKey(id) { return 'r:' + id; }
+  var PICKS = {
+    get: function (id) { return S.picks[pickKey(id)] || ''; },
+    note: function (id) { return S.pickNotes[pickKey(id)] || ''; },
+    set: function (id, v) {
+      var key = pickKey(id);
+      if (v && v.pick !== undefined) S.picks[key] = v.pick || '';
+      if (v && v.note !== undefined) { if (has(v.note)) S.pickNotes[key] = v.note; else delete S.pickNotes[key]; }
+      lsSet(LSK + 'picks', S.picks); lsSet(LSK + 'picknotes', S.pickNotes);
+      pickWriter(key, { id: id }).touch();
+      PICKLIS.forEach(function (f) { f(); });
+    },
+    listen: function (f) { PICKLIS.push(f); }
+  };
   function doneWriter() { return writer('done', function () { return STORE.db ? STORE.db.doc('answers/done.' + PID) : null; }, function () { return { id: 'done.' + PID, done: !!S.done, at: new Date().toISOString() }; }, 100); }
   function saveMarks() { try { lsSet(LSK + 'marks', S.marks); marksWriter().touch(); } catch (e) { } }
   function saveNotes() { try { lsSet(LSK + 'notes', S.notes); notesWriter().touch(); } catch (e) { } }
@@ -565,7 +586,7 @@ window.BF = (function () {
   /* the parts: each registers its renderer or shared helper with the registry, and the one named by the page's kind is K */
   var QS = {}, Q = {};
   window.BF.start({ L: L, el: el, add: add, T: T, $: $, inline: inline, safeHref: safeHref, plain: plain, plural: plural, twist: twist, seg: seg, fmt: fmt,
-    S: S, D: D, P: P, QS: QS, Q: Q, SB: SB, B: B, LSK: LSK, lsSet: lsSet, answerWriter: answerWriter, paint: paint, buildTheme: function () { return buildTheme(); } });
+    S: S, PICKS: PICKS, D: D, P: P, QS: QS, Q: Q, SB: SB, B: B, LSK: LSK, lsSet: lsSet, answerWriter: answerWriter, paint: paint, buildTheme: function () { return buildTheme(); } });
   var K = window.BF.spec(kind);
   /* a part that sets K.text has its rows' details drawn by the shared text part (C-2): text, lists, notes, was lines and table cells */
   if (K.text) {
@@ -1032,11 +1053,13 @@ window.BF = (function () {
         db.collection('picks').onSnapshot(function (snap) {
           snap.docs.forEach(function (d) {
             var v = d.data(); if (!v || v.page !== PID) return;
-            var ro = ROWS.filter(function (x) { return (x.row.id || x.key) === v.row; })[0]; if (!ro) return;
-            var w = writers['p:' + ro.key]; if (w && w.dirty) return;
-            S.picks[ro.key] = v.pick || '';
+            var ro = ROWS.filter(function (x) { return (x.row.id || x.key) === v.row; })[0];
+            var key = ro ? ro.key : pickKey(v.row);
+            var w = writers['p:' + key]; if (w && w.dirty) return;
+            S.picks[key] = v.pick || '';
+            if (has(v.note)) S.pickNotes[key] = v.note; else delete S.pickNotes[key];
           });
-          lsSet(LSK + 'picks', S.picks); paint();
+          lsSet(LSK + 'picks', S.picks); lsSet(LSK + 'picknotes', S.pickNotes); paint(); PICKLIS.forEach(function (f) { f(); });
         }, function () { });
         if (STORE.uid) {
           db.doc('data/users/' + STORE.uid + '/reads-' + PID).onSnapshot(function (s) {
