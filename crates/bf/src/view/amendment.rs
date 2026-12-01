@@ -27,6 +27,9 @@ fn show(v: &Value) -> String {
 /// What the amendment is, in words: the first sentence of its reason, else the titles of the records it names,
 /// else their IDs. The ID itself is shown beside it, small.
 fn amendment_title(p: &Project, a: &Amend) -> String {
+    if !a.title.trim().is_empty() {
+        return a.title.trim().to_string();
+    }
     let reason = reason_of(a);
     let first = reason
         .split(". ")
@@ -204,10 +207,7 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
         "withdrawn" => "accepted",
         _ => "wait",
     };
-    let page_title = t(
-        "view.amendment.title",
-        &[("id", &a.id), ("title", &title_ids)],
-    );
+    let page_title = title_ids.clone();
     let mut v = base(
         p,
         "amendment",
@@ -258,10 +258,7 @@ pub(crate) fn index_rows(p: &Project, st: &State) -> R<Vec<Value>> {
         .map(|a| {
             page_row(
                 &a.id,
-                &t(
-                    "view.amendment.title",
-                    &[("id", &a.id), ("title", &amendment_title(p, a))],
-                ),
+                &amendment_title(p, a),
                 &format!("amendment-{}.html", a.id),
                 "",
                 &a.status,

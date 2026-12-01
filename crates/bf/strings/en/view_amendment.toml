@@ -4,7 +4,6 @@
 "view.amendment.not_amendment.because" = "{id} is not an amendment, and an amendment page is made for an amendment ID"
 "view.amendment.not_amendment.do_this.1" = "Run `bf view run` to see the amendment IDs, then `bf view amendment A-1` with one of them."
 "view.amendment.not_amendment.worked_when" = "`bf view amendment <A-n> --json` prints the page data."
-"view.amendment.title" = "{title}"
 "view.amendment.crumb.all" = "All pages"
 "view.amendment.back" = "All pages"
 "view.amendment.fact.changed" = "Changed records"
