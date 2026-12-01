@@ -32,7 +32,13 @@ pub(crate) fn cmd_human_turn(args: &Args) -> R<()> {
         })
         .flatten();
     let p = if session.is_empty() {
-        Project::discover(&dir).or_else(|_| workspace_only(&dir))
+        // The workspace's current intent, which a flat first intent never is by itself (D-51).
+        match crate::session::current::of_root(&root) {
+            Some((space, intent)) => {
+                Project::discover_in(&dir, &space, &intent).or_else(|_| workspace_only(&dir))
+            }
+            None => workspace_only(&dir),
+        }
     } else {
         match file
             .as_ref()

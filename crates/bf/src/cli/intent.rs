@@ -65,7 +65,13 @@ fn space_of(args: &Args, ctx: &Ctx) -> String {
 fn cmd_new(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
     let name = name_arg(args)?;
     let space = space_of(args, ctx);
-    let c = intents::create(p, ctx, &space, &name, &quote_of(args))?;
+    let make_current = !args.has("do-not-make-current");
+    let kept = if make_current {
+        None
+    } else {
+        crate::session::workspace_current(p)?
+    };
+    let c = intents::create(p, ctx, &space, &name, &quote_of(args), make_current)?;
     let moved = ctx.session_id.is_some();
     if moved {
         intents::move_session(p, ctx, &space, Some(&name), &c.said)?;
@@ -78,6 +84,8 @@ fn cmd_new(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
         "not_included": c.not_included.iter()
             .map(|(s, i, st)| json!({"space": s, "intent": i, "state": st})).collect::<Vec<_>>(),
         "session_moved": moved,
+        "current": make_current,
+        "current_kept": kept.as_ref().map(|(s, i)| json!({"space": s, "intent": i})),
     });
     out(args, &v, || {
         let mut lines = vec![
@@ -111,6 +119,19 @@ fn cmd_new(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
         if moved {
             lines.push(t("cli.intents.created.session_now", &[("name", &name)]));
         }
+        if make_current {
+            lines.push(t("cli.intents.created.current", &[("name", &name)]));
+        } else if let Some((_, i)) = &kept {
+            lines.push(t(
+                "cli.intents.created.current_kept",
+                &[("name", &name), ("current", i)],
+            ));
+        } else {
+            lines.push(t(
+                "cli.intents.created.current_kept.none",
+                &[("name", &name)],
+            ));
+        }
         lines.push(t(
             "cli.intents.created.first_step",
             &[("step", &step_text(State::Design))],
@@ -120,10 +141,11 @@ fn cmd_new(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
     Ok(())
 }
 
-fn row_json(r: &IntentRow, current: bool) -> Value {
+fn row_json(r: &IntentRow, current: bool, workspace_current: bool) -> Value {
     json!({
         "space": r.space, "name": r.name, "state": r.state.word(),
         "archived": r.archived, "merged": r.merged, "waits": r.waits, "current": current,
+        "workspace_current": workspace_current,
     })
 }
 
@@ -155,6 +177,14 @@ fn cmd_list(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
             && here.as_deref() == Some(r.space.as_str())
             && ctx.intent.as_deref() == Some(r.name.as_str())
     };
+    // The workspace's current intent, the one a command with no session id acts on (D-51).
+    let ws_current = crate::session::workspace_current(p)?;
+    let is_ws_current = |r: &IntentRow| {
+        !r.archived
+            && ws_current
+                .as_ref()
+                .is_some_and(|(s, i)| *s == r.space && *i == r.name)
+    };
     let shown: Vec<&IntentRow> = rows
         .iter()
         .filter(|r| all || !r.archived)
@@ -163,7 +193,7 @@ fn cmd_list(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
         .collect();
     let archived_total = rows.iter().filter(|r| r.archived).count();
     let v = json!({
-        "intents": shown.iter().map(|r| row_json(r, is_current(r))).collect::<Vec<_>>(),
+        "intents": shown.iter().map(|r| row_json(r, is_current(r), is_ws_current(r))).collect::<Vec<_>>(),
         "all": all, "all_spaces": all_spaces, "archived": archived_total,
     });
     out(args, &v, || {
@@ -192,7 +222,7 @@ fn cmd_list(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
                     table[0].insert(1, t("cli.intents.col.space", &[]));
                 }
                 for r in shown.iter().filter(|r| r.space == sp) {
-                    let mark = if is_current(r) {
+                    let mut mark = if is_current(r) {
                         strings::state(
                             &t("cli.intents.sign.current", &[]),
                             &t("cli.intents.current", &[]),
@@ -200,6 +230,14 @@ fn cmd_list(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
                     } else {
                         String::new()
                     };
+                    if is_ws_current(r) {
+                        let w = t("cli.intents.workspace_current", &[]);
+                        mark = if mark.is_empty() {
+                            w
+                        } else {
+                            format!("{mark} {w}")
+                        };
+                    }
                     let state = if r.archived {
                         t(
                             "cli.intents.state_archived_form",
@@ -266,9 +304,10 @@ fn use_space(args: &Args, ctx: &Ctx, reg: &Registry, name: &str) -> R<String> {
 
 fn cmd_use(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
     let name = name_arg(args)?;
+    let no_id = ctx.session_id.is_none();
     // A command with no session id sets the current intent only on the words of a message with no
-    // session id, which this command does not take (D-51).
-    if ctx.session_id.is_none() {
+    // session id (D-51): with no quote it is refused under its own key.
+    if no_id && quote_of(args).trim().is_empty() {
         return Err(from_key(
             "cli.refusal.use_no_id_no_words",
             &[("name", &name)],
@@ -290,6 +329,9 @@ fn cmd_use(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
             ))
         }
         _ => {}
+    }
+    if no_id {
+        return use_no_id(args, p, ctx, &space, &name);
     }
     let before = intents::session_place(p, ctx)?;
     // Every tie takes the human's own words, in every session: nothing is written without them (D-51).
@@ -354,22 +396,69 @@ fn cmd_use(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
     Ok(())
 }
 
+/// A switch with no session id: the words are a message with no session id in the current intent's
+/// log, or in the workspace log when none is current, where they must be an answer after the notice.
+/// It sets the workspace's current intent and moves no session (D-51).
+fn use_no_id(args: &Args, p: &Project, ctx: &Ctx, space: &str, name: &str) -> R<()> {
+    let quote = quote_of(args);
+    // The words are judged where a message with no session id lies now: the current intent's log, or
+    // the workspace log when none is current, whatever a flag of this call names.
+    let mut at = ctx.clone();
+    let current = crate::session::workspace_current(p)?;
+    match &current {
+        Some((s, i)) => {
+            at.space = s.clone();
+            at.intent = Some(i.clone());
+        }
+        None => at.intent = None,
+    }
+    let said = intents::judge_move(p, &at, &Named::id(name), &quote)?;
+    {
+        let _lock = crate::lock::workspace(p, &t("lock.step.write_workspace_log", &[]))?;
+        crate::session::current::set(
+            p,
+            Some((space, name)),
+            crate::session::current::Source::Words(&said, name),
+        )?;
+    }
+    let v = json!({
+        "current": {"space": space, "intent": name},
+        "left": current.as_ref().map(|(s, i)| json!({"space": s, "intent": i})),
+        "quote": said.quote, "message": said.text,
+    });
+    out(args, &v, || {
+        [
+            t(
+                "cli.intents.current_set",
+                &[("name", name), ("space", space)],
+            ),
+            quote_line(&said),
+        ]
+        .join("\n")
+    });
+    Ok(())
+}
+
 fn cmd_archive(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
     let name = name_arg(args)?;
     let reg = Registry::load(p)?;
     let space = use_space(args, ctx, &reg, &name)?;
-    let said = intents::archive(p, ctx, &space, &name, &quote_of(args))?;
+    let mut cleared = false;
+    let said = intents::archive(p, ctx, &space, &name, &quote_of(args), &mut cleared)?;
     let v = json!({"archived": {"space": space, "intent": name}, "quote": said.quote,
-        "message": said.text});
+        "message": said.text, "current_cleared": cleared});
     out(args, &v, || {
-        [
+        let mut lines = vec![
             t(
                 "cli.intents.archived",
                 &[("name", &name), ("space", &space)],
             ),
             quote_line(&said),
-        ]
-        .join("\n")
+        ];
+        if cleared {
+            lines.push(t("cli.intents.archived.no_current", &[]));
+        }
+        lines.join("\n")
     });
     Ok(())
 }

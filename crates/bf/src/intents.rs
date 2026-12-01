@@ -248,7 +248,7 @@ pub fn turns_of(
     for ev in ws.events.iter().chain(own.iter()) {
         let kind = ev["kind"].as_str().unwrap_or("");
         let log = ev["log"].as_str().unwrap_or("");
-        if kind == "session.switched" {
+        if kind == "session.switched" || kind == "intent.current.set" {
             if let Some(n) = ev["message"].as_u64() {
                 used.insert((log.to_string(), n));
             }
@@ -378,6 +378,7 @@ pub fn create(
     space: &str,
     name: &str,
     quote: &str,
+    make_current: bool,
 ) -> R<Created> {
     layout::check_space(space)?;
     layout::check_intent(space, name)?;
@@ -432,7 +433,7 @@ pub fn create(
     }
     // The check settings of the space's default, kept in the intent's own log (R-18).
     crate::policy::space::give_checks_default(p, space, name)?;
-    events::append_to(
+    let created = events::append_to(
         p,
         &events::Scope::Workspace,
         events::Event::new(
@@ -443,6 +444,18 @@ pub fn create(
             ),
         ),
     )?;
+    // Every creation makes its intent the workspace's current one, with one event that rests on the
+    // creation's own; the flag leaves the current intent as it was and writes none (D-51, D-69).
+    if make_current {
+        crate::session::current::set(
+            p,
+            Some((space, name)),
+            crate::session::current::Source::Event(
+                "intent.created",
+                created["seq"].as_u64().unwrap_or(0),
+            ),
+        )?;
+    }
     // The new intent has its section, and its own folders are known to the guard (D-53).
     let _ = p.write_guard();
     drop(lock);
@@ -500,6 +513,7 @@ pub fn archive(
     space: &str,
     name: &str,
     quote: &str,
+    cleared: &mut bool,
 ) -> R<Said> {
     let reg = Registry::load(p)?;
     let Some(info) = reg.intent(space, name) else {
@@ -535,7 +549,7 @@ pub fn archive(
                 &[("name", name), ("parts", &busy.join("; "))],
             ));
         }
-        events::append_to(
+        let archived = events::append_to(
             p,
             &events::Scope::Workspace,
             events::Event::new(
@@ -543,6 +557,20 @@ pub fn archive(
                 merge(said_fields(&said), json!({"space": space, "intent": name})),
             ),
         )?;
+        // Archiving the current intent leaves none current and picks no other (D-51).
+        if crate::session::current::read_in(&p.state_dir())
+            .is_some_and(|(s, i)| s == space && i == name)
+        {
+            crate::session::current::set(
+                p,
+                None,
+                crate::session::current::Source::Event(
+                    "intent.archived",
+                    archived["seq"].as_u64().unwrap_or(0),
+                ),
+            )?;
+            *cleared = true;
+        }
         let q = p.clone().with_intent(space, name)?;
         let _ = crate::util::atomic_write(&q.tokens_path(), b"{}");
         drop_sessions_of(p, space, name);
