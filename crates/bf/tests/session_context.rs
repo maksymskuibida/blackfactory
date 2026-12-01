@@ -50,7 +50,13 @@ fn run(fx: &Fx, home: &Home, args: &[&str], vars: &[(&str, &str)]) -> Out {
     run_at(&fx.root, &fx.state_base, home, args, vars)
 }
 
-fn run_at(root: &Path, state_base: &Path, home: &Home, args: &[&str], vars: &[(&str, &str)]) -> Out {
+fn run_at(
+    root: &Path,
+    state_base: &Path,
+    home: &Home,
+    args: &[&str],
+    vars: &[(&str, &str)],
+) -> Out {
     let mut c = Command::new(bin());
     c.env("BF_STATE_HOME", state_base)
         .env("BF_TEST_ACCOUNT_HOME", home.dir.path())
@@ -533,11 +539,7 @@ fn a_move_of_a_tied_session_needs_the_humans_words_and_the_session_stays_put() {
     }
     let f = files::read(&p, "sess-m").unwrap().unwrap();
     assert_eq!(f.intent.as_deref(), Some("first"));
-    assert_eq!(
-        intent_count(&p),
-        before,
-        "nothing written"
-    );
+    assert_eq!(intent_count(&p), before, "nothing written");
 }
 
 #[test]
@@ -556,7 +558,11 @@ fn a_move_on_words_writes_both_events_with_the_message_and_sets_no_mark() {
     assert_eq!(f.space.as_deref(), Some("docs"));
     // One event in the log the session leaves and one in the log it enters.
     assert_eq!(intent_count(&p), before + 1);
-    assert_eq!(intent_count(&entered), before_entered + 1, "the log of docs/site");
+    assert_eq!(
+        intent_count(&entered),
+        before_entered + 1,
+        "the log of docs/site"
+    );
     let in_entered = bf::events::load_log(&entered).unwrap();
     let e = in_entered.events.last().unwrap();
     assert_eq!(e["kind"], "session.switched");
@@ -572,10 +578,11 @@ fn a_move_on_words_writes_both_events_with_the_message_and_sets_no_mark() {
 }
 
 #[test]
-fn the_free_ties_of_the_agent_are_only_to_an_intent() {
+fn no_tie_is_made_with_no_words_whatever_the_session_was_tied_to() {
     let fx = Fx::new();
     let p = fx.project();
-    // A session tied to a space and no intent: only an intent of its own space.
+    // A session tied to a space and no intent, one with no file and one tied to nothing: a tie to an
+    // intent of its own space, to any intent and to a space each need the human's words.
     files::write(
         &p,
         "sess-s",
@@ -585,15 +592,27 @@ fn the_free_ties_of_the_agent_are_only_to_an_intent() {
         },
     )
     .unwrap();
-    assert!(files::switch(&p, "sess-s", &place("other", Some("x")), None).is_err());
-    assert!(files::switch(&p, "sess-s", &place("docs", None), None).is_err());
-    let f = files::switch(&p, "sess-s", &place("docs", Some("site")), None).unwrap();
-    assert_eq!(f.intent.as_deref(), Some("site"));
-    // A session with no file may be tied to any intent.
-    let f = files::switch(&p, "sess-new", &place("anywhere", Some("x")), None).unwrap();
-    assert_eq!(f.space.as_deref(), Some("anywhere"));
-    // Never to a space and no intent with no words.
-    assert!(files::switch(&p, "sess-new2", &place("docs", None), None).is_err());
+    let before = intent_count(&p);
+    for (id, to) in [
+        ("sess-s", place("other", Some("x"))),
+        ("sess-s", place("docs", None)),
+        ("sess-s", place("docs", Some("site"))),
+        ("sess-new", place("anywhere", Some("x"))),
+        ("sess-new2", place("docs", None)),
+    ] {
+        let e = files::switch(&p, id, &to, None).unwrap_err();
+        let bf::refusal::Fail::Refused(r) = e else {
+            panic!("a refusal")
+        };
+        assert!(r.because.contains("human's own words"), "{}", r.because);
+    }
+    let f = files::read(&p, "sess-s").unwrap().unwrap();
+    assert_eq!(
+        (f.space.as_deref(), f.intent.as_deref()),
+        (Some("docs"), None)
+    );
+    assert!(files::read(&p, "sess-new").unwrap().is_none());
+    assert_eq!(intent_count(&p), before, "nothing written, no switch event");
 }
 
 #[test]
@@ -646,7 +665,12 @@ fn a_command_that_writes_work_to_a_log_gains_the_conductor_mark_and_keeps_it() {
     assert_eq!((f.space, f.intent), (None, None), "tied to nothing");
     assert!(files::marked_ids(&fx.project()).is_empty());
     // A session tied to nothing acts in no intent: the command that needs one is refused and writes nothing.
-    let o = run(&fx, &home, &["ask", "--unit", "U-1", "--title", "Which greeting?"], &vars);
+    let o = run(
+        &fx,
+        &home,
+        &["ask", "--unit", "U-1", "--title", "Which greeting?"],
+        &vars,
+    );
     assert_eq!(o.code, 2, "{}", o.all());
     assert!(!session_file_of(&fx, "sess-cm").unwrap().conductor);
     // The same command naming the intent by its flag writes an event to that intent's log that is no
@@ -655,18 +679,37 @@ fn a_command_that_writes_work_to_a_log_gains_the_conductor_mark_and_keeps_it() {
     let o = run(
         &fx,
         &home,
-        &["--intent", "first", "ask", "--unit", "U-1", "--title", "Which greeting?"],
+        &[
+            "--intent",
+            "first",
+            "ask",
+            "--unit",
+            "U-1",
+            "--title",
+            "Which greeting?",
+        ],
         &vars,
     );
     let f = session_file_of(&fx, "sess-cm").unwrap();
     assert!(f.conductor, "{}", o.all());
-    assert_eq!(files::marked_ids(&fx.project()), vec!["sess-cm".to_string()]);
+    assert_eq!(
+        files::marked_ids(&fx.project()),
+        vec!["sess-cm".to_string()]
+    );
     // The mark is kept by later commands that only read, and a second session has none.
     run(&fx, &home, &["status", "--json"], &vars);
     assert!(session_file_of(&fx, "sess-cm").unwrap().conductor);
-    run(&fx, &home, &["status", "--json"], &[("BF_SESSION", "sess-other")]);
+    run(
+        &fx,
+        &home,
+        &["status", "--json"],
+        &[("BF_SESSION", "sess-other")],
+    );
     assert!(!session_file_of(&fx, "sess-other").unwrap().conductor);
-    assert_eq!(files::marked_ids(&fx.project()), vec!["sess-cm".to_string()]);
+    assert_eq!(
+        files::marked_ids(&fx.project()),
+        vec!["sess-cm".to_string()]
+    );
 }
 
 #[test]
@@ -763,7 +806,11 @@ fn a_session_tied_to_nothing_is_named_so_in_every_output() {
     fresh();
     let o = run(&fx, &home, &["frobnicate"], &vars);
     assert_eq!(o.code, 2, "{}", o.all());
-    assert!(o.stderr.contains("space: none  intent: none"), "{}", o.stderr);
+    assert!(
+        o.stderr.contains("space: none  intent: none"),
+        "{}",
+        o.stderr
+    );
     fresh();
     let o = run(&fx, &home, &["frobnicate", "--json"], &vars);
     assert_eq!(o.code, 2, "{}", o.all());
@@ -828,14 +875,24 @@ fn two_sessions_each_keep_their_own_place() {
     // The switch wrote its event to beta's log, so only the count of events differs.
     let mut after = ask("sess-b", &["status", "--json"]).json();
     let mut before = alone_b.clone();
-    assert_eq!(after["events"].as_u64(), Some(before["events"].as_u64().unwrap() + 1));
+    assert_eq!(
+        after["events"].as_u64(),
+        Some(before["events"].as_u64().unwrap() + 1)
+    );
     after["events"] = serde_json::Value::Null;
     before["events"] = serde_json::Value::Null;
     assert_eq!(after, before);
-    assert_eq!(ask("sess-a", &["status", "--json"]).json()["intent"], "beta");
+    assert_eq!(
+        ask("sess-a", &["status", "--json"]).json()["intent"],
+        "beta"
+    );
     // Both sessions keep their files.
     assert_eq!(
-        files::read(&pa, "sess-b").unwrap().unwrap().intent.as_deref(),
+        files::read(&pa, "sess-b")
+            .unwrap()
+            .unwrap()
+            .intent
+            .as_deref(),
         Some("beta")
     );
 }
@@ -877,7 +934,10 @@ fn every_output_that_prints_data_opens_with_the_context_line() {
         if args[0] == "view" {
             // `bf view` prints data in one form only: an object with the two fields.
             let j = o.json();
-            assert_eq!((&j["space"], &j["intent"]), (&"default".into(), &"first".into()));
+            assert_eq!(
+                (&j["space"], &j["intent"]),
+                (&"default".into(), &"first".into())
+            );
             continue;
         }
         assert_eq!(
@@ -907,21 +967,38 @@ fn every_output_that_prints_data_opens_with_the_context_line() {
     let o = fx.must(&["log", "--whole", "1"]);
     assert_eq!(o.json()["space"], "default", "{}", o.stdout);
     let rec = fx.must(&["record", "get", "U-1", "--json"]).json();
-    assert_eq!((&rec["space"], &rec["intent"]), (&"default".into(), &"first".into()));
+    assert_eq!(
+        (&rec["space"], &rec["intent"]),
+        (&"default".into(), &"first".into())
+    );
     let f = fx.root.join("round-trip.json");
     fs::write(&f, rec.to_string()).unwrap();
     let o = fx.bf(&["record", "put", "unit", "--file", f.to_str().unwrap()]);
     assert_eq!(o.code, 0, "{}", o.all());
     let stored = fs::read_to_string(
         fs::read_dir(fx.root.join("factory/records"))
-            .map(|d| d.flatten().map(|e| e.path()).find(|p| p.file_stem().unwrap() == "U-1"))
+            .map(|d| {
+                d.flatten()
+                    .map(|e| e.path())
+                    .find(|p| p.file_stem().unwrap() == "U-1")
+            })
             .ok()
             .flatten()
             .expect("the stored record"),
     )
     .unwrap();
-    assert!(!stored.contains("space") && !stored.contains("intent"), "{stored}");
-    let o = fx.must(&["ask", "--unit", "U-1", "--title", "Which greeting?", "--json"]);
+    assert!(
+        !stored.contains("space") && !stored.contains("intent"),
+        "{stored}"
+    );
+    let o = fx.must(&[
+        "ask",
+        "--unit",
+        "U-1",
+        "--title",
+        "Which greeting?",
+        "--json",
+    ]);
     assert_eq!(o.json()["space"], "default", "{}", o.stdout);
     assert!(o.json()["items"].is_array(), "{}", o.stdout);
     // The ledger's gaps in the data form carry the fields too.
@@ -1020,7 +1097,11 @@ fn state_spared(run: impl Fn(&[&str]) -> Out, doctor_only: bool) {
         // `bf status` is spared the refusal of the missing key (it may meet another refusal, of the
         // policy accepted in the state folder that is empty here).
         assert!(!s.stderr.contains("holds no key"), "{}", s.all());
-        assert!(!s.stderr.contains("on this machine in the state"), "{}", s.all());
+        assert!(
+            !s.stderr.contains("on this machine in the state"),
+            "{}",
+            s.all()
+        );
     }
 }
 
@@ -1029,7 +1110,14 @@ fn a_state_folder_with_no_key_is_refused_and_names_the_variable_that_chose_it() 
     let fx = Fx::tiny_run();
     let empty = tempfile::tempdir().unwrap();
     let acct = tempfile::tempdir().unwrap();
-    let o = run_state(&fx, Some(acct.path()), Some(empty.path()), None, None, &["next"]);
+    let o = run_state(
+        &fx,
+        Some(acct.path()),
+        Some(empty.path()),
+        None,
+        None,
+        &["next"],
+    );
     assert_eq!(o.code, 2, "{}", o.all());
     assert!(o.stderr.contains("BF_STATE_HOME"), "{}", o.stderr);
     assert!(
@@ -1044,7 +1132,14 @@ fn a_state_folder_with_no_key_is_refused_and_names_the_variable_that_chose_it() 
         |a| run_state(&fx, Some(acct.path()), Some(empty.path()), None, None, a),
         false,
     );
-    let o = run_state(&fx, Some(acct.path()), None, Some(empty.path()), None, &["next", "--json"]);
+    let o = run_state(
+        &fx,
+        Some(acct.path()),
+        None,
+        Some(empty.path()),
+        None,
+        &["next", "--json"],
+    );
     assert_eq!(o.code, 2, "{}", o.all());
     assert!(o.stdout.contains("XDG_STATE_HOME"), "{}", o.stdout);
     assert!(
@@ -1060,13 +1155,28 @@ fn a_missing_key_under_the_accounts_home_names_the_second_folder_only_when_home_
     let fx = Fx::tiny_run();
     let acct = tempfile::tempdir().unwrap();
     let other = tempfile::tempdir().unwrap();
-    let o = run_state(&fx, Some(acct.path()), None, None, Some(other.path()), &["next"]);
+    let o = run_state(
+        &fx,
+        Some(acct.path()),
+        None,
+        None,
+        Some(other.path()),
+        &["next"],
+    );
     assert_eq!(o.code, 2, "{}", o.all());
-    let second = other.path().join(".local/state/blackfactory").display().to_string();
+    let second = other
+        .path()
+        .join(".local/state/blackfactory")
+        .display()
+        .to_string();
     assert!(o.stderr.contains(&second), "{}", o.stderr);
     assert!(
         o.stderr.contains(
-            &acct.path().join(".local/state/blackfactory").display().to_string()
+            &acct
+                .path()
+                .join(".local/state/blackfactory")
+                .display()
+                .to_string()
         ),
         "{}",
         o.stderr
@@ -1080,13 +1190,30 @@ fn a_missing_key_under_the_accounts_home_names_the_second_folder_only_when_home_
     // HOME unset: no second folder and no step about variables; the key is not on this machine.
     let o = run_state(&fx, Some(acct.path()), None, None, None, &["next"]);
     assert_eq!(o.code, 2, "{}", o.all());
-    assert!(o.stderr.contains("no key of this project is on this machine"), "{}", o.stderr);
+    assert!(
+        o.stderr
+            .contains("no key of this project is on this machine"),
+        "{}",
+        o.stderr
+    );
     assert!(!o.stderr.contains("BF_STATE_HOME"), "{}", o.stderr);
     assert!(o.stderr.contains("bf head accept"), "{}", o.stderr);
     assert!(!acct.path().join(".local").exists());
     // HOME equal to the account's home reads the same.
-    let o = run_state(&fx, Some(acct.path()), None, None, Some(acct.path()), &["next"]);
-    assert!(o.stderr.contains("no key of this project is on this machine"), "{}", o.stderr);
+    let o = run_state(
+        &fx,
+        Some(acct.path()),
+        None,
+        None,
+        Some(acct.path()),
+        &["next"],
+    );
+    assert!(
+        o.stderr
+            .contains("no key of this project is on this machine"),
+        "{}",
+        o.stderr
+    );
 }
 
 #[test]
@@ -1095,7 +1222,11 @@ fn no_state_folder_at_all_is_refused_and_only_doctor_is_spared() {
     // The test variable set and empty: the account database gives no home; no state variable.
     let o = run_state(&fx, None, None, None, None, &["next"]);
     assert_eq!(o.code, 2, "{}", o.all());
-    assert!(o.stderr.contains("no home for this user id"), "{}", o.stderr);
+    assert!(
+        o.stderr.contains("no home for this user id"),
+        "{}",
+        o.stderr
+    );
     assert!(o.stderr.contains("BF_STATE_HOME"), "{}", o.stderr);
     state_spared(|a| run_state(&fx, None, None, None, None, a), true);
 }
@@ -1121,11 +1252,15 @@ fn the_switching_commands_are_refused_from_a_working_copy() {
     }
     // The tie call refuses it too, whoever calls it.
     let _g = std::env::set_current_dir(&wc);
-    let r = files::switch(&fx.project(), "sess-wc", &place("default", Some("first")), None);
+    let r = files::switch(
+        &fx.project(),
+        "sess-wc",
+        &place("default", Some("first")),
+        None,
+    );
     let _ = std::env::set_current_dir(&fx.root);
     assert!(r.is_err());
 }
-
 
 /// The commands that need an intent, each with the arguments that would act on the intent in hand.
 fn commands_that_need_an_intent() -> Vec<Vec<&'static str>> {
@@ -1172,7 +1307,11 @@ fn a_session_tied_to_nothing_writes_nothing_to_any_intent_and_is_refused_with_th
                 "{cmd:?} {file:?} names the steps: {}",
                 o.stderr
             );
-            assert_eq!(intent_count(&p), before, "{cmd:?} {file:?} wrote to an intent's log");
+            assert_eq!(
+                intent_count(&p),
+                before,
+                "{cmd:?} {file:?} wrote to an intent's log"
+            );
             assert!(
                 session_file_of(&fx, "sess-untied").is_none_or(|f| !f.conductor),
                 "{cmd:?} {file:?}"
@@ -1183,7 +1322,15 @@ fn a_session_tied_to_nothing_writes_nothing_to_any_intent_and_is_refused_with_th
     let o = run(
         &fx,
         &home,
-        &["--intent", "first", "ask", "--unit", "U-1", "--title", "Which greeting?"],
+        &[
+            "--intent",
+            "first",
+            "ask",
+            "--unit",
+            "U-1",
+            "--title",
+            "Which greeting?",
+        ],
         &vars,
     );
     assert_eq!(o.code, 0, "{}", o.all());

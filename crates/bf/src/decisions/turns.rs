@@ -36,6 +36,10 @@ pub enum Kind {
     Unarchive,
     /// Creating an intent or a space: nothing is listed before it and the mark never binds it.
     Create,
+    /// A tie or a switch of a session, or of the workspace's current intent with no session id, on the
+    /// human's words: the target is `Thing::read_as[0]`, the session is `Thing::session` (none for a
+    /// command with no session id) and `Thing::intent` is the intent the session leaves (D-51, D-52).
+    Switch,
 }
 
 impl Kind {
@@ -61,7 +65,10 @@ impl Kind {
     }
     /// Whether the thing is listed before the human decides it.
     pub fn listed(self) -> bool {
-        !matches!(self, Kind::Archive | Kind::Unarchive | Kind::Create)
+        !matches!(
+            self,
+            Kind::Archive | Kind::Unarchive | Kind::Create | Kind::Switch
+        )
     }
 }
 
@@ -138,6 +145,9 @@ pub struct Thing<'a> {
     pub unarchive_ambiguous: bool,
     /// In how many spaces proposed rules wait (policy changes count by `waiting`).
     pub waiting_spaces: usize,
+    /// For a switch: the tie takes a session with no intent into an intent, or sets the current intent
+    /// while none is current, so its words must be an answer to the notice (`after_notice`).
+    pub answer_needed: bool,
 }
 
 impl<'a> Thing<'a> {
@@ -162,6 +172,7 @@ impl<'a> Thing<'a> {
             about_space: false,
             unarchive_ambiguous: false,
             waiting_spaces: 0,
+            answer_needed: false,
         }
     }
 }
@@ -213,6 +224,18 @@ pub fn judge(thing: &Thing, kind: Kind, quote: &str) -> R<Turn> {
         return Err(from_key("decisions.quote_missing", &[]));
     }
     let st = thing.st;
+    if kind == Kind::Switch {
+        let id = Named::id(&thing.id);
+        let target = thing.read_as.first().unwrap_or(&id);
+        return switch_turn_for(
+            st,
+            thing.session.as_deref().unwrap_or(""),
+            thing.intent.as_deref().unwrap_or(""),
+            target,
+            quote,
+            thing.answer_needed,
+        );
+    }
     let holding: Vec<&Turn> = st
         .turns
         .iter()
@@ -295,19 +318,59 @@ pub fn judge(thing: &Thing, kind: Kind, quote: &str) -> R<Turn> {
             ));
         }
     }
-    // After a tie with no words.
+    // The unarchiving of an intent that takes a session tied to nothing into it is an answer to the
+    // notice, as a tie is (D-51, D-52).
+    if kind == Kind::Unarchive && !thing.about_space && tied_nothing && !turn.after_notice {
+        let intent = thing.intent.as_deref().unwrap_or(&thing.id);
+        return Err(from_key(
+            "cli.refusal.tie_before_notice",
+            &[("intent", intent)],
+        ));
+    }
+    // A message with no session id decides a thing only with the name of the thing in its words, whatever
+    // the number of open intents (D-51, D-52, TH-4). A creation and a switch are not held by it.
+    if turn.no_id && !matches!(kind, Kind::Create | Kind::Switch) {
+        if kind.in_intent() {
+            if let Some(i) = &thing.intent {
+                if !holds_name(&turn.text, i) {
+                    return Err(from_key(
+                        "cli.refusal.no_id_needs_name",
+                        &[("name", i), ("kind", &t("decisions.turn.word.intent", &[]))],
+                    ));
+                }
+            }
+        } else if (kind.of_space()
+            || (thing.about_space && matches!(kind, Kind::Archive | Kind::Unarchive)))
+            && !holds_space(&turn.text, &thing.space)
+        {
+            return Err(from_key(
+                "cli.refusal.no_id_needs_name",
+                &[
+                    ("name", &thing.space),
+                    ("kind", &t("decisions.turn.word.space", &[])),
+                ],
+            ));
+        }
+    }
+    // After a tie with no words: only a log a build of the unclosed checkpoint K-11 wrote holds a mark.
     if turn.mark && kind != Kind::Create {
         if kind.of_space() {
             let ids_held = kind == Kind::Rules
                 && !thing.read_as.is_empty()
                 && thing.read_as.iter().all(|n| n.held(&turn.text));
             if !ids_held && !holds_space(&turn.text, &thing.space) {
-                return Err(refusal("marked_space", &[("space", &thing.space)]));
+                return Err(from_key(
+                    "cli.refusal.session_moved",
+                    &[("space", &thing.space)],
+                ));
             }
         } else if kind.in_intent() && thing.intents_open > 1 {
             if let Some(i) = &thing.intent {
                 if !holds_name(&turn.text, i) {
-                    return Err(refusal("marked_intent", &[("intent", i)]));
+                    return Err(from_key(
+                        "cli.refusal.session_moved_intent",
+                        &[("intent", i)],
+                    ));
                 }
             }
         }
@@ -358,6 +421,21 @@ pub fn switch_turn(
     target: &Named,
     quote: &str,
 ) -> R<Turn> {
+    switch_turn_for(st, session, from_intent, target, quote, false)
+}
+
+/// The words of a tie or a switch: a message of the same session (of a message with no session id, for
+/// a command with no session id), in the log the session's messages go to now, that no decision used,
+/// that is not only a question and that holds the target's name; and, when `answer_needed`, one written
+/// after the hook gave the notice with an earlier message (D-51, D-52, TH-4).
+pub fn switch_turn_for(
+    st: &State,
+    session: &str,
+    from_intent: &str,
+    target: &Named,
+    quote: &str,
+    answer_needed: bool,
+) -> R<Turn> {
     let q = quote.trim();
     if q.is_empty() {
         return Err(from_key("decisions.quote_missing", &[]));
@@ -375,7 +453,12 @@ pub fn switch_turn(
         }
     };
     for tn in st.turns.iter().rev().filter(|x| x.text.contains(q)) {
-        if session.is_empty() || tn.session != session {
+        let own = if session.is_empty() {
+            tn.no_id
+        } else {
+            tn.session == session
+        };
+        if !own {
             keep(refusal("switch_session", &[]));
             continue;
         }
@@ -395,6 +478,13 @@ pub fn switch_turn(
             keep(refusal(
                 "name_not_held",
                 &[("name", name), ("kind", &kindword)],
+            ));
+            continue;
+        }
+        if answer_needed && !tn.after_notice {
+            keep(from_key(
+                "cli.refusal.tie_before_notice",
+                &[("intent", name)],
             ));
             continue;
         }

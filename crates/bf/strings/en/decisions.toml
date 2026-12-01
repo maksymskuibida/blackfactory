@@ -88,17 +88,33 @@
 "decisions.turn.tied_to_nothing.do_this.2" = "Move the session there with `bf space use` on those words, then ask the human for their decision again."
 "decisions.turn.tied_to_nothing.worked_when" = "`bf status` names the space the session works in."
 
-"decisions.turn.marked_space.refused" = "decide a thing of the space {space} with this message"
-"decisions.turn.marked_space.because" = "the session moved since the human's last message and the words do not hold the name {space} as a word of their own, with the word space beside it"
-"decisions.turn.marked_space.do_this.1" = "Ask the human for words that write the name apart, as in accept the policy of space {space}."
-"decisions.turn.marked_space.do_this.2" = "Then send the command again with those words."
-"decisions.turn.marked_space.worked_when" = "The command prints what was decided, for which space, with the quoted words."
+# A message of a log a build of the unclosed checkpoint K-11 wrote that holds a mark: the session was tied
+# with no words before it (D-51, D-52, TH-4). No build since amendment A-54 writes one.
+"cli.refusal.session_moved.refused" = "decide a thing of the space {space} with this message"
+"cli.refusal.session_moved.because" = "the session was tied with no words before this message, and the words do not hold the name {space} as a word of their own, with the word space beside it"
+"cli.refusal.session_moved.do_this.1" = "Ask the human for words that write the name apart, as in accept the policy of space {space}."
+"cli.refusal.session_moved.do_this.2" = "Then send the command again with those words."
+"cli.refusal.session_moved.worked_when" = "The command prints what was decided, for which space, with the quoted words."
 
-"decisions.turn.marked_intent.refused" = "decide a thing of the intent {intent} with this message"
-"decisions.turn.marked_intent.because" = "the session was tied to this intent since the human's last message, and the words do not hold the name {intent} as a word of their own"
-"decisions.turn.marked_intent.do_this.1" = "Ask the human for words that write the name apart, as in approve it for {intent}."
-"decisions.turn.marked_intent.do_this.2" = "Then send the command again with those words."
-"decisions.turn.marked_intent.worked_when" = "The command prints what was decided, for which space and intent, with the quoted words."
+"cli.refusal.session_moved_intent.refused" = "decide a thing of the intent {intent} with this message"
+"cli.refusal.session_moved_intent.because" = "the session was tied to this intent with no words before this message, and the words do not hold the name {intent} as a word of their own"
+"cli.refusal.session_moved_intent.do_this.1" = "Ask the human for words that write the name apart, as in approve it for {intent}."
+"cli.refusal.session_moved_intent.do_this.2" = "Then send the command again with those words."
+"cli.refusal.session_moved_intent.worked_when" = "The command prints what was decided, for which space and intent, with the quoted words."
+
+# Words written before the human was asked which intent to choose (D-51, TH-4).
+"cli.refusal.tie_before_notice.refused" = "tie this session to the intent {intent} with these words"
+"cli.refusal.tie_before_notice.because" = "the words were written before the human was asked which intent to choose, so they may only describe work and are no answer that names {intent}"
+"cli.refusal.tie_before_notice.do_this.1" = "Ask the human which intent to choose, or whether to start a new one."
+"cli.refusal.tie_before_notice.do_this.2" = "Then tie the session on their answer with `bf intent use {intent} --quote <their answer>`, and never on words written before the question."
+"cli.refusal.tie_before_notice.worked_when" = "`bf status` names the intent the session works on."
+
+# A message with no session id decides only with the name of the thing (D-51, D-52, TH-4).
+"cli.refusal.no_id_needs_name.refused" = "decide a thing of the {kind} {name} with a message that carries no session id"
+"cli.refusal.no_id_needs_name.because" = "a message with no session id lands in whatever intent is current when it is recorded, so it decides only when its words hold the name {name} as a word of their own, with the word space beside it for a space"
+"cli.refusal.no_id_needs_name.do_this.1" = "Ask the human for words that name {name}, as in approve it for {name}."
+"cli.refusal.no_id_needs_name.do_this.2" = "Then send the command again with those words."
+"cli.refusal.no_id_needs_name.worked_when" = "The command prints what was decided, for which space and intent, with the quoted words."
 
 "decisions.turn.same_wait.refused" = "decide a thing of the intent {intent} with this message"
 "decisions.turn.same_wait.because" = "the same step waits in more than one intent and the words do not hold the name {intent} as a word of their own"

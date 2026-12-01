@@ -83,13 +83,6 @@
 "cli.refusal.way.session_folder_unsound.part_not_folder" = "Ask the human, in their own terminal, to remove the entry that is not a folder and stands there, and then to send the command again."
 "cli.refusal.way.session_folder_unsound.part_unreadable" = "Ask the human, in their own terminal, to give the account back the right to read it, and then to send the command again."
 
-# A move of a session that needs the human's own words (D-51, D-52).
-"cli.refusal.move_no_words.refused" = "move this session from {on} to {to}"
-"cli.refusal.move_no_words.because" = "the session is on {on}, and a move to {to} needs the human's own words that name where the session goes"
-"cli.refusal.move_no_words.do_this.1" = "Ask the human for their words that name {to}."
-"cli.refusal.move_no_words.do_this.2" = "Send the same command again with those words as its quote."
-"cli.refusal.move_no_words.worked_when" = "The session is on {to}."
-
 # `bf doctor`: the source of the session's id and what the folder shows (D-51).
 "cli.doctor.session_source.harness_file" = "the session's id came from the harness's session file"
 "cli.doctor.session_source.variable" = "the session's id came from a variable, because no harness session file was found"

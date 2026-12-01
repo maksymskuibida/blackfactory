@@ -68,7 +68,7 @@ fn cmd_new(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
     let c = intents::create(p, ctx, &space, &name, &quote_of(args))?;
     let moved = ctx.session_id.is_some();
     if moved {
-        intents::move_session(p, ctx, &space, Some(&name), Some(&c.said))?;
+        intents::move_session(p, ctx, &space, Some(&name), &c.said)?;
     }
     let v = json!({
         "created": {"space": space, "intent": name, "state": "design"},
@@ -266,8 +266,13 @@ fn use_space(args: &Args, ctx: &Ctx, reg: &Registry, name: &str) -> R<String> {
 
 fn cmd_use(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
     let name = name_arg(args)?;
+    // A command with no session id sets the current intent only on the words of a message with no
+    // session id, which this command does not take (D-51).
     if ctx.session_id.is_none() {
-        return Err(from_key("cli.intents.use_needs_session", &[]));
+        return Err(from_key(
+            "cli.refusal.use_no_id_no_words",
+            &[("name", &name)],
+        ));
     }
     let reg = Registry::load(p)?;
     let space = use_space(args, ctx, &reg, &name)?;
@@ -287,19 +292,26 @@ fn cmd_use(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
         _ => {}
     }
     let before = intents::session_place(p, ctx)?;
+    // Every tie takes the human's own words, in every session: nothing is written without them (D-51).
     let quote = quote_of(args);
-    let said = if quote.trim().is_empty() {
-        None
-    } else {
-        Some(intents::judge_move(p, ctx, &Named::id(&name), &quote)?)
-    };
-    intents::move_session(p, ctx, &space, Some(&name), said.as_ref())?;
+    if quote.trim().is_empty() {
+        let to = format!("{space} {name}");
+        return Err(match &before {
+            Some((s, Some(i))) => from_key(
+                "cli.refusal.move_no_words",
+                &[("on", &format!("{s} {i}")), ("to", &to)],
+            ),
+            _ => from_key("cli.refusal.tie_no_words", &[("to", &to), ("name", &name)]),
+        });
+    }
+    let said = intents::judge_move(p, ctx, &Named::id(&name), &quote)?;
+    intents::move_session(p, ctx, &space, Some(&name), &said)?;
     let d = intents::derive(p, &space, &name)?;
     let left = before.clone().and_then(|(s, i)| i.map(|i| (s, i)));
     let v = json!({
         "intent": name, "space": space, "state": d.state.word(),
         "left": left.as_ref().map(|(s, i)| json!({"space": s, "intent": i})),
-        "quote": said.as_ref().map(|s| s.quote.clone()),
+        "quote": said.quote, "message": said.text,
     });
     out(args, &v, || {
         let st = state_text(d.state);
@@ -328,12 +340,15 @@ fn cmd_use(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
             )),
             None => lines.push(t(
                 "cli.intents.tied",
-                &[("name", &name), ("state", &st), ("step", &step)],
+                &[
+                    ("space", &space),
+                    ("name", &name),
+                    ("state", &st),
+                    ("step", &step),
+                ],
             )),
         }
-        if let Some(s) = &said {
-            lines.push(quote_line(s));
-        }
+        lines.push(quote_line(&said));
         lines.join("\n")
     });
     Ok(())
@@ -366,7 +381,7 @@ fn cmd_unarchive(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
         && intents::session_place(p, ctx)?.is_none_or(|(_, i)| i.is_none())
         && (ctx.no_space || ctx.intent.is_none());
     if tied_nothing {
-        intents::move_session(p, ctx, &space, Some(&name), Some(&said))?;
+        intents::move_session(p, ctx, &space, Some(&name), &said)?;
     }
     let d = intents::derive(p, &space, &name)?;
     let v = json!({"unarchived": {"space": space, "intent": name, "state": d.state.word()},

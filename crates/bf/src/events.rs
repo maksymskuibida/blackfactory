@@ -387,6 +387,10 @@ pub struct Turn {
     /// An earlier turn of the same session id in the same log has `notice` set; for a turn with no
     /// session id, an earlier turn with no session id in that log (D-51). Read as false when absent.
     pub after_notice: bool,
+    /// The message was recorded by the hook with no session id of the payload, by an engine that
+    /// stores the notice's fields: a message with no session id, as opposed to an older record that
+    /// carries no session id because that engine stored none (D-51, D-52).
+    pub no_id: bool,
     /// The session carried the conductor mark when the message was recorded (D-51).
     pub conductor: bool,
 }
@@ -1617,6 +1621,8 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     mark: ev["mark"].as_bool().unwrap_or(false),
                     notice: ev["notice"].as_bool().unwrap_or(false),
                     after_notice: ev["after_notice"].as_bool().unwrap_or(false),
+                    no_id: sv("session").is_empty()
+                        && ev.get("notice").is_some_and(|n| n.is_boolean()),
                     conductor: ev["conductor"].as_bool().unwrap_or(false),
                 });
                 crate::absent::replay_turn(&mut st, seq);

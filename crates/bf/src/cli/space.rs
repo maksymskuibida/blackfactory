@@ -149,8 +149,15 @@ fn cmd_list(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
 
 fn cmd_use(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
     let name = name_arg(args)?;
+    // Every move to a space takes the human's own words, in every session (D-51).
     if ctx.session_id.is_none() {
-        return Err(from_key("cli.intents.use_needs_session", &[]));
+        return Err(from_key("cli.refusal.space_use_no_id", &[("name", &name)]));
+    }
+    if quote_of(args).trim().is_empty() {
+        return Err(from_key(
+            "cli.refusal.space_use_no_words",
+            &[("name", &name)],
+        ));
     }
     let reg = Registry::load(p)?;
     match reg.spaces.get(&name) {
@@ -162,13 +169,9 @@ fn cmd_use(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
     }
     let before = intents::session_place(p, ctx)?;
     let quote = quote_of(args);
-    let said = if quote.trim().is_empty() {
-        None
-    } else {
-        Some(intents::judge_move(p, ctx, &Named::space(&name), &quote)?)
-    };
+    let said = intents::judge_move(p, ctx, &Named::space(&name), &quote)?;
     // A move to a space has no intent, so the session's call takes it on words only.
-    intents::move_session(p, ctx, &name, None, said.as_ref())?;
+    intents::move_session(p, ctx, &name, None, &said)?;
     let open: Vec<String> = reg
         .of_space(&name)
         .into_iter()
@@ -176,8 +179,7 @@ fn cmd_use(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
         .map(|(n, _)| n)
         .collect();
     let conductor = ctx.conductor;
-    let v =
-        json!({"space": name, "intents": open, "quote": said.as_ref().map(|s| s.quote.clone())});
+    let v = json!({"space": name, "intents": open, "quote": said.quote, "message": said.text});
     out(args, &v, || {
         let left = match &before {
             Some((s, Some(i))) => t(
@@ -191,9 +193,7 @@ fn cmd_use(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
             "cli.spaces.switched",
             &[("left", &left), ("space", &name)],
         )];
-        if let Some(s) = &said {
-            lines.push(quote_line(s));
-        }
+        lines.push(quote_line(&said));
         if open.is_empty() {
             lines.push(t("cli.spaces.switched.none", &[]));
         } else {

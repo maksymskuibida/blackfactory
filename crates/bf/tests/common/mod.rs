@@ -1423,11 +1423,11 @@ impl Fx {
 
     /// STAND-IN for a tie on the human's words (D-51). A session that speaks through the hook with no
     /// file is tied to the intent in hand before its message, so the tests that judge words in that
-    /// intent's log keep doing so. It calls the engine's own `files::switch`, which leaves what a tie
-    /// leaves: the session's file, the guard table's row and the `session.switched` event. It carries
-    /// no message number, because the words of the tie are not in a log here; once U-145 lands the tie
-    /// on words, this goes through that function. A test that needs the real untied path (the notice,
-    /// the workspace log, the answer, the tie by `bf intent use --quote`) passes `BF_TEST_UNTIED`.
+    /// intent's log keep doing so. The engine ties nothing with no words, so this writes the session's
+    /// file and renews the guard table's row directly, the way a tie on words leaves them, with no
+    /// `session.switched` event (the words of the tie are not in a log here). A test that needs the
+    /// real untied path (the notice, the workspace log, the answer, the tie by
+    /// `bf intent use --quote`) passes `BF_TEST_UNTIED`.
     fn tie_speaker(&self, stdin: &str) {
         let Ok(v) = serde_json::from_str::<serde_json::Value>(stdin) else {
             return;
@@ -1447,11 +1447,13 @@ impl Fx {
         if bf::session::files::read(&p, id).ok().flatten().is_some() {
             return;
         }
-        let to = bf::session::files::Place {
-            space: p.space().to_string(),
+        let f = bf::session::files::SessionFile {
+            space: Some(p.space().to_string()),
             intent: Some(intent),
+            ..Default::default()
         };
-        let _ = bf::session::files::switch(&p, id, &to, None);
+        let _ = bf::session::files::write(&p, id, &f);
+        let _ = p.write_guard();
     }
 
     pub fn bf_env(&self, dir: &Path, args: &[&str], stdin: &str, env: &[(&str, &str)]) -> Out {

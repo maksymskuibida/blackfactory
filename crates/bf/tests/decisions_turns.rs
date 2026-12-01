@@ -24,6 +24,7 @@ fn turn(seq: u64, text: &str, intent: &str, session: &str) -> Turn {
         mark: false,
         notice: false,
         after_notice: false,
+        no_id: false,
         conductor: false,
     }
 }
@@ -91,7 +92,10 @@ fn a_spaces_name_counts_with_the_word_space_beside_it() {
 #[test]
 fn another_space_is_named_looser_but_default_still_needs_the_word() {
     assert!(names_space_loosely("accept billing's rules", "billing"));
-    assert!(names_space_loosely("accept the policy for billing.", "billing"));
+    assert!(names_space_loosely(
+        "accept the policy for billing.",
+        "billing"
+    ));
     assert!(!names_space_loosely("keep the default budget", "default"));
     assert!(names_space_loosely("the default space", "default"));
 }
@@ -311,9 +315,7 @@ fn a_marked_message_for_a_space_holds_the_spaces_name() {
 
 #[test]
 fn the_human_absent_flag_is_a_decision_of_a_turn_in_its_intent() {
-    let st = state(vec![
-        turn(2, "I am away, go on", "alpha", "s1"),
-    ]);
+    let st = state(vec![turn(2, "I am away, go on", "alpha", "s1")]);
     let t = gate_thing(&st, "beta");
     for k in [Kind::AbsentSet, Kind::AbsentStay, Kind::AbsentRelease] {
         assert!(judge(&t, k, "I am away, go on").is_err());
@@ -335,7 +337,13 @@ fn a_switch_takes_words_of_the_same_session_that_hold_the_name() {
     let ok = switch_turn(&st, "s1", "alpha", &target, "go to billing.").unwrap();
     assert_eq!(ok.seq, 2);
     assert_eq!(ok.intent, "alpha");
-    let e = refused(switch_turn(&st, "s1", "alpha", &target, "go to billing.toml"));
+    let e = refused(switch_turn(
+        &st,
+        "s1",
+        "alpha",
+        &target,
+        "go to billing.toml",
+    ));
     assert!(e.contains("billing"), "{e}");
     // Words of another session, and words in the log of another intent, are refused.
     assert!(switch_turn(&st, "s1", "alpha", &target, "move now to billing").is_err());
@@ -368,13 +376,25 @@ fn the_audit_rows_of_an_intent_hold_its_decisions_only() {
         json!({"seq": 4, "kind": "gate.approve", "gate": "G-1", "turn": 2, "quote": "approve beta", "at": "2026-01-04T10:00:00Z"}),
         json!({"seq": 5, "kind": "session.switched", "turn": 1, "from_intent": "alpha", "from_space": "default", "to_intent": "beta", "to_space": "default", "at": "2026-01-05T10:00:00Z"}),
     ];
-    let a = rows(&events, &Scope::Intent { space: "default".into(), intent: "alpha".into() });
+    let a = rows(
+        &events,
+        &Scope::Intent {
+            space: "default".into(),
+            intent: "alpha".into(),
+        },
+    );
     assert_eq!(a.len(), 2);
     assert_eq!(a[0]["kind"], "session.switched");
     assert_eq!(a[1]["quote"], "approve alpha");
     assert_eq!(a[1]["message"], "approve alpha");
     assert_eq!(a[1]["day"], "2026-01-03");
-    let b = rows(&events, &Scope::Intent { space: "default".into(), intent: "beta".into() });
+    let b = rows(
+        &events,
+        &Scope::Intent {
+            space: "default".into(),
+            intent: "beta".into(),
+        },
+    );
     assert_eq!(b.len(), 2);
     assert_eq!(b[1]["message"], "approve beta\nplease");
     assert_eq!(b[1]["ids"], json!(["G-1"]));
@@ -400,7 +420,10 @@ fn the_hook_records_the_session_the_space_and_the_count() {
     // The hook ties nothing and writes no mark since amendment A-54 (D-51); the turn holds the notice's
     // two fields, false here because the session is tied to an intent.
     assert!(ev.get("mark").is_none(), "{ev}");
-    assert_eq!((ev["notice"].as_bool(), ev["after_notice"].as_bool()), (Some(false), Some(false)));
+    assert_eq!(
+        (ev["notice"].as_bool(), ev["after_notice"].as_bool()),
+        (Some(false), Some(false))
+    );
     assert_eq!(ev["conductor"], false);
 }
 
@@ -457,6 +480,15 @@ fn the_audit_command_lists_a_decision_with_the_whole_message() {
 fn a_session_tied_to_nothing_archives_no_intent_and_unarchives_one_only_by_its_name() {
     let mut m = turn(2, "bring back billing.", "", "s1");
     m.space = String::new();
+    // Written before the notice was given with an earlier message: no answer to it (A-54).
+    let st = state(vec![m.clone()]);
+    let t = Thing::new(&st, "billing", "default", Some("billing"));
+    let e = refused(judge(&t, Kind::Unarchive, "bring back billing."));
+    assert!(
+        e.contains("before the human was asked which intent to choose"),
+        "{e}"
+    );
+    m.after_notice = true;
     let st = state(vec![m]);
     let mut t = Thing::new(&st, "billing", "default", Some("billing"));
     t.session = Some("s1".into());
@@ -471,11 +503,16 @@ fn a_session_tied_to_nothing_archives_no_intent_and_unarchives_one_only_by_its_n
     let st = state(vec![m]);
     let mut t = Thing::new(&st, "billing", "default", Some("billing"));
     t.session = Some("s1".into());
-    let e = refused(judge(&t, Kind::Unarchive, "bring back billing_v2 and billing.toml"));
+    let e = refused(judge(
+        &t,
+        Kind::Unarchive,
+        "bring back billing_v2 and billing.toml",
+    ));
     assert!(e.contains("billing"), "{e}");
     // The space's name with the word space is needed when the name is in more than one space.
     let mut m = turn(2, "bring back billing.", "", "s1");
     m.space = String::new();
+    m.after_notice = true;
     let st = state(vec![m]);
     let mut t = Thing::new(&st, "billing", "docs", Some("billing"));
     t.unarchive_ambiguous = true;
@@ -548,7 +585,11 @@ fn the_audit_of_the_first_intent_of_an_old_project_says_no_message_created_it() 
     let a = fx.must(&["audit"]);
     assert!(a.stdout.contains("no message created it"), "{}", a.stdout);
     // The creation block is the oldest, and it shows no quote.
-    assert!(a.stdout.trim_end().ends_with("no message created it"), "{}", a.stdout);
+    assert!(
+        a.stdout.trim_end().ends_with("no message created it"),
+        "{}",
+        a.stdout
+    );
     let j = fx.must(&["audit", "--json"]).json();
     let row = j["decisions"]
         .as_array()
@@ -642,7 +683,11 @@ fn say(fx: &Fx, session: &str, text: &str, untied: bool) -> Out {
         "hook_event_name": "UserPromptSubmit",
         "prompt": text
     });
-    let env: &[(&str, &str)] = if untied { &[("BF_TEST_UNTIED", "1")] } else { &[] };
+    let env: &[(&str, &str)] = if untied {
+        &[("BF_TEST_UNTIED", "1")]
+    } else {
+        &[]
+    };
     let o = fx.bf_env(&fx.root, &["human-turn"], &payload.to_string(), env);
     let line = json!({"type": "user", "message": {"role": "user", "content": text}});
     let mut f = std::fs::OpenOptions::new()
@@ -668,13 +713,18 @@ fn a_decision_runs_through_the_real_untied_path_notice_message_tie_then_decision
     let before = bf::events::load_log(&fx.project()).unwrap().events.len();
     let o = by(&["gate", "open", "idea"]);
     assert_eq!(o.code, 2, "{}", o.all());
-    assert_eq!(bf::events::load_log(&fx.project()).unwrap().events.len(), before);
+    assert_eq!(
+        bf::events::load_log(&fx.project()).unwrap().events.len(),
+        before
+    );
     // The human's answer to the notice, a later message that names the intent, ties the session.
     let words = "Please work on first.";
     say(&fx, sid, words, true);
     let o = by(&["intent", "use", "first", "--quote", words]);
     assert_eq!(o.code, 0, "{}", o.all());
-    let f = bf::session::files::read(&fx.project(), sid).unwrap().unwrap();
+    let f = bf::session::files::read(&fx.project(), sid)
+        .unwrap()
+        .unwrap();
     assert_eq!(f.intent.as_deref(), Some("first"));
     // Tied: the decision runs in that intent, on a message written after the tie.
     let o = by(&["gate", "open", "idea"]);
