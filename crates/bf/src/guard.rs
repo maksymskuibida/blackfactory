@@ -5465,7 +5465,14 @@ fn judge_role_denial(tool: &str, cmd: &str) -> Option<Decision> {
             "record" => matches!(second, "put" | "remove"),
             "amend" => matches!(
                 second,
-                "open" | "revise" | "narrow" | "checkpoint" | "approve" | "withdraw" | "seen"
+                "open"
+                    | "revise"
+                    | "title"
+                    | "narrow"
+                    | "checkpoint"
+                    | "approve"
+                    | "withdraw"
+                    | "seen"
             ),
             "roles" => true,
             // The human's forms of an accept are never the judge's: only its own `--judge` form runs.

@@ -60,12 +60,52 @@ fn page(fx: &Fx) -> serde_json::Value {
 }
 
 #[test]
+fn the_page_and_the_index_name_the_amendment_in_words_not_in_ids() {
+    let fx = narrowed();
+    let v = page(&fx);
+    assert_eq!(v["page"]["title"], "The folder check must look deeper", "{}", v["page"]);
+    assert_eq!(v["amendment"]["title"], "The folder check must look deeper");
+    assert_eq!(v["amendment"]["id"], "A-1");
+    let idx = fx.must(&["view", "index", "--json"]).json().to_string();
+    assert!(idx.contains("The folder check must look deeper"), "{idx}");
+}
+
+#[test]
+fn the_page_carries_the_findings_of_the_amendments_review() {
+    let fx = narrowed();
+    let none = page(&fx);
+    assert!(
+        none["review"]["findings"]["holding"].as_array().unwrap().is_empty()
+            && none["review"]["findings"]["low"].as_array().unwrap().is_empty(),
+        "no findings yet: {}",
+        none["review"]
+    );
+    for (id, sev) in [("F-1", "medium"), ("F-2", "low")] {
+        let text = format!(
+            "id=\"{id}\"\nkind=\"finding\"\ntitle=\"Title of {id}\"\namendment=\"A-1\"\nseverity=\"{sev}\"\naction=\"Change it\"\n"
+        );
+        let o = fx.put("finding", &text);
+        assert_eq!(o.code, 0, "{}", o.all());
+    }
+    let v = page(&fx);
+    let holding = v["review"]["findings"]["holding"].as_array().unwrap();
+    let low = v["review"]["findings"]["low"].as_array().unwrap();
+    assert_eq!(holding.len(), 1, "{}", v["review"]);
+    assert_eq!(low.len(), 1, "{}", v["review"]);
+    assert_eq!(holding[0]["id"], "F-1");
+    assert_eq!(holding[0]["outcome"], "open");
+    assert_eq!(holding[0]["action"], "Change it");
+    assert_eq!(low[0]["id"], "F-2");
+}
+
+#[test]
 fn the_page_names_the_amendment_and_gives_its_reason() {
     let fx = narrowed();
     let v = page(&fx);
     assert_eq!(v["kind"], "amendment");
     let title = v["page"]["title"].as_str().unwrap();
-    assert!(title.contains("A-1"), "{title}");
+    assert_eq!(title, "The folder check must look deeper");
+    assert_eq!(v["amendment"]["id"], "A-1");
     assert_eq!(v["amendment"]["reason"], "The folder check must look deeper.");
 }
 

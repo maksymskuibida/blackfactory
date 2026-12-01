@@ -24,6 +24,16 @@ const ok = (c, m) => { if (!c) F.push(m); };
 const $ = (s, r) => (r || document).querySelector(s);
 const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
 const raf = () => new Promise(r => requestAnimationFrame(() => r()));
+const until = (cond, ms, what) => new Promise((res, rej) => {
+  const t0 = performance.now();
+  const step = () => {
+    let v = false; try { v = cond(); } catch (e) { rej(e); return; }
+    if (v) res(v);
+    else if (performance.now() - t0 > ms) rej(new Error('gave up after ' + ms + ' ms waiting for: ' + (what || String(cond))));
+    else requestAnimationFrame(step);
+  };
+  step();
+});
 const rec = (id, d) => (d || document).getElementById(id);
 const tog = (id, d) => $('[data-read-toggle]', rec(id, d));
 const filterBtn = d => $('.rd-filter', d || document);
@@ -644,6 +654,85 @@ ok($('.rc-badge', rec('U-2')) && $('.rc-badge', rec('U-3')) && !$('.rc-badge', r
 ok($$('.gr-rec', $('#gr-sec-units'))[0].id === 'U-2', 'the units follow, problems first');
 const f = await frame(data => { delete data.open_findings; });
 ok(!$('#gr-sec-open_findings', f.d) && $('.gr-sec', f.d).id === 'gr-sec-units', 'no findings section when none is open');
+f.close();
+"####,
+    );
+}
+
+#[test]
+fn review_findings_show_on_every_gate_open_first_even_when_the_review_is_not_parked() {
+    everywhere(
+        "gate-requirements",
+        r####"
+ok(!$('#gr-sec-review_findings'), 'no review findings section on a page without findings');
+const f = await frame(data => {
+  data.review = { parked: false, round: 1, max_rounds: 3, findings: {
+    holding: [{ id: 'F-31', severity: 'medium', title: 'Covered by a later check', outcome: 'fixed', asks: '', words: '', action: 'Add the check to the plan' }],
+    low: [{ id: 'F-12', severity: 'low', title: 'A label reads loosely', outcome: 'open', asks: '', words: '', action: 'Reword the label in the record' },
+          { id: 'F-13', severity: 'low', title: 'A date is missing', outcome: 'open', asks: '', words: '', action: 'Add the date' }] } };
+  localStorage.setItem('bf:' + data.id + ':picknotes', JSON.stringify({ 'r:F-13': 'saved reason' }));
+});
+const fb = $('.rd-filter', f.d);
+if (fb.getAttribute('aria-pressed') === 'true') { fb.click(); await raf(); }
+const sec = $('#gr-sec-review_findings', f.d);
+ok(sec && $('.sx-fold', sec).textContent.trim() === S['gate.review_findings'], 'the review findings section shows');
+ok(!f.d.getElementById('gr-parked'), 'the review is not parked');
+const ids = $$('.gr-rec', sec).map(r => r.id);
+ok(ids.join() === 'F-12,F-13,F-31', 'the open findings are listed before the fixed one: ' + ids.join());
+const low = f.d.getElementById('F-12'), low2 = f.d.getElementById('F-13'), fixed = f.d.getElementById('F-31');
+ok($('.rc-meta', low).textContent.includes(S['gate.level_low']) && $('.rc-meta', low).textContent.includes(S['gate.outcome_open']), 'its level and outcome');
+ok(!$('.gr-open', low) && !$('.gr-detail', low), 'the card has no fold: it is open from the start');
+ok(!low.querySelector('.rd-mark') && $('[data-read-toggle]', low).textContent.trim() === '', 'no Unread chip and no Read button, only the circle');
+ok(low.textContent.includes('Reword the label in the record') && low.textContent.includes(S['gate.finding_action']), 'its action shows under the label');
+const lowCount = S['gate.level_count'].replace('{level}', S['gate.level_low']).replace('{n}', '2');
+const medCount = S['gate.level_count'].replace('{level}', S['gate.level_medium']).replace('{n}', '1');
+ok($('.sx-counts', sec).textContent.includes(lowCount) && !$('.sx-counts', sec).textContent.includes(medCount), 'the counts hold only the open findings');
+const btns = r => $$('.picks button', r).map(b => b.textContent.trim());
+ok(btns(low).join() === [S['gate.finding_pick_fix'], S['gate.finding_pick_accept'], S['gate.finding_pick_reject']].join(), 'an open finding has Fix, Accept and Reject: ' + btns(low).join());
+ok($$('.picks button', low).every(b => b.getAttribute('aria-pressed') === 'false'), 'nothing is preselected');
+ok($$('.picks', fixed).length === 0 && $$('textarea', fixed).length === 0, 'a fixed finding has no buttons and no note');
+ok(fixed.classList.contains('settled') && !low.classList.contains('settled'), 'a fixed finding is drawn quieter');
+/* the note, as on the questions page */
+const shownNow = e => !e.hidden && e.getClientRects().length > 0;
+const ta = $('textarea', low), add = $('.addnote', low);
+ok(!shownNow(ta) && shownNow(add) && add.textContent.includes(S['answer.note_add']), 'no note: only the Add a note button');
+add.click(); await raf();
+ok(shownNow(ta) && !shownNow(add) && f.d.activeElement === ta, 'pressing it shows the input, with focus');
+const ta2 = $('textarea', low2);
+ok(shownNow(ta2) && ta2.value === 'saved reason' && !shownNow($('.addnote', low2)), 'a saved note shows its input and its text');
+/* answered findings count as read, until the viewer says otherwise */
+const dotF = $('[data-read-toggle]', fixed), dot = $('[data-read-toggle]', low);
+ok(dotF.getAttribute('aria-pressed') === 'true' && fixed.getAttribute('data-state') === 'read', 'a fixed finding counts as read by default');
+ok(dot.getAttribute('aria-pressed') === 'false' && dot.getAttribute('aria-label').includes('F-12'), 'an open finding is unread, and its circle is named');
+ok($('.gr-mtext', f.d).textContent === S['gate.progress'].replace('{n}', '1').replace('{total}', String($$('.gr-rec', f.d).length)), 'only the fixed one is counted read: ' + $('.gr-mtext', f.d).textContent);
+dotF.click(); await raf();
+ok(dotF.getAttribute('aria-pressed') === 'false' && fixed.getAttribute('data-state') === 'unread', 'marking a settled finding unread is kept');
+dotF.click(); await raf();
+ok(dotF.getAttribute('aria-pressed') === 'true', 'and it can be marked read again');
+/* a pick marks the finding read; clearing it does not mark it unread */
+const fix = $('.picks button', low);
+fix.click(); await raf();
+ok(fix.getAttribute('aria-pressed') === 'true' && dot.getAttribute('aria-pressed') === 'true' && low.getAttribute('data-state') === 'read', 'a pick marks the finding read');
+fix.click(); await raf();
+ok(fix.getAttribute('aria-pressed') === 'false' && dot.getAttribute('aria-pressed') === 'true', 'clearing the pick leaves it read');
+fix.click(); await raf();
+ta.value = 'The label is wrong in two places'; ta.dispatchEvent(new Event('input', { bubbles: true }));
+ok(fix.getAttribute('aria-pressed') === 'true', 'the pressed pick shows');
+const done0 = $('.gr-mtext', f.d).textContent;
+dot.click(); await raf();
+ok(dot.getAttribute('aria-pressed') === 'false' && low.getAttribute('data-state') === 'unread', 'the circle marks it unread again');
+ok($('.gr-mtext', f.d).textContent !== done0, 'the page count follows');
+const id = JSON.parse(f.d.getElementById('bf-data').textContent).id;
+const saved = () => {
+  const stub = f.w.__bfstub ? f.w.__bfstub.dump() : null;
+  const doc = stub ? stub['picks/' + id + '.F-12'] : null;
+  const lsPick = JSON.parse(f.w.localStorage.getItem('bf:' + id + ':picks') || '{}')['r:F-12'];
+  const lsNote = JSON.parse(f.w.localStorage.getItem('bf:' + id + ':picknotes') || '{}')['r:F-12'];
+  return { doc, lsPick, lsNote };
+};
+await until(() => { const v = saved(); return v.doc ? v.doc.note === 'The label is wrong in two places' : v.lsNote === 'The label is wrong in two places'; }, 5000, 'the note is saved with the pick');
+const { doc, lsPick, lsNote } = saved();
+ok(doc ? doc.pick === 'fix' && doc.note === 'The label is wrong in two places' && doc.row === 'F-12' && doc.page === id : lsPick === 'fix' && lsNote === 'The label is wrong in two places', 'one pick document carries the pick and the note: ' + JSON.stringify([doc, lsPick, lsNote]));
 f.close();
 "####,
     );

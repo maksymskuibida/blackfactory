@@ -60,6 +60,7 @@ window.BF.part('common-read', function (C) {
     (recs || []).forEach(function (r) {
       var k = r.key || key(r.section, r.id), e = store.marks[k];
       if (!e) return;
+      if (e.s === 'unread') return;   // a settled record the viewer marked unread on purpose
       if (e.s === 'read') {
         if (changed(r)) { if (e.at !== rev) { store.marks[k] = { s: 'changed', at: rev }; dirty = true; } }
         else if (String(e.h) !== String(r.hash)) { delete store.marks[k]; dirty = true; }
@@ -74,7 +75,8 @@ window.BF.part('common-read', function (C) {
   function state(rec) {
     open();
     var e = store.marks[rec.key || key(rec.section, rec.id)];
-    if (!e) return 'unread';
+    if (!e) return rec.settled ? 'read' : 'unread';   // a record already answered counts as read until the viewer says otherwise
+    if (e.s === 'unread') return 'unread';
     if (e.s === 'read' && String(e.h) === String(rec.hash) && (!changed(rec) || e.at === rev)) return 'read';
     if (e.s === 'changed') return 'changed';
     return 'unread';
@@ -107,7 +109,9 @@ window.BF.part('common-read', function (C) {
 
   function put(rec, on) {
     var k = rec.key || key(rec.section, rec.id);
-    if (on) store.marks[k] = { s: 'read', h: rec.hash, at: rev }; else delete store.marks[k];
+    if (on) store.marks[k] = { s: 'read', h: rec.hash, at: rev };
+    else if (rec.settled) store.marks[k] = { s: 'unread', at: rev };
+    else delete store.marks[k];
   }
   /* setRead(rec, on, ctx): ctx = {render(), button, el}; the one way a record's mark changes */
   function setRead(rec, on, ctx) {

@@ -1565,7 +1565,78 @@ fn amend_impact(p: &Project, ids: &[String]) -> R<(Value, Vec<String>)> {
 }
 
 pub fn amend_open(p: &Project, ids: &[String]) -> R<Value> {
-    amend_open_marked(p, ids, false, None)
+    amend_open_marked(p, ids, false, None, None)
+}
+
+/// The longest title an amendment takes, in characters.
+pub const AMEND_TITLE_MAX: usize = 140;
+
+/// A title the engine accepts: one sentence in one line, not empty and not long.
+fn check_amend_title(title: &str) -> R<String> {
+    let t = title.trim();
+    let key = if t.is_empty() {
+        "empty"
+    } else if t.contains('\n') || t.contains('\r') {
+        "lines"
+    } else if t.chars().count() > AMEND_TITLE_MAX {
+        "long"
+    } else {
+        return Ok(t.to_string());
+    };
+    Err(refuse_owned(
+        strings::t("amend.title.refused", &[]),
+        strings::t(
+            &format!("amend.title.because.{key}"),
+            &[("max", &AMEND_TITLE_MAX.to_string())],
+        ),
+        vec![strings::t("amend.title.do_this", &[])],
+        strings::t("amend.title.worked_when", &[]),
+    ))
+}
+
+/// Set or change the title of an amendment that is open or narrowed. It is not part of the set, so
+/// it leaves the narrowing as it is.
+pub fn amend_title(p: &Project, arg: Option<&str>, title: &str) -> R<Value> {
+    let st = events::require_chain(p)?;
+    let title = check_amend_title(title)?;
+    let aid = match arg {
+        Some(a) if st.amends.iter().any(|x| x.id == a) => a.to_string(),
+        Some(a) => {
+            return Err(refuse_owned(
+                strings::t("amend.title.unknown.refused", &[]),
+                strings::t("amend.title.unknown.because", &[("id", a)]),
+                vec![strings::t("amend.title.do_this", &[])],
+                strings::t("amend.title.worked_when", &[]),
+            ))
+        }
+        None => match open_amendment(&st) {
+            Some(o) => o.id.clone(),
+            None => {
+                return Err(refuse_owned(
+                    strings::t("amend.title.unknown.refused", &[]),
+                    strings::t("amend.title.none_open", &[]),
+                    vec![strings::t("amend.title.do_this", &[])],
+                    strings::t("amend.title.worked_when", &[]),
+                ))
+            }
+        },
+    };
+    let settled = st
+        .amends
+        .iter()
+        .find(|x| x.id == aid)
+        .is_some_and(|x| !matches!(x.status.as_str(), "open" | "narrowed"));
+    if settled {
+        return Err(refuse_owned(
+            strings::t("amend.title.unknown.refused", &[]),
+            strings::t("amend.title.settled", &[("id", &aid)]),
+            vec![strings::t("amend.title.do_this", &[])],
+            strings::t("amend.title.worked_when", &[]),
+        ));
+    }
+    events::append(p, "amend.title", json!({"amend": aid, "title": title}))?;
+    p.write_guard()?;
+    Ok(json!({"amend": aid, "title": title}))
 }
 
 /// Open an amendment; `repair` marks it as a plan repair, which the engine refuses when the set holds
@@ -1577,8 +1648,10 @@ pub fn amend_open_marked(
     ids: &[String],
     repair: bool,
     from_design: Option<&str>,
+    title: Option<&str>,
 ) -> R<Value> {
     let st = events::require_chain(p)?;
+    let title = title.map(check_amend_title).transpose()?;
     if ids.is_empty() {
         return Err(refuse(
             "open an amendment",
@@ -1626,6 +1699,9 @@ pub fn amend_open_marked(
         json!({"amend": id, "ids": ids, "impact": imp, "impact_ids": all, "repair": repair});
     if let Some(k) = from_design {
         data["from_design"] = json!(k);
+    }
+    if let Some(t) = title {
+        data["title"] = json!(t);
     }
     events::append(p, "amend.open", data.clone())?;
     p.write_guard()?;
@@ -1784,7 +1860,7 @@ pub fn amendments_json(st: &State) -> Vec<Value> {
     st.amends
         .iter()
         .map(|a| {
-            json!({"id": a.id, "ids": a.ids, "status": amend_status(a),
+            json!({"id": a.id, "title": a.title, "ids": a.ids, "status": amend_status(a),
                 "repair": crate::amend::is_repair(a),
                 "withdrawn_why": a.withdrawn_why})
         })

@@ -22,6 +22,7 @@ section.card:has(.am-host) > .secbody > .blocks { padding: 0; border: 0; gap: 0;
 .am-sbody { padding: 0; border-top: 1px solid var(--line-soft); }
 .am-sbody[hidden] { display: none; }
 .am-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.am-list.gr-fcards { padding: 10px 12px 12px; gap: 10px; }
 .am-rec, .am-urow { padding: 14px 16px; border-bottom: 1px solid var(--line-soft); min-width: 0; }
 .am-rec:last-child, .am-urow:last-child { border-bottom: 0; }
 .am-rec[hidden], .am-urow[hidden] { display: none; }
@@ -93,15 +94,19 @@ window.BF.part('amendment', function (C) {
     UN.push({ e: e, rec: { section: 'unchanged', id: String(e.id), title: e.title, key: 'unchanged~' + e.id, changes: [],
       hash: JSON.stringify([e.title, arr(e.fields).map(function (f) { return isObj(f) ? [f.field, f.value] : f; })]) } });
   });
-  var ALL = CH.concat(UN).map(function (x) { return x.rec; });
+  /* the design review's findings, as the shared cards, before the changed records */
+  var FR = SB.findings.rows(D.review);
+  var FI = FR.rows.map(function (r) { return { e: r, rec: SB.findings.rec('review_findings', r) }; });
+  var ALL = FI.concat(CH).concat(UN).map(function (x) { return x.rec; });
   var nNew = changed.filter(function (e) { return how(e) === 'new'; }).length;
   var nGone = changed.filter(function (e) { return how(e) === 'removed'; }).length;
   var nChanged = changed.length - nNew - nGone;
 
   /* the page's own bar, the why card and the end space; the spec of the kind is read after the parts start */
-  SB.sections.placeSelector = '.am-rec, .am-urow, .sx-head';
+  SB.sections.placeSelector = '.am-rec, .am-urow, .am-fitem, .sx-head';
   P.lede = ''; P.facts = [];
   var out = [{ id: 'amend-why', title: L('amend.why'), open: true, blocks: [{ type: 'amwhy' }], rows: [] }];
+  if (FI.length) out.push({ id: 'review_findings', title: L('gate.review_findings'), open: true, blocks: [{ type: 'amfindings' }], rows: [] });
   if (CH.length) out.push({ id: 'changed', title: L('amend.changed'), open: true, blocks: [{ type: 'amchanged' }], rows: [] });
   out.push({ id: 'unchanged', title: L('amend.unchanged'), open: true, blocks: [{ type: 'amunchanged' }], rows: [] });
   secs.splice.apply(secs, [0, secs.length].concat(out));
@@ -145,15 +150,20 @@ window.BF.part('amendment', function (C) {
         if (s === 'read') read++; else unread++;
         if (s === 'changed') chg++;
         rd().syncToggle(it.toggle, it.rec);
-        it.slot.textContent = '';
-        it.slot.appendChild(rd().mark(it.rec));
+        if (it.slot) { it.slot.textContent = ''; it.slot.appendChild(rd().mark(it.rec)); }
         var show = rd().shown(it.rec);
         it.el.hidden = !show;
         if (!show) hidden++;
       });
       sc.head.setCounts({ records: sc.items.length, unread: unread, changed: chg, hidden: hidden, onHidden: function () { rd().showSection(sc.id, true, renderAll); } });
       sc.head.setCanMark(unread > 0);
+      if (sc.id === 'review_findings' && sc.head.counts) {
+        ['critical', 'high', 'medium', 'low'].forEach(function (k) {
+          if (FR.counts[k]) sc.head.counts.appendChild(el('span', 'gr-lv lvl-' + k, L('gate.level_count', { level: L('gate.level_' + k) || k, n: FR.counts[k] })));
+        });
+      }
     });
+    SB.findings.sync();
     if (progress) progress.textContent = L('amend.progress', { n: read, total: total });
   }
   var applied = false;
@@ -204,11 +214,17 @@ window.BF.part('amendment', function (C) {
     sc.head = SB.sections.head({ name: name, bodyId: bodyId, open: !rd().foldClosed(id, any), body: body, counts: { records: items.length },
       fold: function (o) { rd().setFold(id, !o); },
       markAll: function (mk) { rd().markMany(sc.items.map(function (i) { return i.rec; }), { name: name, render: renderAll, els: sc.els, button: mk }); } });
-    var ul = el('ul', 'am-list', null, { 'aria-label': name });
+    var ul = el('ul', id === 'review_findings' ? 'am-list gr-fcards' : 'am-list', null, { 'aria-label': name });
     items.forEach(function (x) { var it = make(x); sc.items.push(it); sc.els[x.rec.key] = it.el; ul.appendChild(it.el); });
     body.appendChild(ul);
     SECS.push(sc);
     return el('div', 'am-panel am-sec', [sc.head.root, body], { id: 'am-sec-' + seg(id), 'data-place': '1' });
+  }
+  function findingItem(x) {
+    var c = SB.findings.card(x.e, x.rec, { render: renderAll, takeId: true });
+    var li = el('li', 'am-fitem', c.root, { 'data-place': '1', 'data-record': x.rec.id });
+    c.root.removeAttribute('data-place');
+    return { e: x.e, rec: x.rec, el: li, toggle: c.toggle };
   }
   function recItem(x) {
     var it = { e: x.e, rec: x.rec };
@@ -261,6 +277,7 @@ window.BF.part('amendment', function (C) {
     kids.push(el('ul', 'am-counts', counts));
     return el('div', 'am-host', el('div', 'am-panel am-why', kids, { id: 'am-why' }));
   };
+  SB.amfindings = function () { applyOnce(); return el('div', 'am-host', buildSection('review_findings', L('gate.review_findings'), FI, true, findingItem)); };
   SB.amchanged = function () { applyOnce(); return el('div', 'am-host', buildSection('changed', L('amend.changed'), CH, true, recItem)); };
   SB.amunchanged = function () {
     applyOnce();

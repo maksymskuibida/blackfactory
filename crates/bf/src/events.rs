@@ -1036,6 +1036,8 @@ pub struct CkConfirm {
 #[derive(Clone, Debug, Default)]
 pub struct Amend {
     pub id: String,
+    /// One sentence in plain words that says what the amendment is; empty when none was given (older logs).
+    pub title: String,
     pub ids: Vec<String>,
     pub impact: Value,
     pub keep: Vec<String>,
@@ -3726,6 +3728,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             }
             "amend.open" => st.amends.push(Amend {
                 id: sv("amend"),
+                title: sv("title"),
                 ids: crate::store::str_list(ev, "ids"),
                 impact: ev.get("impact").cloned().unwrap_or(Value::Null),
                 keep: crate::store::str_list(ev, "impact_ids"),
@@ -3759,6 +3762,16 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     a.touched = crate::store::str_list(ev, "touched");
                     a.status = "open".into();
                     a.changed_seq = seq;
+                }
+            }
+            "amend.title" => {
+                let id = sv("amend");
+                if let Some(a) = st
+                    .amends
+                    .iter_mut()
+                    .find(|a| a.id == id && matches!(a.status.as_str(), "open" | "narrowed"))
+                {
+                    a.title = sv("title");
                 }
             }
             "amend.withdraw" => {

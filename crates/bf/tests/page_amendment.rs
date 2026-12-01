@@ -85,9 +85,9 @@ fn the_title_names_the_amendment_and_the_why_card_comes_first_with_the_reason_an
     for size in BOTH {
         let r = run("amendment-filled.json", size, &s).result;
         assert_eq!(r["h1"], d["page"]["title"], "{r}");
-        assert_eq!(r["h1"], "Amendment A-1: U-16, U-6, U-9", "{r}");
+        assert_eq!(r["h1"], "The report must keep one file for each month, so U-6 changes, U-16 is new and U-9 goes", "{r}");
         assert_eq!(
-            r["doc"], "Amendment A-1: U-16, U-6, U-9 \u{b7} Black Factory",
+            r["doc"], "The report must keep one file for each month, so U-6 changes, U-16 is new and U-9 goes \u{b7} Black Factory",
             "{r}"
         );
         assert_eq!(r["h2"], "Why this amendment exists", "{r}");
@@ -399,7 +399,7 @@ fn the_bar_names_the_amendment_its_state_and_title_counts_the_read_records_and_a
         let r = run("amendment-filled.json", size, &s).result;
         assert_eq!(
             (r["id"].as_str(), r["state"].as_str(), r["title"].as_str()),
-            (Some("A-1"), Some("Narrowed"), Some("U-16, U-6, U-9")),
+            (Some("A-1"), Some("Narrowed"), Some("The report must keep one file for each month, so U-6 changes, U-16 is new and U-9 goes")),
             "{r}"
         );
         assert_eq!(r["prog"], "0 of 6 read", "{r}");
@@ -779,7 +779,7 @@ fn an_amendment_with_no_changed_record_says_so_in_one_line_above_the_unchanged_l
             assert_eq!(r["order"], serde_json::json!(["U-1", "U-2", "U-3"]), "{r}");
             assert_eq!(r["counts"], serde_json::json!(["3 unchanged"]), "{r}");
             assert_eq!(r["prog"], "0 of 3 read", "{r}");
-            assert_eq!(r["h1"], "Amendment A-1: U-1, U-2", "{r}");
+            assert_eq!(r["h1"], "The wording of the unit notes changed, and no record needed a new version", "{r}");
         }
     }
 }
@@ -825,4 +825,38 @@ fn both_amendment_samples_draw_in_both_schemes_at_both_sizes_without_scrolling_s
 
 fn rep(s: &str, n: usize) -> Value {
     Value::Array(vec![Value::String(s.to_string()); n])
+}
+
+#[test]
+fn the_review_findings_show_as_cards_before_the_changed_records_open_first() {
+    let mut d = data("amendment-filled.json");
+    d["review"] = serde_json::json!({"parked": false, "round": 1, "max_rounds": 3, "findings": {
+        "holding": [{"id": "F-31", "severity": "medium", "title": "Covered by a later check", "outcome": "fixed", "asks": "", "words": "", "action": "Add the check to the plan"}],
+        "low": [{"id": "F-12", "severity": "low", "title": "A label reads loosely", "outcome": "open", "asks": "", "words": "", "action": "Reword the label in the record"}]}});
+    let dir = tempfile::TempDir::new().unwrap();
+    let file = dir.path().join("amendment-findings.json");
+    std::fs::write(&file, d.to_string()).unwrap();
+    let s = script(
+        "const fb = filter(); if (fb.getAttribute('aria-pressed') === 'true') fb.click();
+         await until(() => document.getElementById('F-12'), 5000, 'the cards are drawn');
+         const f = sec('review_findings'), low = document.getElementById('F-12'), done = document.getElementById('F-31');
+         const ids = [...f.querySelectorAll('.gr-fcard')].map(c => c.id);
+         const dot = low.querySelector('[data-read-toggle]');
+         const before = dot.getAttribute('aria-pressed');
+         low.querySelector('[data-pick=fix]').click();
+         await until(() => dot.getAttribute('aria-pressed') === 'true', 3000, 'a pick marks the finding read');
+         const add = low.querySelector('.addnote');
+         return { ids: ids, first: !!(f.compareDocumentPosition(sec('changed')) & Node.DOCUMENT_POSITION_FOLLOWING),
+                  buttons: [...low.querySelectorAll('.picks button')].length, fixedButtons: done.querySelectorAll('.picks button').length,
+                  fixedRead: done.querySelector('[data-read-toggle]').getAttribute('aria-pressed'), before: before,
+                  addShown: !!add && shown(add), action: low.textContent.includes('Reword the label in the record') };",
+    );
+    for size in BOTH {
+        let r = run_path(&file, size, Scheme::Light, &s).result;
+        assert_eq!(r["ids"], serde_json::json!(["F-12", "F-31"]), "{r}");
+        assert_eq!(r["first"], true, "{r}");
+        assert_eq!((r["buttons"].as_u64(), r["fixedButtons"].as_u64()), (Some(3), Some(0)), "{r}");
+        assert_eq!((r["before"].as_str(), r["fixedRead"].as_str()), (Some("false"), Some("true")), "{r}");
+        assert_eq!((r["addShown"].as_bool(), r["action"].as_bool()), (Some(true), Some(true)), "{r}");
+    }
 }

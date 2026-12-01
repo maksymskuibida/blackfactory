@@ -24,8 +24,8 @@
         "findings": {
           "type": "object",
           "properties": {
-            "holding": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" }, "severity": { "type": "string" } } } },
-            "low": { "type": "array", "items": { "type": "object" } }
+            "holding": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "severity": { "type": "string", "enum": ["critical", "high", "medium", "low"] }, "title": { "type": "string" }, "outcome": { "type": "string", "enum": ["open", "fixed", "accepted"] }, "action": { "type": "string", "description": "What fixes the finding." }, "asks": { "type": "string", "description": "The stage review this finding asks for, if any." }, "words": { "type": "string", "description": "The human's words when the finding was accepted." } } } },
+            "low": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "severity": { "type": "string", "enum": ["critical", "high", "medium", "low"] }, "title": { "type": "string" }, "outcome": { "type": "string", "enum": ["open", "fixed", "accepted"] }, "action": { "type": "string", "description": "What fixes the finding." }, "asks": { "type": "string", "description": "The stage review this finding asks for, if any." }, "words": { "type": "string", "description": "The human's words when the finding was accepted." } } } }
           }
         }
       }

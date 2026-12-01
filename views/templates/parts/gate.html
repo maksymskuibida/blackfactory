@@ -55,10 +55,6 @@
 .gr-detail { display: flex; flex-direction: column; gap: 12px; padding: 8px 6px; }
 .gr-blocks { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .gr-roundnote { margin: 0; color: var(--muted); font-size: var(--fs-md); }
-.gr-quote { margin: 0; padding: 8px 12px; border-left: 3px solid var(--control); background: var(--raised); }
-.gr-note { display: flex; flex-direction: column; gap: 4px; }
-.gr-notehead { display: flex; gap: 10px; align-items: baseline; font-size: var(--fs-sm); color: var(--muted); }
-.gr-ta { width: 100%; min-height: 72px; padding: 8px; border: 1px solid var(--control); border-radius: var(--r-ctl); background: var(--surface); color: var(--fg); font: var(--fs-base) var(--body); }
 .gr-parked { display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; border: 1px solid var(--crit-fg); border-radius: var(--r-card); background: var(--surface); }
 .gr-ph { flex: none; }
 .gr-rounds, .gr-pf, .gr-ways { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 16px; }
@@ -213,19 +209,27 @@ window.BF.part('gate', function (C) {
     var plan = [];
     var of = D.open_findings && Array.isArray(D.open_findings.findings) ? D.open_findings.findings.filter(function (f) { return f && typeof f === 'object'; }) : [];
     if (of.length) plan.push({ id: 'open_findings', title: L('gate.open_findings'), findings: of, rows: of.map(function (f) { return { id: f.id, title: f.title, level: f.level, where: f.where, words: f.words, finding: true }; }) });
+    /* every finding of the design review, as cards (the shared findings part) */
+    var rv = SB.findings.rows(D.review);
+    if (rv.rows.length) plan.push({ id: 'review_findings', title: L('gate.review_findings'), counts: rv.counts, rows: rv.rows });
     (D.sections || []).forEach(function (s) { plan.push(s); });
 
     function recOf(sec, row) {
+      if (row.review) return SB.findings.rec(sec.id, row);
       var rec = { id: row.id, title: row.title, kind: row.kind, fields: row.fields && typeof row.fields === 'object' ? row.fields : undefined,
         section: sec.id, problems: Array.isArray(row.problems) ? row.problems : [], changes: curChanges(row) };
       rec.key = RD.key(sec.id, row.id == null ? row.title : row.id);
-      rec.hash = cyrb53((row.title || '') + '\n' + leaves(row.body || [], []).join('\n')) + (row.fields || row.where || row.words ? '.' + djb(JSON.stringify([row.fields || null, row.where || null, row.words || null])) : '');
+      rec.hash = cyrb53((row.title || '') + '\n' + leaves(row.body || [], []).join('\n')) + (row.fields || row.where || row.words || row.action ? '.' + djb(JSON.stringify([row.fields || null, row.where || null, row.words || null, row.outcome || null, row.action || null, row.asks || null])) : '');
       return rec;
     }
 
     /* ---- one record: title row, then the detail that the title opens */
     function buildRecord(sec, row, rec) {
       var ctx = { changes: groupChanges(row.changes), pins: pinsOf(row), render: repaint, el: null, meta: [] };
+      if (row.review) {
+        var fc = SB.findings.card(row, rec, { render: repaint, takeId: !built });
+        return { rec: rec, root: fc.root, head: fc.head, mark: null, toggle: fc.toggle, last: null };
+      }
       var root = el('div', 'gr-rec' + (rec.problems.length ? ' prob' : '') + (row.finding ? ' lvl-' + String(row.level || '').replace(/[^a-z]/g, '') : ''), null, { 'data-place': '1', 'data-key': rec.key });
       if (has(row.id) && !DOC.getElementById(String(row.id)) && !built) root.setAttribute('id', String(row.id));
       ctx.el = root;
@@ -292,7 +296,7 @@ window.BF.part('gate', function (C) {
         var n = f ? f(b) : (b && has(b.text) ? TX.render(b.text) : null);
         if (n) body.appendChild(el('div', 'gr-block', n));
       });
-      var list = el('div', 'gr-list');
+      var list = el('div', sec.id === 'review_findings' ? 'gr-list gr-fcards' : 'gr-list');
       (sec.rows || []).forEach(function (row) {
         var rec = recs.filter(function (r) { return r.row === row; })[0].rec;
         var r = buildRecord(sec, row, rec);
@@ -356,9 +360,11 @@ window.BF.part('gate', function (C) {
             var m = RD.mark(r.rec);
             if (r.mark && r.mark.parentNode) r.mark.parentNode.replaceChild(m, r.mark);
             r.mark = m; r.last = st; r.root.setAttribute('data-state', st);
+            if (!m.parentNode && r.toggle) r.toggle.title = L('read.state_' + st);
           }
         });
         if (so.id === 'open_findings' && D.open_findings && D.open_findings.counts) lv = D.open_findings.counts;
+        else if (so.id === 'review_findings' && so.sec.counts) lv = so.sec.counts;
         if (so.rows) {
           c.onHidden = function () { RD.showSection(so.id, true, repaint); var again = so.head.counts.querySelector('.gr-again'); if (again && again.focus) again.focus(); };
           so.head.setCounts(c);
@@ -380,7 +386,7 @@ window.BF.part('gate', function (C) {
       meter.setAttribute('aria-label', L('gate.progress', { n: read, total: total }));
       empty.hidden = !(total > 0 && shownAll === 0);
     }
-    repaint();
+    repaint(); SB.findings.sync();
 
     /* a link to a record in a folded section opens the section first, then puts focus on the record's title row */
     DOC.addEventListener('click', function (e) {

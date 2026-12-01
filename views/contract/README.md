@@ -43,7 +43,7 @@ A row is one line that opens in place.
 | `body` | Blocks (below). |
 | `refs` | Linked ids as chips with a tooltip. A chip whose label is an id on this page links to that row even with no `target`. |
 | `refs_label` | *Optional addition.* The word before the chips; default "Linked". Use "Proves" on a check or checkpoint that lists the ids it proves. |
-| `picks` | Buttons for the viewer's lean on this row. Nothing is ever preselected. |
+| `picks` | Buttons for the viewer's lean on this row. Nothing is ever preselected. The pick document may carry a `note`, a reason typed beside the pick and shared like it. |
 | `note` | *Optional addition.* `false` hides the "Add a note" control. |
 | `href`, `meta` | *Optional additions, kind `index`.* The page a row opens and a muted text on the right. |
 
@@ -87,11 +87,11 @@ Published as an artifact with the `db` and `user` capabilities, the page keeps:
 | Row notes `{notes: {"<section>~<row>": text}}` | `data/users/<id>/notes-<page id>` | the viewer only |
 | Question answers `{id, question, choice, choices, other, note, at}` (`choices` may hold the key `other`, its text is in `other`) | `answers/<question id>` | everyone with access |
 | "Done" on a form `{id, done, at}` | `answers/done.<page id>` | everyone with access |
-| Row picks `{page, row, pick, at}` | `picks/<page id>.<row id>` | everyone with access |
+| Row picks `{page, row, pick, note, at}` (`note` is optional: a reason given beside the pick, shared like the pick; the findings of a gate page's Review findings section use it) | `picks/<page id>.<row id>` | everyone with access |
 
 Writes are one at a time per document, only after a change, coalesced after a short pause, and never made from a snapshot callback. Loading has a 10 second limit after which the page says the saved data cannot be reached yet. Without the capabilities, or outside an artifact, the same data is kept in the browser's `localStorage` under `bf:<page id>:...`; without that, the page still renders and works for the visit.
 
-Private notes are private: an agent reads them only if the viewer says them in chat. Answers and picks are shared so an agent can read them.
+Private notes are private: an agent reads them only if the viewer says them in chat. Answers and picks, and the note of a pick, are shared so an agent can read them.
 
 ## Values are text
 
