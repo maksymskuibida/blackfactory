@@ -1,2 +1,4 @@
 # Strings of the group `pages`: keys are quoted and flat, `"cli.pages.some.key" = "text"`.
 # Filled by the unit that owns this group (D-62).
+
+"pages.map_behind.note" = "The unit map is behind the log: render it with `bf render map --template .claude/skills/factory/page.html --out .bf/pages/map.html`, republish the same page, then run `bf page set map <url>`."

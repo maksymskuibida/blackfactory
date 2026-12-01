@@ -303,6 +303,65 @@ pub const NEW_KINDS: &[&str] = &[
     "fix.designed",
 ];
 
+/// The event kinds that change what the unit map shows: a unit's state, a checkpoint's state or the
+/// plan. A record put changes the plan without an event of its own before the plan is approved, and
+/// afterwards only through an amendment, so the amendment's events stand for it.
+pub const MAP_EVENTS: &[&str] = &[
+    "run.start",
+    "run.stop",
+    "wave.set",
+    "unitchecks.set",
+    "unit.start",
+    "unit.report",
+    "unit.role-report",
+    "unit.land",
+    "unit.park",
+    "unit.release",
+    "unit.unblock",
+    "unit.pause",
+    "unit.resume",
+    "unit.sync",
+    "unit.order",
+    "unit.finding.accept",
+    "checkpoint.close",
+    "checkpoint.hold",
+    "checkpoint.sync",
+    "checkpoint.sync.open",
+    "checkpoint.sync.built",
+    "checkpoint.sync.reviewed",
+    "checkpoint.sync.park",
+    "checkpoint.sync.block",
+    "checkpoint.sync.unblock",
+    "checkpoint.sync.release",
+    "checkpoint.sync.abort",
+    "checkpoint.check.accept",
+    "checkpoint.fix.open",
+    "checkpoint.fix.built",
+    "checkpoint.fix.blocked",
+    "checkpoint.fix.park",
+    "checkpoint.fix.release",
+    "checkpoint.fix.abort",
+    "checkpoint.fix.done",
+    "checkpoint.review.open",
+    "checkpoint.review.done",
+    "checkpoint.review.release",
+    "amend.approve",
+    "amend.withdraw",
+];
+
+/// Whether an event of this kind changes what the unit map shows.
+pub fn changes_map(kind: &str) -> bool {
+    MAP_EVENTS.contains(&kind)
+}
+
+/// Set when this process appended an event that changes the map.
+static MAP_TOUCHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether this process appended an event that changes the map since the last call.
+pub fn take_map_touched() -> bool {
+    MAP_TOUCHED.swap(false, std::sync::atomic::Ordering::SeqCst)
+}
+
 /// Where an event is appended: to the log of an intent, or to the workspace log.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Scope {
@@ -405,6 +464,9 @@ pub fn append_many(p: &Project, items: Vec<(String, Value)>) -> R<Vec<Value>> {
     }
     let h = prev;
     let kinds: Vec<String> = items.iter().map(|x| x.0.clone()).collect();
+    if kinds.iter().any(|k| changes_map(k)) {
+        MAP_TOUCHED.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
     let mut f = fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -1153,6 +1215,10 @@ pub struct State {
     pub human_events: usize,
     /// Where each page was published: name -> (url, when). The latest event for a name wins.
     pub pages: BTreeMap<String, (String, String)>,
+    /// The log position at which the page named `map` was last published, if it ever was.
+    pub map_published_seq: Option<u64>,
+    /// The position of the latest event that changes what the unit map shows (`MAP_EVENTS`).
+    pub map_changed_seq: u64,
     /// Events from a conductor at work: anything but the project's start, the human's messages and
     /// the acceptance of the policy or the log.
     pub work_events: usize,
@@ -1320,6 +1386,13 @@ impl State {
             .map(|g| g.status == "approved")
             .unwrap_or(false)
     }
+    /// The log position the map was published at, when a map page is recorded and an event that changes
+    /// the map came after it. A project that never recorded a map is never behind.
+    pub fn map_behind(&self) -> Option<u64> {
+        self.map_published_seq
+            .filter(|published| self.map_changed_seq > *published)
+    }
+
     pub fn unit_state(&self, id: &str) -> &str {
         self.units.get(id).map(|u| u.state.as_str()).unwrap_or("")
     }
@@ -1720,6 +1793,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             _ => st.work_events += 1,
         }
         let kind = ev["kind"].as_str().unwrap_or("");
+        if changes_map(kind) {
+            st.map_changed_seq = seq;
+        }
         match kind {
             "human.turn" => {
                 turn_ix.insert(seq, st.turns.len());
@@ -3555,6 +3631,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             "page.published" => {
                 if !sv("name").is_empty() && !sv("url").is_empty() {
                     st.pages.insert(sv("name"), (sv("url"), at.clone()));
+                    if sv("name") == "map" {
+                        st.map_published_seq = Some(seq);
+                    }
                 }
             }
             "gate.skip" => {
