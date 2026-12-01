@@ -50,7 +50,7 @@ fn a_brief_written_with_the_flag_off_has_no_block_and_the_release_restores_it() 
     fx.must(&["unit", "start", "U-1"]);
     assert!(brief(&fx).starts_with("<!-- bf:human-absent:begin -->"));
     say(&fx, "s1", "hello");
-    say(&fx, "s1", "yes");
+    say(&fx, "s1", "I'm here");
     assert_eq!(brief(&fx), plain, "byte for byte as it was written");
 }
 

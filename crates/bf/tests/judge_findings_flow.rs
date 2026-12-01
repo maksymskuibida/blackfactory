@@ -492,7 +492,7 @@ fn judge_findings_flow_the_release_message_gives_the_number_of_unseen_accepts() 
     assert_eq!(o.code, 0, "{}", o.all());
     say(&fx, "c1", "I am back, hello");
     let payload = json!({"session_id": "c1", "cwd": fx.root.to_string_lossy(),
-        "permission_mode": "default", "hook_event_name": "UserPromptSubmit", "prompt": "yes"});
+        "permission_mode": "default", "hook_event_name": "UserPromptSubmit", "prompt": "I'm here"});
     let o = fx.bf_stdin(&fx.root, &["human-turn"], &payload.to_string());
     assert_eq!(o.code, 0, "{}", o.all());
     assert!(o.stdout.contains("accepted 1 finding(s)"), "{}", o.stdout);
@@ -504,7 +504,7 @@ fn judge_findings_flow_the_release_message_has_no_unseen_line_when_nothing_is_un
     set_flag(&fx);
     say(&fx, "c1", "I am back, hello");
     let payload = json!({"session_id": "c1", "cwd": fx.root.to_string_lossy(),
-        "permission_mode": "default", "hook_event_name": "UserPromptSubmit", "prompt": "yes"});
+        "permission_mode": "default", "hook_event_name": "UserPromptSubmit", "prompt": "I'm here"});
     let o = fx.bf_stdin(&fx.root, &["human-turn"], &payload.to_string());
     assert_eq!(o.code, 0, "{}", o.all());
     assert!(!o.stdout.contains("finding(s)"), "{}", o.stdout);

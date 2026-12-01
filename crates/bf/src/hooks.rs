@@ -322,7 +322,7 @@ fn ask_answer(
         return Ok(None);
     };
     let question = q["question"].as_str().unwrap_or("").trim().to_string();
-    if question != absent::release_question() {
+    if question != absent::legacy_question() {
         return Ok(None);
     }
     let got = replies(

@@ -5,7 +5,7 @@ The human sets the flag with the command `/factory:human-absent` (or `/human-abs
 ## Working while the flag is on
 
 1. Go on with `bf next` and pass by every step of the human. `bf next` marks each of them as waiting and still gives every step that needs no human. Keep working in the same turn while the engine has a step for you.
-2. Ask nothing that waits. The guard refuses the ask menu, the next-step box with a question, plan mode and every request for access. The one question that passes is the release question below. When a decision of the human is needed, record it with `bf ask` and go on with other work.
+2. Ask nothing that waits. The guard refuses the ask menu, the next-step box with a question, plan mode and every request for access. When a decision of the human is needed, record it with `bf ask` and go on with other work.
 3. Open no amendment with a design part. `bf amend open` without `--repair`, or with `--from-design`, is refused while the flag is on. Note the needed change for the human with `bf ask`, so that no amendment that only the human can approve holds the one open place.
 4. For a block that a plan repair can end, open the smallest repair (`bf amend open --repair <U>...`), narrow it and start the judge as `repair.md` says. The judge works in the mode `absent`: the repair may reshuffle the plan, and scripts refuse what could change the design. A repair has up to the turns the engine gives (`judge_turns`): after an `ask`, a refused go or a judge that could not report, revise and narrow it again and ask for a new judge. After the last turn the repair is the human's.
 5. When `bf next` gives `withdraw-repair` for a repair that became the human's, run `bf amend withdraw <A-n> --reason "<why>"`. The one place for an amendment is free again. The units the repair touched wait, every other unit goes on, and the withdrawn repair stays listed for the human with its reasons.
@@ -17,10 +17,10 @@ The human sets the flag with the command `/factory:human-absent` (or `/human-abs
 
 ## When the human writes
 
-A message of the human in a conductor session of the run, other than the command, marks the flag as returning in that session, and the hook hands you the release question. Answer their message, and in the same turn ask the question as one line with the one answer `yes`. Where the app has a next-step box, ask it as the one button of that box; otherwise use the ask menu with the answers `yes` and `stay absent`. Ask nothing else.
+A message of the human in a conductor session of the run, other than the command, marks the flag as returning in that session, and the hook hands you one line: say `I'm here` to release the flag, or ignore it to stay absent. Answer their message and end your answer with that line as plain text. Ask nothing: no ask menu, no next-step box question.
 
-- The answer `yes`, or a message whose whole text is `yes`, releases the flag. After the release report what was done, what waits for the human and every repair judged while absent. Show every finding the judge accepted, with its level and reason (`bf status` lists them), and record that the human saw them with `bf checkpoint finding <K-n> --seen-judged --quote "<their words>"` (or `bf unit accept <U-n> --seen-judged ...`, or `--all`). The instruction leaves the briefs.
-- The answer `stay absent`, or the command sent again, clears the returning marks and the flag is fully on again: go on with `bf next`.
+- A message whose whole text is `I'm here` (also `I am here`, `im here`, any case) releases the flag. After the release report what was done, what waits for the human and every repair judged while absent. Show every finding the judge accepted, with its level and reason (`bf status` lists them), and record that the human saw them with `bf checkpoint finding <K-n> --seen-judged --quote "<their words>"` (or `bf unit accept <U-n> --seen-judged ...`, or `--all`). The instruction leaves the briefs.
+- The command sent again clears the returning marks and the flag is fully on again: go on with `bf next`.
 - A message in a session that another session started changes nothing: the flag is handled in the run's conductor session.
 - Any other message keeps the flag on.
 - The flag is the run's. It stays on across a resume, a compaction and a new conductor session of the run, where the engine names it again, and the human releases it in any of them.

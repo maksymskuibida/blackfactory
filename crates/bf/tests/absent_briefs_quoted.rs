@@ -108,6 +108,6 @@ fn the_release_keeps_a_quote_in_a_brief() {
     let q = format!("\n+\"absent_briefs.begin\" = \"{}\"\n+text\n+\"absent_briefs.end\" = \"{}\"\n", begin(), end());
     fs::write(&path, format!("{stamped}{q}")).unwrap();
     say(&fx, "s1", "hello");
-    say(&fx, "s1", "yes");
+    say(&fx, "s1", "I'm here");
     assert_eq!(fs::read_to_string(&path).unwrap(), format!("{plain}{q}"));
 }
