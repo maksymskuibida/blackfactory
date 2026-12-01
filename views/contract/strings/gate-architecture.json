@@ -49,7 +49,6 @@
  "component.depends_on": "Depends on",
  "component.requirements": "Serves",
  "component.files": "Files",
- "component.toggle": "Open or fold {id}",
  "panel.title": "Component details",
  "panel.empty": "Press a component in the graph to see its details.",
  "panel.layers": "Layers and their components",
