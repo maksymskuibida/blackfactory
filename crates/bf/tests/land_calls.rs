@@ -154,7 +154,7 @@ fn land(setup: fn(&Fx), memo: bool, during: Option<fn(&Fx)>) -> Landing {
         Some(f) => {
             use std::io::{BufRead, BufReader};
             use std::process::{Command, Stdio};
-            let mut child = Command::new(bin())
+            let mut child = hermetic(Command::new(bin()))
                 .args(["unit", "land", "U-1", "--json"])
                 .current_dir(&fx.root)
                 .env("BF_STATE_HOME", &fx.state_base)

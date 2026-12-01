@@ -255,11 +255,11 @@ fn the_hook_payload_must_be_complete_and_the_transcript_is_noted() {
     };
     // Only `prompt`: not a hook payload.
     assert_eq!(send(base(json!({}))).json()["recorded"], false);
-    // Hook name but no session or transcript.
-    assert_eq!(
-        send(base(json!({"hook_event_name": "UserPromptSubmit"}))).json()["recorded"],
-        false
-    );
+    // Hook name but no session or transcript: a payload with no session id is the human's message with
+    // no session id (D-51), recorded in the log of the current intent.
+    let r = send(base(json!({"hook_event_name": "UserPromptSubmit"}))).json();
+    assert_eq!(r["recorded"], true);
+    assert_eq!(r["event"]["session"], "");
     // A transcript that does not exist (yet) is only noted: the harness may write it after the hook.
     let p = base(
         json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", "transcript_path": "/nonexistent/t.jsonl"}),

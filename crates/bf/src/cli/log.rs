@@ -7,6 +7,7 @@ use crate::strings;
 use serde_json::{json, Value};
 
 pub(crate) fn cmd_log(args: &Args) -> R<()> {
+    super::refuse_no_intent(args)?;
     let p = project_unchecked(args)?;
     if args.has("verify") && args.has("all") {
         return verify_all(args, &p);
@@ -15,7 +16,7 @@ pub(crate) fn cmd_log(args: &Args) -> R<()> {
     let outside = args
         .ctx
         .as_ref()
-        .is_some_and(|c| c.intent.is_none() && !c.no_space && !c.from_flags());
+        .is_some_and(|c| c.intent.is_none() && !c.from_flags());
     if outside && !args.has("verify") && !args.has("whole") {
         return workspace_view(args, &p);
     }

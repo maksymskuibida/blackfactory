@@ -22,6 +22,8 @@ fn turn(seq: u64, text: &str, intent: &str, session: &str) -> Turn {
         intent: intent.into(),
         count: seq,
         mark: false,
+        notice: false,
+        after_notice: false,
         conductor: false,
     }
 }
@@ -395,7 +397,10 @@ fn the_hook_records_the_session_the_space_and_the_count() {
     // old kind has not yet), so it is what the workspace log holds now and not the intent's own log.
     let ws = bf::events::workspace_count(&fx.project()).unwrap();
     assert_eq!(ev["count"].as_u64().unwrap(), ws, "{ev}");
-    assert_eq!(ev["mark"], false);
+    // The hook ties nothing and writes no mark since amendment A-54 (D-51); the turn holds the notice's
+    // two fields, false here because the session is tied to an intent.
+    assert!(ev.get("mark").is_none(), "{ev}");
+    assert_eq!((ev["notice"].as_bool(), ev["after_notice"].as_bool()), (Some(false), Some(false)));
     assert_eq!(ev["conductor"], false);
 }
 
@@ -622,4 +627,62 @@ fn a_settle_of_one_finding_refuses_words_that_name_another() {
         .find(|r| r["kind"] == "unit.finding.accept")
         .unwrap_or_else(|| panic!("{j}"));
     assert_eq!(row["read_as"], json!(["F-1"]));
+}
+
+/// The hook's payload for a message of the human in a session, through the real hook command, with the
+/// transcript line the harness writes after the hook ran.
+fn say(fx: &Fx, session: &str, text: &str, untied: bool) -> Out {
+    use std::io::Write;
+    let tr = fx.transcript_root().join("transcript.jsonl");
+    let payload = json!({
+        "session_id": session,
+        "transcript_path": tr.to_string_lossy(),
+        "cwd": fx.root.to_string_lossy(),
+        "permission_mode": "default",
+        "hook_event_name": "UserPromptSubmit",
+        "prompt": text
+    });
+    let env: &[(&str, &str)] = if untied { &[("BF_TEST_UNTIED", "1")] } else { &[] };
+    let o = fx.bf_env(&fx.root, &["human-turn"], &payload.to_string(), env);
+    let line = json!({"type": "user", "message": {"role": "user", "content": text}});
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&tr)
+        .unwrap();
+    writeln!(f, "{line}").unwrap();
+    o
+}
+
+#[test]
+fn a_decision_runs_through_the_real_untied_path_notice_message_tie_then_decision() {
+    // No fixture tie anywhere: the session starts tied to nothing, the hook gives the notice, the
+    // answer is a later message, `bf intent use` ties on it, and only then a decision is taken.
+    let fx = Fx::new();
+    let sid = "sess-real-untied";
+    let by = |args: &[&str]| fx.bf_env(&fx.root, args, "", &[("BF_SESSION", sid)]);
+
+    let o = say(&fx, sid, "Hello, I want to work on something.", true);
+    assert!(o.stdout.contains("additionalContext"), "{}", o.all());
+    // Tied to nothing: a command that needs an intent is refused and writes nothing to an intent.
+    let before = bf::events::load_log(&fx.project()).unwrap().events.len();
+    let o = by(&["gate", "open", "idea"]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert_eq!(bf::events::load_log(&fx.project()).unwrap().events.len(), before);
+    // The human's answer to the notice, a later message that names the intent, ties the session.
+    let words = "Please work on first.";
+    say(&fx, sid, words, true);
+    let o = by(&["intent", "use", "first", "--quote", words]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let f = bf::session::files::read(&fx.project(), sid).unwrap().unwrap();
+    assert_eq!(f.intent.as_deref(), Some("first"));
+    // Tied: the decision runs in that intent, on a message written after the tie.
+    let o = by(&["gate", "open", "idea"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let approve = "I approve the idea.";
+    say(&fx, sid, approve, true);
+    let o = by(&["gate", "approve", "idea", "--quote", approve]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let a = by(&["audit", "--json"]).json();
+    assert!(a.to_string().contains(approve), "{a}");
 }

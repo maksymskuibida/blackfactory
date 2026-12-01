@@ -1,7 +1,7 @@
 //! The session (component: session): the context of a command.
 //!
 //! `Ctx` is what every command is handed: the space and the intent it acts on, the session id and
-//! where the id came from, the mark of a first tie and the conductor mark. Until the session's own
+//! where the id came from and the conductor mark. Until the session's own
 //! file is read (a later unit), a context is resolved from the two global flags `--space` and
 //! `--intent` (D-69), and else from the workspace's current intent, which is the flat first intent
 //! of an old project. The flags name what one call acts on and change no session (D-51).
@@ -9,6 +9,7 @@
 pub mod files;
 pub mod home;
 pub mod id;
+pub mod notice;
 pub mod proc;
 pub mod state;
 
@@ -49,8 +50,6 @@ pub struct Ctx {
     pub session_id: Option<String>,
     /// Where the session id came from.
     pub source: SessionSource,
-    /// Whether this command is the first tie of its session.
-    pub first_tie: bool,
     /// Whether the command runs in the conductor's session.
     pub conductor: bool,
     /// Whether the flags or the workspace named the space and the intent.
@@ -96,7 +95,6 @@ impl Ctx {
             intent: intent_name,
             session_id: None,
             source: SessionSource::None,
-            first_tie: false,
             conductor: false,
             named,
             no_space: false,
@@ -105,7 +103,8 @@ impl Ctx {
 
     /// The context of a command from its flags, the session's id and the session's file. A flag names
     /// the call's own space and intent; with no flag the session's file names them, else the workspace's
-    /// current intent does (D-51, R-4). A session with no file is at its first tie.
+    /// current intent does, but only for a context with no session id (D-51, R-4). A session with an id and
+    /// no file, or a file with no space and no intent, is tied to nothing.
     pub fn resolve_for(
         root: Option<&Path>,
         space: Option<&str>,
@@ -132,7 +131,8 @@ impl Ctx {
                             c.named = Named::Session;
                         }
                         None => {
-                            // Tied to nothing: no space and no intent until one opens.
+                            // Tied to nothing: no space and no intent, and it stays so until the human's own words tie
+                            // or move it (D-51).
                             c.intent = None;
                             c.no_space = true;
                         }
@@ -140,10 +140,11 @@ impl Ctx {
                 }
             }
             None => {
-                c.first_tie = true;
-                // A first tie where the workspace has no current intent leaves the session in no
-                // space, and says so from its first command (D-51).
-                if !c.from_flags() && c.intent.is_none() {
+                // A session with an id and no file is tied to nothing, whatever the workspace's
+                // current intent and however many intents are open: the engine ties nothing on its
+                // own (D-51). The current intent serves only a context with no session id.
+                if !c.from_flags() {
+                    c.intent = None;
                     c.no_space = true;
                 }
             }
@@ -175,8 +176,9 @@ pub fn current_if_resolved() -> Option<&'static id::Resolved> {
     RESOLVED.get()
 }
 
-/// Set the session's context in the files of the state folder once the project is open: the first tie
-/// of a session with no file, and the tie of a session tied to nothing once an intent is open (D-51).
+/// Set the session's context in the files of the state folder once the project is open: a session with
+/// an id and no file is given its file with no space and no intent, so its cost is read (C-9); nothing
+/// is tied, and no mark is set (D-51).
 pub fn settle(p: &crate::store::Project, c: &Ctx) -> R<()> {
     let Some(id) = c.session_id.as_deref() else {
         return Ok(());
@@ -184,14 +186,8 @@ pub fn settle(p: &crate::store::Project, c: &Ctx) -> R<()> {
     if c.from_flags() {
         return Ok(());
     }
-    let current = p.layout.intent.clone().map(|i| files::Place {
-        space: p.space().to_string(),
-        intent: Some(i),
-    });
-    if c.first_tie {
-        files::first_tie(p, id, &current)?;
-    } else if c.no_space {
-        files::tie_from_nothing(p, id, &current)?;
+    if c.no_space && files::read(p, id)?.is_none() {
+        files::settle_new(p, id)?;
     }
     Ok(())
 }

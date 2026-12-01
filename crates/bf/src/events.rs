@@ -378,8 +378,15 @@ pub struct Turn {
     pub intent: String,
     /// The count of the workspace log when the message was recorded; zero for an older record.
     pub count: u64,
-    /// The session was tied with no words since its message before (D-52).
+    /// The session was tied with no words since its message before (D-52). Only a log a build of the
+    /// unclosed checkpoint K-11 wrote holds it: no build since amendment A-54 writes it.
     pub mark: bool,
+    /// The hook gave the notice with this message: its session works on no intent (D-51). Read as
+    /// false when absent.
+    pub notice: bool,
+    /// An earlier turn of the same session id in the same log has `notice` set; for a turn with no
+    /// session id, an earlier turn with no session id in that log (D-51). Read as false when absent.
+    pub after_notice: bool,
     /// The session carried the conductor mark when the message was recorded (D-51).
     pub conductor: bool,
 }
@@ -1608,6 +1615,8 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     intent: sv("intent"),
                     count: ev["count"].as_u64().unwrap_or(0),
                     mark: ev["mark"].as_bool().unwrap_or(false),
+                    notice: ev["notice"].as_bool().unwrap_or(false),
+                    after_notice: ev["after_notice"].as_bool().unwrap_or(false),
                     conductor: ev["conductor"].as_bool().unwrap_or(false),
                 });
                 crate::absent::replay_turn(&mut st, seq);

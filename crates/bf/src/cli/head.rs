@@ -5,6 +5,7 @@ use crate::events;
 use crate::refusal::{refuse, R};
 
 pub(crate) fn cmd_head(args: &Args) -> R<()> {
+    super::refuse_no_intent(args)?;
     let p = project_unchecked(args)?;
     if args.pos.get(1).map(|x| x.as_str()) != Some("accept") {
         return Err(refuse(

@@ -254,14 +254,8 @@ pub fn classify_prompt(
             return Err("the payload does not say which hook it is from (`hook_event_name`)".into())
         }
     }
-    if payload
-        .get("session_id")
-        .and_then(|v| v.as_str())
-        .map(|x| x.trim().is_empty())
-        .unwrap_or(true)
-    {
-        return Err("the payload has no `session_id`".into());
-    }
+    // A payload with no `session_id` is the human's message with no session id (D-51); the policy's list
+    // of sessions, when it has one, refuses it below, since nothing shows it came from a listed session.
     for key in [
         "agent_id",
         "agent_type",
@@ -325,10 +319,7 @@ pub fn classify_prompt(
         }
     }
     if !policy_sessions.is_empty() {
-        let sid = payload
-            .get("session_id")
-            .and_then(|v| v.as_str())
-            .unwrap_or("");
+        let sid = payload_session(payload);
         if !policy_sessions.iter().any(|x| x == sid) {
             return Err("the session is not on the policy's list of the human's sessions".into());
         }
@@ -421,29 +412,60 @@ pub fn transcript_check(payload: &Value) -> &'static str {
     }
 }
 
+/// The session id of a hook payload, or an empty text for a payload that carries none (D-51).
+pub fn payload_session(payload: &Value) -> &str {
+    match payload.get("session_id").and_then(|v| v.as_str()) {
+        Some(s) if !s.trim().is_empty() => s,
+        _ => "",
+    }
+}
+
+/// Whether an earlier turn of the same session id in the log the message is written to was given the
+/// notice; for a message with no session id, an earlier message with no session id (D-51, D-52).
+fn earlier_notice(p: &Project, session: &str, has_intent: bool) -> bool {
+    let log = if has_intent {
+        events::load_log(p)
+    } else {
+        events::load_workspace_log(p)
+    };
+    log.map(|l| {
+        l.events.iter().any(|e| {
+            e["kind"] == "human.turn"
+                && e["notice"].as_bool() == Some(true)
+                && e["session"].as_str().unwrap_or("") == session
+        })
+    })
+    .unwrap_or(false)
+}
+
 /// Record a human turn from the hook payload. Returns Ok(Some(event)) or Ok(None) when rejected.
 /// The fields of a recorded message (D-52): the words, the session id of the payload, the space and
 /// the intent the session works on (none for a session tied to nothing), the count of the workspace
-/// log, the mark of a first tie and the conductor mark.
+/// log, whether the notice was given with it, whether an earlier message of the same session in the
+/// same log was given it, and the conductor mark of the session's file. It holds no mark of a tie: the
+/// engine ties nothing on its own (D-51).
 fn turn_fields(p: &Project, session: &str, text: &str, payload: &Value, transcript: &str) -> Value {
-    let ctx = crate::session::Ctx::resolve(Some(&p.root), None, None).ok();
-    let (mark, conductor) = match &ctx {
-        Some(c) => (c.first_tie, c.conductor),
-        None => (false, false),
+    // The conductor mark is read from the session's own file, never from a context resolved with no
+    // session (K-11 finding r2.1).
+    let file = if session.is_empty() {
+        None
+    } else {
+        crate::session::files::read(p, session).ok().flatten()
     };
+    let conductor = file.as_ref().is_some_and(|f| f.conductor);
+    let has_intent = !p.intent().is_empty();
     // The log the message goes to is the log of the intent in hand: the message is of that intent.
-    let (space, intent) = if !p.intent().is_empty() {
+    let (space, intent) = if has_intent {
         (p.space().to_string(), p.intent().to_string())
     } else {
         // Tied to no intent: a session tied to a space and no intent keeps the space, a session tied
-        // to nothing has none (D-52).
-        let space = crate::session::files::read(p, session)
-            .ok()
-            .flatten()
-            .and_then(|f| f.space)
-            .unwrap_or_default();
+        // to nothing, or a message with no session id, has none (D-52).
+        let space = file.and_then(|f| f.space).unwrap_or_default();
         (space, String::new())
     };
+    // The notice is given with every message recorded in the workspace log with no intent (D-51).
+    let notice = !has_intent;
+    let after_notice = earlier_notice(p, session, has_intent);
     json!({
         "text": text,
         "session": session,
@@ -452,7 +474,8 @@ fn turn_fields(p: &Project, session: &str, text: &str, payload: &Value, transcri
         "space": space,
         "intent": intent,
         "count": events::workspace_count(p).unwrap_or(0),
-        "mark": mark,
+        "notice": notice,
+        "after_notice": after_notice,
         "conductor": conductor,
     })
 }
@@ -460,10 +483,7 @@ fn turn_fields(p: &Project, session: &str, text: &str, payload: &Value, transcri
 pub fn human_turn(p: &Project, payload: &Value) -> R<(bool, Value)> {
     match classify_prompt(payload, &p.root.to_string_lossy(), &p.policy.human) {
         Ok((text, transcript)) => {
-            let session = payload
-                .get("session_id")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
+            let session = payload_session(payload);
             let fields = turn_fields(p, session, &text, payload, transcript);
             // A session tied to no intent has no log of an intent: its message lies in the workspace log.
             if !p.layout.has_intent() {

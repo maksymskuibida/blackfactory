@@ -73,7 +73,7 @@ fn context_share_setting_is_in_the_shipped_policy_and_follows_the_human() {
 fn the_status_line_returns_when_stdin_stays_open_and_silent() {
     use std::process::{Command, Stdio};
     let fx = Fx::new();
-    let mut c = Command::new(bin())
+    let mut c = hermetic(Command::new(bin()))
         .env("BF_STATE_HOME", &fx.state_base)
         .arg("progress")
         .current_dir(&fx.root)

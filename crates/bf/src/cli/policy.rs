@@ -30,6 +30,10 @@ fn place(args: &Args) -> R<(Project, String)> {
 }
 
 pub(crate) fn cmd_policy(args: &Args) -> R<()> {
+    // A policy is accepted only in a space the session works in; the diff only reads (D-52).
+    if args.pos.get(1).map(|x| x.as_str()) == Some("accept") {
+        super::refuse_no_intent(args)?;
+    }
     let sub = args.pos.get(1).map(|x| x.as_str());
     if sub.is_none() {
         let p = project_unchecked(args)?;

@@ -418,7 +418,7 @@ fn runner_one_run_two_heavy_checks_at_a_limit_of_one_do_not_overlap_and_the_seco
     fs::write(s.wc.join("h1.sh"), &poll).unwrap();
     fs::write(s.wc.join("h2.sh"), &poll).unwrap();
     let spawn = |check: &str, script: &str| {
-        Command::new(bin())
+        hermetic(Command::new(bin()))
             .env("BF_STATE_HOME", &s.fx.state_base)
             .args(["evidence", "run", check, "--unit", "U-1", "--", "sh", script])
             .current_dir(&s.wc)

@@ -18,7 +18,7 @@ mod questions {
             let root = fx.root.clone();
             let sb = fx.state_base.clone();
             handles.push(std::thread::spawn(move || {
-                Command::new(bin())
+                hermetic(Command::new(bin()))
                     .current_dir(&root)
                     .args([
                         "ask",

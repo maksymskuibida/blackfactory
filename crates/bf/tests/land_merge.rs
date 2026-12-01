@@ -253,7 +253,7 @@ fn land_merge_a_receipt_that_names_the_compile_cache_is_not_used() {
 #[test]
 fn land_merge_a_land_during_a_turn_waits_and_the_turn_keeps_sync_and_fix_out() {
     let fx = copy("two_built", two_built);
-    let mut child = Command::new(bin())
+    let mut child = hermetic(Command::new(bin()))
         .args(["unit", "land", "U-1"])
         .current_dir(&fx.root)
         .env("BF_STATE_HOME", &fx.state_base)
@@ -320,7 +320,7 @@ fn land_merge_the_requested_unit_whose_second_merge_fails_is_refused_not_reporte
 #[test]
 fn land_merge_a_sync_holds_the_turn_lock_so_a_land_waits_behind_it() {
     let fx = copy("one_built", one_built);
-    let mut child = Command::new(bin())
+    let mut child = hermetic(Command::new(bin()))
         .args(["checkpoint", "sync", "K-1", "--local", "--quote", "x"])
         .current_dir(&fx.root)
         .env("BF_STATE_HOME", &fx.state_base)
@@ -475,7 +475,7 @@ fn land_merge_a_mark_with_a_foreign_commit_above_it_refuses_the_landing() {
 }
 
 fn hold_land(fx: &Fx, unit: &str) -> (std::process::Child, String) {
-    let mut child = Command::new(bin())
+    let mut child = hermetic(Command::new(bin()))
         .args(["unit", "land", unit])
         .current_dir(&fx.root)
         .env("BF_STATE_HOME", &fx.state_base)

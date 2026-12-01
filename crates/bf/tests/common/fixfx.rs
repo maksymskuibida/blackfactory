@@ -41,19 +41,40 @@ pub fn landed() -> Fx {
     );
     fs::create_dir_all(wc.join("src")).unwrap();
     fs::write(wc.join("src/a.txt"), "from the unit\n").unwrap();
-    fx.must_in(&wc, &["evidence", "run", "X-1", "--unit", "U-1", "--", "test", "-f", "src/a.txt"]);
+    fx.must_in(
+        &wc,
+        &[
+            "evidence",
+            "run",
+            "X-1",
+            "--unit",
+            "U-1",
+            "--",
+            "test",
+            "-f",
+            "src/a.txt",
+        ],
+    );
     lint_in(&fx, &wc, Some("U-1"));
     let t = fx.take_token("U-1", "builder");
     fx.must(&["report", "U-1", "--result", "built", "--token", &t]);
     let t = fx.take_token("U-1", "reviewer");
-    fx.must(&["report", "U-1", "--result", "built", "--role", "reviewer", "--token", &t]);
+    fx.must(&[
+        "report", "U-1", "--result", "built", "--role", "reviewer", "--token", &t,
+    ]);
     fx.must(&["unit", "land", "U-1"]);
     fx
 }
 
 /// The lint through the engine, in `dir`.
 pub fn lint_in(fx: &Fx, dir: &Path, unit: Option<&str>) -> Out {
-    let mut a = vec!["evidence", "run", "attached:lint", "--unit", unit.unwrap_or("U-1")];
+    let mut a = vec![
+        "evidence",
+        "run",
+        "attached:lint",
+        "--unit",
+        unit.unwrap_or("U-1"),
+    ];
     a.extend(["--", "test", "!", "-f", "src/bad.txt"]);
     fx.must_in(dir, &a)
 }
@@ -61,7 +82,19 @@ pub fn lint_in(fx: &Fx, dir: &Path, unit: Option<&str>) -> Out {
 /// The checkpoint's check fails in its working copy and a fix opens; returns the working copy.
 pub fn open_fix(fx: &Fx) -> PathBuf {
     let k = fx.work("K-1");
-    let o = fx.bf_in(&k, &["evidence", "run", "X-2", "--", "grep", "-q", "fixed", "src/a.txt"]);
+    let o = fx.bf_in(
+        &k,
+        &[
+            "evidence",
+            "run",
+            "X-2",
+            "--",
+            "grep",
+            "-q",
+            "fixed",
+            "src/a.txt",
+        ],
+    );
     let n = fx.must(&["next", "--json"]).json();
     assert!(n.to_string().contains("fix-checkpoint"), "{}\n{n}", o.all());
     k
@@ -79,10 +112,19 @@ pub fn change(k: &Path, with_bad: bool) {
     git(k, &["commit", "-q", "-m", "fix"]);
 }
 
-pub fn fix_report(fx: &Fx, k: &Path, result: &str, role: &str, token: &str, env: &[(&str, &str)]) -> Out {
+pub fn fix_report(
+    fx: &Fx,
+    k: &Path,
+    result: &str,
+    role: &str,
+    token: &str,
+    env: &[(&str, &str)],
+) -> Out {
     fx.bf_env(
         k,
-        &["report", "K-1", "--role", role, "--result", result, "--token", token, "--json"],
+        &[
+            "report", "K-1", "--role", role, "--result", result, "--token", token, "--json",
+        ],
         "",
         env,
     )

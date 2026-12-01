@@ -1,0 +1,7 @@
+# The notice the hook gives with a message of a session that works on no intent (D-51, C-5).
+
+"cli.hook.no_intent_notice" = "This session works on no intent: the engine ties nothing on its own. Before you go on, ask the human which of the open intents to choose or whether to start a new one, and tie the session only on their answer: with `bf intent use <name> --quote \"<their words>\"` for an open intent, or by creating a new intent on their words that describe the new work with `bf intent new <name> --quote \"<their words>\"`, never by your own choice."
+"cli.hook.no_intent_notice.item" = "Open intent: {name} (space {space})"
+"cli.hook.no_intent_notice.others" = "{count} more open intents are not listed here; `bf status` lists them."
+"cli.hook.no_intent_notice.none_open" = "No intent is open. Ask the human to describe the work to start, or, when an intent was archived, to name the one to bring back."
+"cli.hook.no_intent_notice.space" = "This session is tied to the space {space} and to no intent: a change of that space's files needs no intent."

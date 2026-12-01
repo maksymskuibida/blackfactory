@@ -138,8 +138,8 @@ fn a_command_run_from_a_child_finds_the_file_of_its_ancestor() {
     let o = run(&fx, &home, &["next", "--json"], &[]);
     assert_ne!(o.code, 1, "{}", o.all());
     let f = session_file_of(&fx, "sess-walk-1").expect("the session's file was written");
-    assert_eq!(f.space.as_deref(), Some("default"));
-    assert!(f.mark, "a first tie sets the mark");
+    // The engine ties nothing on its own: the session's file holds no space and no intent (D-51).
+    assert_eq!((f.space, f.intent), (None, None));
     // `bf doctor` names the source: the harness's file.
     let d = run(&fx, &home, &["doctor", "--json"], &[]);
     assert!(
@@ -465,53 +465,59 @@ fn place(space: &str, intent: Option<&str>) -> Place {
     }
 }
 
-#[test]
-fn the_first_tie_goes_to_the_current_intent_with_the_mark_and_one_event() {
-    let fx = Fx::new();
-    let p = fx.project();
-    let cur = Some(place("default", Some("first")));
-    let before = intent_count(&p);
-    let f = files::first_tie(&p, "sess-1", &cur).unwrap();
-    assert_eq!(f.intent.as_deref(), Some("first"));
-    assert!(f.mark);
-    assert_eq!(intent_count(&p), before + 1);
-    // A second call changes nothing and writes nothing.
-    let again = files::first_tie(&p, "sess-1", &cur).unwrap();
-    assert_eq!(again, f);
-    assert_eq!(intent_count(&p), before + 1);
+/// A session the human's words tied to a place: its file as the tie leaves it.
+fn tied(p: &bf::store::Project, id: &str, space: &str, intent: Option<&str>) {
+    files::write(
+        p,
+        id,
+        &SessionFile {
+            space: Some(space.into()),
+            intent: intent.map(str::to_string),
+            ..Default::default()
+        },
+    )
+    .unwrap();
 }
 
 #[test]
-fn with_no_open_intent_a_session_is_tied_to_nothing_and_ties_once_one_opens() {
+fn a_new_session_is_given_a_file_tied_to_nothing_with_no_event() {
     let fx = Fx::new();
     let p = fx.project();
     let before = intent_count(&p);
-    let f = files::first_tie(&p, "sess-none", &None).unwrap();
-    assert_eq!((f.space, f.intent, f.mark), (None, None, false));
-    assert_eq!(
-        intent_count(&p),
-        before,
-        "no tie, no event"
-    );
-    assert!(files::read(&p, "sess-none").unwrap().is_some());
-    // Once an intent is open the next command ties it, with the mark, as a first tie.
-    let cur = Some(place("default", Some("first")));
-    let f = files::tie_from_nothing(&p, "sess-none", &cur)
-        .unwrap()
-        .unwrap();
+    let f = files::settle_new(&p, "sess-1").unwrap();
+    assert_eq!((f.space.clone(), f.intent.clone()), (None, None));
+    assert_eq!(intent_count(&p), before, "no tie, no event");
+    // A second call changes nothing and writes nothing.
+    assert_eq!(files::settle_new(&p, "sess-1").unwrap(), f);
+    assert_eq!(intent_count(&p), before);
+    // The file on disk holds no mark: the field is gone from what the engine writes.
+    let text = fs::read_to_string(files::path(&p, "sess-1").unwrap()).unwrap();
+    assert!(!text.contains("\"mark\""), "{text}");
+}
+
+#[test]
+fn a_session_file_of_an_older_build_with_a_mark_is_read_and_the_mark_ignored() {
+    let fx = Fx::new();
+    let p = fx.project();
+    let path = files::path(&p, "sess-old-mark").unwrap();
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(
+        &path,
+        r#"{"space":"default","intent":"first","mark":true,"conductor":false}"#,
+    )
+    .unwrap();
+    let f = files::read(&p, "sess-old-mark").unwrap().unwrap();
     assert_eq!(f.intent.as_deref(), Some("first"));
-    assert!(f.mark);
-    assert!(files::tie_from_nothing(&p, "sess-none", &cur)
-        .unwrap()
-        .is_none());
+    // Writing it again drops the old field.
+    files::write(&p, "sess-old-mark", &f).unwrap();
+    assert!(!fs::read_to_string(&path).unwrap().contains("\"mark\""));
 }
 
 #[test]
 fn a_move_of_a_tied_session_needs_the_humans_words_and_the_session_stays_put() {
     let fx = Fx::new();
     let p = fx.project();
-    let cur = Some(place("default", Some("first")));
-    files::first_tie(&p, "sess-m", &cur).unwrap();
+    tied(&p, "sess-m", "default", Some("first"));
     let before = intent_count(&p);
     for to in [
         place("default", Some("second")),
@@ -538,8 +544,7 @@ fn a_move_of_a_tied_session_needs_the_humans_words_and_the_session_stays_put() {
 fn a_move_on_words_writes_both_events_with_the_message_and_sets_no_mark() {
     let fx = Fx::new();
     let p = fx.project();
-    let cur = Some(place("default", Some("first")));
-    files::first_tie(&p, "sess-w", &cur).unwrap();
+    tied(&p, "sess-w", "default", Some("first"));
     let before = intent_count(&p);
     let entered = p.clone().with_intent("docs", "site").unwrap();
     let before_entered = intent_count(&entered);
@@ -549,7 +554,6 @@ fn a_move_on_words_writes_both_events_with_the_message_and_sets_no_mark() {
     };
     let f = files::switch(&p, "sess-w", &place("docs", Some("site")), Some(words)).unwrap();
     assert_eq!(f.space.as_deref(), Some("docs"));
-    assert!(!f.mark);
     // One event in the log the session leaves and one in the log it enters.
     assert_eq!(intent_count(&p), before + 1);
     assert_eq!(intent_count(&entered), before_entered + 1, "the log of docs/site");
@@ -568,7 +572,7 @@ fn a_move_on_words_writes_both_events_with_the_message_and_sets_no_mark() {
 }
 
 #[test]
-fn the_free_ties_of_the_agent_are_only_to_an_intent_and_set_the_mark() {
+fn the_free_ties_of_the_agent_are_only_to_an_intent() {
     let fx = Fx::new();
     let p = fx.project();
     // A session tied to a space and no intent: only an intent of its own space.
@@ -584,10 +588,10 @@ fn the_free_ties_of_the_agent_are_only_to_an_intent_and_set_the_mark() {
     assert!(files::switch(&p, "sess-s", &place("other", Some("x")), None).is_err());
     assert!(files::switch(&p, "sess-s", &place("docs", None), None).is_err());
     let f = files::switch(&p, "sess-s", &place("docs", Some("site")), None).unwrap();
-    assert!(f.mark);
+    assert_eq!(f.intent.as_deref(), Some("site"));
     // A session with no file may be tied to any intent.
     let f = files::switch(&p, "sess-new", &place("anywhere", Some("x")), None).unwrap();
-    assert!(f.mark);
+    assert_eq!(f.space.as_deref(), Some("anywhere"));
     // Never to a space and no intent with no words.
     assert!(files::switch(&p, "sess-new2", &place("docs", None), None).is_err());
 }
@@ -605,7 +609,7 @@ fn the_id_rule_holds_before_any_path_is_built() {
 fn the_conductor_mark_is_kept_for_good_and_a_file_removal_never_shortens_the_list() {
     let fx = Fx::new();
     let p = fx.project();
-    files::first_tie(&p, "sess-c", &Some(place("default", Some("first")))).unwrap();
+    tied(&p, "sess-c", "default", Some("first"));
     assert!(!files::read(&p, "sess-c").unwrap().unwrap().conductor);
     files::mark_conductor(&p, "sess-c").unwrap();
     assert!(files::read(&p, "sess-c").unwrap().unwrap().conductor);
@@ -625,7 +629,7 @@ fn the_conductor_mark_is_kept_for_good_and_a_file_removal_never_shortens_the_lis
     fs::remove_file(files::path(&p, "sess-c").unwrap()).unwrap();
     assert_eq!(files::marked_ids(&p), vec!["sess-c".to_string()]);
     // A new file of that id carries the mark again.
-    let f = files::first_tie(&p, "sess-c", &Some(place("default", Some("first")))).unwrap();
+    let f = files::settle_new(&p, "sess-c").unwrap();
     assert!(f.conductor);
 }
 
@@ -638,11 +642,22 @@ fn a_command_that_writes_work_to_a_log_gains_the_conductor_mark_and_keeps_it() {
     let o = run(&fx, &home, &["status", "--json"], &vars);
     assert_eq!(o.code, 0, "{}", o.all());
     let f = session_file_of(&fx, "sess-cm").unwrap();
-    assert!(f.mark && !f.conductor, "a first tie sets the tie's mark only");
+    assert!(!f.conductor, "a command that reads is no work");
+    assert_eq!((f.space, f.intent), (None, None), "tied to nothing");
     assert!(files::marked_ids(&fx.project()).is_empty());
-    // A command that writes an event to the intent's log that is no human turn, no switch and no
-    // cost reading gains the conductor mark, in the file and in the list of the state folder.
+    // A session tied to nothing acts in no intent: the command that needs one is refused and writes nothing.
     let o = run(&fx, &home, &["ask", "--unit", "U-1", "--title", "Which greeting?"], &vars);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(!session_file_of(&fx, "sess-cm").unwrap().conductor);
+    // The same command naming the intent by its flag writes an event to that intent's log that is no
+    // human turn, no switch and no cost reading, and gains the conductor mark, in the file and in the
+    // list of the state folder.
+    let o = run(
+        &fx,
+        &home,
+        &["--intent", "first", "ask", "--unit", "U-1", "--title", "Which greeting?"],
+        &vars,
+    );
     let f = session_file_of(&fx, "sess-cm").unwrap();
     assert!(f.conductor, "{}", o.all());
     assert_eq!(files::marked_ids(&fx.project()), vec!["sess-cm".to_string()]);
@@ -658,7 +673,7 @@ fn a_command_that_writes_work_to_a_log_gains_the_conductor_mark_and_keeps_it() {
 fn old_files_are_removed_at_a_tie_and_nothing_is_printed() {
     let fx = Fx::new();
     let p = fx.project();
-    files::first_tie(&p, "sess-old", &Some(place("default", Some("first")))).unwrap();
+    files::settle_new(&p, "sess-old").unwrap();
     let path = files::path(&p, "sess-old").unwrap();
     let old = std::time::SystemTime::now() - std::time::Duration::from_secs(31 * 24 * 3600);
     fs::File::options()
@@ -667,7 +682,7 @@ fn old_files_are_removed_at_a_tie_and_nothing_is_printed() {
         .unwrap()
         .set_modified(old)
         .unwrap();
-    files::first_tie(&p, "sess-new", &Some(place("default", Some("first")))).unwrap();
+    files::settle_new(&p, "sess-new").unwrap();
     assert!(!path.exists());
     assert!(files::path(&p, "sess-new").unwrap().exists());
 }
@@ -753,17 +768,15 @@ fn a_session_tied_to_nothing_is_named_so_in_every_output() {
     let o = run(&fx, &home, &["frobnicate", "--json"], &vars);
     assert_eq!(o.code, 2, "{}", o.all());
     assert!(o.json()["space"].is_null() && o.json()["intent"].is_null());
-    // A command that settles the session (the intent is open) ties it to the current intent with the
-    // mark set, as a first tie (D-51), and the next output names that intent.
+    // A command that settles the session ties nothing, the workspace having an open intent or not: the
+    // session stays tied to nothing and the next output names no intent (D-51).
     fresh();
     let o = run(&fx, &home, &["next", "--json"], &vars);
     assert_ne!(o.code, 1, "{}", o.all());
     let f = session_file_of(&fx, "sess-nothing").unwrap();
-    assert_eq!(f.space.as_deref(), Some("default"));
-    assert_eq!(f.intent.as_deref(), Some("first"));
-    assert!(f.mark);
+    assert_eq!((f.space, f.intent), (None, None), "{}", o.all());
     let o = run(&fx, &home, &["status", "--json"], &vars);
-    assert_eq!(o.json()["intent"], "first");
+    assert!(o.json()["intent"].is_null(), "{}", o.stdout);
 }
 
 #[test]
@@ -1113,3 +1126,94 @@ fn the_switching_commands_are_refused_from_a_working_copy() {
     assert!(r.is_err());
 }
 
+
+/// The commands that need an intent, each with the arguments that would act on the intent in hand.
+fn commands_that_need_an_intent() -> Vec<Vec<&'static str>> {
+    vec![
+        vec!["ask", "--unit", "U-1", "--title", "Which greeting?"],
+        vec!["questions"],
+        vec!["stuck"],
+        vec!["cost"],
+        vec!["audit"],
+        vec!["view"],
+        vec!["page"],
+        vec!["id", "unit"],
+        vec!["absent", "status"],
+        vec!["repo"],
+    ]
+}
+
+#[test]
+fn a_session_tied_to_nothing_writes_nothing_to_any_intent_and_is_refused_with_the_steps() {
+    let fx = Fx::tiny_run();
+    let home = Home::new();
+    let vars = [("BF_SESSION", "sess-untied")];
+    let p = fx.project();
+    let before = intent_count(&p);
+    for cmd in commands_that_need_an_intent() {
+        // No session file, then a file with no space and no intent, then a file with a space and no
+        // intent: each is a session that works in no intent.
+        for file in [
+            None,
+            Some(SessionFile::default()),
+            Some(SessionFile {
+                space: Some("default".into()),
+                ..Default::default()
+            }),
+        ] {
+            let _ = fs::remove_file(files::path(&p, "sess-untied").unwrap());
+            if let Some(f) = &file {
+                files::write(&p, "sess-untied", f).unwrap();
+            }
+            let o = run(&fx, &home, &cmd, &vars);
+            assert_eq!(o.code, 2, "{cmd:?} {file:?}: {}", o.all());
+            assert!(
+                o.stderr.contains("bf intent use") && o.stderr.contains("--quote"),
+                "{cmd:?} {file:?} names the steps: {}",
+                o.stderr
+            );
+            assert_eq!(intent_count(&p), before, "{cmd:?} {file:?} wrote to an intent's log");
+            assert!(
+                session_file_of(&fx, "sess-untied").is_none_or(|f| !f.conductor),
+                "{cmd:?} {file:?}"
+            );
+        }
+    }
+    // The same command, naming the intent by its flag, acts there and the session gains the mark.
+    let o = run(
+        &fx,
+        &home,
+        &["--intent", "first", "ask", "--unit", "U-1", "--title", "Which greeting?"],
+        &vars,
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert_eq!(intent_count(&p), before + 1);
+}
+
+#[test]
+fn the_commands_that_only_read_still_answer_for_a_session_tied_to_nothing() {
+    let fx = Fx::tiny_run();
+    let home = Home::new();
+    let vars = [("BF_SESSION", "sess-untied-read")];
+    for cmd in [
+        vec!["status", "--json"],
+        vec!["progress", "--json"],
+        vec!["next", "--json"],
+        vec!["doctor", "--json"],
+        vec!["log"],
+        vec!["policy", "diff"],
+    ] {
+        let o = run(&fx, &home, &cmd, &vars);
+        assert!(o.code != 2, "{cmd:?}: {}", o.all());
+        assert!(!o.stderr.contains("bf intent use"), "{cmd:?}: {}", o.stderr);
+    }
+    // What reads an intent's own log, or decides, needs an intent: refused with the steps (F-923, F-924).
+    for cmd in [
+        vec!["log", "--verify"],
+        vec!["log", "--whole", "1"],
+        vec!["head", "accept"],
+    ] {
+        let o = run(&fx, &home, &cmd, &vars);
+        assert_eq!(o.code, 2, "{cmd:?}: {}", o.all());
+    }
+}

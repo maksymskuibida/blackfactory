@@ -158,7 +158,8 @@ fn cmd_list(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
     let shown: Vec<&IntentRow> = rows
         .iter()
         .filter(|r| all || !r.archived)
-        .filter(|r| all_spaces || here.as_deref() == Some(r.space.as_str()))
+        // A session tied to nothing is in no space: it is shown the open intents of every space (S-11).
+        .filter(|r| all_spaces || here.is_none() || here.as_deref() == Some(r.space.as_str()))
         .collect();
     let archived_total = rows.iter().filter(|r| r.archived).count();
     let v = json!({

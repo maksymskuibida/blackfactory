@@ -170,6 +170,13 @@ pub fn run(p: &Project, event: &str, payload: &Value) -> R<Option<Value>> {
     }
     let session = str_of(payload, "session_id");
     match event {
+        // A session tied to nothing, or to another intent, is given nothing of this intent's flag, no
+        // answer to its permission or elicitation and no line of its idle message in the journal (D-51).
+        "permission" | "elicitation" | "stop" | "start" | "ask-answer" | "idle"
+            if !session_in_this_intent(p, session) =>
+        {
+            Ok(None)
+        }
         "permission" => Ok(answer(ev, &t("hooks.permission.denied", &[]), "")),
         "elicitation" => Ok(answer(ev, "", "")),
         "stop" => stop(p, ev, &st, payload, session),
@@ -211,6 +218,18 @@ pub fn run(p: &Project, event: &str, payload: &Value) -> R<Option<Value>> {
         }
         _ => Ok(None),
     }
+}
+
+/// Whether the session the payload names is tied to the intent of `p`, by its file; a payload with no
+/// session id is the workspace's current intent's, which is the one `p` opens on (D-51).
+fn session_in_this_intent(p: &Project, session: &str) -> bool {
+    if session.is_empty() {
+        return true;
+    }
+    let tied = crate::session::files::read(p, session).ok().flatten();
+    tied.is_some_and(|f| {
+        f.space.as_deref() == Some(p.space()) && f.intent.as_deref() == Some(p.intent())
+    })
 }
 
 /// The end of the conductor's turn: turned back once for each head of the log while `bf next` has a

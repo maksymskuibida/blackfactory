@@ -211,7 +211,7 @@ fn landing_does_not_check_the_accepted_content_again() {
 
 /// `bf unit format` with a time limit, so a hang fails fast.
 fn format_within(fx: &Fx, file: &str, secs: u64) -> Out {
-    let mut c = std::process::Command::new(bin());
+    let mut c = hermetic(std::process::Command::new(bin()));
     c.env("BF_STATE_HOME", &fx.state_base)
         .args(["unit", "format", "U-1", file, "--json"])
         .current_dir(&fx.root)

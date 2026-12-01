@@ -557,6 +557,9 @@ fn context_raw(args: &Args) -> String {
     let Some(c) = &args.ctx else {
         return String::new();
     };
+    if let Some((space, intent)) = worker_place(args) {
+        return crate::strings::context_line(Some(&space), Some(&intent));
+    }
     if c.no_space {
         return crate::strings::t("cli.context.no_space", &[]);
     }
@@ -573,10 +576,13 @@ fn with_context(args: &Args, v: &Value) -> Value {
         return v.clone();
     };
     let mut m = m.clone();
+    let place = worker_place(args);
     if !m.contains_key("space") {
         m.insert(
             "space".into(),
-            if c.no_space {
+            if let Some((s, _)) = &place {
+                json!(s)
+            } else if c.no_space {
                 Value::Null
             } else {
                 json!(c.space)
@@ -584,7 +590,13 @@ fn with_context(args: &Args, v: &Value) -> Value {
         );
     }
     if !m.contains_key("intent") {
-        m.insert("intent".into(), json!(c.intent));
+        m.insert(
+            "intent".into(),
+            match &place {
+                Some((_, i)) => json!(i),
+                None => json!(c.intent),
+            },
+        );
     }
     Value::Object(m)
 }
@@ -679,9 +691,215 @@ pub(crate) fn project_unchecked(args: &Args) -> R<Project> {
     Ok(p)
 }
 
+/// The commands that answer for a session tied to nothing with no intent in hand: they read, and name
+/// that no intent is chosen (S-11, D-51). `status`, `next` and `log` answer from the workspace alone
+/// (`no_intent_answer`); `progress` and `doctor` only read.
+const READS_WITH_NO_INTENT: &[&str] = &["status", "progress", "next", "doctor", "log", "policy"];
+
+/// The key of the token in the tokens file (`<subject>:<role>[:...]`), when the file holds it.
+fn token_owner(p: &Project, token: &str) -> Option<String> {
+    crate::run::read_tokens(p)
+        .as_object()?
+        .iter()
+        .find(|(_, v)| v.as_str() == Some(token))
+        .map(|(k, _)| k.clone())
+}
+
+/// Whether the check the attach names is the review check the token's subject and kind own: a gate's
+/// own `<gate>-review` for the design token of that gate (naming no amendment); for an amendment's
+/// design token the `amendment-review` or, for a stage kind, that stage's review, naming no other
+/// amendment; for the UI/UX verifier's token the design UI/UX verification, naming no other amendment (the
+/// token itself names its amendment: `--amendment` is no value flag, only its `=` form is read).
+fn owns_review_check(p: &Project, args: &Args, subject: &str, role: &str, kind: &str) -> bool {
+    let Some(id) = args.pos.get(2) else {
+        return false;
+    };
+    let Some(rec) = p.get_record(id).ok().flatten() else {
+        return false;
+    };
+    if rec.get("kind").and_then(|v| v.as_str()) != Some("check") {
+        return false;
+    }
+    let named = rec.get("named").and_then(|v| v.as_str()).unwrap_or("");
+    let amendment = args.flag("amendment");
+    let stage_review = format!("{kind}-review");
+    if role == "uiux-verifier" {
+        return named == "design-uiux-verification" && amendment.is_none_or(|a| a == subject);
+    }
+    if subject == crate::roles::DESIGN {
+        return amendment.is_none() && named == stage_review;
+    }
+    amendment.is_none_or(|a| a == subject)
+        && (named == crate::checks::AMENDMENT_REVIEW
+            || (kind != "amendment" && named == stage_review))
+}
+
+/// Whether the command is one of the few forms that consume a role token, for the subject and the
+/// role the token was issued for (D-51, R-4). Each form names the subject it acts on and the roles
+/// that run it. A form whose subject or role is not matched here is no exempt form: every `record
+/// put`, `checkpoint` and `amend` form, `review` and `unit accept` are refused with the steps.
+/// `record put` stays refused for every token, the design reviewer's finding included (F-932): the
+/// token proves a subject and a role, not the kind of the record the file holds, so no form of it is
+/// matched here; a worker whose conductor is tied to nothing reports blocked first, and stops and
+/// says so in its final answer only when that report is refused, or when it is the design reviewer
+/// or an amendment's stage agent, who have no blocked report.
+fn token_fits_command(p: &Project, args: &Args, key: &str) -> bool {
+    let cmd = args.pos.first().map(|x| x.as_str()).unwrap_or("");
+    let sub = args.pos.get(1).map(|x| x.as_str()).unwrap_or("");
+    let mut parts = key.split(':');
+    let subject = parts.next().unwrap_or("");
+    let role = parts.next().unwrap_or("");
+    if subject.is_empty() || role.is_empty() {
+        return false;
+    }
+    // The subject flags the command names must all be the token's subject.
+    let flags_fit = |names: &[&str]| {
+        names
+            .iter()
+            .filter_map(|f| args.flag(f))
+            .all(|n| n == subject)
+    };
+    // A role the command names must be the token's own.
+    if args.flag("role").is_some_and(|r| r != role) {
+        return false;
+    }
+    match cmd {
+        // The report of the token's own unit or checkpoint, in the token's own role.
+        "report" => {
+            args.pos.get(1).map(|x| x.as_str()) == Some(subject)
+                && flags_fit(&["unit", "subject", "checkpoint", "amendment"])
+        }
+        // The engine's evidence commands, only when a flag names the token's own subject: a form
+        // that names none (`--probe`) is matched to nothing and is refused.
+        "evidence" => {
+            // The design reviewer and the UI/UX verifier work in the main checkout and attach their
+            // own review with `bf evidence attach <check> <file> --token <t>`, which names no unit
+            // (token key `<subject>:<role>:<kind>`). Only that one subcommand, only for those two
+            // roles, only on the review check the token's own subject and kind own (the record
+            // named on the command is read, never trusted by its ID), and a kind or an amendment
+            // the command names must be the token's own.
+            if sub == "attach" && matches!(role, "design-reviewer" | "uiux-verifier") {
+                let kind = parts.next().unwrap_or("");
+                return args.flag("unit").is_none()
+                    && args.flag("checkpoint").is_none()
+                    && args.flag("kind").is_none_or(|k| k == kind)
+                    && owns_review_check(p, args, subject, role, kind);
+            }
+            matches!(sub, "run" | "verify" | "fail" | "unreachable" | "attach")
+                && matches!(role, "builder" | "verifier")
+                && ["unit", "checkpoint"]
+                    .iter()
+                    .any(|f| args.flag(f).is_some())
+                && flags_fit(&["unit", "checkpoint"])
+        }
+        // A builder starts or restores a file of its own unit.
+        "unit" => {
+            matches!(sub, "start" | "restore")
+                && role == "builder"
+                && args.pos.get(2).map(|x| x.as_str()) == Some(subject)
+                && flags_fit(&["unit", "subject"])
+        }
+        _ => false,
+    }
+}
+
+/// Whether the command is a worker's, whose intent is not the session's: it runs from inside a
+/// working copy, which belongs to the intent that owns it, or it consumes a role token the intent
+/// issued, for that token's own unit or checkpoint and role (D-51, R-4). Nothing else counts.
+fn worker_form(args: &Args) -> bool {
+    let Ok(p) = Project::discover(&start_dir(args)) else {
+        return false;
+    };
+    // The working copy is the one the process runs in, not one that `-C` names from elsewhere.
+    if args.flag("C").is_none() && real_zone(&p).is_some() {
+        return true;
+    }
+    let Some(token) = args.flag("token").map(str::trim).filter(|t| !t.is_empty()) else {
+        return false;
+    };
+    token_owner(&p, token).is_some_and(|key| token_fits_command(&p, args, &key))
+}
+
+/// The space and the intent a worker's command acts on, when the session is tied to nothing: the
+/// intent whose working copy or token it is (D-51, D-38).
+fn worker_place(args: &Args) -> Option<(String, String)> {
+    no_intent_ctx(args)?;
+    if !worker_form(args) {
+        return None;
+    }
+    let p = Project::discover(&start_dir(args)).ok()?;
+    Some((p.space().to_string(), p.intent().to_string()))
+}
+
+/// The context of a session that has an id and works on no intent: it acts in none, whatever the
+/// workspace's current intent and however many intents are open (D-51).
+fn no_intent_ctx(args: &Args) -> Option<&crate::session::Ctx> {
+    let c = args.ctx.as_ref()?;
+    if c.session_id.is_none() || c.from_flags() || c.intent.is_some() {
+        return None;
+    }
+    Some(c)
+}
+
+/// A session that has an id and works on no intent acts in none: a command that needs an intent is
+/// refused with the steps before the project opens on the flat first intent (D-51). A worker's command
+/// (`worker_form`) acts on its working copy's or its token's intent, and the reads that answer for no
+/// intent are spared.
+pub(crate) fn refuse_no_intent(args: &Args) -> R<()> {
+    if no_intent_ctx(args).is_none() {
+        return Ok(());
+    }
+    let cmd = args.pos.first().map(|x| x.as_str()).unwrap_or("");
+    // `bf log` of no intent is the workspace's log; the forms that read an intent's own log need one.
+    let reads_intent_log =
+        cmd == "log" && (args.has("whole") || (args.has("verify") && !args.has("all")));
+    let policy_accept = cmd == "policy" && args.pos.get(1).map(|x| x.as_str()) == Some("accept");
+    if READS_WITH_NO_INTENT.contains(&cmd) && !reads_intent_log && !policy_accept {
+        return Ok(());
+    }
+    if worker_form(args) {
+        return Ok(());
+    }
+    // A policy is accepted for a space the session works in (D-52): the steps name the space.
+    if cmd == "policy" {
+        return Err(crate::refusal::from_key(
+            "decisions.turn.tied_to_nothing",
+            &[("space", crate::store::layout::DEFAULT_SPACE)],
+        ));
+    }
+    Err(crate::refusal::from_key(
+        "cli.refusal.session_no_intent",
+        &[("command", cmd)],
+    ))
+}
+
+/// The answer of `bf status` and `bf next` for a session that works on no intent: the open intents of
+/// the workspace, by name and space, and nothing of any intent's run. It opens no intent, writes to no
+/// intent's log and issues no token (D-51, S-11).
+fn no_intent_answer(args: &Args) -> R<()> {
+    let p = Project::discover_workspace(&start_dir(args))?;
+    let open = crate::session::notice::open_intents(&p)?;
+    if let Some(c) = &args.ctx {
+        let _ = crate::session::settle(&p, c);
+    }
+    let space = args
+        .ctx
+        .as_ref()
+        .filter(|c| !c.no_space)
+        .map(|c| c.space.clone());
+    let v = json!({
+        "open_intents": open.iter().map(|(s, i)| json!({"space": s, "intent": i})).collect::<Vec<_>>(),
+    });
+    out(args, &v, || {
+        crate::session::notice::lines(&crate::strings::t, Some(&open), space.as_deref()).join("\n")
+    });
+    Ok(())
+}
+
 /// The project, after checking that the log is intact and matches the state head: every command
 /// that reads or changes state goes through this, so a rolled-back or damaged log is refused.
 pub(crate) fn project(args: &Args) -> R<Project> {
+    refuse_no_intent(args)?;
     let p = project_unchecked(args)?;
     refuse_archived(args, &p)?;
     require_policy(&p)?;
@@ -811,6 +1029,10 @@ fn dispatch(args: &Args) -> R<()> {
     if args.has("help") || args.pos.iter().any(|x| x == "-h") {
         println!("{}", help::help_text());
         return Ok(());
+    }
+    // A session that works on no intent opens none for its reads (D-51).
+    if matches!(cmd, "status" | "next") && no_intent_ctx(args).is_some() && !worker_form(args) {
+        return no_intent_answer(args);
     }
     match cmd {
         "" | "help" | "--help" | "-h" => {

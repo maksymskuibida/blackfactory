@@ -350,8 +350,16 @@ impl Old {
     fn run(&self, args: &[&str], stdin: &str) -> (i32, String, String) {
         use std::io::Write;
         use std::process::{Command, Stdio};
+        // The session's id is neither read from the harness's files nor from its variables: a command run
+        // as a child of a real harness session would be that session, tied to nothing since the engine
+        // ties nothing on its own (D-51). The seam gives the account an empty home with no session file.
+        let home = self.base.join("account-home");
+        fs::create_dir_all(&home).unwrap();
         let mut c = Command::new(bin())
             .env("BF_STATE_HOME", self.base.join("state"))
+            .env("BF_TEST_ACCOUNT_HOME", &home)
+            .env_remove("CLAUDE_CODE_SESSION_ID")
+            .env_remove("BF_SESSION")
             .args(args)
             .current_dir(&self.root)
             .stdin(Stdio::piped())
