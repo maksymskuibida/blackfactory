@@ -341,11 +341,11 @@ pub fn run_in(p: &Project, sub: &str, rest: &[String]) -> R<Value> {
                     "The command prints its result.",
                 ));
             }
-            let cov = coverage_of(&p, check, &named)?;
+            let cov = coverage_of(p, check, &named)?;
             Ok(json!({
                 "ok": cov.problems.is_empty(),
                 "check": check,
-                "standard": standard(&p)?,
+                "standard": standard(p)?,
                 "accessibility": cov.accessibility,
                 "steps": cov.rows,
                 "screens": cov.screens,
