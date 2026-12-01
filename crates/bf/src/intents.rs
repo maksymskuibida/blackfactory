@@ -212,14 +212,11 @@ pub fn session_place(
     if ctx.no_space {
         return Ok(None);
     }
-    // A session with no file yet is at its first tie: it works where the workspace's current intent
-    // is, whatever the flags of this one call name.
-    if ctx.first_tie || ctx.session_id.is_some() {
-        return Ok(p
-            .layout
-            .intent
-            .clone()
-            .map(|i| (p.space().to_string(), Some(i))));
+    // A session with an id and no file is tied to nothing: the engine ties nothing on its own, so it
+    // works in no place, whatever the flags of this one call name and wherever the workspace's current
+    // intent is (D-51).
+    if ctx.session_id.is_some() {
+        return Ok(None);
     }
     Ok(Some((ctx.space.clone(), ctx.intent.clone())))
 }

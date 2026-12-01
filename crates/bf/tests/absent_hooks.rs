@@ -57,7 +57,10 @@ fn a_permission_prompt_is_answered_no_while_the_flag_is_on_and_not_otherwise() {
     let o = hook(&fx, "permission", "s1", json!({"tool_name": "Bash"}));
     assert_eq!(o.stdout.trim(), "", "flag off: nothing is printed");
     say(&fx, "s1", CMD);
+    // A session that never spoke is tied to nothing and is given nothing of this intent's flag (D-51).
     let o = hook(&fx, "permission", "other", json!({"tool_name": "Bash"}));
+    assert_eq!(o.stdout.trim(), "", "a session tied to nothing is answered nothing");
+    let o = hook(&fx, "permission", "s1", json!({"tool_name": "Bash"}));
     let d = &o.json()["hookSpecificOutput"];
     assert_eq!(d["hookEventName"], "PermissionRequest");
     assert_eq!(d["decision"]["behavior"], "deny");
@@ -140,6 +143,10 @@ fn the_start_of_a_session_prints_the_flag_and_the_instruction() {
     let fx = Fx::tiny_run();
     assert_eq!(hook(&fx, "start", "n1", json!({"source": "startup"})).stdout.trim(), "");
     say(&fx, "s1", CMD);
+    // A session tied to nothing is given nothing of the intent's flag (D-51): n2 is tied to the intent by
+    // the fixture's stand-in for the human's words when it speaks.
+    assert_eq!(hook(&fx, "start", "n2", json!({"source": "resume"})).stdout.trim(), "");
+    say(&fx, "n2", "hello");
     let o = hook(&fx, "start", "n2", json!({"source": "resume"}));
     let c = o.json()["hookSpecificOutput"]["additionalContext"]
         .as_str()

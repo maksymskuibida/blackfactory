@@ -56,6 +56,23 @@ pub fn bin() -> &'static str {
     env!("CARGO_BIN_EXE_bf")
 }
 
+/// A command of the engine's binary that does not depend on whether the test runs inside a live harness
+/// session: the session's id is neither read from the harness's files (the account's home is an empty
+/// fixture folder, by the one seam of C-3) nor from the variables, as `Fx::bf_env` does. A test that wants
+/// a session sets its variable after this call.
+pub fn hermetic(mut c: Command) -> Command {
+    let empty = std::env::temp_dir().join("bf-test-empty-account-home");
+    let moved = std::env::temp_dir().join("bf-test-moved-home");
+    fs::create_dir_all(&empty).unwrap();
+    fs::create_dir_all(&moved).unwrap();
+    c.env("BF_TEST_ACCOUNT_HOME", &empty)
+        .env("HOME", &moved)
+        .env("CLAUDE_CONFIG_DIR", &moved)
+        .env_remove("CLAUDE_CODE_SESSION_ID")
+        .env_remove("BF_SESSION");
+    c
+}
+
 pub fn git(dir: &Path, args: &[&str]) -> String {
     let o = Command::new("git")
         .arg("-C")
@@ -1404,7 +1421,48 @@ impl Fx {
         self.bf_env(dir, args, stdin, &[])
     }
 
+    /// STAND-IN for a tie on the human's words (D-51). A session that speaks through the hook with no
+    /// file is tied to the intent in hand before its message, so the tests that judge words in that
+    /// intent's log keep doing so. It calls the engine's own `files::switch`, which leaves what a tie
+    /// leaves: the session's file, the guard table's row and the `session.switched` event. It carries
+    /// no message number, because the words of the tie are not in a log here; once U-145 lands the tie
+    /// on words, this goes through that function. A test that needs the real untied path (the notice,
+    /// the workspace log, the answer, the tie by `bf intent use --quote`) passes `BF_TEST_UNTIED`.
+    fn tie_speaker(&self, stdin: &str) {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(stdin) else {
+            return;
+        };
+        let Some(id) = v["session_id"].as_str().filter(|s| !s.trim().is_empty()) else {
+            return;
+        };
+        // The fixture's own state folder, never the account's real one (`Project::discover` alone would
+        // look in the real state folder).
+        let Ok(mut p) = bf::store::Project::discover(&self.root) else {
+            return;
+        };
+        p.state_base = Some(self.state_base.clone());
+        let Some(intent) = p.layout.intent.clone() else {
+            return;
+        };
+        if bf::session::files::read(&p, id).ok().flatten().is_some() {
+            return;
+        }
+        let to = bf::session::files::Place {
+            space: p.space().to_string(),
+            intent: Some(intent),
+        };
+        let _ = bf::session::files::switch(&p, id, &to, None);
+    }
+
     pub fn bf_env(&self, dir: &Path, args: &[&str], stdin: &str, env: &[(&str, &str)]) -> Out {
+        // The hook records the message of a session tied to nothing in the workspace log and ties
+        // nothing itself (D-51). A session of these tests that speaks through the hook is, unless the
+        // test says `BF_TEST_UNTIED`, one the human's words tied to the intent in hand before the
+        // message, so the rest of the suite keeps judging words in that intent's log. The tests of the
+        // notice and of the untied session ask for the session as the engine leaves it.
+        if args.first() == Some(&"human-turn") && !env.iter().any(|(k, _)| *k == "BF_TEST_UNTIED") {
+            self.tie_speaker(stdin);
+        }
         let mut c = Command::new(bin());
         c.env("BF_STATE_HOME", &self.state_base);
         // The commands of these tests run as a child of the real harness when a developer runs them in

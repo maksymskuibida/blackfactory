@@ -1,5 +1,7 @@
 //! The session's file and its ties (component: session files, C-3, D-51): `sessions/<id>.json` in
-//! the state folder, the first tie, the move on the human's words, the marks and the conductor list.
+//! the state folder, the move on the human's words and the conductor list. The engine ties nothing on
+//! its own: a session with no file is given a file with no space and no intent, and stays tied to
+//! nothing until the human's words move it.
 //! The judging of a move's words is not here: the caller (the judge of words, C-5) hands the log and
 //! the number of the message it used, and this module only writes what that gives.
 
@@ -15,15 +17,13 @@ use std::path::PathBuf;
 
 const OLD_SECONDS: u64 = 30 * 24 * 3600;
 
-/// What the session's file holds: its space and intent (or the space and no intent, or neither),
-/// the mark of a tie with no words, the conductor mark, and the bytes of the transcripts already read
-/// for the cost.
+/// What the session's file holds: its space and intent (or the space and no intent, or neither), the
+/// conductor mark, and the bytes of the transcripts already read for the cost. A file of an older build
+/// may hold a `mark`: it is read and ignored, and never written again.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SessionFile {
     pub space: Option<String>,
     pub intent: Option<String>,
-    #[serde(default)]
-    pub mark: bool,
     #[serde(default)]
     pub conductor: bool,
     #[serde(default)]
@@ -160,11 +160,11 @@ fn write_switched(
     Ok(())
 }
 
-/// The first tie of a session with no file: to the workspace's current intent, with no words and the
-/// mark set. With no open intent the session is tied to nothing, with no mark and no event, and its
-/// file is written all the same so that its cost is known. Old files are removed under the lock.
-pub fn first_tie(p: &Project, id: &str, current: &Option<Place>) -> R<SessionFile> {
-    let f = first_tie_locked(p, id, current)?;
+/// A session with no file is given its file, with no space and no intent: it is tied to nothing, and
+/// the file is there so that the bytes of its transcripts read for the cost are known (C-9). It ties
+/// nothing and writes no event and no mark. Old files are removed under the lock.
+pub fn settle_new(p: &Project, id: &str) -> R<SessionFile> {
+    let f = settle_new_locked(p, id)?;
     renew_table(p);
     Ok(f)
 }
@@ -178,64 +178,23 @@ fn renew_table(p: &Project) {
     let _ = p.write_guard();
 }
 
-fn first_tie_locked(p: &Project, id: &str, current: &Option<Place>) -> R<SessionFile> {
+fn settle_new_locked(p: &Project, id: &str) -> R<SessionFile> {
     locked(p, || {
         if let Some(f) = read(p, id)? {
             return Ok(f);
         }
         let f = SessionFile {
-            space: current.as_ref().map(|c| c.space.clone()),
-            intent: current.as_ref().and_then(|c| c.intent.clone()),
-            mark: current.as_ref().is_some_and(|c| c.intent.is_some()),
             conductor: in_marked_list(p, id),
             ..SessionFile::default()
         };
-        if current.as_ref().is_some_and(|c| c.intent.is_some()) {
-            write_switched(p, id, &None, current, &None)?;
-        }
         write(p, id, &f)?;
         remove_old(p);
         Ok(read(p, id)?.unwrap_or(f))
     })
 }
 
-/// Tie a session that is tied to nothing to the current intent once one is open, with the mark set,
-/// as a first tie (D-51).
-pub fn tie_from_nothing(p: &Project, id: &str, current: &Option<Place>) -> R<Option<SessionFile>> {
-    let f = tie_from_nothing_locked(p, id, current)?;
-    if f.is_some() {
-        renew_table(p);
-    }
-    Ok(f)
-}
-
-fn tie_from_nothing_locked(
-    p: &Project,
-    id: &str,
-    current: &Option<Place>,
-) -> R<Option<SessionFile>> {
-    let Some(cur) = current.as_ref().filter(|c| c.intent.is_some()) else {
-        return Ok(None);
-    };
-    locked(p, || {
-        let Some(mut f) = read(p, id)? else {
-            return Ok(None);
-        };
-        if f.space.is_some() {
-            return Ok(None);
-        }
-        f.space = Some(cur.space.clone());
-        f.intent = cur.intent.clone();
-        f.mark = true;
-        write_switched(p, id, &None, current, &None)?;
-        write(p, id, &f)?;
-        remove_old(p);
-        Ok(Some(read(p, id)?.unwrap_or(f)))
-    })
-}
-
 /// Tie or move a session to a place. `words` is the message the judge of words used for it, with its
-/// log and number; with none, only the tie the agent may make is made, with the mark set: a session
+/// log and number; with none, only the tie the agent may make is made (U-145 takes it out): a session
 /// with no file or tied to nothing to any intent, a session tied to a space and no intent to an intent
 /// of its own space. Everything else needs words and is refused until they are given (D-51, D-52).
 pub fn switch(p: &Project, id: &str, to: &Place, words: Option<Words>) -> R<SessionFile> {
@@ -272,7 +231,6 @@ fn switch_locked(p: &Project, id: &str, to: &Place, words: Option<Words>) -> R<S
         let mut f = cur;
         f.space = Some(to.space.clone());
         f.intent = to.intent.clone();
-        f.mark = words.is_none();
         write_switched(p, id, &from, &Some(to.clone()), &words)?;
         write(p, id, &f)?;
         remove_old(p);

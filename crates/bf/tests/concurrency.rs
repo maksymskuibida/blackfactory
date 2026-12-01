@@ -52,7 +52,7 @@ fn two_landings_at_the_same_moment_leave_nothing_half_done() {
             let root = fx.root.clone();
             let sb = fx.state_base.clone();
             hs.push(std::thread::spawn(move || {
-                let o = Command::new(bin())
+                let o = hermetic(Command::new(bin()))
                     .current_dir(&root)
                     .args(["unit", "land", u])
                     .env("BF_STATE_HOME", &sb)
@@ -96,7 +96,7 @@ fn spawn_bf(fx: &Fx, args: Vec<String>, stdin: String) -> std::thread::JoinHandl
     let sb = fx.state_base.clone();
     std::thread::spawn(move || {
         use std::io::Write;
-        let mut ch = Command::new(bin())
+        let mut ch = hermetic(Command::new(bin()))
             .current_dir(&root)
             .args(&args)
             .env("BF_STATE_HOME", &sb)
@@ -387,7 +387,7 @@ fn timing_two_intents_commands_in_a_loop_leave_both_logs_verified() {
             let mut n = 0;
             let mut refused = 0;
             while start.elapsed().as_secs() < 6 {
-                let o = Command::new(bin())
+                let o = hermetic(Command::new(bin()))
                     .current_dir(&root)
                     .args(ask_args(intent, n))
                     .env("BF_STATE_HOME", &sb)

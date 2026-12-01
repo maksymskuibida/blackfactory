@@ -140,3 +140,12 @@
 # Errors of the session files' locks.
 "cli.session.lock_sessions" = "cannot lock the sessions: {why}"
 "cli.session.lock_marked" = "cannot lock the marked list: {why}"
+
+# A command that needs an intent, run by a session tied to nothing or to a space and no intent (D-51).
+"cli.refusal.session_no_intent.refused" = "run `bf {command}` in this session"
+"cli.refusal.session_no_intent.because" = "this session works on no intent, and the engine ties nothing on its own, so the command acts on none and wrote nothing"
+"cli.refusal.session_no_intent.do_this.1" = "If you are the conductor, ask the human which open intent to choose (`bf status` lists them), and tie the session on their answer: `bf intent use <name> --quote \"<their words>\"`."
+"cli.refusal.session_no_intent.do_this.2" = "Or, as the conductor, when the human's words describe new work, create the intent on those words: `bf intent new <name> --quote \"<their words>\"`."
+"cli.refusal.session_no_intent.do_this.3" = "Or, as the conductor, when every intent is archived, ask the human which one to bring back and unarchive it by its name on their words."
+"cli.refusal.session_no_intent.do_this.4" = "If you are a worker, never tie the session or create an intent. First report blocked to your conductor with `bf report <subject> --role <your role> --result blocked --token <your token>` and say in it that the session works on no intent. Only when that report is refused, or when you are the design reviewer or a stage agent of an amendment, who have no such report, stop and say in your final answer that the session works on no intent."
+"cli.refusal.session_no_intent.worked_when" = "The command runs in an intent the human's words tied the session to."

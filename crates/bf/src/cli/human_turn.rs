@@ -18,22 +18,32 @@ pub(crate) fn cmd_human_turn(args: &Args) -> R<()> {
         .and_then(|c| c.as_str())
         .map(PathBuf::from)
         .unwrap_or_else(|| start_dir(args));
-    let session = payload
-        .get("session_id")
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
+    // A payload with no `session_id` is the human's message with no session id (D-51).
+    let session = crate::gates::payload_session(&payload);
     // The log the message goes to is the log of the intent the session works on, when its file names
-    // one; else the flat first intent of an old project; else the workspace log (no intent in hand).
-    let tied = Project::state_dir_of_root(
-        &crate::store::layout::project_root(&dir).unwrap_or_else(|| dir.clone()),
-    )
-    .and_then(|d| crate::session::files::read_in(&d, session).ok().flatten())
-    .and_then(|f| f.space.zip(f.intent));
-    let p = match tied {
-        Some((space, intent)) => Project::discover_in(&dir, &space, &intent),
-        None => Project::discover(&dir),
+    // one. A session tied to a space and no intent, and one tied to nothing, have the workspace log, with
+    // no intent id; the hook ties nothing and writes no mark (D-51). A message with no session id goes to
+    // the log of the workspace's current intent when one is set, else to the workspace log.
+    let root = crate::store::layout::project_root(&dir).unwrap_or_else(|| dir.clone());
+    let file = (!session.is_empty())
+        .then(|| {
+            Project::state_dir_of_root(&root)
+                .and_then(|d| crate::session::files::read_in(&d, session).ok().flatten())
+        })
+        .flatten();
+    let p = if session.is_empty() {
+        Project::discover(&dir).or_else(|_| workspace_only(&dir))
+    } else {
+        match file
+            .as_ref()
+            .and_then(|f| f.space.as_deref().zip(f.intent.as_deref()))
+        {
+            Some((space, intent)) => {
+                Project::discover_in(&dir, space, intent).or_else(|_| workspace_only(&dir))
+            }
+            None => workspace_only(&dir),
+        }
     }
-    .or_else(|_| Project::discover_workspace(&dir))
     .or_else(|_| project(args))?;
     let prompt = payload.get("prompt").and_then(|v| v.as_str()).unwrap_or("");
     // A message that names a required model is refused, before anything is recorded, when the session
@@ -50,9 +60,23 @@ pub(crate) fn cmd_human_turn(args: &Args) -> R<()> {
     if args.has("json") {
         println!("{}", pretty(&json!({"recorded": recorded, "event": ev})));
     }
-    // A session tied to no intent has no run and no flag to speak of: the message is recorded in the
-    // workspace log and that is all.
+    // A message recorded in the workspace log, with no intent id, comes with the notice that asks the agent
+    // to ask the human which intent to choose (D-51). A session tied to no intent has no run and no flag
+    // to speak of.
     if !p.layout.has_intent() {
+        if recorded {
+            let space = file.as_ref().and_then(|f| f.space.as_deref());
+            let notice = crate::session::notice::given(&p, space);
+            if !notice.is_empty() {
+                let out = json!({
+                    "hookSpecificOutput": {
+                        "hookEventName": "UserPromptSubmit",
+                        "additionalContext": notice,
+                    }
+                });
+                println!("{}", pretty(&out));
+            }
+        }
         return Ok(());
     }
     // The flag's part of the turn. A failure here never erases the prompt: the hook still exits 0.
@@ -79,6 +103,14 @@ pub(crate) fn cmd_human_turn(args: &Args) -> R<()> {
         println!("{}", pretty(&out));
     }
     Ok(())
+}
+
+/// The project of the workspace with no intent in hand, even where the flat first intent of an old
+/// project would be: a message of a session tied to no intent lies in the workspace log (D-52).
+fn workspace_only(dir: &std::path::Path) -> R<Project> {
+    let mut p = Project::discover_workspace(dir)?;
+    p.layout.intent = None;
+    Ok(p)
 }
 
 /// What a first line `Required model: <model> [<effort>]` asks for.

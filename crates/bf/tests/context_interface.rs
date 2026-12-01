@@ -15,7 +15,7 @@ fn context_without_flags_is_the_flat_first_intent() {
     assert_eq!(c.space, "default");
     assert_eq!(c.intent.as_deref(), Some("first"));
     assert_eq!(c.source, SessionSource::None);
-    assert!(!c.first_tie && !c.conductor && !c.from_flags());
+    assert!(!c.conductor && !c.from_flags());
 }
 
 #[test]

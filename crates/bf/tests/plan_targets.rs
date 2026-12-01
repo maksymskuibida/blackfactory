@@ -173,7 +173,7 @@ impl Old {
     }
 
     fn run(&self, args: &[&str]) -> (i32, String) {
-        let o = Command::new(bin())
+        let o = hermetic(Command::new(bin()))
             .env("BF_STATE_HOME", self.base.join("state"))
             .args(args)
             .current_dir(&self.root)
@@ -215,10 +215,11 @@ impl Old {
 
     fn say(&self, text: &str) {
         use std::io::Write;
-        let payload = json!({"session_id": "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab",
+        // The harness of an old project gives no session id: the message lies in the current intent's log (D-51).
+        let payload = json!({
             "cwd": self.root.to_string_lossy(), "permission_mode": "default",
             "hook_event_name": "UserPromptSubmit", "prompt": text});
-        let mut c = Command::new(bin())
+        let mut c = hermetic(Command::new(bin()))
             .env("BF_STATE_HOME", self.base.join("state"))
             .arg("human-turn")
             .current_dir(&self.root)

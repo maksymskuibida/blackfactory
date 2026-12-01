@@ -91,7 +91,19 @@ fn tie(p: &Project, id: &str, intent: Option<&str>) {
         space: "default".into(),
         intent: intent.map(str::to_string),
     });
-    files::first_tie(p, id, &to).unwrap();
+    // The session's file is written as the human's words would leave it, and the guard table renewed.
+    let to = to.unwrap();
+    files::write(
+        p,
+        id,
+        &files::SessionFile {
+            space: Some(to.space),
+            intent: to.intent,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    p.write_guard().unwrap();
 }
 
 #[test]
