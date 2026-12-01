@@ -278,7 +278,10 @@ pub fn main_with(raw: Vec<String>) -> i32 {
             args.ctx = Some(c);
             run_command(&args, json_mode)
         }
-        Err(f) => fail_code(&args, json_mode, f),
+        Err(f) => {
+            args.ctx = fallback_ctx(&args);
+            fail_code(&args, json_mode, f)
+        }
     };
     #[cfg(feature = "test_seam")]
     seam_stats();
@@ -331,7 +334,16 @@ fn dispatch_stamped(args: &Args) -> R<()> {
     ) {
         return dispatch(args);
     }
-    let Ok(p) = Project::discover(&start_dir(args)) else {
+    // The briefs of the intent the command acts on, not of the one the folder alone would give.
+    let opened = match args.ctx.as_ref() {
+        Some(c) if c.intent.is_some() => Project::discover_in(
+            &start_dir(args),
+            &c.space,
+            c.intent.as_deref().unwrap_or_default(),
+        ),
+        _ => Project::discover(&start_dir(args)),
+    };
+    let Ok(p) = opened else {
         return dispatch(args);
     };
     let dir = p.briefs_dir();
@@ -395,12 +407,77 @@ fn resolve_ctx(args: &Args) -> R<crate::session::Ctx> {
             return Err(crate::session::refusal_for(r));
         }
     }
-    crate::session::Ctx::resolve_for(
+    let c = crate::session::Ctx::resolve_for(
         root.as_deref(),
         args.flag("space"),
         args.flag("intent"),
         &resolved,
-    )
+    )?;
+    owned_by_copy(args, root.as_deref(), c)
+}
+
+/// The space, the intent and the id of the working copy the process runs in, from its own current
+/// directory alone (D-54): a flag, a session's file or the workspace's current intent never moves it.
+fn copy_owner(root: Option<&Path>) -> Option<(String, String, String)> {
+    use crate::store::layout;
+    let cwd = fs::canonicalize(std::env::current_dir().ok()?).ok()?;
+    let (owner, id) = layout::copy_of(&fs::canonicalize(root?).ok()?, &cwd)?;
+    let (space, intent) = owner.unwrap_or_else(|| {
+        (
+            layout::DEFAULT_SPACE.to_string(),
+            layout::FIRST_INTENT.to_string(),
+        )
+    });
+    Some((space, intent, id))
+}
+
+/// A command run inside the working copy of a unit or a checkpoint acts on the intent that owns the
+/// copy, whatever the session is tied to, and is refused when its flags name another intent (R-4, D-54).
+fn owned_by_copy(
+    args: &Args,
+    root: Option<&Path>,
+    mut c: crate::session::Ctx,
+) -> R<crate::session::Ctx> {
+    let Some((space, intent, id)) = copy_owner(root) else {
+        return Ok(c);
+    };
+    let other = args.flag("space").is_some_and(|s| s != space)
+        || args.flag("intent").is_some_and(|i| i != intent);
+    if other {
+        let named = match (args.flag("space"), args.flag("intent")) {
+            (Some(s), Some(i)) => format!("{s}/{i}"),
+            (Some(s), None) => s.to_string(),
+            (None, i) => i.unwrap_or_default().to_string(),
+        };
+        return Err(crate::refusal::from_key(
+            "layout.copy.other_intent",
+            &[
+                ("named", &named),
+                ("copy", &id),
+                ("space", &space),
+                ("intent", &intent),
+            ],
+        ));
+    }
+    c.space = space;
+    c.intent = Some(intent);
+    c.named = crate::session::Named::Flags;
+    c.no_space = false;
+    Ok(c)
+}
+
+/// What a refusal raised while the context resolves still names: the working copy's own intent, else
+/// what the flags name, else the workspace's current intent (R-4).
+fn fallback_ctx(args: &Args) -> Option<crate::session::Ctx> {
+    let root = workspace_root(&start_dir(args));
+    if let Some((space, intent, _)) = copy_owner(root.as_deref()) {
+        let mut c = crate::session::Ctx::resolve_plain(root.as_deref(), Some(&space), None).ok()?;
+        c.intent = Some(intent);
+        c.named = crate::session::Named::Flags;
+        return Some(c);
+    }
+    crate::session::Ctx::resolve_plain(root.as_deref(), args.flag("space"), args.flag("intent"))
+        .ok()
 }
 
 /// A state folder that cannot serve the command is refused before the command reads or writes
@@ -481,7 +558,10 @@ fn fail_code(args: &Args, json_mode: bool, f: Fail) -> i32 {
         }
         Fail::Error(e) => {
             if json_mode {
-                println!("{}", pretty(&json!({"ok": false, "error": e})));
+                println!(
+                    "{}",
+                    pretty(&with_context(args, &json!({"ok": false, "error": e})))
+                );
             } else {
                 eprintln!("{} {e}", crate::strings::t("cli.error.prefix", &[]));
             }
@@ -669,6 +749,14 @@ fn enforce_zone(p: &Project, args: &Args) -> R<()> {
         &["Run the command from the project folder, as the conductor.", crate::strings::t("briefs_roles.zone.step_from_copy", &[]).as_str()],
         "The command runs from the project folder.",
     ))
+}
+
+/// Whether the context is a session's space with no intent.
+pub(crate) fn session_without_intent(args: &Args) -> bool {
+    use crate::session::Named;
+    args.ctx
+        .as_ref()
+        .is_some_and(|c| c.named == Named::Session && c.intent.is_none() && !c.no_space)
 }
 
 pub(crate) fn project_unchecked(args: &Args) -> R<Project> {

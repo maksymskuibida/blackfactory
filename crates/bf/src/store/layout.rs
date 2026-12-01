@@ -258,6 +258,25 @@ pub fn repo_lock(root: &Path, repo: &str) -> PathBuf {
         .join("locks")
         .join(format!("repo-{stem}.lock"))
 }
+/// The working copy a directory lies in, from the path alone: the id of the copy and the intent that
+/// owns it. The flat first intent's copies lie in `.bf/work/<id>` (the owner is `None`), every other
+/// intent's in `.bf/work/<space>/<intent>/<id>` (D-54). A flag or a session file never moves it.
+pub fn copy_of(root: &Path, cwd: &Path) -> Option<(Option<(String, String)>, String)> {
+    let rel = cwd.strip_prefix(work_root(root)).ok()?;
+    let parts: Vec<String> = rel
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().to_string())
+        .collect();
+    if parts.len() >= 3 && name_rule_ok(&parts[0]) && name_rule_ok(&parts[1]) {
+        return Some((Some((parts[0].clone(), parts[1].clone())), parts[2].clone()));
+    }
+    let first = parts.first()?;
+    if name_rule_ok(first) {
+        // A space's or an intent's own folder holds no copy.
+        return None;
+    }
+    Some((None, first.clone()))
+}
 /// The note of where each repository's main branch stands: one file for the workspace in the state
 /// folder, so every intent reads and writes the same note (D-55).
 pub fn main_note(state_dir: &Path) -> PathBuf {

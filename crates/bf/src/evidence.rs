@@ -1352,14 +1352,32 @@ pub fn places_dir(p: &Project) -> std::path::PathBuf {
 fn holder_line(path: &Path) -> String {
     let text = fs::read_to_string(path).unwrap_or_default();
     let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    // A file of an older engine names the project in `intent` and holds no space.
+    let intent = match (s(&v, "space"), s(&v, "intent")) {
+        ("", i) => i.to_string(),
+        (sp, i) => format!("{sp}/{i}"),
+    };
     crate::strings::t(
         "cli.evidence.heavy.holder",
         &[
             ("pid", &v["pid"].to_string()),
-            ("intent", s(&v, "intent")),
+            ("intent", &intent),
             ("check", s(&v, "check")),
         ],
     )
+}
+
+/// What a place file names of its holder (TH-11): the process, the space and the intent in hand, the
+/// project, the check. The line of a place names the space and the intent, since every intent of a
+/// workspace shares the project id.
+pub fn holder_fields(p: &Project, check_id: &str) -> Value {
+    json!({
+        "pid": std::process::id(),
+        "project": p.config.project_id,
+        "space": p.space(),
+        "intent": p.intent(),
+        "check": check_id,
+    })
 }
 
 fn held(path: &Path) -> bool {
@@ -1371,8 +1389,7 @@ fn held(path: &Path) -> bool {
 
 fn write_holder(file: &mut fs::File, p: &Project, check_id: &str, extra: Value) {
     use std::io::{Seek, Write};
-    let mut v =
-        json!({"pid": std::process::id(), "intent": p.config.project_id, "check": check_id});
+    let mut v = holder_fields(p, check_id);
     if let Value::Object(m) = extra {
         for (k, x) in m {
             v[k] = x;

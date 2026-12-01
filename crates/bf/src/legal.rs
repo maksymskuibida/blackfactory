@@ -552,22 +552,25 @@ fn refuse_from_checkpoint(p: &Project, k: &str) -> crate::refusal::Fail {
 
 /// Entry point of `bf legal <sub> ...`: `finding <file>`, `questions`, `list`.
 pub fn run(sub: &str, rest: &[String]) -> R<Value> {
+    run_in(&project_here()?, sub, rest)
+}
+
+/// The same on the project the command opened, so the flags that name the intent are honoured.
+pub fn run_in(p: &Project, sub: &str, rest: &[String]) -> R<Value> {
     match sub {
         "finding" => {
-            let p = project_here()?;
             let Some(path) = rest.first() else {
                 return Err(bad("no finding file was given"));
             };
-            if let Some((_, zone_id)) =
-                crate::cli::real_zone(&p).filter(|(z, _)| *z == "checkpoint")
+            if let Some((_, zone_id)) = crate::cli::real_zone(p).filter(|(z, _)| *z == "checkpoint")
             {
-                return Err(refuse_from_checkpoint(&p, &zone_id));
+                return Err(refuse_from_checkpoint(p, &zone_id));
             }
-            let f = read_file(&p, path)?;
-            file_finding(&p, &f)
+            let f = read_file(p, path)?;
+            file_finding(p, &f)
         }
-        "questions" => ask_questions(&project_here()?),
-        "list" => list(&project_here()?),
+        "questions" => ask_questions(p),
+        "list" => list(p),
         _ => Err(refuse(
             format!("run `bf legal {sub}`"),
             "that is not a legal command",

@@ -481,8 +481,10 @@ fn the_default_acceptance_is_refused_while_another_space_builds_and_names_that_i
     let d = bfs(&fx, &["policy", "diff", "--space", "default", "--json"]);
     assert_eq!(d.code, 0, "{}", d.all());
     assert!(d.json()["others_building"].as_array().unwrap().is_empty(), "{}", d.all());
-    say(&fx, "Yes, accept the default policy now.");
-    let o = bfs(&fx, &["policy", "accept", "--space", "default", "--quote", "accept the default policy now"]);
+    // Archiving dropped the session's file, so this message is the first of a new tie, which marks it: the
+    // words name the space with the word space beside it (TH-4).
+    say(&fx, "Yes, accept the policy of space default now.");
+    let o = bfs(&fx, &["policy", "accept", "--space", "default", "--quote", "accept the policy of space default now"]);
     assert_eq!(o.code, 0, "{}", o.all());
 }
 

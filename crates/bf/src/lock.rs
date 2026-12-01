@@ -92,7 +92,30 @@ fn wait_ms() -> u64 {
         .ok()
         .and_then(|v| v.trim().parse().ok())
         .unwrap_or(180_000)
+        .min(WAIT_CAP.load(std::sync::atomic::Ordering::Relaxed))
 }
+
+static WAIT_CAP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(u64::MAX);
+
+/// A cap on every lock wait of this process while it lives. A hook runs under a time limit of its own
+/// (5 s for the prompt hook), and a wait of three minutes would have the harness kill it with its work
+/// undone, so a hook takes the cap first: every lock it takes, whichever module takes it, then waits
+/// at most `ms` and is refused as any wait is.
+pub struct WaitCap(u64);
+
+pub fn cap_wait(ms: u64) -> WaitCap {
+    WaitCap(WAIT_CAP.swap(ms, std::sync::atomic::Ordering::Relaxed))
+}
+
+impl Drop for WaitCap {
+    fn drop(&mut self) {
+        WAIT_CAP.store(self.0, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// The wait of a hook for any lock, in milliseconds: well under the hook's limit of 5 s, which the
+/// harness sets in its settings, with room for the tie, the recording and the clearing of a mark.
+pub const HOOK_WAIT_MS: u64 = 1_200;
 
 fn take(p: &Project, name: &str, what: &str, ms: u64) -> R<EngineLock> {
     take_at(p.engine_lock_file(name), what, ms)
@@ -218,6 +241,9 @@ pub fn inspect(path: &std::path::Path) -> HeldLock {
     }
 }
 
+/// The leaf locks of the state folder.
+const STATE_LEAVES: [&str; 2] = ["sessions.lock", "marked.lock"];
+
 /// Every lock of the workspace that exists as a file, each with its holder (D-50, TH-11): the
 /// engine and log lock of every intent, the repository locks and the workspace lock. Given as data
 /// to `bf doctor --json`; no line of the terminal names a holder.
@@ -230,6 +256,9 @@ pub fn held(p: &Project) -> Vec<HeldLock> {
         }
     }
     paths.push(p.workspace_lock_path("locks/workspace.lock"));
+    for f in STATE_LEAVES {
+        paths.push(p.state_dir().join(f));
+    }
     if let Ok(d) = fs::read_dir(p.workspace_lock_path("locks")) {
         for e in d.flatten() {
             let path = e.path();
@@ -344,6 +373,23 @@ pub fn main_note_file(p: &Project, what: &str) -> R<EngineLock> {
     )
 }
 
+/// A leaf lock of the state folder (the lock of the session files, the lock of the conductor list): it
+/// waits as long as every other lock and is refused the same way, and it writes its holder like them.
+/// The lock of the session files is taken before every ranked lock (its body appends to the logs); the
+/// conductor list's lock is taken inside the log's lock and takes nothing after it.
+pub fn state_leaf(p: &Project, file: &str, what: &str) -> R<EngineLock> {
+    let dir = p.state_dir();
+    fs::create_dir_all(&dir)?;
+    let f = open_lock_file(&dir.join(file))?;
+    wait_for(&f, false, what, wait_ms())?;
+    write_holder(&f, p);
+    Ok(EngineLock {
+        _file: Some(f),
+        rank: None,
+        wrote_holder: true,
+    })
+}
+
 /// The workspace lock: the workspace log and its head, the guard table, a session's choice, the
 /// files of a space the engine writes, the registry. Held for one step only, never while a check runs.
 pub fn workspace(p: &Project, what: &str) -> R<EngineLock> {
@@ -412,6 +458,11 @@ pub fn branch_made(p: &Project, branch: &str) -> R<()> {
     }
     fs::write(path, branch)?;
     Ok(())
+}
+
+/// Remove the mark of `branch` once its working copy exists.
+pub fn branch_mark_clear(p: &Project, branch: &str) {
+    let _ = fs::remove_file(branch_mark_path(p, branch));
 }
 
 /// Whether this intent's engine recorded that it made `branch`.

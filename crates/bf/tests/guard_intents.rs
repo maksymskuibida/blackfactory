@@ -87,12 +87,11 @@ fn start(p: &Project) -> PathBuf {
 }
 
 fn tie(p: &Project, id: &str, intent: Option<&str>) {
-    let to = Some(Place {
+    let to = Place {
         space: "default".into(),
         intent: intent.map(str::to_string),
-    });
+    };
     // The session's file is written as the human's words would leave it, and the guard table renewed.
-    let to = to.unwrap();
     files::write(
         p,
         id,

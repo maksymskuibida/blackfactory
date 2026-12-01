@@ -12,10 +12,16 @@ use serde_json::json;
 /// The project to act on and the space the command is about: the space named with `--space` when no
 /// intent is named, else the space of the intent in hand.
 fn place(args: &Args) -> R<(Project, String)> {
+    // The space of the command: `--space` when no intent is named, else the space the session is tied to.
     let named = args
         .flag("space")
         .filter(|_| args.flag("intent").is_none())
-        .map(str::to_string);
+        .map(str::to_string)
+        .or_else(|| {
+            super::session_without_intent(args)
+                .then(|| args.ctx.as_ref().map(|c| c.space.clone()))
+                .flatten()
+        });
     match named {
         Some(s) if s != DEFAULT_SPACE => {
             let p = Project::discover_workspace(&start_dir(args))?;

@@ -97,21 +97,10 @@ pub fn write(p: &Project, id: &str, f: &SessionFile) -> R<()> {
     Ok(())
 }
 
-/// Hold the lock of the session files while `body` runs.
+/// Hold the lock of the session files while `body` runs. It is a leaf lock of the state folder: it waits
+/// as long as every other lock, is refused the same way, writes its holder and is listed by `bf doctor`.
 fn locked<T>(p: &Project, body: impl FnOnce() -> R<T>) -> R<T> {
-    let dir = p.state_dir();
-    fs::create_dir_all(&dir)?;
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(dir.join("sessions.lock"))?;
-    lock.lock().map_err(|e| {
-        crate::refusal::err(crate::strings::t(
-            "cli.session.lock_sessions",
-            &[("why", &e.to_string())],
-        ))
-    })?;
+    let _held = crate::lock::state_leaf(p, "sessions.lock", "tie or move a session")?;
     body()
 }
 
@@ -269,19 +258,7 @@ fn in_marked_list(p: &Project, id: &str) -> bool {
 /// never cleared, and a read of the file takes the list into account, so a file written at the same
 /// moment by another command cannot lose it.
 pub fn mark_conductor(p: &Project, id: &str) -> R<()> {
-    let dir = p.state_dir();
-    fs::create_dir_all(&dir)?;
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(dir.join("marked.lock"))?;
-    lock.lock().map_err(|e| {
-        crate::refusal::err(crate::strings::t(
-            "cli.session.lock_marked",
-            &[("why", &e.to_string())],
-        ))
-    })?;
+    let lock = crate::lock::state_leaf(p, "marked.lock", "mark the conductor")?;
     let mut ids = marked_ids(p);
     if ids.iter().any(|x| x == id) {
         return Ok(());

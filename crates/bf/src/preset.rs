@@ -346,7 +346,7 @@ fn drafts_dir() -> R<PathBuf> {
         Some(i) if i + 1 < raw.len() => PathBuf::from(&raw[i + 1]),
         _ => std::env::current_dir()?,
     };
-    let p = crate::store::Project::discover(&start)?;
+    let p = crate::store::Project::discover_workspace(&start)?;
     Ok(p.drafts_dir())
 }
 

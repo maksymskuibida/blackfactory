@@ -1,11 +1,12 @@
 //! The session (component: session): the context of a command.
 //!
 //! `Ctx` is what every command is handed: the space and the intent it acts on, the session id and
-//! where the id came from and the conductor mark. Until the session's own
-//! file is read (a later unit), a context is resolved from the two global flags `--space` and
-//! `--intent` (D-69), and else, for a command with no session id, from the workspace's current intent
-//! (`current.json`), which is none until the human's words set it: the flat first intent of an old
-//! project is never current by itself. The flags name what one call acts on and change no session (D-51).
+//! where the id came from and the conductor mark. The order is that of D-51: the flags `--space` and
+//! `--intent` name what one call acts on; with none, the session's own file names them; and only a
+//! command with no session id falls to the workspace's current intent (`current.json`), which is none
+//! until an intent is created or chosen on the human's words, and is never the flat first intent of an
+//! old project by itself. A session with an id and no file, or with a file that names nothing, is tied
+//! to nothing and acts in no intent. The flags change no session (D-51).
 
 pub mod current;
 pub use current::workspace_current;
@@ -23,7 +24,7 @@ use std::path::Path;
 /// Where the session id of a command came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SessionSource {
-    /// No id is read yet: the session's own file is read by a later unit.
+    /// The command has no session id: the workspace's current intent serves it.
     None,
     /// The harness's own file of the running session.
     HarnessFile,

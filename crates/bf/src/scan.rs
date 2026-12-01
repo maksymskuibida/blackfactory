@@ -1212,10 +1212,15 @@ pub fn run_as_check(
 }
 
 /// Entry point of `bf scan <sub> ...`: `secrets` and `licences`.
-pub fn run(sub: &str, _rest: &[String]) -> R<Value> {
+pub fn run(sub: &str, rest: &[String]) -> R<Value> {
+    run_in(&project_here()?, sub, rest)
+}
+
+/// The same on the project the command opened, so the flags that name the intent are honoured.
+pub fn run_in(p: &Project, sub: &str, _rest: &[String]) -> R<Value> {
     match sub {
-        "secrets" => scan_secrets(&project_here()?),
-        "licences" | "licenses" => scan_licences(&project_here()?),
+        "secrets" => scan_secrets(p),
+        "licences" | "licenses" => scan_licences(p),
         _ => Err(refuse(
             format!("run `bf scan {sub}`"),
             "that is not a scan command",

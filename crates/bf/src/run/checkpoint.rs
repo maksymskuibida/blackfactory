@@ -80,7 +80,10 @@ pub(crate) fn ensure_checkpoint_worktree(p: &Project, k: &str, repo: &Repo) -> R
     }
     // The branch and the working copy are made under the repository's lock (D-50).
     if !gitx::branch_exists(&repo.path, &cpb) {
-        crate::lock::branch_made(p, &cpb)?;
+        // The mark is for the foreign-branch rule, which a flat intent does not have.
+        if !p.layout.is_flat() {
+            crate::lock::branch_made(p, &cpb)?;
+        }
         under_repo(p, &repo.name, || {
             gitx::must(&repo.path, &["branch", &cpb, &base])
         })?;
@@ -97,6 +100,11 @@ pub(crate) fn ensure_checkpoint_worktree(p: &Project, k: &str, repo: &Repo) -> R
                 &["worktree", "add", &wt.to_string_lossy(), &cpb],
             )
         })?;
+    }
+    // From here the working copy proves the branch is the engine's own, so the mark has done its work: left
+    // in place it would keep counting a branch as ours after the branch was deleted by hand.
+    if wt.join(".git").exists() {
+        crate::lock::branch_mark_clear(p, &cpb);
     }
     // Work that landed in the earlier checkpoint after this one was cut (an amendment re-opened it) is
     // brought in before more lands here.

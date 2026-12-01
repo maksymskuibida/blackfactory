@@ -308,10 +308,26 @@ pub fn require_covered(p: &Project, check_id: &str, named: &str) -> R<()> {
 
 /// Entry point of `bf uiux <sub> ...`: `coverage <check>` prints the state of every step.
 pub fn run(sub: &str, rest: &[String]) -> R<Value> {
+    // The folder is the process's own, as before, for a caller that has no project in hand.
+    match (sub, rest.first()) {
+        ("coverage", Some(_)) => run_in(&Project::discover(&std::env::current_dir()?)?, sub, rest),
+        _ => Err(unknown(sub)),
+    }
+}
+
+fn unknown(sub: &str) -> crate::refusal::Fail {
+    refuse(
+        format!("run `bf uiux {sub}`"),
+        "only `bf uiux coverage <check>` exists",
+        &["Run `bf uiux coverage <check>`."],
+        "The command prints its result.",
+    )
+}
+
+/// The same on the project the command opened, so the flags that name the intent are honoured.
+pub fn run_in(p: &Project, sub: &str, rest: &[String]) -> R<Value> {
     match (sub, rest.first()) {
         ("coverage", Some(check)) => {
-            let cwd = std::env::current_dir()?;
-            let p = Project::discover(&cwd)?;
             let chk = p.require_record(check)?;
             let named = s(&chk, "named").to_string();
             if !matches!(
@@ -337,11 +353,6 @@ pub fn run(sub: &str, rest: &[String]) -> R<Value> {
                 "failed_criteria": cov.failed_criteria,
             }))
         }
-        _ => Err(refuse(
-            format!("run `bf uiux {sub}`"),
-            "only `bf uiux coverage <check>` exists",
-            &["Run `bf uiux coverage <check>`."],
-            "The command prints its result.",
-        )),
+        _ => Err(unknown(sub)),
     }
 }

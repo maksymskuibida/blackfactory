@@ -131,8 +131,6 @@
 "cli.doctor.state_refused" = "other commands are refused: {because}"
 
 # Errors of the session files' locks.
-"cli.session.lock_sessions" = "cannot lock the sessions: {why}"
-"cli.session.lock_marked" = "cannot lock the marked list: {why}"
 
 # A command that needs an intent, run by a session tied to nothing or to a space and no intent (D-51).
 "cli.refusal.session_no_intent.refused" = "run `bf {command}` in this session"

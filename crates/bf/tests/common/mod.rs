@@ -1951,6 +1951,21 @@ impl TwoIntents {
         self._fx.bf_env(&self.root, args, stdin, &[])
     }
 
+    /// Run the `bf` binary from another folder of the workspace (a working copy, say).
+    pub fn bf_in(&self, dir: &Path, args: &[&str]) -> Out {
+        self._fx.bf_env(dir, args, "", &[])
+    }
+
+    /// A text on the standard input and extra environment variables.
+    pub fn bf_env_stdin(&self, args: &[&str], stdin: &str, env: &[(&str, &str)]) -> Out {
+        self._fx.bf_env(&self.root, args, stdin, env)
+    }
+
+    /// The same with extra environment variables.
+    pub fn bf_env_in(&self, dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Out {
+        self._fx.bf_env(dir, args, "", env)
+    }
+
     /// The project with the intent `space`/`intent` in hand.
     pub fn project(&self, space: &str, intent: &str) -> bf::store::Project {
         let mut p = bf::store::Project::discover_in(&self.root, space, intent).unwrap();
