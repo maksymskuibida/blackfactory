@@ -339,6 +339,15 @@ fn dispatch_stamped(args: &Args) -> R<()> {
     let dir = p.briefs_dir();
     let before = brief_snapshot(&dir);
     let r = dispatch(args);
+    // A command that changed what the map shows says so when the map is behind. `bf next` carries
+    // the same note in its own answer.
+    if events::take_map_touched() && cmd != "next" {
+        if let Ok(st) = events::replay(&p) {
+            if st.map_behind().is_some() {
+                eprintln!("{}", crate::strings::t("pages.map_behind.note", &[]));
+            }
+        }
+    }
     let after = brief_snapshot(&dir);
     let wrote: Vec<PathBuf> = after
         .iter()

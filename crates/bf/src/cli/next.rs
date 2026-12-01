@@ -51,6 +51,9 @@ pub(crate) fn cmd_next(args: &Args) -> R<()> {
                 ));
             }
         }
+        if let Some(n) = v["map_behind"]["note"].as_str() {
+            t.push_str(&format!("{n}\n"));
+        }
         for d in v["directives"].as_array().into_iter().flatten() {
             t.push_str(&format!(
                 "  {} {} {} {} {}\n",

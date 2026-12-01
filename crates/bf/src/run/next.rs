@@ -876,6 +876,10 @@ pub fn next(p: &Project) -> R<Value> {
     if let Some(n) = st.human_turns_note() {
         eprintln!("note: {n}");
     }
+    if let Some(since) = st.map_behind() {
+        v["map_behind"] =
+            json!({"since": since, "note": crate::strings::t("pages.map_behind.note", &[])});
+    }
     v["can_start"] = json!(can_start);
     v["human_needed"] = json!(human_needed);
     v["idle_reason"] = match v["human_absent_waits_at"].as_str() {
