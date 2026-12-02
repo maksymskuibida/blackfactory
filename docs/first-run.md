@@ -58,7 +58,7 @@ The exact steps for trying Black Factory on a project of your own for the first 
 2. Describe your idea in one message: the problem, who it is for, how you will know it works.
 3. The conductor works through five gates. At each one:
    - It may first publish a **questions page**. Answer it, then write `done` in chat.
-   - It then publishes a **gate page** and shows the link. Read it. Use "Needs you" and "Unread" to find what matters.
+   - It then publishes a **gate page** and shows the link. Read it. Read rows are hidden as you mark them, and "Show" in the bar brings them back.
    - Pages are published as private pages through the Claude app's artifact feature, which needs a Claude app that supports it. Without it the conductor asks the questions in chat and describes each gate there instead.
    - Reply in chat in your own words. "Approved" or "looks good, go ahead" approves. "Change the second requirement to ..." asks for a new round. A question approves nothing.
    - Approve each gate in its own message.

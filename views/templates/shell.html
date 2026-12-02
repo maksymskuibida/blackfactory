@@ -102,13 +102,7 @@ h1 { margin: 0; font-size: var(--fs-h1); font-weight: 600; letter-spacing: -0.01
 
 /* sticky bar: one row on a desktop, two compact rows on a phone */
 .bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 8; display: flex; align-items: center; gap: 8px 12px; min-height: 48px; padding: 8px 12px; background: color-mix(in srgb, var(--surface) 96%, transparent); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: 0 2px 8px var(--shadow); backdrop-filter: blur(6px); }
-.filters { display: flex; gap: 6px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
-.filters::-webkit-scrollbar { display: none; }
-.pill { flex: none; height: 30px; padding: 0 12px; border-radius: var(--r-pill); border: 1px solid var(--control); background: var(--surface); font-weight: 500; font-size: var(--fs-md); white-space: nowrap; }
-.pill:hover { border-color: var(--accent); }
-.pill[aria-pressed="true"] { background: var(--fg); color: var(--surface); border-color: var(--fg); }
-.pill .n { margin-left: 6px; font: var(--fs-sm) var(--mono); opacity: .7; }
-.rdy { height: 28px; padding: 0 10px; border-radius: 14px; border: 1px solid var(--control); background: var(--surface); font-weight: 500; font-size: var(--fs-md); white-space: nowrap; }
+.rdy { flex: none; height: 28px; padding: 0 10px; border-radius: 14px; border: 1px solid var(--control); background: var(--surface); font-weight: 500; font-size: var(--fs-md); white-space: nowrap; }
 .rdy:hover { border-color: var(--accent); }
 .rdy.ok { background: var(--ok-bg); color: var(--ok-fg); border-color: transparent; }
 .btn { height: 30px; padding: 0 12px; border-radius: var(--r-ctl); border: 1px solid var(--control); background: var(--surface); font-size: var(--fs-md); white-space: nowrap; }
@@ -273,9 +267,7 @@ textarea.in { width: 100%; resize: vertical; min-height: 64px; padding: 8px 10px
   .status { margin-left: 0; }
   .hint { display: none; }
   .bar { flex-wrap: wrap; padding: 6px 10px; gap: 6px 8px; }
-  .filters { flex: 1 1 100%; }
   .savestat span { display: none; }
-  .pill { padding: 0 9px; } .pill .n { margin-left: 4px; }
   :root { --bar-h: var(--bar-h-phone); }
   .rowhead { grid-template-columns: 32px auto minmax(0, 1fr) 32px; grid-template-areas: "tw rid . dot" ". title title title" ". rtags rtags rtags"; row-gap: 0; padding-bottom: 6px; }
   .rowhead > .twist { grid-area: tw; } .rowhead > .rid { grid-area: rid; } .rowhead > .rtitle { grid-area: title; min-height: 0; padding: 2px 0 4px; } .rowhead > .rtags { grid-area: rtags; justify-content: flex-start; flex-wrap: wrap; padding-bottom: 2px; } .rowhead > .dot { grid-area: dot; }
@@ -447,7 +439,7 @@ window.BF = (function () {
   }
 
   /* ------------------------------------------------------------------ state and store */
-  var S = { marks: {}, notes: {}, answers: {}, picks: {}, pickNotes: {}, done: false, filter: 'all', status: 'local', statusText: '' };
+  var S = { marks: {}, notes: {}, answers: {}, picks: {}, pickNotes: {}, done: false, status: 'local', statusText: '' };
   var LSK = 'bf:' + PID + ':';
   (function () {
     var m = lsGet(LSK + 'marks'); if (m && typeof m === 'object') S.marks = m;
@@ -586,6 +578,9 @@ window.BF = (function () {
   window.BF.start({ L: L, el: el, add: add, T: T, $: $, inline: inline, safeHref: safeHref, plain: plain, plural: plural, twist: twist, seg: seg, fmt: fmt,
     S: S, PICKS: PICKS, D: D, P: P, QS: QS, Q: Q, SB: SB, B: B, LSK: LSK, lsSet: lsSet, answerWriter: answerWriter, paint: paint, buildTheme: function () { return buildTheme(); }, setStatus: function (st) { setStatus(st); } });
   var K = window.BF.spec(kind);
+  /* every page the shell draws rows for keeps its read marks in the shared read part and opens with its unread filter on;
+     a part that says read: false keeps its own, and a part that draws its own rows (K.row) has no read marks */
+  if (K.read === undefined && !K.row && K.bar !== false) K.read = true;
   /* a part that sets K.text has its rows' details drawn by the shared text part (C-2): text, lists, notes, was lines and table cells */
   if (K.text) {
     var XT = SB.text;
@@ -656,8 +651,8 @@ window.BF = (function () {
       var parts = ['changed', 'new', 'removed'].filter(function (k) { return c[k]; });
       var line = el('div', 'revs', L('shell.round', { n: rd.n }) + (rd.prev ? L('shell.round_prev', { prev: rd.prev }) : '') + (parts.length ? L('shell.round_colon') : L('shell.round_none')));
       parts.forEach(function (k) {
-        var b = el('button', 'rv', [el('i', 'sw ' + k), c[k] + ' ' + L('shell.round_' + k)], { type: 'button', title: L('shell.show_changed') });
-        b.addEventListener('click', function () { setFilter('changed'); });
+        var b = el('button', 'rv', [el('i', 'sw ' + k), c[k] + ' ' + L('shell.round_' + k)], { type: 'button', title: L('shell.go_first_' + k) });
+        b.addEventListener('click', function () { var first = null; sections.some(function (x) { return (x.rows || []).some(function (r, i) { if (r.round === k) { first = r.id || (x.id + '~' + i); return true; } return false; }); }); if (first) go(first); });
         line.appendChild(b);
       });
       cards.push(line);
@@ -665,26 +660,26 @@ window.BF = (function () {
     return el('header', 'card head', cards);
   }
 
-  var FILTERS = [['all', 'shell.filter_all'], ['needs', 'shell.filter_needs'], ['unread', 'shell.filter_unread'], ['changed', 'shell.filter_changed']];
+  /* the one bar: what the page is, the read meter, the unread filter with its hidden count, what is left to decide and Done */
+  var BAR = null;
+  /* the bar names the page by its crumbs after the workspace and the project ("Checkpoints · K-1"), else its last crumb, else its title */
+  function barLabel() { var c = (P.crumbs || []).filter(has); return c.length > 2 ? c.slice(2).join(' · ') : (c.length ? c[c.length - 1] : (P.title || '')); }
   function buildBar() {
-    var f = el('div', 'filters', null, { role: 'group', 'aria-label': L('shell.filter_label') });
-    FILTERS.forEach(function (x) {
-      var b = el('button', 'pill', [L(x[1]), el('span', 'n', '0')], { type: 'button', 'aria-pressed': x[0] === S.filter ? 'true' : 'false', 'data-f': x[0] });
-      b.addEventListener('click', function () { setFilter(x[0]); });
-      f.appendChild(b);
-    });
-    var rdy = el('button', 'rdy', '…', { type: 'button', id: 'rdy' });
+    var hasRows = sections.some(function (x) { return (x.rows || []).length; });
+    var f = hasRows ? SB.read.makeFilterButton(function () { ROWS.forEach(function (r) { r.keep = false; }); paint(false); }) : null;
+    var rdy = el('button', 'rdy', '', { type: 'button', id: 'rdy' });
     rdy.addEventListener('click', function () { jumpNext(); });
     var markAll = el('button', 'btn', L('shell.mark_all'), { type: 'button', id: 'markall' });
-    if (!sections.some(function (x) { return (x.rows || []).length; })) { f.hidden = true; markAll.hidden = true; }
+    markAll.hidden = !hasRows;
     markAll.addEventListener('click', function () { markMany(ROWS, L('shell.all_marked')); });
-    var extra = [rdy, markAll];
+    var extra = [markAll];
     if ((D.questions || []).some(Q.required)) {
       var done = el('button', 'btn primary', L('shell.done'), { type: 'button', id: 'donebtn' });
       done.addEventListener('click', function () { if (!Q.all() && !S.done) return; S.done = !S.done; lsSet(LSK + 'done', S.done); doneWriter().touch(); paint(); });
       extra.push(done);
     }
-    return SB.bar.make({ lead: [f], extra: extra, save: true, label_aria: L('shell.bar_label') }).root;
+    BAR = SB.bar.make({ label: barLabel(), meter: hasRows, lead: [rdy], filter: f, hidden: hasRows, extra: extra, save: true, label_aria: L('shell.bar_label') });
+    return BAR.root;
   }
 
 
@@ -703,21 +698,7 @@ window.BF = (function () {
   }
 
 
-  function setFilter(f) {
-    S.filter = f; ROWS.forEach(function (r) { r.keep = false; }); paint(false);
-    var ps = document.querySelectorAll('.pill'); [].forEach.call(ps, function (p) { p.setAttribute('aria-pressed', p.getAttribute('data-f') === f ? 'true' : 'false'); });
-  }
-  function matches(r) {
-    var read = isReadRow(r);
-    /* a part with its own bar and the shared read filter (K.read, K.bar false) hides a read row through that filter */
-    if (K.read && K.bar === false && !SB.read.shown(r.rec)) return false;
-    switch (S.filter) {
-      case 'needs': return !!r.row.needs_you;
-      case 'unread': return !read;
-      case 'changed': return r.row.round === 'new' || r.row.round === 'changed' || r.row.round === 'removed';
-      default: return true;
-    }
-  }
+  function matches(r) { return !r.rec || SB.read.shown(r.rec); }
 
   var SECS = [];
   function buildSection(s) {
@@ -840,7 +821,7 @@ window.BF = (function () {
       var r = order[k];
       if (r.root.getAttribute('data-show') === '1' && r.sec.open && r.sec.root.getAttribute('data-show') !== '0') { r.dot.focus(); return; }
     }
-    var pill = document.querySelector('.pill[aria-pressed="true"]'); if (pill) pill.focus();
+    if (SB.read && SB.read.filterButton) SB.read.filterButton.focus();
   }
   function toggleRead(ro) {
     var before = cloneMarks(), active = document.activeElement, had = active && ro.root.contains(active);
@@ -939,30 +920,24 @@ window.BF = (function () {
       syncNote(r);
     });
     SECS.forEach(function (so) {
-      if (!so.rows.length) { so.show = !(K.bar !== false && S.filter !== 'all'); setVisible(so.root, so.show, animate); return; }
+      if (!so.rows.length) { so.show = true; setVisible(so.root, true, animate); return; }
       var tot = so.rows.length, vis = so.rows.filter(function (r) { return r.show; }).length, unread = so.rows.filter(function (r) { return !isRead(r); }).length;
-      so.show = !(vis === 0 && S.filter !== 'all'); setVisible(so.root, so.show, animate);
+      so.show = vis > 0; setVisible(so.root, so.show, animate);
       so.empty.hidden = vis !== 0;
       var cnt = {}; so.rows.forEach(function (r) { if (r.row.label) cnt[r.row.label] = (cnt[r.row.label] || 0) + 1; });
       so.counts.innerHTML = '';
       ['critical', 'high', 'medium', 'low', 'core', 'main', 'minor'].forEach(function (k) { if (cnt[k]) so.counts.appendChild(el('span', 'lc l-' + k, [k, el('b', null, cnt[k])])); });
-      so.shown.textContent = S.filter !== 'all' ? L('shell.n_of', { n: vis, total: tot }) : '';
+      so.shown.textContent = vis < tot ? L('shell.n_of', { n: vis, total: tot }) : '';
       if (K.paintSection) K.paintSection({ id: so.sec.id, title: so.sec.title, shown: so.shown, empty: so.empty, hidden: tot - vis });
       so.dot.className = 'secdot' + (unread ? '' : ' done');
       so.dot.lastChild.nodeValue = unread ? L('shell.n_unread', { n: unread }) : L('shell.all_read');
     });
     // bar
     var nUnread = count(function (r) { return !isRead(r); });
-    var nNeeds = count(function (r) { return r.row.needs_you && !isDone(r); });
-    var nChanged = count(function (r) { return r.row.round === 'new' || r.row.round === 'changed' || r.row.round === 'removed'; });
-    var counts = { all: ROWS.length, needs: nNeeds, unread: nUnread, changed: nChanged };
-    [].forEach.call(document.querySelectorAll('.pill'), function (p) { p.querySelector('.n').textContent = counts[p.getAttribute('data-f')]; });
+    var hiddenN = count(function (r) { return !r.show; });
+    if (BAR) { BAR.count(ROWS.length - nUnread, ROWS.length); BAR.hidden(hiddenN); }
     var nothing = $('nothing');
-    if (nothing) {
-      var any = ROWS.some(function (r) { return r.show; }) || (S.filter === 'needs' && (D.questions || []).length > 0);
-      nothing.hidden = S.filter === 'all' || any;
-      nothing.textContent = L('shell.nothing_' + S.filter);
-    }
+    if (nothing) { nothing.hidden = !(ROWS.length && hiddenN === ROWS.length); nothing.textContent = L('shell.nothing_unread'); }
     var decide = count(function (r) { return r.row.needs_you && (r.row.picks && r.row.picks.length ? !S.picks[r.key] : !isRead(r)); });
     var qs = D.questions || [], qLeft = qs.filter(function (q) { return Q.required(q) && !Q.answered(q); }).length;
     var rdy = $('rdy');
@@ -970,7 +945,6 @@ window.BF = (function () {
       var parts = [];
       if (decide) parts.push(K.decisions ? K.decisions(decide) : L(decide === 1 ? 'shell.decision_one' : 'shell.decisions', { n: decide }));
       if (qLeft) parts.push(L(qLeft === 1 ? 'shell.question_one' : 'shell.questions', { n: qLeft }));
-      if (nUnread) parts.push(L('shell.n_unread', { n: nUnread }));
       var ready = !parts.length;
       rdy.className = 'rdy' + (ready ? ' ok' : '');
       rdy.textContent = ready ? (S.done ? L('shell.done_tell') : (!ROWS.length && qs.length ? L('shell.all_answered') : (P.round || K.answerReady ? L('shell.ready') : L('shell.all_read')))) : parts.join(' · ');
@@ -979,11 +953,6 @@ window.BF = (function () {
     var db = $('donebtn');
     if (db) { db.disabled = !S.done && !Q.all(); db.textContent = S.done ? L('shell.reopen') : L('shell.done'); db.className = 'btn' + (S.done ? '' : ' primary'); }
     Q.paint(qs);
-    var vis = S.filter === 'all' || S.filter === 'needs';
-    if (QS.root) QS.root.hidden = !vis;
-    if (DH.ans) DH.ans.hidden = !vis;
-    var strip = $('strip'); if (strip) strip.hidden = S.filter !== 'all';
-    var rec = $('sec-records'); if (rec) rec.hidden = S.filter !== 'all';
     paintAnswer();
     if (K.read) MARKS_BEFORE = marksSnap();
   }
@@ -997,7 +966,7 @@ window.BF = (function () {
   function go(id) {
     var ro = ROWS.filter(function (r) { return r.row.id === id || r.key === id; })[0];
     if (ro) {
-      if (S.filter !== 'all' && !matches(ro)) { ro.keep = true; }
+      if (!matches(ro)) { ro.keep = true; }
       if (!ro.sec.open) ro.sec.toggle();
       setRowOpen(ro, true); paint();
       ro.root.scrollIntoView({ block: 'start', behavior: 'auto' });

@@ -348,7 +348,7 @@ fn a_word_of_the_page_comes_from_the_strings_block() {
     let (_t, root) = sandbox();
     let file = root.join("views/contract/strings/shell.json");
     let mut v: Value = serde_json::from_str(&read(&file)).unwrap();
-    v["shell.filter_all"] = Value::String("Every row zq".into());
+    v["shell.mark_section"] = Value::String("Every row zq".into());
     v["shell.mark_all"] = Value::String("Read them all zq".into());
     fs::write(&file, serde_json::to_string_pretty(&v).unwrap()).unwrap();
     let out = root.join("out");
