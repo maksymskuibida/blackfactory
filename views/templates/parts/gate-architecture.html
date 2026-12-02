@@ -18,6 +18,7 @@ section.card.ar-sec { overflow: visible; }
 .ar-protects { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .ar-protects h4 { margin: 0; font: 600 var(--fs-sm) var(--body); color: var(--muted); }
 .ar-protects .tx ul { padding-left: 18px; }
+.ar-text { min-width: 0; color: var(--fg-2); font-size: var(--fs-md); } .ar-text ul { padding-left: 18px; }
 .ar-list { --ar-c: var(--control); display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 8px 12px 10px; border: 1px solid var(--line); border-left: 4px solid var(--ar-c); border-radius: var(--r-box); background: var(--surface); }
 .ar-list.ar-attack { --ar-c: var(--crit-fg); } .ar-list.ar-mitigation { --ar-c: var(--ok-fg); }
 .ar-list.ar-rejected { --ar-c: var(--muted); }
@@ -100,10 +101,11 @@ window.BF.part('gate-architecture', function (C) {
 
   function has(v) { return v != null && String(v).trim() !== ''; }
   function list(v) { return Array.isArray(v) ? v.filter(has).map(String) : (has(v) ? [String(v)] : []); }
-  /* a value as its points: a list, or a string, each cut at the "; " the engine joins a record's points with (as the gate page does) */
+  /* a value as its points: a list, or a string, each cut at a line end (a record's multi-line string holds one point a line)
+     and at the "; " the engine joins a record's points with (as the gate page does) */
   function pts(v) {
     var out = [];
-    list(v).forEach(function (x) { x.split('; ').forEach(function (p) { if (has(p)) out.push(p.trim()); }); });
+    list(v).forEach(function (x) { x.split(/\r?\n|; /).forEach(function (p) { if (has(p)) out.push(p.trim()); }); });
     return out;
   }
   function nat(a, b) { return String(a).localeCompare(String(b), undefined, { numeric: true }); }
@@ -265,7 +267,14 @@ window.BF.part('gate-architecture', function (C) {
         pr.length ? el('div', 'ar-protects', [el('h4', null, L('threat.protects')), SB.records.points(pr, false, ctx, 'protects')], { 'data-field': 'protects' }) : null,
         el('div', 'ar-lists', [pointsBlock(L('threat.attack'), t.attack, 'attack', ctx), pointsBlock(L('threat.mitigation'), t.mitigation, 'mitigation', ctx),
           pointsBlock(L('threat.rejected'), t.rejected, 'rejected', ctx), pointsBlock(L('threat.not_covered'), t.not_covered, 'not_covered', ctx, L('threat.not_covered_none'))])
-      ]));
+      ].concat(threatText(row, ctx))));
+    }
+    /* the threat's own text (its proofs, its answers to what if this extends, who made it): one point a line, after the parts */
+    function threatText(row, ctx) {
+      return (row.body || []).filter(function (b) { return b.type !== 'list' && has(b.text); }).map(function (b) {
+        var items = pts(b.text);
+        return items.length ? labelled(b.label, el('div', 'ar-text', SB.records.points(items, false, ctx, b.field || 'text'), { 'data-field': b.field || 'text' })) : null;
+      });
     }
 
     /* ---- the section shell: head with fold, counts and Mark all read */

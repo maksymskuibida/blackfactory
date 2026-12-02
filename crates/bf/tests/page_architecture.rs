@@ -487,3 +487,26 @@ fn the_parts_of_a_threat_are_lists_cut_at_the_separator_each_under_its_own_headi
     assert!(v["mitigation"][1].as_str().unwrap().contains("ar-mitigation"));
     assert_eq!(v["grid"], "grid");
 }
+
+#[test]
+fn a_multi_line_part_is_one_point_a_line_and_the_threat_text_shows_under_the_parts() {
+    let d = tempfile::TempDir::new().unwrap();
+    let p = variant(&d, |v| {
+        let row = &mut v["sections"][0]["rows"][0];
+        row["threat"]["mitigation"] = serde_json::json!(["D-1: the token expires.\nD-2: the server refuses an old revision.\n"]);
+        row["body"] = serde_json::json!([
+            {"type": "text", "text": "Proved by: the replay test (T-1).\nWhat if this extends to a second device: the same token holds.\n"}
+        ]);
+    });
+    let r = run(&p, Size::Desktop, "
+        const c = $('[data-record=\"TH-1\"]');
+        c.querySelector('.gr-open').click(); await raf(); await raf();
+        const m = c.querySelector('[data-field=\"mitigation\"]');
+        const t = c.querySelector('.ar-text');
+        return { mitigation: m.querySelectorAll('li').length, head: m.querySelector('h4').textContent, text: t ? t.querySelectorAll('li').length : 0, words: t ? t.textContent : '' };");
+    let v = &r.result;
+    assert_eq!(v["mitigation"], 2);
+    assert!(v["head"].as_str().unwrap().contains("2 points"));
+    assert_eq!(v["text"], 2);
+    assert!(v["words"].as_str().unwrap().contains("Proved by: the replay test"));
+}
