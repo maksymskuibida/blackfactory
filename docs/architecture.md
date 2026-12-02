@@ -153,6 +153,7 @@ A stage asks its questions first, on a form of its own, only for decisions the a
 | D-18 | Skills from other sources | Skills from the harness vendor and other vendors are depended on where installed, behind the role and check-kind interfaces, so another source can stand in later | Copying them |
 | D-19 | Questions and approval | Two pages. A stage asks its questions on a form first; the approval page is built after the answers and holds no open question. The decision is said in chat (D-5) | Questions, answers and the gate answer on one page |
 | D-20 | Page design | Pages follow one visual language defined in `views/`: one line per row, a read mark per row tied to a hash of its text, the detail folded, changes between rounds shown in place | Ad hoc page formats |
+| D-21 | What the design-stage UI/UX verification judges | At the design stage nothing is built, so the verifier drives nothing: it judges the screen and journey records, their states and the mockup snapshot against the journey contract and the accessibility checklist, and each step is met or failed. The engine refuses an unreachable outcome on `design-uiux-verification`, so a screen's `interface` kind never holds the ui gate | Driving each screen kind at the design stage, which made a kind with no driver unreachable and refused the ui gate |
 
 ## 7. Targets
 

@@ -143,7 +143,8 @@ fn the_built_verification_own_met_may_not_attach_a_file_from_the_built_result() 
 #[test]
 fn an_unreachable_or_failed_step_is_never_passed_and_a_failed_step_names_its_criterion() {
     let fx = Fx::new();
-    setup(&fx, "design-uiux-verification");
+    // Only the built result can be out of reach; the design stage drives nothing.
+    setup(&fx, "built-uiux-verification");
     let tmp = outside();
     let f = evidence_file(tmp.path(), "a.txt");
     assert_eq!(step(&fx, &f, "unreachable", "J-1 step 1: the page never loaded").code, 0);
