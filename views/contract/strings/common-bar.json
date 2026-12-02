@@ -1,0 +1,8 @@
+{
+ "bar.label": "Progress and filter",
+ "bar.gate": "Gate",
+ "bar.round": "Round {n}",
+ "bar.read_of": "{n} of {total} read",
+ "bar.hidden": "{n} hidden",
+ "bar.show": "Show"
+}

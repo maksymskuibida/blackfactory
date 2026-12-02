@@ -24,14 +24,6 @@
 .flow { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 28px; color: var(--muted); font-size: var(--fs-sm); padding: 0 4px; }
 /* the gate page */
 .gr-main { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
-.gr-bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 8; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; height: var(--bar-h); padding: 3px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); box-shadow: 0 2px 8px var(--shadow); }
-.gr-bar-a { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 44px; }
-.gr-bar-b { display: flex; align-items: center; gap: 8px; }
-.gr-kind { font: 600 var(--fs-md) var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.gr-meter { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; font-size: var(--fs-sm); color: var(--muted); }
-.gr-track { flex: 1 1 60px; max-width: 220px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; display: block; }
-.gr-track i { display: block; height: 100%; background: var(--ok-fg); }
-.gr-mtext { white-space: nowrap; }
 .gr-btn { min-height: 44px; padding: 0 14px; border: 1px solid var(--control); border-radius: var(--r-ctl); background: var(--surface); color: var(--fg); font: 500 var(--fs-md) var(--body); cursor: pointer; }
 .gr-key { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: var(--fs-sm); color: var(--muted); }
 .gr-sec { display: flex; flex-direction: column; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); scroll-margin-top: calc(var(--bar-h) + 16px); }
@@ -321,17 +313,8 @@ window.BF.part('gate', function (C) {
 
     /* ---- the bar and the key */
     var filterBtn = RD.makeFilterButton(repaint);
-    var meterFill = el('i'), meterText = el('span', 'gr-mtext');
-    var meter = el('div', 'gr-meter', [el('span', 'gr-track', meterFill), meterText], { role: 'meter', 'aria-valuemin': '0' });
-    var rd = D.page && D.page.round && D.page.round.n ? D.page.round.n : null;
-    var stage = /^(.*)-r\d+$/.exec(String(D.id || ''));
-    var kindText = [L('gate.kind'), stage ? stage[1] : '', rd ? L('gate.round', { n: rd }) : ''].filter(has).join(' · ');
-    var theme = C.buildTheme();
-    theme.className = 'gr-btn';
-    var bar = el('div', 'gr-bar', [
-      el('div', 'gr-bar-a', [el('span', 'gr-kind', kindText), meter]),
-      el('div', 'gr-bar-b', [filterBtn, theme])
-    ], { id: 'bar', role: 'region', 'aria-label': L('gate.bar_label') });
+    var BAR = SB.bar.make({ label: SB.bar.gateLabel(), meter: true, filter: filterBtn, hidden: true, save: true });
+    var bar = BAR.root;
     var key = el('ul', 'gr-key', ['unread', 'changed', 'read'].map(function (s) { return el('li', null, el('span', 'rd-mark ' + s, L('read.state_' + s))); }).concat([el('li', 'gr-keyrev', L('gate.key_revision'))]), { 'aria-label': L('gate.key_label') });
     var empty = el('div', 'gr-empty', [el('p', null, L('gate.empty_all_read')), el('button', 'gr-btn', L('gate.empty_show_all'), { type: 'button' })], { role: 'status', hidden: true });
     empty.lastChild.addEventListener('click', function () { if (filterBtn.getAttribute('aria-pressed') === 'true') filterBtn.click(); });
@@ -380,10 +363,8 @@ window.BF.part('gate', function (C) {
           so.head.setCanMark(c.unread + c.changed > 0);
         }
       });
-      meterFill.setAttribute('style', 'width:' + (total ? Math.round(read / total * 100) : 0) + '%');
-      meterText.textContent = L('gate.progress', { n: read, total: total });
-      meter.setAttribute('aria-valuemax', String(total)); meter.setAttribute('aria-valuenow', String(read));
-      meter.setAttribute('aria-label', L('gate.progress', { n: read, total: total }));
+      BAR.count(read, total);
+      BAR.hidden(total - shownAll);
       empty.hidden = !(total > 0 && shownAll === 0);
     }
     repaint(); SB.findings.sync();

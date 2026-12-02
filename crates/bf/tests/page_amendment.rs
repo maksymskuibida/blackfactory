@@ -390,7 +390,7 @@ fn the_bar_names_the_amendment_its_state_and_title_counts_the_read_records_and_a
         "const b = document.getElementById('bar'), k = document.getElementById('am-key');
          const theme = document.getElementById('themebtn'); const before = document.documentElement.getAttribute('data-theme'); theme.click();
          return { id: b.querySelector('.am-bid').textContent, state: b.querySelector('.am-bstate').textContent, title: b.querySelector('.am-btitle').textContent,
-                  prog: b.querySelector('.am-prog').textContent, filter: filter().textContent, pressed: filter().getAttribute('aria-pressed'),
+                  prog: b.querySelector('#bar-count').textContent, filter: filter().textContent, pressed: filter().getAttribute('aria-pressed'),
                   h: b.getBoundingClientRect().height, sticky: getComputedStyle(b).position, after: document.documentElement.getAttribute('data-theme'), before,
                   key: [...k.querySelectorAll('.am-ki')].map(i => i.textContent), keyTitle: k.querySelector('b').textContent,
                   keyBelow: k.getBoundingClientRect().top >= b.getBoundingClientRect().bottom - 0.5, role: b.getAttribute('role') };",
@@ -445,12 +445,12 @@ fn pressing_read_hides_the_record_at_once_the_next_takes_its_place_the_status_of
          const b = toggle('U-16'); b.click(); await new Promise(r => requestAnimationFrame(() => r()));
          const toast = document.getElementById('toast');
          const after = { gone: !shown(t), nextTop: nextHead.getBoundingClientRect().top, y: window.scrollY, toast: toast.textContent, shown: !toast.hidden,
-                         btn: toast.querySelector('button').textContent, prog: document.querySelector('.am-prog').textContent,
+                         btn: toast.querySelector('button').textContent, prog: document.querySelector('#bar-count').textContent,
                          head: sec('changed').querySelector('.sx-counts').textContent, stored: store().marks['changed~U-16'].s,
                          pressed: b.getAttribute('aria-pressed'), name: b.getAttribute('aria-label') };
          toast.querySelector('button').click(); await raf(); await raf();
          const back = { shown: shown(t), pressed: toggle('U-16').getAttribute('aria-pressed'), name: toggle('U-16').getAttribute('aria-label'), mark: t.querySelector('.rd-mark').textContent,
-                        stored: Object.keys(store().marks), prog: document.querySelector('.am-prog').textContent };
+                        stored: Object.keys(store().marks), prog: document.querySelector('#bar-count').textContent };
          // the filter off: a read record stays and a second press marks it unread
          filter().click(); await raf(); await raf();
          toggle('U-2').click(); await raf(); await raf();
@@ -567,9 +567,9 @@ fn mark_all_read_in_the_changed_section_is_named_by_the_section_hides_every_card
          const toast = document.getElementById('toast');
          const after = { cards: [...c.querySelectorAll('.am-rec')].filter(shown).length, toast: toast.textContent, hidden: c.querySelector('.sx-counts').textContent,
                          head: c.querySelector('.sx-head').getBoundingClientRect().top - headTop, firstTop, y0, y: window.scrollY, nextTop: u.querySelector('.sx-head').getBoundingClientRect().top, disabled: mk.getAttribute('aria-disabled'),
-                         unchanged: [...u.querySelectorAll('.am-urow')].filter(shown).length, prog: document.querySelector('.am-prog').textContent };
+                         unchanged: [...u.querySelectorAll('.am-urow')].filter(shown).length, prog: document.querySelector('#bar-count').textContent };
          toast.querySelector('button').click(); await raf(); await raf();
-         const undone = { cards: [...c.querySelectorAll('.am-rec')].filter(shown).length, disabled: mk.getAttribute('aria-disabled'), prog: document.querySelector('.am-prog').textContent,
+         const undone = { cards: [...c.querySelectorAll('.am-rec')].filter(shown).length, disabled: mk.getAttribute('aria-disabled'), prog: document.querySelector('#bar-count').textContent,
                           stored: Object.keys(store().marks) };
          return { label, said, after, undone, other: u.querySelector('.sx-mark').getAttribute('aria-label') };",
     );
@@ -699,11 +699,11 @@ fn a_record_read_before_its_amendment_version_changed_shows_changed_since_and_st
          el.textContent = JSON.stringify(d);
          const html = '<!DOCTYPE html>' + document.documentElement.outerHTML;
          document.open(); document.write(html); document.close();
-         await until(() => recs().length > 0 && document.querySelector('.am-prog'), 10000, 'the page is drawn again');
+         await until(() => recs().length > 0 && document.querySelector('#bar-count'), 10000, 'the page is drawn again');
          await raf(); await raf();
          const r = { written: [written['changed~U-6'].s, written['changed~U-6'].at, written['unchanged~U-1'].s],
                      marks: recs().map(x => x.dataset.record + ':' + x.querySelector('.rd-mark').textContent + ':' + shown(x)),
-                     pressed: toggle('U-6').getAttribute('aria-pressed'), prog: document.querySelector('.am-prog').textContent,
+                     pressed: toggle('U-6').getAttribute('aria-pressed'), prog: document.querySelector('#bar-count').textContent,
                      head: sec('changed').querySelector('.sx-counts').textContent, uhead: sec('unchanged').querySelector('.sx-counts').textContent,
                      stored: store().marks['changed~U-6'], proves: [...rec('U-6').querySelectorAll('tr[data-field=\"proves\"] td.am-new li')].map(l => l.textContent) };
          toggle('U-6').click(); await raf(); await raf();
@@ -760,7 +760,7 @@ fn an_amendment_with_no_changed_record_says_so_in_one_line_above_the_unchanged_l
         "const none = document.querySelector('.am-none'), list = document.querySelector('.am-list');
          return { none: none.textContent, count: document.querySelectorAll('.am-none').length, above: !!(none.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING),
                   changedSection: !!sec('changed'), order: recs().map(r => r.dataset.record), why: document.getElementById('am-why').querySelector('.tx').textContent,
-                  counts: [...document.querySelectorAll('.am-counts li')].map(l => l.textContent), prog: document.querySelector('.am-prog').textContent,
+                  counts: [...document.querySelectorAll('.am-counts li')].map(l => l.textContent), prog: document.querySelector('#bar-count').textContent,
                   h1: document.querySelector('h1').textContent, h: none.getBoundingClientRect().height };",
     );
     for size in BOTH {
@@ -791,7 +791,7 @@ fn data_that_breaks_the_contract_shows_the_render_command_and_says_the_marks_are
     let dir = tempfile::TempDir::new().unwrap();
     let file = dir.path().join("amendment-broken.json");
     std::fs::write(&file, d.to_string()).unwrap();
-    let s = script("const m = document.querySelector('.msg'); return { text: m.textContent, b: m.querySelector('b').textContent, recs: recs().length, bar: !!document.querySelector('.am-bar') };");
+    let s = script("const m = document.querySelector('.msg'); return { text: m.textContent, b: m.querySelector('b').textContent, recs: recs().length, bar: !!document.querySelector('.am-who') };");
     for size in BOTH {
         let r = run_path(&file, size, Scheme::Light, &s).result;
         assert_eq!(

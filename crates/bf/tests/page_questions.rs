@@ -59,7 +59,7 @@ const raf = () => new Promise(r => requestAnimationFrame(() => r()));
 const Qs = id => document.getElementById('q-' + id);
 const word = id => Qs(id).querySelector('.aword').textContent.trim();
 const sent = id => { const t = Qs(id).querySelector('.notsent'); return !!t && !t.hidden; };
-const cnt = () => document.getElementById('q-cnt').textContent;
+const cnt = () => document.getElementById('bar-count').textContent;
 const inp = (id, v) => Qs(id).querySelector('input[value="' + v + '"]');
 const act = el => { el.focus({ preventScroll: true }); el.click(); };
 const type = (ta, v) => { ta.focus(); ta.value = v; ta.dispatchEvent(new Event('input', { bubbles: true })); };
@@ -74,7 +74,7 @@ const outOf = id => { flt().focus(); Qs(id).dispatchEvent(new Event('mouseleave'
 const into = id => Qs(id).dispatchEvent(new Event('mouseenter'));
 const doc = id => window.__store.dump()['answers/' + id];
 const gone = id => Qs(id).hidden;
-const hid = () => document.getElementById('q-hid').textContent;
+const hid = () => document.querySelector('#bar-hidden > span').textContent;
 const noteBox = id => Qs(id).querySelector('.q-note');
 const addNote = id => Qs(id).querySelector('.addnote');
 const clearBtn = id => Qs(id).querySelector('.clearbtn');
@@ -191,7 +191,7 @@ fn context_is_markdown_and_a_unit_sample_holds_its_unit(size: Size) {
     let r = run(
         "questions-unit.json",
         size,
-        "return { ids: [...document.querySelectorAll('.q')].map(n => n.id), bold: !!document.querySelector('.q-ctx .tx strong'), label: document.querySelector('.q-bt').textContent };",
+        "return { ids: [...document.querySelectorAll('.q')].map(n => n.id), bold: !!document.querySelector('.q-ctx .tx strong'), label: document.getElementById('bar-label').textContent };",
     );
     let ids: Vec<&str> = r.result["ids"]
         .as_array()

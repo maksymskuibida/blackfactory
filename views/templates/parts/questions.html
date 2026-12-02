@@ -5,15 +5,6 @@ html.is-questions { overflow-anchor: none; } html.is-questions body, html.is-que
 html.is-questions #sec-answer, html.is-questions #strip { display: none; }
 html.is-questions #toast { bottom: calc(84px + env(safe-area-inset-bottom, 0px)); width: max-content; max-width: calc(100vw - 32px); box-shadow: 0 10px 30px rgba(0, 0, 0, .22); }
 html.is-questions #toast button { min-width: 44px; min-height: 44px; }
-.q-bar { flex-wrap: wrap; }
-.q-bt { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
-.q-prog { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; font-size: var(--fs-md); color: var(--fg-2); }
-.q-meter { display: inline-block; width: 72px; height: 6px; border-radius: 3px; background: var(--line-soft); overflow: hidden; }
-.q-meter i { display: block; height: 6px; background: var(--ok-fg); }
-.q-hid { font-size: var(--fs-sm); }
-.q-pill { height: 32px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--control); background: var(--surface); font-weight: 500; font-size: var(--fs-md); white-space: nowrap; }
-.q-pill:hover { border-color: var(--accent); }
-.q-pill[aria-pressed="true"] { background: var(--fg); color: var(--surface); border-color: var(--fg); }
 .q-keys { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; padding: 0; list-style: none; font-size: var(--fs-md); color: var(--fg-2); align-items: center; }
 .q-keys li { display: inline-flex; align-items: center; gap: 8px; }
 .q-list { display: flex; flex-direction: column; gap: var(--sp-4); }
@@ -424,13 +415,10 @@ window.BF.part('questions', function (C) {
   /* ---------------------------------------------------------------- the bar, the dock and the two cards */
   function drawBar() {
     var qs = list(), n = qs.filter(answered).length, hid = qs.filter(function (q) { return gone[q.id]; }).length;
-    var c = $('q-cnt'); if (c) c.textContent = L('questions.answered_of', { n: n, total: qs.length });
-    var m = $('q-meter'); if (m) { m.setAttribute('aria-label', L('questions.meter', { n: n, total: qs.length })); m.firstChild.style.width = (qs.length ? 100 * n / qs.length : 0) + '%'; }
+    if (BAR) { BAR.count(n, qs.length, L('questions.answered_of', { n: n, total: qs.length })); BAR.hidden(filterOn ? hid : 0, L('filter.hidden_answered', { n: hid })); }
     var f = $('q-flt'); if (f) f.setAttribute('aria-pressed', String(filterOn));
-    var h = $('q-hid'); if (h) { h.style.visibility = filterOn ? 'visible' : 'hidden'; h.textContent = L('filter.hidden_answered', { n: hid }); }
     var vis = qs.filter(function (q) { return !gone[q.id]; }).length;
     var done = $('q-done'); if (done) done.hidden = !(filterOn && qs.length > 0 && vis === 0);
-    var b = $('bar'); if (b && typeof b.getBoundingClientRect === 'function') { try { document.documentElement.style.setProperty('--bar-h', Math.round(b.getBoundingClientRect().height) + 'px'); } catch (e) { } }
   }
   function part(label, text) { return el('span', 'pt', [el('b', null, label), L('dock.quoted', { text: text })], { title: L('dock.tip', { label: label, text: text }) }); }
   function drawDock() {
@@ -468,27 +456,16 @@ window.BF.part('questions', function (C) {
     if (!on && poll !== null) { clearInterval(poll); poll = null; }
     evaluate();
   }
-  function buildTheme() {
-    function now() { var t = document.documentElement.getAttribute('data-theme'); return t === 'dark' || t === 'light' ? t : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); }
-    var b = el('button', 'btn ghost', '', { type: 'button', id: 'themebtn', 'aria-label': L('shell.theme_label') });
-    function show() { var dark = now() === 'dark'; b.textContent = dark ? L('shell.theme_to_light') : L('shell.theme_to_dark'); b.setAttribute('aria-pressed', String(dark)); }
-    b.addEventListener('click', function () { var next = now() === 'dark' ? 'light' : 'dark'; document.documentElement.setAttribute('data-theme', next); try { localStorage.setItem('bf:theme', JSON.stringify(next)); } catch (e) { } show(); });
-    try { var s = JSON.parse(localStorage.getItem('bf:theme')); if (s === 'dark' || s === 'light') document.documentElement.setAttribute('data-theme', s); } catch (e) { }
-    show();
-    return b;
-  }
+  var BAR = null;
   function buildBar() {
     var label = has(D.unit) ? L('questions.unit', { name: D.unit }) : (has(D.stage) ? L('questions.stage', { name: D.stage }) : '');
-    var flt = el('button', 'q-pill', L('filter.unanswered'), { type: 'button', id: 'q-flt', 'aria-pressed': 'false' });
+    var flt = el('button', 'rd-filter', L('filter.unanswered'), { type: 'button', id: 'q-flt', 'aria-pressed': 'false' });
     flt.addEventListener('click', function () { setFilter(!filterOn); });
-    var meter = el('span', 'q-meter', el('i'), { id: 'q-meter', role: 'img' });
-    var bar = el('div', 'bar q-bar', [
-      label ? el('span', 'q-bt', label) : null,
-      el('span', 'q-prog', [el('span', null, '', { id: 'q-cnt', role: 'status' }), meter]),
-      flt, el('span', 'shown q-hid', '', { id: 'q-hid' }), el('span', null, null, { style: 'flex:1' }), buildTheme()
-    ], { id: 'bar', role: 'region', 'aria-label': L('shell.bar_label') });
-    return bar;
+    BAR = SB.bar.make({ label: label, meter: true, filter: flt, hidden: true, save: true });
+    BAR.onShow = function () { setFilter(false); var f = $('q-flt'); if (f) f.focus(); };
+    return BAR.root;
   }
+
   function buildDock() {
     var btn = el('button', 'btn primary', L('answers.copy'), { type: 'button', id: 'q-copy' });
     btn.addEventListener('click', function () {

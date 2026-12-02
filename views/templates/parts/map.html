@@ -4,8 +4,6 @@ html.is-map { --mp-label: 112px; }
 .is-map #sec-map { background: transparent; border: 0; overflow: visible; }
 .is-map #sec-map > .sechead, .is-map #sec-answer { display: none; }
 .is-map #sec-map > .secbody { padding: 0; border-top: 0; } .is-map #sec-map .blocks { padding: 0; border-bottom: 0; }
-.mp-bar { flex-wrap: nowrap; }
-.mp-bt { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: var(--fs-lg); }
 .mp-go { display: inline-flex; align-items: center; gap: 8px; flex: none; min-width: 44px; min-height: 44px; height: auto; padding: 0 14px; background: transparent; color: var(--accent); border-color: var(--accent); font-weight: 500; }
 .mp-go:hover:not(:disabled) { background: var(--accent-soft); }
 .mp-go svg { flex: none; }
@@ -76,7 +74,7 @@ html.is-map { --mp-label: 112px; }
 .mp-lg svg { flex: none; }
 .mp-lg .mp-e { opacity: 1; }
 @media (max-width: 979px) { .mp { grid-template-columns: minmax(0, 1fr); } .mp-panel { position: static; max-height: none; } }
-@media (max-width: 767px) { :root.is-map { --bar-h: 56px; } html.is-map { --mp-label: 96px; } .mp-wrap { margin-inline: -16px; } .mp-frame { border-radius: 0; border-inline: 0; } .mp-wrap.more::after { border-radius: 0; right: 0; } .mp-wl { padding-left: 8px; } .mp-sbar { width: 48px; } }
+@media (max-width: 767px) { html.is-map { --mp-label: 96px; } .mp-wrap { margin-inline: -16px; } .mp-frame { border-radius: 0; border-inline: 0; } .mp-wrap.more::after { border-radius: 0; right: 0; } .mp-wl { padding-left: 8px; } .mp-sbar { width: 48px; } }
 </style>
 <script>
 window.BF.part('map', function (C) {
@@ -115,14 +113,13 @@ window.BF.part('map', function (C) {
     var sel = null, selCk = null, last = null;
 
     /* the bar */
-    var bar = el('div', 'bar mp-bar', [el('span', 'mp-bt', L('map.title'))], { id: 'bar', role: 'region', 'aria-label': L('shell.bar_label') });
-    var cur = D.current && ckBy[D.current] ? D.current : null;
+    var cur = D.current && ckBy[D.current] ? D.current : null, go = null;
     if (cur) {
-      var go = html('button', 'btn mp-go', TARGET, { type: 'button', 'aria-label': L('map.go_current_name', { id: cur }) });
+      go = html('button', 'btn mp-go', TARGET, { type: 'button', 'aria-label': L('map.go_current_name', { id: cur }) });
       go.appendChild(el('span', null, L('map.go_current')));
       go.addEventListener('click', function () { goBlock(cur, true); });
-      bar.appendChild(go);
     }
+    var bar = SB.bar.make({ label: L('map.title'), slot: [go], one: true, cls: 'mp-bar' }).root;
     app.appendChild(bar);
 
     if (!CK.length) return el('div', 'card msg', el('p', null, L('map.empty')));

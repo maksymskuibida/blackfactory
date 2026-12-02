@@ -432,9 +432,9 @@ fn the_status_strip_says_what_the_markets_statement_says_and_the_problems_tab_ha
 fn the_unread_filter_hides_a_read_card_and_the_bar_counts_the_read_ones() {
     let r = run(&sample(), Size::Desktop, "
         const f = $('#bar .rd-filter'), card = id => $('[data-record=\"' + id + '\"]');
-        const before = [f.getAttribute('aria-pressed'), card('TH-1').hidden, $('#bar .ar-bar-prog').textContent];
+        const before = [f.getAttribute('aria-pressed'), card('TH-1').hidden, $('#bar-count').textContent];
         card('TH-1').querySelector('[data-read-toggle]').click(); await raf(); await raf();
-        const read = [card('TH-1').hidden, $('#bar .ar-bar-prog').textContent, $('#sec-threats_security_legal .sx-counts').textContent];
+        const read = [card('TH-1').hidden, $('#bar-count').textContent, $('#sec-threats_security_legal .sx-counts').textContent];
         f.click(); await raf(); await raf();
         const off = [f.getAttribute('aria-pressed'), card('TH-1').hidden];
         return { before, read, off };");

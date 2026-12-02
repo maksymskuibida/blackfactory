@@ -16,6 +16,6 @@ window.BF.part('index', function (C) {
       el('span', 'end', [r.round ? el('span', 'tag rt-' + r.round, r.round) : null, r.handled ? el('span', 'handled ' + (r.handled.tone || 'open'), r.handled.text) : null, r.label ? el('span', 'lab l-' + r.label, r.label) : null, r.meta ? el('span', null, r.meta) : null])];
     return safeHref(r.href) ? el('a', 'lrow', kids, { href: safeHref(r.href) }) : el('div', 'lrow', kids);
   }
-  return { bar: false, row: buildIndexRow };
+  return { bar: false, simpleBar: true, row: buildIndexRow };
 });
 </script>

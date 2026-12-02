@@ -393,7 +393,7 @@ fn the_shell_holds_no_user_facing_word_of_its_own() {
 }
 
 #[test]
-fn the_theme_switch_is_in_the_bar_for_a_part_that_asks_for_it_and_sets_the_theme() {
+fn every_page_carries_the_one_bar_with_the_theme_switch() {
     let (_t, root) = sandbox();
     let out = root.join("out");
     let page = out.join("page.html");
@@ -403,20 +403,11 @@ fn the_theme_switch_is_in_the_bar_for_a_part_that_asks_for_it_and_sets_the_theme
             .code(),
         Some(0)
     );
-    assert!(!draw(&page, "rules.json").contains("themebtn"));
-    fs::write(
-        root.join("views/templates/parts/zz-theme.html"),
-        "<script>\nwindow.BF.part('zz-theme', function () { return null; });\nwindow.BF.part('rules', function () { return { themeSwitch: true }; });\n</script>\n",
-    )
-    .unwrap();
-    assert_eq!(
-        build(&root, &["--out", out.to_str().unwrap()])
-            .status
-            .code(),
-        Some(0)
-    );
-    let drawn = draw(&page, "rules.json");
-    assert!(drawn.contains("themebtn") && drawn.contains("Dark mode"));
+    for sample in ["rules.json", "index.json", "map-empty.json", "questions.json", "amendment-filled.json"] {
+        let drawn = draw(&page, sample);
+        assert!(drawn.contains("sb-bar"), "{sample} has the one bar");
+        assert!(drawn.contains("themebtn") && drawn.contains("Dark mode"), "{sample} has the theme switch");
+    }
 }
 
 #[test]

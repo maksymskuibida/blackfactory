@@ -83,9 +83,6 @@ section.card.ar-sec { overflow: visible; }
 .ar-ft ul[hidden] { display: none; }
 .ar-ents { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
 .ar-ents ul { margin: 2px 0 0; padding-left: 18px; }
-.ar-bar-stage { font-weight: 600; font-size: var(--fs-md); }
-.ar-bar-prog { font: var(--fs-md) var(--mono); color: var(--fg-2); }
-.bar.ar-bar { min-height: var(--bar-h); padding-block: 4px; }
 .ar-vh { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 @media (max-width: 860px) { .ar-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 480px) { .ar-body { padding: 8px 8px 12px; } }
@@ -182,7 +179,7 @@ window.BF.part('gate-architecture', function (C) {
     var SECS = [];
     var sel = null;
     var nodeEls = {}, edgeEls = [], panel, live, framePanelHead;
-    var progress = el('span', 'ar-bar-prog', ''), empty = null, filterBtn = null, SUBS = [];
+    var BAR = null, empty = null, filterBtn = null, SUBS = [];
 
     function record(row, sectionId) {
       var rec = { id: row.id, title: row.title, section: sectionId, problems: row.problems, changes: row.changes, pins: row.pins };
@@ -209,7 +206,7 @@ window.BF.part('gate-architecture', function (C) {
       });
       /* a group heading with no card left under it goes too */
       SUBS.forEach(function (g) { g.h.hidden = !g.cards.some(function (cd) { return !cd.root.hidden; }); });
-      progress.textContent = L('gate.progress', { n: read, total: total });
+      if (BAR) { BAR.count(read, total); BAR.hidden(total - shownAll); }
       if (empty) empty.hidden = !(total > 0 && shownAll === 0);
     }
 
@@ -551,9 +548,8 @@ window.BF.part('gate-architecture', function (C) {
     nav.removeAttribute('aria-label');
     /* the bar of the other gate pages: where the gate is in the read, the unread filter and the theme */
     filterBtn = RD.makeFilterButton(refreshMarks);
-    var crumbs = (D.page && D.page.crumbs) || [], rd = D.page && D.page.round && D.page.round.n ? D.page.round.n : 1;
-    var bar = el('div', 'bar ar-bar', [el('span', 'ar-bar-stage', L('gate.stage_round', { stage: crumbs.length ? crumbs[crumbs.length - 1] : '', n: rd })), progress, el('div', 'barend', [filterBtn, C.buildTheme()])],
-      { id: 'bar', role: 'region', 'aria-label': L('gate.bar_label') });
+    BAR = SB.bar.make({ label: SB.bar.gateLabel(), meter: true, filter: filterBtn, hidden: true, save: true });
+    var bar = BAR.root;
     if (app && main.parentNode === app) app.insertBefore(bar, main); else main.parentNode.insertBefore(bar, main);
     empty = el('div', 'gr-empty', [el('p', null, L('gate.empty_all_read')), el('button', 'gr-btn', L('gate.empty_show_all'), { type: 'button' })], { role: 'status', hidden: true });
     empty.lastChild.addEventListener('click', function () { if (filterBtn.getAttribute('aria-pressed') === 'true') filterBtn.click(); });

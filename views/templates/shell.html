@@ -108,7 +108,6 @@ h1 { margin: 0; font-size: var(--fs-h1); font-weight: 600; letter-spacing: -0.01
 .pill:hover { border-color: var(--accent); }
 .pill[aria-pressed="true"] { background: var(--fg); color: var(--surface); border-color: var(--fg); }
 .pill .n { margin-left: 6px; font: var(--fs-sm) var(--mono); opacity: .7; }
-.barend { margin-left: auto; display: flex; align-items: center; gap: 8px 12px; flex: none; }
 .rdy { height: 28px; padding: 0 10px; border-radius: 14px; border: 1px solid var(--control); background: var(--surface); font-weight: 500; font-size: var(--fs-md); white-space: nowrap; }
 .rdy:hover { border-color: var(--accent); }
 .rdy.ok { background: var(--ok-bg); color: var(--ok-fg); border-color: transparent; }
@@ -275,7 +274,6 @@ textarea.in { width: 100%; resize: vertical; min-height: 64px; padding: 8px 10px
   .hint { display: none; }
   .bar { flex-wrap: wrap; padding: 6px 10px; gap: 6px 8px; }
   .filters { flex: 1 1 100%; }
-  .barend { margin-left: 0; flex: 1 1 100%; justify-content: space-between; }
   .savestat span { display: none; }
   .pill { padding: 0 9px; } .pill .n { margin-left: 4px; }
   :root { --bar-h: var(--bar-h-phone); }
@@ -586,7 +584,7 @@ window.BF = (function () {
   /* the parts: each registers its renderer or shared helper with the registry, and the one named by the page's kind is K */
   var QS = {}, Q = {};
   window.BF.start({ L: L, el: el, add: add, T: T, $: $, inline: inline, safeHref: safeHref, plain: plain, plural: plural, twist: twist, seg: seg, fmt: fmt,
-    S: S, PICKS: PICKS, D: D, P: P, QS: QS, Q: Q, SB: SB, B: B, LSK: LSK, lsSet: lsSet, answerWriter: answerWriter, paint: paint, buildTheme: function () { return buildTheme(); } });
+    S: S, PICKS: PICKS, D: D, P: P, QS: QS, Q: Q, SB: SB, B: B, LSK: LSK, lsSet: lsSet, answerWriter: answerWriter, paint: paint, buildTheme: function () { return buildTheme(); }, setStatus: function (st) { setStatus(st); } });
   var K = window.BF.spec(kind);
   /* a part that sets K.text has its rows' details drawn by the shared text part (C-2): text, lists, notes, was lines and table cells */
   if (K.text) {
@@ -621,6 +619,7 @@ window.BF = (function () {
       return;
     }
     if (K.bar !== false) { app.appendChild(buildBar()); app.appendChild(el('p', 'quiet', '', { id: 'nothing', hidden: true })); }
+    else if (K.simpleBar) app.appendChild(SB.bar.make({ label: P.title, one: true }).root);
     var main = el('main', null, null, { id: 'main' });
     sections.forEach(function (s) { main.appendChild(buildSection(s)); });
     if (q.length || K.drawQuestions) main.appendChild(Q.build(q));
@@ -676,30 +675,33 @@ window.BF = (function () {
     });
     var rdy = el('button', 'rdy', '…', { type: 'button', id: 'rdy' });
     rdy.addEventListener('click', function () { jumpNext(); });
-    var save = el('span', 'savestat', [el('i'), el('span', null, '')], { id: 'savestat', 'aria-live': 'polite' });
     var markAll = el('button', 'btn', L('shell.mark_all'), { type: 'button', id: 'markall' });
     if (!sections.some(function (x) { return (x.rows || []).length; })) { f.hidden = true; markAll.hidden = true; }
     markAll.addEventListener('click', function () { markMany(ROWS, L('shell.all_marked')); });
-    var end = el('div', 'barend', [rdy, save, markAll]);
-    if (K.themeSwitch) end.appendChild(buildTheme());
+    var extra = [rdy, markAll];
     if ((D.questions || []).some(Q.required)) {
       var done = el('button', 'btn primary', L('shell.done'), { type: 'button', id: 'donebtn' });
       done.addEventListener('click', function () { if (!Q.all() && !S.done) return; S.done = !S.done; lsSet(LSK + 'done', S.done); doneWriter().touch(); paint(); });
-      end.appendChild(done);
+      extra.push(done);
     }
-    return el('div', 'bar', [f, end], { id: 'bar', role: 'region', 'aria-label': L('shell.bar_label') });
+    return SB.bar.make({ lead: [f], extra: extra, save: true, label_aria: L('shell.bar_label') }).root;
   }
 
-  /* the theme switch of the bar, on only for a part that sets K.themeSwitch: it sets data-theme on the root and keeps it in the browser */
+
+  /* the theme switch of the one bar (common-bar): it sets data-theme on the root and keeps it in the browser */
   function themeNow() { var t = document.documentElement.getAttribute('data-theme'); return t === 'dark' || t === 'light' ? t : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); }
+  var MOON = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M13.2 10.1A5.6 5.6 0 0 1 5.9 2.8a5.6 5.6 0 1 0 7.3 7.3Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+  var SUN = '<svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
   function buildTheme() {
-    var b = el('button', 'btn ghost', '', { type: 'button', id: 'themebtn', 'aria-label': L('shell.theme_label') });
-    function show() { var dark = themeNow() === 'dark'; b.textContent = dark ? L('shell.theme_to_light') : L('shell.theme_to_dark'); b.setAttribute('aria-pressed', String(dark)); }
+    var icon = el('span', 'th-icon'), word = el('span', 'th-word');
+    var b = el('button', 'btn ghost', [icon, word], { type: 'button', id: 'themebtn' });
+    function show() { var dark = themeNow() === 'dark'; icon.innerHTML = dark ? SUN : MOON; word.textContent = dark ? L('shell.theme_to_light') : L('shell.theme_to_dark'); b.setAttribute('aria-label', word.textContent); b.setAttribute('aria-pressed', String(dark)); }
     var saved = lsGet('bf:theme'); if (saved === 'dark' || saved === 'light') document.documentElement.setAttribute('data-theme', saved);
     b.addEventListener('click', function () { var next = themeNow() === 'dark' ? 'light' : 'dark'; document.documentElement.setAttribute('data-theme', next); lsSet('bf:theme', next); show(); });
     show();
     return b;
   }
+
 
   function setFilter(f) {
     S.filter = f; ROWS.forEach(function (r) { r.keep = false; }); paint(false);
