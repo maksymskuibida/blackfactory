@@ -192,13 +192,17 @@ pub(crate) fn cmd_answer(args: &Args) -> R<()> {
         ));
     };
     // An answer whose event is already in the log (a retry after the record write failed) finishes the
-    // record with that event's turn and adds no second event (K-11 finding f1.3).
+    // record with that event's turn and adds no second event (K-11 finding f1.3). Only a record with no
+    // answer and no answered turn is such a retry; a changed answer takes the newest turn and its own
+    // event (K-11 finding f2.1).
+    let unfinished = q.get("answer").is_none() && q.get("answered_turn").is_none();
     let earlier = log
         .events
         .iter()
         .rev()
         .find(|e| e["kind"] == "question.answered" && e["question"] == id)
-        .and_then(|e| e["turn"].as_u64());
+        .and_then(|e| e["turn"].as_u64())
+        .filter(|_| unfinished);
     let turn_seq = earlier.unwrap_or(turn.seq);
     let mut ans = f.get("answer").cloned().unwrap_or(f);
     // An Other answer is the human's own words: the key `other` chosen needs the text.
