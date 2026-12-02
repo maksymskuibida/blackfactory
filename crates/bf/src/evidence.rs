@@ -2034,6 +2034,9 @@ pub fn attach(
     if s(&chk, "named") == "built-uiux-verification" && j.outcome.is_some() {
         crate::uiux::refuse_evidence_from_built_result(p, file)?;
     }
+    if j.outcome == Some("unreachable") {
+        crate::uiux::refuse_unreachable_at_design(&chk, "attach an unreachable outcome")?;
+    }
     if let (true, Some(o)) = (uiux_name, j.outcome) {
         if let Some((subject, n, _)) = crate::uiux::parse_step(says) {
             crate::uiux::require_step_exists(p, &subject, &n)?;
@@ -2116,6 +2119,9 @@ pub fn outcome(
         ));
     }
     refuse_review_check(&chk, &format!("mark it as {kind}"))?;
+    if kind == "unreachable" {
+        crate::uiux::refuse_unreachable_at_design(&chk, "mark it as unreachable")?;
+    }
     if kind == "fail" {
         refuse_audit_mark(p, &chk, "mark it as fail")?;
     }

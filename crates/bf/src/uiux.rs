@@ -121,6 +121,24 @@ pub fn refuse_evidence_from_built_result(p: &Project, file: &Path) -> R<()> {
     Ok(())
 }
 
+/// At the design stage nothing is built, so nothing is driven and nothing can be out of reach: the
+/// verifier judges the screen and journey records, their states and the mockup snapshot, and each
+/// step is met or failed. A screen's `interface` kind never makes a design-stage step unreachable.
+pub fn refuse_unreachable_at_design(chk: &Value, what: &str) -> R<()> {
+    if s(chk, "named") != "design-uiux-verification" {
+        return Ok(());
+    }
+    Err(refuse(
+        format!("{what} for {}", s(chk, "id")),
+        "the design-stage UI/UX verification drives nothing, so no step of it is unreachable",
+        &[
+            "Judge the screen and journey records, their states and the mockup snapshot against the journey contract and the accessibility checklist.",
+            "Settle each step as met, or as failed with what the records lack: `bf evidence attach <check> <file> --outcome met|failed --says \"J-<n> step <k>: <what was seen>\" --token <token>`.",
+        ],
+        "`bf uiux coverage <check>` lists each step as met or failed.",
+    ))
+}
+
 /// A hash of the screens and journeys as they are now: what a design-stage verification looked at.
 /// The same hash binds the step receipts and the verification's own `met`.
 pub fn design_hash(p: &Project) -> R<String> {

@@ -128,6 +128,44 @@ fn the_ui_gate_needs_the_design_stage_verification_of_the_ui() {
 }
 
 #[test]
+fn a_design_stage_verification_of_desktop_screens_is_met_and_never_unreachable() {
+    let fx = Fx::with_checks();
+    design_records(&fx);
+    revise(
+        &fx,
+        "screen",
+        "id=\"S-1\"\nkind=\"screen\"\ntitle=\"The menu bar item\"\ninterface=\"desktop\"\n",
+    );
+    let o = fx.put("journey", "id=\"J-1\"\nkind=\"journey\"\ntitle=\"Open the menu\"\nsteps=[\"click the item\"]\n");
+    assert_eq!(o.code, 0, "{}", o.all());
+    let o = fx.put("check", "id=\"X-1\"\nkind=\"check\"\ntitle=\"The screens were judged\"\nhow=\"agent\"\nproves=[\"S-1\"]\nscope=\"checkpoint\"\nnamed=\"design-uiux-verification\"\n");
+    assert_eq!(o.code, 0, "{}", o.all());
+    let f = fx.root.join("notes.txt");
+    fs::write(&f, "the records and the mockup snapshot\n").unwrap();
+    let file = f.to_str().unwrap();
+    let attach = |outcome: &str, says: &str| {
+        fx.bf(&["evidence", "attach", "X-1", file, "--outcome", outcome, "--says", says])
+    };
+    // Nothing is driven at the design stage, so the desktop kind never makes a step unreachable.
+    let o = attach("unreachable", "J-1 step 1: no driver for desktop");
+    assert_ne!(o.code, 0, "{}", o.all());
+    assert!(o.stderr.contains("drives nothing"), "{}", o.stderr);
+    let o = fx.bf(&["evidence", "unreachable", "X-1", "--reason", "no driver for desktop"]);
+    assert_ne!(o.code, 0, "{}", o.all());
+    assert!(o.stderr.contains("drives nothing"), "{}", o.stderr);
+    for says in [
+        "J-1 step 1: the journey names the item and the menu it opens",
+        "S-1 state default: the item and its menu are on the mockup",
+        "accessibility: every menu item has a name in the records",
+        "I judged the records and the mockup snapshot",
+    ] {
+        let o = attach("met", says);
+        assert_eq!(o.code, 0, "{}", o.all());
+    }
+    fx.must(&["gate", "open", "ui"]);
+}
+
+#[test]
 fn the_ui_gate_does_not_ask_for_a_check_the_human_switched_off() {
     let fx = Fx::with_checks();
     design_records(&fx);
