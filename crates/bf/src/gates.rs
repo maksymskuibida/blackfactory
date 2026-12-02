@@ -489,6 +489,12 @@ pub fn snapshot(p: &Project, kind: &str, refr: Option<&str>) -> R<Value> {
             }
         }
     }
+    // The driver decisions are approved with the ui gate: approving it approves their tools.
+    if kind == "ui" {
+        for d in crate::uiux::driver_decisions(p)? {
+            add(&d);
+        }
+    }
     if kind == "idea" {
         if let Some((title, text)) = idea_brief(p) {
             m.insert(

@@ -98,7 +98,7 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
     let kinds: Vec<&str> = match kind.as_str() {
         "idea" => vec!["idea"],
         "requirements" => vec!["requirement"],
-        "ui" => vec!["screen", "journey"],
+        "ui" => vec!["screen", "journey", "decision"],
         "architecture" => vec![
             "component",
             "decision",
@@ -128,7 +128,14 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
         },
     );
     for k in &kinds {
-        let recs = p.list_records(schema::kind_by_name(k))?;
+        let recs = if kind == "ui" && *k == "decision" {
+            crate::uiux::driver_decisions(p)?
+        } else {
+            p.list_records(schema::kind_by_name(k))?
+        };
+        if kind == "ui" && *k == "decision" && recs.is_empty() {
+            continue;
+        }
         let mut rows = Vec::new();
         for r in &recs {
             let id = s(r, "id");
@@ -196,7 +203,12 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
         }
         mark_made(&mut rows, &made);
         super::shared::attach_changes(&mut rows, &revs);
-        let (title, hint) = if *k == "plan_settings" {
+        let (title, hint) = if kind == "ui" && *k == "decision" {
+            (
+                crate::strings::t("uiux.drivers.section.title", &[]),
+                crate::strings::t("uiux.drivers.section.hint", &[]),
+            )
+        } else if *k == "plan_settings" {
             (
                 crate::strings::t("pages.k2.settings.title", &[]),
                 crate::strings::t("pages.k2.settings.hint", &[]),
