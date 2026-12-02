@@ -66,6 +66,13 @@
        "revision": 3,
        "index": 10,
        "word": "two"
+      },
+      {
+       "field": "acceptance",
+       "kind": "added",
+       "revision": 3,
+       "index": 11,
+       "word": "seconds"
       }
      ],
      "problems": [
