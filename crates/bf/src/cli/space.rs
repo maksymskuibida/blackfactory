@@ -171,7 +171,7 @@ fn cmd_use(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
     }
     let before = intents::session_place(p, ctx)?;
     let quote = quote_of(args);
-    let said = intents::judge_move(p, ctx, &Named::space(&name), &quote)?;
+    let said = intents::judge_move(p, ctx, &Named::space(&name), &name, &quote)?;
     // A move to a space has no intent, so the session's call takes it on words only.
     intents::move_session(p, ctx, &name, None, &said)?;
     let open: Vec<String> = reg

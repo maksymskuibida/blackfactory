@@ -201,6 +201,22 @@ pub struct Said {
     /// them (D-52).
     pub decision: String,
     pub thing: String,
+    /// The hash its mark holds: of the thing's listed content when the decision rests on one, else of the
+    /// message's text.
+    pub hash: String,
+    /// The locks of the log the message lies in, held until the decision's event is written, so the check
+    /// that no decision cites the message and the event that cites it are one step (D-50, D-52).
+    pub hold: Hold,
+}
+
+/// The locks a decision holds from its judge to its event. Dropped with the decision's words.
+#[derive(Clone)]
+pub struct Hold(#[allow(dead_code)] Option<std::rc::Rc<Held>>);
+
+impl std::fmt::Debug for Hold {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Hold")
+    }
 }
 
 /// The place the session works in, from its file; with none, the context's own place.
@@ -231,7 +247,7 @@ pub fn session_place(
 pub fn turns_of(
     p: &Project,
     place: &Option<(String, Option<String>)>,
-    resend: Option<(&str, &str)>,
+    resend: Option<(&str, &str, &str)>,
 ) -> R<(String, events::State)> {
     let ws = events::load_workspace_log(p)?;
     let words = events::Words {
@@ -267,8 +283,14 @@ pub fn turns_of(
     for t in st.turns.iter_mut() {
         if used.contains(&(name.clone(), t.seq)) {
             t.used = true;
-        } else if let (Some((d, th)), Some(m)) = (resend, st.marked_first.get(&t.seq)) {
-            if m.0 == d && m.1 == th && m.2 == crate::util::sha256_hex(t.text.as_bytes()) {
+        } else if let (Some((d, th, h)), Some(m)) = (resend, st.marked_first.get(&t.seq)) {
+            // An empty hash stands for the message's own text; a decision on a listed content gives it.
+            let h = if h.is_empty() {
+                crate::util::sha256_hex(t.text.as_bytes())
+            } else {
+                h.to_string()
+            };
+            if m.0 == d && m.1 == th && m.2 == h {
                 t.used = false;
             }
         }
@@ -288,12 +310,41 @@ pub fn decide(
     about_space: bool,
     ambiguous: bool,
 ) -> R<Said> {
+    decide_on(
+        p,
+        ctx,
+        kind,
+        quote,
+        space,
+        intent,
+        about_space,
+        ambiguous,
+        None,
+    )
+}
+
+/// The same, for a decision that rests on a listed content: the mark holds that content's hash, and a
+/// message a refusal left is free again only for the same content (D-52).
+#[allow(clippy::too_many_arguments)]
+pub fn decide_on(
+    p: &Project,
+    ctx: &crate::session::Ctx,
+    kind: Kind,
+    quote: &str,
+    space: &str,
+    intent: Option<&str>,
+    about_space: bool,
+    ambiguous: bool,
+    content: Option<&str>,
+) -> R<Said> {
     let place = session_place(p, ctx)?;
     let (decision, what) = mark_key(kind, space, intent);
     // The judge and the mark are one step under the lock of the log the message lies in, so no other
     // decision takes the same words between them (D-52).
-    let _hold = hold_log_of(p, &place)?;
-    let (log, st) = turns_of(p, &place, Some((&decision, &what)))?;
+    // The locks stay held until the decision's event is written, with the check that no decision cites
+    // the message, so two resends of one decision never both complete (D-50, D-52).
+    let hold = Hold(Some(std::rc::Rc::new(hold_log_of(p, &place)?)));
+    let (log, st) = turns_of(p, &place, Some((&decision, &what, content.unwrap_or(""))))?;
     let mut thing = Thing::new(&st, quote.trim(), space, intent);
     thing.decide = Decide::Approve;
     thing.about_space = about_space;
@@ -304,7 +355,10 @@ pub fn decide(
         .filter(|i| !i.archived)
         .count();
     let turn = decisions::judge(&thing, kind, quote)?;
-    mark_used(p, &log, turn.seq, &decision, &what)?;
+    let hash = content
+        .map(str::to_string)
+        .unwrap_or_else(|| crate::util::sha256_hex(turn.text.as_bytes()));
+    mark_used(p, &log, turn.seq, &decision, &what, &hash)?;
     Ok(Said {
         log,
         seq: turn.seq,
@@ -312,6 +366,8 @@ pub fn decide(
         quote: quote.trim().to_string(),
         decision,
         thing: what,
+        hash,
+        hold,
     })
 }
 
@@ -322,6 +378,16 @@ fn mark_key(kind: Kind, space: &str, intent: Option<&str>) -> (String, String) {
         None => space.to_string(),
     };
     (format!("{kind:?}").to_lowercase(), thing)
+}
+
+/// The thing a switch's mark holds: the full target and its kind, so a space and an intent of one name, or
+/// intents of two spaces, never take each other's mark.
+pub fn switch_thing(target: &Named, in_space: &str) -> String {
+    if target.space {
+        format!("space:{}", target.name)
+    } else {
+        format!("intent:{in_space}/{}", target.name)
+    }
 }
 
 /// The log a message lies in, as the scope that appends to it and the project that holds it.
@@ -362,7 +428,14 @@ fn hold_log_of(p: &Project, place: &Option<(String, Option<String>)>) -> R<Held>
 /// words. The check and the write are one step under the log's lock: words another decision used are
 /// refused, and the same decision's own mark is found and kept, so a resend after a refusal completes
 /// the decision and one message holds one mark.
-pub fn mark_used(p: &Project, log: &str, seq: u64, decision: &str, thing: &str) -> R<()> {
+pub fn mark_used(
+    p: &Project,
+    log: &str,
+    seq: u64,
+    decision: &str,
+    thing: &str,
+    content: &str,
+) -> R<()> {
     let (scope, q) = scope_and_project(p, log)?;
     let _ws = crate::lock::workspace(p, &crate::strings::t("lock.step.write_workspace_log", &[]))?;
     let _own = match scope {
@@ -383,9 +456,12 @@ pub fn mark_used(p: &Project, log: &str, seq: u64, decision: &str, thing: &str) 
     let st = events::replay_log_with(&l, &words);
     // A message the log does not hold has no hash; the mark is written as it was before.
     let turn = st.turns.iter().find(|t| t.seq == seq);
-    let hash = turn
-        .map(|t| crate::util::sha256_hex(t.text.as_bytes()))
-        .unwrap_or_default();
+    let hash = if !content.is_empty() {
+        content.to_string()
+    } else {
+        turn.map(|t| crate::util::sha256_hex(t.text.as_bytes()))
+            .unwrap_or_default()
+    };
     if turn.is_some_and(|t| t.used) {
         let mine = (decision.to_string(), thing.to_string(), hash);
         if st.marked_first.get(&seq) == Some(&mine) {
@@ -408,10 +484,18 @@ pub fn mark_used(p: &Project, log: &str, seq: u64, decision: &str, thing: &str) 
 /// switch (H-30): a message of the same session, or with no session id for a command with none, in the
 /// log the session's messages go to now, free, holding the target's name, and, for a session with no
 /// intent, written after the notice. Returns the message's log and number.
-pub fn judge_move(p: &Project, ctx: &crate::session::Ctx, target: &Named, quote: &str) -> R<Said> {
+pub fn judge_move(
+    p: &Project,
+    ctx: &crate::session::Ctx,
+    target: &Named,
+    in_space: &str,
+    quote: &str,
+) -> R<Said> {
     let place = session_place(p, ctx)?;
-    let (decision, what) = ("switch".to_string(), target.name.clone());
-    let (log, st) = turns_of(p, &place, Some((&decision, &what)))?;
+    let (decision, what) = ("switch".to_string(), switch_thing(target, in_space));
+    // Held to the decision's event, as a decision of the registry holds them (D-50, D-52).
+    let hold = Hold(Some(std::rc::Rc::new(hold_log_of(p, &place)?)));
+    let (log, st) = turns_of(p, &place, Some((&decision, &what, "")))?;
     let from = place
         .as_ref()
         .and_then(|(_, i)| i.clone())
@@ -426,10 +510,12 @@ pub fn judge_move(p: &Project, ctx: &crate::session::Ctx, target: &Named, quote:
     Ok(Said {
         log,
         seq: turn.seq,
+        hash: crate::util::sha256_hex(turn.text.as_bytes()),
         text: turn.text,
         quote: quote.trim().to_string(),
         decision,
         thing: what,
+        hold,
     })
 }
 
@@ -805,7 +891,11 @@ pub fn move_session(
             log: said.log.clone(),
             number: said.seq,
         }),
-        Some((said.decision.as_str(), said.thing.as_str())),
+        Some((
+            said.decision.as_str(),
+            said.thing.as_str(),
+            said.hash.as_str(),
+        )),
     )?;
     Ok(())
 }

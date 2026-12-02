@@ -127,6 +127,37 @@ fn an_archive_refused_for_a_unit_in_flight_names_the_unit_again_and_not_used_wor
             o.stderr
         );
     }
+    // The unit lands: the same words, sent again, complete the archive.
+    let wc = fx.work("U-1");
+    fs::create_dir_all(wc.join("src")).unwrap();
+    fs::write(wc.join("src/hello.txt"), "U-1 content\n").unwrap();
+    fx.must_in(
+        &wc,
+        &[
+            "evidence",
+            "run",
+            "X-1",
+            "--unit",
+            "U-1",
+            "--",
+            "test",
+            "-f",
+            "src/hello.txt",
+        ],
+    );
+    fx.must(&["report", "U-1", "--result", "built"]);
+    fx.must(&["report", "U-1", "--result", "built", "--role", "reviewer"]);
+    fx.must(&["unit", "land", "U-1"]);
+    let o = bfs(&fx, A, &["intent", "archive", "first", "--quote", words]);
+    assert_eq!(o.code, 0, "the resend after the landing is refused: {}", o.all());
+    let ws = events::load_workspace_log(&fx.project()).unwrap();
+    assert_eq!(
+        ws.events
+            .iter()
+            .filter(|e| e["kind"] == "intent.archived")
+            .count(),
+        1
+    );
 }
 
 // ---- f1.2: one mark per message, with its kind, its thing and its hash ----------------------------
@@ -170,7 +201,7 @@ fn a_mark_is_refused_for_words_another_decision_used_first() {
         .as_u64()
         .unwrap();
     // The registry's decision, judged before the approval, comes to mark after it.
-    let r = bf::intents::mark_used(&q, "default/first", turn, "create", "default/gamma");
+    let r = bf::intents::mark_used(&q, "default/first", turn, "create", "default/gamma", "");
     assert!(r.is_err(), "words a gate used were marked used again");
     assert!(marks_of(&events::load_log(&q).unwrap()).is_empty());
 }

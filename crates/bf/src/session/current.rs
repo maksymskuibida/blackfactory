@@ -91,7 +91,14 @@ pub fn set(p: &Project, to: Option<(&str, &str)>, source: Source) -> R<()> {
     // The file and its event change together or not at all: an event that cannot be written gives the
     // file back as it was.
     if let Source::Words(said, _) = &source {
-        crate::intents::mark_used(p, &said.log, said.seq, &said.decision, &said.thing)?;
+        crate::intents::mark_used(
+            p,
+            &said.log,
+            said.seq,
+            &said.decision,
+            &said.thing,
+            &said.hash,
+        )?;
     }
     let file = file_in(&p.state_dir());
     let old = std::fs::read(&file).ok();

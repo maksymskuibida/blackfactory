@@ -132,7 +132,7 @@ fn write_switched(
     from: &Option<Place>,
     to: &Option<Place>,
     words: &Option<Words>,
-    key: Option<(&str, &str)>,
+    key: Option<(&str, &str, &str)>,
 ) -> R<()> {
     let data = json!({
         "session": id,
@@ -146,10 +146,13 @@ fn write_switched(
         // One mark for one message: a creation that moves the session already marked it (D-52).
         let thing = to
             .as_ref()
-            .map(|t| t.intent.clone().unwrap_or_else(|| t.space.clone()))
+            .map(|t| match &t.intent {
+                Some(i) => format!("intent:{}/{i}", t.space),
+                None => format!("space:{}", t.space),
+            })
             .unwrap_or_default();
-        let (d, th) = key.unwrap_or(("switch", thing.as_str()));
-        crate::intents::mark_used(p, &w.log, w.number, d, th)?;
+        let (d, th, h) = key.unwrap_or(("switch", thing.as_str(), ""));
+        crate::intents::mark_used(p, &w.log, w.number, d, th, h)?;
     }
     // The log a session with no intent leaves is the workspace log, where its messages lay (D-52).
     let (a, b) = (scope_of(to), scope_of(from));
@@ -208,7 +211,7 @@ pub fn switch_with(
     id: &str,
     to: &Place,
     words: Option<Words>,
-    key: Option<(&str, &str)>,
+    key: Option<(&str, &str, &str)>,
 ) -> R<SessionFile> {
     let f = switch_locked(p, id, to, words, key)?;
     renew_table(p);
@@ -220,7 +223,7 @@ fn switch_locked(
     id: &str,
     to: &Place,
     words: Option<Words>,
-    key: Option<(&str, &str)>,
+    key: Option<(&str, &str, &str)>,
 ) -> R<SessionFile> {
     super::refuse_switch_in_working_copy(p)?;
     locked(p, || {

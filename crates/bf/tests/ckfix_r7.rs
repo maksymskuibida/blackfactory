@@ -189,6 +189,18 @@ fn a_workers_token_of_an_intent_that_is_not_the_flat_first_one_makes_a_worker_co
     );
     assert_eq!(o.json()["intent"], "alpha", "{}", o.all());
     assert_eq!(o.json()["space"], "default", "{}", o.all());
+    // The report is written in the log of alpha, the intent the token belongs to.
+    let log = events::load_log(&w.project("default", "alpha")).unwrap();
+    assert!(
+        log.events.iter().any(|e| e["kind"] == "unit.report"
+            && e["unit"] == "U-1"
+            && e["result"] == "blocked"),
+        "alpha's log holds no blocked report of U-1: {:?}",
+        log.events
+            .iter()
+            .filter(|e| e["kind"] == "unit.report")
+            .collect::<Vec<_>>()
+    );
 }
 
 // ---- r3.3: the file of the current intent and its event change together ---------------------------

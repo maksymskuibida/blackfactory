@@ -801,8 +801,9 @@ pub(crate) fn project_unchecked(args: &Args) -> R<Project> {
         // A session in a space with no intent opens the workspace of that space with no intent and
         // the space's own policy, never the first intent of the default space (D-51, R-15).
         // The default space is treated the same: its session with no intent reads the workspace, not
-        // default/first. A worker's command (its working copy or its token) acts on the intent it
-        // belongs to and falls to the arm below.
+        // default/first. A worker's command from inside its working copy acts on the intent that owns
+        // the copy and falls to the last arm; a worker's token command that fits the command opens the
+        // intent the token was issued for in the first arm, whatever the session is tied to.
         Some(c) if session_without_intent(args) && !worker_form(args) => {
             let mut p = Project::discover_workspace(&start_dir(args))?;
             enforce_zone(&p, args)?;

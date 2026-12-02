@@ -577,7 +577,8 @@ pub fn accept_default(p: &Project, quote: &str) -> R<Value> {
 /// Accept the file of another space on the human's words, for that space only.
 pub fn accept(p: &Project, ctx: &crate::session::Ctx, space: &str, quote: &str) -> R<Value> {
     let disk = before_accept(p, space)?;
-    let said = intents::decide(
+    // The mark holds the hash of the listed file: a resend is a resend of the same content only (D-52).
+    let said = intents::decide_on(
         p,
         ctx,
         crate::decisions::Kind::Policy,
@@ -586,6 +587,7 @@ pub fn accept(p: &Project, ctx: &crate::session::Ctx, space: &str, quote: &str) 
         None,
         true,
         false,
+        Some(&util::sha256_hex(&disk)),
     )?;
     let _lock = crate::lock::workspace(p, &t("lock.step.write_workspace_log", &[]))?;
     // The file may have changed while the words were judged.

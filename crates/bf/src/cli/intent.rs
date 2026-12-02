@@ -348,7 +348,7 @@ fn cmd_use(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
             _ => from_key("cli.refusal.tie_no_words", &[("to", &to), ("name", &name)]),
         });
     }
-    let said = intents::judge_move(p, ctx, &Named::id(&name), &quote)?;
+    let said = intents::judge_move(p, ctx, &Named::id(&name), &space, &quote)?;
     intents::move_session(p, ctx, &space, Some(&name), &said)?;
     let d = intents::derive(p, &space, &name)?;
     let left = before.clone().and_then(|(s, i)| i.map(|i| (s, i)));
@@ -414,7 +414,7 @@ fn use_no_id(args: &Args, p: &Project, ctx: &Ctx, space: &str, name: &str) -> R<
         }
         None => at.intent = None,
     }
-    let said = intents::judge_move(p, &at, &Named::id(name), &quote)?;
+    let said = intents::judge_move(p, &at, &Named::id(name), space, &quote)?;
     {
         let _lock = crate::lock::workspace(p, &t("lock.step.write_workspace_log", &[]))?;
         crate::session::current::set(
