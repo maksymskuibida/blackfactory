@@ -281,21 +281,26 @@ pub fn append_many(p: &Project, items: Vec<(String, Value)>) -> R<Vec<Value>> {
 /// step under the lock they hold.
 fn refuse_used_message(log: &Log, items: &[(String, Value)]) -> R<()> {
     for (kind, data) in items {
-        let Some(turn) = data.get("turn").and_then(|t| t.as_u64()) else {
-            continue;
-        };
         if kind == "message.used"
             || data.get("log").is_some()
             || data.get("simulated").and_then(|s| s.as_bool()) == Some(true)
         {
             continue;
         }
-        let marked = log
-            .events
-            .iter()
-            .any(|e| e["kind"] == "message.used" && e["turn"].as_u64() == Some(turn));
-        if marked {
-            return Err(crate::refusal::from_key("decisions.quote_used", &[]));
+        // Every field the replay passes to `decision_turn_ok`: the event's own `turn`, and the `human.turn`
+        // of a fix opened by a pick (K-11 finding f1.1).
+        let cited = [
+            data.get("turn"),
+            data.get("human").and_then(|h| h.get("turn")),
+        ];
+        for turn in cited.into_iter().flatten().filter_map(|t| t.as_u64()) {
+            let marked = log
+                .events
+                .iter()
+                .any(|e| e["kind"] == "message.used" && e["turn"].as_u64() == Some(turn));
+            if marked {
+                return Err(crate::refusal::from_key("decisions.quote_used", &[]));
+            }
         }
     }
     Ok(())

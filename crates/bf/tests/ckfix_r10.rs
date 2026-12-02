@@ -189,6 +189,28 @@ fn r4_2_an_event_citing_a_message_a_mark_took_is_refused_under_the_log_lock() {
 }
 
 #[test]
+fn f1_1_a_fix_opening_citing_a_message_a_mark_took_is_refused_under_the_log_lock() {
+    let fx = Fx::new();
+    tie(&fx, A, "default", "first");
+    hook(&fx, A, "Hello.");
+    let words = "Yes, fix those findings. Start new work, beta.";
+    hook(&fx, A, words);
+    let p = fx.project();
+    let seq = turn_of(&p, words);
+    let o = bfs(&fx, A, &["intent", "new", "beta", "--quote", words]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    // A fix opened by a pick cites its message under `human.turn`, judged before the mark was written.
+    let before = events::load_log(&p).unwrap().events.len();
+    let r = events::append(
+        &p,
+        "checkpoint.fix.open",
+        json!({"checkpoint": "K-1", "opened_by": "pick", "human": {"turn": seq, "quote": words}}),
+    );
+    assert!(r.is_err(), "the fix opening citing a used message was written");
+    assert_eq!(events::load_log(&p).unwrap().events.len(), before);
+}
+
+#[test]
 fn fu_112_a_hook_message_sent_while_a_decision_command_prints_is_recorded() {
     let fx = Fx::new();
     tie(&fx, A, "default", "first");
