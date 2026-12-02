@@ -143,6 +143,7 @@ pub fn check_decision(text: &str, quote: &str, kind: Decide, _w: &Words) -> Resu
 
 /// A decision is valid only if its turn exists, is unused, comes in the right place, and the quote
 /// and the message pass the decision rules.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn decision_turn_ok(
     event_kind: &str,
     st: &State,
