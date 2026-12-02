@@ -110,3 +110,24 @@ fn the_ui_gate_asks_for_no_driver_decision_while_the_built_verification_is_off()
     assert_eq!(fx.put("screen", SCREEN).code, 0);
     fx.must(&["gate", "open", "ui"]);
 }
+
+#[test]
+fn a_desktop_screen_on_macos_has_a_guide_and_on_another_platform_needs_a_driver_decision() {
+    let fx = Fx::with_checks();
+    only_built_uiux(&fx);
+    let mac = "id=\"S-1\"\nkind=\"screen\"\ntitle=\"The menu bar item\"\ninterface=\"desktop\"\nplatform=\"macOS\"\n";
+    assert_eq!(fx.put("screen", mac).code, 0);
+    assert_eq!(drivers(&fx).as_array().unwrap().len(), 0);
+    fx.must(&["gate", "open", "ui"]);
+    let fx = Fx::with_checks();
+    only_built_uiux(&fx);
+    let linux = mac.replace("macOS", "linux");
+    assert_eq!(fx.put("screen", &linux).code, 0);
+    let o = fx.refused(&["gate", "open", "ui"]);
+    assert!(o.stderr.contains("`desktop` has no driver guide"), "{}", o.stderr);
+    // A desktop driver decision is allowed: desktop has a guide only on macOS.
+    let d = "id=\"D-1\"\nkind=\"decision\"\ntitle=\"Driver for desktop\"\ndriver=\"desktop\"\ntools=[\"xdotool\"]\nchosen=\"Click the tray item with xdotool.\"\n";
+    let o = fx.put("decision", d);
+    assert_eq!(o.code, 0, "{}", o.all());
+    fx.must(&["gate", "open", "ui"]);
+}

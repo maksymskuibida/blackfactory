@@ -1,6 +1,6 @@
 # Driver: any other screen kind
 
-For screens whose `interface` has no driver guide of its own: `voice`, `api`, `desktop` on a system with no guide, and any kind added later. The tools are not fixed here. They are proposed at the ui stage and approved by the human at the ui gate.
+For screens whose `interface` has no driver guide of its own: `voice`, `api`, `desktop` on a system with no guide (`drivers/macos.md` covers `platform = "macos"`), and any kind added later. The tools are not fixed here. They are proposed at the ui stage and approved by the human at the ui gate.
 
 ## Propose the tools (ui stage)
 

@@ -124,6 +124,9 @@ pub static KINDS: &[Kind] = &[
         designed: true,
         fields: design_fields!(
             fe("interface", Ty::Str, false, INTERFACES),
+            // The system the screen runs on, for a kind whose driver guide depends on it
+            // (`desktop` on `macos`).
+            f("platform", Ty::Str, false),
             f("states", Ty::Tables, false)
         ),
     },
