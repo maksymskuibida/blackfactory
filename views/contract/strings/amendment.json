@@ -18,9 +18,6 @@
  "amend.state_narrowed": "Narrowed",
  "amend.state_approved": "Approved",
  "amend.state_withdrawn": "Withdrawn",
- "amend.key_unread": "Not read yet",
- "amend.key_read": "Read, and not changed since",
- "amend.key_changed": "Read before, changed since",
  "amend.value_none": "None",
  "amend.same_fields_one": "{n} field did not change",
  "amend.same_fields_other": "{n} fields did not change",
@@ -29,6 +26,5 @@
  "diff.field": "Field",
  "diff.approved": "Approved",
  "diff.this_amendment": "This amendment",
- "legend.marks": "Marks",
  "error.render_amendment": "Run bf render amendment {id} to make the page again. No marks or notes are lost."
 }

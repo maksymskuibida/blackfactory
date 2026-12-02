@@ -1,6 +1,10 @@
 <style>
 section.card.ar-sec { overflow: visible; }
-.ar-nav { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 0 0 4px; padding: 0; list-style: none; }
+/* the section chips: one line under the key, scrolling sideways on a narrow screen */
+.ar-nav { display: flex; flex-wrap: nowrap; gap: 8px; margin: 0 0 4px; padding: 0; list-style: none; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.ar-nav::-webkit-scrollbar { display: none; }
+.ar-nav li { flex: none; }
+.ar-nav a { white-space: nowrap; }
 .ar-nav a { display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border: 1px solid var(--control); border-radius: var(--r-pill); color: var(--accent); background: var(--surface); text-decoration: none; font-size: var(--fs-md); }
 .ar-body { display: flex; flex-direction: column; gap: 16px; padding: 12px 16px 16px; min-width: 0; }
 .ar-body[hidden] { display: none; }
@@ -551,6 +555,7 @@ window.BF.part('gate-architecture', function (C) {
     BAR = SB.bar.make({ label: SB.bar.gateLabel(), meter: true, filter: filterBtn, hidden: true, save: true });
     var bar = BAR.root;
     if (app && main.parentNode === app) app.insertBefore(bar, main); else main.parentNode.insertBefore(bar, main);
+    main.insertBefore(SB.bar.key({ marks: ['unread', 'changed', 'read'] }), main.firstChild);
     empty = el('div', 'gr-empty', [el('p', null, L('gate.empty_all_read')), el('button', 'gr-btn', L('gate.empty_show_all'), { type: 'button' })], { role: 'status', hidden: true });
     empty.lastChild.addEventListener('click', function () { if (filterBtn.getAttribute('aria-pressed') === 'true') filterBtn.click(); });
     main.insertBefore(navWrap, anchor || null);

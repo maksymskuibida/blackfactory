@@ -19,6 +19,12 @@
 .sb-theme { display: inline-flex; align-items: center; gap: 8px; }
 .sb-theme .th-icon { display: inline-flex; color: var(--fg-2); }
 .sb-theme:hover { border-color: var(--accent); }
+/* the key under the bar: what each mark on the page means, in one quiet line */
+/* one line at every width: on a narrow screen it scrolls sideways inside itself */
+.sb-key { list-style: none; margin: 0; padding: 2px 4px; display: flex; flex-wrap: nowrap; align-items: center; gap: 18px; min-width: 0; overflow-x: auto; scrollbar-width: none; font-size: var(--fs-sm); color: var(--fg-2); }
+.sb-key::-webkit-scrollbar { display: none; }
+.sb-key li { flex: none; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.sb-key .sb-knote { color: var(--muted); }
 @media (max-width: 767px) {
   .bar.sb-bar { padding: 4px 8px 4px 12px; }
   .sb-a { flex-basis: 100%; }
@@ -103,7 +109,17 @@ window.BF.part('common-bar', function (C) {
     return api;
   }
 
-  SB.bar = { make: make, gateLabel: gateLabel };
+  /* key(o): the key row under the bar. o.marks lists read states ('unread', 'changed', 'read'), each drawn as its mark with
+     what it means; o.items adds the page's own [node, words] pairs; o.note is a closing sentence; o.label names the list. */
+  function key(o) {
+    o = o || {};
+    var lis = (o.marks || []).map(function (s) { return el('li', null, [el('span', 'rd-mark ' + s, L('read.state_' + s)), has(L('key.' + s)) ? el('span', null, L('key.' + s)) : null]); });
+    (o.items || []).forEach(function (x) { lis.push(el('li', null, [x[0], has(x[1]) ? el('span', null, x[1]) : null])); });
+    if (has(o.note)) lis.push(el('li', 'sb-knote', o.note));
+    return el('ul', 'sb-key', lis, { id: 'bar-key', 'aria-label': has(o.label) ? o.label : L('key.label') });
+  }
+
+  SB.bar = { make: make, gateLabel: gateLabel, key: key };
   return null;
 });
 </script>

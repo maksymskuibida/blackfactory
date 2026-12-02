@@ -387,12 +387,12 @@ fn below_700_px_the_rows_stack_and_each_value_carries_its_column_label_as_text()
 fn the_bar_names_the_amendment_its_state_and_title_counts_the_read_records_and_a_key_names_the_three_marks(
 ) {
     let s = script(
-        "const b = document.getElementById('bar'), k = document.getElementById('am-key');
+        "const b = document.getElementById('bar'), k = document.getElementById('bar-key');
          const theme = document.getElementById('themebtn'); const before = document.documentElement.getAttribute('data-theme'); theme.click();
          return { id: b.querySelector('.am-bid').textContent, state: b.querySelector('.am-bstate').textContent, title: b.querySelector('.am-btitle').textContent,
                   prog: b.querySelector('#bar-count').textContent, filter: filter().textContent, pressed: filter().getAttribute('aria-pressed'),
                   h: b.getBoundingClientRect().height, sticky: getComputedStyle(b).position, after: document.documentElement.getAttribute('data-theme'), before,
-                  key: [...k.querySelectorAll('.am-ki')].map(i => i.textContent), keyTitle: k.querySelector('b').textContent,
+                  key: [...k.querySelectorAll('li')].map(i => i.textContent), keyTitle: k.getAttribute('aria-label'),
                   keyBelow: k.getBoundingClientRect().top >= b.getBoundingClientRect().bottom - 0.5, role: b.getAttribute('role') };",
     );
     for size in BOTH {
@@ -426,7 +426,7 @@ fn the_bar_names_the_amendment_its_state_and_title_counts_the_read_records_and_a
                 r["keyBelow"].as_bool(),
                 r["role"].as_str()
             ),
-            (Some("Marks"), Some(true), Some("region")),
+            (Some("Key to the marks"), Some(true), Some("region")),
             "{r}"
         );
     }
