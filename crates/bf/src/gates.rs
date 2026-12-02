@@ -907,6 +907,9 @@ pub fn open(p: &Project, kind: &str, refr: Option<&str>) -> R<Gate> {
     if p.policy.gates.in_order && DESIGN_ORDER.contains(&kind) {
         check_order_and_content(p, &st, kind)?;
     }
+    if kind == "architecture" {
+        components_say_their_dependencies(p)?;
+    }
     // The ui gate waits on the mockup check when its screens carry states (R-26).
     if let Err(e) = crate::mockup::gate_blocker(p, &st, kind) {
         crate::mockup::note_hold(p, &st, kind)?;
@@ -983,7 +986,12 @@ pub fn open_blocker(p: &Project, st: &State, kind: &str) -> Option<String> {
                 ))
             }
         });
-    match check_order_and_content(p, st, kind).and(product) {
+    let deps = if kind == "architecture" {
+        components_say_their_dependencies(p)
+    } else {
+        Ok(())
+    };
+    match check_order_and_content(p, st, kind).and(deps).and(product) {
         Ok(()) => None,
         Err(crate::refusal::Fail::Refused(r)) => {
             let mut why = r.because.clone();
@@ -1095,6 +1103,43 @@ fn check_order_and_content(p: &Project, st: &State, kind: &str) -> R<()> {
         ));
     }
     Ok(())
+}
+
+/// With two or more components, every component states `depends_on`, an empty list when it uses no
+/// other. The gate page draws the component graph and checks the layer rule from these lists, so a
+/// missing list would show every component as depending on nothing.
+fn components_say_their_dependencies(p: &Project) -> R<()> {
+    let comps = p.list_records(schema::kind_by_name("component"))?;
+    if comps.len() < 2 {
+        return Ok(());
+    }
+    let missing: Vec<String> = comps
+        .iter()
+        .filter(|c| c.get("depends_on").is_none())
+        .filter_map(|c| c.get("id").and_then(|v| v.as_str()).map(String::from))
+        .collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    Err(refuse_owned(
+        "open the `architecture` gate".to_string(),
+        format!(
+            "{} of {} components do not say what they depend on (`depends_on`): {}",
+            missing.len(),
+            comps.len(),
+            if missing.len() > 10 {
+                format!("{} and {} more", missing[..10].join(", "), missing.len() - 10)
+            } else {
+                missing.join(", ")
+            }
+        ),
+        vec![
+            "Have the designer add `depends_on = [\"C-n\", ...]` to each of them: the components it uses directly.".to_string(),
+            "A component that uses no other gets `depends_on = []`.".to_string(),
+            "Then open the gate again.".to_string(),
+        ],
+        "`bf gate open architecture` prints a gate ID.".to_string(),
+    ))
 }
 
 /// `bf gate skip ui --quote "..."`: the human skips the ui gate once (a product with no interface). The

@@ -710,3 +710,25 @@ fn a_legal_records_acceptance_is_reserved_for_the_human() {
         "I accept the licence gap",
     ]);
 }
+
+/// With two or more components the architecture gate needs `depends_on` on each, an empty list when a
+/// component uses no other: the gate page draws the component graph and checks the layers from them.
+#[test]
+fn the_architecture_gate_needs_every_component_to_say_what_it_depends_on() {
+    let fx = Fx::with_checks();
+    design_records(&fx);
+    only_on(&fx, &[]);
+    let o = fx.put("component", "id=\"C-2\"\nkind=\"component\"\ntitle=\"Store\"\n");
+    assert_eq!(o.code, 0, "{}", o.all());
+    let o = fx.refused(&["gate", "open", "architecture"]);
+    assert!(o.stderr.contains("2 of 2 components do not say what they depend on"), "{}", o.stderr);
+    assert!(o.stderr.contains("C-1, C-2"), "{}", o.stderr);
+    assert!(o.stderr.contains("depends_on = []"), "{}", o.stderr);
+    revise(&fx, "component", "id=\"C-2\"\nkind=\"component\"\ntitle=\"Store\"\ndepends_on=[]\n");
+    let o = fx.refused(&["gate", "open", "architecture"]);
+    assert!(o.stderr.contains("1 of 2 components") && o.stderr.contains("C-1"), "{}", o.stderr);
+    let c1 = fx.must(&["record", "get", "C-1", "--json"]).json();
+    let title = c1["title"].as_str().unwrap().to_string();
+    revise(&fx, "component", &format!("id=\"C-1\"\nkind=\"component\"\ntitle=\"{title}\"\ndepends_on=[\"C-2\"]\n"));
+    fx.must(&["gate", "open", "architecture"]);
+}
