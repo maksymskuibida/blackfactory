@@ -119,7 +119,7 @@ fn the_legend_lists_the_layers_in_order_and_says_whether_it_is_the_preset() {
 }
 
 #[test]
-fn pressing_a_node_selects_it_dims_the_rest_and_fills_the_panel() {
+fn pressing_a_node_selects_it_marks_its_direct_neighbours_dims_the_rest_and_fills_the_panel() {
     let r = run(&sample(), Size::Desktop, "
         const before = document.activeElement && document.activeElement.id;
         node('C-2').click(); await raf(); await raf();
@@ -127,7 +127,7 @@ fn pressing_a_node_selects_it_dims_the_rest_and_fills_the_panel() {
         const panel = $('#ar-panel'), p = k => (panel.querySelector('[data-panel=\"' + k + '\"]') || {}).textContent || '';
         const links = k => [...panel.querySelectorAll('[data-panel=\"' + k + '\"] li')].map(l => ({ text: l.textContent, link: !!l.querySelector('a') }));
         return { pressed: $$('[data-node]').filter(n => n.getAttribute('aria-pressed') === 'true').map(n => n.dataset.node),
-                 dimmed: $$('[data-node].dim').map(n => n.dataset.node), edges, head: panel.querySelector('h3').textContent, layer: p('layer'),
+                 dimmed: $$('[data-node].dim').map(n => n.dataset.node), rel: Object.fromEntries($$('[data-node][data-rel]').map(n => [n.dataset.node, [n.dataset.rel, n.querySelector('.ar-rel').textContent]])), edges, head: panel.querySelector('h3').textContent, layer: p('layer'),
                  dep: links('depends_on'), depby: links('depended_by'), files: [...panel.querySelectorAll('[data-panel=\"files\"] .ft-fold')].map(b => [b.getAttribute('aria-expanded'), b.textContent]),
                  ents: [...panel.querySelectorAll('[data-panel=\"entities\"] > ul > li')].map(l => [l.dataset.entity, [...l.querySelectorAll('li')].map(x => x.textContent)]),
                  reqs: links('requirements'), decs: links('decisions'), thr: links('threats'), sigs: [...panel.querySelectorAll('[data-panel=\"signals\"] li')].map(l => l.textContent),
@@ -136,7 +136,8 @@ fn pressing_a_node_selects_it_dims_the_rest_and_fills_the_panel() {
     assert_eq!(v["pressed"], serde_json::json!(["C-2"]));
     let mut dim: Vec<String> = v["dimmed"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect();
     dim.sort();
-    assert_eq!(dim, ["C-1", "C-3", "C-4", "C-5"]);
+    assert_eq!(dim, ["C-5"]);
+    assert_eq!(v["rel"], serde_json::json!({ "C-1": ["user", word("graph.rel_user")], "C-3": ["dep", word("graph.rel_dep")], "C-4": ["both", word("graph.rel_both")] }));
     for e in v["edges"].as_array().unwrap() {
         let touches = e["from"] == "C-2" || e["to"] == "C-2";
         assert_eq!(e["s"], if touches { "full" } else { "dim" }, "{e}");
@@ -509,4 +510,71 @@ fn a_multi_line_part_is_one_point_a_line_and_the_threat_text_shows_under_the_par
     assert!(v["head"].as_str().unwrap().contains("2 points"));
     assert_eq!(v["text"], 2);
     assert!(v["words"].as_str().unwrap().contains("Proved by: the replay test"));
+}
+
+fn large() -> PathBuf {
+    root().join("views/samples/architecture-large.json")
+}
+
+/// Every card of the 32 component sample sits inside the frame, no two cards overlap, no title is cut off, and
+/// nothing scrolls sideways, at both sizes.
+#[test]
+fn thirty_two_components_fit_the_frame_with_no_card_cut_off_or_overlapping() {
+    for size in [Size::Desktop, Size::Phone] {
+        let r = run(&large(), size, "
+            const f = $('[data-frame]').getBoundingClientRect();
+            const boxes = $$('[data-node]').map(n => { const b = n.getBoundingClientRect(); const t = n.querySelector('.ar-nt'); return { id: n.dataset.node, l: b.left, r: b.right, t: b.top, b: b.bottom, clip: t.scrollHeight > t.clientHeight + 1 || t.getBoundingClientRect().bottom > b.bottom + 0.5 }; });
+            const out = boxes.filter(b => b.l < f.left - 0.5 || b.r > f.right + 0.5).map(b => b.id);
+            const over = [];
+            boxes.forEach((a, i) => boxes.slice(i + 1).forEach(b => { if (a.l < b.r - 0.5 && b.l < a.r - 0.5 && a.t < b.b - 0.5 && b.t < a.b - 0.5) over.push(a.id + '/' + b.id); }));
+            return { n: boxes.length, out, over, clipped: boxes.filter(b => b.clip).map(b => b.id), frameScrolls: $('[data-frame]').scrollWidth > $('[data-frame]').clientWidth + 1, edges: $$('path.ar-edge').filter(p => (p.getAttribute('d') || '').startsWith('M')).length };");
+        let v = &r.result;
+        assert_eq!(v["n"], 32, "{v}");
+        assert_eq!(v["out"], serde_json::json!([]), "{v}");
+        assert_eq!(v["over"], serde_json::json!([]), "{v}");
+        assert_eq!(v["clipped"], serde_json::json!([]), "{v}");
+        assert_eq!(v["frameScrolls"], false, "{v}");
+        assert_eq!(v["edges"], 59, "{v}");
+        assert!(!r.scrolls_sideways());
+    }
+}
+
+/// Selecting a component by the keyboard lights its direct dependencies and its direct dependents in two marks, the
+/// lines to them in the same two marks, and dims every other card and line; arrow keys move between cards.
+#[test]
+fn the_keyboard_selects_a_component_and_its_direct_neighbours_light_in_two_marks() {
+    let r = run(&large(), Size::Desktop, "
+        node('C-9').focus(); key(node('C-9'), 'ArrowRight'); await raf();
+        const right = document.activeElement.dataset.node;
+        key(document.activeElement, 'ArrowDown'); await raf();
+        const down = document.activeElement.dataset.node;
+        key(document.activeElement, 'ArrowUp'); await raf();
+        const up = document.activeElement.dataset.node;
+        key(document.activeElement, 'Enter'); await raf(); await raf();
+        const rel = k => $$('[data-node][data-rel=\"' + k + '\"]').map(n => n.dataset.node).sort();
+        const dep = rel('dep'), user = rel('user'), both = rel('both');
+        const dim = $$('[data-node].dim').map(n => n.dataset.node);
+        const lines = $$('path.ar-edge').map(p => ({ from: p.dataset.from, to: p.dataset.to, rel: p.dataset.rel || '', dim: p.classList.contains('dim'), stroke: getComputedStyle(p).stroke }));
+        const chip = id => getComputedStyle(node(id).querySelector('.ar-rel')).backgroundColor;
+        const colours = { dep: chip(dep[0]), user: chip(user[0]) };
+        key(document.activeElement, 'Escape'); await raf(); await raf();
+        return { right, down, up, dep, user, both, dim, lines, colours,
+                 after: { rel: $$('[data-node][data-rel]').length, dim: $$('.dim').length } };");
+    let v = &r.result;
+    assert_eq!(v["right"], "C-10");
+    assert_eq!(v["down"], "C-14", "the nearest card in the row below");
+    assert_eq!(v["up"], "C-10");
+    assert_eq!(v["dep"], serde_json::json!(["C-14", "C-20", "C-32"]));
+    assert_eq!(v["user"], serde_json::json!(["C-5", "C-8"]));
+    assert_eq!(v["both"], serde_json::json!([]));
+    assert_eq!(v["dim"].as_array().unwrap().len(), 32 - 6, "{v}");
+    for l in v["lines"].as_array().unwrap() {
+        let want = if l["from"] == "C-10" { "out" } else if l["to"] == "C-10" { "in" } else { "" };
+        assert_eq!(l["rel"], want, "{l}");
+        assert_eq!(l["dim"], want.is_empty(), "{l}");
+    }
+    let stroke = |k: &str| v["lines"].as_array().unwrap().iter().find(|l| l["rel"] == k).unwrap()["stroke"].clone();
+    assert_ne!(stroke("out"), stroke("in"), "the two marks differ in colour");
+    assert_ne!(v["colours"]["dep"], v["colours"]["user"]);
+    assert_eq!(v["after"], serde_json::json!({ "rel": 0, "dim": 0 }), "Escape clears the marks");
 }

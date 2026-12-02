@@ -1,0 +1,1906 @@
+{
+ "contract": 1,
+ "kind": "gate",
+ "id": "gate-architecture-large",
+ "project": "example-app",
+ "built_at": "2026-01-15T10:00:00Z",
+ "page": {
+  "crumbs": [
+   "All pages",
+   "Example app",
+   "Gates",
+   "architecture"
+  ],
+  "status": {
+   "text": "architecture gate · Open · answer in chat",
+   "tone": "wait"
+  },
+  "title": "Approve the architecture",
+  "lede": "Round 1. Say approve or ask for changes in chat; the page only helps you read.",
+  "facts": [
+   {
+    "label": "Round",
+    "value": "1",
+    "sub": "first look"
+   },
+   {
+    "label": "Records",
+    "value": "12",
+    "sub": "shown on this page"
+   }
+  ],
+  "round": {
+   "n": 1,
+   "prev": null,
+   "changed": 0,
+   "new": 0,
+   "removed": 0
+  }
+ },
+ "sections": [
+  {
+   "id": "threats_security_legal",
+   "title": "Threats, security and legal",
+   "label_key": "section.threats_security_legal",
+   "hint": "",
+   "open": true,
+   "blocks": [],
+   "rows": [
+    {
+     "id": "TH-1",
+     "title": "Someone steals the stored reports.",
+     "needs_you": true,
+     "threat": {
+      "protects": "the reports of C-1",
+      "attack": [
+       "steal the database file",
+       "read the backup"
+      ],
+      "mitigation": [
+       "encrypt at rest",
+       "audit reads"
+      ],
+      "rejected": [
+       "a hardware token"
+      ],
+      "not_covered": [
+       "a stolen phone"
+      ]
+     },
+     "body": []
+    },
+    {
+     "id": "TH-3",
+     "title": "Someone replays a report request.",
+     "needs_you": true,
+     "threat": {
+      "protects": "the requests of C-2",
+      "attack": "an old request is sent again",
+      "mitigation": [
+       "sign each request",
+       "expire it after a minute"
+      ],
+      "rejected": "",
+      "not_covered": ""
+     },
+     "body": []
+    },
+    {
+     "id": "TH-4",
+     "title": "Someone floods the service.",
+     "needs_you": true,
+     "threat": {
+      "protects": "the uptime of C-3",
+      "attack": [
+       "send many requests"
+      ],
+      "mitigation": [
+       "rate limit by address"
+      ],
+      "rejected": [],
+      "not_covered": []
+     },
+     "body": []
+    },
+    {
+     "id": "TH-905",
+     "title": "Someone reads the reports on disk.",
+     "needs_you": true,
+     "threat": {
+      "protects": "the reports of C-2",
+      "attack": [
+       "open the files"
+      ],
+      "mitigation": [
+       "restrict the folder"
+      ],
+      "rejected": [],
+      "not_covered": [
+       "a stolen disk"
+      ]
+     },
+     "body": []
+    },
+    {
+     "id": "M-1",
+     "title": "Markets",
+     "needs_you": true,
+     "body": [
+      {
+       "type": "list",
+       "field": "markets",
+       "items": [
+        "EU",
+        "US"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "L-1",
+     "title": "Reports hold personal data.",
+     "needs_you": true,
+     "body": [
+      {
+       "type": "text",
+       "text": "Severity: high"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "component",
+   "title": "Components",
+   "hint": "components in this gate",
+   "open": true,
+   "blocks": [],
+   "rows": [
+    {
+     "id": "C-1",
+     "title": "Command line",
+     "needs_you": false,
+     "component": {
+      "depends_on": [
+       "C-8",
+       "C-16"
+      ],
+      "layer": "entry",
+      "known_layer": true,
+      "files": [
+       "src/entry"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-2",
+     "title": "Web entry",
+     "needs_you": false,
+     "component": {
+      "depends_on": [
+       "C-6"
+      ],
+      "layer": "entry",
+      "known_layer": true,
+      "files": [
+       "src/entry"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-3",
+     "title": "Scheduler",
+     "needs_you": false,
+     "component": {
+      "depends_on": [
+       "C-15"
+      ],
+      "layer": "entry",
+      "known_layer": true,
+      "files": [
+       "src/entry"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-4",
+     "title": "Home screen",
+     "needs_you": false,
+     "component": {
+      "depends_on": [
+       "C-25"
+      ],
+      "layer": "screens",
+      "known_layer": true,
+      "files": [
+       "src/screens"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-5",
+     "title": "Settings screen",
+     "needs_you": false,
+     "component": {
+      "depends_on": [
+       "C-10",
+       "C-11"
+      ],
+      "layer": "screens",
+      "known_layer": true,
+      "files": [
+       "src/screens"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-6",
+     "title": "Report screen",
+     "needs_you": false,
+     "component": {
+      "depends_on": [
+       "C-11",
+       "C-16",
+       "C-22"
+      ],
+      "layer": "screens",
+      "known_layer": true,
+      "files": [
+       "src/screens"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-7",
+     "title": "Search screen",
+     "needs_you": false,
+     "component": {
+      "depends_on": [
+       "C-26"
+      ],
+      "layer": "screens",
+      "known_layer": true,
+      "files": [
+       "src/screens"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-8",
+     "title": "Sign-in screen",
+     "needs_you": false,
+     "component": {
+      "depends_on": [
+       "C-10",
+       "C-12",
+       "C-27"
+      ],
+      "layer": "screens",
+      "known_layer": true,
+      "files": [
+       "src/screens"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-9",
+     "title": "Sign-in flow",
+     "needs_you": false,
+     "component": {
+      "depends_on": [
+       "C-14",
+       "C-31"
+      ],
+      "layer": "flows",
+      "known_layer": true,
+      "files": [
+       "src/flows"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-10",
+     "title": "Report flow",
+     "needs_you": false,
+     "component": {
+      "depends_on": [
+       "C-14",
+       "C-20",
+       "C-32"
+      ],
+      "layer": "flows",
+      "known_layer": true,
+      "files": [
+       "src/flows"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-11",
+     "title": "Search flow",
+     "needs_you": false,
+     "component": {
+      "depends_on": [
+       "C-22",
+       "C-26"
+      ],
+      "layer": "flows",
+      "known_layer": true,
+      "files": [
+       "src/flows"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-12",
+     "title": "Export flow",
+     "needs_you": false,
+     "component": {
+      "depends_on": [
+       "C-16",
+       "C-30"
+      ],
+      "layer": "flows",
+      "known_layer": true,
+      "files": [
+       "src/flows"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-13",
+     "title": "Accounts",
+     "needs_you": false,
+     "component": {
+      "depends_on": [
+       "C-26",
+       "C-31"
+      ],
+      "layer": "services",
+      "known_layer": true,
+      "files": [
+       "src/services"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-14",
+     "title": "Reports",
+     "needs_you": false,
+     "component": {
+      "depends_on": [
+       "C-19",
+       "C-27"
+      ],
+      "layer": "services",
+      "known_layer": true,
+      "files": [
+       "src/services"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-15",
+     "title": "Search index",
+     "needs_you": false,
+     "component": {
+      "depends_on": [
+       "C-19",
+       "C-23"
+      ],
+      "layer": "services",
+      "known_layer": true,
+      "files": [
+       "src/services"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-16",
+     "title": "Notifications",
+     "needs_you": false,
+     "component": {
+      "depends_on": [
+       "C-27"
+      ],
+      "layer": "services",
+      "known_layer": true,
+      "files": [
+       "src/services"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-17",
+     "title": "Billing",
+     "needs_you": false,
+     "component": {
+      "depends_on": [
+       "C-27"
+      ],
+      "layer": "services",
+      "known_layer": true,
+      "files": [
+       "src/services"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-18",
+     "title": "Place",
+     "needs_you": false,
+     "component": {
+      "depends_on": [
+       "C-30",
+       "C-31"
+      ],
+      "layer": "domain",
+      "known_layer": true,
+      "files": [
+       "src/domain"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-19",
+     "title": "Report rules",
+     "needs_you": false,
+     "component": {
+      "depends_on": [
+       "C-28",
+       "C-30",
+       "C-31"
+      ],
+      "layer": "domain",
+      "known_layer": true,
+      "files": [
+       "src/domain"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-20",
+     "title": "Pricing",
+     "needs_you": false,
+     "component": {
+      "depends_on": [
+       "C-9",
+       "C-26",
+       "C-27"
+      ],
+      "layer": "domain",
+      "known_layer": true,
+      "files": [
+       "src/domain"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-21",
+     "title": "Permissions",
+     "needs_you": false,
+     "component": {
+      "depends_on": [
+       "C-24",
+       "C-26"
+      ],
+      "layer": "domain",
+      "known_layer": true,
+      "files": [
+       "src/domain"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-22",
+     "title": "Timeline",
+     "needs_you": false,
+     "component": {
+      "depends_on": [
+       "C-30",
+       "C-31"
+      ],
+      "layer": "domain",
+      "known_layer": true,
+      "files": [
+       "src/domain"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-23",
+     "title": "Report store",
+     "needs_you": false,
+     "component": {
+      "depends_on": [
+       "C-30",
+       "C-32"
+      ],
+      "layer": "storage",
+      "known_layer": true,
+      "files": [
+       "src/storage"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-24",
+     "title": "Account store",
+     "needs_you": false,
+     "component": {
+      "depends_on": [
+       "C-27",
+       "C-31"
+      ],
+      "layer": "storage",
+      "known_layer": true,
+      "files": [
+       "src/storage"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-25",
+     "title": "Cache",
+     "needs_you": false,
+     "component": {
+      "depends_on": [
+       "C-31"
+      ],
+      "layer": "storage",
+      "known_layer": true,
+      "files": [
+       "src/storage"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-26",
+     "title": "Blob store",
+     "needs_you": false,
+     "component": {
+      "depends_on": [
+       "C-28",
+       "C-29",
+       "C-32"
+      ],
+      "layer": "storage",
+      "known_layer": true,
+      "files": [
+       "src/storage"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-27",
+     "title": "Mail gateway",
+     "needs_you": false,
+     "component": {
+      "depends_on": [
+       "C-30",
+       "C-31",
+       "C-32"
+      ],
+      "layer": "adapters",
+      "known_layer": true,
+      "files": [
+       "src/adapters"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-28",
+     "title": "Payment gateway",
+     "needs_you": false,
+     "component": {
+      "depends_on": [
+       "C-31",
+       "C-32"
+      ],
+      "layer": "adapters",
+      "known_layer": true,
+      "files": [
+       "src/adapters"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-29",
+     "title": "Map tiles",
+     "needs_you": false,
+     "component": {
+      "depends_on": [
+       "C-30",
+       "C-31",
+       "C-32"
+      ],
+      "layer": "adapters",
+      "known_layer": true,
+      "files": [
+       "src/adapters"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-30",
+     "title": "Clock",
+     "needs_you": false,
+     "component": {
+      "depends_on": [],
+      "layer": "platform",
+      "known_layer": true,
+      "files": [
+       "src/platform"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-31",
+     "title": "Logging",
+     "needs_you": false,
+     "component": {
+      "depends_on": [],
+      "layer": "platform",
+      "known_layer": true,
+      "files": [
+       "src/platform"
+      ],
+      "entities": []
+     },
+     "body": []
+    },
+    {
+     "id": "C-32",
+     "title": "Config",
+     "needs_you": false,
+     "component": {
+      "depends_on": [],
+      "layer": "platform",
+      "known_layer": true,
+      "files": [
+       "src/platform"
+      ],
+      "entities": []
+     },
+     "body": []
+    }
+   ]
+  },
+  {
+   "id": "decision",
+   "title": "Decisions",
+   "hint": "",
+   "open": true,
+   "blocks": [],
+   "rows": [
+    {
+     "id": "D-905",
+     "title": "Keep reports on disk",
+     "needs_you": true,
+     "body": [
+      {
+       "type": "text",
+       "text": "Chosen: plain files in one folder."
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "architecture": {
+  "layers": {
+   "list": [
+    "entry",
+    "screens",
+    "flows",
+    "services",
+    "domain",
+    "storage",
+    "adapters",
+    "platform"
+   ],
+   "source": "project",
+   "decision": null
+  },
+  "nodes": [
+   {
+    "id": "C-1",
+    "title": "Command line",
+    "layer": "entry",
+    "known_layer": true
+   },
+   {
+    "id": "C-2",
+    "title": "Web entry",
+    "layer": "entry",
+    "known_layer": true
+   },
+   {
+    "id": "C-3",
+    "title": "Scheduler",
+    "layer": "entry",
+    "known_layer": true
+   },
+   {
+    "id": "C-4",
+    "title": "Home screen",
+    "layer": "screens",
+    "known_layer": true
+   },
+   {
+    "id": "C-5",
+    "title": "Settings screen",
+    "layer": "screens",
+    "known_layer": true
+   },
+   {
+    "id": "C-6",
+    "title": "Report screen",
+    "layer": "screens",
+    "known_layer": true
+   },
+   {
+    "id": "C-7",
+    "title": "Search screen",
+    "layer": "screens",
+    "known_layer": true
+   },
+   {
+    "id": "C-8",
+    "title": "Sign-in screen",
+    "layer": "screens",
+    "known_layer": true
+   },
+   {
+    "id": "C-9",
+    "title": "Sign-in flow",
+    "layer": "flows",
+    "known_layer": true
+   },
+   {
+    "id": "C-10",
+    "title": "Report flow",
+    "layer": "flows",
+    "known_layer": true
+   },
+   {
+    "id": "C-11",
+    "title": "Search flow",
+    "layer": "flows",
+    "known_layer": true
+   },
+   {
+    "id": "C-12",
+    "title": "Export flow",
+    "layer": "flows",
+    "known_layer": true
+   },
+   {
+    "id": "C-13",
+    "title": "Accounts",
+    "layer": "services",
+    "known_layer": true
+   },
+   {
+    "id": "C-14",
+    "title": "Reports",
+    "layer": "services",
+    "known_layer": true
+   },
+   {
+    "id": "C-15",
+    "title": "Search index",
+    "layer": "services",
+    "known_layer": true
+   },
+   {
+    "id": "C-16",
+    "title": "Notifications",
+    "layer": "services",
+    "known_layer": true
+   },
+   {
+    "id": "C-17",
+    "title": "Billing",
+    "layer": "services",
+    "known_layer": true
+   },
+   {
+    "id": "C-18",
+    "title": "Place",
+    "layer": "domain",
+    "known_layer": true
+   },
+   {
+    "id": "C-19",
+    "title": "Report rules",
+    "layer": "domain",
+    "known_layer": true
+   },
+   {
+    "id": "C-20",
+    "title": "Pricing",
+    "layer": "domain",
+    "known_layer": true
+   },
+   {
+    "id": "C-21",
+    "title": "Permissions",
+    "layer": "domain",
+    "known_layer": true
+   },
+   {
+    "id": "C-22",
+    "title": "Timeline",
+    "layer": "domain",
+    "known_layer": true
+   },
+   {
+    "id": "C-23",
+    "title": "Report store",
+    "layer": "storage",
+    "known_layer": true
+   },
+   {
+    "id": "C-24",
+    "title": "Account store",
+    "layer": "storage",
+    "known_layer": true
+   },
+   {
+    "id": "C-25",
+    "title": "Cache",
+    "layer": "storage",
+    "known_layer": true
+   },
+   {
+    "id": "C-26",
+    "title": "Blob store",
+    "layer": "storage",
+    "known_layer": true
+   },
+   {
+    "id": "C-27",
+    "title": "Mail gateway",
+    "layer": "adapters",
+    "known_layer": true
+   },
+   {
+    "id": "C-28",
+    "title": "Payment gateway",
+    "layer": "adapters",
+    "known_layer": true
+   },
+   {
+    "id": "C-29",
+    "title": "Map tiles",
+    "layer": "adapters",
+    "known_layer": true
+   },
+   {
+    "id": "C-30",
+    "title": "Clock",
+    "layer": "platform",
+    "known_layer": true
+   },
+   {
+    "id": "C-31",
+    "title": "Logging",
+    "layer": "platform",
+    "known_layer": true
+   },
+   {
+    "id": "C-32",
+    "title": "Config",
+    "layer": "platform",
+    "known_layer": true
+   }
+  ],
+  "edges": [
+   {
+    "from": "C-1",
+    "to": "C-8"
+   },
+   {
+    "from": "C-1",
+    "to": "C-16"
+   },
+   {
+    "from": "C-2",
+    "to": "C-6"
+   },
+   {
+    "from": "C-3",
+    "to": "C-15"
+   },
+   {
+    "from": "C-4",
+    "to": "C-25"
+   },
+   {
+    "from": "C-5",
+    "to": "C-10"
+   },
+   {
+    "from": "C-5",
+    "to": "C-11"
+   },
+   {
+    "from": "C-6",
+    "to": "C-11"
+   },
+   {
+    "from": "C-6",
+    "to": "C-16"
+   },
+   {
+    "from": "C-6",
+    "to": "C-22"
+   },
+   {
+    "from": "C-7",
+    "to": "C-26"
+   },
+   {
+    "from": "C-8",
+    "to": "C-10"
+   },
+   {
+    "from": "C-8",
+    "to": "C-12"
+   },
+   {
+    "from": "C-8",
+    "to": "C-27"
+   },
+   {
+    "from": "C-9",
+    "to": "C-14"
+   },
+   {
+    "from": "C-9",
+    "to": "C-31"
+   },
+   {
+    "from": "C-10",
+    "to": "C-14"
+   },
+   {
+    "from": "C-10",
+    "to": "C-20"
+   },
+   {
+    "from": "C-10",
+    "to": "C-32"
+   },
+   {
+    "from": "C-11",
+    "to": "C-22"
+   },
+   {
+    "from": "C-11",
+    "to": "C-26"
+   },
+   {
+    "from": "C-12",
+    "to": "C-16"
+   },
+   {
+    "from": "C-12",
+    "to": "C-30"
+   },
+   {
+    "from": "C-13",
+    "to": "C-26"
+   },
+   {
+    "from": "C-13",
+    "to": "C-31"
+   },
+   {
+    "from": "C-14",
+    "to": "C-19"
+   },
+   {
+    "from": "C-14",
+    "to": "C-27"
+   },
+   {
+    "from": "C-15",
+    "to": "C-19"
+   },
+   {
+    "from": "C-15",
+    "to": "C-23"
+   },
+   {
+    "from": "C-16",
+    "to": "C-27"
+   },
+   {
+    "from": "C-17",
+    "to": "C-27"
+   },
+   {
+    "from": "C-18",
+    "to": "C-30"
+   },
+   {
+    "from": "C-18",
+    "to": "C-31"
+   },
+   {
+    "from": "C-19",
+    "to": "C-28"
+   },
+   {
+    "from": "C-19",
+    "to": "C-30"
+   },
+   {
+    "from": "C-19",
+    "to": "C-31"
+   },
+   {
+    "from": "C-20",
+    "to": "C-9"
+   },
+   {
+    "from": "C-20",
+    "to": "C-26"
+   },
+   {
+    "from": "C-20",
+    "to": "C-27"
+   },
+   {
+    "from": "C-21",
+    "to": "C-24"
+   },
+   {
+    "from": "C-21",
+    "to": "C-26"
+   },
+   {
+    "from": "C-22",
+    "to": "C-30"
+   },
+   {
+    "from": "C-22",
+    "to": "C-31"
+   },
+   {
+    "from": "C-23",
+    "to": "C-30"
+   },
+   {
+    "from": "C-23",
+    "to": "C-32"
+   },
+   {
+    "from": "C-24",
+    "to": "C-27"
+   },
+   {
+    "from": "C-24",
+    "to": "C-31"
+   },
+   {
+    "from": "C-25",
+    "to": "C-31"
+   },
+   {
+    "from": "C-26",
+    "to": "C-28"
+   },
+   {
+    "from": "C-26",
+    "to": "C-29"
+   },
+   {
+    "from": "C-26",
+    "to": "C-32"
+   },
+   {
+    "from": "C-27",
+    "to": "C-30"
+   },
+   {
+    "from": "C-27",
+    "to": "C-31"
+   },
+   {
+    "from": "C-27",
+    "to": "C-32"
+   },
+   {
+    "from": "C-28",
+    "to": "C-31"
+   },
+   {
+    "from": "C-28",
+    "to": "C-32"
+   },
+   {
+    "from": "C-29",
+    "to": "C-30"
+   },
+   {
+    "from": "C-29",
+    "to": "C-31"
+   },
+   {
+    "from": "C-29",
+    "to": "C-32"
+   }
+  ],
+  "components": [
+   {
+    "id": "C-1",
+    "title": "Command line",
+    "layer": "entry",
+    "known_layer": true,
+    "depends_on": [
+     "C-8",
+     "C-16"
+    ],
+    "depended_by": [],
+    "files": [
+     "src/entry/command_line"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-2",
+    "title": "Web entry",
+    "layer": "entry",
+    "known_layer": true,
+    "depends_on": [
+     "C-6"
+    ],
+    "depended_by": [],
+    "files": [
+     "src/entry/web_entry"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-3",
+    "title": "Scheduler",
+    "layer": "entry",
+    "known_layer": true,
+    "depends_on": [
+     "C-15"
+    ],
+    "depended_by": [],
+    "files": [
+     "src/entry/scheduler"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-4",
+    "title": "Home screen",
+    "layer": "screens",
+    "known_layer": true,
+    "depends_on": [
+     "C-25"
+    ],
+    "depended_by": [],
+    "files": [
+     "src/screens/home_screen"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-5",
+    "title": "Settings screen",
+    "layer": "screens",
+    "known_layer": true,
+    "depends_on": [
+     "C-10",
+     "C-11"
+    ],
+    "depended_by": [],
+    "files": [
+     "src/screens/settings_screen"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-6",
+    "title": "Report screen",
+    "layer": "screens",
+    "known_layer": true,
+    "depends_on": [
+     "C-11",
+     "C-16",
+     "C-22"
+    ],
+    "depended_by": [
+     "C-2"
+    ],
+    "files": [
+     "src/screens/report_screen"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-7",
+    "title": "Search screen",
+    "layer": "screens",
+    "known_layer": true,
+    "depends_on": [
+     "C-26"
+    ],
+    "depended_by": [],
+    "files": [
+     "src/screens/search_screen"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-8",
+    "title": "Sign-in screen",
+    "layer": "screens",
+    "known_layer": true,
+    "depends_on": [
+     "C-10",
+     "C-12",
+     "C-27"
+    ],
+    "depended_by": [
+     "C-1"
+    ],
+    "files": [
+     "src/screens/sign-in_screen"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-9",
+    "title": "Sign-in flow",
+    "layer": "flows",
+    "known_layer": true,
+    "depends_on": [
+     "C-14",
+     "C-31"
+    ],
+    "depended_by": [
+     "C-20"
+    ],
+    "files": [
+     "src/flows/sign-in_flow"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-10",
+    "title": "Report flow",
+    "layer": "flows",
+    "known_layer": true,
+    "depends_on": [
+     "C-14",
+     "C-20",
+     "C-32"
+    ],
+    "depended_by": [
+     "C-5",
+     "C-8"
+    ],
+    "files": [
+     "src/flows/report_flow"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-11",
+    "title": "Search flow",
+    "layer": "flows",
+    "known_layer": true,
+    "depends_on": [
+     "C-22",
+     "C-26"
+    ],
+    "depended_by": [
+     "C-5",
+     "C-6"
+    ],
+    "files": [
+     "src/flows/search_flow"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-12",
+    "title": "Export flow",
+    "layer": "flows",
+    "known_layer": true,
+    "depends_on": [
+     "C-16",
+     "C-30"
+    ],
+    "depended_by": [
+     "C-8"
+    ],
+    "files": [
+     "src/flows/export_flow"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-13",
+    "title": "Accounts",
+    "layer": "services",
+    "known_layer": true,
+    "depends_on": [
+     "C-26",
+     "C-31"
+    ],
+    "depended_by": [],
+    "files": [
+     "src/services/accounts"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-14",
+    "title": "Reports",
+    "layer": "services",
+    "known_layer": true,
+    "depends_on": [
+     "C-19",
+     "C-27"
+    ],
+    "depended_by": [
+     "C-9",
+     "C-10"
+    ],
+    "files": [
+     "src/services/reports"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-15",
+    "title": "Search index",
+    "layer": "services",
+    "known_layer": true,
+    "depends_on": [
+     "C-19",
+     "C-23"
+    ],
+    "depended_by": [
+     "C-3"
+    ],
+    "files": [
+     "src/services/search_index"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-16",
+    "title": "Notifications",
+    "layer": "services",
+    "known_layer": true,
+    "depends_on": [
+     "C-27"
+    ],
+    "depended_by": [
+     "C-1",
+     "C-6",
+     "C-12"
+    ],
+    "files": [
+     "src/services/notifications"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-17",
+    "title": "Billing",
+    "layer": "services",
+    "known_layer": true,
+    "depends_on": [
+     "C-27"
+    ],
+    "depended_by": [],
+    "files": [
+     "src/services/billing"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-18",
+    "title": "Place",
+    "layer": "domain",
+    "known_layer": true,
+    "depends_on": [
+     "C-30",
+     "C-31"
+    ],
+    "depended_by": [],
+    "files": [
+     "src/domain/place"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-19",
+    "title": "Report rules",
+    "layer": "domain",
+    "known_layer": true,
+    "depends_on": [
+     "C-28",
+     "C-30",
+     "C-31"
+    ],
+    "depended_by": [
+     "C-14",
+     "C-15"
+    ],
+    "files": [
+     "src/domain/report_rules"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-20",
+    "title": "Pricing",
+    "layer": "domain",
+    "known_layer": true,
+    "depends_on": [
+     "C-9",
+     "C-26",
+     "C-27"
+    ],
+    "depended_by": [
+     "C-10"
+    ],
+    "files": [
+     "src/domain/pricing"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-21",
+    "title": "Permissions",
+    "layer": "domain",
+    "known_layer": true,
+    "depends_on": [
+     "C-24",
+     "C-26"
+    ],
+    "depended_by": [],
+    "files": [
+     "src/domain/permissions"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-22",
+    "title": "Timeline",
+    "layer": "domain",
+    "known_layer": true,
+    "depends_on": [
+     "C-30",
+     "C-31"
+    ],
+    "depended_by": [
+     "C-6",
+     "C-11"
+    ],
+    "files": [
+     "src/domain/timeline"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-23",
+    "title": "Report store",
+    "layer": "storage",
+    "known_layer": true,
+    "depends_on": [
+     "C-30",
+     "C-32"
+    ],
+    "depended_by": [
+     "C-15"
+    ],
+    "files": [
+     "src/storage/report_store"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-24",
+    "title": "Account store",
+    "layer": "storage",
+    "known_layer": true,
+    "depends_on": [
+     "C-27",
+     "C-31"
+    ],
+    "depended_by": [
+     "C-21"
+    ],
+    "files": [
+     "src/storage/account_store"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-25",
+    "title": "Cache",
+    "layer": "storage",
+    "known_layer": true,
+    "depends_on": [
+     "C-31"
+    ],
+    "depended_by": [
+     "C-4"
+    ],
+    "files": [
+     "src/storage/cache"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-26",
+    "title": "Blob store",
+    "layer": "storage",
+    "known_layer": true,
+    "depends_on": [
+     "C-28",
+     "C-29",
+     "C-32"
+    ],
+    "depended_by": [
+     "C-7",
+     "C-11",
+     "C-13",
+     "C-20",
+     "C-21"
+    ],
+    "files": [
+     "src/storage/blob_store"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-27",
+    "title": "Mail gateway",
+    "layer": "adapters",
+    "known_layer": true,
+    "depends_on": [
+     "C-30",
+     "C-31",
+     "C-32"
+    ],
+    "depended_by": [
+     "C-8",
+     "C-14",
+     "C-16",
+     "C-17",
+     "C-20",
+     "C-24"
+    ],
+    "files": [
+     "src/adapters/mail_gateway"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-28",
+    "title": "Payment gateway",
+    "layer": "adapters",
+    "known_layer": true,
+    "depends_on": [
+     "C-31",
+     "C-32"
+    ],
+    "depended_by": [
+     "C-19",
+     "C-26"
+    ],
+    "files": [
+     "src/adapters/payment_gateway"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-29",
+    "title": "Map tiles",
+    "layer": "adapters",
+    "known_layer": true,
+    "depends_on": [
+     "C-30",
+     "C-31",
+     "C-32"
+    ],
+    "depended_by": [
+     "C-26"
+    ],
+    "files": [
+     "src/adapters/map_tiles"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-30",
+    "title": "Clock",
+    "layer": "platform",
+    "known_layer": true,
+    "depends_on": [],
+    "depended_by": [
+     "C-12",
+     "C-18",
+     "C-19",
+     "C-22",
+     "C-23",
+     "C-27",
+     "C-29"
+    ],
+    "files": [
+     "src/platform/clock"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-31",
+    "title": "Logging",
+    "layer": "platform",
+    "known_layer": true,
+    "depends_on": [],
+    "depended_by": [
+     "C-9",
+     "C-13",
+     "C-18",
+     "C-19",
+     "C-22",
+     "C-24",
+     "C-25",
+     "C-27",
+     "C-28",
+     "C-29"
+    ],
+    "files": [
+     "src/platform/logging"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   },
+   {
+    "id": "C-32",
+    "title": "Config",
+    "layer": "platform",
+    "known_layer": true,
+    "depends_on": [],
+    "depended_by": [
+     "C-10",
+     "C-23",
+     "C-26",
+     "C-27",
+     "C-28",
+     "C-29"
+    ],
+    "files": [
+     "src/platform/config"
+    ],
+    "entities": [],
+    "requirements": [],
+    "decisions": [],
+    "threats": [],
+    "signals": []
+   }
+  ],
+  "signals": [
+   {
+    "kind": "layer_rule_broken",
+    "ids": [
+     "C-20",
+     "C-9"
+    ],
+    "detail": "C-20 depends on C-9 above its layer"
+   }
+  ],
+  "threats": {
+   "count": 4,
+   "gaps_open": 2
+  }
+ },
+ "records": [
+  {
+   "title": "C-1.toml",
+   "format": "toml",
+   "text": "id = \"C-1\"\nkind = \"component\"\ntitle = \"Reports\"\n"
+  }
+ ],
+ "answer": {
+  "how": "chat",
+  "prompt": "Approve in chat in your own words, or ask for changes. Nothing on this page records a decision."
+ }
+}
