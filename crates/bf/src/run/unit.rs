@@ -193,6 +193,45 @@ pub fn unit_release(p: &Project, unit: &str, quote: &str) -> R<Value> {
     Ok(out)
 }
 
+/// The judge's `fix` on the findings of a unit parked in review while the human is absent (R-75): the unit
+/// goes back to its builder with its open findings, as the human's release would send it. The caller holds
+/// the engine lock and has written the verdict at `judge_seq`, which kept nothing for the human.
+pub fn unit_release_judged(
+    p: &Project,
+    unit: &str,
+    findings: &[String],
+    judge_seq: u64,
+) -> R<Value> {
+    let st = events::require_chain(p)?;
+    need_run(&st)?;
+    let Some(u) = st
+        .units
+        .get(unit)
+        .filter(|u| u.state == "parked" && u.parked_in_review)
+    else {
+        return Err(refuse_owned(
+            crate::strings::t("judge_findings.fix.what", &[("subject", unit)]),
+            crate::strings::t("judge_findings.fix.none", &[("subject", unit)]),
+            vec![crate::strings::t("judge_findings.refusal.do_this", &[])],
+            crate::strings::t("judge_findings.refusal.worked_when", &[]),
+        ));
+    };
+    events::append(
+        p,
+        "unit.release",
+        json!({"unit": unit, "by": crate::judge::findings::BY, "judge_seq": judge_seq,
+               "findings": findings, "from": u.state, "to": "fixing", "reason": u.parked_reason}),
+    )?;
+    p.write_guard()?;
+    let mut out = json!({"unit": unit, "state": "fixing", "released": true});
+    let st = events::replay(p)?;
+    let behind = unit_sync::auto_ff(p, &st, unit, "release");
+    if behind > 0 {
+        out["behind"] = json!(behind);
+    }
+    Ok(out)
+}
+
 /// A builder that keeps failing its checks is parked after `max_attempts` in a row.
 pub fn park_if_looping(p: &Project, unit: &str) -> R<()> {
     let st = events::replay(p)?;

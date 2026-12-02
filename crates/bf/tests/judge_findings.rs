@@ -889,3 +889,176 @@ fn k9_fix_replay_ignores_a_token_event_naming_a_held_finding() {
     let st = bf::events::replay(&fx.project()).unwrap();
     assert_eq!(st.judged_findings.tokens.len(), 1);
 }
+
+// ---- the judge's `fix` (R-75) ----
+
+#[test]
+fn judge_fix_the_lows_of_a_fix_review_go_back_to_the_fix_with_no_human_turn() {
+    // The run stopped at `decide-low-findings` with f1.1 and f1.2: the judge decides them instead.
+    let (fx, _k) = ready(json!([low("name"), low("comment")]));
+    set_flag(&fx);
+    let tok = token(&fx, "K-1");
+    let l = fx
+        .must(&["checkpoint", "finding", "K-1", "--judge", "--list", "--token", &tok, "--json"])
+        .json();
+    assert_eq!(l["verdicts"], json!(["accept", "fix", "keep"]), "{l}");
+    let body = json!({"findings": [
+        {"id": "f1.1", "verdict": "fix", "reason": "the name misleads a reader"},
+        {"id": "f1.2", "verdict": "accept", "reason": "a comment nit"}]});
+    let o = verdict(&fx, Some(AGENT), CK, "K-1", &tok, &body);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let j = &events(&fx, "finding.judge")[0];
+    let adds = events(&fx, "checkpoint.fix.add");
+    assert_eq!(adds.len(), 1);
+    assert_eq!(adds[0]["by"], "judge");
+    assert_eq!(adds[0]["judge_seq"], j["seq"]);
+    assert!(adds[0]["turn"].is_null(), "{}", adds[0]);
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert!(st.ignored.is_empty(), "{:?}", st.ignored);
+    assert_eq!(st.ck_fix.as_ref().unwrap().phase, "fix");
+    let verdicts: Vec<&str> = st
+        .judged_findings
+        .unseen
+        .iter()
+        .map(|u| u.verdict.as_str())
+        .collect();
+    assert_eq!(verdicts, vec!["accept", "fix"]);
+    // The builder of the fix is the next step, not the human.
+    let next = fx.must(&["next", "--json"]).json();
+    assert!(
+        next["directives"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["action"] == "fix-checkpoint"),
+        "{next}"
+    );
+}
+
+#[test]
+fn judge_fix_is_refused_by_name_with_the_policy_switch_off() {
+    let (fx, _k) = ready(json!([low("name")]));
+    let pol = fx.root.join("factory/policy.toml");
+    let t = fs::read_to_string(&pol).unwrap();
+    fs::write(&pol, format!("{t}\n[absent]\njudge_fix = false\n")).unwrap();
+    fx.human("Yes, I accept the new policy.");
+    fx.must(&["policy", "accept", "--quote", "Yes, I accept the new policy."]);
+    set_flag(&fx);
+    let tok = token(&fx, "K-1");
+    let body = json!({"findings": [{"id": "f1.1", "verdict": "fix", "reason": "r"}]});
+    let o = verdict(&fx, Some(AGENT), CK, "K-1", &tok, &body);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(o.stderr.contains("judge_fix"), "{}", o.stderr);
+    assert_eq!(events(&fx, "finding.judge.failed").len(), 1);
+    assert!(events(&fx, "checkpoint.fix.add").is_empty());
+}
+
+#[test]
+fn judge_fix_written_into_the_log_by_hand_sends_nothing_to_the_fix() {
+    let (fx, _k) = ready(json!([low("name")]));
+    set_flag(&fx);
+    let fix = bf::events::replay(&fx.project()).unwrap().ck_fix.unwrap();
+    let f = crate_fix_finding(&fix);
+    bf::events::append(
+        &fx.project(),
+        "checkpoint.fix.add",
+        json!({"checkpoint": "K-1", "ids": ["f1.1"], "finding_ids": [],
+               "fix_findings": [{"id": "f1.1", "finding": f}], "by": "judge", "judge_seq": 1}),
+    )
+    .unwrap();
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert_eq!(st.ck_fix.unwrap().phase, "low");
+    assert!(st.judged_findings.unseen.is_empty());
+}
+
+fn crate_fix_finding(f: &bf::events::CkFixOpen) -> Value {
+    f.history
+        .last()
+        .and_then(|r| r["findings"].as_array())
+        .and_then(|a| a.first())
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// U-1 started, its review parked it with the findings given.
+fn parked_with(list: &[(&str, &str)]) -> Fx {
+    let fx = Fx::tiny_run();
+    fx.must(&["unit", "start", "U-1"]);
+    for &(id, sev) in list {
+        let o = fx.put(
+            "finding",
+            &format!("id=\"{id}\"\nkind=\"finding\"\ntitle=\"t {id}\"\nunit=\"U-1\"\nseverity=\"{sev}\"\n"),
+        );
+        assert_eq!(o.code, 0, "{}", o.all());
+    }
+    let p = fx.project();
+    bf::events::append(
+        &p,
+        "unit.report",
+        json!({"unit": "U-1", "result": "findings", "from": "review", "to": "parked",
+               "findings": list.iter().map(|x| x.0).collect::<Vec<_>>(),
+               "levels": list.iter().map(|x| (x.0.to_string(), json!(x.1))).collect::<serde_json::Map<_, _>>(),
+               "round": 1, "content": "c", "head": "h", "covered": "all"}),
+    )
+    .unwrap();
+    bf::events::append(
+        &p,
+        "unit.park",
+        json!({"unit": "U-1", "reason": "more than 3 review rounds"}),
+    )
+    .unwrap();
+    install_role(&fx);
+    fx
+}
+
+#[test]
+fn judge_fix_sends_a_parked_unit_back_to_its_builder() {
+    let fx = parked_with(&[("F-1", "medium"), ("F-2", "low")]);
+    set_flag(&fx);
+    let tok = token(&fx, "U-1");
+    let body = json!({"findings": [
+        {"id": "F-1", "verdict": "fix", "reason": "an edge the brief names"},
+        {"id": "F-2", "verdict": "accept", "reason": "a nit"}]});
+    let o = verdict(&fx, Some(AGENT), UNIT, "U-1", &tok, &body);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let rel = events(&fx, "unit.release");
+    assert_eq!(rel.len(), 1);
+    assert_eq!(rel[0]["by"], "judge");
+    assert_eq!(rel[0]["findings"], json!(["F-1"]));
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert!(st.ignored.is_empty(), "{:?}", st.ignored);
+    assert_eq!(st.units["U-1"].state, "fixing");
+    assert_eq!(st.judged_findings.unseen.len(), 2);
+}
+
+#[test]
+fn judge_fix_is_not_offered_for_a_unit_while_a_high_finding_is_open() {
+    let fx = parked_unit();
+    set_flag(&fx);
+    let tok = token(&fx, "U-1");
+    let l = fx
+        .must(&["unit", "accept", "U-1", "--judge", "--list", "--token", &tok, "--json"])
+        .json();
+    assert_eq!(l["verdicts"], json!(["accept", "keep"]), "{l}");
+    let body = json!({"findings": [{"id": "F-2", "verdict": "fix", "reason": "r"}]});
+    let o = verdict(&fx, Some(AGENT), UNIT, "U-1", &tok, &body);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(events(&fx, "unit.release").is_empty());
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert_eq!(st.units["U-1"].state, "parked");
+}
+
+#[test]
+fn judge_fix_a_unit_release_written_into_the_log_by_hand_releases_nothing() {
+    let fx = parked_with(&[("F-1", "medium")]);
+    set_flag(&fx);
+    bf::events::append(
+        &fx.project(),
+        "unit.release",
+        json!({"unit": "U-1", "by": "judge", "judge_seq": 1, "findings": ["F-1"],
+               "from": "parked", "to": "fixing", "reason": "x"}),
+    )
+    .unwrap();
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert_eq!(st.units["U-1"].state, "parked");
+}
