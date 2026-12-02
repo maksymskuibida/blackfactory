@@ -10,6 +10,7 @@
 "judge_findings_flow.view.title" = "Findings the judge accepted"
 "judge_findings_flow.view.hint" = "While you were away; each with its level and the judge's reason, until you say you saw it"
 "judge_findings_flow.view.row" = "{subject}: finding {finding} accepted by the judge at level {level}."
+"judge_findings_flow.view.row_release" = "{subject}: {finding} by the judge."
 "judge_findings_flow.view.row_fix" = "{subject}: finding {finding} sent to a fix by the judge at level {level}."
 "judge_findings_flow.view.reason" = "The judge said: {reason}"
 "judge_findings_flow.view.unit_line" = "Accepted by the judge, level {level}, finding {finding}: {reason}"

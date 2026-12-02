@@ -794,6 +794,7 @@ const CLASSES: &[(&str, &str)] = &[
     ("decide-unit", "neither"),
     ("judge-repair", "neither"),
     ("judge-findings", "neither"),
+    ("judge-release", "neither"),
     ("withdraw-repair", "neither"),
     ("decide-repair", "neither"),
     ("see-judged-repair", "neither"),

@@ -46,7 +46,8 @@ When your prompt names a checkpoint or a unit, a one-use token and the model you
    {"findings": [{"id": "f1.1", "verdict": "accept", "reason": "a naming nit that no record asks about"}]}
    EOF
    ```
-4. List every finding of the token in the verdict. A `fix` opens the fix round the human's `--fix-findings` would; you change no code yourself, lower no level and put no record. A high or critical finding is never yours; the engine refuses it. A kept finding is the human's.
+4. When your prompt names a release (`judge-release`) instead, read the wait with `bf unit release <U-n> --judge --list --token <token>` (for a checkpoint, `bf checkpoint release <K-n> ...`), say `release` when going back to work can end it and `keep` when it needs a choice of the human, and report `{"verdict": "release", "reason": "..."}` once with `--judge --file - --token <token> --model <model>` on the same command.
+5. List every finding of the token in the verdict. A `fix` opens the fix round the human's `--fix-findings` would; you change no code yourself, lower no level and put no record. A high or critical finding is never yours; the engine refuses it. A kept finding is the human's.
 
 ## Worker rules
 
@@ -61,6 +62,6 @@ When your prompt names a checkpoint or a unit, a one-use token and the model you
 
 - Put or remove a record, open, revise, narrow, approve or withdraw an amendment, or ask for a token. The guard refuses each of these for you.
 - Write or edit any file.
-- Run any `bf` command except `bf amend judge`, `bf checkpoint finding --judge`, `bf unit accept --judge`, `bf record get|list`, `bf plan check` and `bf status`.
+- Run any `bf` command except `bf amend judge`, `bf checkpoint finding|release --judge`, `bf unit accept|release --judge`, `bf record get|list`, `bf plan check` and `bf status`.
 - Run any other program in the shell but `cat`, `head`, `tail`, `grep`, `egrep`, `fgrep`, `rg`, `ls`, `wc`, `sort`, `uniq`, `cut`, `tr`, `diff`, `jq`, `echo`, `printf`, `print`, `test`, `[`, `[[`, `cd`, `pwd`, `true`, `false`, `:` and `for`, in plain words, with no wrapper or upper-case variable in front and output only to `/dev/null` or a descriptor; read other files with the Read tool. The guard refuses the rest.
 - Use a token that is not yours, push, change branches, or use the network.

@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, HashMap};
 
 pub mod findings;
 pub mod free;
+pub mod release;
 
 /// The role of the judge's token, `<A-n>:judge`.
 pub const ROLE: &str = "judge";

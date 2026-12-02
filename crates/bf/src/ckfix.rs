@@ -633,6 +633,42 @@ pub(crate) fn open_chosen(
     Ok(())
 }
 
+/// The judge's `release` of a parked checkpoint fix while the human is absent (R-75): the fix goes back to
+/// work as the human's release sends it, with the verdict's log position instead of a turn. The caller holds
+/// the engine lock.
+pub(crate) fn release_judged(p: &Project, k: &str, judge_seq: u64) -> R<Value> {
+    let st = events::require_chain(p)?;
+    let Some(f) = st
+        .ck_fix
+        .clone()
+        .filter(|f| f.checkpoint == k && f.phase == "parked")
+    else {
+        return Err(refuse_owned(
+            crate::strings::t("accept.fix.release.what", &[("k", k)]),
+            crate::strings::t("accept.fix.release.because", &[("phase", "not parked")]),
+            vec![crate::strings::t("accept.fix.step_next", &[])],
+            crate::strings::t("accept.fix.release.check", &[]),
+        ));
+    };
+    run::observe_holds(p)?;
+    let st = events::require_chain(p)?;
+    if let Err(h) = events::decision_bound(&st, k, f.park_seq, u64::MAX) {
+        return Err(crate::ckreview::hold_refusal(
+            &crate::strings::t("accept.fix.release.hold_what", &[]),
+            k,
+            &h,
+        ));
+    }
+    events::append(
+        p,
+        "checkpoint.fix.release",
+        json!({"checkpoint": k, "by": crate::judge::findings::BY, "judge_seq": judge_seq}),
+    )?;
+    write_overlay(p)?;
+    p.write_guard()?;
+    Ok(json!({"checkpoint": k, "released": true}))
+}
+
 /// Open a fix of `k` for findings the judge sent to a fix while the human is absent (R-75).
 pub(crate) fn open_judged(
     p: &Project,

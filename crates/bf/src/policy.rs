@@ -394,6 +394,14 @@ pub struct AbsentPol {
     pub judge_findings: bool,
     /// true: the judge of findings may also send a low or medium finding to a fix.
     pub judge_fix: bool,
+    /// true: the judge may release a parked or blocked unit.
+    pub judge_release_units: bool,
+    /// true: the judge may release a parked checkpoint review.
+    pub judge_release_reviews: bool,
+    /// true: the judge may release a parked checkpoint fix or fix review.
+    pub judge_release_fixes: bool,
+    /// The judged releases of one unit or checkpoint in one absence.
+    pub judge_releases: u32,
 }
 impl Default for AbsentPol {
     fn default() -> Self {
@@ -404,6 +412,10 @@ impl Default for AbsentPol {
             stop_guard: true,
             judge_findings: true,
             judge_fix: true,
+            judge_release_units: true,
+            judge_release_reviews: true,
+            judge_release_fixes: true,
+            judge_releases: 2,
         }
     }
 }

@@ -1,0 +1,44 @@
+# Strings of the judge's release of what waits for the human's release while the human is absent (R-75, D-22).
+
+"judge_release.reason.review" = "the review of {k} is parked after round {round}, with a high or medium finding still open"
+
+"judge_release.kind.unit" = "unit released"
+"judge_release.kind.review" = "parked review released"
+"judge_release.kind.fix" = "parked fix released"
+
+"judge_release.next.note" = "While the human is away the judge decides whether {subject} goes back to work. Starting it is your next step, not a choice: never stop for the human instead. Get the judge's one-use token with `bf roles token {subject} judge-release`, then start a subagent of type repair-judge with that token and {subject} and no opinion of yours. It reads the wait with `bf {command} {subject} --judge --list --token <token>` and reports with `--judge --file - --token <token> --model <model>`. Start no second judge for the same wait."
+"judge_release.next.running" = "{subject}: the judge has a token for its release and no verdict yet"
+
+"judge_release.refused" = "give the judge's turn on the release of {subject}"
+"judge_release.refusal.do_this" = "Leave the release to the human: `bf next` shows what waits for them. Do not start another judge."
+"judge_release.refusal.worked_when" = "`bf status` shows the wait as the human's."
+
+"judge_release.because.flag_off" = "the run's human-absent flag is off, so the release of {subject} is the human's"
+"judge_release.because.nothing_waits" = "nothing of {subject} waits for a release the judge may give: no park or block, or a judge of findings, the conductor or the human has the next step"
+"judge_release.because.switch_off" = "the policy's switch for a {kind} release in the [absent] section is off, so the release of {subject} is the human's"
+"judge_release.because.had_turn" = "the judge already had its turn on this wait of {subject}: it is the human's and no second turn is given"
+"judge_release.because.none_left" = "{subject} used every judged release of this absence (`judge_releases` in the [absent] section), so the next one is the human's"
+"judge_release.because.turn_open" = "the judge token at event {seq} for {subject} is still unused, so its turn is running or never reported"
+"judge_release.because.token" = "the token is not the one issued for the release of {subject}, or it is spent"
+"judge_release.because.failed" = "the turn ended with no verdict and the release is the human's: {reason}"
+
+"judge_release.token.line" = "{subject}: token issued for its {kind} release"
+
+"judge_release.list.head" = "{subject} waits for a release ({kind}). Say `release` or `keep` with a reason:"
+"judge_release.list.reason" = "Why it waits: {reason}"
+"judge_release.list.finding" = "- open finding {id} ({level}): {title} ({where})"
+
+"judge_release.failed.unreadable_json" = "the verdict is not readable JSON: {error}"
+"judge_release.failed.verdict" = "the verdict is `{verdict}`: it must be `release` or `keep`"
+"judge_release.failed.no_reason" = "the verdict has no reason"
+"judge_release.failed.moved" = "the wait changed since the token was issued, or its switch was turned off"
+
+"judge_release.lock" = "take the judge's verdict on the release of {subject}"
+
+"judge_release.verdict.released" = "{subject}: released by the judge ({kind})"
+"judge_release.verdict.kept" = "{subject}: kept for the human ({kind})"
+
+"judge_release.ignored.token" = "event {seq}: a judge token for a release was written with the run's flag off, for no known kind, or while another token of its subject was unused"
+"judge_release.ignored.verdict" = "event {seq}: a judge verdict on a release names no open token of its subject and kind, has no verdict or reason that reads, or the run's flag was off"
+"judge_release.ignored.failed" = "event {seq}: a failed judge turn on a release names no open token of its subject"
+"judge_release.ignored.act" = "event {seq}: a release by the judge is not backed by an unused release verdict of its subject and kind"

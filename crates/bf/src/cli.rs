@@ -224,6 +224,37 @@ pub(crate) fn judge_findings(
     crate::judge::findings::verdict(p, command_kind, subject, source, token, model)
 }
 
+/// The judge's forms of `bf unit release <U-n>` and `bf checkpoint release <K-n>` (R-75): `--judge --list
+/// --token T`, or the verdict with `--judge --file - --token T --model M`.
+pub(crate) fn judge_release(
+    p: &Project,
+    args: &Args,
+    command_kind: &str,
+    subject: &str,
+) -> R<Value> {
+    if !args.has("judge") {
+        return Err(refuse(
+            format!("run `bf {command_kind} {subject}`"),
+            "only the judge's form exists here",
+            &["Release a parked review or fix in the human's words with `bf checkpoint review <K> --release --quote \"<their words>\"` or `bf checkpoint fix <K> --release --quote \"<their words>\"`."],
+            "The command prints its result.",
+        ));
+    }
+    let token = args.flag("token");
+    if args.has("list") {
+        return crate::judge::release::list(p, subject, token);
+    }
+    let source = args.need(
+        "file",
+        &crate::strings::t("judge_findings.cli.need_file", &[]),
+    )?;
+    let model = args.need(
+        "model",
+        &crate::strings::t("judge_findings.cli.need_model", &[]),
+    )?;
+    crate::judge::release::verdict(p, command_kind, subject, source, token, model)
+}
+
 pub(crate) fn read_stdin() -> String {
     let mut s = String::new();
     let _ = std::io::stdin().read_to_string(&mut s);
