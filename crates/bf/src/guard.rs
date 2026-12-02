@@ -5480,8 +5480,13 @@ fn judge_role_denial(tool: &str, cmd: &str) -> Option<Decision> {
             // The judge runs no check; a check's command would run with words the guard reads only
             // for calls of the engine.
             "evidence" => true,
-            // The human's accept of a blocked check is their own act, never the judge's (D-110).
-            "checkpoint" => second == "check",
+            // The human's accept of a blocked check is their own act, never the judge's (D-110), and so is
+            // the human's release, which the judge only takes through its own `--judge` form (R-75).
+            "checkpoint" => {
+                second == "check"
+                    || (matches!(second, "review" | "fix") && plain_args.has("release"))
+            }
+            "unit" => second == "release" && !plain_args.has("judge"),
             _ => false,
         };
         if barred {
@@ -5755,6 +5760,8 @@ fn judge_findings_call(cmd: &str) -> Option<(&'static str, String)> {
         ) {
             (Some("checkpoint"), Some("finding")) => crate::judge::findings::CMD_CHECKPOINT,
             (Some("unit"), Some("accept")) => crate::judge::findings::CMD_UNIT,
+            (Some("checkpoint"), Some("release")) => crate::judge::release::CMD_CHECKPOINT,
+            (Some("unit"), Some("release")) => crate::judge::release::CMD_UNIT,
             _ => return None,
         };
         args.pos.get(2).map(|x| (kind, x.clone()))

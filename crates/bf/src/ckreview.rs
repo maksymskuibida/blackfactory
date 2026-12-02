@@ -2780,6 +2780,57 @@ pub fn release(p: &Project, k: &str, quote: &str) -> R<Value> {
     Ok(json!({"checkpoint": k, "released": true, "fix_opened": true}))
 }
 
+/// The judge's `release` of a parked checkpoint review while the human is absent (R-75): as the human's
+/// release, with the verdict's log position instead of a turn. The caller holds the engine lock.
+pub fn release_judged(p: &Project, k: &str, judge_seq: u64) -> R<Value> {
+    let st = events::require_chain(p)?;
+    run::need_run(&st)?;
+    let what = format!("release the review of {k}");
+    if !parked(p, &st, k)? {
+        return Err(refuse(
+            what,
+            "the checkpoint is not parked",
+            &["`bf next` shows what the checkpoint waits for."],
+            "`bf status` shows the review.",
+        ));
+    }
+    let rs = rounds(p, k)?;
+    let Some(last) = rs
+        .iter()
+        .rev()
+        .find(|r| r.source.is_empty() && reported(r))
+        .cloned()
+    else {
+        return Err(refuse(
+            what,
+            "no review report",
+            &["`bf status` shows the review."],
+            "`bf status` shows the review.",
+        ));
+    };
+    let base = events::round_report_seq(&st, k, last.round);
+    run::observe_holds(p)?;
+    let st = events::require_chain(p)?;
+    if let Err(h) = events::decision_bound(&st, k, base, u64::MAX) {
+        return Err(hold_refusal("release the review", k, &h));
+    }
+    let pl = plan::load(p)?;
+    let held = open_blocking_only(&st, k, &rs);
+    let ids: Vec<(u32, u32)> = held.iter().map(|x| (x.0, x.1 as u32)).collect();
+    let open: Vec<Value> = held.into_iter().map(|x| x.2).collect();
+    let content = cp_content(p, k)?;
+    crate::ckfix::open_chosen(p, &pl, k, open, ids, &content, None, "release")?;
+    events::append(
+        p,
+        "checkpoint.review.release",
+        json!({"checkpoint": k, "after_round": last.round, "by": crate::judge::findings::BY,
+               "judge_seq": judge_seq}),
+    )?;
+    crate::ckfix::write_overlay(p)?;
+    p.write_guard()?;
+    Ok(json!({"checkpoint": k, "released": true, "fix_opened": true}))
+}
+
 /// `bf checkpoint review <K> --abort --quote ...`: the human ends the open round of a checkpoint in their own
 /// words. The round is recorded void, as a stale round is, so it counts as no review and no longer holds
 /// landing back.

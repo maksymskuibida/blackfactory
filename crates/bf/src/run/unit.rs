@@ -169,12 +169,7 @@ pub fn unit_release(p: &Project, unit: &str, quote: &str) -> R<Value> {
             "`bf status` shows the unit back at work.",
         ));
     }
-    let to = match u.prev_state.as_str() {
-        "review" if u.parked_reason.starts_with("more than") => "fixing",
-        "review" => "review",
-        "fixing" => "fixing",
-        _ => "running",
-    };
+    let to = release_to(u);
     let (seq, _) = events::pick_turn(&st, 0, events::Decide::Approve, quote)?;
     events::append(
         p,
@@ -224,6 +219,55 @@ pub fn unit_release_judged(
     )?;
     p.write_guard()?;
     let mut out = json!({"unit": unit, "state": "fixing", "released": true});
+    let st = events::replay(p)?;
+    let behind = unit_sync::auto_ff(p, &st, unit, "release");
+    if behind > 0 {
+        out["behind"] = json!(behind);
+    }
+    Ok(out)
+}
+
+/// Whether `bf next` gives the conductor a step for this blocked unit (its `judge-block` or a wait).
+pub fn conductor_judges_block(p: &Project, pl: &Plan, st: &events::State, unit: &str) -> bool {
+    super::unblock::next_entry(p, pl, st, unit).is_some()
+}
+
+/// Where a released unit goes back to: as the human's release sends it.
+fn release_to(u: &events::UnitSt) -> &'static str {
+    match u.prev_state.as_str() {
+        "review" if u.parked_reason.starts_with("more than") => "fixing",
+        "review" => "review",
+        "fixing" => "fixing",
+        _ => "running",
+    }
+}
+
+/// The judge's `release` of a parked or blocked unit while the human is absent (R-75): it goes back to work
+/// as the human's release would send it. The caller holds the engine lock and wrote the verdict.
+pub fn unit_release_judged_wait(p: &Project, unit: &str, judge_seq: u64) -> R<Value> {
+    let st = events::require_chain(p)?;
+    need_run(&st)?;
+    let Some(u) = st
+        .units
+        .get(unit)
+        .filter(|u| matches!(u.state.as_str(), "parked" | "blocked"))
+    else {
+        return Err(refuse(
+            format!("release {unit}"),
+            "only a parked or blocked unit is released",
+            &["`bf next` shows what each unit is waiting for."],
+            "`bf status` shows the unit back at work.",
+        ));
+    };
+    let to = release_to(u);
+    events::append(
+        p,
+        "unit.release",
+        json!({"unit": unit, "by": crate::judge::findings::BY, "judge_seq": judge_seq,
+               "release": true, "from": u.state, "to": to, "reason": u.parked_reason}),
+    )?;
+    p.write_guard()?;
+    let mut out = json!({"unit": unit, "state": to, "released": true});
     let st = events::replay(p)?;
     let behind = unit_sync::auto_ff(p, &st, unit, "release");
     if behind > 0 {

@@ -577,3 +577,39 @@ fn judge_fix_a_stop_while_judge_findings_is_given_is_turned_back_three_times() {
     }
     assert_eq!(stop(&fx).stdout.trim(), "", "the fourth stop at the same head passes");
 }
+
+#[test]
+fn judge_release_a_parked_review_comes_after_the_findings_judge_and_opens_the_fix() {
+    let (fx, _k) = own_round_parked();
+    set_flag(&fx);
+    let release = |fx: &Fx| {
+        directives(fx)
+            .into_iter()
+            .filter(|d| d["action"] == "judge-release")
+            .count()
+    };
+    // The findings judge goes first.
+    assert_eq!(judge_directives(&fx).len(), 1);
+    assert_eq!(release(&fx), 0);
+    let tok = token(&fx, "K-1");
+    let body = json!({"findings": [
+        {"id": "r1.2", "verdict": "accept", "reason": "a rare edge"},
+        {"id": "r1.3", "verdict": "accept", "reason": "a comment"}]});
+    let o = verdict(&fx, Some(AGENT), &["checkpoint", "finding"], "K-1", &tok, &body);
+    assert_eq!(o.code, 0, "{}", o.all());
+    // The high finding is left: the judge may release the review so a fix takes it.
+    assert_eq!(release(&fx), 1);
+    let rt = fx
+        .must(&["roles", "token", "K-1", "judge-release", "--json"])
+        .json()["token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let body = json!({"verdict": "release", "reason": "the high finding names a fix in the code"});
+    let o = verdict(&fx, Some(AGENT), &["checkpoint", "release"], "K-1", &rt, &body);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert!(st.ignored.is_empty(), "{:?}", st.ignored);
+    assert!(st.ck_fix.is_some());
+    assert!(!st.ck_review_parked.contains("K-1"));
+}

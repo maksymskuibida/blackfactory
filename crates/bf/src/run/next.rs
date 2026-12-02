@@ -732,6 +732,8 @@ pub fn next(p: &Project) -> R<Value> {
         let mut ds = Vec::new();
         let mut ws = Vec::new();
         crate::judge::findings::directives(p, &st0, &pl0, &mut ds, &mut ws)?;
+        // And release what waits for the human's release (R-75, D-22).
+        crate::judge::release::directives(p, &st0, &pl0, &mut ds, &mut ws)?;
         if let Some(a) = v["directives"].as_array_mut() {
             a.extend(ds);
         }

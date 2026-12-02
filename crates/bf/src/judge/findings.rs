@@ -549,7 +549,7 @@ pub fn write_pass(
 
 /// Take the one-use pass for the verdict form of `command_kind` on `subject`. The reason is the text of a
 /// failed turn when there is none. A pass written for another command, subject or token is not taken.
-fn take_pass(
+pub(super) fn take_pass(
     p: &Project,
     command_kind: &str,
     subject: &str,

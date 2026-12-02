@@ -1315,6 +1315,7 @@ pub struct State {
     pub judged_absent: std::collections::BTreeSet<String>,
     /// The judge's tokens, verdicts and accepts of findings, with the accepts the human has not seen (R-75).
     pub judged_findings: crate::judge::findings::Judged,
+    pub judged_releases: crate::judge::release::Judged,
     /// The level of each finding of a checkpoint review round, as its report event filed it: (checkpoint,
     /// round) -> the severities in the order of the findings. They never change.
     pub ck_levels: HashMap<(String, u32), Vec<String>>,
@@ -2767,6 +2768,13 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                                             &ck,
                                             n["after_round"].as_u64().unwrap_or(0) as u32,
                                         );
+                                        let nseq = n["seq"].as_u64().unwrap_or(0);
+                                        if n["by"].as_str() == Some(crate::judge::findings::BY) {
+                                            return decision_bound(&st, &ck, base, seq).is_ok()
+                                                && crate::judge::release::backs(
+                                                    &st, n, nseq, &ck, "review",
+                                                );
+                                        }
                                         match decision_bound(&st, &ck, base, seq) {
                                             Ok(b) => decision_turn_ok(
                                                 &st,
@@ -3186,7 +3194,18 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         continue;
                     }
                 };
-                if !decision_turn_ok(
+                if sv("by") == crate::judge::findings::BY {
+                    // The judge's `release` of a parked fix while the human is absent (R-75).
+                    let ck = sv("checkpoint");
+                    let parked = st.ck_fix.as_ref().is_some_and(|f| f.phase == "parked");
+                    if !parked || !crate::judge::release::counts(&mut st, ev, seq, &ck, "fix") {
+                        st.ignored.push(crate::strings::t(
+                            "judge_release.ignored.act",
+                            &[("seq", &seq.to_string())],
+                        ));
+                        continue;
+                    }
+                } else if !decision_turn_ok(
                     &st,
                     &turn_ix,
                     tseq,
@@ -3199,8 +3218,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         "event {seq}: a checkpoint fix release cites no valid human turn and quote, or words written before the park"
                     ));
                     continue;
+                } else {
+                    st.turns[turn_ix[&tseq]].used = true;
                 }
-                st.turns[turn_ix[&tseq]].used = true;
                 if let Some(o) = st.ck_fix.as_mut() {
                     // From the low findings, every open finding of the fix's review goes into the fix (R-79).
                     if o.phase == "low" {
@@ -3451,7 +3471,17 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         continue;
                     }
                 };
-                if !decision_turn_ok(
+                if sv("by") == crate::judge::findings::BY {
+                    // The judge's `release` while the human is absent (R-75): no human turn is used.
+                    let ck = sv("checkpoint");
+                    if !crate::judge::release::counts(&mut st, ev, seq, &ck, "review") {
+                        st.ignored.push(crate::strings::t(
+                            "judge_release.ignored.act",
+                            &[("seq", &seq.to_string())],
+                        ));
+                        continue;
+                    }
+                } else if !decision_turn_ok(
                     &st,
                     &turn_ix,
                     tseq,
@@ -3464,8 +3494,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         "event {seq}: a checkpoint review release cites no valid human turn and quote, or words written before the bound"
                     ));
                     continue;
+                } else {
+                    st.turns[turn_ix[&tseq]].used = true;
                 }
-                st.turns[turn_ix[&tseq]].used = true;
                 st.ck_review_parked.remove(&sv("checkpoint"));
                 park_held.remove(&sv("checkpoint"));
                 st.ck_review_floor.insert(
@@ -3799,6 +3830,35 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 }
                 st.turns[turn_ix[&tseq]].used = true;
                 st.answers.insert(seq);
+            }
+            "unit.release"
+                if sv("by") == crate::judge::findings::BY
+                    && ev["release"].as_bool() == Some(true) =>
+            {
+                // The judge's `release` of a parked or blocked unit while the human is absent (R-75).
+                let unit = sv("unit");
+                let waits = st
+                    .units
+                    .get(&unit)
+                    .is_some_and(|u| matches!(u.state.as_str(), "parked" | "blocked"));
+                if !waits
+                    || !matches!(sv("to").as_str(), "fixing" | "review" | "running")
+                    || !crate::judge::release::counts(&mut st, ev, seq, &unit, "unit")
+                {
+                    st.ignored.push(crate::strings::t(
+                        "judge_release.ignored.act",
+                        &[("seq", &seq.to_string())],
+                    ));
+                    continue;
+                }
+                if let Some(u) = st.units.get_mut(&unit) {
+                    u.state = sv("to");
+                    u.rounds = 0;
+                    u.attempts = 0;
+                    u.parked_reason.clear();
+                    u.last_seq = seq;
+                    u.last_at = at.clone();
+                }
             }
             "unit.release" if sv("by") == crate::judge::findings::BY => {
                 // The judge's `fix` on a unit parked in review (R-75): every finding it names is open on the

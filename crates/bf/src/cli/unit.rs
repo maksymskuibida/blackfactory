@@ -23,6 +23,9 @@ pub(crate) fn cmd_unit(args: &Args) -> R<()> {
     let v = match sub {
         "start" => run::unit_start(&p, unit)?,
         "land" => run::unit_land(&p, unit)?,
+        "release" if args.has("judge") => {
+            super::judge_release(&p, args, crate::judge::release::CMD_UNIT, unit)?
+        }
         "release" => run::unit_release(&p, unit, args.flag("quote").unwrap_or(""))?,
         "scope" => {
             let n = args
@@ -80,6 +83,7 @@ pub(crate) fn cmd_unit(args: &Args) -> R<()> {
             }
             line
         }
+        "release" if v["line"].is_string() => v["line"].as_str().unwrap_or("").to_string(),
         "release" => format!(
             "{unit} is back at work ({})",
             v["state"].as_str().unwrap_or("")

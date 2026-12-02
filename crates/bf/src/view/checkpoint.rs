@@ -42,7 +42,7 @@ pub(crate) fn judged_findings_section(st: &State) -> Value {
         .iter()
         .map(|u| {
             json!({"id": format!("judged-{}-{}", u.subject, u.finding),
-                "title": crate::strings::t(if u.verdict == "fix" { "judge_findings_flow.view.row_fix" } else { "judge_findings_flow.view.row" },
+                "title": crate::strings::t(match u.verdict.as_str() { "fix" => "judge_findings_flow.view.row_fix", "release" => "judge_findings_flow.view.row_release", _ => "judge_findings_flow.view.row" },
                     &[("subject", &u.subject), ("finding", &u.finding), ("level", &u.level)]),
                 "needs_you": true,
                 "body": [text(&crate::strings::t("judge_findings_flow.view.reason", &[("reason", &u.reason)]))]})

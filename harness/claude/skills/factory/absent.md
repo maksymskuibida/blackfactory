@@ -12,8 +12,8 @@ The human sets the flag with the command `/factory:human-absent` (or `/human-abs
 6. To merge or delete a unit in a repair, first take its ID out of every record that names it (`depends_on`, handoffs, checks), then run `bf record remove <U-n>` while the repair is open. It is refused for a unit that has started and while a record still names the unit.
 7. A block that a builder reported with a reason is `judge-block`: judge it as `build-loop.md` says, with `bf unit unblock`. With `--wait` the step comes back after a later landing; with `--human` it goes to the human.
 8. Every brief written while the flag is on opens with a marked block, the engine's instruction. Pass the instruction on, in the prompt, to a worker whose brief was written before the flag was set; the engine adds it to later briefs and takes it out at the release. Never edit a brief.
-9. `judge-findings` names a checkpoint or a unit whose review waits for the human and its open low and medium findings. Starting the judge is mandatory: never skip it or stop for the human because of what they said earlier about these findings. Issue the token with `bf roles token <K-n|U-n> judge` and start a subagent of type `repair-judge` with the directive's tier, effort and model; give it the subject and the token and no opinion. It says `accept`, `fix` (a fix round opens as `--fix-findings` would) or `keep` for each. Never start a second judge for the same findings. A high finding and a kept finding stay the human's.
-10. Keep a list for your closing report: every repair judged while absent, every finding the judge accepted or sent to a fix and every `judge-block` answer. `bf amend seen` and `--seen-judged` are the human's word, never yours.
+9. `judge-findings` names a checkpoint or a unit whose review waits for the human and its open low and medium findings. Starting the judge is mandatory: never skip it or stop for the human because of what they said earlier about these findings. Issue the token with `bf roles token <K-n|U-n> judge` and start a subagent of type `repair-judge` with the directive's tier, effort and model; give it the subject and the token and no opinion. It says `accept`, `fix` (a fix round opens as `--fix-findings` would) or `keep` for each. Never start a second judge for the same findings. A high finding and a kept finding stay the human's. `judge-release` (a parked or blocked unit, a parked review or fix) works the same way with `bf roles token <S> judge-release`, and is just as mandatory.
+10. Keep a list for your closing report: every repair judged while absent, every finding the judge accepted or sent to a fix, every judged release and every `judge-block` answer. `bf amend seen` and `--seen-judged` are the human's word, never yours.
 
 ## When the human writes
 
@@ -21,13 +21,12 @@ A message of the human in a conductor session of the run, other than the command
 
 - A message whose whole text is `I'm here` (also `I am here`, `im here`, any case) releases the flag. After the release report what was done, what waits for the human and every repair judged while absent. Show every finding the judge accepted, with its level and reason (`bf status` lists them), and record that the human saw them with `bf checkpoint finding <K-n> --seen-judged --quote "<their words>"` (or `bf unit accept <U-n> --seen-judged ...`, or `--all`). The instruction leaves the briefs.
 - The command sent again clears the returning marks and the flag is fully on again: go on with `bf next`.
-- A message in a session that another session started changes nothing: the flag is handled in the run's conductor session.
-- Any other message keeps the flag on.
+- A message in a session that another session started changes nothing: the flag is handled in the run's conductor session. Any other message keeps the flag on.
 - The flag is the run's. It stays on across a resume, a compaction and a new conductor session of the run, where the engine names it again, and the human releases it in any of them.
 
 ## When only steps of the human are left
 
-`bf next` says so and names the step the run waits at: a gate, a checkpoint's stop, a word to push or to sync, the release of a parked review or fix, a fix design that asks, the accept of a high or critical finding or the say on a finding the judge kept. While `bf next` still gives a judged step (`judge-findings`, `judge-repair`, `judge-block`) it is not only the human's: take that step first. End the turn and say in the last message what waits and for what. A turn that ends while `bf next` still has a step that is not the human's is turned back once for each state of the log.
+`bf next` says so and names the step the run waits at: a gate, a checkpoint's stop, a word to push or to sync, the release of a parked review or fix, a fix design that asks, the accept of a high or critical finding or the say on a finding the judge kept. While `bf next` still gives a judged step (`judge-findings`, `judge-release`, `judge-repair`, `judge-block`) it is not only the human's: take that step first. End the turn and say in the last message what waits and for what. A turn that ends while `bf next` still has a step that is not the human's is turned back once for each state of the log.
 
 ## Before the human leaves
 

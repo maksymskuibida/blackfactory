@@ -1062,3 +1062,229 @@ fn judge_fix_a_unit_release_written_into_the_log_by_hand_releases_nothing() {
     let st = bf::events::replay(&fx.project()).unwrap();
     assert_eq!(st.units["U-1"].state, "parked");
 }
+
+// ---- the judge's release (R-75, D-22) ----
+
+const UREL: &[&str] = &["unit", "release"];
+const KREL: &[&str] = &["checkpoint", "release"];
+
+fn release_token(fx: &Fx, subject: &str) -> String {
+    fx.must(&["roles", "token", subject, "judge-release", "--json"])
+        .json()["token"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+fn release_directives(fx: &Fx) -> Vec<Value> {
+    fx.must(&["next", "--json"]).json()["directives"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|d| d["action"] == "judge-release")
+        .collect()
+}
+
+/// U-1 started and parked after failing check runs.
+fn parked_by_attempts() -> Fx {
+    let fx = Fx::tiny_run();
+    fx.must(&["unit", "start", "U-1"]);
+    bf::events::append(
+        &fx.project(),
+        "unit.park",
+        json!({"unit": "U-1", "reason": "3 failing check runs or blocked reports in a row"}),
+    )
+    .unwrap();
+    install_role(&fx);
+    fx
+}
+
+#[test]
+fn judge_release_a_parked_unit_goes_back_to_work_and_is_listed_unseen() {
+    let fx = parked_by_attempts();
+    assert!(release_directives(&fx).is_empty(), "flag off: no judge");
+    let o = fx.refused(&["roles", "token", "U-1", "judge-release"]);
+    assert!(o.stderr.contains("flag is off"), "{}", o.stderr);
+    set_flag(&fx);
+    let d = release_directives(&fx);
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0]["kind"], "unit");
+    assert_eq!(d[0]["role"], "conductor");
+    let tok = release_token(&fx, "U-1");
+    let l = fx
+        .must(&["unit", "release", "U-1", "--judge", "--list", "--token", &tok, "--json"])
+        .json();
+    assert_eq!(l["kind"], "unit", "{l}");
+    assert!(l["reason"].as_str().unwrap().contains("failing check runs"), "{l}");
+    let body = json!({"verdict": "release", "reason": "the checks failed on a flaky fixture that is fixed now"});
+    let o = verdict(&fx, Some(AGENT), UREL, "U-1", &tok, &body);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let rel = events(&fx, "unit.release");
+    assert_eq!(rel.len(), 1);
+    assert_eq!(rel[0]["by"], "judge");
+    assert!(rel[0]["turn"].is_null());
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert!(st.ignored.is_empty(), "{:?}", st.ignored);
+    assert_eq!(st.units["U-1"].state, "running");
+    assert_eq!(st.judged_findings.unseen.len(), 1);
+    assert_eq!(st.judged_findings.unseen[0].verdict, "release");
+    // The human's words clear it like an accept of the judge.
+    fx.human("I saw what the judge released.");
+    fx.must(&["unit", "accept", "U-1", "--seen-judged", "--quote", "I saw what the judge released."]);
+    assert!(bf::events::replay(&fx.project()).unwrap().judged_findings.unseen.is_empty());
+}
+
+#[test]
+fn judge_release_has_a_bound_of_releases_in_one_absence() {
+    let fx = parked_by_attempts();
+    set_flag(&fx);
+    for round in 0..2 {
+        let tok = release_token(&fx, "U-1");
+        let body = json!({"verdict": "release", "reason": "worth one more try"});
+        let o = verdict(&fx, Some(AGENT), UREL, "U-1", &tok, &body);
+        assert_eq!(o.code, 0, "round {round}: {}", o.all());
+        bf::events::append(
+            &fx.project(),
+            "unit.park",
+            json!({"unit": "U-1", "reason": "3 failing check runs or blocked reports in a row"}),
+        )
+        .unwrap();
+    }
+    assert!(release_directives(&fx).is_empty());
+    let o = fx.refused(&["roles", "token", "U-1", "judge-release"]);
+    assert!(o.stderr.contains("judge_releases"), "{}", o.stderr);
+}
+
+#[test]
+fn judge_release_keep_leaves_the_unit_to_the_human_with_no_second_turn() {
+    let fx = parked_by_attempts();
+    set_flag(&fx);
+    let tok = release_token(&fx, "U-1");
+    let body = json!({"verdict": "keep", "reason": "the failures point at a design gap"});
+    let o = verdict(&fx, Some(AGENT), UREL, "U-1", &tok, &body);
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(events(&fx, "unit.release").is_empty());
+    assert!(release_directives(&fx).is_empty());
+    let o = fx.refused(&["roles", "token", "U-1", "judge-release"]);
+    assert!(o.stderr.contains("already had its turn"), "{}", o.stderr);
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert_eq!(st.units["U-1"].state, "parked");
+}
+
+#[test]
+fn judge_release_a_unit_blocked_with_no_reason_is_offered() {
+    let fx = Fx::tiny_run();
+    fx.must(&["unit", "start", "U-1"]);
+    bf::events::append(
+        &fx.project(),
+        "unit.report",
+        json!({"unit": "U-1", "result": "blocked", "from": "running", "to": "blocked", "note": ""}),
+    )
+    .unwrap();
+    install_role(&fx);
+    set_flag(&fx);
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert_eq!(st.units["U-1"].state, "blocked");
+    let d = release_directives(&fx);
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0]["kind"], "unit");
+}
+
+#[test]
+fn judge_release_of_units_is_withheld_with_the_policy_switch_off() {
+    let fx = parked_by_attempts();
+    let pol = fx.root.join("factory/policy.toml");
+    let t = fs::read_to_string(&pol).unwrap();
+    fs::write(&pol, format!("{t}\n[absent]\njudge_release_units = false\n")).unwrap();
+    fx.human("Yes, I accept the new policy.");
+    fx.must(&["policy", "accept", "--quote", "Yes, I accept the new policy."]);
+    set_flag(&fx);
+    assert!(release_directives(&fx).is_empty());
+    let o = fx.refused(&["roles", "token", "U-1", "judge-release"]);
+    assert!(o.stderr.contains("switch"), "{}", o.stderr);
+}
+
+#[test]
+fn judge_release_written_into_the_log_by_hand_releases_nothing() {
+    let fx = parked_by_attempts();
+    set_flag(&fx);
+    bf::events::append(
+        &fx.project(),
+        "unit.release",
+        json!({"unit": "U-1", "by": "judge", "judge_seq": 1, "release": true,
+               "from": "parked", "to": "running", "reason": "x"}),
+    )
+    .unwrap();
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert_eq!(st.units["U-1"].state, "parked");
+}
+
+#[test]
+fn judge_release_the_guard_refuses_the_humans_release_forms_to_the_judge() {
+    let fx = parked_by_attempts();
+    for cmd in [
+        "bf unit release U-1 --quote \"yes\"",
+        "bf checkpoint review K-1 --release --quote \"yes\"",
+        "bf checkpoint fix K-1 --release --quote \"yes\"",
+    ] {
+        let out = hook(&fx, Some(AGENT), cmd);
+        assert!(out.contains("deny"), "{cmd}: {out}");
+    }
+}
+
+#[test]
+fn judge_release_a_parked_fix_review_with_a_high_finding_goes_back_to_work() {
+    let fx = Fx::new();
+    plan(&fx);
+    land_unit(&fx);
+    let k = fx.work("K-1");
+    fx.bf_in(&k, &["evidence", "run", "X-2", "--", "grep", "-q", "fixed", "src/a.txt"]);
+    fx.must(&["next", "--json"]);
+    fx.set_policy("max_rounds = 3", "max_rounds = 1");
+    let high = json!([{"title": "wrong", "severity": "high", "where": "src/a.txt", "action": "redo"}]);
+    for (round, text) in [(1, "fixed\n"), (2, "fixed again\n")] {
+        build(&fx, &k, text);
+        let o = fx.bf_stdin(
+            &k,
+            &["report", "K-1", "--role", "reviewer", "--result", "findings", "--findings", "-"],
+            &high.to_string(),
+        );
+        assert_eq!(o.code, 0, "round {round}: {}", o.all());
+        if round == 1 {
+            fx.must(&["next", "--json"]);
+        }
+    }
+    install_role(&fx);
+    set_flag(&fx);
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert_eq!(st.ck_fix.as_ref().unwrap().phase, "parked");
+    let d = release_directives(&fx);
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0]["kind"], "fix");
+    let tok = release_token(&fx, "K-1");
+    let body = json!({"verdict": "release", "reason": "the finding has a clear fix the builder can make"});
+    let o = verdict(&fx, Some(AGENT), KREL, "K-1", &tok, &body);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let rel = events(&fx, "checkpoint.fix.release");
+    assert_eq!(rel.len(), 1);
+    assert_eq!(rel[0]["by"], "judge");
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert!(st.ignored.is_empty(), "{:?}", st.ignored);
+    assert_eq!(st.ck_fix.as_ref().unwrap().phase, "fix");
+    // The high finding is not accepted: it goes to the fix.
+    assert!(st.accepted.is_empty());
+}
+
+#[test]
+fn judge_release_a_stop_while_judge_release_is_given_is_turned_back() {
+    let fx = parked_by_attempts();
+    set_flag(&fx);
+    assert_eq!(release_directives(&fx).len(), 1);
+    let payload = json!({"session_id": "c1", "cwd": fx.root.to_string_lossy()});
+    let o = fx.bf_stdin(&fx.root, &["hook", "stop"], &payload.to_string());
+    assert_eq!(o.code, 0, "{}", o.all());
+    let v = o.json();
+    assert_eq!(v["decision"], "block", "{v}");
+    assert!(v["reason"].as_str().unwrap().contains("judge-release"), "{v}");
+}

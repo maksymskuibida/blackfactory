@@ -127,6 +127,7 @@ pub(crate) fn sync_tokens(p: &Project, v: &mut Value) -> R<()> {
                     crate::roles::is_new_role(r)
                         || r == crate::judge::ROLE
                         || r.starts_with(&format!("{}:", crate::judge::ROLE))
+                        || r.starts_with(&format!("{}:", crate::judge::release::ROLE))
                 })
                 .unwrap_or(false);
             if is_new && fresh.get(k).is_none() {
