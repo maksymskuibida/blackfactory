@@ -132,6 +132,8 @@ fn keys_open_rows_and_mark_them_read_through_the_shared_toggle() {
     everywhere(
         "run",
         r####"
+/* the keys are checked with every row shown: the unread filter, on when the page opens, would take a read row away */
+$('.rd-filter').click(); await raf(); await raf();
 const r = rowOf('U-3');
 const title = $('.rtitle', r);
 title.focus();

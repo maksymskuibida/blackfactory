@@ -35,7 +35,7 @@ A row is one line that opens in place.
 | `title` | One sentence that states the point, not only the topic. `**bold**`, `` `code` `` and a plain `https://` address (made a link) work. Never cut in the data: the page wraps it. |
 | `label` | How costly the row is to get wrong (`critical`, `high`, `medium`, `low`) or how central it is (`core`, `main`, `minor`). Section headers count them. |
 | `look_first` | An outlined "Look first" tag. |
-| `needs_you` | The row is part of the "Needs you" filter. |
+| `needs_you` | The row carries a "Needs you" tag and counts in the bar's "decisions left". |
 | `round` | `new`, `changed` or `removed`. A changed or new row has a coloured left edge and tint; a removed row is struck through. |
 | `round_note` | Why it changed. Shown as "Changed in v2: ..." above the body. |
 | `tags` | *Optional addition (D-42).* A list of `{text, tone}` beside the one tag a row has today; `tone` is `wait`, `ok`, `info` or `none`. A tag with empty text is not drawn, and the tone is never the only sign: the text says it. Any kind of entry is drawn from its `title` and its tags; the template holds no list of kinds. |
@@ -73,7 +73,7 @@ All of these reflow to one column at phone width. Wide tables and code scroll in
 1. The decision is given in chat, never on the page. The page is for reading, read marks, picks and notes.
 2. Every row has its own read mark, tied to a hash of the row's `title` plus the text of its `body` and nothing else. Change a word and that row is unread again; change a label, a note or a round mark and it is not. The hash is `cyrb53(title + "\n" + body leaf strings joined by "\n")` in base 36, where leaf strings are every string or number inside `body`, in order, leaving out `type` and `path` keys.
 3. A change between rounds is shown in place, in every view. Nothing is drawn twice.
-4. "Needs you" is a filter over all sections, not a block. Filters: All, Needs you, Unread, Changed.
+4. The bar has one filter, "Unread only", over all sections. It is on when the page opens, so read rows are hidden; the bar counts them and its Show button brings them back. "Needs you" is a tag on a row, not a block.
 5. A mark is set only with the row's read dot, the "Mark read" button, "Mark this section read" or "Mark all read". Opening a row does not mark it.
 6. Every page has the one sticky bar of `parts/common-bar.html`: what the page is, how far the read has come, the filter, the save status and the theme switch. It is one row of 56 px on a desktop and two rows of 104 px on a phone. Nothing is wider than a 390 px screen except inside its own scroll box.
 

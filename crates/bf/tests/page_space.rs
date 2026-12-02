@@ -82,3 +82,41 @@ eq(b.left >= 0 && b.right <= innerWidth + 0.5, true, 'the body stays inside the 
 "####,
     );
 }
+
+#[test]
+fn under_the_unread_filter_a_read_row_leaves_show_brings_it_back_and_an_old_mark_still_counts() {
+    everywhere(
+        "space",
+        r####"
+const raf = () => new Promise(r => requestAnimationFrame(() => r()));
+const gone = r => !!r.closest('[hidden]') || r.getAttribute('data-show') === '0';
+eq($('.rd-filter').getAttribute('aria-pressed'), 'true', 'the unread filter is on when the page opens');
+eq($$('.pill').length, 0, 'the four filter chips are gone');
+eq(txt($('#bar-count')), S['bar.read_of'].replace('{n}', '0').replace('{total}', '3'), 'the meter counts the read rows');
+$('.dot', rowOf('r-1')).click(); await raf(); await raf();
+eq(gone(rowOf('r-1')), true, 'a row marked read leaves the list');
+eq(txt($('#bar-count')), S['bar.read_of'].replace('{n}', '1').replace('{total}', '3'), 'the meter counts it');
+eq($('#bar-hidden').hidden, false, 'the bar shows the hidden count');
+$('#bar-show').click(); await raf(); await raf();
+eq(gone(rowOf('r-1')), false, 'Show brings the read row back');
+eq($('.rd-filter').getAttribute('aria-pressed'), 'false', 'and turns the filter off');
+const store = JSON.parse(localStorage.getItem('bf:purpose:space-billing'));
+const hash = store.marks['rules~r-1'].h;
+/* a mark kept by the page before it used the shared read part, under the page's own key, counts once on the next visit */
+localStorage.removeItem('bf:purpose:space-billing');
+localStorage.setItem('bf:space-billing:marks', JSON.stringify({ 'rules~r-1': hash }));
+const c = document.documentElement.cloneNode(true);
+c.querySelector('#app').textContent = '';
+const f = document.createElement('iframe');
+f.style.cssText = 'position:fixed;left:0;top:0;width:' + innerWidth + 'px;height:' + innerHeight + 'px;border:0';
+f.srcdoc = '<!doctype html>' + c.outerHTML;
+document.body.appendChild(f);
+await new Promise(r => f.addEventListener('load', r));
+await raf(); await raf();
+const d = f.contentDocument, row = Array.from(d.querySelectorAll('.row')).filter(r => r.querySelector('.rid').textContent.trim() === 'r-1')[0];
+eq(row.classList.contains('read'), true, 'the old mark shows the row read');
+eq(gone(row), true, 'and the filter hides it');
+f.parentNode.removeChild(f);
+"####,
+    );
+}
