@@ -1,4 +1,4 @@
-//! The UI/UX verifier role, the contracts and the four driver guides are in the harness, call no
+//! The UI/UX verifier role, the contracts and the driver guides are in the harness, call no
 //! skill, and name their tools.
 
 use std::fs;
@@ -17,11 +17,12 @@ fn has(file: &str, needles: &[&str]) {
 }
 
 const ROLE: &str = "harness/claude/agents/uiux-verifier.md";
-const DRIVERS: [(&str, &[&str]); 4] = [
+const DRIVERS: [(&str, &[&str]); 5] = [
     ("web", &["playwright", "node", "curl"]),
     ("ios", &["xcrun", "simctl", "xcodebuild"]),
     ("android", &["adb", "emulator", "uiautomator"]),
     ("terminal", &["bash", "tmux", "exit"]),
+    ("macos", &["osascript", "screencapture", "System Events", "Accessibility", "Screen Recording"]),
 ];
 const SECTIONS: [&str; 4] = ["## Tools needed", "## Start the product", "## Act", "## Capture evidence"];
 
@@ -163,4 +164,29 @@ fn the_default_driver_uses_only_the_tools_the_human_approved() {
     assert!(t.lines().count() <= 200, "{f} is over 200 lines");
     has(ROLE, &["drivers/default.md", "a kind with no approved tools is unreachable"]);
     has("harness/claude/agents/uiux-designer.md", &["drivers/default.md", "bf uiux drivers"]);
+}
+
+#[test]
+fn the_macos_driver_says_what_needs_each_permission_and_how_a_missing_one_is_reported() {
+    has(
+        "harness/claude/ux/drivers/macos.md",
+        &[
+            "`platform` is `macos`",
+            "menu bar 2",
+            "click menu item",
+            "get name of every window",
+            "get value of",
+            "Accessibility",
+            "Screen Recording",
+            "permission missing for desktop screen",
+            "never worked around",
+            "quit",
+        ],
+    );
+}
+
+#[test]
+fn the_desktop_driver_is_chosen_by_platform() {
+    has(ROLE, &["`desktop` with `platform = \"macos\"` uses `drivers/macos.md`"]);
+    has("harness/claude/agents/uiux-designer.md", &["its `platform`"]);
 }

@@ -125,14 +125,27 @@ pub fn refuse_evidence_from_built_result(p: &Project, file: &Path) -> R<()> {
 /// guide with the tools of a driver decision the human approved at the ui gate.
 pub const GUIDED: &[&str] = &["web", "terminal", "mobile"];
 
+/// The screen kinds with a driver guide on one platform only: (kind, platform). A screen of such a
+/// kind on another platform, or with no `platform`, is driven by the default guide.
+pub const GUIDED_ON: &[(&str, &str)] = &[("desktop", "macos")];
+
+/// Whether the harness has a driver guide for a screen: its kind is guided, or guided on its platform.
+pub fn has_guide(screen: &Value) -> bool {
+    let (k, pf) = (
+        s(screen, "interface"),
+        s(screen, "platform").trim().to_ascii_lowercase(),
+    );
+    GUIDED.contains(&k) || GUIDED_ON.iter().any(|(gk, gp)| *gk == k && *gp == pf)
+}
+
 /// The kinds of the recorded screens that no driver guide covers, sorted, each once. A screen with
 /// no `interface` names no kind.
 pub fn unguided_kinds(p: &Project) -> R<Vec<String>> {
     let mut out: Vec<String> = p
         .list_records(crate::schema::kind_by_name("screen"))?
         .iter()
+        .filter(|sc| !s(sc, "interface").is_empty() && !has_guide(sc))
         .map(|sc| s(sc, "interface").to_string())
-        .filter(|k| !k.is_empty() && !GUIDED.contains(&k.as_str()))
         .collect();
     out.sort();
     out.dedup();
