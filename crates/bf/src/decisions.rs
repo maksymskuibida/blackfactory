@@ -431,10 +431,7 @@ pub fn decide_turn_in(
     thing.decide = decide;
     thing.listed_seq = after_seq;
     // The count a marked message reads leaves archived intents out (K-11 finding r2.1).
-    thing.intents_open = crate::intents::Registry::load(p)
-        .map(|r| r.intents.values().filter(|i| !i.archived).count())
-        .unwrap_or_else(|_| crate::store::layout::intents_of(&p.root).len())
-        .max(1);
+    thing.intents_open = intents_open(p);
     thing.same_wait = j.same_wait;
     thing.name_same_wait = p.policy.human.name_same_wait;
     if let Some((listed, now)) = j.hashes {
@@ -706,4 +703,12 @@ pub(crate) fn replay(
         _ => {}
     }
     Flow::Done
+}
+
+/// The intents not archived: the count a message that carries a mark reads (K-11 finding r2.1).
+pub fn intents_open(p: &Project) -> usize {
+    crate::intents::Registry::load(p)
+        .map(|r| r.intents.values().filter(|i| !i.archived).count())
+        .unwrap_or_else(|_| crate::store::layout::intents_of(&p.root).len())
+        .max(1)
 }
