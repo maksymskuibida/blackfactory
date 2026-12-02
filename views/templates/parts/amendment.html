@@ -8,12 +8,10 @@ section.card:has(.am-host) > .secbody > .blocks { padding: 0; border: 0; gap: 0;
 .am-why { display: flex; flex-direction: column; gap: var(--sp-3); padding: 16px 20px; }
 .am-why h2 { flex: none; margin: 0; font-size: var(--fs-lg); }
 .am-counts { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; list-style: none; color: var(--fg-2); font-size: var(--fs-md); font-weight: 600; }
-.bar.am-bar { box-sizing: border-box; height: var(--bar-h); padding-block: 4px; flex-wrap: nowrap; }
-.am-who { display: flex; align-items: baseline; gap: 4px 10px; flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; }
+.am-who { display: inline-flex; align-items: baseline; gap: 4px 10px; min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; }
 .am-who .am-bid { font: 600 var(--fs-md) var(--mono); }
 .am-who .am-bstate { font-size: var(--fs-sm); font-weight: 600; color: var(--accent); }
 .am-who .am-btitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
-.am-prog { font: var(--fs-md) var(--mono); color: var(--fg-2); }
 .am-key { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; padding: 4px 4px; color: var(--fg-2); font-size: var(--fs-md); }
 .am-key b { font-weight: 600; }
 .am-key .am-ki { display: inline-flex; align-items: center; gap: 6px; }
@@ -142,9 +140,9 @@ window.BF.part('amendment', function (C) {
   }
 
   /* ------------------------------------------------------------ the records */
-  var SECS = [], progress = null, total = ALL.length;
+  var SECS = [], BAR = null, total = ALL.length;
   function renderAll() {
-    var read = 0;
+    var read = 0, hiddenAll = 0;
     SECS.forEach(function (sc) {
       var unread = 0, chg = 0, hidden = 0;
       sc.items.forEach(function (it) {
@@ -157,6 +155,7 @@ window.BF.part('amendment', function (C) {
         it.el.hidden = !show;
         if (!show) hidden++;
       });
+      hiddenAll += hidden;
       sc.head.setCounts({ records: sc.items.length, unread: unread, changed: chg, hidden: hidden, onHidden: function () { rd().showSection(sc.id, true, renderAll); } });
       sc.head.setCanMark(unread > 0);
       if (sc.id === 'review_findings' && sc.head.counts) {
@@ -166,7 +165,7 @@ window.BF.part('amendment', function (C) {
       }
     });
     SB.findings.sync();
-    if (progress) progress.textContent = L('amend.progress', { n: read, total: total });
+    if (BAR) { BAR.count(read, total); BAR.hidden(hiddenAll); }
   }
   var applied = false;
   /* a changed record the human read in an earlier version of this amendment (its content has changed since the read) shows changed since */
@@ -247,24 +246,14 @@ window.BF.part('amendment', function (C) {
   }
 
   /* ------------------------------------------------------------ the bar, the key and the why card */
-  function themeNow() { var t = document.documentElement.getAttribute('data-theme'); return t === 'dark' || t === 'light' ? t : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); }
-  function themeButton() {
-    var b = el('button', 'btn ghost', '', { type: 'button', id: 'themebtn', 'aria-label': L('shell.theme_label') });
-    function show() { var dark = themeNow() === 'dark'; b.textContent = dark ? L('shell.theme_to_light') : L('shell.theme_to_dark'); b.setAttribute('aria-pressed', String(dark)); }
-    var saved = null; try { saved = JSON.parse(localStorage.getItem('bf:theme')); } catch (e) { }
-    if (saved === 'dark' || saved === 'light') document.documentElement.setAttribute('data-theme', saved);
-    b.addEventListener('click', function () { var next = themeNow() === 'dark' ? 'light' : 'dark'; document.documentElement.setAttribute('data-theme', next); try { localStorage.setItem('bf:theme', JSON.stringify(next)); } catch (e) { } show(); });
-    show();
-    return b;
-  }
   function buildBar() {
-    progress = el('span', 'am-prog', '');
     var fb = rd().makeFilterButton(renderAll);
-    fb.textContent = L('read.filter');
     var state = L('amend.state_' + A.status) || (has(A.status) ? String(A.status) : '');
-    var who = el('div', 'am-who', [el('span', 'am-bid', String(A.id || '')), state ? el('span', 'am-bstate', state) : null, el('span', 'am-btitle', String(A.title || ''))]);
-    return el('div', 'bar am-bar', [who, el('div', 'barend', [progress, fb, themeButton()])], { id: 'bar', role: 'region', 'aria-label': L('shell.bar_label') });
+    var who = el('span', 'am-who', [el('span', 'am-bid', String(A.id || '')), state ? el('span', 'am-bstate', state) : null, el('span', 'am-btitle', String(A.title || ''))]);
+    BAR = SB.bar.make({ label: who, meter: true, filter: fb, hidden: true, save: true });
+    return BAR.root;
   }
+
   function buildKey() {
     var items = ['unread', 'read', 'changed'].map(function (s) { return el('span', 'am-ki', [el('span', 'rd-mark ' + s, L('read.state_' + s)), el('span', null, L('amend.key_' + s))]); });
     return el('div', 'am-key', [el('b', null, L('legend.marks'))].concat(items), { role: 'group', 'aria-label': L('legend.marks'), id: 'am-key' });

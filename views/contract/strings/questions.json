@@ -3,7 +3,6 @@
  "questions.stage": "Stage {name}",
  "questions.unit": "Unit {name}",
  "questions.answered_of": "{n} of {total} answered",
- "questions.meter": "{n} of {total} questions answered",
  "questions.none": "No questions here",
  "questions.none_hint": "This page has no questions to answer.",
  "questions.all_answered": "Every question is answered",

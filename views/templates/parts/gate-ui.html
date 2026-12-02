@@ -50,9 +50,6 @@ a.ui-path { display: inline-block; padding: 8px 0; }
 .ui-pins li { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; padding: 4px 8px; border-left: 3px solid var(--crit-fg); background: var(--crit-bg); color: var(--crit-fg); border-radius: var(--r-tag); }
 .ui-pins a { color: inherit; display: inline-flex; align-items: center; min-height: 28px; }
 .ui-foot { display: flex; align-items: center; gap: 8px; }
-.bar.ui-bar { min-height: var(--bar-h); padding-block: 4px; }
-.ui-bar-stage { font-weight: 600; font-size: var(--fs-md); }
-.ui-bar-prog { font: var(--fs-md) var(--mono); color: var(--fg-2); }
 .rd-toggle[aria-pressed="true"]::before { content: "\2713\00a0"; }
 @media (max-width: 767px) { .ui-canvas { padding: 14px 16px; } .ui-sbody { padding: 4px 12px 12px; } }
 </style>
@@ -96,7 +93,7 @@ window.BF.part('gate-ui', function (C) {
   secs.unshift({ id: 'ui-canvas', title: L('canvas.title'), open: true, blocks: [{ type: 'uicanvas' }], rows: [] });
 
   /* ------------------------------------------------------------ the records of the states */
-  var CARDS = [], ALL = [], progress = null;
+  var CARDS = [], ALL = [], BAR = null;
   function stateRec(sc, st) {
     return { section: sc.id, id: L('state.name', { screen: sc.id, state: st.name }), key: sc.id + '~' + st.name, hash: JSON.stringify([st.artboard || null, arr(st.steps)]) };
   }
@@ -105,7 +102,7 @@ window.BF.part('gate-ui', function (C) {
   function applyOnce() { if (!applied && rd() && rd().apply) { applied = true; rd().apply(ALL); } }
 
   function renderAll() {
-    var read = 0;
+    var read = 0, nHidden = 0;
     CARDS.forEach(function (cd) {
       var unread = 0, changed = 0, hidden = 0;
       cd.tiles.forEach(function (t) {
@@ -119,34 +116,22 @@ window.BF.part('gate-ui', function (C) {
         t.el.hidden = !show;
         if (!show) hidden++;
       });
+      nHidden += hidden;
       cd.update(unread, changed, hidden);
     });
-    if (progress) progress.textContent = L('progress.read_of', { n: read, total: ALL.length });
+    if (BAR) { BAR.count(read, ALL.length, L('progress.read_of', { n: read, total: ALL.length })); BAR.hidden(nHidden); }
   }
 
   /* the tiles and the rows the shell draws, after the filter changed */
   function repaintAll() { renderAll(); if (C.paint) C.paint(false); }
 
   /* ------------------------------------------------------------ the bar */
-  function themeNow() { var t = document.documentElement.getAttribute('data-theme'); return t === 'dark' || t === 'light' ? t : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); }
-  function themeButton() {
-    var b = el('button', 'btn ghost', '', { type: 'button', id: 'themebtn', 'aria-label': L('shell.theme_label') });
-    function show() { var dark = themeNow() === 'dark'; b.textContent = dark ? L('shell.theme_to_light') : L('shell.theme_to_dark'); b.setAttribute('aria-pressed', String(dark)); }
-    var saved = null; try { saved = JSON.parse(localStorage.getItem('bf:theme')); } catch (e) { }
-    if (saved === 'dark' || saved === 'light') document.documentElement.setAttribute('data-theme', saved);
-    b.addEventListener('click', function () { var next = themeNow() === 'dark' ? 'light' : 'dark'; document.documentElement.setAttribute('data-theme', next); try { localStorage.setItem('bf:theme', JSON.stringify(next)); } catch (e) { } show(); });
-    show();
-    return b;
-  }
   function buildBar() {
-    var crumbs = arr(D.page && D.page.crumbs), stage = crumbs.length ? crumbs[crumbs.length - 1] : '';
-    var round = D.page && D.page.round && D.page.round.n ? D.page.round.n : 1;
-    progress = el('span', 'ui-bar-prog', '');
     var fb = rd().makeFilterButton(repaintAll);
-    fb.textContent = L('filter.unread');
-    return el('div', 'bar ui-bar', [el('span', 'ui-bar-stage', L('gate.stage_round', { stage: stage, n: round })), progress, el('div', 'barend', [fb, themeButton()])],
-      { id: 'bar', role: 'region', 'aria-label': L('shell.bar_label') });
+    BAR = SB.bar.make({ label: SB.bar.gateLabel(), meter: true, filter: fb, hidden: true, save: true });
+    return BAR.root;
   }
+
 
   /* ------------------------------------------------------------ the gaps, in words */
   function gapWhat(g) {

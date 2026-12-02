@@ -14,7 +14,6 @@
  "amend.count_removed_other": "{n} removed",
  "amend.count_unchanged_one": "{n} unchanged",
  "amend.count_unchanged_other": "{n} unchanged",
- "amend.progress": "{n} of {total} read",
  "amend.state_open": "Open",
  "amend.state_narrowed": "Narrowed",
  "amend.state_approved": "Approved",

@@ -1,5 +1,4 @@
 {
- "gate.stage_round": "{stage} gate, round {n}",
  "gate.held_mockup": "The gate is held by the mockup check: {n} gaps.",
  "gate.held_mockup_one": "The gate is held by the mockup check: 1 gap.",
  "canvas.title": "Mockup canvas",
@@ -54,7 +53,6 @@
  "mark.read_toggle": "Read",
  "mark.read_toggle_name": "Read {screen} state {state}",
  "progress.read_of": "{n} of {total} states read",
- "filter.unread": "Unread only",
  "filter.hidden_count": "{n} read hidden",
  "filter.show_hidden": "Show the read states of {name}",
  "filter.rows_hidden_count": "{n} read hidden",

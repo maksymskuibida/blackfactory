@@ -62,7 +62,6 @@
  "shell.done": "Done",
  "shell.reopen": "Reopen",
  "shell.bar_label": "Filters and progress",
- "shell.theme_label": "Theme",
  "shell.theme_to_light": "Light mode",
  "shell.theme_to_dark": "Dark mode",
  "shell.open_named": "Open {title}",

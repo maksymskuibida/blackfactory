@@ -704,7 +704,7 @@ ok(shownNow(ta2) && ta2.value === 'saved reason' && !shownNow($('.addnote', low2
 const dotF = $('[data-read-toggle]', fixed), dot = $('[data-read-toggle]', low);
 ok(dotF.getAttribute('aria-pressed') === 'true' && fixed.getAttribute('data-state') === 'read', 'a fixed finding counts as read by default');
 ok(dot.getAttribute('aria-pressed') === 'false' && dot.getAttribute('aria-label').includes('F-12'), 'an open finding is unread, and its circle is named');
-ok($('.gr-mtext', f.d).textContent === S['gate.progress'].replace('{n}', '1').replace('{total}', String($$('.gr-rec', f.d).length)), 'only the fixed one is counted read: ' + $('.gr-mtext', f.d).textContent);
+ok($('#bar-count', f.d).textContent === S['bar.read_of'].replace('{n}', '1').replace('{total}', String($$('.gr-rec', f.d).length)), 'only the fixed one is counted read: ' + $('#bar-count', f.d).textContent);
 dotF.click(); await raf();
 ok(dotF.getAttribute('aria-pressed') === 'false' && fixed.getAttribute('data-state') === 'unread', 'marking a settled finding unread is kept');
 dotF.click(); await raf();
@@ -718,10 +718,10 @@ ok(fix.getAttribute('aria-pressed') === 'false' && dot.getAttribute('aria-presse
 fix.click(); await raf();
 ta.value = 'The label is wrong in two places'; ta.dispatchEvent(new Event('input', { bubbles: true }));
 ok(fix.getAttribute('aria-pressed') === 'true', 'the pressed pick shows');
-const done0 = $('.gr-mtext', f.d).textContent;
+const done0 = $('#bar-count', f.d).textContent;
 dot.click(); await raf();
 ok(dot.getAttribute('aria-pressed') === 'false' && low.getAttribute('data-state') === 'unread', 'the circle marks it unread again');
-ok($('.gr-mtext', f.d).textContent !== done0, 'the page count follows');
+ok($('#bar-count', f.d).textContent !== done0, 'the page count follows');
 const id = JSON.parse(f.d.getElementById('bf-data').textContent).id;
 const saved = () => {
   const stub = f.w.__bfstub ? f.w.__bfstub.dump() : null;

@@ -239,10 +239,10 @@ fn six_toggles_named_read_screen_state_press_store_and_go_back_to_unread() {
          const tick = getComputedStyle(b, '::before').content;
          const after = { pressed: b.getAttribute('aria-pressed'), name: b.getAttribute('aria-label'), others: tiles().filter(t => t.querySelector('[data-read-toggle]').getAttribute('aria-pressed') === 'true').length,
                          stored: store() && store().marks['S-1~filled'] && store().marks['S-1~filled'].s, mark: tile('S-1','filled').querySelector('.rd-mark').textContent,
-                         progress: document.querySelector('.ui-bar-prog').textContent };
+                         progress: document.querySelector('#bar-count').textContent };
          b.click(); await raf(); await raf();
          const back = { pressed: b.getAttribute('aria-pressed'), stored: Object.keys((store() || {marks: {}}).marks), mark: tile('S-1','filled').querySelector('.rd-mark').textContent,
-                        progress: document.querySelector('.ui-bar-prog').textContent };
+                        progress: document.querySelector('#bar-count').textContent };
          return { names, pressed0, after, back, plans: tiles().map(t => t.querySelectorAll('.ui-plan li').length), text: tile('S-1','filled').querySelector('.ui-plan ol').textContent,
                   defaults: tile('S-1','empty').querySelector('.ui-plan ol').textContent, tick };",
     );
@@ -319,7 +319,7 @@ fn under_the_unread_filter_a_read_state_leaves_its_card_the_count_rises_and_a_st
          filter().click(); await raf(); await raf(); filter().click();
          await until(() => hb() && !shown(tile('S-1', 'empty')), 10000, 'the unread filter hides the read tile S-1 empty again');
          return { f0, gone, status, count1, count2, back, noneHidden, stays, count3: hb() && hb().textContent, other: !!card('S-2').querySelector('.sx-hidden'),
-                  progress: document.querySelector('.ui-bar-prog').textContent };",
+                  progress: document.querySelector('#bar-count').textContent };",
     );
     for size in BOTH {
         let r = run("ui-filled.json", size, &s).result;
@@ -476,7 +476,7 @@ fn the_bar_shows_the_stage_and_round_the_states_read_the_unread_filter_and_the_t
     for size in BOTH {
         let r = run("ui-filled.json", size, &s).result;
         let t = r["text"].as_str().unwrap();
-        assert!(t.contains("ui gate, round 2") && t.contains("0 of 6 states read") && t.contains("Unread only"), "{t}");
+        assert!(t.contains("Gate · ui · Round 2") && t.contains("0 of 6 states read") && t.contains("Unread only"), "{t}");
         assert_eq!((r["filter"].as_bool(), r["theme"].as_bool()), (Some(true), Some(true)));
         assert_ne!(r["before"], r["after"]);
         assert_eq!(r["sticky"], "sticky");

@@ -1,0 +1,109 @@
+<style>
+/* the one bar every page shares: what the page is and how far the read has come on the left, the controls on the right.
+   One row on a desktop; on a phone the label and the meter take the first row and the controls the second. It is always
+   --bar-h tall (one row, or two on a phone), so the end space and every scroll margin can rely on it. */
+.bar.sb-bar { box-sizing: border-box; height: var(--bar-h); flex-wrap: wrap; align-content: center; gap: 4px 12px; padding: 4px 8px 4px 14px; }
+.sb-a { flex: 1 1 260px; min-width: 0; display: flex; align-items: center; gap: 6px 14px; min-height: 44px; }
+.sb-label { flex: 0 1 auto; min-width: 0; font-weight: 600; font-size: var(--fs-md); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-meter { flex: 1 1 140px; min-width: 0; max-width: 360px; display: flex; align-items: center; gap: 10px; }
+.sb-track { flex: 1 1 60px; min-width: 40px; height: 6px; border-radius: 3px; background: var(--line-soft); overflow: hidden; }
+.sb-track i { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--accent); transition: width .2s; }
+.sb-meter.done .sb-track i { background: var(--ok-fg); }
+.sb-mtext { flex: none; font-size: var(--fs-md); color: var(--fg-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sb-b { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 6px 10px; margin-left: auto; min-width: 0; }
+.sb-hid { display: inline-flex; align-items: center; gap: 2px; font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; }
+.sb-hid button { min-height: 32px; padding: 0 6px; border: 0; background: transparent; color: var(--accent); font: 500 var(--fs-sm) var(--body); border-radius: var(--r-ctl); cursor: pointer; }
+.sb-hid button:hover { text-decoration: underline; }
+.sb-bar .rd-filter { min-height: 40px; height: 40px; flex: none; }
+.sb-theme { flex: none; min-height: 40px; height: 40px; padding: 0 12px; border: 1px solid var(--control); border-radius: var(--r-ctl); background: var(--surface); color: var(--fg); font: 500 var(--fs-md) var(--body); white-space: nowrap; cursor: pointer; }
+.sb-theme { display: inline-flex; align-items: center; gap: 8px; }
+.sb-theme .th-icon { display: inline-flex; color: var(--fg-2); }
+.sb-theme:hover { border-color: var(--accent); }
+@media (max-width: 767px) {
+  .bar.sb-bar { padding: 4px 8px 4px 12px; }
+  .sb-a { flex-basis: 100%; }
+  .sb-b { margin-left: 0; justify-content: flex-start; width: 100%; min-height: 44px; overflow-x: auto; scrollbar-width: none; }
+  .sb-b::-webkit-scrollbar { display: none; }
+  .sb-meter { flex: 0 0 auto; margin-left: auto; }
+  .sb-track { display: none; }
+  .sb-theme .th-word { display: none; }
+  .sb-theme { width: 40px; justify-content: center; padding: 0; }
+  .sb-b .savestat > span { display: none; }
+  .sb-bar .rd-filter { padding: 0 10px; }
+  /* a bar with no meter and few controls keeps one row on a phone too */
+  :root.sb-one { --bar-h: var(--bar-h-row); }
+  .sb-one .sb-a { flex-basis: auto; }
+  .sb-one .sb-b { width: auto; margin-left: auto; }
+}
+</style>
+<script>
+window.BF.part('common-bar', function (C) {
+  'use strict';
+  var el = C.el, L = C.L, SB = C.SB, D = C.D || {};
+  function has(s) { return s != null && String(s).trim() !== ''; }
+
+  /* the label of a gate page, the same on every stage: "Gate · requirements · Round 2" */
+  function gateLabel() {
+    var m = /^(.*)-r\d+$/.exec(String(D.id || '')), crumbs = (D.page && D.page.crumbs) || [];
+    var stage = m ? m[1] : (crumbs.length ? crumbs[crumbs.length - 1] : '');
+    var n = D.page && D.page.round && D.page.round.n ? D.page.round.n : null;
+    return [L('bar.gate'), stage, n ? L('bar.round', { n: n }) : ''].filter(has).join(' · ');
+  }
+
+  /* make(o): the bar. o.label (text or a node), o.lead (nodes after the label), o.meter (true for the meter and its count), o.filter (a button), o.hidden (true
+     for the hidden count with its Show button), o.slot and o.extra (nodes of the page's own), o.save (the save status),
+     o.theme (false leaves the theme switch out), o.one (one row on a phone too), o.label_aria (the region's name). */
+  function make(o) {
+    o = o || {};
+    var a = el('div', 'sb-a', has(o.label) ? [el('span', 'sb-label', o.label, { id: 'bar-label' })] : []);
+    var fill = null, text = null, meter = null;
+    if (o.meter) {
+      fill = el('i');
+      text = el('span', 'sb-mtext', '', { id: 'bar-count' });
+      meter = el('div', 'sb-meter', [el('span', 'sb-track', fill, { 'aria-hidden': 'true' }), text], { role: 'meter', 'aria-valuemin': '0' });
+      a.appendChild(meter);
+    }
+    (o.lead || []).forEach(function (n) { if (n) a.appendChild(n); });
+    var b = el('div', 'sb-b');
+    (o.slot || []).forEach(function (n) { if (n) b.appendChild(n); });
+    if (o.filter) b.appendChild(o.filter);
+    var hid = null, hidText = null;
+    if (o.hidden) {
+      hidText = el('span', null, '');
+      var show = el('button', null, L('bar.show'), { type: 'button', id: 'bar-show' });
+      show.addEventListener('click', function () { if (api.onShow) api.onShow(); else if (o.filter && o.filter.getAttribute('aria-pressed') === 'true') o.filter.click(); });
+      hid = el('span', 'sb-hid', [hidText, show], { id: 'bar-hidden', hidden: true });
+      b.appendChild(hid);
+    }
+    (o.extra || []).forEach(function (n) { if (n) b.appendChild(n); });
+    if (o.save) b.appendChild(el('span', 'savestat', [el('i'), el('span', null, '')], { id: 'savestat', 'aria-live': 'polite' }));
+    if (o.theme !== false) { var t = C.buildTheme(); t.className = 'sb-theme'; b.appendChild(t); }
+    if (o.one) document.documentElement.classList.add('sb-one');
+    var root = el('div', 'bar sb-bar' + (o.one ? ' sb-one' : '') + (o.cls ? ' ' + o.cls : ''), [a, b], { id: 'bar', role: 'region', 'aria-label': o.label_aria || L('bar.label') });
+    /* the save status shows the store's state as soon as the bar is on the page */
+    if (o.save && C.setStatus && C.S) Promise.resolve().then(function () { C.setStatus(C.S.status); });
+    var api = {
+      root: root, onShow: null,
+      /* count(n, total, words): the meter's fill and its words; words default to "n of total read" */
+      count: function (n, total, words) {
+        if (!meter) return;
+        fill.style.width = (total ? Math.min(100, 100 * n / total) : 0) + '%';
+        meter.classList.toggle('done', total > 0 && n >= total);
+        text.textContent = has(words) ? words : L('bar.read_of', { n: n, total: total });
+        meter.setAttribute('aria-valuemax', String(total)); meter.setAttribute('aria-valuenow', String(n));
+        meter.setAttribute('aria-label', text.textContent);
+      },
+      /* hidden(n, words): the hidden count, shown only while it is above zero */
+      hidden: function (n, words) {
+        if (!hid) return;
+        hid.hidden = !(n > 0);
+        hidText.textContent = has(words) ? words : L('bar.hidden', { n: n });
+      }
+    };
+    return api;
+  }
+
+  SB.bar = { make: make, gateLabel: gateLabel };
+  return null;
+});
+</script>

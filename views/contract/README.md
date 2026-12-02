@@ -75,7 +75,7 @@ All of these reflow to one column at phone width. Wide tables and code scroll in
 3. A change between rounds is shown in place, in every view. Nothing is drawn twice.
 4. "Needs you" is a filter over all sections, not a block. Filters: All, Needs you, Unread, Changed.
 5. A mark is set only with the row's read dot, the "Mark read" button, "Mark this section read" or "Mark all read". Opening a row does not mark it.
-6. The sticky bar is one row of about 48 px on a desktop and under 100 px on a phone. Nothing is wider than a 390 px screen except inside its own scroll box.
+6. Every page has the one sticky bar of `parts/common-bar.html`: what the page is, how far the read has come, the filter, the save status and the theme switch. It is one row of 56 px on a desktop and two rows of 104 px on a phone. Nothing is wider than a 390 px screen except inside its own scroll box.
 
 ## What the page stores, and where
 
