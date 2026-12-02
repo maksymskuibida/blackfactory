@@ -213,7 +213,7 @@ fn each_changed_field_shows_its_old_and_new_value_in_three_columns() {
             r["acNew"],
             serde_json::json!([
                 "The file opens in a spreadsheet.",
-                "The2 header2 row2 names2 every2 column2."
+                "The header row names every column2."
             ]),
             "{r}"
         );
@@ -263,33 +263,33 @@ fn the_changed_words_are_marked_with_the_revision_number_removed_words_struck_an
             let r = run_in("amendment-filled.json", size, scheme, &s).result;
             assert_eq!(
                 r["text"]["added"],
-                serde_json::json!(["one", "per", "month"]),
+                serde_json::json!(["one", "per month"]),
                 "{r}"
             );
             assert_eq!(
                 r["text"]["removed"],
-                serde_json::json!(["a", "single"]),
+                serde_json::json!(["a single"]),
                 "{r}"
             );
-            assert_eq!(r["text"]["nums"], rep("2", 5), "{r}");
-            assert_eq!(r["text"]["revs"], rep("2", 5), "{r}");
-            assert_eq!(r["text"]["marks"], 5, "{r}");
+            assert_eq!(r["text"]["nums"], rep("2", 3), "{r}");
+            assert_eq!(r["text"]["revs"], rep("2", 3), "{r}");
+            assert_eq!(r["text"]["marks"], 3, "one mark and one number per run of changed words, not per word");
             for c in r["text"]["cls"].as_array().unwrap() {
                 assert!(c.as_str().unwrap().contains("tx-r2"), "{r}");
             }
-            assert_eq!(r["text"]["struck"], rep("line-through", 2), "{r}");
-            assert_eq!(r["text"]["under"], rep("underline", 3), "{r}");
+            assert_eq!(r["text"]["struck"], rep("line-through", 1), "{r}");
+            assert_eq!(r["text"]["under"], rep("underline", 2), "{r}");
             assert_eq!(
                 r["textPlain"], "Writes the report to file and keeps every column",
                 "{r}"
             );
             assert_eq!(
                 r["ac"]["added"],
-                serde_json::json!(["The", "header", "row", "names", "every", "column"]),
+                serde_json::json!(["The header row names every column"]),
                 "{r}"
             );
             assert_eq!(r["ac"]["removed"], serde_json::json!([]), "{r}");
-            assert_eq!(r["acItems"], serde_json::json!([0, 6]), "{r}");
+            assert_eq!(r["acItems"], serde_json::json!([0, 1]), "{r}");
             assert_eq!(
                 r["proves"]["only"],
                 serde_json::json!(["Changed in revision 2"]),

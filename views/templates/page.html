@@ -1240,24 +1240,36 @@ window.BF.part('common-text', function (C) {
       });
       report.push({ rev: rev, marked: ws.length, only: false });
     });
-    function markEl(word, rev) {
-      return el('mark', 'tx-w ' + rcls(rev), [word, el('sup', 'tx-n', String(rev), { title: L('text.changed_in', { n: rev }) })], { 'data-rev': String(rev) });
+    /* Changed words next to each other in one revision are one mark with one number, not a number on every word. */
+    function markEl(text, rev) {
+      return el('mark', 'tx-w ' + rcls(rev), [text, el('sup', 'tx-n', String(rev), { title: L('text.changed_in', { n: rev }) })], { 'data-rev': String(rev) });
     }
     function delEl(w) { return el('del', 'tx-rm ' + rcls(w.rev), [w.word, el('sup', 'tx-n', String(w.rev), { title: L('text.removed_in', { n: w.rev }) })], { 'data-rev': String(w.rev) }); }
+    /* Removed words at one place in one revision are one struck run. */
+    function delRuns(list) {
+      var out = [];
+      (list || []).forEach(function (w) { var last = out[out.length - 1]; if (last && last.rev === w.rev) last.word += ' ' + w.word; else out.push({ rev: w.rev, word: w.word }); });
+      return out;
+    }
     tk.nodes.forEach(function (e, ni) {
       var lastNode = ni === tk.nodes.length - 1, touched = lastNode && before[tk.count];
       e.toks.forEach(function (t) { if (mark[t.idx] !== undefined || before[t.idx]) touched = true; });
       if (!touched || !e.node.parentNode) return;
-      var kids = [], at = 0;
+      var kids = [], at = 0, open = null;
+      function close() { if (!open) return; kids.push(markEl(open.text, open.rev)); kids.push(open.tail); open = null; }
       e.toks.forEach(function (t) {
-        kids.push(e.text.slice(at, t.start));
-        (before[t.idx] || []).forEach(function (w) { kids.push(delEl(w)); kids.push(' '); });
-        if (mark[t.idx] !== undefined) { kids.push(t.pre); kids.push(markEl(t.core, mark[t.idx])); kids.push(t.post); }
+        var gap = e.text.slice(at, t.start), rev = mark[t.idx], dels = delRuns(before[t.idx]);
+        if (rev !== undefined && open && open.rev === rev && !dels.length) { open.text += open.tail + gap + t.pre + t.core; open.tail = t.post; at = t.end; return; }
+        close();
+        kids.push(gap);
+        dels.forEach(function (w) { kids.push(delEl(w)); kids.push(' '); });
+        if (rev !== undefined) { kids.push(t.pre); open = { rev: rev, text: t.core, tail: t.post }; }
         else kids.push(e.text.slice(t.start, t.end));
         at = t.end;
       });
+      close();
       kids.push(e.text.slice(at));
-      if (lastNode) (before[tk.count] || []).forEach(function (w) { kids.push(' '); kids.push(delEl(w)); });
+      if (lastNode) delRuns(before[tk.count]).forEach(function (w) { kids.push(' '); kids.push(delEl(w)); });
       var run = el('span', 'tx-run', kids.filter(function (k) { return k !== ''; }));
       e.node.parentNode.replaceChild(run, e.node);
     });
