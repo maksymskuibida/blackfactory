@@ -1149,6 +1149,10 @@ pub struct State {
     pub ck_asks: BTreeMap<String, u32>,
     /// Events that were well-formed but not valid, e.g. a simulated approval outside a test run.
     pub ignored: Vec<String>,
+    /// The messages a `message.used` mark took while nothing else had used them: the message's number
+    /// and the mark's kind of decision, thing and hash. A resend of that same decision may complete it
+    /// (D-52).
+    pub marked_first: BTreeMap<u64, (String, String, String)>,
     pub last_at: String,
     /// The project default: checks switched off, with the reason for each.
     pub checks_default: BTreeMap<String, String>,
@@ -1763,6 +1767,10 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             // A decision of the registry, a tie or a move marked the message used in its own log (D-52).
             "message.used" => {
                 if let Some(&i) = ev["turn"].as_u64().and_then(|t| turn_ix.get(&t)) {
+                    if !st.turns[i].used {
+                        st.marked_first
+                            .insert(st.turns[i].seq, (sv("decision"), sv("thing"), sv("hash")));
+                    }
                     st.turns[i].used = true;
                 }
             }

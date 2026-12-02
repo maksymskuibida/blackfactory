@@ -132,6 +132,7 @@ fn write_switched(
     from: &Option<Place>,
     to: &Option<Place>,
     words: &Option<Words>,
+    key: Option<(&str, &str)>,
 ) -> R<()> {
     let data = json!({
         "session": id,
@@ -142,7 +143,13 @@ fn write_switched(
     });
     // The message is marked used in its own log first, then the decision is written (D-52).
     if let Some(w) = words {
-        crate::intents::mark_used(p, &w.log, w.number)?;
+        // One mark for one message: a creation that moves the session already marked it (D-52).
+        let thing = to
+            .as_ref()
+            .map(|t| t.intent.clone().unwrap_or_else(|| t.space.clone()))
+            .unwrap_or_default();
+        let (d, th) = key.unwrap_or(("switch", thing.as_str()));
+        crate::intents::mark_used(p, &w.log, w.number, d, th)?;
     }
     // The log a session with no intent leaves is the workspace log, where its messages lay (D-52).
     let (a, b) = (scope_of(to), scope_of(from));
@@ -191,12 +198,30 @@ fn settle_new_locked(p: &Project, id: &str) -> R<SessionFile> {
 /// refused and nothing is written, and the engine writes no `session.switched` event with no message
 /// (D-51, D-52).
 pub fn switch(p: &Project, id: &str, to: &Place, words: Option<Words>) -> R<SessionFile> {
-    let f = switch_locked(p, id, to, words)?;
+    switch_with(p, id, to, words, None)
+}
+
+/// The same, with the kind of decision and the thing the message's mark holds when a decision of the
+/// registry already took the message (a creation that moves the session).
+pub fn switch_with(
+    p: &Project,
+    id: &str,
+    to: &Place,
+    words: Option<Words>,
+    key: Option<(&str, &str)>,
+) -> R<SessionFile> {
+    let f = switch_locked(p, id, to, words, key)?;
     renew_table(p);
     Ok(f)
 }
 
-fn switch_locked(p: &Project, id: &str, to: &Place, words: Option<Words>) -> R<SessionFile> {
+fn switch_locked(
+    p: &Project,
+    id: &str,
+    to: &Place,
+    words: Option<Words>,
+    key: Option<(&str, &str)>,
+) -> R<SessionFile> {
     super::refuse_switch_in_working_copy(p)?;
     locked(p, || {
         let cur = read(p, id)?.unwrap_or_default();
@@ -221,7 +246,7 @@ fn switch_locked(p: &Project, id: &str, to: &Place, words: Option<Words>) -> R<S
         let mut f = cur;
         f.space = Some(to.space.clone());
         f.intent = to.intent.clone();
-        write_switched(p, id, &from, &Some(to.clone()), &Some(words))?;
+        write_switched(p, id, &from, &Some(to.clone()), &Some(words), key)?;
         write(p, id, &f)?;
         remove_old(p);
         Ok(read(p, id)?.unwrap_or(f))

@@ -376,9 +376,11 @@ fn workspace_root(start: &Path) -> Option<PathBuf> {
     crate::store::layout::project_root(&start)
 }
 
-/// The context of the command in the order of D-51: the flags `--space` and `--intent` name what the
-/// call acts on; with none, the session's own file names it; and only a command with no session id
-/// falls to the workspace's current intent. A session with an id and no file is tied to nothing.
+/// The context of the command in the order of D-51: the working copy the process runs in names the
+/// intent that owns it (D-54); else the flags `--space` and `--intent` name what the call acts on; with
+/// none, the session's own file names it; and only a command with no session id falls to the
+/// workspace's current intent. A session with an id and no file is tied to nothing. A worker's token
+/// names its own intent when the project is opened (`project_unchecked`).
 fn resolve_ctx(args: &Args) -> R<crate::session::Ctx> {
     let root = workspace_root(&start_dir(args));
     let cmd = args.pos.first().map(|x| x.as_str()).unwrap_or("");
@@ -762,11 +764,25 @@ pub(crate) fn session_without_intent(args: &Args) -> bool {
 }
 
 pub(crate) fn project_unchecked(args: &Args) -> R<Project> {
-    // The context says where the call acts (D-51): an intent it names, by a flag or by the session's
-    // file or, for a command with no session id, the workspace's current intent, is opened; a session
-    // with no intent opens the workspace; the arm at the end opens the flat first intent of an old
-    // project, which no session or command reaches by itself.
+    // The context says where the call acts (D-51): the intent a worker's token names comes first (D-54);
+    // then an intent the context names, by a flag or by the session's file or, for a command with no
+    // session id, the workspace's current intent, is opened; a session with no intent opens the
+    // workspace; the arm at the end opens the project as found from the start directory, which for an
+    // old project is its flat first intent, and which no session or command reaches by itself.
+    let token_at = match args.flag("token") {
+        Some(_) => match worker_intent(args) {
+            Some((q, Some(key))) if token_fits_command(&q, args, &key) => {
+                Some((q.space().to_string(), q.intent().to_string()))
+            }
+            _ => None,
+        },
+        None => None,
+    };
     let p = match args.ctx.as_ref() {
+        _ if token_at.is_some() => {
+            let (space, intent) = token_at.unwrap_or_default();
+            Project::discover_in(&start_dir(args), &space, &intent)?
+        }
         Some(c) if c.intent.is_some() => Project::discover_in(
             &start_dir(args),
             &c.space,
@@ -987,7 +1003,7 @@ fn no_intent_ctx(args: &Args) -> Option<&crate::session::Ctx> {
 }
 
 /// A call that works on no intent (`no_intent_ctx`) acts in none: a command that needs an intent is
-/// refused with the steps before the project opens on the flat first intent (D-51). A worker's command
+/// refused with the steps before the project opens on any intent (D-51). A worker's command
 /// (`worker_form`) acts on its working copy's or its token's intent, and the reads that answer for no
 /// intent are spared.
 pub(crate) fn refuse_no_intent(args: &Args) -> R<()> {

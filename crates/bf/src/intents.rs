@@ -197,6 +197,10 @@ pub struct Said {
     pub seq: u64,
     pub text: String,
     pub quote: String,
+    /// The kind of decision the message was taken for and the thing it decides, as its mark holds
+    /// them (D-52).
+    pub decision: String,
+    pub thing: String,
 }
 
 /// The place the session works in, from its file; with none, the context's own place.
@@ -222,10 +226,12 @@ pub fn session_place(
 }
 
 /// The state of the log the session's messages lie in, with the messages that a decision or a move
-/// already used marked. Returns the log's name too.
+/// already used marked. Returns the log's name too. A message that only a mark of `resend` took, and that
+/// no decision of any log cites, is free again for that same decision: a resend completes it (D-52).
 pub fn turns_of(
     p: &Project,
     place: &Option<(String, Option<String>)>,
+    resend: Option<(&str, &str)>,
 ) -> R<(String, events::State)> {
     let ws = events::load_workspace_log(p)?;
     let words = events::Words {
@@ -261,6 +267,10 @@ pub fn turns_of(
     for t in st.turns.iter_mut() {
         if used.contains(&(name.clone(), t.seq)) {
             t.used = true;
+        } else if let (Some((d, th)), Some(m)) = (resend, st.marked_first.get(&t.seq)) {
+            if m.0 == d && m.1 == th && m.2 == crate::util::sha256_hex(t.text.as_bytes()) {
+                t.used = false;
+            }
         }
     }
     Ok((name, st))
@@ -279,7 +289,11 @@ pub fn decide(
     ambiguous: bool,
 ) -> R<Said> {
     let place = session_place(p, ctx)?;
-    let (log, st) = turns_of(p, &place)?;
+    let (decision, what) = mark_key(kind, space, intent);
+    // The judge and the mark are one step under the lock of the log the message lies in, so no other
+    // decision takes the same words between them (D-52).
+    let _hold = hold_log_of(p, &place)?;
+    let (log, st) = turns_of(p, &place, Some((&decision, &what)))?;
     let mut thing = Thing::new(&st, quote.trim(), space, intent);
     thing.decide = Decide::Approve;
     thing.about_space = about_space;
@@ -290,30 +304,102 @@ pub fn decide(
         .filter(|i| !i.archived)
         .count();
     let turn = decisions::judge(&thing, kind, quote)?;
-    mark_used(p, &log, turn.seq)?;
+    mark_used(p, &log, turn.seq, &decision, &what)?;
     Ok(Said {
         log,
         seq: turn.seq,
         text: turn.text,
         quote: quote.trim().to_string(),
+        decision,
+        thing: what,
     })
 }
 
-/// Mark the message a decision of the workspace's registry, a tie or a move used, in the log the message lies in, before
-/// the decision itself is written (D-52). The replay of that log reads the mark, so no decision in that
-/// log can take the same words again, whatever the decision that used them wrote elsewhere.
-pub fn mark_used(p: &Project, log: &str, seq: u64) -> R<()> {
-    let scope = match log.split_once('/') {
-        Some((space, intent)) => events::Scope::Intent {
-            space: space.to_string(),
-            intent: intent.to_string(),
-        },
-        None => events::Scope::Workspace,
+/// The kind of decision and the thing a mark holds for a decision of the registry.
+fn mark_key(kind: Kind, space: &str, intent: Option<&str>) -> (String, String) {
+    let thing = match intent {
+        Some(i) => format!("{space}/{i}"),
+        None => space.to_string(),
     };
+    (format!("{kind:?}").to_lowercase(), thing)
+}
+
+/// The log a message lies in, as the scope that appends to it and the project that holds it.
+fn scope_and_project(p: &Project, log: &str) -> R<(events::Scope, Project)> {
+    Ok(match log.split_once('/') {
+        Some((space, intent)) => (
+            events::Scope::Intent {
+                space: space.to_string(),
+                intent: intent.to_string(),
+            },
+            p.clone().with_intent(space, intent)?,
+        ),
+        None => (events::Scope::Workspace, p.clone()),
+    })
+}
+
+type Held = (crate::lock::EngineLock, Option<crate::lock::EngineLock>);
+
+/// Hold the locks of the log a place's messages lie in: the workspace lock, then the intent's log lock.
+fn hold_log_of(p: &Project, place: &Option<(String, Option<String>)>) -> R<Held> {
+    let ws = crate::lock::workspace(p, &crate::strings::t("lock.step.write_workspace_log", &[]))?;
+    let own = match place {
+        Some((space, Some(intent))) => {
+            let q = p.clone().with_intent(space, intent)?;
+            Some(crate::lock::intent_log(
+                &q,
+                &crate::strings::t("lock.step.write_run_log", &[]),
+            )?)
+        }
+        _ => None,
+    };
+    Ok((ws, own))
+}
+
+/// Mark the message a decision of the registry, a tie or a move used, in the log the message lies in, before
+/// the decision itself is written (D-52). The mark holds the kind of decision, the thing and the hash of
+/// the message. The replay of that log reads it, so no other decision in that log can take the same
+/// words. The check and the write are one step under the log's lock: words another decision used are
+/// refused, and the same decision's own mark is found and kept, so a resend after a refusal completes
+/// the decision and one message holds one mark.
+pub fn mark_used(p: &Project, log: &str, seq: u64, decision: &str, thing: &str) -> R<()> {
+    let (scope, q) = scope_and_project(p, log)?;
+    let _ws = crate::lock::workspace(p, &crate::strings::t("lock.step.write_workspace_log", &[]))?;
+    let _own = match scope {
+        events::Scope::Intent { .. } => Some(crate::lock::intent_log(
+            &q,
+            &crate::strings::t("lock.step.write_run_log", &[]),
+        )?),
+        events::Scope::Workspace => None,
+    };
+    let l = match scope {
+        events::Scope::Intent { .. } => events::load_log(&q)?,
+        events::Scope::Workspace => events::load_workspace_log(p)?,
+    };
+    let words = events::Words {
+        approve: p.policy.human.approval_words.clone(),
+        refuse: p.policy.human.refusal_words.clone(),
+    };
+    let st = events::replay_log_with(&l, &words);
+    // A message the log does not hold has no hash; the mark is written as it was before.
+    let turn = st.turns.iter().find(|t| t.seq == seq);
+    let hash = turn
+        .map(|t| crate::util::sha256_hex(t.text.as_bytes()))
+        .unwrap_or_default();
+    if turn.is_some_and(|t| t.used) {
+        let mine = (decision.to_string(), thing.to_string(), hash);
+        if st.marked_first.get(&seq) == Some(&mine) {
+            return Ok(());
+        }
+        return Err(from_key("decisions.quote_used", &[]));
+    }
     events::append_to(
         p,
         &scope,
-        events::Event::new("message.used", json!({"turn": seq})),
+        events::Event::new(
+            "message.used",
+            json!({"turn": seq, "decision": decision, "thing": thing, "hash": hash}),
+        ),
     )?;
     Ok(())
 }
@@ -324,7 +410,8 @@ pub fn mark_used(p: &Project, log: &str, seq: u64) -> R<()> {
 /// intent, written after the notice. Returns the message's log and number.
 pub fn judge_move(p: &Project, ctx: &crate::session::Ctx, target: &Named, quote: &str) -> R<Said> {
     let place = session_place(p, ctx)?;
-    let (log, st) = turns_of(p, &place)?;
+    let (decision, what) = ("switch".to_string(), target.name.clone());
+    let (log, st) = turns_of(p, &place, Some((&decision, &what)))?;
     let from = place
         .as_ref()
         .and_then(|(_, i)| i.clone())
@@ -341,6 +428,8 @@ pub fn judge_move(p: &Project, ctx: &crate::session::Ctx, target: &Named, quote:
         seq: turn.seq,
         text: turn.text,
         quote: quote.trim().to_string(),
+        decision,
+        thing: what,
     })
 }
 
@@ -708,7 +797,7 @@ pub fn move_session(
         space: space.to_string(),
         intent: intent.map(str::to_string),
     };
-    files::switch(
+    files::switch_with(
         p,
         id,
         &to,
@@ -716,6 +805,7 @@ pub fn move_session(
             log: said.log.clone(),
             number: said.seq,
         }),
+        Some((said.decision.as_str(), said.thing.as_str())),
     )?;
     Ok(())
 }

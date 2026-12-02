@@ -172,6 +172,8 @@ fn a_workers_token_of_an_intent_that_is_not_the_flat_first_one_makes_a_worker_co
     let tokens = w.project("default", "alpha").tokens_path();
     fs::create_dir_all(tokens.parent().unwrap()).unwrap();
     fs::write(&tokens, json!({"U-1:builder": "tok-alpha"}).to_string()).unwrap();
+    let o = w.bf_env(&["unit", "start", "U-1", "--intent", "alpha"], &[]);
+    assert_eq!(o.code, 0, "{}", o.all());
     let o = w.bf_env(
         &[
             "report", "U-1", "--result", "blocked", "--note", "stuck", "--token", "tok-alpha",
@@ -179,6 +181,7 @@ fn a_workers_token_of_an_intent_that_is_not_the_flat_first_one_makes_a_worker_co
         ],
         &[("BF_SESSION", "sess-def")],
     );
+    assert_eq!(o.code, 0, "the command is refused: {}", o.all());
     assert!(
         !o.stderr.contains("no intent") && !o.stderr.contains("panicked"),
         "the command is refused as a command of a session with no intent: {}",

@@ -81,6 +81,10 @@ pub fn rows(events: &[Value], scope: &Scope) -> Vec<Value> {
     let mut out = Vec::new();
     for ev in events.iter().rev() {
         let kind = ev["kind"].as_str().unwrap_or("");
+        // A mark of a used message is no decision: it never shows as a row.
+        if kind == "message.used" {
+            continue;
+        }
         let Some(tseq) = ev["turn"].as_u64().or_else(|| ev["message"].as_u64()) else {
             continue;
         };
