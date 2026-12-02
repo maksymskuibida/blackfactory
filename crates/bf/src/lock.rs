@@ -389,8 +389,11 @@ pub fn main_note_file(p: &Project, what: &str) -> R<EngineLock> {
 
 /// A leaf lock of the state folder (the lock of the session files, the lock of the conductor list): it
 /// waits as long as every other lock and is refused the same way, and it writes its holder like them.
-/// The lock of the session files is taken before every ranked lock (its body appends to the logs); the
-/// conductor list's lock is taken inside the log's lock and takes nothing after it.
+/// The lock of the session files has no rank and the order is not checked for it: a decision that moves a
+/// session already holds the workspace lock and the lock of the session's log (its `Said` holds them until
+/// the move is written) when it takes it, and its body appends to the logs under the locks it takes
+/// again; a tie with no decision takes it first. The conductor list's lock is taken inside the log's
+/// lock and takes nothing after it.
 pub fn state_leaf(p: &Project, file: &str, what: &str) -> R<EngineLock> {
     let dir = p.state_dir();
     fs::create_dir_all(&dir)?;

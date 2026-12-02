@@ -265,7 +265,11 @@ impl Project {
             Ok(acc) => {
                 let acc_hash = util::sha256_hex(&acc);
                 let head_hash = head.as_ref().and_then(|h| h.policy_hash.clone());
-                self.policy_state = if head_hash.as_deref() != Some(acc_hash.as_str()) {
+                // With no intent in hand there is no head to ask (a command of the workspace, or a
+                // session of the default space with no intent): the copy is judged by its file alone.
+                let head_known = self.layout.has_intent();
+                self.policy_state = if head_known && head_hash.as_deref() != Some(acc_hash.as_str())
+                {
                     PolicyState::CopyDamaged
                 } else if util::sha256_hex(&disk) != acc_hash && !same_policy(&disk, &acc) {
                     PolicyState::Changed

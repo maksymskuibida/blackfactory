@@ -77,6 +77,8 @@ fn cmd_new(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
     let moved = ctx.session_id.is_some();
     if moved {
         intents::move_session(p, ctx, &space, Some(&name), &c.said)?;
+    } else {
+        c.said.release();
     }
     let v = json!({
         "created": {"space": space, "intent": name, "state": "design"},
@@ -422,6 +424,7 @@ fn use_no_id(args: &Args, p: &Project, ctx: &Ctx, space: &str, name: &str) -> R<
             Some((space, name)),
             crate::session::current::Source::Words(&said, name),
         )?;
+        said.release();
     }
     let v = json!({
         "current": {"space": space, "intent": name},
@@ -473,6 +476,8 @@ fn cmd_unarchive(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
         && (ctx.no_space || ctx.intent.is_none());
     if tied_nothing {
         intents::move_session(p, ctx, &space, Some(&name), &said)?;
+    } else {
+        said.release();
     }
     let d = intents::derive(p, &space, &name)?;
     let v = json!({"unarchived": {"space": space, "intent": name, "state": d.state.word()},

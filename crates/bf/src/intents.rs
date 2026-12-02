@@ -209,9 +209,27 @@ pub struct Said {
     pub hold: Hold,
 }
 
-/// The locks a decision holds from its judge to its event. Dropped with the decision's words.
+/// The locks a decision holds from its judge to its last event, and no longer: the decision lets them go
+/// with `Said::release` right after that event, so the rest of the command (its print) holds none, and a
+/// hook message sent meanwhile is recorded within its wait. Dropped with the decision's words when no
+/// release came (a refusal).
 #[derive(Clone)]
-pub struct Hold(#[allow(dead_code)] Option<std::rc::Rc<Held>>);
+pub struct Hold(std::rc::Rc<std::cell::RefCell<Option<Held>>>);
+
+impl Hold {
+    fn new(held: Held) -> Hold {
+        Hold(std::rc::Rc::new(std::cell::RefCell::new(Some(held))))
+    }
+}
+
+impl Said {
+    /// Let the decision's locks go: the check that no decision cites the message and the event that
+    /// cites it were one step, and the decision's last event is written (D-50, D-52).
+    pub fn release(&self) {
+        let held = self.hold.0.borrow_mut().take();
+        drop(held);
+    }
+}
 
 impl std::fmt::Debug for Hold {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -343,7 +361,7 @@ pub fn decide_on(
     // decision takes the same words between them (D-52).
     // The locks stay held until the decision's event is written, with the check that no decision cites
     // the message, so two resends of one decision never both complete (D-50, D-52).
-    let hold = Hold(Some(std::rc::Rc::new(hold_log_of(p, &place)?)));
+    let hold = Hold::new(hold_log_of(p, &place)?);
     let (log, st) = turns_of(p, &place, Some((&decision, &what, content.unwrap_or(""))))?;
     let mut thing = Thing::new(&st, quote.trim(), space, intent);
     thing.decide = Decide::Approve;
@@ -494,7 +512,7 @@ pub fn judge_move(
     let place = session_place(p, ctx)?;
     let (decision, what) = ("switch".to_string(), switch_thing(target, in_space));
     // Held to the decision's event, as a decision of the registry holds them (D-50, D-52).
-    let hold = Hold(Some(std::rc::Rc::new(hold_log_of(p, &place)?)));
+    let hold = Hold::new(hold_log_of(p, &place)?);
     let (log, st) = turns_of(p, &place, Some((&decision, &what, "")))?;
     let from = place
         .as_ref()
@@ -766,6 +784,7 @@ pub fn archive(
             )?;
             *cleared = true;
         }
+        said.release();
         let q = p.clone().with_intent(space, name)?;
         let _ = crate::util::atomic_write(&q.tokens_path(), b"{}");
         drop_sessions_of(p, space, name);
@@ -877,6 +896,7 @@ pub fn move_session(
     said: &Said,
 ) -> R<()> {
     let Some(id) = ctx.session_id.as_deref() else {
+        said.release();
         return Ok(());
     };
     let to = files::Place {
@@ -897,6 +917,8 @@ pub fn move_session(
             said.hash.as_str(),
         )),
     )?;
+    // The move is the decision's last event.
+    said.release();
     Ok(())
 }
 

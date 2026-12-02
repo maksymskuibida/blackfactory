@@ -434,6 +434,14 @@ pub fn report_json(r: &Report) -> Value {
 pub fn diff(p: &Project, space: &str) -> R<Report> {
     check_space_exists(p, space)?;
     let r = report(p, space)?;
+    if r.changed() && space == DEFAULT_SPACE && !p.layout.has_intent() {
+        // A session of the default space with no intent opened the workspace: the listing lies in an
+        // intent's log, which it has none of (D-51).
+        return Err(from_key(
+            "layout.space.session_needs_intent",
+            &[("space", space)],
+        ));
+    }
     if r.changed() && space == DEFAULT_SPACE {
         // The default space's listing lies in the log of the intent in hand, so a project of today
         // gets no workspace log from a diff (R-9).
@@ -604,6 +612,7 @@ pub fn accept(p: &Project, ctx: &crate::session::Ctx, space: &str, quote: &str) 
     fields["new"] = json!(new);
     events::append_to(p, &Scope::Workspace, Event::new("policy.accepted", fields))?;
     store_accepted(p, space, &disk)?;
+    said.release();
     Ok(
         json!({"accepted": true, "space": space, "old": old, "new": new,
         "quote": said.quote, "message": said.text}),

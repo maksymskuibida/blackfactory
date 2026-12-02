@@ -94,6 +94,12 @@ fn a_command_spared_from_the_no_intent_refusal_never_opens_the_flat_first_intent
             assert!(all.contains("in the space `default` and in no intent"), "{all}");
         } else {
             assert!(!all.contains("in no intent"), "{all}");
+            // The judge's own refusal: no message of the human is recorded that can decide it.
+            assert!(
+                all.contains("refused: record a decision (space: docs)")
+                    && all.contains("no message of the human is recorded that can decide it"),
+                "{all}"
+            );
         }
     }
     // A command that needs an intent is refused and names the space the session is in.

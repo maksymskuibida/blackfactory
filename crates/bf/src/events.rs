@@ -273,6 +273,34 @@ pub fn append_many(p: &Project, items: Vec<(String, Value)>) -> R<Vec<Value>> {
     append_many_at(p, Place::Intent, items)
 }
 
+/// The recheck of a decision's message under the log's lock, just before the decision's event is
+/// written: a decision of the log judged the message free before it took the lock, and a `message.used`
+/// mark of a registry decision (a creation, a switch) may have been written since, which would leave
+/// the event ignored on replay while the command prints it done (D-50, D-52, K-11 finding r4.2). The events
+/// of the registry's own decisions name their log and are exempt: their mark and their event are one
+/// step under the lock they hold.
+fn refuse_used_message(log: &Log, items: &[(String, Value)]) -> R<()> {
+    for (kind, data) in items {
+        let Some(turn) = data.get("turn").and_then(|t| t.as_u64()) else {
+            continue;
+        };
+        if kind == "message.used"
+            || data.get("log").is_some()
+            || data.get("simulated").and_then(|s| s.as_bool()) == Some(true)
+        {
+            continue;
+        }
+        let marked = log
+            .events
+            .iter()
+            .any(|e| e["kind"] == "message.used" && e["turn"].as_u64() == Some(turn));
+        if marked {
+            return Err(crate::refusal::from_key("decisions.quote_used", &[]));
+        }
+    }
+    Ok(())
+}
+
 /// Append several events in one write to the log of a place, under that log's lock.
 pub fn append_many_at(p: &Project, place: Place, items: Vec<(String, Value)>) -> R<Vec<Value>> {
     let log_path = place.log_path(p);
@@ -289,6 +317,7 @@ pub fn append_many_at(p: &Project, place: Place, items: Vec<(String, Value)>) ->
         )
     })?;
     let log = load_log_unlocked(p, place)?;
+    refuse_used_message(&log, &items)?;
     // Heal a torn last line left by a killed process.
     if log.file_len != log.valid_len {
         let f = fs::OpenOptions::new().write(true).open(&log_path)?;

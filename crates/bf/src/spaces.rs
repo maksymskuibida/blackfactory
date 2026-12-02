@@ -52,6 +52,7 @@ pub fn create(p: &Project, ctx: &crate::session::Ctx, name: &str, quote: &str) -
             v
         }),
     )?;
+    said.release();
     Ok(Created { said, folders })
 }
 
@@ -89,6 +90,7 @@ pub fn archive(p: &Project, ctx: &crate::session::Ctx, name: &str, quote: &str) 
         &events::Scope::Workspace,
         events::Event::new("space.archived", v),
     )?;
+    said.release();
     Ok(said)
 }
 
@@ -112,5 +114,6 @@ pub fn unarchive(p: &Project, ctx: &crate::session::Ctx, name: &str, quote: &str
         &events::Scope::Workspace,
         events::Event::new("space.unarchived", v),
     )?;
+    said.release();
     Ok(said)
 }

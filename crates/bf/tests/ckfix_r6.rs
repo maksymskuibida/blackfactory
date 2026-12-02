@@ -145,4 +145,21 @@ fn doctor_of_a_session_with_no_intent_in_a_default_space_with_no_flat_intent_rea
     assert_eq!(o.json()["space"], "default", "{}", o.all());
     assert!(o.json()["intent"].is_null(), "{}", o.all());
     assert!(!rows(&o).contains(&"log chain".to_string()), "{}", o.all());
+    // The command is answered whole: exit 0 and a policy row that reads the accepted policy; the
+    // records and the plan lie in an intent, so no row about them is there.
+    assert_eq!(o.code, 0, "{}", o.all());
+    let row = o.json()["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["check"] == "policy")
+        .cloned()
+        .expect("a policy row");
+    assert_eq!(row["ok"], true, "{}", o.all());
+    assert!(row["note"].as_str().unwrap().starts_with("Accepted"), "{}", o.all());
+    let r = rows(&o);
+    assert!(
+        !r.iter().any(|c| c.contains("record") || c.contains("plan")),
+        "{r:?}"
+    );
 }

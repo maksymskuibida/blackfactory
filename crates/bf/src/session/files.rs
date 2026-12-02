@@ -174,8 +174,9 @@ pub fn settle_new(p: &Project, id: &str) -> R<SessionFile> {
 
 /// The guard table holds each session's space, intent and conductor mark (D-53), so a tie, a move and a
 /// mark renew it, after the session files' own lock is let go and under the workspace lock the renewal
-/// takes. A caller never holds a lock that ranks after the workspace lock here (the mark is set after
-/// the log's lock is let go). A table that still cannot be renewed keeps the old rows until the next
+/// takes. The move of a decision renews it while the decision's own hold (the workspace lock, then the lock
+/// of the session's log) is still held: the workspace lock is taken again as the same hold, so the order
+/// is kept; the conductor mark is set after the log's lock is let go. A table that still cannot be renewed keeps the old rows until the next
 /// command that changes state renews it: a session's old row stands until then, for a switch as well.
 fn renew_table(p: &Project) {
     let _ = p.write_guard();

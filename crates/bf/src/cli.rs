@@ -340,6 +340,11 @@ fn dispatch_stamped(args: &Args) -> R<()> {
     }
     // The briefs of the intent the command acts on, not of the one the folder alone would give.
     let opened = match args.ctx.as_ref() {
+        // A token command acts on the intent the token was issued for (D-54, R-4).
+        _ if token_place(args).is_some() => {
+            let (space, intent) = token_place(args).unwrap_or_default();
+            Project::discover_in(&start_dir(args), &space, &intent)
+        }
         Some(c) if c.intent.is_some() => Project::discover_in(
             &start_dir(args),
             &c.space,
@@ -769,15 +774,27 @@ pub(crate) fn project_unchecked(args: &Args) -> R<Project> {
     // session id, the workspace's current intent, is opened; a session with no intent opens the
     // workspace; the arm at the end opens the project as found from the start directory, which for an
     // old project is its flat first intent, and which no session or command reaches by itself.
-    let token_at = match args.flag("token") {
-        Some(_) => match worker_intent(args) {
-            Some((q, Some(key))) if token_fits_command(&q, args, &key) => {
-                Some((q.space().to_string(), q.intent().to_string()))
-            }
-            _ => None,
-        },
-        None => None,
-    };
+    let token_at = token_place(args);
+    if let (Some((space, intent)), Some(key)) = (&token_at, token_key(args)) {
+        let other = args.flag("space").is_some_and(|s| s != space)
+            || args.flag("intent").is_some_and(|i| i != intent);
+        if other {
+            let named = match (args.flag("space"), args.flag("intent")) {
+                (Some(s), Some(i)) => format!("{s}/{i}"),
+                (Some(s), None) => s.to_string(),
+                (None, i) => i.unwrap_or_default().to_string(),
+            };
+            return Err(crate::refusal::from_key(
+                "layout.token.other_intent",
+                &[
+                    ("named", &named),
+                    ("key", &key),
+                    ("space", space),
+                    ("intent", intent),
+                ],
+            ));
+        }
+    }
     let p = match args.ctx.as_ref() {
         _ if token_at.is_some() => {
             let (space, intent) = token_at.unwrap_or_default();
@@ -802,17 +819,16 @@ pub(crate) fn project_unchecked(args: &Args) -> R<Project> {
         // the space's own policy, never the first intent of the default space (D-51, R-15).
         // The default space is treated the same: its session with no intent reads the workspace, not
         // default/first. A worker's command from inside its working copy acts on the intent that owns
-        // the copy and falls to the last arm; a worker's token command that fits the command opens the
+        // the copy (`owned_by_copy` sets it, so it takes the second arm); a worker's token command that fits the command opens the
         // intent the token was issued for in the first arm, whatever the session is tied to.
         Some(c) if session_without_intent(args) && !worker_form(args) => {
             let mut p = Project::discover_workspace(&start_dir(args))?;
             enforce_zone(&p, args)?;
-            // The flat first intent of an old project, held by the opening, already read the policy of
-            // the default space against its head: it stays.
-            let held_flat = p.layout.has_intent();
+            // The policy of the default space was read when the workspace opened, against the head of the
+            // flat first intent of an old project, or by its file alone when there is none: it stays.
             p.layout.space = c.space.clone();
             p.layout.intent = None;
-            if c.space != crate::store::layout::DEFAULT_SPACE || !held_flat {
+            if c.space != crate::store::layout::DEFAULT_SPACE {
                 let (pol, state) = crate::policy::space::load_space(&p)?;
                 p.policy = pol;
                 p.policy_state = state;
@@ -980,9 +996,33 @@ fn worker_form(args: &Args) -> bool {
     }
 }
 
+/// The space and the intent a role token that fits the command was issued for: the one place a token
+/// command opens, prints and logs in, whatever the session is tied to (D-54, R-4).
+fn token_place(args: &Args) -> Option<(String, String)> {
+    args.flag("token")?;
+    match worker_intent(args) {
+        Some((q, Some(key))) if token_fits_command(&q, args, &key) => {
+            Some((q.space().to_string(), q.intent().to_string()))
+        }
+        _ => None,
+    }
+}
+
+/// The key of the token in hand, when it fits the command.
+fn token_key(args: &Args) -> Option<String> {
+    match worker_intent(args) {
+        Some((q, Some(key))) if token_fits_command(&q, args, &key) => Some(key),
+        _ => None,
+    }
+}
+
 /// The space and the intent a worker's command acts on, when the session is tied to nothing: the
 /// intent whose working copy or token it is (D-51, D-38).
 fn worker_place(args: &Args) -> Option<(String, String)> {
+    // A token command acts on the token's intent, whatever the session is tied to.
+    if let Some(place) = token_place(args) {
+        return Some(place);
+    }
     no_intent_ctx(args)?;
     let (q, key) = worker_intent(args)?;
     if key.is_some_and(|k| !token_fits_command(&q, args, &k)) {

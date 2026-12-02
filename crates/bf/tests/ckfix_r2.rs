@@ -474,7 +474,7 @@ fn r2_6_the_conductor_list_goes_through_its_own_leaf_lock_with_a_wait_limit_and_
         .expect("listed by lock::held");
     assert!(l.held && l.engine_command);
     assert_eq!(l.holder.as_ref().unwrap().intent, "alpha");
-    std::env::set_var("BF_LOCK_WAIT_MS", "200");
+    let _cap = bf::lock::cap_wait(200);
     let e = bf::session::files::mark_conductor(&pa, "sess-m").unwrap_err();
     assert!(format!("{e:?}").contains("mark the conductor"), "{e:?}");
     assert!(files::read(&pa, "sess-m").unwrap().is_none_or(|f| !f.conductor));
