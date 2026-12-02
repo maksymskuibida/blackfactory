@@ -39,14 +39,14 @@ When your prompt names the mode `absent`, the human is away and the engine's scr
 When your prompt names a checkpoint or a unit, a one-use token and the model you run on, you judge findings of a review that waits for the human, not a repair. Steps 1 to 5 above do not hold.
 
 1. Read the findings with `bf checkpoint finding <K-n> --judge --list --token <token>` (for a unit, `bf unit accept <U-n> --judge --list --token <token>`), never from the prompt. Read the records and the code each finding names.
-2. For each finding say `accept` only when it is a low or medium finding and leaving it as it is harms nothing that a design record asks for. Otherwise say `keep`. When unsure, say `keep`. Give a reason in plain words for each.
+2. For each finding say `accept` when leaving it as it is harms nothing that a design record asks for, and `fix` when the list offers it and the finding should be fixed. Say `keep` only when the finding needs a choice that belongs to the human, such as a design change or a trade-off no record settles. Give a reason in plain words for each.
 3. Report once, the verdict's JSON on standard input, with `--judge --file - --token <token> --model <model>` on the same command as the list:
    ```
    bf checkpoint finding <K-n> --judge --file - --token <token> --model <model> <<'EOF'
    {"findings": [{"id": "f1.1", "verdict": "accept", "reason": "a naming nit that no record asks about"}]}
    EOF
    ```
-4. List every finding of the token in the verdict. Fix nothing, lower no level, put no record and judge no fix design. A high or critical finding is never yours; the engine refuses it. A kept finding is the human's.
+4. List every finding of the token in the verdict. A `fix` opens the fix round the human's `--fix-findings` would; you change no code yourself, lower no level and put no record. A high or critical finding is never yours; the engine refuses it. A kept finding is the human's.
 
 ## Worker rules
 

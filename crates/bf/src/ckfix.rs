@@ -488,6 +488,38 @@ fn open_locked_by(
     human: Option<(u64, &str, Option<u64>)>,
     opened_by: Option<&str>,
 ) -> R<bool> {
+    open_locked_judged(
+        p,
+        pl,
+        k,
+        source,
+        failed,
+        (findings, finding_ids),
+        content,
+        strict,
+        wave,
+        human,
+        opened_by,
+        None,
+    )
+}
+
+/// `open_locked_by`, with the log position of the judge's verdict when the judge's `fix` opens it.
+#[allow(clippy::too_many_arguments)]
+fn open_locked_judged(
+    p: &Project,
+    pl: &Plan,
+    k: &str,
+    source: &str,
+    failed: Vec<Value>,
+    (findings, finding_ids): (Vec<Value>, Vec<(u32, u32)>),
+    content: &str,
+    strict: bool,
+    wave: Option<(u32, &[String])>,
+    human: Option<(u64, &str, Option<u64>)>,
+    opened_by: Option<&str>,
+    judge_seq: Option<u64>,
+) -> R<bool> {
     // Every opening of review findings also takes the human findings that wait for a fix (R-81).
     let (mut findings, mut finding_ids) = (findings, finding_ids);
     if source != "check"
@@ -558,6 +590,10 @@ fn open_locked_by(
     if let Some(how) = opened_by {
         ev["opened_by"] = json!(how);
     }
+    if let Some(js) = judge_seq {
+        ev["by"] = json!(crate::judge::findings::BY);
+        ev["judge_seq"] = json!(js);
+    }
     // R-78: the findings of this fix are answered when it ends, and confirmed by the next round of their source.
     ev["confirm"] = json!(true);
     events::append(p, "checkpoint.fix.open", ev)?;
@@ -593,6 +629,33 @@ pub(crate) fn open_chosen(
         None,
         human,
         Some(opened_by),
+    )?;
+    Ok(())
+}
+
+/// Open a fix of `k` for findings the judge sent to a fix while the human is absent (R-75).
+pub(crate) fn open_judged(
+    p: &Project,
+    pl: &Plan,
+    k: &str,
+    findings: Vec<Value>,
+    ids: Vec<(u32, u32)>,
+    content: &str,
+    judge_seq: u64,
+) -> R<()> {
+    open_locked_judged(
+        p,
+        pl,
+        k,
+        "review",
+        vec![],
+        (findings, ids),
+        content,
+        true,
+        None,
+        None,
+        Some("judge"),
+        Some(judge_seq),
     )?;
     Ok(())
 }

@@ -2479,15 +2479,22 @@ fn earlier_words(st: &State, k: &str, pairs: &[(u32, u32)]) -> Option<(u64, Stri
     events::reusable_pick(st, k, pairs).map(|(seq, c)| (c.1, c.2.clone(), Some(seq)))
 }
 
-/// Findings the human sends to the open fix of `k` while it waits for them (phase `low` or parked): they
-/// join the fix, which goes back to work with its rounds and attempts kept (R-79).
+/// Who sends findings to a fix: the human with their words, or the judge with the log position of its
+/// verdict while the human is absent.
+enum Sender<'a> {
+    Human(&'a str),
+    Judge(u64),
+}
+
+/// Findings the human (or the judge's `fix`) sends to the open fix of `k` while it waits for them (phase
+/// `low` or parked): they join the fix, which goes back to work with its rounds and attempts kept (R-79).
 fn add_to_fix(
     p: &Project,
     k: &str,
     f: crate::events::CkFixOpen,
     rp: Vec<(u32, usize, Value)>,
     fp: Vec<(String, Value)>,
-    quote: &str,
+    by: Sender,
 ) -> R<Value> {
     for (r, i, _) in &rp {
         if f.origin_ids.contains(&(*r, *i as u32))
@@ -2528,20 +2535,25 @@ fn add_to_fix(
             ))
         }
     };
-    let (turn, _) = events::pick_turn(&st, bound, events::Decide::Approve, quote)?;
+    let who = match by {
+        Sender::Human(quote) => {
+            let (turn, _) = events::pick_turn(&st, bound, events::Decide::Approve, quote)?;
+            json!({"turn": turn, "quote": quote.trim()})
+        }
+        Sender::Judge(seq) => json!({"by": crate::judge::findings::BY, "judge_seq": seq}),
+    };
     let names: Vec<String> = rp
         .iter()
         .map(|x| format!("r{}.{}", x.0, x.1))
         .chain(fp.iter().map(|x| x.0.clone()))
         .collect();
-    events::append(
-        p,
-        "checkpoint.fix.add",
-        json!({"checkpoint": k, "ids": names,
+    let mut ev = json!({"checkpoint": k, "ids": names,
                "finding_ids": pairs.iter().map(|(r, i)| json!({"round": r, "index": i})).collect::<Vec<_>>(),
-               "fix_findings": fp.iter().map(|(id, v)| json!({"id": id, "finding": v})).collect::<Vec<_>>(),
-               "turn": turn, "quote": quote.trim()}),
-    )?;
+               "fix_findings": fp.iter().map(|(id, v)| json!({"id": id, "finding": v})).collect::<Vec<_>>()});
+    for (key, v) in who.as_object().into_iter().flatten() {
+        ev[key] = v.clone();
+    }
+    events::append(p, "checkpoint.fix.add", ev)?;
     crate::ckfix::write_overlay(p)?;
     p.write_guard()?;
     Ok(
@@ -2582,7 +2594,7 @@ pub fn fix_chosen(p: &Project, k: &str, spec: &str, quote: &str) -> R<Value> {
             ));
         }
         let (rp, fp) = pick_all(p, &st, k, spec)?;
-        return add_to_fix(p, k, f.clone(), rp, fp, quote);
+        return add_to_fix(p, k, f.clone(), rp, fp, Sender::Human(quote));
     }
     let picked = pick_findings(p, &st, k, spec)?;
     let human: Option<(u64, String, Option<u64>)> = if picked.iter().any(|x| blocking(&x.2)) {
@@ -2659,6 +2671,57 @@ pub fn fix_chosen(p: &Project, k: &str, spec: &str, quote: &str) -> R<Value> {
             Some(_) => "pick",
             None => "low",
         },
+    )?;
+    Ok(json!({"checkpoint": k, "phase": "fix", "fix_opened": true, "findings": named}))
+}
+
+/// The judge's `fix` while the human is absent (R-75): the findings it picked join the open fix of `k` when
+/// that waits for them, or open a fix as the human's `--fix-findings` would, with no human turn. The caller
+/// holds the engine lock and has written the verdict at `judge_seq`.
+pub fn fix_judged(p: &Project, k: &str, ids: &[String], judge_seq: u64) -> R<Value> {
+    let st = events::require_chain(p)?;
+    run::need_run(&st)?;
+    let spec = ids.join(",");
+    let what = crate::strings::t("judge_findings.fix.what", &[("subject", k)]);
+    if let Some(f) = st.ck_fix.as_ref().filter(|f| f.checkpoint == k) {
+        if !matches!(f.phase.as_str(), "low" | "parked") {
+            return Err(refuse_owned(
+                what,
+                crate::strings::t("fix_add.work.because", &[("k", k), ("phase", &f.phase)]),
+                vec![crate::strings::t("fix_add.work.step", &[("k", k)])],
+                crate::strings::t("fix_add.work.check", &[]),
+            ));
+        }
+        let (rp, fp) = pick_all(p, &st, k, &spec)?;
+        return add_to_fix(p, k, f.clone(), rp, fp, Sender::Judge(judge_seq));
+    }
+    let picked = pick_findings(p, &st, k, &spec)?;
+    let pairs: Vec<(u32, u32)> = picked.iter().map(|x| (x.0, x.1 as u32)).collect();
+    let base = events::put_to_human_seq(&st, k, &pairs);
+    run::observe_holds(p)?;
+    let st = events::require_chain(p)?;
+    if let Err(h) = events::decision_bound(&st, k, base, u64::MAX) {
+        return Err(hold_refusal(&what, k, &h));
+    }
+    if st.ck_fix.is_some() || st.sync_open.is_some() {
+        return Err(refuse(
+            what,
+            "a fix or a sync is open already",
+            &["`bf next` shows what it waits for."],
+            "`bf status` shows the fix.",
+        ));
+    }
+    let pl = plan::load(p)?;
+    let content = cp_content(p, k)?;
+    let named: Vec<String> = pairs.iter().map(|(r, i)| format!("r{r}.{i}")).collect();
+    crate::ckfix::open_judged(
+        p,
+        &pl,
+        k,
+        picked.into_iter().map(|x| x.2).collect(),
+        pairs,
+        &content,
+        judge_seq,
     )?;
     Ok(json!({"checkpoint": k, "phase": "fix", "fix_opened": true, "findings": named}))
 }

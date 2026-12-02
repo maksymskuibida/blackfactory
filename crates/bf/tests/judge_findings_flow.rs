@@ -365,9 +365,16 @@ fn medium(title: &str) -> Value {
 
 /// A checkpoint whose own review (not a fix's) filed a high, a medium and a low finding and is parked (one review allowed), with the check passing.
 fn own_round_parked() -> (Fx, PathBuf) {
+    own_round(true, json!([high("wrong"), medium("name"), low("comment")]))
+}
+
+/// A checkpoint whose own review filed `findings`; with `park` one review is allowed, so a medium finding parks it.
+fn own_round(park: bool, findings: Value) -> (Fx, PathBuf) {
     let fx = Fx::new();
     // One review only: a medium finding parks the checkpoint's review, so the findings wait for the human.
-    fx.set_policy("checkpoint_reviews = 3", "checkpoint_reviews = 1");
+    if park {
+        fx.set_policy("checkpoint_reviews = 3", "checkpoint_reviews = 1");
+    }
     fx.human("Some early words, before the plan.");
     for (k, t) in [
         ("requirement", "id=\"R-1\"\nkind=\"requirement\"\ntitle=\"x\"\nacceptance=[\"y\"]\n"),
@@ -407,7 +414,7 @@ fn own_round_parked() -> (Fx, PathBuf) {
     );
     fx.must(&["brief", "K-1", "--role", "reviewer", "--json"]);
     let body = json!({"areas": [{"area": "the close rule", "how": "read"}],
-        "findings": [high("wrong"), medium("name"), low("comment")]});
+        "findings": findings});
     let o = fx.bf_stdin(
         &fx.root,
         &[
@@ -508,4 +515,65 @@ fn judge_findings_flow_the_release_message_has_no_unseen_line_when_nothing_is_un
     let o = fx.bf_stdin(&fx.root, &["human-turn"], &payload.to_string());
     assert_eq!(o.code, 0, "{}", o.all());
     assert!(!o.stdout.contains("finding(s)"), "{}", o.stdout);
+}
+
+// ---- the judge's `fix` and the conductor's stop (R-75) ----
+
+#[test]
+fn judge_fix_a_low_of_the_checkpoint_review_opens_the_fix_the_humans_pick_would() {
+    let (fx, _k) = own_round(false, json!([low("name"), low("comment")]));
+    set_flag(&fx);
+    let tok = token(&fx, "K-1");
+    let body = json!({"findings": [
+        {"id": "r1.1", "verdict": "fix", "reason": "the name misleads"},
+        {"id": "r1.2", "verdict": "keep", "reason": "a choice of wording for the human"}]});
+    let o = verdict(&fx, Some(AGENT), &["checkpoint", "finding"], "K-1", &tok, &body);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let opens: Vec<Value> = fs::read_to_string(fx.root.join("factory/log/events.jsonl"))
+        .unwrap()
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|e| e["kind"] == "checkpoint.fix.open")
+        .collect();
+    assert_eq!(opens.len(), 1);
+    assert_eq!(opens[0]["opened_by"], "judge");
+    assert_eq!(opens[0]["finding_ids"], json!([{"round": 1, "index": 1}]));
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert!(st.ignored.is_empty(), "{:?}", st.ignored);
+    assert_eq!(st.ck_fix.as_ref().unwrap().phase, "fix");
+    assert_eq!(st.judged_findings.unseen[0].verdict, "fix");
+}
+
+#[test]
+fn judge_fix_is_not_offered_while_the_checkpoint_review_is_parked() {
+    let (fx, _k) = own_round_parked();
+    set_flag(&fx);
+    let tok = token(&fx, "K-1");
+    let l = fx
+        .must(&["checkpoint", "finding", "K-1", "--judge", "--list", "--token", &tok, "--json"])
+        .json();
+    assert_eq!(l["verdicts"], json!(["accept", "keep"]), "{l}");
+}
+
+fn stop(fx: &Fx) -> Out {
+    let payload = json!({"session_id": "c1", "cwd": fx.root.to_string_lossy()});
+    let o = fx.bf_stdin(&fx.root, &["hook", "stop"], &payload.to_string());
+    assert_eq!(o.code, 0, "{}", o.all());
+    o
+}
+
+#[test]
+fn judge_fix_a_stop_while_judge_findings_is_given_is_turned_back_three_times() {
+    let fx = Fx::new();
+    let _k = fix_with_findings(&fx, json!([low("name"), low("comment")]));
+    install_role(&fx);
+    set_flag(&fx);
+    assert_eq!(judge_directives(&fx).len(), 1);
+    for i in 0..3 {
+        let v = stop(&fx).json();
+        assert_eq!(v["decision"], "block", "stop {i}: {v}");
+        let why = v["reason"].as_str().unwrap();
+        assert!(why.contains("judge-findings") && why.contains("never the human's"), "{why}");
+    }
+    assert_eq!(stop(&fx).stdout.trim(), "", "the fourth stop at the same head passes");
 }

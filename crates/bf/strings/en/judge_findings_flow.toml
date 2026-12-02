@@ -1,20 +1,21 @@
 # Strings of the judge's accept of findings as the conductor and the human meet it: `bf next`, `bf status`,
 # the pages, the set and release messages (R-75, D-98). Keys are quoted and flat.
 
-"judge_findings_flow.next.note" = "While the human is away the judge may accept the open low and medium findings of {subject} ({ids}); the human's step for the same review stays listed and waits. Get the judge's one-use token with `bf roles token {subject} judge`, then start a subagent of type repair-judge with that token and {subject} and no opinion of yours on the findings. It reads them with `bf {command} {subject} --judge --list --token <token>` and reports with `--judge --file - --token <token> --model <model>`. Start no second judge for the same findings. After the release show the human every accept and record that they saw it with `--seen-judged` and their words."
+"judge_findings_flow.next.note" = "While the human is away the judge decides the open low and medium findings of {subject} ({ids}): accept, fix or keep. Starting it is your next step, not a choice: never stop for the human instead, whatever they said earlier about these findings. Get the judge's one-use token with `bf roles token {subject} judge`, then start a subagent of type repair-judge with that token and {subject} and no opinion of yours on the findings. It reads them with `bf {command} {subject} --judge --list --token <token>` and reports with `--judge --file - --token <token> --model <model>`. Start no second judge for the same findings. After the release show the human every accept and record that they saw it with `--seen-judged` and their words."
 "judge_findings_flow.next.running" = "{subject}: the judge has a token for findings and no verdict yet"
 
-"judge_findings_flow.status.line" = "the judge accepted {count} finding(s) that you have not seen: {list}. `bf checkpoint finding <K-n> --seen-judged --quote \"<your words>\"` (or `bf unit accept <U-n> --seen-judged ...`, or `--all`) marks them seen."
-"judge_findings_flow.status.item" = "{subject} {finding} ({level}): {reason}"
+"judge_findings_flow.status.line" = "the judge decided {count} finding(s) that you have not seen: {list}. `bf checkpoint finding <K-n> --seen-judged --quote \"<your words>\"` (or `bf unit accept <U-n> --seen-judged ...`, or `--all`) marks them seen."
+"judge_findings_flow.status.item" = "{subject} {finding} ({level}, {verdict}): {reason}"
 
 "judge_findings_flow.view.title" = "Findings the judge accepted"
 "judge_findings_flow.view.hint" = "While you were away; each with its level and the judge's reason, until you say you saw it"
 "judge_findings_flow.view.row" = "{subject}: finding {finding} accepted by the judge at level {level}."
+"judge_findings_flow.view.row_fix" = "{subject}: finding {finding} sent to a fix by the judge at level {level}."
 "judge_findings_flow.view.reason" = "The judge said: {reason}"
 "judge_findings_flow.view.unit_line" = "Accepted by the judge, level {level}, finding {finding}: {reason}"
 "judge_findings_flow.view.accepted_row" = "Finding {finding} accepted by the judge at level {level}."
 "judge_findings_flow.view.accepted_words" = "The judge said: {reason}"
 "judge_findings_flow.view.fix_body" = "Accepted by the judge ({level}). {reason}"
 
-"judge_findings_flow.set.human" = "While you are away the judge may accept the low and medium findings of a review that waits for you, never a high or critical one. Every such accept is listed on `bf status` and on the run page with its reason until you say you saw it."
+"judge_findings_flow.set.human" = "While you are away the judge decides the low and medium findings of a review that waits for you, never a high or critical one: it accepts them, sends them to a fix or keeps them for you. Every accept and fix is listed on `bf status` and on the run page with its reason until you say you saw it."
 "judge_findings_flow.release.unseen" = "The judge accepted {count} finding(s) while you were away that you have not seen yet; `bf status` lists each with its reason."

@@ -43,7 +43,7 @@ fn latest_block<'a>(events: &'a [Value], unit: &str) -> Option<&'a Value> {
 /// Whether an event is an act of the human that starts the count of releases again for the unit.
 fn human_act(e: &Value, unit: &str) -> bool {
     match s(e, "kind") {
-        "unit.release" => s(e, "unit") == unit,
+        "unit.release" => s(e, "unit") == unit && s(e, "by") != "judge",
         "amend.approve" => {
             s(e, "by") != "judge"
                 && (str_list(e, "reopen_units").iter().any(|u| u == unit)

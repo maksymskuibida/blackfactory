@@ -2916,6 +2916,53 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                                     continue;
                                 }
                             }
+                            "judge" => {
+                                // The judge's `fix` while the human is absent (R-75): each finding it names is a
+                                // finding of its round as recorded, and the verdict backs every one.
+                                let same = !ids_named.is_empty()
+                                    && ids_named.len() == findings_named.len()
+                                    && ids_named.iter().zip(findings_named.iter()).all(
+                                        |((r, i), f)| {
+                                            *i >= 1
+                                                && ck_rounds
+                                                    .get(&(ck.clone(), *r))
+                                                    .and_then(|l| l.get(*i as usize - 1))
+                                                    == Some(f)
+                                        },
+                                    );
+                                let base = put_to_human_seq(&st, &ck, &ids_named);
+                                let free = decision_bound(&st, &ck, base, seq).is_ok()
+                                    && st.ck_fix.is_none()
+                                    && st.sync_open.is_none();
+                                let named: Vec<(String, String)> = ids_named
+                                    .iter()
+                                    .map(|(r, i)| {
+                                        let level = st
+                                            .ck_levels
+                                            .get(&(ck.clone(), *r))
+                                            .and_then(|l| l.get((*i as usize).wrapping_sub(1)))
+                                            .cloned()
+                                            .unwrap_or_default();
+                                        (format!("r{r}.{i}"), level)
+                                    })
+                                    .collect();
+                                if same
+                                    && free
+                                    && ev["human"].is_null()
+                                    && crate::judge::findings::fix_counts(
+                                        &mut st, ev, seq, &ck, &named, false,
+                                    )
+                                {
+                                    None
+                                } else {
+                                    marked_seen = true;
+                                    st.ignored.push(crate::strings::t(
+                                        "judge_findings.ignored.fix",
+                                        &[("seq", &seq.to_string())],
+                                    ));
+                                    continue;
+                                }
+                            }
                             _ => {
                                 Some("a fix of review findings names an unknown way it was opened")
                             }
@@ -3251,7 +3298,34 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         continue;
                     }
                 };
-                if !decision_turn_ok(
+                let _ = bound;
+                if sv("by") == crate::judge::findings::BY {
+                    // The judge's `fix` while the human is absent (R-75): no human turn is used.
+                    let named: Vec<(String, String)> = items
+                        .iter()
+                        .map(|(id, v)| {
+                            let level = match id.strip_prefix('r').and_then(|x| x.split_once('.')) {
+                                Some((r, i)) => st
+                                    .ck_levels
+                                    .get(&(ck.clone(), r.parse().unwrap_or(0)))
+                                    .and_then(|l| {
+                                        l.get(i.parse::<usize>().unwrap_or(0).wrapping_sub(1))
+                                    })
+                                    .cloned()
+                                    .unwrap_or_default(),
+                                None => v["severity"].as_str().unwrap_or("").to_string(),
+                            };
+                            (id.clone(), level)
+                        })
+                        .collect();
+                    if !crate::judge::findings::fix_counts(&mut st, ev, seq, &ck, &named, false) {
+                        st.ignored.push(crate::strings::t(
+                            "judge_findings.ignored.fix",
+                            &[("seq", &seq.to_string())],
+                        ));
+                        continue;
+                    }
+                } else if !decision_turn_ok(
                     &st,
                     &turn_ix,
                     tseq,
@@ -3264,8 +3338,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         "event {seq}: a checkpoint fix add cites no valid human turn and quote, or words written before the findings were put to the human"
                     ));
                     continue;
+                } else {
+                    st.turns[turn_ix[&tseq]].used = true;
                 }
-                st.turns[turn_ix[&tseq]].used = true;
                 if let Some(o) = st.ck_fix.as_mut() {
                     crate::ckfix::take_in(o, items);
                     o.phase = "fix".into();
@@ -3724,6 +3799,52 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 }
                 st.turns[turn_ix[&tseq]].used = true;
                 st.answers.insert(seq);
+            }
+            "unit.release" if sv("by") == crate::judge::findings::BY => {
+                // The judge's `fix` on a unit parked in review (R-75): every finding it names is open on the
+                // unit, the verdict sends each to a fix and keeps none for the human.
+                let unit = sv("unit");
+                let ok_state = st
+                    .units
+                    .get(&unit)
+                    .is_some_and(|u| u.state == "parked" && u.parked_in_review);
+                let named: Vec<(String, String)> = crate::store::str_list(ev, "findings")
+                    .into_iter()
+                    .map(|id| {
+                        let level = st
+                            .units
+                            .get(&unit)
+                            .and_then(|u| u.finding_levels.get(&id))
+                            .cloned()
+                            .unwrap_or_default();
+                        (id, level)
+                    })
+                    .collect();
+                let all_open = st.units.get(&unit).is_some_and(|u| {
+                    named.iter().all(|(id, _)| u.open_findings.contains(id))
+                        && u.open_findings
+                            .iter()
+                            .all(|id| named.iter().any(|(n, _)| n == id))
+                });
+                if !ok_state
+                    || !all_open
+                    || sv("to") != "fixing"
+                    || !crate::judge::findings::fix_counts(&mut st, ev, seq, &unit, &named, true)
+                {
+                    st.ignored.push(crate::strings::t(
+                        "judge_findings.ignored.unit_release",
+                        &[("seq", &seq.to_string())],
+                    ));
+                    continue;
+                }
+                if let Some(u) = st.units.get_mut(&unit) {
+                    u.state = "fixing".into();
+                    u.rounds = 0;
+                    u.attempts = 0;
+                    u.parked_reason.clear();
+                    u.last_seq = seq;
+                    u.last_at = at.clone();
+                }
             }
             "unit.release" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);

@@ -392,6 +392,8 @@ pub struct AbsentPol {
     pub stop_guard: bool,
     /// Read by the judge of findings (U-74).
     pub judge_findings: bool,
+    /// true: the judge of findings may also send a low or medium finding to a fix.
+    pub judge_fix: bool,
 }
 impl Default for AbsentPol {
     fn default() -> Self {
@@ -401,6 +403,7 @@ impl Default for AbsentPol {
             deny_tools: vec![],
             stop_guard: true,
             judge_findings: true,
+            judge_fix: true,
         }
     }
 }

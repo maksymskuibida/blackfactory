@@ -2,8 +2,9 @@
 //!
 //! Where a review waits for the human's accept, the judge may accept a finding of level low or medium, never
 //! a high or critical one. The judge reads the findings from the engine (`--list`), reports one verdict for
-//! each (`accept` or `keep`) through the guard's pass and the fixed role file, and the engine settles each
-//! accept through the path the human's own accept takes, with `by = "judge"`. The events and their replay:
+//! each (`accept`, `fix` or `keep`) through the guard's pass and the fixed role file, and the engine settles each
+//! accept through the path the human's own accept takes, with `by = "judge"`, and opens or joins a fix for
+//! each `fix` as the human's `--fix-findings` would. The events and their replay:
 //! `finding.judge.token`, `finding.judge`, `finding.judge.failed` and `finding.judge.seen`. On replay an accept
 //! of the judge counts only with its verdict, its token and the flag on at the verdict.
 
@@ -43,12 +44,20 @@ pub struct VerdictSt {
     pub accepts: BTreeMap<String, (String, String)>,
     /// The accepts that a settle already used.
     pub settled: BTreeSet<String>,
+    /// Finding -> (level, reason), for each `fix`.
+    pub fixes: BTreeMap<String, (String, String)>,
+    /// The fixes that an opening or an add already used.
+    pub fix_used: BTreeSet<String>,
+    /// The findings the verdict kept for the human.
+    pub keeps: BTreeSet<String>,
 }
 
 /// An accept of the judge that the human has not yet said they saw.
 #[derive(Clone, Debug, Default)]
 pub struct Unseen {
     pub subject: String,
+    /// `accept` or `fix`.
+    pub verdict: String,
     pub finding: String,
     pub level: String,
     pub reason: String,
@@ -225,6 +234,7 @@ pub fn unseen_json(st: &State) -> Vec<Value> {
         .iter()
         .map(|u| {
             json!({"subject": u.subject, "finding": u.finding, "level": u.level,
+            "verdict": if u.verdict.is_empty() { "accept" } else { u.verdict.as_str() },
             "reason": u.reason, "model": u.model})
         })
         .collect()
@@ -285,6 +295,31 @@ pub fn directives(
         out.push(d);
     }
     Ok(())
+}
+
+/// Whether a `fix` can be taken for `subject` now (R-75): the policy's `judge_fix` is on, and a checkpoint's
+/// open fix waits for findings or no fix is open and its review is not parked, or every open finding of a
+/// parked unit is low or medium.
+pub fn fix_allowed(p: &Project, st: &State, subject: &str) -> R<bool> {
+    if !p.policy.absent.judge_fix {
+        return Ok(false);
+    }
+    if subject.starts_with("U-") {
+        let waits = waiting(p, st, subject)?;
+        return Ok(!waits.is_empty() && waits.iter().all(|w| judgeable(&w.level)));
+    }
+    if let Some(f) = st.ck_fix.as_ref() {
+        return Ok(f.checkpoint == subject && matches!(f.phase.as_str(), "low" | "parked"));
+    }
+    Ok(st.sync_open.is_none() && !crate::ckreview::parked(p, st, subject)?)
+}
+
+fn verdict_words(allowed: bool) -> Vec<&'static str> {
+    if allowed {
+        vec!["accept", "fix", "keep"]
+    } else {
+        vec!["accept", "keep"]
+    }
 }
 
 fn waiting_of(p: &Project, st: &State, subject: &str) -> R<Vec<Waiting>> {
@@ -478,9 +513,15 @@ pub fn list(p: &Project, subject: &str, token: Option<&str>) -> R<Value> {
             ],
         ));
     }
-    let head = t("judge_findings.list.head", &[("subject", subject)]);
-    Ok(json!({"subject": subject, "findings": items,
-        "line": format!("{head}\n{}", lines.join("\n"))}))
+    let words = verdict_words(fix_allowed(p, &st, subject)?);
+    let head = t(
+        "judge_findings.list.head",
+        &[("subject", subject), ("verdicts", &words.join(", "))],
+    );
+    Ok(
+        json!({"subject": subject, "findings": items, "verdicts": words,
+        "line": format!("{head}\n{}", lines.join("\n"))}),
+    )
 }
 
 // ---- the pass ----
@@ -629,6 +670,7 @@ pub fn verdict(
         return failed(t("judge_findings.failed.no_findings", &[]));
     };
     let waits = waiting(p, &st, subject)?;
+    let fix_here = fix_allowed(p, &st, subject)?;
     let mut given: BTreeMap<String, (String, String, String)> = BTreeMap::new();
     for e in entries {
         let id = s(e, "id").trim().to_string();
@@ -649,7 +691,13 @@ pub fn verdict(
         if given.contains_key(&id) {
             return failed(t("judge_findings.failed.twice", &[("id", &id)]));
         }
-        if !matches!(verdict.as_str(), "accept" | "keep") {
+        if verdict == "fix" && !p.policy.absent.judge_fix {
+            return failed(t("judge_findings.failed.fix_off", &[("id", &id)]));
+        }
+        if verdict == "fix" && !fix_here {
+            return failed(t("judge_findings.failed.fix_not_here", &[("id", &id)]));
+        }
+        if !matches!(verdict.as_str(), "accept" | "keep" | "fix") {
             return failed(t(
                 "judge_findings.failed.verdict",
                 &[("id", &id), ("verdict", &verdict)],
@@ -694,8 +742,14 @@ pub fn verdict(
         .filter(|id| given[*id].0 == "keep")
         .cloned()
         .collect();
-    let mut result =
-        json!({"subject": subject, "judge_seq": judge_seq, "accepted": [], "kept": kept});
+    let fixes: Vec<String> = tok
+        .ids
+        .iter()
+        .filter(|id| given[*id].0 == "fix")
+        .cloned()
+        .collect();
+    let mut result = json!({"subject": subject, "judge_seq": judge_seq, "accepted": [],
+        "kept": kept, "fixed": fixes});
     if !accepts.is_empty() {
         let names: Vec<&str> = accepts.iter().map(|x| x.0.as_str()).collect();
         result["accepted"] = json!(names);
@@ -724,6 +778,25 @@ pub fn verdict(
             }
         }
     }
+    if !fixes.is_empty() {
+        result["fix_opened"] = if subject.starts_with("U-") {
+            // A unit goes back to its builder with every open finding: only when each one left is a `fix`,
+            // never while one is kept for the human or is high or critical.
+            let st = events::require_chain(p)?;
+            let left = st
+                .units
+                .get(subject)
+                .map(|u| u.open_findings.clone())
+                .unwrap_or_default();
+            if kept.is_empty() && left.iter().all(|id| fixes.contains(id)) {
+                crate::run::unit_release_judged(p, subject, &fixes, judge_seq)?
+            } else {
+                json!({"waits": true, "line": t("judge_findings.fix.unit_kept", &[("subject", subject)])})
+            }
+        } else {
+            crate::ckreview::fix_judged(p, subject, &fixes, judge_seq)?
+        };
+    }
     p.write_guard()?;
     result["line"] = json!(t(
         "judge_findings.verdict.line",
@@ -738,6 +811,7 @@ pub fn verdict(
                     .join(", ")
             ),
             ("kept", &kept.join(", ")),
+            ("fixed", &fixes.join(", ")),
         ]
     ));
     Ok(result)
@@ -830,6 +904,8 @@ pub fn replay_verdict(st: &mut State, ev: &Value, seq: u64) {
         return ignore(st, "judge_findings.ignored.verdict", seq);
     };
     let mut accepts = BTreeMap::new();
+    let mut fixes = BTreeMap::new();
+    let mut keeps = BTreeSet::new();
     let mut seen_ids: BTreeSet<String> = BTreeSet::new();
     let mut ok = st.absent.on;
     for e in ev["findings"].as_array().into_iter().flatten() {
@@ -837,17 +913,23 @@ pub fn replay_verdict(st: &mut State, ev: &Value, seq: u64) {
         let verdict = s(e, "verdict");
         if !tok.ids.contains(&id)
             || !seen_ids.insert(id.clone())
-            || !matches!(verdict, "accept" | "keep")
+            || !matches!(verdict, "accept" | "keep" | "fix")
             || s(e, "reason").trim().is_empty()
         {
             ok = false;
             break;
         }
-        if verdict == "accept" {
-            accepts.insert(
-                id,
-                (s(e, "level").to_string(), s(e, "reason").trim().to_string()),
-            );
+        let entry = (s(e, "level").to_string(), s(e, "reason").trim().to_string());
+        match verdict {
+            "accept" => {
+                accepts.insert(id, entry);
+            }
+            "fix" => {
+                fixes.insert(id, entry);
+            }
+            _ => {
+                keeps.insert(id);
+            }
         }
     }
     if !ok || seen_ids.is_empty() {
@@ -869,6 +951,9 @@ pub fn replay_verdict(st: &mut State, ev: &Value, seq: u64) {
             model: s(ev, "model").to_string(),
             accepts,
             settled: BTreeSet::new(),
+            fixes,
+            fix_used: BTreeSet::new(),
+            keeps,
         },
     );
 }
@@ -954,6 +1039,65 @@ pub fn counts(
         }
         st.judged_findings.unseen.push(Unseen {
             subject: subject.to_string(),
+            verdict: "accept".to_string(),
+            finding: id.clone(),
+            level,
+            reason,
+            model: model.clone(),
+            judge_seq: js,
+            seq,
+        });
+    }
+    true
+}
+
+/// Whether an opening or an add of a fix written `by = "judge"` counts (the judge's `fix`): `judge_seq` names
+/// a verdict of the same subject that the replay took, written before it, that lists each finding with `fix`
+/// at a level of low or medium, covered by its token and not yet used. With `no_keep` the verdict must keep
+/// nothing for the human (a unit goes back to work with every open finding). Each counted fix joins the list
+/// the human has not yet seen.
+pub fn fix_counts(
+    st: &mut State,
+    ev: &Value,
+    seq: u64,
+    subject: &str,
+    named: &[(String, String)],
+    no_keep: bool,
+) -> bool {
+    let Some(js) = ev["judge_seq"].as_u64().filter(|j| *j < seq) else {
+        return false;
+    };
+    let Some(v) = st.judged_findings.verdicts.get(&js) else {
+        return false;
+    };
+    if v.subject != subject || named.is_empty() || (no_keep && !v.keeps.is_empty()) {
+        return false;
+    }
+    let mut levels = Vec::new();
+    for (id, logged) in named {
+        let Some((filed, _)) = v.fixes.get(id) else {
+            return false;
+        };
+        let covered = st
+            .judged_findings
+            .tokens
+            .get(&v.token_seq)
+            .is_some_and(|tk| tk.ids.contains(id));
+        let eff = higher(logged, filed);
+        if v.fix_used.contains(id) || !covered || !judgeable(&eff) {
+            return false;
+        }
+        levels.push(eff);
+    }
+    let model = v.model.clone();
+    let reasons: Vec<String> = named.iter().map(|(id, _)| v.fixes[id].1.clone()).collect();
+    for (((id, _), level), reason) in named.iter().zip(levels).zip(reasons) {
+        if let Some(v) = st.judged_findings.verdicts.get_mut(&js) {
+            v.fix_used.insert(id.clone());
+        }
+        st.judged_findings.unseen.push(Unseen {
+            subject: subject.to_string(),
+            verdict: "fix".to_string(),
             finding: id.clone(),
             level,
             reason,

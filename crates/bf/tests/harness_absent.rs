@@ -147,6 +147,7 @@ fn the_skill_says_what_to_do_on_judge_findings_and_the_role_file_holds_its_findi
         "a subagent of type `repair-judge`",
         "Never start a second judge for the same findings",
         "--seen-judged",
+        "Starting the judge is mandatory",
     ] {
         assert!(t.contains(needle), "absent.md lacks {needle}");
     }
@@ -154,7 +155,7 @@ fn the_skill_says_what_to_do_on_judge_findings_and_the_role_file_holds_its_findi
     let f = r.find("## Findings").expect("the findings section");
     let w = r.find("## Worker rules").expect("worker rules");
     assert!(f < w);
-    for needle in ["--judge --list", "`accept`", "`keep`", "--judge --file -", "When unsure"] {
+    for needle in ["--judge --list", "`accept`", "`fix`", "`keep`", "--judge --file -"] {
         assert!(r[f..w].contains(needle), "findings section lacks {needle}");
     }
     assert!(r.lines().count() <= 200);
