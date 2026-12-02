@@ -296,6 +296,46 @@ ok(!b.closest('[hidden]'), 'the record stays in its place with the filter off');
 }
 
 #[test]
+fn a_note_and_a_read_mark_on_a_gate_reach_the_saved_data_service() {
+    everywhere(
+        "gate-requirements",
+        r####"
+localStorage.clear();
+const fake = '<script>window.claude = { use: function (n) {' +
+  ' if (n === "user") return Promise.resolve({ id: function () { return Promise.resolve("u1"); } });' +
+  ' if (n === "db") { var sets = []; window.__sets = sets;' +
+  '   return Promise.resolve({ collection: function () { return { onSnapshot: function () { } }; },' +
+  '     doc: function (path) { return { set: function (v) { sets.push([path, JSON.parse(JSON.stringify(v))]); return Promise.resolve(); }, onSnapshot: function () { } }; } }); }' +
+  ' return Promise.resolve(null); } };<\/script>';
+const data = document.getElementById('bf-data').textContent;
+const c = document.documentElement.cloneNode(true);
+c.querySelector('#app').textContent = '';
+c.querySelector('head').insertAdjacentHTML('afterbegin', fake);
+const f = document.createElement('iframe');
+f.style.cssText = 'position:fixed;left:0;top:0;width:' + innerWidth + 'px;height:' + innerHeight + 'px;border:0;z-index:999;background:#fff';
+f.srcdoc = '<!doctype html>' + c.outerHTML;
+document.body.appendChild(f);
+await new Promise(r => f.addEventListener('load', r));
+await raf(); await raf();
+const d = f.contentDocument, w = f.contentWindow;
+await until(() => w.__sets, 10000, 'the page opens the saved-data service');
+open('R-20', d);
+const ta = $('.gr-ta', rec('R-20', d));
+ta.value = 'Ask about the export size'; ta.dispatchEvent(new w.Event('input', { bubbles: true }));
+await until(() => w.__sets.some(x => x[0] === 'data/users/u1/notes-requirements-r1'), 10000, 'the note is written');
+const nd = w.__sets.filter(x => x[0] === 'data/users/u1/notes-requirements-r1').pop()[1];
+ok(Object.values(nd.notes).includes('Ask about the export size'), 'the notes document holds the note: ' + JSON.stringify(nd));
+ok(!w.__sets.some(x => x[0] === 'data/users/u1/reads-requirements-r1'), 'a note alone writes no marks');
+tog('R-20', d).click();
+const reads = () => w.__sets.filter(x => x[0] === 'data/users/u1/reads-requirements-r1').map(x => x[1]);
+try { await until(() => reads().some(m => Object.keys(m.marks).some(k => k.endsWith('~R-20'))), 10000, 'the mark is written'); }
+catch (e) { ok(false, 'the marks document holds the mark: ' + JSON.stringify(reads())); }
+f.parentNode.removeChild(f);
+"####,
+    );
+}
+
+#[test]
 fn three_read_rules_after_a_revision() {
     everywhere(
         "gate-revision",

@@ -491,8 +491,8 @@ window.BF = (function () {
     e.className = 'savestat ' + (s === 'ok' ? 'ok' : s === 'busy' || s === 'wait' || s === 'slow' || s === 'retry' ? 'busy' : s === 'fail' ? 'fail' : '');
     e.title = txt; e.lastChild.textContent = txt;
   }
-  function marksWriter() { return writer('marks', function () { return STORE.db && STORE.uid ? STORE.db.doc('data/users/' + STORE.uid + '/reads-' + PID) : null; }, function () { return { marks: K.read ? readMarksOut() : thaw(S.marks), at: new Date().toISOString() }; }, 500); }
-  function notesWriter() { return writer('notes', function () { return STORE.db && STORE.uid ? STORE.db.doc('data/users/' + STORE.uid + '/notes-' + PID) : null; }, function () { return { notes: thaw(S.notes), at: new Date().toISOString() }; }, 1200); }
+  function marksWriter() { return writer('marks', function () { return STORE.db && STORE.uid ? STORE.db.doc('data/users/' + STORE.uid + '/reads-' + PID) : null; }, function () { return { marks: readsShared() ? readMarksOut() : thaw(S.marks), at: new Date().toISOString() }; }, 500); }
+  function notesWriter() { return writer('notes', function () { return STORE.db && STORE.uid ? STORE.db.doc('data/users/' + STORE.uid + '/notes-' + PID) : null; }, function () { var n = thaw(S.notes), r = rdNotes(); Object.keys(r).forEach(function (k) { if (r[k]) n[k] = r[k]; }); return { notes: n, at: new Date().toISOString() }; }, 1200); }
   function answerWriter(q) {
     return writer('a:' + q.id, function () { return STORE.db ? STORE.db.doc('answers/' + seg(q.id)) : null; }, function () {
       if (Q.doc) return Q.doc(q);
@@ -581,6 +581,21 @@ window.BF = (function () {
   /* every page the shell draws rows for keeps its read marks in the shared read part and opens with its unread filter on;
      a part that says read: false keeps its own, and a part that draws its own rows (K.row) has no read marks */
   if (K.read === undefined && !K.row && K.bar !== false) K.read = true;
+  /* The notes and marks the shared read part keeps (gates, the amendment, the record pages) reach the saved-data service
+     through the same writers as the shell's own: every note change, and every mark the viewer sets. */
+  var RDSYNC = { notes: '', quiet: false };
+  function rdNotes() { return SB.read ? SB.read.notes() : {}; }
+  if (SB.read) {
+    RDSYNC.notes = JSON.stringify(rdNotes());
+    SB.read.onSave = function (st, byViewer) {
+      if (RDSYNC.quiet) return;
+      var n = JSON.stringify(rdNotes());
+      if (n !== RDSYNC.notes) { RDSYNC.notes = n; notesWriter().touch(); }
+      if (byViewer) marksWriter().touch();
+    };
+  }
+  /* the marks document holds the shared read part's marks on every page that keeps them there */
+  function readsShared() { return !!(K.read || !ROWS.length); }
   /* a part that sets K.text has its rows' details drawn by the shared text part (C-2): text, lists, notes, was lines and table cells */
   if (K.text) {
     var XT = SB.text;
@@ -1038,11 +1053,15 @@ window.BF = (function () {
         if (STORE.uid) {
           db.doc('data/users/' + STORE.uid + '/reads-' + PID).onSnapshot(function (s) {
             var v = s.exists ? s.data() : null;
-            if (v && v.marks && typeof v.marks === 'object' && !(writers.marks && writers.marks.dirty)) { if (K.read) readMarksIn(v.marks); else { S.marks = thaw(v.marks); lsSet(LSK + 'marks', S.marks); } paint(); }
+            if (v && v.marks && typeof v.marks === 'object' && !(writers.marks && writers.marks.dirty)) { if (readsShared()) readMarksIn(v.marks); else { S.marks = thaw(v.marks); lsSet(LSK + 'marks', S.marks); } paint(); }
           }, function () { });
           db.doc('data/users/' + STORE.uid + '/notes-' + PID).onSnapshot(function (s) {
             var v = s.exists ? s.data() : null;
-            if (v && v.notes && typeof v.notes === 'object' && !(writers.notes && writers.notes.dirty)) { S.notes = thaw(v.notes); lsSet(LSK + 'notes', S.notes); paint(); }
+            if (v && v.notes && typeof v.notes === 'object' && !(writers.notes && writers.notes.dirty)) {
+              S.notes = thaw(v.notes); lsSet(LSK + 'notes', S.notes);
+              if (SB.read) { RDSYNC.quiet = true; SB.read.open().notes = thaw(v.notes); SB.read.save(); RDSYNC.quiet = false; RDSYNC.notes = JSON.stringify(rdNotes()); }
+              paint();
+            }
           }, function () { });
         } else toast(L('shell.no_viewer'));
       });

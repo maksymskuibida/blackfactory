@@ -47,7 +47,9 @@ window.BF.part('common-read', function (C) {
     save();
     return store;
   }
-  function save() { lsPut(PK, store); if (SB.read && typeof SB.read.onSave === 'function') SB.read.onSave(store); }
+  /* save(byViewer): keeps the store in the browser; the shell's hook sends it to the saved-data service. byViewer is true
+     only for a change the viewer made, never for one the part makes on opening, migrating or dropping a stale mark. */
+  function save(byViewer) { lsPut(PK, store); if (SB.read && typeof SB.read.onSave === 'function') SB.read.onSave(store, !!byViewer); }
   function snapshot() { return JSON.parse(JSON.stringify(store.marks)); }
 
   function key(section, id) { return section + '~' + id; }
@@ -117,12 +119,12 @@ window.BF.part('common-read', function (C) {
   function setRead(rec, on, ctx) {
     open();
     var before = snapshot(), had = state(rec) === 'read';
-    put(rec, on); save();
+    put(rec, on); save(true);
     var leaves = on && !had && filterOn(rec.section) && ctx.el ? [ctx.el] : [];
     run(ctx.render, leaves, leaves.length ? ctx.button : null);
     if (leaves.length) {
       sx().status(L('read.marked', { id: rec.id }), L('read.mark_unread'), function () {
-        store.marks = before; save(); place(ctx.render, { anchor: null });
+        store.marks = before; save(true); place(ctx.render, { anchor: null });
       });
     }
   }
@@ -133,10 +135,10 @@ window.BF.part('common-read', function (C) {
     if (!todo.length) return;
     var before = snapshot(), leaves = [];
     todo.forEach(function (r) { put(r, true); if (filterOn(r.section) && ctx.els && ctx.els[r.key || key(r.section, r.id)]) leaves.push(ctx.els[r.key || key(r.section, r.id)]); });
-    save();
+    save(true);
     run(ctx.render, leaves, null);
     sx().status(L('read.section_marked' + (todo.length === 1 ? '_one' : '_other'), { n: todo.length, name: ctx.name }), L('sections.undo'), function () {
-      store.marks = before; save(); place(ctx.render, {});
+      store.marks = before; save(true); place(ctx.render, {});
       if (ctx.button) focusTo(ctx.button);
     });
   }
