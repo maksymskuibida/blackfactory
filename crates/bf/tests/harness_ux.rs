@@ -138,3 +138,29 @@ fn the_driver_and_role_fixes_stay_pinned() {
         &["the bounded start-up waits the driver guides describe (a fixed number of tries) are allowed"],
     );
 }
+
+#[test]
+fn the_default_driver_uses_only_the_tools_the_human_approved() {
+    let f = "harness/claude/ux/drivers/default.md";
+    let t = read(f);
+    for s in SECTIONS {
+        assert!(t.contains(s), "{f} should contain `{s}`");
+    }
+    has(
+        f,
+        &[
+            "## Propose the tools (ui stage)",
+            "bf uiux drivers",
+            "driver = \"<kind>\"",
+            "approving the gate approves the tools",
+            "Approved drivers",
+            "no approved tools",
+            "bf evidence unreachable",
+            "Never turn unreachable into met",
+            "(via <tool>)",
+        ],
+    );
+    assert!(t.lines().count() <= 200, "{f} is over 200 lines");
+    has(ROLE, &["drivers/default.md", "a kind with no approved tools is unreachable"]);
+    has("harness/claude/agents/uiux-designer.md", &["drivers/default.md", "bf uiux drivers"]);
+}

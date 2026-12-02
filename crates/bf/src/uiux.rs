@@ -121,6 +121,89 @@ pub fn refuse_evidence_from_built_result(p: &Project, file: &Path) -> R<()> {
     Ok(())
 }
 
+/// The screen kinds the harness has a driver guide for. Any other kind is driven by the default
+/// guide with the tools of a driver decision the human approved at the ui gate.
+pub const GUIDED: &[&str] = &["web", "terminal", "mobile"];
+
+/// The kinds of the recorded screens that no driver guide covers, sorted, each once. A screen with
+/// no `interface` names no kind.
+pub fn unguided_kinds(p: &Project) -> R<Vec<String>> {
+    let mut out: Vec<String> = p
+        .list_records(crate::schema::kind_by_name("screen"))?
+        .iter()
+        .map(|sc| s(sc, "interface").to_string())
+        .filter(|k| !k.is_empty() && !GUIDED.contains(&k.as_str()))
+        .collect();
+    out.sort();
+    out.dedup();
+    Ok(out)
+}
+
+/// The driver decisions: decision records that name a `driver`, sorted by ID.
+pub fn driver_decisions(p: &Project) -> R<Vec<Value>> {
+    let mut ds: Vec<Value> = p
+        .list_records(crate::schema::kind_by_name("decision"))?
+        .into_iter()
+        .filter(|d| !s(d, "driver").is_empty())
+        .collect();
+    ds.sort_by(|a, b| s(a, "id").cmp(s(b, "id")));
+    Ok(ds)
+}
+
+/// The screen kinds with no driver guide that no driver decision proposes tools for.
+pub fn kinds_without_driver(p: &Project) -> R<Vec<String>> {
+    let ds = driver_decisions(p)?;
+    Ok(unguided_kinds(p)?
+        .into_iter()
+        .filter(|k| !ds.iter().any(|d| s(d, "driver") == k))
+        .collect())
+}
+
+/// The driver decisions whose content as it is now the ui gate approved: only their tools may be used.
+pub fn approved_drivers(p: &Project, st: &crate::events::State) -> R<Vec<Value>> {
+    Ok(driver_decisions(p)?
+        .into_iter()
+        .filter(|d| {
+            let h =
+                crate::util::sha256_hex(serde_json::to_string(d).unwrap_or_default().as_bytes());
+            crate::gates::approved_entry(st, "ui", s(d, "id")).is_some_and(|(a, _)| a == h)
+        })
+        .collect())
+}
+
+/// The section of the UI/UX verifier's brief on the built result: for each screen kind with no
+/// driver guide, the tools the human approved, or none.
+pub fn drivers_brief(p: &Project, st: &crate::events::State) -> R<String> {
+    let kinds = unguided_kinds(p)?;
+    if kinds.is_empty() {
+        return Ok(String::new());
+    }
+    let t = crate::strings::t;
+    let ok = approved_drivers(p, st)?;
+    let mut md = format!(
+        "\n## {}\n\n{}\n\n",
+        t("uiux.drivers.brief.title", &[]),
+        t("uiux.drivers.brief.intro", &[])
+    );
+    for k in &kinds {
+        let line = match ok.iter().find(|d| s(d, "driver") == k) {
+            Some(d) => t(
+                "uiux.drivers.brief.approved",
+                &[
+                    ("kind", k),
+                    ("id", s(d, "id")),
+                    ("tools", &crate::store::str_list(d, "tools").join(", ")),
+                    ("steps", s(d, "chosen").trim()),
+                ],
+            ),
+            None => t("uiux.drivers.brief.none", &[("kind", k)]),
+        };
+        md.push_str(&line);
+        md.push('\n');
+    }
+    Ok(md)
+}
+
 /// At the design stage nothing is built, so nothing is driven and nothing can be out of reach: the
 /// verifier judges the screen and journey records, their states and the mockup snapshot, and each
 /// step is met or failed. A screen's `interface` kind never makes a design-stage step unreachable.
@@ -324,8 +407,35 @@ pub fn require_covered(p: &Project, check_id: &str, named: &str) -> R<()> {
     ))
 }
 
-/// Entry point of `bf uiux <sub> ...`: `coverage <check>` prints the state of every step.
+/// Each screen kind with no driver guide: its driver decision, the tools and steps it proposes, and
+/// whether the ui gate approved it as it is now.
+pub fn drivers(p: &Project) -> R<Value> {
+    let st = crate::events::replay(p)?;
+    let ds = driver_decisions(p)?;
+    let ok = approved_drivers(p, &st)?;
+    let rows: Vec<Value> = unguided_kinds(p)?
+        .iter()
+        .map(|k| {
+            let d = ds.iter().find(|d| s(d, "driver") == k);
+            json!({
+                "kind": k,
+                "decision": d.map(|d| s(d, "id")),
+                "tools": d.map(|d| crate::store::str_list(d, "tools")).unwrap_or_default(),
+                "steps": d.map(|d| s(d, "chosen")).unwrap_or_default(),
+                "approved": d.is_some_and(|d| ok.iter().any(|a| s(a, "id") == s(d, "id"))),
+            })
+        })
+        .collect();
+    Ok(json!({"ok": true, "drivers": rows}))
+}
+
+/// Entry point of `bf uiux <sub> ...`: `coverage <check>` prints the state of every step, `drivers`
+/// the driver decision of each screen kind with no driver guide.
 pub fn run(sub: &str, rest: &[String]) -> R<Value> {
+    if sub == "drivers" {
+        let p = Project::discover(&std::env::current_dir()?)?;
+        return drivers(&p);
+    }
     match (sub, rest.first()) {
         ("coverage", Some(check)) => {
             let cwd = std::env::current_dir()?;
@@ -357,8 +467,8 @@ pub fn run(sub: &str, rest: &[String]) -> R<Value> {
         }
         _ => Err(refuse(
             format!("run `bf uiux {sub}`"),
-            "only `bf uiux coverage <check>` exists",
-            &["Run `bf uiux coverage <check>`."],
+            "only `bf uiux coverage <check>` and `bf uiux drivers` exist",
+            &["Run `bf uiux coverage <check>` or `bf uiux drivers`."],
             "The command prints its result.",
         )),
     }

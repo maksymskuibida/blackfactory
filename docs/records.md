@@ -61,6 +61,8 @@ Extra fields by kind:
 | decision | `rejected` | string | What was rejected and why |
 | decision | `maker` | `human` or `agent` | Who made the call. A call the agent makes by itself is a decision with `maker = "agent"`, not a new kind |
 | decision | `stage` | `idea`, `requirements`, `ui`, `architecture`, `plan` or `build` | The stage it was made in. A decision with `maker = "agent"` and a `stage` of `requirements`, `ui`, `architecture` or `plan`, named in an amendment's set, is the **not-affected decision**: one sentence that says the stage is not affected by the amendment, and it covers that stage as records would |
+| decision | `driver` | `web`, `mobile`, `desktop`, `terminal`, `voice` or `api` | Optional. Makes it a **driver decision**: the screen kind with no driver guide that it proposes tools for. A kind with a guide (`web`, `terminal`, `mobile`) is refused. It needs `tools` and, in `chosen`, the steps that drive the kind on the built result. The ui gate approves it |
+| decision | `tools` | list of strings | Optional. Only with `driver`: the command-line tools the UI/UX verifier may use on that kind once the ui gate approves the decision |
 | screen | `interface` | `web`, `mobile`, `desktop`, `terminal`, `voice` or `api` | The kind of interface the screen is |
 | journey | `steps` | list of strings | The steps of the journey, in order |
 

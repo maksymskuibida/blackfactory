@@ -448,6 +448,13 @@ pub fn design_blocker(p: &Project, st: &State, kind: &str) -> R<()> {
         }
         _ => {}
     }
+    // A screen kind with no driver guide needs the tools to drive it proposed before the human
+    // approves the ui gate, so the built-result verification has approved tools to use.
+    if kind == "ui" && on("built-uiux-verification") {
+        for k in crate::uiux::kinds_without_driver(p)? {
+            gaps.push(crate::strings::t("uiux.drivers.gap", &[("kind", &k)]));
+        }
+    }
     if gaps.is_empty() {
         return Ok(());
     }

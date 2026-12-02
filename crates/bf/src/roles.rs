@@ -619,6 +619,9 @@ pub fn brief(p: &Project, unit: &str, role: &str) -> R<std::path::PathBuf> {
     if r.stage == "built" && !r.writes.is_empty() {
         md.push_str("- Put each record from the working copy with `--token <token>`; a finding names the `unit` it is about, a unit that has started.\n");
     }
+    if role == "uiux-verifier" && r.stage == "built" {
+        md.push_str(&crate::uiux::drivers_brief(p, &crate::events::replay(p)?)?);
+    }
     let path = p.briefs_dir().join(format!("{unit}-{role}.md"));
     util::atomic_write(&path, md.as_bytes())?;
     Ok(path)

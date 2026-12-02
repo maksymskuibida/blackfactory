@@ -162,6 +162,9 @@ fn a_design_stage_verification_of_desktop_screens_is_met_and_never_unreachable()
         let o = attach("met", says);
         assert_eq!(o.code, 0, "{}", o.all());
     }
+    // The built result will need tools to drive a desktop screen; that is a separate rule.
+    let o = fx.put("decision", "id=\"D-2\"\nkind=\"decision\"\ntitle=\"Driver for desktop\"\ndriver=\"desktop\"\ntools=[\"osascript\"]\nchosen=\"Click the item with osascript.\"\n");
+    assert_eq!(o.code, 0, "{}", o.all());
     fx.must(&["gate", "open", "ui"]);
 }
 

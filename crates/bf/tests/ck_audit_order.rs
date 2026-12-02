@@ -515,3 +515,23 @@ fn the_uiux_auditor_attaches_a_step_with_the_token_of_its_audit_directive() {
     }
     assert_eq!(step_receipts, 1, "a step receipt for X-6: {}", o.all());
 }
+
+#[test]
+fn the_uiux_audit_brief_lists_each_kind_with_no_driver_guide_and_its_approved_tools() {
+    let fx = Fx::new();
+    project(&fx, &[("X-6", "built-uiux-verification")]);
+    pass_review(&fx);
+    let o = fx.put(
+        "screen",
+        "id=\"S-1\"\nkind=\"screen\"\ntitle=\"The voice prompt\"\ninterface=\"voice\"\n",
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    let o = audit_brief(&fx, "uiux-verifier", "X-6");
+    assert_eq!(o.code, 0, "{}", o.all());
+    let path = o.json()["path"].as_str().map(str::to_string).unwrap_or_else(|| panic!("{}", o.stdout));
+    let md = fs::read_to_string(&path).unwrap();
+    assert!(md.contains("## Approved drivers"), "{md}");
+    assert!(md.contains("drivers/default.md"), "{md}");
+    // The ui gate approved no driver decision here, so the kind has no tools.
+    assert!(md.contains("`voice`: no approved tools"), "{md}");
+}

@@ -396,6 +396,9 @@ pub fn brief(p: &Project, k: &str, role: &str, check: &str) -> R<PathBuf> {
             ckreview::read_unit_brief(p, id)
         ));
     }
+    if role == "uiux-verifier" {
+        md.push_str(&crate::uiux::drivers_brief(p, &st)?);
+    }
     if let Some(e) = &earlier {
         md.push_str(&t(
             "ck_audit.brief.earlier",

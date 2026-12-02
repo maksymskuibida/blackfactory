@@ -160,6 +160,10 @@ pub static KINDS: &[Kind] = &[
             f("rejected", Ty::Str, false),
             fe("maker", Ty::Str, false, MAKERS),
             fe("stage", Ty::Str, false, DECISION_STAGES),
+            // A driver decision: the screen kind with no driver guide it is for, and the
+            // command-line tools the verifier may use on it once the ui gate approves it.
+            fe("driver", Ty::Str, false, INTERFACES),
+            f("tools", Ty::StrList, false),
             // D-14: the project's own layer list, in order; one decision at most holds it.
             f("layers", Ty::StrList, false)
         ),
@@ -713,6 +717,27 @@ fn extra_checks(kind: &Kind, obj: &serde_json::Map<String, Value>, bad: &mut Vec
                     || !names.iter().all(|n| seen.insert(*n))
                 {
                     bad.push(t("cli.schema.decision.layers", &[]));
+                }
+            }
+            let driver = obj.get("driver").and_then(|v| v.as_str()).unwrap_or("");
+            let tools: Vec<&str> = obj
+                .get("tools")
+                .and_then(|v| v.as_array())
+                .map(|a| a.iter().filter_map(|x| x.as_str()).collect())
+                .unwrap_or_default();
+            if obj.contains_key("tools") && driver.is_empty() {
+                bad.push(t("cli.schema.decision.tools_no_driver", &[]));
+            }
+            if !driver.is_empty() {
+                if tools.is_empty() || tools.iter().any(|x| x.trim().is_empty()) {
+                    bad.push(t("cli.schema.decision.driver_tools", &[]));
+                }
+                let chosen = obj.get("chosen").and_then(|v| v.as_str()).unwrap_or("");
+                if chosen.trim().is_empty() {
+                    bad.push(t("cli.schema.decision.driver_steps", &[]));
+                }
+                if crate::uiux::GUIDED.contains(&driver) {
+                    bad.push(t("cli.schema.decision.driver_guided", &[("kind", driver)]));
                 }
             }
         }
