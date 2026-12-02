@@ -427,3 +427,86 @@ fn the_status_strip_says_what_the_markets_statement_says_and_the_problems_tab_ha
     let n = v["architecture"]["signals"].as_array().map(|a| a.len()).unwrap_or(0);
     assert!(n > 0 && tab.contains(&format!("({n})")), "{tab}");
 }
+
+#[test]
+fn the_unread_filter_hides_a_read_card_and_the_bar_counts_the_read_ones() {
+    let r = run(&sample(), Size::Desktop, "
+        const f = $('#bar .rd-filter'), card = id => $('[data-record=\"' + id + '\"]');
+        const before = [f.getAttribute('aria-pressed'), card('TH-1').hidden, $('#bar .ar-bar-prog').textContent];
+        card('TH-1').querySelector('[data-read-toggle]').click(); await raf(); await raf();
+        const read = [card('TH-1').hidden, $('#bar .ar-bar-prog').textContent, $('#sec-threats_security_legal .sx-counts').textContent];
+        f.click(); await raf(); await raf();
+        const off = [f.getAttribute('aria-pressed'), card('TH-1').hidden];
+        return { before, read, off };");
+    let v = &r.result;
+    assert_eq!(v["before"][0], "true");
+    assert_eq!(v["before"][1], false);
+    assert!(v["before"][2].as_str().unwrap().starts_with("0 of "), "{}", v["before"][2]);
+    assert_eq!(v["read"][0], true);
+    assert!(v["read"][1].as_str().unwrap().starts_with("1 of "), "{}", v["read"][1]);
+    assert!(v["read"][2].as_str().unwrap().contains("hidden"), "{}", v["read"][2]);
+    assert_eq!(v["off"], serde_json::json!(["false", false]));
+}
+
+#[test]
+fn a_threat_card_starts_folded_and_opens_and_folds_with_its_title_button() {
+    let r = run(&sample(), Size::Desktop, "
+        const card = $('[data-record=\"TH-1\"]'), b = card.querySelector('.gr-open'), body = card.querySelector('.ar-cardbody');
+        const start = [b.getAttribute('aria-expanded'), body.hidden, b.getAttribute('aria-controls') === body.id];
+        b.click(); await raf(); await raf();
+        const open = [b.getAttribute('aria-expanded'), body.hidden, body.getBoundingClientRect().height > 0];
+        b.click(); await raf(); await raf();
+        return { start, open, closed: [b.getAttribute('aria-expanded'), body.hidden], toggle: !!card.querySelector('.rc-title > [data-read-toggle]') };");
+    let v = &r.result;
+    assert_eq!(v["start"], serde_json::json!(["false", true, true]));
+    assert_eq!(v["open"], serde_json::json!(["true", false, true]));
+    assert_eq!(v["closed"], serde_json::json!(["false", true]));
+    assert_eq!(v["toggle"], true);
+}
+
+#[test]
+fn the_parts_of_a_threat_are_lists_cut_at_the_separator_each_under_its_own_heading() {
+    let d = tempfile::TempDir::new().unwrap();
+    let p = variant(&d, |v| {
+        let t = &mut v["sections"][0]["rows"][0]["threat"];
+        t["attack"] = serde_json::json!("copy the file; guess the key; replay a request");
+        t["protects"] = serde_json::json!("the reports; the history");
+        t["not_covered"] = serde_json::json!(["a stolen phone; a rooted phone"]);
+    });
+    let r = run(&p, Size::Desktop, "
+        const c = $('[data-record=\"TH-1\"]');
+        c.querySelector('.gr-open').click(); await raf(); await raf();
+        const f = n => { const b = c.querySelector('[data-field=\"' + n + '\"]'); return b ? [b.querySelectorAll('li').length, b.className, b.querySelector('h4').textContent] : null; };
+        return { attack: f('attack'), mitigation: f('mitigation'), not_covered: f('not_covered'), protects: f('protects'), grid: getComputedStyle(c.querySelector('.ar-lists')).display };");
+    let v = &r.result;
+    assert_eq!(v["attack"][0], 3);
+    assert!(v["attack"][1].as_str().unwrap().contains("ar-attack"));
+    assert!(v["attack"][2].as_str().unwrap().contains("3 points"));
+    assert_eq!(v["protects"][0], 2);
+    assert_eq!(v["not_covered"][0], 2);
+    assert!(v["mitigation"][1].as_str().unwrap().contains("ar-mitigation"));
+    assert_eq!(v["grid"], "grid");
+}
+
+#[test]
+fn a_multi_line_part_is_one_point_a_line_and_the_threat_text_shows_under_the_parts() {
+    let d = tempfile::TempDir::new().unwrap();
+    let p = variant(&d, |v| {
+        let row = &mut v["sections"][0]["rows"][0];
+        row["threat"]["mitigation"] = serde_json::json!(["D-1: the token expires.\nD-2: the server refuses an old revision.\n"]);
+        row["body"] = serde_json::json!([
+            {"type": "text", "text": "Proved by: the replay test (T-1).\nWhat if this extends to a second device: the same token holds.\n"}
+        ]);
+    });
+    let r = run(&p, Size::Desktop, "
+        const c = $('[data-record=\"TH-1\"]');
+        c.querySelector('.gr-open').click(); await raf(); await raf();
+        const m = c.querySelector('[data-field=\"mitigation\"]');
+        const t = c.querySelector('.ar-text');
+        return { mitigation: m.querySelectorAll('li').length, head: m.querySelector('h4').textContent, text: t ? t.querySelectorAll('li').length : 0, words: t ? t.textContent : '' };");
+    let v = &r.result;
+    assert_eq!(v["mitigation"], 2);
+    assert!(v["head"].as_str().unwrap().contains("2 points"));
+    assert_eq!(v["text"], 2);
+    assert!(v["words"].as_str().unwrap().contains("Proved by: the replay test"));
+}

@@ -860,3 +860,20 @@ fn the_review_findings_show_as_cards_before_the_changed_records_open_first() {
         assert_eq!((r["addShown"].as_bool(), r["action"].as_bool()), (Some(true), Some(true)), "{r}");
     }
 }
+
+#[test]
+fn a_changed_record_folds_to_its_title_and_opens_again() {
+    let s = script(
+        "const card = document.querySelector('[data-record=\"U-6\"]'), b = card.querySelector('.gr-open'), d = document.getElementById(b.getAttribute('aria-controls'));
+         const start = [b.getAttribute('aria-expanded'), d.hidden, !!d.querySelector('.am-diff')];
+         b.click(); await until(() => d.hidden, 2000, 'the diff folds');
+         const folded = [b.getAttribute('aria-expanded'), d.getBoundingClientRect().height];
+         b.click(); await until(() => !d.hidden, 2000, 'the diff opens');
+         return { start, folded, open: b.getAttribute('aria-expanded'), toggle: !!card.querySelector('[data-read-toggle]') };",
+    );
+    let v = run("amendment-filled.json", Size::Desktop, &s).result;
+    assert_eq!(v["start"], serde_json::json!(["true", false, true]));
+    assert_eq!(v["folded"], serde_json::json!(["false", 0]));
+    assert_eq!(v["open"], "true");
+    assert_eq!(v["toggle"], true);
+}

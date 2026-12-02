@@ -11,7 +11,7 @@
     "lede": "Round 1. Say approve or ask for changes in chat; the page only helps you read.",
     "facts": [
       {"label": "Round", "value": "1", "sub": "first look"},
-      {"label": "Records", "value": "5", "sub": "shown on this page"}
+      {"label": "Records", "value": "6", "sub": "shown on this page"}
     ],
     "round": {"n": 1, "prev": null, "changed": 0, "new": 0, "removed": 0}
   },
@@ -26,6 +26,18 @@
            {"type": "list", "field": "mitigation", "items": ["encrypt at rest", "audit reads"]},
            {"type": "list", "field": "rejected", "items": []},
            {"type": "list", "field": "not_covered", "items": ["a stolen phone"]}
+         ]},
+        {"id": "TH-2", "title": "An attacker replays a stale sync request to overwrite newer reports.", "needs_you": true,
+         "threat": {"protects": "the reports of C-1; the sync history of C-2",
+           "attack": ["replay a captured sync request after the original was accepted; forge the revision number in the request header; flood the endpoint so the real request times out and is retried with an old body"],
+           "mitigation": ["every request carries a one-time token the server stores until it expires; the server refuses a revision that is not exactly one above its own; rate limits per device, with a hard cap per hour"],
+           "rejected": ["sign each request with a long-lived device key; keep every request body for audit"],
+           "not_covered": ["a device whose clock was changed on purpose; a server that was restored from an old backup"]},
+         "body": [
+           {"type": "list", "field": "attack", "items": ["replay a captured sync request after the original was accepted; forge the revision number in the request header; flood the endpoint so the real request times out and is retried with an old body"]},
+           {"type": "list", "field": "mitigation", "items": ["every request carries a one-time token the server stores until it expires; the server refuses a revision that is not exactly one above its own; rate limits per device, with a hard cap per hour"]},
+           {"type": "list", "field": "rejected", "items": ["sign each request with a long-lived device key; keep every request body for audit"]},
+           {"type": "list", "field": "not_covered", "items": ["a device whose clock was changed on purpose; a server that was restored from an old backup"]}
          ]},
         {"id": "M-1", "title": "Markets", "needs_you": true,
          "body": [{"type": "list", "field": "markets", "items": ["EU", "US"]}]},
@@ -58,7 +70,7 @@
       {"id": "C-2", "title": "Store", "layer": "domain", "known_layer": true, "depends_on": [], "depended_by": ["C-1"], "files": ["src/store"], "entities": [], "requirements": [], "decisions": [], "threats": [], "signals": [{"kind": "signal", "signal": "component_without_requirement", "detail": "C-2 serves no requirement", "ids": ["C-2"]}]}
     ],
     "signals": [{"kind": "component_without_requirement", "ids": ["C-2"], "detail": "C-2 serves no requirement"}],
-    "threats": {"count": 1, "gaps_open": 1}
+    "threats": {"count": 2, "gaps_open": 2}
   },
   "records": [
     {"title": "C-1.toml", "format": "toml", "text": "id = \"C-1\"\nkind = \"component\"\ntitle = \"Reports\"\n"}

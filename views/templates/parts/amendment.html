@@ -31,6 +31,8 @@ section.card:has(.am-host) > .secbody > .blocks { padding: 0; border: 0; gap: 0;
 .am-title .am-slot { display: inline-flex; }
 .am-title .am-name { flex: 1 1 200px; min-width: 0; margin: 0; font-size: var(--fs-base); font-weight: 600; overflow-wrap: anywhere; }
 .am-urow .am-title .am-name { font-weight: 500; }
+.am-detail { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.am-detail[hidden] { display: none; }
 .am-tag { display: inline-block; padding: 1px 8px; border-radius: var(--r-tag); font: 600 var(--fs-xs) var(--body); }
 .am-tag.how-changed { background: var(--accent-soft); color: var(--accent); }
 .am-tag.how-new { background: var(--ok-bg); color: var(--ok-fg); }
@@ -229,8 +231,12 @@ window.BF.part('amendment', function (C) {
   function recItem(x) {
     var it = { e: x.e, rec: x.rec };
     it.el = el('li', 'am-rec', null, { 'data-place': '1', 'data-record': x.rec.id, 'data-how': how(x.e) });
-    it.el.appendChild(titleRow(it, true));
-    diff(x.e).forEach(function (n) { it.el.appendChild(n); });
+    var tr = titleRow(it, true), detail = el('div', 'am-detail', diff(x.e), { id: 'am-d-' + seg(x.rec.id) });
+    /* the fold of the gate page: the title is a disclosure button inside its heading; the diff is open until it is folded */
+    var name = tr.querySelector('.am-name'), btn = el('button', 'gr-open', String(x.rec.title == null ? '' : x.rec.title), { type: 'button', 'aria-expanded': 'true', 'aria-controls': detail.id });
+    name.textContent = ''; name.appendChild(btn);
+    btn.addEventListener('click', function () { var on = btn.getAttribute('aria-expanded') !== 'true'; btn.setAttribute('aria-expanded', String(on)); detail.hidden = !on; });
+    it.el.appendChild(tr); it.el.appendChild(detail);
     return it;
   }
   function rowItem(x) {
