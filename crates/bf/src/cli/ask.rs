@@ -229,12 +229,14 @@ pub(crate) fn cmd_answer(args: &Args) -> R<()> {
     q["answer"] = ans;
     q["answered_at"] = json!(util::now());
     q["answered_turn"] = json!(turn_seq);
-    p.write_record(&q)?;
+    // The event first: when the log refuses it, no answered record is left that the log does not know
+    // (K-11 finding r5.1).
     events::append(
         &p,
         "question.answered",
         json!({"question": id, "turn": turn_seq}),
     )?;
+    p.write_record(&q)?;
     p.write_guard()?;
     out(args, &q, || format!("answered {id}"));
     Ok(())

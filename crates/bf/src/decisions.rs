@@ -452,6 +452,45 @@ pub(crate) enum Flow {
     Skip,
 }
 
+/// The kinds whose event the replay judges against the human's turn with `decision_turn_ok` (events.rs).
+/// The one list: the recheck under the log's lock (`events::refuse_used_message`) reads it through
+/// `judges_turn`, and a test of events.rs keeps it equal to the arms of the replay that call
+/// `decision_turn_ok` (K-11 finding r5.1, R-42).
+pub(crate) const TURN_JUDGED_KINDS: &[&str] = &[
+    "gate.approve",
+    "gate.reject",
+    "testmode.grant",
+    "wave.set",
+    "unitchecks.set",
+    "checks.set",
+    "unit.scope.revert",
+    "checkpoint.sync.open",
+    "checkpoint.sync.release",
+    "checkpoint.check.accept",
+    "checkpoint.sync",
+    "checkpoint.fix.open",
+    "checkpoint.fix.release",
+    "checkpoint.fix.add",
+    "checkpoint.finding.settle",
+    "checkpoint.review.release",
+    "checkpoint.review.ask",
+    "gate.skip",
+    "legal.accept",
+    "designer.lift",
+    "review.finding.accept",
+    "design-review.release",
+    "unit.release",
+    "tokens.reset",
+    "policy.accept",
+    "head.accept",
+];
+
+/// Does the replay judge the human's turn this event cites? True for the kinds of `TURN_JUDGED_KINDS`
+/// and for the kinds `replays` takes.
+pub(crate) fn judges_turn(kind: &str) -> bool {
+    TURN_JUDGED_KINDS.contains(&kind) || replays(kind)
+}
+
 /// The kinds `replay` takes: the events of absence (U-67), the judge's events on amendments and on
 /// findings (U-74) and the approval of an amendment, by the human or by the judge.
 pub(crate) fn replays(kind: &str) -> bool {

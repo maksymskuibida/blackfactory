@@ -282,6 +282,7 @@ pub fn append_many(p: &Project, items: Vec<(String, Value)>) -> R<Vec<Value>> {
 fn refuse_used_message(log: &Log, items: &[(String, Value)]) -> R<()> {
     for (kind, data) in items {
         if kind == "message.used"
+            || !crate::decisions::judges_turn(kind)
             || data.get("log").is_some()
             || data.get("simulated").and_then(|s| s.as_bool()) == Some(true)
         {
@@ -3968,6 +3969,38 @@ fn unit_start_checkpoint(ev: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The one list of the kinds the replay judges (R-42, K-11 finding r5.1): every arm of the replay that
+    /// calls `decision_turn_ok` is in `TURN_JUDGED_KINDS`, and every kind of the list has such an arm.
+    #[test]
+    fn the_list_of_judged_kinds_is_the_arms_of_the_replay_that_judge_a_turn() {
+        let src = include_str!("events.rs");
+        let body = &src[..src.find("#[cfg(test)]\nmod tests").unwrap()];
+        let mut arm: Vec<String> = Vec::new();
+        let mut found: std::collections::BTreeSet<String> = Default::default();
+        for line in body.lines() {
+            let t = line.trim_start();
+            let indent = line.len() - t.len();
+            if indent == 12 && t.starts_with('"') && (t.contains("=>") || t.contains(" if ")) {
+                let head = t.split("=>").next().unwrap().split(" if ").next().unwrap();
+                arm = head
+                    .split('|')
+                    .map(|k| k.trim().trim_matches('"').to_string())
+                    .collect();
+            }
+            if t.contains("decision_turn_ok(")
+                && !t.starts_with("//")
+                && !t.starts_with("pub(crate) use")
+            {
+                found.extend(arm.iter().cloned());
+            }
+        }
+        let listed: std::collections::BTreeSet<String> = crate::decisions::TURN_JUDGED_KINDS
+            .iter()
+            .map(|k| k.to_string())
+            .collect();
+        assert_eq!(found, listed);
+    }
 
     #[test]
     fn a_unit_start_without_a_checkpoint_field_still_gives_the_floor_of_the_human_words() {
