@@ -43,25 +43,8 @@ pub(crate) fn cmd_policy(args: &Args) -> R<()> {
     }
     let sub = args.pos.get(1).map(|x| x.as_str());
     if sub.is_none() {
-        // A session in a space with no intent reads the policy of that space, never the first intent's
-        // (D-51, R-15): the space's own accepted sections, composed over the default's.
-        if super::session_without_intent(args) {
-            let space = args
-                .ctx
-                .as_ref()
-                .map(|c| c.space.clone())
-                .unwrap_or_default();
-            if space != DEFAULT_SPACE {
-                let mut p = Project::discover_workspace(&start_dir(args))?;
-                super::enforce_zone(&p, args)?;
-                p.layout.space = space;
-                p.layout.intent = None;
-                let (pol, state) = space::load_space(&p)?;
-                p.policy = pol;
-                p.policy_state = state;
-                return cmd_work(args, &p);
-            }
-        }
+        // A session in a space with no intent reads the policy of that space: `project_unchecked`
+        // opens it so (D-51, R-15).
         let p = project_unchecked(args)?;
         return cmd_work(args, &p);
     }

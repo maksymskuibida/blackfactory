@@ -11,7 +11,16 @@ use serde_json::{json, Value};
 use std::time::Instant;
 
 pub fn doctor(p: &Project) -> R<Value> {
-    let st = events::replay(p)?;
+    // A session in a space with no intent has no intent's log to replay: the checks of the workspace
+    // and of the space's policy only (D-51, R-15).
+    let st = if p.layout.has_intent() {
+        events::replay(p)?
+    } else {
+        events::State {
+            chain_ok: true,
+            ..Default::default()
+        }
+    };
     let mut checks = Vec::new();
     let mut ok = true;
     let mut add = |name: &str, good: bool, note: String| {
@@ -211,86 +220,95 @@ pub fn doctor(p: &Project) -> R<Value> {
             st.ignored.join("; ")
         },
     );
-    let pl = plan::load(p)?;
-    add(
-        "record files",
-        pl.bad.is_empty(),
-        if pl.bad.is_empty() {
-            "every record file can be read".to_string()
+    // The records, the plan and the checkpoints are an intent's: a session with no intent has none.
+    if p.layout.has_intent() {
+        let pl = plan::load(p)?;
+        add(
+            "record files",
+            pl.bad.is_empty(),
+            if pl.bad.is_empty() {
+                "every record file can be read".to_string()
+            } else {
+                pl.bad
+                    .iter()
+                    .map(|(f, e)| format!("{f}: {e}"))
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            },
+        );
+        // Before the plan gate is approved no plan is expected: a part without a unit is no problem yet.
+        if st.gate_passed("plan", None) {
+            add(
+                "plan",
+                pl.problems.is_empty(),
+                crate::strings::t(
+                    "cli.design.doctor.plan_problems",
+                    &[("n", &pl.problems.len().to_string())],
+                ),
+            );
         } else {
-            pl.bad
-                .iter()
-                .map(|(f, e)| format!("{f}: {e}"))
-                .collect::<Vec<_>>()
-                .join("; ")
-        },
-    );
-    // Before the plan gate is approved no plan is expected: a part without a unit is no problem yet.
-    if st.gate_passed("plan", None) {
-        add(
-            "plan",
-            pl.problems.is_empty(),
-            crate::strings::t(
-                "cli.design.doctor.plan_problems",
-                &[("n", &pl.problems.len().to_string())],
-            ),
-        );
-    } else {
-        add(
-            "plan",
-            true,
-            crate::strings::t("cli.design.doctor.plan_not_expected", &[]),
-        );
-    }
-    // A checkpoint's working copy with changes nobody committed: a landing that stopped half way.
-    let mut dirty: Vec<String> = Vec::new();
-    for c in &pl.checkpoints {
-        let k = c["id"].as_str().unwrap_or("");
-        if k.is_empty() || st.closed.contains_key(k) {
-            continue;
+            add(
+                "plan",
+                true,
+                crate::strings::t("cli.design.doctor.plan_not_expected", &[]),
+            );
         }
-        if st
-            .sync_open
-            .as_ref()
-            .map(|s| s.checkpoint == k)
-            .unwrap_or(false)
-        {
-            continue;
-        }
-        let top = p.work_dir().join(k);
-        let mut wcs = vec![top.clone()];
-        if let Ok(rd) = std::fs::read_dir(&top) {
-            wcs.extend(rd.flatten().map(|e| e.path()));
-        }
-        for wc in wcs.into_iter().filter(|w| w.join(".git").exists()) {
-            if crate::gitx::has_uncommitted(&wc) {
-                dirty.push(format!("{k}: changes not committed"));
+        // A checkpoint's working copy with changes nobody committed: a landing that stopped half way.
+        let mut dirty: Vec<String> = Vec::new();
+        for c in &pl.checkpoints {
+            let k = c["id"].as_str().unwrap_or("");
+            if k.is_empty() || st.closed.contains_key(k) {
+                continue;
+            }
+            if st
+                .sync_open
+                .as_ref()
+                .map(|s| s.checkpoint == k)
+                .unwrap_or(false)
+            {
+                continue;
+            }
+            let top = p.work_dir().join(k);
+            let mut wcs = vec![top.clone()];
+            if let Ok(rd) = std::fs::read_dir(&top) {
+                wcs.extend(rd.flatten().map(|e| e.path()));
+            }
+            for wc in wcs.into_iter().filter(|w| w.join(".git").exists()) {
+                if crate::gitx::has_uncommitted(&wc) {
+                    dirty.push(format!("{k}: changes not committed"));
+                }
             }
         }
+        add(
+            "checkpoint working copies",
+            dirty.is_empty(),
+            if dirty.is_empty() {
+                "every open checkpoint's working copy is clean".to_string()
+            } else {
+                format!(
+                    "{}; a landing or sync stopped half way: put the working copy back with `git reset --hard` and `git merge --abort` in it (the human's step), then run the command again",
+                    dirty.join("; ")
+                )
+            },
+        );
     }
-    add(
-        "checkpoint working copies",
-        dirty.is_empty(),
-        if dirty.is_empty() {
-            "every open checkpoint's working copy is clean".to_string()
-        } else {
-            format!(
-                "{}; a landing or sync stopped half way: put the working copy back with `git reset --hard` and `git merge --abort` in it (the human's step), then run the command again",
-                dirty.join("; ")
-            )
-        },
-    );
-    // The disk the run holds: information and a warning, never a problem (D-109).
-    let look = crate::run::cleanup::disk::look(p);
-    add("disk", true, look.line());
-    // A check that waited over ten minutes for a place of the heavy checks: information, no problem.
-    let heavy_waits = evidence::long_waits(p);
-    let disk = json!({
-        "held_bytes": look.held,
-        "free_bytes": look.free,
-        "warn": look.warn,
-        "low": look.low,
-    });
+    // The disk the run holds and the waits for a place are an intent's run: a session with no intent has none.
+    let (disk, heavy_waits) = if p.layout.has_intent() {
+        // The disk the run holds: information and a warning, never a problem (D-109).
+        let look = crate::run::cleanup::disk::look(p);
+        add("disk", true, look.line());
+        // A check that waited over ten minutes for a place of the heavy checks: information, no problem.
+        let heavy_waits = evidence::long_waits(p);
+        let disk = json!({
+            "held_bytes": look.held,
+            "free_bytes": look.free,
+            "warn": look.warn,
+            "low": look.low,
+        });
+        (disk, heavy_waits)
+    } else {
+        (json!({}), Vec::new())
+    };
     Ok(json!({"ok": ok, "checks": checks, "disk": disk, "heavy_waits": heavy_waits}))
 }
 

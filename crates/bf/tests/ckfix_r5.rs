@@ -249,3 +249,46 @@ fn r2_5_two_intents_leave_their_own_names_in_the_place_file_and_the_holder_line(
         "{all:?}"
     );
 }
+
+// ---- f2.1 and f2.2: the project a session in a space with no intent opens, and the fence for a
+// non-default space named from a working copy of that space --------------------------------------
+
+#[test]
+fn f2_1_doctor_of_a_session_in_a_space_with_no_intent_reads_that_spaces_checks() {
+    let fx = Fx::new();
+    docs_with_a_changed_policy(&fx);
+    in_docs_with_no_intent(&fx, "plain");
+    let o = as_session(&fx, "plain", &["doctor", "--json"]);
+    // The workspace of the space opens with no intent: the health checks are those of the workspace and
+    // of the space's policy (docs' changed policy waits for its acceptance), none are the first intent's
+    // records or plan.
+    // Exit 2: the changed policy of docs is not accepted, so the policy check is a problem.
+    assert_eq!(o.code, 2, "{}", o.all());
+    let j = o.json();
+    let checks = j["checks"].as_array().unwrap_or_else(|| panic!("{}", o.all()));
+    let named = |n: &str| checks.iter().find(|c| c["check"] == n);
+    let policy = named("policy").unwrap_or_else(|| panic!("{}", o.all()));
+    assert!(!policy["note"].as_str().unwrap_or("").starts_with("Accepted"), "{}", o.all());
+    assert!(named("record files").is_none(), "{}", o.all());
+    assert!(named("plan").is_none(), "{}", o.all());
+    assert_eq!(j["space"], "docs", "{}", o.all());
+    assert!(j["intent"].is_null(), "{}", o.all());
+    let o2 = as_session(&fx, "plain", &["policy", "--json"]);
+    assert_eq!(o2.code, 0, "{}", o2.all());
+    assert_eq!(o2.json()["space"], "docs", "{}", o2.all());
+}
+
+#[test]
+fn f2_2_the_policy_acceptance_naming_its_own_space_is_refused_from_a_copy_of_that_space() {
+    let fx = Fx::new();
+    docs_with_a_changed_policy(&fx);
+    let copy = fx.root.join(".bf/work/docs/manual/U-1");
+    fs::create_dir_all(&copy).unwrap();
+    let o = fx.bf_in(
+        &copy,
+        &["policy", "accept", "--space", "docs", "--quote", "accept the policy of docs"],
+    );
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(o.all().contains("working copy"), "{}", o.all());
+    assert!(o.all().contains("U-1"), "{}", o.all());
+}

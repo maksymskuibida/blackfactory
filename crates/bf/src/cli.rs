@@ -779,6 +779,20 @@ pub(crate) fn project_unchecked(args: &Args) -> R<Project> {
             }
             p
         }
+        // A session in a space with no intent opens the workspace of that space with no intent and
+        // the space's own policy, never the first intent of the default space (D-51, R-15).
+        Some(c)
+            if session_without_intent(args) && c.space != crate::store::layout::DEFAULT_SPACE =>
+        {
+            let mut p = Project::discover_workspace(&start_dir(args))?;
+            enforce_zone(&p, args)?;
+            p.layout.space = c.space.clone();
+            p.layout.intent = None;
+            let (pol, state) = crate::policy::space::load_space(&p)?;
+            p.policy = pol;
+            p.policy_state = state;
+            return Ok(p);
+        }
         _ => Project::discover(&start_dir(args))?,
     };
     enforce_zone(&p, args)?;
@@ -1095,9 +1109,12 @@ fn no_intent_answer(args: &Args) -> R<()> {
 pub(crate) fn project(args: &Args) -> R<Project> {
     refuse_no_intent(args)?;
     let p = project_unchecked(args)?;
-    refuse_archived(args, &p)?;
-    require_policy(&p)?;
-    events::require_chain(&p)?;
+    // A session in a space with no intent opens no intent: it has no log to check.
+    if p.layout.has_intent() {
+        refuse_archived(args, &p)?;
+        require_policy(&p)?;
+        events::require_chain(&p)?;
+    }
     if let Some(c) = &args.ctx {
         let _ = crate::session::settle(&p, c);
     }
