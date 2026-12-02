@@ -82,10 +82,11 @@ fn denial(group: &str, tool: &str) -> Decision {
     )
 }
 
-/// The release question of U-67's key, as the engine asks it.
+/// The release question that older runs asked, as the engine asked it. The engine no longer asks it;
+/// a run that still holds it can finish it.
 fn release_question() -> String {
     t(
-        "absent.release_question",
+        "absent.release_question.legacy",
         &[
             ("yes", &t("absent.answer_yes", &[])),
             ("stay", &t("absent.answer_stay", &[])),

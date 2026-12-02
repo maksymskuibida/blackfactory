@@ -539,7 +539,7 @@ fn judge_findings_a_verdict_after_the_release_is_not_taken_and_writes_nothing() 
     set_flag(&fx);
     let tok = token(&fx, "K-1");
     say(&fx, "c1", "hello again");
-    say(&fx, "c1", "yes");
+    say(&fx, "c1", "I'm here");
     let body = json!({"findings": [{"id": "f1.1", "verdict": "accept", "reason": "r"}]});
     let o = verdict(&fx, Some(AGENT), CK, "K-1", &tok, &body);
     assert_eq!(o.code, 2, "{}", o.all());
@@ -839,7 +839,7 @@ fn k9_fix_a_dead_turn_ends_with_its_absence_and_a_late_report_is_refused() {
     set_flag(&fx);
     let first = token(&fx, "U-1");
     say(&fx, "c1", "hello again");
-    say(&fx, "c1", "yes");
+    say(&fx, "c1", "I'm here");
     set_flag(&fx);
     later_round(&fx);
     let st = bf::events::replay(&fx.project()).unwrap();
@@ -866,7 +866,7 @@ fn k9_fix_next_does_not_show_a_dead_turn_as_running() {
     let st = bf::events::replay(&fx.project()).unwrap();
     assert!(st.judged_findings.tokens.values().any(|t| !t.used));
     say(&fx, "c1", "hello again");
-    say(&fx, "c1", "yes");
+    say(&fx, "c1", "I'm here");
     set_flag(&fx);
     let o = fx.must(&["next", "--json"]);
     assert!(!o.stdout.contains("judge-findings"), "{}", o.stdout);

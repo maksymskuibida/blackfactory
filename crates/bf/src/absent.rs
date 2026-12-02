@@ -50,12 +50,29 @@ fn holds_command(text: &str) -> bool {
     DATA.absent_commands.iter().any(|c| text.contains(c))
 }
 
-/// Whether the whole text is the release word, in any case, with one final `.` or `!`.
+/// Whether the whole text is a release word (`I'm here`, `I am here`, `im here`), in any case, with the
+/// typographic apostrophe and the final punctuation ignored.
 fn is_release_word(text: &str) -> bool {
-    let word = raw("absent.release_word").unwrap_or("");
-    let t = text.trim();
-    let t = t.strip_suffix(['.', '!']).unwrap_or(t).trim_end();
-    !word.is_empty() && t.to_lowercase() == word.to_lowercase()
+    let norm = |s: &str| -> String {
+        let s = s.replace(['\u{2019}', '\u{2018}'], "'");
+        let s = s
+            .trim()
+            .trim_end_matches(['.', '!', '?', ',', ';', ':', '\u{2026}', ' ']);
+        s.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    };
+    let text = norm(text);
+    [
+        "absent.release_word",
+        "absent.release_word.am",
+        "absent.release_word.im",
+    ]
+    .iter()
+    .filter_map(|k| raw(k))
+    .map(norm)
+    .any(|w| !w.is_empty() && w == text)
 }
 
 fn nested_form(prompt: &str) -> bool {
@@ -213,8 +230,13 @@ pub(crate) fn is_subagent(payload: &Value) -> bool {
 }
 
 pub(crate) fn release_question() -> String {
+    t("absent.release_question", &[])
+}
+
+/// The question that older runs asked: an answer to it still counts, it is never shown.
+pub(crate) fn legacy_question() -> String {
     t(
-        "absent.release_question",
+        "absent.release_question.legacy",
         &[
             ("yes", &t("absent.answer_yes", &[])),
             ("stay", &t("absent.answer_stay", &[])),
@@ -226,19 +248,12 @@ fn asked(say: &mut Say) {
     say.human.push(release_question());
     say.conductor.push(t(
         "absent.ask.conductor",
-        &[
-            ("yes", &t("absent.answer_yes", &[])),
-            ("stay", &t("absent.answer_stay", &[])),
-            ("question", &release_question()),
-        ],
+        &[("question", &release_question())],
     ));
 }
 
 fn set_say(p: &Project, st: &State, payload: &Value, say: &mut Say) {
-    say.human.push(t(
-        "absent.set.human",
-        &[("yes", &t("absent.answer_yes", &[]))],
-    ));
+    say.human.push(t("absent.set.human", &[]));
     if let Some(mode) = payload.get("permission_mode").and_then(|v| v.as_str()) {
         if DATA.ask_modes.contains(&mode) {
             say.human.push(t("absent.set.mode", &[("mode", mode)]));

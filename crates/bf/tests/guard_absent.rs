@@ -47,7 +47,7 @@ fn menu(question: &str, labels: &[&str]) -> Value {
 
 fn release_q() -> String {
     t(
-        "absent.release_question",
+        "absent.release_question.legacy",
         &[
             ("yes", &t("absent.answer_yes", &[])),
             ("stay", &t("absent.answer_stay", &[])),
