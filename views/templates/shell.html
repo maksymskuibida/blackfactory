@@ -707,6 +707,8 @@ window.BF = (function () {
   }
   function matches(r) {
     var read = isReadRow(r);
+    /* a part with its own bar and the shared read filter (K.read, K.bar false) hides a read row through that filter */
+    if (K.read && K.bar === false && !SB.read.shown(r.rec)) return false;
     switch (S.filter) {
       case 'needs': return !!r.row.needs_you;
       case 'unread': return !read;
@@ -943,6 +945,7 @@ window.BF = (function () {
       so.counts.innerHTML = '';
       ['critical', 'high', 'medium', 'low', 'core', 'main', 'minor'].forEach(function (k) { if (cnt[k]) so.counts.appendChild(el('span', 'lc l-' + k, [k, el('b', null, cnt[k])])); });
       so.shown.textContent = S.filter !== 'all' ? L('shell.n_of', { n: vis, total: tot }) : '';
+      if (K.paintSection) K.paintSection({ id: so.sec.id, title: so.sec.title, shown: so.shown, empty: so.empty, hidden: tot - vis });
       so.dot.className = 'secdot' + (unread ? '' : ' done');
       so.dot.lastChild.nodeValue = unread ? L('shell.n_unread', { n: unread }) : L('shell.all_read');
     });
