@@ -1308,10 +1308,24 @@ window.BF.part('common-text', function (C) {
 
   /* render(source, opts): a field's markdown as elements. opts = {field, changes: [{rev, words: [{at, word, removed}]}],
      pins: [{phrase, finding, field}]}. The element's `info` holds what was marked, for the page to read. */
+  /* The engine lists a record's changes one word at a time ({field, kind, revision, index, word}); the marker reads one
+     entry per field and revision ({field, rev, words}). Entries already in that form pass through, so every page can hand
+     over the engine's list as it is. */
+  function grouped(list) {
+    var by = {}, out = [];
+    (Array.isArray(list) ? list : []).forEach(function (c) {
+      if (!c || typeof c !== 'object') return;
+      if (Array.isArray(c.words)) { out.push(c); return; }
+      var rev = c.revision != null ? c.revision : (c.rev != null ? c.rev : c.n), field = c.field == null ? '' : String(c.field), k = field + '\u0000' + rev, g = by[k];
+      if (!g) { g = by[k] = { rev: rev, field: field, words: [] }; out.push(g); }
+      if (c.kind === 'added' || c.kind === 'removed') g.words.push({ at: c.index, word: c.word, removed: c.kind === 'removed' });
+    });
+    return out;
+  }
   function render(source, opts) {
     opts = opts || {};
     var root = el('div', 'tx', markdown(source)), info = { changes: [], pins: [] }, notes = [];
-    var changes = (opts.changes || []).filter(function (c) { return c && typeof c === 'object' && (!c.field || !opts.field || c.field === opts.field); });
+    var changes = grouped(opts.changes).filter(function (c) { return c && typeof c === 'object' && (!c.field || !opts.field || c.field === opts.field); });
     if (changes.length) {
       info.changes = markWords(root, changes);
       info.changes.forEach(function (r) { if (r.only) root.appendChild(el('span', 'tx-only ' + rcls(r.rev), L('text.changed_only', { n: r.rev }), { 'data-rev': String(r.rev) })); });
