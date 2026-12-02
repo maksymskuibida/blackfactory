@@ -781,16 +781,22 @@ pub(crate) fn project_unchecked(args: &Args) -> R<Project> {
         }
         // A session in a space with no intent opens the workspace of that space with no intent and
         // the space's own policy, never the first intent of the default space (D-51, R-15).
-        Some(c)
-            if session_without_intent(args) && c.space != crate::store::layout::DEFAULT_SPACE =>
-        {
+        // The default space is treated the same: its session with no intent reads the workspace, not
+        // default/first. A worker's command (its working copy or its token) acts on the intent it
+        // belongs to and falls to the arm below.
+        Some(c) if session_without_intent(args) && !worker_form(args) => {
             let mut p = Project::discover_workspace(&start_dir(args))?;
             enforce_zone(&p, args)?;
+            // The flat first intent of an old project, held by the opening, already read the policy of
+            // the default space against its head: it stays.
+            let held_flat = p.layout.has_intent();
             p.layout.space = c.space.clone();
             p.layout.intent = None;
-            let (pol, state) = crate::policy::space::load_space(&p)?;
-            p.policy = pol;
-            p.policy_state = state;
+            if c.space != crate::store::layout::DEFAULT_SPACE || !held_flat {
+                let (pol, state) = crate::policy::space::load_space(&p)?;
+                p.policy = pol;
+                p.policy_state = state;
+            }
             return Ok(p);
         }
         _ => Project::discover(&start_dir(args))?,
@@ -1109,6 +1115,15 @@ fn no_intent_answer(args: &Args) -> R<()> {
 pub(crate) fn project(args: &Args) -> R<Project> {
     refuse_no_intent(args)?;
     let p = project_unchecked(args)?;
+    // A project with no intent in hand can build no path of an intent: a command that is no read of
+    // the workspace is refused with the steps, never run on it.
+    let cmd = args.pos.first().map(|x| x.as_str()).unwrap_or("");
+    if !p.layout.has_intent() && !READS_WITH_NO_INTENT.contains(&cmd) {
+        return Err(crate::refusal::from_key(
+            "cli.refusal.session_no_intent",
+            &[("command", cmd)],
+        ));
+    }
     // A session in a space with no intent opens no intent: it has no log to check.
     if p.layout.has_intent() {
         refuse_archived(args, &p)?;

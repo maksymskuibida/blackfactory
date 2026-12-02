@@ -13,7 +13,8 @@ use std::time::Instant;
 pub fn doctor(p: &Project) -> R<Value> {
     // A session in a space with no intent has no intent's log to replay: the checks of the workspace
     // and of the space's policy only (D-51, R-15).
-    let st = if p.layout.has_intent() {
+    let has_intent = p.layout.has_intent();
+    let st = if has_intent {
         events::replay(p)?
     } else {
         events::State {
@@ -81,17 +82,21 @@ pub fn doctor(p: &Project) -> R<Value> {
             );
         }
     }
-    add(
-        "human turns",
-        true,
-        match st.human_turns_note() {
-            Some(n) => format!("note: {n}"),
-            None => format!(
-                "{} message(s) of the human recorded or rejected",
-                st.human_events
-            ),
-        },
-    );
+    // The rows that read an intent's log are left out for a session with no intent: they would say ok
+    // about a log never read (D-51, R-15).
+    if has_intent {
+        add(
+            "human turns",
+            true,
+            match st.human_turns_note() {
+                Some(n) => format!("note: {n}"),
+                None => format!(
+                    "{} message(s) of the human recorded or rejected",
+                    st.human_events
+                ),
+            },
+        );
+    }
     if p.workspace && !p.nested_repo_lines().is_empty() {
         let missing = p.missing_excludes();
         if missing.is_empty() {
@@ -130,73 +135,75 @@ pub fn doctor(p: &Project) -> R<Value> {
             format!("for information: {}", notes.join("; "))
         },
     );
-    add(
-        "log head",
-        st.head_error.is_none(),
-        st.head_error
-            .clone()
-            .unwrap_or_else(|| "the log matches the state head".into()),
-    );
-    let mirror_path = p.checks_mirror_path();
-    let mirror = std::fs::read_to_string(&mirror_path)
-        .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok());
-    let (mirror_ok, mirror_note) = match mirror {
-        None if !mirror_path.exists() => {
-            let decided = st
-                .checks_proposals
-                .iter()
-                .any(|x| x.used && (x.scope == "default" || x.scope == "both"));
-            if decided || !st.checks_default.is_empty() {
-                (false, "the log has a project default for the checks but the mirror file is missing: write it again from the log with `bf checks mirror`".to_string())
-            } else {
-                (
-                    true,
-                    "no check settings are recorded and no mirror file exists".to_string(),
-                )
+    if has_intent {
+        add(
+            "log head",
+            st.head_error.is_none(),
+            st.head_error
+                .clone()
+                .unwrap_or_else(|| "the log matches the state head".into()),
+        );
+        let mirror_path = p.checks_mirror_path();
+        let mirror = std::fs::read_to_string(&mirror_path)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Value>(&t).ok());
+        let (mirror_ok, mirror_note) = match mirror {
+            None if !mirror_path.exists() => {
+                let decided = st
+                    .checks_proposals
+                    .iter()
+                    .any(|x| x.used && (x.scope == "default" || x.scope == "both"));
+                if decided || !st.checks_default.is_empty() {
+                    (false, "the log has a project default for the checks but the mirror file is missing: write it again from the log with `bf checks mirror`".to_string())
+                } else {
+                    (
+                        true,
+                        "no check settings are recorded and no mirror file exists".to_string(),
+                    )
+                }
             }
-        }
-        None => (
-            false,
-            "the mirror file of the check default cannot be read as JSON".to_string(),
-        ),
-        Some(v) => {
-            let file: std::collections::BTreeMap<String, String> = v["off"]
-                .as_object()
-                .map(|o| {
-                    o.iter()
-                        .map(|(k, r)| (k.clone(), r.as_str().unwrap_or("").to_string()))
-                        .collect()
-                })
-                .unwrap_or_default();
-            if file == st.checks_default {
-                (
-                    true,
-                    "the mirror file matches the project default in the log".to_string(),
-                )
-            } else {
-                (false, "the mirror file of the check default differs from the project default in the log: the log is the truth; write the file again from the log with `bf checks mirror`".to_string())
+            None => (
+                false,
+                "the mirror file of the check default cannot be read as JSON".to_string(),
+            ),
+            Some(v) => {
+                let file: std::collections::BTreeMap<String, String> = v["off"]
+                    .as_object()
+                    .map(|o| {
+                        o.iter()
+                            .map(|(k, r)| (k.clone(), r.as_str().unwrap_or("").to_string()))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if file == st.checks_default {
+                    (
+                        true,
+                        "the mirror file matches the project default in the log".to_string(),
+                    )
+                } else {
+                    (false, "the mirror file of the check default differs from the project default in the log: the log is the truth; write the file again from the log with `bf checks mirror`".to_string())
+                }
             }
-        }
-    };
-    add("check settings", mirror_ok, mirror_note);
-    let drift = crate::gates::drift(p, &st)?;
-    add(
-        "frozen records",
-        drift.is_empty(),
-        if drift.is_empty() {
-            "the approved gates' records are as approved".into()
-        } else {
-            drift.join("; ")
-        },
-    );
-    add(
-        "log chain",
-        st.chain_ok,
-        st.chain_error
-            .clone()
-            .unwrap_or_else(|| format!("{} events", st.event_count)),
-    );
+        };
+        add("check settings", mirror_ok, mirror_note);
+        let drift = crate::gates::drift(p, &st)?;
+        add(
+            "frozen records",
+            drift.is_empty(),
+            if drift.is_empty() {
+                "the approved gates' records are as approved".into()
+            } else {
+                drift.join("; ")
+            },
+        );
+        add(
+            "log chain",
+            st.chain_ok,
+            st.chain_error
+                .clone()
+                .unwrap_or_else(|| format!("{} events", st.event_count)),
+        );
+    }
     let table = std::fs::read_to_string(p.guard_path())
         .ok()
         .and_then(|t| serde_json::from_str::<Value>(&t).ok());
@@ -211,15 +218,17 @@ pub fn doctor(p: &Project) -> R<Value> {
         gi.lines().any(|l| l.trim() == ".bf/" || l.trim() == ".bf"),
         ".bf/ is ignored by git".into(),
     );
-    add(
-        "ignored events",
-        st.ignored.is_empty(),
-        if st.ignored.is_empty() {
-            "none".into()
-        } else {
-            st.ignored.join("; ")
-        },
-    );
+    if has_intent {
+        add(
+            "ignored events",
+            st.ignored.is_empty(),
+            if st.ignored.is_empty() {
+                "none".into()
+            } else {
+                st.ignored.join("; ")
+            },
+        );
+    }
     // The records, the plan and the checkpoints are an intent's: a session with no intent has none.
     if p.layout.has_intent() {
         let pl = plan::load(p)?;
@@ -329,38 +338,41 @@ pub fn perf(p: &Project, exe: &std::path::Path) -> R<Value> {
     let mut add = |name: &str, (m, p99): (f64, f64)| {
         rows.push(json!({"command": name, "median_ms": (m * 100.0).round() / 100.0, "p99_ms": (p99 * 100.0).round() / 100.0}))
     };
-    add(
-        "record list",
-        time_ms(20, || {
-            let _ = p.list_records(None);
-        }),
-    );
-    add(
-        "ledger check",
-        time_ms(10, || {
-            if let Ok(pl) = plan::load(p) {
-                let _ = crate::ledger::check(p, &pl, false);
-            }
-        }),
-    );
-    add(
-        "plan check",
-        time_ms(10, || {
-            let _ = plan::load(p);
-        }),
-    );
-    add(
-        "view index",
-        time_ms(5, || {
-            let _ = crate::view::build(p, "index", None);
-        }),
-    );
-    add(
-        "status",
-        time_ms(5, || {
-            let _ = crate::run::status(p);
-        }),
-    );
+    // The rows that read an intent's records, plan or run are left out when no intent is in hand.
+    if p.layout.has_intent() {
+        add(
+            "record list",
+            time_ms(20, || {
+                let _ = p.list_records(None);
+            }),
+        );
+        add(
+            "ledger check",
+            time_ms(10, || {
+                if let Ok(pl) = plan::load(p) {
+                    let _ = crate::ledger::check(p, &pl, false);
+                }
+            }),
+        );
+        add(
+            "plan check",
+            time_ms(10, || {
+                let _ = plan::load(p);
+            }),
+        );
+        add(
+            "view index",
+            time_ms(5, || {
+                let _ = crate::view::build(p, "index", None);
+            }),
+        );
+        add(
+            "status",
+            time_ms(5, || {
+                let _ = crate::run::status(p);
+            }),
+        );
+    }
     let payload = json!({"tool_name": "Write", "tool_input": {"file_path": "src/x.rs"}, "cwd": p.root.to_string_lossy()}).to_string();
     add(
         "guard (in process)",

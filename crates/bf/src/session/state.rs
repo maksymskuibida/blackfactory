@@ -10,7 +10,9 @@ pub fn key_missing(p: &Project) -> Option<Fail> {
     if p.read_key().is_some() {
         return None;
     }
-    let known = p.log_path().exists() || p.head_path().exists() || p.workspace_head_path().exists();
+    // With no intent in hand there is no intent log or head to look for.
+    let known = (p.layout.has_intent() && (p.log_path().exists() || p.head_path().exists()))
+        || p.workspace_head_path().exists();
     if !known {
         return None;
     }
