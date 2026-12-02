@@ -6,7 +6,7 @@ use crate::run;
 
 pub(crate) fn cmd_next(args: &Args) -> R<()> {
     let p = project(args)?;
-    let v = run::next(&p)?;
+    let v = run::next_ending_leftovers(&p)?;
     out(args, &v, || {
         let mut t = match v["run"].as_str() {
             Some(r) if !r.is_empty() => format!("run {r}\n"),

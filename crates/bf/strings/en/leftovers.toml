@@ -1,0 +1,6 @@
+# Strings of the processes that agents leave behind, which `bf next` ends.
+
+"leftovers.why.finished" = "it runs in the working copy of {id}, whose agent has reported"
+"leftovers.why.no_writer" = "it waits for {file}, which no live process writes"
+"leftovers.note.ended" = "ended a leftover process {pid} ({age}s old): {command}; {why}"
+"leftovers.note.kept" = "could not end the leftover process {pid}: {command}; {why}; end it with: kill -9 {pids}"

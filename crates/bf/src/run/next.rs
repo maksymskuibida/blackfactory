@@ -660,6 +660,50 @@ pub(crate) fn next_raw(p: &Project) -> R<Value> {
     Ok(json!({"run": run, "directives": directives, "waiting": waiting}))
 }
 
+/// `next` as the command gives it: first the processes this session left behind are ended (the
+/// hooks call `next` alone).
+pub fn next_ending_leftovers(p: &Project) -> R<Value> {
+    // An agent that finished may have left a process behind; the conductor reads `bf next` after
+    // every agent, so the leftovers of this session are ended here, before any new work is handed out.
+    let leftovers = super::leftovers::sweep(p);
+    for l in &leftovers {
+        let key = if l.ended {
+            "leftovers.note.ended"
+        } else {
+            "leftovers.note.kept"
+        };
+        let pids = l
+            .pids
+            .iter()
+            .map(|x| x.to_string())
+            .collect::<Vec<_>>()
+            .join(" ");
+        eprintln!(
+            "note: {}",
+            crate::strings::t(
+                key,
+                &[
+                    ("pid", &l.pid.to_string()),
+                    ("age", &l.age.to_string()),
+                    ("command", &l.command),
+                    ("why", &l.why),
+                    ("pids", &pids),
+                ],
+            )
+        );
+    }
+    let v = next(p)?;
+    Ok(with_leftovers(v, &leftovers))
+}
+
+/// The answer of `bf next` with the leftover processes it ended, when there were any.
+fn with_leftovers(mut v: Value, leftovers: &[super::leftovers::Leftover]) -> Value {
+    if !leftovers.is_empty() {
+        v["leftovers"] = json!(leftovers.iter().map(|l| l.to_json()).collect::<Vec<_>>());
+    }
+    v
+}
+
 /// The next directives, plus a plain statement of whether anything can start and, if not, why.
 pub fn next(p: &Project) -> R<Value> {
     // The idle check runs here, so nobody has to remember `bf stuck`.
