@@ -18,7 +18,7 @@ fn tickets(fx: &Fx, age: u64) -> Vec<fs::File> {
     let place = dir.join("place-0");
     fs::write(
         &place,
-        r#"{"pid":4242,"intent":"holder-intent","check":"X-HOLD"}"#,
+        r#"{"pid":4242,"space":"default","intent":"holder-intent","check":"X-HOLD"}"#,
     )
     .unwrap();
     let wait = dir.join("wait-000000000000000000000000000001-4243");
@@ -46,7 +46,8 @@ fn doctor_heavy_wait_eleven_minutes_prints_the_line_with_the_holder() {
     let text = o.all();
     assert!(text.contains("X-WAIT"), "{text}");
     assert!(text.contains("X-HOLD"), "{text}");
-    assert!(text.contains("holder-intent"), "{text}");
+    // The place file of today's engine names the space with the intent.
+    assert!(text.contains("default/holder-intent"), "{text}");
     assert_eq!(o.code, before.code);
     let j = fx.bf(&["doctor", "--json"]).json();
     let w = j["heavy_waits"].as_array().unwrap();

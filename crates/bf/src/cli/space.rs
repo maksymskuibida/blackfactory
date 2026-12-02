@@ -19,6 +19,8 @@ pub(crate) fn cmd_space(args: &Args) -> R<()> {
         return Err(not_built("space edit"));
     }
     let p = Project::discover_workspace(&start_dir(args))?;
+    // Opened for the workspace, the command still runs under the fence of a working copy (R-4).
+    super::enforce_zone(&p, args)?;
     let ctx = args.context()?;
     let _ = crate::session::settle(&p, &ctx);
     match sub {

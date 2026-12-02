@@ -699,13 +699,10 @@ pub(crate) fn start_dir(args: &Args) -> PathBuf {
 /// Where the process really runs: inside a unit's or a checkpoint's working copy, by its own current
 /// directory (not by `-C`). ("unit" | "checkpoint", id)
 pub(crate) fn real_zone(p: &Project) -> Option<(&'static str, String)> {
-    // With no intent in hand there is no folder of working copies to be in.
-    if !p.layout.has_intent() {
-        return None;
-    }
+    // The copy comes from the path alone, never from the intent in hand: a project opened for the
+    // workspace, or for another intent than the copy's, finds the same zone (D-54, R-4).
     let cwd = fs::canonicalize(std::env::current_dir().ok()?).ok()?;
-    let rel = cwd.strip_prefix(p.work_dir()).ok()?;
-    let id = rel.components().next()?.as_os_str().to_str()?.to_string();
+    let (_, id) = crate::store::layout::copy_of(&fs::canonicalize(&p.root).ok()?, &cwd)?;
     Some((
         if id.starts_with("K-") {
             "checkpoint"
@@ -718,7 +715,7 @@ pub(crate) fn real_zone(p: &Project) -> Option<(&'static str, String)> {
 
 /// A command run from inside a working copy is a worker's or a verifier's: it may report, run
 /// evidence and read state, nothing else. This is the engine's own check; it does not rely on the hook.
-fn enforce_zone(p: &Project, args: &Args) -> R<()> {
+pub(crate) fn enforce_zone(p: &Project, args: &Args) -> R<()> {
     let Some((zone, id)) = real_zone(p) else {
         return Ok(());
     };
@@ -1040,6 +1037,7 @@ fn no_id_refusal(args: &Args, cmd: &str) -> crate::refusal::Fail {
 /// intent's log and issues no token (D-51, S-11).
 fn no_intent_answer(args: &Args) -> R<()> {
     let p = Project::discover_workspace(&start_dir(args))?;
+    enforce_zone(&p, args)?;
     let open = crate::session::notice::open_intents(&p)?;
     if let Some(c) = &args.ctx {
         let _ = crate::session::settle(&p, c);
