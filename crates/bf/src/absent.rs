@@ -75,6 +75,16 @@ fn is_release_word(text: &str) -> bool {
     .any(|w| !w.is_empty() && w == text)
 }
 
+/// Whether the text released the flag under the rule of an older engine: the whole text `yes`, in any case,
+/// with one final `.` or `!`. Read only when a recorded release is replayed, so a run's history keeps its
+/// meaning; a new `yes` never releases.
+fn was_release_word(text: &str) -> bool {
+    let word = raw("absent.answer_yes").unwrap_or("");
+    let t = text.trim();
+    let t = t.strip_suffix(['.', '!']).unwrap_or(t).trim_end();
+    !word.is_empty() && t.to_lowercase() == word.to_lowercase()
+}
+
 fn nested_form(prompt: &str) -> bool {
     let p = prompt.trim_start();
     DATA.nested_forms.iter().any(|f| p.starts_with(f))
@@ -180,7 +190,9 @@ pub fn replay(st: &mut State, ix: &HashMap<u64, usize>, ev: &Value, seq: u64, at
                 && match by.as_str() {
                     "message" => turn_of(st, ix, tseq, &session, seq)
                         .filter(|&i| {
-                            is_release_word(&st.turns[i].text) && since.is_some_and(|s| s < tseq)
+                            let w = &st.turns[i].text;
+                            (is_release_word(w) || was_release_word(w))
+                                && since.is_some_and(|s| s < tseq)
                         })
                         .is_some(),
                     "ask" => true,

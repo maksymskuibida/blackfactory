@@ -244,3 +244,46 @@ fn no_subcommand_sets_the_flag() {
     assert!(o.all().contains("bf absent status"));
     assert!(!on(&fx));
 }
+
+/// A release an older engine recorded for the whole message `yes` still counts when the log is replayed,
+/// while a new `yes` releases nothing.
+#[test]
+fn a_recorded_yes_release_from_an_older_engine_still_counts_on_replay() {
+    let fx = Fx::new();
+    say(&fx, "s1", CMD);
+    say(&fx, "s1", "hello");
+    say(&fx, "s1", "yes");
+    assert!(on(&fx), "a new yes keeps the flag on");
+    let p = fx.project();
+    let key = p.read_key().unwrap();
+    let text = std::fs::read_to_string(p.log_path()).unwrap();
+    let last: Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+    let turn = text
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .rfind(|v| v["kind"] == "human.turn" && v["text"] == "yes")
+        .unwrap()["seq"]
+        .as_u64()
+        .unwrap();
+    let seq = text.lines().count() as u64 + 1;
+    let prev = last["h"].as_str().unwrap().to_string();
+    let mut m = serde_json::Map::new();
+    m.insert("seq".into(), json!(seq));
+    m.insert("at".into(), json!("2026-01-01T00:00:00Z"));
+    m.insert("kind".into(), json!("absent.release"));
+    m.insert("prev".into(), json!(prev));
+    m.insert("by".into(), json!("message"));
+    m.insert("session".into(), json!("s1"));
+    m.insert("turn".into(), json!(turn));
+    let h = bf::events::event_hash(&key, &prev, &m);
+    m.insert("h".into(), json!(h));
+    std::fs::write(p.log_path(), format!("{text}{}\n", Value::Object(m))).unwrap();
+    let mut head = bf::events::read_head(&p).unwrap_or_default();
+    head.count = seq;
+    head.last_hash = h;
+    bf::events::write_head(&p, &head).unwrap();
+    assert!(!on(&fx), "the recorded release stands");
+    assert_eq!(status(&fx)["last_release"]["by"], "message");
+    let doctor = fx.bf(&["doctor"]).all();
+    assert!(!doctor.contains("is not valid"), "no ignored event: {doctor}");
+}
