@@ -290,12 +290,32 @@ pub fn decide(
         .filter(|i| !i.archived)
         .count();
     let turn = decisions::judge(&thing, kind, quote)?;
+    mark_used(p, &log, turn.seq)?;
     Ok(Said {
         log,
         seq: turn.seq,
         text: turn.text,
         quote: quote.trim().to_string(),
     })
+}
+
+/// Mark the message a decision of the workspace's registry, a tie or a move used, in the log the message lies in, before
+/// the decision itself is written (D-52). The replay of that log reads the mark, so no decision in that
+/// log can take the same words again, whatever the decision that used them wrote elsewhere.
+pub fn mark_used(p: &Project, log: &str, seq: u64) -> R<()> {
+    let scope = match log.split_once('/') {
+        Some((space, intent)) => events::Scope::Intent {
+            space: space.to_string(),
+            intent: intent.to_string(),
+        },
+        None => events::Scope::Workspace,
+    };
+    events::append_to(
+        p,
+        &scope,
+        events::Event::new("message.used", json!({"turn": seq})),
+    )?;
+    Ok(())
 }
 
 /// The words of a tie or a move of the session to an intent or a space, judged by the one judge as a

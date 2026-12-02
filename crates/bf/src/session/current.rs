@@ -88,6 +88,13 @@ pub enum Source<'a> {
 /// Set the current intent, or none, and write the one `intent.current.set` event for it, at one step
 /// under the workspace lock the caller holds (D-51).
 pub fn set(p: &Project, to: Option<(&str, &str)>, source: Source) -> R<()> {
+    // The file and its event change together or not at all: an event that cannot be written gives the
+    // file back as it was.
+    if let Source::Words(said, _) = &source {
+        crate::intents::mark_used(p, &said.log, said.seq)?;
+    }
+    let file = file_in(&p.state_dir());
+    let old = std::fs::read(&file).ok();
     write(p, to)?;
     let mut data = json!({
         "space": to.map(|t| t.0),
@@ -105,6 +112,12 @@ pub fn set(p: &Project, to: Option<(&str, &str)>, source: Source) -> R<()> {
             data["source"] = json!({"kind": kind, "seq": seq});
         }
     }
-    events::append_to(p, &Scope::Workspace, Event::new(EVENT, data))?;
+    if let Err(e) = events::append_to(p, &Scope::Workspace, Event::new(EVENT, data)) {
+        let _ = match &old {
+            Some(bytes) => crate::util::atomic_write(&file, bytes),
+            None => std::fs::remove_file(&file),
+        };
+        return Err(e);
+    }
     Ok(())
 }

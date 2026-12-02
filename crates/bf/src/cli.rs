@@ -376,8 +376,9 @@ fn workspace_root(start: &Path) -> Option<PathBuf> {
     crate::store::layout::project_root(&start)
 }
 
-/// The context of the command from `--space` and `--intent`, else from the workspace's current
-/// intent (D-69).
+/// The context of the command in the order of D-51: the flags `--space` and `--intent` name what the
+/// call acts on; with none, the session's own file names it; and only a command with no session id
+/// falls to the workspace's current intent. A session with an id and no file is tied to nothing.
 fn resolve_ctx(args: &Args) -> R<crate::session::Ctx> {
     let root = workspace_root(&start_dir(args));
     let cmd = args.pos.first().map(|x| x.as_str()).unwrap_or("");
@@ -761,8 +762,10 @@ pub(crate) fn session_without_intent(args: &Args) -> bool {
 }
 
 pub(crate) fn project_unchecked(args: &Args) -> R<Project> {
-    // A call that names its space and intent with the flags acts on them; every other call acts on
-    // the workspace's current intent, as before (D-69).
+    // The context says where the call acts (D-51): an intent it names, by a flag or by the session's
+    // file or, for a command with no session id, the workspace's current intent, is opened; a session
+    // with no intent opens the workspace; the arm at the end opens the flat first intent of an old
+    // project, which no session or command reaches by itself.
     let p = match args.ctx.as_ref() {
         Some(c) if c.intent.is_some() => Project::discover_in(
             &start_dir(args),
@@ -917,36 +920,63 @@ fn token_fits_command(p: &Project, args: &Args, key: &str) -> bool {
     }
 }
 
+/// The intent a worker's command belongs to, found from the path of its working copy or from the token it
+/// carries, and never from the flat first intent in hand: the project opened on that intent, and the key of
+/// the token when the command carries one the intent holds (D-51, D-54, R-4). A working copy is the one
+/// the process runs in, not one that `-C` names from elsewhere.
+fn worker_intent(args: &Args) -> Option<(Project, Option<String>)> {
+    let p = Project::discover_workspace(&start_dir(args)).ok()?;
+    if args.flag("C").is_none() {
+        let cwd = fs::canonicalize(std::env::current_dir().ok()?).ok()?;
+        if let Some((owner, _)) =
+            crate::store::layout::copy_of(&fs::canonicalize(&p.root).ok()?, &cwd)
+        {
+            let q = match owner {
+                Some((space, intent)) => p.clone().with_intent(&space, &intent).ok()?,
+                None if p.layout.has_intent() => p,
+                None => return None,
+            };
+            return Some((q, None));
+        }
+    }
+    let token = args
+        .flag("token")
+        .map(str::trim)
+        .filter(|t| !t.is_empty())?;
+    crate::store::layout::intents_of(&p.root)
+        .into_iter()
+        .find_map(|(space, intent)| {
+            let q = p.clone().with_intent(&space, &intent).ok()?;
+            let key = token_owner(&q, token)?;
+            Some((q, Some(key)))
+        })
+}
+
 /// Whether the command is a worker's, whose intent is not the session's: it runs from inside a
 /// working copy, which belongs to the intent that owns it, or it consumes a role token the intent
 /// issued, for that token's own unit or checkpoint and role (D-51, R-4). Nothing else counts.
 fn worker_form(args: &Args) -> bool {
-    let Ok(p) = Project::discover(&start_dir(args)) else {
-        return false;
-    };
-    // The working copy is the one the process runs in, not one that `-C` names from elsewhere.
-    if args.flag("C").is_none() && real_zone(&p).is_some() {
-        return true;
+    match worker_intent(args) {
+        Some((_, None)) => true,
+        Some((q, Some(key))) => token_fits_command(&q, args, &key),
+        None => false,
     }
-    let Some(token) = args.flag("token").map(str::trim).filter(|t| !t.is_empty()) else {
-        return false;
-    };
-    token_owner(&p, token).is_some_and(|key| token_fits_command(&p, args, &key))
 }
 
 /// The space and the intent a worker's command acts on, when the session is tied to nothing: the
 /// intent whose working copy or token it is (D-51, D-38).
 fn worker_place(args: &Args) -> Option<(String, String)> {
     no_intent_ctx(args)?;
-    if !worker_form(args) {
+    let (q, key) = worker_intent(args)?;
+    if key.is_some_and(|k| !token_fits_command(&q, args, &k)) {
         return None;
     }
-    let p = Project::discover(&start_dir(args)).ok()?;
-    Some((p.space().to_string(), p.intent().to_string()))
+    Some((q.space().to_string(), q.intent().to_string()))
 }
 
-/// The context of a session that has an id and works on no intent: it acts in none, whatever the
-/// workspace's current intent and however many intents are open (D-51).
+/// The context of a call that works on no intent: a session with an id and no intent in its file acts
+/// in none, whatever the workspace's current intent and however many intents are open; a command with no
+/// session id acts in none when no intent is current (D-51).
 fn no_intent_ctx(args: &Args) -> Option<&crate::session::Ctx> {
     let c = args.ctx.as_ref()?;
     // A command with no session id and no current intent acts in none either (D-51).
@@ -956,7 +986,7 @@ fn no_intent_ctx(args: &Args) -> Option<&crate::session::Ctx> {
     Some(c)
 }
 
-/// A session that has an id and works on no intent acts in none: a command that needs an intent is
+/// A call that works on no intent (`no_intent_ctx`) acts in none: a command that needs an intent is
 /// refused with the steps before the project opens on the flat first intent (D-51). A worker's command
 /// (`worker_form`) acts on its working copy's or its token's intent, and the reads that answer for no
 /// intent are spared.

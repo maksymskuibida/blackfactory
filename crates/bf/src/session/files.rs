@@ -140,6 +140,10 @@ fn write_switched(
         "log": words.as_ref().map(|w| w.log.clone()),
         "message": words.as_ref().map(|w| w.number),
     });
+    // The message is marked used in its own log first, then the decision is written (D-52).
+    if let Some(w) = words {
+        crate::intents::mark_used(p, &w.log, w.number)?;
+    }
     // The log a session with no intent leaves is the workspace log, where its messages lay (D-52).
     let (a, b) = (scope_of(to), scope_of(from));
     events::append_to(p, &a, Event::new("session.switched", data.clone()))?;

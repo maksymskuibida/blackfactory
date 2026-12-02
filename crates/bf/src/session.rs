@@ -228,9 +228,12 @@ pub fn note_event_kinds(p: &crate::store::Project, kinds: &[String]) {
         return;
     };
     let Some(id) = r.id.as_deref() else { return };
-    let works = kinds
-        .iter()
-        .any(|k| !k.starts_with("human.") && k != "session.switched" && k != "cost.recorded");
+    let works = kinds.iter().any(|k| {
+        !k.starts_with("human.")
+            && k != "session.switched"
+            && k != "message.used"
+            && k != "cost.recorded"
+    });
     if works {
         let _ = files::mark_conductor(p, id);
     }

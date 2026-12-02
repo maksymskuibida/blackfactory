@@ -190,6 +190,7 @@ pub const NEW_KINDS: &[&str] = &[
     "intent.unarchived",
     "session.switched",
     "intent.current.set",
+    "message.used",
     "rule.proposed",
     "rule.accepted",
     "rule.declined",
@@ -1757,6 +1758,12 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     && st.gates[gi].status == "approved"
                 {
                     st.ck_end_seq = seq;
+                }
+            }
+            // A decision of the registry, a tie or a move marked the message used in its own log (D-52).
+            "message.used" => {
+                if let Some(&i) = ev["turn"].as_u64().and_then(|t| turn_ix.get(&t)) {
+                    st.turns[i].used = true;
                 }
             }
             "testmode.grant" => {
