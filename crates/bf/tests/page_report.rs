@@ -62,7 +62,8 @@ eq(txt($('h1')), 'What the run found', 'title');
 eq($$('main > section h2').map(txt).slice(0, 2), ['Summary', 'Details'], 'sections');
 eq($$('.row').map(r => txt($('.rid', r))), ['R-1', 'R-2', 'R-3'], 'rows');
 eq($('#sec-details .secbody').hidden, true, 'details start folded');
-eq(txt($('#rdy')), S['report.decisions'].replace('{n}', '1') + ' \u00b7 ' + S['shell.n_unread'].replace('{n}', '3'), 'the bar names the decisions with the report string');
+eq(txt($('#rdy')), S['report.decisions'].replace('{n}', '1'), 'the bar names the decisions with the report string');
+eq(txt($('#bar-count')), S['bar.read_of'].replace('{n}', '0').replace('{total}', '3'), 'the meter counts the read rows');
 "####,
     );
 }
