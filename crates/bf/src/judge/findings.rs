@@ -993,7 +993,16 @@ pub fn replay_seen(st: &mut State, ix: &HashMap<u64, usize>, ev: &Value, seq: u6
         return ignore(st, "judge_findings.ignored.seen", seq);
     };
     let tseq = ev["turn"].as_u64().unwrap_or(0);
-    if !decision_turn_ok(st, ix, tseq, after, seq, s(ev, "quote"), Decide::Approve) {
+    if !decision_turn_ok(
+        ev["kind"].as_str().unwrap_or(""),
+        st,
+        ix,
+        tseq,
+        after,
+        seq,
+        s(ev, "quote"),
+        Decide::Approve,
+    ) {
         return ignore(st, "judge_findings.ignored.seen_turn", seq);
     }
     st.turns[ix[&tseq]].used = true;

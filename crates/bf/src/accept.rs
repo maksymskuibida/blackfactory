@@ -265,7 +265,16 @@ pub(crate) fn replay_fix(st: &mut State, ix: &HashMap<u64, usize>, ev: &Value, s
         tseq = 0;
         quote = sv("reason");
     } else {
-        if !decision_turn_ok(st, ix, tseq, bound, seq, &sv("quote"), Decide::Approve) {
+        if !decision_turn_ok(
+            ev["kind"].as_str().unwrap_or(""),
+            st,
+            ix,
+            tseq,
+            bound,
+            seq,
+            &sv("quote"),
+            Decide::Approve,
+        ) {
             return ignore(st, "events.k2.ignored.fix_settle_turn", seq);
         }
         st.turns[ix[&tseq]].used = true;
@@ -410,7 +419,16 @@ pub(crate) fn replay_unit(st: &mut State, ix: &HashMap<u64, usize>, ev: &Value, 
         tseq = 0;
         quote = sv("reason");
     } else {
-        if !decision_turn_ok(st, ix, tseq, after, seq, &sv("quote"), Decide::Approve) {
+        if !decision_turn_ok(
+            ev["kind"].as_str().unwrap_or(""),
+            st,
+            ix,
+            tseq,
+            after,
+            seq,
+            &sv("quote"),
+            Decide::Approve,
+        ) {
             return ignore(st, "events.k2.ignored.unit_accept_turn", seq);
         }
         st.turns[ix[&tseq]].used = true;

@@ -191,7 +191,15 @@ pub(crate) fn cmd_answer(args: &Args) -> R<()> {
             "`bf questions` lists the question as answered.",
         ));
     };
-    let turn_seq = turn.seq;
+    // An answer whose event is already in the log (a retry after the record write failed) finishes the
+    // record with that event's turn and adds no second event (K-11 finding f1.3).
+    let earlier = log
+        .events
+        .iter()
+        .rev()
+        .find(|e| e["kind"] == "question.answered" && e["question"] == id)
+        .and_then(|e| e["turn"].as_u64());
+    let turn_seq = earlier.unwrap_or(turn.seq);
     let mut ans = f.get("answer").cloned().unwrap_or(f);
     // An Other answer is the human's own words: the key `other` chosen needs the text.
     if let Value::Object(o) = &mut ans {
@@ -231,11 +239,13 @@ pub(crate) fn cmd_answer(args: &Args) -> R<()> {
     q["answered_turn"] = json!(turn_seq);
     // The event first: when the log refuses it, no answered record is left that the log does not know
     // (K-11 finding r5.1).
-    events::append(
-        &p,
-        "question.answered",
-        json!({"question": id, "turn": turn_seq}),
-    )?;
+    if earlier.is_none() {
+        events::append(
+            &p,
+            "question.answered",
+            json!({"question": id, "turn": turn_seq}),
+        )?;
+    }
     p.write_record(&q)?;
     p.write_guard()?;
     out(args, &q, || format!("answered {id}"));

@@ -144,6 +144,7 @@ pub fn check_decision(text: &str, quote: &str, kind: Decide, _w: &Words) -> Resu
 /// A decision is valid only if its turn exists, is unused, comes in the right place, and the quote
 /// and the message pass the decision rules.
 pub(crate) fn decision_turn_ok(
+    event_kind: &str,
     st: &State,
     ix: &HashMap<u64, usize>,
     tseq: u64,
@@ -152,6 +153,12 @@ pub(crate) fn decision_turn_ok(
     quote: &str,
     kind: Decide,
 ) -> bool {
+    // The one tie of the list: a replay path that judges a turn for a kind outside `judges_turn` stops
+    // here, so the recheck under the log's lock never skips it (K-11 findings r5.1, f1.1, f1.2).
+    assert!(
+        judges_turn(event_kind),
+        "the replay judges a turn for `{event_kind}`, which is not in TURN_JUDGED_KINDS"
+    );
     let Some(&i) = ix.get(&tseq) else {
         return false;
     };
@@ -454,8 +461,7 @@ pub(crate) enum Flow {
 
 /// The kinds whose event the replay judges against the human's turn with `decision_turn_ok` (events.rs).
 /// The one list: the recheck under the log's lock (`events::refuse_used_message`) reads it through
-/// `judges_turn`, and a test of events.rs keeps it equal to the arms of the replay that call
-/// `decision_turn_ok` (K-11 finding r5.1, R-42).
+/// `judges_turn`, and `decision_turn_ok` asserts that its caller's kind is in it (K-11 finding r5.1, R-42).
 pub(crate) const TURN_JUDGED_KINDS: &[&str] = &[
     "gate.approve",
     "gate.reject",
@@ -472,6 +478,8 @@ pub(crate) const TURN_JUDGED_KINDS: &[&str] = &[
     "checkpoint.fix.release",
     "checkpoint.fix.add",
     "checkpoint.finding.settle",
+    "checkpoint.fix.finding.settle",
+    "unit.finding.accept",
     "checkpoint.review.release",
     "checkpoint.review.ask",
     "gate.skip",
@@ -631,7 +639,16 @@ pub(crate) fn replay(
                 ));
                 return Flow::Skip;
             };
-            if !decision_turn_ok(st, turn_ix, tseq, after, seq, &sv("quote"), Decide::Approve) {
+            if !decision_turn_ok(
+                ev["kind"].as_str().unwrap_or(""),
+                st,
+                turn_ix,
+                tseq,
+                after,
+                seq,
+                &sv("quote"),
+                Decide::Approve,
+            ) {
                 st.ignored.push(crate::strings::t(
                     "events.k2.ignored.judge_seen_turn",
                     &[("seq", &seq.to_string())],
@@ -667,6 +684,7 @@ pub(crate) fn replay(
                     return Flow::Skip;
                 }
             } else if !decision_turn_ok(
+                ev["kind"].as_str().unwrap_or(""),
                 st,
                 turn_ix,
                 tseq,
@@ -750,4 +768,46 @@ pub fn intents_open(p: &Project) -> usize {
         .map(|r| r.intents.values().filter(|i| !i.archived).count())
         .unwrap_or_else(|_| crate::store::layout::intents_of(&p.root).len())
         .max(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The tie of the list (K-11 finding f1.2): a replay path that judges a turn for a kind outside the
+    /// list stops at `decision_turn_ok`; a listed kind does not.
+    #[test]
+    #[should_panic(expected = "TURN_JUDGED_KINDS")]
+    fn judging_a_turn_for_a_kind_outside_the_list_stops() {
+        let st = State::default();
+        decision_turn_ok(
+            "no.such.kind",
+            &st,
+            &HashMap::new(),
+            1,
+            0,
+            9,
+            "q",
+            Decide::Approve,
+        );
+    }
+
+    #[test]
+    fn the_two_kinds_of_finding_f1_1_are_in_the_list_and_a_listed_kind_is_judged() {
+        let st = State::default();
+        for k in TURN_JUDGED_KINDS {
+            assert!(!decision_turn_ok(
+                k,
+                &st,
+                &HashMap::new(),
+                1,
+                0,
+                9,
+                "q",
+                Decide::Approve
+            ));
+        }
+        assert!(judges_turn("checkpoint.fix.finding.settle"));
+        assert!(judges_turn("unit.finding.accept"));
+    }
 }

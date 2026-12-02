@@ -1746,6 +1746,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     let tseq = ev["turn"].as_u64().unwrap_or(0);
                     let open_seq = st.gates[gi].open_seq;
                     if !decision_turn_ok(
+                        kind,
                         &st,
                         &turn_ix,
                         tseq,
@@ -1811,7 +1812,16 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             }
             "testmode.grant" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);
-                if !decision_turn_ok(&st, &turn_ix, tseq, 0, seq, &sv("quote"), Decide::Grant) {
+                if !decision_turn_ok(
+                    kind,
+                    &st,
+                    &turn_ix,
+                    tseq,
+                    0,
+                    seq,
+                    &sv("quote"),
+                    Decide::Grant,
+                ) {
                     st.ignored.push(format!(
                         "event {seq}: test-mode grant cites no valid human turn"
                     ));
@@ -1899,6 +1909,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     })
                     .unwrap_or(false)
                     && decision_turn_ok(
+                        kind,
                         &st,
                         &turn_ix,
                         tseq,
@@ -2032,6 +2043,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     })
                     .unwrap_or(false)
                     && decision_turn_ok(
+                        kind,
                         &st,
                         &turn_ix,
                         tseq,
@@ -2209,7 +2221,16 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             }
             "unit.scope.revert" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);
-                if !decision_turn_ok(&st, &turn_ix, tseq, 0, seq, &sv("quote"), Decide::Approve) {
+                if !decision_turn_ok(
+                    kind,
+                    &st,
+                    &turn_ix,
+                    tseq,
+                    0,
+                    seq,
+                    &sv("quote"),
+                    Decide::Approve,
+                ) {
                     st.ignored.push(format!(
                         "event {seq}: a withdrawal of a grant cites no valid human turn and quote"
                     ));
@@ -2266,7 +2287,16 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             }
             "checkpoint.sync.open" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);
-                if !decision_turn_ok(&st, &turn_ix, tseq, 0, seq, &sv("quote"), Decide::Approve) {
+                if !decision_turn_ok(
+                    kind,
+                    &st,
+                    &turn_ix,
+                    tseq,
+                    0,
+                    seq,
+                    &sv("quote"),
+                    Decide::Approve,
+                ) {
                     st.ignored.push(format!(
                         "event {seq}: a checkpoint sync cites no valid human turn and quote"
                     ));
@@ -2352,6 +2382,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     .map(|o| sync_bound(&st, o, true))
                     .unwrap_or(0);
                 if !decision_turn_ok(
+                    kind,
                     &st,
                     &turn_ix,
                     tseq,
@@ -2443,6 +2474,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     continue;
                 };
                 if !decision_turn_ok(
+                    kind,
                     &st,
                     &turn_ix,
                     tseq,
@@ -2493,6 +2525,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         .map(|o| sync_bound(&st, o, false))
                         .unwrap_or(0);
                     if !decision_turn_ok(
+                        kind,
                         &st,
                         &turn_ix,
                         tseq,
@@ -2635,6 +2668,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                                         );
                                         match decision_bound(&st, &ck, base, seq) {
                                             Ok(b) => decision_turn_ok(
+                                                kind,
                                                 &st,
                                                 &turn_ix,
                                                 n["turn"].as_u64().unwrap_or(0),
@@ -2808,7 +2842,16 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                             continue;
                         }
                     };
-                    if !decision_turn_ok(&st, &turn_ix, tseq, bound, seq, &quote, Decide::Approve) {
+                    if !decision_turn_ok(
+                        kind,
+                        &st,
+                        &turn_ix,
+                        tseq,
+                        bound,
+                        seq,
+                        &quote,
+                        Decide::Approve,
+                    ) {
                         st.ignored.push(format!(
                             "event {seq}: a fix opened for findings cites no valid human turn and quote, or words written before the bound"
                         ));
@@ -3003,6 +3046,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     }
                 };
                 if !decision_turn_ok(
+                    kind,
                     &st,
                     &turn_ix,
                     tseq,
@@ -3115,6 +3159,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     }
                 };
                 if !decision_turn_ok(
+                    kind,
                     &st,
                     &turn_ix,
                     tseq,
@@ -3182,6 +3227,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         continue;
                     }
                 } else if !decision_turn_ok(
+                    kind,
                     &st,
                     &turn_ix,
                     tseq,
@@ -3236,6 +3282,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     }
                 };
                 if !decision_turn_ok(
+                    kind,
                     &st,
                     &turn_ix,
                     tseq,
@@ -3273,6 +3320,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     }
                 };
                 if !decision_turn_ok(
+                    kind,
                     &st,
                     &turn_ix,
                     tseq,
@@ -3471,8 +3519,16 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             }
             "gate.skip" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);
-                if !decision_turn_ok(&st, &turn_ix, tseq, 0, seq, &sv("quote"), Decide::Approve)
-                    || sv("gate_kind") != "ui"
+                if !decision_turn_ok(
+                    kind,
+                    &st,
+                    &turn_ix,
+                    tseq,
+                    0,
+                    seq,
+                    &sv("quote"),
+                    Decide::Approve,
+                ) || sv("gate_kind") != "ui"
                 {
                     st.ignored.push(format!(
                         "event {seq}: a gate skip cites no valid human turn and quote"
@@ -3484,8 +3540,16 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             }
             "legal.accept" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);
-                if !decision_turn_ok(&st, &turn_ix, tseq, 0, seq, &sv("quote"), Decide::Approve)
-                    || sv("record").is_empty()
+                if !decision_turn_ok(
+                    kind,
+                    &st,
+                    &turn_ix,
+                    tseq,
+                    0,
+                    seq,
+                    &sv("quote"),
+                    Decide::Approve,
+                ) || sv("record").is_empty()
                 {
                     st.ignored.push(format!(
                         "event {seq}: a legal acceptance cites no valid human turn and quote"
@@ -3542,6 +3606,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     _ => 0,
                 };
                 if !decision_turn_ok(
+                    kind,
                     &st,
                     &turn_ix,
                     tseq,
@@ -3560,7 +3625,16 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             }
             "unit.release" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);
-                if !decision_turn_ok(&st, &turn_ix, tseq, 0, seq, &sv("quote"), Decide::Approve) {
+                if !decision_turn_ok(
+                    kind,
+                    &st,
+                    &turn_ix,
+                    tseq,
+                    0,
+                    seq,
+                    &sv("quote"),
+                    Decide::Approve,
+                ) {
                     st.ignored.push(format!(
                         "event {seq}: unit release cites no valid human turn and quote"
                     ));
@@ -3800,19 +3874,46 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             "unit.sync" => crate::run::unit_sync::replay(&mut st, ev, seq, &at),
             "tokens.reset" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);
-                if decision_turn_ok(&st, &turn_ix, tseq, 0, seq, &sv("quote"), Decide::Approve) {
+                if decision_turn_ok(
+                    kind,
+                    &st,
+                    &turn_ix,
+                    tseq,
+                    0,
+                    seq,
+                    &sv("quote"),
+                    Decide::Approve,
+                ) {
                     st.turns[turn_ix[&tseq]].used = true;
                 }
             }
             "policy.accept" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);
-                if decision_turn_ok(&st, &turn_ix, tseq, 0, seq, &sv("quote"), Decide::Approve) {
+                if decision_turn_ok(
+                    kind,
+                    &st,
+                    &turn_ix,
+                    tseq,
+                    0,
+                    seq,
+                    &sv("quote"),
+                    Decide::Approve,
+                ) {
                     st.turns[turn_ix[&tseq]].used = true;
                 }
             }
             "head.accept" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);
-                if decision_turn_ok(&st, &turn_ix, tseq, 0, seq, &sv("quote"), Decide::Approve) {
+                if decision_turn_ok(
+                    kind,
+                    &st,
+                    &turn_ix,
+                    tseq,
+                    0,
+                    seq,
+                    &sv("quote"),
+                    Decide::Approve,
+                ) {
                     st.turns[turn_ix[&tseq]].used = true;
                 }
             }
@@ -3969,38 +4070,6 @@ fn unit_start_checkpoint(ev: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The one list of the kinds the replay judges (R-42, K-11 finding r5.1): every arm of the replay that
-    /// calls `decision_turn_ok` is in `TURN_JUDGED_KINDS`, and every kind of the list has such an arm.
-    #[test]
-    fn the_list_of_judged_kinds_is_the_arms_of_the_replay_that_judge_a_turn() {
-        let src = include_str!("events.rs");
-        let body = &src[..src.find("#[cfg(test)]\nmod tests").unwrap()];
-        let mut arm: Vec<String> = Vec::new();
-        let mut found: std::collections::BTreeSet<String> = Default::default();
-        for line in body.lines() {
-            let t = line.trim_start();
-            let indent = line.len() - t.len();
-            if indent == 12 && t.starts_with('"') && (t.contains("=>") || t.contains(" if ")) {
-                let head = t.split("=>").next().unwrap().split(" if ").next().unwrap();
-                arm = head
-                    .split('|')
-                    .map(|k| k.trim().trim_matches('"').to_string())
-                    .collect();
-            }
-            if t.contains("decision_turn_ok(")
-                && !t.starts_with("//")
-                && !t.starts_with("pub(crate) use")
-            {
-                found.extend(arm.iter().cloned());
-            }
-        }
-        let listed: std::collections::BTreeSet<String> = crate::decisions::TURN_JUDGED_KINDS
-            .iter()
-            .map(|k| k.to_string())
-            .collect();
-        assert_eq!(found, listed);
-    }
 
     #[test]
     fn a_unit_start_without_a_checkpoint_field_still_gives_the_floor_of_the_human_words() {
