@@ -51,7 +51,7 @@ Extra fields by kind:
 | threat | `mitigation` | string or list of strings | **Required.** How the design answers it, a string or a non-empty list of strings. The ledger refuses to close while a threat has no check that proves its answer |
 | threat | `rejected` | string or list of strings | Optional. What was rejected and why |
 | threat | `not_covered` | string or list of strings | Optional. What the threat does not cover; written by the security expert, never computed |
-| component | `depends_on` | list of `C-` IDs | Optional. The components it depends on |
+| component | `depends_on` | list of `C-` IDs | The components it uses directly, `[]` when none. The architecture gate refuses to open while any of two or more components lacks it |
 | component | `layer` | string | Optional. One name of the project's layer list: the `layers` of the one decision that holds it, or else the preset `interface`, `application`, `domain`, `infrastructure`. Checked only when the component is put, so a later revision of the list leaves it valid |
 | component | `files` | list of strings | Optional. Paths in the code repository |
 | component | `entities` | list of tables | Optional. Each a `name` (required) and a list of strings `fields` |

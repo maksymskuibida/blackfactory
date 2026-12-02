@@ -39,7 +39,7 @@ fn big(fx: &Fx) {
     for i in 1..=200 {
         w(
             &format!("C-{i}"),
-            format!("id=\"C-{i}\"\nkind=\"component\"\ntitle=\"Component {i}\"\n"),
+            format!("id=\"C-{i}\"\nkind=\"component\"\ntitle=\"Component {i}\"\ndepends_on=[]\n"),
         );
     }
     for i in 1..=100 {
