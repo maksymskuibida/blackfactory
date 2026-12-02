@@ -504,3 +504,39 @@ fn every_ui_sample_draws_in_both_schemes_at_both_sizes_without_scrolling_sideway
         }
     }
 }
+
+/// The rows the shell draws after the screens (the journeys) follow the one unread filter of the bar: a read row leaves,
+/// its section head counts it with a button that shows it again, and with the filter off every row shows.
+#[test]
+fn under_the_unread_filter_a_read_journey_row_leaves_and_the_section_head_shows_it_again() {
+    let s = script(
+        "const row = () => document.querySelector('#sec-journey .row');
+         const hb = () => document.querySelector('#sec-journey .sx-hidden');
+         const before = shown(row());
+         row().querySelector('.dot').click();
+         await until(() => !shown(row()), 10000, 'the read journey row leaves under the unread filter');
+         const count = hb() && hb().textContent;
+         const label = hb() && hb().getAttribute('aria-label');
+         const empty = shown(document.querySelector('#sec-journey .empty'));
+         const mark = store().marks['journey~J-1'];
+         hb().click();
+         await until(() => shown(row()), 10000, 'the button of the head shows the read row again');
+         const back = !hb();
+         filter().click(); await raf(); await raf(); filter().click();
+         await until(() => !shown(row()), 10000, 'the filter on again hides the read row');
+         filter().click();
+         await until(() => shown(row()), 10000, 'the filter off shows every row');
+         return { before, count, label, empty, mark: mark && mark.s, back, offShown: shown(row()), offButton: !!hb() };",
+    );
+    for size in BOTH {
+        let r = run("ui-filled.json", size, &s).result;
+        assert_eq!(r["before"], true, "an unread row shows: {r}");
+        assert_eq!(r["count"], "1 read hidden", "{r}");
+        assert_eq!(r["label"], "Show the read rows of Journeys", "{r}");
+        assert_eq!(r["empty"], false, "the head says it, not a no-match line: {r}");
+        assert_eq!(r["mark"], "read", "the mark is kept in the shared read part: {r}");
+        assert_eq!(r["back"], true, "{r}");
+        assert_eq!(r["offShown"], true, "{r}");
+        assert_eq!(r["offButton"], false, "{r}");
+    }
+}

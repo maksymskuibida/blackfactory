@@ -268,6 +268,8 @@
  "filter.unread": "Unread only",
  "filter.hidden_count": "{n} read hidden",
  "filter.show_hidden": "Show the read states of {name}",
+ "filter.rows_hidden_count": "{n} read hidden",
+ "filter.show_hidden_rows": "Show the read rows of {name}",
  "pin.finding": "Finding {id}",
  "pin.on_element": "on {element}",
  "pin.list_title": "Pinned findings",

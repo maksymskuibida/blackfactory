@@ -74,6 +74,16 @@ window.BF.part('gate-ui', function (C) {
   /* only the tiles and the screen heads anchor a change: the sections after the screens never pull the view */
   SB.sections.placeSelector = '.ui-tile, .sx-head';
   var K = window.BF.spec('gate'); K.bar = false; K.endSpace = true;
+  /* the rows the shell draws after the screens (the journeys) keep their marks in the shared read part too, so the one
+     unread filter of the bar hides them; their section head shows how many it hides and a button that shows them */
+  K.read = true;
+  K.paintSection = function (sx) {
+    if (!sx.hidden) return;
+    sx.empty.hidden = true;
+    var hb = el('button', 'sx-hidden', cnt('filter.rows_hidden_count', sx.hidden), { type: 'button', 'aria-label': L('filter.show_hidden_rows', { name: sx.title }) });
+    hb.addEventListener('click', function () { rd().showSection(sx.id, true, repaintAll); });
+    sx.shown.appendChild(hb);
+  };
 
   /* the screens section becomes one section per screen; the canvas card goes on top. Their shell heads are hidden by the styles. */
   var secs = D.sections, at = -1, rowOf = {};
@@ -114,6 +124,9 @@ window.BF.part('gate-ui', function (C) {
     if (progress) progress.textContent = L('progress.read_of', { n: read, total: ALL.length });
   }
 
+  /* the tiles and the rows the shell draws, after the filter changed */
+  function repaintAll() { renderAll(); if (C.paint) C.paint(false); }
+
   /* ------------------------------------------------------------ the bar */
   function themeNow() { var t = document.documentElement.getAttribute('data-theme'); return t === 'dark' || t === 'light' ? t : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); }
   function themeButton() {
@@ -129,7 +142,7 @@ window.BF.part('gate-ui', function (C) {
     var crumbs = arr(D.page && D.page.crumbs), stage = crumbs.length ? crumbs[crumbs.length - 1] : '';
     var round = D.page && D.page.round && D.page.round.n ? D.page.round.n : 1;
     progress = el('span', 'ui-bar-prog', '');
-    var fb = rd().makeFilterButton(renderAll);
+    var fb = rd().makeFilterButton(repaintAll);
     fb.textContent = L('filter.unread');
     return el('div', 'bar ui-bar', [el('span', 'ui-bar-stage', L('gate.stage_round', { stage: stage, n: round })), progress, el('div', 'barend', [fb, themeButton()])],
       { id: 'bar', role: 'region', 'aria-label': L('shell.bar_label') });
