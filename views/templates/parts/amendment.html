@@ -12,9 +12,6 @@ section.card:has(.am-host) > .secbody > .blocks { padding: 0; border: 0; gap: 0;
 .am-who .am-bid { font: 600 var(--fs-md) var(--mono); }
 .am-who .am-bstate { font-size: var(--fs-sm); font-weight: 600; color: var(--accent); }
 .am-who .am-btitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
-.am-key { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; padding: 4px 4px; color: var(--fg-2); font-size: var(--fs-md); }
-.am-key b { font-weight: 600; }
-.am-key .am-ki { display: inline-flex; align-items: center; gap: 6px; }
 .am-none { margin: 0; padding: 12px 16px; border: 1px dashed var(--control); border-radius: var(--r-card); color: var(--fg-2); }
 .am-sec { overflow: hidden; }
 .am-sbody { padding: 0; border-top: 1px solid var(--line-soft); }
@@ -254,10 +251,7 @@ window.BF.part('amendment', function (C) {
     return BAR.root;
   }
 
-  function buildKey() {
-    var items = ['unread', 'read', 'changed'].map(function (s) { return el('span', 'am-ki', [el('span', 'rd-mark ' + s, L('read.state_' + s)), el('span', null, L('amend.key_' + s))]); });
-    return el('div', 'am-key', [el('b', null, L('legend.marks'))].concat(items), { role: 'group', 'aria-label': L('legend.marks'), id: 'am-key' });
-  }
+  function buildKey() { return SB.bar.key({ marks: ['unread', 'read', 'changed'] }); }
   SB.amwhy = function () {
     applyOnce();
     var app = document.getElementById('app');

@@ -25,7 +25,6 @@
 /* the gate page */
 .gr-main { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 .gr-btn { min-height: 44px; padding: 0 14px; border: 1px solid var(--control); border-radius: var(--r-ctl); background: var(--surface); color: var(--fg); font: 500 var(--fs-md) var(--body); cursor: pointer; }
-.gr-key { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: var(--fs-sm); color: var(--muted); }
 .gr-sec { display: flex; flex-direction: column; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); scroll-margin-top: calc(var(--bar-h) + 16px); }
 .gr-h2 { margin: 0; flex: 1 1 0; min-width: 0; font-size: 17px; font-weight: 600; }
 .gr-h2 .sx-fold { width: 100%; font-size: 17px; }
@@ -315,7 +314,7 @@ window.BF.part('gate', function (C) {
     var filterBtn = RD.makeFilterButton(repaint);
     var BAR = SB.bar.make({ label: SB.bar.gateLabel(), meter: true, filter: filterBtn, hidden: true, save: true });
     var bar = BAR.root;
-    var key = el('ul', 'gr-key', ['unread', 'changed', 'read'].map(function (s) { return el('li', null, el('span', 'rd-mark ' + s, L('read.state_' + s))); }).concat([el('li', 'gr-keyrev', L('gate.key_revision'))]), { 'aria-label': L('gate.key_label') });
+    var key = SB.bar.key({ marks: ['unread', 'changed', 'read'], note: L('gate.key_revision') });
     var empty = el('div', 'gr-empty', [el('p', null, L('gate.empty_all_read')), el('button', 'gr-btn', L('gate.empty_show_all'), { type: 'button' })], { role: 'status', hidden: true });
     empty.lastChild.addEventListener('click', function () { if (filterBtn.getAttribute('aria-pressed') === 'true') filterBtn.click(); });
 

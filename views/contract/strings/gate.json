@@ -6,7 +6,6 @@
  "gate.verdict_fails": "Fails",
  "gate.verdict_partly": "Partly",
  "gate.verdict_na": "Not applicable",
- "gate.key_label": "Key to the marks",
  "gate.key_revision": "Changed words carry the number of their revision.",
  "gate.empty_all_read": "Every record is read.",
  "gate.empty_show_all": "Show read records",

@@ -5,8 +5,6 @@ html.is-questions { overflow-anchor: none; } html.is-questions body, html.is-que
 html.is-questions #sec-answer, html.is-questions #strip { display: none; }
 html.is-questions #toast { bottom: calc(84px + env(safe-area-inset-bottom, 0px)); width: max-content; max-width: calc(100vw - 32px); box-shadow: 0 10px 30px rgba(0, 0, 0, .22); }
 html.is-questions #toast button { min-width: 44px; min-height: 44px; }
-.q-keys { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; padding: 0; list-style: none; font-size: var(--fs-md); color: var(--fg-2); align-items: center; }
-.q-keys li { display: inline-flex; align-items: center; gap: 8px; }
 .q-list { display: flex; flex-direction: column; gap: var(--sp-4); }
 .q { margin: 0; min-width: 0; padding: 16px 20px 18px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); display: flex; flex-direction: column; gap: 12px; scroll-margin-top: calc(var(--bar-h) + 16px); }
 .q-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
@@ -488,11 +486,11 @@ window.BF.part('questions', function (C) {
     if (!Array.isArray(D.questions)) { root.appendChild(el('div', 'q-card', [el('h2', null, L('questions.error_title')), el('p', null, L('error.render_questions'))])); return root; }
     var app = $('app');
     app.appendChild(buildBar());
-    var keys = el('ul', 'q-keys', [
-      el('li', null, [el('span', 'amark yes', '✓', { 'aria-hidden': 'true' }), L('answer.answered')]),
-      el('li', null, [el('span', 'amark no', null, { 'aria-hidden': 'true' }), L('answer.unanswered')]),
-      el('li', null, [el('span', 'notsent', L('answer.not_sent')), L('legend.not_sent')])
-    ], { 'aria-label': L('legend.answers') });
+    var keys = SB.bar.key({ label: L('legend.answers'), items: [
+      [el('span', 'amark yes', '✓', { 'aria-hidden': 'true' }), L('answer.answered')],
+      [el('span', 'amark no', null, { 'aria-hidden': 'true' }), L('answer.unanswered')],
+      [el('span', 'notsent', L('answer.not_sent')), L('legend.not_sent')]
+    ] });
     if (qs.length) root.appendChild(keys);
     qs.forEach(function (q) { root.appendChild(buildQuestion(q)); });
     if (!qs.length) root.appendChild(card(L('questions.none'), L('questions.none_hint'), '', null));

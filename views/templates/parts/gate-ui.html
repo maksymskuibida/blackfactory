@@ -160,7 +160,7 @@ window.BF.part('gate-ui', function (C) {
   }
   SB.uicanvas = function () {
     var app = document.getElementById('app'), old = document.getElementById('bar');
-    if (app && !old) app.appendChild(buildBar());
+    if (app && !old) { app.appendChild(buildBar()); app.appendChild(SB.bar.key({ marks: ['unread', 'changed', 'read'] })); }
     var kids = [];
     var head = el('div', 'ui-ch', [el('h2', null, L('canvas.title')),
       link(L('canvas.open'), canvas.link, 'btn') || el('span', null, L('canvas.no_link'))]);
