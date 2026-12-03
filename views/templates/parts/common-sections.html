@@ -9,7 +9,11 @@ html { overflow-anchor: none; } body { overflow-anchor: none; } #app, main { ove
 .sx-head .sx-mark:hover { background: var(--hover); }
 .sx-head .sx-mark[aria-disabled="true"] { opacity: .55; cursor: default; }
 .sx-head .sx-counts { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; flex: 1 1 100%; min-height: 44px; padding: 0 8px; color: var(--muted); font-size: var(--fs-md); }
-.sx-head .sx-counts .sx-hidden { min-height: 44px; padding: 0 8px; border: 0; background: transparent; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
+.sx-head .sx-counts .sx-hidden, .sx-head .sx-counts .sx-again { min-height: 44px; padding: 0 8px; border: 0; background: transparent; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
+.sx-head .sx-h2 { margin: 0; flex: 1 1 0; min-width: 0; font-size: var(--fs-lg); font-weight: 600; }
+.sx-head .sx-h2 .sx-fold { width: 100%; }
+.sx-head .sx-name .hint { margin-left: 8px; font-weight: 400; font-size: var(--fs-md); color: var(--muted); }
+.sx-head.sh-head:not(:has(.sx-counts)) { min-height: 60px; }
 .sx-body[hidden] { display: none; }
 #toast button { min-width: 44px; min-height: 44px; }
 </style>
@@ -18,7 +22,7 @@ window.BF.part('common-sections', function (C) {
   'use strict';
   var el = C.el, L = C.L, SB = C.SB;
   var CHEV = '<svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M5 2.5 9.5 7 5 11.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-  var PLACE = '[data-place], .sx-head, .row, .sechead';
+  var PLACE = '[data-place], .sx-head, .row';
   /* a page whose list is only some of its elements sets SB.sections.placeSelector to name the ones that anchor a change */
 
   function count(base, n) { return L(base + (n === 1 ? '_one' : '_other'), { n: n }); }
@@ -104,15 +108,15 @@ window.BF.part('common-sections', function (C) {
   }
 
   /* ------------------------------------------------------------ section head and folds */
-  /* counts(c): the words of a head's counts from numbers: {records, unread, changed, problems, hidden, onHidden} */
-  function counts(c) {
+  /* counts(c, name): the words of a head's counts from numbers: {records, unread, changed, problems, hidden, onHidden}; name labels the Show button */
+  function counts(c, name) {
     var kids = [];
     kids.push(el('span', null, count('sections.records', c.records || 0)));
     if (c.unread) kids.push(el('span', null, count('sections.unread', c.unread)));
     if (c.changed) kids.push(el('span', null, count('sections.changed', c.changed)));
     if (c.problems) kids.push(el('span', null, count('sections.problems', c.problems)));
     if (c.hidden) {
-      if (c.onHidden) { var h = el('button', 'sx-hidden', count('sections.hidden', c.hidden), { type: 'button' }); h.addEventListener('click', c.onHidden); kids.push(h); }
+      if (c.onHidden) { var h = el('button', 'sx-hidden', count('sections.hidden', c.hidden), name ? { type: 'button', 'aria-label': L('sections.show_hidden_named', { name: name }) } : { type: 'button' }); h.addEventListener('click', c.onHidden); kids.push(h); }
       else kids.push(el('span', null, count('sections.hidden', c.hidden)));
     }
     return kids;
@@ -130,7 +134,7 @@ window.BF.part('common-sections', function (C) {
     body.hidden = !open;
     if (open) body.removeAttribute('inert'); else body.setAttribute('inert', '');
   }
-  /* head(o): a section head. o = {name, bodyId, open, fold(open), markAll(), canMark, counts:{...}, noMark}
+  /* head(o): a section head. o = {name, cls, bodyId, open, fold(open), markAll(), canMark, counts:{...}, noMark}
      The two buttons sit on the first line and the counts on the second, and the height does not depend on the fold. */
   function head(o) {
     var body = o.body, open = o.open !== false;
@@ -143,11 +147,11 @@ window.BF.part('common-sections', function (C) {
       mk = el('button', 'sx-mark', L('sections.mark_all'), { type: 'button', 'aria-label': L('sections.mark_all_named', { name: o.name }), 'aria-disabled': o.canMark === false ? 'true' : 'false' });
       mk.addEventListener('click', function () { if (mk.getAttribute('aria-disabled') === 'true') return; if (o.markAll) o.markAll(mk); });
     }
-    var cn = el('div', 'sx-counts', o.counts ? counts(o.counts) : null);
-    var root = el('div', 'sx-head', [fb, mk, o.noCounts ? null : cn], { 'data-place': '1' });
+    var cn = el('div', 'sx-counts', o.counts ? counts(o.counts, o.name) : null);
+    var root = el('div', 'sx-head' + (o.cls ? ' ' + o.cls : ''), [fb, mk, o.noCounts ? null : cn], { 'data-place': '1' });
     if (body) applyFold(fb, body, open);
     return { root: root, fold: fb, mark: mk, counts: cn,
-      setCounts: function (c) { cn.textContent = ''; counts(c).forEach(function (n) { cn.appendChild(n); }); },
+      setCounts: function (c) { cn.textContent = ''; counts(c, o.name).forEach(function (n) { cn.appendChild(n); }); },
       setCanMark: function (can) { if (mk) mk.setAttribute('aria-disabled', can ? 'false' : 'true'); } };
   }
   /* foldButtonOnly(name, bodyId, open, onFold): the map's checkpoint pattern, no counts and no Mark all read */

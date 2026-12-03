@@ -117,23 +117,17 @@ h1 { margin: 0; font-size: var(--fs-h1); font-weight: 600; letter-spacing: -0.01
 /* section cards */
 main { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 section.card { overflow: hidden; scroll-margin-top: calc(var(--bar-h) + 16px); }
-.sechead { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 52px; padding: 6px 16px 6px 8px; }
-.sechead:hover, .rowhead:hover { background: var(--hover); }
+.rowhead:hover { background: var(--hover); }
 .twist { flex: none; width: 32px; height: 32px; border: 0; border-radius: var(--r-ctl); background: transparent; display: inline-flex; align-items: center; justify-content: center; }
 .twist svg { transition: transform .12s; } .twist[aria-expanded="true"] svg { transform: rotate(90deg); }
 h2 { flex: 1 1 200px; min-width: 0; margin: 0; font-size: var(--fs-lg); font-weight: 600; }
 h2 button { width: 100%; min-height: 36px; border: 0; padding: 0; background: transparent; text-align: left; font-weight: 600; }
 h2 .hint { margin-left: 8px; font-weight: 400; font-size: var(--fs-md); color: var(--muted); }
-.counts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .lc { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px; border-radius: var(--r-tag); font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; white-space: nowrap; }
 .lc b { font-family: var(--mono); font-weight: 500; }
 .l-critical { background: var(--crit-bg); color: var(--crit-fg); } .l-high { background: var(--high-bg); color: var(--high-fg); }
 .l-medium { background: var(--med-bg); color: var(--med-fg); } .l-low { background: var(--low-bg); color: var(--low-fg); }
 .l-core { background: var(--core-bg); color: var(--core-fg); } .l-main { background: var(--main-bg); color: var(--main-fg); } .l-minor { background: var(--minor-bg); color: var(--minor-fg); border: 1px solid var(--line); }
-.shown { font-family: var(--mono); font-size: var(--fs-sm); color: var(--muted); }
-.secdot { flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--muted); }
-.secdot i { width: 10px; height: 10px; border-radius: 5px; border: 2px solid var(--accent); background: var(--accent); }
-.secdot.done i { background: transparent; border-color: var(--control); }
 .secbody { border-top: 1px solid var(--line); }
 .secbar { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--line-soft); background: var(--raised); }
 .secbar .grow { flex: 1; }
@@ -273,7 +267,6 @@ textarea.in { width: 100%; resize: vertical; min-height: 64px; padding: 8px 10px
   .rowhead > .twist { grid-area: tw; } .rowhead > .rid { grid-area: rid; } .rowhead > .rtitle { grid-area: title; min-height: 0; padding: 2px 0 4px; } .rowhead > .rtags { grid-area: rtags; justify-content: flex-start; flex-wrap: wrap; padding-bottom: 2px; } .rowhead > .dot { grid-area: dot; }
   .rtags:empty { display: none; }
   .rowbody { padding-left: 16px; }
-  .sechead { padding-right: 8px; }
 }
 /* the fixed empty end of a page that scrolls to a place (D-51): one view tall less the bar, never read, never focused */
 .endspace { height: calc(100vh - var(--bar-h)); height: calc(100dvh - var(--bar-h)); }
@@ -718,31 +711,33 @@ window.BF = (function () {
   var SECS = [];
   function buildSection(s) {
     var so = { sec: s, rows: [], open: s.open !== false };
-    var body = el('div', 'secbody');
-    var tw = twist(so.open, L('shell.open_named', { title: s.title }));
-    var title = el('button', null, [s.title, s.hint ? el('span', 'hint', s.hint) : null], { type: 'button' });
-    var counts = el('span', 'counts');
-    var shown = el('span', 'shown');
-    var dot = el('span', 'secdot', [el('i'), T('')]);
-    var head = el('div', 'sechead', [tw, el('h2', null, title), counts, shown, dot]);
+    var bodyId = 'secbody-' + seg(s.id);
+    var body = el('div', 'secbody', null, { id: bodyId });
+    var rowsHere = !K.row && (s.rows || []).length > 0, marks = rowsHere && !!K.read;
+    /* the one section head the gates use (common-sections): the fold, the mark button and the counts under them */
+    var hd = SB.sections.head({ name: s.title, cls: 'sh-head', bodyId: bodyId, body: body, open: so.open, noMark: !marks, noCounts: !rowsHere,
+      fold: function (openNow) { so.open = openNow; },
+      markAll: function () { markMany(so.rows.filter(function (r) { return !isReadRow(r); }), L('shell.section_marked')); } });
+    if (s.hint) hd.fold.querySelector('.sx-name').appendChild(el('span', 'hint', s.hint));
+    var head = hd.root;
+    /* a part that draws its own list above (the ui and amendment pages) anchors changes on its own elements, never on these heads */
+    head.removeAttribute('data-place');
+    head.appendChild(el('h2', 'sx-h2', hd.fold));
+    if (hd.mark) head.appendChild(hd.mark);
+    head.appendChild(hd.counts);
     var root = el('section', 'card', [head, body], { id: 'sec-' + seg(s.id) });
-    function toggle() { so.open = !so.open; body.hidden = !so.open; tw.setAttribute('aria-expanded', String(so.open)); }
-    tw.addEventListener('click', toggle); title.addEventListener('click', toggle);
-    body.hidden = !so.open;
-    so.root = root; so.body = body; so.counts = counts; so.shown = shown; so.dot = dot; so.toggle = toggle; so.tw = tw;
+    function toggle() { hd.fold.click(); }
+    so.root = root; so.body = body; so.head = hd; so.toggle = toggle;
     // blocks
     if ((s.blocks || []).length) body.appendChild(el('div', 'blocks', s.blocks.map(function (b) { var f = SB[b.type]; return f ? f(b) : (b && has(b.text) ? el('p', null, inline(b.text)) : null); })));
     var rows = s.rows || [];
     if (K.row) {
       rows.forEach(function (r) { body.appendChild(K.row(r)); });
-      so.counts.hidden = true; so.dot.hidden = true;
     } else if (rows.length) {
       var bar = el('div', 'secbar');
-      var mk = el('button', 'btn ghost', L('shell.mark_section'), { type: 'button' });
-      mk.addEventListener('click', function () { markMany(so.rows, L('shell.section_marked')); });
       var ex = el('button', 'btn ghost', L('shell.open_all'), { type: 'button' });
       ex.addEventListener('click', function () { var any = so.rows.some(function (r) { return !r.open; }); so.rows.forEach(function (r) { setRowOpen(r, any); }); ex.textContent = any ? L('shell.close_all') : L('shell.open_all'); });
-      bar.appendChild(mk); bar.appendChild(el('span', 'grow')); bar.appendChild(ex);
+      bar.appendChild(el('span', 'grow')); bar.appendChild(ex);
       body.appendChild(bar);
       rows.forEach(function (r, i) { var ro = buildRow(so, r, i); so.rows.push(ro); ROWS.push(ro); body.appendChild(ro.root); });
       so.empty = el('p', 'empty', L('shell.no_match')); so.empty.hidden = true; body.appendChild(so.empty);
@@ -872,13 +867,20 @@ window.BF = (function () {
   }
 
 
+  /* plainHead(name, hint, bodyId, body, open, records): the shared section head with no read marks, for a section of the page's own */
+  function plainHead(name, hint, bodyId, body, open, records) {
+    var hd = SB.sections.head({ name: name, cls: 'sh-head', bodyId: bodyId, body: body, open: open, noMark: true, noCounts: records == null, counts: records == null ? null : { records: records } });
+    if (hint) hd.fold.querySelector('.sx-name').appendChild(el('span', 'hint', hint));
+    hd.root.appendChild(el('h2', 'sx-h2', hd.fold));
+    if (records != null) hd.root.appendChild(hd.counts);
+    hd.root.removeAttribute('data-place');
+    return hd.root;
+  }
+
   /* answer: read-only summary + the strip */
   function buildAnswer() {
     var body = el('div', 'secbody', null, { id: 'ansbody' });
-    var tw = twist(true, L('shell.your_answer'));
-    var head = el('div', 'sechead', [tw, el('h2', null, el('button', null, [L('shell.your_answer'), el('span', 'hint', L('shell.your_answer_hint'))], { type: 'button' }))]);
-    function toggle() { body.hidden = !body.hidden; tw.setAttribute('aria-expanded', String(!body.hidden)); }
-    tw.addEventListener('click', toggle); head.querySelector('h2 button').addEventListener('click', toggle);
+    var head = plainHead(L('shell.your_answer'), L('shell.your_answer_hint'), 'ansbody', body, true);
     DH.ans = el('section', 'card', [head, body], { id: 'sec-answer' });
     return DH.ans;
   }
@@ -902,11 +904,8 @@ window.BF = (function () {
   }
 
   function buildRecords(recs) {
-    var body = el('div', 'secbody'); body.hidden = true;
-    var tw = twist(false, L('shell.records'));
-    var head = el('div', 'sechead', [tw, el('h2', null, el('button', null, [L('shell.records'), el('span', 'hint', L('shell.records_hint'))], { type: 'button' })), el('span', 'shown', L(recs.length === 1 ? 'shell.records_one' : 'shell.records_many', { n: recs.length }))]);
-    function toggle() { body.hidden = !body.hidden; tw.setAttribute('aria-expanded', String(!body.hidden)); }
-    tw.addEventListener('click', toggle); head.querySelector('h2 button').addEventListener('click', toggle);
+    var body = el('div', 'secbody', null, { id: 'recsbody' });
+    var head = plainHead(L('shell.records'), L('shell.records_hint'), 'recsbody', body, false, recs.length);
     recs.forEach(function (r) {
       var d = el('details', 'rec', [el('summary', null, [r.title, el('small', null, r.format || '')])]);
       var done = false;
@@ -940,12 +939,19 @@ window.BF = (function () {
       so.show = vis > 0; setVisible(so.root, so.show, animate);
       so.empty.hidden = vis !== 0;
       var cnt = {}; so.rows.forEach(function (r) { if (r.row.label) cnt[r.row.label] = (cnt[r.row.label] || 0) + 1; });
-      so.counts.innerHTML = '';
-      ['critical', 'high', 'medium', 'low', 'core', 'main', 'minor'].forEach(function (k) { if (cnt[k]) so.counts.appendChild(el('span', 'lc l-' + k, [k, el('b', null, cnt[k])])); });
-      so.shown.textContent = vis < tot ? L('shell.n_of', { n: vis, total: tot }) : '';
-      if (K.paintSection) K.paintSection({ id: so.sec.id, title: so.sec.title, shown: so.shown, empty: so.empty, hidden: tot - vis });
-      so.dot.className = 'secdot' + (unread ? '' : ' done');
-      so.dot.lastChild.nodeValue = unread ? L('shell.n_unread', { n: unread }) : L('shell.all_read');
+      /* the counts of the shared head: records, unread, changed, and how many the filter hides with a button that shows them */
+      var c = { records: tot, unread: 0, changed: 0, hidden: tot - vis };
+      so.rows.forEach(function (r) { var st = K.read ? SB.read.state(r.rec) : (isRead(r) ? 'read' : 'unread'); if (st === 'changed') c.changed++; else if (st !== 'read') c.unread++; });
+      var hc = so.head.counts;
+      if (K.read) c.onHidden = function () { SB.read.showSection(so.sec.id, true, function () { paint(false); }); var again = hc.querySelector('.sx-again'); if (again) again.focus(); };
+      so.head.setCounts(c);
+      ['critical', 'high', 'medium', 'low', 'core', 'main', 'minor'].forEach(function (k) { if (cnt[k]) hc.appendChild(el('span', 'lc l-' + k, [k, el('b', null, cnt[k])])); });
+      if (K.read && SB.read.filterOn() && !SB.read.filterOn(so.sec.id)) {
+        var again = el('button', 'sx-again', L('gate.hide_again'), { type: 'button' });
+        again.addEventListener('click', function () { SB.read.showSection(so.sec.id, false, function () { paint(false); }); });
+        hc.appendChild(again);
+      }
+      so.head.setCanMark(unread > 0);
     });
     // bar
     var nUnread = count(function (r) { return !isRead(r); });

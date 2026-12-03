@@ -405,7 +405,7 @@ fn a_press_under_the_filter_keeps_the_place_and_the_next_element_takes_the_press
              window.scrollTo(0, 0); await raf(); await raf();
              window.scrollBy(0, t.getBoundingClientRect().top - (bar() + 300)); await raf(); await raf();
              const topBefore = t.getBoundingClientRect().top;
-             const all = [...document.querySelectorAll('.ui-tile, .sx-head')].filter(shown);
+             const all = [...document.querySelectorAll('.ui-tile, .sx-head:not(.sh-head)')].filter(shown);
              const nextEl = all[all.indexOf(t) + 1];
              toggle('{screen}', '{state}').click(); await new Promise(r => requestAnimationFrame(() => r()));
              return {{ topBefore, gone: !shown(t), hidden: card('{screen}').querySelector('.sx-hidden').textContent, toast: document.getElementById('toast').textContent,
@@ -531,7 +531,7 @@ fn under_the_unread_filter_a_read_journey_row_leaves_and_the_section_head_shows_
     for size in BOTH {
         let r = run("ui-filled.json", size, &s).result;
         assert_eq!(r["before"], true, "an unread row shows: {r}");
-        assert_eq!(r["count"], "1 read hidden", "{r}");
+        assert_eq!(r["count"], "1 hidden", "the shared head counts it: {r}");
         assert_eq!(r["label"], "Show the read rows of Journeys", "{r}");
         assert_eq!(r["empty"], false, "the head says it, not a no-match line: {r}");
         assert_eq!(r["mark"], "read", "the mark is kept in the shared read part: {r}");

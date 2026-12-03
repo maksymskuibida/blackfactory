@@ -121,7 +121,7 @@ fn the_tests_sample_keeps_its_table_and_section() {
     everywhere(
         "plan-tests",
         r####"
-eq(txt($('.sechead h2')), 'Tests and the heavy limit', 'section title');
+eq(txt($('.sx-head .sx-name')), 'Tests and the heavy limit', 'section title');
 const r = openRow('t-1');
 eq($$('.rowbody table th', r).map(txt), ['Test', 'Weight'], 'head');
 eq($$('.rowbody table tbody tr', r).map(x => $$('td', x).map(txt)), [['export::totals', 'light'], ['export::large_file', 'heavy']], 'rows');
