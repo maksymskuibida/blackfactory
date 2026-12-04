@@ -251,7 +251,7 @@ window.BF.part('gate', function (C) {
         }
       }
       if (has(row.round_note)) kids.unshift(el('p', 'gr-roundnote', row.round_note));
-      kids.push(noteBox(rec));
+      kids.push(SB.records.note(rec, { open: true, carried: true }));
       detail.appendChild(el('div', 'rc-card', kids));
       /* the title row: the id and title sit in a disclosure button inside a heading; the toggle stays outside it */
       var q = function (sel) { return titleRow.querySelector(sel); };
@@ -264,13 +264,6 @@ window.BF.part('gate', function (C) {
       var head = el('div', 'rc-title gr-title', [markEl, el('h3', 'gr-h', open), q('.rc-meta'), q('.rc-badge'), toggle]);
       root.appendChild(head); root.appendChild(detail);
       return { rec: rec, root: root, head: head, mark: markEl, toggle: toggle, open: open, detail: detail, last: null };
-    }
-    function noteBox(rec) {
-      var notes = RD.notes(), had = has(notes[rec.key]);
-      var ta = el('textarea', 'gr-ta', null, { 'aria-label': L('gate.note_on', { id: rec.id }), rows: '3' });
-      ta.value = had ? notes[rec.key] : '';
-      ta.addEventListener('input', function () { var n = RD.notes(); if (ta.value) n[rec.key] = ta.value; else delete n[rec.key]; RD.save(); });
-      return el('div', 'gr-note', [el('div', 'gr-notehead', [el('b', null, L('gate.note_title')), had ? el('span', 'gr-carried', L('gate.note_carried')) : null]), ta]);
     }
 
     /* ---- one section */

@@ -540,3 +540,21 @@ fn under_the_unread_filter_a_read_journey_row_leaves_and_the_section_head_shows_
         assert_eq!(r["offButton"], false, "{r}");
     }
 }
+
+#[test]
+fn each_state_tile_offers_a_note_above_its_read_toggle_kept_with_the_read_marks() {
+    let s = script(
+        "const t = tiles()[0], add = t.querySelector('.rc-addnote');
+         const before = add.compareDocumentPosition(t.querySelector('.ui-foot')) & Node.DOCUMENT_POSITION_FOLLOWING;
+         add.click(); await new Promise(r => requestAnimationFrame(() => r()));
+         const ta = t.querySelector('.gr-ta');
+         ta.value = 'too dense'; ta.dispatchEvent(new Event('input', { bubbles: true }));
+         return { all: tiles().every(x => x.querySelector('.rc-addnote')), before: !!before, focus: document.activeElement === ta,
+                  kept: store().notes[t.dataset.screen + '~' + t.dataset.state] };",
+    );
+    let r = run("ui-filled.json", Size::Desktop, &s).result;
+    assert_eq!(r["all"], true, "{r}");
+    assert_eq!(r["before"], true, "{r}");
+    assert_eq!(r["focus"], true, "{r}");
+    assert_eq!(r["kept"], "too dense", "{r}");
+}

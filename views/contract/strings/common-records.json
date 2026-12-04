@@ -15,5 +15,10 @@
  "records.protects": "Protects",
  "records.attack": "Attack",
  "records.mitigation": "Mitigation",
- "records.not_covered": "Not covered"
+ "records.not_covered": "Not covered",
+ "records.note_title": "Your note",
+ "records.note_on": "Your note on {id}",
+ "records.note_carried": "Carried from an earlier round",
+ "records.add_note": "Add a note",
+ "records.add_note_on": "Add a note on {id}"
 }

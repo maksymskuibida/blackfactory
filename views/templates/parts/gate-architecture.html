@@ -313,7 +313,7 @@ window.BF.part('gate-architecture', function (C) {
     function plainCard(row, rec) {
       var cd = newCard(row, rec);
       var tr = SB.records.titleRow(rec, cd.ctx); tr.setAttribute('tabindex', '-1'); cd.title = tr;
-      return foldable(cd, tr, el('div', 'ar-cardbody', blocks(row, rec, cd.ctx)));
+      return foldable(cd, tr, el('div', 'ar-cardbody', blocks(row, rec, cd.ctx).concat([SB.records.note(rec)])));
     }
     /* one part of a threat: its own list, one point to an item, under its own heading, in the colour of what it is */
     function pointsBlock(label, value, field, ctx, noneText) {
@@ -332,7 +332,7 @@ window.BF.part('gate-architecture', function (C) {
         pr.length ? el('div', 'ar-protects', [el('h4', null, L('threat.protects')), SB.records.points(pr, false, ctx, 'protects')], { 'data-field': 'protects' }) : null,
         el('div', 'ar-lists', [pointsBlock(L('threat.attack'), t.attack, 'attack', ctx), pointsBlock(L('threat.mitigation'), t.mitigation, 'mitigation', ctx),
           pointsBlock(L('threat.rejected'), t.rejected, 'rejected', ctx), pointsBlock(L('threat.not_covered'), t.not_covered, 'not_covered', ctx, L('threat.not_covered_none'))])
-      ].concat(threatText(row, ctx))));
+      ].concat(threatText(row, ctx), [SB.records.note(rec)])));
     }
     /* the threat's own text (its proofs, its answers to what if this extends, who made it): one point a line, after the parts */
     function threatText(row, ctx) {
