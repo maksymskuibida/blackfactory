@@ -3,7 +3,7 @@
  *
  *   node views/dev/browser.js --which
  *   node views/dev/browser.js --page FILE.html [--chrome PATH] [--width 1280] [--height 800] [--scheme light|dark]
- *                             [--script FILE.js] [--init FILE.js] [--timeout MS] [--hash #FRAGMENT] [--motion reduce|no-preference]
+ *                             [--script FILE.js] [--init FILE.js] [--timeout MS] [--hash #FRAGMENT] [--motion reduce|no-preference] [--touch]
  *   node views/dev/browser.js --serve D      (the broker: one Chrome for every page run of a checkout)
  *
  * Which browser (D-67): `--chrome` or BF_CHROME, else chrome-headless-shell on PATH, below ~/.cache/bf/chrome-headless-shell/
@@ -16,7 +16,8 @@
  *
  * One run: a browser context, a target and a flattened session of its own, disposed however the run ends. The test script is the
  * body of an async function run in the page after load; it may call `await window.bfKey('Enter')` (real key input on the focused
- * element). The output is one JSON object: errors, blocked, width, height, scheme, result, scroll, focused, browser_kind.
+ * element), and, in a run with --touch, `await window.bfSwipe(x1, y1, x2, y2)` (a real one-finger touch swipe through the
+ * compositor, with the page emulated as a touch phone). The output is one JSON object: errors, blocked, width, height, scheme, result, scroll, focused, browser_kind.
  * Exit 0 with the JSON; exit 2 with a reason on stderr when no run could be made. Node standard library only. */
 'use strict';
 const fs = require('fs');
@@ -291,6 +292,22 @@ async function runPage(cdp, kind, req, opts) {
           errors.push('bfKey ' + k + ': ' + (e && e.message ? e.message : String(e)));
           done().catch(() => {});
         });
+      } else if (method === 'Runtime.bindingCalled' && p.name === 'bfSwipe') {
+        const done = () => send('Runtime.evaluate', { expression: 'window.__bfSwipeDone && window.__bfSwipeDone()' });
+        (async () => {
+          const [x1, y1, x2, y2] = JSON.parse(p.payload).map(Number), steps = 12;
+          const at = i => ({ x: x1 + (x2 - x1) * i / steps, y: y1 + (y2 - y1) * i / steps });
+          await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at(0)] });
+          for (let i = 1; i <= steps; i++) {
+            await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [at(i)] });
+            await send('Runtime.evaluate', { expression: 'new Promise(r => requestAnimationFrame(() => r()))', awaitPromise: true });
+          }
+          await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+          await done();
+        })().catch(e => {
+          errors.push('bfSwipe: ' + (e && e.message ? e.message : String(e)));
+          done().catch(() => {});
+        });
       } else if (method === 'Page.loadEventFired') {
         if (armed) loadedRes();
       } else if (method === 'Fetch.requestPaused') {
@@ -314,8 +331,13 @@ async function runPage(cdp, kind, req, opts) {
     await within(send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: motion }] }));
     await within(send('Runtime.addBinding', { name: 'bfKey' }));
     await within(send('Page.addScriptToEvaluateOnNewDocument', { source: "window.bfKey = (function (raw) { return function (k) { return new Promise(function (r) { window.__bfKeyDone = r; raw(k); }); }; })(window.bfKey);" }));
+    if (req.touch) {
+      await within(send('Runtime.addBinding', { name: 'bfSwipe' }));
+      await within(send('Page.addScriptToEvaluateOnNewDocument', { source: "window.bfSwipe = (function (raw) { return function (x1, y1, x2, y2) { return new Promise(function (r) { window.__bfSwipeDone = r; raw(JSON.stringify([x1, y1, x2, y2])); }); }; })(window.bfSwipe);" }));
+      await within(send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 }));
+    }
     if (req.init) await within(send('Page.addScriptToEvaluateOnNewDocument', { source: req.init }));
-    await within(send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }));
+    await within(send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: !!req.touch }));
     const pageUrl = 'file://' + path.resolve(req.page).split(path.sep).map(encodeURIComponent).join('/') + (req.hash || '');
     armed = true;
     await within(send('Page.navigate', { url: pageUrl }));
@@ -363,7 +385,7 @@ async function pagePrivate() {
     const scriptFile = arg('script'), initFile = arg('init');
     const req = {
       page: arg('page'), width: parseInt(arg('width', '1280'), 10), height: parseInt(arg('height', '800'), 10),
-      scheme: arg('scheme', 'light'), motion: arg('motion', 'no-preference'), hash: arg('hash', ''),
+      scheme: arg('scheme', 'light'), motion: arg('motion', 'no-preference'), hash: arg('hash', ''), touch: has('touch'),
       script: scriptFile ? fs.readFileSync(scriptFile, 'utf8') : '', init: initFile ? fs.readFileSync(initFile, 'utf8') : '',
       timeout_ms: parseInt(arg('timeout', '180000'), 10),
     };
