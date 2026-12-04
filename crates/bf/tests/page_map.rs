@@ -102,7 +102,7 @@ fn the_page_never_scrolls_sideways_the_wave_frame_does_and_labels_and_checkpoint
         "document.querySelectorAll('.sx-fold[aria-expanded=false]').forEach(b => b.click());
          await raf(); await raf();
          const f = document.querySelector('.mp-frame');
-         const before = { w: f.scrollWidth > f.clientWidth + 1, wrapped: [...document.querySelectorAll('.mp-ck')].some(l => l.scrollWidth > l.clientWidth + 1) };
+         const before = { w: f.scrollWidth > f.clientWidth + 1, wrapped: [...document.querySelectorAll('.mp-ck')].some(l => l.scrollWidth > l.clientWidth + 1 || l.querySelector('.mp-row').getBoundingClientRect().height > 80) };
          const lab = document.querySelector('.mp-wl'), ck = document.querySelector('.mp-ck');
          const l0 = lab.getBoundingClientRect().left, c0 = ck.getBoundingClientRect().left;
          f.scrollLeft = 300; await raf(); await raf();
@@ -112,7 +112,7 @@ fn the_page_never_scrolls_sideways_the_wave_frame_does_and_labels_and_checkpoint
     );
     for size in BOTH {
         let r = run("map-wide.json", size, &s).result;
-        assert_eq!(r["before"]["wrapped"], false, "a checkpoint line never wraps or overflows: {r}");
+        assert_eq!(r["before"]["wrapped"], false, "a checkpoint line's controls never wrap or overflow: {r}");
         assert!(r["docW"].as_f64().unwrap() <= r["winW"].as_f64().unwrap(), "{r}");
         if size == Size::Phone {
             assert_eq!(r["before"]["w"], true, "six cards are wider than the frame: {r}");
@@ -123,24 +123,62 @@ fn the_page_never_scrolls_sideways_the_wave_frame_does_and_labels_and_checkpoint
 }
 
 #[test]
-fn at_390_a_long_title_goes_first_and_the_rest_of_the_checkpoint_line_stays_on_one_line() {
+fn at_390_the_checkpoint_controls_stay_on_one_line_and_the_full_title_wraps_on_its_own_row_below() {
     let s = script(
-        "const l = line('K-1'); const vis = (sel) => { const n = l.querySelector(sel); return !!n && n.getBoundingClientRect().width > 0; };
-         return { lh: l.getBoundingClientRect().height, over: l.scrollWidth > l.clientWidth + 1, ttl: vis('.mp-ttl'), id: vis('.mp-id'), st: vis('.mp-st'),
+        "const l = line('K-1'); const row = l.querySelector('.mp-row'); const vis = (sel) => { const n = l.querySelector(sel); return !!n && n.getBoundingClientRect().width > 0; };
+         return { rh: row.getBoundingClientRect().height, over: row.scrollWidth > row.clientWidth + 1, id: vis('.mp-id'), st: vis('.mp-st'),
                   bar: l.querySelector('.mp-sbar').getBoundingClientRect().width, cnt: vis('.mp-cnt'), stop: vis('.mp-stop'), next: vis('.mp-next'), fold: vis('.sx-fold'), dia: vis('.mp-dia'),
                   foldBox: [l.querySelector('.sx-fold').getBoundingClientRect().width, l.querySelector('.sx-fold').getBoundingClientRect().height] };",
     );
     let r = run("map-wide.json", Size::Phone, &s).result;
     assert_eq!(r["over"], false, "{r}");
-    assert_eq!(r["ttl"], false, "{r}");
     for k in ["id", "st", "cnt", "stop", "next", "fold", "dia"] {
         assert_eq!(r[k], true, "{k}: {r}");
     }
     assert_eq!(r["bar"], 48.0, "{r}");
-    assert!(r["lh"].as_f64().unwrap() < 80.0, "one line: {r}");
+    assert!(r["rh"].as_f64().unwrap() < 80.0, "the controls stay on one line: {r}");
     assert!(r["foldBox"][0].as_f64().unwrap() >= 44.0 && r["foldBox"][1].as_f64().unwrap() >= 44.0, "{r}");
-    let d = run("map-wide.json", Size::Desktop, &s).result;
-    assert_eq!(d["ttl"], true, "the title shows when there is room: {d}");
+}
+
+#[test]
+fn the_full_checkpoint_title_is_visible_under_its_line_and_in_the_panel_list_at_both_sizes() {
+    let s = script(
+        "await raf(); await raf();
+         const out = {};
+         for (const k of ['K-1', 'K-2']) {
+           const l = line(k), row = l.querySelector('.mp-row'), t = l.querySelector('.mp-ttl');
+           const tr = t.getBoundingClientRect(), rr = row.getBoundingClientRect(), lr = l.getBoundingClientRect();
+           const cs = getComputedStyle(t);
+           out[k] = { text: t.textContent, below: tr.top >= rr.bottom - 1, inside: tr.left >= lr.left - 1 && tr.right <= lr.right + 1 && tr.bottom <= lr.bottom + 1,
+                      shown: tr.width > 0 && tr.height > 0 && cs.visibility === 'visible' && cs.display !== 'none',
+                      clipped: t.scrollWidth > t.clientWidth + 1 || t.scrollHeight > t.clientHeight + 1, ellipsis: cs.textOverflow === 'ellipsis',
+                      lines: Math.round((tr.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)) / parseFloat(cs.lineHeight)) };
+         }
+         const items = [...document.querySelectorAll('.mp-panel li')].map(li => { const p = li.querySelector('.mp-pt'); return p ? { text: p.textContent, w: p.getBoundingClientRect().width, h: p.getBoundingClientRect().height, below: p.getBoundingClientRect().top >= li.querySelector('.mp-lnk').getBoundingClientRect().bottom - 1 } : null; }).filter(Boolean);
+         return { out, items };",
+    );
+    let long = "A checkpoint with a very long title that does not fit on one line at any phone width and so wraps onto its own lines under the checkpoint line";
+    for size in BOTH {
+        let r = run("map-wide.json", size, &s).result;
+        let k1 = &r["out"]["K-1"];
+        assert_eq!(k1["text"], long, "{r}");
+        for k in ["K-1", "K-2"] {
+            let t = &r["out"][k];
+            assert_eq!(t["shown"], true, "{k} {size:?}: {r}");
+            assert_eq!(t["below"], true, "{k} {size:?}: the title sits under the controls: {r}");
+            assert_eq!(t["inside"], true, "{k} {size:?}: {r}");
+            assert_eq!(t["clipped"], false, "{k} {size:?}: the title is not cut: {r}");
+            assert_eq!(t["ellipsis"], false, "{k} {size:?}: {r}");
+        }
+        if size == Size::Phone {
+            assert!(k1["lines"].as_f64().unwrap() >= 2.0, "the long title wraps at a phone width: {r}");
+        }
+        let items = r["items"].as_array().unwrap();
+        assert_eq!(items.len(), 2, "{r}");
+        assert_eq!(items[0]["text"], long, "{r}");
+        assert_eq!(items[1]["text"], "Next", "{r}");
+        assert!(items.iter().all(|i| i["w"].as_f64().unwrap() > 0.0 && i["h"].as_f64().unwrap() > 0.0 && i["below"] == true), "{r}");
+    }
 }
 
 #[test]
