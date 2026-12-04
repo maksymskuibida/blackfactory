@@ -19,7 +19,9 @@ html.is-map { --mp-label: 112px; }
 .mp-wl { position: sticky; left: 0; z-index: 3; flex: none; width: var(--mp-label); box-sizing: border-box; display: flex; align-items: center; padding: 0 8px 0 16px; background: var(--surface); color: var(--fg-2); font: 500 var(--fs-sm) var(--mono); overflow-wrap: anywhere; }
 .mp-cards { display: flex; flex-wrap: nowrap; gap: 14px; align-items: stretch; }
 .mp-card { --sc: var(--muted); flex: none; width: 200px; display: flex; flex-direction: column; gap: 4px; text-align: left; padding: 8px 10px; border: 1px solid var(--control); border-left: 4px solid var(--sc); border-radius: var(--r-box); background: var(--surface); color: var(--fg); position: relative; z-index: 2; }
+.mp-card[data-rel] { border-left-color: var(--sc); }
 .mp-card:hover { background: var(--hover); }
+.mp-card .mp-rel { position: absolute; top: -9px; right: 8px; max-width: calc(100% - 16px); }
 .mp-card[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
 .mp-card.is-parked, .mp-card.is-blocked { border-left-color: var(--crit-fg); }
 .mp-ch { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); }
@@ -50,17 +52,19 @@ html.is-map { --mp-label: 112px; }
 .mp-cnt { color: var(--fg-2); }
 .mp-stop { padding: 1px 8px; border-radius: var(--r-tag); background: var(--warn-bg); color: var(--warn-fg); font-weight: 600; font-size: var(--fs-sm); }
 .mp-after { color: var(--muted); }
+.mp-ck.dim > * { opacity: .5; }
 .mp-ttl { margin: 0; padding: 0 12px 10px var(--mp-ind); color: var(--fg-2); font-size: var(--fs-sm); line-height: 1.45; white-space: normal; overflow-wrap: anywhere; }
 .mp-next { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; min-height: 32px; font-weight: 500; }
 .mp-last { margin-left: auto; color: var(--muted); }
 @container (max-width: 740px) { .mp-next, .mp-last { margin-left: auto; } }
 @container (max-width: 600px) { .mp-after { display: none; } }
-@container (max-width: 460px) { .mp-ck { --mp-ind: 12px; font-size: var(--fs-sm); } .mp-row { gap: 2px; padding: 0 4px 0 0; } .mp-ttl { padding-right: 8px; } .mp-stop { padding: 1px 4px; } .mp-next { gap: 2px; } .mp-sbar { width: 48px; } .mp-id { padding: 0 2px; font-size: var(--fs-sm); } .mp-ck .sx-fold { margin-right: -4px; } }
+@container (max-width: 460px) { .mp-ck[data-rel] .mp-cnt { display: none; } .mp-ck { --mp-ind: 12px; font-size: var(--fs-sm); } .mp-row { gap: 2px; padding: 0 4px 0 0; } .mp-ttl { padding-right: 8px; } .mp-stop { padding: 1px 4px; } .mp-next { gap: 2px; } .mp-sbar { width: 48px; } .mp-id { padding: 0 2px; font-size: var(--fs-sm); } .mp-ck .sx-fold { margin-right: -4px; } }
 .mp-edges { position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none; overflow: visible; }
 .mp-e { fill: none; stroke: var(--muted); stroke-width: 1.5; opacity: .45; }
 .mp-e.on { stroke: var(--accent); stroke-width: 2; opacity: 1; } .mp-e.wait { stroke-dasharray: 6 4; } .mp-e.dim { opacity: .12; }
+.mp-e.dep { stroke: var(--rel-dep); } .mp-e.user { stroke: var(--rel-user); }
 .mp-gap { fill: none; stroke: var(--surface); stroke-width: 9.5; }
-.mp-ar { fill: var(--muted); } .mp-ar.on { fill: var(--accent); }
+.mp-ar { fill: var(--muted); } .mp-ar.dep { fill: var(--rel-dep); } .mp-ar.user { fill: var(--rel-user); }
 .mp-panel { min-width: 0; display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; position: sticky; top: calc(var(--bar-h) + 16px); max-height: calc(100vh - var(--bar-h) - 32px); overflow-y: auto; }
 .mp-panel h3 { margin: 0; font-size: var(--fs-lg); font-weight: 600; }
 .mp-panel h4 { margin: 0; font-size: var(--fs-sm); font-weight: 600; color: var(--muted); }
@@ -107,7 +111,7 @@ window.BF.part('map', function (C) {
     var CK = D.checkpoints, UN = D.units || [], ED = D.edges || [];
     if (!Array.isArray(CK)) return el('div', 'card msg', [el('b', null, L('error.contract')), el('p', null, L('error.render_map'))]);
     var app = document.getElementById('app');
-    var unitBy = {}, ckBy = {}, cardEl = {}, lineEl = {}, wavesEl = {}, foldEl = {}, blockEl = {}, idEl = {};
+    var unitBy = {}, ckBy = {}, cardEl = {}, lineEl = {}, wavesEl = {}, foldEl = {}, blockEl = {}, idEl = {}, nameOf = {};
     UN.forEach(function (u) { unitBy[u.id] = u; });
     CK.forEach(function (k) { ckBy[k.id] = k; });
     var open = {};
@@ -150,7 +154,9 @@ window.BF.part('map', function (C) {
         (u.state === 'parked' || u.state === 'blocked') && u.why ? el('span', 'mp-cw', L(u.state === 'parked' ? 'unit.parked_why' : 'unit.blocked_why', { why: u.why })) : null,
         el('span', 'mp-cf', count('map.files_count', u.file_count || 0))
       ];
-      var b = el('button', 'mp-card ' + tone(u.state) + ' is-' + u.state, kids, { type: 'button', id: seg(u.id), 'aria-pressed': 'false', 'aria-label': name });
+      kids.push(el('span', 'rel-chip mp-rel', null, { 'aria-hidden': 'true' }));
+      var b = el('button', 'mp-card rel-node ' + tone(u.state) + ' is-' + u.state, kids, { type: 'button', id: seg(u.id), 'aria-pressed': 'false', 'aria-label': name });
+      nameOf[u.id] = name;
       b.addEventListener('click', function () { select(sel === u.id ? null : u.id); });
       cardEl[u.id] = b;
       return b;
@@ -170,16 +176,17 @@ window.BF.part('map', function (C) {
       }), { id: 'waves-' + seg(k.id) });
       var after = el('span', 'mp-after', afterText(k, open[k.id]));
       var fold = SB.sections.plainFold(L('map.checkpoint_fold_name', { id: k.id }), 'waves-' + seg(k.id), open[k.id], waves, function (next) { afterFold(k, next); });
-      var idb = el('button', 'mp-id', k.id, { type: 'button', 'aria-pressed': 'false', 'aria-label': L('map.checkpoint_id_name', { id: k.id, state: word(k.state), title: k.title || '' }) });
+      nameOf[k.id] = L('map.checkpoint_id_name', { id: k.id, state: word(k.state), title: k.title || '' });
+      var idb = el('button', 'mp-id', k.id, { type: 'button', 'aria-pressed': 'false', 'aria-label': nameOf[k.id] });
       idb.addEventListener('click', function () { selectCk(selCk === k.id ? null : k.id); });
       var next = null;
       if (k.next && ckBy[k.next]) {
         next = el('a', 'mp-next', [L('checkpoint.next', { id: k.next }), html('span', null, DOWN, { 'aria-hidden': 'true' })], { href: '#' + seg(k.next) });
         next.addEventListener('click', function (ev) { if (ev.preventDefault) ev.preventDefault(); goLine(k.next); });
       }
-      var line = el('div', 'mp-ck ' + tone(k.state), [
+      var line = el('div', 'mp-ck rel-node ' + tone(k.state), [
         el('div', 'mp-row', [
-          fold, el('span', 'mp-dia', '◆', { 'aria-hidden': 'true' }), idb, el('span', 'mp-st', word(k.state)),
+          fold, el('span', 'mp-dia', '◆', { 'aria-hidden': 'true' }), idb, el('span', 'mp-st', word(k.state)), el('span', 'rel-chip mp-rel', null, { 'aria-hidden': 'true' }),
           statBar(k), el('span', 'mp-cnt', L('checkpoint.landed_of', { landed: k.landed || 0, total: k.unit_count || 0 })),
           k.stops ? el('span', 'mp-stop', L('checkpoint.stops')) : null,
           after, next || el('span', 'mp-last', L('checkpoint.last'))
@@ -205,8 +212,8 @@ window.BF.part('map', function (C) {
         el('li', null, [el('span', 'mp-miss', L('map.missing_link', { checkpoint: '' }).trim()), L('map.legend_missing_link_wait')]),
         el('li', null, [edgeSw(''), L('map.legend_checkpoint_edge')]),
         el('li', null, [edgeSw('', ' style="stroke-width:3"'), L('map.legend_past_edge')]),
-        el('li', null, [edgeSw('on'), L('map.legend_needs')]),
-        el('li', null, [edgeSw('on wait'), L('map.legend_waits')])
+        el('li', null, [edgeSw('on dep', ' style="stroke-width:3"'), L('map.key_dep')], { 'data-key': 'dep' }),
+        el('li', null, [edgeSw('on user wait', ' style="stroke-width:3"'), L('map.key_user')], { 'data-key': 'user' })
       ])
     ]);
     var root = el('div', 'mp', [el('div', 'mp-main', [wrap, legend]), panel]);
@@ -239,16 +246,16 @@ window.BF.part('map', function (C) {
         if (!a || !b || a.key === b.key) return;
         var dy = Math.max(14, (b.y - a.y) / 2);
         var d = Math.abs(a.x - b.x) < 1 ? 'M' + a.x + ' ' + a.y + 'L' + b.x + ' ' + b.y : 'M' + a.x + ' ' + a.y + 'C' + a.x + ' ' + (a.y + dy) + ' ' + b.x + ' ' + (b.y - dy) + ' ' + b.x + ' ' + b.y;
-        var on = !!(sel && (e.from === sel || e.to === sel)), wait = on && e.from === sel;
-        var cls = 'mp-e' + (on ? ' on' : (sel ? ' dim' : '')) + (wait ? ' wait' : '');
+        var s = sel || selCk, rel = !s ? '' : e.to === s ? 'dep' : e.from === s ? 'user' : '', on = !!rel;
+        var cls = 'mp-e' + (on ? ' on ' + rel : (s ? ' dim' : '')) + (rel === 'user' ? ' wait' : '');
         if (e.kind === 'past') (e.crosses || []).forEach(function (kid) {
           var ln = g.line[kid]; if (!ln) return; arrowN++;
           clips += '<clipPath id="mpc' + arrowN + '"><rect x="0" y="' + ln.top + '" width="' + g.w + '" height="' + (ln.bottom - ln.top) + '"/></clipPath>';
           gaps += '<path class="mp-gap" clip-path="url(#mpc' + arrowN + ')" d="' + d + '"/>';
         });
-        body += '<path class="' + cls + '" d="' + d + '" marker-end="url(#' + (on ? 'mpa-on' : 'mpa') + ')" data-edge="' + esc(e.from + '>' + e.to) + '"/>';
+        body += '<path class="' + cls + '" d="' + d + '" marker-end="url(#mpa' + (on ? '-' + rel : '') + ')" data-edge="' + esc(e.from + '>' + e.to) + '"' + (on ? ' data-rel="' + rel + '"' : '') + '/>';
       });
-      var defs = '<defs><marker id="mpa" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path class="mp-ar" d="M0 0L8 4L0 8z"/></marker><marker id="mpa-on" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path class="mp-ar on" d="M0 0L8 4L0 8z"/></marker>' + clips + '</defs>';
+      var defs = '<defs><marker id="mpa" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path class="mp-ar" d="M0 0L8 4L0 8z"/></marker><marker id="mpa-dep" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path class="mp-ar dep" d="M0 0L8 4L0 8z"/></marker><marker id="mpa-user" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path class="mp-ar user" d="M0 0L8 4L0 8z"/></marker>' + clips + '</defs>';
       edgeLayer.innerHTML = '<svg width="' + g.w + '" height="' + g.h + '" viewBox="0 0 ' + g.w + ' ' + g.h + '" aria-hidden="true" focusable="false">' + defs + gaps + body + '</svg>';
     }
     var queued = false;
@@ -304,9 +311,14 @@ window.BF.part('map', function (C) {
       }
       kids.forEach(function (n) { panel.appendChild(n); });
     }
+    /* A selected unit or checkpoint lights its direct dependencies and its direct dependents in the two shared marks, a
+       colour and a word, on the cards, the checkpoint lines and the edges; the rest dims. An edge runs from what is
+       needed to what needs it. */
     function paintSel() {
-      UN.forEach(function (u) { if (cardEl[u.id]) cardEl[u.id].setAttribute('aria-pressed', String(sel === u.id)); });
-      CK.forEach(function (k) { idEl[k.id].setAttribute('aria-pressed', String(selCk === k.id)); });
+      var s = sel || selCk, rels = SB.rel.of(ED.map(function (e) { return [e.to, e.from]; }), s);
+      function named(id, n) { var w = SB.rel.word(rels[id] || ''); n.setAttribute('aria-label', s !== id && w ? nameOf[id] + ', ' + w : nameOf[id]); }
+      UN.forEach(function (u) { var b = cardEl[u.id]; if (!b) return; b.setAttribute('aria-pressed', String(sel === u.id)); SB.rel.paint(b, rels[u.id] || '', s === u.id, !!s); named(u.id, b); });
+      CK.forEach(function (k) { idEl[k.id].setAttribute('aria-pressed', String(selCk === k.id)); SB.rel.paint(lineEl[k.id], rels[k.id] || '', s === k.id, !!s); named(k.id, idEl[k.id]); });
       paintPanel(); drawEdges();
     }
     function select(id) { sel = id; selCk = null; paintSel(); }
