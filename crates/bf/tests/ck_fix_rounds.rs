@@ -492,6 +492,56 @@ fn the_low_findings_directive_of_a_built_fix_carries_no_abort_command() {
     assert!(!d.to_string().contains("--abort"), "{d}");
 }
 
+// The gap directive of a built fix offers no abort, neither as `abort_command` nor as `command`.
+#[test]
+fn the_gap_directive_of_a_built_fix_offers_no_abort_in_any_field() {
+    let fx = four();
+    let k = commit(&fx, "better\n");
+    assert_eq!(builder_built(&fx, &k).code, 0);
+    let o = fx.bf_stdin(
+        &k,
+        &[
+            "report",
+            "K-1",
+            "--role",
+            "reviewer",
+            "--result",
+            "findings",
+            "--findings",
+            "-",
+        ],
+        &json!([finding("a real thing", "high")]).to_string(),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    let o = fx.bf_in(
+        &k,
+        &[
+            "report",
+            "K-1",
+            "--role",
+            "builder",
+            "--result",
+            "gap",
+            "--note",
+            "src/new_module.txt: behaviour no record describes",
+        ],
+    );
+    assert_eq!(o.code, 2, "{}", o.all());
+    let d = directive(&fx);
+    assert_eq!(d["action"], "plan-gap", "{d}");
+    assert!(d["abort_command"].is_null(), "{d}");
+    assert!(d["command"].is_null(), "{d}");
+    assert!(!d.to_string().contains("--abort"), "{d}");
+    for cmd in [
+        &["next", "--json"][..],
+        &["waiting", "--json"][..],
+        &["status"][..],
+    ] {
+        let out = fx.must(cmd);
+        assert!(!out.stdout.contains("--abort"), "{cmd:?}: {}", out.stdout);
+    }
+}
+
 // F-953: an abort of a built fix written before the abort needed a list and words (no listing, no turn) is
 // still an abort when the log is replayed.
 #[test]

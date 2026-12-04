@@ -963,6 +963,12 @@ pub fn directive(p: &Project, st: &State, f: &CkFixOpen) -> Value {
     if f.built > 0 {
         if let Some(m) = d.as_object_mut() {
             m.remove("abort_command");
+            if m.get("command")
+                .and_then(|c| c.as_str())
+                .is_some_and(|c| c.contains("--abort"))
+            {
+                m.remove("command");
+            }
         }
         d["abort_note"] = json!(crate::strings::t(
             "ck_fix_rounds.abort.directive",
@@ -1073,7 +1079,7 @@ fn directive_base(p: &Project, st: &State, f: &CkFixOpen) -> Value {
                 crate::waits::Kind::FixParked,
                 "gap",
                 k,
-                &abort,
+                if f.built > 0 { "" } else { &abort },
                 json!({"action": "plan-gap", "checkpoint": k,
                 "missing": f.missing, "note": note, "abort_command": abort}),
             )
