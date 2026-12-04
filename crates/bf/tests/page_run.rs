@@ -101,7 +101,7 @@ eq(txt($('.rowbody .tx p', r)), 'The third attempt failed the queue-size check. 
 eq(txt($('.evid b.mono', r)), 'X-7', 'evidence check');
 eq($$('.rowbody pre.code', r).map(txt), ["thread 'queue_full' panicked at src/queue.rs:88\nassertion failed: refused.is_some()"], 'output');
 ok($('#sec-log .secbody').hidden, 'the log starts folded');
-$('#sec-log .sechead .twist').click();
+$('#sec-log .sx-head .sx-fold').click();
 ok(!$('#sec-log .secbody').hidden, 'the log opens');
 const btn = $('.rtitle', rowOf('E-41'));
 btn.focus();
@@ -173,7 +173,7 @@ fn the_log_section_opens_by_key() {
     everywhere(
         "run",
         r####"
-const tw = $('#sec-log .sechead .twist');
+const tw = $('#sec-log .sx-head .sx-fold');
 tw.focus();
 eq($('#sec-log .secbody').hidden, true, 'folded');
 await window.bfKey('Enter'); await raf(); await raf();

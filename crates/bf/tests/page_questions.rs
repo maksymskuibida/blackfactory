@@ -336,7 +336,7 @@ fn marks_counts_proposals_and_the_multi_hint(size: Size) {
     let r = run(
         "questions.json",
         size,
-        "return { words: ['Q-1','Q-2','Q-3','Q-4'].map(word), count: cnt(), proposed: [...document.querySelectorAll('.prop')].map(n => n.textContent), hint: [...document.querySelectorAll('.q-hint')].map(n => n.textContent), why: [...document.querySelectorAll('.ot small .wk')].map(n => n.textContent), readMarks: document.querySelectorAll('.dot, .rdy, #markall, .sechead, .twist').length };",
+        "return { words: ['Q-1','Q-2','Q-3','Q-4'].map(word), count: cnt(), proposed: [...document.querySelectorAll('.prop')].map(n => n.textContent), hint: [...document.querySelectorAll('.q-hint')].map(n => n.textContent), why: [...document.querySelectorAll('.ot small .wk')].map(n => n.textContent), readMarks: document.querySelectorAll('.dot, .rdy, #markall, .sx-mark, .twist').length };",
     );
     let words: Vec<&str> = r.result["words"]
         .as_array()

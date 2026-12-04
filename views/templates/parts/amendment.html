@@ -1,6 +1,6 @@
 <style>
 section.card:has(.am-host) { border: 0; background: transparent; overflow: visible; }
-section.card:has(.am-host) > .sechead { display: none; }
+section.card:has(.am-host) > .sx-head { display: none; }
 section.card:has(.am-host) > .secbody { border: 0; }
 section.card:has(.am-host) > .secbody > .blocks { padding: 0; border: 0; gap: 0; }
 .am-host { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
@@ -100,7 +100,7 @@ window.BF.part('amendment', function (C) {
   var nChanged = changed.length - nNew - nGone;
 
   /* the page's own bar, the why card and the end space; the spec of the kind is read after the parts start */
-  SB.sections.placeSelector = '.am-rec, .am-urow, .am-fitem, .sx-head';
+  SB.sections.placeSelector = '.am-rec, .am-urow, .am-fitem, .sx-head:not(.sh-head)';
   P.lede = ''; P.facts = [];
   var out = [{ id: 'amend-why', title: L('amend.why'), open: true, blocks: [{ type: 'amwhy' }], rows: [] }];
   if (FI.length) out.push({ id: 'review_findings', title: L('gate.review_findings'), open: true, blocks: [{ type: 'amfindings' }], rows: [] });
