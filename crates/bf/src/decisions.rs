@@ -179,6 +179,48 @@ fn steps_of(stem: &str, n: usize) -> Vec<String> {
         .collect()
 }
 
+/// One message of the human that settles several findings at once (R-30, D-13, D-25): while a command
+/// holds it, the message it names may be used by each decision of that command, and the judge reads the
+/// ids of the whole message as what the words are read as.
+#[derive(Clone, Debug, Default)]
+pub struct Batch {
+    pub turn: u64,
+    /// The ids the words are read as, as an event stores them.
+    pub read_as: Vec<String>,
+    /// The same ids as the judge checks them in the words.
+    pub read_named: Vec<Named>,
+    pub others: Vec<Named>,
+}
+
+thread_local! {
+    static BATCH: std::cell::RefCell<Option<Batch>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The log position of the message the command in hand settles several findings with, if any.
+pub fn batch_turn() -> Option<u64> {
+    BATCH.with(|b| b.borrow().as_ref().map(|x| x.turn))
+}
+
+fn batch_get() -> Option<Batch> {
+    BATCH.with(|b| b.borrow().clone())
+}
+
+/// The ids the words are read as, as an event stores them: those of the whole message, each naming its
+/// review (`K-1/r1.2`), while a command settles several findings with one message; else the command's own.
+pub fn read_as_stored(own: &[String]) -> Vec<String> {
+    batch_get()
+        .map(|b| b.read_as)
+        .unwrap_or_else(|| own.to_vec())
+}
+
+/// Run `f` with the message of `batch` open to every decision it takes.
+pub fn with_batch<T>(batch: Batch, f: impl FnOnce() -> T) -> T {
+    BATCH.with(|b| *b.borrow_mut() = Some(batch));
+    let r = f();
+    BATCH.with(|b| *b.borrow_mut() = None);
+    r
+}
+
 /// Choose the human turn that decides something. It must come after `after_seq`, be unused and hold
 /// the quote; the decision rules above apply. Returns (seq, text).
 pub fn pick_turn(st: &State, after_seq: u64, kind: Decide, quote: &str) -> R<(u64, String)> {
@@ -191,18 +233,20 @@ pub fn pick_turn(st: &State, after_seq: u64, kind: Decide, quote: &str) -> R<(u6
             t("decisions.quote_missing.worked_when", &[]),
         ));
     }
+    let open_batch = batch_turn();
     let mut candidates = st
         .turns
         .iter()
         .rev()
-        .filter(|t| t.seq > after_seq && !t.used)
+        .filter(|t| t.seq > after_seq && (!t.used || open_batch == Some(t.seq)))
         .peekable();
     if !candidates.clone().any(|t| t.text.contains(q)) {
-        if st
-            .turns
-            .iter()
-            .any(|t| t.used && t.text.contains(q) && !crate::gates::recorded_text_is_host(&t.text))
-        {
+        if st.turns.iter().any(|t| {
+            t.used
+                && open_batch != Some(t.seq)
+                && t.text.contains(q)
+                && !crate::gates::recorded_text_is_host(&t.text)
+        }) {
             return Err(refuse_owned(
                 t("decisions.quote_used.refused", &[]),
                 t("decisions.quote_used.because", &[]),
@@ -421,8 +465,12 @@ pub fn decide_turn_in(
     decide: Decide,
     kind: Kind,
     quote: &str,
-    j: Judging,
+    mut j: Judging,
 ) -> R<(u64, String)> {
+    if let Some(b) = batch_get() {
+        j.read_as = b.read_named;
+        j.others = b.others;
+    }
     if let Err(e) = pick_turn(st, after_seq, decide, quote) {
         // Words recorded for another intent decide nothing here, and the refusal names that intent.
         let here = st.turns.iter().any(|t| t.text.contains(quote.trim()));
@@ -739,6 +787,40 @@ pub(crate) fn replay(
                 }
                 if !by_judge {
                     st.turns[turn_ix[&tseq]].used = true;
+                }
+                // The findings it answers wait for the units it re-opens or adds to land again (R-38).
+                let answers = st
+                    .amends
+                    .iter()
+                    .find(|x| x.id == id)
+                    .map(|x| x.answers.clone())
+                    .unwrap_or_default();
+                if !answers.is_empty() {
+                    let mut units = crate::store::str_list(ev, "reopen_units");
+                    // A unit the amendment names or lists among its changes that has not landed is one it adds.
+                    if let Some(a) = st.amends.iter().find(|x| x.id == id) {
+                        let named = a.ids.iter().cloned().chain(
+                            a.changes
+                                .iter()
+                                .filter_map(|c| c["id"].as_str().map(String::from)),
+                        );
+                        for u in named.filter(|u| u.starts_with("U-")) {
+                            let landed = st.units.get(&u).is_some_and(|x| {
+                                matches!(x.state.as_str(), "landed" | "reviewed" | "review")
+                            });
+                            if !landed {
+                                units.push(u);
+                            }
+                        }
+                    }
+                    units.sort();
+                    units.dedup();
+                    st.amend_pending.push(crate::events::AmendPending {
+                        amend: id.clone(),
+                        answers,
+                        units,
+                        done: false,
+                    });
                 }
                 // The approved amendment re-opens what it touches: the units go back to work (what
                 // they landed stays in the log), the checkpoints open again, and the receipts for

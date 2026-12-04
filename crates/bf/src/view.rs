@@ -28,6 +28,25 @@ pub const KINDS: &[&str] = &[
     "coverage",
 ];
 
+/// The body of an amendment's row: why it was withdrawn, and the findings it answers (R-38).
+fn amendment_body(a: &Value) -> Vec<Value> {
+    let mut body = Vec::new();
+    if let Some(why) = a["withdrawn_why"].as_str().filter(|w| !w.is_empty()) {
+        body.push(text(why));
+    }
+    let answers: Vec<&str> = a["answers"]
+        .as_array()
+        .map(|x| x.iter().filter_map(|i| i.as_str()).collect())
+        .unwrap_or_default();
+    if !answers.is_empty() {
+        body.push(text(&crate::strings::t(
+            "findings_message.page.answers",
+            &[("ids", &answers.join(", "))],
+        )));
+    }
+    body
+}
+
 fn text(t: &str) -> Value {
     json!({"type": "text", "text": t})
 }
@@ -1384,7 +1403,7 @@ fn run_view(p: &Project, st: &State) -> R<Value> {
             "rows": amends.iter().map(|a| json!({"id": a["id"], "title": a["ids"].as_array().map(|x| x.iter().filter_map(|i| i.as_str()).collect::<Vec<_>>().join(", ")).unwrap_or_default(),
                 "handled": {"tone": match a["status"].as_str() { Some("approved") => "ok", Some("withdrawn") => "accepted", _ => "open" },
                     "text": if a["repair"] == true { format!("{}, plan repair", a["status"].as_str().unwrap_or("")) } else { a["status"].as_str().unwrap_or("").to_string() }},
-                "body": if a["withdrawn_why"].as_str().unwrap_or("").is_empty() { vec![] } else { vec![text(a["withdrawn_why"].as_str().unwrap_or(""))] }})).collect::<Vec<_>>()}));
+                "body": amendment_body(a)})).collect::<Vec<_>>()}));
     }
     // The amendment page: for each amendment that is not withdrawn, the four stages as sections,
     // each with its records or its not affected sentence.

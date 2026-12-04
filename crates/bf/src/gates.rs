@@ -1668,6 +1668,49 @@ pub fn amend_open(p: &Project, ids: &[String]) -> R<Value> {
     amend_open_marked(p, ids, false, None)
 }
 
+/// The open findings of checkpoint reviews an amendment names as the ones it answers (R-38), each as
+/// `K-1/r1.2`: every one must exist and be open now, else the command is refused.
+pub fn check_answers(p: &Project, st: &State, list: &str) -> R<Vec<String>> {
+    let mut out: Vec<String> = Vec::new();
+    for id in list
+        .split(|c: char| c == ',' || c.is_whitespace())
+        .filter(|x| !x.is_empty())
+    {
+        let bad = || crate::refusal::from_key("findings_message.refuse.answers_bad", &[("id", id)]);
+        let (k, rest) = id.split_once('/').ok_or_else(bad)?;
+        let (round, index) = rest
+            .strip_prefix('r')
+            .and_then(|x| x.split_once('.'))
+            .and_then(|(a, b)| Some((a.parse::<u32>().ok()?, b.parse::<usize>().ok()?)))
+            .filter(|_| k.starts_with("K-"))
+            .ok_or_else(bad)?;
+        let rs = crate::ckreview::rounds(p, k)?;
+        let found = rs
+            .iter()
+            .find(|r| r.round == round)
+            .and_then(|r| r.findings.get(index.wrapping_sub(1)));
+        let not_open = |fate: &str| {
+            crate::refusal::from_key(
+                "findings_message.refuse.answers_not_open",
+                &[("id", id), ("fate", fate)],
+            )
+        };
+        let Some(f) = found else {
+            return Err(not_open(&crate::strings::t(
+                "findings_message.refuse.answers_not_open.no_such",
+                &[],
+            )));
+        };
+        if let Some((x, _)) = crate::ckreview::fate(st, k, round, index - 1, f) {
+            return Err(not_open(&x));
+        }
+        if !out.iter().any(|o| o == id) {
+            out.push(id.to_string());
+        }
+    }
+    Ok(out)
+}
+
 /// Open an amendment; `repair` marks it as a plan repair, which the engine refuses when the set holds
 /// a design part (R-41).
 /// `from_design` names the fix design's checkpoint whose marked item the repair comes from (D-30, R-64):
@@ -1677,6 +1720,17 @@ pub fn amend_open_marked(
     ids: &[String],
     repair: bool,
     from_design: Option<&str>,
+) -> R<Value> {
+    amend_open_answering(p, ids, repair, from_design, "")
+}
+
+/// `amend_open_marked` with the open findings the amendment answers (R-38), as `K-1/r1.2,K-1/r1.3`.
+pub fn amend_open_answering(
+    p: &Project,
+    ids: &[String],
+    repair: bool,
+    from_design: Option<&str>,
+    answers: &str,
 ) -> R<Value> {
     let st = events::require_chain(p)?;
     if ids.is_empty() {
@@ -1720,10 +1774,14 @@ pub fn amend_open_marked(
     if let Some(k) = from_design {
         crate::judge::refuse_bad_from_design(p, k, repair)?;
     }
+    let answers = check_answers(p, &st, answers)?;
     let (imp, all) = amend_impact(p, ids)?;
     let id = format!("A-{}", st.amends.len() + 1);
     let mut data =
         json!({"amend": id, "ids": ids, "impact": imp, "impact_ids": all, "repair": repair});
+    if !answers.is_empty() {
+        data["answers"] = json!(answers);
+    }
     if let Some(k) = from_design {
         data["from_design"] = json!(k);
     }
@@ -1766,6 +1824,12 @@ pub fn amend_checkpoint(p: &Project, pos: &[String], title: Option<&str>) -> R<V
 /// Change the records the open amendment covers. It keeps its ID, goes back to open (the narrowing
 /// is void) and needs a narrowing and a human message after this revision before it can be approved.
 pub fn amend_revise(p: &Project, ids: &[String]) -> R<Value> {
+    amend_revise_answering(p, ids, None)
+}
+
+/// `amend_revise` that may also name the open findings the amendment answers (R-38); with none named
+/// the amendment keeps the ones it had.
+pub fn amend_revise_answering(p: &Project, ids: &[String], answers: Option<&str>) -> R<Value> {
     let st = events::require_chain(p)?;
     let Some(open) = open_amendment(&st) else {
         return Err(refuse(
@@ -1787,12 +1851,16 @@ pub fn amend_revise(p: &Project, ids: &[String]) -> R<Value> {
     if open.repair {
         crate::amend::refuse_repair_mark("revise a plan repair", ids)?;
     }
+    let named = match answers {
+        Some(a) => Some(check_answers(p, &st, a)?),
+        None => None,
+    };
     let (imp, all) = amend_impact(p, ids)?;
-    events::append(
-        p,
-        "amend.revise",
-        json!({"amend": aid, "ids": ids, "impact": imp, "impact_ids": all}),
-    )?;
+    let mut data = json!({"amend": aid, "ids": ids, "impact": imp, "impact_ids": all});
+    if let Some(n) = named {
+        data["answers"] = json!(n);
+    }
+    events::append(p, "amend.revise", data)?;
     p.write_guard()?;
     Ok(
         json!({"amend": aid, "revised": true, "ids": ids, "impact": imp, "impact_ids": all,
@@ -1885,7 +1953,7 @@ pub fn amendments_json(st: &State) -> Vec<Value> {
         .iter()
         .map(|a| {
             json!({"id": a.id, "ids": a.ids, "status": amend_status(a),
-                "repair": crate::amend::is_repair(a),
+                "repair": crate::amend::is_repair(a), "answers": a.answers,
                 "withdrawn_why": a.withdrawn_why})
         })
         .collect()

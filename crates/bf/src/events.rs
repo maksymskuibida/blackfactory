@@ -302,9 +302,24 @@ fn refuse_used_message(log: &Log, items: &[(String, Value)]) -> R<()> {
                 .any(|e| e["kind"] == "message.used" && e["turn"].as_u64() == Some(turn));
             // A decision of this log that already used the turn is found by the replay of the log as
             // loaded under the lock (K-11 finding r6.2): the check and the append are one step.
-            let used = marked || {
-                let st = replayed.get_or_insert_with(|| replay_log(log));
-                st.turns.iter().any(|t| t.seq == turn && t.used)
+            // The message a batch of one command settles several findings with is free to that batch's
+            // own events; any other event of the log that cites it has used it.
+            let own = crate::decisions::batch_turn() == Some(turn);
+            let used = if own {
+                marked
+                    || log.events.iter().any(|e| {
+                        e["batch"].as_u64() != Some(turn)
+                            && [e.get("turn"), e.get("human").and_then(|h| h.get("turn"))]
+                                .into_iter()
+                                .flatten()
+                                .any(|t| t.as_u64() == Some(turn))
+                            && crate::decisions::judges_event(e["kind"].as_str().unwrap_or(""), e)
+                    })
+            } else {
+                marked || {
+                    let st = replayed.get_or_insert_with(|| replay_log(log));
+                    st.turns.iter().any(|t| t.seq == turn && t.used)
+                }
             };
             if used {
                 return Err(crate::refusal::from_key("decisions.quote_used", &[]));
@@ -331,6 +346,22 @@ pub fn append_many_at(p: &Project, place: Place, items: Vec<(String, Value)>) ->
     })?;
     let log = load_log_unlocked(p, place)?;
     refuse_used_message(&log, &items)?;
+    let mut items = items;
+    if let Some(b) = crate::decisions::batch_turn() {
+        for (_, data) in items.iter_mut() {
+            let cites = [
+                data.get("turn"),
+                data.get("human").and_then(|h| h.get("turn")),
+            ]
+            .into_iter()
+            .flatten()
+            .any(|t| t.as_u64() == Some(b));
+            if cites {
+                data["batch"] = json!(b);
+            }
+        }
+    }
+    let items = items;
     // Heal a torn last line left by a killed process.
     if log.file_len != log.valid_len {
         let f = fs::OpenOptions::new().write(true).open(&log_path)?;
@@ -993,6 +1024,66 @@ pub struct CkSettled {
     pub by: String,
 }
 
+/// An approved amendment that answers findings of checkpoint reviews (R-38): when the units it re-opened
+/// or added have landed, the next review of each checkpoint judges those findings on the new content.
+#[derive(Clone, Debug, Default)]
+pub struct AmendPending {
+    pub amend: String,
+    /// The findings it answers, `K-1/r1.2`.
+    pub answers: Vec<String>,
+    /// The units it re-opened or added.
+    pub units: Vec<String>,
+    pub done: bool,
+}
+
+/// The replay of R-38 after each event: an amendment whose units have all landed again leaves the findings
+/// it answers as answered by a finished fix would be, for the next review of the checkpoint to confirm.
+fn amend_ready(st: &mut State, seq: u64) {
+    if st.amend_pending.iter().all(|a| a.done) {
+        return;
+    }
+    let landed: Vec<usize> = st
+        .amend_pending
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| {
+            !a.done
+                && a.units
+                    .iter()
+                    .all(|u| st.units.get(u).is_some_and(|x| x.state == "landed"))
+        })
+        .map(|(i, _)| i)
+        .collect();
+    for i in landed {
+        st.amend_pending[i].done = true;
+        let a = st.amend_pending[i].clone();
+        let mut by_k: BTreeMap<String, Vec<(u32, u32)>> = BTreeMap::new();
+        for id in &a.answers {
+            let Some((k, rest)) = id.split_once('/') else {
+                continue;
+            };
+            let pair = rest
+                .strip_prefix('r')
+                .and_then(|x| x.split_once('.'))
+                .and_then(|(r, n)| Some((r.parse::<u32>().ok()?, n.parse::<u32>().ok()?)));
+            if let Some(pair) = pair {
+                by_k.entry(k.to_string()).or_default().push(pair);
+            }
+        }
+        for (k, ids) in by_k {
+            st.ck_answers.push(CkFixDone {
+                id: a.amend.clone(),
+                checkpoint: k,
+                units: a.units.clone(),
+                ids,
+                seq,
+                confirm: true,
+                ..Default::default()
+            });
+        }
+    }
+}
+
 /// A checkpoint fix that was reviewed clean and whose checks passed again.
 #[derive(Clone, Debug, Default)]
 pub struct CkFixDone {
@@ -1085,6 +1176,8 @@ pub struct Amend {
     pub judged: bool,
     /// The human said they saw the judge's approval or `ask`.
     pub seen: bool,
+    /// The open findings of checkpoint reviews it answers, `K-1/r1.2` (R-38).
+    pub answers: Vec<String>,
 }
 
 /// A closed checkpoint: where it closed in the log, the content it closed on, and whether it was merged.
@@ -1166,6 +1259,11 @@ pub struct State {
     pub ck_fix: Option<CkFixOpen>,
     /// Every checkpoint fix that was finished, in log order.
     pub ck_fixes: Vec<CkFixDone>,
+    /// The answers of approved amendments to findings (R-38), kept apart from the fixes: an answer is no
+    /// fix, and no fix is numbered or listed for it.
+    pub ck_answers: Vec<CkFixDone>,
+    /// The approved amendments that name findings they answer and wait for their units to land (R-38).
+    pub amend_pending: Vec<AmendPending>,
     /// `<checkpoint>@<content>` of fixes the human turned down: no fix opens for that content again.
     pub ck_declined: Vec<String>,
     /// The seq of the latest event that ended, aborted or parked a checkpoint fix, of any checkpoint; 0 when none.
@@ -1325,7 +1423,13 @@ fn mark_unconfirming(p: &Project, st: &mut State) {
     }
     // Only a log with a fix that waits for an audit needs the plan; loading it replays the log again, which
     // must not mark again.
-    if !st.ck_fixes.iter().any(|d| d.confirm) || BUSY.with(|b| b.get()) {
+    if !st
+        .ck_fixes
+        .iter()
+        .chain(st.ck_answers.iter())
+        .any(|d| d.confirm)
+        || BUSY.with(|b| b.get())
+    {
         return;
     }
     BUSY.with(|b| b.set(true));
@@ -1670,7 +1774,31 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
     let mut parked_rounds: std::collections::HashSet<(String, u32)> =
         std::collections::HashSet::new();
     let mut was_gap: Option<String> = None;
+    // One message of the human that settles several findings (R-30): the events of one command carry
+    // the same `batch`, the log position of that message, and may each cite it. A turn the batch used
+    // is free again for the next event of the same batch only, and is marked used again after it.
+    let mut batch_seen: std::collections::HashSet<u64> = std::collections::HashSet::new();
+    let mut batch_restore: Vec<usize> = Vec::new();
     for (ix, ev) in log.events.iter().enumerate() {
+        for i in batch_restore.drain(..) {
+            st.turns[i].used = true;
+        }
+        if let Some(b) = ev["batch"].as_u64() {
+            let cited = [ev.get("turn"), ev.get("human").and_then(|h| h.get("turn"))];
+            for t in cited.into_iter().flatten().filter_map(|t| t.as_u64()) {
+                if t != b {
+                    continue;
+                }
+                if let Some(&i) = turn_ix.get(&t) {
+                    if st.turns[i].used && batch_seen.contains(&b) {
+                        st.turns[i].used = false;
+                        batch_restore.push(i);
+                    } else if !st.turns[i].used {
+                        batch_seen.insert(b);
+                    }
+                }
+            }
+        }
         let seq = ev["seq"].as_u64().unwrap_or(0);
         // A fix that the last event took out of `gap` is marked, so the replay can tell the moment (R-81).
         if let Some(o) = st.ck_fix.as_mut() {
@@ -3879,6 +4007,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 changed_seq: seq,
                 opened_seq: seq,
                 repair: ev["repair"].as_bool().unwrap_or(false),
+                answers: crate::store::str_list(ev, "answers"),
                 ops: vec![],
                 touched: vec![],
                 approved: None,
@@ -3923,6 +4052,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     .find(|a| a.id == id && matches!(a.status.as_str(), "open" | "narrowed"))
                 {
                     a.ids = crate::store::str_list(ev, "ids");
+                    if ev.get("answers").is_some() {
+                        a.answers = crate::store::str_list(ev, "answers");
+                    }
                     a.impact = ev.get("impact").cloned().unwrap_or(Value::Null);
                     a.keep = crate::store::str_list(ev, "impact_ids");
                     a.waive = vec![];
@@ -4066,6 +4198,10 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
         }
         crate::run::pause::after_event(&mut st, kind, ev);
         crate::scope::reconsider::after_event(&mut st, kind, ev, seq, &at);
+        amend_ready(&mut st, seq);
+    }
+    for i in batch_restore.drain(..) {
+        st.turns[i].used = true;
     }
     st
 }

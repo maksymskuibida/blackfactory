@@ -78,6 +78,8 @@ pub struct Named {
     pub name: String,
     /// A space's name counts with the word space beside it; any other name as a whole word.
     pub space: bool,
+    /// Other ways the words may write the same id (`K-1 r1.2` for `K-1/r1.2`).
+    pub alts: Vec<String>,
 }
 
 impl Named {
@@ -85,26 +87,35 @@ impl Named {
         Named {
             name: name.to_string(),
             space: false,
+            alts: vec![],
+        }
+    }
+    /// An id with the other ways the words may write it.
+    pub fn id_with(name: &str, alts: Vec<String>) -> Named {
+        Named {
+            alts,
+            ..Named::id(name)
         }
     }
     pub fn space(name: &str) -> Named {
         Named {
             name: name.to_string(),
             space: true,
+            alts: vec![],
         }
     }
     fn held(&self, text: &str) -> bool {
         if self.space {
             holds_space(text, &self.name)
         } else {
-            holds_name(text, &self.name)
+            holds_name(text, &self.name) || self.alts.iter().any(|a| holds_name(text, a))
         }
     }
     fn held_loosely(&self, text: &str) -> bool {
         if self.space {
             names_space_loosely(text, &self.name)
         } else {
-            holds_name(text, &self.name)
+            self.held(text)
         }
     }
 }
@@ -188,7 +199,7 @@ fn refusal(stem: &str, values: &[(&str, &str)]) -> crate::refusal::Fail {
 /// The first reason a message with the quote cannot decide, or none when it may.
 fn why_not(thing: &Thing, kind: Kind, turn: &Turn) -> Option<crate::refusal::Fail> {
     let intent = thing.intent.as_deref().unwrap_or("");
-    if turn.used {
+    if turn.used && super::batch_turn() != Some(turn.seq) {
         return Some(from_key("decisions.quote_used", &[]));
     }
     // Of this intent: a turn with no intent is an older record and reads as the first intent's.

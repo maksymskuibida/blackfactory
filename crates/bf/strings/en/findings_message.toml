@@ -1,0 +1,98 @@
+# One message of the human settles several named findings (R-30, D-13, D-25, S-18, D-62, D-37): the
+# refusals of the command and the lines it prints.
+
+"findings_message.refuse.empty.refused" = "settle findings with one message"
+"findings_message.refuse.empty.because" = "no finding is named, so there is nothing to settle"
+"findings_message.refuse.empty.do_this.1" = "Name the findings with `--accept <ids>`, `--decline <ids> --reason \"<why>\"` and `--fix-findings <ids>`, each id in the form `K-1/r1.2`, `K-1/f1.2` or `F-3`."
+"findings_message.refuse.empty.worked_when" = "The command prints each finding by id with what became of it."
+
+"findings_message.refuse.quote.refused" = "settle findings with one message"
+"findings_message.refuse.quote.because" = "the command needs the human's words, taken with `--quote`"
+"findings_message.refuse.quote.do_this.1" = "Run the command again with `--quote` set to the words of the human's message."
+"findings_message.refuse.quote.worked_when" = "The command prints the quoted words with each finding."
+
+"findings_message.refuse.reason.refused" = "decline findings with one message"
+"findings_message.refuse.reason.because" = "a declined finding needs its reason, and one decline command gives one reason for the findings it names"
+"findings_message.refuse.reason.do_this.1" = "Add `--reason \"<why they are declined>\"`."
+"findings_message.refuse.reason.worked_when" = "The command prints each declined finding with its reason."
+
+"findings_message.refuse.bad_id.refused" = "settle findings with one message"
+"findings_message.refuse.bad_id.because" = "`{id}` is not an id of a finding in the form this command takes"
+"findings_message.refuse.bad_id.do_this.1" = "Name a finding of a checkpoint review as `K-1/r1.2`, of a fix's review as `K-1/f1.2`, and of a design review or an amendment's review as `F-3`."
+"findings_message.refuse.bad_id.worked_when" = "The command prints each finding by id with what became of it."
+
+"findings_message.refuse.twice.refused" = "settle findings with one message"
+"findings_message.refuse.twice.because" = "`{id}` is named more than once in this command"
+"findings_message.refuse.twice.do_this.1" = "Name each finding once, under the one thing that becomes of it."
+"findings_message.refuse.twice.worked_when" = "The command prints each finding by id with what became of it."
+
+"findings_message.refuse.other_intent.refused" = "settle findings with one message"
+"findings_message.refuse.other_intent.because" = "`{id}` is a finding of the intent {intent}, and one message settles findings of one intent only"
+"findings_message.refuse.other_intent.do_this.1" = "Settle the findings of each intent with a message of that intent, from its own session."
+"findings_message.refuse.other_intent.worked_when" = "The command prints each finding by id with what became of it."
+
+"findings_message.refuse.accept_only.refused" = "settle findings with one message"
+"findings_message.refuse.accept_only.because" = "`{id}` is a finding that is not declined or sent to a fix here: a finding of a fix's review is accepted or sent to its fix, and one of a design review or an amendment's review is accepted"
+"findings_message.refuse.accept_only.do_this.1" = "Name it under the one thing that may become of it, or leave it out of this command."
+"findings_message.refuse.accept_only.worked_when" = "The command prints each finding by id with what became of it."
+
+"findings_message.refuse.fix_open.refused" = "send findings of {k} to a fix"
+"findings_message.refuse.fix_open.because" = "a fix, a sync or a parked review is open, and a further finding is not sent to a fix while it is: the findings of the fix at work stay in it"
+"findings_message.refuse.fix_open.do_this.1" = "Leave the pick to a fix out of this command, and settle the findings by accept or decline."
+"findings_message.refuse.fix_open.do_this.2" = "Send the finding to a fix in a new message once `bf next` shows the fix ended."
+"findings_message.refuse.fix_open.worked_when" = "`bf next` shows what the checkpoint waits for."
+
+"findings_message.refuse.fix_many.refused" = "send findings to a fix with one message"
+"findings_message.refuse.fix_many.because" = "the findings named for a fix belong to more than one checkpoint, and one fix is of one checkpoint"
+"findings_message.refuse.fix_many.do_this.1" = "Name the findings of one checkpoint for a fix, and settle the others by accept or decline."
+"findings_message.refuse.fix_many.worked_when" = "The command prints each finding by id with what became of it."
+
+"findings_message.refuse.unknown_checkpoint.refused" = "settle findings with one message"
+"findings_message.refuse.unknown_checkpoint.because" = "`{k}` is not a checkpoint of this intent"
+"findings_message.refuse.unknown_checkpoint.do_this.1" = "Name the checkpoint in the id as `K-1/r1.2`; `bf status` shows the checkpoints."
+"findings_message.refuse.unknown_checkpoint.worked_when" = "The command prints each finding by id with what became of it."
+
+"findings_message.refuse.dirty.refused" = "send findings of {k} to a fix"
+"findings_message.refuse.dirty.because" = "the working copy of {k} has uncommitted changes, so no fix opens for it"
+"findings_message.refuse.dirty.do_this.1" = "Commit or remove the changes, then run the command again."
+"findings_message.refuse.dirty.worked_when" = "The command prints each finding by id with what became of it."
+
+"cli.findings.context" = "Findings settled for {intent} in space {space}"
+"cli.findings.accepted" = "accepted"
+"cli.findings.declined" = "declined: {reason}"
+"cli.findings.to_fix" = "sent to a fix"
+"cli.findings.row" = "  {id} ({weight}): {what}"
+"cli.findings.read_as" = "The words were read as: {ids}"
+"cli.findings.now" = "{k} now waits for {open} open finding(s) of weight critical, high or medium."
+"cli.findings.left_fix" = "{id} left the fix of {k}: changes already made for it stay and are reviewed with the rest, and the fix goes on with the other findings."
+"cli.findings.last_decided" = "That was the last finding the fix of {k} was opened for: the fix goes to its review, or closes with no review when it has no commit."
+"cli.findings.audit.what" = "  {id}: {what}"
+
+"cli.weight.critical" = "critical"
+"cli.weight.high" = "high"
+"cli.weight.medium" = "medium"
+"cli.weight.low" = "low"
+"cli.weight.unknown" = "no weight"
+
+# An amendment names the open findings it answers (R-38).
+"findings_message.refuse.answers_bad.refused" = "name the findings an amendment answers"
+"findings_message.refuse.answers_bad.because" = "`{id}` is not the id of a finding of a checkpoint review, in the form `K-1/r1.2`"
+"findings_message.refuse.answers_bad.do_this.1" = "Name each finding of a checkpoint review as `K-1/r1.2`, separated by commas."
+"findings_message.refuse.answers_bad.worked_when" = "`bf status` lists the amendment with the findings it answers."
+
+"findings_message.refuse.answers_not_open.refused" = "name the findings an amendment answers"
+"findings_message.refuse.answers_not_open.because" = "`{id}` is not an open finding: it does not exist, or it has an end already ({fate})"
+"findings_message.refuse.answers_not_open.do_this.1" = "Name only findings that are open; `bf status` shows what became of each finding."
+"findings_message.refuse.answers_not_open.worked_when" = "`bf status` lists the amendment with the findings it answers."
+
+"findings_message.refuse.answers_not_open.no_such" = "no such finding"
+
+"findings_message.page.answers" = "Answers the findings: {ids}"
+"cli.audit.kind.checkpoint.fix.finding.settle" = "findings settled"
+"cli.audit.kind.review.finding.accept" = "findings settled"
+"cli.audit.kind.checkpoint.fix.open" = "findings sent to a fix"
+
+# The words of the held refusal, by what becomes of the findings.
+"findings_message.lock.settle" = "settle findings of {k}"
+"findings_message.hold.what.declined" = "decline findings"
+"findings_message.hold.what.accepted" = "accept findings"
