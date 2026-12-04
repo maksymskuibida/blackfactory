@@ -1,0 +1,47 @@
+# Strings of the rounds of a checkpoint fix: the abort of a built fix, round N of the same fix, the findings
+# already filed, and a finding the human decides while a fix is open (R-40, R-57, D-27, D-62).
+
+"ck_fix_rounds.abort.what" = "abort the fix of {k}"
+"ck_fix_rounds.abort.because" = "the fix has a built round, and aborting it puts {k} back as it was before the fix. Commits lost: {commits}. Review rounds lost: {rounds}. Findings that open again: {findings}"
+"ck_fix_rounds.abort.none" = "none"
+"ck_fix_rounds.abort.step_saved" = "The work is saved first, in {saved}, and the next fix starts from it."
+"ck_fix_rounds.abort.step_show" = "Show the human what is lost, as written above, and ask whether to abort. Their words count only when written after this list."
+"ck_fix_rounds.abort.step_quote" = "Then run `bf checkpoint fix {k} --abort --quote \"<the human's words>\"`."
+"ck_fix_rounds.abort.check" = "`bf status` shows the checkpoint back as it was, with the work saved."
+"ck_fix_rounds.abort.directive" = "This fix has a built round: an abort is the human's choice, with their words after the list of what it loses. Do not abort it."
+"ck_fix_rounds.ignored.abort" = "event {seq}: a fix with a built round was aborted with no list shown first, or with no valid human turn and quote written after it"
+
+"ck_fix_rounds.round.note" = "This is round {n} of the same fix of {k}, not a new fix: the commits, the review rounds and the findings of the earlier rounds are kept and stand."
+"ck_fix_rounds.brief.round_title" = "Round {n} of the same fix"
+
+"ck_fix_rounds.info.note" = "For the human, as information: these findings of {k} are open and the human may accept or decline any of them while the fix is at work, by id and in their own words, after this was shown (`bf checkpoint finding {k} --accept <ids> --quote ...` or `--decline <ids> --reason ... --quote ...`)."
+
+"ck_fix_rounds.brief.decided_title" = "Findings the human decided while the fix was open"
+"ck_fix_rounds.brief.decided_builder" = "The human decided these findings. They are no work of this fix any more: do no more for them and undo nothing already done."
+"ck_fix_rounds.brief.decided_reviewer" = "The human decided these findings while the fix was open. Their changes stay and you judge everything the fix changed, also what was changed for them."
+"ck_fix_rounds.brief.decided_item" = "{id}, {fate} by the human: {title} ({commits})"
+"ck_fix_rounds.brief.had_commits" = "the fix already had commits when it was decided"
+"ck_fix_rounds.brief.no_commits" = "the fix had no commit when it was decided"
+
+"ck_fix_rounds.brief.filed_title" = "Findings already filed and waiting"
+"ck_fix_rounds.brief.filed_intro" = "These findings are filed and still open. Do not file them again: a finding with the same title and place is refused as already filed."
+"ck_fix_rounds.brief.filed_item" = "{id} [{severity}] {title} ({where})"
+
+"ck_fix_rounds.filed.what" = "report findings on {k}"
+"ck_fix_rounds.filed.because" = "{id} is already filed and waiting with the same title and place: {title} ({where})"
+"ck_fix_rounds.filed.step" = "Leave it out of the report, and file only what is new."
+"ck_fix_rounds.filed.check" = "`bf status` lists the findings that are filed and open."
+
+"ck_fix_rounds.gap.note" = "The fix of {k} needs what the plan never gave it: {missing}. Decide by amendment: a new unit, or an existing one extended. `{abort}` puts the checkpoint back as it was."
+"ck_fix_rounds.gap.note_built" = "The fix of {k} needs what the plan never gave it: {missing}. Decide by amendment: a new unit, or an existing one extended. The fix has a built round: an abort is the human's choice, with their words after the list of what it loses."
+"ck_fix_rounds.parked.release" = "bf checkpoint fix {k} --release --quote \"<the human's words>\""
+"ck_fix_rounds.parked.note" = "The fix of {k} is parked ({reason}). The human says whether to try again (`{release}`) or to go back (`{abort}`)."
+"ck_fix_rounds.parked.note_built" = "The fix of {k} is parked ({reason}). The human says whether to try again (`{release}`). The fix has a built round: an abort is the human's choice, with their words after the list of what it loses."
+
+"ck_fix_rounds.abort.round_item" = "round {n}: {result}"
+"ck_fix_rounds.abort.check_item" = "check {id}"
+"ck_fix_rounds.brief.earlier" = "## Earlier rounds\n\nThe scope of this round is the whole checkpoint, not only what changed. Work in this order: first confirm that each finding marked fixed below is fixed; then review the code that changed; then take angles the earlier reviews did not take (the areas below tell you which they took). File only new problems: do not file again a finding the human accepted or declined, or one that is open and listed here. A finding that is listed here as open stays open and holds the close until a fix opened for it passes its review or the human settles it, so it is not filed again; the engine refuses a finding filed again with the same title and place. Anything a fix broke is new.\n\n"
+
+"ck_fix_rounds.page.open_taken" = "The fix at work took this finding. You may still accept or decline it in your own words while the fix is at work."
+"ck_fix_rounds.page.open_not_taken" = "The fix at work did not take this finding. You may accept or decline it in your own words while the fix is at work."
+"ck_fix_rounds.page.decided" = "Decided by the human while a fix was open: {fate}; {commits}. The fix keeps its changes and its review judges them with the rest."

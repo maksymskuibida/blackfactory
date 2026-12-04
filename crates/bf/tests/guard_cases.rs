@@ -569,7 +569,10 @@ fn payload(cwd: &Path, cmd: &str) -> String {
 }
 
 /// The guard's answer to a command, judged by the library function the `bf guard` process calls.
-fn decision(_fx: &Fx, cwd: &Path, cmd: &str) -> (String, String) {
+fn decision(fx: &Fx, cwd: &Path, cmd: &str) -> (String, String) {
+    // The hook finds the state folder by the resolver at the call (T-2): the process is given the
+    // fixture's state folder as a call from the harness would be.
+    std::env::set_var("BF_STATE_HOME", &fx.state_base);
     read_decision(&bf::guard::run_hook(&payload(cwd, cmd), cwd, None))
 }
 

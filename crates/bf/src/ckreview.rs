@@ -1278,7 +1278,7 @@ pub fn brief(p: &Project, k: &str) -> R<PathBuf> {
         .filter(|r| r.source.is_empty() && r.round < n && reported(r))
         .collect();
     if !earlier.is_empty() {
-        md.push_str("## Earlier rounds\n\nThe scope of this round is the whole checkpoint, not only what changed. Work in this order: first confirm that each finding marked fixed below is fixed; then review the code that changed; then take angles the earlier reviews did not take (the areas below tell you which they took). File only new problems: do not file again a finding the human accepted or declined, or one that is open and listed here. A finding that is listed here as open stays open and holds the close until a fix opened for it passes its review or the human settles it, so it is not filed again; a finding filed again word for word is a new finding of its own and stays open on its own. Anything a fix broke is new.\n\n");
+        md.push_str(&crate::strings::t("ck_fix_rounds.brief.earlier", &[]));
         for r in &earlier {
             md.push_str(&format!(
                 "Round {} judged content {}:\n",
@@ -1337,6 +1337,29 @@ pub fn brief(p: &Project, k: &str) -> R<PathBuf> {
                 "\nThe changes since the content round {} judged are in `{}`.\n",
                 last.round,
                 since_path.display()
+            ));
+        }
+        md.push('\n');
+    }
+    let waiting = waiting_findings(&st, &rs, k, n);
+    if !waiting.is_empty() {
+        md.push_str(&format!(
+            "## {}\n\n{}\n\n",
+            crate::strings::t("ck_fix_rounds.brief.filed_title", &[]),
+            crate::strings::t("ck_fix_rounds.brief.filed_intro", &[])
+        ));
+        for (id, x) in &waiting {
+            md.push_str(&format!(
+                "- {}\n",
+                crate::strings::t(
+                    "ck_fix_rounds.brief.filed_item",
+                    &[
+                        ("id", id),
+                        ("severity", s(x, "severity")),
+                        ("where", finding_where(x)),
+                        ("title", s(x, "title")),
+                    ]
+                )
             ));
         }
         md.push('\n');
@@ -1704,6 +1727,30 @@ pub(crate) fn prepare_findings(
     Ok(out)
 }
 
+/// The findings of the checkpoint's own earlier reviews that are filed and still open: a later report is
+/// not to file them again (R-40). Each as (`r<round>.<number>`, finding).
+pub(crate) fn waiting_findings(
+    st: &State,
+    rs: &[Round],
+    k: &str,
+    before_round: u32,
+) -> Vec<(String, Value)> {
+    rs.iter()
+        .filter(|r| r.source.is_empty() && r.round < before_round && reported(r))
+        .flat_map(|r| {
+            open_findings(st, k, r)
+                .into_iter()
+                .map(|(i, f)| (format!("r{}.{i}", r.round), f.clone()))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// Whether two findings have the same title and place, as the reviewer files them (R-40).
+pub fn same_finding(a: &Value, b: &Value) -> bool {
+    norm(s(a, "title")) == norm(s(b, "title")) && norm(finding_where(a)) == norm(finding_where(b))
+}
+
 fn norm(t: &str) -> String {
     t.split_whitespace()
         .collect::<Vec<_>>()
@@ -1839,6 +1886,25 @@ pub fn report(
         }
         let areas = check_areas(k, raw_areas)?;
         check_findings(k, &list)?;
+        let waiting = waiting_findings(&st, &rs, k, round.round);
+        if let Some((id, x)) = list
+            .iter()
+            .find_map(|x| waiting.iter().find(|(_, w)| same_finding(w, x)))
+        {
+            return Err(refuse_owned(
+                crate::strings::t("ck_fix_rounds.filed.what", &[("k", k)]),
+                crate::strings::t(
+                    "ck_fix_rounds.filed.because",
+                    &[
+                        ("id", id),
+                        ("title", s(x, "title")),
+                        ("where", finding_where(x)),
+                    ],
+                ),
+                vec![crate::strings::t("ck_fix_rounds.filed.step", &[])],
+                crate::strings::t("ck_fix_rounds.filed.check", &[]),
+            ));
+        }
         let said = crate::ckconfirm::check_report(&st, &rs, k, "", findings)?;
         let (confirmed, still_open) = said.stored();
         let reopened = crate::ckconfirm::reopens_blocking(&rs, &said);
@@ -2525,7 +2591,17 @@ pub fn settle(
     let base = events::put_to_human_seq(&st, k, &pairs);
     run::observe_holds(p)?;
     let st = events::require_chain(p)?;
-    let bound = match events::decision_bound(&st, k, base, u64::MAX) {
+    // R-57: while a fix of the checkpoint is at work, the human may still decide one finding; the fix is no
+    // hold then, every other hold stays.
+    let mid = st
+        .ck_fix
+        .as_ref()
+        .is_some_and(|f| f.checkpoint == k && !matches!(f.phase.as_str(), "parked" | "low"));
+    let bound = match if mid {
+        events::decision_bound_mid_fix(&st, k, base, u64::MAX)
+    } else {
+        events::decision_bound(&st, k, base, u64::MAX)
+    } {
         Ok(b) => b,
         Err(h) => {
             return Err(hold_refusal(
@@ -2559,15 +2635,52 @@ pub fn settle(
         .iter()
         .map(|(r, i, _)| json!({"round": r, "index": i}))
         .collect();
-    events::append(
-        p,
-        "checkpoint.finding.settle",
-        json!({"checkpoint": k, "ids": ids, "fate": fate_name, "reason": reason.trim(),
-               "turn": turn, "quote": quote.trim(), "read_as": read_as}),
-    )?;
+    let mut data = json!({"checkpoint": k, "ids": ids, "fate": fate_name, "reason": reason.trim(),
+               "turn": turn, "quote": quote.trim(), "read_as": read_as});
+    let mut items: Vec<(String, Value)> = Vec::new();
+    let mut ends = false;
+    let mut goes_on = false;
+    if mid {
+        let f = st.ck_fix.clone().unwrap_or_default();
+        let had = crate::ckfix::has_commits(p, &f);
+        data["mid_fix"] = json!(true);
+        data["had_commits"] = json!(had);
+        let mut o = f.clone();
+        let last = crate::ckfix::decide_in(&mut o, &pairs, fate_name, had, 0);
+        ends = last && !had;
+        goes_on = last && had;
+    }
+    items.push(("checkpoint.finding.settle".to_string(), data));
+    if ends {
+        let pl = plan::load(p)?;
+        let f = st.ck_fix.clone().unwrap_or_default();
+        items.push(crate::ckfix::empty_done(p, &pl, &f)?);
+    }
+    events::append_many(p, items)?;
     crate::ckaudit::receipt_on_decisions(p, k)?;
+    let mut v = json!({"checkpoint": k, "settled": picked.len(), "fate": fate_name});
+    if mid {
+        crate::ckfix::write_overlay(p)?;
+        v["fix_open"] = json!(!ends);
+        if ends {
+            v["fix_ended"] = json!(true);
+            v["phase"] = json!("done");
+        } else if goes_on {
+            let note = run::write_brief(p, k, "reviewer");
+            v["phase"] = json!("review");
+            if let Some(n) = note {
+                v["brief_note"] = json!(n);
+            }
+        } else {
+            v["phase"] = json!(st
+                .ck_fix
+                .as_ref()
+                .map(|f| f.phase.clone())
+                .unwrap_or_default());
+        }
+    }
     p.write_guard()?;
-    Ok(json!({"checkpoint": k, "settled": picked.len(), "fate": fate_name}))
+    Ok(v)
 }
 
 /// The judge's accept of findings of the checkpoint's own review (R-75, D-98): the path of `settle` with no

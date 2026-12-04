@@ -52,6 +52,9 @@ pub struct Fx {
     tr: Option<TempDir>,
 }
 
+/// An environment value that `Fx::bf_env` reads as "remove this variable from the call".
+pub const UNSET_VARIABLE: &str = "\u{0}unset";
+
 pub fn bin() -> &'static str {
     env!("CARGO_BIN_EXE_bf")
 }
@@ -1517,7 +1520,12 @@ impl Fx {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         for (k, v) in env {
-            c.env(k, v);
+            // The value `UNSET_VARIABLE` takes the variable out of the call's environment.
+            if *v == UNSET_VARIABLE {
+                c.env_remove(k);
+            } else {
+                c.env(k, v);
+            }
         }
         let mut child = c.spawn().unwrap();
         child.stdin.take().unwrap().write_all(stdin.as_bytes()).ok();

@@ -188,7 +188,7 @@ fn open_phase(fx: &Fx) -> String {
 
 // x1b: a fix for failed checks that `bf next` opens after an abort and a sync.
 #[test]
-fn words_written_during_a_checks_fix_do_not_accept_the_high_finding() {
+fn words_written_after_a_checks_fix_opened_accept_the_high_finding_and_earlier_words_do_not() {
     let fx = setup(GREP);
     report(&fx, json!([f("high", "the answer is wrong")]));
     abort(&fx);
@@ -198,25 +198,26 @@ fn words_written_during_a_checks_fix_do_not_accept_the_high_finding() {
     git(&fx.root, &["commit", "-q", "-m", "work on main"]);
     fx.human("Yes, bring main in now.");
     say("sync", &fx.bf(&["checkpoint", "sync", "K-1", "--local", "--quote", "bring main in"]));
+    fx.human("Earlier words, before the fix.");
     say("verifier runs X-2", &fx.bf_stdin(&fx.work("K-1"), &["evidence", "run", "X-2", "--", "grep", "-q", "ok", "src/a.txt"], ""));
     eprintln!("next: {:?}", actions(&fx));
     assert_eq!(open_phase(&fx), "fix", "a fix for the failed check is at work");
+    // R-57: words written before the fix opened are refused, words written after it are taken.
+    refused_before("accept during the checks fix on the words written before it opened", &accept(&fx, "r1.1", "Earlier words, before the fix."));
     fx.human(OLD);
-    refused_at_work("accept during the checks fix", &accept(&fx, "r1.1", OLD));
+    let o = accept(&fx, "r1.1", OLD);
+    say("accept during the checks fix on words written after it opened", &o);
+    assert_eq!(o.code, 0, "{}", o.all());
     fix_built(&fx, "ok\n");
     fix_clean(&fx);
     assert_eq!(open_phase(&fx), "", "the fix ended");
-    refused_before("accept after the fix on the same words", &accept(&fx, "r1.1", OLD));
-    fx.human("I accept the high finding as it is.");
-    let o = accept(&fx, "r1.1", "I accept the high finding as it is.");
-    say("accept on a new message", &o);
-    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(fates(&fx).contains("r1.1=accepted"), "{}", fates(&fx));
     assert!(ignored(&fx).is_empty(), "{:?}", ignored(&fx));
 }
 
 // x2: a fix of one finding does not let words decide another.
 #[test]
-fn words_written_during_the_fix_of_another_finding_decide_nothing() {
+fn the_human_decides_another_finding_while_a_fix_works_and_a_further_pick_is_refused() {
     let fx = setup(PASS);
     report(&fx, json!([f("high", "the answer is wrong"), f("medium", "the name is wrong")]));
     abort(&fx);
@@ -224,65 +225,56 @@ fn words_written_during_the_fix_of_another_finding_decide_nothing() {
     let o = fx.bf(&["checkpoint", "finding", "K-1", "--fix-findings", "r1.1", "--quote", "Fix r1.1 first"]);
     say("pick r1.1", &o);
     assert_eq!(o.code, 0, "{}", o.all());
+    // R-57: the human may decide another finding while the fix of r1.1 is at work; sending one more finding
+    // to the fix is still refused.
     fx.human(OLD);
-    refused_at_work("accept r1.2 during the r1.1 fix", &accept(&fx, "r1.2", OLD));
-    let o = fx.bf(&["checkpoint", "finding", "K-1", "--decline", "r1.2", "--reason", "not now", "--quote", OLD]);
-    refused_at_work("decline r1.2 during the r1.1 fix", &o);
-    let o = fx.bf(&["checkpoint", "finding", "K-1", "--fix-findings", "r1.2", "--quote", OLD]);
+    let o = accept(&fx, "r1.2", OLD);
+    say("accept r1.2 during the r1.1 fix", &o);
+    assert_eq!(o.code, 0, "{}", o.all());
+    fx.human("Fix r1.2 too, please.");
+    let o = fx.bf(&["checkpoint", "finding", "K-1", "--fix-findings", "r1.2", "--quote", "Fix r1.2 too, please."]);
     refused_at_work("pick r1.2 during the r1.1 fix", &o);
     fix_built(&fx, "right now\n");
     fix_clean(&fx);
     assert_eq!(open_phase(&fx), "");
-    refused_before("accept r1.2 after the fix ended", &accept(&fx, "r1.2", OLD));
-    let o = fx.bf(&["checkpoint", "finding", "K-1", "--fix-findings", "r1.2", "--quote", OLD]);
-    refused_before("pick r1.2 after the fix ended", &o);
-    let o = fx.bf(&["checkpoint", "close", "K-1"]);
-    say("close", &o);
-    assert_ne!(o.code, 0);
-    // r1.1 is answered by its fix and waits for the review, so it holds the close and is named first; r1.2
-    // is open and holds it too, until the human accepts it below.
-    assert!(o.all().contains("r1.1"), "{}", o.all());
     let f = fates(&fx);
-    assert!(f.contains("r1.1=answered"), "{f}");
-    assert!(f.contains("r1.2=open"), "{f}");
-    fx.human("I accept r1.2 as it is.");
-    let o = accept(&fx, "r1.2", "I accept r1.2 as it is.");
-    say("accept r1.2 on a new message", &o);
-    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(f.contains("r1.2=accepted"), "{f}");
+    assert!(ignored(&fx).is_empty(), "{:?}", ignored(&fx));
 }
 
 // x3: a low pick with no words opens a fix; words written during it do not accept the high finding.
 #[test]
-fn words_written_during_a_low_fix_do_not_accept_the_high_finding() {
+fn the_human_accepts_the_high_finding_while_a_low_fix_works() {
     let fx = setup(PASS);
     report(&fx, json!([f("high", "the answer is wrong"), f("low", "a small thing")]));
     abort(&fx);
     let o = fx.bf(&["checkpoint", "finding", "K-1", "--fix-findings", "r1.2"]);
     say("low pick, no words", &o);
     assert_eq!(o.code, 0, "{}", o.all());
+    // R-57: the high finding is not the fix's, and the human may decide it while the low fix is at work.
     fx.human(OLD);
-    refused_at_work("accept r1.1 during the low fix", &accept(&fx, "r1.1", OLD));
-    abort(&fx);
-    refused_before("accept r1.1 after the abort on the same words", &accept(&fx, "r1.1", OLD));
-    fx.human("I accept r1.1 as it is.");
-    let o = accept(&fx, "r1.1", "I accept r1.1 as it is.");
-    say("accept on a new message", &o);
+    let o = accept(&fx, "r1.1", OLD);
+    say("accept r1.1 during the low fix", &o);
     assert_eq!(o.code, 0, "{}", o.all());
+    abort(&fx);
+    assert!(fates(&fx).contains("r1.1=accepted"), "{}", fates(&fx));
     eprintln!("fates: {}", fates(&fx));
 }
 
-// A fix at work, an abort with no words, and a message written after it decides.
+// R-57: the last finding of a fix with no commit is decided while it is at work, and the fix closes.
 #[test]
-fn the_abort_needs_no_words_and_a_message_after_it_decides() {
+fn the_last_finding_decided_while_a_fix_has_no_commit_closes_it_with_no_abort() {
     let fx = setup_built(PASS);
     report(&fx, json!([f("high", "the answer is wrong")]));
     assert_eq!(open_phase(&fx), "fix");
+    // R-57: the only finding of the fix is decided while it is at work, and a fix with no commit closes with
+    // no review; no abort is needed.
     fx.human(OLD);
-    refused_at_work("accept during the review fix", &accept(&fx, "r1.1", OLD));
-    abort(&fx);
-    fx.human("I accept r1.1 as it is.");
-    let o = accept(&fx, "r1.1", "I accept r1.1 as it is.");
+    let o = accept(&fx, "r1.1", OLD);
+    say("accept the fix's last finding", &o);
     assert_eq!(o.code, 0, "{}", o.all());
+    assert_eq!(open_phase(&fx), "", "the fix closed with no review");
+    assert!(fates(&fx).contains("r1.1=accepted"), "{}", fates(&fx));
 }
 
 // The replay: a settle appended while a fix is at work names the fix, not the turn and quote.

@@ -12,4 +12,4 @@
 # other intents that wait and the checks of this intent that waited long for a place of the heavy
 # checks (C-10, R-14, D-59); `bf next` gives that number.
 status = ["heavy_wait_lines", "heavy_waits", "intent", "intent_state", "others_wait", "space", "waits"]
-next = ["intent", "others_wait", "space"]
+next = ["directives[].info_for_human", "directives[].round", "intent", "others_wait", "space"]

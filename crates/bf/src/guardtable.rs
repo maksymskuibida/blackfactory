@@ -294,8 +294,10 @@ impl Project {
             "command_tools": self.policy.guard.command_tools,
             "input_tools": self.policy.guard.input_tools,
             "transcript_root": self.transcript_root(),
+            "harness": harness_folders(),
             "gen": gen,
             "state_dir": self.state_dir().to_string_lossy(),
+            "state_id": self.config.project_id,
             "places_dir": crate::evidence::places_dir(self).to_string_lossy(),
             "sections": sections,
             "intents": entries,
@@ -318,4 +320,31 @@ impl Project {
         util::atomic_write(&gen_path, gen.to_string().as_bytes())?;
         Ok(())
     }
+}
+
+/// The harness's session folder and transcript folder as the signed table carries them (C-6, D-51): each
+/// as an absolute folder resolved by the one resolver of C-3 and, beside it, its real path, and the names
+/// of the two session variables. With no home for the account no folder is written, and the guard then
+/// denies by the `~` form and the parts below the home alone.
+fn harness_folders() -> Value {
+    let one = |kind: &str, path: &str| -> Option<Value> {
+        let abs = crate::session::home::resolve_tilde(path)?;
+        let real = fs::canonicalize(&abs).unwrap_or_else(|_| abs.clone());
+        Some(json!({
+            "kind": kind,
+            "abs": abs.to_string_lossy(),
+            "real": real.to_string_lossy(),
+        }))
+    };
+    let folders: Vec<Value> = [
+        one("session", crate::adapter::DATA.session_dir),
+        one("transcript", crate::adapter::DATA.transcript_dir),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    json!({
+        "folders": folders,
+        "variables": [crate::adapter::DATA.fallback_variable, "BF_SESSION"],
+    })
 }

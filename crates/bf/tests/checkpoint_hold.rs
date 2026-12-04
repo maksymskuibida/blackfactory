@@ -363,24 +363,28 @@ fn a_parked_review_is_not_released_while_a_checks_fix_works() {
     assert_eq!(o.code, 0, "{}", o.all());
 }
 
-// A fix at work holds the accept, the decline and the pick, and the abort needs no words.
+// R-57: a fix at work lets the human accept or decline one named finding, on words written after the fix
+// opened; the pick of a finding is still held.
 #[test]
-fn a_checkpoint_fix_at_work_holds_every_decision() {
+fn a_checkpoint_fix_at_work_lets_the_human_decide_one_finding_and_holds_the_pick() {
     let fx = setup(PASS);
-    report(&fx, json!([f("high", "the answer is wrong"), f("high", "the other answer is wrong")]));
+    report(&fx, json!([f("high", "the answer is wrong"), f("high", "the other answer is wrong"), f("high", "a third answer is wrong")]));
     let a = actions(&fx);
     eprintln!("next: {a:?}");
     fx.human(OLD);
-    let ends = "bf checkpoint fix K-1 --abort";
     let cause = "a checkpoint fix is at work on K-1";
-    refused_by_hold("--accept during the fix", &accept(&fx, "r1.2", OLD), cause, ends);
-    refused_by_hold("--decline during the fix", &decline(&fx, "r1.2", OLD), cause, ends);
+    let ends = "bf checkpoint fix K-1 --abort";
     refused_by_hold("--fix-findings during the fix", &pick(&fx, "r1.2", OLD), cause, ends);
-    abort_fix(&fx);
-    refused_before("--accept after the abort, on the words written during the fix", &accept(&fx, "r1.2", OLD));
-    fx.human(NEW);
-    let o = accept(&fx, "r1.2", NEW);
+    let o = accept(&fx, "r1.2", OLD);
+    say("--accept during the fix", &o);
     assert_eq!(o.code, 0, "{}", o.all());
+    fx.human(NEW);
+    let o = decline(&fx, "r1.3", NEW);
+    say("--decline during the fix", &o);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let f = fates(&fx);
+    assert!(f.contains("r1.2=accepted") && f.contains("r1.3=declined"), "{f}");
+    abort_fix(&fx);
 }
 
 // A worker's question on the checkpoint, unanswered: the human is not asked about its findings; the words
@@ -756,6 +760,7 @@ fn a_run_with_the_checkpoint_review_off_has_no_ignored_event() {
     assert!(ignored(&fx).is_empty(), "{:?}", ignored(&fx));
 }
 
+/// R-57: while a fix is at work the human may decide one named finding, so those rows ask.
 /// (action, class): "asking", "holding:<Hold case>" or "neither".
 const CLASSES: &[(&str, &str)] = &[
     ("decide-checkpoint-review", "asking"),
@@ -765,12 +770,12 @@ const CLASSES: &[(&str, &str)] = &[
     ("judge-sync-block", "holding:Sync"),
     ("resolve-sync", "holding:Sync"),
     ("review-sync", "holding:Sync"),
-    ("fix-checkpoint", "holding:Fix"),
-    ("review-checkpoint-fix", "holding:Fix"),
-    ("go-on-checkpoint-fix", "holding:Fix"),
-    ("fix-wave", "holding:Fix"),
-    ("review-wave-fix", "holding:Fix"),
-    ("plan-gap", "holding:Fix"),
+    ("fix-checkpoint", "asking"),
+    ("review-checkpoint-fix", "asking"),
+    ("go-on-checkpoint-fix", "asking"),
+    ("fix-wave", "holding:Wave"),
+    ("review-wave-fix", "holding:Wave"),
+    ("plan-gap", "asking"),
     ("decide-check", "holding:Marked"),
     ("answer-question", "holding:Question"),
     ("decide-wave-check", "holding:Wave"),
@@ -800,6 +805,7 @@ const CLASSES: &[(&str, &str)] = &[
     ("see-waiting-human-findings", "neither"),
     ("open-plan-repair", "neither"),
     ("judge-block", "neither"),
+    ("test-probe", "neither"),
 ];
 
 // The guard of closure: every directive action `bf next` can give is classified as asking the human about
@@ -1387,12 +1393,12 @@ row_test!(row_decide_sync_holds, "decide-sync");
 row_test!(row_judge_sync_block_holds, "judge-sync-block");
 row_test!(row_resolve_sync_holds, "resolve-sync");
 row_test!(row_review_sync_holds, "review-sync");
-row_test!(row_fix_checkpoint_holds, "fix-checkpoint");
-row_test!(row_review_checkpoint_fix_holds, "review-checkpoint-fix");
-row_test!(row_go_on_checkpoint_fix_holds, "go-on-checkpoint-fix");
+row_test!(row_fix_checkpoint_asks, "fix-checkpoint");
+row_test!(row_review_checkpoint_fix_asks, "review-checkpoint-fix");
+row_test!(row_go_on_checkpoint_fix_asks, "go-on-checkpoint-fix");
 row_test!(row_fix_wave_holds, "fix-wave");
 row_test!(row_review_wave_fix_holds, "review-wave-fix");
-row_test!(row_plan_gap_holds, "plan-gap");
+row_test!(row_plan_gap_asks, "plan-gap");
 row_test!(row_decide_check_holds, "decide-check");
 row_test!(row_answer_question_holds, "answer-question");
 row_test!(row_decide_wave_check_holds, "decide-wave-check");

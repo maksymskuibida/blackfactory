@@ -1940,6 +1940,44 @@ fn checkpoint_finding_rows(
                     );
                 }
             }
+            // R-57, D-27: what the fix at work makes of this finding, and what the human decided while a fix
+            // was open.
+            let fid = format!("r{}.{}", r.round, i + 1);
+            if let Some(of) = st.ck_fix.as_ref().filter(|x| x.checkpoint == k) {
+                if state == "open" {
+                    let taken = of.origin_ids.contains(&(r.round, i as u32 + 1))
+                        || of.added.iter().any(|a| a.0 == fid);
+                    let key = if taken {
+                        "ck_fix_rounds.page.open_taken"
+                    } else {
+                        "ck_fix_rounds.page.open_not_taken"
+                    };
+                    body.push(text(&t(key, &[])));
+                }
+            }
+            let decided_mid = st
+                .ck_fix
+                .iter()
+                .filter(|x| x.checkpoint == k)
+                .flat_map(|x| x.decided.iter())
+                .chain(
+                    st.ck_fixes
+                        .iter()
+                        .filter(|x| x.checkpoint == k)
+                        .flat_map(|x| x.decided.iter()),
+                )
+                .find(|d| d["id"] == json!(fid));
+            if let Some(d) = decided_mid {
+                let commits = if d["had_commits"].as_bool().unwrap_or(false) {
+                    t("ck_fix_rounds.brief.had_commits", &[])
+                } else {
+                    t("ck_fix_rounds.brief.no_commits", &[])
+                };
+                body.push(text(&t(
+                    "ck_fix_rounds.page.decided",
+                    &[("fate", s(d, "fate")), ("commits", &commits)],
+                )));
+            }
             let waits_key = if wants_fix { waits } else { None };
             if let Some(w) = waits_key {
                 body.push(text(&t(&format!("page.finding.wants_fix.{w}"), &[])));
