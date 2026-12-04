@@ -1522,7 +1522,9 @@ fn a_policy_that_differs_only_in_comments_and_spacing_is_still_the_accepted_one(
     assert_eq!(fx.bf(&["status"]).code, 0);
     // A real change still stops everything.
     fs::write(&pol, t.replace("tokens = false", "tokens = true")).unwrap();
-    assert_eq!(fx.bf(&["status"]).code, 2);
+    // `bf status` prints the hold of the policy that waits and is not refused (S-11); `bf next` is.
+    assert_eq!(fx.bf(&["status"]).code, 0);
+    assert_eq!(fx.bf(&["next"]).code, 2);
 }
 
 #[test]

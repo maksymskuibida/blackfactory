@@ -370,7 +370,7 @@ pub fn maybe_open(p: &Project) -> R<()> {
     if !st.gate_passed("plan", None) {
         return Ok(());
     }
-    if p.policy.budget.cap > 0.0 && st.cost >= p.policy.budget.cap {
+    if crate::run::budget_reached(p, &st) {
         return Ok(());
     }
     let pl = plan::load(p)?;
@@ -975,21 +975,39 @@ pub fn directive(p: &Project, st: &State, f: &CkFixOpen) -> Value {
         "low" => {
             let open = open_ids(f);
             let ids: Vec<String> = open.iter().map(|x| x.0.clone()).collect();
-            json!({"role": "human", "action": "decide-low-findings", "checkpoint": k,
-            "findings": open.iter().map(|(id, x)| json!({"id": id, "severity": x["severity"], "title": x["title"], "where": x["where"], "what_to_do": x["action"]})).collect::<Vec<_>>(),
-            "note": crate::strings::t("accept.fix.low.note", &[("k", k), ("ids", &ids.join(","))]),
-            "accept_command": crate::strings::t("accept.fix.low.accept_command", &[("k", k), ("ids", &ids.join(","))]),
-            "release_command": crate::strings::t("accept.fix.low.release_command", &[("k", k)]),
-            "abort_command": abort})
+            crate::waits::directive(
+                crate::waits::Kind::Findings,
+                "low",
+                k,
+                "",
+                json!({"action": "decide-low-findings", "checkpoint": k,
+                "findings": open.iter().map(|(id, x)| json!({"id": id, "severity": x["severity"], "title": x["title"], "where": x["where"], "what_to_do": x["action"]})).collect::<Vec<_>>(),
+                "note": crate::strings::t("accept.fix.low.note", &[("k", k), ("ids", &ids.join(","))]),
+                "accept_command": crate::strings::t("accept.fix.low.accept_command", &[("k", k), ("ids", &ids.join(","))]),
+                "release_command": crate::strings::t("accept.fix.low.release_command", &[("k", k)]),
+                "abort_command": abort}),
+            )
         }
-        "gap" => json!({"role": "human", "action": "plan-gap", "checkpoint": k,
+        "gap" => crate::waits::directive(
+            crate::waits::Kind::FixParked,
+            "gap",
+            k,
+            &abort,
+            json!({"action": "plan-gap", "checkpoint": k,
             "missing": f.missing,
-            "note": format!("The fix of {k} needs what the plan never gave it: {}. Decide by amendment: a new unit, or an existing one extended. `{abort}` puts the checkpoint back as it was.", f.missing.join("; ")),
+            "note": crate::strings::t("cli.waits.note.fix_gap", &[("checkpoint", k), ("missing", &f.missing.join("; ")), ("abort", &abort)]),
             "abort_command": abort}),
-        _ => json!({"role": "human", "action": "decide-checkpoint-fix", "checkpoint": k,
-            "note": format!("The fix of {k} is parked ({}). The human says whether to try again (`bf checkpoint fix {k} --release --quote \"<their words>\"`) or to go back (`{abort}`).", f.reason),
+        ),
+        _ => crate::waits::directive(
+            crate::waits::Kind::FixParked,
+            "",
+            k,
+            &format!("bf checkpoint fix {k} --release --quote \"<the human's words>\""),
+            json!({"action": "decide-checkpoint-fix", "checkpoint": k, "reason": f.reason,
+            "note": crate::strings::t("cli.waits.note.fix_parked", &[("checkpoint", k), ("reason", &f.reason), ("abort", &abort)]),
             "release_command": format!("bf checkpoint fix {k} --release --quote \"<the human's words>\""),
             "abort_command": abort}),
+        ),
     }
 }
 

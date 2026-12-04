@@ -492,7 +492,7 @@ pub fn maybe_open(p: &Project) -> R<()> {
     if !st.gate_passed("plan", None) {
         return Ok(());
     }
-    if p.policy.budget.cap > 0.0 && st.cost >= p.policy.budget.cap {
+    if crate::run::budget_reached(p, &st) {
         return Ok(());
     }
     let failed_waves: Vec<(String, u32)> = st

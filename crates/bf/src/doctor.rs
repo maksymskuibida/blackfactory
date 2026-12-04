@@ -302,23 +302,44 @@ pub fn doctor(p: &Project) -> R<Value> {
         );
     }
     // The disk the run holds and the waits for a place are an intent's run: a session with no intent has none.
-    let (disk, heavy_waits) = if p.layout.has_intent() {
+    let disk = if p.layout.has_intent() {
         // The disk the run holds: information and a warning, never a problem (D-109).
         let look = crate::run::cleanup::disk::look(p);
         add("disk", true, look.line());
-        // A check that waited over ten minutes for a place of the heavy checks: information, no problem.
-        let heavy_waits = evidence::long_waits(p);
-        let disk = json!({
+        json!({
             "held_bytes": look.held,
             "free_bytes": look.free,
             "warn": look.warn,
             "low": look.low,
-        });
-        (disk, heavy_waits)
+        })
     } else {
-        (json!({}), Vec::new())
+        json!({})
     };
-    Ok(json!({"ok": ok, "checks": checks, "disk": disk, "heavy_waits": heavy_waits}))
+    // A check that waited over ten minutes for a place of the heavy checks: information, no problem. It
+    // is told for every intent of the workspace, since the tickets of the places name their own (D-59).
+    let long_rows = evidence::long_wait_rows(p);
+    let heavy_waits: Vec<String> = long_rows
+        .iter()
+        .map(crate::waits::heavy_doctor_line)
+        .collect();
+    let heavy_rows: Vec<Value> = long_rows.iter().map(|w| w.to_json()).collect();
+    // Each lock of the workspace with the holder its lock file names (F-121).
+    let locks: Vec<Value> = crate::lock::held(p)
+        .iter()
+        .map(|l| {
+            json!({
+                "held": l.held,
+                "engine_command": l.engine_command,
+                "holder": l.holder.as_ref().map(|h| json!({
+                    "pid": h.pid, "command": h.command, "space": h.space, "intent": h.intent,
+                })),
+            })
+        })
+        .collect();
+    Ok(
+        json!({"ok": ok, "checks": checks, "disk": disk, "heavy_waits": heavy_waits,
+        "heavy_wait_rows": heavy_rows, "locks": locks}),
+    )
 }
 
 fn time_ms<F: FnMut()>(n: usize, mut f: F) -> (f64, f64) {
