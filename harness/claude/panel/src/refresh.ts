@@ -1,5 +1,5 @@
 import type { FactoryPanelData } from '../types'
-import { buildModel } from './model'
+import { buildList, buildModel } from './model'
 import type { RawReads } from './model'
 import { createReader } from './reader'
 import type { ReadFailure, RunPort } from './reader'
@@ -42,7 +42,7 @@ export const EMPTY_DATA: FactoryPanelData = {
 export type RefreshOutcome = 'read' | 'unchanged' | 'failed' | 'busy'
 
 // One refresh per session. `full` reads status, progress, records and the index page; `poll` reads
-// status alone and reads the rest only when the engine's event count changed.
+// status and the list of what waits, and reads the rest only when the engine's event count changed.
 // A read in flight is shared by every call, so two triggers never run the engine twice at once.
 let busy = false
 
@@ -63,18 +63,21 @@ export function createRefresh(ports: RefreshPorts) {
 
   async function readRest(status: unknown, events: number): Promise<RefreshOutcome> {
     const reader = createReader(ports.run, ports.bf())
-    const [progress, records, index] = await Promise.all([
+    const [progress, records, waiting, index] = await Promise.all([
       reader.read(READS.progress),
       reader.read(READS.records),
+      reader.read(READS.waiting),
       reader.read(viewArgs('index')),
     ])
-    for (const r of [progress, records]) {
+    // A failed read of the list keeps the last good card: nothing reads clear by mistake.
+    for (const r of [progress, records, waiting]) {
       if (!r.ok) return fail(r)
     }
     const raw: RawReads = {
       status,
       progress: progress.ok ? progress.json : null,
       records: records.ok ? records.json : null,
+      waiting: waiting.ok ? waiting.json : null,
       // The index page only adds the engine's titles: without it the panel still draws.
       index: index.ok ? index.json : null,
     }
@@ -109,9 +112,20 @@ export function createRefresh(ports: RefreshPorts) {
       if (mode === 'poll') {
         const before = await ports.data.get()
         if (before.model !== null && before.events === events && !before.failed) {
-          // Reading the count is a read: the stamp moves, the model stays.
+          // What waits in the other intents changes without this intent's count moving, so the list
+          // is read on each poll; a failed read keeps the last good card.
+          const waiting = await reader.read(READS.waiting)
           const at = await ports.now()
-          await ports.data.update(d => ({ ...d, readAt: at }))
+          if (waiting.ok) {
+            const m = before.model
+            const list = buildList(waiting.json, m.space, m.intent)
+            const moved = JSON.stringify(list) !== JSON.stringify(m.list)
+            // Reading the count is a read: the stamp moves, the model stays unless the list moved.
+            await ports.data.update(d => ({ ...d, readAt: at, model: moved && d.model !== null ? { ...d.model, list } : d.model }))
+          } else {
+            // The list could not be read: say so, keep the last good card and leave the stamp alone.
+            return await fail(waiting)
+          }
           return 'unchanged'
         }
       }
