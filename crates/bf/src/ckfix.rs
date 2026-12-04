@@ -514,12 +514,35 @@ fn open_locked_by(
     k: &str,
     source: &str,
     failed: Vec<Value>,
+    ids: (Vec<Value>, Vec<(u32, u32)>),
+    content: &str,
+    strict: bool,
+    wave: Option<(u32, &[String])>,
+    human: Option<(u64, &str, Option<u64>)>,
+    opened_by: Option<&str>,
+) -> R<bool> {
+    open_locked_with(
+        p, pl, k, source, failed, ids, content, strict, wave, human, opened_by, None,
+    )
+}
+
+/// The same, with the event of the decision that opens the fix (`follow`: its kind and data), written in one
+/// append with the opening, so the recheck under the log lock takes or refuses both and the saved work of an
+/// aborted fix is applied only after that append (K-11 finding r7.1).
+#[allow(clippy::too_many_arguments)]
+fn open_locked_with(
+    p: &Project,
+    pl: &Plan,
+    k: &str,
+    source: &str,
+    failed: Vec<Value>,
     (findings, finding_ids): (Vec<Value>, Vec<(u32, u32)>),
     content: &str,
     strict: bool,
     wave: Option<(u32, &[String])>,
     human: Option<(u64, &str, Option<u64>)>,
     opened_by: Option<&str>,
+    follow: Option<(&str, Value)>,
 ) -> R<bool> {
     // Every opening of review findings also takes the human findings that wait for a fix (R-81).
     let (mut findings, mut finding_ids) = (findings, finding_ids);
@@ -563,16 +586,9 @@ fn open_locked_by(
     }
     // The work an aborted fix of this checkpoint saved is applied first (R-70); what no longer applies is named.
     let mut from_saved = String::new();
-    let mut applied: Vec<String> = Vec::new();
-    let mut not_applied: Vec<String> = Vec::new();
     {
         let st = events::replay(p)?;
         if let Some(folder) = crate::fixscope::pending_saved(p, &st, k) {
-            let live = Live {
-                allowed: set.allowed.clone(),
-                test_dirs: set.test_dirs.clone(),
-            };
-            (applied, not_applied) = crate::fixscope::apply_saved(p, pl, k, &folder, &live)?;
             from_saved = folder;
         }
     }
@@ -593,8 +609,18 @@ fn open_locked_by(
     }
     // R-78: the findings of this fix are answered when it ends, and confirmed by the next round of their source.
     ev["confirm"] = json!(true);
-    events::append(p, "checkpoint.fix.open", ev)?;
+    let mut items = vec![("checkpoint.fix.open".to_string(), ev)];
+    if let Some((kind, data)) = follow {
+        items.push((kind.to_string(), data));
+    }
+    events::append_many(p, items)?;
+    // The saved work is applied only once the opening is written, so a refused write leaves it untouched.
     if !from_saved.is_empty() {
+        let live = Live {
+            allowed: set.allowed.clone(),
+            test_dirs: set.test_dirs.clone(),
+        };
+        let (applied, not_applied) = crate::fixscope::apply_saved(p, pl, k, &from_saved, &live)?;
         crate::fixscope::note_reopened(p, &from_saved, &applied, &not_applied)?;
     }
     write_overlay(p)?;
@@ -613,8 +639,9 @@ pub(crate) fn open_chosen(
     content: &str,
     human: Option<(u64, &str, Option<u64>)>,
     opened_by: &str,
+    follow: Option<(&str, Value)>,
 ) -> R<()> {
-    open_locked_by(
+    open_locked_with(
         p,
         pl,
         k,
@@ -626,6 +653,7 @@ pub(crate) fn open_chosen(
         None,
         human,
         Some(opened_by),
+        follow,
     )?;
     Ok(())
 }

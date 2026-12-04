@@ -2791,6 +2791,7 @@ pub fn fix_chosen(p: &Project, k: &str, spec: &str, quote: &str) -> R<Value> {
             Some(_) => "pick",
             None => "low",
         },
+        None,
     )?;
     Ok(json!({"checkpoint": k, "phase": "fix", "fix_opened": true, "findings": named}))
 }
@@ -2843,11 +2844,19 @@ pub fn release(p: &Project, k: &str, quote: &str) -> R<Value> {
     let ids: Vec<(u32, u32)> = held.iter().map(|x| (x.0, x.1 as u32)).collect();
     let open: Vec<Value> = held.into_iter().map(|x| x.2).collect();
     let content = cp_content(p, k)?;
-    crate::ckfix::open_chosen(p, &pl, k, open, ids, &content, None, "release")?;
-    events::append(
+    crate::ckfix::open_chosen(
         p,
-        "checkpoint.review.release",
-        json!({"checkpoint": k, "after_round": last.round, "turn": turn, "quote": quote.trim()}),
+        &pl,
+        k,
+        open,
+        ids,
+        &content,
+        None,
+        "release",
+        Some((
+            "checkpoint.review.release",
+            json!({"checkpoint": k, "after_round": last.round, "turn": turn, "quote": quote.trim()}),
+        )),
     )?;
     p.write_guard()?;
     Ok(json!({"checkpoint": k, "released": true, "fix_opened": true}))
