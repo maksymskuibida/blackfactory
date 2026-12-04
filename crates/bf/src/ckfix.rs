@@ -1034,7 +1034,96 @@ pub(crate) fn take_in(o: &mut CkFixOpen, items: Vec<(String, Value)>) {
     }
 }
 
-/// The open findings of the fix's latest review round with their ids `f<round>.<number>`: those no accept covers.
+/// The id of the `n`th finding (from 1) of a fix review round of checkpoint `k`, as its history entry holds
+/// it: `<K>-FF-<round>.<n>`, where the round counts the fix review rounds of the checkpoint over all its
+/// fixes, so the id never repeats in the project.
+pub(crate) fn finding_id(k: &str, h: &Value, n: usize) -> String {
+    format!("{k}-FF-{}.{n}", h["ck_round"].as_u64().unwrap_or(0))
+}
+
+/// The checkpoint (empty for the short form `FF-<round>.<number>`), round and number a fix review id names.
+fn ff(id: &str) -> Option<(&str, u64, u32)> {
+    let (k, rest) = match id.strip_prefix("FF-") {
+        Some(rest) => ("", rest),
+        None => {
+            let (k, rest) = id.split_once("-FF-")?;
+            crate::schema::parse_id(k).filter(|x| x.0 == "K")?;
+            (k, rest)
+        }
+    };
+    let (r, i) = rest.split_once('.')?;
+    Some((k, r.parse().ok()?, i.parse().ok()?))
+}
+
+/// The round a fix review id shows: the checkpoint's count of fix review rounds, over all its fixes.
+pub(crate) fn id_round(id: &str) -> u32 {
+    ff(id).map(|x| x.1 as u32).unwrap_or(0)
+}
+
+/// Whether `w` has the form of a fix review finding's id: `<K>-FF-<round>.<number>`, or `FF-<round>.<number>`
+/// inside a command that names its checkpoint.
+pub(crate) fn is_fix_id(w: &str) -> bool {
+    ff(w).is_some()
+}
+
+/// The full id a word given for checkpoint `k` stands for: the short form `FF-<round>.<number>` gets the
+/// checkpoint in front; every other word is kept.
+pub(crate) fn full_id(k: &str, w: &str) -> String {
+    match ff(w) {
+        Some(("", _, _)) => format!("{k}-{w}"),
+        _ => w.to_string(),
+    }
+}
+
+/// The round of the fix and the number inside it that a fix review id names in the open fix `f`: the form
+/// `<K>-FF-<round>.<number>`, or the form `f<round>.<number>` that events written before it carry, where the
+/// round is the fix's own (the fix open when the event was written). None when no round of `f` has it.
+pub(crate) fn resolve(f: &CkFixOpen, id: &str) -> Option<(u32, u32)> {
+    let entry = if let Some((k, ck, i)) = ff(id) {
+        if !k.is_empty() && k != f.checkpoint {
+            return None;
+        }
+        f.history
+            .iter()
+            .find(|h| h["round"].as_u64().unwrap_or(0) >= 1 && h["ck_round"].as_u64() == Some(ck))
+            .map(|h| (h, i))
+    } else {
+        let (r, i) = id.strip_prefix('f')?.split_once('.')?;
+        let (r, i): (u64, u32) = (r.parse().ok()?, i.parse().ok()?);
+        f.history
+            .iter()
+            .rev()
+            .find(|h| r >= 1 && h["round"].as_u64() == Some(r))
+            .map(|h| (h, i))
+    }?;
+    let (h, i) = entry;
+    let len = h["findings"].as_array().map(|l| l.len()).unwrap_or(0);
+    (i >= 1 && i as usize <= len).then(|| (h["round"].as_u64().unwrap_or(0) as u32, i))
+}
+
+/// The id `<K>-FF-<round>.<number>` of the finding `index` of the fix's own review round `round`.
+pub(crate) fn id_of(f: &CkFixOpen, round: u32, index: u32) -> Option<String> {
+    f.history
+        .iter()
+        .rev()
+        .find(|h| round >= 1 && h["round"].as_u64() == Some(round as u64))
+        .map(|h| finding_id(&f.checkpoint, h, index as usize))
+}
+
+/// The id a logged fix review id stands for now: an id of the old form `f<round>.<number>` becomes the
+/// `<K>-FF-<round>.<number>` of the same finding of the fix of `subject` open at the event; every other id is
+/// kept as it is.
+pub(crate) fn canon(fix: Option<&CkFixOpen>, subject: &str, id: &str) -> String {
+    if is_fix_id(id) || !id.starts_with('f') {
+        return id.to_string();
+    }
+    fix.filter(|f| f.checkpoint == subject)
+        .and_then(|f| resolve(f, id).and_then(|(r, i)| id_of(f, r, i)))
+        .unwrap_or_else(|| id.to_string())
+}
+
+/// The open findings of the fix's latest review round with their ids `<K>-FF-<round>.<number>`: those no
+/// accept covers.
 pub(crate) fn open_ids(f: &CkFixOpen) -> Vec<(String, Value)> {
     let Some(h) = f
         .history
@@ -1054,7 +1143,7 @@ pub(crate) fn open_ids(f: &CkFixOpen) -> Vec<(String, Value)> {
                 .iter()
                 .any(|a| a.round == round && a.index as usize == n + 1)
         })
-        .map(|(n, x)| (format!("f{round}.{}", n + 1), x.clone()))
+        .map(|(n, x)| (finding_id(&f.checkpoint, h, n + 1), x.clone()))
         .collect()
 }
 
@@ -2802,10 +2891,19 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
         if !f.history.is_empty() {
             md.push_str("## Findings of the earlier rounds\n\n");
             for h in &f.history {
-                for x in h["findings"].as_array().into_iter().flatten() {
+                for (n, x) in h["findings"].as_array().into_iter().flatten().enumerate() {
+                    let id = if h["round"].as_u64().unwrap_or(0) >= 1 {
+                        format!("{} ", finding_id(&f.checkpoint, h, n + 1))
+                    } else {
+                        String::new()
+                    };
                     md.push_str(&format!(
-                        "- round {}: [{}] {} at {}: {} (the builder reports it fixed; check)\n",
-                        h["round"],
+                        "- {id}round {}: [{}] {} at {}: {} (the builder reports it fixed; check)\n",
+                        if h["round"].as_u64().unwrap_or(0) >= 1 {
+                            h["ck_round"].clone()
+                        } else {
+                            h["round"].clone()
+                        },
                         x["severity"].as_str().unwrap_or(""),
                         x["title"].as_str().unwrap_or(""),
                         x["where"].as_str().unwrap_or(""),

@@ -122,7 +122,7 @@ fn ignore(st: &mut State, key: &str, seq: u64) {
 /// A finding that waits for the human's accept, with its level.
 #[derive(Clone, Debug)]
 pub struct Waiting {
-    /// `r<round>.<number>` of a checkpoint review, `f<round>.<number>` of a fix's review, or a unit's finding ID.
+    /// `r<round>.<number>` of a checkpoint review, `<K>-FF-<round>.<number>` of a fix's review, or a unit's finding ID.
     pub id: String,
     pub level: String,
     pub round: u32,
@@ -170,11 +170,7 @@ fn checkpoint_waiting(p: &Project, st: &State, k: &str) -> R<Vec<Waiting>> {
         return Ok(crate::ckfix::open_ids(f)
             .into_iter()
             .map(|(id, x)| Waiting {
-                round: id
-                    .strip_prefix('f')
-                    .and_then(|r| r.split_once('.'))
-                    .and_then(|(r, _)| r.parse().ok())
-                    .unwrap_or(0),
+                round: crate::ckfix::id_round(&id),
                 level: s(&x, "severity").to_string(),
                 id,
                 finding: x,
@@ -765,10 +761,14 @@ pub fn verdict(
                 .filter(|(id, _)| id.starts_with('r'))
                 .filter_map(|(id, r)| pair(id).map(|(a, b)| (a, b as usize, r.clone())))
                 .collect();
+            let open_fix = st.ck_fix.as_ref().filter(|f| f.checkpoint == subject);
             let fix: Vec<(u32, u32, String)> = accepts
                 .iter()
-                .filter(|(id, _)| id.starts_with('f'))
-                .filter_map(|(id, r)| pair(id).map(|(a, b)| (a, b, r.clone())))
+                .filter(|(id, _)| crate::ckfix::is_fix_id(id))
+                .filter_map(|(id, r)| {
+                    let (a, b) = crate::ckfix::resolve(open_fix?, id)?;
+                    Some((a, b, r.clone()))
+                })
                 .collect();
             if !review.is_empty() {
                 crate::ckreview::settle_judged(p, subject, &review, judge_seq)?;
@@ -867,10 +867,18 @@ pub fn seen(p: &Project, subject: Option<&str>, all: bool, quote: &str) -> R<Val
 
 // ---- the replay ----
 
+/// The ids a judge event logged, as they stand now: an id of the old form `f<round>.<number>` names the
+/// finding of that round of the checkpoint's fix open at the event, which is `<K>-FF-<round>.<number>` now.
+fn canon_ids(st: &State, subject: &str, ids: Vec<String>) -> Vec<String> {
+    ids.into_iter()
+        .map(|i| crate::ckfix::canon(st.ck_fix.as_ref(), subject, &i))
+        .collect()
+}
+
 /// `finding.judge.token`: counts only while the run's flag is on, for a checkpoint or a unit, with findings.
 pub fn replay_token(st: &mut State, ev: &Value, seq: u64) {
     let subject = s(ev, "subject").to_string();
-    let ids = str_list(ev, "ids");
+    let ids = canon_ids(st, &subject, str_list(ev, "ids"));
     if !st.absent.on || !is_subject(&subject) || ids.is_empty() {
         return ignore(st, "judge_findings.ignored.token", seq);
     }
@@ -909,7 +917,7 @@ pub fn replay_verdict(st: &mut State, ev: &Value, seq: u64) {
     let mut seen_ids: BTreeSet<String> = BTreeSet::new();
     let mut ok = st.absent.on;
     for e in ev["findings"].as_array().into_iter().flatten() {
-        let id = s(e, "id").to_string();
+        let id = crate::ckfix::canon(st.ck_fix.as_ref(), &subject, s(e, "id"));
         let verdict = s(e, "verdict");
         if !tok.ids.contains(&id)
             || !seen_ids.insert(id.clone())

@@ -425,7 +425,7 @@ fn checkpoint_finding_rows(
             }
         }
     }
-    // The findings of the fixes' reviews, `f<round>.<number>` (R-39, S-7).
+    // The findings of the fixes' reviews, `<K>-FF-<round>.<number>` (R-39, S-7).
     let mut histories: Vec<(String, u64, &[Value], &[Value])> = st
         .ck_fixes
         .iter()
@@ -451,6 +451,12 @@ fn checkpoint_finding_rows(
         let last_round = rounds_log
             .iter()
             .map(|h| h["round"].as_u64().unwrap_or(0) as u32)
+            .max()
+            .unwrap_or(0);
+        // The round shown is the checkpoint's count of fix review rounds, as in the ids.
+        let last_shown = rounds_log
+            .iter()
+            .filter_map(|h| h["ck_round"].as_u64())
             .max()
             .unwrap_or(0);
         for h in history {
@@ -484,7 +490,7 @@ fn checkpoint_finding_rows(
                     text(&t("page.finding.action", &[("action", s(f, "action"))])),
                     text(&t(
                         "page.finding.from_round",
-                        &[("round", &round.to_string())],
+                        &[("round", &h["ck_round"].as_u64().unwrap_or(0).to_string())],
                     )),
                 ];
                 if let Some(a) = decided {
@@ -502,11 +508,11 @@ fn checkpoint_finding_rows(
                 } else if cleared {
                     body.push(text(&t(
                         "page.finding.fixed.by_later_round",
-                        &[("fix", &fix_id), ("round", &last_round.to_string())],
+                        &[("fix", &fix_id), ("round", &last_shown.to_string())],
                     )));
                 }
                 let row = json!({
-                    "id": format!("f{round}.{}", i + 1),
+                    "id": crate::ckfix::finding_id(k, h, i + 1),
                     "fix": fix_id,
                     "title": s(f, "title"),
                     "severity": sev,

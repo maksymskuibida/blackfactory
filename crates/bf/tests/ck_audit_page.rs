@@ -455,7 +455,7 @@ fn a_fix_review_finding_shows_with_the_fix_review_source_and_the_sections_keep_t
     );
     assert_eq!(o.code, 0, "{}", o.all());
     let pg = page(&fx);
-    let row = row_of(&pg, "f1.1");
+    let row = row_of(&pg, "K-1-FF-1.1");
     assert_eq!(row["source"], "fix_review", "{row}");
     assert_eq!(row["label"], "low", "{row}");
     assert_eq!(row["state"], "open", "{row}");
@@ -551,14 +551,17 @@ fn a_fix_review_finding_takes_the_state_of_its_own_fix() {
         "Fix r1.1 once more.",
         "--json",
     ]);
-    // Fix 2 files its own f1.1 and leaves it open.
+    // Fix 2 files a finding in its own first round, the third fix review round of the checkpoint: its id
+    // is new and never the one of fix 1's finding.
     fix_round(&fx, "three\n", vec![finding("second fix nit", "medium")]);
     let pg = page(&fx);
     let rows: Vec<Value> = section_rows(&pg, "findings")
         .into_iter()
-        .filter(|r| r["id"] == "f1.1")
+        .filter(|r| r["source"] == "fix_review")
         .collect();
     assert_eq!(rows.len(), 2, "{pg}");
+    let ids: Vec<&str> = rows.iter().map(|r| r["id"].as_str().unwrap()).collect();
+    assert!(ids.contains(&"K-1-FF-1.1") && ids.contains(&"K-1-FF-3.1"), "{ids:?}");
     let of = |fix: &str| {
         rows.iter()
             .find(|r| r["fix"].as_str().unwrap().ends_with(fix))

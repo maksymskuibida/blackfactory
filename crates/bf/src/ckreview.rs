@@ -2192,7 +2192,7 @@ pub fn status_json(p: &Project, st: &State, pl: &Plan) -> Value {
 }
 
 /// The findings a human names: `low` for every low finding of the latest review that is still open, ids
-/// such as `r1.2,r1.3`, or ids of the open fix's review such as `f1.1`. Each must exist and still be open.
+/// such as `r1.2,r1.3`, or ids of the open fix's review such as `K-1-FF-1.1`. Each must exist and still be open.
 /// Returns the checkpoint review's findings (round, number inside the round, finding) and the fix review's
 /// (id, finding).
 type Picks = (Vec<(u32, usize, Value)>, Vec<(String, Value)>);
@@ -2231,11 +2231,12 @@ fn pick_all(p: &Project, st: &State, k: &str, spec: &str) -> R<Picks> {
                 .and_then(|x| x.split_once('.'))
                 .and_then(|(a, b)| Some((a.parse::<u32>().ok()?, b.parse::<usize>().ok()?)))
         };
-        if split('f').is_some() {
+        if crate::ckfix::is_fix_id(word) {
+            let full = crate::ckfix::full_id(k, word);
             let found = open_fix.and_then(|f| {
                 crate::ckfix::open_ids(f)
                     .into_iter()
-                    .find(|(id, _)| id == word)
+                    .find(|(id, _)| *id == full)
             });
             let Some(found) = found else {
                 return Err(bad(crate::strings::t(
@@ -2325,36 +2326,32 @@ pub(crate) fn hold_refusal(what: &str, k: &str, h: &events::Hold) -> crate::refu
     )
 }
 
-/// The ids of a fix's review findings a spec names: `f<round>.<number>` separated by commas, or `low` while the
-/// fix waits in phase `low`. None when the spec names findings of the checkpoint's own review. A spec that
+/// The ids of a fix's review findings a spec names: `<K>-FF-<round>.<number>` separated by commas, or `low` while
+/// the fix waits in phase `low`. None when the spec names findings of the checkpoint's own review. A spec that
 /// mixes the two kinds is a refusal.
-fn fix_ids(st: &State, k: &str, spec: &str) -> Option<R<Vec<(u32, u32)>>> {
+fn fix_ids(st: &State, k: &str, spec: &str) -> Option<R<Vec<String>>> {
     let words: Vec<&str> = spec
         .split(',')
         .map(|w| w.trim())
         .filter(|w| !w.is_empty())
         .collect();
-    let fix_word = |w: &str| {
-        w.strip_prefix('f')
-            .and_then(|x| x.split_once('.'))
-            .and_then(|(a, b)| Some((a.parse::<u32>().ok()?, b.parse::<u32>().ok()?)))
-    };
+    let fix_word = |w: &str| crate::ckfix::is_fix_id(w);
     let waiting = st
         .ck_fix
         .as_ref()
         .filter(|f| f.checkpoint == k && f.phase == "low");
-    let any_fix = words.iter().any(|w| fix_word(w).is_some());
+    let any_fix = words.iter().any(|w| fix_word(w));
     if let (Some(f), true) = (waiting, words == ["low"]) {
-        let ids: Vec<(u32, u32)> = crate::ckfix::open_ids(f)
-            .iter()
-            .filter_map(|(id, _)| fix_word(id))
+        let ids: Vec<String> = crate::ckfix::open_ids(f)
+            .into_iter()
+            .map(|(id, _)| id)
             .collect();
         return Some(Ok(ids));
     }
     if !any_fix {
         return None;
     }
-    if words.iter().any(|w| fix_word(w).is_none()) {
+    if words.iter().any(|w| !fix_word(w)) {
         return Some(Err(refuse_owned(
             crate::strings::t("accept.fix.what", &[("k", k)]),
             crate::strings::t("accept.fix.mixed", &[]),
@@ -2362,7 +2359,10 @@ fn fix_ids(st: &State, k: &str, spec: &str) -> Option<R<Vec<(u32, u32)>>> {
             crate::strings::t("accept.fix.check", &[("k", k)]),
         )));
     }
-    Some(Ok(words.iter().filter_map(|w| fix_word(w)).collect()))
+    Some(Ok(words
+        .iter()
+        .map(|w| crate::ckfix::full_id(k, w))
+        .collect()))
 }
 
 /// `bf checkpoint finding <K> --accept <ids> --quote ...` or `--decline <ids> --reason ... --quote ...`: the
@@ -2386,7 +2386,7 @@ pub fn settle(
             "`bf status` shows the reason with the finding.",
         ));
     }
-    // The findings of a fix's review have ids of their own, `f<round>.<number>` (R-71).
+    // The findings of a fix's review have ids of their own, `<K>-FF-<round>.<number>` (R-71).
     if let Some(ids) = fix_ids(&st, k, spec) {
         if fate_name != "accepted" {
             return Err(refuse_owned(
@@ -2512,11 +2512,7 @@ fn add_to_fix(
     let st = events::require_chain(p)?;
     let mut base = events::put_to_human_seq(&st, k, &pairs);
     for (id, _) in &fp {
-        let round = id
-            .strip_prefix('f')
-            .and_then(|x| x.split_once('.'))
-            .and_then(|(a, _)| a.parse::<u32>().ok())
-            .unwrap_or(0);
+        let round = crate::ckfix::resolve(&f, id).map(|x| x.0).unwrap_or(0);
         for (r, q) in &f.round_seqs {
             if *r == round {
                 base = base.max(*q);

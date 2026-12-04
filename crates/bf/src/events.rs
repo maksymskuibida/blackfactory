@@ -877,7 +877,7 @@ pub struct CkFixOpen {
     /// Opened under the engine that leaves its findings answered when it ends (R-78, D-160).
     pub confirm: bool,
     /// The findings the human sent to this fix while it waited, with their ids (`r<round>.<number>` or
-    /// `f<round>.<number>`) and values (R-79).
+    /// `<K>-FF-<round>.<number>`) and values (R-79).
     pub added: Vec<(String, Value)>,
     /// The ids of the findings the human filed that joined this fix while it was open: outside the stored
     /// design of the fix (R-81, D-170).
@@ -1234,6 +1234,8 @@ pub struct State {
     pub ck_fix: Option<CkFixOpen>,
     /// Every checkpoint fix that was finished, in log order.
     pub ck_fixes: Vec<CkFixDone>,
+    /// Checkpoint -> the fix review rounds it had, over all its fixes: the round of a `<K>-FF-<round>.<number>`.
+    pub ck_fix_rounds: BTreeMap<String, u32>,
     /// `<checkpoint>@<content>` of fixes the human turned down: no fix opens for that content again.
     pub ck_declined: Vec<String>,
     /// The seq of the latest event that ended, aborted or parked a checkpoint fix, of any checkpoint; 0 when none.
@@ -3124,8 +3126,15 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             }
             "checkpoint.fix.reviewed" => {
                 if let Some(o) = st.ck_fix.as_mut() {
+                    // The fix review rounds of a checkpoint count on across all its fixes, aborted ones
+                    // included, so the id `<K>-FF-<round>.<number>` of a finding never repeats in the checkpoint.
+                    let ck_round = {
+                        let n = st.ck_fix_rounds.entry(o.checkpoint.clone()).or_insert(0);
+                        *n += 1;
+                        *n
+                    };
                     o.rounds_log.push(json!({
-                        "round": ev["round"], "content": ev["content"], "heads": ev["heads"],
+                        "round": ev["round"], "ck_round": ck_round, "content": ev["content"], "heads": ev["heads"],
                         "covered": ev["covered"], "result": ev["result"],
                     }));
                     o.round_seqs
@@ -3141,7 +3150,8 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         o.reason = sv("reason");
                         o.findings = ev["findings"].as_array().cloned().unwrap_or_default();
                         o.history
-                            .push(json!({"round": ev["round"], "findings": o.findings}));
+                            .push(json!({"round": ev["round"], "ck_round": ck_round,
+                            "findings": o.findings}));
                     }
                 }
             }
@@ -3275,8 +3285,20 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     }
                 }
                 let open = crate::ckfix::open_ids(&fx);
-                for x in ev["fix_findings"].as_array().into_iter().flatten() {
-                    let id = x["id"].as_str().unwrap_or("").to_string();
+                // An id of the old form `f<round>.<number>` names the same finding of this fix (R-79).
+                let fix_ids: Vec<String> = ev["fix_findings"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|x| crate::ckfix::canon(Some(&fx), &ck, x["id"].as_str().unwrap_or("")))
+                    .collect();
+                for (x, id) in ev["fix_findings"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .zip(&fix_ids)
+                {
+                    let id = id.clone();
                     match open.iter().find(|o| o.0 == id) {
                         Some((_, v)) if *v == x["finding"] => items.push((id, v.clone())),
                         _ => bad = Some(id),
@@ -3295,13 +3317,8 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     continue;
                 }
                 let mut base = put_to_human_seq(&st, &ck, &pairs);
-                for x in ev["fix_findings"].as_array().into_iter().flatten() {
-                    let round = x["id"]
-                        .as_str()
-                        .and_then(|s| s.strip_prefix('f'))
-                        .and_then(|s| s.split_once('.'))
-                        .and_then(|(a, _)| a.parse::<u32>().ok())
-                        .unwrap_or(0);
+                for id in &fix_ids {
+                    let round = crate::ckfix::resolve(&fx, id).map(|x| x.0).unwrap_or(0);
                     for (r, q) in &fx.round_seqs {
                         if *r == round {
                             base = base.max(*q);

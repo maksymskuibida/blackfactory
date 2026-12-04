@@ -171,7 +171,7 @@ fn accept_park_review_a_fix_parked_by_a_park_cannot_have_the_last_reviews_findin
     .unwrap();
     fx.human("Both are fine, accept them.");
     let o = fx.bf(&[
-        "checkpoint", "finding", "K-1", "--accept", "f1.1,f1.2", "--quote", "Both are fine, accept them.",
+        "checkpoint", "finding", "K-1", "--accept", "K-1-FF-1.1,K-1-FF-1.2", "--quote", "Both are fine, accept them.",
     ]);
     assert_eq!(o.code, 2, "{}", o.all());
     assert!(o.stderr.contains("idle for 90 minutes"), "{}", o.all());

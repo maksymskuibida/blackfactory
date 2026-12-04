@@ -43,7 +43,7 @@ When your prompt names a checkpoint or a unit, a one-use token and the model you
 3. Report once, the verdict's JSON on standard input, with `--judge --file - --token <token> --model <model>` on the same command as the list:
    ```
    bf checkpoint finding <K-n> --judge --file - --token <token> --model <model> <<'EOF'
-   {"findings": [{"id": "f1.1", "verdict": "accept", "reason": "a naming nit that no record asks about"}]}
+   {"findings": [{"id": "K-1-FF-1.1", "verdict": "accept", "reason": "a naming nit that no record asks about"}]}
    EOF
    ```
 4. When your prompt names a release (`judge-release`) instead, read the wait with `bf unit release <U-n> --judge --list --token <token>` (for a checkpoint, `bf checkpoint release <K-n> ...`), say `release` when going back to work can end it and `keep` when it needs a choice of the human, and report `{"verdict": "release", "reason": "..."}` once with `--judge --file - --token <token> --model <model>` on the same command.
