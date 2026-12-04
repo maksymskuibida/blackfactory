@@ -3410,7 +3410,8 @@ html.is-map { --mp-label: 112px; }
 .mp-main { min-width: 0; display: flex; flex-direction: column; gap: 16px; }
 .mp-wrap { position: relative; min-width: 0; }
 .mp-wrap.more::after { content: ""; position: absolute; top: 1px; right: 1px; bottom: 1px; width: 32px; pointer-events: none; border-radius: 0 var(--r-card) var(--r-card) 0; background: linear-gradient(to right, transparent, var(--surface)); z-index: 5; }
-.mp-frame { position: relative; overflow-x: auto; container-type: inline-size; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); }
+/* the frame scrolls sideways only: a swipe up or down is always the page's, and a sideways one stays in the map */
+.mp-frame { position: relative; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; container-type: inline-size; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-card); }
 .mp-canvas { position: relative; display: flex; flex-direction: column; gap: 32px; width: max-content; min-width: 100%; padding: 16px 0; }
 .mp-block { display: flex; flex-direction: column; gap: 32px; outline-offset: -2px; scroll-margin-top: calc(var(--bar-h) + 16px); }
 .mp-waves { display: flex; flex-direction: column; gap: 32px; }
@@ -3459,6 +3460,7 @@ html.is-map { --mp-label: 112px; }
 @container (max-width: 600px) { .mp-after { display: none; } }
 @container (max-width: 460px) { .mp-ck[data-rel] .mp-cnt { display: none; } .mp-ck { --mp-ind: 12px; font-size: var(--fs-sm); } .mp-row { gap: 2px; padding: 0 4px 0 0; } .mp-ttl { padding-right: 8px; } .mp-stop { padding: 1px 4px; } .mp-next { gap: 2px; } .mp-sbar { width: 48px; } .mp-id { padding: 0 2px; font-size: var(--fs-sm); } .mp-ck .sx-fold { margin-right: -4px; } }
 .mp-edges { position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none; overflow: visible; }
+.mp-edges svg { display: block; }
 .mp-e { fill: none; stroke: var(--muted); stroke-width: 1.5; opacity: .45; }
 .mp-e.on { stroke: var(--accent); stroke-width: 2; opacity: 1; } .mp-e.wait { stroke-dasharray: 6 4; } .mp-e.dim { opacity: .12; }
 .mp-e.dep { stroke: var(--rel-dep); } .mp-e.user { stroke: var(--rel-user); }

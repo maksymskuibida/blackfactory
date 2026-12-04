@@ -497,6 +497,7 @@ fn via_page(req: &Value, tmp: &Path) -> Value {
         .args(["--scheme", &s("scheme")])
         .args(["--hash", &s("hash")])
         .args(["--motion", &s("motion")])
+        .args(if req["touch"] == true { &["--touch"][..] } else { &[][..] })
         .arg("--script")
         .arg(&script_file)
         .arg("--init")
@@ -569,6 +570,30 @@ pub fn run_sample_init(
     init: &str,
     script: &str,
 ) -> PageRun {
+    run_core(sample, size, scheme, hash, reduce, init, false, script)
+}
+
+/// What the publish skeleton puts before every page: the doctype (standards mode) and the viewport tag, so a touch
+/// phone lays the page out at its own width as the published page is.
+const VIEWPORT: &str = "<!doctype html>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\">\n";
+
+/// As `run_sample` at phone size, with the page emulated as a touch phone and opened as the publish skeleton opens it.
+/// The script may swipe one finger through the compositor with `await window.bfSwipe(x1, y1, x2, y2)`.
+pub fn run_sample_touch(sample: &Path, script: &str) -> PageRun {
+    run_core(sample, Size::Phone, Scheme::Light, "", false, "", true, script)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_core(
+    sample: &Path,
+    size: Size,
+    scheme: Scheme,
+    hash: &str,
+    reduce: bool,
+    init: &str,
+    touch: bool,
+    script: &str,
+) -> PageRun {
     if let Err(why) = find_chrome() {
         panic!("the page test runner cannot run: {why}");
     }
@@ -580,7 +605,7 @@ pub fn run_sample_init(
         .unwrap_or_else(|e| panic!("{} did not render: {e:?}", sample.display()));
     let tmp = tempfile::TempDir::new().unwrap();
     let page = tmp.path().join("sample.html");
-    fs::write(&page, html).unwrap();
+    fs::write(&page, if touch { format!("{VIEWPORT}{html}") } else { html }).unwrap();
     let (w, h) = size.px();
     let req = serde_json::json!({
         "page": page.to_string_lossy(),
@@ -591,6 +616,7 @@ pub fn run_sample_init(
         "hash": hash,
         "script": script,
         "init": init,
+        "touch": touch,
         "timeout_ms": 180000,
     });
     static FALLBACK: AtomicBool = AtomicBool::new(false);
