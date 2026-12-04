@@ -113,6 +113,7 @@ pub fn fix_fate(
     let matching: Vec<&CkFixDone> = st
         .ck_fixes
         .iter()
+        .chain(st.ck_answers.iter())
         .filter(|d| d.checkpoint == k && names(d, round, index, f))
         .collect();
     let d = matching
@@ -206,6 +207,7 @@ pub fn answered(st: &State, rs: &[Round], k: &str, source: &str) -> Vec<Answered
             let fix = st
                 .ck_fixes
                 .iter()
+                .chain(st.ck_answers.iter())
                 .filter(|d| d.checkpoint == k && names(d, r.round, i, f))
                 .rfind(|d| d.confirm)
                 .cloned();

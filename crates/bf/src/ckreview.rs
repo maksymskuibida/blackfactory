@@ -2453,6 +2453,70 @@ fn pick_findings(p: &Project, st: &State, k: &str, spec: &str) -> R<Vec<(u32, us
     Ok(r)
 }
 
+/// What one message of the human that names several findings (R-30) needs to know of the findings of
+/// `spec` that it settles with `fate_name` (`accepted`, `declined`) or sends to a fix (`fix`): the log
+/// position its words must come after, and each finding's id, weight and own words. Nothing is written
+/// but the holds the engine observes; a finding that is not open, a hold and a fix that is open already
+/// for a pick to a fix refuse here, before the message settles anything.
+pub(crate) fn message_check(
+    p: &Project,
+    k: &str,
+    spec: &str,
+    fate_name: &str,
+) -> R<(u64, Vec<(String, String)>)> {
+    let st = events::require_chain(p)?;
+    run::need_run(&st)?;
+    let picked = pick_findings(p, &st, k, spec)?;
+    let pairs: Vec<(u32, u32)> = picked.iter().map(|x| (x.0, x.1 as u32)).collect();
+    let named: Vec<(String, String)> = picked
+        .iter()
+        .map(|x| (format!("r{}.{}", x.0, x.1), s(&x.2, "severity").to_string()))
+        .collect();
+    let base = events::put_to_human_seq(&st, k, &pairs);
+    run::observe_holds(p)?;
+    let st = events::require_chain(p)?;
+    if fate_name == "fix" {
+        if parked(p, &st, k)? || st.ck_fix.is_some() || st.sync_open.is_some() {
+            return Err(crate::refusal::from_key(
+                "findings_message.refuse.fix_open",
+                &[("k", k)],
+            ));
+        }
+        return match events::decision_bound(&st, k, base, u64::MAX) {
+            Ok(b) => Ok((b, named)),
+            Err(h) => Err(hold_refusal(
+                &crate::strings::t("accept.pick.hold_what", &[]),
+                k,
+                &h,
+            )),
+        };
+    }
+    let mid = st
+        .ck_fix
+        .as_ref()
+        .is_some_and(|f| f.checkpoint == k && !matches!(f.phase.as_str(), "parked" | "low"));
+    let bound = if mid {
+        events::decision_bound_mid_fix(&st, k, base, u64::MAX)
+    } else {
+        events::decision_bound(&st, k, base, u64::MAX)
+    };
+    match bound {
+        Ok(b) => Ok((b, named)),
+        Err(h) => Err(hold_refusal(
+            &crate::strings::t(
+                if fate_name == "declined" {
+                    "findings_message.hold.what.declined"
+                } else {
+                    "findings_message.hold.what.accepted"
+                },
+                &[],
+            ),
+            k,
+            &h,
+        )),
+    }
+}
+
 /// The refusal of a human decision on a checkpoint finding or of a review release while a checkpoint fix
 /// is at work: the human is not asked until it ends or parks.
 pub(crate) fn hold_refusal(what: &str, k: &str, h: &events::Hold) -> crate::refusal::Fail {
@@ -2588,11 +2652,14 @@ pub fn settle(
         Ok(b) => b,
         Err(h) => {
             return Err(hold_refusal(
-                if fate_name == "declined" {
-                    "decline findings"
-                } else {
-                    "accept findings"
-                },
+                &crate::strings::t(
+                    if fate_name == "declined" {
+                        "findings_message.hold.what.declined"
+                    } else {
+                        "findings_message.hold.what.accepted"
+                    },
+                    &[],
+                ),
                 k,
                 &h,
             ))
@@ -2619,7 +2686,8 @@ pub fn settle(
         .map(|(r, i, _)| json!({"round": r, "index": i}))
         .collect();
     let mut data = json!({"checkpoint": k, "ids": ids, "fate": fate_name, "reason": reason.trim(),
-               "turn": turn, "quote": quote.trim(), "read_as": read_as});
+               "turn": turn, "quote": quote.trim(),
+               "read_as": crate::decisions::read_as_stored(&read_as)});
     let mut items: Vec<(String, Value)> = Vec::new();
     let mut ends = false;
     let mut goes_on = false;

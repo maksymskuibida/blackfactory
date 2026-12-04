@@ -1073,6 +1073,30 @@ fn marked_state(p: &Project, evs: &[Value]) -> R<State> {
 /// unused, taken once. Returns the log position of the message; the caller appends
 /// `review.finding.accept` with it and sets the findings' outcome.
 pub fn check_accept(p: &Project, ids: &[String], quote: &str) -> R<u64> {
+    let (bound, evs) = accept_bound(p, ids)?;
+    let st = marked_state(p, &evs)?;
+    // The ids the words are read as are the ones named; every other finding record is one the
+    // message may not name instead.
+    let every: Vec<String> = p
+        .list_records(crate::schema::kind_by_name("finding"))?
+        .iter()
+        .map(|r| s(r, "id").to_string())
+        .collect();
+    Ok(crate::decisions::decide_turn_in(
+        p,
+        &st,
+        bound,
+        Decide::Approve,
+        crate::decisions::Kind::Finding,
+        quote,
+        crate::decisions::Judging::for_ids(ids, every),
+    )?
+    .0)
+}
+
+/// The log position the words that accept these findings of a design review or an amendment's review
+/// must come after, and the log read for it. Each finding must be open and have a review to answer.
+pub(crate) fn accept_bound(p: &Project, ids: &[String]) -> R<(u64, Vec<Value>)> {
     let refused = "accept findings of a design review";
     if ids.is_empty() {
         return Err(refuse(
@@ -1141,24 +1165,7 @@ pub fn check_accept(p: &Project, ids: &[String], quote: &str) -> R<u64> {
         };
         bound = bound.max(latest);
     }
-    let st = marked_state(p, &evs)?;
-    // The ids the words are read as are the ones named; every other finding record is one the
-    // message may not name instead.
-    let every: Vec<String> = p
-        .list_records(crate::schema::kind_by_name("finding"))?
-        .iter()
-        .map(|r| s(r, "id").to_string())
-        .collect();
-    Ok(crate::decisions::decide_turn_in(
-        p,
-        &st,
-        bound,
-        Decide::Approve,
-        crate::decisions::Kind::Finding,
-        quote,
-        crate::decisions::Judging::for_ids(ids, every),
-    )?
-    .0)
+    Ok((bound, evs))
 }
 
 /// The human message that releases a parked review: written after the park, unused, taken once.

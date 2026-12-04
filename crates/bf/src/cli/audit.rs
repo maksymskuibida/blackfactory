@@ -153,6 +153,21 @@ fn text(context: &str, list: &[Value]) -> String {
                 s.push_str(&t("cli.audit.ids", &[("ids", &ids.join(", "))]));
                 s.push('\n');
             }
+            if let Some(fate) = r["fate"].as_str() {
+                let what = match fate {
+                    "accepted" => t("cli.findings.accepted", &[]),
+                    "declined" => t(
+                        "cli.findings.declined",
+                        &[("reason", r["reason"].as_str().unwrap_or(""))],
+                    ),
+                    _ => t("cli.findings.to_fix", &[]),
+                };
+                s.push_str(&t(
+                    "cli.findings.audit.what",
+                    &[("id", &ids.join(", ")), ("what", &what)],
+                ));
+                s.push('\n');
+            }
             if let Some(read) = r["read_as"].as_array() {
                 let read: Vec<&str> = read.iter().filter_map(|x| x.as_str()).collect();
                 if !read.is_empty() {

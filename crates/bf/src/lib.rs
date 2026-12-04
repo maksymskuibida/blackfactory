@@ -17,6 +17,7 @@ pub mod doctor;
 pub mod enforce;
 pub mod events;
 pub mod evidence;
+pub mod findings_message;
 pub mod fixscope;
 pub mod gates;
 pub mod gitx;

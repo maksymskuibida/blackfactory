@@ -212,6 +212,19 @@ pub(crate) fn cmd_checkpoint(args: &Args) -> R<()> {
         out(args, &v, || v["line"].as_str().unwrap_or("").to_string());
         return Ok(());
     }
+    // One message that settles several named findings of any reviews of this intent (R-30).
+    if args.pos.get(1).map(|x| x.as_str()) == Some("finding") && args.has("message") {
+        let v = crate::findings_message::settle(
+            &p,
+            args.flag("accept").unwrap_or(""),
+            args.flag("decline").unwrap_or(""),
+            args.flag("reason").unwrap_or(""),
+            args.flag("fix-findings").unwrap_or(""),
+            args.flag("quote").unwrap_or(""),
+        )?;
+        out(args, &v, || crate::findings_message::text(&v));
+        return Ok(());
+    }
     if args.pos.get(1).map(|x| x.as_str()) == Some("finding") {
         let k = args.pos_at(2, "a checkpoint ID")?;
         if args.has("judge") {
