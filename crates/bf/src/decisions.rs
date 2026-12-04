@@ -492,12 +492,22 @@ pub(crate) const TURN_JUDGED_KINDS: &[&str] = &[
     "tokens.reset",
     "policy.accept",
     "head.accept",
+    "checkpoint.review.done",
 ];
 
 /// Does the replay judge the human's turn this event cites? True for the kinds of `TURN_JUDGED_KINDS`
 /// and for the kinds `replays` takes.
 pub(crate) fn judges_turn(kind: &str) -> bool {
     TURN_JUDGED_KINDS.contains(&kind) || replays(kind)
+}
+
+/// Does the replay judge the human's turn this one event cites? The kinds of `judges_turn`, except that a
+/// review round's end judges a turn only when the human aborted it (K-11 finding r6.1).
+pub(crate) fn judges_event(kind: &str, data: &Value) -> bool {
+    if kind == "checkpoint.review.done" {
+        return data["aborted_by_human"].as_bool().unwrap_or(false);
+    }
+    judges_turn(kind)
 }
 
 /// The kinds `replay` takes: the events of absence (U-67), the judge's events on amendments and on

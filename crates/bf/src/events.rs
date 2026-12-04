@@ -280,9 +280,10 @@ pub fn append_many(p: &Project, items: Vec<(String, Value)>) -> R<Vec<Value>> {
 /// of the registry's own decisions name their log and are exempt: their mark and their event are one
 /// step under the lock they hold.
 fn refuse_used_message(log: &Log, items: &[(String, Value)]) -> R<()> {
+    let mut replayed: Option<State> = None;
     for (kind, data) in items {
         if kind == "message.used"
-            || !crate::decisions::judges_turn(kind)
+            || !crate::decisions::judges_event(kind, data)
             || data.get("log").is_some()
             || data.get("simulated").and_then(|s| s.as_bool()) == Some(true)
         {
@@ -299,7 +300,13 @@ fn refuse_used_message(log: &Log, items: &[(String, Value)]) -> R<()> {
                 .events
                 .iter()
                 .any(|e| e["kind"] == "message.used" && e["turn"].as_u64() == Some(turn));
-            if marked {
+            // A decision of this log that already used the turn is found by the replay of the log as
+            // loaded under the lock (K-11 finding r6.2): the check and the append are one step.
+            let used = marked || {
+                let st = replayed.get_or_insert_with(|| replay_log(log));
+                st.turns.iter().any(|t| t.seq == turn && t.used)
+            };
+            if used {
                 return Err(crate::refusal::from_key("decisions.quote_used", &[]));
             }
         }
@@ -3398,10 +3405,26 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     ck_rounds.retain(|(c, r), _| !(*c == k && *r < n));
                 }
                 // A round the human ended in their own words uses those words up.
+                // The words are judged as the abort judged them (K-11 finding r6.1): an abort that cites
+                // a used turn or words that are not an approval is ignored.
                 if ev["aborted_by_human"].as_bool().unwrap_or(false) {
-                    if let Some(i) = turn_ix.get(&ev["turn"].as_u64().unwrap_or(0)) {
-                        st.turns[*i].used = true;
+                    let tseq = ev["turn"].as_u64().unwrap_or(0);
+                    if !decision_turn_ok(
+                        kind,
+                        &st,
+                        &turn_ix,
+                        tseq,
+                        st.ck_end_seq,
+                        seq,
+                        &sv("quote"),
+                        Decide::Approve,
+                    ) {
+                        st.ignored.push(format!(
+                            "event {seq}: a review round was aborted with no valid human turn and quote"
+                        ));
+                        continue;
                     }
+                    st.turns[turn_ix[&tseq]].used = true;
                 }
                 let key = (sv("checkpoint"), ev["round"].as_u64().unwrap_or(0) as u32);
                 if sv("result") == "findings" {
