@@ -232,11 +232,11 @@ fn judge_findings_the_lows_of_a_fix_review_are_accepted_and_the_fix_goes_on() {
         ])
         .json();
     assert_eq!(l["findings"].as_array().unwrap().len(), 2, "{l}");
-    assert_eq!(l["findings"][0]["id"], "f1.1");
+    assert_eq!(l["findings"][0]["id"], "K-1-FF-1.1");
     assert_eq!(l["findings"][0]["level"], "low");
     let body = json!({"findings": [
-        {"id": "f1.1", "verdict": "accept", "reason": "a naming nit"},
-        {"id": "f1.2", "verdict": "accept", "reason": "a comment nit"}]});
+        {"id": "K-1-FF-1.1", "verdict": "accept", "reason": "a naming nit"},
+        {"id": "K-1-FF-1.2", "verdict": "accept", "reason": "a comment nit"}]});
     let o = verdict(&fx, Some(AGENT), CK, "K-1", &tok, &body);
     assert_eq!(o.code, 0, "{}", o.all());
     assert_eq!(events(&fx, "checkpoint.fix.done").len(), 1);
@@ -280,8 +280,8 @@ fn judge_findings_a_verdict_with_no_agent_type_makes_the_findings_the_humans() {
     set_flag(&fx);
     let tok = token(&fx, "K-1");
     let body = json!({"findings": [
-        {"id": "f1.1", "verdict": "accept", "reason": "r"},
-        {"id": "f1.2", "verdict": "accept", "reason": "r"}]});
+        {"id": "K-1-FF-1.1", "verdict": "accept", "reason": "r"},
+        {"id": "K-1-FF-1.2", "verdict": "accept", "reason": "r"}]});
     let o = verdict(&fx, None, CK, "K-1", &tok, &body);
     assert_eq!(o.code, 2, "{}", o.all());
     assert!(o.stderr.contains("no fresh unused pass"), "{}", o.stderr);
@@ -309,7 +309,7 @@ fn judge_findings_a_pass_written_by_hand_is_not_signed_and_serves_no_verdict() {
 }
 
 fn one_accept() -> Value {
-    json!({"findings": [{"id": "f1.1", "verdict": "accept", "reason": "r"}]})
+    json!({"findings": [{"id": "K-1-FF-1.1", "verdict": "accept", "reason": "r"}]})
 }
 
 /// The verdict command of K-1 with no guard call before it.
@@ -377,12 +377,12 @@ fn judge_findings_a_verdict_naming_a_finding_outside_the_token_is_refused_by_nam
     set_flag(&fx);
     let tok = token(&fx, "K-1");
     let body = json!({"findings": [
-        {"id": "f1.1", "verdict": "accept", "reason": "r"},
-        {"id": "f9.9", "verdict": "accept", "reason": "r"}]});
+        {"id": "K-1-FF-1.1", "verdict": "accept", "reason": "r"},
+        {"id": "K-1-FF-9.9", "verdict": "accept", "reason": "r"}]});
     let o = verdict(&fx, Some(AGENT), CK, "K-1", &tok, &body);
     assert_eq!(o.code, 2, "{}", o.all());
     assert!(
-        o.stderr.contains("f9.9") && o.stderr.contains("not a finding of the token"),
+        o.stderr.contains("K-1-FF-9.9") && o.stderr.contains("not a finding of the token"),
         "{}",
         o.stderr
     );
@@ -395,10 +395,10 @@ fn judge_findings_a_finding_left_out_of_the_verdict_is_refused_by_name() {
     let (fx, _k) = ready(json!([low("name"), low("comment")]));
     set_flag(&fx);
     let tok = token(&fx, "K-1");
-    let left_out = json!({"findings": [{"id": "f1.1", "verdict": "accept", "reason": "r"}]});
+    let left_out = json!({"findings": [{"id": "K-1-FF-1.1", "verdict": "accept", "reason": "r"}]});
     let o = verdict(&fx, Some(AGENT), CK, "K-1", &tok, &left_out);
     assert_eq!(o.code, 2, "{}", o.all());
-    assert!(o.stderr.contains("f1.2"), "{}", o.stderr);
+    assert!(o.stderr.contains("K-1-FF-1.2"), "{}", o.stderr);
     assert_eq!(events(&fx, "finding.judge.failed").len(), 1);
     assert!(events(&fx, "finding.judge").is_empty());
 }
@@ -501,9 +501,9 @@ fn judge_findings_the_medium_of_a_parked_fix_review_is_accepted() {
     let t = fx
         .must(&["roles", "token", "K-1", "judge", "--json"])
         .json();
-    assert_eq!(t["findings"], json!(["f2.1"]), "{t}");
+    assert_eq!(t["findings"], json!(["K-1-FF-2.1"]), "{t}");
     let tok = t["token"].as_str().unwrap();
-    let body = json!({"findings": [{"id": "f2.1", "verdict": "accept", "reason": "a known edge"}]});
+    let body = json!({"findings": [{"id": "K-1-FF-2.1", "verdict": "accept", "reason": "a known edge"}]});
     let o = verdict(&fx, Some(AGENT), CK, "K-1", tok, &body);
     assert_eq!(o.code, 0, "{}", o.all());
     let settles = events(&fx, "checkpoint.fix.finding.settle");
@@ -520,8 +520,8 @@ fn judge_findings_keep_changes_nothing_and_no_second_token_names_the_finding() {
     set_flag(&fx);
     let tok = token(&fx, "K-1");
     let body = json!({"findings": [
-        {"id": "f1.1", "verdict": "keep", "reason": "unsure"},
-        {"id": "f1.2", "verdict": "keep", "reason": "unsure"}]});
+        {"id": "K-1-FF-1.1", "verdict": "keep", "reason": "unsure"},
+        {"id": "K-1-FF-1.2", "verdict": "keep", "reason": "unsure"}]});
     let o = verdict(&fx, Some(AGENT), CK, "K-1", &tok, &body);
     assert_eq!(o.code, 0, "{}", o.all());
     assert!(events(&fx, "checkpoint.fix.finding.settle").is_empty());
@@ -540,7 +540,7 @@ fn judge_findings_a_verdict_after_the_release_is_not_taken_and_writes_nothing() 
     let tok = token(&fx, "K-1");
     say(&fx, "c1", "hello again");
     say(&fx, "c1", "I'm here");
-    let body = json!({"findings": [{"id": "f1.1", "verdict": "accept", "reason": "r"}]});
+    let body = json!({"findings": [{"id": "K-1-FF-1.1", "verdict": "accept", "reason": "r"}]});
     let o = verdict(&fx, Some(AGENT), CK, "K-1", &tok, &body);
     assert_eq!(o.code, 2, "{}", o.all());
     assert!(o.stderr.contains("flag is off"), "{}", o.stderr);
@@ -564,7 +564,7 @@ fn judge_findings_a_role_file_that_differs_ends_the_turn() {
         ),
     )
     .unwrap();
-    let body = json!({"findings": [{"id": "f1.1", "verdict": "accept", "reason": "r"}]});
+    let body = json!({"findings": [{"id": "K-1-FF-1.1", "verdict": "accept", "reason": "r"}]});
     let o = verdict(&fx, Some(AGENT), CK, "K-1", &tok, &body);
     assert_eq!(o.code, 2, "{}", o.all());
     assert_eq!(events(&fx, "finding.judge.failed").len(), 1);
@@ -894,7 +894,7 @@ fn k9_fix_replay_ignores_a_token_event_naming_a_held_finding() {
 
 #[test]
 fn judge_fix_the_lows_of_a_fix_review_go_back_to_the_fix_with_no_human_turn() {
-    // The run stopped at `decide-low-findings` with f1.1 and f1.2: the judge decides them instead.
+    // The run stopped at `decide-low-findings` with K-1-FF-1.1 and K-1-FF-1.2: the judge decides them instead.
     let (fx, _k) = ready(json!([low("name"), low("comment")]));
     set_flag(&fx);
     let tok = token(&fx, "K-1");
@@ -903,8 +903,8 @@ fn judge_fix_the_lows_of_a_fix_review_go_back_to_the_fix_with_no_human_turn() {
         .json();
     assert_eq!(l["verdicts"], json!(["accept", "fix", "keep"]), "{l}");
     let body = json!({"findings": [
-        {"id": "f1.1", "verdict": "fix", "reason": "the name misleads a reader"},
-        {"id": "f1.2", "verdict": "accept", "reason": "a comment nit"}]});
+        {"id": "K-1-FF-1.1", "verdict": "fix", "reason": "the name misleads a reader"},
+        {"id": "K-1-FF-1.2", "verdict": "accept", "reason": "a comment nit"}]});
     let o = verdict(&fx, Some(AGENT), CK, "K-1", &tok, &body);
     assert_eq!(o.code, 0, "{}", o.all());
     let j = &events(&fx, "finding.judge")[0];
@@ -945,7 +945,7 @@ fn judge_fix_is_refused_by_name_with_the_policy_switch_off() {
     fx.must(&["policy", "accept", "--quote", "Yes, I accept the new policy."]);
     set_flag(&fx);
     let tok = token(&fx, "K-1");
-    let body = json!({"findings": [{"id": "f1.1", "verdict": "fix", "reason": "r"}]});
+    let body = json!({"findings": [{"id": "K-1-FF-1.1", "verdict": "fix", "reason": "r"}]});
     let o = verdict(&fx, Some(AGENT), CK, "K-1", &tok, &body);
     assert_eq!(o.code, 2, "{}", o.all());
     assert!(o.stderr.contains("judge_fix"), "{}", o.stderr);
@@ -1287,4 +1287,118 @@ fn judge_release_a_stop_while_judge_release_is_given_is_turned_back() {
     let v = o.json();
     assert_eq!(v["decision"], "block", "{v}");
     assert!(v["reason"].as_str().unwrap().contains("judge-release"), "{v}");
+}
+
+/// The reviewer of the open fix of K-1 files `findings` after the builder's work.
+fn fix_review(fx: &Fx, k: &Path, findings: Value) {
+    build(fx, k, "fixed in the second fix\n");
+    let o = fx.bf_stdin(
+        k,
+        &[
+            "report",
+            "K-1",
+            "--role",
+            "reviewer",
+            "--result",
+            "findings",
+            "--findings",
+            "-",
+        ],
+        &findings.to_string(),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+}
+
+/// Abort the open fix of K-1 and let `bf next` open a new one for the check that still fails.
+fn second_fix(fx: &Fx) {
+    fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
+    fx.must(&["next", "--json"]);
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert!(st.ck_fix.is_some(), "no second fix opened");
+}
+
+#[test]
+fn fix_review_ids_two_fixes_get_distinct_ids_and_the_judge_takes_the_second_fixs_finding() {
+    let (fx, k) = ready(json!([low("name")]));
+    set_flag(&fx);
+    let t = fx.must(&["roles", "token", "K-1", "judge", "--json"]).json();
+    assert_eq!(t["findings"], json!(["K-1-FF-1.1"]), "{t}");
+    let body = json!({"findings": [{"id": "K-1-FF-1.1", "verdict": "keep", "reason": "unsure"}]});
+    let o = verdict(&fx, Some(AGENT), CK, "K-1", t["token"].as_str().unwrap(), &body);
+    assert_eq!(o.code, 0, "{}", o.all());
+    second_fix(&fx);
+    fix_review(&fx, &k, json!([low("another name")]));
+    // The second fix's first review round is the checkpoint's second: its finding has an id of its own.
+    let t = fx.must(&["roles", "token", "K-1", "judge", "--json"]).json();
+    assert_eq!(t["findings"], json!(["K-1-FF-2.1"]), "{t}");
+    let body = json!({"findings": [{"id": "K-1-FF-2.1", "verdict": "accept", "reason": "a nit"}]});
+    let o = verdict(&fx, Some(AGENT), CK, "K-1", t["token"].as_str().unwrap(), &body);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let settles = events(&fx, "checkpoint.fix.finding.settle");
+    assert_eq!(settles.len(), 1, "{settles:?}");
+    assert_eq!(settles[0]["by"], "judge");
+    fx.must(&["log", "--verify"]);
+}
+
+#[test]
+fn fix_review_ids_a_finding_a_judge_turn_named_gets_no_second_turn() {
+    let (fx, _k) = ready(json!([low("name")]));
+    set_flag(&fx);
+    let tok = token(&fx, "K-1");
+    let body = json!({"findings": [{"id": "K-1-FF-1.1", "verdict": "keep", "reason": "unsure"}]});
+    let o = verdict(&fx, Some(AGENT), CK, "K-1", &tok, &body);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let o = fx.refused(&["roles", "token", "K-1", "judge"]);
+    assert!(o.stderr.contains("no open low or medium"), "{}", o.stderr);
+    // The short form inside the checkpoint's own command names the same finding.
+    fx.human("Accept that one.");
+    fx.must(&[
+        "checkpoint", "finding", "K-1", "--accept", "FF-1.1", "--quote", "Accept that one.",
+    ]);
+}
+
+#[test]
+fn fix_review_ids_an_old_log_with_f1_1_used_by_two_fixes_replays_and_the_judge_takes_the_new_one() {
+    // A log written by the engine before the ids named their checkpoint: the judge's turn on the first fix
+    // names `f1.1`, and the second fix files a finding that was `f1.1` again.
+    let (fx, k) = ready(json!([low("name")]));
+    set_flag(&fx);
+    let p = fx.project();
+    let tok = bf::events::append(
+        &p,
+        "finding.judge.token",
+        json!({"subject": "K-1", "ids": ["f1.1"], "levels": {"f1.1": "low"}}),
+    )
+    .unwrap();
+    bf::events::append(
+        &p,
+        "finding.judge",
+        json!({"subject": "K-1", "token_seq": tok["seq"], "model": "m", "session": "s",
+               "agent": "a", "findings": [{"id": "f1.1", "verdict": "keep", "level": "low", "reason": "r"}]}),
+    )
+    .unwrap();
+    let st = bf::events::replay(&p).unwrap();
+    assert!(
+        st.judged_findings
+            .named
+            .contains(&("K-1".to_string(), "K-1-FF-1.1".to_string())),
+        "{:?}",
+        st.judged_findings.named
+    );
+    assert_eq!(st.judged_findings.verdicts.len(), 1);
+    second_fix(&fx);
+    fix_review(&fx, &k, json!([low("another name")]));
+    fx.must(&["log", "--verify"]);
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert!(
+        !st.ignored.iter().any(|x| x.contains("judge")),
+        "{:?}",
+        st.ignored
+    );
+    // The finding that was `f1.1` a second time is `K-1-FF-2.1` now, and the judge can take it.
+    let t = fx.must(&["roles", "token", "K-1", "judge", "--json"]).json();
+    assert_eq!(t["findings"], json!(["K-1-FF-2.1"]), "{t}");
+    let body = json!({"findings": [{"id": "K-1-FF-2.1", "verdict": "accept", "reason": "a nit"}]});
+    let o = verdict(&fx, Some(AGENT), CK, "K-1", t["token"].as_str().unwrap(), &body);
+    assert_eq!(o.code, 0, "{}", o.all());
 }

@@ -158,7 +158,7 @@ fn fix_review_low(fx: &Fx) -> Out {
     )
 }
 
-/// A fix waiting on two low findings of its own review (f1.1 and f1.2).
+/// A fix waiting on two low findings of its own review (K-1-FF-1.1 and K-1-FF-1.2).
 fn waiting_on_low(fx: &Fx) {
     open_fix(fx);
     built(fx);
@@ -189,11 +189,11 @@ fn fix_findings_takes_an_f_id_of_the_open_fixs_review() {
     let fx = Fx::new();
     waiting_on_low(&fx);
     fx.human("Send the first low one to the fix.");
-    let o = send(&fx, "f9.9", "Send the first low one to the fix.");
+    let o = send(&fx, "K-1-FF-9.9", "Send the first low one to the fix.");
     assert_ne!(o.code, 0);
-    assert!(o.all().contains("f9.9"), "{}", o.all());
-    assert!(o.all().contains("f<round>.<number>"), "{}", o.all());
-    let o = send(&fx, "f1.1", "Send the first low one to the fix.");
+    assert!(o.all().contains("K-1-FF-9.9"), "{}", o.all());
+    assert!(o.all().contains("<K>-FF-<round>.<number>"), "{}", o.all());
+    let o = send(&fx, "K-1-FF-1.1", "Send the first low one to the fix.");
     assert_eq!(o.code, 0, "{}", o.all());
     assert_eq!(phase(&fx), "fix");
 }
@@ -204,7 +204,7 @@ fn a_fix_waiting_on_low_findings_takes_the_named_finding_and_goes_back_to_work()
     waiting_on_low(&fx);
     let rounds = fx.must(&["status", "--json"]).json()["checkpoint_fix"]["open"]["rounds"].clone();
     fx.human("Fix the second low one as well.");
-    let o = send(&fx, "f1.2", "Fix the second low one as well.");
+    let o = send(&fx, "K-1-FF-1.2", "Fix the second low one as well.");
     assert_eq!(o.code, 0, "{}", o.all());
     assert_eq!(phase(&fx), "fix");
     assert_eq!(
@@ -245,8 +245,8 @@ fn the_release_from_the_low_findings_carries_every_open_low_finding() {
         "--json",
     ]);
     let v = o.json();
-    assert_eq!(v["carried"], json!(["f1.1", "f1.2"]), "{v}");
-    assert!(v["message"].as_str().unwrap().contains("f1.1, f1.2"), "{v}");
+    assert_eq!(v["carried"], json!(["K-1-FF-1.1", "K-1-FF-1.2"]), "{v}");
+    assert!(v["message"].as_str().unwrap().contains("K-1-FF-1.1, K-1-FF-1.2"), "{v}");
     assert_eq!(phase(&fx), "fix");
     let md = fix_brief(&fx, "builder");
     assert!(md.contains("low one") && md.contains("low two"), "{md}");
@@ -278,14 +278,14 @@ fn the_other_runs_case_one_sent_one_accepted_and_the_brief_holds_the_one_sent() 
         "finding",
         "K-1",
         "--accept",
-        "f1.2",
+        "K-1-FF-1.2",
         "--quote",
         "Accept the second low one.",
     ]);
     assert_eq!(o.code, 0, "{}", o.all());
     assert_eq!(phase(&fx), "low");
     fx.human("Send the first low one to the fix.");
-    let o = send(&fx, "f1.1", "Send the first low one to the fix.");
+    let o = send(&fx, "K-1-FF-1.1", "Send the first low one to the fix.");
     assert_eq!(o.code, 0, "{}", o.all());
     assert_eq!(phase(&fx), "fix");
     let md = fix_brief(&fx, "builder");
@@ -301,7 +301,7 @@ fn words_written_before_the_low_findings_were_put_are_refused() {
     fx.human("Send everything small to the fix.");
     built(&fx);
     assert_eq!(fix_review_low(&fx).code, 0);
-    let o = send(&fx, "f1.1", "Send everything small to the fix.");
+    let o = send(&fx, "K-1-FF-1.1", "Send everything small to the fix.");
     assert_ne!(o.code, 0, "{}", o.all());
     assert_eq!(phase(&fx), "low");
 }

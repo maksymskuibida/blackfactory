@@ -1,6 +1,6 @@
 # Strings of findings the human sends to an open checkpoint fix that waits for them (R-79, D-62).
 
-"fix_add.pick.step" = "Name findings as `r<round>.<number>` (any source) or `f<round>.<number>` (the open fix's review), separated by commas, or `low` for every open low finding of the latest review. `bf status` lists them."
+"fix_add.pick.step" = "Name findings as `r<round>.<number>` (any source) or `<K>-FF-<round>.<number>` (the open fix's review), separated by commas, or `low` for every open low finding of the latest review. `bf status` lists them."
 "fix_add.pick.not_fix_finding" = "`{word}` is not an open finding of the fix review of {k}"
 "fix_add.pick.already" = "`{word}` is in the fix already"
 "fix_add.work.because" = "a checkpoint fix is at work on {k} (phase `{phase}`): its builder or its reviewer has the turn, and more findings reach it only while it waits for the human"

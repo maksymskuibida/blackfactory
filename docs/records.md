@@ -308,6 +308,8 @@ A receipt counts only if its seal is valid, its exit code is 0 (for a run), and 
 
 One event per line, each with `seq`, `at`, `kind`, `prev` and `h` (an HMAC under the key in the state folder). Event kinds: `project.init`, `head.accept`, `policy.accept`, `human.turn`, `human.turn.rejected`, `gate.open`, `gate.approve`, `gate.reject`, `testmode.grant`, `run.start`, `run.stop`, `unit.start`, `unit.report`, `unit.land`, `unit.park`, `unit.release`, `gate.skip`, `page.published`, `evidence.run`, `evidence.attach`, `evidence.outcome`, `unit.role-report`, `tokens.reset`, `checkpoint.sync`, `checkpoint.sync.open`, `checkpoint.sync.built`, `checkpoint.sync.reviewed`, `checkpoint.sync.block`, `checkpoint.sync.unblock`, `checkpoint.sync.park`, `checkpoint.sync.release`, `checkpoint.sync.abort`, `checkpoint.close`, `question.asked`, `question.answered`, `amend.open`, `amend.narrow`, `amend.revise`, `amend.withdraw`, `amend.approve`, `checks.propose`, `checks.set`, `legal.accept`.
 
+A finding of a checkpoint fix review is named `<K>-FF-<round>.<number>`, the round counted over all the fixes of the checkpoint. The id is worked out on replay and not stored with the finding; an older judge or fix event that names `f<round>.<number>` means round `<round>` of the fix open when it was written, and is read as that finding's new id.
+
 The `checkpoint.close` event records the run, the checks that were off and the IDs they left unproven. The ledger and a later run stop judge that checkpoint by this record and name the run, while a close from before these fields existed is judged by the settings of the latest run.
 
 An amendment approval counts only with a human turn recorded after the amendment's latest narrowing or revision; an earlier approval is ignored on replay.

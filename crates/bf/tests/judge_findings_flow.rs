@@ -244,7 +244,7 @@ fn judge_findings_flow_is_given_for_a_checkpoint_only_with_the_flag_on() {
     let d = judge_directives(&fx);
     assert_eq!(d.len(), 1, "{d:?}");
     assert_eq!(d[0]["subject"], "K-1");
-    assert_eq!(d[0]["findings"], json!(["f1.1", "f1.2"]));
+    assert_eq!(d[0]["findings"], json!(["K-1-FF-1.1", "K-1-FF-1.2"]));
     assert_eq!(d[0]["role"], "conductor");
     assert!(
         d[0]["tier"].is_string() && d[0]["effort"].is_string(),
