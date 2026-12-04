@@ -229,10 +229,14 @@ window.BF.part('amendment', function (C) {
     it.el = el('li', 'am-rec', null, { 'data-place': '1', 'data-record': x.rec.id, 'data-how': how(x.e) });
     var tr = titleRow(it, true), detail = el('div', 'am-detail', diff(x.e), { id: 'am-d-' + seg(x.rec.id) });
     /* the fold of the gate page: the title is a disclosure button inside its heading; the diff is open until it is folded */
-    var name = tr.querySelector('.am-name'), btn = el('button', 'gr-open', String(x.rec.title == null ? '' : x.rec.title), { type: 'button', 'aria-expanded': 'true', 'aria-controls': detail.id });
+    var name = tr.querySelector('.am-name'), btn = el('button', 'gr-open', SB.records.title(x.rec.title, { changes: x.rec.changes }), { type: 'button', 'aria-expanded': 'true', 'aria-controls': detail.id });
     name.textContent = ''; name.appendChild(btn);
     btn.addEventListener('click', function () { var on = btn.getAttribute('aria-expanded') !== 'true'; btn.setAttribute('aria-expanded', String(on)); detail.hidden = !on; });
-    it.el.appendChild(tr); it.el.appendChild(detail); it.el.appendChild(SB.records.note(x.rec));
+    it.el.appendChild(tr); it.el.appendChild(detail);
+    /* every change that marks the record changed shows on it: what the title and the table did not show gets a note */
+    var left = SB.text.leftOut(it.el, x.rec.changes);
+    if (left) detail.appendChild(left);
+    it.el.appendChild(SB.records.note(x.rec));
     return it;
   }
   function rowItem(x) {

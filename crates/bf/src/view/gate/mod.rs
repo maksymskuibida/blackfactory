@@ -396,6 +396,13 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
     sections.push(policy_section(p));
     v["policy"] = run::work_policy(p);
     v["page"]["round"] = json!({"n": round, "prev": if prev.is_some() { json!(round - 1) } else { Value::Null }, "changed": changed, "new": new, "removed": removed});
+    // Each revision of the document, so the page can list them and give each change its revision's colour.
+    v["page"]["revisions"] = json!(super::shared::revision_list(
+        st,
+        &kind,
+        refr.as_deref(),
+        round
+    ));
     v["sections"] = json!(sections);
     v["records"] = json!(records);
     v["answer"] = json!({"how": "chat", "prompt": "Approve in chat in your own words, or ask for changes. Nothing on this page records a decision."});

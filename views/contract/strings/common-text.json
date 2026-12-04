@@ -5,5 +5,17 @@
  "text.pin_link": "Finding {id}",
  "text.pin_missing": "Phrase not found.",
  "text.pin_more_one": "{n} more place holds it.",
- "text.pin_more_other": "{n} more places hold it."
+ "text.pin_more_other": "{n} more places hold it.",
+ "text.field_changed_only": "{field} changed in revision {n}",
+ "text.field_title": "Title",
+ "text.field_text": "Text",
+ "text.field_links": "Links",
+ "text.field_depends_on": "Depends on",
+ "text.field_files": "Files",
+ "text.field_layer": "Layer",
+ "text.field_entities": "Entities",
+ "text.field_measure": "Measure",
+ "text.field_markets": "Markets",
+ "text.field_label": "Label",
+ "text.field_states": "States"
 }

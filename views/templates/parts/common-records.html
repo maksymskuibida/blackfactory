@@ -15,6 +15,8 @@
 .rc-addnote:hover { background: var(--hover); }
 .rc-addnote[hidden], .gr-note[hidden] { display: none; }
 .rc-links a { color: var(--accent); }
+.rc-revs { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.rv-tag { display: inline-flex; align-items: center; min-height: 20px; padding: 0 7px; border-radius: var(--r-tag); background: var(--tx-line); color: var(--tx-fg); font: 600 var(--fs-xs) var(--mono); line-height: 1; white-space: nowrap; }
 .rc-links .rc-miss { display: inline-flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
 </style>
 <script>
@@ -69,6 +71,31 @@ window.BF.part('common-records', function (C) {
     }), { 'data-problems': String(groups.reduce(function (a, g) { return a + g.n; }, 0)) });
   }
 
+  /* title(text, ctx): a record's title, with the words its revisions changed marked in place when ctx carries changes */
+  function title(text, ctx) {
+    var t = text == null ? '' : String(text);
+    var any = ctx && Array.isArray(ctx.changes) && ctx.changes.some(function (c) { return c && c.field === 'title'; });
+    return any && T() && T().line ? T().line(t, { field: 'title', changes: ctx.changes }) : t;
+  }
+
+  /* revsOf(changes): the revisions a change list names, each once, oldest first; the engine's list or the grouped one */
+  function revsOf(changes) {
+    var seen = {}, out = [];
+    (Array.isArray(changes) ? changes : []).forEach(function (c) {
+      var n = c && typeof c === 'object' ? parseInt(c.revision != null ? c.revision : c.rev, 10) : NaN;
+      if (n >= 1 && !seen[n]) { seen[n] = true; out.push(n); }
+    });
+    return out.sort(function (a, b) { return a - b; });
+  }
+  /* revTags(changes): one label per revision that changed the record, its number in that revision's colour */
+  function revTags(changes) {
+    var rs = revsOf(changes);
+    if (!rs.length || !T() || !T().revClass) return null;
+    return el('span', 'rc-revs', rs.map(function (n) {
+      return el('span', 'rv-tag ' + T().revClass(n), L('rev.tag', { n: n }), { 'data-rev': String(n), title: L('rev.tag_title', { n: n }) });
+    }), { 'data-revs': rs.join(' ') });
+  }
+
   /* ---------------------------------------------------------- the title row */
   /* titleRow(rec, ctx): the state mark, the id, the title as written, a maker and stage when it has them, the badge and the
      read toggle. ctx = {render(), el, toggle: false to leave the toggle out, meta: [text]} */
@@ -80,10 +107,14 @@ window.BF.part('common-records', function (C) {
       if (has(f.maker)) meta.push(L('records.maker', { maker: f.maker }));
       if (has(f.stage)) meta.push(L('records.stage', { stage: f.stage }));
     }
+    /* the labels stand in for the mark that only said the record changed, so that mark keeps its sign and leaves its words to a screen reader */
+    var tags = revTags(ctx.changes);
+    if (tags) rec.revTagged = true;
     return el('div', 'rc-title', [
       rd && rd.mark ? rd.mark(rec) : null,
       has(rec.id) ? el('span', 'rc-id', String(rec.id)) : null,
-      el('span', 'rc-name', rec.title == null ? '' : String(rec.title)),
+      el('span', 'rc-name', title(rec.title, ctx)),
+      tags,
       meta.length ? el('span', 'rc-meta', meta.map(function (m) { return el('span', null, m); })) : null,
       badge(rec.problems),
       ctx.toggle !== false && rd && rd.toggle ? rd.toggle(rec, ctx) : null
@@ -167,7 +198,7 @@ window.BF.part('common-records', function (C) {
     return el('div', 'rc-notewrap', [add, box]);
   }
 
-  SB.records = { titleRow: titleRow, badge: badge, card: card, points: points, links: links, note: note };
+  SB.records = { titleRow: titleRow, title: title, revTags: revTags, revsOf: revsOf, badge: badge, card: card, points: points, links: links, note: note };
   return null;
 });
 </script>

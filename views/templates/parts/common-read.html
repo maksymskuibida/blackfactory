@@ -3,6 +3,7 @@
 .rd-toggle[aria-pressed="true"] { background: var(--ok-bg); color: var(--ok-fg); border-color: var(--ok-fg); }
 .rd-mark { display: inline-block; padding: 1px 8px; border-radius: var(--r-tag); font: 600 var(--fs-xs) var(--body); background: var(--low-bg); color: var(--low-fg); }
 .rd-mark.read { background: var(--ok-bg); color: var(--ok-fg); } .rd-mark.changed { background: var(--warn-bg); color: var(--warn-fg); }
+.rd-mark .rd-vh { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .rd-filter { min-height: 44px; padding: 0 14px; border: 1px solid var(--control); border-radius: var(--r-pill); background: var(--surface); color: var(--fg); font: 500 var(--fs-md) var(--body); cursor: pointer; }
 .rd-filter[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
 </style>
@@ -155,7 +156,11 @@ window.BF.part('common-read', function (C) {
     return b;
   }
   /* mark(rec): the read, unread or changed mark, in words */
-  function mark(rec) { var s = state(rec); return el('span', 'rd-mark ' + s, L('read.state_' + s)); }
+  function mark(rec) {
+    var s = state(rec);
+    if (s === 'changed' && rec.revTagged) return el('span', 'rd-mark changed', el('span', 'rd-vh', L('read.state_' + s)));
+    return el('span', 'rd-mark ' + s, L('read.state_' + s));
+  }
   /* syncToggle(button, rec): keeps a drawn toggle in step with the store */
   function syncToggle(b, rec) { b.setAttribute('aria-pressed', String(state(rec) === 'read')); }
   /* filterButton(render): the unread filter, on when the page opens; it is never stored */

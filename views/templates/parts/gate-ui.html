@@ -153,7 +153,11 @@ window.BF.part('gate-ui', function (C) {
   }
   SB.uicanvas = function () {
     var app = document.getElementById('app'), old = document.getElementById('bar');
-    if (app && !old) { app.appendChild(buildBar()); app.appendChild(SB.bar.key({ marks: ['unread', 'changed', 'read'] })); }
+    if (app && !old) {
+      app.appendChild(buildBar()); app.appendChild(SB.bar.key({ marks: ['unread', 'changed', 'read'] }));
+      var revList = SB.bar.revisions({ list: D.page && D.page.revisions, sections: D.sections });
+      if (revList) app.appendChild(revList);
+    }
     var kids = [];
     var head = el('div', 'ui-ch', [el('h2', null, L('canvas.title')),
       link(L('canvas.open'), canvas.link, 'btn') || el('span', null, L('canvas.no_link'))]);
@@ -277,6 +281,24 @@ window.BF.part('gate-ui', function (C) {
     };
     CARDS.push(cd);
     var card = el('div', 'ui-screen', [head.root, body], { 'data-place': '1', id: 'ui-card-' + bodyId.slice(8) });
+    var row = rowOf[sc.id];
+    if (row && SB.records && SB.text) {
+      /* the screen's title shows the words its revisions changed, in the head's name, where the id and title stand */
+      var nm = head.root.querySelector('.sx-name');
+      if (nm && arr(row.changes).some(function (c) { return c && c.field === 'title'; })) {
+        var parts = L('screens.name', { id: sc.id, title: '\u0000' }).split('\u0000');
+        nm.textContent = '';
+        nm.appendChild(document.createTextNode(parts[0] || ''));
+        nm.appendChild(SB.records.title(row.title != null ? row.title : sc.title, { changes: row.changes }));
+        nm.appendChild(document.createTextNode(parts.slice(1).join('') || ''));
+      }
+      /* one label per revision that changed the screen, in that revision's colour */
+      var tags = nm && SB.records.revTags ? SB.records.revTags(row.changes) : null;
+      if (tags) { nm.appendChild(document.createTextNode(' ')); nm.appendChild(tags); }
+      /* every change that marks the screen changed shows on its card: what the title and the fields did not show gets a note */
+      var left = SB.text.leftOut(card, row.changes);
+      if (left) body.insertBefore(left, ul);
+    }
     var host = el('div', 'ui-host', card);
     /* the last card draws the marks of every card: the filter, the counts and the progress */
     if (CARDS.length === screens.length) renderAll();

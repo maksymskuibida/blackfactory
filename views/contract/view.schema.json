@@ -88,6 +88,17 @@
             "removed": { "type": "integer", "minimum": 0 }
           },
           "description": "The page counts rows itself when any row carries a round mark; these counts are used only when no row does."
+        },
+        "revisions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "n": { "type": "integer", "minimum": 1 },
+              "note": { "type": "string", "description": "What the human asked for in the round before, which this revision answers." }
+            }
+          },
+          "description": "Each revision of the document, oldest first, up to the one on the page. A row's change carries the number of the revision that made it."
         }
       }
     },

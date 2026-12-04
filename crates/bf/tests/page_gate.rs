@@ -860,3 +860,108 @@ f.close();
 "####,
     );
 }
+
+/// A row whose only change in a round is its title shows that change in the title itself: the removed words struck
+/// through and the added words marked, each with its revision. A change to a field the page does not draw gets a note
+/// that names the field, so no row is marked changed with nothing to see.
+#[test]
+fn a_row_whose_only_change_is_its_title_shows_the_title_change_in_its_head() {
+    everywhere(
+        "gate-revision",
+        r####"
+const t = [
+  { field: 'title', kind: 'removed', revision: 3, index: 0, word: 'A' },
+  { field: 'title', kind: 'removed', revision: 3, index: 0, word: 'long' },
+  { field: 'title', kind: 'removed', revision: 3, index: 0, word: 'old' },
+  { field: 'title', kind: 'added', revision: 3, index: 0, word: 'Short' },
+  { field: 'title', kind: 'added', revision: 3, index: 1, word: 'new' }
+];
+const f = await frame(data => {
+  const rows = data.sections.find(s => s.id === 'requirements').rows;
+  const a = rows.find(r => r.id === 'R-2');
+  a.title = 'Short new title'; a.changes = t.slice(); a.round = 'changed';
+  const b = rows.find(r => r.id === 'R-3');
+  b.title = 'Short new title'; b.fields = undefined; b.kind = undefined;
+  b.body = [{ type: 'text', text: 'Body words stay.' }, { type: 'was', text: 'A long old title' }];
+  b.changes = t.slice().concat([{ field: 'links', kind: 'changed', revision: 2 }]);
+});
+for (const id of ['R-2', 'R-3']) {
+  const head = $('.gr-open', rec(id, f.d));
+  const del = $('del.tx-rm', head), mk = $('mark.tx-w', head);
+  ok(del && del.textContent === 'A long old3' && del.getAttribute('data-rev') === '3' && del.classList.contains('tx-r3'), id + ': the removed title words are struck through in the head with their revision');
+  ok(mk && mk.textContent === 'Short new3' && mk.getAttribute('data-rev') === '3', id + ': the added title words are marked in the head with their revision');
+  ok(head.textContent.replace(/\d/g, '').includes('title'), id + ': the words the round kept stay as written');
+  open(id, f.d);
+  ok(!$$('.tx-only', rec(id, f.d)).some(n => n.getAttribute('data-field') === 'title'), id + ': no changed-only note for a title that shows its words');
+}
+ok(!$('.was', rec('R-3', f.d)), 'the line with the earlier title is left out once the title shows its own change');
+const links = $$('.tx-only', rec('R-3', f.d)).find(n => n.getAttribute('data-field') === 'links');
+ok(links && links.textContent === S['text.field_changed_only'].replace('{field}', S['text.field_links']).replace('{n}', '2'), 'a change to a field the page does not draw shows as a note that names it');
+f.close();
+"####,
+    );
+}
+
+/// Each row carries one label per revision that changed it, its number in that revision's colour, and the words each
+/// revision changed take the same colour. A row several revisions changed shows a label for each of them.
+#[test]
+fn each_row_carries_one_label_per_revision_in_the_colour_of_its_marks() {
+    everywhere(
+        "gate-revision",
+        r####"
+const tag = n => S['rev.tag'].replace('{n}', n);
+open('R-1');
+const tags = $$('#R-1 .gr-title .rv-tag');
+ok(tags.map(t => t.textContent).join() === [tag(2), tag(3)].join(), 'R-1 shows r2 and r3, oldest first: ' + tags.map(t => t.textContent));
+ok(tags[0].classList.contains('tx-r2') && tags[1].classList.contains('tx-r3'), 'each label takes its revision class');
+const m2 = $('#R-1 mark.tx-w[data-rev="2"]'), m3 = $('#R-1 mark.tx-w[data-rev="3"]');
+ok(getComputedStyle(tags[0]).color === getComputedStyle(m2).color, 'the r2 label and the words of revision 2 share a colour');
+ok(getComputedStyle(tags[1]).color === getComputedStyle(m3).color, 'the r3 label and the words of revision 3 share a colour');
+ok(getComputedStyle(tags[0]).backgroundColor !== getComputedStyle(tags[1]).backgroundColor, 'two revisions, two colours');
+ok(!$('#R-2 .rv-tag'), 'a row no revision changed carries no label');
+ok($$('#R-4 .rv-tag').map(t => t.dataset.rev).join() === '3', 'a row one revision changed carries its one label');
+const f = await frame(data => {
+  const r = data.sections[0].rows.find(x => x.id === 'R-1');
+  r.changes.push({ field: 'acceptance', kind: 'removed', revision: 5, index: 0, word: 'gone' });
+  r.changes.push({ field: 'links', kind: 'changed', revision: 10 });
+});
+open('R-1', f.d);
+const ft = $$('#R-1 .gr-title .rv-tag', f.d);
+ok(ft.map(t => t.dataset.rev).join() === '2,3,5,10', 'four revisions, four labels: ' + ft.map(t => t.dataset.rev));
+const del5 = $('#R-1 del.tx-rm[data-rev="5"]', f.d);
+ok(del5 && getComputedStyle(del5).color === getComputedStyle(ft[2]).color, 'a removed word takes the colour of the revision that removed it');
+ok(ft[2].classList.contains('tx-r5') && ft[3].classList.contains('tx-r2'), 'past nine revisions the colours start again');
+f.close();
+"####,
+    );
+}
+
+/// The page header lists each revision of the document: its number in its own colour, how many items it changed and
+/// the note it answers. Pressing one quiets the items it did not change; pressing it again shows all.
+#[test]
+fn the_header_lists_each_revision_with_its_colour_count_and_note() {
+    everywhere(
+        "gate-revision",
+        r####"
+const list = $('#bar-revisions');
+ok(list && $('.rv-h', list).textContent === S['rev.list_title'], 'the header lists the revisions under its own heading');
+const items = $$('#bar-revisions .rv-item');
+ok(items.map(i => i.dataset.rev).join() === '1,2,3', 'one item per revision, oldest first: ' + items.map(i => i.dataset.rev));
+ok(items[0].textContent.includes(S['rev.first']) && !$('button', items[0]), 'the first version is listed and cannot be pressed');
+ok(items[1].textContent.includes(S['rev.items_one'].replace('{n}', '1')), 'revision 2 changed one item: ' + items[1].textContent);
+ok(items[2].textContent.includes(S['rev.items_other'].replace('{n}', '2')), 'revision 3 changed two items: ' + items[2].textContent);
+ok($('.rv-note', items[1]).textContent === S['rev.note'].replace('{note}', 'Show the newest report first.'), 'a revision shows the note it answers');
+const t2 = $('.rv-tag', items[1]), row2 = $('#R-1 .rv-tag[data-rev="2"]');
+ok(t2.textContent === S['rev.tag'].replace('{n}', '2') && getComputedStyle(t2).backgroundColor === getComputedStyle(row2).backgroundColor, 'the list and the labels share a colour');
+const pick = $('button.rv-pick', items[1]);
+pick.click(); await raf();
+ok(pick.getAttribute('aria-pressed') === 'true', 'the pressed revision says so');
+ok(!rec('R-1').classList.contains('rv-dim') && rec('R-4').classList.contains('rv-dim') && rec('R-2').classList.contains('rv-dim'), 'the items revision 2 did not change go quiet');
+pick.click(); await raf();
+ok(pick.getAttribute('aria-pressed') === 'false' && !$$('.rv-dim').length, 'pressing it again shows every item');
+const f = await frame(data => { data.page.revisions = [{ n: 1 }]; });
+ok(!$('#bar-revisions', f.d), 'a document with one revision lists none');
+f.close();
+"####,
+    );
+}

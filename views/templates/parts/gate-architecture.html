@@ -274,8 +274,12 @@ window.BF.part('gate-architecture', function (C) {
 
     /* ---- a card of any record: title row, then its fields */
     function cardCtx(rec, root) { return { render: refreshMarks, el: root, changes: rec.changes, pins: rec.pins }; }
+    /* the engine's line with a record's earlier title: left out when the title shows its own changes, else drawn as the shell draws it */
+    function titleChanged(row) { return (Array.isArray(row.changes) ? row.changes : []).some(function (c) { return c && c.field === 'title'; }); }
+    function wasLine(row, b) { return titleChanged(row) || !C.B || !C.B.was ? null : C.B.was(b); }
     function blocks(row, rec, ctx) {
       return (row.body || []).map(function (b) {
+        if (b.type === 'was') return wasLine(row, b);
         if (b.type === 'list') return b.field === 'markets' || pts(b.items).length ? labelled(b.label, SB.records.points(pts(b.items), false, ctx, b.field)) : null;
         if (b.type === 'text' && has(b.text)) return SB.text.render(String(b.text), { field: b.field, changes: ctx.changes, pins: ctx.pins });
         return has(b.text) ? SB.text.render(String(b.text), { changes: ctx.changes, pins: ctx.pins }) : null;
@@ -293,11 +297,18 @@ window.BF.part('gate-architecture', function (C) {
       tr.insertBefore(el('h3', 'gr-h', btn), mk ? mk.nextSibling : tr.firstChild);
       tr.className += ' gr-title';
       cd.setOpen = function (on) {
-        if (on && !built) { built = true; if (build) build(); }
+        if (on && !built) { built = true; if (build) { build(); guard(); } }
         body.hidden = !on; btn.setAttribute('aria-expanded', String(on));
       };
       btn.addEventListener('click', function () { cd.setOpen(btn.getAttribute('aria-expanded') !== 'true'); });
       cd.root.appendChild(tr); cd.root.appendChild(body);
+      /* every change that marks the record changed shows somewhere on its card: what the title and the fields did not show gets a
+         note, before the viewer's note when the card has one */
+      function guard() {
+        var left = SB.text.leftOut(cd.root, cd.rec.changes), last = body.lastChild;
+        if (left) body.insertBefore(left, last && /\bgr-note|rc-notewrap\b/.test(last.className || '') ? last : null);
+      }
+      if (!build) guard();
       return cd;
     }
     function newCard(row, rec) {
@@ -331,6 +342,7 @@ window.BF.part('gate-architecture', function (C) {
     /* the threat's own text (its proofs, its answers to what if this extends, who made it): one point a line, after the parts */
     function threatText(row, ctx) {
       return (row.body || []).filter(function (b) { return b.type !== 'list' && has(b.text); }).map(function (b) {
+        if (b.type === 'was') return wasLine(row, b);
         var items = pts(b.text);
         return items.length ? labelled(b.label, el('div', 'ar-text', SB.records.points(items, false, ctx, b.field || 'text'), { 'data-field': b.field || 'text' })) : null;
       });
@@ -544,6 +556,8 @@ window.BF.part('gate-architecture', function (C) {
         return ['requirements', 'decisions', 'threats'].some(function (k) { return (c[k] || []).some(function (x) { return (x && typeof x === 'object' ? x.id : x) === id; }); });
       });
     }
+    /* markedTitle(id, title): the title of a record of this page with the words its revisions changed marked in place */
+    function markedTitle(id, title) { var r = recOf(id); return SB.records.title(title, { changes: r ? r.changes : null }); }
     /* shortList(items, kind): one line an item (its ID and its title cut to the line, the whole title on hover), a fold that
        shows the whole title and, for a record, the other components it is on, and a Read toggle for a record of this page */
     function shortList(items, kind) {
@@ -559,7 +573,7 @@ window.BF.part('gate-architecture', function (C) {
         } else if (CARDS[id]) link = el('a', 'ar-ll', label, { href: '#' + encodeURIComponent(id), 'data-ar-go': id, title: id + (has(title) ? ' ' + title : '') });
         else link = el('span', 'ar-ll', label, { title: id + (has(title) ? ' ' + title : '') });
         var more = el('div', 'ar-lx', null, { id: 'ar-lx-' + kind + '-' + String(id).replace(/[^A-Za-z0-9_-]/g, '_'), hidden: '' });
-        if (has(title)) more.appendChild(el('p', null, title, { style: 'margin:0' }));
+        if (has(title)) more.appendChild(el('p', null, markedTitle(id, title), { style: 'margin:0' }));
         if (kind !== 'component') {
           var also = alsoOn(id);
           more.appendChild(el('div', 'ar-also', [L('panel.also_on'), also.length ? also.map(function (cid) {
@@ -587,7 +601,7 @@ window.BF.part('gate-architecture', function (C) {
         kids.push(el('ul', 'ar-flat', counts.map(function (c) { return el('li', null, [el('i', 'ar-sw', null, { style: '--lc: var(--' + colourOf(c.layer) + ')' }), ' ' + L('panel.layer_count', { layer: c.layer, n: c.n })]); }), { 'aria-label': L('panel.layers') }));
       } else {
         var n = NODE[sel], c = COMP[sel] || {};
-        kids.push(el('div', 'ar-head', [el('h3', null, n.id + ' ' + n.title, { id: 'ar-panel-h' }), readToggle(sel, null)]));
+        kids.push(el('div', 'ar-head', [el('h3', null, [n.id + ' ', markedTitle(sel, n.title)], { id: 'ar-panel-h' }), readToggle(sel, null)]));
         kids.push(el('p', null, [el('b', null, L('panel.layer') + ': '), el('i', 'ar-sw' + (isKnown(n) ? '' : ' unk'), null, { style: '--lc: var(--' + colourOf(n.layer) + ')' }), ' ' + layerWord(n), !isKnown(n) ? [' ', el('span', 'ar-unk', L('layer.unknown'))] : null], { 'data-panel': 'layer' }));
         kids.push(sub(L('panel.depends_on'), shortList(list(c.depends_on || EDGES.filter(function (e) { return e.from === sel; }).map(function (e) { return e.to; })), 'component'), 'depends_on'));
         kids.push(sub(L('panel.depended_by'), shortList(list(c.depended_by || EDGES.filter(function (e) { return e.to === sel; }).map(function (e) { return e.from; })), 'component'), 'depended_by'));
@@ -720,7 +734,10 @@ window.BF.part('gate-architecture', function (C) {
     BAR = SB.bar.make({ label: SB.bar.gateLabel(), meter: true, filter: filterBtn, hidden: true, save: true });
     var bar = BAR.root;
     if (app && main.parentNode === app) app.insertBefore(bar, main); else main.parentNode.insertBefore(bar, main);
-    main.insertBefore(SB.bar.key({ marks: ['unread', 'changed', 'read'] }), main.firstChild);
+    var keyEl = SB.bar.key({ marks: ['unread', 'changed', 'read'] });
+    main.insertBefore(keyEl, main.firstChild);
+    var revList = SB.bar.revisions({ list: D.page && D.page.revisions, sections: D.sections });
+    if (revList) main.insertBefore(revList, keyEl.nextSibling);
     empty = el('div', 'gr-empty', [el('p', null, L('sections.empty_all_read')), el('button', 'gr-btn', L('sections.empty_show_all'), { type: 'button' })], { role: 'status', hidden: true });
     empty.lastChild.addEventListener('click', function () { if (filterBtn.getAttribute('aria-pressed') === 'true') filterBtn.click(); });
     main.insertBefore(navWrap, anchor || null);

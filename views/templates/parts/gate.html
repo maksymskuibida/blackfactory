@@ -110,7 +110,6 @@ window.BF.part('gate', function (C) {
   }
   function djb(s) { var h = 5381; s = String(s); for (var i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36); }
   function revOf(c) { return c && (c.revision != null ? c.revision : c.rev); }
-  function revClass(n) { return 'tx-r' + (((Math.max(1, parseInt(n, 10) || 1) - 1) % 6) + 1); }
   var CUR = D.page && D.page.round && D.page.round.n ? +D.page.round.n : 0;
 
   /* The engine's change list of a row (one entry per word) as the text part reads it: one entry per field and revision. */
@@ -137,7 +136,8 @@ window.BF.part('gate', function (C) {
     var all = Array.isArray(row.changes) ? row.changes : [];
     return CUR > 0 ? all.filter(function (c) { return String(revOf(c)) === String(CUR); }) : all;
   }
-  function onlyNote(rev) { return el('div', 'tx', el('span', 'tx-only ' + revClass(rev), L('text.changed_only', { n: rev }), { 'data-rev': String(rev) })); }
+  /* a title change shows in the title itself, so the engine's line with the earlier title is left out */
+  function titleChanged(row) { return (Array.isArray(row.changes) ? row.changes : []).some(function (c) { return c && c.field === 'title'; }); }
   function field(label, body) { return body ? el('div', 'rc-field', [el('h4', null, label), body]) : null; }
 
   /* The engine sends a row's record as body blocks, not as fields. A line it labels ("Chosen: a; b") is the field of that
@@ -150,10 +150,10 @@ window.BF.part('gate', function (C) {
     return m ? { label: m[1], field: LABELS[m[1]], value: m[2] } : null;
   }
   function bodyBlocks(row, ctx) {
-    var out = [], used = {}, firstText = STAGE !== 'plan', firstList = STAGE !== 'plan';
+    var out = [], used = {}, firstText = STAGE !== 'plan', firstList = STAGE !== 'plan', titled = titleChanged(row);
     var opts = function (f) { return { field: f, changes: ctx.changes, pins: ctx.pins }; };
     (row.body || []).forEach(function (b) {
-      if (!b || typeof b !== 'object') return;
+      if (!b || typeof b !== 'object' || (b.type === 'was' && titled)) return;
       var lab = b.type === 'text' ? labelled(b.text) : null;
       if (lab && STAGE !== 'plan') {
         used[lab.field] = true;
@@ -238,21 +238,17 @@ window.BF.part('gate', function (C) {
           var card = RC.card(rec, ctx);
           titleRow = card.querySelector('.rc-title');
           kids.push(card.querySelector('.rc-body'));
-          var have = {};
-          Object.keys(rec.fields).forEach(function (k) { have[k] = true; });
-          var seen = {};
-          groupChanges(row.changes).forEach(function (g) { if (!have[g.field] && !seen[g.rev]) { seen[g.rev] = true; kids.push(onlyNote(g.rev)); } });
         } else {
           titleRow = RC.titleRow(rec, ctx);
           var bb = bodyBlocks(row, ctx);
           kids.push(el('div', 'gr-blocks', bb.nodes));
-          var seen2 = {};
-          groupChanges(row.changes).forEach(function (g) { if (!bb.used[g.field] && !seen2[g.rev]) { seen2[g.rev] = true; kids.push(onlyNote(g.rev)); } });
         }
       }
       if (has(row.round_note)) kids.unshift(el('p', 'gr-roundnote', row.round_note));
-      kids.push(SB.records.note(rec, { open: true, carried: true }));
-      detail.appendChild(el('div', 'rc-card', kids));
+      var noteEl = SB.records.note(rec, { open: true, carried: true });
+      kids.push(noteEl);
+      var rcCard = el('div', 'rc-card', kids);
+      detail.appendChild(rcCard);
       /* the title row: the id and title sit in a disclosure button inside a heading; the toggle stays outside it */
       var q = function (sel) { return titleRow.querySelector(sel); };
       var markEl = q('.rd-mark'), toggle = q('[data-read-toggle]');
@@ -261,8 +257,11 @@ window.BF.part('gate', function (C) {
         var next = open.getAttribute('aria-expanded') !== 'true';
         open.setAttribute('aria-expanded', String(next)); detail.hidden = !next;
       });
-      var head = el('div', 'rc-title gr-title', [markEl, el('h3', 'gr-h', open), q('.rc-meta'), q('.rc-badge'), toggle]);
+      var head = el('div', 'rc-title gr-title', [markEl, el('h3', 'gr-h', open), q('.rc-revs'), q('.rc-meta'), q('.rc-badge'), toggle]);
       root.appendChild(head); root.appendChild(detail);
+      /* every change that marks the row changed shows somewhere in it: what the title and the fields did not show gets a note */
+      var left = TX.leftOut(root, row.changes);
+      if (left) rcCard.insertBefore(left, noteEl);
       return { rec: rec, root: root, head: head, mark: markEl, toggle: toggle, open: open, detail: detail, last: null };
     }
 
@@ -312,6 +311,8 @@ window.BF.part('gate', function (C) {
     empty.lastChild.addEventListener('click', function () { if (filterBtn.getAttribute('aria-pressed') === 'true') filterBtn.click(); });
 
     main.appendChild(bar); main.appendChild(key);
+    var revList = SB.bar.revisions({ list: D.page && D.page.revisions, sections: plan });
+    if (revList) main.appendChild(revList);
     var banner = reviewBanner();
     if (banner) main.appendChild(banner);
     plan.forEach(function (sec) { var so = buildSection(sec); secs.push(so); main.appendChild(so.root); });
