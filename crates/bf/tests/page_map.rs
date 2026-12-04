@@ -488,3 +488,99 @@ fn stacking_keeps_connectors_behind_cards_and_cards_behind_the_sticky_labels_and
     assert!(r["hit"].as_array().unwrap().iter().all(|h| h == true), "a card covers a wave label: {r}");
     assert_eq!(r["ckHit"], true, "a card covers the checkpoint line: {r}");
 }
+
+/// Selecting a unit by the keyboard lights its direct dependencies (the units and the checkpoint it needs) and its
+/// direct dependents in the two marks the component graph uses, a colour and a word, on the cards, the checkpoint lines
+/// and the edges, and dims the rest; a checkpoint does the same with the units that feed its line and the units that
+/// need it. The names say the mark, and Escape clears it.
+#[test]
+fn a_selected_unit_or_checkpoint_lights_its_direct_neighbours_in_two_marks_and_dims_the_rest() {
+    let s = script(
+        r#"await raf(); await raf(); await still();
+         document.querySelectorAll('.sx-fold[aria-expanded=false]').forEach(b => b.click()); await raf(); await raf();
+         const $$ = (q) => [...document.querySelectorAll(q)];
+         const ids = (rel) => $$('.mp-card[data-rel="' + rel + '"]').map(c => c.id).concat($$('.mp-ck[data-rel="' + rel + '"]').map(l => l.id.slice(5))).sort();
+         const snap = () => ({
+           dep: ids('dep'), user: ids('user'), both: ids('both'),
+           dimCards: $$('.mp-card.dim').length, cards: $$('.mp-card').length, dimLines: $$('.mp-ck.dim').map(l => l.id.slice(5)).sort(),
+           chips: Object.fromEntries($$('[data-rel] .mp-rel').map(c => [c.closest('[data-rel]').id, [c.textContent, getComputedStyle(c).backgroundColor, c.getBoundingClientRect().width > 0]])),
+           edges: $$('.mp-edges path.mp-e').map(p => ({ e: p.dataset.edge, rel: p.dataset.rel || '', dim: p.classList.contains('dim'), stroke: getComputedStyle(p).stroke, dash: getComputedStyle(p).strokeDasharray })),
+         });
+         const u = document.getElementById('U-21'); u.focus();
+         await window.bfKey('Enter'); await raf(); await raf();
+         const unit = snap();
+         unit.names = { u17: document.getElementById('U-17').getAttribute('aria-label'), u23: document.getElementById('U-23').getAttribute('aria-label'),
+                        k1: line('K-1').querySelector('.mp-id').getAttribute('aria-label'), self: u.getAttribute('aria-label'), u18: document.getElementById('U-18').getAttribute('aria-label') };
+         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); await raf(); await raf();
+         const cleared = { rel: $$('[data-rel]').length, dim: $$('.dim').length, name: document.getElementById('U-17').getAttribute('aria-label') };
+         line('K-2').querySelector('.mp-id').click(); await raf(); await raf();
+         const ck = snap();
+         const legend = $$('.mp-lg li[data-key]').map(l => [l.dataset.key, l.textContent, getComputedStyle(l.querySelector('path')).stroke]);
+         return { unit, cleared, ck, legend };"#,
+    );
+    let read = |p: &str| -> Value { serde_json::from_str(&std::fs::read_to_string(views().join(p)).unwrap()).unwrap() };
+    let (rel_words, map_words) = (read("contract/strings/common-rel.json"), read("contract/strings/map.json"));
+    let w = |k: &str| rel_words[k].as_str().unwrap().to_string();
+    for size in BOTH {
+        let r = run("map-filled.json", size, &s).result;
+        let u = &r["unit"];
+        assert_eq!(u["dep"], serde_json::json!(["K-1", "U-17"]), "{size:?}: {u}");
+        assert_eq!(u["user"], serde_json::json!(["U-23"]), "{size:?}: {u}");
+        assert_eq!(u["both"], serde_json::json!([]), "{u}");
+        assert_eq!(u["dimCards"].as_i64().unwrap(), u["cards"].as_i64().unwrap() - 3, "every other card dims: {u}");
+        assert_eq!(u["dimLines"], serde_json::json!(["K-2", "K-3"]), "{u}");
+        assert_eq!(u["chips"]["U-17"][0], w("rel.dep"), "{u}");
+        assert_eq!(u["chips"]["U-23"][0], w("rel.user"), "{u}");
+        assert_eq!(u["chips"]["line-K-1"][0], w("rel.dep"), "{u}");
+        assert!(u["chips"]["U-17"][2] == true && u["chips"]["U-23"][2] == true, "the word shows: {u}");
+        assert_ne!(u["chips"]["U-17"][1], u["chips"]["U-23"][1], "the two marks differ in colour: {u}");
+        let edges = u["edges"].as_array().unwrap();
+        for e in edges {
+            let want = match e["e"].as_str().unwrap() {
+                "K-1>U-21" | "U-17>U-21" => "dep",
+                "U-21>U-23" => "user",
+                _ => "",
+            };
+            assert_eq!(e["rel"], want, "{e}");
+            assert_eq!(e["dim"], want.is_empty(), "{e}");
+        }
+        let edge = |k: &str| edges.iter().find(|e| e["e"] == k).unwrap().clone();
+        assert_eq!(edge("U-17>U-21")["stroke"], u["chips"]["U-17"][1], "a dependency's edge has its colour: {u}");
+        assert_eq!(edge("U-21>U-23")["stroke"], u["chips"]["U-23"][1], "a dependent's edge has its colour: {u}");
+        assert_ne!(edge("U-21>U-23")["dash"], "none", "a dependent's edge is dashed: {u}");
+        assert_eq!(edge("U-17>U-21")["dash"], "none", "{u}");
+        let names = &u["names"];
+        for (k, word) in [("u17", "rel.dep"), ("u23", "rel.user"), ("k1", "rel.dep")] {
+            assert!(names[k].as_str().unwrap().ends_with(&format!(", {}", w(word))), "{k}: {names}");
+        }
+        for k in ["self", "u18"] {
+            let n = names[k].as_str().unwrap();
+            assert!(!n.contains(&w("rel.dep")) && !n.contains(&w("rel.user")), "{k}: {names}");
+        }
+        assert_eq!(r["cleared"]["rel"], 0, "{r}");
+        assert_eq!(r["cleared"]["dim"], 0, "{r}");
+        assert!(!r["cleared"]["name"].as_str().unwrap().contains(&w("rel.dep")), "{r}");
+        let c = &r["ck"];
+        assert_eq!(c["dep"], serde_json::json!(["U-20", "U-23", "U-24", "U-25"]), "the units that feed K-2's line: {c}");
+        assert_eq!(c["user"], serde_json::json!(["U-26", "U-27", "U-28"]), "the units that need K-2: {c}");
+        assert_eq!(c["dimLines"], serde_json::json!(["K-1", "K-3"]), "{c}");
+        for e in c["edges"].as_array().unwrap() {
+            let name = e["e"].as_str().unwrap();
+            let want = if name.ends_with(">K-2") {
+                "dep"
+            } else if name.starts_with("K-2>") {
+                "user"
+            } else {
+                ""
+            };
+            assert_eq!(e["rel"], want, "{e}");
+        }
+        let legend = r["legend"].as_array().unwrap();
+        assert_eq!(legend.len(), 2, "{r}");
+        assert_eq!(legend[0][0], "dep");
+        assert_eq!(legend[0][1], map_words["map.key_dep"]);
+        assert_eq!(legend[1][1], map_words["map.key_user"]);
+        assert_eq!(legend[0][2], u["chips"]["U-17"][1], "the key's colours are the marks' colours: {r}");
+        assert_eq!(legend[1][2], u["chips"]["U-23"][1], "{r}");
+    }
+}
