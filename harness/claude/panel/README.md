@@ -10,6 +10,14 @@ A pane beside the chat in the Claude desktop app that shows where a Black Factor
 
 Colours, type sizes, spacing and the tones of tags come from the pages' tokens file. The panel uses the app's own text, background and accent colours, because the API does not say whether the app is light or dark, and keeps the tokens' tones for tags. Every tag also says its word.
 
+## Space, intent and what waits
+
+The header names the space and the intent the session speaks of, with the intent's state, beside the project and the run. One card on the overview, after the Now card, has a row for each entry of `bf waiting --json`: the space and the intent, a tag with the word of the entry's kind, the step as the engine's sentence and the link of its page. The session's intent comes first. The tag's key is `wait` and the kind's name in `src/strings/en.ts`; a kind with no key shows its sentence and no tag. Proposed rules and changes of a space's files that wait stand as lines under the rows. The row above the prompt names the intent before the stand and says that nothing waits only when the list holds no entry for that intent.
+
+## See every state
+
+`frames/run.sh` mounts the built panel on reads captured from the built engine and prints each state as text at the widths 40, 64 and 120, with the contrast of each tone. It runs no engine command: `sh frames/run.sh [captures-dir]`, where the folder holds one folder for each state with `status.json`, `progress.json`, `records.json` and `waiting.json`. With no folder it prints the states of the fixtures. The desktop driver guide of the harness (`harness/claude/ux/drivers/desktop.md`) tells a verifier how to use it. The frames show content, order, keys, links and widths, not pixels.
+
 ## Options
 
 Set them in the plugin's configuration.
@@ -29,6 +37,7 @@ The panel runs only the engine's read commands, as argument lists with no shell:
 - `bf status --json`
 - `bf progress --json`
 - `bf record list --json` (an object with `space`, `intent` and the records under `items`)
+- `bf waiting --json` (every step the engine asks of the human, in every intent, with the proposed rules and the changes of a space's files that wait)
 - `bf view <kind> [id] --json`
 
 `src/reads.ts` is the whole list, and the reader refuses any other argument list. The panel runs no other program and no command that changes state, reads no file and writes none. It hooks no tool call and no prompt, puts nothing into the prompt and sends nothing on the human's behalf. It keeps nothing beyond what the person chose in it (the tab, the open record and the way back, folds, the search), for the session.

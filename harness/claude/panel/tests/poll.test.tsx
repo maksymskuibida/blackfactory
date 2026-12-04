@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { everyState } from '../fixtures/factory'
+import { everyState, waitEntry, waitingOf } from '../fixtures/factory'
 import { BAND_FOR_TESTS, PANE, bandProps, engine, paneProps, statusCalls } from './support'
 
 const COMMAND_ONLY = { options: { panel: 'command' } } as const
@@ -26,14 +26,16 @@ test('with the status line on screen the engine runs one status read per interva
   const { world, clock } = await begin($, on)
   const ui = await $.ui.mount({ ...BAND_FOR_TESTS, surface: 'desktop', props: bandProps() })
   const rest = restCalls(world.calls)
+  const otherRest = world.calls.filter(c => c !== 'status --json' && c !== 'waiting --json').length
   await clock.advance(5_000)
   expect(statusCalls(world)).toBe(2)
   await clock.advance(5_000)
   expect(statusCalls(world)).toBe(3)
   await clock.advance(15_000)
   expect(statusCalls(world)).toBe(6)
-  // The count never changed: nothing else was read.
-  expect(restCalls(world.calls)).toBe(rest)
+  // The count never changed: only the list of what waits was read, once for each poll.
+  expect(restCalls(world.calls)).toBe(rest + 5)
+  expect(world.calls.filter(c => c !== 'status --json' && c !== 'waiting --json').length).toBe(otherRest)
   await ui.unmount()
 })
 
@@ -45,9 +47,31 @@ test('the rest is read once when the event count changed', COMMAND_ONLY, async (
     world.scenario.status = { ...world.scenario.status, events: 999 }
   }
   await clock.advance(5_000)
-  expect(restCalls(world.calls)).toBe(rest + 3)
+  expect(restCalls(world.calls)).toBe(rest + 4)
   await clock.advance(5_000)
-  expect(restCalls(world.calls)).toBe(rest + 3)
+  // The next poll finds the count the same and reads the list alone.
+  expect(restCalls(world.calls)).toBe(rest + 5)
+  await ui.unmount()
+})
+
+test('a poll reads the list of what waits, and a change of that list alone changes the card', COMMAND_ONLY, async ($, on) => {
+  const { world, clock } = await begin($, on)
+  await $.command.run({ command: 'factory-panel', args: '' } as never)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: paneProps(64) })
+  const waits = () => world.calls.filter(c => c === 'waiting --json').length
+  const before = waits()
+  const rest = restCalls(world.calls)
+  await clock.advance(5_000)
+  // The count did not change: the list is read, nothing else is.
+  expect(waits()).toBe(before + 1)
+  expect(restCalls(world.calls)).toBe(rest + 1)
+  expect(await ui.find({ key: 'wait-row-0' })).toBe(undefined)
+  if (world.scenario !== 'not-factory' && world.scenario !== 'no-engine') {
+    world.scenario.waiting = waitingOf([waitEntry('default', 'other', 'gate', 'Decide the gate of another intent')])
+  }
+  await clock.advance(5_000)
+  expect(waits()).toBe(before + 2)
+  expect((await ui.find({ key: 'wait-row-0' }))?.key).toBe('wait-row-0')
   await ui.unmount()
 })
 

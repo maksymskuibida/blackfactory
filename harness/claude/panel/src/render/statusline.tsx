@@ -115,6 +115,8 @@ export function statusRow(ctx: Ctx) {
   const name = bandTone(m)
   const c = tone(name)
   const parts: Kids = []
+  // The intent the band speaks of comes before the stand.
+  if (m.intent !== '') parts.push(<Text key="intent" bold>{`${m.intent} `}</Text>)
   parts.push(<Text key="sign" color={c.dot} bold>{`${SIGN_OF[m.standing] ?? ''} `}</Text>)
   parts.push(tag(ctx, name, stateWord(m), 'state'))
   const w = where(m)
@@ -137,6 +139,12 @@ export function statusRow(ctx: Ctx) {
   } else if (m.standing === 'idle') {
     const next = nextWaits(m)
     if (next !== '') parts.push(<Text key="next" color={ink.muted}>{` ${next}`}</Text>)
+  }
+  if (m.intent !== '') {
+    // Every entry of the session's intent counts, a hold of its space among them.
+    const mine = m.list.entries.filter(e => e.own).length
+    const line = mine > 0 ? t('bandCount', { count: mine }) : t('nothingWaits')
+    if (line !== '') parts.push(<Text key="count" color={mine > 0 ? ink.warn : ink.muted}>{` ${line}`}</Text>)
   }
   parts.push(<Text key="gap">{'  '}</Text>)
   parts.push(<Text key="open" color={ink.accent} bold>{t('openPanel')}</Text>)

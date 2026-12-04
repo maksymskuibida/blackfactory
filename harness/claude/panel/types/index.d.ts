@@ -107,6 +107,35 @@ export type FactoryPanelWaiting = {
   page: string | null
 }
 
+// One entry of `bf waiting --json`: one step the engine asks of the human, in one intent. Every value
+// is the engine's text; the kind is a name the panel holds no list of.
+export type FactoryPanelWaitEntry = {
+  space: string
+  intent: string
+  kind: string
+  // The variant the engine names: the state of a unit, the result of a check, and the like.
+  variant: string
+  // The step as the engine's sentence.
+  sentence: string
+  // The address of its page; empty when no page is recorded.
+  link: string
+  // True for a gate that decides a merge.
+  decidesMerge: boolean
+  // True for an entry of the session's own intent.
+  own: boolean
+}
+
+// A line apart under the rows: the proposed rules of a space, or a change of its files.
+export type FactoryPanelWaitGroup = { space: string; count: number; link: string }
+
+// What `bf waiting --json` listed: the rows (the session's intent first, a hold's rows together) and
+// the lines apart.
+export type FactoryPanelWaitList = {
+  entries: FactoryPanelWaitEntry[]
+  proposals: FactoryPanelWaitGroup[]
+  spaceChanges: FactoryPanelWaitGroup[]
+}
+
 // One segment of the engine's progress line: a sign, the IDs, the words and the round.
 export type FactoryPanelSegment = { sign: string; ids: string[]; words: string; round: number }
 
@@ -122,6 +151,13 @@ export type FactoryPanelStanding =
 
 export type FactoryPanelModel = {
   project: string
+  // The space and the intent the session speaks of and the intent's state, as `bf status --json`
+  // gives them; empty when the session chose none.
+  space: string
+  intent: string
+  intentState: string
+  // What waits across every intent.
+  list: FactoryPanelWaitList
   run: string | null
   standing: FactoryPanelStanding
   events: number
