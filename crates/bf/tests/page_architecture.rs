@@ -19,6 +19,11 @@ fn words() -> Value {
     )
     .unwrap()
 }
+/// A word of the shared marks of a selection's neighbours.
+fn rel_word(k: &str) -> String {
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(root().join("views/contract/strings/common-rel.json")).unwrap()).unwrap();
+    v[k].as_str().unwrap_or_else(|| panic!("no string {k}")).to_string()
+}
 fn word(k: &str) -> String {
     words()[k].as_str().unwrap_or_else(|| panic!("no string {k}")).to_string()
 }
@@ -138,7 +143,7 @@ fn pressing_a_node_selects_it_marks_its_direct_neighbours_dims_the_rest_and_fill
     let mut dim: Vec<String> = v["dimmed"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect();
     dim.sort();
     assert_eq!(dim, ["C-5"]);
-    assert_eq!(v["rel"], serde_json::json!({ "C-1": ["user", word("graph.rel_user")], "C-3": ["dep", word("graph.rel_dep")], "C-4": ["both", word("graph.rel_both")] }));
+    assert_eq!(v["rel"], serde_json::json!({ "C-1": ["user", rel_word("rel.user")], "C-3": ["dep", rel_word("rel.dep")], "C-4": ["both", rel_word("rel.both")] }));
     for e in v["edges"].as_array().unwrap() {
         let touches = e["from"] == "C-2" || e["to"] == "C-2";
         assert_eq!(e["s"], if touches { "full" } else { "dim" }, "{e}");

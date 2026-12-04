@@ -1,0 +1,36 @@
+<style>
+/* the two marks of a selection's direct neighbours, shared by the component graph and the unit map: a dependency in
+   one colour and a dependent in another, each with its word on the card; everything else dims */
+.rel-chip { padding: 0 6px; border-radius: 99px; font: 600 10px/16px var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; color: var(--surface); }
+.rel-chip:empty { display: none; }
+[data-rel="dep"] .rel-chip { background: var(--rel-dep); }
+[data-rel="user"] .rel-chip, [data-rel="both"] .rel-chip { background: var(--rel-user); }
+.rel-node[data-rel="dep"] { border-color: var(--rel-dep); box-shadow: 0 0 0 1px var(--rel-dep); }
+.rel-node[data-rel="user"], .rel-node[data-rel="both"] { border-color: var(--rel-user); box-shadow: 0 0 0 1px var(--rel-user); }
+.rel-node[data-rel="both"] { box-shadow: 0 0 0 1px var(--rel-user), 0 0 0 3px var(--rel-dep); }
+.rel-node.dim { border-color: var(--line); box-shadow: none; } .rel-node.dim > * { opacity: .4; }
+.rel-key { display: inline-block; width: 18px; height: 0; border-top: 3px solid var(--k); border-radius: 2px; }
+</style>
+<script>
+window.BF.part('common-rel', function (C) {
+  'use strict';
+  var L = C.L, SB = C.SB;
+  /* of(pairs, sel): the direct neighbours of sel from [needer, needed] pairs, each id mapped to 'dep', 'user' or 'both' */
+  function of(pairs, sel) {
+    var dep = {}, user = {}, out = {};
+    if (sel) pairs.forEach(function (p) { if (p[0] === sel && p[1] !== sel) dep[p[1]] = true; if (p[1] === sel && p[0] !== sel) user[p[0]] = true; });
+    Object.keys(dep).concat(Object.keys(user)).forEach(function (k) { out[k] = dep[k] && user[k] ? 'both' : dep[k] ? 'dep' : 'user'; });
+    return out;
+  }
+  function word(rel) { return rel === 'dep' || rel === 'user' || rel === 'both' ? L('rel.' + rel) : ''; }
+  /* paint(node, rel, on, any): the mark of one node. rel is '' for none, on is true for the selected node itself, any is
+     true while something is selected; a node with no mark dims while something is selected. */
+  function paint(node, rel, on, any) {
+    node.classList.toggle('dim', !!any && !on && !rel);
+    if (rel && !on) node.setAttribute('data-rel', rel); else node.removeAttribute('data-rel');
+    var chip = node.querySelector('.rel-chip'); if (chip) chip.textContent = on ? '' : word(rel);
+  }
+  SB.rel = { of: of, word: word, paint: paint };
+  return null;
+});
+</script>
