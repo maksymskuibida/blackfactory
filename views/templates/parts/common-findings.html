@@ -75,9 +75,9 @@ window.BF.part('common-findings', function (C) {
   /* the lean (Fix, Accept, Reject) and a note the conductor reads: one shared document with the pick. The note is as on the
      questions page: only an Add a note button until there is a note or the button is pressed. */
   function pickBox(row, r, root, render) {
-    var group = el('div', 'picks gr-picks', null, { role: 'group', 'aria-label': L('gate.finding_pick_label', { id: row.id }) });
+    var group = el('div', 'picks gr-picks', null, { role: 'group', 'aria-label': L('findings.pick_label', { id: row.id }) });
     PICKKEYS.forEach(function (k) {
-      var t = L('gate.finding_pick_' + k);
+      var t = L('findings.pick_' + k);
       if (!has(t)) return;
       var b = el('button', null, t, { type: 'button', 'data-pick': k, 'aria-pressed': 'false' });
       b.addEventListener('click', function () {
@@ -88,14 +88,14 @@ window.BF.part('common-findings', function (C) {
       });
       group.appendChild(b);
     });
-    var ta = el('textarea', 'gr-ta', null, { 'aria-label': L('gate.finding_pick_note_on', { id: row.id }), placeholder: L('gate.finding_pick_note_hint') || null, rows: '3' });
+    var ta = el('textarea', 'gr-ta', null, { 'aria-label': L('findings.pick_note_on', { id: row.id }), placeholder: L('findings.pick_note_hint') || null, rows: '3' });
     ta.value = PICKS.note(row.id);
     ta.addEventListener('input', function () { PICKS.set(row.id, { note: ta.value }); });
-    var add = el('button', 'addnote', [el('span', null, '+', { 'aria-hidden': 'true' }), L('answer.note_add')], { type: 'button' });
+    var add = el('button', 'addnote', [el('span', null, '+', { 'aria-hidden': 'true' }), L('findings.note_add')], { type: 'button' });
     var view = { id: row.id, group: group, ta: ta, add: add, wrap: null, opened: false };
     add.addEventListener('click', function () { view.opened = true; sync(); ta.focus(); });
     views.push(view);
-    var lab = L('gate.finding_pick_note');
+    var lab = L('findings.pick_note');
     view.wrap = el('div', 'gr-notebody', [has(lab) ? el('div', 'gr-notehead', el('b', null, lab)) : null, ta]);
     return el('div', 'gr-note', [group, add, view.wrap]);
   }
@@ -107,8 +107,8 @@ window.BF.part('common-findings', function (C) {
     var settled = row.outcome !== 'open';
     var root = el('div', 'gr-rec gr-fcard lvl-' + String(row.level || '').replace(/[^a-z]/g, '') + ' ' + (settled ? 'settled' : 'open'), null, { 'data-place': '1', 'data-key': r.key });
     if (opts.takeId && has(row.id) && !DOC.getElementById(String(row.id))) root.setAttribute('id', String(row.id));
-    var meta = [L('gate.level_' + row.level) || row.level];
-    if (has(L('gate.outcome_' + row.outcome))) meta.push(L('gate.outcome_' + row.outcome));
+    var meta = [L('findings.level_' + row.level) || row.level];
+    if (has(L('findings.outcome_' + row.outcome))) meta.push(L('findings.outcome_' + row.outcome));
     var tr = SB.records.titleRow(r, { meta: meta, toggle: false });
     var q = function (sel) { return tr.querySelector(sel); };
     var dot = SB.read.toggle(r, { render: opts.render, el: root });
@@ -116,9 +116,9 @@ window.BF.part('common-findings', function (C) {
     var head = el('div', 'gr-fhead', [q('.rc-id'), el('h3', 'gr-fname', q('.rc-name')), q('.rc-meta')]);
     var TX = SB.text;
     var kids = [
-      field(L('gate.finding_action'), has(row.action) ? TX.render(row.action) : null),
-      field(L('gate.finding_words'), has(row.words) ? el('blockquote', 'gr-quote', TX.render(row.words)) : null),
-      field(L('gate.finding_asks'), has(row.asks) ? TX.render(String(row.asks)) : null)
+      field(L('findings.action'), has(row.action) ? TX.render(row.action) : null),
+      field(L('findings.words'), has(row.words) ? el('blockquote', 'gr-quote', TX.render(row.words)) : null),
+      field(L('findings.asks'), has(row.asks) ? TX.render(String(row.asks)) : null)
     ];
     if (!settled) kids.push(pickBox(row, r, root, opts.render));
     root.appendChild(head); root.appendChild(el('div', 'gr-fbody', kids)); root.appendChild(dot);

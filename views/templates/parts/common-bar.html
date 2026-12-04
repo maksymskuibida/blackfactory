@@ -33,7 +33,10 @@
   .sb-theme { width: 40px; justify-content: center; padding: 0; }
   .sb-b .savestat > span { display: none; }
 }
+.sb-hid .sb-hshort { display: none; }
 @media (max-width: 767px) {
+  .sb-hid.sb-hlong > span:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .sb-hid.sb-hlong .sb-hshort:not([hidden]) { display: inline; }
   .bar.sb-bar { padding: 4px 8px 4px 12px; }
   .sb-a { flex-basis: 100%; }
   .sb-b { margin-left: 0; justify-content: flex-start; width: 100%; min-height: 44px; overflow-x: auto; scrollbar-width: none; }
@@ -81,12 +84,14 @@ window.BF.part('common-bar', function (C) {
     var b = el('div', 'sb-b');
     (o.slot || []).forEach(function (n) { if (n) b.appendChild(n); });
     if (o.filter) b.appendChild(o.filter);
-    var hid = null, hidText = null;
+    var hid = null, hidText = null, hidShort = null;
     if (o.hidden) {
       hidText = el('span', null, '');
+      /* a page's own words ("3 answered hidden") give way on a phone to the short count, so the row keeps its theme switch */
+      hidShort = el('span', 'sb-hshort', '', { 'aria-hidden': 'true', hidden: true });
       var show = el('button', null, L('bar.show'), { type: 'button', id: 'bar-show' });
       show.addEventListener('click', function () { if (api.onShow) api.onShow(); else if (o.filter && o.filter.getAttribute('aria-pressed') === 'true') o.filter.click(); });
-      hid = el('span', 'sb-hid', [hidText, show], { id: 'bar-hidden', hidden: true });
+      hid = el('span', 'sb-hid', [hidText, hidShort, show], { id: 'bar-hidden', hidden: true });
       b.appendChild(hid);
     }
     (o.extra || []).forEach(function (n) { if (n) b.appendChild(n); });
@@ -112,6 +117,8 @@ window.BF.part('common-bar', function (C) {
         if (!hid) return;
         hid.hidden = !(n > 0);
         hidText.textContent = has(words) ? words : L('bar.hidden', { n: n });
+        hidShort.textContent = has(words) ? L('bar.hidden', { n: n }) : '';
+        hidShort.hidden = !has(words); hid.classList.toggle('sb-hlong', has(words));
       }
     };
     return api;

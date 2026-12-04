@@ -156,7 +156,21 @@ def read_strings():
                     refuse(f"{p.name} holds the marker {m} in the key {k!r}; a string never holds a marker (TH-2)")
             owner[k] = p.name
             joined[k] = v
+    check_owners(owner)
     return joined
+
+
+USES = re.compile(r"\bL\(\s*'([A-Za-z0-9_]+\.[A-Za-z0-9_.]+)'\s*[,)]")
+
+
+def check_owners(owner):
+    """A part names only keys of its own strings file or of a shared common-* file, so each part's copy lives with it."""
+    for p in [SHELL] + list(PARTS_DIR.glob("*.html")):
+        own = p.stem + ".json"
+        for k in sorted(set(USES.findall(p.read_text(encoding="utf-8")))):
+            held = owner.get(k)
+            if held and held != own and not held.startswith("common-"):
+                refuse(f"{p.name} uses the key {k!r} of {held}; move it to {own} or to a common-* file if parts share it")
 
 
 def strings_file(strings):

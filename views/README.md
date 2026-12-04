@@ -8,7 +8,7 @@ views/
   templates/shell.html  the frame every page shares, with the part registry
   templates/parts/      one part per page kind (and the shared parts), joined at the shell's parts marker
   tokens/tokens.json    colours, type, spacing, radii for both themes: the only place values live
-  contract/             view.schema.json and README.md: what the data means; strings/ holds one words file per part, joined into strings.json
+  contract/             view.schema.json and README.md: what the data means; strings/ holds one words file per part, joined into strings.json; a part uses only its own file and the shared common-* files
   samples/              one invented sample per kind
   dev/build.py          joins the shell, the parts, the tokens and the strings into page.html and strings.json (--check, --out DIR)
   dev/preview.py        renders the samples (and any JSON) for looking and testing
