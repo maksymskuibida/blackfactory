@@ -4717,7 +4717,8 @@ window.BF.part('workspace', function () {
       if (!so.rows.length) { so.show = true; setVisible(so.root, true, animate); return; }
       var tot = so.rows.length, vis = so.rows.filter(function (r) { return r.show; }).length, unread = so.rows.filter(function (r) { return !isRead(r); }).length;
       so.show = vis > 0; setVisible(so.root, so.show, animate);
-      so.empty.hidden = vis !== 0;
+      /* rows the unread filter hides are said by the head ("n hidden" and Show), so the no-match line shows only when none is hidden */
+      so.empty.hidden = vis !== 0 || tot - vis > 0;
       var cnt = {}; so.rows.forEach(function (r) { if (r.row.label) cnt[r.row.label] = (cnt[r.row.label] || 0) + 1; });
       /* the counts of the shared head: records, unread, changed, and how many the filter hides with a button that shows them */
       var c = { records: tot, unread: 0, changed: 0, hidden: tot - vis };
