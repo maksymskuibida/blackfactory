@@ -294,12 +294,5 @@ pub fn stuck_at(p: &Project, dry: bool, now: u64) -> R<Value> {
 }
 
 pub fn cost_status(p: &Project) -> R<Value> {
-    let st = events::replay(p)?;
-    let cap = p.policy.budget.cap;
-    Ok(json!({
-        "spent": st.cost, "cap": cap, "unit": p.policy.budget.unit,
-        "left": if cap > 0.0 { json!(cap - st.cost) } else { Value::Null },
-        "tiers": {"builder": p.policy.tiers.builder, "reviewer": p.policy.tiers.reviewer, "verifier": p.policy.tiers.verifier},
-        "per_unit": st.units.iter().map(|(k, v)| json!({"unit": k, "cost": v.cost, "rounds": v.rounds})).collect::<Vec<_>>(),
-    }))
+    crate::cost::status(p)
 }

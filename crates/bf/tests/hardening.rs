@@ -1275,19 +1275,21 @@ fn merging_onto_main_needs_the_humans_go_ahead_after_the_closure() {
 }
 
 #[test]
-fn with_a_budget_cap_every_report_must_carry_its_cost() {
+fn with_a_budget_cap_a_report_with_no_cost_is_unknown_and_a_bad_cost_is_refused() {
     let fx = Fx::sandboxed();
     fx.tiny();
     fx.set_policy("cap = 0.0", "cap = 5.0");
     fx.start_test_run();
     fx.must(&["unit", "start", "U-1"]);
-    let o = fx.refused(&["report", "U-1", "--result", "built"]);
-    assert!(o.stderr.contains("cost"), "{}", o.stderr);
     let o = fx.refused(&["report", "U-1", "--result", "built", "--cost", "lots"]);
     assert!(o.stderr.contains("not a number"), "{}", o.stderr);
     fx.refused(&["report", "U-1", "--result", "built", "--cost", "-3"]);
-    fx.must(&["report", "U-1", "--result", "built", "--cost", "1.25"]);
-    assert_eq!(fx.must(&["cost", "status", "--json"]).json()["spent"], 1.25);
+    // The engine reads the cost itself (R-66): a report with none is taken, and its cost is unknown
+    // and never zero.
+    fx.must(&["report", "U-1", "--result", "built"]);
+    let c = fx.must(&["cost", "status", "--json"]).json();
+    assert_eq!(c["unknown"], 1, "{c}");
+    assert_eq!(c["spent"], 0.0, "{c}");
 }
 
 #[test]

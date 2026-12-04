@@ -338,6 +338,8 @@ fn was_closed_already(st: &events::State, k: &str) -> bool {
 }
 
 pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
+    // The cost is taken again at the close, so no later reading of a transcript is missed (D-58).
+    crate::cost::take(p);
     let _lock = crate::lock::engine(
         p,
         &crate::strings::t("git.step.close", &[("checkpoint", k)]),

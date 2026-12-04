@@ -32,8 +32,7 @@ pub(crate) fn role_report(
         let key = check_token(p, subject, r, token)?;
         spend_token(p, &key)?;
     }
-    let mut ev =
-        json!({"unit": subject, "result": result, "role": r, "note": note, "cost": cost.max(0.0)});
+    let mut ev = json!({"unit": subject, "result": result, "role": r, "note": note, "cost": if cost < 0.0 { Value::Null } else { json!(cost) }});
     // The security expert's design report binds to the threat records it read.
     if r == "security-expert" && subject == crate::roles::DESIGN {
         ev["threats_hash"] = json!(crate::enforce::threats_hash(p)?);

@@ -28,6 +28,9 @@ pub struct SessionFile {
     pub conductor: bool,
     #[serde(default)]
     pub transcripts: serde_json::Map<String, Value>,
+    /// Whether this session was already counted once as a piece of work with an unknown cost.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unknown_counted: bool,
     #[serde(default)]
     pub saved_at: u64,
 }
@@ -95,6 +98,70 @@ pub fn write(p: &Project, id: &str, f: &SessionFile) -> R<()> {
     let text = serde_json::to_string_pretty(&f)?;
     util::atomic_write(&path(p, id)?, text.as_bytes())?;
     Ok(())
+}
+
+/// The ids of every session file in the state folder.
+pub fn ids(p: &Project) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Ok(rd) = fs::read_dir(sessions_dir(p)) {
+        for e in rd.flatten() {
+            let path = e.path();
+            if path.extension().and_then(|x| x.to_str()) == Some("json") {
+                if let Some(id) = path.file_stem().and_then(|x| x.to_str()) {
+                    if valid_id(id) {
+                        out.push(id.to_string());
+                    }
+                }
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Run `body` on the session's file under the lock of the session files and write the file back when
+/// it changed. A session with no file is given an empty one first (C-9).
+pub fn update<T>(p: &Project, id: &str, body: impl FnOnce(&mut SessionFile) -> R<T>) -> R<T> {
+    locked(p, || {
+        let existing = read(p, id)?;
+        let before = existing.clone();
+        let mut f = existing.unwrap_or_else(|| SessionFile {
+            conductor: in_marked_list(p, id),
+            ..SessionFile::default()
+        });
+        let r = body(&mut f)?;
+        if before.as_ref() != Some(&f) {
+            write(p, id, &f)?;
+        }
+        Ok(r)
+    })
+}
+
+/// Record the path of the session's own transcript, which the message hook gives (C-9).
+/// The hook writes no session file and changes none (D-51): the path of the session's transcript is
+/// kept in a note of its own, which the reading of the session's cost follows.
+pub fn note_transcript(p: &Project, id: &str, path: &str) -> R<()> {
+    if !valid_id(id) {
+        return Ok(());
+    }
+    if pending_transcript(p, id).as_deref() == Some(path) {
+        return Ok(());
+    }
+    let dir = p.state_dir().join("transcript-paths");
+    fs::create_dir_all(&dir)?;
+    util::atomic_write(&dir.join(id), path.as_bytes())?;
+    Ok(())
+}
+
+/// The transcript path the hook noted for a session that had no file then.
+pub fn pending_transcript(p: &Project, id: &str) -> Option<String> {
+    if !valid_id(id) {
+        return None;
+    }
+    fs::read_to_string(p.state_dir().join("transcript-paths").join(id))
+        .ok()
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty())
 }
 
 /// Hold the lock of the session files while `body` runs. It is a leaf lock of the state folder: it waits
@@ -247,6 +314,9 @@ fn switch_locked(
                 ),
             });
         };
+        // The work up to the switch counts for the place the session leaves (C-9, D-58).
+        let mut cur = cur;
+        let _ = crate::cost::read_session(p, id, &mut cur);
         let mut f = cur;
         f.space = Some(to.space.clone());
         f.intent = to.intent.clone();
@@ -325,6 +395,12 @@ pub fn remove_old(p: &Project) {
             .and_then(|t| now.duration_since(t).ok())
             .is_some_and(|d| d.as_secs() > OLD_SECONDS);
         if old && e.path().extension().and_then(|x| x.to_str()) == Some("json") {
+            // The work of a session counts before its file goes (C-9, D-51).
+            if let Some(id) = e.path().file_stem().and_then(|x| x.to_str()) {
+                if let Ok(Some(mut f)) = read(p, id) {
+                    let _ = crate::cost::read_session(p, id, &mut f);
+                }
+            }
             let _ = fs::remove_file(e.path());
         }
     }

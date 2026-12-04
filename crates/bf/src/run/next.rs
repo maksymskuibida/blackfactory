@@ -770,6 +770,8 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
 
 /// The next directives, plus a plain statement of whether anything can start and, if not, why.
 pub fn next(p: &Project) -> R<Value> {
+    // The cost of the work reported so far, and of every session, is read first (C-9, D-58).
+    crate::cost::take(p);
     // The idle check runs here, so nobody has to remember `bf stuck`.
     if events::replay(p)?.active_run().is_some() {
         stuck(p, false)?;

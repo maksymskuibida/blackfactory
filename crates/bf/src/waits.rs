@@ -315,7 +315,9 @@ fn space_totals(p: &Project, own: &State) -> (f64, u64) {
             }
         }
     }
-    (spend, unknown)
+    // The work of the space itself and its sessions outside any intent count too (D-58, D-65).
+    let (wc, wu) = crate::cost::workspace_totals(p, p.space());
+    (spend + wc, unknown + wu)
 }
 
 /// The cap hold that stops the intent in hand, by the rule the list of what waits uses too (F-963).
@@ -836,8 +838,9 @@ pub fn holds(p: &Project) -> R<Vec<Hold>> {
             });
         }
         let b = &q.policy.budget;
-        let spend: f64 = mine.iter().filter_map(|r| r.spend).sum();
-        let unknown: u64 = mine.iter().map(|r| r.unknown).sum();
+        let (wc, wu) = crate::cost::workspace_totals(p, space);
+        let spend: f64 = mine.iter().filter_map(|r| r.spend).sum::<f64>() + wc;
+        let unknown: u64 = mine.iter().map(|r| r.unknown).sum::<u64>() + wu;
         if let Some(stop) = cap_rule(b.cap, b.unknown_limit as u64, &b.unit, spend, unknown) {
             out.push(Hold {
                 space: space.into(),

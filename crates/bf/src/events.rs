@@ -2459,6 +2459,21 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     u.cost += c;
                 }
             }
+            "cost.recorded" => {
+                // The engine's own reading of a cost (C-9): a new reading adds what it found over the
+                // one before it, replaces a cost passed by hand once, and ends the unknown it settles.
+                let c = ev["delta"].as_f64().unwrap_or(0.0) - ev["hand"].as_f64().unwrap_or(0.0);
+                st.cost += c;
+                if let Some(u) = st.units.get_mut(&sv("unit")) {
+                    u.cost += c;
+                }
+                if ev["was_unknown"] == true {
+                    st.unknown_costs = st.unknown_costs.saturating_sub(1);
+                }
+                if ev["counts_unknown"] == true {
+                    st.unknown_costs += 1;
+                }
+            }
             "unit.land" => {
                 if !sv("repo").is_empty() && !sv("checkpoint").is_empty() && !sv("tip").is_empty() {
                     st.tips.insert((sv("repo"), sv("checkpoint")), sv("tip"));
