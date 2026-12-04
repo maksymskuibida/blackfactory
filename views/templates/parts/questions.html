@@ -504,7 +504,14 @@ window.BF.part('questions', function (C) {
     QS.root = root;
     return root;
   };
+  /* the page opens with Unanswered only on, as every page opens with its unread filter on: answered questions start hidden */
+  var opened = false;
   Q.paint = function (qs) {
+    if (isQ && !opened) {
+      opened = true; filterOn = true; gone = {};
+      list().forEach(function (q) { if (answered(q)) gone[q.id] = true; });
+      if (poll === null) poll = setInterval(evaluate, 250);
+    }
     qs.forEach(paintQuestion);
     if (isQ) { drawBar(); drawDock(); evaluate(); }
   };
