@@ -810,6 +810,13 @@ pub fn fix_designer_brief(
     for id in str_list(kr, "proves") {
         if let Some(rec) = p.get_record(&id)? {
             md.push_str(&format!("- {} {}\n", id, s(&rec, "title")));
+            // The acceptance of each record the checkpoint proves (R-64, D-22).
+            for a in str_list(&rec, "acceptance") {
+                md.push_str(&format!(
+                    "{}\n",
+                    t("briefs_roles.fixdesigner.acceptance", &[("line", &a)])
+                ));
+            }
         }
     }
     md.push_str(&format!(

@@ -48,6 +48,8 @@ fn directive_kind(d: &Value) -> &'static str {
         "verifier" => "verifier",
         "uiux-verifier" => "verifier",
         "security-auditor" | "legal-auditor" => "reviewer",
+        // The fix designer runs at the tier and the effort the policy gives it (R-64): strong as shipped.
+        "fix-designer" => "fix_designer",
         _ => "conductor",
     }
 }
@@ -928,6 +930,11 @@ pub fn next(p: &Project) -> R<Value> {
                     (None, Some(unit)) if !unit.is_empty() => vec![format!("questions-{unit}")],
                     _ => Vec::new(),
                 },
+                "decide-fix-design" => d["checkpoint"]
+                    .as_str()
+                    .map(|k| format!("checkpoint-{k}"))
+                    .into_iter()
+                    .collect(),
                 _ => Vec::new(),
             };
             if let Some((url, _)) = names.iter().find_map(|n| st.pages.get(n)) {

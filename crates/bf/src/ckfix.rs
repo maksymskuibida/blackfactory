@@ -295,9 +295,9 @@ pub(crate) fn opens_fix(failed: &[Value], unreachable: bool) -> bool {
 }
 
 /// Whether the fix is in a step of its design, where a human finding joins it at once outside the design
-/// (R-81). The design steps come with U-25; until then no fix is in one.
-pub(crate) fn in_design(_f: &CkFixOpen) -> bool {
-    false
+/// (R-81): the fix designer works, or a design with the word `ask` waits for the human's yes (R-64).
+pub(crate) fn in_design(f: &CkFixOpen) -> bool {
+    !f.design_step.is_empty()
 }
 
 /// The first pass of `maybe_open` (R-81): a checkpoint with human findings that wait for a fix, no open round
@@ -619,6 +619,15 @@ fn open_locked_with(
     }
     // R-78: the findings of this fix are answered when it ends, and confirmed by the next round of their source.
     ev["confirm"] = json!(true);
+    // R-64: a fix for a critical, high or medium finding is designed before a builder starts; a fix for
+    // failed checks alone or for low findings is not.
+    if source != "check"
+        && source != "wave"
+        && p.policy.review.fix_design
+        && design::needs_design(&findings)
+    {
+        ev["design"] = json!(true);
+    }
     let mut items = vec![("checkpoint.fix.open".to_string(), ev)];
     if let Some((kind, data)) = follow {
         items.push((kind.to_string(), data));
@@ -803,7 +812,8 @@ pub fn write_overlay(p: &Project) -> R<()> {
         Some(f) => {
             let mut files: Vec<String> = Vec::new();
             let mut existing: Vec<String> = Vec::new();
-            if matches!(f.phase.as_str(), "fix" | "scope") {
+            // The fix designer is denied every write: no file is open while the design is made (R-64).
+            if matches!(f.phase.as_str(), "fix" | "scope") && f.design_step.is_empty() {
                 // Read live: the records in force now and the grants (R-70).
                 let live = match plan::load(p) {
                     Ok(pl) => live(p, &pl, &st, f),
@@ -956,9 +966,25 @@ fn source_word(source: &str) -> String {
 /// The directive for the open fix, with what R-40 and R-57 add: a later round is round N of the same fix, a
 /// fix with a built round carries no abort command, and the human is shown the findings they may decide.
 pub fn directive(p: &Project, st: &State, f: &CkFixOpen) -> Value {
+    // The design comes first: the designer works, or the human's yes is awaited, and no builder is given a
+    // directive until the design is reported (R-64).
+    if in_design(f) {
+        return design::directive(p, st, f);
+    }
     let mut d = directive_base(p, st, f);
     let role = d["role"].as_str().unwrap_or("").to_string();
     let k = f.checkpoint.as_str();
+    if (role == "builder" || role == "reviewer") && !f.design.is_null() {
+        d["design"] = json!(design::text(f));
+        if s(&f.design, "word") == "go" {
+            d["design_note"] = json!(crate::strings::t("fix_design.go.note", &[("k", k)]));
+            // The page's link goes to the human as information, with no word of theirs asked (R-64).
+            d["design_info"] = json!(crate::strings::t("fix_design.go.info", &[("k", k)]));
+            if let Some((url, _)) = st.pages.get(&format!("checkpoint-{k}")) {
+                d["page_url"] = json!(url);
+            }
+        }
+    }
     if role == "builder" || role == "reviewer" {
         let round = f.rounds_log.len() + 1;
         d["round"] = json!(round);
@@ -1697,6 +1723,19 @@ fn report_inner(
                 return complete_taken(p, &pl, k, &f, &ev, token);
             }
         }
+    }
+    // The builder and the reviewer of the fix wait for its design (R-64).
+    if in_design(&f) {
+        return Err(crate::refusal::from_key(
+            "fix_design.report_waits",
+            &[
+                ("k", k),
+                (
+                    "step",
+                    &crate::strings::t(&format!("fix_design.step.{}", f.design_step), &[]),
+                ),
+            ],
+        ));
     }
     // A request for files left open in an old log holds nothing now: the builder goes on.
     if f.phase == "scope" {
@@ -2963,6 +3002,7 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
         }
         md.push('\n');
     }
+    md.push_str(&design::brief_section(f, role));
     let round_n = f.rounds_log.len() + 1;
     if round_n > 1 {
         md.push_str(&format!(

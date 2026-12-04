@@ -1099,6 +1099,9 @@ fn fixture_policy(tokens_off: bool, sandbox: bool, tr_root: &str) -> String {
                 "in_order = true"
             },
         )
+        // The tests of the fix's other parts start the builder at once; the tests of the design turn the
+        // switch on (`fix_design = true`).
+        .replace("fix_design = true", "fix_design = false")
         .replace(
             "sandbox = true",
             if sandbox {
