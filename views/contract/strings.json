@@ -217,6 +217,8 @@
  "panel.signals": "Problems",
  "panel.none": "None",
  "panel.open_record": "Open {id}",
+ "panel.more": "Show all of {id}",
+ "panel.also_on": "Also on:",
  "gate.held_mockup": "The gate is held by the mockup check: {n} gaps.",
  "gate.held_mockup_one": "The gate is held by the mockup check: 1 gap.",
  "canvas.title": "Mockup canvas",

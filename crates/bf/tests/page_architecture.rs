@@ -125,7 +125,8 @@ fn pressing_a_node_selects_it_marks_its_direct_neighbours_dims_the_rest_and_fill
         node('C-2').click(); await raf(); await raf();
         const edges = $$('path.ar-edge').map(e => ({ from: e.dataset.from, to: e.dataset.to, s: e.dataset.strength }));
         const panel = $('#ar-panel'), p = k => (panel.querySelector('[data-panel=\"' + k + '\"]') || {}).textContent || '';
-        const links = k => [...panel.querySelectorAll('[data-panel=\"' + k + '\"] li')].map(l => ({ text: l.textContent, link: !!l.querySelector('a') }));
+        const line = l => { const ll = l.querySelector('.ar-ll'); return ll ? [...ll.children].map(c => c.textContent).join(' ') : l.textContent; };
+        const links = k => [...panel.querySelectorAll('[data-panel=\"' + k + '\"] li')].map(l => ({ text: line(l), link: !!l.querySelector('a.ar-ll') }));
         return { pressed: $$('[data-node]').filter(n => n.getAttribute('aria-pressed') === 'true').map(n => n.dataset.node),
                  dimmed: $$('[data-node].dim').map(n => n.dataset.node), rel: Object.fromEntries($$('[data-node][data-rel]').map(n => [n.dataset.node, [n.dataset.rel, n.querySelector('.ar-rel').textContent]])), edges, head: panel.querySelector('h3').textContent, layer: p('layer'),
                  dep: links('depends_on'), depby: links('depended_by'), files: [...panel.querySelectorAll('[data-panel=\"files\"] .ft-fold')].map(b => [b.getAttribute('aria-expanded'), b.textContent]),
@@ -166,7 +167,7 @@ fn pressing_a_node_selects_it_marks_its_direct_neighbours_dims_the_rest_and_fill
 fn the_panel_lists_what_the_page_data_holds_and_nothing_a_record_outside_it_says() {
     let r = run(&sample(), Size::Desktop, "
         node('C-2').click(); await raf(); await raf();
-        const t = $('#ar-panel').textContent;
+        const t = $('#ar-panel').textContent + ' ' + $$('#ar-panel .ar-ll').map(ll => [...ll.children].map(c => c.textContent).join(' ')).join(' | ');
         return { text: t, hasR905: t.includes('R-905'), hasF905: t.includes('F-905'), r5link: !!$$('#ar-panel a').find(a => a.textContent.includes('R-5')),
                  links: $$('#ar-panel [data-ar-go]').map(a => a.dataset.arGo) };");
     let v = &r.result;
@@ -577,4 +578,53 @@ fn the_keyboard_selects_a_component_and_its_direct_neighbours_light_in_two_marks
     assert_ne!(stroke("out"), stroke("in"), "the two marks differ in colour");
     assert_ne!(v["colours"]["dep"], v["colours"]["user"]);
     assert_eq!(v["after"], serde_json::json!({ "rel": 0, "dim": 0 }), "Escape clears the marks");
+}
+
+/// The panel marks a component and the records it lists as read: each one keeps its place on the graph and in the panel
+/// with a read mark, while its card below leaves under the unread filter. Each list item is one line with its whole
+/// title on hover and behind a fold, which also names the other components the record is on.
+#[test]
+fn the_panel_marks_a_component_and_its_records_read_and_they_stay_on_the_graph_with_a_read_mark() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = variant(&dir, |v| {
+        let comps = v["architecture"]["components"].as_array_mut().unwrap();
+        let c4 = comps.iter_mut().find(|c| c["id"] == "C-4").unwrap();
+        c4["decisions"] = serde_json::json!([{ "id": "D-905", "title": "Keep reports on disk" }]);
+    });
+    for size in [Size::Desktop, Size::Phone] {
+        let r = run(&p, size, "
+            const card = id => $('[data-record=\"' + id + '\"]') || document.getElementById(id);
+            const shown = e => !!e && !e.closest('[hidden]') && e.getClientRects().length > 0;
+            node('C-2').click(); await raf(); await raf();
+            const before = node('C-2').dataset.read, cardsBefore = [shown(card('C-2')), shown(card('D-905'))];
+            $('#ar-panel .ar-head .rd-toggle').click(); await raf(); await raf();
+            const comp = { read: node('C-2').dataset.read, onGraph: shown(node('C-2')), pressed: $('#ar-panel .ar-head .rd-toggle').getAttribute('aria-pressed'),
+                           label: node('C-2').getAttribute('aria-label'), card: shown(card('C-2')) };
+            const item = () => $('#ar-panel [data-panel=\"decisions\"] .ar-li');
+            const lt = item().querySelector('.ar-ll').getAttribute('title'), nowrap = getComputedStyle(item().querySelector('.ar-ll')).whiteSpace;
+            const foldBtn = item().querySelector('.ar-lf'), more = item().querySelector('.ar-lx');
+            const closed = more.hidden; foldBtn.click(); await raf();
+            const also = [...item().querySelectorAll('.ar-also a')].map(a => a.textContent);
+            item().querySelector('.rd-toggle').click(); await raf(); await raf();
+            const dec = { read: item().dataset.read, listed: shown(item()), card: shown(card('D-905')), pressed: item().querySelector('.rd-toggle').getAttribute('aria-pressed') };
+            return { before, cardsBefore, comp, lt, nowrap, closed, open: !more.hidden, also, dec, key: $$('#ar-relkey [data-key]').map(k => k.dataset.key) };");
+        let v = &r.result;
+        assert_eq!(v["before"], "unread", "{v}");
+        assert_eq!(v["cardsBefore"], serde_json::json!([true, true]), "both cards show while unread: {v}");
+        assert_eq!(v["comp"]["read"], "read", "the graph marks the component read: {v}");
+        assert_eq!(v["comp"]["onGraph"], true, "a read component stays on the graph: {v}");
+        assert_eq!(v["comp"]["pressed"], "true", "{v}");
+        assert!(v["comp"]["label"].as_str().unwrap().ends_with(", Read"), "{v}");
+        assert_eq!(v["comp"]["card"], false, "its card below leaves under the unread filter: {v}");
+        assert_eq!(v["lt"], "D-905 Keep reports on disk", "the whole title on hover: {v}");
+        assert_eq!(v["nowrap"], "nowrap", "one line an item: {v}");
+        assert_eq!(v["closed"], true, "{v}");
+        assert_eq!(v["open"], true, "{v}");
+        assert_eq!(v["also"], serde_json::json!(["C-4"]), "the other components the record is on, not the selected one: {v}");
+        assert_eq!(v["dec"]["read"], "read", "{v}");
+        assert_eq!(v["dec"]["listed"], true, "a read record stays in the panel: {v}");
+        assert_eq!(v["dec"]["card"], false, "its card below leaves under the unread filter: {v}");
+        assert_eq!(v["dec"]["pressed"], "true", "{v}");
+        assert_eq!(v["key"], serde_json::json!(["dep", "user", "unread", "read"]), "{v}");
+    }
 }

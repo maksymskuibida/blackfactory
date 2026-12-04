@@ -73,5 +73,7 @@
  "panel.threats": "Threats",
  "panel.signals": "Problems",
  "panel.none": "None",
- "panel.open_record": "Open {id}"
+ "panel.open_record": "Open {id}",
+ "panel.more": "Show all of {id}",
+ "panel.also_on": "Also on:"
 }
