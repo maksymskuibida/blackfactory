@@ -714,29 +714,17 @@ fn settle_args<'a>(how: &'a str, quote: &'a str) -> Vec<&'a str> {
     v
 }
 
+// R-57: words written while the fix runs, after it opened, accept or decline its finding; no abort is needed.
 #[test]
-fn words_written_while_the_fix_runs_neither_accept_nor_decline_its_finding() {
+fn words_written_while_the_fix_runs_accept_or_decline_its_finding() {
     for how in ["accept", "decline"] {
         let fx = fix_at_work();
         fx.human(DURING);
         let o = fx.bf(&settle_args(how, DURING));
         eprintln!("{how} while the fix runs: {}", o.stderr);
-        assert_eq!(o.code, 2, "{how}: {}", o.all());
-        assert!(o.stderr.contains("bf checkpoint fix K-1 --abort"), "{how}: {}", o.stderr);
-        assert!(o.stderr.contains("bf next"), "{how}: {}", o.stderr);
-        assert_eq!(fates(&fx, 1), vec!["open".to_string()]);
-        // The abort needs no words; the words written during the fix still decide nothing after it.
-        fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
-        let o = fx.bf(&settle_args(how, DURING));
-        eprintln!("{how} on the same words after the abort: {}", o.stderr);
-        assert_eq!(o.code, 2, "{how}: {}", o.all());
-        assert!(o.stderr.contains("written before"), "{how}: {}", o.stderr);
-        // A message written after the abort decides.
-        fx.human("Yes, that is my decision on it.");
-        let o = fx.bf(&settle_args(how, "that is my decision on it"));
-        println!("{how} after the abort: {}", o.stdout.trim());
         assert_eq!(o.code, 0, "{how}: {}", o.all());
         assert!(fates(&fx, 1)[0].starts_with(if how == "accept" { "accepted" } else { "declined" }));
+        assert!(!directives(&fx).contains(&"fix-checkpoint".to_string()), "{how}: the fix is over");
     }
 }
 

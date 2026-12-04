@@ -9,4 +9,4 @@
 
 # The space and the intent the command acted on (D-9, D-38). For such a project: `default` and `first`.
 status = ["space", "intent"]
-next = ["space", "intent"]
+next = ["space", "intent", "directives[].info_for_human", "directives[].round"]

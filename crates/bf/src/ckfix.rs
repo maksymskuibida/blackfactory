@@ -145,13 +145,23 @@ pub fn live(p: &Project, pl: &Plan, st: &State, f: &CkFixOpen) -> Live {
     }
 }
 
+/// Whether the human decided this finding while the fix was open: its probe need not become a test (R-57).
+fn is_decided(f: &CkFixOpen, x: &Value) -> bool {
+    f.decided.iter().any(|d| &d["finding"] == x)
+}
+
 /// The files that hold the probes the fix's own review asked for: the path the engine stored with each
 /// finding that a probe exposed, never a path the builder names (R-41, D-72).
 pub fn probe_files(f: &CkFixOpen) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     // The findings now to fix, which each review round of the fix replaces, and the findings the fix was
     // opened for: `probe_tests_missing` asks for the files of both.
-    for x in f.findings.iter().chain(f.origin_findings.iter()) {
+    for x in f
+        .findings
+        .iter()
+        .chain(f.origin_findings.iter())
+        .filter(|x| !is_decided(f, x))
+    {
         let file = s(x, "probe_file");
         if !s(x, "probe").is_empty()
             && !s(x, "probe_stored").is_empty()
@@ -668,7 +678,7 @@ fn probe_tests_missing(p: &Project, pl: &Plan, f: &CkFixOpen) -> R<Vec<String>> 
     for x in f
         .origin_findings
         .iter()
-        .filter(|x| !s(x, "probe").is_empty())
+        .filter(|x| !s(x, "probe").is_empty() && !is_decided(f, x))
     {
         let name = s(x, "probe");
         let file = s(x, "probe_file");
@@ -927,8 +937,64 @@ fn source_word(source: &str) -> String {
     }
 }
 
-/// The directive for the open fix.
+/// The directive for the open fix, with what R-40 and R-57 add: a later round is round N of the same fix, a
+/// fix with a built round carries no abort command, and the human is shown the findings they may decide.
 pub fn directive(p: &Project, st: &State, f: &CkFixOpen) -> Value {
+    let mut d = directive_base(p, st, f);
+    let role = d["role"].as_str().unwrap_or("").to_string();
+    let k = f.checkpoint.as_str();
+    if role == "builder" || role == "reviewer" {
+        let round = f.rounds_log.len() + 1;
+        d["round"] = json!(round);
+        if round > 1 {
+            d["round_note"] = json!(crate::strings::t(
+                "ck_fix_rounds.round.note",
+                &[("k", k), ("n", &round.to_string())]
+            ));
+        }
+        let open = findings_for_human(p, st, f);
+        if !open.is_empty() {
+            d["info_for_human"] = json!({"findings": open,
+                "note": crate::strings::t("ck_fix_rounds.info.note", &[("k", k)])});
+        }
+    }
+    if f.built > 0 {
+        if let Some(m) = d.as_object_mut() {
+            m.remove("abort_command");
+        }
+        d["abort_note"] = json!(crate::strings::t(
+            "ck_fix_rounds.abort.directive",
+            &[("k", k)]
+        ));
+    }
+    d
+}
+
+/// The open findings of the checkpoint while its fix is at work, with ids and whether the fix took each: the
+/// human may accept or decline any of them (R-57).
+pub(crate) fn findings_for_human(p: &Project, st: &State, f: &CkFixOpen) -> Vec<Value> {
+    let k = f.checkpoint.as_str();
+    let Ok(rs) = crate::ckreview::rounds(p, k) else {
+        return vec![];
+    };
+    let mut out = Vec::new();
+    for r in &rs {
+        if !crate::ckreview::reported(r) {
+            continue;
+        }
+        for (i, x) in crate::ckreview::open_findings(st, k, r) {
+            let taken = f.origin_ids.contains(&(r.round, i as u32))
+                || f.added.iter().any(|a| a.0 == format!("r{}.{i}", r.round));
+            out.push(
+                json!({"id": format!("r{}.{i}", r.round), "severity": x["severity"],
+                "title": x["title"], "where": x["where"], "taken_by_fix": taken}),
+            );
+        }
+    }
+    out
+}
+
+fn directive_base(p: &Project, st: &State, f: &CkFixOpen) -> Value {
     let k = &f.checkpoint;
     let lv = match plan::load(p) {
         Ok(pl) => live(p, &pl, st, f),
@@ -982,15 +1048,64 @@ pub fn directive(p: &Project, st: &State, f: &CkFixOpen) -> Value {
             "release_command": crate::strings::t("accept.fix.low.release_command", &[("k", k)]),
             "abort_command": abort})
         }
-        "gap" => json!({"role": "human", "action": "plan-gap", "checkpoint": k,
-            "missing": f.missing,
-            "note": format!("The fix of {k} needs what the plan never gave it: {}. Decide by amendment: a new unit, or an existing one extended. `{abort}` puts the checkpoint back as it was.", f.missing.join("; ")),
-            "abort_command": abort}),
-        _ => json!({"role": "human", "action": "decide-checkpoint-fix", "checkpoint": k,
-            "note": format!("The fix of {k} is parked ({}). The human says whether to try again (`bf checkpoint fix {k} --release --quote \"<their words>\"`) or to go back (`{abort}`).", f.reason),
-            "release_command": format!("bf checkpoint fix {k} --release --quote \"<the human's words>\""),
-            "abort_command": abort}),
+        "gap" => {
+            let missing = f.missing.join("; ");
+            let note = if f.built > 0 {
+                crate::strings::t(
+                    "ck_fix_rounds.gap.note_built",
+                    &[("k", k), ("missing", &missing)],
+                )
+            } else {
+                crate::strings::t(
+                    "ck_fix_rounds.gap.note",
+                    &[("k", k), ("missing", &missing), ("abort", &abort)],
+                )
+            };
+            json!({"role": "human", "action": "plan-gap", "checkpoint": k,
+            "missing": f.missing, "note": note, "abort_command": abort})
+        }
+        _ => {
+            let release = crate::strings::t("ck_fix_rounds.parked.release", &[("k", k)]);
+            let note = if f.built > 0 {
+                crate::strings::t(
+                    "ck_fix_rounds.parked.note_built",
+                    &[("k", k), ("reason", &f.reason), ("release", &release)],
+                )
+            } else {
+                crate::strings::t(
+                    "ck_fix_rounds.parked.note",
+                    &[
+                        ("k", k),
+                        ("reason", &f.reason),
+                        ("abort", &abort),
+                        ("release", &release),
+                    ],
+                )
+            };
+            json!({"role": "human", "action": "decide-checkpoint-fix", "checkpoint": k,
+            "note": note, "release_command": release, "abort_command": abort})
+        }
     }
+}
+
+/// The findings of the checkpoint's reviews that are filed, open and not the work of this fix: the fix's
+/// reviewer is not to file them again (R-40). Each as (`r<round>.<number>`, finding).
+pub(crate) fn waiting_findings(p: &Project, st: &State, f: &CkFixOpen) -> Vec<(String, Value)> {
+    let k = f.checkpoint.as_str();
+    let Ok(rs) = crate::ckreview::rounds(p, k) else {
+        return vec![];
+    };
+    let mut out = Vec::new();
+    for r in rs.iter().filter(|r| crate::ckreview::reported(r)) {
+        for (i, x) in crate::ckreview::open_findings(st, k, r) {
+            let taken = f.origin_ids.contains(&(r.round, i as u32))
+                || f.added.iter().any(|a| a.0 == format!("r{}.{i}", r.round));
+            if !taken {
+                out.push((format!("r{}.{i}", r.round), x.clone()));
+            }
+        }
+    }
+    out
 }
 
 /// Whether the fix's review is settled: every finding of its latest round is accepted and the builder has not
@@ -1870,6 +1985,25 @@ fn report_inner(
         ("review", "findings") => {
             crate::ckconfirm::refuse_fix_review_ends(k, findings)?;
             let listed = finding_list(findings);
+            let waiting = waiting_findings(p, &st, &f);
+            if let Some((id, x)) = listed.iter().find_map(|x| {
+                waiting
+                    .iter()
+                    .find(|(_, w)| {
+                        crate::ckreview::same_finding(w, x)
+                    })
+                    .map(|(id, w)| (id.clone(), w.clone()))
+            }) {
+                return Err(refuse_owned(
+                    crate::strings::t("ck_fix_rounds.filed.what", &[("k", k)]),
+                    crate::strings::t(
+                        "ck_fix_rounds.filed.because",
+                        &[("id", &id), ("title", s(&x, "title")), ("where", s(&x, "where"))],
+                    ),
+                    vec![crate::strings::t("ck_fix_rounds.filed.step", &[])],
+                    crate::strings::t("ck_fix_rounds.filed.check", &[]),
+                ));
+            }
             if listed.is_empty() {
                 return Err(refuse(
                     format!("report findings on the fix of {k}"),
@@ -2248,6 +2382,124 @@ fn finish(p: &Project, pl: &Plan, f: &CkFixOpen, rerun: Vec<String>) -> R<Value>
     )
 }
 
+/// What aborting the fix loses (R-40): its commits, its review rounds and the findings that open again,
+/// each as one text.
+fn lost_by_abort(p: &Project, pl: &Plan, f: &CkFixOpen) -> (String, String, String) {
+    let mut commits: Vec<String> = Vec::new();
+    for (name, wt) in wts(p, pl, &f.checkpoint).unwrap_or_default() {
+        if let Some((_, before)) = f.before.iter().find(|(r, _)| *r == name) {
+            let log = gitx::must(&wt, &["log", "--oneline", &format!("{before}..HEAD")])
+                .unwrap_or_default();
+            commits.extend(log.lines().take(20).map(|l| l.trim().to_string()));
+        }
+    }
+    let rounds: Vec<String> = f
+        .rounds_log
+        .iter()
+        .map(|r| {
+            crate::strings::t(
+                "ck_fix_rounds.abort.round_item",
+                &[("n", &r["round"].to_string()), ("result", s(r, "result"))],
+            )
+        })
+        .collect();
+    let mut open: Vec<String> = f
+        .origin_ids
+        .iter()
+        .zip(&f.origin_findings)
+        .map(|((r, i), x)| format!("r{r}.{i} {}", s(x, "title")))
+        .collect();
+    open.extend(
+        f.added
+            .iter()
+            .map(|(id, x)| format!("{id} {}", s(x, "title"))),
+    );
+    open.extend(
+        f.origin_failed
+            .iter()
+            .map(|x| crate::strings::t("ck_fix_rounds.abort.check_item", &[("id", s(x, "check"))])),
+    );
+    let none = crate::strings::t("ck_fix_rounds.abort.none", &[]);
+    let join = |v: Vec<String>| {
+        if v.is_empty() {
+            none.clone()
+        } else {
+            v.join("; ")
+        }
+    };
+    (join(commits), join(rounds), join(open))
+}
+
+/// Settle a finding the human accepted or declined while the fix is open (R-57, D-27): the finding leaves the
+/// fix and what the fix did for it stays. Returns true when it was the last finding the fix was opened for:
+/// a fix with commits goes on to its review, one with no commit is ended by the caller.
+pub(crate) fn decide_in(
+    o: &mut CkFixOpen,
+    pairs: &[(u32, u32)],
+    fate: &str,
+    had_commits: bool,
+    seq: u64,
+) -> bool {
+    let was_open = !o.findings.is_empty();
+    let mut any = false;
+    for (r, i) in pairs {
+        let id = format!("r{r}.{i}");
+        let from_origin = (o.origin_ids.len() == o.origin_findings.len())
+            .then(|| o.origin_ids.iter().position(|x| x == &(*r, *i)))
+            .flatten()
+            .map(|n| o.origin_findings[n].clone());
+        let found = from_origin.or_else(|| o.added.iter().find(|a| a.0 == id).map(|a| a.1.clone()));
+        let Some(fv) = found else { continue };
+        if o.decided.iter().any(|d| d["id"] == json!(id)) {
+            continue;
+        }
+        o.findings.retain(|x| *x != fv);
+        o.decided.push(
+            json!({"id": id, "fate": fate, "finding": fv, "had_commits": had_commits, "seq": seq}),
+        );
+        any = true;
+    }
+    let last = any
+        && was_open
+        && o.findings.is_empty()
+        && o.failed.is_empty()
+        && matches!(o.phase.as_str(), "fix" | "scope");
+    if last && had_commits {
+        o.phase = "review".into();
+        o.reason.clear();
+    }
+    last
+}
+
+/// Whether the fix made commits, or leaves changes in the working copy (R-57).
+pub(crate) fn has_commits(p: &Project, f: &CkFixOpen) -> bool {
+    let Ok(pl) = plan::load(p) else {
+        return f.built > 0;
+    };
+    for (name, wt) in wts(p, &pl, &f.checkpoint).unwrap_or_default() {
+        if let Some((_, before)) = f.before.iter().find(|(r, _)| *r == name) {
+            let n = gitx::must(&wt, &["rev-list", "--count", &format!("{before}..HEAD")])
+                .ok()
+                .and_then(|x| x.trim().parse::<u32>().ok())
+                .unwrap_or(0);
+            if n > 0 || gitx::has_uncommitted(&wt) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// The end of a fix that has no commit when the human decided its last finding: it closes with no review
+/// (D-27). The event is written in one append with the decision.
+pub(crate) fn empty_done(p: &Project, pl: &Plan, f: &CkFixOpen) -> R<(String, Value)> {
+    Ok((
+        "checkpoint.fix.done".to_string(),
+        json!({"checkpoint": f.checkpoint, "files": [], "units": [], "by_file": {}, "marks": {},
+               "after": heads(p, pl, &f.checkpoint)?, "no_review": true}),
+    ))
+}
+
 /// `bf checkpoint fix <K> --abort` and `--release --quote "..."`.
 pub fn command(
     p: &Project,
@@ -2275,6 +2527,50 @@ pub fn command(
         ));
     };
     let pl = plan::load(p)?;
+    let mut abort_words: Option<(u64, String)> = None;
+    if abort && f.built > 0 {
+        // R-40: a fix with a built round is aborted only in the human's words, written after the list of
+        // what the abort loses was shown.
+        // New work after the latest list makes that list out of date: list again.
+        if quote.trim().is_empty() || f.abort_listed == 0 || f.work_seq > f.abort_listed {
+            let lost = lost_by_abort(p, &pl, &f);
+            events::append(p, "checkpoint.fix.abort.listed", json!({"checkpoint": k}))?;
+            return Err(refuse_owned(
+                crate::strings::t("ck_fix_rounds.abort.what", &[("k", k)]),
+                crate::strings::t(
+                    "ck_fix_rounds.abort.because",
+                    &[
+                        ("k", k),
+                        ("commits", &lost.0),
+                        ("rounds", &lost.1),
+                        ("findings", &lost.2),
+                    ],
+                ),
+                vec![
+                    crate::strings::t(
+                        "ck_fix_rounds.abort.step_saved",
+                        &[(
+                            "saved",
+                            &crate::fixscope::next_save_dir(p, k).to_string_lossy(),
+                        )],
+                    ),
+                    crate::strings::t("ck_fix_rounds.abort.step_show", &[]),
+                    crate::strings::t("ck_fix_rounds.abort.step_quote", &[("k", k)]),
+                ],
+                crate::strings::t("ck_fix_rounds.abort.check", &[]),
+            ));
+        }
+        let (turn, text) = crate::decisions::decide_turn(
+            p,
+            &st,
+            f.work_seq.max(f.abort_listed),
+            events::Decide::Approve,
+            crate::decisions::Kind::Release,
+            quote,
+        )?;
+        let _ = text;
+        abort_words = Some((turn, quote.trim().to_string()));
+    }
     if abort {
         // The work is saved before anything is reset; a failure to save resets nothing.
         let saved = crate::fixscope::save_work(p, &pl, &f)?;
@@ -2284,11 +2580,12 @@ pub fn command(
                 gitx::must(&wt, &["clean", "-fdq"])?;
             }
         }
-        events::append(
-            p,
-            "checkpoint.fix.abort",
-            json!({"checkpoint": k, "saved": saved}),
-        )?;
+        let mut data = json!({"checkpoint": k, "saved": saved});
+        if let Some((turn, q)) = &abort_words {
+            data["turn"] = json!(turn);
+            data["quote"] = json!(q);
+        }
+        events::append(p, "checkpoint.fix.abort", data)?;
         write_overlay(p)?;
         p.write_guard()?;
         return Ok(
@@ -2625,6 +2922,85 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
             }
         }
         md.push('\n');
+    }
+    let round_n = f.rounds_log.len() + 1;
+    if round_n > 1 {
+        md.push_str(&format!(
+            "## {}\n\n{}\n\n",
+            crate::strings::t(
+                "ck_fix_rounds.brief.round_title",
+                &[("n", &round_n.to_string())]
+            ),
+            crate::strings::t(
+                "ck_fix_rounds.round.note",
+                &[("k", k), ("n", &round_n.to_string())]
+            )
+        ));
+    }
+    if !f.decided.is_empty() {
+        md.push_str(&format!(
+            "## {}\n\n{}\n\n",
+            crate::strings::t("ck_fix_rounds.brief.decided_title", &[]),
+            crate::strings::t(
+                if role == "builder" {
+                    "ck_fix_rounds.brief.decided_builder"
+                } else {
+                    "ck_fix_rounds.brief.decided_reviewer"
+                },
+                &[]
+            )
+        ));
+        for d in &f.decided {
+            md.push_str(&format!(
+                "- {}\n",
+                crate::strings::t(
+                    "ck_fix_rounds.brief.decided_item",
+                    &[
+                        ("id", s(d, "id")),
+                        ("fate", s(d, "fate")),
+                        ("title", s(&d["finding"], "title")),
+                        (
+                            "commits",
+                            &crate::strings::t(
+                                if d["had_commits"].as_bool() == Some(true) {
+                                    "ck_fix_rounds.brief.had_commits"
+                                } else {
+                                    "ck_fix_rounds.brief.no_commits"
+                                },
+                                &[]
+                            )
+                        ),
+                    ]
+                )
+            ));
+        }
+        md.push('\n');
+    }
+    if role == "reviewer" {
+        let st = events::replay(p)?;
+        let waiting = waiting_findings(p, &st, f);
+        if !waiting.is_empty() {
+            md.push_str(&format!(
+                "## {}\n\n{}\n\n",
+                crate::strings::t("ck_fix_rounds.brief.filed_title", &[]),
+                crate::strings::t("ck_fix_rounds.brief.filed_intro", &[])
+            ));
+            for (id, x) in &waiting {
+                md.push_str(&format!(
+                    "- {}\n",
+                    crate::strings::t(
+                        "ck_fix_rounds.brief.filed_item",
+                        &[
+                            ("id", id),
+                            ("severity", s(x, "severity")),
+                            ("where", s(x, "where")),
+                            ("title", s(x, "title")),
+                        ]
+                    )
+                ));
+            }
+            md.push('\n');
+        }
     }
     if f.confirm && !f.origin_ids.is_empty() && f.origin_ids.len() == f.origin_findings.len() {
         let st = events::replay(p)?;

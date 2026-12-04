@@ -500,17 +500,17 @@ fn finding_of(words: &str, turn: u64) -> Value {
 }
 
 #[test]
-fn accepting_a_human_finding_during_a_hold_is_refused() {
+fn accepting_a_human_finding_while_a_fix_is_at_work_is_taken() {
     let fx = Fx::new();
     project(&fx);
     review_with(&fx, vec![finding("the big problem", "high")]);
     fx.human("The footer is wrong.");
     assert_eq!(file(&fx, "The footer is wrong.", None).code, 0);
     fx.human("Yes, accept the footer one.");
+    // R-57: words written after the fix opened decide one finding while it is at work; no abort is needed.
     let o = accept(&fx, "r2.1", "accept the footer one");
-    assert_ne!(o.code, 0, "{}", o.all());
-    assert!(o.all().contains("bf checkpoint fix K-1 --abort"), "{}", o.all());
-    assert_eq!(state_of(&fx, "r2.1"), "open");
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert_eq!(state_of(&fx, "r2.1"), "accepted");
 }
 
 #[test]

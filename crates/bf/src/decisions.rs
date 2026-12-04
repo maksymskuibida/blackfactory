@@ -477,6 +477,7 @@ pub(crate) const TURN_JUDGED_KINDS: &[&str] = &[
     "checkpoint.sync",
     "checkpoint.fix.open",
     "checkpoint.fix.release",
+    "checkpoint.fix.abort",
     "checkpoint.fix.add",
     "checkpoint.finding.settle",
     "checkpoint.fix.finding.settle",
@@ -506,6 +507,10 @@ pub(crate) fn judges_turn(kind: &str) -> bool {
 pub(crate) fn judges_event(kind: &str, data: &Value) -> bool {
     if kind == "checkpoint.review.done" {
         return data["aborted_by_human"].as_bool().unwrap_or(false);
+    }
+    // The abort of a fix with no built round cites no turn (R-40).
+    if kind == "checkpoint.fix.abort" {
+        return data.get("turn").is_some();
     }
     judges_turn(kind)
 }
