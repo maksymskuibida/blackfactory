@@ -860,3 +860,44 @@ f.close();
 "####,
     );
 }
+
+/// A row whose only change in a round is its title shows that change in the title itself: the removed words struck
+/// through and the added words marked, each with its revision. A change to a field the page does not draw gets a note
+/// that names the field, so no row is marked changed with nothing to see.
+#[test]
+fn a_row_whose_only_change_is_its_title_shows_the_title_change_in_its_head() {
+    everywhere(
+        "gate-revision",
+        r####"
+const t = [
+  { field: 'title', kind: 'removed', revision: 3, index: 0, word: 'A' },
+  { field: 'title', kind: 'removed', revision: 3, index: 0, word: 'long' },
+  { field: 'title', kind: 'removed', revision: 3, index: 0, word: 'old' },
+  { field: 'title', kind: 'added', revision: 3, index: 0, word: 'Short' },
+  { field: 'title', kind: 'added', revision: 3, index: 1, word: 'new' }
+];
+const f = await frame(data => {
+  const rows = data.sections.find(s => s.id === 'requirements').rows;
+  const a = rows.find(r => r.id === 'R-2');
+  a.title = 'Short new title'; a.changes = t.slice(); a.round = 'changed';
+  const b = rows.find(r => r.id === 'R-3');
+  b.title = 'Short new title'; b.fields = undefined; b.kind = undefined;
+  b.body = [{ type: 'text', text: 'Body words stay.' }, { type: 'was', text: 'A long old title' }];
+  b.changes = t.slice().concat([{ field: 'links', kind: 'changed', revision: 2 }]);
+});
+for (const id of ['R-2', 'R-3']) {
+  const head = $('.gr-open', rec(id, f.d));
+  const del = $('del.tx-rm', head), mk = $('mark.tx-w', head);
+  ok(del && del.textContent === 'A long old3' && del.getAttribute('data-rev') === '3' && del.classList.contains('tx-r3'), id + ': the removed title words are struck through in the head with their revision');
+  ok(mk && mk.textContent === 'Short new3' && mk.getAttribute('data-rev') === '3', id + ': the added title words are marked in the head with their revision');
+  ok(head.textContent.replace(/\d/g, '').includes('title'), id + ': the words the round kept stay as written');
+  open(id, f.d);
+  ok(!$$('.tx-only', rec(id, f.d)).some(n => n.getAttribute('data-field') === 'title'), id + ': no changed-only note for a title that shows its words');
+}
+ok(!$('.was', rec('R-3', f.d)), 'the line with the earlier title is left out once the title shows its own change');
+const links = $$('.tx-only', rec('R-3', f.d)).find(n => n.getAttribute('data-field') === 'links');
+ok(links && links.textContent === S['text.field_changed_only'].replace('{field}', S['text.field_links']).replace('{n}', '2'), 'a change to a field the page does not draw shows as a note that names it');
+f.close();
+"####,
+    );
+}

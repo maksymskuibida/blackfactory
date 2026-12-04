@@ -69,6 +69,13 @@ window.BF.part('common-records', function (C) {
     }), { 'data-problems': String(groups.reduce(function (a, g) { return a + g.n; }, 0)) });
   }
 
+  /* title(text, ctx): a record's title, with the words its revisions changed marked in place when ctx carries changes */
+  function title(text, ctx) {
+    var t = text == null ? '' : String(text);
+    var any = ctx && Array.isArray(ctx.changes) && ctx.changes.some(function (c) { return c && c.field === 'title'; });
+    return any && T() && T().line ? T().line(t, { field: 'title', changes: ctx.changes }) : t;
+  }
+
   /* ---------------------------------------------------------- the title row */
   /* titleRow(rec, ctx): the state mark, the id, the title as written, a maker and stage when it has them, the badge and the
      read toggle. ctx = {render(), el, toggle: false to leave the toggle out, meta: [text]} */
@@ -83,7 +90,7 @@ window.BF.part('common-records', function (C) {
     return el('div', 'rc-title', [
       rd && rd.mark ? rd.mark(rec) : null,
       has(rec.id) ? el('span', 'rc-id', String(rec.id)) : null,
-      el('span', 'rc-name', rec.title == null ? '' : String(rec.title)),
+      el('span', 'rc-name', title(rec.title, ctx)),
       meta.length ? el('span', 'rc-meta', meta.map(function (m) { return el('span', null, m); })) : null,
       badge(rec.problems),
       ctx.toggle !== false && rd && rd.toggle ? rd.toggle(rec, ctx) : null
@@ -167,7 +174,7 @@ window.BF.part('common-records', function (C) {
     return el('div', 'rc-notewrap', [add, box]);
   }
 
-  SB.records = { titleRow: titleRow, badge: badge, card: card, points: points, links: links, note: note };
+  SB.records = { titleRow: titleRow, title: title, badge: badge, card: card, points: points, links: links, note: note };
   return null;
 });
 </script>

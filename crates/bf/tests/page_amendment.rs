@@ -903,3 +903,33 @@ fn each_record_offers_a_note_that_opens_with_focus_and_is_kept_with_the_read_mar
         assert_eq!(r["cleared"], true, "{r}");
     }
 }
+
+/// A record whose only change is its title shows the change in its head: the removed words struck through and the
+/// added words marked with their revision, as the table shows them.
+#[test]
+fn a_record_whose_only_change_is_its_title_shows_the_title_change_in_its_head() {
+    let mut d = data("amendment-filled.json");
+    let e = &mut d["amendment"]["changed"][0];
+    e["title"] = serde_json::json!("Export each month");
+    e["fields"] = serde_json::json!([{"field": "title", "old": "Export the report", "new": "Export each month", "changed": true, "changes": [
+        {"field": "title", "kind": "removed", "revision": 2, "index": 1, "word": "the"},
+        {"field": "title", "kind": "removed", "revision": 2, "index": 1, "word": "report"},
+        {"field": "title", "kind": "added", "revision": 2, "index": 1, "word": "each"},
+        {"field": "title", "kind": "added", "revision": 2, "index": 2, "word": "month"}
+    ]}]);
+    let id = e["id"].as_str().unwrap().to_string();
+    let dir = tempfile::TempDir::new().unwrap();
+    let file = dir.path().join("amendment-title.json");
+    std::fs::write(&file, d.to_string()).unwrap();
+    let s = script(&format!(
+        "const h = rec('{id}').querySelector('.am-name');
+         return {{ dels: [...h.querySelectorAll('del.tx-rm')].map(x => [x.textContent, x.dataset.rev]), marks: [...h.querySelectorAll('mark.tx-w')].map(x => [x.textContent, x.dataset.rev]),
+                   left: rec('{id}').querySelectorAll('[data-left-out]').length }};"
+    ));
+    for size in BOTH {
+        let r = run_path(&file, size, Scheme::Light, &s).result;
+        assert_eq!(r["dels"], serde_json::json!([["the report2", "2"]]), "{r}");
+        assert_eq!(r["marks"], serde_json::json!([["each month2", "2"]]), "{r}");
+        assert_eq!(r["left"], 0, "the table shows the title too, so no note is needed: {r}");
+    }
+}
