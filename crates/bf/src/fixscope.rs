@@ -167,11 +167,8 @@ pub fn landing(p: &Project, pl: &Plan, f: &CkFixOpen) -> R<()> {
     Ok(())
 }
 
-/// Save the working copy's changes before an abort resets it: the diff of each repository against the
-/// commit the fix started from, and its new files. Returns the folder (from the project root), or an
-/// empty text when there was nothing to save.
-pub fn save_work(p: &Project, pl: &Plan, f: &CkFixOpen) -> R<String> {
-    let k = &f.checkpoint;
+/// The folder where the work of an aborted fix of `k` is saved next (S-18).
+pub fn next_save_dir(p: &Project, k: &str) -> std::path::PathBuf {
     let base = p.evidence_dir().join("fix-saves").join(k);
     let n = fs::read_dir(&base)
         .map(|d| {
@@ -181,7 +178,15 @@ pub fn save_work(p: &Project, pl: &Plan, f: &CkFixOpen) -> R<String> {
         })
         .unwrap_or(0)
         + 1;
-    let dir = base.join(n.to_string());
+    base.join(n.to_string())
+}
+
+/// Save the working copy's changes before an abort resets it: the diff of each repository against the
+/// commit the fix started from, and its new files. Returns the folder (from the project root), or an
+/// empty text when there was nothing to save.
+pub fn save_work(p: &Project, pl: &Plan, f: &CkFixOpen) -> R<String> {
+    let k = &f.checkpoint;
+    let dir = next_save_dir(p, k);
     let mut repos: Vec<Value> = Vec::new();
     for (name, wt) in ckfix::wts(p, pl, k)? {
         let Some((_, before)) = f.before.iter().find(|(r, _)| *r == name) else {

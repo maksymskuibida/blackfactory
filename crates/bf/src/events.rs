@@ -809,6 +809,16 @@ pub struct CkFixOpen {
     /// The ids of the findings the human filed that joined this fix while it was open: outside the stored
     /// design of the fix (R-81, D-170).
     pub outside_design: Vec<String>,
+    /// How many times the builder reported the fix built (R-40): a fix with one is a built fix, whose abort
+    /// needs the human's words.
+    pub built: u32,
+    /// The seq of the latest report of the builder or the reviewer of this fix.
+    pub work_seq: u64,
+    /// The seq of the latest listing of what an abort would lose; the words of an abort come after it (R-40).
+    pub abort_listed: u64,
+    /// The findings the human accepted or declined while the fix was open and that the fix had taken (R-57,
+    /// D-27): `{id, fate, finding, had_commits, seq}` each.
+    pub decided: Vec<Value>,
 }
 
 /// A hold the engine logged for a checkpoint: `marked`, `question` or `wave`, what it names, and the seq
@@ -1007,6 +1017,8 @@ pub struct CkFixDone {
     /// Where each repository's checkpoint branch stood when the fix opened and when it ended.
     pub before: Vec<(String, String)>,
     pub after: Vec<(String, String)>,
+    /// The findings the human decided while the fix was open (R-57, D-27).
+    pub decided: Vec<Value>,
 }
 
 /// What one round of a source said of the answered findings, as the replay keeps it (R-78).
@@ -1419,7 +1431,34 @@ pub fn put_to_human_seq(st: &State, k: &str, ids: &[(u32, u32)]) -> u64 {
 /// latest end, abort or park of a checkpoint fix. Commands pass `u64::MAX` as `opened_before`; the replay
 /// passes the seq of the event it judges. One rule for the command and for the replay.
 pub fn decision_bound(st: &State, k: &str, base: u64, opened_before: u64) -> Result<u64, Hold> {
-    match hold(st, k, opened_before) {
+    decision_bound_in(st, k, base, opened_before, false)
+}
+
+/// `decision_bound` for the human's accept or decline of one finding while a fix of `k` is at work (R-57):
+/// the fix is no hold then, every other hold stays, and the words must come after the fix opened.
+pub fn decision_bound_mid_fix(
+    st: &State,
+    k: &str,
+    base: u64,
+    opened_before: u64,
+) -> Result<u64, Hold> {
+    let opened = st
+        .ck_fix
+        .as_ref()
+        .filter(|f| f.checkpoint == k)
+        .map(|f| f.open_seq)
+        .unwrap_or(0);
+    decision_bound_in(st, k, base.max(opened), opened_before, true)
+}
+
+fn decision_bound_in(
+    st: &State,
+    k: &str,
+    base: u64,
+    opened_before: u64,
+    skip_fix: bool,
+) -> Result<u64, Hold> {
+    match hold_in(st, k, opened_before, skip_fix) {
         Some(Hold::Marked { .. }) if st.ck_holds.get(k).is_some_and(|h| h.unreachable_only) => {
             Ok(base.max(st.ck_end_seq))
         }
@@ -1435,6 +1474,10 @@ pub fn decision_bound(st: &State, k: &str, base: u64, opened_before: u64) -> Res
 /// gate of the run is not approved (`run_hold`, where `bf next` returns before its checkpoints). `bf next` and
 /// the five decisions share it.
 pub fn hold(st: &State, k: &str, opened_before: u64) -> Option<Hold> {
+    hold_in(st, k, opened_before, false)
+}
+
+fn hold_in(st: &State, k: &str, opened_before: u64, skip_fix: bool) -> Option<Hold> {
     if let Some(gate) = run_hold(st) {
         return Some(Hold::Run {
             checkpoint: k.to_string(),
@@ -1446,7 +1489,7 @@ pub fn hold(st: &State, k: &str, opened_before: u64) -> Option<Hold> {
             checkpoint: so.checkpoint.clone(),
         });
     }
-    if let Some(f) = st.ck_fix.as_ref() {
+    if let Some(f) = st.ck_fix.as_ref().filter(|_| !skip_fix) {
         if f.open_seq < opened_before && !matches!(f.phase.as_str(), "parked" | "low") {
             return Some(Hold::Fix {
                 checkpoint: f.checkpoint.clone(),
@@ -2959,6 +3002,8 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             }
             "checkpoint.fix.built" => {
                 if let Some(o) = st.ck_fix.as_mut() {
+                    o.built += 1;
+                    o.work_seq = seq;
                     // New work ends a settled review: the next review round judges it.
                     if let Some(last) = o.rounds_log.last_mut() {
                         last["accepted"] = json!(false);
@@ -2984,6 +3029,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             }
             "checkpoint.fix.reviewed" => {
                 if let Some(o) = st.ck_fix.as_mut() {
+                    o.work_seq = seq;
                     o.rounds_log.push(json!({
                         "round": ev["round"], "content": ev["content"], "heads": ev["heads"],
                         "covered": ev["covered"], "result": ev["result"],
@@ -3194,7 +3240,18 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 let fate = sv("fate");
                 let ids = id_pairs(&ev["ids"]);
                 let base = put_to_human_seq(&st, &sv("checkpoint"), &ids);
-                let bound = match decision_bound(&st, &sv("checkpoint"), base, seq) {
+                // A finding decided while a fix of the checkpoint is at work (R-57): no hold, and the words
+                // come after the fix opened.
+                let mid = ev["mid_fix"].as_bool() == Some(true)
+                    && st
+                        .ck_fix
+                        .as_ref()
+                        .is_some_and(|o| o.checkpoint == sv("checkpoint"));
+                let bound = match if mid {
+                    decision_bound_mid_fix(&st, &sv("checkpoint"), base, seq)
+                } else {
+                    decision_bound(&st, &sv("checkpoint"), base, seq)
+                } {
                     Ok(b) => b,
                     Err(h) => {
                         st.ignored.push(format!(
@@ -3269,6 +3326,12 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         reason: sv("reason"),
                         by: if by_judge { sv("by") } else { String::new() },
                     });
+                }
+                if mid {
+                    let had = ev["had_commits"].as_bool().unwrap_or(false);
+                    if let Some(o) = st.ck_fix.as_mut() {
+                        crate::ckfix::decide_in(o, &ids, &fate, had, seq);
+                    }
                 }
             }
             "checkpoint.review.release" => {
@@ -3457,7 +3520,48 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     seq,
                 ));
             }
+            "checkpoint.fix.abort.listed" => {
+                if let Some(o) = st
+                    .ck_fix
+                    .as_mut()
+                    .filter(|o| o.checkpoint == sv("checkpoint"))
+                {
+                    o.abort_listed = seq;
+                }
+            }
             "checkpoint.fix.abort" => {
+                // A fix with a built round is aborted only in the human's words, written after the list of
+                // what the abort loses was shown (R-40).
+                // An abort written before the engine logged the list (no listing, no turn) is a plain abort,
+                // so that an older log replays as it was written.
+                if let Some(o) = st
+                    .ck_fix
+                    .as_ref()
+                    .filter(|o| o.built > 0 && (o.abort_listed != 0 || ev.get("turn").is_some()))
+                {
+                    let bound = o.work_seq.max(o.abort_listed);
+                    let tseq = ev["turn"].as_u64().unwrap_or(0);
+                    if o.abort_listed == 0
+                        || o.work_seq > o.abort_listed
+                        || !decision_turn_ok(
+                            kind,
+                            &st,
+                            &turn_ix,
+                            tseq,
+                            bound,
+                            seq,
+                            &sv("quote"),
+                            Decide::Approve,
+                        )
+                    {
+                        st.ignored.push(crate::strings::t(
+                            "ck_fix_rounds.ignored.abort",
+                            &[("seq", &seq.to_string())],
+                        ));
+                        continue;
+                    }
+                    st.turns[turn_ix[&tseq]].used = true;
+                }
                 if let Some(o) = st.ck_fix.take() {
                     st.ck_end_seq = seq;
                     // The human findings the fix held or was to take are open again, with no wait (R-81).
@@ -3524,6 +3628,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         seq,
                         confirm: o.confirm,
                         before: o.before.clone(),
+                        decided: o.decided.clone(),
                         after: ev["after"]
                             .as_array()
                             .into_iter()
