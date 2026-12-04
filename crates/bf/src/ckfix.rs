@@ -809,11 +809,13 @@ pub fn write_overlay(p: &Project) -> R<()> {
 /// intent's `ckfix.json` lies (D-53); a row with none reads the workspace's own state folder, as a table
 /// in today's form does. A file that is missing, unsigned or signed with another key changes nothing.
 pub fn overlay(table: &mut Value) {
-    let Some(base) = table["state_dir"].as_str().map(PathBuf::from) else {
+    // The state folder is the one the call finds by the resolver, as the key of the table is read there.
+    let base_text = crate::guard::state_dir_at_call(table);
+    if base_text.is_empty() {
         return;
-    };
-    let base_text = base.to_string_lossy().to_string();
-    let Ok(key) = fs::read_to_string(base.join("key")) else {
+    }
+    let base = PathBuf::from(&base_text);
+    let Ok(key) = crate::guard::read_counted(&base.join("key")) else {
         return;
     };
     let mut states: Vec<String> = Vec::new();
@@ -826,7 +828,7 @@ pub fn overlay(table: &mut Value) {
         }
     }
     for state in states {
-        let Ok(text) = fs::read_to_string(PathBuf::from(&state).join("ckfix.json")) else {
+        let Ok(text) = crate::guard::read_counted(&PathBuf::from(&state).join("ckfix.json")) else {
             continue;
         };
         let Ok(v) = serde_json::from_str::<Value>(&text) else {

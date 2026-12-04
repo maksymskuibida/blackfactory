@@ -1057,6 +1057,7 @@ fn guard_with_fault(w: &TwoIntents, fault: &str, cmd: &str) -> (i32, String) {
     let mut c = Command::new(bin());
     c.arg("guard")
         .current_dir(&w.root)
+        .env("BF_STATE_HOME", &w.state_base)
         .env("BF_GUARD_TEST_CHILD", fault)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -1105,6 +1106,7 @@ fn guard_intents_a_stray_judge_variable_cannot_make_the_hook_its_own_judge() {
         let mut c = Command::new(bin());
         c.arg("guard")
             .current_dir(&w.root)
+            .env("BF_STATE_HOME", &w.state_base)
             .env("BF_GUARD_JUDGE", value)
             .env("BF_GUARD_TEST_CHILD", "abort")
             .stdin(Stdio::piped())

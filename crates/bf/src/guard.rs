@@ -553,11 +553,149 @@ fn transcript_root(table: &Value) -> &str {
 
 fn in_transcripts(table: &Value, abs: &str) -> bool {
     let t = transcript_root(table);
-    !t.is_empty() && under(abs, t).is_some()
+    (!t.is_empty() && under(abs, t).is_some()) || in_harness(table, abs)
+}
+
+// ---------------------------------------------------------------- the harness's own folders (C-6, D-51)
+
+thread_local! {
+    /// The real paths of the table's harness folders, read anew at the first need of a call (C-6).
+    static HARNESS_NOW: std::cell::RefCell<Option<Vec<String>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The parts below the home of the harness's session folder and transcript folder, lower case:
+/// `.claude/sessions` and `.claude/projects` for Claude Code. They come from the adapter data in the
+/// binary and name the folders under any home.
+fn harness_parts() -> Vec<String> {
+    [
+        crate::adapter::DATA.session_dir,
+        crate::adapter::DATA.transcript_dir,
+    ]
+    .iter()
+    .map(|d| d.trim_start_matches("~/").trim_matches('/').to_lowercase())
+    .filter(|d| !d.is_empty())
+    .collect()
+}
+
+/// Do the parts of a path, taken one by one, hold the parts of a harness folder next to each other?
+/// The text is read as written, case not told apart.
+fn has_harness_parts(path: &str) -> bool {
+    let low = path.to_lowercase();
+    let segs: Vec<&str> = low.split('/').filter(|s| !s.is_empty()).collect();
+    harness_parts().iter().any(|part| {
+        let want: Vec<&str> = part.split('/').collect();
+        !want.is_empty() && segs.windows(want.len()).any(|w| w == want.as_slice())
+    })
+}
+
+/// The path as written, and with `.` and `..` taken out by text: either names a harness folder by its
+/// parts below the home or by its `~` form. No lookup of the account is made.
+fn harness_text(raw: &str) -> bool {
+    has_harness_parts(raw) || has_harness_parts(&normalize(raw))
+}
+
+/// The folders the signed table carries for the harness, as lower-case text: each absolute folder and
+/// its real path from the table, and the real path of each read anew now, so a link retargeted after the
+/// table was written is matched by its new target. A table of today's form carries none.
+fn harness_folder_set(table: &Value) -> Vec<String> {
+    if let Some(v) = HARNESS_NOW.with(|c| c.borrow().clone()) {
+        return v;
+    }
+    let mut out: Vec<String> = Vec::new();
+    for f in table["harness"]["folders"].as_array().into_iter().flatten() {
+        for k in ["abs", "real"] {
+            let Some(p) = f[k].as_str().filter(|p| p.starts_with('/')) else {
+                continue;
+            };
+            out.push(p.trim_end_matches('/').to_lowercase());
+            out.push(resolve(p, "/").trim_end_matches('/').to_lowercase());
+        }
+    }
+    out.sort();
+    out.dedup();
+    HARNESS_NOW.with(|c| *c.borrow_mut() = Some(out.clone()));
+    out
+}
+
+/// Does an absolute path lie in a harness folder: by the table's folders (then and now) or by their
+/// parts below the home, case not told apart?
+fn in_harness(table: &Value, abs: &str) -> bool {
+    let low = abs.to_lowercase();
+    harness_folder_set(table)
+        .iter()
+        .any(|f| !f.is_empty() && under(&low, f).is_some())
+        || has_harness_parts(abs)
+}
+
+/// Does a word of a command line, or the text of a redirect, name a harness folder: by its text, by the
+/// table's absolute folders, or, for a path, by where it leads now?
+fn names_harness(table: &Value, cwd: &str, w: &str) -> bool {
+    if harness_text(w) {
+        return true;
+    }
+    let low = w.to_lowercase();
+    if harness_folder_set(table)
+        .iter()
+        .any(|f| !f.is_empty() && low.contains(f.as_str()))
+    {
+        return true;
+    }
+    tokens(w)
+        .iter()
+        .filter(|t| t.contains('/') || t.as_str() == "~")
+        .any(|t| in_harness(table, &resolve(t, cwd)))
+}
+
+fn harness_denial() -> Decision {
+    use crate::strings::t;
+    deny(
+        &t("guard_harness.folder.refused", &[]),
+        &t("guard_harness.folder.because", &[]),
+        &[&t("guard_harness.folder.step", &[])],
+        &t("guard_harness.folder.worked", &[]),
+    )
 }
 
 fn state_dir(table: &Value) -> &str {
     table["state_dir"].as_str().unwrap_or("")
+}
+
+/// The project's state folder as the call finds it, by the one resolver of C-3: `BF_STATE_HOME`, else
+/// `XDG_STATE_HOME`, else the account's home from the account database, never `HOME`, with the table's
+/// project id under it (T-2, D-48). It reads the key and files the pass there. At most one account lookup,
+/// and none when a state variable is set. A table that names no state id (a bare table of a test)
+/// keeps its own folder; with no home and no variable the folder is none, so no key is found.
+pub fn state_dir_at_call(table: &Value) -> String {
+    let id = table["state_id"].as_str().unwrap_or("");
+    if id.is_empty() {
+        return state_dir(table).to_string();
+    }
+    match crate::store::layout::state_base() {
+        Some((b, _)) => b.join(id).to_string_lossy().to_string(),
+        None => String::new(),
+    }
+}
+
+#[cfg(feature = "test_seam")]
+static OPENED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// The files the hook has read so far in this process (test seam build only).
+#[cfg(feature = "test_seam")]
+pub fn opened_files() -> Vec<PathBuf> {
+    OPENED.lock().map(|o| o.clone()).unwrap_or_default()
+}
+
+/// A text file read by the hook. In the test build every file that was opened is noted, so a test can
+/// count them (T-2).
+pub fn read_counted(path: &Path) -> std::io::Result<String> {
+    let r = fs::read_to_string(path);
+    #[cfg(feature = "test_seam")]
+    if r.is_ok() {
+        if let Ok(mut o) = OPENED.lock() {
+            o.push(path.to_path_buf());
+        }
+    }
+    r
 }
 
 fn state_base(table: &Value) -> Option<&str> {
@@ -1062,12 +1200,7 @@ fn lock_denial() -> Decision {
 }
 
 fn transcript_denial() -> Decision {
-    deny(
-        "write under the harness's transcript root",
-        "the transcripts are how the engine tells the human's words from an agent's; a file written there could stand in for the human's message",
-        &["Do not write under the transcript root."],
-        "The path is somewhere else.",
-    )
+    harness_denial()
 }
 
 /// The main checkout of a code repository (other than the project folder) that holds `abs`.
@@ -1271,6 +1404,11 @@ fn across_intents_denial(
 }
 
 fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
+    // The harness's own folders: by the text as written and with `.` and `..` taken out, before any
+    // lookup of the account; then by where the path leads (the real path, read from the path as written).
+    if harness_text(raw) {
+        return harness_denial();
+    }
     let abs = resolve(raw, cwd);
     if in_state(table, &abs) {
         return state_denial();
@@ -5074,6 +5212,11 @@ fn protected_roots(table: &Value) -> Vec<String> {
     if !tr.is_empty() {
         out.push(tr.to_string());
     }
+    for f in table["harness"]["folders"].as_array().into_iter().flatten() {
+        if let Some(a) = f["abs"].as_str().filter(|a| a.starts_with('/')) {
+            out.push(a.trim_end_matches('/').to_string());
+        }
+    }
     out
 }
 
@@ -6372,6 +6515,8 @@ const BF_KNOWN: &[&str] = &[
     "preset",
     "uiux",
     "review",
+    "intent",
+    "space",
 ];
 
 /// What a working copy may run: (subcommand, the second words allowed; empty = any). A unit's
@@ -7302,6 +7447,152 @@ fn is_inline_flag(a: &str) -> bool {
             && (a.ends_with('c') || a.ends_with('e') || a.ends_with('E')))
 }
 
+/// The names of the session variables the guard watches: the table's, and the adapter's and the
+/// engine's own, so a table of today's form names them too (C-6, D-51).
+fn session_variable_names(table: &Value) -> Vec<String> {
+    let mut names: Vec<String> = table["harness"]["variables"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(|x| x.to_string()))
+        .collect();
+    names.push(crate::adapter::DATA.fallback_variable.to_string());
+    names.push("BF_SESSION".to_string());
+    names.retain(|n| !n.is_empty());
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// Does a command line assign (`V=x`, `V+=x`, `${V:=x}`), export, declare or unset (`unset V`,
+/// `env -u V`) one of the session variables? A name counts only as a whole name.
+fn assigns_session_variable(table: &Value, cmd: &str) -> bool {
+    let is_name = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    for name in session_variable_names(table) {
+        let mut from = 0;
+        while let Some(at) = cmd[from..].find(name.as_str()) {
+            let start = from + at;
+            let end = start + name.len();
+            from = end;
+            if !spend(1) {
+                return true;
+            }
+            if cmd[..start].chars().next_back().is_some_and(is_name)
+                || cmd[end..].chars().next().is_some_and(is_name)
+            {
+                continue;
+            }
+            let after = &cmd[end..];
+            if after.starts_with('=') || after.starts_with("+=") || after.starts_with(":=") {
+                return true;
+            }
+            // The words before it: skipping options, the first word that is not one names what is done.
+            let before = &cmd[..start];
+            let words: Vec<&str> = before
+                .split(|c: char| c.is_whitespace() || ";&|()`{}\"'".contains(c))
+                .filter(|x| !x.is_empty())
+                .collect();
+            for w in words.iter().rev().take(6) {
+                if matches!(*w, "-u" | "--unset") {
+                    return true;
+                }
+                if w.starts_with('-') {
+                    continue;
+                }
+                if matches!(
+                    *w,
+                    "unset" | "export" | "declare" | "typeset" | "readonly" | "local"
+                ) {
+                    return true;
+                }
+                break;
+            }
+        }
+    }
+    false
+}
+
+fn session_variable_denial() -> Decision {
+    use crate::strings::t;
+    deny(
+        &t("guard_harness.variable.refused", &[]),
+        &t("guard_harness.variable.because", &[]),
+        &[&t("guard_harness.variable.step", &[])],
+        &t("guard_harness.variable.worked", &[]),
+    )
+}
+
+fn session_move_denial(sub: &str) -> Decision {
+    use crate::strings::t;
+    deny(
+        &t("guard_harness.move.refused", &[("sub", sub)]),
+        &t("guard_harness.move.because", &[]),
+        &[&t("guard_harness.move.step", &[])],
+        &t("guard_harness.move.worked", &[]),
+    )
+}
+
+/// Is the line a call of `bf space edit accept`? Only a call read plainly counts.
+fn runs_space_edit_accept(cmd: &str) -> bool {
+    crate::shellparse::bf_calls(cmd).iter().any(|c| {
+        c.via.is_none() && !c.group && {
+            let a = crate::cli::Args::parse(bf_rest(&c.words));
+            a.pos.len() >= 3 && a.pos[0] == "space" && a.pos[1] == "edit" && a.pos[2] == "accept"
+        }
+    })
+}
+
+/// The folder of the one-use passes of an acceptance of a space's edit copy, in the state folder (D-53).
+pub const SPACE_EDIT_PASS_DIR: &str = "space-edit-passes";
+/// A pass older than this many seconds is removed when the next one is written.
+const SPACE_EDIT_PASS_AGE: u64 = 60;
+
+/// At an allowed call of `bf space edit accept`, file the sealed one-use pass under the payload's checked
+/// session id, and remove the passes older than a minute (D-53, T-2). The one call that writes: any other
+/// call writes no file. The state folder is the table's, which the engine wrote from the one resolver.
+fn write_space_edit_pass(input: &Value, table: &Value) {
+    if input["tool_name"].as_str() != Some("Bash") {
+        return;
+    }
+    let cmd = input["tool_input"]["command"].as_str().unwrap_or("");
+    let sid = input["session_id"].as_str().unwrap_or("");
+    if !crate::session::id::valid_id(sid) || !runs_space_edit_accept(cmd) {
+        return;
+    }
+    let sd = state_dir_at_call(table);
+    if sd.is_empty() {
+        return;
+    }
+    let Ok(key) = read_counted(&Path::new(&sd).join("key")) else {
+        return;
+    };
+    let dir = Path::new(&sd).join(SPACE_EDIT_PASS_DIR);
+    if fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    if let Ok(rd) = fs::read_dir(&dir) {
+        for e in rd.flatten() {
+            let old = e
+                .metadata()
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.elapsed().ok())
+                .is_some_and(|d| d.as_secs() > SPACE_EDIT_PASS_AGE);
+            if old {
+                let _ = fs::remove_file(e.path());
+            }
+        }
+    }
+    let mut body = json!({"v": 1, "kind": "space-edit-accept", "session": sid,
+        "at": util::now_secs(), "command_sha": util::sha256_hex(cmd.as_bytes())});
+    let sig = util::hmac_sha256_hex(key.trim().as_bytes(), body.to_string().as_bytes());
+    body["sig"] = Value::String(sig);
+    let _ = util::atomic_write(
+        &dir.join(format!("{sid}.json")),
+        body.to_string().as_bytes(),
+    );
+}
+
 fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
     // A subagent's folder is always the workspace root, and a `cd` does not carry over between its
     // commands, so a worker agent that is given a copy starts each command with `cd <copy> && ...`. Such
@@ -7386,11 +7677,20 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
             if names_state(table, w) {
                 return state_denial();
             }
+            if names_harness(table, cwd, w) {
+                return harness_denial();
+            }
         }
     }
     let here = zone_of(table, cwd);
     let in_worker = here.kind == "unit";
     let in_cp = here.kind == "checkpoint";
+
+    // A `bf` call whose line assigns, exports or unsets a session variable chooses the session by the
+    // shell's word and not by the harness's file (TH-5, D-51).
+    if !calls.is_empty() && assigns_session_variable(table, cmd) {
+        return session_variable_denial();
+    }
 
     // -- bf subcommands, for each real call
     for call in &calls {
@@ -7407,6 +7707,14 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
                 }
             }
             let sub = w.get(i).map(|s| s.as_str()).unwrap_or("");
+            // A session moves to an intent or a space on its human's words, from the main checkout, by the
+            // session itself: not from a working copy, and not by any subagent (TH-5, D-51).
+            if matches!(sub, "intent" | "space")
+                && w.get(i + 1).map(|x| x.as_str()) == Some("use")
+                && (in_worker || in_cp || ROLE.with(|r| r.get()) != 0)
+            {
+                return session_move_denial(sub);
+            }
             if (in_worker || in_cp) && dash_c {
                 return deny(
                     "run `bf -C` from a working copy",
@@ -8390,6 +8698,7 @@ pub fn decide(input: &Value, table: &Value) -> Decision {
         resolve(cwd_raw, "/")
     };
     SESSION.with(|s| *s.borrow_mut() = input["session_id"].as_str().unwrap_or("").to_string());
+    HARNESS_NOW.with(|c| *c.borrow_mut() = None);
     GETS_COPY.with(|g| g.set(COPY_ROLES.contains(&agent_type(input))));
     ROLE.with(|r| {
         r.set(match agent_type(input) {
@@ -8475,7 +8784,7 @@ struct Loc {
 /// The project that owns `start`: the outermost folder above it that has a guard table or a `factory/`
 /// folder. The outermost wins, so a table planted deeper (for example inside a working copy) is ignored.
 fn find_exact(dir: &Path) -> Option<Loc> {
-    let text = fs::read_to_string(crate::store::layout::guard_file(dir)).ok();
+    let text = read_counted(&crate::store::layout::guard_file(dir)).ok();
     let has_factory = crate::store::layout::flat_log_file(dir).is_file();
     if text.is_some() || has_factory {
         Some(Loc {
@@ -8492,7 +8801,7 @@ fn find_project(start: &Path) -> Option<Loc> {
     let mut found: Option<Loc> = None;
     let mut dir = Some(start);
     while let Some(d) = dir {
-        let text = fs::read_to_string(crate::store::layout::guard_file(d)).ok();
+        let text = read_counted(&crate::store::layout::guard_file(d)).ok();
         let has_factory = crate::store::layout::flat_log_file(d).is_file();
         if text.is_some() || has_factory {
             found = Some(Loc {
@@ -8524,9 +8833,9 @@ fn load_table(loc: &Loc) -> Result<Value, String> {
     let sig = table.as_object_mut().and_then(|o| o.remove("sig"));
     match sig.as_ref().and_then(|s| s.as_str()) {
         Some(sig) => {
-            let key_path =
-                Path::new(table["state_dir"].as_str().unwrap_or("/nonexistent")).join("key");
-            let key = fs::read_to_string(key_path).map_err(|_| {
+            let sd = state_dir_at_call(&table);
+            let key_path = Path::new(if sd.is_empty() { "/nonexistent" } else { &sd }).join("key");
+            let key = read_counted(&key_path).map_err(|_| {
                 "the guard table cannot be checked: the key in the state folder cannot be read"
                     .to_string()
             })?;
@@ -8547,8 +8856,9 @@ fn load_table(loc: &Loc) -> Result<Value, String> {
         }
     }
     // A table older than the newest one the engine wrote is a copy put back.
-    let counter = fs::read_to_string(
-        Path::new(table["state_dir"].as_str().unwrap_or("/nonexistent")).join("guard.gen"),
+    let sd = state_dir_at_call(&table);
+    let counter = read_counted(
+        &Path::new(if sd.is_empty() { "/nonexistent" } else { &sd }).join("guard.gen"),
     )
     .ok()
     .and_then(|t| t.trim().parse::<u64>().ok())
@@ -8924,6 +9234,7 @@ fn run_hook_body(input: Value, process_cwd: &Path, root: Option<&str>) -> String
     // The judge's pass is written only when every project table has allowed the call.
     for table in &tables {
         write_judge_pass(&input, table);
+        write_space_edit_pass(&input, table);
     }
     render(&allow(), explicit)
 }
