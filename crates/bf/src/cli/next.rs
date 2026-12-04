@@ -51,9 +51,6 @@ pub(crate) fn cmd_next(args: &Args) -> R<()> {
                 ));
             }
         }
-        if let Some(n) = v["map_behind"]["note"].as_str() {
-            t.push_str(&format!("{n}\n"));
-        }
         for d in v["directives"].as_array().into_iter().flatten() {
             t.push_str(&format!(
                 "  {} {} {} {} {}\n",
@@ -73,6 +70,19 @@ pub(crate) fn cmd_next(args: &Args) -> R<()> {
                 t.push_str(&format!(
                     " {}\n",
                     crate::strings::t("absent_briefs.next.waits", &[])
+                ));
+            }
+            if d["action"] == "publish-map" {
+                t.push_str(&format!(
+                    "{}\n",
+                    crate::strings::t(
+                        "pages.publish_map.line",
+                        &[
+                            ("render", d["render_command"].as_str().unwrap_or("")),
+                            ("url", d["page_url"].as_str().unwrap_or("")),
+                            ("record", d["record_command"].as_str().unwrap_or("")),
+                        ]
+                    )
                 ));
             }
         }
