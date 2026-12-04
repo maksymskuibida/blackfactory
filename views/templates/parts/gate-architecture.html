@@ -65,20 +65,15 @@ section.card.ar-sec { overflow: visible; }
 .ar-edge.dim { opacity: .06; }
 .ar-mk { fill: var(--muted); } .ar-mk-bad { fill: var(--crit-fg); } .ar-mk-out { fill: var(--rel-dep); } .ar-mk-in { fill: var(--rel-user); }
 .ar-num { font: 700 11px var(--body); fill: var(--crit-fg); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
-.ar-graph { --rel-dep: var(--accent); --rel-user: var(--warn-dot); display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ar-graph { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .ar-node { position: absolute; display: flex; flex-direction: column; justify-content: flex-start; gap: 2px; box-sizing: border-box; padding: 6px 8px 6px 10px; border: 1px solid var(--control); border-left: 5px solid var(--lc, var(--layer-neutral)); border-radius: var(--r-ctl); background: var(--surface); color: var(--fg); text-align: left; cursor: pointer; font: 500 12px/1.3 var(--body); overflow: hidden; box-shadow: 0 1px 2px rgba(0,0,0,.06); transition: opacity .15s, box-shadow .15s, border-color .15s; }
 .ar-node:hover { box-shadow: 0 2px 8px rgba(0,0,0,.12); }
 .ar-node .ar-nh { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .ar-node b { font: 600 11px var(--mono); color: var(--fg-2); flex: none; }
 .ar-node .ar-nt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.ar-node .ar-rel { margin-left: auto; padding: 0 6px; border-radius: 99px; font: 600 10px/16px var(--body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; color: #fff; }
-.ar-node .ar-rel:empty { display: none; }
-.ar-node[data-rel="dep"] { border-color: var(--rel-dep); border-left-color: var(--lc, var(--layer-neutral)); box-shadow: 0 0 0 1px var(--rel-dep); }
-.ar-node[data-rel="dep"] .ar-rel { background: var(--rel-dep); color: var(--surface); }
-.ar-node[data-rel="user"], .ar-node[data-rel="both"] { border-color: var(--rel-user); border-left-color: var(--lc, var(--layer-neutral)); box-shadow: 0 0 0 1px var(--rel-user); }
-.ar-node[data-rel="user"] .ar-rel, .ar-node[data-rel="both"] .ar-rel { background: var(--rel-user); color: var(--surface); }
-.ar-node[data-rel="both"] { box-shadow: 0 0 0 1px var(--rel-user), 0 0 0 3px var(--rel-dep); }
-.ar-node.dim { border-color: var(--line); border-left-color: var(--line); box-shadow: none; } .ar-node.dim > * { opacity: .4; }
+.ar-node .ar-rel { margin-left: auto; }
+.ar-node[data-rel] { border-left-color: var(--lc, var(--layer-neutral)); }
+.ar-node.dim { border-left-color: var(--line); }
 .ar-node[aria-pressed="true"] { outline: 3px solid var(--accent); outline-offset: 1px; background: var(--accent-soft); box-shadow: 0 4px 14px rgba(0,0,0,.16); }
 .ar-node.unk { border-style: dashed; border-left-style: solid; }
 /* the read mark of a component on the graph: a dot while unread or changed, a tick once read; a read card stays and its title quiets */
@@ -109,7 +104,6 @@ section.card.ar-sec { overflow: visible; }
 .ar-node:focus-visible { outline: 3px solid var(--accent-strong); outline-offset: 2px; }
 .ar-relkey { color: var(--muted); }
 .ar-words summary { cursor: pointer; list-style-position: inside; } .ar-words summary h3 { display: inline; } .ar-words[open] summary { margin-bottom: 6px; }
-.ar-relkey i { display: inline-block; width: 18px; height: 0; border-top: 3px solid var(--k); border-radius: 2px; }
 .ar-side { display: flex; flex-direction: column; gap: 16px; }
 .ar-panel { border: 1px solid var(--line); border-radius: var(--r-box); background: var(--raised); padding: 12px; display: flex; flex-direction: column; gap: 10px; overflow-wrap: anywhere; }
 .ar-panel h3 { margin: 0; font: 600 var(--fs-lg) var(--body); }
@@ -492,14 +486,10 @@ window.BF.part('gate-architecture', function (C) {
     }
     /* A selected component lights its direct dependencies and its direct dependents in two marks, a colour and a word; the rest dims. */
     function paintSel() {
-      var dep = {}, user = {};
-      if (sel) EDGES.forEach(function (e) { if (e.from === sel && e.to !== sel) dep[e.to] = true; if (e.to === sel && e.from !== sel) user[e.from] = true; });
+      var rels = SB.rel.of(EDGES.map(function (e) { return [e.from, e.to]; }), sel);
       Object.keys(nodeEls).forEach(function (k) {
-        var on = sel === k, rel = on ? 'sel' : dep[k] && user[k] ? 'both' : dep[k] ? 'dep' : user[k] ? 'user' : '';
-        var b = nodeEls[k]; b.setAttribute('aria-pressed', String(on));
-        b.classList.toggle('dim', !!sel && !rel);
-        if (rel && rel !== 'sel') b.setAttribute('data-rel', rel); else b.removeAttribute('data-rel');
-        var chip = b.querySelector('.ar-rel'); chip.textContent = rel && rel !== 'sel' ? L('graph.rel_' + rel) : '';
+        var b = nodeEls[k]; b.setAttribute('aria-pressed', String(sel === k));
+        SB.rel.paint(b, rels[k] || '', sel === k, !!sel);
       });
       edgeEls.forEach(function (x) {
         var dir = !sel ? '' : x.e.from === sel ? 'out' : x.e.to === sel ? 'in' : '';
@@ -650,7 +640,7 @@ window.BF.part('gate-architecture', function (C) {
         });
         canvas.appendChild(sv);
         NODES.forEach(function (n) {
-          var b = el('button', 'ar-node' + (isKnown(n) ? '' : ' unk'), [el('span', 'ar-nh', [el('b', null, n.id), el('span', 'ar-rs', null, { 'aria-hidden': 'true' }), el('span', 'ar-rel')]), el('span', 'ar-nt', n.title), !isKnown(n) ? el('span', 'ar-unk', L('layer.unknown')) : null],
+          var b = el('button', 'ar-node rel-node' + (isKnown(n) ? '' : ' unk'), [el('span', 'ar-nh', [el('b', null, n.id), el('span', 'ar-rs', null, { 'aria-hidden': 'true' }), el('span', 'ar-rel rel-chip')]), el('span', 'ar-nt', n.title), !isKnown(n) ? el('span', 'ar-unk', L('layer.unknown')) : null],
             { type: 'button', 'aria-pressed': 'false', 'aria-label': L('graph.node_name', { id: n.id, title: n.title, layer: layerWord(n) }), title: n.id + ' ' + n.title, 'data-node': n.id, 'data-layer-color': colourOf(n.layer),
               style: '--lc: var(--' + colourOf(isKnown(n) ? n.layer : null) + ')' });
           b.addEventListener('click', function () { select(n.id); });
@@ -665,8 +655,8 @@ window.BF.part('gate-architecture', function (C) {
         });
         var frame = el('div', 'ar-frame', canvas, { role: 'group', 'aria-label': L('graph.label'), 'aria-describedby': 'ar-edges-h ar-relkey', 'data-frame': '1' });
         var relkey = el('ul', 'ar-legend ar-relkey', [
-          el('li', null, [el('i', null, null, { style: '--k: var(--rel-dep)' }), L('graph.key_dep')], { 'data-key': 'dep' }),
-          el('li', null, [el('i', null, null, { style: '--k: var(--rel-user)' }), L('graph.key_user')], { 'data-key': 'user' }),
+          el('li', null, [el('i', 'rel-key', null, { style: '--k: var(--rel-dep)' }), L('graph.key_dep')], { 'data-key': 'dep' }),
+          el('li', null, [el('i', 'rel-key', null, { style: '--k: var(--rel-user)' }), L('graph.key_user')], { 'data-key': 'user' }),
           el('li', null, [el('span', 'ar-km unread', null, { 'aria-hidden': 'true' }), L('read.state_unread')], { 'data-key': 'unread' }),
           el('li', null, [el('span', 'ar-km read', null, { 'aria-hidden': 'true' }), L('read.state_read')], { 'data-key': 'read' }),
           el('li', null, L('graph.key_keys'))
