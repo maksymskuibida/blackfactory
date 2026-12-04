@@ -55,8 +55,14 @@ fn a_policy_edited_by_hand_stops_every_command_until_the_human_accepts_it() {
             .replace("allow = \"abstain\"", "allow = \"allow\""),
     )
     .unwrap();
+    // `bf status` and `bf waiting` are not refused: they print the policy that waits as the hold of
+    // the kind `policy` (S-11, S-15, D-61).
+    for cmd in [vec!["status"], vec!["waiting"]] {
+        let o = fx.bf_in(&fx.root, &cmd);
+        assert_eq!(o.code, 0, "{cmd:?} prints the hold: {}", o.all());
+        assert!(o.stdout.contains("policy"), "{cmd:?}: {}", o.stdout);
+    }
     for cmd in [
-        vec!["status"],
         vec!["next"],
         vec!["report", "U-1", "--result", "built"],
         vec!["ledger", "check"],
@@ -86,7 +92,7 @@ fn a_policy_edited_by_hand_stops_every_command_until_the_human_accepts_it() {
     );
     // An agent cannot re-accept by running `init` again.
     fx.must(&["init"]);
-    assert_eq!(fx.bf(&["status"]).code, 2);
+    assert_eq!(fx.bf(&["next"]).code, 2);
     // The human reads the change and accepts it with their words; without a turn nothing happens.
     let d = fx.must(&["policy", "diff"]);
     assert!(

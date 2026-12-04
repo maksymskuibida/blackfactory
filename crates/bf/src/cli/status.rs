@@ -17,8 +17,107 @@ pub(crate) fn cmd_status(args: &Args) -> R<()> {
         v["links_refused"] = serde_json::json!(bad);
         v["links_notes"] = serde_json::json!(rows.iter().map(|r| r.note()).collect::<Vec<_>>());
     }
+    // What this intent waits for: one entry for each step the engine asks of the human, from the same
+    // function as `bf waiting`; other intents that wait are one information line (R-14, S-11).
+    if p.layout.has_intent() {
+        // The position of the main branch was read for the status already: it is not read again.
+        let main = if v["main"]["ok"] == false {
+            Some((
+                v["repos"][0]["name"].as_str().unwrap_or("").to_string(),
+                v["main"]["detail"].as_str().unwrap_or("").to_string(),
+            ))
+        } else {
+            None
+        };
+        let entries = crate::waits::intent_entries(&p, Some(main))?;
+        v["waits"] = serde_json::json!(entries.iter().map(|e| e.to_json()).collect::<Vec<_>>());
+        v["others_wait"] = serde_json::json!(crate::waits::others_waiting(&p));
+        // A check of this intent that waited over ten minutes for a place of the heavy checks is
+        // information with its holders, no entry of what waits (R-63, D-59).
+        let heavy: Vec<crate::evidence::HeavyWait> = crate::evidence::long_wait_rows(&p)
+            .into_iter()
+            .filter(|w| w.intent == p.intent() && (w.space.is_empty() || w.space == p.space()))
+            .collect();
+        v["heavy_waits"] = serde_json::json!(heavy.iter().map(|w| w.to_json()).collect::<Vec<_>>());
+        v["heavy_wait_lines"] = serde_json::json!(heavy
+            .iter()
+            .map(crate::waits::heavy_status_line)
+            .collect::<Vec<_>>());
+        let state = crate::summary::read_state(&p, p.space(), p.intent())
+            .map(|s| s.state)
+            .unwrap_or_default();
+        v["space"] = serde_json::json!(p.space());
+        v["intent"] = serde_json::json!(p.intent());
+        v["intent_state"] = serde_json::json!(state);
+    }
     out(args, &v, || status_text(&v));
     Ok(())
+}
+
+/// The lines of the space and the intent, after the line of the project.
+fn context_lines(v: &Value) -> String {
+    let (Some(space), Some(intent)) = (v["space"].as_str(), v["intent"].as_str()) else {
+        return String::new();
+    };
+    let state = crate::strings::t(
+        &format!(
+            "cli.intent.state.{}",
+            v["intent_state"].as_str().unwrap_or("")
+        ),
+        &[],
+    );
+    format!(
+        "{}: {}\n{}: {}{}\n",
+        crate::strings::t("cli.label.space", &[]),
+        crate::strings::clean(space),
+        crate::strings::t("cli.label.intent", &[]),
+        crate::strings::clean(intent),
+        if state.is_empty() {
+            String::new()
+        } else {
+            format!(" ({state})")
+        }
+    )
+}
+
+/// The group of what the intent waits for and the line for the other intents that wait.
+fn waits_lines(v: &Value) -> String {
+    let mut t = String::new();
+    let list = v["waits"].as_array().cloned().unwrap_or_default();
+    if !list.is_empty() {
+        t.push_str(&format!(
+            "{}\n",
+            crate::strings::t("cli.status.waits.heading", &[])
+        ));
+        for e in &list {
+            let word = e["word"]
+                .as_str()
+                .filter(|w| !w.is_empty())
+                .map(str::to_string)
+                .unwrap_or_else(|| crate::strings::t("cli.waits.other", &[]));
+            t.push_str(&format!(
+                "  {}  {}\n",
+                crate::strings::clean(&word),
+                crate::strings::clean(e["sentence"].as_str().unwrap_or(""))
+            ));
+        }
+    }
+    if let Some(n) = v["others_wait"].as_u64().filter(|n| *n > 0) {
+        t.push_str(&format!(
+            "{}\n",
+            crate::strings::info(&crate::strings::t(
+                "cli.status.note.others_wait",
+                &[("count", &n.to_string())]
+            ))
+        ));
+    }
+    for l in v["heavy_wait_lines"].as_array().into_iter().flatten() {
+        t.push_str(&format!(
+            "{}\n",
+            crate::strings::clean(l.as_str().unwrap_or(""))
+        ));
+    }
+    t
 }
 
 pub(crate) fn cmd_progress(args: &Args) -> R<()> {
@@ -67,6 +166,10 @@ fn status_text(v: &Value) -> String {
         } else {
             "BROKEN"
         }
+    );
+    t.insert_str(
+        t.find('\n').map(|i| i + 1).unwrap_or(t.len()),
+        &context_lines(v),
     );
     if v["absent"]["on"] == true {
         let a = &v["absent"];
@@ -278,5 +381,6 @@ fn status_text(v: &Value) -> String {
             a["status"].as_str().unwrap_or("")
         ));
     }
+    t.push_str(&waits_lines(v));
     t
 }

@@ -8,5 +8,8 @@
 # to this list in the same change.
 
 # The space and the intent the command acted on (D-9, D-38). For such a project: `default` and `first`.
-status = ["space", "intent"]
-next = ["space", "intent", "directives[].info_for_human", "directives[].round"]
+# `bf status` also gives the intent's state word, the entries of what it waits for and the number of
+# other intents that wait and the checks of this intent that waited long for a place of the heavy
+# checks (C-10, R-14, D-59); `bf next` gives that number.
+status = ["heavy_wait_lines", "heavy_waits", "intent", "intent_state", "others_wait", "space", "waits"]
+next = ["directives[].info_for_human", "directives[].round", "intent", "others_wait", "space"]

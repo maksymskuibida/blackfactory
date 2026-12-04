@@ -1531,10 +1531,81 @@ pub const LONG_WAIT_SECONDS: u64 = 600;
 /// The information lines for the heavy checks that have waited longer than ten minutes, read live from
 /// the ticket files, with the holder named. Given as data for `bf status`, `bf waiting` and `bf doctor`.
 pub fn long_waits(p: &Project) -> Vec<String> {
+    long_wait_rows(p)
+        .iter()
+        .map(|w| {
+            crate::strings::info(&crate::strings::t(
+                "cli.evidence.heavy.waits_long",
+                &[("check", &w.check), ("holder", &w.holder_text())],
+            ))
+        })
+        .collect()
+}
+
+/// A holder of a place of the heavy checks: its process, its space and intent, its check.
+#[derive(Clone, Debug)]
+pub struct HeavyHolder {
+    pub pid: u64,
+    pub space: String,
+    pub intent: String,
+    pub check: String,
+}
+
+/// A check that has waited longer than the limit for a place of the heavy checks: information, no step
+/// of the human (D-59, TH-11).
+#[derive(Clone, Debug)]
+pub struct HeavyWait {
+    pub space: String,
+    pub intent: String,
+    pub check: String,
+    pub waited_seconds: u64,
+    pub limit_seconds: u64,
+    pub holders: Vec<HeavyHolder>,
+}
+
+impl HeavyWait {
+    /// The holders by their intent, check and process, as one text.
+    pub fn holder_text(&self) -> String {
+        self.holders
+            .iter()
+            .map(|h| {
+                let intent = if h.space.is_empty() {
+                    h.intent.clone()
+                } else {
+                    format!("{}/{}", h.space, h.intent)
+                };
+                crate::strings::t(
+                    "cli.evidence.heavy.holder",
+                    &[
+                        ("pid", &h.pid.to_string()),
+                        ("intent", &intent),
+                        ("check", &h.check),
+                    ],
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    pub fn to_json(&self) -> Value {
+        json!({
+            "space": self.space, "intent": self.intent, "check": self.check,
+            "waited_seconds": self.waited_seconds, "limit_seconds": self.limit_seconds,
+            "holders": self.holders.iter().map(|h| json!({
+                "pid": h.pid, "space": h.space, "intent": h.intent, "check": h.check,
+            })).collect::<Vec<_>>(),
+        })
+    }
+}
+
+/// The checks of this workspace that have waited longer than ten minutes for a place of the heavy
+/// checks, read live from the ticket files, each with its space, its intent and the holders of the
+/// places. A ticket of another project of the machine is not listed.
+pub fn long_wait_rows(p: &Project) -> Vec<HeavyWait> {
     let dir = places_dir(p);
     let now = epoch();
-    let mut holders: Vec<String> = vec![];
-    let mut waiting: Vec<(String, u64)> = vec![];
+    let mut holders: Vec<HeavyHolder> = vec![];
+    let mut waiting: Vec<(Value, u64)> = vec![];
     for e in fs::read_dir(&dir).into_iter().flatten().flatten() {
         let n = e.file_name().to_string_lossy().to_string();
         if !held(&e.path()) {
@@ -1543,23 +1614,28 @@ pub fn long_waits(p: &Project) -> Vec<String> {
         let v: Value = serde_json::from_str(&fs::read_to_string(e.path()).unwrap_or_default())
             .unwrap_or(Value::Null);
         if n.starts_with("place-") {
-            holders.push(holder_line(&e.path()));
+            holders.push(HeavyHolder {
+                pid: v["pid"].as_u64().unwrap_or(0),
+                space: s(&v, "space").to_string(),
+                intent: s(&v, "intent").to_string(),
+                check: s(&v, "check").to_string(),
+            });
         } else if n.starts_with("wait-") {
-            waiting.push((
-                s(&v, "check").to_string(),
-                v["since"].as_u64().unwrap_or(now),
-            ));
+            let since = v["since"].as_u64().unwrap_or(now);
+            waiting.push((v, since));
         }
     }
-    let holder = holders.join(", ");
     waiting
         .into_iter()
+        .filter(|(v, _)| s(v, "project").is_empty() || s(v, "project") == p.config.project_id)
         .filter(|(_, since)| now.saturating_sub(*since) >= LONG_WAIT_SECONDS)
-        .map(|(check, _)| {
-            crate::strings::info(&crate::strings::t(
-                "cli.evidence.heavy.waits_long",
-                &[("check", &check), ("holder", &holder)],
-            ))
+        .map(|(v, since)| HeavyWait {
+            space: s(&v, "space").to_string(),
+            intent: s(&v, "intent").to_string(),
+            check: s(&v, "check").to_string(),
+            waited_seconds: now.saturating_sub(since),
+            limit_seconds: LONG_WAIT_SECONDS,
+            holders: holders.clone(),
         })
         .collect()
 }

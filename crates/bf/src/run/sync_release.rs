@@ -107,12 +107,18 @@ pub(crate) fn directive(
                 return None;
             }
             // Nothing is left that could end the wait: the human decides.
-            return Some(
-                json!({"role": "human", "action": "decide-sync", "checkpoint": k,
+            let release =
+                format!("bf checkpoint sync {k} --release --quote \"<the human's words>\"");
+            return Some(crate::waits::directive(
+                crate::waits::Kind::SyncParked,
+                "stalled",
+                k,
+                &release,
+                json!({"action": "decide-sync", "checkpoint": k, "reason": so.reason,
                 "note": t("sync_release.next.stalled.note", &[("k", k), ("reason", &so.reason), ("why", &why)]),
-                "release_command": format!("bf checkpoint sync {k} --release --quote \"<the human's words>\""),
+                "release_command": release,
                 "abort_command": format!("bf checkpoint sync {k} --abort")}),
-            );
+            ));
         }
     }
     let v = [("k", k.as_str())];

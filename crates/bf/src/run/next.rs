@@ -1,6 +1,7 @@
 //! `bf next`: the directives, the tier of each role and the budget check.
 
 use super::*;
+use crate::waits::{self, Kind};
 
 pub(crate) fn tier_for(p: &Project, unit: &Value, role: &str) -> String {
     if let Some(t) = unit.get("tier").and_then(|v| v.as_str()) {
@@ -64,23 +65,18 @@ fn add_work(p: &Project, d: &mut Value) {
     }
 }
 
-/// Whether the budget cap is reached: `bf next` refuses, and the checkpoints' findings are held.
+/// Whether the budget cap hold stops this intent: `bf next` refuses, and the checkpoints' findings are
+/// held. The one rule is the wait registry's: the space's spend against its cap, or too many spends of
+/// unknown cost (D-58, R-17).
 pub fn budget_reached(p: &Project, st: &State) -> bool {
-    let cap = p.policy.budget.cap;
-    cap > 0.0 && st.cost >= cap
+    waits::cap_stop(p, st).is_some()
 }
 
 pub(crate) fn budget_check(p: &Project, st: &State) -> R<()> {
-    let cap = p.policy.budget.cap;
-    if budget_reached(p, st) {
-        return Err(refuse(
-            "start new work",
-            format!("the budget cap is reached: spent {:.2} of {:.2} {}", st.cost, cap, p.policy.budget.unit),
-            &["Ask the human whether to raise `budget.cap` in factory/policy.toml (only they edit it).", "Run `bf cost status` to see where it went."],
-            "`bf next` returns directives again.",
-        ));
+    match waits::cap_stop(p, st) {
+        Some(stop) => Err(waits::budget_cap_refusal(&stop)),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// The kind of work the records of a design step are: a designer's, or an amender's while an amendment
@@ -116,19 +112,28 @@ fn open_stage_questions(p: &Project, stage: &str) -> Vec<String> {
 pub(crate) fn design_directives(p: &Project, st: &State) -> Vec<Value> {
     let kind = gates::first_unpassed_design_gate(st);
     if let Some(g) = st.latest_gate(kind, None).filter(|g| g.status == "open") {
-        return vec![
-            json!({"role": "human", "action": "decide-gate", "gate": g.id, "gate_kind": kind,
+        return vec![waits::directive(
+            Kind::Gate,
+            "",
+            &g.id,
+            "",
+            json!({"action": "decide-gate", "gate": g.id, "gate_kind": kind,
+            "decides_merge": false, "since": g.open_at,
             "note": crate::strings::t("cli.design.next.decide_gate", &[("kind", kind)])}),
-        ];
+        )];
     }
     let open_q = open_stage_questions(p, kind);
     if !open_q.is_empty() {
         let ids = open_q.join(", ");
-        return vec![
-            json!({"role": "human", "action": "answer-question", "stage": kind,
+        return vec![waits::directive(
+            Kind::Questions,
+            "",
+            kind,
+            "",
+            json!({"action": "answer-question", "stage": kind,
             "question": open_q[0], "questions": open_q,
             "note": crate::strings::t("cli.design.next.answer_questions", &[("stage", kind), ("ids", &ids)])}),
-        ];
+        )];
     }
     if let Some(why) = gates::open_blocker(p, st, kind) {
         let mut d = json!({"role": "conductor", "action": "add-records", "work": add_records_work(st), "gate_kind": kind, "missing": why,
@@ -143,9 +148,14 @@ pub(crate) fn design_directives(p: &Project, st: &State) -> Vec<Value> {
         }
         return vec![d];
     }
-    vec![
-        json!({"role": "human", "action": "open-gate", "gate_kind": kind, "command": format!("bf gate open {kind}")}),
-    ]
+    let command = format!("bf gate open {kind}");
+    vec![waits::directive(
+        Kind::Gate,
+        "open",
+        kind,
+        &command,
+        json!({"action": "open-gate", "gate_kind": kind, "command": command}),
+    )]
 }
 
 /// `bf next` before a run, while the plan gate is not approved: the design directives, no run.
@@ -156,13 +166,20 @@ fn design_raw(p: &Project, st: &State) -> Value {
 /// The directives while the latest plan gate of the run is not approved (`open_gate` is its ID when it is
 /// open). With the gates in order, the one to offer is the first that is not approved or skipped: decide it
 /// if it is open, otherwise open it, or say which record is missing for it to open.
-fn run_hold_directives(p: &Project, st: &State, open_gate: Option<&str>) -> Vec<Value> {
+pub(crate) fn run_hold_directives(p: &Project, st: &State, open_gate: Option<&str>) -> Vec<Value> {
     let mut directives: Vec<Value> = Vec::new();
     if p.policy.gates.in_order {
         return design_directives(p, st);
     }
     if let Some(g) = open_gate {
-        directives.push(json!({"role": "human", "action": "decide-gate", "gate": g, "note": crate::strings::t("cli.design.next.decide_gate", &[("kind", "plan")])}));
+        directives.push(waits::directive(
+            Kind::Gate,
+            "",
+            g,
+            "",
+            json!({"action": "decide-gate", "gate": g, "gate_kind": "plan", "decides_merge": false,
+                "note": crate::strings::t("cli.design.next.decide_gate", &[("kind", "plan")])}),
+        ));
         return directives;
     }
     // The run's two plan questions come first: the plan gate does not open until both are answered.
@@ -171,17 +188,35 @@ fn run_hold_directives(p: &Project, st: &State, open_gate: Option<&str>) -> Vec<
             .map(|pl| !pl.units.is_empty())
             .unwrap_or(false)
     }) {
-        if r.wave.is_none() {
-            directives.push(json!({"role": "human", "action": "answer-wave-checks", "command": "bf checks wave question",
-                "note": "Ask the human which wave checks this run uses (the project default, an override or none), then record the answer with `bf checks wave propose` and `bf checks wave set --quote`."}));
-        }
-        if r.unit_checks.is_none() {
-            directives.push(json!({"role": "human", "action": "answer-unit-checks", "command": "bf checks unit question",
-                "note": "Ask the human which checks every unit of this run must pass (the project's list, an override or none), then record the answer with `bf checks unit propose` and `bf checks unit set --quote`."}));
-        }
+        let _ = r;
+        directives.extend(plan_question_directives(st));
     }
-    directives.push(json!({"role": "human", "action": "open-gate", "gate_kind": "plan", "command": "bf gate open plan"}));
+    directives.push(waits::directive(
+        Kind::Gate,
+        "open",
+        "plan",
+        "bf gate open plan",
+        json!({"action": "open-gate", "gate_kind": "plan", "command": "bf gate open plan"}),
+    ));
     directives
+}
+
+/// The directives for the run's unanswered plan questions: one step of the human for each (R-18).
+pub(crate) fn plan_question_directives(st: &State) -> Vec<Value> {
+    unanswered_questions(st)
+        .into_iter()
+        .map(|(action, command, _)| {
+            let variant = if action == "answer-wave-checks" { "wave" } else { "unit" };
+            waits::directive(
+                Kind::PlanQuestions,
+                variant,
+                &crate::strings::t(&format!("cli.waits.plan_question.{variant}"), &[]),
+                command,
+                json!({"action": if variant == "wave" { "answer-wave-checks" } else { "answer-unit-checks" }, "command": command,
+                    "note": crate::strings::t(&format!("cli.waits.note.plan_question.{variant}"), &[])}),
+            )
+        })
+        .collect()
 }
 
 pub(crate) fn next_raw(p: &Project) -> R<Value> {
@@ -190,10 +225,51 @@ pub(crate) fn next_raw(p: &Project) -> R<Value> {
     let st = events::require_chain(p)?;
     let run = need_run(&st)?;
     budget_check(p, &st)?;
+    next_body(p, &st, run)
+}
+
+/// The human's steps of a run that `bf next` gives, which the list of what waits reads too (R-14, D-61):
+/// the design directives before a run, and the steps of a running intent. It writes nothing, takes no
+/// hold into the log and makes no refusal for a policy or a cap: those are the holds of the space.
+pub(crate) fn human_directives(p: &Project, st: &State) -> R<Vec<Value>> {
+    let mut ds: Vec<Value> = if st.active_run().is_none() && !st.gate_passed("plan", None) {
+        design_directives(p, st)
+    } else if let Ok(run) = need_run(st) {
+        let v = next_body(p, st, run)?;
+        v["directives"].as_array().cloned().unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    // A unit whose report is being taken gets no new directive, as in `bf next` (R-34).
+    ds.retain(|d| {
+        let id = d["unit"]
+            .as_str()
+            .or(d["checkpoint"].as_str())
+            .unwrap_or("");
+        id.is_empty() || crate::lock::taking_open(p, id).is_none()
+    });
+    ds.retain(|d| d["role"] == "human" && d["info"] != true);
+    Ok(ds)
+}
+
+// The body keeps the shape it had when it owned its state: its calls borrow `&st` as before.
+#[allow(clippy::needless_borrow)]
+fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
     let pl = plan::load(p)?;
     let receipts = evidence::load_receipts(p)?;
     let mut directives: Vec<Value> = Vec::new();
     let mut waiting: Vec<String> = Vec::new();
+    // A kind added behind the test flag (T-14): one call where the step arises, and nothing else.
+    #[cfg(feature = "test_seam")]
+    if std::env::var_os("BF_TEST_EXTRA_KIND").is_some() {
+        directives.push(waits::directive(
+            Kind::TestProbe,
+            "",
+            "probe-1",
+            "",
+            json!({"action": "test-probe"}),
+        ));
+    }
 
     // The latest plan gate not approved: `bf next` returns before its checkpoints, and the predicate holds.
     match events::run_hold(&st) {
@@ -210,15 +286,7 @@ pub(crate) fn next_raw(p: &Project) -> R<Value> {
         None => {
             // A run that has not answered a plan question is asked it now; no unit starts until then.
             if !pl.units.is_empty() {
-                for (action, command, _) in unanswered_questions(&st) {
-                    let (what, set) = if action == "answer-wave-checks" {
-                        ("which wave checks this run uses (the project default, an override or none)", "bf checks wave")
-                    } else {
-                        ("which checks every unit of this run must pass (the project's list, an override or none)", "bf checks unit")
-                    };
-                    directives.push(json!({"role": "human", "action": action, "command": command,
-                        "note": format!("Ask the human {what}, then record the answer with `{set} propose` and `{set} set --quote`. No unit starts until both questions are answered.")}));
-                }
+                directives.extend(plan_question_directives(&st));
             }
         }
     }
@@ -253,10 +321,16 @@ pub(crate) fn next_raw(p: &Project) -> R<Value> {
                     return Ok(json!({"run": run, "directives": directives, "waiting": waiting}))
                 }
             },
-            _ => json!({"role": "human", "action": "decide-sync", "checkpoint": k,
-                "note": format!("The sync of {k} is parked ({}). The human says whether to try again (`bf checkpoint sync {k} --release --quote \"<their words>\"`) or to go back (`bf checkpoint sync {k} --abort`).", so.reason),
+            _ => waits::directive(
+                Kind::SyncParked,
+                "",
+                k,
+                &format!("bf checkpoint sync {k} --release --quote \"<the human's words>\""),
+                json!({"action": "decide-sync", "checkpoint": k, "reason": so.reason,
+                "note": crate::strings::t("cli.waits.note.sync_parked", &[("checkpoint", k), ("reason", &so.reason)]),
                 "release_command": format!("bf checkpoint sync {k} --release --quote \"<the human's words>\""),
                 "abort_command": format!("bf checkpoint sync {k} --abort")}),
+            ),
         };
         d["note_sync"] = json!(format!(
             "A sync of the main branch into {k} is open; no unit starts until it is settled."
@@ -296,9 +370,15 @@ pub(crate) fn next_raw(p: &Project) -> R<Value> {
         .collect();
     let held = |id: &str| open_unit_questions.iter().any(|q| s(q, "unit") == id);
     for q in &open_unit_questions {
-        directives.push(json!({"role": "human", "action": "answer-question", "question": s(q, "id"), "unit": s(q, "unit"),
+        directives.push(waits::directive(
+            Kind::WorkerQuestion,
+            "",
+            s(q, "id"),
+            &format!("bf answer {} --file <answer>", s(q, "id")),
+            json!({"action": "answer-question", "question": s(q, "id"), "unit": s(q, "unit"),
             "title": s(q, "title"),
-            "note": format!("{} asks: {}. Show the human the question; when they have answered, `bf answer {} --file <answer>`. Only {} waits.", s(q, "unit"), s(q, "title"), s(q, "id"), s(q, "unit"))}));
+            "note": crate::strings::t("cli.waits.note.worker_question", &[("unit", s(q, "unit")), ("title", s(q, "title")), ("id", s(q, "id"))])}),
+        ));
     }
     judge_flow(p, &st, &mut directives, &mut waiting);
     for (id, state, why) in unit_states(p, &pl, &st, &receipts) {
@@ -416,7 +496,13 @@ pub(crate) fn next_raw(p: &Project) -> R<Value> {
                     ));
                 }
                 note.push_str(&super::unblock::human_note(p, &pl, &st, &id));
-                directives.push(json!({"role": "human", "action": "decide-unit", "unit": id, "state": state, "note": note}))
+                directives.push(waits::directive(
+                    Kind::Unit,
+                    &state,
+                    &id,
+                    "",
+                    json!({"action": "decide-unit", "unit": id, "state": state, "note": note}),
+                ))
             }
             "planned" => waiting.push(format!("{id}: {}", why.unwrap_or_default())),
             _ => {}
@@ -455,8 +541,14 @@ pub(crate) fn next_raw(p: &Project) -> R<Value> {
                         .iter()
                         .any(|((c, _), r)| c == kid && r.state == "failed")
                 {
-                    directives.push(json!({"role": "human", "action": "decide-wave-check", "checkpoint": kid,
-                        "note": format!("A wave check of {kid} failed and its fix was turned down. The human decides: change the plan by amendment, or have the fix tried again.")}));
+                    directives.push(waits::directive(
+                        Kind::Check,
+                        "failed",
+                        kid,
+                        "",
+                        json!({"action": "decide-wave-check", "checkpoint": kid, "wave_check": true,
+                        "note": crate::strings::t("cli.waits.note.wave_check", &[("checkpoint", kid)])}),
+                    ));
                 }
                 continue;
             }
@@ -475,9 +567,16 @@ pub(crate) fn next_raw(p: &Project) -> R<Value> {
                         None => json!({"check": c, "outcome": "", "reason": ""}),
                     })
                     .collect();
-                directives.push(json!({"role": "human", "action": "decide-check", "checkpoint": kid, "checks": marked,
+                let all_unreachable = marked.iter().all(|m| m["outcome"] == "unreachable");
+                directives.push(waits::directive(
+                    Kind::Check,
+                    if all_unreachable { "unreachable" } else { "failed" },
+                    kid,
+                    &format!("bf checkpoint check {kid} --accept <X-ids> --quote \"<the human's words>\""),
+                    json!({"action": "decide-check", "checkpoint": kid, "checks": marked,
                     "accept_command": format!("bf checkpoint check {kid} --accept <X-ids> --quote \"<the human's words>\""),
-                    "note": crate::strings::t("check_accept.decide.note", &[("k", kid)])}));
+                    "note": crate::strings::t("check_accept.decide.note", &[("k", kid)])}),
+                ));
                 // D-110: a hold made only by `unreachable` marks is offered to the verifier again as an
                 // ordinary step; no agent judges the load.
                 if marked.iter().all(|m| m["outcome"] == "unreachable") {
@@ -576,10 +675,17 @@ pub(crate) fn next_raw(p: &Project) -> R<Value> {
                     .latest_gate("checkpoint-step", Some(kid))
                     .filter(|g| g.status == "open")
                     .map(|g| g.id.clone());
-                directives.push(json!({"role": "human", "action": if open { "decide-gate" } else { "open-gate" }, "gate_kind": "checkpoint-step", "checkpoint": kid, "gate": step_gate,
+                directives.push(waits::directive(
+                    Kind::Gate,
+                    if open { "" } else { "open" },
+                    step_gate.as_deref().unwrap_or(kid),
+                    "",
+                    json!({"action": if open { "decide-gate" } else { "open-gate" }, "gate_kind": "checkpoint-step", "checkpoint": kid, "gate": step_gate,
+                    "decides_merge": true,
                     "on_human_step": "stop",
                     "stop_why": s(k, "stop_why"),
-                    "note": s(k, "human_step")}));
+                    "note": s(k, "human_step")}),
+                ));
             } else {
                 // Offer the close only when the engine would accept it.
                 let waived = gates::waived_ids(&st);
@@ -677,6 +783,8 @@ pub fn next(p: &Project) -> R<Value> {
     let st0 = events::require_chain(p)?;
     let design_only = st0.active_run().is_none() && !st0.gate_passed("plan", None);
     let mut v = if design_only {
+        // A space at its cap stops an intent in design as well: the list of what waits says so (R-17).
+        budget_check(p, &st0)?;
         design_raw(p, &st0)
     } else {
         next_raw(p)?
@@ -1051,31 +1159,43 @@ fn judge_flow(p: &Project, st: &State, directives: &mut Vec<Value>, waiting: &mu
                         &[("minutes", &idle.unwrap_or(0).to_string())],
                     )
                 };
-                directives.push(
-                    json!({"role": "human", "action": "decide-repair", "amendment": a.id,
+                directives.push(waits::directive(
+                    Kind::Amendment,
+                    "repair",
+                    &a.id,
+                    "",
+                    json!({"action": "decide-repair", "amendment": a.id,
                     "judge": "failed", "reason": why,
                     "note": t("next.judge_failed.note", &[("amend", &a.id), ("reason", &why)])}),
-                );
+                ));
             } else {
                 waiting.push(t("next.judge_running.line", &[("amend", &a.id)]));
             }
             continue;
         }
         if a.status == "narrowed" && asked && a.human_only && !a.seen {
-            directives.push(
-                json!({"role": "human", "action": "decide-repair", "amendment": a.id,
+            directives.push(waits::directive(
+                Kind::Amendment,
+                "repair",
+                &a.id,
+                "",
+                json!({"action": "decide-repair", "amendment": a.id,
                 "judge": "ask", "reasons": reasons,
                 "note": t("next.judge_ask.note", &[("amend", &a.id), ("reasons", &reasons)])}),
-            );
+            ));
             continue;
         }
         if a.status == "narrowed" && failed.is_some() && a.human_only && !a.seen {
             let why = failed.clone().unwrap_or_default();
-            directives.push(
-                json!({"role": "human", "action": "decide-repair", "amendment": a.id,
+            directives.push(waits::directive(
+                Kind::Amendment,
+                "repair",
+                &a.id,
+                "",
+                json!({"action": "decide-repair", "amendment": a.id,
                 "judge": "failed", "reason": why,
                 "note": t("next.judge_failed.note", &[("amend", &a.id), ("reason", &why)])}),
-            );
+            ));
             continue;
         }
         // The information the human keeps seeing until they say they saw it.
@@ -1115,11 +1235,15 @@ fn judge_flow(p: &Project, st: &State, directives: &mut Vec<Value>, waiting: &mu
             } else {
                 "ask"
             };
-            directives.push(
-                json!({"role": "human", "action": "see-judged-repair", "info": true,
+            directives.push(waits::info_directive(
+                Kind::Amendment,
+                "seen",
+                &a.id,
+                "",
+                json!({"action": "see-judged-repair",
                 "amendment": a.id, "judge": kind, "reasons": reasons, "note": note,
                 "absent": st.judged_absent.contains(&a.id)}),
-            );
+            ));
         }
     }
 }

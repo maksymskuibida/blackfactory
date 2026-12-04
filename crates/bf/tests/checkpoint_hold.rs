@@ -805,6 +805,7 @@ const CLASSES: &[(&str, &str)] = &[
     ("see-waiting-human-findings", "neither"),
     ("open-plan-repair", "neither"),
     ("judge-block", "neither"),
+    ("test-probe", "neither"),
 ];
 
 // The guard of closure: every directive action `bf next` can give is classified as asking the human about

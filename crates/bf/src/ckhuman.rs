@@ -298,7 +298,7 @@ pub fn waits_for(
     if !st.gate_passed("plan", None) {
         return Ok(Some("plan_gate"));
     }
-    if p.policy.budget.cap > 0.0 && st.cost >= p.policy.budget.cap {
+    if crate::run::budget_reached(p, st) {
         return Ok(Some("budget"));
     }
     if st.sync_open.is_some() {
@@ -375,9 +375,15 @@ pub fn next_entries(p: &Project, st: &State, pl: &crate::plan::Plan) -> R<Vec<Va
             })
             .collect();
         let ids: Vec<String> = wait.iter().map(|(r, i)| format!("r{r}.{i}")).collect();
-        out.push(json!({"role": "human", "action": "see-waiting-human-findings", "info": true,
+        out.push(crate::waits::info_directive(
+            crate::waits::Kind::Findings,
+            "waiting",
+            k,
+            "",
+            json!({"action": "see-waiting-human-findings",
             "checkpoint": k, "findings": list,
-            "note": t("human_fix.next.note", &[("k", k), ("ids", &ids.join(", ")), ("reason", &reason)])}));
+            "note": t("human_fix.next.note", &[("k", k), ("ids", &ids.join(", ")), ("reason", &reason)])}),
+        ));
     }
     Ok(out)
 }

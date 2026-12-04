@@ -6,7 +6,9 @@ use crate::run;
 
 pub(crate) fn cmd_next(args: &Args) -> R<()> {
     let p = project(args)?;
-    let v = run::next(&p)?;
+    let mut v = run::next(&p)?;
+    // Other intents that wait are one information line, read from their summaries (R-14, T-3).
+    v["others_wait"] = serde_json::json!(crate::waits::others_waiting(&p));
     out(args, &v, || {
         let mut t = match v["run"].as_str() {
             Some(r) if !r.is_empty() => format!("run {r}\n"),
@@ -72,6 +74,24 @@ pub(crate) fn cmd_next(args: &Args) -> R<()> {
                     crate::strings::t("absent_briefs.next.waits", &[])
                 ));
             }
+            // The step of the human, in the sentence of its kind: the one `bf waiting` shows (R-14).
+            if d["role"] == "human" && d["info"] != true {
+                if let Some(step) = d["step"].as_str().filter(|x| !x.is_empty()) {
+                    t.push_str(&format!(
+                        "    {}\n",
+                        crate::strings::t("cli.next.human_step", &[("step", step)])
+                    ));
+                }
+            }
+        }
+        if let Some(n) = v["others_wait"].as_u64().filter(|n| *n > 0) {
+            t.push_str(&format!(
+                "{}\n",
+                crate::strings::info(&crate::strings::t(
+                    "cli.status.note.others_wait",
+                    &[("count", &n.to_string())]
+                ))
+            ));
         }
         for w in v["waiting"].as_array().into_iter().flatten() {
             t.push_str(&format!("  waiting: {}\n", w.as_str().unwrap_or("")));

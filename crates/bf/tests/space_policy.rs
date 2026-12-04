@@ -58,10 +58,12 @@ fn space_file(fx: &Fx, space: &str) -> std::path::PathBuf {
     fx.root.join("factory/spaces").join(space).join("policy.toml")
 }
 
+/// A command that works in the intent: it is refused while the policy of its space waits. `bf status`
+/// is not refused then, it prints the hold of the kind `policy` (S-11, D-61).
 fn status_in(fx: &Fx, space: &str, intent: &str) -> Out {
     bfs(
         fx,
-        &["--space", space, "--intent", intent, "status", "--json"],
+        &["--space", space, "--intent", intent, "next", "--json"],
     )
 }
 

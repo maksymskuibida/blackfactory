@@ -32,6 +32,8 @@ pub struct IntentSt {
 pub struct WaitingChange {
     pub change: String,
     pub paths: Vec<String>,
+    /// The recorded time the change was listed.
+    pub at: String,
 }
 
 /// The state the workspace log replays into.
@@ -106,6 +108,7 @@ pub fn replay_workspace(p: &Project) -> R<WorkspaceState> {
                     WaitingChange {
                         change: text(ev, "change"),
                         paths: paths_of(ev),
+                        at: text(ev, "at"),
                     },
                 );
             }

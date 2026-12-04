@@ -380,6 +380,12 @@ pub fn append_many_at(p: &Project, place: Place, items: Vec<(String, Value)>) ->
             // The flat place's lines hold no name: a caller's own `_in` would fail its name check.
             m.remove(head::PLACE_KEY);
         }
+        // The event that begins a wait holds the hash of what the human is shown (C-10, TH-6).
+        if place == Place::Intent {
+            if let Some(h) = crate::waits::begin_hash(kind, data) {
+                m.insert("shown_hash".into(), json!(h));
+            }
+        }
         m.insert("seq".into(), json!(log.events.len() as u64 + 1 + n as u64));
         m.insert("at".into(), json!(util::now()));
         m.insert("kind".into(), json!(kind));
@@ -1228,6 +1234,8 @@ pub struct State {
     /// copy and never changed (D-55).
     pub base: BTreeMap<String, String>,
     pub cost: f64,
+    /// How many reports of work carried no cost (D-58): the spends of unknown cost.
+    pub unknown_costs: u64,
     /// Check ID -> highest receipt number that no longer counts (an amendment re-opened the work).
     pub reopen_floor: BTreeMap<String, u64>,
     /// Check ID -> the amendment whose approval set its floor (the latest to raise it).
@@ -2305,6 +2313,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     u.attempts = 0;
                 }
                 let c = ev["cost"].as_f64().unwrap_or(0.0);
+                if ev["cost"].as_f64().is_none() {
+                    st.unknown_costs += 1;
+                }
                 u.cost += c;
                 st.cost += c;
                 let note = sv("note");
@@ -2440,6 +2451,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             "unit.role-report" => {
                 // The cost a role reports counts in the total, and for a unit also in the unit's.
                 let c = ev["cost"].as_f64().unwrap_or(0.0);
+                if ev["cost"].as_f64().is_none() {
+                    st.unknown_costs += 1;
+                }
                 st.cost += c;
                 if let Some(u) = st.units.get_mut(&sv("unit")) {
                     u.cost += c;

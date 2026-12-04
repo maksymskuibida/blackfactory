@@ -845,7 +845,9 @@ pub(crate) fn project_unchecked(args: &Args) -> R<Project> {
 /// The commands that answer for a session tied to nothing with no intent in hand: they read, and name
 /// that no intent is chosen (S-11, D-51). `status`, `next` and `log` answer from the workspace alone
 /// (`no_intent_answer`); `progress` and `doctor` only read.
-const READS_WITH_NO_INTENT: &[&str] = &["status", "progress", "next", "doctor", "log", "policy"];
+const READS_WITH_NO_INTENT: &[&str] = &[
+    "status", "progress", "next", "doctor", "log", "policy", "waiting",
+];
 
 /// The key of the token in the tokens file (`<subject>:<role>[:...]`), when the file holds it.
 fn token_owner(p: &Project, token: &str) -> Option<String> {
@@ -1215,7 +1217,21 @@ pub(crate) fn project(args: &Args) -> R<Project> {
     // A session in a space with no intent opens no intent: it has no log to check.
     if p.layout.has_intent() {
         refuse_archived(args, &p)?;
-        require_policy(&p)?;
+        // `bf waiting` and `bf status` print the hold of a policy that waits, so they are not refused by it.
+        if matches!(cmd, "waiting" | "status") {
+            // The refusal of the policy was also what turned away an intent that does not exist.
+            let known = crate::store::layout::intents_of(&p.root)
+                .iter()
+                .any(|(s, i)| s == p.space() && i == p.intent());
+            if !known {
+                return Err(crate::refusal::from_key(
+                    "cli.intents.unknown",
+                    &[("space", p.space()), ("name", p.intent())],
+                ));
+            }
+        } else {
+            require_policy(&p)?;
+        }
         events::require_chain(&p)?;
     }
     if let Some(c) = &args.ctx {
@@ -1254,18 +1270,12 @@ fn refuse_archived(args: &Args, p: &Project) -> R<()> {
 }
 
 /// Every command runs on the policy the human accepted. A file on disk that differs is refused.
+/// The refusal is the hold of the kind `policy`, built by the wait registry (D-61).
 fn require_policy(p: &Project) -> R<()> {
-    use crate::store::PolicyState::*;
-    let key = match p.policy_state {
-        Accepted => return Ok(()),
-        Changed if p.space() != crate::store::layout::DEFAULT_SPACE => {
-            "policy.space.in_force_changed"
-        }
-        NeverAccepted => "policy.state.never",
-        Changed => "policy.state.changed",
-        CopyDamaged => "policy.state.damaged",
-    };
-    Err(crate::refusal::from_key(key, &[("space", p.space())]))
+    match crate::waits::policy_refusal(p) {
+        Some(f) => Err(f),
+        None => Ok(()),
+    }
 }
 
 /// Whether this build is the test build of C-3 (the cargo feature `test_seam`).

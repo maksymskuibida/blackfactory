@@ -4,7 +4,7 @@
 //! space and intent named inside it and its head match, and replayed and written again otherwise.
 
 use crate::events::{self, Place};
-use crate::intents::{derive, Registry, State};
+use crate::intents::{Registry, State};
 use crate::refusal::R;
 use crate::store::Project;
 use crate::util;
@@ -32,6 +32,17 @@ pub struct Summary {
     pub base: BTreeMap<String, String>,
     /// A stamp of the plan files the state read (empty while the plan has not passed).
     pub plan_stamp: String,
+    /// A stamp of the record files the entries of what waits read (the questions among them).
+    #[serde(default)]
+    pub records_stamp: String,
+    /// How many reports of work carried no cost (D-58), for the hold of unknown costs.
+    #[serde(default)]
+    pub unknown: u64,
+    /// The entries hold the steps of the state alone: the append wrote them with no work of `bf next`,
+    /// so the cost of `bf next` is not paid at every append (F-982). A read of the entries rebuilds a
+    /// partial summary; the sums and the state of a partial one are whole.
+    #[serde(default)]
+    pub partial: bool,
     /// The count and last hash of the log this summary was derived from.
     pub head_count: u64,
     pub head_hash: String,
@@ -70,8 +81,37 @@ fn head_of(q: &Project) -> (u64, String) {
 /// Derive the summary of the intent `space`/`name` from its log, with no seal yet. `q` is the
 /// project placed at that intent.
 fn build(p: &Project, q: &Project, space: &str, name: &str) -> R<Summary> {
-    let d = derive(p, space, name)?;
-    Ok(build_from(q, space, name, d))
+    let _ = p;
+    let st = events::replay(q)?;
+    let d = crate::intents::derive_from(q, &st)?;
+    let entries = crate::waits::summary_entries(q, &st);
+    Ok(build_from(q, space, name, d, entries, false))
+}
+
+/// A stamp of the record files of the intent (names, sizes, times): the entries of what waits read
+/// the questions among them, and a record changes with no append to the log.
+fn records_stamp(q: &Project) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    if let Ok(rd) = std::fs::read_dir(q.records_dir()) {
+        for e in rd.flatten() {
+            if let Ok(m) = e.metadata() {
+                let t = m
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_nanos())
+                    .unwrap_or(0);
+                lines.push(format!(
+                    "{}:{}:{}",
+                    e.file_name().to_string_lossy(),
+                    m.len(),
+                    t
+                ));
+            }
+        }
+    }
+    lines.sort();
+    util::hmac_sha256_hex(b"records-stamp", lines.join("\n").as_bytes())
 }
 
 /// A stamp of the plan's record files (names, sizes, times), for an intent whose state reads the
@@ -117,7 +157,14 @@ fn base_of(q: &Project) -> BTreeMap<String, String> {
         .collect()
 }
 
-fn build_from(q: &Project, space: &str, name: &str, d: crate::intents::Derived) -> Summary {
+fn build_from(
+    q: &Project,
+    space: &str,
+    name: &str,
+    d: crate::intents::Derived,
+    entries: Vec<serde_json::Value>,
+    partial: bool,
+) -> Summary {
     let h = events::read_head(q).unwrap_or_default();
     Summary {
         space: space.to_string(),
@@ -125,10 +172,13 @@ fn build_from(q: &Project, space: &str, name: &str, d: crate::intents::Derived) 
         state: d.state.word().to_string(),
         merged: d.merged,
         wait_kinds: d.waits,
-        waits: Vec::new(),
-        spend: None,
+        waits: entries,
+        spend: Some(d.cost),
+        unknown: d.unknown,
+        partial,
         base: base_of(q),
         plan_stamp: plan_stamp(q, d.state),
+        records_stamp: records_stamp(q),
         head_count: h.count,
         head_hash: h.last_hash,
         seal: String::new(),
@@ -136,6 +186,14 @@ fn build_from(q: &Project, space: &str, name: &str, d: crate::intents::Derived) 
 }
 
 fn store(q: &Project, s: &mut Summary) {
+    // The flat first intent of a project made before intents keeps no summary: a read changes no file
+    // of it (R-9).
+    if q.layout.flat_exists
+        && q.space() == crate::store::layout::DEFAULT_SPACE
+        && q.intent() == crate::store::layout::FIRST_INTENT
+    {
+        return;
+    }
     if let Some(key) = q.read_key() {
         s.seal = s.seal_of(&key);
         if let Ok(text) = serde_json::to_string(s) {
@@ -154,7 +212,12 @@ pub fn write_after_append(p: &Project, log: &events::Log) {
     };
     let st = events::replay_log_with(log, &words);
     if let Ok(d) = crate::intents::derive_from(p, &st) {
-        let mut s = build_from(p, p.space(), p.intent(), d);
+        // Only the steps the state alone gives: the append pays nothing of `bf next` (F-982).
+        let entries = crate::waits::state_entries(p.space(), p.intent(), &st)
+            .iter()
+            .map(crate::waits::Entry::to_json)
+            .collect();
+        let mut s = build_from(p, p.space(), p.intent(), d, entries, true);
         store(p, &mut s);
     }
 }
@@ -172,7 +235,8 @@ fn trusted(q: &Project, space: &str, name: &str) -> Option<Summary> {
         && s.head_count == count
         && s.head_hash == hash
         && s.base == base_of(q)
-        && s.plan_stamp == plan_stamp(q, s.state()))
+        && s.plan_stamp == plan_stamp(q, s.state())
+        && s.records_stamp == records_stamp(q))
     .then_some(s)
 }
 
@@ -180,15 +244,39 @@ fn trusted(q: &Project, space: &str, name: &str) -> Option<Summary> {
 /// head check, otherwise the intent's log replayed and the summary written again. Only the lists
 /// across intents read it; a command that acts on an intent replays the log (D-63).
 pub fn read(p: &Project, space: &str, name: &str) -> R<Summary> {
+    read_with(p, space, name, true)
+}
+
+/// The same for a reader of the state, the sums and the holds only: a summary the append wrote with the
+/// steps of the state alone is trusted as it lies (F-982).
+pub fn read_state(p: &Project, space: &str, name: &str) -> R<Summary> {
+    read_with(p, space, name, false)
+}
+
+fn read_with(p: &Project, space: &str, name: &str, whole: bool) -> R<Summary> {
     let q = p.clone().with_intent(space, name)?;
     // A shared hold keeps an append from finishing between the head and the replay.
     let _guard = Place::Intent.lock_shared(&q).ok();
     if let Some(s) = trusted(&q, space, name) {
-        return Ok(s);
+        if !(whole && s.partial) {
+            return Ok(s);
+        }
     }
     let mut s = build(p, &q, space, name)?;
     store(&q, &mut s);
     Ok(s)
+}
+
+/// What the intent has spent and how many of its reports carried no cost, from its sealed summary when
+/// that holds, otherwise from its log. It builds no entries and writes no file, so the hold of a cap,
+/// which a command of another intent asks, can never loop through the entries (D-58).
+pub fn totals(p: &Project, space: &str, name: &str) -> R<(f64, u64)> {
+    let q = p.clone().with_intent(space, name)?;
+    if let Some(s) = trusted(&q, space, name) {
+        return Ok((s.spend.unwrap_or(0.0), s.unknown));
+    }
+    let st = events::replay(&q)?;
+    Ok((st.cost, st.unknown_costs))
 }
 
 /// One intent as the lists show it.

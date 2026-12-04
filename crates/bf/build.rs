@@ -367,9 +367,36 @@ fn check_callers(manifest: &Path, table: &BTreeMap<String, String>) {
     }
 }
 
+/// The wait registry's list of kinds and variants (`NAMES` and `SENTENCES` of `src/waits.rs`): the
+/// build fails, naming the key, for one with no sentence `cli.waits.step.<name>` (D-61, T-8).
+fn check_wait_sentences(manifest: &Path, table: &BTreeMap<String, String>) {
+    let path = manifest.join("src").join("waits.rs");
+    let Ok(src) = std::fs::read_to_string(&path) else {
+        return;
+    };
+    for list in ["NAMES", "SENTENCES"] {
+        let head = format!("pub const {list}: &[&str] = &[");
+        let Some(i) = src.find(&head) else {
+            fail(format!("{}: the list `{list}` is missing", path.display()));
+        };
+        let rest = &src[i + head.len()..];
+        let body = &rest[..rest.find("];").unwrap_or(rest.len())];
+        for name in body.split('"').skip(1).step_by(2) {
+            let key = format!("cli.waits.step.{name}");
+            if !table.contains_key(&key) {
+                fail(format!(
+                    "key `{key}`: the kind or variant `{name}` of the wait registry has no sentence"
+                ));
+            }
+        }
+    }
+}
+
 /// The keys that only a build with the test seam carries.
 fn is_seam_key(k: &str) -> bool {
-    k == "cli.version.test_seam_build"
+    // The kind the test seam adds to the wait registry (T-14) and its texts.
+    k.ends_with(".test_probe")
+        || k == "cli.version.test_seam_build"
         || k == "cli.doctor.test_seam_build"
         || k.starts_with("cli.refuse.test_seam_real_project.")
 }
@@ -447,6 +474,7 @@ fn strings_table(manifest: &Path, out_dir: &Path) {
     }
 
     check_callers(manifest, &table);
+    check_wait_sentences(manifest, &table);
 
     // The build of the test seam fails when either of its texts is empty (TH-5).
     if seam {

@@ -380,7 +380,7 @@ pub fn maybe_open(p: &Project) -> R<()> {
     if !st.gate_passed("plan", None) {
         return Ok(());
     }
-    if p.policy.budget.cap > 0.0 && st.cost >= p.policy.budget.cap {
+    if crate::run::budget_reached(p, &st) {
         return Ok(());
     }
     let pl = plan::load(p)?;
@@ -977,6 +977,12 @@ pub fn directive(p: &Project, st: &State, f: &CkFixOpen) -> Value {
     if f.built > 0 {
         if let Some(m) = d.as_object_mut() {
             m.remove("abort_command");
+            if m.get("command")
+                .and_then(|c| c.as_str())
+                .is_some_and(|c| c.contains("--abort"))
+            {
+                m.remove("command");
+            }
         }
         d["abort_note"] = json!(crate::strings::t(
             "ck_fix_rounds.abort.directive",
@@ -1057,12 +1063,18 @@ fn directive_base(p: &Project, st: &State, f: &CkFixOpen) -> Value {
         "low" => {
             let open = open_ids(f);
             let ids: Vec<String> = open.iter().map(|x| x.0.clone()).collect();
-            json!({"role": "human", "action": "decide-low-findings", "checkpoint": k,
-            "findings": open.iter().map(|(id, x)| json!({"id": id, "severity": x["severity"], "title": x["title"], "where": x["where"], "what_to_do": x["action"]})).collect::<Vec<_>>(),
-            "note": crate::strings::t("accept.fix.low.note", &[("k", k), ("ids", &ids.join(","))]),
-            "accept_command": crate::strings::t("accept.fix.low.accept_command", &[("k", k), ("ids", &ids.join(","))]),
-            "release_command": crate::strings::t("accept.fix.low.release_command", &[("k", k)]),
-            "abort_command": abort})
+            crate::waits::directive(
+                crate::waits::Kind::Findings,
+                "low",
+                k,
+                "",
+                json!({"action": "decide-low-findings", "checkpoint": k,
+                "findings": open.iter().map(|(id, x)| json!({"id": id, "severity": x["severity"], "title": x["title"], "where": x["where"], "what_to_do": x["action"]})).collect::<Vec<_>>(),
+                "note": crate::strings::t("accept.fix.low.note", &[("k", k), ("ids", &ids.join(","))]),
+                "accept_command": crate::strings::t("accept.fix.low.accept_command", &[("k", k), ("ids", &ids.join(","))]),
+                "release_command": crate::strings::t("accept.fix.low.release_command", &[("k", k)]),
+                "abort_command": abort}),
+            )
         }
         "gap" => {
             let missing = f.missing.join("; ");
@@ -1077,8 +1089,14 @@ fn directive_base(p: &Project, st: &State, f: &CkFixOpen) -> Value {
                     &[("k", k), ("missing", &missing), ("abort", &abort)],
                 )
             };
-            json!({"role": "human", "action": "plan-gap", "checkpoint": k,
-            "missing": f.missing, "note": note, "abort_command": abort})
+            crate::waits::directive(
+                crate::waits::Kind::FixParked,
+                "gap",
+                k,
+                if f.built > 0 { "" } else { &abort },
+                json!({"action": "plan-gap", "checkpoint": k,
+                "missing": f.missing, "note": note, "abort_command": abort}),
+            )
         }
         _ => {
             let release = crate::strings::t("ck_fix_rounds.parked.release", &[("k", k)]);
@@ -1098,8 +1116,14 @@ fn directive_base(p: &Project, st: &State, f: &CkFixOpen) -> Value {
                     ],
                 )
             };
-            json!({"role": "human", "action": "decide-checkpoint-fix", "checkpoint": k,
-            "note": note, "release_command": release, "abort_command": abort})
+            crate::waits::directive(
+                crate::waits::Kind::FixParked,
+                "",
+                k,
+                &release,
+                json!({"action": "decide-checkpoint-fix", "checkpoint": k, "reason": f.reason,
+                "note": note, "release_command": release, "abort_command": abort}),
+            )
         }
     }
 }

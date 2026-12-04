@@ -112,6 +112,12 @@ pub struct Derived {
     pub merged: bool,
     /// The kinds of what it waits for, from its own state.
     pub waits: Vec<String>,
+    /// The entries of what it waits for that its state alone gives, as data (C-10).
+    pub entries: Vec<Value>,
+    /// What the intent has spent, from its log.
+    pub cost: f64,
+    /// How many reports of work carried no cost (D-58).
+    pub unknown: u64,
 }
 
 fn number_of(id: &str) -> u64 {
@@ -162,11 +168,18 @@ pub fn derive_from(q: &Project, st: &events::State) -> R<Derived> {
     if st.sync_open.is_some() {
         waits.push("merge".into());
     }
+    let entries: Vec<Value> = crate::waits::state_entries(q.space(), q.intent(), st)
+        .iter()
+        .map(|e| e.to_json())
+        .collect();
     if !st.gate_passed("plan", None) {
         return Ok(Derived {
             state: State::Design,
             merged: false,
             waits,
+            entries,
+            cost: st.cost,
+            unknown: st.unknown_costs,
         });
     }
     let ids = checkpoint_ids(q);
@@ -185,6 +198,9 @@ pub fn derive_from(q: &Project, st: &events::State) -> R<Derived> {
         },
         merged,
         waits,
+        entries,
+        cost: st.cost,
+        unknown: st.unknown_costs,
     })
 }
 

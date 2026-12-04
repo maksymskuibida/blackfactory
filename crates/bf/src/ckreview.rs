@@ -721,10 +721,15 @@ pub fn directive(p: &Project, st: &State, k: &str) -> R<Value> {
     let rs = rounds(p, k)?;
     let mode = extra_mode(p, st, k, &rs, &cp_content(p, k)?)?;
     if mode.is_none() && parked(p, st, k)? {
-        return Ok(
-            json!({"role": "human", "action": "decide-checkpoint-review", "checkpoint": k,
-            "note": format!("{k} is parked: it had {} reviews and a high or medium finding is still open. The human decides: release it in their own words (`bf checkpoint review {k} --release --quote \"<their words>\"`) so the findings go to a fix, accept or decline the findings (`bf checkpoint finding {k} --accept <ids> --quote \"<their words>\"`), or switch the checkpoint review off for the run with a reason (`bf checks propose --scope run {CHECK}=off:<why>`, then `bf checks set --quote \"<their words>\"`).", reviews(st, k, &rs))}),
-        );
+        let n = reviews(st, k, &rs).to_string();
+        return Ok(crate::waits::directive(
+            crate::waits::Kind::ReviewParked,
+            "",
+            k,
+            &format!("bf checkpoint review {k} --release --quote \"<the human's words>\""),
+            json!({"action": "decide-checkpoint-review", "checkpoint": k, "reviews": n,
+            "note": crate::strings::t("cli.waits.note.review_parked", &[("checkpoint", k), ("reviews", &n), ("check", CHECK)])}),
+        ));
     }
     // A fix that ended without passing its review leaves its findings open. No new review is offered at
     // the content they were filed on while no fix is open: the human says what becomes of them.
@@ -734,11 +739,18 @@ pub fn directive(p: &Project, st: &State, k: &str) -> R<Value> {
             .map(|(r, i, f, _)| json!({"id": format!("r{r}.{i}"), "severity": s(&f, "severity"), "title": s(&f, "title"), "where": s(&f, "where"), "action": s(&f, "action")}))
             .collect();
         if !open.is_empty() {
-            return Ok(
-                json!({"role": "human", "action": "decide-checkpoint-fix", "checkpoint": k, "findings": open,
-                "note": format!("A high or medium finding of {k} is still open and holds the close, and no fix is open: the fix of it may have ended without passing its review, or may have been aborted. No new review is offered. The human decides: open the fix again (`bf checkpoint finding {k} --fix-findings <ids> --quote \"<their words>\"`), or accept (`bf checkpoint finding {k} --accept <ids> --quote \"<their words>\"`) or decline (`bf checkpoint finding {k} --decline <ids> --reason \"<why>\" --quote \"<their words>\"`) each finding in their own words."),
-                "commands": [format!("bf checkpoint finding {k} --fix-findings <ids> --quote \"<the human's words>\"")]}),
+            let fix = format!(
+                "bf checkpoint finding {k} --fix-findings <ids> --quote \"<the human's words>\""
             );
+            return Ok(crate::waits::directive(
+                crate::waits::Kind::Findings,
+                "open",
+                k,
+                &fix,
+                json!({"action": "decide-checkpoint-fix", "checkpoint": k, "findings": open,
+                "note": crate::strings::t("cli.waits.note.findings_open", &[("checkpoint", k)]),
+                "commands": [fix]}),
+            ));
         }
     }
     let round = open_round(&rs, "")
@@ -776,11 +788,16 @@ pub fn low_directive(p: &Project, st: &State, k: &str) -> R<Option<Value>> {
     if low.is_empty() {
         return Ok(None);
     }
-    Ok(Some(
-        json!({"role": "human", "action": "decide-low-findings", "checkpoint": k, "findings": low,
-        "note": format!("The latest review of {k} filed low findings only (they do not hold the checkpoint back). The human accepts them together (`bf checkpoint finding {k} --accept low --quote \"<their words>\"`), declines some with a reason, or picks some to be fixed (`bf checkpoint finding {k} --fix-findings <ids>`)."),
-        "commands": [format!("bf checkpoint finding {k} --accept low --quote \"<the human's words>\"")]}),
-    ))
+    let accept = format!("bf checkpoint finding {k} --accept low --quote \"<the human's words>\"");
+    Ok(Some(crate::waits::directive(
+        crate::waits::Kind::Findings,
+        "low",
+        k,
+        &accept,
+        json!({"action": "decide-low-findings", "checkpoint": k, "findings": low,
+        "note": crate::strings::t("cli.waits.note.findings_low", &[("checkpoint", k)]),
+        "commands": [accept]}),
+    )))
 }
 
 pub(crate) fn heads(p: &Project, pl: &Plan, k: &str) -> R<Vec<(String, String)>> {
