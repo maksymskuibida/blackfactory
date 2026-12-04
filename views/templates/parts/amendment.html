@@ -232,13 +232,13 @@ window.BF.part('amendment', function (C) {
     var name = tr.querySelector('.am-name'), btn = el('button', 'gr-open', String(x.rec.title == null ? '' : x.rec.title), { type: 'button', 'aria-expanded': 'true', 'aria-controls': detail.id });
     name.textContent = ''; name.appendChild(btn);
     btn.addEventListener('click', function () { var on = btn.getAttribute('aria-expanded') !== 'true'; btn.setAttribute('aria-expanded', String(on)); detail.hidden = !on; });
-    it.el.appendChild(tr); it.el.appendChild(detail);
+    it.el.appendChild(tr); it.el.appendChild(detail); it.el.appendChild(SB.records.note(x.rec));
     return it;
   }
   function rowItem(x) {
     var it = { e: x.e, rec: x.rec };
     it.el = el('li', 'am-urow', null, { 'data-place': '1', 'data-record': x.rec.id });
-    it.el.appendChild(titleRow(it, false));
+    it.el.appendChild(titleRow(it, false)); it.el.appendChild(SB.records.note(x.rec));
     return it;
   }
 

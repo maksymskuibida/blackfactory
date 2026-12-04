@@ -629,3 +629,20 @@ fn the_panel_marks_a_component_and_its_records_read_and_they_stay_on_the_graph_w
         assert_eq!(v["key"], serde_json::json!(["dep", "user", "unread", "read"]), "{v}");
     }
 }
+
+#[test]
+fn an_open_card_offers_a_note_and_the_note_is_kept_with_the_read_marks() {
+    let r = run(&sample(), Size::Desktop, "
+        const card = $('[data-record=\"TH-1\"]');
+        card.querySelector('.gr-open').click(); await raf(); await raf();
+        const add = card.querySelector('.ar-cardbody .rc-addnote');
+        add.click(); await raf();
+        const ta = card.querySelector('.gr-note .gr-ta');
+        ta.value = 'ask about keys'; ta.dispatchEvent(new Event('input', { bubbles: true })); await raf();
+        const k = Object.keys(localStorage).find(k => k.startsWith('bf:purpose:'));
+        const notes = JSON.parse(localStorage.getItem(k)).notes;
+        return { focus: document.activeElement === ta, kept: Object.keys(notes).filter(n => n.endsWith('~TH-1')).map(n => notes[n]) };");
+    let v = &r.result;
+    assert_eq!(v["focus"], true, "{v}");
+    assert_eq!(v["kept"], serde_json::json!(["ask about keys"]), "{v}");
+}

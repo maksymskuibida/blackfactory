@@ -220,7 +220,7 @@ window.BF.part('gate-ui', function (C) {
         link(L('pin.on_element', { element: p.element || '' }), art, 'ui-pinel') || el('span', null, L('pin.on_element', { element: p.element || '' })), el('span', null, p.title || '')]);
     });
     [thumb, pathEl, el('h3', 'ui-sname', [el('span', null, st.name), mark]), gap ? el('p', 'ui-gapline', gapWhat(gap)) : null, plan,
-      stPins.length ? el('ul', 'ui-pins', stPins) : null, el('div', 'ui-foot', toggle)].forEach(function (n) { if (n) tile.appendChild(n); });
+      stPins.length ? el('ul', 'ui-pins', stPins) : null, SB.records.note(rec), el('div', 'ui-foot', toggle)].forEach(function (n) { if (n) tile.appendChild(n); });
     return { el: tile, rec: rec, toggle: toggle, mark: mark };
   }
   function bodyOf(sc) {

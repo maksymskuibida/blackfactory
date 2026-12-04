@@ -124,7 +124,7 @@ fn changed_and_new_records_come_first_then_the_unchanged_ones_each_a_folding_sec
                   tags: [...c.querySelectorAll('.am-tag')].map(t => t.textContent),
                   headings: [...c.querySelectorAll('.am-rec h3')].map(h => h.textContent),
                   expanded: [c, u].map(x => x.querySelector('.sx-fold').getAttribute('aria-expanded')),
-                  uRows: [...u.querySelectorAll('.am-urow')].map(r => r.textContent) };",
+                  uRows: [...u.querySelectorAll('.am-urow')].map(r => r.firstChild.textContent) };",
     );
     for size in BOTH {
         let r = run("amendment-filled.json", size, &s).result;
@@ -876,4 +876,30 @@ fn a_changed_record_folds_to_its_title_and_opens_again() {
     assert_eq!(v["folded"], serde_json::json!(["false", 0]));
     assert_eq!(v["open"], "true");
     assert_eq!(v["toggle"], true);
+}
+
+#[test]
+fn each_record_offers_a_note_that_opens_with_focus_and_is_kept_with_the_read_marks() {
+    let s = script(
+        "const at = (id) => ({ add: rec(id).querySelector('.rc-addnote'), box: rec(id).querySelector('.gr-note') });
+         const start = ['U-16', 'U-2'].map(id => [!!at(id).add && shown(at(id).add), !!at(id).box && at(id).box.hidden]);
+         at('U-16').add.click(); await raf();
+         const ta = at('U-16').box.querySelector('.gr-ta');
+         const open = [shown(at('U-16').box), document.activeElement === ta, at('U-16').add.hidden, ta.getAttribute('aria-label'), at('U-16').add.getAttribute('aria-label')];
+         ta.value = 'check the limit'; ta.dispatchEvent(new Event('input', { bubbles: true })); await raf();
+         const kept = store().notes['changed~U-16'];
+         ta.value = ''; ta.dispatchEvent(new Event('input', { bubbles: true })); await raf();
+         return { start, open, kept, cleared: store().notes['changed~U-16'] === undefined };",
+    );
+    for size in BOTH {
+        let r = run("amendment-filled.json", size, &s).result;
+        assert_eq!(r["start"], serde_json::json!([[true, true], [true, true]]), "{r}");
+        assert_eq!(r["open"][0], true, "{r}");
+        assert_eq!(r["open"][1], true, "{r}");
+        assert_eq!(r["open"][2], true, "{r}");
+        assert_eq!(r["open"][3], "Your note on U-16", "{r}");
+        assert_eq!(r["open"][4], "Add a note on U-16", "{r}");
+        assert_eq!(r["kept"], "check the limit", "{r}");
+        assert_eq!(r["cleared"], true, "{r}");
+    }
 }
