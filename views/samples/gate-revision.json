@@ -29,7 +29,20 @@
    "changed": 2,
    "new": 0,
    "removed": 0
-  }
+  },
+  "revisions": [
+   {
+    "n": 1
+   },
+   {
+    "n": 2,
+    "note": "Show the newest report first."
+   },
+   {
+    "n": 3,
+    "note": "Say how fast the page answers."
+   }
+  ]
  },
  "sections": [
   {
