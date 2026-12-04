@@ -69,12 +69,16 @@ pub fn rounds(p: &Project, k: &str) -> R<Vec<Round>> {
     let log = events::load_log(p)?;
     let mut out: Vec<Round> = Vec::new();
     // A filing of the human is a round only when the replay counted it.
-    let counted: std::collections::HashSet<u64> = if log
-        .events
-        .iter()
-        .any(|e| e["kind"].as_str() == Some("checkpoint.finding.human"))
-    {
-        events::replay(p)?.ck_human_seqs
+    let (counted, ignored_aborts): (
+        std::collections::HashSet<u64>,
+        std::collections::HashSet<u64>,
+    ) = if log.events.iter().any(|e| {
+        e["kind"].as_str() == Some("checkpoint.finding.human")
+            || (e["kind"].as_str() == Some("checkpoint.review.done")
+                && e["aborted_by_human"].as_bool().unwrap_or(false))
+    }) {
+        let st = events::replay(p)?;
+        (st.ck_human_seqs, st.ck_abort_ignored)
     } else {
         Default::default()
     };
@@ -115,6 +119,10 @@ pub fn rounds(p: &Project, k: &str) -> R<Vec<Round>> {
                 })
             }
             Some("checkpoint.review.done") => {
+                // An abort the replay ignored ends no round (K-11 finding f1.1).
+                if ignored_aborts.contains(&ev["seq"].as_u64().unwrap_or(0)) {
+                    continue;
+                }
                 let n = ev["round"].as_u64().unwrap_or(0) as u32;
                 if let Some(r) = out.iter_mut().rev().find(|r| r.round == n) {
                     r.result = Some(s(ev, "result").to_string());

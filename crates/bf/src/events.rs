@@ -1167,6 +1167,8 @@ pub struct State {
     pub ck_human_filed: std::collections::HashSet<u64>,
     /// The seqs of the filings the replay counted.
     pub ck_human_seqs: std::collections::HashSet<u64>,
+    /// The seqs of the aborting `checkpoint.review.done` events the replay ignored (K-11 finding f1.1).
+    pub ck_abort_ignored: std::collections::HashSet<u64>,
     /// Checkpoint -> the (round, number) of the human findings filed with a fix that no fix holds yet (R-81).
     pub ck_human_wait: BTreeMap<String, Vec<(u32, u32)>>,
     /// Checkpoint -> the seq of the first `unit.start` of a unit of it: the floor of the words a finding of the
@@ -3422,6 +3424,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         st.ignored.push(format!(
                             "event {seq}: a review round was aborted with no valid human turn and quote"
                         ));
+                        st.ck_abort_ignored.insert(seq);
                         continue;
                     }
                     st.turns[turn_ix[&tseq]].used = true;
