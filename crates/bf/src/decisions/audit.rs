@@ -52,6 +52,32 @@ fn strs(v: &Value) -> Vec<String> {
 /// The ids a decision event settled.
 fn ids_of(ev: &Value) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
+    // The findings of a checkpoint's review settled by the human, each by an id that says its review:
+    // `K-1/r1.2` for the checkpoint's own review, `K-1/f1.2` for a fix's review (R-30).
+    if let (Some(k), Some(list)) = (
+        ev["checkpoint"].as_str(),
+        ev["ids"]
+            .as_array()
+            .or_else(|| ev["finding_ids"].as_array()),
+    ) {
+        let word = if ev["kind"]
+            .as_str()
+            .is_some_and(|x| x.contains("fix.finding"))
+        {
+            'f'
+        } else {
+            'r'
+        };
+        for x in list {
+            if let (Some(r), Some(i)) = (x["round"].as_u64(), x["index"].as_u64()) {
+                out.push(format!("{k}/{word}{r}.{i}"));
+            }
+        }
+        // The findings alone: the checkpoint they belong to is no id the decision settled.
+        if !out.is_empty() {
+            return out;
+        }
+    }
     for f in ID_FIELDS {
         if let Some(v) = ev.get(*f) {
             for s in strs(v) {
@@ -85,10 +111,20 @@ pub fn rows(events: &[Value], scope: &Scope) -> Vec<Value> {
         if kind == "message.used" {
             continue;
         }
-        let Some(tseq) = ev["turn"].as_u64().or_else(|| ev["message"].as_u64()) else {
+        // A fix the human picked findings for names its words in `human` (R-30).
+        let picked = kind == "checkpoint.fix.open" && ev["human"]["turn"].is_u64();
+        let Some(tseq) = ev["turn"]
+            .as_u64()
+            .or_else(|| ev["message"].as_u64())
+            .or_else(|| ev["human"]["turn"].as_u64().filter(|_| picked))
+        else {
             continue;
         };
-        let quote = ev["quote"].as_str().unwrap_or("");
+        let quote = if picked {
+            ev["human"]["quote"].as_str().unwrap_or("")
+        } else {
+            ev["quote"].as_str().unwrap_or("")
+        };
         if quote.is_empty() && !is_switch(kind) {
             continue;
         }
@@ -161,6 +197,16 @@ pub fn rows(events: &[Value], scope: &Scope) -> Vec<Value> {
         });
         if let Some(r) = ev.get("read_as") {
             row["read_as"] = r.clone();
+        }
+        // What became of the findings the event settled (R-30).
+        let fate = ev["fate"].as_str().or(match kind {
+            "review.finding.accept" | "unit.finding.accept" => Some("accepted"),
+            "checkpoint.fix.open" if picked => Some("to_fix"),
+            _ => None,
+        });
+        if let Some(f) = fate {
+            row["fate"] = json!(f);
+            row["reason"] = ev["reason"].clone();
         }
         if is_switch(kind) {
             for f in ["from_space", "from_intent", "to_space", "to_intent"] {

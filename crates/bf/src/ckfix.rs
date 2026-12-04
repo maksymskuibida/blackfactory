@@ -638,6 +638,20 @@ fn open_locked_with(
     Ok(true)
 }
 
+/// The refusal that opening a fix of `k` for findings the human picked gives when a working copy of the
+/// checkpoint has uncommitted changes, given before anything is written (R-30).
+pub(crate) fn check_clean(p: &Project, pl: &Plan, k: &str) -> R<()> {
+    for (_, wt) in wts(p, pl, k)? {
+        if gitx::has_uncommitted(&wt) {
+            return Err(crate::refusal::from_key(
+                "findings_message.refuse.dirty",
+                &[("k", k)],
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Open a fix of `k` for findings the human picked or released. The checkpoint's working copy must be clean.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn open_chosen(

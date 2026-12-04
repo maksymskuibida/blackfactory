@@ -40,7 +40,13 @@ pub(crate) fn cmd_amend(args: &Args) -> R<()> {
     let v = match args.pos.get(1).map(|x| x.as_str()) {
         Some("open") => {
             let (from, ids) = from_design(args);
-            gates::amend_open_marked(&p, &ids, args.has("repair"), from.as_deref())?
+            gates::amend_open_answering(
+                &p,
+                &ids,
+                args.has("repair"),
+                from.as_deref(),
+                args.flag("answers").unwrap_or(""),
+            )?
         }
         Some("judge") => crate::judge::judge(
             &p,
@@ -56,7 +62,7 @@ pub(crate) fn cmd_amend(args: &Args) -> R<()> {
             args.flag("quote").unwrap_or(""),
         )?,
         Some("checkpoint") => gates::amend_checkpoint(&p, &args.pos[2..], args.flag("title"))?,
-        Some("revise") => gates::amend_revise(&p, &args.pos[2..])?,
+        Some("revise") => gates::amend_revise_answering(&p, &args.pos[2..], args.flag("answers"))?,
         Some("narrow") => gates::amend_narrow(
             &p,
             &read_data_in(&p, args.need("file", "a narrowing file")?)?,
