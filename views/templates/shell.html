@@ -948,7 +948,7 @@ window.BF = (function () {
       so.head.setCounts(c);
       ['critical', 'high', 'medium', 'low', 'core', 'main', 'minor'].forEach(function (k) { if (cnt[k]) hc.appendChild(el('span', 'lc l-' + k, [k, el('b', null, cnt[k])])); });
       if (K.read && SB.read.filterOn() && !SB.read.filterOn(so.sec.id)) {
-        var again = el('button', 'sx-again', L('gate.hide_again'), { type: 'button' });
+        var again = el('button', 'sx-again', L('sections.hide_again'), { type: 'button' });
         again.addEventListener('click', function () { SB.read.showSection(so.sec.id, false, function () { paint(false); }); });
         hc.appendChild(again);
       }

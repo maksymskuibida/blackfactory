@@ -202,7 +202,7 @@ window.BF.part('gate', function (C) {
     if (of.length) plan.push({ id: 'open_findings', title: L('gate.open_findings'), findings: of, rows: of.map(function (f) { return { id: f.id, title: f.title, level: f.level, where: f.where, words: f.words, finding: true }; }) });
     /* every finding of the design review, as cards (the shared findings part) */
     var rv = SB.findings.rows(D.review);
-    if (rv.rows.length) plan.push({ id: 'review_findings', title: L('gate.review_findings'), counts: rv.counts, rows: rv.rows });
+    if (rv.rows.length) plan.push({ id: 'review_findings', title: L('findings.review'), counts: rv.counts, rows: rv.rows });
     (D.sections || []).forEach(function (s) { plan.push(s); });
 
     function recOf(sec, row) {
@@ -228,10 +228,10 @@ window.BF.part('gate', function (C) {
       var detail = el('div', 'gr-detail', null, { id: bodyId, hidden: true });
       var titleRow, kids = [];
       if (row.finding) {
-        ctx.meta = [L('gate.level_' + row.level) || row.level];
+        ctx.meta = [L('findings.level_' + row.level) || row.level];
         titleRow = RC.titleRow(rec, ctx);
-        kids.push(field(L('gate.finding_where'), has(row.where) ? TX.render(row.where) : null));
-        kids.push(field(L('gate.finding_words'), has(row.words) ? el('blockquote', 'gr-quote', TX.render(row.words)) : null));
+        kids.push(field(L('findings.where'), has(row.where) ? TX.render(row.where) : null));
+        kids.push(field(L('findings.words'), has(row.words) ? el('blockquote', 'gr-quote', TX.render(row.words)) : null));
       } else {
         if (has(row.label)) ctx.meta.push(String(row.label));
         if (rec.fields) {
@@ -308,7 +308,7 @@ window.BF.part('gate', function (C) {
     var BAR = SB.bar.make({ label: SB.bar.gateLabel(), meter: true, filter: filterBtn, hidden: true, save: true });
     var bar = BAR.root;
     var key = SB.bar.key({ marks: ['unread', 'changed', 'read'], note: L('gate.key_revision') });
-    var empty = el('div', 'gr-empty', [el('p', null, L('gate.empty_all_read')), el('button', 'gr-btn', L('gate.empty_show_all'), { type: 'button' })], { role: 'status', hidden: true });
+    var empty = el('div', 'gr-empty', [el('p', null, L('sections.empty_all_read')), el('button', 'gr-btn', L('sections.empty_show_all'), { type: 'button' })], { role: 'status', hidden: true });
     empty.lastChild.addEventListener('click', function () { if (filterBtn.getAttribute('aria-pressed') === 'true') filterBtn.click(); });
 
     main.appendChild(bar); main.appendChild(key);
@@ -344,11 +344,11 @@ window.BF.part('gate', function (C) {
           c.onHidden = function () { RD.showSection(so.id, true, repaint); var again = so.head.counts.querySelector('.gr-again'); if (again && again.focus) again.focus(); };
           so.head.setCounts(c);
           ['critical', 'high', 'medium', 'low'].forEach(function (k) {
-            if (lv[k]) so.head.counts.appendChild(el('span', 'gr-lv lvl-' + k, L('gate.level_count', { level: L('gate.level_' + k) || k, n: lv[k] })));
+            if (lv[k]) so.head.counts.appendChild(el('span', 'gr-lv lvl-' + k, L('findings.level_count', { level: L('findings.level_' + k) || k, n: lv[k] })));
           });
           var pressed = filterBtn.getAttribute('aria-pressed') === 'true';
           if (pressed && !RD.filterOn(so.id)) {
-            var again = el('button', 'sx-hidden gr-again', L('gate.hide_again'), { type: 'button' });
+            var again = el('button', 'sx-hidden gr-again', L('sections.hide_again'), { type: 'button' });
             again.addEventListener('click', function () { RD.showSection(so.id, false, repaint); });
             so.head.counts.appendChild(again);
           }

@@ -12,5 +12,8 @@
  "sections.hidden_one": "{n} hidden",
  "sections.hidden_other": "{n} hidden",
  "sections.undo": "Undo",
- "sections.show_hidden_named": "Show the read rows of {name}"
+ "sections.show_hidden_named": "Show the read rows of {name}",
+ "sections.empty_all_read": "Every record is read.",
+ "sections.empty_show_all": "Show read records",
+ "sections.hide_again": "Hide read again"
 }

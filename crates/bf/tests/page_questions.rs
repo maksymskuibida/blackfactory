@@ -458,7 +458,7 @@ fn a_pick_may_carry_a_note_that_is_not_an_answer(size: Size) {
     assert_eq!(a["add"], true);
     assert_eq!(a["own"], false);
     assert_eq!(a["note"], false);
-    assert!(s(&a["btn"]).contains(&word("answer.note_add")));
+    assert!(s(&a["btn"]).contains(&word("findings.note_add")));
     assert_eq!(r.result["open"], true);
     assert_eq!(s(&r.result["label"]), word("answer.note"));
     assert_eq!(
@@ -700,6 +700,36 @@ fn the_page_opens_with_unanswered_only_on(size: Size) {
     assert!(shown > 0 && (shown as u64) < r.result["all"].as_u64().unwrap(), "only the unanswered questions show: {}", r.result);
 }
 both!(the_page_opens_with_unanswered_only_on);
+
+fn the_bar_keeps_its_theme_switch_in_view_while_answered_questions_are_hidden(size: Size) {
+    let r = run(
+        "questions.json",
+        size,
+        "act(flt());
+         const b = document.querySelector('.sb-b'), th = document.querySelector('.sb-theme').getBoundingClientRect(), bar = document.getElementById('bar').getBoundingClientRect();
+         const hb = document.getElementById('bar-hidden');
+         return { on: flt().getAttribute('aria-pressed'), shown: !hb.hidden, fits: b.scrollWidth <= b.clientWidth, inside: th.right <= bar.right + 0.5,
+                  words: hb.querySelector('span').textContent, longW: hb.querySelector('span').getBoundingClientRect().width,
+                  short: hb.querySelector('.sb-hshort').offsetWidth > 0 ? hb.querySelector('.sb-hshort').textContent : null };",
+    );
+    let v = &r.result;
+    assert_eq!(v["on"], "true", "{v}");
+    assert_eq!(v["shown"], true, "{v}");
+    assert_eq!(v["fits"], true, "the second row does not scroll: {v}");
+    assert_eq!(v["inside"], true, "the theme switch is inside the bar: {v}");
+    assert_eq!(v["words"], word("filter.hidden_answered").replace("{n}", "1"), "{v}");
+    match size {
+        Size::Phone => {
+            assert!(v["longW"].as_f64().unwrap() <= 1.0, "the long words are only for screen readers on a phone: {v}");
+            assert_eq!(v["short"], word("bar.hidden").replace("{n}", "1"), "a phone shows the short count: {v}");
+        }
+        Size::Desktop => {
+            assert!(v["longW"].as_f64().unwrap() > 20.0, "{v}");
+            assert_eq!(v["short"], Value::Null, "{v}");
+        }
+    }
+}
+both!(the_bar_keeps_its_theme_switch_in_view_while_answered_questions_are_hidden);
 
 fn an_empty_page_and_an_all_answered_page_say_so(size: Size) {
     let r = run(

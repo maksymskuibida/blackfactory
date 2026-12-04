@@ -361,7 +361,7 @@ window.BF.part('questions', function (C) {
       nta.addEventListener('input', function () { ensure(q).note = nta.value; changed(q); });
       u.noteTa = nta;
       if (isChoice(q)) {
-        u.addNote = el('button', 'addnote', [el('span', null, '+', { 'aria-hidden': 'true' }), L('answer.note_add')], { type: 'button' });
+        u.addNote = el('button', 'addnote', [el('span', null, '+', { 'aria-hidden': 'true' }), L('findings.note_add')], { type: 'button' });
         u.addNote.addEventListener('click', function () { u.noteOpen = true; repaint(); nta.focus(); });
         u.noteBox = el('div', 'q-note', [el('div', 'fl', el('label', null, L('answer.note'), { for: tid })), nta]);
         kids.push(u.addNote, u.noteBox);

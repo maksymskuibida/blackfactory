@@ -1,0 +1,23 @@
+{
+ "findings.review": "Review findings",
+ "findings.action": "What fixes it",
+ "findings.asks": "What the review asks",
+ "findings.outcome_open": "Open",
+ "findings.outcome_accepted": "Accepted",
+ "findings.outcome_fixed": "Fixed",
+ "findings.pick_label": "Your lean on {id}",
+ "findings.pick_fix": "Fix",
+ "findings.pick_accept": "Accept",
+ "findings.pick_reject": "Reject",
+ "findings.pick_note": "Why (the conductor reads this)",
+ "findings.pick_note_on": "Why, for {id}",
+ "findings.pick_note_hint": "Say why, in a sentence",
+ "findings.where": "Where it applies",
+ "findings.words": "Your words",
+ "findings.level_critical": "Critical",
+ "findings.level_high": "High",
+ "findings.level_medium": "Medium",
+ "findings.level_low": "Low",
+ "findings.level_count": "{level} {n}",
+ "findings.note_add": "Add a note"
+}
