@@ -12,6 +12,7 @@ import { noop, widthOf } from './context'
 import type { Ctx, Kids } from './context'
 import { button, card, dim, heading, stamp, tag } from './parts'
 import { httpsOnly } from './refs'
+import { intentTag, waitingCard } from './waiting'
 
 const STEP_NAME: Record<string, StringKey> = {
   idea: 'stepIdea',
@@ -43,6 +44,27 @@ export function gateState(status: string): { word: string; tone: ToneName } | nu
   return null
 }
 
+// The space and the intent the session speaks of, each with its label, and the intent's state as a
+// tag. The names are data and wrap in a narrow pane; a label with no text is left out.
+function context(ctx: Ctx, m: FactoryPanelModel) {
+  const { Box, Text } = ctx.ui
+  if (m.space === '' && m.intent === '') return null
+  const named = (key: 'contextSpace' | 'contextIntent', name: string) => (
+    <Box key={key} gap={space(1)} flexWrap="wrap" alignItems="center">
+      {t(key) !== '' ? <Text color={ink.muted}>{t(key)}</Text> : null}
+      <Text bold>{name}</Text>
+    </Box>
+  )
+  const state = intentTag(m.intentState)
+  return (
+    <Box key="context" gap={space(2)} flexWrap="wrap" alignItems="center">
+      {m.space !== '' ? named('contextSpace', m.space) : null}
+      {m.intent !== '' ? named('contextIntent', m.intent) : t('contextNoIntent') !== '' ? <Text key="no-intent">{t('contextNoIntent')}</Text> : null}
+      {m.intent !== '' && state ? tag(ctx, state.tone, state.word, 'intent-state') : null}
+    </Box>
+  )
+}
+
 function header(ctx: Ctx, m: FactoryPanelModel | null) {
   const { Box, Text } = ctx.ui
   const narrow = widthOf(ctx.cols) === 'narrow'
@@ -62,6 +84,7 @@ function header(ctx: Ctx, m: FactoryPanelModel | null) {
           </Text>
         ) : null}
         {m ? tag(ctx, 'neutral', m.run ?? t('noRun'), 'run') : null}
+        {m ? context(ctx, m) : null}
       </Box>
       <Box gap={space(2)} alignItems="center">
         {dim(ctx, stamp(ctx))}
@@ -303,8 +326,10 @@ export function overview(ctx: Ctx) {
         {pagesCard(ctx, m, pagesW)}
       </Box>,
     )
+    rows.push(waitingCard(ctx, m))
   } else {
     rows.push(nowCard(ctx, m))
+    rows.push(waitingCard(ctx, m))
     rows.push(pagesCard(ctx, m))
   }
   rows.push(chain(ctx, m))

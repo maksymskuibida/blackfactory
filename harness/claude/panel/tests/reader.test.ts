@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { NOT_A_FACTORY_ANSWER, answer, everyState } from '../fixtures/factory'
+import { NOT_A_FACTORY_ANSWER, answer, everyState, waitEntry, waitingOf } from '../fixtures/factory'
 import { createReader, ReadRefused } from '../src/reader'
 import { isRead, viewArgs } from '../src/reads'
 import { createRefresh, EMPTY_DATA } from '../src/refresh'
@@ -98,10 +98,11 @@ function harness(scenario = everyState()) {
   let clock = 1000
   const calls: string[] = []
   let fail = false
+  let failWaiting = false
   const refresh = createRefresh({
     run: async argv => {
       calls.push(argv.slice(1).join(' '))
-      if (fail) return { exitCode: 1, stdout: '', stderr: 'the engine broke' }
+      if (fail || (failWaiting && argv[1] === 'waiting')) return { exitCode: 1, stdout: '', stderr: 'the engine broke' }
       return answer(scenario, argv)
     },
     now: async () => clock,
@@ -126,31 +127,57 @@ function harness(scenario = everyState()) {
     failing(v: boolean) {
       fail = v
     },
+    failingWaiting(v: boolean) {
+      failWaiting = v
+    },
   }
 }
 
-test('a full read runs the four reads and builds the model', async () => {
+test('a poll whose read of the waiting list fails shows the error and keeps the last good card', async () => {
+  const h = harness()
+  h.scenario.waiting = waitingOf([waitEntry('default', 'other', 'gate', 'Decide the gate of another intent')])
+  await h.refresh.full()
+  const readAt = h.data.readAt
+  h.tick(5000)
+  h.failingWaiting(true)
+  expect(await h.refresh.poll()).toBe('failed')
+  expect(h.data.failed).toBe(true)
+  expect(h.data.error).toBe('the engine broke')
+  expect(h.data.readAt).toBe(readAt)
+  expect(h.data.model?.list.entries.map(e => e.intent)).toEqual(['other'])
+  h.failingWaiting(false)
+  expect(await h.refresh.poll()).toBe('read')
+  expect(h.data.failed).toBe(false)
+  expect(h.data.error).toBe('')
+})
+
+test('a full read runs the five reads and builds the model', async () => {
   const h = harness()
   expect(await h.refresh.full()).toBe('read')
-  expect(h.calls).toEqual(['status --json', 'progress --json', 'record list --json', 'view index --json'])
+  expect(h.calls).toEqual(['status --json', 'progress --json', 'record list --json', 'waiting --json', 'view index --json'])
   expect(h.data.phase).toBe('ready')
   expect(h.data.folder).toBe('factory')
   expect(h.data.model?.project).toBe('tinylist')
   expect(h.data.readAt).toBe(1000)
 })
 
-test('a poll reads the rest only when the event count changed', async () => {
+test('a poll reads the rest only when the event count changed, and the list of what waits each time', async () => {
   const h = harness()
   await h.refresh.full()
   h.calls.length = 0
   h.tick(5000)
   expect(await h.refresh.poll()).toBe('unchanged')
-  expect(h.calls).toEqual(['status --json'])
+  expect(h.calls).toEqual(['status --json', 'waiting --json'])
   expect(h.data.readAt).toBe(6000)
+  // The list changed in another intent while this intent's count stayed: the card follows.
+  expect(h.data.model?.list.entries).toHaveLength(0)
+  h.scenario.waiting = waitingOf([waitEntry('default', 'other', 'gate', 'Decide the gate of another intent')])
+  expect(await h.refresh.poll()).toBe('unchanged')
+  expect(h.data.model?.list.entries.map(e => e.intent)).toEqual(['other'])
   h.scenario.status = { ...h.scenario.status, events: 121 }
   h.calls.length = 0
   expect(await h.refresh.poll()).toBe('read')
-  expect(h.calls).toEqual(['status --json', 'progress --json', 'record list --json', 'view index --json'])
+  expect(h.calls).toEqual(['status --json', 'progress --json', 'record list --json', 'waiting --json', 'view index --json'])
   expect(h.data.events).toBe(121)
 })
 

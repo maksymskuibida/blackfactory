@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { amendment, designStage, everyState, finished, idle, parked, verifying } from '../fixtures/factory'
+import { amendment, designStage, everyState, finished, frameStates, idle, parked, verifying } from '../fixtures/factory'
 import type { Scenario } from '../fixtures/factory'
 import { PANE, bandProps, engine } from './support'
 
@@ -133,6 +133,26 @@ test('nothing is drawn outside a factory or with the engine missing', COMMAND_ON
     expect(await ui.find({ key: 'open-panel' })).toBe(undefined)
     await ui.unmount()
   }
+})
+
+test('the band names the intent before the stand and counts its entries, a hold among them', COMMAND_ONLY, async ($, on) => {
+  const { ui } = await band($, on, frameStates()['hold']!)
+  const text = await rowText(ui)
+  expect(text.indexOf('first')).toBeGreaterThanOrEqual(0)
+  expect(text.indexOf('first')).toBeLessThan(text.indexOf('Design'))
+  expect(text).toContain('1 wait')
+  expect(text).not.toContain('Nothing waits on you')
+  await ui.unmount()
+})
+
+test('the band says nothing waits when the list holds no entry for its intent', COMMAND_ONLY, async ($, on) => {
+  const { ui } = await band($, on, frameStates()['empty']!)
+  const text = await rowText(ui)
+  expect(text).toContain('Nothing waits on you')
+  // The scenario holds no open gate, so the band names none beside the empty line.
+  expect(text).not.toContain('Waits on you')
+  expect(text).not.toContain('ui-r1')
+  await ui.unmount()
 })
 
 test('nothing is drawn on the terminal surface, the pane included', COMMAND_ONLY, async ($, on) => {
