@@ -17,7 +17,7 @@
  * One run: a browser context, a target and a flattened session of its own, disposed however the run ends. The test script is the
  * body of an async function run in the page after load; it may call `await window.bfKey('Enter')` (real key input on the focused
  * element), and, in a run with --touch, `await window.bfSwipe(x1, y1, x2, y2)` (a real one-finger touch swipe through the
- * compositor, with the page emulated as a touch phone). The output is one JSON object: errors, blocked, width, height, scheme, result, scroll, focused, browser_kind.
+ * compositor, with the page emulated as a touch phone; the finger rests before it lifts, so no fling follows). The output is one JSON object: errors, blocked, width, height, scheme, result, scroll, focused, browser_kind.
  * Exit 0 with the JSON; exit 2 with a reason on stderr when no run could be made. Node standard library only. */
 'use strict';
 const fs = require('fs');
@@ -302,6 +302,9 @@ async function runPage(cdp, kind, req, opts) {
             await send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [at(i)] });
             await send('Runtime.evaluate', { expression: 'new Promise(r => requestAnimationFrame(() => r()))', awaitPromise: true });
           }
+          // The finger rests before it lifts, so the swipe leaves no fling running: a fling still alive in the
+          // compositor would swallow the next swipe, and how long it lives differs from one machine to the next.
+          await new Promise(r => setTimeout(r, 120));
           await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
           await done();
         })().catch(e => {

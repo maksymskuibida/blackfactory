@@ -594,6 +594,14 @@ fn a_touch_swipe_scrolls_the_map_sideways_from_a_card_a_label_or_a_checkpoint_li
          document.querySelectorAll('.sx-fold[aria-expanded=false]').forEach(b => b.click()); await raf(); await raf();
          const f = document.querySelector('.mp-frame');
          const settle = async () => { let last = -1, n = 0; await until(() => { const v = f.scrollLeft + ',' + window.scrollY; if (v === last) n++; else { n = 0; last = v; } return n >= 8; }, 10000, 'the swipe comes to rest'); };
+         /* The upward swipe comes first, while nothing has moved the frame: Chrome may swallow the first touch gesture
+            after a script sets the frame's scrollLeft, which a person swiping never does. */
+         window.scrollTo(0, 0); await raf(); await still();
+         const c = document.getElementById('U-1').getBoundingClientRect();
+         const dx = c.left + 40, dy0 = c.top + Math.min(c.height / 2, 20), dhit = document.elementFromPoint(dx, dy0);
+         const y1 = window.scrollY, room = document.documentElement.scrollHeight - innerHeight - y1, left1 = f.scrollLeft;
+         await window.bfSwipe(dx, dy0, dx, dy0 - 300); await settle();
+         const down = { on: !!dhit && document.getElementById('U-1').contains(dhit), room, left1, dy: window.scrollY - y1, left: f.scrollLeft, frameH: f.scrollHeight - f.clientHeight };
          const from = {};
          for (const [name, sel] of [['card', '#U-21'], ['label', '.mp-wl'], ['line', '#line-K-2 .mp-st']]) {
            f.scrollLeft = 0; window.scrollTo(0, 0); await raf();
@@ -605,11 +613,7 @@ fn a_touch_swipe_scrolls_the_map_sideways_from_a_card_a_label_or_a_checkpoint_li
            await window.bfSwipe(Math.min(x + 250, innerWidth - 12), y, x, y); await settle();
            from[name] = { on: !!hit && n.contains(hit), left: f.scrollLeft, dy: Math.abs(window.scrollY - y0), pageX: window.scrollX, docW: document.documentElement.scrollWidth };
          }
-         f.scrollLeft = 0; window.scrollTo(0, 0); await raf(); await still();
-         const c = document.getElementById('U-1').getBoundingClientRect();
-         const y1 = window.scrollY;
-         await window.bfSwipe(c.left + 40, Math.min(c.top + 300, innerHeight - 100), c.left + 40, Math.min(c.top + 300, innerHeight - 100) - 300); await settle();
-         return { from, down: { dy: window.scrollY - y1, left: f.scrollLeft, frameH: f.scrollHeight - f.clientHeight }, touch: navigator.maxTouchPoints, w: innerWidth };",
+         return { from, down, touch: navigator.maxTouchPoints, w: innerWidth };",
     );
     let r = run_sample_touch(&sample("map-filled.json"), &s);
     assert!(r.errors.is_empty(), "{:?}", r.errors);
@@ -625,6 +629,9 @@ fn a_touch_swipe_scrolls_the_map_sideways_from_a_card_a_label_or_a_checkpoint_li
         assert!(t["docW"].as_f64().unwrap() <= 390.0, "{k}: {v}");
     }
     assert_eq!(v["down"]["frameH"], 0, "the map's frame scrolls only sideways, so an upward swipe is the page's: {v}");
+    assert_eq!(v["down"]["on"], true, "the upward swipe starts on a card: {v}");
+    assert!(v["down"]["room"].as_f64().unwrap() > 300.0, "the page has room to scroll down: {v}");
     assert!(v["down"]["dy"].as_f64().unwrap() > 100.0, "an upward swipe on a card scrolls the page: {v}");
+    assert_eq!(v["down"]["left1"], 0, "the frame starts at its left edge: {v}");
     assert!(v["down"]["left"].as_f64().unwrap() < 20.0, "and does not move the wave lines sideways: {v}");
 }
