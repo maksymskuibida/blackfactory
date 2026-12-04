@@ -6,7 +6,7 @@
  "gate.verdict_fails": "Fails",
  "gate.verdict_partly": "Partly",
  "gate.verdict_na": "Not applicable",
- "gate.key_revision": "Changed words carry the number of their revision.",
+ "gate.key_revision": "Each change carries the number and the colour of its revision.",
  "gate.open_findings": "Open findings",
  "review.parked": "The review stopped with a finding still open",
  "review.rounds_used": "{n} of {max} review rounds used",

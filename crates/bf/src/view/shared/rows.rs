@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 
 pub use super::revision::{
-    diff_words, gate_revisions, gate_revisions_with, plain_words, revision_changes,
+    diff_words, gate_revisions, gate_revisions_with, plain_words, revision_changes, revision_list,
 };
 
 /// Put each record's change list on its row as `changes` (R-8). The page draws it and works out nothing.

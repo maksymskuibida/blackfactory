@@ -734,7 +734,10 @@ window.BF.part('gate-architecture', function (C) {
     BAR = SB.bar.make({ label: SB.bar.gateLabel(), meter: true, filter: filterBtn, hidden: true, save: true });
     var bar = BAR.root;
     if (app && main.parentNode === app) app.insertBefore(bar, main); else main.parentNode.insertBefore(bar, main);
-    main.insertBefore(SB.bar.key({ marks: ['unread', 'changed', 'read'] }), main.firstChild);
+    var keyEl = SB.bar.key({ marks: ['unread', 'changed', 'read'] });
+    main.insertBefore(keyEl, main.firstChild);
+    var revList = SB.bar.revisions({ list: D.page && D.page.revisions, sections: D.sections });
+    if (revList) main.insertBefore(revList, keyEl.nextSibling);
     empty = el('div', 'gr-empty', [el('p', null, L('sections.empty_all_read')), el('button', 'gr-btn', L('sections.empty_show_all'), { type: 'button' })], { role: 'status', hidden: true });
     empty.lastChild.addEventListener('click', function () { if (filterBtn.getAttribute('aria-pressed') === 'true') filterBtn.click(); });
     main.insertBefore(navWrap, anchor || null);

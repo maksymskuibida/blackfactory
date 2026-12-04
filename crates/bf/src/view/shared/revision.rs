@@ -553,3 +553,36 @@ pub fn gate_revisions_with(
     }
     revision_changes(&revs)
 }
+
+/// The revisions of a gate's document, oldest first, up to `upto` (the one on the page): each as `{n}`, with
+/// `note` when the round before was sent back with a note, since that note is what this revision answers. The
+/// numbers are the ones the change lists carry, so the page can match a change to its revision.
+pub fn revision_list(st: &State, kind: &str, refr: Option<&str>, upto: u32) -> Vec<Value> {
+    let gates: Vec<&crate::events::Gate> = st
+        .gates
+        .iter()
+        .filter(|g| g.kind == kind && g.refr.as_deref() == refr)
+        .collect();
+    let mut rounds: Vec<u32> = gates
+        .iter()
+        .map(|g| g.round)
+        .filter(|r| *r <= upto)
+        .collect();
+    rounds.push(upto.max(1));
+    rounds.sort_unstable();
+    rounds.dedup();
+    rounds
+        .into_iter()
+        .map(|n| {
+            let asked = gates
+                .iter()
+                .filter(|g| g.round + 1 == n && g.status == "rejected" && !g.note.trim().is_empty())
+                .max_by_key(|g| g.open_seq)
+                .map(|g| g.note.trim().to_string());
+            match asked {
+                Some(note) => json!({"n": n, "note": note}),
+                None => json!({"n": n}),
+            }
+        })
+        .collect()
+}

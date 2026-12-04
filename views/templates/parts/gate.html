@@ -257,7 +257,7 @@ window.BF.part('gate', function (C) {
         var next = open.getAttribute('aria-expanded') !== 'true';
         open.setAttribute('aria-expanded', String(next)); detail.hidden = !next;
       });
-      var head = el('div', 'rc-title gr-title', [markEl, el('h3', 'gr-h', open), q('.rc-meta'), q('.rc-badge'), toggle]);
+      var head = el('div', 'rc-title gr-title', [markEl, el('h3', 'gr-h', open), q('.rc-revs'), q('.rc-meta'), q('.rc-badge'), toggle]);
       root.appendChild(head); root.appendChild(detail);
       /* every change that marks the row changed shows somewhere in it: what the title and the fields did not show gets a note */
       var left = TX.leftOut(root, row.changes);
@@ -311,6 +311,8 @@ window.BF.part('gate', function (C) {
     empty.lastChild.addEventListener('click', function () { if (filterBtn.getAttribute('aria-pressed') === 'true') filterBtn.click(); });
 
     main.appendChild(bar); main.appendChild(key);
+    var revList = SB.bar.revisions({ list: D.page && D.page.revisions, sections: plan });
+    if (revList) main.appendChild(revList);
     var banner = reviewBanner();
     if (banner) main.appendChild(banner);
     plan.forEach(function (sec) { var so = buildSection(sec); secs.push(so); main.appendChild(so.root); });

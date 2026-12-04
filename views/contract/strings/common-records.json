@@ -20,5 +20,7 @@
  "records.note_on": "Your note on {id}",
  "records.note_carried": "Carried from an earlier round",
  "records.add_note": "Add a note",
- "records.add_note_on": "Add a note on {id}"
+ "records.add_note_on": "Add a note on {id}",
+ "rev.tag": "r{n}",
+ "rev.tag_title": "Changed in revision {n}"
 }

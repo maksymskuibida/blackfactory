@@ -153,7 +153,11 @@ window.BF.part('gate-ui', function (C) {
   }
   SB.uicanvas = function () {
     var app = document.getElementById('app'), old = document.getElementById('bar');
-    if (app && !old) { app.appendChild(buildBar()); app.appendChild(SB.bar.key({ marks: ['unread', 'changed', 'read'] })); }
+    if (app && !old) {
+      app.appendChild(buildBar()); app.appendChild(SB.bar.key({ marks: ['unread', 'changed', 'read'] }));
+      var revList = SB.bar.revisions({ list: D.page && D.page.revisions, sections: D.sections });
+      if (revList) app.appendChild(revList);
+    }
     var kids = [];
     var head = el('div', 'ui-ch', [el('h2', null, L('canvas.title')),
       link(L('canvas.open'), canvas.link, 'btn') || el('span', null, L('canvas.no_link'))]);
@@ -288,6 +292,9 @@ window.BF.part('gate-ui', function (C) {
         nm.appendChild(SB.records.title(row.title != null ? row.title : sc.title, { changes: row.changes }));
         nm.appendChild(document.createTextNode(parts.slice(1).join('') || ''));
       }
+      /* one label per revision that changed the screen, in that revision's colour */
+      var tags = nm && SB.records.revTags ? SB.records.revTags(row.changes) : null;
+      if (tags) { nm.appendChild(document.createTextNode(' ')); nm.appendChild(tags); }
       /* every change that marks the screen changed shows on its card: what the title and the fields did not show gets a note */
       var left = SB.text.leftOut(card, row.changes);
       if (left) body.insertBefore(left, ul);

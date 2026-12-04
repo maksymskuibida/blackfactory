@@ -694,3 +694,31 @@ fn a_threat_whose_only_change_is_its_title_shows_the_title_change_in_its_head() 
     assert_eq!(links[1], "3");
     assert_eq!(links[2], "Links changed in revision 3");
 }
+
+/// On the architecture gate a threat that two revisions changed carries both labels in their colours, and the header
+/// lists the revisions with how many records each changed.
+#[test]
+fn a_threat_two_revisions_changed_carries_both_labels_and_the_header_lists_the_revisions() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = variant(&dir, |v| {
+        v["page"]["revisions"] = serde_json::json!([{"n": 1}, {"n": 2}, {"n": 3, "note": "Name the stolen backup."}]);
+        let t = &mut v["sections"][0]["rows"][0];
+        t["changes"] = serde_json::json!([
+            {"field": "attack", "kind": "added", "revision": 2, "index": 0, "word": "steal"},
+            {"field": "attack", "kind": "added", "revision": 3, "index": 6, "word": "backup"}
+        ]);
+    });
+    let r = run(&p, Size::Desktop, "
+        const c = $('[data-record=\"TH-1\"]');
+        c.querySelector('.gr-open').click(); await raf(); await raf();
+        const tags = [...c.querySelectorAll('.rc-title .rv-tag')];
+        const mark = n => c.querySelector('mark.tx-w[data-rev=\"' + n + '\"]');
+        const list = [...document.querySelectorAll('#bar-revisions .rv-item')].map(i => [i.dataset.rev, i.textContent]);
+        return { tags: tags.map(t => t.textContent), same: tags.every(t => mark(t.dataset.rev) && getComputedStyle(t).color === getComputedStyle(mark(t.dataset.rev)).color), list };");
+    let v = &r.result;
+    assert_eq!(v["tags"], serde_json::json!(["r2", "r3"]), "{v}");
+    assert_eq!(v["same"], true, "each label has the colour of its revision's words: {v}");
+    let list = v["list"].as_array().unwrap();
+    assert_eq!(list.len(), 3, "{v}");
+    assert!(list[2][1].as_str().unwrap().contains("1 item changed") && list[2][1].as_str().unwrap().contains("Name the stolen backup."), "{v}");
+}

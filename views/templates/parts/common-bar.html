@@ -25,6 +25,16 @@
 .sb-key::-webkit-scrollbar { display: none; }
 .sb-key li { flex: none; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .sb-key .sb-knote { color: var(--muted); }
+/* the revisions of the page's document under the key: each with its number in its own colour, what it changed and the note it answers */
+.rv-list { display: flex; flex-direction: column; gap: 6px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); min-width: 0; }
+.rv-h { margin: 0; font: 600 var(--fs-sm) var(--body); color: var(--muted); }
+.rv-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rv-item { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; }
+.rv-pick { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 10px 0 4px; border: 1px solid transparent; border-radius: var(--r-pill); background: transparent; color: var(--fg-2); font: 500 var(--fs-sm) var(--body); }
+button.rv-pick { cursor: pointer; } button.rv-pick:hover { background: var(--hover); }
+button.rv-pick[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--fg); }
+.rv-note { min-width: 0; color: var(--fg-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.rv-dim { opacity: .4; transition: opacity .15s; }
 /* a narrow page on a desktop (the questions page) keeps its bar on one row: the theme switch and the save status lose their words */
 .bar.sb-bar { container-type: inline-size; }
 @container (max-width: 900px) {
@@ -134,7 +144,50 @@ window.BF.part('common-bar', function (C) {
     return el('ul', 'sb-key', lis, { id: 'bar-key', 'aria-label': has(o.label) ? o.label : L('key.label') });
   }
 
-  SB.bar = { make: make, gateLabel: gateLabel, key: key };
+  /* revisions(o): the revisions of the page's document, oldest first, each with its number in its own colour, how many
+     items it changed and the note it answers. o = {list: the page's revisions, sections: the sections whose rows carry the
+     changes}. Pressing a revision lights the items it changed and quiets the rest; pressing it again shows all. Nothing
+     is drawn before a second revision exists. */
+  function revisions(o) {
+    o = o || {};
+    var TX = SB.text, num = function (v) { return parseInt(v, 10); };
+    var list = (Array.isArray(o.list) ? o.list : []).filter(function (r) { return r && typeof r === 'object' && num(r.n) >= 1; });
+    if (!TX || !TX.revClass || !list.some(function (r) { return num(r.n) >= 2; })) return null;
+    var per = {};
+    (Array.isArray(o.sections) ? o.sections : []).forEach(function (s) {
+      ((s && s.rows) || []).forEach(function (row) {
+        var seen = {};
+        (Array.isArray(row && row.changes) ? row.changes : []).forEach(function (c) {
+          var n = c && typeof c === 'object' ? num(c.revision != null ? c.revision : c.rev) : NaN;
+          if (n >= 1 && !seen[n]) { seen[n] = true; per[n] = (per[n] || 0) + 1; }
+        });
+      });
+    });
+    var picked = null, btns = [];
+    function paint() {
+      btns.forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-rev') === picked)); });
+      [].forEach.call(document.querySelectorAll('.gr-rec, .ar-card, .ui-screen'), function (item) {
+        var tags = item.querySelector('.rc-revs'), revs = tags ? String(tags.getAttribute('data-revs') || '').split(' ') : [];
+        item.classList.toggle('rv-dim', picked !== null && revs.indexOf(picked) < 0);
+      });
+    }
+    var items = list.map(function (r) {
+      var n = num(r.n), k = String(n), cnt = per[n] || 0;
+      var what = n < 2 ? L('rev.first') : L('rev.items_' + (cnt === 1 ? 'one' : 'other'), { n: cnt });
+      var kids = [el('span', 'rv-tag ' + TX.revClass(n), L('rev.tag', { n: n })), el('span', 'rv-what', what)];
+      var pick;
+      if (n >= 2 && cnt > 0) {
+        pick = el('button', 'rv-pick', kids, { type: 'button', 'aria-pressed': 'false', 'data-rev': k, title: L('rev.pick', { n: n }) });
+        pick.addEventListener('click', function () { picked = picked === k ? null : k; paint(); });
+        btns.push(pick);
+      } else pick = el('span', 'rv-pick', kids, { 'data-rev': k });
+      var note = r.note == null ? '' : String(r.note).trim();
+      return el('li', 'rv-item', [pick, note ? el('span', 'rv-note', L('rev.note', { note: note })) : null], { 'data-rev': k });
+    });
+    return el('section', 'rv-list', [el('h2', 'rv-h', L('rev.list_title'), { id: 'bar-revisions-h' }), el('ol', 'rv-items', items)], { id: 'bar-revisions', 'aria-labelledby': 'bar-revisions-h' });
+  }
+
+  SB.bar = { make: make, gateLabel: gateLabel, key: key, revisions: revisions };
   return null;
 });
 </script>
