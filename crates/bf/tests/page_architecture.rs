@@ -651,3 +651,46 @@ fn an_open_card_offers_a_note_and_the_note_is_kept_with_the_read_marks() {
     assert_eq!(v["focus"], true, "{v}");
     assert_eq!(v["kept"], serde_json::json!(["ask about keys"]), "{v}");
 }
+
+/// A threat whose only change in a round is its title shows it in the card's head, the removed words struck through and
+/// the added words marked with their revision; the engine's line with the earlier title is left out, and a change to a
+/// field the card does not draw (its links) gets a note that names the field.
+#[test]
+fn a_threat_whose_only_change_is_its_title_shows_the_title_change_in_its_head() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = variant(&dir, |v| {
+        let rows = v["sections"].as_array_mut().unwrap().iter_mut().find(|s| s["id"] == "threats_security_legal").unwrap()
+            ["rows"]
+            .as_array_mut()
+            .unwrap();
+        let t = rows.iter_mut().find(|r| r["id"] == "TH-1").unwrap();
+        t["title"] = serde_json::json!("Stored reports stolen");
+        t["round"] = serde_json::json!("changed");
+        t["body"] = serde_json::json!([{"type": "was", "text": "Someone takes the stored reports away."}]);
+        t["changes"] = serde_json::json!([
+            {"field": "title", "kind": "removed", "revision": 5, "index": 0, "word": "Someone"},
+            {"field": "title", "kind": "removed", "revision": 5, "index": 0, "word": "takes"},
+            {"field": "title", "kind": "removed", "revision": 5, "index": 0, "word": "the"},
+            {"field": "title", "kind": "added", "revision": 5, "index": 0, "word": "Stored"},
+            {"field": "title", "kind": "added", "revision": 5, "index": 2, "word": "stolen"},
+            {"field": "title", "kind": "removed", "revision": 5, "index": 3, "word": "away."},
+            {"field": "links", "kind": "changed", "revision": 3}
+        ]);
+    });
+    let r = run(&p, Size::Desktop, "
+        const c = $('[data-record=\"TH-1\"]'), head = c.querySelector('.gr-open');
+        const notes = [...c.querySelectorAll('.tx-only')].map(n => [n.getAttribute('data-field'), n.getAttribute('data-rev'), n.textContent]);
+        return { dels: [...head.querySelectorAll('del.tx-rm')].map(d => [d.textContent, d.getAttribute('data-rev')]),
+                 marks: [...head.querySelectorAll('mark.tx-w')].map(m => [m.textContent, m.getAttribute('data-rev')]),
+                 was: !!c.querySelector('.was'), text: c.querySelector('.ar-cardbody').textContent, notes };");
+    let v = &r.result;
+    assert_eq!(v["dels"], serde_json::json!([["Someone takes the5", "5"], ["away.5", "5"]]), "{v}");
+    assert_eq!(v["marks"], serde_json::json!([["Stored5", "5"], ["stolen5", "5"]]), "{v}");
+    assert_eq!(v["was"], false, "{v}");
+    assert!(!v["text"].as_str().unwrap().contains("takes the stored"), "{v}");
+    let notes = v["notes"].as_array().unwrap();
+    assert!(notes.iter().all(|n| n[0] != "title"), "no changed-only note for the title: {v}");
+    let links = notes.iter().find(|n| n[0] == "links").unwrap_or_else(|| panic!("no note for the links: {v}"));
+    assert_eq!(links[1], "3");
+    assert_eq!(links[2], "Links changed in revision 3");
+}

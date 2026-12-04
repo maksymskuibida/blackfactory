@@ -25,6 +25,9 @@
 .tx sup.tx-n { margin-left: 2px; font: 600 var(--fs-xs) var(--body); }
 .tx .tx-only { align-self: flex-start; padding: 1px 8px; border-radius: var(--r-tag); font: 600 var(--fs-xs) var(--body); }
 .tx .tx-pin { background: var(--warn-bg); color: var(--warn-fg); box-shadow: inset 0 -2px var(--warn-dot); border-radius: 2px; text-decoration: none; }
+.tx.tx-line { display: inline; gap: 0; }
+.tx.tx-line .tx-only { margin-left: 6px; }
+.tx-left { display: flex; flex-direction: column; gap: 4px; }
 .tx .tx-notes { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-sm); color: var(--muted); }
 .tx .tx-notes a { color: var(--accent); }
 </style>
@@ -163,11 +166,11 @@ window.BF.part('common-text', function (C) {
   /* markWords(root, changes): returns, per revision, {rev, marked, only}. A revision whose word differs at its place marks
      nothing and shows the field as changed only. */
   function markWords(root, changes) {
-    var tk = tokens(textNodes(root, false)), flat = [], mark = {}, before = {}, report = [];
+    var tk = tokens(textNodes(root, false)), flat = [], mark = {}, fieldAt = {}, before = {}, report = [];
     tk.nodes.forEach(function (e) { e.toks.forEach(function (t) { flat[t.idx] = t; }); });
     (changes || []).forEach(function (ch) {
       if (!ch || typeof ch !== 'object') return;
-      var rev = ch.rev != null ? ch.rev : ch.n, ws = wordsOf(ch), ok = ws.length > 0;
+      var rev = ch.rev != null ? ch.rev : ch.n, fld = ch.field == null ? '' : String(ch.field), ws = wordsOf(ch), ok = ws.length > 0;
       ws.forEach(function (w) {
         if (!w || typeof w !== 'object') { ok = false; return; }
         var at = typeof w.at === 'number' ? w.at : -1;
@@ -175,22 +178,22 @@ window.BF.part('common-text', function (C) {
         var t = flat[at];
         if (!t || !w.word || (t.core !== w.word && t.pre + t.core + t.post !== w.word)) ok = false;
       });
-      if (!ok) { report.push({ rev: rev, marked: 0, only: true }); return; }
+      if (!ok) { report.push({ rev: rev, field: fld, marked: 0, only: true }); return; }
       ws.forEach(function (w) {
-        if (w.removed || w.kind === 'removed') (before[w.at] = before[w.at] || []).push({ rev: rev, word: w.word });
-        else mark[w.at] = rev;
+        if (w.removed || w.kind === 'removed') (before[w.at] = before[w.at] || []).push({ rev: rev, word: w.word, field: fld });
+        else { mark[w.at] = rev; fieldAt[w.at] = fld; }
       });
-      report.push({ rev: rev, marked: ws.length, only: false });
+      report.push({ rev: rev, field: fld, marked: ws.length, only: false });
     });
     /* Changed words next to each other in one revision are one mark with one number, not a number on every word. */
-    function markEl(text, rev) {
-      return el('mark', 'tx-w ' + rcls(rev), [text, el('sup', 'tx-n', String(rev), { title: L('text.changed_in', { n: rev }) })], { 'data-rev': String(rev) });
+    function markEl(text, rev, fld) {
+      return el('mark', 'tx-w ' + rcls(rev), [text, el('sup', 'tx-n', String(rev), { title: L('text.changed_in', { n: rev }) })], { 'data-rev': String(rev), 'data-field': fld || '' });
     }
-    function delEl(w) { return el('del', 'tx-rm ' + rcls(w.rev), [w.word, el('sup', 'tx-n', String(w.rev), { title: L('text.removed_in', { n: w.rev }) })], { 'data-rev': String(w.rev) }); }
+    function delEl(w) { return el('del', 'tx-rm ' + rcls(w.rev), [w.word, el('sup', 'tx-n', String(w.rev), { title: L('text.removed_in', { n: w.rev }) })], { 'data-rev': String(w.rev), 'data-field': w.field || '' }); }
     /* Removed words at one place in one revision are one struck run. */
     function delRuns(list) {
       var out = [];
-      (list || []).forEach(function (w) { var last = out[out.length - 1]; if (last && last.rev === w.rev) last.word += ' ' + w.word; else out.push({ rev: w.rev, word: w.word }); });
+      (list || []).forEach(function (w) { var last = out[out.length - 1]; if (last && last.rev === w.rev) last.word += ' ' + w.word; else out.push({ rev: w.rev, word: w.word, field: w.field }); });
       return out;
     }
     tk.nodes.forEach(function (e, ni) {
@@ -198,14 +201,14 @@ window.BF.part('common-text', function (C) {
       e.toks.forEach(function (t) { if (mark[t.idx] !== undefined || before[t.idx]) touched = true; });
       if (!touched || !e.node.parentNode) return;
       var kids = [], at = 0, open = null;
-      function close() { if (!open) return; kids.push(markEl(open.text, open.rev)); kids.push(open.tail); open = null; }
+      function close() { if (!open) return; kids.push(markEl(open.text, open.rev, open.field)); kids.push(open.tail); open = null; }
       e.toks.forEach(function (t) {
         var gap = e.text.slice(at, t.start), rev = mark[t.idx], dels = delRuns(before[t.idx]);
         if (rev !== undefined && open && open.rev === rev && !dels.length) { open.text += open.tail + gap + t.pre + t.core; open.tail = t.post; at = t.end; return; }
         close();
         kids.push(gap);
         dels.forEach(function (w) { kids.push(delEl(w)); kids.push(' '); });
-        if (rev !== undefined) { kids.push(t.pre); open = { rev: rev, text: t.core, tail: t.post }; }
+        if (rev !== undefined) { kids.push(t.pre); open = { rev: rev, field: fieldAt[t.idx], text: t.core, tail: t.post }; }
         else kids.push(e.text.slice(t.start, t.end));
         at = t.end;
       });
@@ -270,7 +273,7 @@ window.BF.part('common-text', function (C) {
     var changes = grouped(opts.changes).filter(function (c) { return c && typeof c === 'object' && (!c.field || !opts.field || c.field === opts.field); });
     if (changes.length) {
       info.changes = markWords(root, changes);
-      info.changes.forEach(function (r) { if (r.only) root.appendChild(el('span', 'tx-only ' + rcls(r.rev), L('text.changed_only', { n: r.rev }), { 'data-rev': String(r.rev) })); });
+      info.changes.forEach(function (r) { if (r.only) root.appendChild(onlyEl(r.rev, r.field)); });
     }
     (opts.pins || []).forEach(function (pin) {
       if (!pin || typeof pin !== 'object' || (pin.field && opts.field && pin.field !== opts.field)) return;
@@ -285,7 +288,45 @@ window.BF.part('common-text', function (C) {
     return root;
   }
 
-  SB.text = { render: render, markdown: markdown, inline: inline, okHref: okHref, markWords: markWords, markPhrase: markPhrase };
+  /* onlyEl(rev, field, named): the mark of a change the page shows as the field changed only; named puts the field's
+     name in it, for a note that stands apart from the field. */
+  function fieldName(f) { return f ? (L('records.field_' + f) || L('records.' + f) || L('text.field_' + f)) : ''; }
+  function onlyEl(rev, field, named) {
+    var name = named ? fieldName(field) : '';
+    var words = name ? L('text.field_changed_only', { field: name, n: rev }) : L('text.changed_only', { n: rev });
+    return el('span', 'tx-only ' + rcls(rev), words, { 'data-rev': String(rev), 'data-field': field == null ? '' : String(field) });
+  }
+  /* line(source, opts): one line of text, a record's title, with the changes of its own field marked in place, as an
+     inline element. opts = {field, changes}. Only the changes of exactly that field are read. */
+  function line(source, opts) {
+    opts = opts || {};
+    var root = el('span', 'tx tx-line', inline(source, true)), info = { changes: [] };
+    var changes = grouped(opts.changes).filter(function (c) { return c && typeof c === 'object' && opts.field && c.field === opts.field; });
+    if (changes.length) {
+      info.changes = markWords(root, changes);
+      info.changes.forEach(function (r) { if (r.only) root.appendChild(onlyEl(r.rev, r.field)); });
+    }
+    root.info = info;
+    return root;
+  }
+  /* leftOut(root, changes): one note for each field and revision of the change list that nothing inside root shows, so a
+     record marked changed never looks unchanged. Returns null when every change shows. */
+  function leftOut(root, changes) {
+    var seen = {}, notes = [];
+    grouped(changes).forEach(function (g) {
+      if (!g || typeof g !== 'object') return;
+      var f = g.field == null ? '' : String(g.field), k = f + '\u0000' + g.rev;
+      if (seen[k]) return;
+      seen[k] = true;
+      var shown = root && [].some.call(root.querySelectorAll('[data-rev]'), function (n) {
+        return n.getAttribute('data-rev') === String(g.rev) && (n.getAttribute('data-field') || '') === f;
+      });
+      if (!shown) notes.push(onlyEl(g.rev, f, true));
+    });
+    return notes.length ? el('div', 'tx tx-left', notes, { 'data-left-out': '' }) : null;
+  }
+
+  SB.text = { render: render, line: line, leftOut: leftOut, markdown: markdown, inline: inline, okHref: okHref, markWords: markWords, markPhrase: markPhrase };
   return null;
 });
 </script>
