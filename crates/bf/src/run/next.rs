@@ -922,9 +922,12 @@ pub fn next(p: &Project) -> R<Value> {
     if let Some(n) = st.human_turns_note() {
         eprintln!("note: {n}");
     }
-    if let Some(since) = st.map_behind() {
-        v["map_behind"] =
-            json!({"since": since, "note": crate::strings::t("pages.map_behind.note", &[])});
+    // The unit map is behind the log: one more step for the conductor, after the rest, that neither
+    // blocks nor reorders other work and leaves `can_start` as it was.
+    if let Some(d) = publish_map_directive(p, &st) {
+        if let Some(ds) = v["directives"].as_array_mut() {
+            ds.push(d);
+        }
     }
     v["can_start"] = json!(can_start);
     v["human_needed"] = json!(human_needed);
@@ -936,6 +939,24 @@ pub fn next(p: &Project) -> R<Value> {
         _ => reason,
     };
     Ok(v)
+}
+
+/// The `publish-map` directive when a map page is recorded and an event that changes the map came
+/// after its publish: the render command, the page to republish to and the command that records it.
+fn publish_map_directive(p: &Project, st: &State) -> Option<Value> {
+    let since = st.map_behind()?;
+    let url = st.pages.get("map").map(|(u, _)| u.as_str()).unwrap_or("");
+    let mut d = json!({
+        "role": "conductor",
+        "action": "publish-map",
+        "since": since,
+        "render_command": crate::strings::t("pages.publish_map.render", &[]),
+        "page_url": url,
+        "record_command": crate::strings::t("pages.publish_map.record", &[("url", url)]),
+        "note": crate::strings::t("pages.publish_map.note", &[]),
+    });
+    add_work(p, &mut d);
+    Some(d)
 }
 
 /// The open amendment, neither approved nor withdrawn, that holds a unit not yet started: it adds the

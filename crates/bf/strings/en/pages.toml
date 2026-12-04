@@ -2,3 +2,7 @@
 # Filled by the unit that owns this group (D-62).
 
 "pages.map_behind.note" = "The unit map is behind the log: render it with `bf render map --template .claude/skills/factory/page.html --out .bf/pages/map.html`, republish the same page, then run `bf page set map <url>`."
+"pages.publish_map.render" = "bf render map --template .claude/skills/factory/page.html --out .bf/pages/map.html"
+"pages.publish_map.record" = "bf page set map {url}"
+"pages.publish_map.note" = "The unit map is behind the log: render it, republish it to the same page, then record the publish."
+"pages.publish_map.line" = "    render: {render}\n    republish to: {url}\n    then: {record}"
