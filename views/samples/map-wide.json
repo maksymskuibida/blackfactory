@@ -21,7 +21,7 @@
  "checkpoints": [
   {
    "id": "K-1",
-   "title": "A checkpoint with a very long title that does not fit on one line at any phone width and so is left out first",
+   "title": "A checkpoint with a very long title that does not fit on one line at any phone width and so wraps onto its own lines under the checkpoint line",
    "state": "building",
    "stops": true,
    "wave_count": 1,

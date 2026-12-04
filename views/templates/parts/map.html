@@ -33,8 +33,9 @@ html.is-map { --mp-label: 112px; }
 .mp-cw { -webkit-line-clamp: 1; line-clamp: 1; color: var(--crit-fg); font-size: var(--fs-sm); }
 .mp-cf { color: var(--muted); font-size: var(--fs-sm); }
 .mp-miss { align-self: flex-start; padding: 1px 6px; border: 1px dashed var(--fg-2); border-radius: var(--r-tag); color: var(--fg-2); font-size: var(--fs-xs); }
-.mp-ck { --sc: var(--muted); position: sticky; left: 0; z-index: 3; width: 100cqw; min-height: 56px; box-sizing: border-box; container-type: inline-size; display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; padding: 0 12px 0 4px; overflow: hidden; background: color-mix(in srgb, var(--sc) 9%, var(--surface)); border-top: 2px solid var(--sc); border-bottom: 2px solid var(--sc); font-size: var(--fs-md); white-space: nowrap; }
-.mp-ck > * { flex: none; }
+.mp-ck { --sc: var(--muted); --mp-ind: 52px; position: sticky; left: 0; z-index: 3; width: 100cqw; box-sizing: border-box; container-type: inline-size; display: flex; flex-direction: column; overflow: hidden; background: color-mix(in srgb, var(--sc) 9%, var(--surface)); border-top: 2px solid var(--sc); border-bottom: 2px solid var(--sc); font-size: var(--fs-md); }
+.mp-row { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; min-height: 56px; padding: 0 12px 0 4px; white-space: nowrap; }
+.mp-row > * { flex: none; }
 .t-n { --sc: var(--muted); } .t-b { --sc: var(--accent); } .t-r { --sc: var(--crit-fg); } .t-g { --sc: var(--ok-fg); }
 .mp-ck .sx-fold { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--fg); }
 .mp-ck .sx-fold:hover { background: var(--hover); }
@@ -49,12 +50,12 @@ html.is-map { --mp-label: 112px; }
 .mp-cnt { color: var(--fg-2); }
 .mp-stop { padding: 1px 8px; border-radius: var(--r-tag); background: var(--warn-bg); color: var(--warn-fg); font-weight: 600; font-size: var(--fs-sm); }
 .mp-after { color: var(--muted); }
-.mp-ttl { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mp-ttl { margin: 0; padding: 0 12px 10px var(--mp-ind); color: var(--fg-2); font-size: var(--fs-sm); line-height: 1.45; white-space: normal; overflow-wrap: anywhere; }
 .mp-next { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; min-height: 32px; font-weight: 500; }
 .mp-last { margin-left: auto; color: var(--muted); }
-@container (max-width: 740px) { .mp-ttl { display: none; } .mp-next, .mp-last { margin-left: auto; } }
+@container (max-width: 740px) { .mp-next, .mp-last { margin-left: auto; } }
 @container (max-width: 600px) { .mp-after { display: none; } }
-@container (max-width: 460px) { .mp-ck { gap: 2px; padding: 0 4px 0 0; font-size: var(--fs-sm); } .mp-stop { padding: 1px 4px; } .mp-next { gap: 2px; } .mp-sbar { width: 48px; } .mp-id { padding: 0 2px; font-size: var(--fs-sm); } .mp-ck .sx-fold { margin-right: -4px; } }
+@container (max-width: 460px) { .mp-ck { --mp-ind: 12px; font-size: var(--fs-sm); } .mp-row { gap: 2px; padding: 0 4px 0 0; } .mp-ttl { padding-right: 8px; } .mp-stop { padding: 1px 4px; } .mp-next { gap: 2px; } .mp-sbar { width: 48px; } .mp-id { padding: 0 2px; font-size: var(--fs-sm); } .mp-ck .sx-fold { margin-right: -4px; } }
 .mp-edges { position: absolute; left: 0; top: 0; z-index: 1; pointer-events: none; overflow: visible; }
 .mp-e { fill: none; stroke: var(--muted); stroke-width: 1.5; opacity: .45; }
 .mp-e.on { stroke: var(--accent); stroke-width: 2; opacity: 1; } .mp-e.wait { stroke-dasharray: 6 4; } .mp-e.dim { opacity: .12; }
@@ -67,6 +68,7 @@ html.is-map { --mp-label: 112px; }
 .mp-panel .mp-mono { font: var(--fs-sm) var(--mono); overflow-wrap: anywhere; }
 .mp-lnk { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 6px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--accent); font: var(--fs-md) var(--body); text-align: left; text-decoration: underline; }
 .mp-lnk:hover { background: var(--accent-soft); }
+.mp-pt { display: block; padding: 0 6px 6px; color: var(--fg-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .mp-lg { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; }
 .mp-lg h3 { margin: 0; font-size: var(--fs-md); font-weight: 600; color: var(--muted); }
 .mp-lg ul { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: var(--fs-md); }
@@ -176,11 +178,13 @@ window.BF.part('map', function (C) {
         next.addEventListener('click', function (ev) { if (ev.preventDefault) ev.preventDefault(); goLine(k.next); });
       }
       var line = el('div', 'mp-ck ' + tone(k.state), [
-        fold, el('span', 'mp-dia', '◆', { 'aria-hidden': 'true' }), idb, el('span', 'mp-st', word(k.state)),
-        statBar(k), el('span', 'mp-cnt', L('checkpoint.landed_of', { landed: k.landed || 0, total: k.unit_count || 0 })),
-        k.stops ? el('span', 'mp-stop', L('checkpoint.stops')) : null,
-        after, el('span', 'mp-ttl', k.title || '', { title: k.title || '' }),
-        next || el('span', 'mp-last', L('checkpoint.last'))
+        el('div', 'mp-row', [
+          fold, el('span', 'mp-dia', '◆', { 'aria-hidden': 'true' }), idb, el('span', 'mp-st', word(k.state)),
+          statBar(k), el('span', 'mp-cnt', L('checkpoint.landed_of', { landed: k.landed || 0, total: k.unit_count || 0 })),
+          k.stops ? el('span', 'mp-stop', L('checkpoint.stops')) : null,
+          after, next || el('span', 'mp-last', L('checkpoint.last'))
+        ]),
+        k.title ? el('p', 'mp-ttl', k.title) : null
       ], { id: 'line-' + seg(k.id) });
       var block = el('div', 'mp-block', [waves, line], { id: seg(k.id), role: 'group', tabindex: '-1', 'aria-label': L('map.checkpoint_group_name', { id: k.id, state: word(k.state), landed: k.landed || 0, total: k.unit_count || 0 }) });
       canvas.appendChild(block);
@@ -291,7 +295,7 @@ window.BF.part('map', function (C) {
         kids.push(el('h3', null, L('map.detail_checkpoints')), el('ul', null, CK.map(function (k) {
           var b = el('button', 'mp-lnk', k.id + ' ' + word(k.state) + ', ' + L('checkpoint.landed_of', { landed: k.landed || 0, total: k.unit_count || 0 }), { type: 'button' });
           b.addEventListener('click', function () { goBlock(k.id, true); });
-          return el('li', null, b);
+          return el('li', null, [b, k.title ? el('span', 'mp-pt', k.title) : null]);
         })));
         var run = UN.filter(function (u) { return u.state === 'running'; }).map(function (u) { return u.id; });
         var rdy = UN.filter(function (u) { return u.state === 'ready'; }).map(function (u) { return u.id; });
