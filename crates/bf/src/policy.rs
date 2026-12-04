@@ -99,6 +99,10 @@ repair_judge = true
 # run of waves in a row that hold one unit of a checkpoint each that a repair may make or lengthen.
 judge_scope_percent = 30
 judge_chain_waves = 3
+# A fix for a critical, high or medium finding of a checkpoint review is designed as a whole by a strong
+# designer before a builder starts, and the designer says itself whether the fix waits for the human's
+# yes (R-64). false: the builder starts at once, as before.
+fix_design = true
 
 [unit_checks]
 # Checks every unit must pass, each with its exact command, for example the lint step and the whole
@@ -378,6 +382,9 @@ pub struct Review {
     pub judge_scope_percent: u32,
     /// The longest run of one-unit waves of a checkpoint that a judged go may make or lengthen (D-88).
     pub judge_chain_waves: u32,
+    /// Whether a fix opened for a critical, high or medium finding is designed before a builder starts
+    /// (R-64). A fix open before this switch existed has no design step either way (R-9).
+    pub fix_design: bool,
 }
 impl Default for Review {
     fn default() -> Self {
@@ -387,6 +394,7 @@ impl Default for Review {
             repair_judge: true,
             judge_scope_percent: 30,
             judge_chain_waves: 3,
+            fix_design: true,
         }
     }
 }

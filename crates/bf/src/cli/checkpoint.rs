@@ -78,6 +78,16 @@ pub(crate) fn cmd_checkpoint(args: &Args) -> R<()> {
     }
     if args.pos.get(1).map(|x| x.as_str()) == Some("fix") {
         let k = args.pos_at(2, "a checkpoint ID")?;
+        if args.has("design-yes") || args.has("design-redo") {
+            let v = crate::ckfix::design::decide(
+                &p,
+                k,
+                args.flag("quote").unwrap_or(""),
+                args.has("design-yes"),
+            )?;
+            out(args, &v, || v["message"].as_str().unwrap_or("").to_string());
+            return Ok(());
+        }
         let v = crate::ckfix::command(
             &p,
             k,

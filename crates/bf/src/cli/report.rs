@@ -171,6 +171,26 @@ pub(crate) fn cmd_report(args: &Args) -> R<()> {
         });
         return Ok(());
     }
+    if unit.starts_with("K-") && args.flag("role") == Some(crate::ckfix::design::ROLE) {
+        let v = crate::ckfix::design::report(
+            &p,
+            unit,
+            result,
+            args.flag("word"),
+            args.flag("why").unwrap_or(""),
+            findings.as_ref(),
+            args.flag("note").unwrap_or(""),
+            cost,
+            args.flag("token"),
+        )?;
+        out(args, &v, || {
+            v["message"]
+                .as_str()
+                .map(String::from)
+                .unwrap_or_else(|| crate::strings::t("accept.report.no_state", &[("unit", unit)]))
+        });
+        return Ok(());
+    }
     let v = run::report_checked(
         &p,
         unit,

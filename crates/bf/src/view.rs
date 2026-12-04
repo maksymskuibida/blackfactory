@@ -1867,6 +1867,19 @@ fn fix_rows(st: &State, kid: &str, adds: &[HumanAdd]) -> Vec<Value> {
             .filter(|a| a.seq > f.open_seq && a.ids.iter().any(|i| f.outside_design.contains(i)))
             .collect();
         human_lines(&mut row, &took, f.phase == "parked");
+        if !f.design.is_null() {
+            // The stored design in plain words beside the findings it answers, with its word and, for an
+            // `ask`, its reason (R-64); the human findings outside it are the lines above.
+            if let Some(body) = row["body"].as_array_mut() {
+                body.push(text(&t("fix_design.page.title", &[])));
+                for line in crate::ckfix::design::text(f).lines() {
+                    body.push(text(line));
+                }
+            }
+            if f.design_step == "ask" {
+                row["needs_you"] = json!(true);
+            }
+        }
         rows.push(row);
     }
     rows

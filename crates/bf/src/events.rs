@@ -856,6 +856,19 @@ pub struct CkFixOpen {
     /// The findings the human accepted or declined while the fix was open and that the fix had taken (R-57,
     /// D-27): `{id, fate, finding, had_commits, seq}` each.
     pub decided: Vec<Value>,
+    /// The step of the fix's design (R-64): `work` while the fix designer works, `ask` while a design with
+    /// the word `ask` waits for the human's yes, empty when there is none (a fix with no design step, or
+    /// one whose design said `go` or was approved).
+    pub design_step: String,
+    /// The latest design stored for the fix: `{word, why, items, marked, seq}`; Null before one is reported.
+    pub design: Value,
+    /// How many designs were reported for this fix.
+    pub designs: u32,
+    /// The seq of the latest design event, or of the event that sent the design back: the human's words
+    /// that approve or turn down a design come after it.
+    pub design_seq: u64,
+    /// The words that turned a design down and sent it back to the fix designer, with the log position.
+    pub design_words: Vec<(u64, String)>,
 }
 
 /// A hold the engine logged for a checkpoint: `marked`, `question` or `wave`, what it names, and the seq
@@ -1259,6 +1272,8 @@ pub struct State {
     pub ck_fix: Option<CkFixOpen>,
     /// Every checkpoint fix that was finished, in log order.
     pub ck_fixes: Vec<CkFixDone>,
+    /// Every fix design stored, in log order: `{checkpoint, word, marked, seq}` (R-64, H-27).
+    pub ck_designs: Vec<Value>,
     /// The answers of approved amendments to findings (R-38), kept apart from the fixes: an answer is no
     /// fix, and no fix is numbered or listed for it.
     pub ck_answers: Vec<CkFixDone>,
@@ -3128,6 +3143,12 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     own_turn: ev["human"]["turn"].as_u64().is_some(),
                     from_saved: sv("from_saved"),
                     confirm: ev["confirm"].as_bool().unwrap_or(false),
+                    design_step: if ev["design"].as_bool() == Some(true) {
+                        "work".into()
+                    } else {
+                        String::new()
+                    },
+                    design: Value::Null,
                     // The human's earlier words on the same findings of this checkpoint stay with the
                     // fix reopened after an abort (R-71).
                     inherited: st
@@ -3141,6 +3162,14 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         .collect(),
                     ..Default::default()
                 });
+            }
+            "checkpoint.fix.design"
+            | "checkpoint.fix.design.approve"
+            | "checkpoint.fix.design.redo" => {
+                if let Err(cause) = crate::ckfix::design::replay(&mut st, &turn_ix, kind, ev, seq) {
+                    st.ignored.push(cause);
+                    continue;
+                }
             }
             "checkpoint.fix.built" => {
                 if let Some(o) = st.ck_fix.as_mut() {
@@ -3783,6 +3812,16 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                             })
                             .collect(),
                     });
+                    // A fix whose every item is marked for a change of the plan answers no finding: they
+                    // stay open for an amendment or the human, and no fix opens for this content again.
+                    if ev["design_marked"].as_bool() == Some(true) {
+                        if let Some(last) = st.ck_fixes.last_mut() {
+                            last.ids.clear();
+                            last.origin_findings.clear();
+                        }
+                        st.ck_declined
+                            .push(format!("{}@{}", o.checkpoint, o.content));
+                    }
                 }
             }
             "page.published" => {

@@ -190,6 +190,11 @@ impl OpenWork {
             "builder" => {
                 matches!(fix_phase, Some("fix" | "scope")) || sync_phase == Some("resolve")
             }
+            "fix-designer" => self
+                .st
+                .ck_fix
+                .as_ref()
+                .is_some_and(|f| f.checkpoint == k && f.design_step == "work"),
             "reviewer" => {
                 fix_phase == Some("review")
                     || sync_phase == Some("review")
