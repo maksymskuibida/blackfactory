@@ -93,7 +93,7 @@ fn a_table_and_a_code_block_open_in_the_folded_section_and_stay_inside_the_view(
     everywhere(
         "report",
         r####"
-$('#sec-details .sechead .twist').click();
+$('#sec-details .sx-head .sx-fold').click();
 eq($('#sec-details .secbody').hidden, false, 'details open');
 const r = await openByKey('R-3');
 eq($$('.tbl th', r).map(txt), ['Records', 'Seconds'], 'head');

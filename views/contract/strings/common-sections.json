@@ -11,5 +11,6 @@
  "sections.problems_other": "{n} problems",
  "sections.hidden_one": "{n} hidden",
  "sections.hidden_other": "{n} hidden",
- "sections.undo": "Undo"
+ "sections.undo": "Undo",
+ "sections.show_hidden_named": "Show the read rows of {name}"
 }

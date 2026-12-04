@@ -69,7 +69,7 @@ const press = (e, k) => {
   e.dispatchEvent(new KeyboardEvent('keyup', { key: k, bubbles: true, cancelable: true }));
   if (go) e.click();
 };
-const firstInView = () => $$('.sx-head, .gr-rec, .sechead').filter(e => e.getClientRects().length && top(e) >= barH() - 0.5).sort((a, b) => top(a) - top(b))[0];
+const firstInView = () => $$('.sx-head, .gr-rec').filter(e => e.getClientRects().length && top(e) >= barH() - 0.5).sort((a, b) => top(a) - top(b))[0];
 "####;
 
 /// Run `body` over `sample` at both sizes in both schemes; every failure it finds, and every script error of the

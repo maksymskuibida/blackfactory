@@ -1,6 +1,6 @@
 <style>
 section.card:has(.ui-host) { border: 0; background: transparent; overflow: visible; }
-section.card:has(.ui-host) > .sechead { display: none; }
+section.card:has(.ui-host) > .sx-head { display: none; }
 section.card:has(.ui-host) > .secbody { border: 0; }
 section.card:has(.ui-host) > .secbody > .blocks { padding: 0; border: 0; gap: 0; }
 .ui-host { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
@@ -69,18 +69,11 @@ window.BF.part('gate-ui', function (C) {
 
   /* the page's own bar and the end space, from the spec of the gate kind (the shell reads it after the parts start) */
   /* only the tiles and the screen heads anchor a change: the sections after the screens never pull the view */
-  SB.sections.placeSelector = '.ui-tile, .sx-head';
+  SB.sections.placeSelector = '.ui-tile, .sx-head:not(.sh-head)';
   var K = window.BF.spec('gate'); K.bar = false; K.endSpace = true;
   /* the rows the shell draws after the screens (the journeys) keep their marks in the shared read part too, so the one
-     unread filter of the bar hides them; their section head shows how many it hides and a button that shows them */
+     unread filter of the bar hides them; their section head is the shell's shared one, with how many it hides and Show */
   K.read = true;
-  K.paintSection = function (sx) {
-    if (!sx.hidden) return;
-    sx.empty.hidden = true;
-    var hb = el('button', 'sx-hidden', cnt('filter.rows_hidden_count', sx.hidden), { type: 'button', 'aria-label': L('filter.show_hidden_rows', { name: sx.title }) });
-    hb.addEventListener('click', function () { rd().showSection(sx.id, true, repaintAll); });
-    sx.shown.appendChild(hb);
-  };
 
   /* the screens section becomes one section per screen; the canvas card goes on top. Their shell heads are hidden by the styles. */
   var secs = D.sections, at = -1, rowOf = {};

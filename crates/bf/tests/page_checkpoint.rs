@@ -116,7 +116,7 @@ fn the_fix_sample_keeps_its_note_and_table_and_draws_its_text_through_the_text_p
     everywhere(
         "checkpoint-fix",
         r####"
-eq($$('.sechead h2').map(txt).slice(0, 2), ['Fix design', 'Recovery review'], 'sections');
+eq($$('.sx-head .sx-name').map(txt).slice(0, 2), ['Fix design', 'Recovery review'], 'sections');
 const r = openRow('fx-1');
 eq(txt($('.rowbody .noteb b', r)), 'Why the findings are held', 'note label');
 eq($$('.rowbody table th', r).map(txt), ['Item', 'Change'], 'table head');

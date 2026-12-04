@@ -348,7 +348,7 @@ fn a_word_of_the_page_comes_from_the_strings_block() {
     let (_t, root) = sandbox();
     let file = root.join("views/contract/strings/shell.json");
     let mut v: Value = serde_json::from_str(&read(&file)).unwrap();
-    v["shell.mark_section"] = Value::String("Every row zq".into());
+    v["shell.open_all"] = Value::String("Every row zq".into());
     v["shell.mark_all"] = Value::String("Read them all zq".into());
     fs::write(&file, serde_json::to_string_pretty(&v).unwrap()).unwrap();
     let out = root.join("out");
@@ -370,7 +370,7 @@ fn a_word_of_the_page_comes_from_the_strings_block() {
         Some(0)
     );
     let drawn = draw(&out.join("page.html"), "plan.json");
-    assert!(drawn.contains("Every row zq") && !drawn.contains("Mark all read"));
+    assert!(drawn.contains("Every row zq") && !drawn.contains("Read them all zq"));
 }
 
 #[test]
