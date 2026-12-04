@@ -944,13 +944,13 @@ fn checkpoint_review_a_reopen_citing_earlier_words_that_are_no_aborted_opening_i
     );
     // An opening that is in the log but that the replay ignored (it cites a turn already used) is no earlier
     // words either, even when a later fix of the same findings is aborted.
-    // A pick that cites a turn already used is in the log but the replay ignores it.
-    bf::events::append(
-        &p,
-        "checkpoint.fix.open",
-        fake("pick", open["human"].clone()),
-    )
-    .unwrap();
+    // A pick that cites words that do not hold the quote is in the log but the replay ignores it (the
+    // recheck under the log's lock refuses a turn already used, so the pick cites a free turn).
+    fx.human("Unrelated words about something else.");
+    let free = bf::events::replay(&p).unwrap().turns.last().unwrap().seq;
+    let mut human = open["human"].clone();
+    human["turn"] = json!(free);
+    bf::events::append(&p, "checkpoint.fix.open", fake("pick", human)).unwrap();
     let ignored_seq = bf::events::load_log(&p).unwrap().events.last().unwrap()["seq"]
         .as_u64()
         .unwrap();
