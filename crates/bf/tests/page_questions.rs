@@ -91,6 +91,12 @@ const until = (cond, ms, what) => new Promise((res, rej) => {
   step();
 });
 const holds = (inv, ms, what) => { const t0 = performance.now(); return until(() => { if (!inv()) throw new Error('did not hold for ' + ms + ' ms: ' + what); return performance.now() - t0 >= ms; }, ms + 10000, what); };
+const OPENED_ON = flt() ? flt().getAttribute('aria-pressed') : null;
+const OPENED = { pressed: OPENED_ON, shown: [...document.querySelectorAll('.q')].filter(q => !q.hidden).map(q => q.id),
+                 done: !!document.getElementById('q-done') && !document.getElementById('q-done').hidden };
+// The page opens with the filter on (the_page_opens_with_unanswered_only_on). Every other test starts from every question
+// shown and turns the filter on itself, so the filter goes off here first.
+if (OPENED_ON === 'true') flt().click();
 "#;
 
 fn script(body: &str) -> String {
@@ -680,6 +686,20 @@ fn a_pick_marks_the_question_answered_not_sent_and_the_filter_keeps_the_unanswer
     assert_eq!(r.result["pressed"], "true");
 }
 both!(a_pick_marks_the_question_answered_not_sent_and_the_filter_keeps_the_unanswered);
+
+/// The page opens with Unanswered only on, as every page opens with its unread filter on: answered questions start
+/// hidden, and a page whose questions are all answered opens on its all-answered card.
+fn the_page_opens_with_unanswered_only_on(size: Size) {
+    let r = run("questions-all-answered.json", size, "return OPENED;");
+    assert_eq!(r.result["pressed"], "true", "{}", r.result);
+    assert_eq!(r.result["shown"], json!([]), "answered questions start hidden: {}", r.result);
+    assert_eq!(r.result["done"], true, "{}", r.result);
+    let r = run("questions.json", size, "return { opened: OPENED, all: [...document.querySelectorAll('.q')].length };");
+    assert_eq!(r.result["opened"]["pressed"], "true", "{}", r.result);
+    let shown = r.result["opened"]["shown"].as_array().unwrap().len();
+    assert!(shown > 0 && (shown as u64) < r.result["all"].as_u64().unwrap(), "only the unanswered questions show: {}", r.result);
+}
+both!(the_page_opens_with_unanswered_only_on);
 
 fn an_empty_page_and_an_all_answered_page_say_so(size: Size) {
     let r = run(

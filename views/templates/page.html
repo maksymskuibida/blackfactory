@@ -316,6 +316,14 @@ window.BF = (function () {
 .sb-key::-webkit-scrollbar { display: none; }
 .sb-key li { flex: none; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .sb-key .sb-knote { color: var(--muted); }
+/* a narrow page on a desktop (the questions page) keeps its bar on one row: the theme switch and the save status lose their words */
+.bar.sb-bar { container-type: inline-size; }
+@container (max-width: 900px) {
+  .sb-a { flex-basis: 200px; }
+  .sb-theme .th-word { display: none; }
+  .sb-theme { width: 40px; justify-content: center; padding: 0; }
+  .sb-b .savestat > span { display: none; }
+}
 @media (max-width: 767px) {
   .bar.sb-bar { padding: 4px 8px 4px 12px; }
   .sb-a { flex-basis: 100%; }
@@ -4076,7 +4084,14 @@ window.BF.part('questions', function (C) {
     QS.root = root;
     return root;
   };
+  /* the page opens with Unanswered only on, as every page opens with its unread filter on: answered questions start hidden */
+  var opened = false;
   Q.paint = function (qs) {
+    if (isQ && !opened) {
+      opened = true; filterOn = true; gone = {};
+      list().forEach(function (q) { if (answered(q)) gone[q.id] = true; });
+      if (poll === null) poll = setInterval(evaluate, 250);
+    }
     qs.forEach(paintQuestion);
     if (isQ) { drawBar(); drawDock(); evaluate(); }
   };
