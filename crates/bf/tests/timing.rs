@@ -235,9 +235,11 @@ fn t12_the_guard_stays_fast_with_twenty_intents_of_which_five_build() {
         } else {
             vec![]
         };
-        sections.push(serde_json::json!({"space": "default", "intent": name, "count": 40, "hash": "h",
+        sections.push(
+            serde_json::json!({"space": "default", "intent": name, "count": 40, "hash": "h",
             "state": "/nonexistent", "worktrees": rows,
-            "absent": {"on": false, "returning": [], "deny_tools": []}}));
+            "absent": {"on": false, "returning": [], "deny_tools": []}}),
+        );
         entries.push(serde_json::json!({"space": "default", "intent": name, "flat": false,
             "drafts": format!(".bf/intents/default/{name}/drafts"), "pages": format!(".bf/intents/default/{name}/pages"),
             "idea": format!("factory/spaces/default/intents/{name}/idea.md")}));
@@ -308,10 +310,7 @@ fn t12_a_line_of_two_hundred_kilobytes_of_brace_groups_is_refused_well_inside_a_
         "deny_commands": [], "work_prefix": root.join(".bf/work").to_string_lossy(), "worktrees": []});
     fs::write(root.join(".bf/guard.json"), table.to_string()).unwrap();
     let fx = Fx::new();
-    let cmd = format!(
-        "rm x{} .bf/locks/workspace.lock",
-        "{a,b}".repeat(40_000)
-    );
+    let cmd = format!("rm x{} .bf/locks/workspace.lock", "{a,b}".repeat(40_000));
     // Every payload kind this test claims: no agent type and each agent type, with and without
     // `--root`.
     for agent in AGENTS {
@@ -368,7 +367,11 @@ fn t12_a_long_tangled_line_is_answered_inside_the_hooks_limit() {
             "{}rm {l}",
             (0..8000).map(|i| format!("A{i}=x; ")).collect::<String>()
         ),
-        format!("{}cd {} && rm {l}", "cd a && ".repeat(700), "../".repeat(700)),
+        format!(
+            "{}cd {} && rm {l}",
+            "cd a && ".repeat(700),
+            "../".repeat(700)
+        ),
         format!("{}flock engine.lock true", "cd .bf && ".repeat(1000)),
     ];
     // Every payload kind this test claims: no agent type and each agent type, with and without
@@ -492,13 +495,189 @@ fn k11_the_prompt_hook_under_a_held_lock_returns_within_its_wait_cap() {
     })
     .to_string();
     let t = Instant::now();
-    let o = fx.bf_env(&fx.root, &["human-turn"], &payload, &[("BF_TEST_UNTIED", "1")]);
+    let o = fx.bf_env(
+        &fx.root,
+        &["human-turn"],
+        &payload,
+        &[("BF_TEST_UNTIED", "1")],
+    );
     let took = t.elapsed();
     drop(held);
     // The lock was waited for, up to the cap and no further, and the refusal says so.
     assert_ne!(o.code, 0, "{}", o.all());
     assert!(o.all().contains("did not finish in time"), "{}", o.all());
     let cap = std::time::Duration::from_millis(bf::lock::HOOK_WAIT_MS);
-    assert!(took >= cap - std::time::Duration::from_millis(200), "no wait at all: {took:?}");
-    assert!(took < cap + std::time::Duration::from_millis(2500), "the hook waited {took:?}");
+    assert!(
+        took >= cap - std::time::Duration::from_millis(200),
+        "no wait at all: {took:?}"
+    );
+    assert!(
+        took < cap + std::time::Duration::from_millis(2500),
+        "the hook waited {took:?}"
+    );
+}
+
+/// A table of 20 intents, five of them building, with the harness's folders under `home`, written
+/// unsigned into a folder with no `factory/` (T-2, C-6).
+fn twenty_intent_table(root: &std::path::Path, home: &std::path::Path, state: &std::path::Path) {
+    let work = root.join(".bf/work");
+    let (mut sections, mut entries, mut sessions) = (Vec::new(), Vec::new(), Vec::new());
+    for n in 0..20 {
+        let name = format!("intent-{n}");
+        let rows: Vec<serde_json::Value> = if n < 5 {
+            ["U-1", "U-2", "K-1"]
+                .iter()
+                .map(|id| {
+                    serde_json::json!({"kind": if id.starts_with('U') { "unit" } else { "checkpoint" },
+                        "id": id, "space": "default", "intent": name,
+                        "path": work.join("default").join(&name).join(id).to_string_lossy(),
+                        "branch": format!("bf/default/{name}/{id}"), "files": ["src/a.rs"]})
+                })
+                .collect()
+        } else {
+            vec![]
+        };
+        sections.push(
+            serde_json::json!({"space": "default", "intent": name, "count": 40, "hash": "h",
+            "state": "/nonexistent", "worktrees": rows,
+            "absent": {"on": false, "returning": [], "deny_tools": []}}),
+        );
+        entries.push(serde_json::json!({"space": "default", "intent": name, "flat": false,
+            "drafts": format!(".bf/intents/default/{name}/drafts"), "pages": format!(".bf/intents/default/{name}/pages"),
+            "idea": format!("factory/spaces/default/intents/{name}/idea.md")}));
+        sessions.push(serde_json::json!({"id": format!("s{n}"), "space": "default", "intent": name, "conductor": false}));
+    }
+    let folder = |kind: &str, d: &str| {
+        let p = home.join(d).to_string_lossy().to_string();
+        serde_json::json!({"kind": kind, "abs": p, "real": p})
+    };
+    let table = serde_json::json!({"v": 2, "root": root.to_string_lossy(), "protected": ["factory/", ".bf/"],
+        "deny_commands": [], "work_prefix": work.to_string_lossy(), "sections": sections,
+        "intents": entries, "sessions": sessions, "state_dir": state.to_string_lossy(),
+        "state_id": "p1",
+        "harness": {"folders": [folder("session", ".claude/sessions"), folder("transcript", ".claude/projects")],
+            "variables": ["CLAUDE_CODE_SESSION_ID", "BF_SESSION"]}});
+    fs::write(root.join(".bf/guard.json"), table.to_string()).unwrap();
+}
+
+#[test]
+fn timing_guard_twenty_intents() {
+    // T-2: 20 intents, five of them building, 500 calls in each series, with a state variable set and
+    // with none, under a fixture home given by the test seam. The series write by plain paths, by paths
+    // with `..` parts, through a link, and by a `..` that follows a link; a last series runs the call
+    // that files the pass of an acceptance with 20 passes in the folder, 19 of them old.
+    let tmp = tempfile::tempdir().unwrap();
+    let base = fs::canonicalize(tmp.path()).unwrap();
+    let root = base.join("proj");
+    let home = base.join("home");
+    // The state folder the call finds by the resolver: `BF_STATE_HOME`'s base with the project id under
+    // it, or `.local/state/blackfactory` under the fixture home when no variable is set.
+    let state_base = base.join("state");
+    let home_state_base = home.join(".local/state/blackfactory");
+    let state = state_base.join("p1");
+    let home_state = home_state_base.join("p1");
+    fs::create_dir_all(&home_state).unwrap();
+    fs::write(home_state.join("key"), "k").unwrap();
+    for d in [
+        root.join(".bf"),
+        home.join(".claude/sessions"),
+        home.join("sub"),
+        state.clone(),
+    ] {
+        fs::create_dir_all(d).unwrap();
+    }
+    fs::write(state.join("key"), "k").unwrap();
+    twenty_intent_table(&root, &home, &state);
+    let lnk = base.join("lnk");
+    std::os::unix::fs::symlink(home.join("sub"), &lnk).unwrap();
+    let lnk2 = base.join("lnk2");
+    std::os::unix::fs::symlink(home.join(".claude"), &lnk2).unwrap();
+    let wc = root.join(".bf/work/default/intent-2/U-1");
+    fs::create_dir_all(&wc).unwrap();
+    let fx = Fx::new();
+    let write = |p: String| {
+        serde_json::json!({"tool_name": "Write", "session_id": "s2", "agent_type": "builder",
+            "tool_input": {"file_path": p}, "cwd": wc.to_string_lossy()})
+        .to_string()
+    };
+    let wcs = wc.to_string_lossy().to_string();
+    let series: Vec<(&str, String, bool)> = vec![
+        ("plain", write(format!("{wcs}/src/a.rs")), false),
+        ("dotdot", write(format!("{wcs}/src/../src/a.rs")), false),
+        ("link", write(format!("{}/x.rs", lnk.display())), false),
+        ("dotdot after link", write(format!("{}/../.claude/sessions/1.json", lnk.display())), true),
+        ("link to harness", write(format!("{}/sessions/1.json", lnk2.display())), true),
+        (
+            "harness folder",
+            write(format!("{}/.claude/sessions/1.json", home.display())),
+            true,
+        ),
+        (
+            "accept",
+            serde_json::json!({"tool_name": "Bash", "session_id": "s2",
+                "tool_input": {"command": "bf space edit accept --quote hi"}, "cwd": root.to_string_lossy()})
+            .to_string(),
+            false,
+        ),
+    ];
+    for state_var in [true, false] {
+        for (name, payload, denied) in &series {
+            let pass_dir = if state_var { &state } else { &home_state }.join("space-edit-passes");
+            let mut v = Vec::new();
+            for _ in 0..500 {
+                if *name == "accept" {
+                    fs::create_dir_all(&pass_dir).unwrap();
+                    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+                    for i in 0..19 {
+                        let f = fs::File::create(pass_dir.join(format!("old-{i}.json"))).unwrap();
+                        f.set_modified(old).unwrap();
+                    }
+                    fs::write(pass_dir.join("fresh.json"), "{}").unwrap();
+                }
+                let mut env: Vec<(&str, String)> =
+                    vec![("BF_TEST_ACCOUNT_HOME", home.to_string_lossy().to_string())];
+                if state_var {
+                    // The variable names the base folder; the call joins the project id under it.
+                    env.push(("BF_STATE_HOME", state_base.to_string_lossy().to_string()));
+                } else {
+                    // Neither variable: the call finds the state folder by the account lookup.
+                    env.push(("BF_STATE_HOME", UNSET_VARIABLE.to_string()));
+                    env.push(("XDG_STATE_HOME", UNSET_VARIABLE.to_string()));
+                }
+                let env_ref: Vec<(&str, &str)> =
+                    env.iter().map(|(k, x)| (*k, x.as_str())).collect();
+                let t = Instant::now();
+                let o = fx.bf_env(&root, &["guard"], payload, &env_ref);
+                // The setup of the call is not the hook's time: only the call is timed.
+                v.push(t.elapsed().as_secs_f64() * 1000.0);
+                assert_eq!(o.code, 0, "{}", o.all());
+                // The timed call is the one it should be: the decision is the expected one, and the
+                // accept call files its pass and removes the 19 old ones, not an early deny or abstain.
+                assert_eq!(
+                    o.stdout.contains("\"deny\""),
+                    *denied,
+                    "{name}: {}",
+                    o.all()
+                );
+                if *name == "accept" {
+                    assert!(pass_dir.join("s2.json").is_file(), "{name}: no pass filed");
+                    let left: Vec<String> = fs::read_dir(&pass_dir)
+                        .unwrap()
+                        .flatten()
+                        .map(|e| e.file_name().to_string_lossy().to_string())
+                        .collect();
+                    assert!(
+                        left.iter().all(|n| !n.starts_with("old-")),
+                        "{name}: {left:?}"
+                    );
+                }
+            }
+            let (m, p99) = stats(&mut v);
+            println!(
+                "  {name:<18} state variable {state_var:<5} median {m:>6.1} ms   p99 {p99:>6.1} ms"
+            );
+            assert!(m < 100.0, "{name}: guard median {m:.1} ms with 20 intents");
+            assert!(p99 < 400.0, "{name}: guard p99 {p99:.1} ms with 20 intents");
+        }
+    }
 }
