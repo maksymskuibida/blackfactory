@@ -580,9 +580,19 @@ fn needs_you_is_set_only_where_the_human_is_waited_for() {
         assert_eq!(r["needs_you"], false, "{r}");
     }
     let c = fx.must(&["view", "checkpoint", "K-1"]).json();
-    for r in c["sections"][0]["rows"].as_array().unwrap() {
+    // The proofs section is found by its id: the findings, the design, the fixes and the reviews come
+    // before it (S-7, U-33), so it is no longer the first section.
+    let sections = c["sections"].as_array().unwrap();
+    let proofs = sections.iter().find(|s| s["id"] == "proofs").unwrap();
+    assert!(!proofs["rows"].as_array().unwrap().is_empty(), "{c}");
+    for r in proofs["rows"].as_array().unwrap() {
         assert_eq!(r["needs_you"], false, "nothing is marked: {r}");
     }
+    // The reviews section holds only its calm line before any review.
+    let reviews = sections.iter().find(|s| s["id"] == "reviews").unwrap();
+    assert_eq!(reviews["rows"].as_array().unwrap().len(), 1, "{c}");
+    assert_eq!(reviews["rows"][0]["id"], "reviews-none", "{c}");
+    assert_eq!(reviews["rows"][0]["needs_you"], false, "{c}");
     // A parked unit does wait for the human.
     let fx = Fx::tiny_run();
     fx.must(&["unit", "start", "U-1"]);

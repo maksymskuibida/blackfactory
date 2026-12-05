@@ -881,6 +881,12 @@ fn heavy_problems(pl: &Plan, bad: &mut Vec<String>, notes: &mut Vec<String>) {
             }
         }
     }
+    bad.extend(heavy_limit_problem(pl));
+}
+
+/// The problem of a plan that marks a check heavy and states no limit, in its words (R-63): the same text
+/// whoever asks, so a page can tell that the plan already holds it without reading its wording.
+pub fn heavy_limit_problem(pl: &Plan) -> Option<String> {
     let heavy_entry = |v: &Value, list: &str| {
         v.get(list)
             .and_then(|a| a.as_array())
@@ -906,11 +912,12 @@ fn heavy_problems(pl: &Plan, bad: &mut Vec<String>, notes: &mut Vec<String>) {
             .map(|k| s(k, "id").to_string()),
     );
     if !heavy.is_empty() && pl.heavy_limit().is_none() {
-        bad.push(crate::strings::t(
+        return Some(crate::strings::t(
             "cli.evidence.plan.heavy_without_limit",
             &[("checks", &heavy.join(", "))],
         ));
     }
+    None
 }
 
 pub fn designed_kinds() -> Vec<&'static str> {
