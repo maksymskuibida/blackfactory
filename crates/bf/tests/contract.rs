@@ -177,12 +177,16 @@ fn render_with_the_real_template_keeps_valid_json_and_sets_the_title() {
         outp.to_str().unwrap(),
     ]);
     let html = fs::read_to_string(&outp).unwrap();
+    // The page holds the parts of its kind only, so the closing tags to expect are those of the template cut down for it.
+    let open = "id=\"bf-data\">";
+    let start = html.find(open).unwrap() + open.len();
+    let end = html[start..].find("</script>").unwrap();
+    let data: serde_json::Value = serde_json::from_str(&html[start..start + end]).unwrap();
+    let template = fs::read_to_string(&tpl).unwrap();
+    let cut = bf::view::trim::trim(&template, &data).unwrap_or_else(|e| panic!("did not cut: {e:?}"));
     assert_eq!(
         html.matches("</script>").count(),
-        fs::read_to_string(&tpl)
-            .unwrap()
-            .matches("</script>")
-            .count(),
+        cut.matches("</script>").count(),
         "data must not add a closing script tag"
     );
 }

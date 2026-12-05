@@ -681,7 +681,7 @@ window.BF = (function () {
     markAll.hidden = !hasRows;
     markAll.addEventListener('click', function () { markMany(ROWS, L('shell.all_marked')); });
     var extra = [markAll];
-    if ((D.questions || []).some(Q.required)) {
+    if ((D.questions || []).some(function (q) { return Q.required(q); })) {
       var done = el('button', 'btn primary', L('shell.done'), { type: 'button', id: 'donebtn' });
       done.addEventListener('click', function () { if (!Q.all() && !S.done) return; S.done = !S.done; lsSet(LSK + 'done', S.done); doneWriter().touch(); paint(); });
       extra.push(done);
@@ -974,7 +974,7 @@ window.BF = (function () {
     }
     var db = $('donebtn');
     if (db) { db.disabled = !S.done && !Q.all(); db.textContent = S.done ? L('shell.reopen') : L('shell.done'); db.className = 'btn' + (S.done ? '' : ' primary'); }
-    Q.paint(qs);
+    if (Q.paint) Q.paint(qs); /* a page with no questions carries no questions part */
     paintAnswer();
     if (K.read) MARKS_BEFORE = marksSnap();
   }

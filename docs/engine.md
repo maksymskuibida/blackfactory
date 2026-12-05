@@ -414,6 +414,8 @@ The per-tool-call hook. See the section on the guard below.
 
 The `index` page is a list of pages: sections of rows, each with `href` and `meta`. The links follow one naming convention, so a conductor that renders each page under that name gets working links: `gate-<gate id>.html`, `questions-<stage>.html` (one page per stage; the old name `questions` is still read), `plan.html`, `run.html`, `ledger.html`, `coverage.html`, `checkpoint-<K>.html`, `amendment-<A-n>.html`.
 
+`render` also cuts the page down to the parts its kind uses. A template made by `views/dev/build.py` carries a page plan (`views/templates/page-parts.json`) and puts each part between two comments. `render` keeps the parts the plan lists for the page's kind, adds the parts a field of the page data calls for (the questions part when the page has questions, the architecture and screen parts on those gates) and the parts that draw the section blocks the page carries (any page may carry any block), and leaves out the rest, so a published page is about 30 to 60 percent smaller than the whole template (the architecture gate is the largest, the plain list pages the smallest). A template with no plan, and a page whose kind the plan does not list, render whole.
+
 `render` also sets the page title: if the template's title is `<title>Black Factory</title>` it becomes `<page title> · Black Factory`, and a `/*BF_TITLE*/` marker, if the template has one, becomes the page title.
 
 `--out` is resolved when the file is written, links included: a path that leads into the state folder, `factory/`, `.git/`, the transcripts or the private part of `.bf/` (anything but `pages/`, `drafts/` and `work/`) is refused. `render` puts the JSON into an HTML template at the marker `/*BF_DATA*/` and writes one file. If a literal placeholder (`null`, `undefined`, `{}`, `[]`) follows the marker it is replaced too, so `const DATA = /*BF_DATA*/ null;` works. The JSON is made safe for a script element (`</` and line separators are escaped).
@@ -422,7 +424,7 @@ The `index` page is a list of pages: sections of rows, each with `href` and `met
 bf render gate architecture --template views/templates/page.html --out out/architecture.html
 ```
 
-Refuses when: the template cannot be read or has no marker; the page kind is unknown; no gate matches.
+Refuses when: the template cannot be read or has no marker; its page plan is broken (not JSON, a part named that the template lacks, a part comment never closed); the page kind is unknown; no gate matches.
 
 ### `bf ask --file q.json [--stage S]` / `bf ask --title T [--unit U]` / `bf answer <Q> --file a.json` / `bf questions [--open]`
 

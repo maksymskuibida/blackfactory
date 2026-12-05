@@ -16,6 +16,9 @@ html { overflow-anchor: none; } body { overflow-anchor: none; } #app, main { ove
 .sx-head.sh-head:not(:has(.sx-counts)) { min-height: 60px; }
 .sx-body[hidden] { display: none; }
 #toast button { min-width: 44px; min-height: 44px; }
+/* the dashed "add a note" button: drawn by the findings part and the questions part, so every page carries its style */
+.addnote { font: inherit; font-size: var(--fs-sm); font-weight: 500; border: 1px dashed var(--control); background: transparent; color: var(--fg-2); border-radius: 999px; padding: 4px 14px; min-height: 32px; display: inline-flex; gap: 6px; align-items: center; cursor: pointer; align-self: flex-start; }
+.addnote:hover { border-style: solid; border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 </style>
 <script>
 window.BF.part('common-sections', function (C) {

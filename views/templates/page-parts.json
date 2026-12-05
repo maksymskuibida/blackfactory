@@ -1,0 +1,23 @@
+{
+ "kinds": {
+  "amendment": {"parts": ["common-text", "common-read", "common-sections", "common-bar", "common-records", "common-findings", "amendment"]},
+  "checkpoint": {"parts": ["common-text", "common-read", "common-sections", "common-bar", "gate", "checkpoint"]},
+  "coverage": {"parts": ["common-text", "common-read", "common-sections", "common-bar", "coverage"]},
+  "gate": {
+   "parts": ["common-text", "common-read", "common-sections", "common-bar", "common-records", "common-findings", "coverage", "plan", "gate"],
+   "when": {"architecture": ["common-rel", "gate-architecture"], "ui": ["gate-ui"]}
+  },
+  "index": {"parts": ["common-text", "common-sections", "common-bar", "index"]},
+  "ledger": {"parts": ["common-text", "common-read", "common-sections", "common-bar", "ledger"]},
+  "map": {"parts": ["common-text", "common-sections", "common-bar", "common-rel", "map"]},
+  "plan": {"parts": ["common-text", "common-read", "common-sections", "common-bar", "plan"]},
+  "questions": {"parts": ["common-text", "common-read", "common-sections", "common-bar", "questions"]},
+  "report": {"parts": ["common-text", "common-read", "common-sections", "common-bar", "report"]},
+  "rules": {"parts": ["common-text", "common-read", "common-sections", "common-bar", "rules"]},
+  "run": {"parts": ["common-text", "common-read", "common-sections", "common-bar", "run"]},
+  "space": {"parts": ["common-text", "common-read", "common-sections", "common-bar", "space"]},
+  "workspace": {"parts": ["common-text", "common-read", "common-sections", "common-bar", "workspace"]}
+ },
+ "blocks": {"coverage": ["coverage"], "criteria": ["gate"], "layers": ["gate"], "meter": ["run"], "steps": ["run"], "waves": ["plan"]},
+ "when": {"questions": ["common-read", "questions"]}
+}

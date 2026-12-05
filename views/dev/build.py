@@ -8,7 +8,11 @@
     python3 views/dev/build.py --css FILE write tokens + component styles as one stylesheet other tools can import
 
 Sources: views/templates/shell.html, views/templates/parts/*.html (shared parts named common-* first, then the rest by
-name), views/contract/strings/*.json (joined in the same order) and views/tokens/tokens.json. Standard library only.
+name), views/templates/page-parts.json (which parts each page kind uses), views/contract/strings/*.json (joined in the same
+order) and views/tokens/tokens.json. Standard library only.
+
+Each part goes into the page between two comments, and the page plan goes in front of the first part. `bf render` reads the
+plan and leaves out the parts the page's kind does not use, so a published page holds only what it draws with.
 """
 import json
 import re
@@ -19,10 +23,12 @@ ROOT = Path(__file__).resolve().parent.parent
 TOKENS = ROOT / "tokens" / "tokens.json"
 TEMPLATE = ROOT / "templates" / "page.html"
 SHELL = ROOT / "templates" / "shell.html"
+PLAN = ROOT / "templates" / "page-parts.json"
 PARTS_DIR = ROOT / "templates" / "parts"
 STRINGS_DIR = ROOT / "contract" / "strings"
 STRINGS = ROOT / "contract" / "strings.json"
-MARKERS = ("/*BF_DATA*/", "/*PARTS*/")
+# the first two stand once in the shell; the last two belong to the page plan and the part comments, so nothing else holds them
+MARKERS = ("/*BF_DATA*/", "/*PARTS*/", "<!--bf:", "<!--/bf:")
 
 BEGIN, END = "/*TOKENS:BEGIN*/", "/*TOKENS:END*/"
 C_BEGIN, C_END = "/*COMPONENTS:BEGIN*/", "/*COMPONENTS:END*/"
@@ -127,6 +133,7 @@ def refuse(msg):
 
 
 def read_parts():
+    """The parts as (name, text), the shared ones first."""
     out = []
     for p in order(PARTS_DIR.glob("*.html")):
         text = p.read_text(encoding="utf-8")
@@ -135,7 +142,54 @@ def read_parts():
                 refuse(f"{p.name} holds the marker {m}; a part never holds a marker (TH-2)")
         if text and not text.endswith("\n"):
             refuse(f"{p.name} does not end with a new line")
-        out.append(text)
+        out.append((p.stem, text))
+    return out
+
+
+NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+
+
+def read_plan(names):
+    """The page plan: which parts each page kind uses, which a field of the data adds (`when`) and which a section block type adds
+    (`blocks`). Every name must be a part, and every part must be used by some kind or call."""
+    try:
+        plan = json.loads(PLAN.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        refuse(f"views/templates/page-parts.json cannot be read ({e})")
+
+    def listed(where, v):
+        if not isinstance(v, list) or not v or not all(isinstance(x, str) for x in v):
+            refuse(f"{where} in views/templates/page-parts.json must be a non-empty list of part names")
+        for x in v:
+            if not NAME.match(x) or x not in names:
+                refuse(f"{where} in views/templates/page-parts.json names {x!r}, which is not a part of views/templates/parts")
+        return v
+
+    def whens(where, w, what="data fields"):
+        if not isinstance(w, dict):
+            refuse(f"{where} in views/templates/page-parts.json must be an object of {what} and part lists")
+        return {f: listed(f"{where}.{f}", v) for f, v in w.items()}
+
+    if not isinstance(plan, dict) or set(plan) - {"kinds", "when", "blocks"} or not isinstance(plan.get("kinds"), dict) or not plan["kinds"]:
+        refuse("views/templates/page-parts.json must be an object with `kinds` and, optionally, `when` and `blocks`")
+    out = {
+        "kinds": {},
+        "when": whens("when", plan.get("when", {})),
+        "blocks": whens("blocks", plan.get("blocks", {}), "section block types"),
+    }
+    used = {x for v in out["when"].values() for x in v} | {x for v in out["blocks"].values() for x in v}
+    for kind, entry in plan["kinds"].items():
+        if not isinstance(entry, dict) or set(entry) - {"parts", "when"}:
+            refuse(f"kind {kind!r} in views/templates/page-parts.json must be an object with `parts` and, optionally, `when`")
+        e = {"parts": listed(f"kinds.{kind}.parts", entry.get("parts"))}
+        if "when" in entry:
+            e["when"] = whens(f"kinds.{kind}.when", entry["when"])
+            used |= {x for v in e["when"].values() for x in v}
+        used |= set(e["parts"])
+        out["kinds"][kind] = e
+    for n in names:
+        if n not in used:
+            refuse(f"the part {n!r} is used by no page kind in views/templates/page-parts.json, so no page would carry it")
     return out
 
 
@@ -196,11 +250,15 @@ def build():
     """The tokens, the strings and the parts joined into the shell: (tokens, joined page, joined strings)."""
     t = json.loads(TOKENS.read_text(encoding="utf-8"))
     shell = SHELL.read_text(encoding="utf-8")
-    for m in MARKERS:
+    for m in MARKERS[:2]:
         if shell.count(m) != 1:
             refuse(f"views/templates/shell.html must hold the marker {m} exactly once")
+    for m in MARKERS[2:]:
+        if m in shell:
+            refuse(f"views/templates/shell.html holds the marker {m}; only the parts and the page plan carry it")
     strings = read_strings()
     parts = read_parts()
+    plan = read_plan([n for n, _ in parts])
     page = re.sub(
         re.escape(BEGIN) + r".*?" + re.escape(END),
         lambda m: BEGIN + "\n" + tokens_css(t) + "\n" + END,
@@ -213,7 +271,9 @@ def build():
     page = STRINGS_RE.sub(lambda m: m.group(1) + block + m.group(2), page, count=1)
     if "/*PARTS*/\n" not in page:
         refuse("the /*PARTS*/ marker of views/templates/shell.html must be followed by a new line")
-    page = page.replace("/*PARTS*/\n", "".join(parts), 1)
+    # the plan goes in front of the parts, and each part between two comments the engine cuts at
+    wrapped = "".join(f"<!--bf:part {n}-->\n{t}<!--/bf:part-->\n" for n, t in parts)
+    page = page.replace("/*PARTS*/\n", f"<!--bf:pages {json.dumps(plan, separators=(',', ':'), sort_keys=True)}-->\n" + wrapped, 1)
     return t, page, strings_file(strings)
 
 
