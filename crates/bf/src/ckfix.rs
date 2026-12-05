@@ -652,7 +652,7 @@ pub(crate) fn release_judged(p: &Project, k: &str, judge_seq: u64) -> R<Value> {
     };
     run::observe_holds(p)?;
     let st = events::require_chain(p)?;
-    if let Err(h) = events::decision_bound(&st, k, f.park_seq, u64::MAX) {
+    if let Err(h) = events::release_bound(&st, k, f.park_seq, u64::MAX) {
         return Err(crate::ckreview::hold_refusal(
             &crate::strings::t("accept.fix.release.hold_what", &[]),
             k,
@@ -2418,7 +2418,7 @@ pub fn command(
         }
         run::observe_holds(p)?;
         let st = events::require_chain(p)?;
-        let bound = match events::decision_bound(&st, k, f.park_seq, u64::MAX) {
+        let bound = match events::release_bound(&st, k, f.park_seq, u64::MAX) {
             Ok(b) => b,
             Err(h) => {
                 return Err(crate::ckreview::hold_refusal(

@@ -35,6 +35,7 @@ impl Project {
         let cps = self
             .list_records(schema::kind_by_name("checkpoint"))
             .unwrap_or_default();
+        let pl = crate::plan::load(self).ok();
         for u in &units {
             let id = u["id"].as_str().unwrap_or("");
             let active = state
@@ -67,9 +68,21 @@ impl Project {
                 .filter(|o| o.checkpoint == id && o.phase == "resolve")
                 .map(crate::run::sync_allowed)
                 .unwrap_or_default();
+            // The audits of this checkpoint and the role each directive names: that role reports the audit
+            // from here with `--check` and its token, whether or not it has a role of its own (the verifier).
+            let audits: Vec<Value> = pl
+                .as_ref()
+                .map(|pl| {
+                    crate::ckaudit::sources(pl, id)
+                        .into_iter()
+                        .map(|c| json!({"check": c, "role": crate::ckaudit::role_of(pl, &c)}))
+                        .collect()
+                })
+                .unwrap_or_default();
             worktrees.push(json!({
                 "kind": "checkpoint",
                 "id": id,
+                "audits": audits,
                 "path": self.work_dir().join(id).to_string_lossy(),
                 "files": sync_files,
                 "sync": state
