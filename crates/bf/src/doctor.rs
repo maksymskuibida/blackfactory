@@ -52,6 +52,17 @@ pub fn doctor(p: &Project) -> R<Value> {
     for (name, note) in crate::session::doctor_lines() {
         add(&name, true, note);
     }
+    // The look at the space's files and the code knowledge add their lines when they are built.
+    for line in crate::spacefiles::look(p) {
+        add(
+            &crate::strings::t("spacefiles.doctor.name", &[]),
+            true,
+            line,
+        );
+    }
+    for (name, note) in crate::knowledge::doctor_lines(p) {
+        add(&name, true, note);
+    }
     if let Some(line) = crate::session::state::doctor_line(Some(p)) {
         add("state folder", true, line);
     }

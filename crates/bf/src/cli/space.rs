@@ -2,7 +2,7 @@
 //! and archiving take the human's quoted words; a session moves to a space only on words that name it.
 //! `bf space edit` belongs to the space folders and is not built here.
 
-use super::{not_built, out, start_dir, Args};
+use super::{out, start_dir, Args};
 use crate::decisions::Named;
 use crate::intents::{self, Registry};
 use crate::refusal::{from_key, R};
@@ -13,10 +13,16 @@ use crate::strings::{self, t};
 use crate::summary::{self, SpaceRow};
 use serde_json::{json, Value};
 
+mod edit;
+mod show;
+
 pub(crate) fn cmd_space(args: &Args) -> R<()> {
     let sub = args.pos.get(1).map(|x| x.as_str()).unwrap_or("");
     if sub == "edit" {
-        return Err(not_built("space edit"));
+        return edit::cmd_edit(args);
+    }
+    if sub == "show" {
+        return show::cmd_show(args);
     }
     let p = Project::discover_workspace(&start_dir(args))?;
     // Opened for the workspace, the command still runs under the fence of a working copy (R-4).

@@ -42,6 +42,8 @@ pub fn brief_checked(p: &Project, unit: &str, role: &str, check: Option<&str>) -
 /// Write the brief, then record the event that says the engine wrote it (R-50): a reviewer's report is
 /// judged against that event, so a file put at the brief's path by another hand never counts.
 pub fn brief(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
+    // A look at the files in force comes before a brief is written (H-11, T-15).
+    let _ = crate::spacefiles::look(p);
     let path = brief_file(p, unit, role)?;
     stamp_place(p, &path)?;
     let piece = events::replay(p)
@@ -621,6 +623,12 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
             p, unit,
         ));
     }
+    // The places where a space's layers, the code knowledge and the learning loop reach a brief; each
+    // adds nothing until its unit lands (H-12, H-17, H-26).
+    md.push_str(&crate::spacefiles::brief_sections(p, role));
+    md.push_str(&crate::knowledge::brief_section(p, role));
+    md.push_str(&crate::knowledge::writer_brief(p, role));
+    md.push_str(&crate::rules::proposer_brief(p, role));
     md.push_str("## Limits\n\n");
     md.push_str(&format!(
         "- Review rounds: up to {} (so far {}).\n- Idle limit: {} minutes.\n",

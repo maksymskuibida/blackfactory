@@ -40,18 +40,23 @@ pub fn create(p: &Project, ctx: &crate::session::Ctx, name: &str, quote: &str) -
     // The space's policy file is the default space's accepted copy, taken as accepted for the space
     // by the same words (D-10, TH-6).
     let policy = crate::policy::space::write_new_space(p, name)?;
-    events::append_to(
-        p,
-        &events::Scope::Workspace,
-        events::Event::new("space.created", {
-            let mut v = said_fields(&said);
-            v["space"] = json!(name);
-            if let Some(h) = &policy {
-                v["policy"] = json!(h);
-            }
-            v
-        }),
-    )?;
+    let mut fields = said_fields(&said);
+    fields["space"] = json!(name);
+    if let Some(h) = &policy {
+        fields["policy"] = json!(h);
+    }
+    // The copy of the default space's organisation and stage layers goes through the one write function,
+    // so the limit holds it as it holds every write (R-20, D-65). Its hashes ride on the creation event.
+    let copy = crate::spacefiles::new_space_copy(p);
+    if copy.is_empty() {
+        events::append_to(
+            p,
+            &events::Scope::Workspace,
+            events::Event::new("space.created", fields),
+        )?;
+    } else {
+        crate::spacefiles::write(p, &_lock, name, &copy, "space.created", fields)?;
+    }
     said.release();
     Ok(Created { said, folders })
 }

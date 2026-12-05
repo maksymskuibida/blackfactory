@@ -44,6 +44,8 @@ pub struct WorkspaceState {
     pub intents: BTreeMap<(String, String), IntentSt>,
     /// The accepted hash of each file of a space: space, then path.
     pub accepted: BTreeMap<String, BTreeMap<String, String>>,
+    /// The accepted size in bytes of each file of a space, where the event that wrote it gave it.
+    pub accepted_sizes: BTreeMap<String, BTreeMap<String, u64>>,
     /// The change of a space that waits, if any.
     pub waiting: BTreeMap<String, WaitingChange>,
     /// The writes put back, as space and path, in the order they happened.
@@ -59,7 +61,39 @@ fn text(ev: &serde_json::Value, key: &str) -> String {
 }
 
 fn paths_of(ev: &serde_json::Value) -> Vec<String> {
-    ev["paths"]
+    paths_in(ev, "paths")
+}
+
+/// The files an event wrote into a space: their hashes and sizes, and the paths it removed.
+fn accept_files(st: &mut WorkspaceState, space: &str, ev: &serde_json::Value) {
+    if let Some(h) = ev["hashes"].as_object() {
+        let files = st.accepted.entry(space.to_string()).or_default();
+        for (path, hash) in h {
+            if let Some(h) = hash.as_str() {
+                files.insert(path.clone(), h.to_string());
+            }
+        }
+    }
+    if let Some(h) = ev["sizes"].as_object() {
+        let files = st.accepted_sizes.entry(space.to_string()).or_default();
+        for (path, n) in h {
+            if let Some(n) = n.as_u64() {
+                files.insert(path.clone(), n);
+            }
+        }
+    }
+    for gone in paths_in(ev, "removed") {
+        if let Some(f) = st.accepted.get_mut(space) {
+            f.remove(&gone);
+        }
+        if let Some(f) = st.accepted_sizes.get_mut(space) {
+            f.remove(&gone);
+        }
+    }
+}
+
+fn paths_in(ev: &serde_json::Value, key: &str) -> Vec<String> {
+    ev[key]
         .as_array()
         .map(|a| {
             a.iter()
@@ -85,8 +119,11 @@ pub fn replay_workspace(p: &Project) -> R<WorkspaceState> {
         let intent = text(ev, "intent");
         match kind {
             "space.created" => {
-                st.spaces.entry(space).or_default();
+                st.spaces.entry(space.clone()).or_default();
+                accept_files(&mut st, &space, ev);
             }
+            // A rule's block written or removed by the engine moves its layer file's accepted hash.
+            "rule.accepted" | "rule.retired" => accept_files(&mut st, &space, ev),
             "space.archived" => {
                 st.spaces.entry(space).or_default().archived = true;
             }
@@ -113,14 +150,7 @@ pub fn replay_workspace(p: &Project) -> R<WorkspaceState> {
                 );
             }
             "space.edit.accepted" => {
-                if let Some(h) = ev["hashes"].as_object() {
-                    let files = st.accepted.entry(space.clone()).or_default();
-                    for (path, hash) in h {
-                        if let Some(h) = hash.as_str() {
-                            files.insert(path.clone(), h.to_string());
-                        }
-                    }
-                }
+                accept_files(&mut st, &space, ev);
                 st.waiting.remove(&space);
             }
             "space.edit.dropped" => {

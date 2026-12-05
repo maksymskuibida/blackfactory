@@ -103,6 +103,7 @@ const VALUE_FLAGS: &[&str] = &[
     "space",
     "intent",
     "C",
+    "put-back",
 ];
 
 #[derive(Clone, Debug)]
