@@ -1,13 +1,39 @@
 {
-  "contract": 1, "kind": "plan", "id": "plan", "project": "example-app", "built_at": "2026-01-15T10:00:00Z",
+  "contract": 1, "kind": "plan", "id": "plan", "project": "example-app", "space": "Field apps", "intent": "Place reports", "built_at": "2026-01-15T10:00:00Z",
   "page": {
-    "crumbs": ["All pages", "Example app", "Plan"],
-    "status": {"text": "Plan gate · answer in chat", "tone": "wait"},
-    "title": "Delivery plan: seven units in three waves",
-    "lede": "Units in one wave share no files, so they can be built side by side.",
-    "facts": [{"label": "Units", "value": "7"}, {"label": "Waves", "value": "3"}, {"label": "Points", "value": "21", "sub": "estimate"}, {"label": "Checkpoints", "value": "2"}]
+    "crumbs": ["Workspace", "Field apps", "Place reports", "Plan"],
+    "crumb_hrefs": ["workspace.html", "space-Field apps.html", "index.html", null],
+    "context_label": "Where this page sits",
+    "context": [
+      {"label": "Space", "value": "Field apps"},
+      {"label": "Intent", "value": "Place reports"},
+      {"label": "State", "value": "In design", "tone": "info"}
+    ],
+    "status": {"text": "Plan has problems", "tone": "wait"},
+    "title": "Delivery plan",
+    "lede": "Units, handoffs and checkpoints, grouped in waves, with the tests each unit runs. Checks marked heavy: X-9. At most 2 heavy checks run at once.",
+    "facts": [{"label": "Units", "value": "7", "sub": "in the plan"}, {"label": "Waves", "value": "3", "sub": "in order"}, {"label": "Checkpoints", "value": "2", "sub": "to close"}, {"label": "Heavy checks at once", "value": "2", "sub": "the limit"}]
   },
   "sections": [
+    {"id": "problems", "title": "Plan problems", "hint": "`bf plan check` refuses until these are fixed", "open": true,
+     "rows": [
+       {"id": "P-1", "title": "The unit U-6 names no tests and does not say that it runs the full suite.", "needs_you": false, "label": "high", "body": []}
+     ]},
+    {"id": "plan-questions", "title": "Plan questions", "open": true,
+     "rows": [
+       {"id": "plan-q-wave", "title": "Which checks does the run use for each wave?", "needs_you": true, "tags": [{"text": "Plan questions", "tone": "wait"}], "body": [{"type": "text", "text": "Answer it in chat."}]},
+       {"id": "plan-q-unit", "title": "Which checks must every unit pass?", "body": [{"type": "text", "text": "Answered: X-1"}]}
+     ]},
+    {"id": "units", "title": "Units", "hint": "In waves; units in one wave share no files", "open": true,
+     "rows": [
+       {"id": "U-1", "title": "Record store and schemas", "body": [{"type": "text", "text": "Tests"}, {"type": "code", "text": "cargo nextest run --package=records store::"}]},
+       {"id": "U-2", "title": "Place data import", "tags": [{"text": "full suite", "tone": "info"}], "body": [{"type": "text", "text": "Tests: the build script reads every test"}]},
+       {"id": "U-3", "title": "Report API", "tags": [{"text": "full suite", "tone": "info"}], "body": [{"type": "text", "text": "This plan was approved before units named their tests, so the unit runs the full suite."}]}
+     ]},
+    {"id": "heavy", "title": "Heavy checks", "open": true,
+     "rows": [
+       {"id": "X-9", "title": "Full build on a phone simulator", "tags": [{"text": "heavy", "tone": "info"}], "body": []}
+     ]},
     {"id": "waves", "title": "Waves", "hint": "What can be built when", "open": true,
      "blocks": [
        {"type": "waves", "waves": [

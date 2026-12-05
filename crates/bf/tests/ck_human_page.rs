@@ -410,8 +410,10 @@ fn the_page_shows_a_human_finding_with_its_words_and_its_source() {
     assert_eq!(row["weight_given"], true, "{row}");
     assert!(!row["tags"].to_string().contains("weight not given"));
     // The human's round is no row of the reviews section.
+    // With no review reported, the section holds only its one calm line (S-7, U-33).
     let reviews = section_rows(&page(&fx), "reviews");
-    assert!(reviews.is_empty(), "{reviews:?}");
+    assert_eq!(reviews.len(), 1, "{reviews:?}");
+    assert_eq!(reviews[0]["id"], "reviews-none", "{reviews:?}");
 }
 
 #[test]

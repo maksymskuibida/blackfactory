@@ -3,9 +3,18 @@
   "kind": "gate",
   "id": "design-r2",
   "project": "example-app",
+  "space": "Field apps",
+  "intent": "Place reports",
   "built_at": "2026-01-15T10:00:00Z",
   "page": {
-    "crumbs": ["All pages", "Example app", "Design", "Design gate"],
+    "crumbs": ["Workspace", "Field apps", "Place reports", "Gate design-r2"],
+    "crumb_hrefs": ["workspace.html", "space-Field apps.html", "index.html", null],
+    "context_label": "Where this page sits",
+    "context": [
+      {"label": "Space", "value": "Field apps"},
+      {"label": "Intent", "value": "Place reports"},
+      {"label": "State", "value": "In design", "tone": "info"}
+    ],
     "status": {"text": "Design gate · answer in chat", "tone": "wait"},
     "title": "Approve the design of Example app",
     "lede": "Example app lets people report place conditions and read the latest report for a place before they go.",
@@ -62,7 +71,15 @@
          "handled": {"tone": "ok", "text": "Applied"},
          "body": [{"type": "text", "text": "A nickname is stored with each report. A nickname is not an identity, so edits and deletes are only possible within the hour after filing, from the same phone."}, {"type": "was", "label": "Round 1", "text": "Every report needed an account with an e-mail address."}]},
         {"id": "D-3", "title": "Place data comes from a public map source and is refreshed once a week.", "label": "low", "round": null,
-         "body": [{"type": "text", "text": "The source's licence allows reuse with credit. The credit is shown on the place page."}]},
+         "refs_label": "Links to other intents",
+         "refs": [{"label": "Maps/D-9", "tip": "Maps D-9 Map source licence", "target": "gate-maps-r1.html", "intent": "Maps", "id": "D-9", "title": "Map source licence", "changed": true, "archived": false}],
+         "needs_you": true,
+         "tags": [{"text": "changed since the link was approved", "tone": "wait"}],
+         "body": [{"type": "text", "text": "The source's licence allows reuse with credit. The credit is shown on the place page."},
+                  {"type": "text", "text": "Links to other intents"},
+                  {"type": "list", "items": ["Maps D-9 Map source licence (changed since the link was approved)"]},
+                  {"type": "text", "text": "Rests on these documents"},
+                  {"type": "list", "items": ["map-licence.md (read)", "credits.md (missing from the folder)"]}]},
         {"id": "D-4", "title": "Reports filed without signal wait in a queue on the phone and are sent when it is back online.", "label": "critical", "look_first": true, "needs_you": true, "round": "new",
          "round_note": "Added after you asked what happens on a place with no signal.",
          "body": [{"type": "text", "text": "The queue holds up to 50 reports and keeps the time the report was filed, not the time it was sent."}, {"type": "table", "head": ["Case", "What happens"], "rows": [["Phone is back online", "Queue is sent, oldest first"], ["Queue is full", "Oldest report is kept, newest is refused with a message"], ["App is removed", "Queue is lost; the form warns before this"]]}],
@@ -89,5 +106,5 @@
   "records": [
     {"title": "design.md", "format": "markdown", "text": "# Example app design\n\nReports, places, sync. See the decisions above.\n\n| ID | Decision |\n|---|---|\n| D-1 | Plain records |\n| D-4 | Offline queue |\n"}
   ],
-  "answer": {"how": "chat", "prompt": "Approve the design or ask for changes in chat."}
+  "answer": {"how": "chat", "prompt": "Decide this gate in chat, in the session of the intent Place reports. Nothing on this page records a decision."}
 }

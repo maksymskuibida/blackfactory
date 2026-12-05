@@ -233,6 +233,9 @@ pub fn note_event_kinds(p: &crate::store::Project, kinds: &[String]) {
             && k != "session.switched"
             && k != "message.used"
             && k != "cost.recorded"
+            // The listing, the acceptance, the drop and a put-back are the space's own events, not the
+            // state of an intent: a session outside any intent writes them and keeps no mark (D-65).
+            && !k.starts_with("space.edit.")
     });
     if works {
         let _ = files::mark_conductor(p, id);

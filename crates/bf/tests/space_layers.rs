@@ -489,7 +489,14 @@ mod space_layers {
             serde_json::json!(ev["rules_layers"]),
             serde_json::json!(layers::layers_for("lawyer"))
         );
-        // The proposer and the writer of code knowledge.
+        // The proposer and the writer of code knowledge. The proposer writes its brief only while a
+        // round of the learning loop is open (R-25), so the test opens one.
+        bf::events::append(
+            &fx.project(),
+            "rule.round",
+            serde_json::json!({"round": 1, "findings": []}),
+        )
+        .unwrap();
         must_brief(
             &fx,
             &["brief", "design", "--role", "rule-proposer"],

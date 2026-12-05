@@ -808,6 +808,7 @@ const CLASSES: &[(&str, &str)] = &[
     ("test-probe", "neither"),
     // The steps of a fix's design (R-64): the designer's work and the human's yes on an `ask`.
     ("design-checkpoint-fix", "neither"),
+    ("propose-rules", "neither"),
     ("decide-fix-design", "neither"),
 ];
 
