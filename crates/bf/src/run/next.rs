@@ -806,6 +806,11 @@ pub fn next(p: &Project) -> R<Value> {
             a.extend(ws.into_iter().map(Value::from));
         }
     }
+    // The directives of code knowledge and of rule proposals; each is empty until its unit lands (H-12, H-26).
+    if let Some(a) = v["directives"].as_array_mut() {
+        a.extend(crate::knowledge::next_directive(p));
+        a.extend(crate::rules::next_directive(p));
+    }
     if p.policy.roles.tokens && !design_only {
         sync_tokens(p, &mut v)?;
     }
