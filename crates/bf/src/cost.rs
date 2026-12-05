@@ -465,6 +465,11 @@ pub fn mark_reported(p: &Project, token: Option<&str>, event: bool, cost: Option
             let counted =
                 matches!(piece.reported, Some(Hand::Unknown | Hand::Given(_))) || piece.applied;
             let checkpoint_work = !event && piece.unit.starts_with("K-");
+            // The engine takes a repeat of a report as the same report (its id leaves the cost out), so a
+            // piece already recorded with a counted hand keeps what its first report recorded.
+            if matches!(piece.reported, Some(Hand::Unknown | Hand::Given(_))) {
+                return;
+            }
             piece.reported = Some(match (event || checkpoint_work, cost) {
                 (false, _) => Hand::NoEvent,
                 (true, Some(c)) => Hand::Given(c),

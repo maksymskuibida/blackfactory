@@ -154,10 +154,7 @@ fn append(f: &Path, line: &str) {
 fn tokens_run(extra: &str) -> Fx {
     let fx = Fx::tiny_project();
     fx.set_policy("tokens = false", "tokens = true");
-    fx.set_policy(
-        "unit = \"USD\"",
-        &format!("unit = \"tokens\"{extra}"),
-    );
+    fx.set_policy("unit = \"USD\"", &format!("unit = \"tokens\"{extra}"));
     fx.start_test_run();
     fx
 }
@@ -176,7 +173,9 @@ fn report_built(fx: &Fx, home: &Path, token: &str) -> common::Out {
     bf(
         fx,
         home,
-        &["report", "U-1", "--result", "built", "--role", "builder", "--token", token, "--json"],
+        &[
+            "report", "U-1", "--result", "built", "--role", "builder", "--token", token, "--json",
+        ],
     )
 }
 
@@ -193,13 +192,20 @@ fn a_report_with_no_cost_records_the_cost_read_from_the_transcript() {
         &[usage_line("model-1", 10, 20), usage_line("model-1", 1, 2)],
     );
     // A second small transcript with the same token adds, and cannot stand in for the first.
-    worker_file(&fx, "agent-b.jsonl", &token, &[usage_line("model-1", 100, 0)]);
+    worker_file(
+        &fx,
+        "agent-b.jsonl",
+        &token,
+        &[usage_line("model-1", 100, 0)],
+    );
     // Forged transcripts with the same token and smaller numbers lie under the moved `HOME` and the
     // harness's config variable, which `bf` sets to it: they are neither read nor taken.
     let traps = forge(&fx);
     let o = report_built(&fx, &home, &token);
     assert_eq!(o.code, 0, "{}", o.all());
-    assert!(o.json()["cost_note"].as_str().is_some_and(|n| !n.is_empty()));
+    assert!(o.json()["cost_note"]
+        .as_str()
+        .is_some_and(|n| !n.is_empty()));
     let c = bf(&fx, &home, &["cost", "status", "--json"]);
     assert_eq!(c.code, 0, "{}", c.all());
     let c = c.json();
@@ -224,7 +230,8 @@ fn a_report_with_no_cost_records_the_cost_read_from_the_transcript() {
 /// Set a field of every piece in the intent's journal of work.
 fn edit_journal(fx: &Fx, field: &str, value: serde_json::Value) {
     let path = fx.project().intent_state_file("cost-work.json");
-    let mut j: serde_json::Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    let mut j: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     for (_, piece) in j["pieces"].as_object_mut().unwrap() {
         piece[field] = value.clone();
     }
@@ -237,7 +244,12 @@ fn a_piece_first_read_a_day_after_it_was_noted_is_still_read() {
     let home = home_of(&fx);
     fx.must(&["unit", "start", "U-1"]);
     let token = fx.take_token("U-1", "builder");
-    worker_file(&fx, "agent-a.jsonl", &token, &[usage_line("model-1", 10, 0)]);
+    worker_file(
+        &fx,
+        "agent-a.jsonl",
+        &token,
+        &[usage_line("model-1", 10, 0)],
+    );
     report_built(&fx, &home, &token);
     // An idle night: the token was noted long ago and no `bf next` has read the piece yet.
     edit_journal(&fx, "issued", serde_json::json!(1));
@@ -253,7 +265,12 @@ fn the_search_bound_stops_new_files_and_not_the_reading_of_the_files_found() {
     let home = home_of(&fx);
     fx.must(&["unit", "start", "U-1"]);
     let token = fx.take_token("U-1", "builder");
-    let f = worker_file(&fx, "agent-a.jsonl", &token, &[usage_line("model-1", 10, 0)]);
+    let f = worker_file(
+        &fx,
+        "agent-a.jsonl",
+        &token,
+        &[usage_line("model-1", 10, 0)],
+    );
     report_built(&fx, &home, &token);
     let c = bf(&fx, &home, &["cost", "status", "--json"]).json();
     assert_eq!(c["intent_spent"].as_f64().unwrap(), 17.0, "{c}");
@@ -261,7 +278,12 @@ fn the_search_bound_stops_new_files_and_not_the_reading_of_the_files_found() {
     edit_journal(&fx, "walk_from", serde_json::json!(1));
     // The file it has grows, and a second file with the token appears.
     append(&f, &usage_line("model-1", 5, 0));
-    worker_file(&fx, "agent-b.jsonl", &token, &[usage_line("model-1", 100, 0)]);
+    worker_file(
+        &fx,
+        "agent-b.jsonl",
+        &token,
+        &[usage_line("model-1", 100, 0)],
+    );
     let c = bf(&fx, &home, &["cost", "status", "--json"]).json();
     assert_eq!(c["intent_spent"].as_f64().unwrap(), 29.0, "{c}");
     // The same holds for a piece marked settled by the close of its own checkpoint.
@@ -277,7 +299,12 @@ fn a_transcript_that_grows_is_taken_once_more_and_a_shorter_one_keeps_the_higher
     let home = home_of(&fx);
     fx.must(&["unit", "start", "U-1"]);
     let token = fx.take_token("U-1", "builder");
-    let f = worker_file(&fx, "agent-a.jsonl", &token, &[usage_line("model-1", 10, 0)]);
+    let f = worker_file(
+        &fx,
+        "agent-a.jsonl",
+        &token,
+        &[usage_line("model-1", 10, 0)],
+    );
     report_built(&fx, &home, &token);
     let c = bf(&fx, &home, &["cost", "status", "--json"]).json();
     assert_eq!(c["intent_spent"].as_f64().unwrap(), 17.0, "{c}");
@@ -290,7 +317,8 @@ fn a_transcript_that_grows_is_taken_once_more_and_a_shorter_one_keeps_the_higher
     fs::write(&f, first_line(&token)).unwrap();
     let c = bf(&fx, &home, &["cost", "status", "--json"]).json();
     assert_eq!(c["intent_spent"].as_f64().unwrap(), 29.0, "{c}");
-    assert_eq!(c["lower_readings"].as_u64().unwrap(), 1, "{c}");    let t = bf(&fx, &home, &["cost", "status"]);
+    assert_eq!(c["lower_readings"].as_u64().unwrap(), 1, "{c}");
+    let t = bf(&fx, &home, &["cost", "status"]);
     assert!(t.stdout.contains("lower second reading"), "{}", t.stdout);
 }
 
@@ -327,7 +355,38 @@ fn a_cost_passed_by_hand_is_taken_and_the_engines_reading_replaces_it() {
     assert_eq!(o.code, 0, "{}", o.all());
     let c = bf(&fx, &home, &["cost", "status", "--json"]).json();
     assert_eq!(c["intent_spent"].as_f64().unwrap(), 500.0, "{c}");
-    worker_file(&fx, "agent-a.jsonl", &token, &[usage_line("model-1", 10, 0)]);
+    worker_file(
+        &fx,
+        "agent-a.jsonl",
+        &token,
+        &[usage_line("model-1", 10, 0)],
+    );
+    let c = bf(&fx, &home, &["cost", "status", "--json"]).json();
+    assert_eq!(c["intent_spent"].as_f64().unwrap(), 17.0, "{c}");
+}
+
+#[test]
+fn a_repeated_unit_report_keeps_what_the_first_report_recorded() {
+    let fx = tokens_run("");
+    let home = home_of(&fx);
+    fx.must(&["unit", "start", "U-1"]);
+    let token = fx.take_token("U-1", "builder");
+    let args = [
+        "report", "U-1", "--result", "built", "--role", "builder", "--token", &token, "--cost",
+        "500",
+    ];
+    let o = bf(&fx, &home, &args);
+    assert_eq!(o.code, 0, "{}", o.all());
+    // The same report again: the hand cost is not counted twice and the first record stays.
+    let _ = bf(&fx, &home, &args);
+    let c = bf(&fx, &home, &["cost", "status", "--json"]).json();
+    assert_eq!(c["intent_spent"].as_f64().unwrap(), 500.0, "{c}");
+    worker_file(
+        &fx,
+        "agent-a.jsonl",
+        &token,
+        &[usage_line("model-1", 10, 0)],
+    );
     let c = bf(&fx, &home, &["cost", "status", "--json"]).json();
     assert_eq!(c["intent_spent"].as_f64().unwrap(), 17.0, "{c}");
 }
@@ -364,7 +423,12 @@ fn a_space_at_its_cap_stops_its_work_with_the_stopped_line() {
     let home = home_of(&fx);
     fx.must(&["unit", "start", "U-1"]);
     let token = fx.take_token("U-1", "builder");
-    worker_file(&fx, "agent-a.jsonl", &token, &[usage_line("model-1", 10, 20)]);
+    worker_file(
+        &fx,
+        "agent-a.jsonl",
+        &token,
+        &[usage_line("model-1", 10, 20)],
+    );
     report_built(&fx, &home, &token);
     let o = bf(&fx, &home, &["next"]);
     assert_ne!(o.code, 0, "{}", o.all());
@@ -398,8 +462,13 @@ fn the_sessions_own_work_counts_as_the_conductor_and_is_read_once() {
     text.push_str(&usage_line("model-1", 40, 0));
     fs::write(&tr, &text).unwrap();
     let h = home.to_string_lossy().to_string();
-    let env = [("BF_TEST_ACCOUNT_HOME", h.as_str()), ("BF_SESSION", SESSION)];
-    let c = fx.bf_env(&fx.root, &["cost", "status", "--json"], "", &env).json();
+    let env = [
+        ("BF_TEST_ACCOUNT_HOME", h.as_str()),
+        ("BF_SESSION", SESSION),
+    ];
+    let c = fx
+        .bf_env(&fx.root, &["cost", "status", "--json"], "", &env)
+        .json();
     let conductor = c["roles"]
         .as_array()
         .unwrap()
@@ -407,7 +476,9 @@ fn the_sessions_own_work_counts_as_the_conductor_and_is_read_once() {
         .find(|r| r["role"] == "conductor")
         .unwrap_or_else(|| panic!("{c}"));
     assert_eq!(conductor["cost"].as_f64().unwrap(), 47.0, "{c}");
-    let c = fx.bf_env(&fx.root, &["cost", "status", "--json"], "", &env).json();
+    let c = fx
+        .bf_env(&fx.root, &["cost", "status", "--json"], "", &env)
+        .json();
     let conductor = c["roles"]
         .as_array()
         .unwrap()
@@ -433,16 +504,38 @@ fn a_space_at_its_cap_stops_both_its_intents_and_not_another_spaces() {
         });
         let o = fx.bf_stdin(&fx.root, &["human-turn"], &payload.to_string());
         assert_eq!(o.code, 0, "{}", o.all());
-        let line = format!("{}\n", serde_json::json!({"type": "user", "message": {"role": "user", "content": text}}));
-        let mut f = fs::OpenOptions::new().create(true).append(true).open(&tr).unwrap();
+        let line = format!(
+            "{}\n",
+            serde_json::json!({"type": "user", "message": {"role": "user", "content": text}})
+        );
+        let mut f = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&tr)
+            .unwrap();
         f.write_all(line.as_bytes()).unwrap();
     };
     let h = home.to_string_lossy().to_string();
-    let sbf = |args: &[&str]| fx.bf_env(&fx.root, args, "", &[("BF_SESSION", session), ("BF_TEST_ACCOUNT_HOME", h.as_str())]);
+    let sbf = |args: &[&str]| {
+        fx.bf_env(
+            &fx.root,
+            args,
+            "",
+            &[
+                ("BF_SESSION", session),
+                ("BF_TEST_ACCOUNT_HOME", h.as_str()),
+            ],
+        )
+    };
     // The first intent of the default space spends past the cap.
     fx.must(&["unit", "start", "U-1"]);
     let token = fx.take_token("U-1", "builder");
-    worker_file(&fx, "agent-m.jsonl", &token, &[usage_line("model-1", 10, 20)]);
+    worker_file(
+        &fx,
+        "agent-m.jsonl",
+        &token,
+        &[usage_line("model-1", 10, 20)],
+    );
     report_built(&fx, &home, &token);
     // A second intent of that space, and a space of its own with an intent and no cap.
     let words = "Make a new space called docs.";
@@ -451,11 +544,15 @@ fn a_space_at_its_cap_stops_both_its_intents_and_not_another_spaces() {
     assert_eq!(o.code, 0, "{}", o.all());
     let words = "Start the work second in space default.";
     say(words);
-    let o = sbf(&["--space", "default", "intent", "new", "second", "--quote", words]);
+    let o = sbf(&[
+        "--space", "default", "intent", "new", "second", "--quote", words,
+    ]);
     assert_eq!(o.code, 0, "{}", o.all());
     let words = "Start the work early in space docs.";
     say(words);
-    let o = sbf(&["--space", "docs", "intent", "new", "early", "--quote", words]);
+    let o = sbf(&[
+        "--space", "docs", "intent", "new", "early", "--quote", words,
+    ]);
     assert_eq!(o.code, 0, "{}", o.all());
     // The first `bf next` after the report takes the cost, and is refused at the cap.
     let o = sbf(&["--space", "default", "--intent", "first", "next"]);
@@ -471,9 +568,13 @@ fn a_space_at_its_cap_stops_both_its_intents_and_not_another_spaces() {
             .all(|x| x["kind"] != "budget_cap" || x["space"] != "docs"),
         "{docs}"
     );
-    let w = sbf(&["--space", "default", "--intent", "first", "waiting", "--json"]).json();
+    let w = sbf(&[
+        "--space", "default", "--intent", "first", "waiting", "--json",
+    ])
+    .json();
     let holds = w["holds"].as_array().unwrap();
-    let caps: Vec<&serde_json::Value> = holds.iter().filter(|x| x["kind"] == "budget_cap").collect();
+    let caps: Vec<&serde_json::Value> =
+        holds.iter().filter(|x| x["kind"] == "budget_cap").collect();
     assert_eq!(caps.len(), 1, "{w}");
     assert_eq!(caps[0]["space"], "default", "{w}");
     let names: Vec<&str> = caps[0]["intents"]
@@ -501,14 +602,21 @@ fn a_session_with_no_recorded_transcript_is_unknown() {
     let home = home_of(&fx);
     let h = home.to_string_lossy().to_string();
     // A command of a session that never spoke through the hook: its file has no transcript.
-    let env = [("BF_TEST_ACCOUNT_HOME", h.as_str()), ("BF_SESSION", "11111111-aaaa-bbbb-cccc-1234567890ab")];
+    let env = [
+        ("BF_TEST_ACCOUNT_HOME", h.as_str()),
+        ("BF_SESSION", "11111111-aaaa-bbbb-cccc-1234567890ab"),
+    ];
     fx.bf_env(&fx.root, &["status"], "", &env);
     // The session is tied to nothing, so its work counts for the default space, unknown here.
     let c = bf(&fx, &home, &["cost", "status", "--json"]);
     assert_eq!(c.code, 0, "{}", c.all());
     let c = c.json();
     assert!(c["unknown"].as_u64().unwrap() >= 1, "{c}");
-    assert_eq!(c["no_intent_sessions"]["unknown"].as_u64().unwrap(), 1, "{c}");
+    assert_eq!(
+        c["no_intent_sessions"]["unknown"].as_u64().unwrap(),
+        1,
+        "{c}"
+    );
 }
 
 /// The transcript of a session of its own: the fixture's own session writes to another file.
@@ -547,7 +655,12 @@ fn moved_case(only: &str) {
     let home = home_of(&fx);
     fx.must(&["unit", "start", "U-1"]);
     let token = fx.take_token("U-1", "builder");
-    worker_file(&fx, "agent-a.jsonl", &token, &[usage_line("model-1", 10, 20)]);
+    worker_file(
+        &fx,
+        "agent-a.jsonl",
+        &token,
+        &[usage_line("model-1", 10, 20)],
+    );
     let traps = forge(&fx);
     let h = home.to_string_lossy().to_string();
     let m = moved_of(&fx).to_string_lossy().to_string();
@@ -599,7 +712,12 @@ fn with_no_home_for_the_account_a_tilde_root_gives_an_unknown_cost_never_zero() 
     let home = home_of(&fx);
     fx.must(&["unit", "start", "U-1"]);
     let token = fx.take_token("U-1", "builder");
-    worker_file(&fx, "agent-a.jsonl", &token, &[usage_line("model-1", 10, 20)]);
+    worker_file(
+        &fx,
+        "agent-a.jsonl",
+        &token,
+        &[usage_line("model-1", 10, 20)],
+    );
     let traps = forge(&fx);
     let m = moved_of(&fx).to_string_lossy().to_string();
     // The seam is set and empty: the account database gives no home.
@@ -637,7 +755,10 @@ fn a_session_that_switches_intent_splits_its_cost_between_the_two() {
             &fx.root,
             args,
             "",
-            &[("BF_SESSION", session), ("BF_TEST_ACCOUNT_HOME", h.as_str())],
+            &[
+                ("BF_SESSION", session),
+                ("BF_TEST_ACCOUNT_HOME", h.as_str()),
+            ],
         )
     };
     let tr = transcript_of(&fx, session);
@@ -645,17 +766,25 @@ fn a_session_that_switches_intent_splits_its_cost_between_the_two() {
     append(&tr, &usage_line("model-1", 10, 0));
     let words = "Start the work second in space default.";
     say(&fx, session, words);
-    let o = sbf(&["--space", "default", "intent", "new", "second", "--quote", words]);
+    let o = sbf(&[
+        "--space", "default", "intent", "new", "second", "--quote", words,
+    ]);
     assert_eq!(o.code, 0, "{}", o.all());
     append(&tr, &usage_line("model-1", 5, 0));
     // Before the switch 10+0+3+4, after it 5+0+3+4, and nothing is counted twice.
-    let first = sbf(&["--space", "default", "--intent", "first", "cost", "status", "--json"]);
+    let first = sbf(&[
+        "--space", "default", "--intent", "first", "cost", "status", "--json",
+    ]);
     assert_eq!(first.code, 0, "{}", first.all());
     assert_eq!(conductor_cost(&first.json()), 17.0, "{}", first.stdout);
-    let second = sbf(&["--space", "default", "--intent", "second", "cost", "status", "--json"]);
+    let second = sbf(&[
+        "--space", "default", "--intent", "second", "cost", "status", "--json",
+    ]);
     assert_eq!(second.code, 0, "{}", second.all());
     assert_eq!(conductor_cost(&second.json()), 12.0, "{}", second.stdout);
-    let again = sbf(&["--space", "default", "--intent", "first", "cost", "status", "--json"]);
+    let again = sbf(&[
+        "--space", "default", "--intent", "first", "cost", "status", "--json",
+    ]);
     assert_eq!(conductor_cost(&again.json()), 17.0, "{}", again.stdout);
 }
 
@@ -669,16 +798,25 @@ fn a_transcript_with_no_role_token_adds_to_the_conductors_cost() {
     fs::create_dir_all(&dir).unwrap();
     fs::write(
         dir.join("agent-x.jsonl"),
-        format!("{}{}", first_line("Please look at the file."), usage_line("model-1", 100, 0)),
+        format!(
+            "{}{}",
+            first_line("Please look at the file."),
+            usage_line("model-1", 100, 0)
+        ),
     )
     .unwrap();
     let h = home.to_string_lossy().to_string();
-    let env = [("BF_TEST_ACCOUNT_HOME", h.as_str()), ("BF_SESSION", SESSION)];
+    let env = [
+        ("BF_TEST_ACCOUNT_HOME", h.as_str()),
+        ("BF_SESSION", SESSION),
+    ];
     let c = fx.bf_env(&fx.root, &["cost", "status", "--json"], "", &env);
     assert_eq!(c.code, 0, "{}", c.all());
     // 100+0+3+4, and the session's own transcript holds no usage line.
     assert_eq!(conductor_cost(&c.json()), 107.0, "{}", c.stdout);
-    let again = fx.bf_env(&fx.root, &["cost", "status", "--json"], "", &env).json();
+    let again = fx
+        .bf_env(&fx.root, &["cost", "status", "--json"], "", &env)
+        .json();
     assert_eq!(conductor_cost(&again), 107.0, "{again}");
 }
 
@@ -702,8 +840,16 @@ fn a_session_tied_to_a_space_and_no_intent_is_counted_with_no_command_and_stops_
     let c = bf(&fx, &home, &["cost", "status", "--json"]);
     assert_eq!(c.code, 0, "{}", c.all());
     let c = c.json();
-    assert_eq!(c["no_intent_sessions"]["spent"].as_f64().unwrap(), 37.0, "{c}");
-    assert_eq!(c["no_intent_sessions"]["unknown"].as_u64().unwrap(), 0, "{c}");
+    assert_eq!(
+        c["no_intent_sessions"]["spent"].as_f64().unwrap(),
+        37.0,
+        "{c}"
+    );
+    assert_eq!(
+        c["no_intent_sessions"]["unknown"].as_u64().unwrap(),
+        0,
+        "{c}"
+    );
     assert_eq!(c["spent"].as_f64().unwrap(), 37.0, "{c}");
     // Its cost is in the workspace log for the space.
     let rows = space_log_rows(&fx, "default");
@@ -716,16 +862,32 @@ fn a_session_tied_to_a_space_and_no_intent_is_counted_with_no_command_and_stops_
     // The transcript grows and the session still runs no command: the next reading takes the new lines.
     append(&tr, &usage_line("model-1", 5, 0));
     let c = bf(&fx, &home, &["cost", "status", "--json"]).json();
-    assert_eq!(c["no_intent_sessions"]["spent"].as_f64().unwrap(), 49.0, "{c}");
+    assert_eq!(
+        c["no_intent_sessions"]["spent"].as_f64().unwrap(),
+        49.0,
+        "{c}"
+    );
     // Read once: a further reading finds nothing new.
     let c = bf(&fx, &home, &["cost", "status", "--json"]).json();
-    assert_eq!(c["no_intent_sessions"]["spent"].as_f64().unwrap(), 49.0, "{c}");
+    assert_eq!(
+        c["no_intent_sessions"]["spent"].as_f64().unwrap(),
+        49.0,
+        "{c}"
+    );
     // A session whose transcript was never recorded is one unknown piece of work.
     tie_session(&fx, "sess-d", "default", None);
     let c = bf(&fx, &home, &["cost", "status", "--json"]).json();
-    assert_eq!(c["no_intent_sessions"]["unknown"].as_u64().unwrap(), 1, "{c}");
+    assert_eq!(
+        c["no_intent_sessions"]["unknown"].as_u64().unwrap(),
+        1,
+        "{c}"
+    );
     let t = bf(&fx, &home, &["cost", "status"]);
-    assert!(t.stdout.contains("sessions outside any intent"), "{}", t.stdout);
+    assert!(
+        t.stdout.contains("sessions outside any intent"),
+        "{}",
+        t.stdout
+    );
 }
 
 #[test]
@@ -764,7 +926,11 @@ fn an_unknown_session_settles_when_its_transcript_is_recorded_and_read() {
     bf::session::files::note_transcript(&fx.project(), "sess-d", &tr.to_string_lossy()).unwrap();
     let c = bf(&fx, &home, &["cost", "status", "--json"]).json();
     assert_eq!(c["unknown"].as_u64().unwrap(), 0, "{c}");
-    assert_eq!(c["no_intent_sessions"]["spent"].as_f64().unwrap(), 10.0, "{c}");
+    assert_eq!(
+        c["no_intent_sessions"]["spent"].as_f64().unwrap(),
+        10.0,
+        "{c}"
+    );
     assert!(c["stopped"].is_null(), "{c}");
 }
 
@@ -774,7 +940,12 @@ fn the_summary_at_the_end_of_a_run_shows_the_recorded_cost_and_the_unknown() {
     let home = home_of(&fx);
     fx.must(&["unit", "start", "U-1"]);
     let token = fx.take_token("U-1", "builder");
-    worker_file(&fx, "agent-a.jsonl", &token, &[usage_line("model-1", 10, 0)]);
+    worker_file(
+        &fx,
+        "agent-a.jsonl",
+        &token,
+        &[usage_line("model-1", 10, 0)],
+    );
     report_built(&fx, &home, &token);
     let o = bf(&fx, &home, &["run", "stop"]);
     assert_eq!(o.code, 0, "{}", o.all());
@@ -799,13 +970,22 @@ fn the_cost_is_read_with_the_network_denied() {
     let home = home_of(&fx);
     fx.must(&["unit", "start", "U-1"]);
     let token = fx.take_token("U-1", "builder");
-    worker_file(&fx, "agent-a.jsonl", &token, &[usage_line("model-1", 10, 20)]);
+    worker_file(
+        &fx,
+        "agent-a.jsonl",
+        &token,
+        &[usage_line("model-1", 10, 20)],
+    );
     report_built(&fx, &home, &token);
     // The reading runs under a profile that denies every network operation; where that profile cannot
     // start (the unit's check already runs in one), the whole test run is the denial.
     let mut c = if common::sandbox_probe() {
         let mut c = std::process::Command::new("/usr/bin/sandbox-exec");
-        c.args(["-p", "(version 1)(allow default)(deny network*)", common::bin()]);
+        c.args([
+            "-p",
+            "(version 1)(allow default)(deny network*)",
+            common::bin(),
+        ]);
         c
     } else {
         std::process::Command::new(common::bin())
@@ -829,14 +1009,26 @@ fn the_policy_diff_prints_the_s16_labels_and_the_footer() {
     let fx = tokens_run("");
     let pol = fx.root.join("factory/policy.toml");
     let text = fs::read_to_string(&pol).unwrap();
-    fs::write(&pol, text.replace("unit = \"tokens\"", "unit = \"credits\"")).unwrap();
+    fs::write(
+        &pol,
+        text.replace("unit = \"tokens\"", "unit = \"credits\""),
+    )
+    .unwrap();
     let o = fx.must(&["policy", "diff"]);
-    for key in ["cli.policy.diff.heading", "cli.policy.diff.building.heading"] {
+    for key in [
+        "cli.policy.diff.heading",
+        "cli.policy.diff.building.heading",
+    ] {
         let want = bf::strings::t(key, &[("space", "default")]);
         assert!(o.stdout.lines().any(|l| l == want), "{key}: {}", o.stdout);
     }
     let last = o.stdout.lines().last().unwrap();
-    assert_eq!(last, bf::strings::t("cli.policy.diff.footer", &[]), "{}", o.stdout);
+    assert_eq!(
+        last,
+        bf::strings::t("cli.policy.diff.footer", &[]),
+        "{}",
+        o.stdout
+    );
     // Accepting prints the label, the quoted words and the line that the work goes on.
     let words = "Yes, I accept the new policy.";
     fx.human(words);
