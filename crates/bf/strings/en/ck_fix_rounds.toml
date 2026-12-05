@@ -44,4 +44,3 @@
 
 "ck_fix_rounds.page.open_taken" = "The fix at work took this finding. You may still accept or decline it in your own words while the fix is at work."
 "ck_fix_rounds.page.open_not_taken" = "The fix at work did not take this finding. You may accept or decline it in your own words while the fix is at work."
-"ck_fix_rounds.page.decided" = "Decided by the human while a fix was open: {fate}; {commits}. The fix keeps its changes and its review judges them with the rest."

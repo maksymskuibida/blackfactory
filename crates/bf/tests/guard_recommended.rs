@@ -779,12 +779,14 @@ fn only_a_worker_agent_with_a_copy_may_enter_a_working_copy() {
     let (fx, wc) = unit_place();
     let cd = "cd .bf/work/U-1";
     // A worker agent that is given a copy starts at the root and enters it.
-    for agent in ["builder", "reviewer", "verifier", "security-auditor", "legal-auditor", "uiux-verifier", "knowledge-writer"] {
+    for agent in ["builder", "reviewer", "verifier", "security-auditor", "legal-auditor", "uiux-verifier"] {
         assert_ne!(says_as(&fx, &fx.root, agent, "Bash", json!({"command": cd})), "deny", "{agent}");
         // Inside the copy it does not leave it.
         assert_eq!(says_as(&fx, &wc, agent, "Bash", json!({"command": "cd .."})), "deny", "{agent} leaves");
         assert_eq!(says_as(&fx, &wc, agent, "Bash", json!({"command": "cd /"})), "deny", "{agent} leaves");
     }
+    // The knowledge writer only reads and uses absolute paths: any change of folder is refused (F-1111).
+    assert_eq!(says_as(&fx, &fx.root, "knowledge-writer", "Bash", json!({"command": cd})), "deny");
     // The main session and any other agent do not enter.
     assert_eq!(says_as(&fx, &fx.root, "", "Bash", json!({"command": cd})), "deny");
     for agent in ["designer", "repair-judge", "lawyer"] {

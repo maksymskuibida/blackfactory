@@ -344,7 +344,9 @@ fn the_conductor_builder_reviewer_and_verifier_follow_their_instructions_under_a
             let (role, action) = (d["role"].as_str().unwrap(), d["action"].as_str().unwrap());
             seen.push(format!("{role}:{action}"));
             for k in ["tier", "working_copy", "brief", "limits"] {
-                if role != "engine" {
+                // The rule proposer has no working copy and no limits of rounds (D-67).
+                let own = role == "rule-proposer" && k != "tier" && k != "brief";
+                if role != "engine" && !own {
                     assert!(!d[k].is_null(), "directive lacks `{k}`: {d}");
                 }
             }
@@ -497,6 +499,30 @@ fn the_conductor_builder_reviewer_and_verifier_follow_their_instructions_under_a
                 ("engine", "close-checkpoint") => {
                     let k = d["checkpoint"].as_str().unwrap();
                     w.conductor(&["checkpoint", "close", k]);
+                }
+                ("rule-proposer", "propose-rules") => {
+                    // The round after a checkpoint closed: the brief is written, and the proposer ends
+                    // with its report and no proposal.
+                    let brief = PathBuf::from(
+                        w.conductor(&["brief", "design", "--role", "rule-proposer"])
+                            .stdout
+                            .trim(),
+                    );
+                    assert_eq!(brief, PathBuf::from(d["brief"].as_str().unwrap()));
+                    assert!(fs::read_to_string(brief)
+                        .unwrap()
+                        .contains("How to propose"));
+                    let tok = d["token"].as_str().unwrap().to_string();
+                    w.conductor(&[
+                        "report",
+                        "design",
+                        "--result",
+                        "built",
+                        "--role",
+                        "rule-proposer",
+                        "--token",
+                        &tok,
+                    ]);
                 }
                 other => panic!("the walkthrough has no step for {other:?}: {d}"),
             }

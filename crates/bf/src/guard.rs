@@ -6780,7 +6780,7 @@ const GIT_READS: &[&str] = &[
 /// the paths they write: they print and write nothing (a `find` or `rg` that runs or writes is refused apart).
 const WRITER_READS: &[&str] = &[
     "cat", "ls", "head", "tail", "wc", "grep", "egrep", "fgrep", "rg", "find", "file", "stat",
-    "tree", "diff", "cmp", "pwd", "echo", "printf", "cd", "true", "false", "test", "[", "basename",
+    "tree", "diff", "cmp", "pwd", "echo", "printf", "true", "false", "test", "[", "basename",
     "dirname", "realpath", "readlink", "which", "date", "du",
 ];
 
@@ -6788,11 +6788,52 @@ const WRITER_READS: &[&str] = &[
 /// reader, a global `-c` or `--config-env` (a pager or a diff tool set on the line), `--exec-path`, and
 /// the options of a reader that write a file or run a program: `--output`, `--ext-diff`, `-O` (also inside
 /// a cluster of short options), `--open-files-in-pager`, `--textconv`, `--upload-pack`, `--exec`.
-fn writer_git_reads(w: &[String]) -> bool {
+fn writer_git_reads(w: &[String], cwd: &str, table: &Value) -> bool {
     let Some((sub_at, sub)) = git_sub(w) else {
         return true;
     };
     if !GIT_READS.contains(&sub) {
+        return false;
+    }
+    // `status` and `describe --dirty` refresh and write the index unless `--no-optional-locks` is given.
+    if matches!(sub, "status" | "describe")
+        && !w[1..sub_at].iter().any(|x| x == "--no-optional-locks")
+    {
+        return false;
+    }
+    // Git runs only on the detached copy: a git folder of the writer's own (in its drafts) may name a
+    // program (`core.fsmonitor`, a `textconv`), so `--git-dir`, `--work-tree`, `--namespace` and a `-C`
+    // into the drafts, or a second `-C`, are refused, and so is a plain git run from inside the drafts.
+    let dir = Some(cwd.to_string());
+    let in_drafts = |t: &str| match target_abs(t, &dir) {
+        Some(abs) => in_drafts_folder(&resolve(&abs, cwd), table),
+        None => true,
+    };
+    let mut changes = 0;
+    let mut k = 1;
+    while k < sub_at {
+        let x = w[k].as_str();
+        if x.starts_with("--git-dir")
+            || x.starts_with("--work-tree")
+            || x.starts_with("--namespace")
+        {
+            return false;
+        }
+        if x == "-C" || (x.starts_with("-C") && !x.starts_with("--")) {
+            changes += 1;
+            let target = if x == "-C" {
+                k += 1;
+                w.get(k).map(|s| s.as_str()).unwrap_or("")
+            } else {
+                &x[2..]
+            };
+            if changes > 1 || in_drafts(target) {
+                return false;
+            }
+        }
+        k += 1;
+    }
+    if changes == 0 && in_drafts("x") {
         return false;
     }
     let global_bad = w[1..sub_at].iter().any(|x| {
@@ -6828,52 +6869,11 @@ fn writer_short_flag(a: &str, flag: char) -> bool {
     a.starts_with('-') && !a.starts_with("--") && a.contains(flag)
 }
 
-/// Does a shell or an interpreter run only inline code that is on the line? An inline flag (`-c`, `-e`, ...)
-/// must come before any other plain word: a word first is a script file, no flag is standard input or a
-/// here-document, and both hold code the guard cannot read. A shell's inline text may not start another
-/// shell or interpreter. An awk program is the first plain word and only `-f` (a program file) is refused.
-fn writer_inline_code_only(prog: &str, args: &[String]) -> bool {
-    if matches!(prog, "awk" | "gawk" | "mawk") {
-        return !args
-            .iter()
-            .any(|a| a == "--file" || a.starts_with("--file=") || writer_short_flag(a, 'f'));
-    }
-    let shell = SHELLS.contains(&prog);
-    let mut inline = false;
-    for a in args {
-        let is_flag = a.starts_with('-') && a != "-" && a != "--";
-        let inline_flag = matches!(a.as_str(), "--eval" | "--command" | "--print")
-            || (is_flag
-                && !a.starts_with("--")
-                && ['c', 'e', 'E', 'r', 'p'].iter().any(|f| a.contains(*f)));
-        if inline_flag {
-            inline = true;
-            break;
-        }
-        if !is_flag {
-            return false;
-        }
-    }
-    if !inline {
-        return false;
-    }
-    if shell {
-        let joined = args.join(" ");
-        let nested = joined
-            .split(|c: char| c.is_whitespace() || "\"'`;|&(){}$<>".contains(c))
-            .filter(|t| !t.is_empty())
-            .any(|t| {
-                let b = basename(t);
-                SHELLS.contains(&b) || b == "eval" || b == "source" || b == "." || is_interpreter(b)
-            });
-        return !nested;
-    }
-    true
-}
-
 /// The first command of a line that may write outside the drafts folder, as the text of the command:
-/// a redirect, a program that writes or deletes, code handed to a shell or an interpreter that may
-/// write, and any git subcommand that is not a reader. A path built at run time counts as outside.
+/// a redirect, a program that writes or deletes, any shell, interpreter or awk (the writer only reads, so
+/// code it drafted or loaded would run unread), a change of folder (`cd`, `pushd`, `popd`, `env -C`, so
+/// every relative path is judged against the hook's folder), a hard link, and any git command that is
+/// not a reader on the detached copy. A path built at run time counts as outside.
 fn writer_shell_write(cmd: &str, cwd: &str, table: &Value) -> Option<String> {
     let dir = Some(cwd.to_string());
     let outside = |t: &str| match target_abs(t, &dir) {
@@ -6895,7 +6895,15 @@ fn writer_shell_write(cmd: &str, cwd: &str, table: &Value) -> Option<String> {
             continue;
         }
         // A variable set before the program (GIT_PAGER, GIT_EXTERNAL_DIFF, LD_PRELOAD, ...) can run code.
+        // (`GIT_OPTIONAL_LOCKS=0` is no way round it: the writer must give `--no-optional-locks`.)
         if p.words[..i].iter().any(|x| x.contains('=')) {
+            return Some(shown);
+        }
+        // A change of folder by a wrapper (`env -C <folder>`, `env --chdir`) moves every relative path.
+        if p.words[..i]
+            .iter()
+            .any(|x| x.starts_with("-C") || x.starts_with("--chdir"))
+        {
             return Some(shown);
         }
         // Shell keywords: a loop or a test only names words (the commands inside it are read on their own),
@@ -6922,7 +6930,7 @@ fn writer_shell_write(cmd: &str, cwd: &str, table: &Value) -> Option<String> {
         let prog = basename(&w[0]);
         let args = &p.words[at + 1..];
         if prog == "git" {
-            if !writer_git_reads(w) {
+            if !writer_git_reads(w, cwd, table) {
                 return Some(shown);
             }
             continue;
@@ -6964,22 +6972,37 @@ fn writer_shell_write(cmd: &str, cwd: &str, table: &Value) -> Option<String> {
         {
             return Some(shown);
         }
-        // `tree -o <file>` writes a file.
+        // `tree -o <file>` writes a file, and `tree -R` runs tree again in every folder with `-o`.
         if prog == "tree"
-            && args
-                .iter()
-                .any(|a| a == "--output" || a.starts_with("--output=") || writer_short_flag(a, 'o'))
+            && args.iter().any(|a| {
+                a.starts_with("--o") || writer_short_flag(a, 'o') || writer_short_flag(a, 'R')
+            })
         {
             return Some(shown);
         }
-        // Code nobody reads: a script file, standard input or a here-document is refused, so the writer
-        // cannot write a script into its drafts and run it. Only inline code that the analysis reads passes.
-        let code = SHELLS.contains(&prog) || prog == "eval" || is_interpreter(prog);
-        if code && prog != "eval" && !writer_inline_code_only(prog, args) {
+        // `file -C` compiles a magic file and writes `.mgc` into the current folder.
+        if prog == "file"
+            && args
+                .iter()
+                .any(|a| a.starts_with("--c") || writer_short_flag(a, 'C'))
+        {
             return Some(shown);
         }
-        if (code && handed_code_may_write(prog, args))
-            || COMPRESSORS.contains(&prog)
+        // A hard link from the drafts into the copy lets a write in the drafts change a file of the copy.
+        if prog == "ln"
+            || (matches!(prog, "cp" | "rsync")
+                && args
+                    .iter()
+                    .any(|a| a.starts_with("--l") || (prog == "cp" && writer_short_flag(a, 'l'))))
+        {
+            return Some(shown);
+        }
+        // The writer only reads and needs no shell, interpreter or awk: a script it drafted, a file that
+        // inline code loads and an awk pipe to a command all run code nobody reads. All are refused.
+        if code_prog || matches!(prog, "nawk" | "busybox") {
+            return Some(shown);
+        }
+        if COMPRESSORS.contains(&prog)
             || EDITORS.contains(&prog)
             || matches!(prog, "tar" | "unzip" | "patch" | "dd")
         {

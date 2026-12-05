@@ -49,6 +49,14 @@ fn install(h: &Harness, args: &[&str], dir: &Path) -> Out {
         .args(args)
         .arg(dir)
         .env("BF_STATE_HOME", state)
+        .env("BF_INSTALL_BUILD_COMMAND", "true")
+        .env(
+            "BF_INSTALL_BIN",
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/standin_bf_release.sh"
+            ),
+        )
         .output()
         .unwrap();
     Out {
@@ -319,23 +327,68 @@ fn the_batch_render_installs_the_same_tree_and_prints_the_same_output_as_the_per
     let o_new = install(&new, &[], &p_new);
     assert_eq!(o_old.code, 0, "{}", o_old.all());
     assert_eq!(o_new.code, 0, "{}", o_new.all());
-    let norm = |o: &Out, p: &Path| {
+    // The lines the later installer adds on purpose (S-22, U-35); each is named here and nothing else is left out:
+    // the four group headings, the count of role files, the chat strings file, and the command files with
+    // their summary line (they came after the fixture installer).
+    let headings: Vec<String> = [
+        "install.roles.heading",
+        "install.skill.heading",
+        "install.settings.heading",
+        "install.panel.heading",
+    ]
+    .iter()
+    .map(|k| {
+        let doc: toml::Table = toml::from_str(
+            &fs::read_to_string(
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/strings/install.toml"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        doc[*k].as_str().unwrap().to_string()
+    })
+    .collect();
+    let added_by_design = |l: &str| {
+        headings.iter().any(|h| h == l)
+            || l.ends_with(" role files installed")
+            || l.contains("chat.toml")
+            || l.contains(".claude/commands/")
+            || l.starts_with("Commands installed:")
+    };
+    // The one change of order by design: the role files are group one, before the skill's files (S-22). The
+    // lines are compared in their order, with the role files' rows first in both outputs.
+    let norm = |text: &str, p: &Path| {
         // The project and the state folder both lie under the project's parent folder.
-        // The command files came after the fixture installer: their lines are left out of the compare.
-        o.stdout
-            .replace(p.parent().unwrap().to_str().unwrap(), "<tmp>")
-            .lines()
-            .filter(|l| !l.contains(".claude/commands/") && !l.starts_with("Commands installed:"))
+        let text = text.replace(p.parent().unwrap().to_str().unwrap(), "<tmp>");
+        let lines: Vec<&str> = text.lines().filter(|l| !added_by_design(l)).collect();
+        let (roles, rest): (Vec<&str>, Vec<&str>) =
+            lines.into_iter().partition(|l| l.contains(".claude/agents/"));
+        roles
+            .into_iter()
+            .chain(rest)
             .collect::<Vec<_>>()
             .join("\n")
     };
-    assert_eq!(norm(&o_old, &p_old), norm(&o_new, &p_new));
-    assert_eq!(o_old.stderr, o_new.stderr);
+    // The warnings about the `bf` program on the PATH differ with the machine and in their wording; both
+    // outputs are read without them, and nothing else on standard error is left out.
+    let warn_free = |text: &str| {
+        text.lines()
+            .filter(|l| !l.starts_with("warning: 'bf' is not on your PATH") && !l.starts_with("warning: the "))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let n_old = norm(&o_old.stdout, &p_old);
+    assert_eq!(n_old, norm(&o_new.stdout, &p_new));
+    assert!(n_old.lines().filter(|l| l.contains(".claude/agents/")).count() > 0, "{n_old}");
+    assert_eq!(
+        norm(&warn_free(&o_old.stderr), &p_old),
+        norm(&warn_free(&o_new.stderr), &p_new)
+    );
     let root = |p: &Path| p.join(".claude");
     let (a, b) = (files_below(&root(&p_old)), files_below(&root(&p_new)));
     let b: Vec<_> = b
         .into_iter()
-        .filter(|f| !f.starts_with("commands/"))
+        .filter(|f| !f.starts_with("commands/") && f != "skills/factory/chat.toml")
         .collect();
     assert_eq!(a, b);
     assert!(a.iter().any(|f| f.starts_with("agents/")), "{a:?}");

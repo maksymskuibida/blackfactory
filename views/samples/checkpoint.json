@@ -3,194 +3,193 @@
  "kind": "checkpoint",
  "id": "K-1",
  "project": "example-app",
+ "space": "Field apps",
+ "intent": "Place reports",
  "built_at": "2026-01-15T10:00:00Z",
  "page": {
-  "crumbs": [
-   "All pages",
-   "Example app",
-   "Checkpoints",
-   "K-1"
+  "crumbs": ["Workspace", "Field apps", "Place reports", "Checkpoint K-1"],
+  "crumb_hrefs": ["workspace.html", "space-Field apps.html", "index.html", null],
+  "context_label": "Where this page sits",
+  "context": [
+   {"label": "Space", "value": "Field apps"},
+   {"label": "Intent", "value": "Place reports"},
+   {"label": "State", "value": "Building", "tone": "info"}
   ],
-  "status": {
-   "text": "Checkpoint K-1 · your step",
-   "tone": "wait"
-  },
+  "status": {"text": "The design waits for your yes", "tone": "wait"},
   "title": "Checkpoint K-1: reports can be filed and read back",
-  "lede": "Three proofs have receipts, one failed, one could not run, and one human step is waiting for you.",
+  "lede": "Each ID this checkpoint names needs a receipt at the content it ships.",
   "facts": [
-   {
-    "label": "Proves",
-    "value": "4",
-    "sub": "D-1, D-2, D-3, S-1"
-   },
-   {
-    "label": "Receipts",
-    "value": "3"
-   },
-   {
-    "label": "Your step",
-    "value": "1"
-   }
+   {"label": "Proven", "value": "3 of 4", "sub": "IDs"},
+   {"label": "Units", "value": "3", "sub": "before it"},
+   {"label": "Open findings", "value": "3", "sub": "0 critical, 1 high, 1 medium, 1 low"},
+   {"label": "Reviews", "value": "2", "sub": "against the limit of 3"},
+   {"label": "Recovery reviews", "value": "1", "sub": "not counted against the limit"}
   ]
  },
  "sections": [
   {
-   "id": "criteria",
-   "title": "What this checkpoint proves",
-   "hint": "By the engine's receipts",
+   "id": "question",
+   "title": "A worker's question",
+   "open": true,
+   "blocks": [],
+   "rows": [
+    {
+     "id": "Q-3", "needs_you": true,
+     "title": "Which of the two queue limits should win?",
+     "tags": [{"text": "A worker's question", "tone": "wait"}],
+     "body": [{"type": "text", "text": "The brief says 50 reports, the design says 100."}]
+    }
+   ]
+  },
+  {
+   "id": "findings",
+   "title": "Findings",
+   "hint": "The critical, high and medium findings first; the low ones stand together after them",
+   "open": true,
+   "blocks": [],
+   "rows": [
+    {
+     "id": "r1.1", "title": "A full queue accepts a 51st report.", "severity": "high", "label": "high", "needs_you": true,
+     "state": "open", "source": "review",
+     "handled": {"tone": "open", "text": "open"},
+     "tags": [{"text": "High", "tone": "none"}, {"text": "Checkpoint review", "tone": "info"}],
+     "body": [
+      {"type": "text", "text": "Where: src/queue.rs:88"},
+      {"type": "text", "text": "What must be done: refuse the 51st report"},
+      {"type": "text", "text": "From review round 1."},
+      {"type": "text", "text": "The fix at work took this finding. You may still accept or decline it in your own words while the fix is at work."}
+     ],
+     "picks": [{"key": "accept", "text": "Accept"}, {"key": "decline", "text": "Decline"}, {"key": "fix", "text": "Send to a fix"}]
+    },
+    {
+     "id": "r1.2", "title": "The retry delay is never reset.", "severity": "medium", "label": "medium", "needs_you": false,
+     "state": "accepted",
+     "handled": {"tone": "accepted", "text": "accepted"},
+     "tags": [{"text": "Medium", "tone": "none"}, {"text": "Checkpoint review", "tone": "info"}],
+     "body": [
+      {"type": "text", "text": "Where: src/retry.rs:12"},
+      {"type": "text", "text": "You decided this while a fix was open. It left the fix; the changes already made for it stay and are reviewed."}
+     ]
+    },
+    {
+     "id": "f1.1", "title": "A comment is out of date.", "severity": "low", "label": "low", "needs_you": false,
+     "state": "open", "source": "fix_review",
+     "handled": {"tone": "open", "text": "open"},
+     "tags": [{"text": "Low", "tone": "none"}, {"text": "Fix review", "tone": "info"}],
+     "body": [{"type": "text", "text": "Where: src/queue.rs:3"}]
+    }
+   ]
+  },
+  {
+   "id": "design",
+   "title": "The design of the fix",
+   "hint": "The newest design is open; a design you turned down is folded under it",
+   "open": true,
+   "blocks": [],
+   "rows": [
+    {
+     "id": "design-2", "title": "Design 2 of the fix", "needs_you": true,
+     "tags": [{"text": "ask", "tone": "wait"}],
+     "body": [
+      {"type": "note", "label": "Why you are asked", "text": "One item changes a record of the plan."},
+      {"type": "table", "head": ["Item", "Change"], "rows": [["r1.1", "Refuse the 51st report (src/queue.rs)"], ["r1.3", "needs a change of the plan D-4"]]},
+      {"type": "text", "text": "An item that needs a change of the plan waits for an amendment you approve apart. Your yes on the design approves none."},
+      {"type": "text", "text": "No builder starts before your yes."},
+      {"type": "was", "label": "Turned down. Your words: Keep the queue at 50.", "text": "Keep the queue at 50."}
+     ],
+     "picks": [{"key": "yes", "text": "Yes"}, {"key": "change", "text": "Change it"}]
+    }
+   ]
+  },
+  {
+   "id": "fixes",
+   "title": "Fixes",
+   "hint": "What set each fix off, its files, units and review rounds",
+   "open": true,
+   "blocks": [],
+   "rows": [
+    {
+     "id": "K-1-fix-1", "title": "Fix of K-1 (review findings)", "needs_you": true,
+     "handled": {"tone": "open", "text": "parked"},
+     "tags": [{"text": "A fix is parked", "tone": "wait"}],
+     "body": [
+      {"type": "text", "text": "Set off by: findings of the checkpoint review."},
+      {"type": "text", "text": "- finding [high] A full queue accepts a 51st report at src/queue.rs:88"},
+      {"type": "text", "text": "Phase: parked."},
+      {"type": "text", "text": "Files changed: recorded when the fix finishes."},
+      {"type": "text", "text": "Units: none attributed yet."},
+      {"type": "text", "text": "Round 1 of the same fix: Fix review judged content a1b2c3d4e5f6; covered: the queue. Result: findings."},
+      {"type": "text", "text": "This fix had commits when you decided one of its findings."},
+      {"type": "text", "text": "The fix of K-1 is parked and waits for the human's decision."}
+     ]
+    }
+   ]
+  },
+  {
+   "id": "reviews",
+   "title": "Reviews",
+   "hint": "In the order they ran",
+   "open": true,
+   "blocks": [],
+   "rows": [
+    {
+     "id": "review-parked", "needs_you": true, "body": [],
+     "title": "The checkpoint is parked at the limit of reviews. A further review needs your words.",
+     "tags": [{"text": "A review is parked", "tone": "wait"}]
+    },
+    {
+     "id": "round-1", "title": "Review round 1",
+     "body": [{"type": "text", "text": "Result: findings"}]
+    },
+    {
+     "id": "round-2", "title": "Review round 2",
+     "tags": [{"text": "recovery review", "tone": "info"}],
+     "body": [
+      {"type": "text", "text": "Reason: a unit of the amendment landed again."},
+      {"type": "text", "text": "A recovery review does not count against the limit of reviews."},
+      {"type": "text", "text": "A blocking finding stays: the checkpoint stays parked and a further review needs your words."}
+     ]
+    },
+    {
+     "id": "round-3", "title": "Review round 3",
+     "tags": [{"text": "closed by your decisions", "tone": "info"}],
+     "body": [{"type": "text", "text": "Findings you decided: r1.1 accepted, r1.2 declined"}]
+    }
+   ]
+  },
+  {
+   "id": "proofs",
+   "title": "Proofs",
+   "hint": "One row for each ID",
    "open": true,
    "blocks": [
     {
      "type": "criteria",
      "groups": [
-      {
-       "name": "Proofs",
-       "items": [
-        {
-         "id": "D-1",
-         "text": "Reports are stored as plain records",
-         "verdict": "holds"
-        },
-        {
-         "id": "D-2",
-         "text": "A nickname is enough to report",
-         "verdict": "holds"
-        },
-        {
-         "id": "D-3",
-         "text": "Place data refreshes weekly",
-         "verdict": "holds"
-        },
-        {
-         "id": "S-1",
-         "text": "The report form works on a real phone",
-         "verdict": "partly"
-        }
-       ]
-      }
+      {"name": "Proofs", "items": [
+       {"id": "D-1", "text": "Reports are stored as plain records", "verdict": "holds"},
+       {"id": "D-2", "text": "A nickname is enough to report", "verdict": "holds"},
+       {"id": "D-3", "text": "Place data refreshes weekly", "verdict": "holds"},
+       {"id": "S-1", "text": "The report form works on a real phone", "verdict": "partly"}
+      ]}
      ]
     }
    ],
    "rows": [
     {
-     "id": "X-9",
-     "title": "File one report from your own phone and read it back on the place page.",
-     "label": "main",
-     "needs_you": true,
-     "look_first": true,
-     "body": [
-      {
-       "type": "list",
-       "items": [
-        "Open the app on a phone.",
-        "File a report for any place with the condition \"wet\".",
-        "Open the place page and check that the report is there."
-       ]
-      },
-      {
-       "type": "text",
-       "text": "Tell Claude in chat whether it worked."
-      }
-     ],
-     "picks": [
-      {
-       "key": "worked",
-       "text": "It worked"
-      },
-      {
-       "key": "failed",
-       "text": "It failed"
-      }
-     ]
+     "id": "X-1", "title": "Reports are stored as plain records", "needs_you": false,
+     "handled": {"tone": "ok", "text": "Proven"},
+     "body": [{"type": "evidence", "check": "X-1", "command": "cargo test records", "exit": 0, "commit": "a1b2c3d4e5", "at": "2026-01-15T10:00:00Z", "output_tail": "test result: ok. 12 passed; 0 failed"}]
     },
     {
-     "id": "X-1",
-     "title": "Record tests pass.",
-     "label": "core",
+     "id": "X-4", "title": "The offline queue holds 50 reports", "needs_you": true,
+     "handled": {"tone": "open", "text": "A check failed or is unreachable"},
+     "tags": [{"text": "A check", "tone": "wait"}],
      "body": [
-      {
-       "type": "evidence",
-       "check": "X-1",
-       "command": "cargo test records",
-       "exit": 0,
-       "commit": "a1b2c3d4e5",
-       "at": "2026-01-15T10:00:00Z",
-       "output_tail": "test result: ok. 12 passed; 0 failed"
-      }
-     ]
-    },
-    {
-     "id": "X-2",
-     "title": "Nickname tests pass.",
-     "label": "core",
-     "body": [
-      {
-       "type": "evidence",
-       "check": "X-2",
-       "command": "cargo test nickname",
-       "exit": 0,
-       "commit": "a1b2c3d4e5",
-       "at": "2026-01-15T10:00:00Z",
-       "output_tail": "test result: ok. 5 passed; 0 failed"
-      }
-     ]
-    },
-    {
-     "id": "X-3",
-     "title": "Place refresh tests pass.",
-     "label": "main",
-     "body": [
-      {
-       "type": "evidence",
-       "check": "X-3",
-       "command": "cargo test refresh",
-       "exit": 0,
-       "commit": "a1b2c3d4e5",
-       "at": "2026-01-15T10:00:00Z",
-       "output_tail": "test result: ok. 3 passed; 0 failed"
-      }
-     ]
-    },
-    {
-     "id": "X-4",
-     "title": "Offline queue tests fail: a full queue accepts a 51st report.",
-     "label": "critical",
-     "handled": {
-      "tone": "open",
-      "text": "Failed"
-     },
-     "body": [
-      {
-       "type": "evidence",
-       "check": "X-4",
-       "command": "cargo test queue",
-       "exit": 101,
-       "outcome": "failed",
-       "reason": "Test queue_full expected a refusal and got an accepted report.",
-       "commit": "a1b2c3d4e5",
-       "at": "2026-01-15T10:00:00Z",
-       "output_tail": "thread 'queue_full' panicked at src/queue.rs:88\nassertion failed: refused.is_some()"
-      }
-     ]
-    },
-    {
-     "id": "X-6",
-     "title": "Screen reader check could not run on this machine.",
-     "label": "high",
-     "handled": {
-      "tone": "accepted",
-      "text": "Unreachable"
-     },
-     "body": [
-      {
-       "type": "evidence",
-       "check": "X-6",
-       "command": "scripts/screen-reader-check",
-       "outcome": "unreachable",
-       "reason": "The screen reader is not installed here, so the check never started. It is not a failure of the app.",
-       "commit": "a1b2c3d4e5",
-       "at": "2026-01-15T10:00:00Z"
-      }
+      {"type": "evidence", "check": "X-4", "command": "cargo test queue", "exit": 101, "outcome": "failed", "reason": "Test queue_full expected a refusal and got an accepted report.", "commit": "a1b2c3d4e5", "at": "2026-01-15T10:00:00Z", "output_tail": "thread 'queue_full' panicked at src/queue.rs:88"},
+      {"type": "text", "text": "A check of X-4 is marked failed and waits for the human's decision."},
+      {"type": "evidence", "check": "X-6", "command": "scripts/screen-reader-check", "outcome": "unreachable", "reason": "The screen reader is not installed here, so the check never started.", "commit": "a1b2c3d4e5", "at": "2026-01-15T10:00:00Z"},
+      {"type": "text", "text": "A check of X-6 is marked unreachable and waits for the human's decision."}
      ]
     }
    ]
@@ -198,6 +197,6 @@
  ],
  "answer": {
   "how": "chat",
-  "prompt": "Do the step, then say stop or carry on in chat."
+  "prompt": "Close with `bf checkpoint close` once every row is proven."
  }
 }

@@ -630,14 +630,19 @@ fn the_pages_show_a_fix_with_its_files_units_and_both_review_rounds() {
         "{t}"
     );
     assert!(t.contains("Units: U-1"), "{t}");
+    // U-33 (S-7, R-36, R-40): each round of the fix is named as round N of the same fix, and its review is a
+    // fix review, never a checkpoint review.
     assert!(
-        t.contains("Review round 1 judged content") && t.contains("Result: findings"),
+        t.contains("Round 1 of the same fix: Fix review judged content")
+            && t.contains("Result: findings"),
         "{t}"
     );
     assert!(
-        t.contains("Review round 2 judged content") && t.contains("Result: clean"),
+        t.contains("Round 2 of the same fix: Fix review judged content")
+            && t.contains("Result: clean"),
         "{t}"
     );
+    assert!(!t.contains("Review round"), "{t}");
     // The unit's row on the checkpoint page and on the run page names the fix.
     let units = section(&page, "units");
     assert!(row_text(&units["rows"][0]).contains("K-1-fix-1"), "{units}");

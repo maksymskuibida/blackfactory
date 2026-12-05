@@ -60,9 +60,9 @@ fn terminal_form() {
 fn new_commands_answer_not_built() {
     let dir = std::env::temp_dir().join(format!("bf-strings-keys-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    // `intent` and `space` are built by U-12, `waiting` by U-19: they no longer answer "not built".
-    // `knowledge` is built by U-29.
-    for c in ["rules"] {
+    // `intent` and `space` are built by U-12, `waiting` by U-19, `rules` by U-30 and `knowledge` by U-29:
+    // they no longer answer "not built", so no command is left to check here.
+    for c in Vec::<&str>::new() {
         let o = std::process::Command::new(common::bin())
             .args([c, "--json"])
             .current_dir(&dir)

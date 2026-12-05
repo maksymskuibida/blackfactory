@@ -956,6 +956,10 @@ fn token_fits_command(p: &Project, args: &Args, key: &str) -> bool {
                 && role == crate::knowledge::ROLE
                 && subject.strip_prefix("KN-") == args.pos.get(2).map(|x| x.as_str())
         }
+        // The proposer of rules hands in its proposals with its own token and no other command.
+        "rules" => {
+            sub == "propose" && role == crate::rules::ROLE && subject == crate::rules::SUBJECT
+        }
         // A builder starts or restores a file of its own unit.
         "unit" => {
             matches!(sub, "start" | "restore")

@@ -633,6 +633,10 @@ fn design_brief(p: &Project, r: &Role) -> R<std::path::PathBuf> {
 /// The brief of one unit for one of the new roles, written to the briefs folder as `<unit>-<role>.md`.
 pub fn brief(p: &Project, unit: &str, role: &str) -> R<std::path::PathBuf> {
     let r = check_subject(p, unit, role)?;
+    // The proposer of rules reads the findings of its round and the rules of its space, nothing else.
+    if role == crate::rules::ROLE && unit == DESIGN {
+        return crate::rules::write_brief(p, r);
+    }
     if unit == DESIGN {
         return design_brief(p, r);
     }

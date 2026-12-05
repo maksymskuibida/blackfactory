@@ -734,10 +734,68 @@ fn the_writer_is_denied_every_write_into_a_code_repository_and_may_write_its_dra
         format!("awk -f {draft} {copy}/README.md"),
         format!("tree -o {copy}/x {copy}"),
         format!("tree --output={copy}/x {copy}"),
+        // F-1109: a shell or an interpreter is refused outright, whatever its option letters.
+        format!("bash -e {draft}"),
+        format!("sh -e {draft}"),
+        format!("bash -r {draft}"),
+        format!("python3 -E {draft}"),
+        format!("python3 -Werror {draft}"),
+        format!("node -r {draft} -e 1"),
+        format!("ruby -r{draft} -e 1"),
+        // F-1110: inline code that loads a drafted file, and an awk pipe to a command.
+        format!("node -e \"require('{draft}')\""),
+        format!("ruby -e \"load '{draft}'\""),
+        format!("perl -e 'do \"{draft}\"'"),
+        format!("lua -e 'dofile(\"{draft}\")'"),
+        format!("python3 -c \"import runpy; runpy.run_path('{draft}')\""),
+        "awk 'BEGIN{print \"touch x\" | \"sh\"}'".to_string(),
+        "awk 'BEGIN{\"touch x\" | getline}'".to_string(),
+        // F-1111: a change of folder along the line.
+        format!("pushd {copy} && echo x > README.md"),
+        format!("env -C {copy} cp /etc/hosts README.md"),
+        format!("env --chdir={copy} cp /etc/hosts README.md"),
+        format!("cd {copy}; popd; echo x > README.md"),
+        // F-1112: a hard link from the drafts into the copy.
+        format!("ln {copy}/README.md {draft}.h"),
+        format!("cp -l {copy}/README.md {draft}.h"),
+        format!("cp --link {copy}/README.md {draft}.h"),
+        format!("rsync --link-dest={copy} {copy}/README.md {draft}.h"),
+        // F-1113: git on a git folder of the writer's own.
+        format!("git -C {draft}.r status --no-optional-locks"),
+        format!("git --no-optional-locks -C {draft}.r status"),
+        format!("git --git-dir={draft}.r/.git --work-tree={copy} --no-optional-locks status"),
+        format!("git --namespace=x -C {copy} log"),
+        format!("git --work-tree={copy} log"),
+        format!("git -C {copy} -C {draft}.r log"),
+        // F-1114: two readers that still write files.
+        format!("tree -R -H . {copy}"),
+        format!("file -C -m {draft}.m"),
+        format!("file --compile -m {draft}.m"),
+        // F-1115: a status or a describe that refreshes the index.
+        format!("git -C {copy} status"),
+        format!("git -C {copy} describe --dirty"),
     ] {
         let out = guard(&fx, w, "Bash", serde_json::json!({"command": cmd}));
         assert!(denied(&out), "{cmd}: {out}");
         // The main session may run such a line from the same place: the denial is the writer's own.
+    }
+    // F-1111: the hook's folder is the drafts folder after an earlier `cd`; a change of folder and a git
+    // run from inside the drafts are refused there too.
+    let drafts_dir = std::path::Path::new(&draft)
+        .parent()
+        .unwrap()
+        .to_string_lossy()
+        .to_string();
+    for cmd in [
+        format!("cd {copy} && echo x > README.md"),
+        format!("cd {copy} && cp /etc/hosts README.md"),
+        "git --no-optional-locks status".to_string(),
+    ] {
+        let payload = serde_json::json!({"tool_name": "Bash", "tool_input": {"command": cmd},
+            "cwd": drafts_dir, "session_id": SESSION, "agent_type": "knowledge-writer",
+            "agent_id": "agent-1"});
+        let o = fx.bf_stdin(&fx.root, &["guard"], &payload.to_string());
+        assert!(denied(&o.stdout), "{cmd} from the drafts: {}", o.all());
     }
     let out = guard(
         &fx,
@@ -751,6 +809,8 @@ fn the_writer_is_denied_every_write_into_a_code_repository_and_may_write_its_dra
         format!("git -C {copy} log --oneline -n 5"),
         format!("git -C {copy} diff HEAD~0 --stat"),
         format!("git -C {copy} grep -n main"),
+        format!("git --no-optional-locks -C {copy} status"),
+        format!("git --no-optional-locks -C {copy} describe --dirty"),
         format!("ls {copy} | head"),
         format!("grep -rn fn {copy}"),
         format!("find {copy} -name '*.md'"),
