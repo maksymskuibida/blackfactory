@@ -93,6 +93,9 @@ pub(crate) fn cmd_next(args: &Args) -> R<()> {
                 ))
             ));
         }
+        if let Some(l) = v["proposals"]["line"].as_str() {
+            t.push_str(&format!("{l}\n"));
+        }
         for w in v["waiting"].as_array().into_iter().flatten() {
             t.push_str(&format!("  waiting: {}\n", w.as_str().unwrap_or("")));
         }

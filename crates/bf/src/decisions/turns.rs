@@ -156,6 +156,10 @@ pub struct Thing<'a> {
     pub unarchive_ambiguous: bool,
     /// In how many spaces proposed rules wait (policy changes count by `waiting`).
     pub waiting_spaces: usize,
+    /// For proposed rules: the position in the workspace log of the newest event that listed a thing the
+    /// command decides. A message counts only when the workspace log held that many events when it was
+    /// recorded, so it was written after the engine had listed each of them (R-26, D-52).
+    pub listed_count: u64,
     /// For a switch: the tie takes a session with no intent into an intent, or sets the current intent
     /// while none is current, so its words must be an answer to the notice (`after_notice`).
     pub answer_needed: bool,
@@ -183,6 +187,7 @@ impl<'a> Thing<'a> {
             about_space: false,
             unarchive_ambiguous: false,
             waiting_spaces: 0,
+            listed_count: 0,
             answer_needed: false,
         }
     }
@@ -217,6 +222,13 @@ fn why_not(thing: &Thing, kind: Kind, turn: &Turn) -> Option<crate::refusal::Fai
         if !turn.intent.is_empty() || turn.conductor {
             return Some(refusal("space_files_place", &[]));
         }
+    }
+    // Proposed rules: the message was recorded after the log held the event that listed each of them.
+    if kind == Kind::Rules && thing.listed_count > 0 && turn.count < thing.listed_count {
+        return Some(from_key(
+            "decisions.quote_early",
+            &[("after_seq", &thing.listed_count.to_string())],
+        ));
     }
     // After the engine asked.
     if kind.listed() && turn.seq <= thing.listed_seq {

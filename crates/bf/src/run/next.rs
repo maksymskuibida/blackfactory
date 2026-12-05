@@ -50,6 +50,7 @@ fn directive_kind(d: &Value) -> &'static str {
         "security-auditor" | "legal-auditor" => "reviewer",
         // The fix designer runs at the tier and the effort the policy gives it (R-64): strong as shipped.
         "fix-designer" => "fix_designer",
+        "rule-proposer" => "rule_proposer",
         _ => "conductor",
     }
 }
@@ -810,6 +811,11 @@ pub fn next(p: &Project) -> R<Value> {
     if let Some(a) = v["directives"].as_array_mut() {
         a.extend(crate::knowledge::next_directive(p));
         a.extend(crate::rules::next_directive(p));
+    }
+    // The proposals that wait are information, never a directive and never an entry of the list of what
+    // waits (R-25, D-33).
+    if let Some(info) = crate::rules::next_info(p) {
+        v["proposals"] = info;
     }
     if p.policy.roles.tokens && !design_only {
         sync_tokens(p, &mut v)?;

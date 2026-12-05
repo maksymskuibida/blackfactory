@@ -385,6 +385,50 @@ pub fn decide_on(
     )
 }
 
+/// What a decision on proposed rules or on the retiring of rules tells the judge: the ids the command
+/// decides, every other id of the space, the things of the workspace that wait and whether the command
+/// decides all of them, in how many spaces they wait, and the log position of the newest event that
+/// listed one of the ids (R-26, D-67, TH-2).
+#[derive(Clone, Debug, Default)]
+pub struct RulesFacts {
+    pub read_as: Vec<Named>,
+    pub others: Vec<Named>,
+    pub waiting: Vec<String>,
+    pub decides_all: bool,
+    pub waiting_spaces: usize,
+    pub listed_count: u64,
+}
+
+/// The words that decide proposed rules or retire rules of a space, judged with what the command knows.
+pub fn decide_rules(
+    p: &Project,
+    ctx: &crate::session::Ctx,
+    quote: &str,
+    space: &str,
+    facts: &RulesFacts,
+) -> R<Said> {
+    decide_with(
+        p,
+        ctx,
+        Kind::Rules,
+        quote,
+        space,
+        None,
+        false,
+        false,
+        None,
+        0,
+        &|t: &mut Thing| {
+            t.read_as = facts.read_as.clone();
+            t.others = facts.others.clone();
+            t.waiting = facts.waiting.clone();
+            t.decides_all = facts.decides_all;
+            t.waiting_spaces = facts.waiting_spaces;
+            t.listed_count = facts.listed_count;
+        },
+    )
+}
+
 /// The same, for a thing the engine listed in the workspace log at event `listed_seq`: only a message
 /// recorded after that event decides it, and the message must be of the session that runs the command
 /// (the acceptance of a change of a space's files, D-52, D-65).
@@ -400,6 +444,35 @@ pub fn decide_listed(
     ambiguous: bool,
     content: Option<&str>,
     listed_seq: u64,
+) -> R<Said> {
+    decide_with(
+        p,
+        ctx,
+        kind,
+        quote,
+        space,
+        intent,
+        about_space,
+        ambiguous,
+        content,
+        listed_seq,
+        &|_| {},
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn decide_with(
+    p: &Project,
+    ctx: &crate::session::Ctx,
+    kind: Kind,
+    quote: &str,
+    space: &str,
+    intent: Option<&str>,
+    about_space: bool,
+    ambiguous: bool,
+    content: Option<&str>,
+    listed_seq: u64,
+    tweak: &dyn Fn(&mut Thing),
 ) -> R<Said> {
     let place = session_place(p, ctx)?;
     let (decision, what) = mark_key(kind, space, intent);
@@ -420,6 +493,7 @@ pub fn decide_listed(
         .values()
         .filter(|i| !i.archived)
         .count();
+    tweak(&mut thing);
     let turn = decisions::judge(&thing, kind, quote)?;
     let hash = content
         .map(str::to_string)

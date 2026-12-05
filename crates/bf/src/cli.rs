@@ -947,6 +947,8 @@ fn token_fits_command(p: &Project, args: &Args, key: &str) -> bool {
                     .any(|f| args.flag(f).is_some())
                 && flags_fit(&["unit", "checkpoint"])
         }
+        // The proposer of rules hands in its proposals with its own token and no other command.
+        "rules" => sub == "propose" && role == crate::rules::ROLE && subject == crate::rules::SUBJECT,
         // A builder starts or restores a file of its own unit.
         "unit" => {
             matches!(sub, "start" | "restore")
