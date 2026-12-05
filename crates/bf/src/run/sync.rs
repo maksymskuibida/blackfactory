@@ -1287,6 +1287,7 @@ pub(crate) fn brief_sync(p: &Project, so: &events::SyncOpen, role: &str) -> R<Pa
             }
         }
     }
+    md.push_str(&crate::spacefiles::brief_sections(p, role));
     let path = p.briefs_dir().join(format!("{k}-{role}.md"));
     util::atomic_write(&path, md.as_bytes())?;
     Ok(path)

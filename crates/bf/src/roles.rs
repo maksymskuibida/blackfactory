@@ -374,6 +374,55 @@ fn describe(r: &Role) -> Value {
         "kinds": r.kinds, "amendment_kinds": r.amendment_kinds,
         "reads": r.reads_list(), "writes": r.writes_list(), "runs": r.runs_list(),
         "may_write_code": false,
+        "layers": layer_names(r.name),
+        "design_layers": if r.also_design { layer_names(&format!("{}:design", r.name)) } else { Vec::new() },
+        "layers_line": layers_text(r.name),
+        "guidance": crate::strings::t("spacefiles.roles.guidance", &[]),
+    })
+}
+
+/// The plain text of `bf roles show`: the role, what it does, the layers of its brief and the guidance
+/// sentence (R-22).
+pub fn show_text(v: &Value) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    for k in ["name", "summary", "layers_line", "guidance"] {
+        if let Some(x) = v[k].as_str().filter(|x| !x.is_empty()) {
+            lines.push(x.to_string());
+        }
+    }
+    lines.join("\n")
+}
+
+/// The layer names a role's brief carries, in order. A role of the design stage with stages of its own
+/// shows the layers of its whole work.
+fn layer_names(name: &str) -> Vec<&'static str> {
+    crate::spacefiles::layers::layers_for(&layer_key(name))
+}
+
+fn layer_key(name: &str) -> String {
+    match name {
+        "designer" => "designer:design".into(),
+        n => n.to_string(),
+    }
+}
+
+fn layers_text(name: &str) -> String {
+    crate::strings::t(
+        "spacefiles.roles.layers",
+        &[(
+            "layers",
+            &crate::spacefiles::layers::layers_line(&layer_key(name)),
+        )],
+    )
+}
+
+/// What `bf roles show` says of the three roles of a unit that are not in the table of the new roles.
+fn describe_unit_role(name: &str) -> Value {
+    json!({
+        "name": name,
+        "layers": layer_names(name),
+        "layers_line": layers_text(name),
+        "guidance": crate::strings::t("spacefiles.roles.guidance", &[]),
     })
 }
 
@@ -538,6 +587,12 @@ fn amend_brief(p: &Project, amend: &str, r: &Role) -> R<std::path::PathBuf> {
     md.push_str("- `bf review split` with your own token, to hand stages of the amendment to stage agents\n");
     md.push_str(&designer_section(p, amend));
     md.push_str(&design::design_only_section(false));
+    md.push('\n');
+    md.push_str(&crate::spacefiles::layers::brief_sections_amend(
+        p,
+        &crate::spacefiles::layers::key_for(amend, role),
+        &a,
+    ));
     md.push_str(&format!(
         "\n## Limits\n\n- Review rounds: up to {}.\n- Idle limit: {} minutes.\n",
         p.policy.limits.max_rounds, p.policy.limits.idle_minutes
@@ -601,6 +656,11 @@ fn design_brief(p: &Project, r: &Role) -> R<std::path::PathBuf> {
         md.push_str(&designer_section(p, DESIGN));
         md.push_str(&design::design_only_section(false));
     }
+    md.push('\n');
+    md.push_str(&crate::spacefiles::brief_sections(
+        p,
+        &crate::spacefiles::layers::key_for(DESIGN, role),
+    ));
     md.push_str(&format!(
         "\n## Limits\n\n- Review rounds: up to {}.\n- Idle limit: {} minutes.\n",
         p.policy.limits.max_rounds, p.policy.limits.idle_minutes
@@ -743,6 +803,7 @@ pub fn brief(p: &Project, unit: &str, role: &str) -> R<std::path::PathBuf> {
             wc.display()
         ));
     }
+    md.push_str(&crate::spacefiles::brief_sections(p, role));
     md.push_str(&format!(
         "## Limits\n\n- Review rounds: up to {}.\n- Idle limit: {} minutes.\n",
         p.policy.limits.max_rounds, p.policy.limits.idle_minutes
@@ -775,6 +836,9 @@ pub fn run_with(p: &Project, sub: &str, rest: &[String], quote: Option<&str>) ->
             let name = rest.first().map(|x| x.as_str()).unwrap_or("");
             match get(name) {
                 Some(r) => Ok(describe(r)),
+                None if ["builder", "reviewer", "verifier"].contains(&name) => {
+                    Ok(describe_unit_role(name))
+                }
                 None => Err(unknown(name)),
             }
         }

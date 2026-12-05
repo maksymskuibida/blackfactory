@@ -49,11 +49,13 @@ pub fn brief(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
     let piece = events::replay(p)
         .map(|st| piece_of(p, &st, unit))
         .unwrap_or_default();
-    events::append(
-        p,
-        "brief.written",
-        json!({"subject": unit, "role": role, "piece": piece, "brief": format!("{unit}-{role}.md")}),
-    )?;
+    // The size and the layers of the rule section the brief carries (R-22, T-11).
+    let facts = crate::spacefiles::layers::brief_facts_of(p, unit, role);
+    let mut data = json!({"subject": unit, "role": role, "piece": piece, "brief": format!("{unit}-{role}.md")});
+    if let (Some(d), Some(f)) = (data.as_object_mut(), facts.as_object()) {
+        d.extend(f.clone());
+    }
+    events::append(p, "brief.written", data)?;
     Ok(path)
 }
 

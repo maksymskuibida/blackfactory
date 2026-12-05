@@ -619,7 +619,19 @@ pub fn brief_kind(p: &Project, kind: &str, subject: Option<&str>) -> R<PathBuf> 
     }
     md.push_str(&design_only_section(true));
     md.push('\n');
-    md.push_str(&crate::spacefiles::brief_sections(p, "design-reviewer"));
+    let rkey = format!("design-reviewer:{kind}");
+    let facts = match &amend {
+        Some(a) => {
+            md.push_str(&crate::spacefiles::layers::brief_sections_amend(
+                p, &rkey, a,
+            ));
+            crate::spacefiles::layers::brief_facts_amend(p, &rkey, a)
+        }
+        None => {
+            md.push_str(&crate::spacefiles::brief_sections(p, &rkey));
+            crate::spacefiles::layers::brief_facts(p, &rkey)
+        }
+    };
     md.push_str(&limits_and_tier(p));
     md.push_str(
         "\n## Rules\n\n- File your findings with `bf record put finding`.\n- You decide nothing for the human and approve nothing; the human accepts a finding only in their own words.\n- Never edit anything under the factory or engine folders, except your own findings.\n- Never run `bf gate`, `bf human-turn`, `git push` or `git merge`.\n- If you cannot go on without the human's decision, ask: `bf ask --title \"<the question>\"`.\n"
@@ -628,6 +640,13 @@ pub fn brief_kind(p: &Project, kind: &str, subject: Option<&str>) -> R<PathBuf> 
         .briefs_dir()
         .join(format!("{subj}-design-reviewer-{kind}.md"));
     util::atomic_write(&path, md.as_bytes())?;
+    crate::spacefiles::layers::record_brief_rules(
+        p,
+        subj,
+        "design-reviewer",
+        &format!("{subj}-design-reviewer-{kind}.md"),
+        facts,
+    )?;
     Ok(path)
 }
 
@@ -720,13 +739,26 @@ pub fn brief_stage(p: &Project, stage: &str, amend: &str, role: Option<&str>) ->
     }
     md.push_str(&design_only_section(is_reviewing_role(role)));
     md.push('\n');
-    md.push_str(&crate::spacefiles::brief_sections(p, role));
+    let key = match role {
+        "designer" => format!("designer:{stage}"),
+        "uiux-verifier" => "uiux-verifier:design".to_string(),
+        r => r.to_string(),
+    };
+    md.push_str(&crate::spacefiles::brief_sections(p, &key));
+    let facts = crate::spacefiles::layers::brief_facts(p, &key);
     md.push_str(&limits_and_tier(p));
     md.push_str(
         "\n## Rules\n\n- Write your records with `bf record put`.\n- You cannot split the amendment or ask for further agents or reviews.\n- Write no record outside the IDs above.\n- Never edit anything under the factory or engine folders.\n- Never run `bf gate`, `bf human-turn`, `git push` or `git merge`.\n- If you cannot go on without the human's decision, ask: `bf ask --title \"<the question>\"`.\n"
     );
     let path = p.briefs_dir().join(format!("{amend}-{role}-{stage}.md"));
     util::atomic_write(&path, md.as_bytes())?;
+    crate::spacefiles::layers::record_brief_rules(
+        p,
+        amend,
+        role,
+        &format!("{amend}-{role}-{stage}.md"),
+        facts,
+    )?;
     Ok(path)
 }
 
@@ -847,6 +879,7 @@ pub fn fix_designer_brief(
             md.push_str(&format!("### {name}\n\n{}\n\n", text.trim()));
         }
     }
+    md.push_str(&crate::spacefiles::brief_sections(p, role));
     md.push_str(&format!(
         "## {}\n\n{}\n",
         t("briefs_roles.fixdesigner.may", &[]),

@@ -26,6 +26,8 @@ pub(crate) fn cmd_group(args: &Args, group: &str) -> R<()> {
     out(args, &v, || {
         if group == "checks" {
             crate::checks::text(&v)
+        } else if group == "roles" && sub == "show" {
+            crate::roles::show_text(&v)
         } else {
             pretty(&v)
         }
