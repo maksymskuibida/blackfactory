@@ -243,6 +243,59 @@ fn the_threats_section_comes_first_with_points() {
 }
 
 #[test]
+fn a_threat_carries_its_severity_and_the_records_it_links_to() {
+    let fx = Fx::new();
+    put(&fx, "requirement", "R-1", "");
+    put(&fx, "component", "C-1", "");
+    put(
+        &fx,
+        "threat",
+        "TH-1",
+        "protects=\"the data of C-1\"\nattack=\"steal it\"\nmitigation=\"encrypt\"\nseverity=\"high\"\nlinks=[\"R-1\"]\n",
+    );
+    // A record written before severity and links existed gives the data it always gave.
+    put(&fx, "threat", "TH-2", "protects=\"logins\"\nattack=\"guess\"\nmitigation=\"lock out\"\n");
+    let v = page(&fx);
+    let t1 = &row(&v, "threats_security_legal", "TH-1")["threat"];
+    assert_eq!(t1["severity"], "high");
+    // The links the record names come first, then the records its protects text names; each once.
+    assert_eq!(
+        t1["links"],
+        serde_json::json!([{"id": "R-1", "title": "A thing"}, {"id": "C-1", "title": "A thing"}])
+    );
+    let t2 = &row(&v, "threats_security_legal", "TH-2")["threat"];
+    assert!(t2.get("severity").is_none() && t2.get("links").is_none(), "{t2}");
+    assert_eq!(t2["attack"], serde_json::json!(["guess"]));
+}
+
+#[test]
+fn a_threat_that_links_to_a_record_that_does_not_exist_still_names_it() {
+    let fx = Fx::new();
+    put(&fx, "requirement", "R-1", "");
+    put(
+        &fx,
+        "threat",
+        "TH-1",
+        "protects=\"logins\"\nattack=\"guess\"\nmitigation=\"lock out\"\nlinks=[\"R-1\", \"R-9\", \"TH-1\"]\n",
+    );
+    let v = page(&fx);
+    let t1 = &row(&v, "threats_security_legal", "TH-1")["threat"];
+    // It never links to itself; a link to nothing keeps its ID and has no title.
+    assert_eq!(t1["links"], serde_json::json!([{"id": "R-1", "title": "A thing"}, {"id": "R-9", "title": ""}]));
+}
+
+#[test]
+fn a_severity_outside_the_scale_is_refused_when_the_threat_is_put() {
+    let fx = Fx::new();
+    let t = format!(
+        "id=\"TH-1\"\nkind=\"threat\"\n{HEAD}protects=\"logins\"\nattack=\"guess\"\nmitigation=\"lock out\"\nseverity=\"urgent\"\n"
+    );
+    let o = fx.put("threat", &t);
+    assert_ne!(o.code, 0, "{}", o.all());
+    assert!(o.all().contains("severity"), "{}", o.all());
+}
+
+#[test]
 fn the_architecture_gate_page_builds_and_keeps_the_contract() {
     let fx = Fx::tiny_project();
     let v = page(&fx);

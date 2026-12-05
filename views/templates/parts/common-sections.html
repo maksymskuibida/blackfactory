@@ -121,6 +121,13 @@ window.BF.part('common-sections', function (C) {
     }
     return kids;
   }
+  /* addCount(box, node): puts a count into a head's counts with a space before it unless it is the first, so the head's text reads
+     "4 threats 2 threats leave gaps open" and never "4 threats2 threats leave gaps open". A flex box draws no space between its items. */
+  function addCount(box, node) {
+    if (box.firstChild) box.appendChild(document.createTextNode(' '));
+    box.appendChild(node);
+    return node;
+  }
   /* foldButton(name, bodyId, open, onFold): the disclosure button, named by the section's name */
   function foldButton(name, bodyId, open, onFold) {
     var b = el('button', 'sx-fold', [el('span', 'sx-chev'), el('span', 'sx-name', name)], { type: 'button', 'aria-expanded': String(!!open), 'aria-controls': bodyId });
@@ -147,11 +154,12 @@ window.BF.part('common-sections', function (C) {
       mk = el('button', 'sx-mark', L('sections.mark_all'), { type: 'button', 'aria-label': L('sections.mark_all_named', { name: o.name }), 'aria-disabled': o.canMark === false ? 'true' : 'false' });
       mk.addEventListener('click', function () { if (mk.getAttribute('aria-disabled') === 'true') return; if (o.markAll) o.markAll(mk); });
     }
-    var cn = el('div', 'sx-counts', o.counts ? counts(o.counts, o.name) : null);
+    var cn = el('div', 'sx-counts');
+    if (o.counts) counts(o.counts, o.name).forEach(function (n) { addCount(cn, n); });
     var root = el('div', 'sx-head' + (o.cls ? ' ' + o.cls : ''), [fb, mk, o.noCounts ? null : cn], { 'data-place': '1' });
     if (body) applyFold(fb, body, open);
     return { root: root, fold: fb, mark: mk, counts: cn,
-      setCounts: function (c) { cn.textContent = ''; counts(c, o.name).forEach(function (n) { cn.appendChild(n); }); },
+      setCounts: function (c) { cn.textContent = ''; counts(c, o.name).forEach(function (n) { addCount(cn, n); }); },
       setCanMark: function (can) { if (mk) mk.setAttribute('aria-disabled', can ? 'false' : 'true'); } };
   }
   /* foldButtonOnly(name, bodyId, open, onFold): the map's checkpoint pattern, no counts and no Mark all read */
@@ -164,7 +172,7 @@ window.BF.part('common-sections', function (C) {
     return b;
   }
 
-  SB.sections = { keepPlace: keepPlace, status: status, clearStatus: stClear, counts: counts, head: head, plainFold: plainFold, applyFold: applyFold, count: count };
+  SB.sections = { keepPlace: keepPlace, status: status, clearStatus: stClear, counts: counts, addCount: addCount, head: head, plainFold: plainFold, applyFold: applyFold, count: count };
   SB.keepPlace = keepPlace;
   return null;
 });

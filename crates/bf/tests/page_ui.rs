@@ -558,3 +558,31 @@ fn each_state_tile_offers_a_note_above_its_read_toggle_kept_with_the_read_marks(
     assert_eq!(r["focus"], true, "{r}");
     assert_eq!(r["kept"], "too dense", "{r}");
 }
+
+#[test]
+fn each_screens_counts_read_once_with_a_space_between_and_never_glued() {
+    // The text of every screen's head is read as a whole and as separate pieces, before and after a state is marked read (which
+    // brings the hidden count in under the default filter), in a sample with gaps and in one without.
+    let s = script(&format!(
+        "{COUNT_PIECES}
+         const heads = () => [...document.querySelectorAll('.ui-screen .sx-counts')].map(h => ({{ text: h.textContent, pieces: countPieces(h) }}));
+         const before = heads();
+         tiles()[0].querySelector('[data-read-toggle]').click(); await raf(); await raf();
+         return {{ before, after: heads() }};"
+    ));
+    for name in ["ui-filled.json", "ui-held-gap.json"] {
+        for size in BOTH {
+            let r = run(name, size, &s).result;
+            for when in ["before", "after"] {
+                let heads = r[when].as_array().unwrap();
+                assert!(heads.len() >= 2, "{name} {when}: {r}");
+                for h in heads {
+                    let pieces: Vec<String> = h["pieces"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect();
+                    assert_counts_not_glued(&format!("{name} {when}"), h["text"].as_str().unwrap(), &pieces);
+                }
+            }
+            let texts: Vec<String> = r["after"].as_array().unwrap().iter().map(|h| h["text"].as_str().unwrap().to_string()).collect();
+            assert!(texts.iter().any(|t| t.contains("hidden")), "{name}: marking a state read brings the hidden count in: {texts:?}");
+        }
+    }
+}
