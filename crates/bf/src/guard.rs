@@ -6517,6 +6517,7 @@ const BF_KNOWN: &[&str] = &[
     "review",
     "intent",
     "space",
+    "knowledge",
 ];
 
 /// What a working copy may run: (subcommand, the second words allowed; empty = any). A unit's
@@ -6532,6 +6533,9 @@ const UNIT_BF: &[(&str, &[&str])] = &[
     ("record", &["get", "list", "put"]),
     ("unit", &["restore", "owns"]),
     ("scan", &["secrets", "licences", "licenses"]),
+    // The writer of a note of code knowledge hands it in from its copy (C-14). Reading a note is not
+    // for a working copy: nothing in the build reads it (R-24, D-22).
+    ("knowledge", &["put"]),
 ];
 /// The record kinds a working copy may put: a finding (builders' reviewers and the security and legal
 /// auditors), a threat (the security expert) and a legal record (the lawyer and the legal auditor).
@@ -6733,6 +6737,332 @@ fn alias_value_hides_filing(cmd: &str) -> bool {
         }
         false
     })
+}
+
+/// Is an absolute path inside the drafts folder of an intent?
+fn in_drafts_folder(abs: &str, table: &Value) -> bool {
+    let root = table["root"].as_str().unwrap_or("");
+    under(abs, root).is_some_and(|rel| {
+        let low = rel.to_lowercase();
+        table["intents"].as_array().is_some_and(|es| {
+            es.iter().any(|e| {
+                let d = e["drafts"]
+                    .as_str()
+                    .unwrap_or("")
+                    .trim_end_matches('/')
+                    .to_lowercase();
+                !d.is_empty() && low.starts_with(&format!("{d}/")) && !low.contains("/../")
+            })
+        })
+    })
+}
+
+/// The git subcommands that only read: the writer of a note may run these and no other.
+const GIT_READS: &[&str] = &[
+    "status",
+    "log",
+    "show",
+    "diff",
+    "ls-files",
+    "ls-tree",
+    "cat-file",
+    "rev-parse",
+    "rev-list",
+    "blame",
+    "grep",
+    "describe",
+    "shortlog",
+    "name-rev",
+    "version",
+];
+
+/// The programs the writer of a note may run besides the engine, git readers and the programs judged by
+/// the paths they write: they print and write nothing (a `find` or `rg` that runs or writes is refused apart).
+const WRITER_READS: &[&str] = &[
+    "cat", "ls", "head", "tail", "wc", "grep", "egrep", "fgrep", "rg", "find", "file", "stat",
+    "tree", "diff", "cmp", "pwd", "echo", "printf", "cd", "true", "false", "test", "[", "basename",
+    "dirname", "realpath", "readlink", "which", "date", "du",
+];
+
+/// Is a git command one that only reads and runs no program? Refused are a subcommand that is not a
+/// reader, a global `-c` or `--config-env` (a pager or a diff tool set on the line), `--exec-path`, and
+/// the options of a reader that write a file or run a program: `--output`, `--ext-diff`, `-O` (also inside
+/// a cluster of short options), `--open-files-in-pager`, `--textconv`, `--upload-pack`, `--exec`.
+fn writer_git_reads(w: &[String]) -> bool {
+    let Some((sub_at, sub)) = git_sub(w) else {
+        return true;
+    };
+    if !GIT_READS.contains(&sub) {
+        return false;
+    }
+    let global_bad = w[1..sub_at].iter().any(|x| {
+        x == "-c"
+            || x.starts_with("-c")
+            || x.starts_with("--config-env")
+            || x.starts_with("--exec-path")
+            || x.starts_with("--paginate")
+            || x == "-p"
+    });
+    let sub_bad = w[sub_at + 1..].iter().any(|x| {
+        if let Some(long) = x.strip_prefix("--") {
+            [
+                "output",
+                "ext-diff",
+                "open-files-in-pager",
+                "textconv",
+                "upload-pack",
+                "exec",
+                "pager",
+            ]
+            .iter()
+            .any(|b| long == *b || long.starts_with(&format!("{b}=")))
+        } else {
+            x.starts_with('-') && x.contains('O')
+        }
+    });
+    !global_bad && !sub_bad
+}
+
+/// Is a word a cluster of short options (`-abc`) that holds this one?
+fn writer_short_flag(a: &str, flag: char) -> bool {
+    a.starts_with('-') && !a.starts_with("--") && a.contains(flag)
+}
+
+/// Does a shell or an interpreter run only inline code that is on the line? An inline flag (`-c`, `-e`, ...)
+/// must come before any other plain word: a word first is a script file, no flag is standard input or a
+/// here-document, and both hold code the guard cannot read. A shell's inline text may not start another
+/// shell or interpreter. An awk program is the first plain word and only `-f` (a program file) is refused.
+fn writer_inline_code_only(prog: &str, args: &[String]) -> bool {
+    if matches!(prog, "awk" | "gawk" | "mawk") {
+        return !args
+            .iter()
+            .any(|a| a == "--file" || a.starts_with("--file=") || writer_short_flag(a, 'f'));
+    }
+    let shell = SHELLS.contains(&prog);
+    let mut inline = false;
+    for a in args {
+        let is_flag = a.starts_with('-') && a != "-" && a != "--";
+        let inline_flag = matches!(a.as_str(), "--eval" | "--command" | "--print")
+            || (is_flag
+                && !a.starts_with("--")
+                && ['c', 'e', 'E', 'r', 'p'].iter().any(|f| a.contains(*f)));
+        if inline_flag {
+            inline = true;
+            break;
+        }
+        if !is_flag {
+            return false;
+        }
+    }
+    if !inline {
+        return false;
+    }
+    if shell {
+        let joined = args.join(" ");
+        let nested = joined
+            .split(|c: char| c.is_whitespace() || "\"'`;|&(){}$<>".contains(c))
+            .filter(|t| !t.is_empty())
+            .any(|t| {
+                let b = basename(t);
+                SHELLS.contains(&b) || b == "eval" || b == "source" || b == "." || is_interpreter(b)
+            });
+        return !nested;
+    }
+    true
+}
+
+/// The first command of a line that may write outside the drafts folder, as the text of the command:
+/// a redirect, a program that writes or deletes, code handed to a shell or an interpreter that may
+/// write, and any git subcommand that is not a reader. A path built at run time counts as outside.
+fn writer_shell_write(cmd: &str, cwd: &str, table: &Value) -> Option<String> {
+    let dir = Some(cwd.to_string());
+    let outside = |t: &str| match target_abs(t, &dir) {
+        Some(abs) => !in_drafts_folder(&resolve(&abs, cwd), table),
+        None => true,
+    };
+    for p in crate::shellparse::commands(cmd) {
+        let shown = p.words.join(" ");
+        if p.redirects
+            .iter()
+            .any(|t| !t.starts_with("/dev/") && outside(t))
+        {
+            return Some(shown);
+        }
+        let Some(i) = crate::shellparse::program_index(&p.words) else {
+            continue;
+        };
+        if crate::shellparse::is_engine(&p.words[i]) {
+            continue;
+        }
+        // A variable set before the program (GIT_PAGER, GIT_EXTERNAL_DIFF, LD_PRELOAD, ...) can run code.
+        if p.words[..i].iter().any(|x| x.contains('=')) {
+            return Some(shown);
+        }
+        // Shell keywords: a loop or a test only names words (the commands inside it are read on their own),
+        // and a keyword that opens a command (`do`, `then`, `else`, `!`, ...) is read as the command after it.
+        let mut at = i;
+        while at < p.words.len()
+            && matches!(
+                p.words[at].as_str(),
+                "do" | "then" | "else" | "elif" | "if" | "while" | "until" | "!" | "{" | "time"
+            )
+        {
+            at += 1;
+        }
+        if at >= p.words.len() {
+            continue;
+        }
+        if matches!(
+            p.words[at].as_str(),
+            "for" | "in" | "done" | "fi" | "esac" | "case" | "select" | "}"
+        ) {
+            continue;
+        }
+        let w = &p.words[at..];
+        let prog = basename(&w[0]);
+        let args = &p.words[at + 1..];
+        if prog == "git" {
+            if !writer_git_reads(w) {
+                return Some(shown);
+            }
+            continue;
+        }
+        if writer_args(prog, args, &dir).iter().any(|t| outside(t)) {
+            return Some(shown);
+        }
+        // The writer only reads: a program that is neither a reader nor one judged by the paths it writes
+        // is treated as a write, since it may build, install or generate files in the copy.
+        let judged = prog == "mv" || COPIERS.contains(&prog) || WRITERS.contains(&prog);
+        let code_prog = SHELLS.contains(&prog) || prog == "eval" || is_interpreter(prog);
+        if !judged && !code_prog && !WRITER_READS.contains(&prog) {
+            return Some(shown);
+        }
+        if prog == "find"
+            && (find_writes(args, &dir)
+                || args.iter().any(|a| {
+                    a.starts_with("-ok")
+                        || a.starts_with("-execdir")
+                        || a.starts_with("-fprint")
+                        || a == "-fls"
+                })
+                // Only a reader may be run on the matches.
+                || crate::shellparse::exec_commands(args).iter().any(|words| {
+                    crate::shellparse::program_index(words)
+                        .map(|k| {
+                            let pr = basename(&words[k]);
+                            !WRITER_READS.contains(&pr) || pr == "find" || pr == "cd"
+                        })
+                        .unwrap_or(true)
+                }))
+        {
+            return Some(shown);
+        }
+        if prog == "rg"
+            && args
+                .iter()
+                .any(|a| a.starts_with("--pre") || a.starts_with("--hostname-bin"))
+        {
+            return Some(shown);
+        }
+        // `tree -o <file>` writes a file.
+        if prog == "tree"
+            && args
+                .iter()
+                .any(|a| a == "--output" || a.starts_with("--output=") || writer_short_flag(a, 'o'))
+        {
+            return Some(shown);
+        }
+        // Code nobody reads: a script file, standard input or a here-document is refused, so the writer
+        // cannot write a script into its drafts and run it. Only inline code that the analysis reads passes.
+        let code = SHELLS.contains(&prog) || prog == "eval" || is_interpreter(prog);
+        if code && prog != "eval" && !writer_inline_code_only(prog, args) {
+            return Some(shown);
+        }
+        if (code && handed_code_may_write(prog, args))
+            || COMPRESSORS.contains(&prog)
+            || EDITORS.contains(&prog)
+            || matches!(prog, "tar" | "unzip" | "patch" | "dd")
+        {
+            return Some(shown);
+        }
+    }
+    None
+}
+
+/// `bf knowledge refresh` is the human's request, run by the conductor (D-24): a call whose payload names
+/// an agent type is refused. A stated limit: the guard trusts the harness's agent type, as for
+/// `bf unit unblock`.
+fn knowledge_refresh_denial(cmd: &str) -> Option<Decision> {
+    let refresh = crate::shellparse::engine_calls(cmd).iter().any(|c| {
+        let plain = crate::cli::Args::parse(c.words.get(1..).unwrap_or(&[])).pos;
+        plain.first().map(|x| x.as_str()) == Some("knowledge")
+            && plain.get(1).map(|x| x.as_str()) == Some("refresh")
+    });
+    refresh.then(|| {
+        let t = |k: &str| crate::strings::t(k, &[]);
+        deny(
+            &t("knowledge.guard.refresh.refused"),
+            &t("knowledge.guard.refresh.because"),
+            &[&t("knowledge.guard.refresh.do_this.1")],
+            &t("knowledge.guard.refresh.worked_when"),
+        )
+    })
+}
+
+/// The writer of a note of code knowledge writes only its draft into its intent's drafts folder, never into
+/// a code repository or its copy, and puts no record (R-24, C-14). A write by a shell command is judged
+/// the same way: any redirect, writing program or git command that changes the repository outside the
+/// drafts folder is refused.
+fn knowledge_writer_denial(tool: &str, ti: &Value, cwd: &str, table: &Value) -> Option<Decision> {
+    match tool {
+        "Write" | "Edit" | "MultiEdit" | "NotebookEdit" => {
+            let raw = ti["file_path"]
+                .as_str()
+                .or_else(|| ti["notebook_path"].as_str())
+                .unwrap_or("");
+            if raw.is_empty() {
+                return None;
+            }
+            let abs = resolve(raw, cwd);
+            if in_drafts_folder(&abs, table) {
+                return None;
+            }
+            let t = |k: &str| crate::strings::t(k, &[("path", raw)]);
+            Some(deny(
+                &t("knowledge.guard.write.refused"),
+                &t("knowledge.guard.write.because"),
+                &[&t("knowledge.guard.write.do_this.1")],
+                &t("knowledge.guard.write.worked_when"),
+            ))
+        }
+        "Bash" => {
+            let cmd = ti["command"].as_str().unwrap_or("");
+            let put = crate::shellparse::engine_calls(cmd).iter().any(|c| {
+                let plain = crate::cli::Args::parse(c.words.get(1..).unwrap_or(&[])).pos;
+                plain.first().map(|x| x.as_str()) == Some("record")
+                    && plain.get(1).map(|x| x.as_str()) == Some("put")
+            });
+            if put {
+                let t = |k: &str| crate::strings::t(k, &[]);
+                return Some(deny(
+                    &t("knowledge.guard.record.refused"),
+                    &t("knowledge.guard.record.because"),
+                    &[&t("knowledge.guard.record.do_this.1")],
+                    &t("knowledge.guard.record.worked_when"),
+                ));
+            }
+            writer_shell_write(cmd, cwd, table).map(|shown| {
+                let t = |k: &str| crate::strings::t(k, &[("command", &shown)]);
+                deny(
+                    &t("knowledge.guard.shell.refused"),
+                    &t("knowledge.guard.shell.because"),
+                    &[&t("knowledge.guard.shell.do_this.1")],
+                    &t("knowledge.guard.shell.worked_when"),
+                )
+            })
+        }
+        _ => None,
+    }
 }
 
 /// `bf checkpoint finding --human` is the conductor's own step (R-81, D-170, TH-22): a call whose
@@ -8727,6 +9057,16 @@ pub fn decide(input: &Value, table: &Value) -> Decision {
         if let Some(d) =
             human_finding_denial(agent_type(input), ti["command"].as_str().unwrap_or(""))
         {
+            return d;
+        }
+    }
+    if tool == "Bash" && !agent_type(input).is_empty() {
+        if let Some(d) = knowledge_refresh_denial(ti["command"].as_str().unwrap_or("")) {
+            return d;
+        }
+    }
+    if agent_type(input) == crate::knowledge::ROLE {
+        if let Some(d) = knowledge_writer_denial(tool, ti, &cwd, table) {
             return d;
         }
     }

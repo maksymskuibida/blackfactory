@@ -365,11 +365,11 @@ fn space_folders_the_places_for_the_next_units_are_called_where_they_belong() {
 }
 
 #[test]
-fn space_folders_space_edit_and_show_answer_not_built_for_now() {
+fn space_folders_space_edit_and_put_back_answer_not_built_for_now() {
+    // `bf space show` itself now lists the notes of code knowledge (unit U-29); the rest waits for U-28.
     let fx = Fx::new();
     for args in [
         &["space", "edit"][..],
-        &["space", "show"][..],
         &["space", "show", "--put-back", "1"][..],
     ] {
         let o = fx.bf(args);

@@ -538,6 +538,7 @@ fn amend_brief(p: &Project, amend: &str, r: &Role) -> R<std::path::PathBuf> {
     md.push_str("- `bf review split` with your own token, to hand stages of the amendment to stage agents\n");
     md.push_str(&designer_section(p, amend));
     md.push_str(&design::design_only_section(false));
+    md.push_str(&crate::knowledge::brief_section(p, role));
     md.push_str(&format!(
         "\n## Limits\n\n- Review rounds: up to {}.\n- Idle limit: {} minutes.\n",
         p.policy.limits.max_rounds, p.policy.limits.idle_minutes
@@ -554,6 +555,21 @@ fn amend_brief(p: &Project, amend: &str, r: &Role) -> R<std::path::PathBuf> {
 fn design_brief(p: &Project, r: &Role) -> R<std::path::PathBuf> {
     let role = r.name;
     let mut md = format!("# Brief: {DESIGN} as {role}\n\n");
+    if role == crate::knowledge::ROLE {
+        // The writer of a note reads no design record: its brief is the repository, the copy and the limits.
+        md.push_str(&format!(
+            "## {}\n\n{}\n\n",
+            crate::strings::t("knowledge.writer.role_heading", &[]),
+            crate::strings::t(
+                "knowledge.writer.role_text",
+                &[("summary", &r.summary_text())]
+            )
+        ));
+        md.push_str(&crate::knowledge::writer_brief(p, role));
+        let path = p.briefs_dir().join(format!("{DESIGN}-{role}.md"));
+        util::atomic_write(&path, md.as_bytes())?;
+        return Ok(path);
+    }
     md.push_str(&format!(
         "## Your role\n\n{} Stage: design. No plan exists yet.\n\n## The design records\n\n",
         r.summary_text()
@@ -601,6 +617,7 @@ fn design_brief(p: &Project, r: &Role) -> R<std::path::PathBuf> {
         md.push_str(&designer_section(p, DESIGN));
         md.push_str(&design::design_only_section(false));
     }
+    md.push_str(&crate::knowledge::brief_section(p, role));
     md.push_str(&format!(
         "\n## Limits\n\n- Review rounds: up to {}.\n- Idle limit: {} minutes.\n",
         p.policy.limits.max_rounds, p.policy.limits.idle_minutes

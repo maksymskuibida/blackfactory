@@ -1356,7 +1356,14 @@ fn guard_intents_a_find_that_writes_is_refused_above_the_copies_and_allowed_insi
             assert!(!ok, "{kind:?} {cmd}: {why}");
         }
         let (_, why) = hook(&w, &w.root, "sa", kind, "Bash", json!({"command": writes[0]}));
-        assert!(why.contains("inside your own copy"), "{why}");
+        // The writer of a note of code knowledge is refused every shell write outside its drafts folder, by
+        // its own rule (R-24), which names the drafts folder.
+        let named = if kind == Some("knowledge-writer") {
+            "drafts folder"
+        } else {
+            "inside your own copy"
+        };
+        assert!(why.contains(named), "{why}");
         // Only listing, and a find inside the copy, stay allowed.
         for cmd in ["find . -name '*.rs'", "find . -name '*.orig' -print", "find . -name x -exec cat {} +"] {
             let (ok, why) = hook(&w, &w.root, "sa", kind, "Bash", json!({"command": cmd}));

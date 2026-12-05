@@ -741,6 +741,9 @@ pub(crate) fn enforce_zone(p: &Project, args: &Args) -> R<()> {
         // records only with a role's token (the engine checks both).
         ("checkpoint", "report") => true,
         ("unit", "report") => true,
+        // The writer of a note of code knowledge hands it in from its detached copy (C-14). A working copy
+        // does not read a note: nothing in the build reads it (R-24, D-22).
+        ("unit", "knowledge") => sub == "put",
         // A builder puts a file it changed by mistake back to its base (U-103).
         ("unit", "unit") => matches!(sub, "restore" | "owns"),
         // A checkpoint fix's builder asks whether a path is inside its recommended list (R-48).
@@ -946,6 +949,12 @@ fn token_fits_command(p: &Project, args: &Args, key: &str) -> bool {
                     .iter()
                     .any(|f| args.flag(f).is_some())
                 && flags_fit(&["unit", "checkpoint"])
+        }
+        // The writer of a note hands in the note of its own repository with its token (C-14).
+        "knowledge" => {
+            sub == "put"
+                && role == crate::knowledge::ROLE
+                && subject.strip_prefix("KN-") == args.pos.get(2).map(|x| x.as_str())
         }
         // A builder starts or restores a file of its own unit.
         "unit" => {

@@ -464,7 +464,10 @@ pub fn mark_reported(p: &Project, token: Option<&str>, event: bool, cost: Option
         if let Some(piece) = j.pieces.get_mut(token.trim()) {
             let counted =
                 matches!(piece.reported, Some(Hand::Unknown | Hand::Given(_))) || piece.applied;
-            let checkpoint_work = !event && piece.unit.starts_with("K-");
+            // The work of a space (the writer of a note) makes no unit event either: its cost is recorded
+            // here, against the space, with the cost passed by hand or counted unknown.
+            let checkpoint_work =
+                !event && (piece.unit.starts_with("K-") || is_space_work(&piece.role));
             // The engine takes a repeat of a report as the same report (its id leaves the cost out), so a
             // piece already recorded with a counted hand keeps what its first report recorded.
             if matches!(piece.reported, Some(Hand::Unknown | Hand::Given(_))) {
