@@ -150,13 +150,14 @@ impl Drop for Lock {
 // ---- the joined page ----
 
 /// The key of the joined page: the sha256 of every file `views/dev/build.py` reads, that is the script itself,
-/// `tokens/tokens.json`, `templates/shell.html`, every `templates/parts/*.html` and every `contract/strings/*.json`
+/// `tokens/tokens.json`, `templates/shell.html`, `templates/page-parts.json`, every `templates/parts/*.html` and every `contract/strings/*.json`
 /// (each under `views`, the parts and strings in name order), each with its relative name.
 pub fn joined_key(views: &Path) -> String {
     let mut files: Vec<PathBuf> = vec![
         PathBuf::from("dev/build.py"),
         PathBuf::from("tokens/tokens.json"),
         PathBuf::from("templates/shell.html"),
+        PathBuf::from("templates/page-parts.json"),
     ];
     for (dir, ext) in [("templates/parts", "html"), ("contract/strings", "json")] {
         let mut v: Vec<PathBuf> = fs::read_dir(views.join(dir))
@@ -187,7 +188,7 @@ fn hex(b: &[u8]) -> String {
 
 /// The joined page, built once per content into `$CARGO_TARGET_TMPDIR/bf-joined/<key>/page.html`: built by
 /// `build.py --out` under the key's lock into a temporary folder and renamed into place; read without a lock when present.
-fn joined_page() -> PathBuf {
+pub fn joined_page() -> PathBuf {
     static KEY: OnceLock<String> = OnceLock::new();
     let key = KEY.get_or_init(|| joined_key(&views()));
     let base = Path::new(env!("CARGO_TARGET_TMPDIR")).join("bf-joined");
@@ -583,8 +584,29 @@ pub fn run_sample_touch(sample: &Path, script: &str) -> PageRun {
     run_core(sample, Size::Phone, Scheme::Light, "", false, "", true, script)
 }
 
+/// As `run_sample`, with the page drawn from every part of the template, the way a page was drawn before it was cut down to
+/// the parts of its kind. Tests compare the two.
+pub fn run_sample_whole(sample: &Path, size: Size, scheme: Scheme, script: &str) -> PageRun {
+    run_core_with(true, sample, size, scheme, "", false, "", false, script)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn run_core(
+    sample: &Path,
+    size: Size,
+    scheme: Scheme,
+    hash: &str,
+    reduce: bool,
+    init: &str,
+    touch: bool,
+    script: &str,
+) -> PageRun {
+    run_core_with(false, sample, size, scheme, hash, reduce, init, touch, script)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_core_with(
+    whole: bool,
     sample: &Path,
     size: Size,
     scheme: Scheme,
@@ -601,8 +623,12 @@ fn run_core(
     let text = fs::read_to_string(sample).unwrap_or_else(|e| panic!("{}: {e}", sample.display()));
     let data: Value = serde_json::from_str(&text)
         .unwrap_or_else(|e| panic!("{} is not JSON: {e}", sample.display()));
-    let html = bf::view::render(&data, &page_html)
-        .unwrap_or_else(|e| panic!("{} did not render: {e:?}", sample.display()));
+    let html = if whole {
+        bf::view::render_whole(&data, &page_html)
+    } else {
+        bf::view::render(&data, &page_html)
+    }
+    .unwrap_or_else(|e| panic!("{} did not render: {e:?}", sample.display()));
     let tmp = tempfile::TempDir::new().unwrap();
     let page = tmp.path().join("sample.html");
     fs::write(&page, if touch { format!("{VIEWPORT}{html}") } else { html }).unwrap();

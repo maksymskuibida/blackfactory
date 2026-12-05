@@ -198,6 +198,11 @@ fn the_shared_parts_come_first_and_then_the_rest_by_name() {
         )
         .unwrap();
     }
+    // a part goes into a page only through the page plan, so the plan names these four
+    let plan_path = root.join("views/templates/page-parts.json");
+    let mut plan: Value = serde_json::from_str(&read(&plan_path)).unwrap();
+    plan["when"]["zz-test"] = serde_json::json!(["common-b", "common-a", "zz", "aa"]);
+    fs::write(&plan_path, serde_json::to_string(&plan).unwrap()).unwrap();
     let out = root.join("out");
     assert_eq!(
         build(&root, &["--out", out.to_str().unwrap()])
@@ -422,4 +427,72 @@ fn a_shell_whose_parts_marker_has_no_new_line_and_an_out_with_no_folder_are_refu
     let o = build(&root, &["--check"]);
     assert_eq!(o.status.code(), Some(1), "{}", text(&o));
     assert!(text(&o).contains("/*PARTS*/ marker"));
+}
+
+#[test]
+fn a_part_no_page_kind_uses_and_a_plan_that_names_no_part_are_refused() {
+    let (_t, root) = sandbox();
+    let out = root.join("out");
+    let run = |root: &Path| build(root, &["--out", out.to_str().unwrap()]);
+    let plan_path = root.join("views/templates/page-parts.json");
+    let live: Value = serde_json::from_str(&read(&plan_path)).unwrap();
+    let put = |v: &Value| fs::write(&plan_path, serde_json::to_string(v).unwrap()).unwrap();
+
+    // a part that no kind lists would never reach a page
+    let lonely = root.join("views/templates/parts/zz-lonely.html");
+    fs::write(&lonely, "<!-- lonely -->\n").unwrap();
+    let o = run(&root);
+    assert_eq!(o.status.code(), Some(1), "{}", text(&o));
+    assert!(text(&o).contains("zz-lonely") && text(&o).contains("no page kind"), "{}", text(&o));
+    fs::remove_file(&lonely).unwrap();
+
+    // a name that is no part
+    let mut ghost = live.clone();
+    ghost["kinds"]["ledger"]["parts"].as_array_mut().unwrap().push("ghost".into());
+    put(&ghost);
+    let o = run(&root);
+    assert_eq!(o.status.code(), Some(1), "{}", text(&o));
+    assert!(text(&o).contains("ghost"), "{}", text(&o));
+
+    // a section block type that names no part, and one that names nothing at all
+    let mut block = live.clone();
+    block["blocks"]["meter"] = serde_json::json!(["ghost"]);
+    put(&block);
+    let o = run(&root);
+    assert_eq!(o.status.code(), Some(1), "{}", text(&o));
+    assert!(text(&o).contains("blocks.meter") && text(&o).contains("ghost"), "{}", text(&o));
+    block["blocks"]["meter"] = serde_json::json!([]);
+    put(&block);
+    assert_eq!(run(&root).status.code(), Some(1));
+
+    // a kind with nothing in it, and a plan that is not an object
+    let mut empty = live.clone();
+    empty["kinds"]["ledger"]["parts"] = serde_json::json!([]);
+    put(&empty);
+    assert_eq!(run(&root).status.code(), Some(1));
+    fs::write(&plan_path, "[]").unwrap();
+    assert_eq!(run(&root).status.code(), Some(1));
+
+    put(&live);
+    assert_eq!(run(&root).status.code(), Some(0));
+}
+
+#[test]
+fn a_part_or_the_shell_that_holds_a_page_plan_comment_is_refused() {
+    let (_t, root) = sandbox();
+    let out = root.join("out");
+    let run = |root: &Path| build(root, &["--out", out.to_str().unwrap()]);
+    let p = root.join("views/templates/parts/zz-comment.html");
+    for m in ["<!--bf:part x-->", "<!--/bf:part-->", "<!--bf:pages {}-->"] {
+        fs::write(&p, format!("<!-- {m} -->\n")).unwrap();
+        let o = run(&root);
+        assert_eq!(o.status.code(), Some(1), "{m}: {}", text(&o));
+    }
+    fs::remove_file(&p).unwrap();
+    let shell = root.join("views/templates/shell.html");
+    let live = read(&shell);
+    fs::write(&shell, format!("{live}\n<!--bf:part x-->\n")).unwrap();
+    let o = run(&root);
+    assert_eq!(o.status.code(), Some(1), "{}", text(&o));
+    assert!(text(&o).contains("<!--bf:"), "{}", text(&o));
 }

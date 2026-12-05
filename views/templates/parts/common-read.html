@@ -6,6 +6,9 @@
 .rd-mark .rd-vh { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .rd-filter { min-height: 44px; padding: 0 14px; border: 1px solid var(--control); border-radius: var(--r-pill); background: var(--surface); color: var(--fg); font: 500 var(--fs-md) var(--body); cursor: pointer; }
 .rd-filter[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+/* the marks and the pressed toggle carry a glyph, so colour is never the only sign; every page that draws them carries these rules */
+.rd-mark.read::before { content: "\2713\00a0"; } .rd-mark.unread::before { content: "\25CB\00a0"; } .rd-mark.changed::before { content: "\25C6\00a0"; }
+.rd-toggle[aria-pressed="true"]::before { content: "\2713\00a0"; }
 </style>
 <script>
 window.BF.part('common-read', function (C) {

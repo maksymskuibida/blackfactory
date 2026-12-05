@@ -14,6 +14,7 @@ pub mod plan;
 pub mod questions;
 pub mod run;
 pub mod shared;
+pub mod trim;
 pub mod workspace;
 
 use crate::events;
@@ -77,15 +78,31 @@ pub fn script_safe(json: &str) -> String {
 
 pub const MARKER: &str = "/*BF_DATA*/";
 
+/// The page: the template with only the parts the page's kind uses, and the data put in.
 pub fn render(data: &Value, template: &Path) -> R<String> {
-    let t = fs::read_to_string(template).map_err(|e| {
+    let t = read_template(template)?;
+    splice(data, &trim::trim(&t, data)?)
+}
+
+/// The page with every part of the template, the way it was drawn before pages were cut down. For tests that compare the two.
+#[doc(hidden)]
+pub fn render_whole(data: &Value, template: &Path) -> R<String> {
+    let t = read_template(template)?;
+    splice(data, &trim::whole(&t)?)
+}
+
+fn read_template(template: &Path) -> R<String> {
+    fs::read_to_string(template).map_err(|e| {
         refuse(
             "render a page",
             format!("the template cannot be read: {e}"),
             &["Give the path of an HTML template with `--template`."],
             "The command writes the HTML file.",
         )
-    })?;
+    })
+}
+
+fn splice(data: &Value, t: &str) -> R<String> {
     if !t.contains(MARKER) {
         return Err(refuse(
             "render a page",

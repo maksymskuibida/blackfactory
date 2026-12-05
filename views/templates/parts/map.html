@@ -29,7 +29,8 @@ html.is-map { --mp-label: 112px; }
 .mp-ch b { font: 600 var(--fs-sm) var(--mono); }
 .mp-ch .mp-sw { margin-left: auto; color: var(--sc); font-weight: 600; }
 .mp-g { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; color: var(--sc); font-size: 13px; line-height: 1; }
-.mp-g.miss { border: 1.5px dashed var(--fg-2); border-radius: 50%; }
+/* the glyph of a unit whose link is missing: the margin, size, weight and colour were once taken from the questions part's .miss rule, so a page without that part drew it differently; they are the map's own now */
+.mp-g.miss { border: 1.5px dashed var(--fg-2); border-radius: 50%; margin: 6px 0 0; font-size: var(--fs-sm); font-weight: 500; color: var(--warn-fg); }
 .mp-ct, .mp-cn, .mp-cw { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .mp-ct { -webkit-line-clamp: 3; line-clamp: 3; font-size: var(--fs-md); }
 .mp-cn { -webkit-line-clamp: 2; line-clamp: 2; color: var(--fg-2); font-size: var(--fs-sm); }

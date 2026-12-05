@@ -296,6 +296,8 @@ window.BF = (function () {
   };
 })();
 </script>
+<!--bf:pages {"blocks":{"coverage":["coverage"],"criteria":["gate"],"layers":["gate"],"meter":["run"],"steps":["run"],"waves":["plan"]},"kinds":{"amendment":{"parts":["common-text","common-read","common-sections","common-bar","common-records","common-findings","amendment"]},"checkpoint":{"parts":["common-text","common-read","common-sections","common-bar","gate","checkpoint"]},"coverage":{"parts":["common-text","common-read","common-sections","common-bar","coverage"]},"gate":{"parts":["common-text","common-read","common-sections","common-bar","common-records","common-findings","coverage","plan","gate"],"when":{"architecture":["common-rel","gate-architecture"],"ui":["gate-ui"]}},"index":{"parts":["common-text","common-sections","common-bar","index"]},"ledger":{"parts":["common-text","common-read","common-sections","common-bar","ledger"]},"map":{"parts":["common-text","common-sections","common-bar","common-rel","map"]},"plan":{"parts":["common-text","common-read","common-sections","common-bar","plan"]},"questions":{"parts":["common-text","common-read","common-sections","common-bar","questions"]},"report":{"parts":["common-text","common-read","common-sections","common-bar","report"]},"rules":{"parts":["common-text","common-read","common-sections","common-bar","rules"]},"run":{"parts":["common-text","common-read","common-sections","common-bar","run"]},"space":{"parts":["common-text","common-read","common-sections","common-bar","space"]},"workspace":{"parts":["common-text","common-read","common-sections","common-bar","workspace"]}},"when":{"questions":["common-read","questions"]}}-->
+<!--bf:part common-bar-->
 <style>
 /* the one bar every page shares: what the page is and how far the read has come on the left, the controls on the right.
    One row on a desktop; on a phone the label and the meter take the first row and the controls the second. It is always
@@ -489,6 +491,8 @@ window.BF.part('common-bar', function (C) {
   return null;
 });
 </script>
+<!--/bf:part-->
+<!--bf:part common-findings-->
 <style>
 .gr-quote { margin: 0; padding: 8px 12px; border-left: 3px solid var(--control); background: var(--raised); }
 .gr-note { display: flex; flex-direction: column; gap: 4px; }
@@ -628,6 +632,8 @@ window.BF.part('common-findings', function (C) {
   return null;
 });
 </script>
+<!--/bf:part-->
+<!--bf:part common-read-->
 <style>
 .rd-toggle { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 12px; border: 1px solid var(--control); border-radius: var(--r-ctl); background: var(--surface); color: var(--fg); font: 500 var(--fs-md) var(--body); cursor: pointer; }
 .rd-toggle[aria-pressed="true"] { background: var(--ok-bg); color: var(--ok-fg); border-color: var(--ok-fg); }
@@ -636,6 +642,9 @@ window.BF.part('common-findings', function (C) {
 .rd-mark .rd-vh { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .rd-filter { min-height: 44px; padding: 0 14px; border: 1px solid var(--control); border-radius: var(--r-pill); background: var(--surface); color: var(--fg); font: 500 var(--fs-md) var(--body); cursor: pointer; }
 .rd-filter[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+/* the marks and the pressed toggle carry a glyph, so colour is never the only sign; every page that draws them carries these rules */
+.rd-mark.read::before { content: "\2713\00a0"; } .rd-mark.unread::before { content: "\25CB\00a0"; } .rd-mark.changed::before { content: "\25C6\00a0"; }
+.rd-toggle[aria-pressed="true"]::before { content: "\2713\00a0"; }
 </style>
 <script>
 window.BF.part('common-read', function (C) {
@@ -818,6 +827,8 @@ window.BF.part('common-read', function (C) {
   return null;
 });
 </script>
+<!--/bf:part-->
+<!--bf:part common-records-->
 <style>
 .rc-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
 .rc-title .rc-id { font: 500 var(--fs-sm) var(--mono); color: var(--muted); }
@@ -1022,6 +1033,8 @@ window.BF.part('common-records', function (C) {
   return null;
 });
 </script>
+<!--/bf:part-->
+<!--bf:part common-rel-->
 <style>
 /* the two marks of a selection's direct neighbours, shared by the component graph and the unit map: a dependency in
    one colour and a dependent in another, each with its word on the card; everything else dims */
@@ -1058,6 +1071,8 @@ window.BF.part('common-rel', function (C) {
   return null;
 });
 </script>
+<!--/bf:part-->
+<!--bf:part common-sections-->
 <style>
 html { overflow-anchor: none; } body { overflow-anchor: none; } #app, main { overflow-anchor: none; }
 .sx-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 96px; padding: 8px 16px; box-sizing: border-box; }
@@ -1076,6 +1091,9 @@ html { overflow-anchor: none; } body { overflow-anchor: none; } #app, main { ove
 .sx-head.sh-head:not(:has(.sx-counts)) { min-height: 60px; }
 .sx-body[hidden] { display: none; }
 #toast button { min-width: 44px; min-height: 44px; }
+/* the dashed "add a note" button: drawn by the findings part and the questions part, so every page carries its style */
+.addnote { font: inherit; font-size: var(--fs-sm); font-weight: 500; border: 1px dashed var(--control); background: transparent; color: var(--fg-2); border-radius: 999px; padding: 4px 14px; min-height: 32px; display: inline-flex; gap: 6px; align-items: center; cursor: pointer; align-self: flex-start; }
+.addnote:hover { border-style: solid; border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 </style>
 <script>
 window.BF.part('common-sections', function (C) {
@@ -1237,6 +1255,8 @@ window.BF.part('common-sections', function (C) {
   return null;
 });
 </script>
+<!--/bf:part-->
+<!--bf:part common-text-->
 <style>
 .tx { display: flex; flex-direction: column; gap: 8px; min-width: 0; overflow-wrap: anywhere; line-height: 1.5; }
 .tx > :first-child { margin-top: 0; } .tx > :last-child { margin-bottom: 0; }
@@ -1574,6 +1594,8 @@ window.BF.part('common-text', function (C) {
   return null;
 });
 </script>
+<!--/bf:part-->
+<!--bf:part amendment-->
 <style>
 section.card:has(.am-host) { border: 0; background: transparent; overflow: visible; }
 section.card:has(.am-host) > .sx-head { display: none; }
@@ -1924,6 +1946,8 @@ window.BF.part('amendment', function (C) {
   return { bar: false, endSpace: true };
 });
 </script>
+<!--/bf:part-->
+<!--bf:part checkpoint-->
 <script>
 window.BF.part('checkpoint', function (C) {
   'use strict';
@@ -1931,6 +1955,8 @@ window.BF.part('checkpoint', function (C) {
   return { text: true, read: true };
 });
 </script>
+<!--/bf:part-->
+<!--bf:part coverage-->
 <style>
 /* coverage */
 .cov { display: flex; flex-direction: column; gap: 8px; }
@@ -1977,6 +2003,8 @@ window.BF.part('coverage', function (C) {
   return { text: true, read: true };
 });
 </script>
+<!--/bf:part-->
+<!--bf:part gate-->
 <style>
 .crit { display: flex; flex-direction: column; gap: 12px; }
 .vd { width: 10px; height: 10px; border-radius: 5px; flex: none; display: inline-block; border: 2px solid transparent; }
@@ -2020,8 +2048,6 @@ window.BF.part('coverage', function (C) {
 .gr-open { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; width: 100%; min-height: 44px; padding: 4px 6px; border: 0; border-radius: var(--r-ctl); background: transparent; color: var(--fg); text-align: left; font: inherit; cursor: pointer; }
 .gr-open:hover { background: var(--hover); }
 .gr-title .rd-toggle { margin-left: auto; min-width: 84px; }
-.rd-mark.read::before { content: "\2713\00a0"; } .rd-mark.unread::before { content: "\25CB\00a0"; } .rd-mark.changed::before { content: "\25C6\00a0"; }
-.rd-toggle[aria-pressed="true"]::before { content: "\2713\00a0"; }
 .gr-detail { display: flex; flex-direction: column; gap: 12px; padding: 8px 6px; }
 .gr-blocks { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .gr-roundnote { margin: 0; color: var(--muted); font-size: var(--fs-md); }
@@ -2367,6 +2393,8 @@ window.BF.part('gate', function (C) {
   return { answerReady: true, endSpace: true, page: page };
 });
 </script>
+<!--/bf:part-->
+<!--bf:part gate-architecture-->
 <style>
 section.card.ar-sec { overflow: visible; }
 /* the section chips: one line under the key, scrolling sideways on a narrow screen */
@@ -3204,6 +3232,8 @@ window.BF.part('gate-architecture', function (C) {
   return null;
 });
 </script>
+<!--/bf:part-->
+<!--bf:part gate-ui-->
 <style>
 section.card:has(.ui-host) { border: 0; background: transparent; overflow: visible; }
 section.card:has(.ui-host) > .sx-head { display: none; }
@@ -3256,7 +3286,6 @@ a.ui-path { display: inline-block; padding: 8px 0; }
 .ui-pins li { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; padding: 4px 8px; border-left: 3px solid var(--crit-fg); background: var(--crit-bg); color: var(--crit-fg); border-radius: var(--r-tag); }
 .ui-pins a { color: inherit; display: inline-flex; align-items: center; min-height: 28px; }
 .ui-foot { display: flex; align-items: center; gap: 8px; }
-.rd-toggle[aria-pressed="true"]::before { content: "\2713\00a0"; }
 @media (max-width: 767px) { .ui-canvas { padding: 14px 16px; } .ui-sbody { padding: 4px 12px 12px; } }
 </style>
 <script>
@@ -3515,6 +3544,8 @@ window.BF.part('gate-ui', function (C) {
   return null;
 });
 </script>
+<!--/bf:part-->
+<!--bf:part index-->
 <style>
 .lrow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 16px; border-top: 1px solid var(--line-soft); color: var(--fg); text-decoration: none; min-height: 48px; }
 .lrow:hover { background: var(--hover); color: var(--fg); }
@@ -3536,6 +3567,8 @@ window.BF.part('index', function (C) {
   return { bar: false, simpleBar: true, row: buildIndexRow };
 });
 </script>
+<!--/bf:part-->
+<!--bf:part ledger-->
 <script>
 window.BF.part('ledger', function (C) {
   'use strict';
@@ -3543,6 +3576,8 @@ window.BF.part('ledger', function (C) {
   return { text: true, read: true };
 });
 </script>
+<!--/bf:part-->
+<!--bf:part map-->
 <style>
 /* map */
 html.is-map { --mp-label: 112px; }
@@ -3574,7 +3609,8 @@ html.is-map { --mp-label: 112px; }
 .mp-ch b { font: 600 var(--fs-sm) var(--mono); }
 .mp-ch .mp-sw { margin-left: auto; color: var(--sc); font-weight: 600; }
 .mp-g { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; color: var(--sc); font-size: 13px; line-height: 1; }
-.mp-g.miss { border: 1.5px dashed var(--fg-2); border-radius: 50%; }
+/* the glyph of a unit whose link is missing: the margin, size, weight and colour were once taken from the questions part's .miss rule, so a page without that part drew it differently; they are the map's own now */
+.mp-g.miss { border: 1.5px dashed var(--fg-2); border-radius: 50%; margin: 6px 0 0; font-size: var(--fs-sm); font-weight: 500; color: var(--warn-fg); }
 .mp-ct, .mp-cn, .mp-cw { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
 .mp-ct { -webkit-line-clamp: 3; line-clamp: 3; font-size: var(--fs-md); }
 .mp-cn { -webkit-line-clamp: 2; line-clamp: 2; color: var(--fg-2); font-size: var(--fs-sm); }
@@ -3934,6 +3970,8 @@ window.BF.part('map', function (C) {
   return isMap ? { bar: false, endSpace: true } : null;
 });
 </script>
+<!--/bf:part-->
+<!--bf:part plan-->
 <style>
 /* waves */
 .waves { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 10px; align-items: start; }
@@ -3975,6 +4013,8 @@ window.BF.part('plan', function (C) {
   return { text: true, read: true };
 });
 </script>
+<!--/bf:part-->
+<!--bf:part questions-->
 <style>
 /* questions: one stage's or one unit's questions, in a 820 px reading column */
 html.is-questions .wrap { max-width: 820px; }
@@ -4024,8 +4064,6 @@ textarea.tx { display: block; width: 100%; min-height: 64px; border: 1px solid v
 textarea.tx:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 textarea.tx[aria-invalid="true"] { border-color: var(--warn-fg); }
 .miss { margin: 6px 0 0; font-size: var(--fs-sm); font-weight: 500; color: var(--warn-fg); }
-.addnote { font: inherit; font-size: var(--fs-sm); font-weight: 500; border: 1px dashed var(--control); background: transparent; color: var(--fg-2); border-radius: 999px; padding: 4px 14px; min-height: 32px; display: inline-flex; gap: 6px; align-items: center; cursor: pointer; align-self: flex-start; }
-.addnote:hover { border-style: solid; border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 .q-note { padding: 12px; border-radius: var(--r-box); background: var(--raised); border: 1px solid var(--line); }
 .q-clear { display: flex; justify-content: flex-end; padding-top: 12px; border-top: 1px solid var(--line-soft); }
 .clearbtn { font: inherit; font-size: var(--fs-sm); font-weight: 600; border: 1px solid var(--control); background: var(--surface); color: var(--fg-2); border-radius: 999px; padding: 4px 14px; min-height: 36px; cursor: pointer; }
@@ -4495,6 +4533,8 @@ window.BF.part('questions', function (C) {
   return isQ ? { bar: false, endSpace: true, noAnswer: true, drawQuestions: true } : null;
 });
 </script>
+<!--/bf:part-->
+<!--bf:part report-->
 <script>
 window.BF.part('report', function (C) {
   'use strict';
@@ -4503,6 +4543,8 @@ window.BF.part('report', function (C) {
   return { text: true, decisions: function (n) { return L('report.decisions', { n: n }); } };
 });
 </script>
+<!--/bf:part-->
+<!--bf:part rules-->
 <script>
 window.BF.part('rules', function () {
   'use strict';
@@ -4510,6 +4552,8 @@ window.BF.part('rules', function () {
   return { text: true };
 });
 </script>
+<!--/bf:part-->
+<!--bf:part run-->
 <style>
 /* steps */
 .steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 8px; counter-reset: st; }
@@ -4543,6 +4587,8 @@ window.BF.part('run', function (C) {
   return { text: true, read: true };
 });
 </script>
+<!--/bf:part-->
+<!--bf:part space-->
 <script>
 window.BF.part('space', function () {
   'use strict';
@@ -4550,6 +4596,8 @@ window.BF.part('space', function () {
   return { text: true };
 });
 </script>
+<!--/bf:part-->
+<!--bf:part workspace-->
 <script>
 window.BF.part('workspace', function () {
   'use strict';
@@ -4557,6 +4605,7 @@ window.BF.part('workspace', function () {
   return { text: true };
 });
 </script>
+<!--/bf:part-->
 <div class="wrap" id="app"><div class="card msg" id="boot"></div></div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <script type="application/json" id="bf-data">/*BF_DATA*/</script>
@@ -4953,7 +5002,7 @@ window.BF.part('workspace', function () {
     markAll.hidden = !hasRows;
     markAll.addEventListener('click', function () { markMany(ROWS, L('shell.all_marked')); });
     var extra = [markAll];
-    if ((D.questions || []).some(Q.required)) {
+    if ((D.questions || []).some(function (q) { return Q.required(q); })) {
       var done = el('button', 'btn primary', L('shell.done'), { type: 'button', id: 'donebtn' });
       done.addEventListener('click', function () { if (!Q.all() && !S.done) return; S.done = !S.done; lsSet(LSK + 'done', S.done); doneWriter().touch(); paint(); });
       extra.push(done);
@@ -5246,7 +5295,7 @@ window.BF.part('workspace', function () {
     }
     var db = $('donebtn');
     if (db) { db.disabled = !S.done && !Q.all(); db.textContent = S.done ? L('shell.reopen') : L('shell.done'); db.className = 'btn' + (S.done ? '' : ' primary'); }
-    Q.paint(qs);
+    if (Q.paint) Q.paint(qs); /* a page with no questions carries no questions part */
     paintAnswer();
     if (K.read) MARKS_BEFORE = marksSnap();
   }
