@@ -1,0 +1,5 @@
+# Strings of the conductor's chat (S-24, D-39): the copy of a question the conductor asks, kept apart from the
+# skill's rules. Flat quoted keys, `"chat.some.key" = "text"`; a `{name}` is filled by the conductor from what the
+# engine printed. The installer copies this file beside the skill as `chat.toml`.
+
+"chat.session.choose_intent" = "This session works on no intent yet. The open intents are: {intents}. Which of them should it work on, or do you want to start a new one? Please answer in your own words and name the intent."
