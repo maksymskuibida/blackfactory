@@ -82,6 +82,7 @@ const VALUE_FLAGS: &[&str] = &[
     "reason",
     "judgment",
     "why",
+    "word",
     "scope",
     "quote",
     "token",

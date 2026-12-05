@@ -623,7 +623,14 @@ pub fn brief(p: &Project, unit: &str, role: &str) -> R<std::path::PathBuf> {
         return amend_brief(p, unit, r);
     }
     if role == "fix-designer" {
-        // The review's report and the layers come from the caller of `design::fix_designer_brief`.
+        // The open fix's own findings, failed checks and work done are the report; the layers of the
+        // rules come with the space files, and none is given until then.
+        if let Some(f) = crate::events::replay(p)?
+            .ck_fix
+            .filter(|f| f.checkpoint == unit)
+        {
+            return crate::ckfix::design::brief(p, &f);
+        }
         return design::fix_designer_brief(p, unit, "", &[]);
     }
     let pl = plan::load(p)?;

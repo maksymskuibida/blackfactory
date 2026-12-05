@@ -24,10 +24,11 @@
 "briefs_roles.owns.outside" = "{path} is outside the recommended list of {subject}. Nothing is refused: change it if the job needs it, give the reason in your report, and the reviewer will be shown the change."
 "briefs_roles.fixdesigner.checkpoint" = "Checkpoint: {title}"
 "briefs_roles.fixdesigner.proves" = "What the checkpoint proves"
+"briefs_roles.fixdesigner.acceptance" = "  - Acceptance: {line}"
 "briefs_roles.fixdesigner.report" = "The review's report"
 "briefs_roles.fixdesigner.report_none" = "No report is held in this brief; read the findings and the code."
 "briefs_roles.fixdesigner.layers" = "Rules that apply"
-"briefs_roles.fixdesigner.rules" = "- Report with `bf report {k} --role fix-designer --result designed --token <token>`, naming the word of the design, `go` or `ask` with its reason.\n- You write no code and no record of the plan.\n- Never edit anything under the factory or engine folders.\n- Never run `bf gate`, `bf human-turn`, `git push` or `git merge`.\n- If you cannot go on without the human's decision, ask: `bf ask --title \"<the question>\"`.\n- A check counts only when `bf evidence run` ran it."
+"briefs_roles.fixdesigner.rules" = "- Report with `bf report {k} --result built --role fix-designer --word go|ask --why \"<reason>\" --token <token> --findings -`, naming the word of the design, `go` or `ask` with its reason, and the design's items on stdin.\n- You write no code and no record of the plan.\n- Never edit anything under the factory or engine folders.\n- Never run `bf gate`, `bf human-turn`, `git push` or `git merge`.\n- If you cannot go on without the human's decision, ask: `bf ask --title \"<the question>\"`.\n- A check counts only when `bf evidence run` ran it."
 "briefs_roles.plan.later_without_paths" = "note: {check}, a check of the later checkpoint {checkpoint}, names no path in `needs`, so no review or fix of an earlier checkpoint is told that it reads those files"
 
 "roles.reads.fix_designer" = "the brief\nthe checkpoint's records\nthe review's report"

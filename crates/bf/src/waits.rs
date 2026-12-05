@@ -448,6 +448,10 @@ fn page_names(kind: Kind, d: &Value) -> Vec<String> {
             .as_str()
             .map(|u| vec![format!("questions-{u}")])
             .unwrap_or_default(),
+        (Kind::FixDesign, _) => d["checkpoint"]
+            .as_str()
+            .map(|k| vec![format!("checkpoint-{k}")])
+            .unwrap_or_default(),
         _ => Vec::new(),
     }
 }

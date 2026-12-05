@@ -806,6 +806,9 @@ const CLASSES: &[(&str, &str)] = &[
     ("open-plan-repair", "neither"),
     ("judge-block", "neither"),
     ("test-probe", "neither"),
+    // The steps of a fix's design (R-64): the designer's work and the human's yes on an `ask`.
+    ("design-checkpoint-fix", "neither"),
+    ("decide-fix-design", "neither"),
 ];
 
 // The guard of closure: every directive action `bf next` can give is classified as asking the human about

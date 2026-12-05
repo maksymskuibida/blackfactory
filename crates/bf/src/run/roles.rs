@@ -28,6 +28,14 @@ pub(crate) fn role_report(
         ));
     }
     crate::roles::check_subject(p, subject, r)?;
+    // The fix designer of a checkpoint reports its design with the word (R-64): a report with no word is
+    // refused, and the report with one goes through `ckfix::design::report`.
+    if r == crate::ckfix::design::ROLE && subject.starts_with("K-") {
+        return Err(crate::refusal::from_key(
+            "fix_design.no_flag",
+            &[("k", subject)],
+        ));
+    }
     if p.policy.roles.tokens {
         let key = check_token(p, subject, r, token)?;
         spend_token(p, &key)?;
