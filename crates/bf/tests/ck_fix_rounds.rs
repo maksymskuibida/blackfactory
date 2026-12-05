@@ -587,6 +587,32 @@ fn the_checkpoint_page_shows_the_findings_the_human_may_decide_and_those_decided
         "accept two of K-1",
     ]);
     assert_eq!(o.code, 0, "{}", o.all());
-    let page = fx.must(&["view", "checkpoint", "K-1"]).json().to_string();
-    assert!(page.contains("Decided by the human while a fix was open: accepted; the fix had no commit when it was decided"), "{page}");
+    let pg = fx.must(&["view", "checkpoint", "K-1"]).json();
+    // The fate of the decided finding stays on its row: its state is accepted, beside the left-fix line.
+    let row = pg["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "findings")
+        .expect("the findings section")["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == "r1.2")
+        .cloned()
+        .expect("the row of r1.2");
+    assert_eq!(row["state"], "accepted", "{row}");
+    assert_eq!(
+        row["state_text"],
+        bf::strings::t("page.finding.state.accepted", &[]),
+        "{row}"
+    );
+    let page = pg.to_string();
+    // U-33 (S-7, R-57): the finding says it left the fix and that the changes already made for it stay and are
+    // reviewed; this fix had no commit when it was decided, so its row does not say the fix had commits.
+    assert!(page.contains("You decided this while a fix was open. It left the fix; the changes already made for it stay and are reviewed."), "{page}");
+    assert!(
+        !page.contains("This fix had commits when you decided one of its findings."),
+        "{page}"
+    );
 }

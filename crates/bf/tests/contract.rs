@@ -191,6 +191,39 @@ fn sample(name: &str) -> serde_json::Value {
         .unwrap()
 }
 
+/// A page as an earlier engine built it: the sample with the new fields of the intent's pages taken away
+/// (the space, the intent, the context strip, the crumb links, the tags of a row and the marked notes of a
+/// body), and everything else kept.
+fn old_shape(v: &serde_json::Value) -> serde_json::Value {
+    fn strip(x: &mut serde_json::Value) {
+        match x {
+            serde_json::Value::Object(o) => {
+                o.remove("tags");
+                if let Some(serde_json::Value::Array(b)) = o.get_mut("body") {
+                    b.retain(|blk| blk["type"] != "note");
+                }
+                for (_, c) in o.iter_mut() {
+                    strip(c);
+                }
+            }
+            serde_json::Value::Array(a) => a.iter_mut().for_each(strip),
+            _ => {}
+        }
+    }
+    let mut old = v.clone();
+    if let Some(o) = old.as_object_mut() {
+        o.remove("space");
+        o.remove("intent");
+    }
+    if let Some(pg) = old["page"].as_object_mut() {
+        for k in ["context", "context_label", "crumb_hrefs"] {
+            pg.remove(k);
+        }
+    }
+    strip(&mut old);
+    old
+}
+
 #[test]
 fn each_new_page_kind_has_a_sample_that_validates() {
     for kind in ["workspace", "space", "rules"] {
@@ -265,23 +298,39 @@ fn the_contract_grows_by_additions_only_and_an_old_page_validates_unchanged() {
         assert!(row.get(f).is_some(), "row field {f} was removed");
     }
     // a page of an old project: none of the new fields, still valid
-    for n in [
-        "index",
-        "gate",
-        "questions",
-        "ledger",
-        "plan",
-        "run",
-        "checkpoint",
-        "coverage",
-        "plan-gate",
-    ] {
+    for n in ["questions", "ledger", "coverage", "plan-gate"] {
         let v = sample(n);
         assert!(
             v.get("space").is_none() && v["page"].get("context").is_none(),
             "{n} is an old page"
         );
         assert_contract(n, &v);
+    }
+    // U-33: the samples of the intent's pages carry the new data (the space, the intent, the context strip
+    // and the crumb links), so the old shape of those five kinds is kept here as a page built without it.
+    for n in ["index", "gate", "plan", "run", "checkpoint"] {
+        let v = sample(n);
+        assert!(
+            v["space"].is_string() && v["intent"].is_string() && v["page"]["context"].is_array(),
+            "{n} carries the heading of an intent's page"
+        );
+        assert!(
+            v["page"]["crumb_hrefs"].is_array(),
+            "{n} carries a link for each crumb"
+        );
+        assert_contract(n, &v);
+        // The same full page with only the new fields taken away: its sections, rows, blocks, handled marks,
+        // refs, records and answer stay as they were, and it validates unchanged.
+        let old = old_shape(&v);
+        assert!(old.get("space").is_none() && old.get("intent").is_none());
+        assert!(old["page"].get("context").is_none() && old["page"].get("crumb_hrefs").is_none());
+        assert_eq!(
+            old["sections"].as_array().unwrap().len(),
+            v["sections"].as_array().unwrap().len(),
+            "{n} keeps all its sections"
+        );
+        assert!(old.get("answer").is_some() == v.get("answer").is_some());
+        assert_contract(&format!("old {n}"), &old);
     }
     // a page of a new kind built without the new fields is valid too
     let bare = serde_json::json!({"contract": 1, "kind": "rules", "id": "r", "page": {"title": "t"}, "sections": []});
