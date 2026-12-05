@@ -465,3 +465,24 @@ fn a_record_whose_only_change_is_its_title_shows_the_title_change_in_its_head() 
         assert_eq!(r["sent"], "Changed: title", "a record with no text field says which fields changed: {r}");
     }
 }
+
+/// The counts of the page (the head sentence, the meters, the section heads) each stand in a text of their own: read with
+/// a separator between the texts, no two counts run together, as in "3 records3 records".
+#[test]
+fn no_two_counts_of_the_page_run_together_in_its_text() {
+    let s = script(
+        "const w = document.createTreeWalker(document.getElementById('app'), NodeFilter.SHOW_TEXT), parts = [];
+         for (let n = w.nextNode(); n; n = w.nextNode()) { const t = n.textContent.trim(); if (t) parts.push(t); }
+         const words = '(?:records?|read|changed|new|removed|more|fields? did not change)';
+         const glued = parts.join(' | ').match(new RegExp('\\\\b\\\\d+ ' + words + '\\\\d', 'g')) || [];
+         const counts = parts.filter(t => new RegExp('^\\\\d+ ' + words).test(t) || new RegExp('^\\\\d+ of \\\\d+ read').test(t));
+         return { glued, counts: counts.length };",
+    );
+    for name in ["amendment-filled.json", "amendment-empty.json"] {
+        for size in BOTH {
+            let r = run(name, size, &s).result;
+            assert_eq!(r["glued"], serde_json::json!([]), "{name}: {r}");
+            assert!(r["counts"].as_u64().unwrap() >= 3, "{name}: the counts were not found: {r}");
+        }
+    }
+}
