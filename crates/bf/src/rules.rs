@@ -701,6 +701,8 @@ pub fn write_brief(p: &Project, r: &crate::roles::Role) -> R<std::path::PathBuf>
         r.summary_text()
     ));
     md.push_str(&proposer_brief(p, ROLE));
+    // The rule section of every brief (R-22): the brief.written event records its size and layers (T-11).
+    md.push_str(&crate::spacefiles::brief_sections(p, ROLE));
     md.push_str(&format!(
         "\n## {}\n\n{}\n",
         t("cli.rules.brief.may", &[]),

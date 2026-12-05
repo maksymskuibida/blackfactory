@@ -497,11 +497,47 @@ mod space_layers {
             serde_json::json!({"round": 1, "findings": []}),
         )
         .unwrap();
-        must_brief(
+        let brief = must_brief(
             &fx,
             &["brief", "design", "--role", "rule-proposer"],
             "rule-proposer",
         );
+        // The brief carries U-41's own rule section: its heading, then each layer under its heading
+        // in the fixed order. The in-force section of the proposer prints the markers too, but not
+        // under this heading, so the test fails when the section is not appended.
+        let title = format!("## {}\n", bf::strings::t("spacefiles.layers.title", &[]));
+        let at = brief
+            .find(&title)
+            .expect("the rule-proposer brief carries the rule section heading");
+        let mut rest = &brief[at + title.len()..];
+        for l in layers::layers_for("rule-proposer") {
+            let head = format!(
+                "### {}\n\n{}",
+                bf::strings::t(&format!("spacefiles.layers.heading.{l}"), &[]),
+                marker(l)
+            );
+            let i = rest
+                .find(&head)
+                .unwrap_or_else(|| panic!("layer {l} under its heading, in order"));
+            rest = &rest[i + head.len()..];
+        }
+        // The event of the proposer's brief records the size and layers its rule section carries.
+        let log = bf::events::load_log(&fx.project()).unwrap();
+        let ev = log
+            .events
+            .iter()
+            .rev()
+            .find(|e| e["kind"] == "brief.written" && e["role"] == "rule-proposer")
+            .unwrap();
+        assert_eq!(
+            serde_json::json!(ev["rules_layers"]),
+            serde_json::json!(layers::layers_for("rule-proposer"))
+        );
+        let want: usize = layers::layers_for("rule-proposer")
+            .iter()
+            .map(|l| marker(l).len())
+            .sum();
+        assert_eq!(ev["rules_bytes"].as_u64().unwrap() as usize, want);
         must_brief(
             &fx,
             &["brief", "design", "--role", "knowledge-writer"],
