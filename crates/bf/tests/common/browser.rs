@@ -658,3 +658,57 @@ fn run_core(
         browser_kind: v["browser_kind"].as_str().unwrap_or("").to_string(),
     }
 }
+
+/// A script helper for tests of a section head's counts: `countPieces(box)` gives the text of each run of text in the box, in
+/// order, so a test reads the counts with a separator between them and not only as one string.
+pub const COUNT_PIECES: &str = "
+    const countPieces = box => {
+      const out = [], w = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+      while (w.nextNode()) { const t = w.currentNode.nodeValue.trim(); if (t) out.push(t); }
+      return out;
+    };
+";
+
+/// Fails when the counts of a section head run together in the page's text (`4 threats2 threats`), when one piece holds two
+/// counts, when a count is drawn twice, or when the text is not its pieces with one space between them. `text` is the box's
+/// whole text and `pieces` is what `countPieces` gave.
+pub fn assert_counts_not_glued(what: &str, text: &str, pieces: &[String]) {
+    fn runs_together(s: &str) -> bool {
+        let c: Vec<char> = s.chars().collect();
+        c.windows(2)
+            .any(|w| w[0].is_alphabetic() && w[1].is_ascii_digit())
+    }
+    assert!(
+        !runs_together(text),
+        "{what}: the counts run together in the page text: {text:?}"
+    );
+    assert!(
+        pieces.len() >= 2,
+        "{what}: expected at least two counts, read {pieces:?}"
+    );
+    let mut seen: Vec<&String> = Vec::new();
+    for p in pieces {
+        let numbers = p
+            .split(|c: char| !c.is_ascii_digit())
+            .filter(|g| !g.is_empty())
+            .count();
+        assert!(
+            numbers <= 1,
+            "{what}: one piece holds two counts: {p:?} in {pieces:?}"
+        );
+        assert!(
+            !runs_together(p),
+            "{what}: a piece runs together: {p:?} in {pieces:?}"
+        );
+        assert!(
+            !seen.contains(&p),
+            "{what}: {p:?} is drawn twice in {pieces:?}"
+        );
+        seen.push(p);
+    }
+    assert_eq!(
+        text,
+        pieces.join(" "),
+        "{what}: the text is not its pieces with one space between them"
+    );
+}

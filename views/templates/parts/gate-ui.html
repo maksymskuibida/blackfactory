@@ -268,14 +268,15 @@ window.BF.part('gate-ui', function (C) {
     body.appendChild(ul);
     cd.update = function (unread, changed, hidden) {
       cn.textContent = '';
-      cn.appendChild(el('span', null, cnt('screens.states_count', cd.tiles.length)));
-      if (unread) cn.appendChild(el('span', null, SB.sections.count('sections.unread', unread)));
-      if (changed) cn.appendChild(el('span', null, SB.sections.count('sections.changed', changed)));
-      if (sc.gap_count) cn.appendChild(el('span', 'ui-gapn', cnt('section.gap_count', sc.gap_count)));
+      var add = SB.sections.addCount;
+      add(cn, el('span', null, cnt('screens.states_count', cd.tiles.length)));
+      if (unread) add(cn, el('span', null, SB.sections.count('sections.unread', unread)));
+      if (changed) add(cn, el('span', null, SB.sections.count('sections.changed', changed)));
+      if (sc.gap_count) add(cn, el('span', 'ui-gapn', cnt('section.gap_count', sc.gap_count)));
       if (hidden) {
         var hb = el('button', 'sx-hidden', cnt('filter.hidden_count', hidden), { type: 'button', 'aria-label': L('filter.show_hidden', { name: name }) });
         hb.addEventListener('click', function () { rd().showSection(sc.id, true, renderAll); });
-        cn.appendChild(hb);
+        add(cn, hb);
       }
       head.setCanMark(unread > 0);
     };

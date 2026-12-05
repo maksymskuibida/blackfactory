@@ -65,6 +65,12 @@
       ],
       "not_covered": [
        "a stolen phone"
+      ],
+      "severity": "critical",
+      "links": [
+       {"id": "C-3", "title": "Store"},
+       {"id": "C-1", "title": "Screen"},
+       {"id": "R-4", "title": "Reports stay private."}
       ]
      },
      "body": []
@@ -81,7 +87,8 @@
        "expire it after a minute"
       ],
       "rejected": "",
-      "not_covered": ""
+      "not_covered": "",
+      "severity": "medium"
      },
      "body": []
     },

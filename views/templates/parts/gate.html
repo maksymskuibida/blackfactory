@@ -345,13 +345,13 @@ window.BF.part('gate', function (C) {
           c.onHidden = function () { RD.showSection(so.id, true, repaint); var again = so.head.counts.querySelector('.gr-again'); if (again && again.focus) again.focus(); };
           so.head.setCounts(c);
           ['critical', 'high', 'medium', 'low'].forEach(function (k) {
-            if (lv[k]) so.head.counts.appendChild(el('span', 'gr-lv lvl-' + k, L('findings.level_count', { level: L('findings.level_' + k) || k, n: lv[k] })));
+            if (lv[k]) SB.sections.addCount(so.head.counts, el('span', 'gr-lv lvl-' + k, L('findings.level_count', { level: L('findings.level_' + k) || k, n: lv[k] })));
           });
           var pressed = filterBtn.getAttribute('aria-pressed') === 'true';
           if (pressed && !RD.filterOn(so.id)) {
             var again = el('button', 'sx-hidden gr-again', L('sections.hide_again'), { type: 'button' });
             again.addEventListener('click', function () { RD.showSection(so.id, false, repaint); });
-            so.head.counts.appendChild(again);
+            SB.sections.addCount(so.head.counts, again);
           }
           so.head.setCanMark(c.unread + c.changed > 0);
         }

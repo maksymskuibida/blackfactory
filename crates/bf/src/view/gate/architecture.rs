@@ -8,6 +8,7 @@ use crate::schema;
 use crate::signals::{self, Signal};
 use crate::store::{s, str_list, Project};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 
 /// The ID of the first section of the page.
 pub const SECTION: &str = "threats_security_legal";
@@ -28,10 +29,14 @@ fn points(rec: &Value, key: &str) -> Vec<String> {
     }
 }
 
+/// The words of a text that can be an ID: the runs of letters, digits and hyphens.
+fn id_words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+}
+
 /// Whether a text names an ID as a whole word.
 fn mentions(text: &str, id: &str) -> bool {
-    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
-        .any(|w| w == id)
+    id_words(text).any(|w| w == id)
 }
 
 fn links_to(rec: &Value, id: &str) -> bool {
@@ -43,6 +48,7 @@ fn links_to(rec: &Value, id: &str) -> bool {
 fn threat_section(p: &Project, rows: Vec<Value>) -> R<Value> {
     let mut rows = rows;
     let threats = p.list_records(schema::kind_by_name("threat"))?;
+    let titles = designed_titles(p)?;
     for row in rows.iter_mut() {
         let id = row["id"].as_str().unwrap_or("").to_string();
         if let Some(t) = threats.iter().find(|t| s(t, "id") == id) {
@@ -61,7 +67,7 @@ fn threat_section(p: &Project, rows: Vec<Value>) -> R<Value> {
                 out.push(json!({"type": "list", "field": f, "items": points(t, f)}));
             }
             row["body"] = json!(out);
-            row["threat"] = threat_fields(t);
+            row["threat"] = threat_fields(t, &titles);
         }
     }
     // The legal rows come through the gate module's own loop, so they keep their round marks and
@@ -102,14 +108,58 @@ fn threat_section(p: &Project, rows: Vec<Value>) -> R<Value> {
     }))
 }
 
-fn threat_fields(t: &Value) -> Value {
-    json!({
+/// The title of every designed record, by ID, for the records a threat links to.
+fn designed_titles(p: &Project) -> R<HashMap<String, String>> {
+    let mut titles = HashMap::new();
+    for k in schema::KINDS.iter().filter(|k| k.designed) {
+        for r in p.list_records(Some(k))? {
+            titles.insert(s(&r, "id").to_string(), s(&r, "title").to_string());
+        }
+    }
+    Ok(titles)
+}
+
+/// The records a threat's card links to: the ones its `links` name, then the ones its `protects` text
+/// names. Each shows once, with its title when the record exists. The threat is never its own link.
+fn linked_records(t: &Value, titles: &HashMap<String, String>) -> Vec<Value> {
+    let own = s(t, "id");
+    let mut ids = str_list(t, "links");
+    ids.extend(
+        id_words(s(t, "protects"))
+            .filter(|w| titles.contains_key(*w))
+            .map(|w| w.to_string()),
+    );
+    let mut seen: Vec<String> = Vec::new();
+    let mut out = Vec::new();
+    for id in ids {
+        if id == own || seen.contains(&id) {
+            continue;
+        }
+        out.push(json!({"id": id, "title": titles.get(&id).cloned().unwrap_or_default()}));
+        seen.push(id);
+    }
+    out
+}
+
+/// The threat's own data for its card. `severity` and `links` are left out when the record has none, so a
+/// record written before they existed gives the data it always gave.
+fn threat_fields(t: &Value, titles: &HashMap<String, String>) -> Value {
+    let mut out = json!({
         "protects": s(t, "protects"),
         "attack": points(t, "attack"),
         "mitigation": points(t, "mitigation"),
         "rejected": points(t, "rejected"),
         "not_covered": points(t, "not_covered"),
-    })
+    });
+    let severity = s(t, "severity");
+    if !severity.is_empty() {
+        out["severity"] = json!(severity);
+    }
+    let linked = linked_records(t, titles);
+    if !linked.is_empty() {
+        out["links"] = json!(linked);
+    }
+    out
 }
 
 /// Puts the threats, markets and legal section before every other one. The rows the plain threat and

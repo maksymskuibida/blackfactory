@@ -30,7 +30,8 @@
 <script>
 /* The review findings of a design review as cards, for every page that shows them (the gate and the amendment page):
    SB.findings.rows(review) gives the sorted rows and the counts of the open ones, rec(sectionId, row) the record the read part
-   keeps its mark on, card(row, rec, opts) one card, and sync() brings the pick buttons and notes in step with the store. */
+   keeps its mark on, card(row, rec, opts) one card, pickBox(row, rec, root, render, lean) the lean buttons and note of any record
+   (lean = {keys, word(key), label(id), note}; a finding's by default, with a reason; note: false leaves the reason out), and sync() brings the pick buttons and notes in step with the store. */
 window.BF.part('common-findings', function (C) {
   'use strict';
   var el = C.el, L = C.L, SB = C.SB, PICKS = C.PICKS, DOC = document;
@@ -39,6 +40,9 @@ window.BF.part('common-findings', function (C) {
   function field(label, body) { return body ? el('div', 'rc-field', [el('h4', null, label), body]) : null; }
 
   var SEV = ['critical', 'high', 'medium', 'low'], OUT = ['open', 'accepted', 'fixed'], PICKKEYS = ['fix', 'accept', 'reject'];
+  /* what a lean is made of: the keys, the words of each button and the name of the group. A finding's is the default; a part that
+     asks for a lean on another record (a threat) gives its own. */
+  var FINDING_LEAN = { keys: PICKKEYS, word: function (k) { return L('findings.pick_' + k); }, label: function (id) { return L('findings.pick_label', { id: id }); } };
   function outOf(f) { var i = OUT.indexOf(f.outcome); return i < 0 ? 0 : i; }
   function sevOf(f) { var i = SEV.indexOf(f.severity); return i < 0 ? SEV.length : i; }
 
@@ -64,6 +68,7 @@ window.BF.part('common-findings', function (C) {
     views.forEach(function (v) {
       var cur = PICKS.get(v.id);
       [].forEach.call(v.group.children, function (b) { b.setAttribute('aria-pressed', String(cur === b.getAttribute('data-pick'))); });
+      if (!v.ta) return;
       var n = PICKS.note(v.id);
       if (v.ta.value !== n && DOC.activeElement !== v.ta) v.ta.value = n;
       var showTa = v.opened || has(n);
@@ -74,20 +79,23 @@ window.BF.part('common-findings', function (C) {
 
   /* the lean (Fix, Accept, Reject) and a note the conductor reads: one shared document with the pick. The note is as on the
      questions page: only an Add a note button until there is a note or the button is pressed. */
-  function pickBox(row, r, root, render) {
-    var group = el('div', 'picks gr-picks', null, { role: 'group', 'aria-label': L('findings.pick_label', { id: row.id }) });
-    PICKKEYS.forEach(function (k) {
-      var t = L('findings.pick_' + k);
+  function pickBox(row, r, root, render, lean) {
+    lean = lean || FINDING_LEAN;
+    var group = el('div', 'picks gr-picks', null, { role: 'group', 'aria-label': lean.label(row.id) });
+    lean.keys.forEach(function (k) {
+      var t = lean.word(k);
       if (!has(t)) return;
       var b = el('button', null, t, { type: 'button', 'data-pick': k, 'aria-pressed': 'false' });
       b.addEventListener('click', function () {
         var on = PICKS.get(row.id) !== k;
         PICKS.set(row.id, { pick: on ? k : '' });
-        /* giving a lean marks the finding read, as its circle does; clearing the lean leaves the mark as it is */
+        /* giving a lean marks the record read, as its circle does; clearing the lean leaves the mark as it is */
         if (on && SB.read.state(r) !== 'read') SB.read.setRead(r, true, { render: render, el: root, button: b });
       });
       group.appendChild(b);
     });
+    /* a lean with no reason is the buttons alone */
+    if (lean.note === false) { views.push({ id: row.id, group: group }); return group; }
     var ta = el('textarea', 'gr-ta', null, { 'aria-label': L('findings.pick_note_on', { id: row.id }), placeholder: L('findings.pick_note_hint') || null, rows: '3' });
     ta.value = PICKS.note(row.id);
     ta.addEventListener('input', function () { PICKS.set(row.id, { note: ta.value }); });
@@ -125,7 +133,7 @@ window.BF.part('common-findings', function (C) {
     return { root: root, head: head, toggle: dot };
   }
 
-  SB.findings = { rows: rows, rec: rec, card: card, sync: sync };
+  SB.findings = { rows: rows, rec: rec, card: card, sync: sync, pickBox: pickBox };
   return null;
 });
 </script>

@@ -23,6 +23,23 @@ section.card.ar-sec { overflow: visible; }
 .ar-protects h4 { margin: 0; font: 600 var(--fs-sm) var(--body); color: var(--muted); }
 .ar-protects .tx ul { padding-left: 18px; }
 .ar-text { min-width: 0; color: var(--fg-2); font-size: var(--fs-md); } .ar-text ul { padding-left: 18px; }
+/* a threat's severity in the cost-label colours, always with its word; the lean tag shows the viewer's pick on a folded card */
+.ar-sev, .ar-lean { display: inline-flex; align-items: center; gap: 6px; min-height: 20px; padding: 0 8px; border-radius: var(--r-tag); font: 600 var(--fs-xs) var(--body); white-space: nowrap; }
+.ar-sev { background: var(--low-bg); color: var(--low-fg); }
+.ar-sev::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.ar-sev.lvl-critical { background: var(--crit-bg); color: var(--crit-fg); box-shadow: inset 0 0 0 1px currentColor; }
+.ar-sev.lvl-high { background: var(--high-bg); color: var(--high-fg); }
+.ar-sev.lvl-medium { background: var(--med-bg); color: var(--med-fg); }
+.ar-lean { background: var(--accent-soft); color: var(--accent); }
+.ar-lean[hidden] { display: none; }
+.ar-links { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ar-links h4, .ar-leanbox h4 { margin: 0; font: 600 var(--fs-sm) var(--body); color: var(--muted); }
+.ar-links ul { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ar-chip { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; max-width: 100%; min-height: 28px; padding: 3px 10px; border: 1px solid var(--line); border-radius: var(--r-ctl); background: var(--surface); color: var(--fg); font-size: var(--fs-md); text-decoration: none; overflow-wrap: anywhere; box-sizing: border-box; }
+.ar-chip b { font: 600 var(--fs-sm) var(--mono); color: var(--fg-2); }
+a.ar-chip { border-color: var(--control); color: var(--accent); }
+a.ar-chip:hover { background: var(--accent-soft); }
+.ar-leanbox { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-top: 12px; border-top: 1px solid var(--line-soft); }
 .ar-list { --ar-c: var(--control); display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 8px 12px 10px; border: 1px solid var(--line); border-left: 4px solid var(--ar-c); border-radius: var(--r-box); background: var(--surface); }
 .ar-list.ar-attack { --ar-c: var(--crit-fg); } .ar-list.ar-mitigation { --ar-c: var(--ok-fg); }
 .ar-list.ar-rejected { --ar-c: var(--muted); }
@@ -220,14 +237,22 @@ window.BF.part('gate-architecture', function (C) {
     var nodeEls = {}, edgeEls = [], panel, live, framePanelHead, LAY = null;
     var BAR = null, empty = null, filterBtn = null, SUBS = [];
 
+    /* what a read mark is kept against: the row's own words. The titles of the records a threat links to are looked up when the page is built,
+       so they stay out of it, and renaming a component does not turn every threat that links to it back to unread. */
+    function readHash(r) {
+      if (has(r.hash)) return r.hash;
+      var th = r.threat;
+      if (th && typeof th === 'object' && th.links) { th = Object.assign({}, th); delete th.links; }
+      return hash(JSON.stringify([r.title, r.body || null, th || null, r.component || null]));
+    }
     function record(row, sectionId) {
       var rec = { id: row.id, title: row.title, section: sectionId, problems: row.problems, changes: row.changes, pins: row.pins };
-      rec.hash = has(row.hash) ? row.hash : hash(JSON.stringify([row.title, row.body || null, row.threat || null, row.component || null]));
+      rec.hash = readHash(row);
       rec.kind = row.threat ? 'threat' : (row.component ? 'component' : undefined);
       RECS.push(rec);
       return rec;
     }
-    SB.read.apply(D.sections.reduce(function (a, s) { return a.concat((s.rows || []).map(function (r) { return { section: s.id, id: r.id, hash: has(r.hash) ? r.hash : hash(JSON.stringify([r.title, r.body || null, r.threat || null, r.component || null])), changes: r.changes }; })); }, []));
+    SB.read.apply(D.sections.reduce(function (a, s) { return a.concat((s.rows || []).map(function (r) { return { section: s.id, id: r.id, hash: readHash(r), changes: r.changes }; })); }, []));
 
     /* the one repaint: marks, toggles, what the unread filter hides, the counts of every head and the bar */
     function refreshMarks() {
@@ -324,20 +349,58 @@ window.BF.part('gate-architecture', function (C) {
     function pointsBlock(label, value, field, ctx, noneText) {
       var items = pts(value);
       return el('div', 'ar-list ar-' + field + (items.length ? ' has' : ''), [
-        el('h4', null, [label, el('span', null, SB.sections.count('threat.points', items.length))]),
+        el('h4', null, [label, ' ', el('span', null, SB.sections.count('threat.points', items.length))]),
         items.length ? SB.records.points(items, true, ctx, field) : el('p', 'ar-none', noneText || L('field.none'))
       ], { 'data-field': field });
+    }
+    /* the severity scale of a threat is the legal findings' */
+    var SEVERITIES = ['critical', 'high', 'medium', 'low'];
+    /* the viewer's lean on a threat: three buttons kept with the page like the picks of a finding; the decision itself stays in chat */
+    var LEAN = { keys: ['accept', 'stronger', 'drop'], word: function (k) { return L('threat.pick_' + k); }, label: function (id) { return L('threat.pick_label', { id: id }); }, note: false };
+    var LEANS = [];      /* the lean tag of each threat card, repainted when a lean changes */
+    function leanWord(id) { var k = C.PICKS ? C.PICKS.get(id) : ''; return LEAN.keys.indexOf(k) >= 0 ? LEAN.word(k) : ''; }
+    function paintLeans() {
+      LEANS.forEach(function (x) { var w = leanWord(x.id); x.tag.hidden = !w; x.tag.textContent = w ? L('threat.lean_tag', { word: w }) : ''; });
+    }
+    if (C.PICKS && C.PICKS.listen) C.PICKS.listen(paintLeans);
+    /* the records a threat links to, each by its ID and title; one on this page becomes a link once every section is drawn (linkChips) */
+    function linksBlock(t) {
+      var items = (Array.isArray(t.links) ? t.links : []).filter(function (x) { return x && has(x.id); });
+      if (!items.length) return null;
+      return el('div', 'ar-links', [el('h4', null, L('threat.links')), el('ul', null, items.map(function (x) {
+        return el('li', null, el('span', 'ar-chip', [el('b', null, String(x.id)), has(x.title) ? ' ' : null, has(x.title) ? el('span', null, String(x.title)) : null], { 'data-link': String(x.id) }));
+      }))], { 'data-field': 'links' });
+    }
+    function linkChips() {
+      [].slice.call(document.querySelectorAll('.ar-links [data-link]')).forEach(function (chip) {
+        var id = chip.getAttribute('data-link');
+        if (!CARDS[id]) return;
+        var a = el('a', 'ar-chip', [].slice.call(chip.childNodes), { href: '#' + encodeURIComponent(id), 'data-link': id, 'data-ar-go': id });
+        chip.replaceWith(a);
+      });
+    }
+    function leanBox(row, rec, cd) {
+      if (!SB.findings || !SB.findings.pickBox) return null;
+      return el('div', 'ar-leanbox', [el('h4', null, L('threat.lean')), el('p', 'ar-none', L('threat.lean_hint')), SB.findings.pickBox(row, rec, cd.root, refreshMarks, LEAN)], { 'data-field': 'lean' });
     }
     function threatCard(row, rec) {
       var cd = newCard(row, rec), ctx = cd.ctx, t = row.threat || {};
       (row.body || []).forEach(function (b) { if (b.type === 'list' && b.field && t[b.field] === undefined) t[b.field] = b.items; });
       var tr = SB.records.titleRow(rec, ctx); tr.setAttribute('tabindex', '-1'); cd.title = tr;
+      /* what the folded card shows beside its title: how serious the threat is, and the viewer's lean once there is one */
+      var after = tr.querySelector('.rc-name'), tag = after ? after.nextSibling : null;
+      if (SEVERITIES.indexOf(t.severity) >= 0) tr.insertBefore(el('span', 'ar-sev lvl-' + t.severity, L('threat.severity', { level: L('findings.level_' + t.severity) || t.severity }), { 'data-severity': t.severity }), tag);
+      var lean = el('span', 'ar-lean', '', { 'data-lean-tag': '', hidden: '' });
+      tr.insertBefore(lean, tag); LEANS.push({ id: row.id, tag: lean });
       var pr = pts(t.protects);
-      return foldable(cd, tr, el('div', 'ar-cardbody', [
+      var card = foldable(cd, tr, el('div', 'ar-cardbody', [
         pr.length ? el('div', 'ar-protects', [el('h4', null, L('threat.protects')), SB.records.points(pr, false, ctx, 'protects')], { 'data-field': 'protects' }) : null,
         el('div', 'ar-lists', [pointsBlock(L('threat.attack'), t.attack, 'attack', ctx), pointsBlock(L('threat.mitigation'), t.mitigation, 'mitigation', ctx),
-          pointsBlock(L('threat.rejected'), t.rejected, 'rejected', ctx), pointsBlock(L('threat.not_covered'), t.not_covered, 'not_covered', ctx, L('threat.not_covered_none'))])
-      ].concat(threatText(row, ctx), [SB.records.note(rec)])));
+          pointsBlock(L('threat.not_covered'), t.not_covered, 'not_covered', ctx, L('threat.not_covered_none')), pointsBlock(L('threat.rejected'), t.rejected, 'rejected', ctx)]),
+        linksBlock(t)
+      ].concat(threatText(row, ctx), [leanBox(row, rec, cd), SB.records.note(rec)])));
+      paintLeans();
+      return card;
     }
     /* the threat's own text (its proofs, its answers to what if this extends, who made it): one point a line, after the parts */
     function threatText(row, ctx) {
@@ -377,7 +440,7 @@ window.BF.part('gate-architecture', function (C) {
         if (!opts.noRecords && filterBtn && filterBtn.getAttribute('aria-pressed') === 'true' && !RD.filterOn(s.id)) {
           var again = el('button', 'sx-hidden gr-again', L('sections.hide_again'), { type: 'button' });
           again.addEventListener('click', function () { RD.showSection(s.id, false, refreshMarks); });
-          so.head.counts.appendChild(again);
+          SB.sections.addCount(so.head.counts, again);
         }
         if (!opts.noMark) so.head.setCanMark(k.c.unread + k.c.changed > 0 || k.recs.some(function (r) { return SB.read.state(r) !== 'read'; }));
       };
@@ -408,7 +471,7 @@ window.BF.part('gate-architecture', function (C) {
       var nThreat = rows.filter(function (r) { return r.threat; }).length;
       var gaps = A.threats && typeof A.threats.gaps_open === 'number' ? A.threats.gaps_open : rows.filter(function (r) { return r.threat && list(r.threat.not_covered).length; }).length;
       var cnt = A.threats && typeof A.threats.count === 'number' ? A.threats.count : nThreat;
-      var so = section(s, { extra: function (box) { box.appendChild(el('span', 'ar-tcount', SB.sections.count('threat.count', cnt))); box.appendChild(el('span', 'ar-gaps', SB.sections.count('threat.gaps', gaps))); }, problems: function () { return 0; } });
+      var so = section(s, { extra: function (box) { SB.sections.addCount(box, el('span', 'ar-tcount', SB.sections.count('threat.count', cnt))); SB.sections.addCount(box, el('span', 'ar-gaps', SB.sections.count('threat.gaps', gaps))); }, problems: function () { return 0; } });
       var order = ['threat', 'security', 'markets', 'legal'];
       var mk = [];
       rows.filter(function (r) { return groupOf(r) === 'markets'; }).forEach(function (r) { (r.body || []).forEach(function (b) { if (b.field === 'markets') list(b.items).forEach(function (i) { mk.push(String(i)); }); }); });
@@ -743,7 +806,10 @@ window.BF.part('gate-architecture', function (C) {
     main.insertBefore(navWrap, anchor || null);
     made.forEach(function (so) { main.insertBefore(so.root, anchor || null); so.updateHead(); });
     main.insertBefore(empty, anchor || null);
+    linkChips();
     refreshMarks();
+    /* a lean kept in this browser is on its buttons from the first paint */
+    if (SB.findings && SB.findings.sync) SB.findings.sync();
 
     function go(id) {
       var cd = CARDS[id];

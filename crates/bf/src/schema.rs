@@ -151,7 +151,14 @@ pub static KINDS: &[Kind] = &[
             f("attack", Ty::StrOrList, true),
             f("mitigation", Ty::StrOrList, true),
             f("rejected", Ty::StrOrList, false),
-            f("not_covered", Ty::StrOrList, false)
+            f("not_covered", Ty::StrOrList, false),
+            // How serious the threat is, on the scale the legal findings use.
+            fe(
+                "severity",
+                Ty::Str,
+                false,
+                &["critical", "high", "medium", "low"]
+            )
         ),
     },
     Kind {

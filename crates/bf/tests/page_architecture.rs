@@ -27,6 +27,11 @@ fn rel_word(k: &str) -> String {
 fn word(k: &str) -> String {
     words()[k].as_str().unwrap_or_else(|| panic!("no string {k}")).to_string()
 }
+/// A word of a shared strings file.
+fn shared_word(file: &str, k: &str) -> String {
+    let v: Value = serde_json::from_str(&std::fs::read_to_string(root().join("views/contract/strings").join(file)).unwrap()).unwrap();
+    v[k].as_str().unwrap_or_else(|| panic!("no string {k} in {file}")).to_string()
+}
 
 /// A variant of the sample, written to `dir`, after `edit` changed its page data.
 fn variant(dir: &tempfile::TempDir, edit: impl FnOnce(&mut Value)) -> PathBuf {
@@ -284,6 +289,178 @@ fn the_threats_section_folds_to_its_head_and_keeps_its_counts_and_a_record_can_b
     assert!(c.contains("4 threats") && c.contains("unread") && c.contains("leave gaps open"), "{c}");
     assert_eq!(v["after"][0], "true");
     assert_eq!(v["after"][1], "Read");
+}
+
+#[test]
+fn the_threats_head_reads_each_count_once_with_a_space_between_and_never_glued() {
+    let r = run(&sample(), Size::Desktop, &format!("{COUNT_PIECES}
+        const head = () => $('#sec-threats_security_legal .sx-counts');
+        const read = () => ({{ text: head().textContent, pieces: countPieces(head()) }});
+        const first = read();
+        /* marking a threat read under the unread filter adds the hidden count to the head */
+        $('[data-record=\"TH-3\"] [data-read-toggle]').click(); await raf(); await raf();
+        return {{ first, after: read() }};"));
+    let pieces = |v: &Value| -> Vec<String> { v["pieces"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect() };
+    let gaps = word("threat.gaps_other").replace("{n} ", "");
+    let (first, after) = (&r.result["first"], &r.result["after"]);
+    assert_counts_not_glued("the threats head", first["text"].as_str().unwrap(), &pieces(first));
+    // the summary of the threats is drawn once, whatever else the head says
+    assert_eq!(pieces(first).iter().filter(|p| p.ends_with(" threats")).count(), 1, "{first}");
+    assert_eq!(pieces(first).iter().filter(|p| p.contains(&gaps)).count(), 1, "{first}");
+    // and the head still reads in pieces once a read threat is hidden
+    let hidden = shared_word("common-sections.json", "sections.hidden_other").replace("{n} ", "");
+    assert!(pieces(after).iter().any(|p| p.ends_with(&hidden)), "the hidden count is not in the head: {after}");
+    assert_counts_not_glued("the threats head after a threat is read", after["text"].as_str().unwrap(), &pieces(after));
+    // and the section's strip says only the markets, not the counts again
+    let strip = run(&sample(), Size::Desktop, "return $('#sec-threats_security_legal .ar-strip').textContent;").result;
+    assert!(!strip.as_str().unwrap().contains("threat"), "{strip}");
+}
+
+#[test]
+fn a_threat_shows_its_severity_beside_its_title_even_folded_and_an_old_record_shows_none() {
+    let r = run(&sample(), Size::Desktop, "
+        const sev = id => { const t = $('[data-record=\"' + id + '\"] [data-severity]'); return t ? { level: t.dataset.severity, text: t.textContent, bg: getComputedStyle(t).backgroundColor, seen: t.getBoundingClientRect().height > 0 } : null; };
+        const tok = name => { const p = document.createElement('i'); p.style.color = 'var(--' + name + ')'; document.body.appendChild(p); const c = getComputedStyle(p).color; p.remove(); return c; };
+        return { t1: sev('TH-1'), t3: sev('TH-3'), t4: sev('TH-4'), t905: sev('TH-905'), folded: $('[data-record=\"TH-1\"] .gr-open').getAttribute('aria-expanded'), crit: tok('crit-bg'), med: tok('med-bg') };");
+    let v = &r.result;
+    assert_eq!(v["folded"], "false", "the card is folded and still shows its severity");
+    let level = |l: &str| shared_word("common-findings.json", &format!("findings.level_{l}"));
+    let sev = |l: &str| word("threat.severity").replace("{level}", &level(l));
+    assert_eq!((v["t1"]["level"].as_str(), v["t1"]["text"].as_str(), v["t1"]["seen"].as_bool()), (Some("critical"), Some(sev("critical").as_str()), Some(true)), "{v}");
+    assert_eq!((v["t3"]["level"].as_str(), v["t3"]["text"].as_str()), (Some("medium"), Some(sev("medium").as_str())), "{v}");
+    assert_eq!(v["t1"]["bg"], v["crit"], "critical takes the critical colour");
+    assert_eq!(v["t3"]["bg"], v["med"], "medium takes the medium colour");
+    assert!(v["t4"].is_null() && v["t905"].is_null(), "a threat with no severity shows none: {v}");
+}
+
+#[test]
+fn a_threat_card_names_its_parts_in_plain_words_in_the_order_a_person_reads_them() {
+    let r = run(&sample(), Size::Desktop, "
+        const c = $('[data-record=\"TH-1\"]');
+        c.querySelector('.gr-open').click(); await raf(); await raf();
+        const head = f => { const h = c.querySelector('[data-field=\"' + f + '\"] h4'); return h ? h.textContent : null; };
+        return { protects: head('protects'), attack: head('attack'), mitigation: head('mitigation'), not_covered: head('not_covered'), rejected: head('rejected'),
+                 order: [...c.querySelectorAll('.ar-list')].map(x => x.dataset.field), text: c.textContent };");
+    let v = &r.result;
+    assert_eq!(v["protects"], word("threat.protects"));
+    for (f, n) in [("attack", "2"), ("mitigation", "2"), ("not_covered", "1"), ("rejected", "1")] {
+        let points = if n == "1" { "1 point" } else { "2 points" };
+        assert_eq!(v[f], format!("{} {}", word(&format!("threat.{f}")), points), "{f}: {v}");
+    }
+    assert_eq!(v["order"], serde_json::json!(["attack", "mitigation", "not_covered", "rejected"]));
+    let text = v["text"].as_str().unwrap();
+    for old in ["Attack points", "Mitigation points", "Rejected points", "Not covered"] {
+        assert!(!text.contains(old), "the old label {old:?} is gone: {text}");
+    }
+}
+
+#[test]
+fn a_threat_card_lists_the_records_it_links_to_and_the_ones_on_the_page_are_links() {
+    let r = run(&sample(), Size::Desktop, "
+        const c = $('[data-record=\"TH-1\"]');
+        c.querySelector('.gr-open').click(); await raf(); await raf();
+        const chips = [...c.querySelectorAll('.ar-links [data-link]')].map(a => [a.dataset.link, a.tagName, a.textContent, a.getAttribute('href')]);
+        const none = !$('[data-record=\"TH-3\"] .ar-links');
+        $('[data-record=\"TH-1\"] a[data-link=\"C-3\"]').click(); await raf(); await raf();
+        const target = $('[data-record=\"C-3\"] .gr-open');
+        return { chips, none, head: c.querySelector('.ar-links h4').textContent, opened: target && target.getAttribute('aria-expanded') };");
+    let v = &r.result;
+    assert_eq!(v["head"], word("threat.links"));
+    assert_eq!(v["chips"], serde_json::json!([
+        ["C-3", "A", "C-3 Store", "#C-3"], ["C-1", "A", "C-1 Screen", "#C-1"], ["R-4", "SPAN", "R-4 Reports stay private.", null]]), "{v}");
+    assert_eq!(v["none"], true, "a threat that links to nothing shows no list");
+    assert_eq!(v["opened"], "true", "pressing a linked record opens its card");
+}
+
+/// The mark a viewer gives a threat is kept against the threat's own words. The titles of the records it links to are looked up
+/// when the page is built, so renaming one of them must not turn the threat back to unread; changing the threat's own text must.
+#[test]
+fn a_read_mark_survives_a_linked_record_being_renamed_but_not_the_threat_changing() {
+    let d = tempfile::tempdir().unwrap();
+    let kept = |edit: &dyn Fn(&mut Value)| -> String {
+        let path = variant(&d, |v| {
+            for s in v["sections"].as_array_mut().unwrap() {
+                for r in s["rows"].as_array_mut().into_iter().flatten() {
+                    if r["id"] == "TH-1" {
+                        edit(&mut r["threat"]);
+                    }
+                }
+            }
+        });
+        let r = run(&path, Size::Desktop, "
+            $('[data-record=\"TH-1\"] [data-read-toggle]').click(); await raf(); await raf();
+            for (const k of Object.keys(localStorage)) {
+                try { const o = JSON.parse(localStorage.getItem(k)); const m = o && o.marks; const hit = m && Object.keys(m).find(x => x.endsWith('~TH-1')); if (hit) return m[hit].h; } catch (e) { }
+            }
+            return null;");
+        r.result.as_str().unwrap_or_else(|| panic!("no read mark was kept: {}", r.result)).to_string()
+    };
+    let base = kept(&|_| {});
+    let renamed = kept(&|t| t["links"][0]["title"] = Value::String("Renamed later".into()));
+    let changed = kept(&|t| t["attack"] = Value::String("A different attack.".into()));
+    assert_eq!(base, renamed, "a link title is looked up, not part of what the viewer read");
+    assert_ne!(base, changed, "the threat's own text is");
+}
+
+/// A lean kept in this browser by an earlier visit is on the card's buttons when the page opens, not only its tag.
+#[test]
+fn a_lean_kept_by_an_earlier_visit_is_pressed_on_the_buttons_when_the_page_opens() {
+    let id = serde_json::from_str::<Value>(&std::fs::read_to_string(sample()).unwrap()).unwrap()["id"].as_str().unwrap().to_string();
+    let init = format!("try {{ localStorage.setItem('bf:{id}:picks', JSON.stringify({{ 'r:TH-1': 'stronger' }})); }} catch (e) {{}}");
+    let body = "
+        const c = $('[data-record=\"TH-1\"]');
+        const tag = c.querySelector('[data-lean-tag]');
+        return { pressed: [...c.querySelectorAll('[data-field=\"lean\"] .picks button')].map(b => b.getAttribute('aria-pressed')), tag: tag.textContent, shown: !tag.hidden,
+                 other: [...$('[data-record=\"TH-3\"]').querySelectorAll('.picks button')].map(b => b.getAttribute('aria-pressed')) };";
+    let r = run_sample_init(&sample(), Size::Desktop, Scheme::Light, "", false, &init, &format!("{PRE}{body}"));
+    assert!(r.errors.is_empty(), "script errors: {:?}", r.errors);
+    let v = &r.result;
+    assert_eq!(v["pressed"], serde_json::json!(["false", "true", "false"]), "{v}");
+    assert_eq!(v["tag"], word("threat.lean_tag").replace("{word}", &word("threat.pick_stronger")));
+    assert_eq!(v["shown"], true);
+    assert_eq!(v["other"], serde_json::json!(["false", "false", "false"]), "another threat is untouched");
+}
+
+#[test]
+fn a_threat_card_takes_the_viewers_lean_in_three_buttons_kept_with_the_page_and_shown_when_folded() {
+    let r = run(&sample(), Size::Desktop, "
+        /* the unread filter would hide a card once it is read, so it is put off to look at the card */
+        $('#bar .rd-filter').click(); await raf();
+        const c = $('[data-record=\"TH-1\"]');
+        c.querySelector('.gr-open').click(); await raf(); await raf();
+        const box = c.querySelector('[data-field=\"lean\"]');
+        const btns = [...box.querySelectorAll('.picks button')];
+        const state = () => ({ pressed: btns.map(b => b.getAttribute('aria-pressed')), tag: c.querySelector('[data-lean-tag]').textContent, shown: !c.querySelector('[data-lean-tag]').hidden,
+                               read: c.querySelector('[data-read-toggle]').getAttribute('aria-pressed') });
+        const first = { words: btns.map(b => [b.dataset.pick, b.textContent]), state: state(), head: box.querySelector('h4').textContent, group: box.querySelector('.picks').getAttribute('aria-label'),
+                        other: [...$('[data-record=\"TH-3\"]').querySelectorAll('.picks button')].map(b => b.getAttribute('aria-pressed')) };
+        btns[1].click(); await raf(); await raf();
+        const picked = state();
+        const id = JSON.parse(document.getElementById('bf-data').textContent).id;
+        const stored = () => JSON.parse(localStorage.getItem('bf:' + id + ':picks') || '{}')['r:TH-1'] || '';
+        const kept = stored();
+        c.querySelector('.gr-open').click(); await raf();
+        const folded = { open: c.querySelector('.gr-open').getAttribute('aria-expanded'), tagSeen: c.querySelector('[data-lean-tag]').getBoundingClientRect().height > 0 };
+        c.querySelector('.gr-open').click(); await raf();
+        btns[1].click(); await raf(); await raf();
+        return { first, picked, kept, folded, cleared: state(), clearedKept: stored() };");
+    let v = &r.result;
+    let w = |k: &str| word(k);
+    assert_eq!(v["first"]["words"], serde_json::json!([["accept", w("threat.pick_accept")], ["stronger", w("threat.pick_stronger")], ["drop", w("threat.pick_drop")]]), "{v}");
+    assert_eq!(v["first"]["state"]["pressed"], serde_json::json!(["false", "false", "false"]), "nothing is chosen for the viewer");
+    assert_eq!(v["first"]["state"]["shown"], false);
+    assert_eq!(v["first"]["head"], w("threat.lean"));
+    assert_eq!(v["first"]["group"], w("threat.pick_label").replace("{id}", "TH-1"));
+    assert_eq!(v["first"]["other"], serde_json::json!(["false", "false", "false"]), "another threat is untouched");
+    assert_eq!(v["picked"]["pressed"], serde_json::json!(["false", "true", "false"]));
+    assert_eq!(v["picked"]["tag"], w("threat.lean_tag").replace("{word}", &w("threat.pick_stronger")));
+    assert_eq!(v["picked"]["shown"], true);
+    assert_eq!(v["picked"]["read"], "true", "giving a lean marks the threat read");
+    assert_eq!(v["kept"], "stronger", "the lean is kept with the page: {v}");
+    assert_eq!(v["folded"], serde_json::json!({"open": "false", "tagSeen": true}), "a folded card still shows the lean");
+    assert_eq!(v["cleared"]["pressed"], serde_json::json!(["false", "false", "false"]));
+    assert_eq!(v["cleared"]["shown"], false);
+    assert_eq!(v["clearedKept"], "", "pressing the same button again takes the lean back");
 }
 
 #[test]
