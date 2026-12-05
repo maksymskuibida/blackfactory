@@ -249,3 +249,17 @@ files = [
   "agents/repair-judge.md",
 ]
 text = "When your brief opens with the block that says the human is absent, work without waiting: ask no question that waits for an answer, ask for no access, permission or sign-in, change no design record, and when the way on needs a decision of the human, record it with `bf ask`, report blocked with the reason in plain words and stop."
+
+[[rule]]
+key = "WR-26"
+roles = ["builder", "designer", "reviewer", "verifier"]
+files = [
+  "agents/builder.md",
+  "agents/design-reviewer.md",
+  "agents/designer.md",
+  "agents/fix-designer.md",
+  "agents/reviewer.md",
+  "agents/uiux-designer.md",
+  "agents/verifier.md",
+]
+text = "A test or a command check runs without a window, and nothing it runs may show on the human's screen: a designer asks, with `bf ask`, how a visual thing is tested without a window, and a reviewer files a finding when a test opens a window, a browser or a simulator on the screen."

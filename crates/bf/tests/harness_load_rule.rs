@@ -60,7 +60,7 @@ fn the_skill_files_hold_the_rule() {
         let t = read(f);
         for s in [
             "never tells a worker to skip a check for load",
-            "run again, accept by amendment, open a fix unit",
+            "run again, open a checkpoint fix, or, once that fix was turned down or waits for the human, accept the check with `bf checkpoint check <K> --accept`",
             "instead of running a third time",
         ] {
             assert!(t.contains(s), "{f} lacks: {s}");

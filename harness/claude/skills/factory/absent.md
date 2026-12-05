@@ -1,6 +1,6 @@
 # While the human is absent
 
-The human sets the flag with the command `/factory:human-absent` (or `/human-absent`) typed alone in a message in a conductor session of the run. You never type it, never send it to another session and never set or release the flag by any `bf` command: none exists. `bf absent status` shows the flag, since when, the sessions where it is returning, the journal of idle notices and the hooks the harness has never called. A hook's note after the command says whether the engine set or refused the flag. While the flag is on, `bf next --json` carries `human_absent` and the engine's instruction.
+The human sets the flag with the command `/factory:human-absent` typed alone in a message in a conductor session of the run. You never type it, never send it to another session and never set or release the flag by any `bf` command: none exists. `bf absent status` shows the flag, since when, the sessions where it is returning, the journal of idle notices and the hooks the harness has never called. A hook's note after the command says whether the engine set or refused the flag. While the flag is on, `bf next --json` carries `human_absent` and the engine's instruction.
 
 ## Working while the flag is on
 
