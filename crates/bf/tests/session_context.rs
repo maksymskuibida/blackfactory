@@ -556,8 +556,10 @@ fn a_move_on_words_writes_both_events_with_the_message_and_sets_no_mark() {
     };
     let f = files::switch(&p, "sess-w", &place("docs", Some("site")), Some(words)).unwrap();
     assert_eq!(f.space.as_deref(), Some("docs"));
-    // One event in the log the session leaves and one in the log it enters.
-    assert_eq!(intent_count(&p), before + 1);
+    // The log the session leaves gets two events: the reading made first (C-9, D-58), which is a
+    // cost.recorded event of unknown cost because this session has no recorded transcript, and the
+    // move. The log it enters gets only the move.
+    assert_eq!(intent_count(&p), before + 2);
     assert_eq!(
         intent_count(&entered),
         before_entered + 1,

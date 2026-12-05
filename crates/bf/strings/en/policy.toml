@@ -1,16 +1,19 @@
 # Strings of the group `policy`: keys are quoted and flat, `"policy.some.key" = "text"`.
 # Filled by the unit that owns this group (D-62).
 
-"policy.space.accepted" = "policy accepted for the space {space}"
+"cli.policy.accepted" ="policy accepted for the space {space}"
 "policy.space.key.none" = "(none)"
 "policy.space.key.line" = "{key}: {old} -> {new}"
 "policy.space.diff.head" = "Policy of the space {space}:"
 "policy.space.diff.file_gone" = "The policy file of the space {space} is gone; the accepted copy holds the space until the file is put back or accepted."
 "policy.space.diff.workspace" = "Sections that hold every space (the workspace's own):"
 "policy.space.diff.foreign" = "The section [{section}] belongs to the workspace and may not stand in this file."
-"policy.space.diff.none" = "No difference from the accepted policy."
-"policy.space.diff.no_building" = "No intent of the space {space} is building."
-"policy.space.diff.building" = "Intents of the space {space} that are building and change rules in the middle of a build: {intents}"
+"cli.policy.diff.heading" = "What changed:"
+"cli.policy.diff.none" = "No difference from the accepted policy."
+"cli.policy.diff.building.heading" = "Intents of the space {space} that are building:"
+"cli.policy.diff.building.none" = "none"
+"cli.policy.diff.building.note" = "Accepting this policy changes the rules of these intents in the middle of the build."
+"cli.policy.diff.footer" = "The human accepts in their own words in chat, or puts the old file back. Other spaces are not held."
 "policy.space.diff.others_building" = "Intents of other spaces that are building and are held by this change: {intents}"
 "policy.space.diff.hash" = "Hash of the file shown: {hash}"
 

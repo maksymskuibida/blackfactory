@@ -370,13 +370,16 @@ pub fn report(p: &Project, space: &str) -> R<Report> {
 }
 
 /// The text a human reads for a report.
-pub fn report_text(r: &Report) -> String {
+pub fn report_text(r: &Report, hold: Option<&str>) -> String {
     let mut lines: Vec<String> = Vec::new();
     lines.push(t("policy.space.diff.head", &[("space", &r.space)]));
     if r.copy_gone {
         lines.push(t("policy.space.diff.copy_gone", &[("space", &r.space)]));
     } else if r.file_gone {
         lines.push(t("policy.space.diff.file_gone", &[("space", &r.space)]));
+    }
+    if !r.keys.is_empty() {
+        lines.push(t("cli.policy.diff.heading", &[]));
     }
     for k in &r.keys {
         lines.push(format!("  {k}"));
@@ -391,16 +394,26 @@ pub fn report_text(r: &Report) -> String {
         lines.push(t("policy.space.diff.foreign", &[("section", s)]));
     }
     if !r.changed() {
-        lines.push(t("policy.space.diff.none", &[]));
+        lines.push(t("cli.policy.diff.none", &[]));
     }
-    lines.push(if r.building.is_empty() {
-        t("policy.space.diff.no_building", &[("space", &r.space)])
+    lines.push(t(
+        "cli.policy.diff.building.heading",
+        &[("space", &r.space)],
+    ));
+    if r.building.is_empty() {
+        lines.push(format!(
+            "  {}",
+            t("cli.policy.diff.building.none", &[("space", &r.space)])
+        ));
     } else {
-        t(
-            "policy.space.diff.building",
+        for i in &r.building {
+            lines.push(format!("  {i}"));
+        }
+        lines.push(t(
+            "cli.policy.diff.building.note",
             &[("space", &r.space), ("intents", &r.building.join(", "))],
-        )
-    });
+        ));
+    }
     if !r.workspace_keys.is_empty() && !r.others_building.is_empty() {
         lines.push(t(
             "policy.space.diff.others_building",
@@ -410,6 +423,10 @@ pub fn report_text(r: &Report) -> String {
     if !r.hash.is_empty() {
         lines.push(t("policy.space.diff.hash", &[("hash", &r.hash)]));
     }
+    if let Some(h) = hold {
+        lines.push(h.to_string());
+    }
+    lines.push(t("cli.policy.diff.footer", &[("space", &r.space)]));
     lines.join("\n")
 }
 

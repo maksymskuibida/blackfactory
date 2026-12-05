@@ -223,6 +223,7 @@ fn push_text(v: &Value, out: &mut String) {
 /// The first message of the human or of the parent in a transcript: `None` while the file holds none,
 /// else the first of `tokens` the message holds (an empty text for none). The text is never kept.
 fn classify(path: &Path, tokens: &[String]) -> Option<String> {
+    // Callers pass only a real path that was checked to lie under the root; nothing else is opened.
     let f = fs::File::open(path).ok()?;
     let mut r = BufReader::new(f.take(8 << 20));
     let mut buf = Vec::new();
@@ -322,6 +323,15 @@ struct Piece {
     rec_value: Option<f64>,
     #[serde(default)]
     applied: bool,
+    /// The checkpoint of the piece's own unit closed: no new transcript is searched for it any more
+    /// (the files it already has are still read).
+    #[serde(default)]
+    settled: bool,
+    /// When the search for new transcripts of the piece began: the first reading after its report.
+    /// Zero until then. The 24 hours of the search count from here, so an idle night between the note
+    /// of a token and the first `bf next` does not end the search before it began.
+    #[serde(default)]
+    walk_from: u64,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -417,7 +427,11 @@ fn with_journal(p: &Project, body: impl FnOnce(&mut Journal)) {
     if !p.layout.has_intent() {
         return;
     }
-    let Ok(_l) = crate::lock::state_leaf(p, "cost.lock", "note the work whose cost is read") else {
+    let Ok(_l) = crate::lock::state_leaf(
+        p,
+        "cost.lock",
+        &crate::strings::t("cli.cost.lock.note", &[]),
+    ) else {
         return;
     };
     let mut j = load_journal_at(&journal_path(p));
@@ -498,53 +512,114 @@ fn is_space_work(role: &str) -> bool {
 /// Read the cost of every piece of work reported, and of every session, and record what is new. It
 /// never fails a command: a cost that cannot be read stays unknown.
 pub fn take(p: &Project) {
-    let _ = take_pieces(p);
+    let _ = take_pieces(p, None);
     take_sessions(p);
 }
 
-fn take_pieces(p: &Project) -> R<()> {
+/// The same reading at the close of a checkpoint: afterwards no new transcript is searched for the work
+/// reported so far (the bound of the search, T-15).
+/// Only the pieces of the units of the closing checkpoint (`units`) are settled.
+pub fn take_at_close(p: &Project, units: &[String]) {
+    let _ = take_pieces(p, Some(units));
+    take_sessions(p);
+}
+
+/// Read every session of the state folder (the reading a report, `bf status` and a start make before a
+/// cap is checked, D-58).
+pub fn take_for_sessions(p: &Project) {
+    take_sessions(p);
+}
+
+/// The longest a reported piece of work is searched for new transcripts when no checkpoint closes.
+const SEARCH_SECONDS: u64 = 24 * 3600;
+
+/// Whether new transcript files are still searched for a piece of work. The bound of the search (T-15)
+/// covers only the walk of the folder and the look at each new file: a piece is searched from its
+/// first reading after its report until the close of its own checkpoint, or at most `SEARCH_SECONDS`.
+/// The files a piece already has are read at every take whatever this says.
+fn searching(x: &Piece, now: u64) -> bool {
+    x.reported.is_some()
+        && !x.settled
+        && (x.walk_from == 0 || now < x.walk_from.saturating_add(SEARCH_SECONDS))
+}
+
+fn take_pieces(p: &Project, close: Option<&[String]>) -> R<()> {
     if !p.layout.has_intent() {
         return Ok(());
     }
-    // Nothing is touched while no work was reported.
+    let now = crate::util::now_secs();
+    // Nothing is touched while no reported work is waiting to be searched or read.
     if !load_journal_at(&journal_path(p))
         .pieces
         .values()
-        .any(|x| x.reported.is_some())
+        .any(|x| x.reported.is_some() && (searching(x, now) || !x.files.is_empty()))
     {
         return Ok(());
     }
-    let _l = crate::lock::state_leaf(p, "cost.lock", "read the cost of the work")?;
+    let _l = crate::lock::state_leaf(
+        p,
+        "cost.lock",
+        &crate::strings::t("cli.cost.lock.read", &[]),
+    )?;
     let mut j = load_journal_at(&journal_path(p));
+    for x in j.pieces.values_mut() {
+        if x.reported.is_some() && x.walk_from == 0 {
+            x.walk_from = now;
+        }
+    }
     let root = p.transcript_root();
     let dir = home::resolve_tilde(crate::adapter::DATA.transcript_dir);
     let usable = !root.is_empty() && dir.is_some();
     let tokens: Vec<String> = journal_tokens(p);
     let budget = p.policy.budget.clone();
-    let mut cands: Option<Vec<PathBuf>> = None;
+    // The candidates are listed once for the call, and only the files touched since the earliest issue
+    // of a piece still searched are kept.
+    let earliest = j
+        .pieces
+        .values()
+        .filter(|x| searching(x, now))
+        .map(|x| x.issued)
+        .min();
+    let cands: Vec<(PathBuf, u64)> = match (usable, earliest, &dir) {
+        (true, Some(m), Some(d)) => {
+            let mut v = Vec::new();
+            walk(d, 0, &mut v);
+            v.into_iter()
+                .map(|c| {
+                    let t = mtime(&c);
+                    (c, t)
+                })
+                .filter(|(_, t)| t + 120 >= m)
+                .collect()
+        }
+        _ => Vec::new(),
+    };
+    // The real path of each candidate, found at most once, and only a path under the root is ever opened.
+    let mut canon_of: Vec<Option<Option<PathBuf>>> = vec![None; cands.len()];
     let Journal { pieces, classes } = &mut j;
     for (tok, piece) in pieces.iter_mut() {
-        if piece.reported.is_none() || !usable {
+        if !usable {
             continue;
         }
-        let list = cands.get_or_insert_with(|| {
-            let mut v = Vec::new();
-            if let Some(d) = &dir {
-                walk(d, 0, &mut v);
-            }
-            v
-        });
-        for c in list.iter() {
-            let key = c.to_string_lossy().to_string();
-            if piece.files.contains_key(&key) {
+        // The walk and `classify` are bounded; the reading of the files already found is not.
+        let walk = searching(piece, now);
+        for (i, (c, t)) in cands.iter().enumerate() {
+            if !walk || t + 120 < piece.issued {
                 continue;
             }
-            if mtime(c) + 120 < piece.issued {
+            let Some(canon) = canon_of[i]
+                .get_or_insert_with(|| under_root(&root, c))
+                .clone()
+            else {
+                continue;
+            };
+            let key = canon.to_string_lossy().to_string();
+            if piece.files.contains_key(&key) {
                 continue;
             }
             let class = match classes.get(&key) {
                 Some(x) => x.clone(),
-                None => match classify(c, &tokens) {
+                None => match classify(&canon, &tokens) {
                     Some(m) => {
                         classes.insert(key.clone(), m.clone());
                         m
@@ -553,12 +628,7 @@ fn take_pieces(p: &Project) -> R<()> {
                 },
             };
             if class == *tok {
-                if let Some(canon) = under_root(&root, c) {
-                    piece
-                        .files
-                        .entry(canon.to_string_lossy().to_string())
-                        .or_default();
-                }
+                piece.files.entry(key).or_default();
             }
         }
         let mut lowers = Vec::new();
@@ -638,6 +708,16 @@ fn take_pieces(p: &Project) -> R<()> {
             piece.rec_tokens = total_tokens;
         }
     }
+    if let Some(units) = close {
+        // Only the pieces of this checkpoint's own units are settled.
+        for piece in j
+            .pieces
+            .values_mut()
+            .filter(|x| x.reported.is_some() && units.contains(&x.unit))
+        {
+            piece.settled = true;
+        }
+    }
     save_journal(p, &j)
 }
 
@@ -663,6 +743,9 @@ fn place_of(p: &Project, f: &SessionFile) -> (Scope, String, &'static str) {
     }
 }
 
+/// The key in a session's transcript notes that says where its unknown cost was counted.
+const UNKNOWN_AT: &str = "unknown_at";
+
 /// Read the transcripts of one session from where each stopped, and record what is new for the place
 /// the session's file names now: the intent, the space, or the default space for a session tied to
 /// nothing. A transcript never recorded, or one that cannot be read, is one piece of unknown cost.
@@ -681,6 +764,14 @@ pub fn read_session(p: &Project, id: &str, f: &mut SessionFile) -> R<()> {
     let unknown_once = |f: &mut SessionFile| {
         if !f.unknown_counted {
             f.unknown_counted = true;
+            // Where it was counted, so a later known reading settles it in the same log.
+            f.transcripts.insert(
+                UNKNOWN_AT.into(),
+                json!({"space": space, "intent": match &scope {
+                    Scope::Intent { intent, .. } => Value::String(intent.clone()),
+                    _ => Value::Null,
+                }}),
+            );
             let mut d = base(false);
             d.as_object_mut().map(|o| {
                 o.insert("unknown".into(), json!(true));
@@ -756,6 +847,32 @@ pub fn read_session(p: &Project, id: &str, f: &mut SessionFile) -> R<()> {
     }
     if !own_ok {
         unknown_once(f);
+    } else if f.unknown_counted && (delta.is_empty() || value_of(&delta, &budget).is_some()) {
+        // The transcript became readable: the unknown it was counted for ends, in the log that counted it.
+        if let Some(at) = f.transcripts.remove(UNKNOWN_AT) {
+            let sp = at["space"].as_str().unwrap_or(&space).to_string();
+            let scope_at = match at["intent"].as_str() {
+                Some(i) => Scope::Intent {
+                    space: sp.clone(),
+                    intent: i.to_string(),
+                },
+                None => Scope::Workspace,
+            };
+            let mut d = base(false);
+            d["space"] = json!(sp);
+            if let Some(i) = at["intent"].as_str() {
+                d["intent"] = json!(i);
+            }
+            d["unknown"] = json!(false);
+            d["was_unknown"] = json!(true);
+            d["delta"] = json!(0.0);
+            d["value"] = Value::Null;
+            if append(p, &scope_at, d).is_ok() {
+                f.unknown_counted = false;
+            } else {
+                f.transcripts.insert(UNKNOWN_AT.into(), at);
+            }
+        }
     }
     if !delta.is_empty() {
         let mut d = base(false);
@@ -926,7 +1043,7 @@ pub fn status(p: &Project) -> R<Value> {
     let (wc, wu) = workspace_totals(p, &space);
     spend += wc;
     unknown += wu;
-    let mut sess = (0.0f64, 0u64);
+    let mut sess = (0.0f64, 0i64);
     let mut work: BTreeMap<String, f64> = BTreeMap::new();
     if let Ok(log) = events::load_workspace_log(p) {
         for e in &log.events {
@@ -935,7 +1052,8 @@ pub fn status(p: &Project) -> R<Value> {
             }
             if e["what"] == "session" {
                 sess.0 += e["delta"].as_f64().unwrap_or(0.0);
-                sess.1 += u64::from(e["counts_unknown"] == true);
+                sess.1 +=
+                    i64::from(e["counts_unknown"] == true) - i64::from(e["was_unknown"] == true);
             } else {
                 *work
                     .entry(e["role"].as_str().unwrap_or("").to_string())
@@ -965,7 +1083,7 @@ pub fn status(p: &Project) -> R<Value> {
         "unknown": unknown, "unknown_limit": b.unknown_limit,
         "intents": intents.iter().map(|(n, c)| json!({"intent": n, "spent": c})).collect::<Vec<_>>(),
         "work_of_space": work.iter().map(|(r, c)| json!({"role": r, "spent": c})).collect::<Vec<_>>(),
-        "no_intent_sessions": {"spent": sess.0, "unknown": sess.1},
+        "no_intent_sessions": {"spent": sess.0, "unknown": sess.1.max(0)},
         "units": unit_rows, "roles": role_rows, "intent_unknown": intent_unknown,
         "lower_readings": lowers,
         "run_summary": run_summary_line(st.cost, &unit, st.unknown_costs),

@@ -17,6 +17,8 @@ pub fn report_checked(
 ) -> R<Value> {
     // The tokens handed out are noted before a report spends one, so the work is found by its token.
     crate::cost::note_tokens(p);
+    // Every session of the space is read before the report, so a cap check after it sees their spend (D-58).
+    crate::cost::take_for_sessions(p);
     let mut r = match (check, role) {
         (Some(c), Some(r)) if unit.starts_with("K-") => {
             crate::ckaudit::report(p, unit, r, c, result, note, findings, token)
