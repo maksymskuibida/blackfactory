@@ -1555,6 +1555,33 @@ pub fn decision_bound(st: &State, k: &str, base: u64, opened_before: u64) -> Res
     }
 }
 
+/// The bound of the release of a parked fix of `k`: `decision_bound`, except that the marks the fix exists to
+/// repair do not hold it. A fix opened for failed checks parks while those checks are still marked; the
+/// release sends it back to repair them and decides no finding, so those same marks cannot be what stops it.
+/// A mark of a check the fix was not opened for still holds the release. One rule for the command and the
+/// replay.
+pub fn release_bound(st: &State, k: &str, base: u64, opened_before: u64) -> Result<u64, Hold> {
+    match decision_bound(st, k, base, opened_before) {
+        Err(Hold::Marked { checks, .. }) if !checks.is_empty() && fix_repairs(st, k, &checks) => {
+            Ok(base.max(st.ck_end_seq))
+        }
+        r => r,
+    }
+}
+
+/// Whether the open fix of `k` was opened for, or now works on, every one of `checks`.
+fn fix_repairs(st: &State, k: &str, checks: &[String]) -> bool {
+    let Some(f) = st.ck_fix.as_ref().filter(|f| f.checkpoint == k) else {
+        return false;
+    };
+    checks.iter().all(|c| {
+        f.origin_failed
+            .iter()
+            .chain(f.failed.iter())
+            .any(|x| x["check"].as_str() == Some(c.as_str()))
+    })
+}
+
 /// The one predicate for "the human is not being asked about the findings of checkpoint `k`": a sync of main
 /// into any checkpoint is open (every phase); any checkpoint fix opened before `opened_before` is at work
 /// (open and not parked, the gap phase included); or the engine logged a hold of `k` (a check marked, a
@@ -3194,7 +3221,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     ));
                     continue;
                 };
-                let bound = match decision_bound(&st, &sv("checkpoint"), parked_at, seq) {
+                let bound = match release_bound(&st, &sv("checkpoint"), parked_at, seq) {
                     Ok(b) => b,
                     Err(h) => {
                         st.ignored.push(format!(
@@ -4328,6 +4355,57 @@ fn unit_start_checkpoint(ev: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A parked fix of K-1 opened for `opened_for`, with `marked` marked failed.
+    fn parked_with_marks(opened_for: &[&str], marked: &str) -> State {
+        let mut st = State {
+            ck_fix: Some(CkFixOpen {
+                checkpoint: "K-1".into(),
+                source: "check".into(),
+                phase: "parked".into(),
+                park_seq: 5,
+                origin_failed: opened_for.iter().map(|c| json!({"check": c})).collect(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        st.ck_holds.insert(
+            "K-1".into(),
+            CkHold {
+                cause: "marked".into(),
+                detail: marked.into(),
+                seq: 3,
+                unreachable_only: false,
+                no_fix: false,
+            },
+        );
+        st
+    }
+
+    #[test]
+    fn the_marks_a_parked_fix_repairs_do_not_hold_its_release() {
+        let st = parked_with_marks(&["X-2"], "X-2");
+        assert_eq!(release_bound(&st, "K-1", 5, u64::MAX), Ok(5));
+        // Every other decision on the findings is still held by the mark.
+        assert!(matches!(
+            decision_bound(&st, "K-1", 5, u64::MAX),
+            Err(Hold::Marked { .. })
+        ));
+    }
+
+    #[test]
+    fn a_mark_the_fix_was_not_opened_for_still_holds_its_release() {
+        let st = parked_with_marks(&["X-2"], "X-2,X-3");
+        assert!(matches!(
+            release_bound(&st, "K-1", 5, u64::MAX),
+            Err(Hold::Marked { .. })
+        ));
+        let st = parked_with_marks(&[], "X-2");
+        assert!(matches!(
+            release_bound(&st, "K-1", 5, u64::MAX),
+            Err(Hold::Marked { .. })
+        ));
+    }
 
     #[test]
     fn a_unit_start_without_a_checkpoint_field_still_gives_the_floor_of_the_human_words() {

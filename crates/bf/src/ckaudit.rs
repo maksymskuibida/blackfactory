@@ -95,6 +95,12 @@ fn is_uiux(pl: &Plan, check: &str) -> bool {
     named_of(pl, check) == "built-uiux-verification"
 }
 
+/// The report an auditor sends for `check` of `k`: the brief and the directive name it, and the guard lets
+/// exactly this command through from the checkpoint's working copy.
+pub fn report_command(k: &str, role: &str, check: &str) -> String {
+    format!("bf report {k} --role {role} --check {check} --token <token> --result findings --findings -")
+}
+
 pub fn token_key(k: &str, check: &str) -> String {
     format!("{k}:audit:{check}")
 }
@@ -462,9 +468,7 @@ pub fn brief(p: &Project, k: &str, role: &str, check: &str) -> R<PathBuf> {
     md.push_str(&crate::ckconfirm::brief_section(
         p, &st, &pl, &rs, k, check,
     )?);
-    let command = format!(
-        "bf report {k} --role {role} --check {check} --token <token> --result findings --findings -"
-    );
+    let command = report_command(k, role, check);
     let step_field = if is_uiux(&pl, check) {
         t("ck_audit.brief.step_field", &[])
     } else {
@@ -956,7 +960,8 @@ pub fn directive(p: &Project, st: &State, pl: &Plan, k: &str, check: &str) -> Va
         "brief": p.briefs_dir().join(format!("{k}-audit-{check}.md")).to_string_lossy(),
         "limits": {"max_rounds": p.policy.limits.max_rounds, "idle_minutes": p.policy.limits.idle_minutes,
                    "budget_left": if p.policy.budget.cap > 0.0 { json!(p.policy.budget.cap - st.cost) } else { Value::Null }},
-        "commands": [format!("bf brief {k} --role {role} --check {check}")]})
+        "commands": [format!("bf brief {k} --role {role} --check {check}")],
+        "report_command": report_command(k, role, check)})
 }
 
 /// The blocking findings and their (round, number) ids.

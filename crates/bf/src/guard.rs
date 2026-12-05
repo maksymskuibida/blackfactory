@@ -193,6 +193,8 @@ struct Zone<'a> {
     files: Vec<String>,
     /// A sync of the main branch into this checkpoint is waiting for its resolver or reviewer.
     sync: bool,
+    /// The audits of this checkpoint, `(check, role)`, as the audit directive names them.
+    audits: Vec<(String, String)>,
     /// The working copy is in the signed table: a unit running or fixing, or a checkpoint's copy.
     at_work: bool,
 }
@@ -224,6 +226,20 @@ fn zone_of<'a>(table: &'a Value, abs: &'a str) -> Zone<'a> {
                 })
                 .unwrap_or_default(),
             sync: w["sync"].as_bool().unwrap_or(false),
+            audits: w["audits"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .map(|x| {
+                            (
+                                x["check"].as_str().unwrap_or("").to_string(),
+                                x["role"].as_str().unwrap_or("").to_string(),
+                            )
+                        })
+                        .filter(|(c, r)| !c.is_empty() && !r.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default(),
             at_work: true,
         },
         None => {
@@ -241,6 +257,7 @@ fn zone_of<'a>(table: &'a Value, abs: &'a str) -> Zone<'a> {
                                 base: format!("{}/{}", wp.trim_end_matches('/'), name),
                                 files: vec![],
                                 sync: false,
+                                audits: vec![],
                                 at_work: false,
                             };
                         }
@@ -251,6 +268,7 @@ fn zone_of<'a>(table: &'a Value, abs: &'a str) -> Zone<'a> {
                                 base: format!("{}/{}", wp.trim_end_matches('/'), name),
                                 files: vec![],
                                 sync: false,
+                                audits: vec![],
                                 at_work: false,
                             };
                         }
@@ -263,6 +281,7 @@ fn zone_of<'a>(table: &'a Value, abs: &'a str) -> Zone<'a> {
                 base: table["root"].as_str().unwrap_or("").to_string(),
                 files: vec![],
                 sync: false,
+                audits: vec![],
                 at_work: false,
             }
         }
@@ -4905,6 +4924,30 @@ const UNIT_BF: &[(&str, &[&str])] = &[
 /// The record kinds a working copy may put: a finding (builders' reviewers and the security and legal
 /// auditors), a threat (the security expert) and a legal record (the lawyer and the legal auditor).
 const PUT_KINDS: &[&str] = &["finding", "threat", "legal"];
+/// Whether `w` (from `report` on) is `report <K> ... --role <R> --check <X> ... --token <T>` for this
+/// checkpoint's working copy and one of its audits `(X, R)`. The engine still checks the token and the role.
+fn audit_report(here: &Zone, w: &[String]) -> bool {
+    let flag = |name: &str| {
+        let found: Vec<&str> = w
+            .windows(2)
+            .filter(|x| x[0] == name)
+            .map(|x| x[1].as_str())
+            .collect();
+        // A flag given twice is not the directive's command.
+        match found.as_slice() {
+            [one] if !one.is_empty() && !one.starts_with('-') => Some(*one),
+            _ => None,
+        }
+    };
+    let (Some(role), Some(check), Some(_token)) =
+        (flag("--role"), flag("--check"), flag("--token"))
+    else {
+        return false;
+    };
+    w.get(1).map(|k| k.as_str()) == Some(here.id)
+        && here.audits.iter().any(|(c, r)| c == check && r == role)
+}
+
 const CP_BF: &[(&str, &[&str])] = &[
     ("ask", &[]),
     ("status", &[]),
@@ -5939,6 +5982,9 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
                         && sub == "report"
                         && w.windows(2)
                             .any(|x| x[0] == "--role" && crate::roles::is_new_role(&x[1])))
+                    // The report an audit directive names, for its role and check, with a token: the
+                    // verifier audits an agent check with no role of its own (`ckaudit::role_of`).
+                    || (in_cp && sub == "report" && audit_report(&here, &w[i..]))
                     || list.iter().any(|(c, subs)| *c == sub && (subs.is_empty() || subs.contains(&second)))
                     // Of `record put`, only a finding.
                     && !(sub == "record"
