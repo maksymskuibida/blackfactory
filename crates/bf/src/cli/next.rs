@@ -76,7 +76,11 @@ pub(crate) fn cmd_next(args: &Args) -> R<()> {
                 t.push_str(&format!(
                     "{}\n",
                     crate::strings::t(
-                        "pages.publish_map.line",
+                        if d["page_url"].as_str().unwrap_or("").is_empty() {
+                            "pages.publish_map.first_line"
+                        } else {
+                            "pages.publish_map.line"
+                        },
                         &[
                             ("render", d["render_command"].as_str().unwrap_or("")),
                             ("url", d["page_url"].as_str().unwrap_or("")),

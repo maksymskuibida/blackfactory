@@ -924,7 +924,7 @@ pub fn next(p: &Project) -> R<Value> {
     }
     // The unit map is behind the log: one more step for the conductor, after the rest, that neither
     // blocks nor reorders other work and leaves `can_start` as it was.
-    if let Some(d) = publish_map_directive(p, &st) {
+    if let Some(d) = publish_map_directive(p, &st, &pl) {
         if let Some(ds) = v["directives"].as_array_mut() {
             ds.push(d);
         }
@@ -941,10 +941,19 @@ pub fn next(p: &Project) -> R<Value> {
     Ok(v)
 }
 
-/// The `publish-map` directive when a map page is recorded and an event that changes the map came
-/// after its publish: the render command, the page to republish to and the command that records it.
-fn publish_map_directive(p: &Project, st: &State) -> Option<Value> {
-    let since = st.map_behind()?;
+/// The `publish-map` directive: when a map page is recorded and an event that changes the map came
+/// after its publish (`since` is the log position it was published at), or when the plan holds units
+/// and no map page is recorded yet and the plan gate is open or approved, the first publish (`since` is 0 and `page_url` is empty).
+fn publish_map_directive(p: &Project, st: &State, pl: &crate::plan::Plan) -> Option<Value> {
+    let plan_gate_open_or_passed = st
+        .latest_gate("plan", None)
+        .is_some_and(|g| g.status == "open" || g.status == "approved");
+    let first = !st.pages.contains_key("map") && plan_gate_open_or_passed && !pl.units.is_empty();
+    let since = match st.map_behind() {
+        Some(s) => s,
+        None if first => 0,
+        None => return None,
+    };
     let url = st.pages.get("map").map(|(u, _)| u.as_str()).unwrap_or("");
     let mut d = json!({
         "role": "conductor",
@@ -952,8 +961,11 @@ fn publish_map_directive(p: &Project, st: &State) -> Option<Value> {
         "since": since,
         "render_command": crate::strings::t("pages.publish_map.render", &[]),
         "page_url": url,
-        "record_command": crate::strings::t("pages.publish_map.record", &[("url", url)]),
-        "note": crate::strings::t("pages.publish_map.note", &[]),
+        "record_command": crate::strings::t(
+            "pages.publish_map.record",
+            &[("url", if first { "<url>" } else { url })]
+        ),
+        "note": crate::strings::t(if first { "pages.publish_map.first_note" } else { "pages.publish_map.note" }, &[]),
     });
     add_work(p, &mut d);
     Some(d)

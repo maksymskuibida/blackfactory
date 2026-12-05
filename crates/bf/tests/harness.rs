@@ -341,6 +341,9 @@ fn the_conductor_builder_reviewer_and_verifier_follow_their_instructions_under_a
             break;
         }
         for d in n["directives"].as_array().unwrap() {
+            if d["action"] == "publish-map" {
+                continue;
+            }
             let (role, action) = (d["role"].as_str().unwrap(), d["action"].as_str().unwrap());
             seen.push(format!("{role}:{action}"));
             for k in ["tier", "working_copy", "brief", "limits"] {

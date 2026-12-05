@@ -45,7 +45,7 @@ fn land_unit(fx: &Fx) {
 
 fn directive(fx: &Fx) -> Value {
     let n = fx.must(&["next", "--json"]).json();
-    let ds = n["directives"].as_array().unwrap();
+    let ds = n["directives"].as_array().unwrap().iter().filter(|d| d["action"] != "publish-map").cloned().collect::<Vec<_>>();
     assert_eq!(ds.len(), 1, "one directive while a fix is open: {n}");
     ds[0].clone()
 }

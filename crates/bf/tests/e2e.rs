@@ -21,7 +21,7 @@ fn tiny_project_end_to_end_in_a_granted_test_run() {
 
     // Only U-1 is ready; U-2 waits for it and for the handoff.
     let next = fx.must(&["next", "--json"]).json();
-    let d = next["directives"].as_array().unwrap();
+    let d = next["directives"].as_array().unwrap().iter().filter(|d| d["action"] != "publish-map").cloned().collect::<Vec<_>>();
     assert_eq!(d.len(), 1, "{next}");
     assert_eq!(d[0]["unit"], "U-1");
     assert_eq!(d[0]["role"], "builder");
