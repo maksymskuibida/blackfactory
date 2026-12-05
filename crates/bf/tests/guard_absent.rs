@@ -388,6 +388,14 @@ fn a_policy_entry_reaches_the_installed_matcher_of_the_tool_hook() {
         .arg(script)
         .arg(&proj)
         .env("BF_STATE_HOME", tmp.path().join("state-home"))
+        .env("BF_INSTALL_BUILD_COMMAND", "true")
+        .env(
+            "BF_INSTALL_BIN",
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/standin_bf_release.sh"
+            ),
+        )
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));

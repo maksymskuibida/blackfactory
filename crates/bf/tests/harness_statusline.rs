@@ -8,7 +8,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn repo(rel: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(rel)
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(rel)
 }
 
 /// Run the installer on a new project with `settings` (when given) as its `.claude/settings.json`,
@@ -32,6 +34,14 @@ fn install(settings: Option<&str>) -> (PathBuf, String, tempfile::TempDir) {
         .arg(&proj)
         .env("HOME", base.join("home"))
         .env("BF_STATE_HOME", base.join("state-home"))
+        .env("BF_INSTALL_BUILD_COMMAND", "true")
+        .env(
+            "BF_INSTALL_BIN",
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/standin_bf_release.sh"
+            ),
+        )
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
@@ -44,9 +54,10 @@ fn settings_of(proj: &Path) -> serde_json::Value {
 
 #[test]
 fn the_fragment_holds_the_status_line() {
-    let f: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(repo("harness/claude/settings.fragment.json")).unwrap())
-            .unwrap();
+    let f: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(repo("harness/claude/settings.fragment.json")).unwrap(),
+    )
+    .unwrap();
     assert_eq!(f["statusLine"]["type"], "command");
     assert_eq!(f["statusLine"]["command"], "bf progress");
 }
@@ -62,6 +73,14 @@ fn the_installer_sets_the_status_line_of_a_project_with_none() {
         .arg(repo("harness/claude/install.sh"))
         .arg(&proj)
         .env("BF_STATE_HOME", proj.parent().unwrap().join("state-home"))
+        .env("BF_INSTALL_BUILD_COMMAND", "true")
+        .env(
+            "BF_INSTALL_BIN",
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/standin_bf_release.sh"
+            ),
+        )
         .output()
         .unwrap();
     let out2 = String::from_utf8_lossy(&o.stdout);
