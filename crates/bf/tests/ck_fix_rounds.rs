@@ -5,7 +5,7 @@ mod common;
 use common::*;
 use serde_json::{json, Value};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 fn plan(fx: &Fx) {
     for (k, t) in [
@@ -117,7 +117,7 @@ fn commit(fx: &Fx, text: &str) -> PathBuf {
     k
 }
 
-fn builder_built(fx: &Fx, k: &PathBuf) -> Out {
+fn builder_built(fx: &Fx, k: &Path) -> Out {
     fx.bf_in(
         k,
         &["report", "K-1", "--role", "builder", "--result", "built"],

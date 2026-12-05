@@ -355,9 +355,13 @@ pub fn brief(p: &Project, f: &CkFixOpen) -> R<std::path::PathBuf> {
             ));
             continue;
         }
-        let id = ids
-            .get(n)
-            .cloned()
+        // The id is found by the finding itself: a decided finding left the list, so the place is no guide.
+        let id = f
+            .origin_findings
+            .iter()
+            .position(|o| o == x)
+            .and_then(|at| ids.get(at).cloned())
+            .or_else(|| ids.get(n).filter(|_| f.decided.is_empty()).cloned())
             .or_else(|| f.added.iter().find(|a| a.1 == *x).map(|a| a.0.clone()))
             .unwrap_or_else(|| {
                 t(
@@ -389,6 +393,26 @@ pub fn brief(p: &Project, f: &CkFixOpen) -> R<std::path::PathBuf> {
         }
     }
     report.push('\n');
+    if !f.decided.is_empty() {
+        report.push_str(&format!(
+            "{}\n",
+            t("fix_design.designer.decided_title", &[])
+        ));
+        for d in &f.decided {
+            report.push_str(&format!(
+                "{}\n",
+                t(
+                    "fix_design.designer.decided",
+                    &[
+                        ("id", s(d, "id")),
+                        ("fate", s(d, "fate")),
+                        ("title", s(&d["finding"], "title")),
+                    ]
+                )
+            ));
+        }
+        report.push('\n');
+    }
     if !outside.is_empty() {
         report.push_str(&format!(
             "{}\n",
@@ -467,6 +491,8 @@ pub fn report(
     token: Option<&str>,
 ) -> R<Value> {
     let _lock = crate::lock::engine(p, &format!("report the design of the fix of {k}"))?;
+    // A report with no cost passed is recorded as unknown, never as 0.0 (T-10, R-66).
+    let cost_v = if cost < 0.0 { Value::Null } else { json!(cost) };
     let st = events::require_chain(p)?;
     run::need_run(&st)?;
     let Some(f) = st.ck_fix.clone().filter(|f| f.checkpoint == k) else {
@@ -488,7 +514,7 @@ pub fn report(
             events::append(
                 p,
                 "unit.role-report",
-                json!({"unit": k, "result": "blocked", "role": ROLE, "note": note, "cost": cost.max(0.0)}),
+                json!({"unit": k, "result": "blocked", "role": ROLE, "note": note, "cost": cost_v}),
             )?;
             return Ok(json!({"checkpoint": k, "phase": "fix", "result": "blocked"}));
         }
@@ -496,7 +522,7 @@ pub fn report(
         events::append(
             p,
             "unit.role-report",
-            json!({"unit": k, "result": "blocked", "role": ROLE, "note": note, "cost": cost.max(0.0)}),
+            json!({"unit": k, "result": "blocked", "role": ROLE, "note": note, "cost": cost_v}),
         )?;
         return Ok(json!({"checkpoint": k, "phase": "fix", "result": "blocked"}));
     }
@@ -527,7 +553,13 @@ pub fn report(
     // Every finding and every failed check the fix was opened for is named.
     let mut expected: Vec<String> = Vec::new();
     if f.origin_ids.len() == f.origin_findings.len() {
-        expected.extend(f.origin_ids.iter().map(|(r, i)| format!("r{r}.{i}")));
+        // A finding the human decided while the fix was open left the fix: it needs no item (R-57, D-27).
+        expected.extend(
+            f.origin_ids
+                .iter()
+                .map(|(r, i)| format!("r{r}.{i}"))
+                .filter(|id| !f.decided.iter().any(|d| d["id"] == json!(id))),
+        );
     }
     for x in &f.origin_failed {
         let c = s(x, "check");
@@ -599,12 +631,12 @@ pub fn report(
         vec![
             (
                 "unit.role-report".to_string(),
-                json!({"unit": k, "result": "built", "role": ROLE, "note": note, "cost": cost.max(0.0)}),
+                json!({"unit": k, "result": "built", "role": ROLE, "note": note, "cost": cost_v}),
             ),
             (
                 "checkpoint.fix.design".to_string(),
                 json!({"checkpoint": k, "word": given, "why": why.trim(), "items": list,
-                       "marked": marked, "cost": cost.max(0.0)}),
+                       "marked": marked, "cost": cost_v}),
             ),
         ],
     )?;

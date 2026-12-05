@@ -164,7 +164,7 @@ pub(crate) fn cmd_report(args: &Args) -> R<()> {
         return Ok(());
     }
     if unit.starts_with("K-") && args.flag("role") == Some(crate::ckfix::design::ROLE) {
-        let v = crate::ckfix::design::report(
+        let v = run::design_checked(
             &p,
             unit,
             result,

@@ -969,7 +969,14 @@ pub fn directive(p: &Project, st: &State, f: &CkFixOpen) -> Value {
     // The design comes first: the designer works, or the human's yes is awaited, and no builder is given a
     // directive until the design is reported (R-64).
     if in_design(f) {
-        return design::directive(p, st, f);
+        let mut d = design::directive(p, st, f);
+        // The human may decide a finding while the design is made, so they are shown the open ones (R-57).
+        let open = findings_for_human(p, st, f);
+        if !open.is_empty() {
+            d["info_for_human"] = json!({"findings": open,
+                "note": crate::strings::t("ck_fix_rounds.info.note", &[("k", f.checkpoint.as_str())])});
+        }
+        return d;
     }
     let mut d = directive_base(p, st, f);
     let role = d["role"].as_str().unwrap_or("").to_string();

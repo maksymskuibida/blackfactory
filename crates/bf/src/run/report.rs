@@ -37,6 +37,36 @@ pub fn report_checked(
     r
 }
 
+/// The report of the fix designer, through the same cost path as every other report: its token is noted,
+/// the sessions are read, and its work is marked reported so its transcript is read (R-64, R-66).
+#[allow(clippy::too_many_arguments)]
+pub fn design_checked(
+    p: &Project,
+    unit: &str,
+    result: &str,
+    word: Option<&str>,
+    why: &str,
+    findings: Option<&Value>,
+    note: &str,
+    cost: f64,
+    token: Option<&str>,
+) -> R<Value> {
+    crate::cost::note_tokens(p);
+    crate::cost::take_for_sessions(p);
+    let r = crate::ckfix::design::report(p, unit, result, word, why, findings, note, cost, token);
+    if let Ok(v) = &r {
+        // The design report makes its own cost event (a role report), unknown when no cost was passed.
+        crate::cost::mark_reported(p, token, true, (cost >= 0.0).then_some(cost));
+        if token.is_some() && v.is_object() {
+            // The cost of this work is taken at the next step, when the worker's agent has ended.
+            let mut v = v.clone();
+            v["cost_note"] = json!(crate::strings::t("cli.cost.report_note", &[("unit", unit)]));
+            return Ok(v);
+        }
+    }
+    r
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn report(
     p: &Project,

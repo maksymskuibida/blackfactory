@@ -455,16 +455,43 @@ pub fn note_tokens(p: &Project) {
 /// `event` is whether the report made a cost event; `cost` is the cost passed by hand, if any.
 pub fn mark_reported(p: &Project, token: Option<&str>, event: bool, cost: Option<f64>) {
     let Some(token) = token else { return };
+    // Work of a checkpoint makes no unit event: with no cost passed it is counted unknown here, in a
+    // cost event, until the engine reads a cost from its transcript (R-66, TH-12).
+    let mut unknown_event: Option<(Scope, Value)> = None;
+    let budget = p.policy.budget.clone();
     with_journal(p, |j| {
         note_into(p, j);
         if let Some(piece) = j.pieces.get_mut(token.trim()) {
-            piece.reported = Some(match (event, cost) {
+            let counted = matches!(piece.reported, Some(Hand::Unknown)) || piece.applied;
+            let checkpoint_work = !event && cost.is_none() && piece.unit.starts_with("K-");
+            piece.reported = Some(match (event || checkpoint_work, cost) {
                 (false, _) => Hand::NoEvent,
                 (true, Some(c)) => Hand::Given(c),
                 (true, None) => Hand::Unknown,
             });
+            if checkpoint_work && !counted {
+                let scope = if is_space_work(&piece.role) {
+                    Scope::Workspace
+                } else {
+                    Scope::Intent {
+                        space: p.space().to_string(),
+                        intent: p.intent().to_string(),
+                    }
+                };
+                unknown_event = Some((
+                    scope,
+                    json!({"what": "work", "piece": format!("{}#{}", piece.key, &token.trim()[..token.trim().len().min(8)]),
+                        "unit": piece.unit, "role": piece.role, "space": p.space(),
+                        "cost_unit": budget.unit, "lower": false, "unknown": true,
+                        "counts_unknown": true, "delta": 0.0, "hand": 0.0, "value": Value::Null,
+                        "was_unknown": false}),
+                ));
+            }
         }
     });
+    if let Some((scope, d)) = unknown_event {
+        let _ = append(p, &scope, d);
+    }
 }
 
 // ---- recording --------------------------------------------------------------------------------------
@@ -773,12 +800,12 @@ pub fn read_session(p: &Project, id: &str, f: &mut SessionFile) -> R<()> {
                 }}),
             );
             let mut d = base(false);
-            d.as_object_mut().map(|o| {
+            if let Some(o) = d.as_object_mut() {
                 o.insert("unknown".into(), json!(true));
                 o.insert("counts_unknown".into(), json!(true));
                 o.insert("delta".into(), json!(0.0));
                 o.insert("value".into(), Value::Null);
-            });
+            }
             let _ = append(p, &scope, d);
         }
     };

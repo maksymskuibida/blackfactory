@@ -957,7 +957,7 @@ fn three_findings() -> Fx {
     Fx::state_copy("checkpoint_findings_hold::three", three_findings_state)
 }
 
-fn message_args<'a>(quote: &'a str) -> Vec<&'a str> {
+fn message_args(quote: &str) -> Vec<&str> {
     vec![
         "checkpoint",
         "finding",

@@ -110,6 +110,8 @@
 "fix_design.designer.area" = "- Area: {area} ({how})"
 "fix_design.designer.outside_title" = "Findings the human filed while you design. They are outside the design: name no item for them, the builder takes them with the human's words."
 "fix_design.designer.outside" = "- {id} [{severity}] {title}. The human's words: {action}"
+"fix_design.designer.decided_title" = "Findings the human decided while the fix was open. They left the fix: name no item for them."
+"fix_design.designer.decided" = "- {id} was {fate}: {title}"
 "fix_design.designer.probe" = "  - A probe exposed it: `{probe}`, to be kept in `{file}`."
 "fix_design.designer.failed" = "- Failed check {id} (`{command}`), exit {exit}. Output tail:\n\n```\n{tail}\n```"
 "fix_design.designer.words_title" = "The human turned the earlier design down"

@@ -8,7 +8,15 @@ use serde_json::{json, Value};
 pub(crate) fn cmd_status(args: &Args) -> R<()> {
     let p = project(args)?;
     // The sessions' own work is read first, so the status shows what the cap check sees (D-58).
-    crate::cost::take_for_sessions(&p);
+    // On the spared path (the id refused, run with the id unknown) no session's state is read or
+    // written (D-51, TH-5).
+    let spared = crate::session::current()
+        .refusal
+        .as_ref()
+        .is_some_and(|r| r.spared());
+    if !spared {
+        crate::cost::take_for_sessions(&p);
+    }
     let mut v = run::status(&p)?;
     // The links of this intent's records to records of other intents, and whether each points at
     // content that changed since it was checked (R-28, D-68).
