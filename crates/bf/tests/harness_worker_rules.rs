@@ -86,7 +86,7 @@ fn rules() -> Vec<Rule> {
 fn the_data_file_lists_every_named_rule_with_its_files() {
     let rs = rules();
     let keys: Vec<&str> = rs.iter().map(|r| r.key.as_str()).collect();
-    let want: Vec<String> = (1..=25).map(|n| format!("WR-{n}")).collect();
+    let want: Vec<String> = (1..=26).map(|n| format!("WR-{n}")).collect();
     assert_eq!(keys, want.iter().map(|s| s.as_str()).collect::<Vec<_>>());
     for r in &rs {
         assert!(!r.files.is_empty(), "{} names no file", r.key);
