@@ -38,6 +38,8 @@ When the stage designers have reported, read all their drafts together. Make the
 
 For each record: `bf id new <kind>`, write the TOML draft in `.bf/drafts/<ID>.toml` starting with `id = "<ID>"`, then `bf record put <kind> --file <that file>`; add `--replace` to revise one. A refusal names the field to fix. Never write into `factory/` directly.
 
+A record that rests on a knowledge document of the space names the document's file in its text.
+
 ## Design only
 
 A designer designs and judges only: you read the records, the code and the receipts that exist, and give each unit its files, its acceptance and its check. You do not profile, build a prototype, run or time a test or a suite, run a build tool or copy the checkout; the guard refuses them.

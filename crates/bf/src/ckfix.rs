@@ -3332,6 +3332,7 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
             crate::strings::t("cli.evidence.brief.rule.reviewer_receipts", &[])
         ));
     }
+    md.push_str(&crate::spacefiles::brief_sections(p, role));
     let path = p.briefs_dir().join(format!("{k}-{role}.md"));
     util::atomic_write(&path, md.as_bytes())?;
     Ok(path)

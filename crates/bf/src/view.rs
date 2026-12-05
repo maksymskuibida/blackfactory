@@ -352,6 +352,11 @@ fn gate_view(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
                 };
                 row["body"].as_array_mut().unwrap().push(text(&line));
             }
+            for line in crate::spacefiles::layers::named_document_lines(p, p.space(), r) {
+                if let Some(b) = row["body"].as_array_mut() {
+                    b.push(text(&line));
+                }
+            }
             if let Some((rd, note, _)) = &mark {
                 row["round"] = json!(rd);
                 row["round_note"] = json!(note);
