@@ -462,8 +462,9 @@ pub fn mark_reported(p: &Project, token: Option<&str>, event: bool, cost: Option
     with_journal(p, |j| {
         note_into(p, j);
         if let Some(piece) = j.pieces.get_mut(token.trim()) {
-            let counted = matches!(piece.reported, Some(Hand::Unknown)) || piece.applied;
-            let checkpoint_work = !event && cost.is_none() && piece.unit.starts_with("K-");
+            let counted =
+                matches!(piece.reported, Some(Hand::Unknown | Hand::Given(_))) || piece.applied;
+            let checkpoint_work = !event && piece.unit.starts_with("K-");
             piece.reported = Some(match (event || checkpoint_work, cost) {
                 (false, _) => Hand::NoEvent,
                 (true, Some(c)) => Hand::Given(c),
@@ -478,12 +479,17 @@ pub fn mark_reported(p: &Project, token: Option<&str>, event: bool, cost: Option
                         intent: p.intent().to_string(),
                     }
                 };
+                // A cost passed by hand is that work's cost (the transcript reading later replaces it);
+                // with none passed the work counts unknown.
+                let given = cost.unwrap_or(0.0);
+                let known = cost.is_some();
                 unknown_event = Some((
                     scope,
                     json!({"what": "work", "piece": format!("{}#{}", piece.key, &token.trim()[..token.trim().len().min(8)]),
                         "unit": piece.unit, "role": piece.role, "space": p.space(),
-                        "cost_unit": budget.unit, "lower": false, "unknown": true,
-                        "counts_unknown": true, "delta": 0.0, "hand": 0.0, "value": Value::Null,
+                        "cost_unit": budget.unit, "lower": false, "unknown": !known,
+                        "counts_unknown": !known, "delta": given, "hand": 0.0,
+                        "value": Value::Null,
                         "was_unknown": false}),
                 ));
             }
