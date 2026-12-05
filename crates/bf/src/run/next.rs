@@ -943,10 +943,12 @@ pub fn next(p: &Project) -> R<Value> {
 
 /// The `publish-map` directive: when a map page is recorded and an event that changes the map came
 /// after its publish (`since` is the log position it was published at), or when the plan holds units
-/// and no map page is recorded yet and the plan is approved, the first publish (`since` is 0 and `page_url` is empty).
+/// and no map page is recorded yet and the plan gate is open or approved, the first publish (`since` is 0 and `page_url` is empty).
 fn publish_map_directive(p: &Project, st: &State, pl: &crate::plan::Plan) -> Option<Value> {
-    let first =
-        !st.pages.contains_key("map") && st.gate_passed("plan", None) && !pl.units.is_empty();
+    let plan_gate_open_or_passed = st
+        .latest_gate("plan", None)
+        .is_some_and(|g| g.status == "open" || g.status == "approved");
+    let first = !st.pages.contains_key("map") && plan_gate_open_or_passed && !pl.units.is_empty();
     let since = match st.map_behind() {
         Some(s) => s,
         None if first => 0,

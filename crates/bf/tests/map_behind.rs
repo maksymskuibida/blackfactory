@@ -43,6 +43,34 @@ fn a_plan_with_units_and_no_map_recorded_gets_the_first_publish_directive() {
     assert!(publish_map(&n.json()).is_none(), "{}", n.stdout);
 }
 
+fn run_to_the_plan_gate(fx: &Fx, open: bool) {
+    fx.human("yes, make this a test run with simulated approvals");
+    fx.must(&[
+        "test-mode",
+        "grant",
+        "--quote",
+        "yes, make this a test run with simulated approvals",
+    ]);
+    fx.must(&["run", "start"]);
+    fx.answer_plan_questions();
+    if open {
+        fx.must(&["gate", "open", "plan"]);
+    }
+}
+
+#[test]
+fn the_first_map_is_asked_for_while_the_plan_gate_is_open_but_not_before_it_opens() {
+    let fx = Fx::tiny_project();
+    run_to_the_plan_gate(&fx, false);
+    let n = fx.must(&["next", "--json"]);
+    assert!(publish_map(&n.json()).is_none(), "{}", n.stdout);
+    fx.must(&["gate", "open", "plan"]);
+    let n = fx.must(&["next", "--json"]);
+    let d = publish_map(&n.json()).expect("a first publish-map directive at the open plan gate");
+    assert_eq!(d["page_url"], "", "{d}");
+    assert_eq!(d["since"], 0, "{d}");
+}
+
 #[test]
 fn a_project_with_no_units_gets_no_publish_map_directive() {
     let fx = Fx::new();
