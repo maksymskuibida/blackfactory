@@ -61,7 +61,11 @@ pub(crate) fn cmd_policy(args: &Args) -> R<()> {
                 space::accept(&p, &args.context()?, &sp, quote)?
             };
             out(args, &v, || {
-                let mut text = t("policy.space.accepted", &[("space", &sp)]);
+                let mut text = t("cli.policy.accepted", &[("space", &sp)]);
+                text.push('\n');
+                text.push_str(&t("cli.decision.quote", &[("quote", quote.trim())]));
+                text.push('\n');
+                text.push_str(&t("cli.policy.accepted.goes_on", &[("space", &sp)]));
                 if v["reinstall_hook"].as_bool() == Some(true) {
                     text.push('\n');
                     text.push_str(&t("guard_absent.policy.reinstall", &[]));
@@ -71,15 +75,21 @@ pub(crate) fn cmd_policy(args: &Args) -> R<()> {
         }
         Some("diff") => {
             let r = space::diff(&p, &sp)?;
+            let hold = unknown_hold_line(&p, &sp);
+            let tail = hold.as_ref().map(|(l, _)| l.clone());
+            let mut v = space::report_json(&r);
+            if let Some((_, d)) = &hold {
+                v["unknown_hold"] = d.clone();
+            }
             if sp == DEFAULT_SPACE {
                 // The lines that differ, as before, then what a change holds.
                 let d = gates::policy_diff(&p);
-                let mut v = space::report_json(&r);
                 v["diff"] = json!(d);
-                out(args, &v, || format!("{d}{}", space::report_text(&r)));
+                out(args, &v, || {
+                    format!("{d}{}", space::report_text(&r, tail.as_deref()))
+                });
             } else {
-                let v = space::report_json(&r);
-                out(args, &v, || space::report_text(&r));
+                out(args, &v, || space::report_text(&r, tail.as_deref()));
             }
         }
         _ => {
@@ -92,6 +102,33 @@ pub(crate) fn cmd_policy(args: &Args) -> R<()> {
         }
     }
     Ok(())
+}
+
+/// The line of a space held for unknown costs: the number of pieces of work with an unknown cost, the
+/// limit the accepted policy holds and the limit the file holds (S-16, D-58, TH-12). Empty when the
+/// space is not held that way.
+fn unknown_hold_line(p: &Project, space: &str) -> Option<(String, serde_json::Value)> {
+    let h = crate::waits::holds(p).ok()?.into_iter().find(|h| {
+        h.space == space && h.kind == crate::waits::Kind::BudgetCap && h.variant == "unknown"
+    })?;
+    let file_limit = std::fs::read_to_string(space::file_of(p, space))
+        .ok()
+        .and_then(|s| s.parse::<toml::Table>().ok())
+        .and_then(|t| t.get("budget")?.get("unknown_limit")?.as_integer())
+        .map(|n| n.max(0) as u64)
+        .unwrap_or(crate::policy::defaults::UNKNOWN_LIMIT as u64);
+    let line = t(
+        "cli.policy.diff.unknown_hold",
+        &[
+            ("count", &h.unknown.to_string()),
+            ("accepted", &h.limit.to_string()),
+            ("file", &file_limit.to_string()),
+        ],
+    );
+    Some((
+        line,
+        json!({"unknown": h.unknown, "accepted_limit": h.limit, "file_limit": file_limit}),
+    ))
 }
 
 /// The policy in force: the kinds of work with their tier, effort and any model. Advising has no

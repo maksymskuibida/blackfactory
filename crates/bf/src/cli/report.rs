@@ -66,17 +66,9 @@ pub(crate) fn cmd_report(args: &Args) -> R<()> {
                     "The command prints the unit's new state.",
                 )
             })?,
-        None if p.policy.budget.cap > 0.0 => {
-            return Err(refuse(
-                "report without a cost",
-                "the policy has a budget cap, so every report must say what the work cost",
-                &[
-                    "The conductor reads the spend of the session and adds `--cost <amount>` to the report.",
-                ],
-                "The command prints the unit's new state.",
-            ));
-        }
-        None => 0.0,
+        // The engine reads the cost from the harness's transcripts at the next step (R-66); a cost
+        // below zero says none was passed, and it counts as unknown until that reading.
+        None => -1.0,
     };
     if let Some(list) = &need_files {
         if result != "blocked" {

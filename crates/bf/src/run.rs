@@ -130,6 +130,8 @@ pub fn run_start(p: &Project) -> R<Value> {
 }
 
 pub fn run_stop(p: &Project) -> R<Value> {
+    // The cost of the work so far is read before the summary of the run is made (R-66).
+    crate::cost::take(p);
     let st = events::require_chain(p)?;
     let id = need_run(&st)?;
     let pl = plan::load(p)?;
@@ -142,7 +144,11 @@ pub fn run_stop(p: &Project) -> R<Value> {
     )?;
     drop_role_tokens(p)?;
     p.write_guard()?;
-    Ok(json!({"run": id, "stopped": true, "unproven_off": unproven}))
+    // The summary at the end of the run gives the recorded cost of the intent, unknown parts named.
+    let after = events::replay(p)?;
+    let cost_summary =
+        crate::cost::run_summary_line(after.cost, &p.policy.budget.unit, after.unknown_costs);
+    Ok(json!({"run": id, "stopped": true, "unproven_off": unproven, "cost_summary": cost_summary}))
 }
 
 /// Log the holds the engine can see on each checkpoint whose units have all landed and that is not closed: a
@@ -294,12 +300,5 @@ pub fn stuck_at(p: &Project, dry: bool, now: u64) -> R<Value> {
 }
 
 pub fn cost_status(p: &Project) -> R<Value> {
-    let st = events::replay(p)?;
-    let cap = p.policy.budget.cap;
-    Ok(json!({
-        "spent": st.cost, "cap": cap, "unit": p.policy.budget.unit,
-        "left": if cap > 0.0 { json!(cap - st.cost) } else { Value::Null },
-        "tiers": {"builder": p.policy.tiers.builder, "reviewer": p.policy.tiers.reviewer, "verifier": p.policy.tiers.verifier},
-        "per_unit": st.units.iter().map(|(k, v)| json!({"unit": k, "cost": v.cost, "rounds": v.rounds})).collect::<Vec<_>>(),
-    }))
+    crate::cost::status(p)
 }

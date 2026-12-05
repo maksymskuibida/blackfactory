@@ -338,6 +338,18 @@ fn was_closed_already(st: &events::State, k: &str) -> bool {
 }
 
 pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
+    // The cost is taken again at the close, so no later reading of a transcript is missed (D-58).
+    // Only the work of this checkpoint's own units is settled by it.
+    let own: Vec<String> = plan::load(p)
+        .map(|pl| {
+            pl.units
+                .iter()
+                .filter(|u| s(u, "checkpoint") == k)
+                .map(|u| s(u, "id").to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    crate::cost::take_at_close(p, &own);
     let _lock = crate::lock::engine(
         p,
         &crate::strings::t("git.step.close", &[("checkpoint", k)]),

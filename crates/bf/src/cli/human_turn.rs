@@ -63,6 +63,8 @@ pub(crate) fn cmd_human_turn(args: &Args) -> R<()> {
         }
     }
     let (recorded, ev) = gates::human_turn(&p, &payload)?;
+    // The hook records where the session's own transcript lies, so its cost is read (C-9, D-58).
+    crate::cost::note_transcript(&p, session, &payload);
     if args.has("json") {
         println!("{}", pretty(&json!({"recorded": recorded, "event": ev})));
     }

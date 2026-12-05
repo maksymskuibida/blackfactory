@@ -36,6 +36,10 @@ pub(crate) fn cmd_run(args: &Args) -> R<()> {
                 enforce::unproven_text(&un)
             ));
         }
+        if let Some(l) = v["cost_summary"].as_str() {
+            t.push('\n');
+            t.push_str(l);
+        }
         t
     });
     Ok(())

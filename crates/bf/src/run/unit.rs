@@ -3,6 +3,8 @@
 use super::*;
 
 pub fn unit_start(p: &Project, unit: &str) -> R<Value> {
+    // The sessions are read before the cap is checked, so their spend counts (D-58).
+    crate::cost::take(p);
     let _lock = crate::lock::engine(p, &format!("start {unit}"))?;
     let st = events::require_chain(p)?;
     need_run(&st)?;

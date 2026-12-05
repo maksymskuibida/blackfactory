@@ -15,12 +15,26 @@ pub fn report_checked(
     cost: f64,
     token: Option<&str>,
 ) -> R<Value> {
-    match (check, role) {
+    // The tokens handed out are noted before a report spends one, so the work is found by its token.
+    crate::cost::note_tokens(p);
+    // Every session of the space is read before the report, so a cap check after it sees their spend (D-58).
+    crate::cost::take_for_sessions(p);
+    let mut r = match (check, role) {
         (Some(c), Some(r)) if unit.starts_with("K-") => {
             crate::ckaudit::report(p, unit, r, c, result, note, findings, token)
         }
         _ => report(p, unit, result, role, note, findings, cost, token),
+    };
+    if let Ok(v) = &mut r {
+        // A report of a unit or of a role makes a cost event; the others of a checkpoint make none.
+        let makes_event = !unit.starts_with("K-") && v["taken"] != true;
+        crate::cost::mark_reported(p, token, makes_event, (cost >= 0.0).then_some(cost));
+        if token.is_some() && v.is_object() {
+            // The cost of this work is taken at the next step, when the worker's agent has ended.
+            v["cost_note"] = json!(crate::strings::t("cli.cost.report_note", &[("unit", unit)]));
+        }
     }
+    r
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -254,7 +268,8 @@ pub fn report(
             ));
         }
     }
-    let cost_total = cost.max(0.0);
+    // A cost below zero says the report passed none: it is recorded as unknown and never as 0.0 (T-10).
+    let cost_total = if cost < 0.0 { Value::Null } else { json!(cost) };
     let ev_kind = "unit.report";
     let _ = event_kind;
     let mut ev = json!({"unit": unit, "result": result, "role": expected_role, "from": cur, "to": to, "note": note, "cost": cost_total, "findings": finding_ids});
