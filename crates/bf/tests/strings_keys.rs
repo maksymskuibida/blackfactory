@@ -60,8 +60,8 @@ fn terminal_form() {
 fn new_commands_answer_not_built() {
     let dir = std::env::temp_dir().join(format!("bf-strings-keys-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    // `intent` and `space` are built by U-12, `waiting` by U-19: they no longer answer "not built".
-    for c in ["knowledge", "rules"] {
+    // `intent` and `space` are built by U-12, `waiting` by U-19 and `rules` by U-30: they no longer answer "not built".
+    for c in ["knowledge"] {
         let o = std::process::Command::new(common::bin())
             .args([c, "--json"])
             .current_dir(&dir)
