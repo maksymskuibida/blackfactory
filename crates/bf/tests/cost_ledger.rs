@@ -378,9 +378,53 @@ fn a_repeated_unit_report_keeps_what_the_first_report_recorded() {
     let o = bf(&fx, &home, &args);
     assert_eq!(o.code, 0, "{}", o.all());
     // The same report again: the hand cost is not counted twice and the first record stays.
-    let _ = bf(&fx, &home, &args);
+    let again = [
+        "report", "U-1", "--result", "built", "--role", "builder", "--token", &token, "--cost",
+        "500", "--json",
+    ];
+    let r = bf(&fx, &home, &again);
+    assert_eq!(r.code, 0, "{}", r.all());
+    assert_eq!(r.json()["taken"], true, "{}", r.all());
     let c = bf(&fx, &home, &["cost", "status", "--json"]).json();
     assert_eq!(c["intent_spent"].as_f64().unwrap(), 500.0, "{c}");
+    worker_file(
+        &fx,
+        "agent-a.jsonl",
+        &token,
+        &[usage_line("model-1", 10, 0)],
+    );
+    let c = bf(&fx, &home, &["cost", "status", "--json"]).json();
+    assert_eq!(c["intent_spent"].as_f64().unwrap(), 17.0, "{c}");
+}
+
+#[test]
+fn a_unit_report_cut_before_it_was_marked_is_completed_with_the_hand_of_its_first_event() {
+    let fx = tokens_run("");
+    let home = home_of(&fx);
+    fx.must(&["unit", "start", "U-1"]);
+    let token = fx.take_token("U-1", "builder");
+    let o = bf(
+        &fx,
+        &home,
+        &[
+            "report", "U-1", "--result", "built", "--role", "builder", "--token", &token, "--cost",
+            "500",
+        ],
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    // The cut: the cost event was written, the work was never marked reported.
+    edit_journal(&fx, "reported", serde_json::Value::Null);
+    // The repeat carries another cost: the hand its first event counted is the one recorded.
+    let r = bf(
+        &fx,
+        &home,
+        &[
+            "report", "U-1", "--result", "built", "--role", "builder", "--token", &token, "--cost",
+            "9", "--json",
+        ],
+    );
+    assert_eq!(r.code, 0, "{}", r.all());
+    assert_eq!(r.json()["taken"], true, "{}", r.all());
     worker_file(
         &fx,
         "agent-a.jsonl",

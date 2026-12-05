@@ -486,6 +486,13 @@ fn complete_taken(p: &Project, unit: &str, ev: &Value, token: Option<&str>) -> R
         }
     }
     let state = st.unit_state(unit).to_string();
+    // A cut after the report's cost event but before the work was marked reported: the repeat records the
+    // hand that first event counted (its cost, or none), never its own --cost (R-66, TH-12). A piece
+    // already recorded keeps its first hand.
+    if !unit.starts_with("K-") {
+        let first = ev["cost"].as_f64();
+        crate::cost::mark_reported(p, token, true, first);
+    }
     Ok(
         json!({"unit": unit, "result": s(ev, "result"), "state": state,
         "findings": ev["findings"].clone(), "taken": true,
