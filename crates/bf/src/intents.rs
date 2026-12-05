@@ -371,6 +371,36 @@ pub fn decide_on(
     ambiguous: bool,
     content: Option<&str>,
 ) -> R<Said> {
+    decide_listed(
+        p,
+        ctx,
+        kind,
+        quote,
+        space,
+        intent,
+        about_space,
+        ambiguous,
+        content,
+        0,
+    )
+}
+
+/// The same, for a thing the engine listed in the workspace log at event `listed_seq`: only a message
+/// recorded after that event decides it, and the message must be of the session that runs the command
+/// (the acceptance of a change of a space's files, D-52, D-65).
+#[allow(clippy::too_many_arguments)]
+pub fn decide_listed(
+    p: &Project,
+    ctx: &crate::session::Ctx,
+    kind: Kind,
+    quote: &str,
+    space: &str,
+    intent: Option<&str>,
+    about_space: bool,
+    ambiguous: bool,
+    content: Option<&str>,
+    listed_seq: u64,
+) -> R<Said> {
     let place = session_place(p, ctx)?;
     let (decision, what) = mark_key(kind, space, intent);
     // The judge and the mark are one step under the lock of the log the message lies in, so no other
@@ -383,6 +413,8 @@ pub fn decide_on(
     thing.decide = Decide::Approve;
     thing.about_space = about_space;
     thing.unarchive_ambiguous = ambiguous;
+    thing.session = Some(ctx.session_id.clone().unwrap_or_default());
+    thing.listed_seq = listed_seq;
     thing.intents_open = Registry::load(p)?
         .intents
         .values()

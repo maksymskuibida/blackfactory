@@ -191,8 +191,23 @@ fn workspace_view(args: &Args, p: &crate::store::Project) -> R<()> {
     } else {
         super::print_context_line(args);
         for e in &evs {
-            println!("{}", serde_json::to_string(e).unwrap_or_default());
+            println!("{}", serde_json::to_string(&cleaned(e)).unwrap_or_default());
         }
     }
     Ok(())
+}
+
+/// A value with the control characters of every name and text stripped, as a sentence of the terminal
+/// is (C-12, TH-16): a path an agent chose never carries an escape sequence to the screen.
+fn cleaned(v: &Value) -> Value {
+    match v {
+        Value::String(s) => Value::String(strings::clean(s)),
+        Value::Array(a) => Value::Array(a.iter().map(cleaned).collect()),
+        Value::Object(o) => Value::Object(
+            o.iter()
+                .map(|(k, x)| (strings::clean(k), cleaned(x)))
+                .collect(),
+        ),
+        other => other.clone(),
+    }
 }
