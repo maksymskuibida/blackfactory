@@ -236,7 +236,7 @@ fn built_not_landed(fx: &Fx, id: &str, file: &str, check: &str) {
 
 fn only_step(fx: &Fx, role: &str, action: &str) {
     let n = fx.must(&["next", "--json"]).json();
-    let ds = n["directives"].as_array().unwrap();
+    let ds: Vec<_> = n["directives"].as_array().unwrap().iter().filter(|d| d["action"] != "publish-map").collect();
     assert_eq!(ds.len(), 1, "{n}");
     assert_eq!(ds[0]["role"], role, "{n}");
     assert_eq!(ds[0]["action"], action, "{n}");

@@ -5,4 +5,6 @@
 "pages.publish_map.render" = "bf render map --template .claude/skills/factory/page.html --out .bf/pages/map.html"
 "pages.publish_map.record" = "bf page set map {url}"
 "pages.publish_map.note" = "The unit map is behind the log: render it, republish it to the same page, then record the publish."
+"pages.publish_map.first_note" = "The plan has units and no unit map is published yet: render it, publish it as a new private artifact, then record it with `bf page set map <url>`."
 "pages.publish_map.line" = "    render: {render}\n    republish to: {url}\n    then: {record}"
+"pages.publish_map.first_line" = "    render: {render}\n    publish to: a new private artifact\n    then: {record}"

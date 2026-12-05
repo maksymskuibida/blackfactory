@@ -74,7 +74,7 @@ fn directives(fx: &Fx) -> Vec<Value> {
 }
 
 fn directive(fx: &Fx, action: &str) -> Value {
-    let ds = directives(fx);
+    let ds: Vec<Value> = directives(fx).into_iter().filter(|d| d["action"] != "publish-map").collect();
     assert_eq!(ds.len(), 1, "one directive while a sync is open: {ds:?}");
     assert_eq!(ds[0]["action"], action, "{ds:?}");
     ds[0].clone()

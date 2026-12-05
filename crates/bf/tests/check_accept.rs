@@ -88,7 +88,7 @@ fn next(fx: &Fx) -> Vec<Value> {
 }
 
 fn actions(fx: &Fx) -> Vec<String> {
-    next(fx).iter().map(|d| d["action"].as_str().unwrap_or("").to_string()).collect()
+    next(fx).iter().filter(|d| d["action"] != "publish-map").map(|d| d["action"].as_str().unwrap_or("").to_string()).collect()
 }
 
 fn accept(fx: &Fx, ids: &str, quote: &str) -> Out {

@@ -21,14 +21,33 @@ fn publish_map(n: &serde_json::Value) -> Option<serde_json::Value> {
 }
 
 #[test]
-fn a_project_with_no_map_recorded_gets_no_publish_map_directive() {
+fn a_plan_with_units_and_no_map_recorded_gets_the_first_publish_directive() {
     let fx = Fx::tiny_project();
     fx.start_test_run();
     let o = fx.must(&["unit", "start", "U-1", "--json"]);
     assert!(!o.stderr.contains(note_text()), "{}", o.stderr);
     let n = fx.must(&["next", "--json"]);
+    let d = publish_map(&n.json()).expect("a first publish-map directive");
+    assert_eq!(d["role"], "conductor", "{d}");
+    assert_eq!(d["since"], 0, "{d}");
+    assert_eq!(d["page_url"], "", "{d}");
+    assert_eq!(d["record_command"], "bf page set map <url>", "{d}");
+    assert!(d["note"].as_str().unwrap().contains("first") || d["note"].as_str().unwrap().contains("no unit map"), "{d}");
+    let ds = n.json()["directives"].as_array().unwrap().clone();
+    assert_eq!(ds.last().unwrap()["action"], "publish-map", "{}", n.stdout);
+    let text = fx.must(&["next"]).stdout;
+    assert!(text.contains("publish to: a new private artifact"), "{text}");
+    // Recording the map clears it.
+    fx.must(&["page", "set", "map", URL]);
+    let n = fx.must(&["next", "--json"]);
     assert!(publish_map(&n.json()).is_none(), "{}", n.stdout);
-    assert!(!fx.must(&["next"]).all().contains(note_text()));
+}
+
+#[test]
+fn a_project_with_no_units_gets_no_publish_map_directive() {
+    let fx = Fx::new();
+    let n = fx.must(&["next", "--json"]);
+    assert!(publish_map(&n.json()).is_none(), "{}", n.stdout);
 }
 
 #[test]
@@ -37,7 +56,7 @@ fn a_unit_change_after_the_map_was_recorded_lists_publish_map_in_next_and_a_note
     fx.start_test_run();
     fx.must(&["page", "set", "map", URL]);
     let quiet = fx.must(&["next", "--json"]);
-    assert!(publish_map(&quiet.json()).is_none(), "{}", quiet.stdout);
+    assert!(publish_map(&quiet.json()).is_none(), "{}", quiet.stdout); // recorded and current
 
     let o = fx.must(&["unit", "start", "U-1", "--json"]);
     assert!(o.stderr.contains(note_text()), "{}", o.stderr);

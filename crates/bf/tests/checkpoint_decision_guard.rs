@@ -83,7 +83,7 @@ fn fail_x2(fx: &Fx) {
 
 fn actions(fx: &Fx) -> Vec<String> {
     fx.must(&["next", "--json"]).json()["directives"].as_array().unwrap().iter()
-        .map(|d| d["action"].as_str().unwrap_or("").to_string()).collect()
+        .filter(|d| d["action"] != "publish-map").map(|d| d["action"].as_str().unwrap_or("").to_string()).collect()
 }
 
 fn fix_end(fx: &Fx) {

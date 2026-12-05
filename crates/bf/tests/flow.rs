@@ -286,7 +286,7 @@ fn an_approved_amendment_reopens_what_it_touches_and_nothing_else() {
     // The ledger reads open until the new evidence exists, and `bf next` offers exactly the re-opened work.
     assert_eq!(fx.bf(&["ledger", "check"]).code, 2);
     let n = fx.must(&["next", "--json"]).json();
-    let ds = n["directives"].as_array().unwrap();
+    let ds = n["directives"].as_array().unwrap().iter().filter(|d| d["action"] != "publish-map").cloned().collect::<Vec<_>>();
     assert_eq!(ds.len(), 1, "{n}");
     assert_eq!(ds[0]["unit"], "U-2");
     assert_eq!(ds[0]["amendment"], "A-1");
@@ -689,7 +689,7 @@ fn walk_the_gates(fx: &Fx, skip_ui: bool) {
             break;
         }
         let n = fx.must(&["next", "--json"]).json();
-        let ds = n["directives"].as_array().unwrap();
+        let ds = n["directives"].as_array().unwrap().iter().filter(|d| d["action"] != "publish-map").cloned().collect::<Vec<_>>();
         assert_eq!(ds.len(), 1, "one directive at a time: {n}");
         let d = &ds[0];
         let kind = d["gate_kind"].as_str().unwrap_or("").to_string();
