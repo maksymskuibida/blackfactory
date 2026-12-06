@@ -52,7 +52,7 @@ const HELP: &str = "
     const cards = () => [...document.querySelectorAll('.am-card[data-record][data-how]')];
     const rec = (id) => document.querySelector('[data-record=\"' + id + '\"]');
     const toggle = (id) => rec(id).querySelector('[data-read-toggle]');
-    const fold = (id) => rec(id).querySelector('.am-link[aria-controls]');
+    const fold = (id) => rec(id).querySelector('.am-open, .am-link[aria-controls]');
     const detail = (id) => document.getElementById(fold(id).getAttribute('aria-controls'));
     const store = () => JSON.parse(localStorage.getItem('bf:purpose:amendment-A-1') || 'null');
     const shown = (n) => !n.hidden && n.getBoundingClientRect().height > 0;
@@ -132,7 +132,7 @@ fn the_page_says_what_you_decide_where_the_decision_is_given_and_counts_the_read
         );
         assert!((r["h"].as_f64().unwrap() - bar_h(size)).abs() < 1.0, "{r}");
         assert_eq!((r["sticky"].as_str(), r["role"].as_str()), (Some("sticky"), Some("region")), "{r}");
-        assert_eq!((r["filter"].as_bool(), r["key"].as_bool()), (Some(false), Some(false)), "{r}");
+        assert_eq!((r["filter"].as_bool(), r["key"].as_bool()), (Some(true), Some(false)), "{r}");
     }
 }
 
@@ -180,33 +180,31 @@ fn each_changed_record_is_one_card_with_one_sentence_a_tag_and_one_read_mark() {
 }
 
 #[test]
-fn the_old_and_new_words_sit_behind_a_fold_and_only_the_first_changed_record_starts_open() {
+fn every_changed_record_starts_as_its_head_and_opens_on_click_to_the_old_and_new_words() {
     let s = script(
-        "const start = ['U-6', 'U-9', 'U-16'].map(id => [fold(id).getAttribute('aria-expanded'), fold(id).textContent, detail(id).hidden]);
+        "const start = ['U-6', 'U-9', 'U-16'].map(id => [fold(id).getAttribute('aria-expanded'), detail(id).hidden, rec(id).getBoundingClientRect().height < 90]);
+         const head = [...rec('U-6').querySelectorAll('.am-open .am-id, .am-open .am-name, .am-open .am-tag, [data-read-toggle]')].map(x => x.className.split(' ')[0] || x.tagName);
+         fold('U-6').click(); await until(() => !detail('U-6').hidden, 2000, 'the changed record opens');
          const d6 = detail('U-6');
          const six = { fields: [...d6.querySelectorAll('.am-fld')].map(f => f.dataset.field), dels: [...d6.querySelectorAll('del.tx-rm')].map(x => x.textContent.replace(/[0-9]+$/, '')),
                        marks: [...d6.querySelectorAll('mark.tx-w')].map(x => x.textContent.replace(/[0-9]+$/, '')),
-                       legend: d6.querySelector('.am-legend').textContent, titleRow: !!d6.querySelector('[data-field=\"title\"]') };
+                       legend: d6.querySelector('.am-legend').textContent, titleRow: !!d6.querySelector('[data-field=\"title\"]'), sent: !!d6.querySelector('.am-sent') };
          fold('U-9').click(); await until(() => !detail('U-9').hidden, 2000, 'the removed record opens');
          fold('U-16').click(); await until(() => !detail('U-16').hidden, 2000, 'the new record opens');
          const gone = [...detail('U-9').querySelectorAll('.am-fld')].map(f => [f.dataset.field, !!f.querySelector('.am-gone'), f.textContent.slice(f.dataset.field.length)]);
          const added = [...detail('U-16').querySelectorAll('.am-fld')].map(f => [f.dataset.field, !!f.querySelector('.am-added')]);
-         const labels = ['U-9', 'U-16'].map(id => fold(id).textContent);
          fold('U-6').click(); await until(() => detail('U-6').hidden, 2000, 'the changed record folds');
-         const folded = [fold('U-6').getAttribute('aria-expanded'), fold('U-6').textContent, detail('U-6').getBoundingClientRect().height];
-         return { start, six, gone, added, labels, folded, kept: store().folds['changed~U-6'], keptOpen: store().folds['changed~U-9'] };",
+         const folded = [fold('U-6').getAttribute('aria-expanded'), detail('U-6').getBoundingClientRect().height];
+         return { start, head, six, gone, added, folded, kept: store().folds['changed~U-6'], keptOpen: store().folds['changed~U-9'] };",
     );
     for size in BOTH {
         let r = run("amendment-filled.json", size, &s).result;
         assert_eq!(
             r["start"],
-            serde_json::json!([
-                ["true", "Hide the detail", false],
-                ["false", "Show what goes", true],
-                ["false", "Show what is added", true]
-            ]),
+            serde_json::json!([["false", true, true], ["false", true, true], ["false", true, true]]),
             "{r}"
         );
+        assert_eq!(r["head"], serde_json::json!(["am-id", "am-name", "am-tag", "am-read"]), "{r}");
         assert_eq!(r["six"]["fields"], serde_json::json!(["acceptance", "proves", "text"]), "{r}");
         assert_eq!(r["six"]["dels"], serde_json::json!(["a single"]), "{r}");
         assert!(r["six"]["marks"].as_array().unwrap().iter().any(|m| m == "one"), "{r}");
@@ -216,6 +214,7 @@ fn the_old_and_new_words_sit_behind_a_fold_and_only_the_first_changed_record_sta
             "{r}"
         );
         assert_eq!(r["six"]["titleRow"], false, "a field that did not change is not listed: {r}");
+        assert_eq!(r["six"]["sent"], true, "the sentence is behind the head: {r}");
         assert_eq!(
             r["gone"],
             serde_json::json!([["text", true, "Prints the report on one page"], ["title", true, "Print the report"]]),
@@ -226,8 +225,7 @@ fn the_old_and_new_words_sit_behind_a_fold_and_only_the_first_changed_record_sta
             serde_json::json!([["proves", true], ["text", true], ["title", true]]),
             "{r}"
         );
-        assert_eq!(r["labels"], serde_json::json!(["Hide the detail", "Hide the detail"]), "{r}");
-        assert_eq!(r["folded"], serde_json::json!(["false", "Show old and new", 0]), "{r}");
+        assert_eq!(r["folded"], serde_json::json!(["false", 0]), "{r}");
         assert_eq!(r["kept"], serde_json::json!({"o": 0}), "{r}");
         assert_eq!(r["keptOpen"], serde_json::json!({"o": 1}), "{r}");
     }
@@ -236,7 +234,8 @@ fn the_old_and_new_words_sit_behind_a_fold_and_only_the_first_changed_record_sta
 #[test]
 fn pressing_read_marks_the_item_read_in_place_counts_it_and_keeps_it_for_the_viewer() {
     let s = script(
-        "const before = [count(), shown(rec('U-6'))];
+        "document.querySelector('.rd-filter').click(); await raf();
+         const before = [count(), shown(rec('U-6'))];
          toggle('U-6').click(); await until(() => toggle('U-6').getAttribute('aria-pressed') === 'true', 3000, 'U-6 is read');
          const one = { word: toggle('U-6').textContent.trim(), bar: count(), meter: document.querySelector('#am-decide .am-meter b').textContent,
                        shown: shown(rec('U-6')), stored: store().marks['changed~U-6'].s, others: toggle('U-9').getAttribute('aria-pressed') };
@@ -297,6 +296,7 @@ fn the_reason_and_the_group_of_unaffected_records_each_have_their_own_mark_and_t
 fn every_item_offers_a_note_that_opens_with_focus_and_is_kept_with_the_read_marks() {
     let s = script(
         "const at = (id) => ({ add: rec(id).querySelector('.rc-addnote'), box: rec(id).querySelector('.gr-note') });
+         fold('U-16').click(); await until(() => !detail('U-16').hidden, 2000, 'the record opens');
          const start = ['U-16', 'why', 'unchanged'].map(id => [!!at(id).add && shown(at(id).add), !!at(id).box && at(id).box.hidden]);
          at('U-16').add.click(); await raf();
          const ta = at('U-16').box.querySelector('.gr-ta');
@@ -402,7 +402,7 @@ fn both_amendment_samples_draw_in_both_schemes_at_both_sizes_without_scrolling_s
 }
 
 #[test]
-fn the_review_findings_show_as_cards_before_the_changed_records_and_stay_on_the_page_when_read() {
+fn the_review_findings_show_as_cards_before_the_changed_records_and_stay_on_the_page_when_read_with_the_filter_off() {
     let mut d = data("amendment-filled.json");
     d["review"] = serde_json::json!({"parked": false, "round": 1, "max_rounds": 3, "findings": {
         "holding": [{"id": "F-31", "severity": "medium", "title": "Covered by a later check", "outcome": "fixed", "asks": "", "words": "", "action": "Add the check to the plan"}],
@@ -412,6 +412,7 @@ fn the_review_findings_show_as_cards_before_the_changed_records_and_stay_on_the_
     std::fs::write(&file, d.to_string()).unwrap();
     let s = script(
         "await until(() => document.getElementById('F-12'), 5000, 'the cards are drawn');
+         document.querySelector('.rd-filter').click(); await raf();
          const f = document.getElementById('am-sec-review_findings'), low = document.getElementById('F-12'), done = document.getElementById('F-31');
          const ids = [...f.querySelectorAll('.gr-fcard')].map(c => c.id);
          const dot = low.querySelector('[data-read-toggle]');
@@ -483,6 +484,159 @@ fn no_two_counts_of_the_page_run_together_in_its_text() {
             let r = run(name, size, &s).result;
             assert_eq!(r["glued"], serde_json::json!([]), "{name}: {r}");
             assert!(r["counts"].as_u64().unwrap() >= 3, "{name}: the counts were not found: {r}");
+        }
+    }
+}
+
+/// A page with one open and three settled findings, two reasons, and code in a title and a text.
+fn busy_page(dir: &Path) -> PathBuf {
+    let mut d = data("amendment-filled.json");
+    let settled = |id: &str, out: &str| {
+        serde_json::json!({"id": id, "severity": "medium", "title": format!("Settled {id} about `x.y`"), "outcome": out,
+                           "asks": "", "words": "", "action": "None: fixed."})
+    };
+    d["review"] = serde_json::json!({"parked": false, "round": 1, "max_rounds": 3, "findings": {
+        "holding": [settled("F-1", "fixed"), settled("F-2", "accepted"),
+                    {"id": "F-3", "severity": "high", "title": "Still open", "outcome": "open", "asks": "", "words": "", "action": "Reword it"}],
+        "low": [settled("F-4", "fixed")]}});
+    d["amendment"]["reasons"] = serde_json::json!(["The report must change.", "Files split by month."]);
+    d["amendment"]["reason"] = serde_json::json!("The report must change. Files split by month.");
+    let e = &mut d["amendment"]["changed"][0];
+    e["title"] = serde_json::json!("Export with `report.csv`");
+    for f in e["fields"].as_array_mut().unwrap() {
+        if f["field"] == "text" {
+            f["new"] = serde_json::json!("Writes `report.csv` once per month");
+        }
+    }
+    let file = dir.join("amendment-busy.json");
+    std::fs::write(&file, d.to_string()).unwrap();
+    file
+}
+
+#[test]
+fn the_bar_has_the_unread_filter_with_a_hidden_count_and_show_as_the_questions_page_has() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let file = busy_page(dir.path());
+    let s = script(
+        "await until(() => document.getElementById('F-3'), 5000, 'the cards are drawn');
+         const flt = document.querySelector('.rd-filter'), hid = () => document.getElementById('bar-hidden');
+         const start = { pressed: flt.getAttribute('aria-pressed'), hidden: hid().hidden, text: hid().firstElementChild.textContent,
+                         settled: shown(document.getElementById('F-1')), open: shown(document.getElementById('F-3')) };
+         toggle('U-6').click(); await until(() => !shown(rec('U-6')), 3000, 'a read record leaves the list');
+         const after = { text: hid().firstElementChild.textContent, bar: count(), others: shown(rec('U-9')) };
+         document.getElementById('bar-show').click(); await until(() => shown(rec('U-6')), 3000, 'Show brings it back');
+         return { start, after, shownAll: [shown(document.getElementById('F-1')), hid().hidden, flt.getAttribute('aria-pressed')] };",
+    );
+    for size in BOTH {
+        let r = run_path(&file, size, Scheme::Light, &s).result;
+        assert_eq!(
+            r["start"],
+            serde_json::json!({"pressed": "true", "hidden": false, "text": "3 read hidden", "settled": false, "open": true}),
+            "{r}"
+        );
+        assert_eq!(r["after"], serde_json::json!({"text": "4 read hidden", "bar": "4 of 9 read", "others": true}), "{r}");
+        assert_eq!(r["shownAll"], serde_json::json!([true, true, "false"]), "{r}");
+    }
+}
+
+#[test]
+fn settled_findings_are_one_line_that_opens_and_open_ones_stay_open_and_the_section_folds() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let file = busy_page(dir.path());
+    let s = script(
+        "await until(() => document.getElementById('F-3'), 5000, 'the cards are drawn');
+         document.querySelector('.rd-filter').click(); await raf();
+         const one = (id) => document.getElementById(id), btn = (id) => one(id).querySelector('.gr-fopen');
+         const body = (id) => one(id).querySelector('.gr-fbody');
+         const start = { settled: ['F-1', 'F-2', 'F-4'].map(id => [btn(id).getAttribute('aria-expanded'), body(id).hidden, one(id).getBoundingClientRect().height < 80]),
+                         openBody: shown(body('F-3')), openButton: !!btn('F-3'), line: btn('F-1').textContent };
+         btn('F-1').click(); await until(() => !body('F-1').hidden, 2000, 'the settled finding opens');
+         const opened = { text: body('F-1').textContent, expanded: btn('F-1').getAttribute('aria-expanded') };
+         one('F-1').querySelector('[data-read-toggle]').click(); await raf();
+         const mark = one('F-1').querySelector('[data-read-toggle]').getAttribute('aria-pressed');
+         one('F-3').querySelector('[data-pick=accept]').click(); await raf();
+         const pick = one('F-3').querySelector('[data-pick=accept]').getAttribute('aria-pressed');
+         const sec = document.querySelector('#am-sec-review_findings .am-secbtn');
+         sec.click(); await until(() => document.getElementById('am-fl').hidden, 2000, 'the section folds');
+         const folded = [sec.getAttribute('aria-expanded'), store().folds['section~review_findings']];
+         sec.click(); await until(() => !document.getElementById('am-fl').hidden, 2000, 'the section opens');
+         return { start, opened, mark, pick, folded };",
+    );
+    for size in BOTH {
+        let r = run_path(&file, size, Scheme::Dark, &s).result;
+        assert_eq!(
+            r["start"]["settled"],
+            serde_json::json!([["false", true, true], ["false", true, true], ["false", true, true]]),
+            "{r}"
+        );
+        assert_eq!((r["start"]["openBody"].as_bool(), r["start"]["openButton"].as_bool()), (Some(true), Some(false)), "{r}");
+        let line = r["start"]["line"].as_str().unwrap();
+        assert!(line.contains("F-1") && line.contains("Settled F-1 about x.y") && line.contains("Fixed"), "{r}");
+        assert_eq!(r["opened"]["expanded"], "true", "{r}");
+        assert!(r["opened"]["text"].as_str().unwrap().contains("None: fixed."), "{r}");
+        assert_eq!((r["mark"].as_str(), r["pick"].as_str()), (Some("false"), Some("true")), "{r}");
+        assert_eq!(r["folded"], serde_json::json!(["false", {"o": 0}]), "{r}");
+    }
+}
+
+#[test]
+fn the_reasons_are_a_list_and_inline_code_reads_as_code_in_titles_and_sentences() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let file = busy_page(dir.path());
+    let s = script(
+        "await until(() => document.getElementById('F-3'), 5000, 'the cards are drawn');
+         const why = document.querySelector('#am-why');
+         fold('U-6').click(); await until(() => !detail('U-6').hidden, 2000, 'the record opens');
+         return { items: [...why.querySelectorAll('.am-reasons li')].map(l => l.textContent), text: why.textContent.includes(';'),
+                  title: rec('U-6').querySelector('.am-open .am-name code').textContent, ticks: rec('U-6').textContent.includes('`'),
+                  sentCode: !!rec('U-6').querySelector('.am-sent code'), finding: !!document.getElementById('F-1').querySelector('.gr-fopen code') };",
+    );
+    for size in BOTH {
+        let r = run_path(&file, size, Scheme::Light, &s).result;
+        assert_eq!(r["items"], serde_json::json!(["The report must change.", "Files split by month."]), "{r}");
+        assert_eq!(r["text"], false, "{r}");
+        assert_eq!(r["title"], "report.csv", "{r}");
+        assert_eq!((r["ticks"].as_bool(), r["sentCode"].as_bool(), r["finding"].as_bool()), (Some(false), Some(true), Some(true)), "{r}");
+    }
+}
+
+#[test]
+fn the_count_in_the_bar_never_overlaps_the_save_status_or_the_other_controls() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let file = busy_page(dir.path());
+    let s = script(
+        "await until(() => document.getElementById('F-3'), 5000, 'the cards are drawn');
+         await raf();
+         const names = ['#bar-count', '#bar-hidden', '.rd-filter', '#savestat', '.sb-theme'];
+         const boxes = names.map(n => [n, document.querySelector(n)]).filter(([n, e]) => e && !e.hidden && e.getBoundingClientRect().width > 0)
+                            .map(([n, e]) => [n, e.getBoundingClientRect()]);
+         const hit = [];
+         for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+           const a = boxes[i][1], b = boxes[j][1];
+           if (a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5) hit.push([boxes[i][0], boxes[j][0]]);
+         }
+         const c = document.querySelector('#bar-count');
+         return { hit, names: boxes.map(b => b[0]), clipped: c.scrollWidth > c.clientWidth + 1, text: c.textContent };",
+    );
+    for size in BOTH {
+        for scheme in SCHEMES {
+            let r = run_path(&file, size, scheme, &s).result;
+            assert_eq!(r["hit"], serde_json::json!([]), "{r}");
+            assert_eq!(r["clipped"], false, "{r}");
+            assert!(r["names"].as_array().unwrap().len() >= 4, "{r}");
+        }
+    }
+}
+
+#[test]
+fn a_sample_row_carries_no_second_copy_of_the_record_and_the_page_still_draws_from_the_records_once() {
+    for name in ["amendment-filled.json", "amendment-empty.json"] {
+        let d = data(name);
+        for sec in d["sections"].as_array().unwrap() {
+            for row in sec["rows"].as_array().unwrap() {
+                let keys: Vec<&String> = row.as_object().unwrap().keys().collect();
+                assert!(keys.iter().all(|k| ["id", "title", "handled"].contains(&k.as_str())), "{name}: {row}");
+            }
         }
     }
 }

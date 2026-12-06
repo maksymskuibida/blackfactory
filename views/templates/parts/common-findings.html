@@ -5,18 +5,27 @@
 .gr-notebody { display: flex; flex-direction: column; gap: 4px; }
 .gr-notebody[hidden], .gr-note .addnote[hidden] { display: none; }
 .gr-ta { width: 100%; min-height: 72px; padding: 8px; border: 1px solid var(--control); border-radius: var(--r-ctl); background: var(--surface); color: var(--fg); font: var(--fs-base) var(--body); }
-/* the review findings: one card per finding, always open, the read mark a small circle in the corner */
+/* the review findings: one card per finding; an open one stays open, a settled one is one line that opens on click; the read mark a small circle in the corner */
 .gr-fcards { display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 12px; border-top: 1px solid var(--line-soft); }
 .gr-rec.gr-fcard { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 12px 52px 12px 14px; border: 1px solid var(--line); border-radius: var(--r-box); background: var(--surface); }
 .gr-rec.gr-fcard.settled { background: var(--raised); border-color: var(--line-soft); box-shadow: inset 4px 0 0 var(--control); }
 .gr-fhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; }
 .gr-fhead .rc-id { font: 500 var(--fs-sm) var(--mono); color: var(--muted); }
+.gr-fh { margin: 0; width: 100%; font-size: var(--fs-base); }
 .gr-fname { margin: 0; flex: 1 1 220px; min-width: 0; font-size: var(--fs-base); font-weight: 600; overflow-wrap: anywhere; }
 .gr-fcard.settled .gr-fname { font-weight: 500; color: var(--fg-2); }
 .gr-fhead .rc-meta { display: inline-flex; gap: 10px; font-size: var(--fs-sm); color: var(--muted); }
 .gr-fcard.lvl-critical .rc-meta span:first-child, .gr-fcard.lvl-high .rc-meta span:first-child { color: var(--crit-fg); font-weight: 600; }
 .gr-fcard.lvl-medium .rc-meta span:first-child { color: var(--accent); font-weight: 600; }
 .gr-fcard.settled .rc-meta span:first-child { color: var(--muted); font-weight: 400; }
+.gr-fcard.settled { padding-top: 4px; padding-bottom: 4px; gap: 0; }
+.gr-fcard.settled.is-open { padding-top: 10px; padding-bottom: 12px; gap: 10px; }
+.gr-fopen { display: flex; flex-wrap: wrap; align-items: center; align-content: center; gap: 2px 10px; min-width: 0; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--r-ctl); }
+.gr-fopen::before { content: ""; flex: none; align-self: center; width: 7px; height: 7px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); transition: transform .15s; }
+.gr-fopen[aria-expanded="true"]::before { transform: rotate(45deg); }
+.gr-fopen:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.gr-fopen .gr-ftitle { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.gr-fbody[hidden] { display: none; }
 .gr-fbody { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .gr-fcard.settled .gr-fbody { color: var(--fg-2); }
 .gr-fcard .gr-ta { min-height: 60px; }
@@ -108,7 +117,7 @@ window.BF.part('common-findings', function (C) {
     return el('div', 'gr-note', [group, add, view.wrap]);
   }
 
-  /* one finding: a card that is always open. Header: id, title, level, outcome; body: what fixes it, the human's words, what it
+  /* one finding: a card. An open finding is always open; a settled one is one line that opens on click. Header: id, title, level, outcome; body: what fixes it, the human's words, what it
      asks; for an open one the lean and its note. The read mark is the circle in the corner.
      opts = {render(): redraws the page's counts, takeId: whether the card may carry the finding's id as its element id} */
   function card(row, r, opts) {
@@ -121,7 +130,6 @@ window.BF.part('common-findings', function (C) {
     var q = function (sel) { return tr.querySelector(sel); };
     var dot = SB.read.toggle(r, { render: opts.render, el: root });
     dot.className = 'gr-dot'; dot.textContent = '';
-    var head = el('div', 'gr-fhead', [q('.rc-id'), el('h3', 'gr-fname', q('.rc-name')), q('.rc-meta')]);
     var TX = SB.text;
     var kids = [
       field(L('findings.action'), has(row.action) ? TX.render(row.action) : null),
@@ -129,7 +137,21 @@ window.BF.part('common-findings', function (C) {
       field(L('findings.asks'), has(row.asks) ? TX.render(String(row.asks)) : null)
     ];
     if (!settled) kids.push(pickBox(row, r, root, opts.render));
-    root.appendChild(head); root.appendChild(el('div', 'gr-fbody', kids)); root.appendChild(dot);
+    var body = el('div', 'gr-fbody', kids);
+    var head;
+    if (settled) {
+      /* a settled finding is one line: id, title, level and outcome; the body opens on click and when a link to the finding is followed */
+      var bodyId = 'gr-fb-' + String(r.key).replace(/[^A-Za-z0-9_-]/g, '-');
+      body.id = bodyId; body.hidden = true;
+      var open = el('button', 'gr-fopen', [q('.rc-id'), el('span', 'gr-ftitle gr-fname', q('.rc-name')), q('.rc-meta')], { type: 'button', 'aria-expanded': 'false', 'aria-controls': bodyId });
+      var setOpen = function (on) { open.setAttribute('aria-expanded', String(on)); body.hidden = !on; root.classList.toggle('is-open', on); };
+      open.addEventListener('click', function () { setOpen(open.getAttribute('aria-expanded') !== 'true'); });
+      if (has(row.id)) window.addEventListener('hashchange', function () { if (decodeURIComponent(location.hash.slice(1)) === String(row.id)) setOpen(true); });
+      head = el('div', 'gr-fhead', el('h3', 'gr-fh', open));
+    } else {
+      head = el('div', 'gr-fhead', [q('.rc-id'), el('h3', 'gr-fname', q('.rc-name')), q('.rc-meta')]);
+    }
+    root.appendChild(head); root.appendChild(body); root.appendChild(dot);
     return { root: root, head: head, toggle: dot };
   }
 

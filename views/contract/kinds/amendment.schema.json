@@ -24,7 +24,8 @@
         "id": {"type": "string"},
         "title": {"type": "string"},
         "status": {"type": "string"},
-        "reason": {"type": "string"},
+        "reason": {"type": "string", "description": "The reasons as one text, each ending in a full stop."},
+        "reasons": {"type": "array", "description": "The same reasons one by one, so the page can list them. Optional: a page without it reads `reason`.", "items": {"type": "string"}},
         "changed": {
           "type": "array",
           "description": "The changed records, first.",

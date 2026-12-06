@@ -197,7 +197,7 @@ ok(ms[1].textContent.startsWith('two') && ms[1].classList.contains('tx-r3') && $
 ok(ms[1].textContent === 'two seconds3' && $$('sup', ms[1]).length === 1, 'two changed words side by side in one revision are one mark with one number');
 ok(getComputedStyle(ms[0]).backgroundColor !== getComputedStyle(ms[1]).backgroundColor, 'the two revisions differ in colour');
 ok(getComputedStyle(ms[0]).backgroundColor !== 'rgba(0, 0, 0, 0)', 'a changed word has a colour');
-ok($('#R-1 .tx').textContent.replace(/\d/g, '').includes('It shows the newest report first.'), 'the other words stay as written');
+ok($('#R-1 .tx:not(.tx-line)').textContent.replace(/\d/g, '').includes('It shows the newest report first.'), 'the other words stay as written');
 const only = $('#R-4 .tx-only');
 ok(only && only.getAttribute('data-rev') === '3' && only.textContent === S['text.changed_only'].replace('{n}', '3'), 'a field that is not text shows as changed with its number');
 const f = await frame(data => {
