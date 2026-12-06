@@ -318,7 +318,3 @@
 "page.amend.hint" = "Open, approved or withdrawn"
 "page.amend.changes.hint" = "What the narrowing recorded; approval binds exactly this"
 
-"page.workspace.pending.what" = "build a `{kind}` page"
-"page.workspace.pending.why" = "the data of the workspace, space and rules pages is not built yet"
-"page.workspace.pending.step" = "Read the page of an intent with `bf view index --json`."
-"page.workspace.pending.check" = "`bf view index --json` prints the page data."
