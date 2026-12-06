@@ -46,12 +46,12 @@ pub struct Log {
 /// event's own fields. Without the key (it lives outside the project) no line can be made to verify.
 pub fn event_hash(key: &str, prev: &str, ev: &Map<String, Value>) -> String {
     let mut m = ev.clone();
-    event_hash_of(key, prev, &mut m)
+    event_hash_of(&util::HmacKey::new(key.as_bytes()), prev, &mut m)
 }
 
 /// The same for an event the caller owns: its `h` is taken out for the hash and put back, so the event
 /// is not copied.
-fn event_hash_of(key: &str, prev: &str, m: &mut Map<String, Value>) -> String {
+fn event_hash_of(key: &util::HmacKey, prev: &str, m: &mut Map<String, Value>) -> String {
     let h = m.remove("h");
     let body = serde_json::to_string(&*m).unwrap_or_default();
     if let Some(h) = h {
@@ -61,7 +61,7 @@ fn event_hash_of(key: &str, prev: &str, m: &mut Map<String, Value>) -> String {
     msg.push_str(prev);
     msg.push('\n');
     msg.push_str(&body);
-    util::hmac_sha256_hex(key.as_bytes(), msg.as_bytes())
+    key.hex(msg.as_bytes())
 }
 
 /// Read the log of the intent in hand and compare it with its head. A shared hold on the log lock
@@ -96,7 +96,7 @@ fn load_log_unlocked(p: &Project, place: Place) -> R<Log> {
         .rposition(|b| *b == b'\n')
         .map(|i| i + 1)
         .unwrap_or(0);
-    let body = String::from_utf8_lossy(&text[..valid_len]).to_string();
+    let body = String::from_utf8_lossy(&text[..valid_len]);
     let mut events = Vec::new();
     let mut prev = String::new();
     let key = p.read_key();
@@ -210,10 +210,11 @@ fn parse_lines(lines: &[&str], key: Option<&str>) -> Vec<Option<(Map<String, Val
         .copied()
         .filter(|l| !l.trim().is_empty())
         .collect();
+    let mac = key.map(|k| util::HmacKey::new(k.as_bytes()));
     let one = |line: &&str| -> Option<(Map<String, Value>, bool)> {
         match serde_json::from_str::<Value>(line) {
             Ok(Value::Object(mut m)) => {
-                let ok = key.is_some_and(|k| {
+                let ok = mac.as_ref().is_some_and(|k| {
                     let prev = m
                         .get("prev")
                         .and_then(|v| v.as_str())

@@ -76,6 +76,41 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes))
 }
 
+/// An HMAC-SHA256 key made ready once, for many messages under the same key.
+#[derive(Clone)]
+pub struct HmacKey {
+    inner: Sha256,
+    outer: Sha256,
+}
+
+impl HmacKey {
+    pub fn new(key: &[u8]) -> HmacKey {
+        const B: usize = 64;
+        let mut k = if key.len() > B {
+            Sha256::digest(key).to_vec()
+        } else {
+            key.to_vec()
+        };
+        k.resize(B, 0);
+        let ipad: Vec<u8> = k.iter().map(|b| b ^ 0x36).collect();
+        let opad: Vec<u8> = k.iter().map(|b| b ^ 0x5c).collect();
+        let mut inner = Sha256::new();
+        inner.update(ipad);
+        let mut outer = Sha256::new();
+        outer.update(opad);
+        HmacKey { inner, outer }
+    }
+
+    /// The tag of a message, as hex; the same as `hmac_sha256_hex` with the key this was made from.
+    pub fn hex(&self, msg: &[u8]) -> String {
+        let mut inner = self.inner.clone();
+        inner.update(msg);
+        let mut outer = self.outer.clone();
+        outer.update(inner.finalize());
+        hex(&outer.finalize())
+    }
+}
+
 /// HMAC-SHA256, as hex.
 pub fn hmac_sha256_hex(key: &[u8], msg: &[u8]) -> String {
     const B: usize = 64;
