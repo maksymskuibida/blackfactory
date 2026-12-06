@@ -20,6 +20,8 @@ When you present a gate, list the designer's calls as the next section says.
 
 **C. Open the gate.** `bf gate open <kind>` prints the gate ID (`idea-r1`, `plan-r2`). It refuses while a question for the stage is open, and for `plan` while `bf plan check` fails. Then `bf render gate <gate-id> --template .claude/skills/factory/page.html --out .bf/pages/gate-<gate-id>.html`. Publish it (see `asking.md`). The gate page holds no open question. Name pages as the engine's index expects (`gate-<gate-id>.html`, `questions-<stage>.html` (one per stage; a page named only `questions` from an older run still counts), `plan.html`, `run.html`, `ledger.html`, `coverage.html`, `checkpoint-<K>.html`, `amendment-<A-n>.html`) and render `index` the same way when the human wants an overview.
 
+**Boards.** Before the ui gate opens, and at an amendment's UI/UX stage, publish the designer's `boards/<artboard>.dc.html` files to the canvas (`project/canvas.json`) with the Artifact tool, adding or replacing those files only, then run `bf mockup attach` as `docs/engine.md` says. Never draw or edit a board: a missing board goes back to the UI/UX designer.
+
 **D. Stop.** Write one chat message: the link as visible text, one sentence on what approving decides, the designer's calls made without asking, and "Reply approve, or tell me what to change." Then end your turn and call no tool until the human writes.
 
 **E. Act on the reply.** Read the human's own words.
