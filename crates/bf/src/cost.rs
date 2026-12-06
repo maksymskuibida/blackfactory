@@ -832,7 +832,8 @@ pub fn read_session(p: &Project, id: &str, f: &mut SessionFile) -> R<()> {
     let mut found = vec![own.clone()];
     walk(&own.with_extension(""), 0, &mut found);
     found.dedup();
-    let tokens = all_tokens(p);
+    // The tokens of every intent are listed only when a transcript besides the session's own is met.
+    let mut tokens: Option<Vec<String>> = None;
     let mut delta = Usage::default();
     let mut own_ok = false;
     for path in &found {
@@ -848,7 +849,7 @@ pub fn read_session(p: &Project, id: &str, f: &mut SessionFile) -> R<()> {
         if *path != own {
             let class = match st["class"].as_str() {
                 Some(c) => c.to_string(),
-                None => match classify(&canon, &tokens) {
+                None => match classify(&canon, tokens.get_or_insert_with(|| all_tokens(p))) {
                     Some(m) => {
                         st["class"] = json!(m);
                         m
