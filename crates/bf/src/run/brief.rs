@@ -1,6 +1,7 @@
 //! `bf brief`: the brief a worker is given.
 
 use super::*;
+use crate::strings;
 
 /// The engine writes a unit's brief itself at the state change that needs it. When it cannot, the
 /// command still succeeds, an older brief of that role is removed, and the answer says so.
@@ -9,10 +10,17 @@ pub(crate) fn write_brief(p: &Project, unit: &str, role: &str) -> Option<String>
         Ok(_) => None,
         Err(_) => {
             let _ = std::fs::remove_file(p.briefs_dir().join(format!("{unit}-{role}.md")));
-            let note = format!(
-                "the {role}'s brief of {unit} could not be written; run `bf brief {unit} --role {role}` and read what it says"
+            let note = strings::t(
+                "sweep_core.run_brief.write_brief.2",
+                &[("role", &role.to_string()), ("unit", &unit.to_string())],
             );
-            eprintln!("note: {note}");
+            eprintln!(
+                "{}",
+                strings::t(
+                    "sweep_core.run_brief.write_brief.1",
+                    &[("note", &note.to_string())]
+                )
+            );
             Some(note)
         }
     }
@@ -191,7 +199,7 @@ pub(crate) fn findings_filed_md(p: &Project, units: &[String]) -> R<String> {
     for f in mine {
         md.push_str(&format!(
             "{}\n",
-            crate::strings::t(
+            crate::strings::t_raw(
                 "briefs_roles.findings.item",
                 &[
                     ("id", s(f, "id")),
@@ -265,19 +273,25 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
     }
     if !["builder", "reviewer", "verifier"].contains(&role) {
         return Err(refuse(
-            format!("write a brief for role `{role}`"),
-            "that is not a role the engine briefs",
-            &["Use --role builder, reviewer, verifier, uiux-verifier, security-expert, security-auditor, lawyer or legal-auditor."],
-            "The command prints the path of the brief.",
+            strings::t(
+                "sweep_core.run_brief.brief_file.1",
+                &[("role", &role.to_string())],
+            ),
+            &strings::t("sweep_core.run_brief.brief_file.2", &[]),
+            &[&strings::t("sweep_core.run_brief.brief_file.3", &[])],
+            &strings::t("sweep_core.run_brief.brief_file.4", &[]),
         ));
     }
     let pl = plan::load(p)?;
     let Some(u) = pl.unit(unit) else {
         return Err(refuse(
-            format!("brief {unit}"),
-            "no such unit",
-            &["Use a unit ID from `bf status`."],
-            "The command prints a path.",
+            strings::t(
+                "sweep_core.run_brief.brief_file.5",
+                &[("unit", &unit.to_string())],
+            ),
+            &strings::t("sweep_core.run_brief.brief_file.6", &[]),
+            &[&strings::t("sweep_core.run_brief.brief_file.7", &[])],
+            &strings::t("sweep_core.run_brief.brief_file.8", &[]),
         ));
     };
     let st = events::replay(p)?;
@@ -295,7 +309,10 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
         return crate::scope::brief_review(p, unit);
     }
     let mut md = String::new();
-    md.push_str(&format!("# Brief: {} as {}\n\n", unit, role));
+    md.push_str(&strings::t(
+        "sweep_core.run_brief.brief_file.30",
+        &[("unit", &unit.to_string()), ("role", &role.to_string())],
+    ));
     if let Some(r) = crate::scope::reconsider::open_retry(&st, unit).filter(|_| role == "builder") {
         md.push_str(&retry_md(p, unit, &r));
     } else if role == "builder" && crate::scope::reconsider::request_from(&st, unit) {
@@ -313,16 +330,29 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
         let said = if note.is_empty() {
             String::new()
         } else {
-            format!(" and said: {note}")
+            strings::t_raw(
+                "sweep_core.run_brief.brief_file.9",
+                &[("note", &note.to_string())],
+            )
         };
         let list = crate::strings::t("run.brief.rule.list_recommended", &[]);
-        md.push_str(&format!("## Look again\n\nYou reported this unit blocked{said}.\n\nLook again before the human is asked. Pick the way that fits:\n\n- {list}\n- A file you changed by mistake outside your list: put it back with `bf unit restore {unit} <path> --token <token>`, then go on.\n- A file whose change is formatting only: name it in your report's note as format only, and report built; the engine proves it.\n- A gap in the design (a requirement, decision or contract that is missing or contradicts this brief): report blocked again. It then goes to the human.\n\n"));
+        md.push_str(&strings::t_raw(
+            "sweep_core.run_brief.brief_file.10",
+            &[
+                ("said", &said.to_string()),
+                ("list", &list.to_string()),
+                ("unit", &unit.to_string()),
+            ],
+        ));
     }
-    md.push_str(&format!("Unit: {}\n\n", s(u, "title")));
+    md.push_str(&strings::t(
+        "sweep_core.run_brief.brief_file.31",
+        &[("v1", &s(u, "title").to_string())],
+    ));
     if !s(u, "text").is_empty() {
         md.push_str(&format!("{}\n\n", s(u, "text")));
     }
-    md.push_str("## What this unit delivers\n\n");
+    md.push_str(&strings::t("sweep_core.run_brief.brief_file.11", &[]));
     for id in str_list(u, "delivers") {
         if let Some(r) = p.get_record(&id)? {
             md.push_str(&format!("### {} {}\n\n", id, s(&r, "title")));
@@ -330,21 +360,26 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
                 md.push_str(&format!("{}\n\n", s(&r, "text")));
             }
             for a in str_list(&r, "acceptance") {
-                md.push_str(&format!("- Acceptance: {a}\n"));
+                md.push_str(&strings::t(
+                    "sweep_core.run_brief.brief_file.12",
+                    &[("a", &a.to_string())],
+                ));
             }
             md.push('\n');
         }
     }
     let received: Vec<&Value> = pl.handoffs.iter().filter(|h| s(h, "to") == unit).collect();
     if !received.is_empty() {
-        md.push_str("## Contracts you receive\n\n");
+        md.push_str(&strings::t("sweep_core.run_brief.brief_file.13", &[]));
         for h in received {
-            md.push_str(&format!(
-                "- {}: {} from {} ({})\n",
-                s(h, "id"),
-                s(h, "thing"),
-                s(h, "from"),
-                s(h, "contract")
+            md.push_str(&strings::t_raw(
+                "sweep_core.run_brief.brief_file.32",
+                &[
+                    ("v1", &s(h, "id").to_string()),
+                    ("v2", &s(h, "thing").to_string()),
+                    ("v3", &s(h, "from").to_string()),
+                    ("v4", &s(h, "contract").to_string()),
+                ],
             ));
         }
         md.push('\n');
@@ -355,19 +390,21 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
         .filter(|h| s(h, "from") == unit)
         .collect();
     if !given.is_empty() {
-        md.push_str("## Contracts you hand over\n\n");
+        md.push_str(&strings::t("sweep_core.run_brief.brief_file.14", &[]));
         for h in given {
-            md.push_str(&format!(
-                "- {}: {} to {} ({})\n",
-                s(h, "id"),
-                s(h, "thing"),
-                s(h, "to"),
-                s(h, "contract")
+            md.push_str(&strings::t_raw(
+                "sweep_core.run_brief.brief_file.33",
+                &[
+                    ("v1", &s(h, "id").to_string()),
+                    ("v2", &s(h, "thing").to_string()),
+                    ("v3", &s(h, "to").to_string()),
+                    ("v4", &s(h, "contract").to_string()),
+                ],
             ));
         }
         md.push('\n');
     }
-    md.push_str("## Checks\n\n");
+    md.push_str(&strings::t("sweep_core.brief.checks_head", &[]));
     for c in pl.unit_checks(unit) {
         let cmd = match c.get("command") {
             Some(Value::String(x)) => x.clone(),
@@ -378,14 +415,16 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
                 .join(" "),
             _ => String::new(),
         };
-        md.push_str(&format!(
-            "- {} ({}): `{}`. Run it with `bf evidence run {} --unit {} -- {}`\n",
-            s(c, "id"),
-            s(c, "title"),
-            cmd,
-            s(c, "id"),
-            unit,
-            cmd
+        md.push_str(&strings::t(
+            "sweep_core.run_brief.brief_file.15",
+            &[
+                ("v1", &s(c, "id").to_string()),
+                ("v2", &s(c, "title").to_string()),
+                ("cmd", &cmd.to_string()),
+                ("v4", &s(c, "id").to_string()),
+                ("unit", &unit.to_string()),
+                ("cmd_2", &cmd.to_string()),
+            ],
         ));
     }
     // The checks every unit must pass: the engine attaches them, and the unit cannot land without them.
@@ -394,28 +433,34 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
         .iter()
         .zip(crate::checks::attached_lines(p, &pl, &st, unit))
     {
-        md.push_str(&format!(
-            "- {line}. Run it with `bf evidence run {} --unit {unit} -- {}`\n",
-            a.id(),
-            a.command_line()
+        md.push_str(&strings::t(
+            "sweep_core.run_brief.brief_file.16",
+            &[
+                ("line", &line.to_string()),
+                ("id", &a.id().to_string()),
+                ("unit", &unit.to_string()),
+                ("command_line", &a.command_line().to_string()),
+            ],
         ));
     }
     md.push('\n');
     if role != "verifier" {
-        md.push_str("## Where you work\n\n");
+        md.push_str(&strings::t("sweep_core.run_brief.brief_file.17", &[]));
         if let Some(sec) = outside_md(p, &st, u, unit, role) {
             md.push_str(&sec);
         }
-        md.push_str(&format!(
-            "Working copy: `{}`\n\n",
-            p.work_dir().join(unit).display()
+        md.push_str(&strings::t(
+            "sweep_core.run_brief.brief_file.18",
+            &[("v1", &p.work_dir().join(unit).display().to_string())],
         ));
         if p.workspace {
             if let Ok(r) = p.repo_of_unit(u) {
-                md.push_str(&format!(
-                    "Repository: `{}` (the working copy is a git worktree of {}; the paths below are relative to it)\n\n",
-                    r.name,
-                    r.path.display()
+                md.push_str(&strings::t(
+                    "sweep_core.run_brief.brief_file.19",
+                    &[
+                        ("name", &r.name.to_string()),
+                        ("display", &r.path.display().to_string()),
+                    ],
                 ));
             }
         }
@@ -438,7 +483,7 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
             md.push_str(&crate::scope::grants_md_unit(&st, unit));
         }
     } else {
-        md.push_str("## Where you work\n\nYou are a blind verifier: judge the built result against the contract above. Do not read the source.\n\n");
+        md.push_str(&strings::t("sweep_core.run_brief.brief_file.20", &[]));
     }
     if let Some(a) = st
         .units
@@ -446,24 +491,31 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
         .map(|x| x.reopened_by.clone())
         .filter(|a| !a.is_empty())
     {
-        md.push_str(&format!("## Amendment {a}\n\nThis unit was sent back to work because the human approved amendment {a}. The records it delivers changed: read them again (`bf record get <ID>`) and change what no longer fits. The receipts for its checks from before the amendment no longer count; run the checks again.\n\n"));
+        md.push_str(&strings::t(
+            "sweep_core.run_brief.brief_file.21",
+            &[("a", &a.to_string())],
+        ));
     }
     let qs = p.list_records(schema::kind_by_name("question"))?;
     let asked: Vec<&Value> = qs.iter().filter(|q| s(q, "unit") == unit).collect();
     if !asked.is_empty() {
-        md.push_str("## Questions you asked the human\n\n");
+        md.push_str(&strings::t("sweep_core.run_brief.brief_file.22", &[]));
         for q in asked {
             match q.get("answer") {
-                Some(_) => md.push_str(&format!(
-                    "- {} {}: answered: {}\n",
-                    s(q, "id"),
-                    s(q, "title"),
-                    crate::store::answer_text(q)
+                Some(_) => md.push_str(&strings::t_raw(
+                    "sweep_core.run_brief.brief_file.34",
+                    &[
+                        ("v1", &s(q, "id").to_string()),
+                        ("v2", &s(q, "title").to_string()),
+                        ("v3", &crate::store::answer_text(q).to_string()),
+                    ],
                 )),
-                None => md.push_str(&format!(
-                    "- {} {}: not answered yet; do not guess, wait for the answer\n",
-                    s(q, "id"),
-                    s(q, "title")
+                None => md.push_str(&strings::t(
+                    "sweep_core.run_brief.brief_file.23",
+                    &[
+                        ("v1", &s(q, "id").to_string()),
+                        ("v2", &s(q, "title").to_string()),
+                    ],
                 )),
             }
         }
@@ -472,34 +524,38 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
     let fs_all = p.list_records(schema::kind_by_name("finding"))?;
     let mine: Vec<&Value> = fs_all.iter().filter(|f| s(f, "unit") == unit).collect();
     if !mine.is_empty() {
-        md.push_str("## Findings\n\n");
+        md.push_str(&strings::t("sweep_core.brief.findings_head", &[]));
         for f in mine {
-            md.push_str(&format!(
-                "- {} [{}] {} at {}: {} ({})\n",
-                s(f, "id"),
-                s(f, "severity"),
-                s(f, "title"),
-                s(f, "where"),
-                s(f, "action"),
-                s(f, "outcome")
+            md.push_str(&strings::t_raw(
+                "sweep_core.run_brief.brief_file.35",
+                &[
+                    ("v1", &s(f, "id").to_string()),
+                    ("v2", &s(f, "severity").to_string()),
+                    ("v3", &s(f, "title").to_string()),
+                    ("v4", &s(f, "where").to_string()),
+                    ("v5", &s(f, "action").to_string()),
+                    ("v6", &s(f, "outcome").to_string()),
+                ],
             ));
         }
         md.push('\n');
     }
     if role == "reviewer" {
-        md.push_str("## Receipts\n\nVerify these instead of re-running the checks:\n\n");
+        md.push_str(&strings::t("sweep_core.run_brief.brief_file.24", &[]));
         for r in evidence::load_receipts(p)? {
             if pl.unit_checks(unit).iter().any(|c| s(c, "id") == r.check())
                 || (r.check().starts_with(crate::checks::ATTACHED_PREFIX)
                     && s(&r.v, "unit") == unit)
             {
-                md.push_str(&format!(
-                    "- {} for {}: sealed={}, exit={}, content {}\n",
-                    r.id(),
-                    r.check(),
-                    r.seal_ok,
-                    r.v["exit"],
-                    r.content()
+                md.push_str(&strings::t(
+                    "sweep_core.run_brief.brief_file.36",
+                    &[
+                        ("id", &r.id().to_string()),
+                        ("check", &r.check().to_string()),
+                        ("seal_ok", &r.seal_ok.to_string()),
+                        ("v4", &r.v["exit"].to_string()),
+                        ("content", &r.content().to_string()),
+                    ],
                 ));
             }
         }
@@ -522,7 +578,10 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
                     .collect()
             })
             .unwrap_or_default();
-        md.push_str(&format!("## Review round {}\n\n", prior.len() + 1));
+        md.push_str(&strings::t(
+            "sweep_core.run_brief.brief_file.25",
+            &[("v1", &(prior.len() + 1).to_string())],
+        ));
         let taken = unit_sync::taken_in(p, unit);
         if !taken.is_empty() {
             md.push_str(&format!(
@@ -577,7 +636,7 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
                 }
             }
             Some(l) => {
-                md.push_str("This is a later round. The findings above are every earlier finding with its outcome: check that each open one is fixed, and start from the changes made since the content the round before judged. Do not review the whole scope again when nothing points there. You may file a new finding on what changed, on something a fix broke, or on anything you came across while following a change.\n\n");
+                md.push_str(&strings::t("sweep_core.run_brief.brief_file.26", &[]));
                 let head = l["head"].as_str().unwrap_or("");
                 let round = l["round"].to_string();
                 let res = unit_sync::resolution_diff(p, unit);
@@ -612,7 +671,7 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
                 }
             }
         }
-        md.push_str("In any round you may read outside the changes, anywhere in the working copy, when you need to in order to judge them: what a change touches, calls or could break, and the code it relies on.\n\n");
+        md.push_str(&strings::t("sweep_core.run_brief.brief_file.27", &[]));
     }
     if role == "reviewer" {
         let content = unit_content(p, &st, u, unit);
@@ -631,22 +690,30 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
     md.push_str(&crate::knowledge::brief_section(p, role));
     md.push_str(&crate::knowledge::writer_brief(p, role));
     md.push_str(&crate::rules::proposer_brief(p, role));
-    md.push_str("## Limits\n\n");
-    md.push_str(&format!(
-        "- Review rounds: up to {} (so far {}).\n- Idle limit: {} minutes.\n",
-        p.policy.limits.max_rounds,
-        st.units.get(unit).map(|x| x.rounds).unwrap_or(0),
-        p.policy.limits.idle_minutes
+    md.push_str(&strings::t("sweep_core.brief.limits_head", &[]));
+    md.push_str(&strings::t(
+        "sweep_core.run_brief.brief_file.28",
+        &[
+            ("max_rounds", &p.policy.limits.max_rounds.to_string()),
+            (
+                "v2",
+                &st.units
+                    .get(unit)
+                    .map(|x| x.rounds)
+                    .unwrap_or(0)
+                    .to_string(),
+            ),
+            ("idle_minutes", &p.policy.limits.idle_minutes.to_string()),
+        ],
     ));
-    let rule_list_line = format!(
-        "- {}\n",
-        crate::strings::t("run.brief.rule.list_recommended", &[])
-    );
-    md.push_str(&format!(
-        "\n## Rules\n\n- Report with `bf report`.\n- Work only inside your working copy, `{}`. It lives under the engine's `.bf/work/` folder on purpose; do not touch anything else under `.bf/`, and leave the `factory/` folder inside your working copy alone: records change through the engine only.\n- Never run `bf gate`, `bf human-turn`, `git push` or `git merge`.\n- If you cannot go on without the human's decision, ask: `bf ask --title \"<the question>\" --context \"<why>\" [--options \"A=first;B=second\"]`. Your unit then waits for the answer and the others go on; the answer is in your next brief.\n{rule_list}- A file you changed by mistake outside your list goes back with `bf unit restore {unit} <path> --token <token>`; if its change is formatting only, name it in your report's note as format only and the engine proves it.\n- A plain blocked report is for a gap in the design only: a requirement, decision or contract that is missing or contradicts the brief.\n- A check counts only when `bf evidence run` ran it.\n",
-        p.work_dir().join(unit).display(),
-        unit = unit,
-        rule_list = rule_list_line
+    let rule_list = crate::strings::t("run.brief.rule.list_recommended", &[]);
+    md.push_str(&strings::t(
+        "sweep_core.run_brief.brief_file.29",
+        &[
+            ("v1", &p.work_dir().join(unit).display().to_string()),
+            ("rule_list", &rule_list),
+            ("unit", &unit.to_string()),
+        ],
     ));
     md.push_str(&format!(
         "- {}\n",

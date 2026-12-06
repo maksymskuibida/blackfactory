@@ -3,6 +3,7 @@
 
 use crate::refusal::{err, R};
 use crate::store::git_dir_of;
+use crate::strings;
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -133,9 +134,12 @@ fn run_git(dir: &Path, args: &[&str], envs: &[(&str, &str)], net: bool) -> R<Out
     for (k, v) in envs {
         c.env(k, v);
     }
-    let o = c
-        .output()
-        .map_err(|e| err(format!("cannot run git: {e}")))?;
+    let o = c.output().map_err(|e| {
+        err(strings::t(
+            "sweep_core.gitx.run_git.2",
+            &[("e", &e.to_string())],
+        ))
+    })?;
     Ok(Out {
         ok: o.status.success(),
         stdout: String::from_utf8_lossy(&o.stdout).trim().to_string(),
@@ -148,7 +152,13 @@ pub fn must(dir: &Path, args: &[&str]) -> R<String> {
     if o.ok {
         Ok(o.stdout)
     } else {
-        Err(err(format!("git {} failed: {}", args.join(" "), o.stderr)))
+        Err(err(strings::t(
+            "sweep_core.gitx.must.1",
+            &[
+                ("v1", &args.join(" ").to_string()),
+                ("stderr", &o.stderr.to_string()),
+            ],
+        )))
     }
 }
 
@@ -501,7 +511,10 @@ pub fn add_all_without_junk(dir: &Path) -> R<()> {
     if o.ok {
         Ok(())
     } else {
-        Err(err(format!("git add -A failed: {}", o.stderr)))
+        Err(err(strings::t(
+            "sweep_core.gitx.add_all_without_junk.1",
+            &[("stderr", &o.stderr.to_string())],
+        )))
     }
 }
 
@@ -545,7 +558,10 @@ fn workdir_hash_fresh(dir: &Path, exclude_factory: bool) -> R<String> {
         .collect();
     names.sort();
     if names.is_empty() {
-        return Err(err(format!("{} holds no git working copy", dir.display())));
+        return Err(err(strings::t(
+            "sweep_core.gitx.workdir_hash_fresh.1",
+            &[("display", &dir.display().to_string())],
+        )));
     }
     let mut text = String::new();
     for n in names {
@@ -561,8 +577,12 @@ fn workdir_hash_fresh(dir: &Path, exclude_factory: bool) -> R<String> {
 use std::time::SystemTime;
 
 fn content_hash_with(top: &Path, exclude_factory: bool) -> R<String> {
-    let gitdir = git_dir_of(top)
-        .ok_or_else(|| err(format!("{} is not a git working copy", top.display())))?;
+    let gitdir = git_dir_of(top).ok_or_else(|| {
+        err(strings::t(
+            "sweep_core.gitx.content_hash_with.1",
+            &[("display", &top.display().to_string())],
+        ))
+    })?;
     let tmp = gitdir.join(format!("bf-index-{}", std::process::id()));
     let real = gitdir.join("index");
     if real.is_file() {
@@ -595,7 +615,10 @@ fn content_hash_with(top: &Path, exclude_factory: bool) -> R<String> {
         };
         let o = run_owned(top, &with_junk(&["add", "-A"], lead), &envs)?;
         if !o.ok {
-            return Err(err(format!("git add failed: {}", o.stderr)));
+            return Err(err(strings::t(
+                "sweep_core.gitx.content_hash_with.2",
+                &[("stderr", &o.stderr.to_string())],
+            )));
         }
         // Tracked junk stays in the copied index: take it out of the temporary index.
         let mut rm = vec![
@@ -613,11 +636,17 @@ fn content_hash_with(top: &Path, exclude_factory: bool) -> R<String> {
         }
         let o = run_owned(top, &rm, &envs)?;
         if !o.ok {
-            return Err(err(format!("git rm --cached failed: {}", o.stderr)));
+            return Err(err(strings::t(
+                "sweep_core.gitx.content_hash_with.3",
+                &[("stderr", &o.stderr.to_string())],
+            )));
         }
         let o = run(top, &["write-tree"], &envs)?;
         if !o.ok {
-            return Err(err(format!("git write-tree failed: {}", o.stderr)));
+            return Err(err(strings::t(
+                "sweep_core.gitx.content_hash_with.4",
+                &[("stderr", &o.stderr.to_string())],
+            )));
         }
         Ok(o.stdout)
     })();

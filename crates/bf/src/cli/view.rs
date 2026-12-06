@@ -20,7 +20,12 @@ pub(crate) fn cmd_view(args: &Args) -> R<()> {
     let p = project(args)?;
     let kind = args.pos_at(1, &super::what("page_kind"))?;
     let v = page_data(&p, kind, args.pos.get(2).map(|x| x.as_str()))?;
-    println!("{}", super::data_pretty(args, &v));
+    // A page of no intent carries no context fields of the session (D-32): the data holds its own.
+    if view::workspace::handles(kind) {
+        println!("{}", super::pretty(&v));
+    } else {
+        println!("{}", super::data_pretty(args, &v));
+    }
     Ok(())
 }
 

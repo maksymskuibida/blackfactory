@@ -14,6 +14,7 @@
 
 use crate::refusal::{refuse, refuse_owned, R};
 use crate::store::{s, Project};
+use crate::strings;
 use crate::util;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -56,6 +57,17 @@ pub const STRONG: &[&str] = &[
 enum Fmt {
     Json,
     Csv,
+}
+
+impl Eco {
+    /// The way to install the tool: a command, or the key of a sentence in the strings.
+    fn install_text(&self) -> String {
+        if self.install.starts_with("sweep_core.") {
+            strings::t(self.install, &[])
+        } else {
+            self.install.to_string()
+        }
+    }
 }
 
 /// One row of the table that maps a kind of project to its tool.
@@ -137,7 +149,7 @@ pub const ECOSYSTEMS: &[Eco] = &[
         markers: &["gradle.lockfile"],
         tool: "gradle",
         args: &["--offline", "--quiet", "generateLicenseReport"],
-        install: "install Gradle with the license report plugin",
+        install: "sweep_core.scan.top.5",
         fmt: Fmt::Json,
         report: Some("build/reports/dependency-license/index.json"),
         verified: false,
@@ -213,14 +225,20 @@ fn quote(a: &str) -> String {
 
 fn missing(tool: &str, install: &str, what: &str) -> crate::refusal::Fail {
     refuse_owned(
-        format!("run the {what}"),
-        format!("the tool `{tool}` is not on the check PATH, so nothing was scanned; a missing tool is never a pass"),
+        strings::t("sweep_core.scan.missing.1", &[("what", &what.to_string())]),
+        strings::t("sweep_core.scan.missing.2", &[("tool", &tool.to_string())]),
         vec![
-            format!("Install `{tool}` ({install})."),
-            "Make sure its folder is on `exec.path` in factory/policy.toml (the human edits that file).".to_string(),
-            "Run the `bf scan` command again.".to_string(),
+            strings::t(
+                "sweep_core.scan.missing.3",
+                &[
+                    ("tool", &tool.to_string()),
+                    ("install", &install.to_string()),
+                ],
+            ),
+            strings::t("sweep_core.scan.missing.4", &[]).to_string(),
+            strings::t("sweep_core.scan.missing.5", &[]).to_string(),
         ],
-        format!("The command finds `{tool}` and prints a result."),
+        strings::t("sweep_core.scan.missing.6", &[("tool", &tool.to_string())]),
     )
 }
 
@@ -303,10 +321,10 @@ fn run_tool(
     crate::session::home::set_env(&mut cmd);
     let o = cmd.output().map_err(|e| {
         refuse(
-            format!("run `{tool}`"),
-            format!("the tool could not be started: {e}"),
-            &["Check that the tool is installed and runs."],
-            "The command starts and prints a result.",
+            strings::t("sweep_core.scan.run_tool.1", &[("tool", &tool.to_string())]),
+            strings::t("sweep_core.scan.run_tool.2", &[("e", &e.to_string())]),
+            &[&strings::t("sweep_core.scan.run_tool.3", &[])],
+            &strings::t("sweep_core.scan.run_tool.4", &[]),
         )
     })?;
     Ok(ToolRun {
@@ -390,23 +408,35 @@ fn check_for(p: &Project, sub: &str, fallback: &str) -> R<String> {
     }
     if let Some(n) = named {
         return Err(refuse_owned(
-            format!("write the receipt of `bf scan {sub}` for the check {n}"),
-            format!("`--check {n}` does not name a command check whose command is `bf scan {sub}`; a scan proves only the check whose command it is"),
+            strings::t(
+                "sweep_core.scan.check_for.1",
+                &[("sub", &sub.to_string()), ("n", &n.to_string())],
+            ),
+            strings::t(
+                "sweep_core.scan.check_for.2",
+                &[("n", &n.to_string()), ("sub", &sub.to_string())],
+            ),
             vec![
-                format!("Name a check record with how = \"command\" and the command `bf scan {sub}`, or leave `--check` out so the engine finds it."),
-                "Run the `bf scan` command again.".to_string(),
+                strings::t("sweep_core.scan.check_for.3", &[("sub", &sub.to_string())]),
+                strings::t("sweep_core.scan.check_for.4", &[]).to_string(),
             ],
-            "The command prints a result and a receipt ID.",
+            &strings::t("sweep_core.scan.check_for.5", &[]),
         ));
     }
     Err(refuse_owned(
-        format!("write the receipt of `bf scan {sub}`"),
-        format!("no command check record has the command `bf scan {sub}`, so the receipt has no check to belong to ({fallback})"),
+        strings::t("sweep_core.scan.check_for.6", &[("sub", &sub.to_string())]),
+        strings::t(
+            "sweep_core.scan.check_for.7",
+            &[
+                ("sub", &sub.to_string()),
+                ("fallback", &fallback.to_string()),
+            ],
+        ),
         vec![
-            format!("Record a check with how = \"command\" and the command `bf scan {sub}`, or name one with `--check <ID>`."),
-            "Run the `bf scan` command again.".to_string(),
+            strings::t("sweep_core.scan.check_for.8", &[("sub", &sub.to_string())]),
+            strings::t("sweep_core.scan.check_for.4", &[]).to_string(),
         ],
-        "The command prints a result and a receipt ID.",
+        &strings::t("sweep_core.scan.check_for.5", &[]),
     ))
 }
 
@@ -428,14 +458,17 @@ fn write_scan_receipt(
     let content = ctx.before.clone();
     if p.content_hash(&top)? != content {
         return Err(refuse(
-            format!("write the receipt of `{command}`"),
-            "the files of the working copy changed while the scan ran, so a receipt would not describe the content the tool read",
+            strings::t(
+                "sweep_core.scan.write_scan_receipt.1",
+                &[("command", &command.to_string())],
+            ),
+            &strings::t("sweep_core.scan.write_scan_receipt.2", &[]),
             &[
-                "Find which files changed during the scan (see `git status`); a report file the tool writes must be ignored by git.",
-                "Leave the files alone while the scan runs.",
-                "Run the same scan command again.",
+                &strings::t("sweep_core.scan.write_scan_receipt.3", &[]),
+                &strings::t("sweep_core.scan.write_scan_receipt.4", &[]),
+                &strings::t("sweep_core.scan.write_scan_receipt.5", &[]),
             ],
-            "The receipt is written and its content hash equals the one before the tool started.",
+            &strings::t("sweep_core.scan.write_scan_receipt.6", &[]),
         ));
     }
     let mut v = json!({
@@ -498,7 +531,7 @@ fn scan_secrets_with(p: &Project, ctx: &Ctx) -> R<Value> {
             &p.top.clone(),
             SECRET_TOOL,
             args,
-            "secret scan",
+            &strings::t("sweep_core.scan.scan_secrets_with.9", &[]),
             SECRET_INSTALL,
         )?;
         let parsed: Option<Vec<Value>> = serde_json::from_str::<Value>(r.stdout.trim())
@@ -512,16 +545,22 @@ fn scan_secrets_with(p: &Project, ctx: &Ctx) -> R<Value> {
             // Not a report: the scan did not happen, whatever the exit said. Nothing the tool printed
             // is quoted, because there is no report to tell which part of it is a secret.
             return Err(refuse_owned(
-                "accept the secret scan",
-                format!(
-                    "`{SECRET_TOOL}` exited {} and printed no report the engine can read, so it is not known that the files and history are clean (its own output is not shown, in case it holds a secret)",
-                    r.exit
+                &strings::t("sweep_core.scan.scan_secrets_with.1", &[]),
+                strings::t(
+                    "sweep_core.scan.scan_secrets_with.2",
+                    &[
+                        ("secret_tool", &SECRET_TOOL.to_string()),
+                        ("exit", &r.exit.to_string()),
+                    ],
                 ),
                 vec![
-                    format!("Run `{SECRET_TOOL}` by hand in the project and fix what it reports."),
-                    "Run `bf scan secrets` again.".to_string(),
+                    strings::t(
+                        "sweep_core.scan.scan_secrets_with.3",
+                        &[("secret_tool", &SECRET_TOOL.to_string())],
+                    ),
+                    strings::t("sweep_core.scan.scan_secrets_with.4", &[]).to_string(),
                 ],
-                "The tool prints a JSON report and the command writes a receipt.",
+                &strings::t("sweep_core.scan.scan_secrets_with.5", &[]),
             ));
         };
         // The values in the tool's own report are the ones to remove, wherever they would show.
@@ -536,10 +575,16 @@ fn scan_secrets_with(p: &Project, ctx: &Ctx) -> R<Value> {
         }
         if r.exit != 0 && r.exit != 1 {
             return Err(refuse(
-                "accept the secret scan",
-                format!("`{SECRET_TOOL}` failed with exit {}", r.exit),
-                &["Run the tool by hand to see why, then run `bf scan secrets` again."],
-                "The tool exits 0 or 1 and the command writes a receipt.",
+                &strings::t("sweep_core.scan.scan_secrets_with.1", &[]),
+                strings::t(
+                    "sweep_core.scan.scan_secrets_with.6",
+                    &[
+                        ("secret_tool", &SECRET_TOOL.to_string()),
+                        ("exit", &r.exit.to_string()),
+                    ],
+                ),
+                &[&strings::t("sweep_core.scan.scan_secrets_with.7", &[])],
+                &strings::t("sweep_core.scan.scan_secrets_with.8", &[]),
             ));
         }
         leaks.extend(a);
@@ -563,19 +608,21 @@ fn scan_secrets_with(p: &Project, ctx: &Ctx) -> R<Value> {
     // An exit of 1 with an empty report is still a failure: the tool said it found something.
     let pass = findings.is_empty() && all_zero;
     let summary = if pass {
-        "secret scan: no secret found in the files and the history".to_string()
+        strings::t("sweep_core.scan.scan_secrets_with.10", &[]).to_string()
     } else {
-        let mut t = format!(
-            "secret scan: {} finding(s) (values removed)\n",
-            findings.len()
+        let mut t = strings::t(
+            "sweep_core.scan.scan_secrets_with.11",
+            &[("len", &findings.len().to_string())],
         );
         for f in &findings {
-            t.push_str(&format!(
-                "- rule {} at {}:{} commit {}\n",
-                s(f, "rule"),
-                s(f, "file"),
-                s(f, "line"),
-                s(f, "commit")
+            t.push_str(&strings::t(
+                "sweep_core.scan.scan_secrets_with.12",
+                &[
+                    ("v1", &s(f, "rule").to_string()),
+                    ("v2", &s(f, "file").to_string()),
+                    ("v3", &s(f, "line").to_string()),
+                    ("v4", &s(f, "commit").to_string()),
+                ],
             ));
         }
         t
@@ -635,10 +682,13 @@ fn load_rule(p: &Project) -> R<Rule> {
     };
     let v: toml::Value = toml::from_str(&text).map_err(|e| {
         refuse(
-            "read factory/licences.toml",
-            format!("it is not valid: {}", e.to_string().replace('\n', " ")),
-            &["Fix the file: `allow = [\"MIT\"]` and `refuse = [\"GPL-3.0\"]` are lists of licence names."],
-            "`bf scan licences` reads the file.",
+            &strings::t("sweep_core.scan.load_rule.1", &[]),
+            strings::t(
+                "sweep_core.scan.load_rule.2",
+                &[("v1", &e.to_string().replace('\n', " ").to_string())],
+            ),
+            &[&strings::t("sweep_core.scan.load_rule.3", &[])],
+            &strings::t("sweep_core.scan.load_rule.4", &[]),
         )
     })?;
     for (k, set) in [("allow", &mut r.allow), ("refuse", &mut r.refuse)] {
@@ -921,31 +971,34 @@ fn scan_licences_with(p: &Project, ctx: &Ctx) -> R<Value> {
         jobs.entry((i, d)).or_default().push(m);
     }
     // Every tool must be there before any runs: a part-scan must not read as a whole one.
-    let mut gone: Vec<(&str, &str)> = Vec::new();
+    let mut gone: Vec<(&str, String)> = Vec::new();
     for (i, _) in jobs.keys() {
         let e = &ECOSYSTEMS[*i];
         if crate::programs::locate(p, e.tool).is_none() && !gone.iter().any(|g| g.0 == e.tool) {
-            gone.push((e.tool, e.install));
+            gone.push((e.tool, e.install_text()));
         }
     }
     if !gone.is_empty() {
         let names: Vec<String> = gone.iter().map(|g| format!("`{}`", g.0)).collect();
         let mut steps: Vec<String> = gone
             .iter()
-            .map(|g| format!("Install `{}` ({}).", g.0, g.1))
+            .map(|g| {
+                strings::t(
+                    "sweep_core.scan.scan_licences_with.10",
+                    &[("v1", &(g.0).to_string()), ("v2", &(g.1).to_string())],
+                )
+            })
             .collect();
-        steps.push(
-            "Make sure its folder is on `exec.path` in factory/policy.toml (the human edits that file).".into(),
-        );
-        steps.push("Run `bf scan licences` again.".into());
+        steps.push(strings::t("sweep_core.scan.scan_licences_with.11", &[]).into());
+        steps.push(strings::t("sweep_core.scan.scan_licences_with.12", &[]).into());
         return Err(refuse_owned(
-            "run the dependency licence check",
-            format!(
-                "the tool {} is not on the check PATH, so the licences were not read; a missing tool is never a pass",
-                names.join(", ")
+            &strings::t("sweep_core.scan.scan_licences_with.1", &[]),
+            strings::t(
+                "sweep_core.scan.scan_licences_with.2",
+                &[("v1", &names.join(", ").to_string())],
             ),
             steps,
-            "The command finds every tool and prints a result.",
+            &strings::t("sweep_core.scan.scan_licences_with.3", &[]),
         ));
     }
     let mut last: Option<ToolRun> = None;
@@ -967,8 +1020,8 @@ fn scan_licences_with(p: &Project, ctx: &Ctx) -> R<Value> {
             dir,
             e.tool,
             e.args,
-            "dependency licence check",
-            e.install,
+            &strings::t("sweep_core.scan.scan_licences_with.13", &[]),
+            &e.install_text(),
         )?;
         let text = match &report_file {
             Some(f) => {
@@ -986,33 +1039,55 @@ fn scan_licences_with(p: &Project, ctx: &Ctx) -> R<Value> {
         let Some(list) = parsed.filter(|_| r.exit == 0) else {
             let said: String = r.stderr.trim().chars().take(300).collect();
             let where_report = match e.report {
-                Some(f) => format!(" in the file {f}"),
+                Some(f) => strings::t(
+                    "sweep_core.scan.scan_licences_with.14",
+                    &[("f", &f.to_string())],
+                ),
                 None => String::new(),
             };
             let doubt = if e.verified {
                 String::new()
             } else {
-                format!(
-                    "; the arguments of `{}` in this version's table are not checked against the real tool",
-                    e.tool
+                strings::t(
+                    "sweep_core.scan.scan_licences_with.15",
+                    &[("tool", &e.tool.to_string())],
                 )
             };
             return Err(refuse_owned(
-                "accept the dependency licence check",
-                format!(
-                    "`{}` exited {} and gave no list of licences{} the engine can read, so the licences of the {} project are not known{}{}",
-                    e.tool,
-                    r.exit,
-                    where_report,
-                    e.name,
-                    doubt,
-                    if said.is_empty() { String::new() } else { format!(" (it said: {said})") }
+                &strings::t("sweep_core.scan.scan_licences_with.4", &[]),
+                strings::t(
+                    "sweep_core.scan.scan_licences_with.5",
+                    &[
+                        ("tool", &e.tool.to_string()),
+                        ("exit", &r.exit.to_string()),
+                        ("where_report", &where_report.to_string()),
+                        ("name", &e.name.to_string()),
+                        ("doubt", &doubt.to_string()),
+                        (
+                            "v6",
+                            &(if said.is_empty() {
+                                String::new()
+                            } else {
+                                strings::t(
+                                    "sweep_core.scan.scan_licences_with.6",
+                                    &[("said", &said.to_string())],
+                                )
+                            })
+                            .to_string(),
+                        ),
+                    ],
                 ),
                 vec![
-                    format!("Run `{}` by hand in {} and fix what it reports (it must work without the network).", e.tool, dir.display()),
-                    "Run `bf scan licences` again.".to_string(),
+                    strings::t(
+                        "sweep_core.scan.scan_licences_with.7",
+                        &[
+                            ("tool", &e.tool.to_string()),
+                            ("display", &dir.display().to_string()),
+                        ],
+                    ),
+                    strings::t("sweep_core.scan.scan_licences_with.8", &[]).to_string(),
                 ],
-                "The tool prints its licences and the command writes a receipt.",
+                &strings::t("sweep_core.scan.scan_licences_with.9", &[]),
             ));
         };
         let rel = dir
@@ -1062,32 +1137,38 @@ fn scan_licences_with(p: &Project, ctx: &Ctx) -> R<Value> {
     }
     let mut findings: Vec<Value> = Vec::new();
     for ((lic, c), (where_, pk)) in &bad {
-        let title = format!("Dependency licence: {lic}");
+        let title = strings::t(
+            "sweep_core.scan.scan_licences_with.16",
+            &[("lic", &lic.to_string())],
+        );
         let refused = *c == Class::Refused;
         let id = match existing_finding(p, &title)? {
             Some(id) => id,
             None => {
                 let shown: Vec<&String> = pk.iter().take(20).collect();
                 let more = if pk.len() > 20 {
-                    format!(" and {} more", pk.len() - 20)
+                    strings::t(
+                        "sweep_core.scan.scan_licences_with.27",
+                        &[("v1", &(pk.len() - 20).to_string())],
+                    )
                 } else {
                     String::new()
                 };
                 let mut f = json!({
                     "title": title,
-                    "markets": ["every market the project ships to"],
-                    "risk": if refused { "strong copyleft or refused dependency licence" } else { "unknown dependency licence" },
+                    "markets": [&strings::t("sweep_core.scan.scan_licences_with.17", &[])],
+                    "risk": if refused { strings::t("sweep_core.scan.scan_licences_with.18", &[]) } else { strings::t("sweep_core.scan.scan_licences_with.19", &[]) },
                     "researched": false,
                     "lawyer_check": true,
                     "severity": if refused { "high" } else { "medium" },
                     "where": where_,
-                    "text": format!("Packages under {lic}: {}{more}.", shown.iter().map(|x| x.as_str()).collect::<Vec<_>>().join(", ")),
+                    "text": strings::t("sweep_core.scan.scan_licences_with.20", &[("lic", &lic.to_string()), ("v2", &(shown.iter().map(|x| x.as_str()).collect::<Vec<_>>().join(", ")).to_string()), ("more", &more.to_string())]),
                 });
                 f["action"] = Value::String(
                     if refused {
-                        "Replace the dependency, or ask the human to accept the licence in writing."
+                        strings::t("sweep_core.scan.scan_licences_with.21", &[])
                     } else {
-                        "Find out the licence of these packages and state it in factory/licences.toml."
+                        strings::t("sweep_core.scan.scan_licences_with.22", &[])
                     }
                     .to_string(),
                 );
@@ -1101,29 +1182,36 @@ fn scan_licences_with(p: &Project, ctx: &Ctx) -> R<Value> {
         );
     }
     let pass = findings.is_empty();
-    let mut summary = format!(
-        "licence check: {} package(s) in {} project(s), {} licence finding(s)",
-        deps.len(),
-        ran.len(),
-        findings.len()
+    let mut summary = strings::t(
+        "sweep_core.scan.scan_licences_with.23",
+        &[
+            ("len", &deps.len().to_string()),
+            ("len_2", &ran.len().to_string()),
+            ("len_3", &findings.len().to_string()),
+        ],
     );
     if ran.is_empty() {
-        summary.push_str("; no lockfile was found, so there was nothing to read");
+        summary.push_str(&strings::t("sweep_core.scan.scan_licences_with.24", &[]));
     }
     if !weak.is_empty() {
-        summary.push_str(&format!(
-            "\nweak copyleft, allowed: {}",
-            weak.iter().cloned().collect::<Vec<_>>().join(", ")
+        summary.push_str(&strings::t(
+            "sweep_core.scan.scan_licences_with.25",
+            &[(
+                "v1",
+                &(weak.iter().cloned().collect::<Vec<_>>().join(", ")).to_string(),
+            )],
         ));
     }
     for f in &findings {
-        summary.push_str(&format!(
-            "\n- {} ({}) in {}: {} package(s), {}",
-            s(f, "licence"),
-            s(f, "class"),
-            s(f, "lockfiles"),
-            f["packages"],
-            s(f, "id")
+        summary.push_str(&strings::t(
+            "sweep_core.scan.scan_licences_with.28",
+            &[
+                ("v1", &s(f, "licence").to_string()),
+                ("v2", &s(f, "class").to_string()),
+                ("v3", &s(f, "lockfiles").to_string()),
+                ("v4", &f["packages"].to_string()),
+                ("v5", &s(f, "id").to_string()),
+            ],
         ));
     }
     let check = ctx.check(p, "licences", "dependency-licence-check")?;
@@ -1149,7 +1237,7 @@ fn scan_licences_with(p: &Project, ctx: &Ctx) -> R<Value> {
         &BTreeSet::new(),
         json!({"projects": ran, "findings": findings,
                "weak_copyleft": weak.iter().collect::<Vec<_>>(),
-               "rule": "permissive passes; weak copyleft passes with a note; strong copyleft and unknown become legal findings; factory/licences.toml adds `allow` and `refuse`"}),
+               "rule": &strings::t("sweep_core.scan.scan_licences_with.26", &[])}),
         ctx,
     )?;
     Ok(json!({
@@ -1203,10 +1291,10 @@ pub fn run_as_check(
         .map(|r| r.v)
         .ok_or_else(|| {
             refuse(
-                format!("find the receipt {id}"),
-                "the scan wrote it and it cannot be read back",
-                &["Run `bf evidence verify` to see the state of the receipts."],
-                "The receipt is listed.",
+                strings::t("sweep_core.scan.run_as_check.1", &[("id", &id.to_string())]),
+                &strings::t("sweep_core.scan.run_as_check.2", &[]),
+                &[&strings::t("sweep_core.scan.run_as_check.3", &[])],
+                &strings::t("sweep_core.scan.run_as_check.4", &[]),
             )
         })
 }
@@ -1222,10 +1310,10 @@ pub fn run_in(p: &Project, sub: &str, _rest: &[String]) -> R<Value> {
         "secrets" => scan_secrets(p),
         "licences" | "licenses" => scan_licences(p),
         _ => Err(refuse(
-            format!("run `bf scan {sub}`"),
-            "that is not a scan command",
-            &["Use `bf scan secrets` or `bf scan licences`."],
-            "The command prints its result.",
+            strings::t("sweep_core.scan.run_in.1", &[("sub", &sub.to_string())]),
+            &strings::t("sweep_core.scan.run_in.2", &[]),
+            &[&strings::t("sweep_core.scan.run_in.3", &[])],
+            &strings::t("sweep_core.scan.run_in.4", &[]),
         )),
     }
 }

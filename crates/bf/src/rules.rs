@@ -285,6 +285,23 @@ pub fn round_state(p: &Project) -> R<RoundSt> {
     Ok(r)
 }
 
+/// Where a round came from, by the intent's log: the checkpoint that closed before the `rule.round`
+/// event (`Some(Some(id))`), the end of the run (`Some(None)`), or nothing the log shows (`None`).
+pub fn round_origin(p: &Project, round: u64) -> Option<Option<String>> {
+    let log = events::load_log(p).ok()?;
+    let mut trigger: Option<Option<String>> = None;
+    for ev in &log.events {
+        match s(ev, "kind") {
+            "checkpoint.close" => trigger = Some(Some(s(ev, "checkpoint").to_string())),
+            "run.stop" => trigger = Some(None),
+            "rule.round" if ev["round"].as_u64() == Some(round) => return trigger,
+            "rule.round" => trigger = None,
+            _ => {}
+        }
+    }
+    None
+}
+
 /// The findings of the checkpoint reviews, the audit rounds and the fix reviews of the intent, as the log
 /// holds them (they are no records). Each carries an id `<checkpoint>:r<round>.<n>` or
 /// `<checkpoint>:f<round>.<n>`, its fields and how it ended.
@@ -346,6 +363,7 @@ pub fn review_findings(p: &Project) -> R<Vec<Value>> {
                     "title": t("cli.rules.brief.verifier.title", &[("check", check)]),
                     "where": s(ev, "unit"),
                     "outcome": outcome, "checkpoint": "",
+                    "state": if later_pass { "fixed" } else { "open" },
                 });
                 one["action"] = json!(t("cli.rules.brief.verifier.action", &[]));
                 out.push(one);
@@ -367,7 +385,16 @@ pub fn review_findings(p: &Project) -> R<Vec<Value>> {
             if crate::ckreview::is_ask(f) {
                 continue;
             }
+            let mut state = "open";
             let outcome = if tag == "r" {
+                if let Some((x, _)) = crate::ckreview::fate(&st, k, round, i, f) {
+                    state = match x.as_str() {
+                        "fixed" => "fixed",
+                        "answered" => "answered",
+                        "accepted" => "accepted",
+                        _ => "declined",
+                    };
+                }
                 crate::ckreview::fate_text(&st, k, round, i, f)
             } else {
                 let id = format!("f{round}.{}", i + 1);
@@ -384,12 +411,14 @@ pub fn review_findings(p: &Project) -> R<Vec<Value>> {
                     .filter(|x| x.checkpoint == k && x.open_seq == fix_open)
                     .is_some_and(|x| crate::ckfix::open_ids(x).iter().any(|(o, _)| *o == id));
                 if counted {
+                    state = "accepted";
                     t("cli.rules.brief.outcome.fix_accepted", &[])
                 } else if open {
                     t("cli.rules.brief.outcome.open", &[])
                 } else if aborted.contains(&fix_open) {
                     t("cli.rules.brief.outcome.fix_aborted", &[])
                 } else {
+                    state = "fixed";
                     t("cli.rules.brief.outcome.fix_review", &[])
                 }
             };
@@ -401,7 +430,7 @@ pub fn review_findings(p: &Project) -> R<Vec<Value>> {
             let mut one = json!({
                 "id": format!("{k}:{tag}{round}.{}", i + 1),
                 "severity": s(f, "severity"), "title": s(f, "title"), "where": place,
-                "outcome": outcome, "checkpoint": k,
+                "outcome": outcome, "checkpoint": k, "state": state,
             });
             // The finding's own field, not a directive's (the closure guard reads `"action":` in source).
             one["action"] = f["action"].clone();

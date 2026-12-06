@@ -1,6 +1,7 @@
 //! `bf next`: the directives, the tier of each role and the budget check.
 
 use super::*;
+use crate::strings;
 use crate::waits::{self, Kind};
 
 pub(crate) fn tier_for(p: &Project, unit: &Value, role: &str) -> String {
@@ -336,8 +337,9 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
                 "abort_command": format!("bf checkpoint sync {k} --abort")}),
             ),
         };
-        d["note_sync"] = json!(format!(
-            "A sync of the main branch into {k} is open; no unit starts until it is settled."
+        d["note_sync"] = json!(strings::t(
+            "sweep_core.run_next.next_body.1",
+            &[("k", &k.to_string())]
         ));
         directives.push(d);
         return Ok(json!({"run": run, "directives": directives, "waiting": waiting}));
@@ -348,15 +350,18 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
         if f.source == "wave" {
             // A fix of a wave check does not hold the next wave back: its units are built without
             // waiting, and only their landing waits for the wave check to pass.
-            d["note_fix"] = json!(format!(
-                "A fix of the wave check of wave {} of {} is open. The units of the next wave are offered below and are built without waiting; none of them lands until the wave check has passed.",
-                f.wave, f.checkpoint
+            d["note_fix"] = json!(strings::t(
+                "sweep_core.run_next.next_body.2",
+                &[
+                    ("wave", &f.wave.to_string()),
+                    ("checkpoint", &f.checkpoint.to_string())
+                ]
             ));
             directives.push(d);
         } else {
-            d["note_fix"] = json!(format!(
-                "A fix of {} is open; nothing else starts until it is settled.",
-                f.checkpoint
+            d["note_fix"] = json!(strings::t(
+                "sweep_core.run_next.next_body.3",
+                &[("checkpoint", &f.checkpoint.to_string())]
             ));
             directives.push(d);
             return Ok(json!({"run": run, "directives": directives, "waiting": waiting}));
@@ -388,8 +393,9 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
     for (id, state, why) in unit_states(p, &pl, &st, &receipts) {
         let u = pl.unit(&id).unwrap();
         if held(&id) && matches!(state.as_str(), "ready" | "running" | "fixing" | "review") {
-            waiting.push(format!(
-                "{id}: waiting for the human's answer to its question"
+            waiting.push(strings::t(
+                "sweep_core.run_next.next_body.4",
+                &[("id", &id.to_string())],
             ));
             continue;
         }
@@ -413,7 +419,7 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
                 ));
             }
             "ready" if !unanswered_questions(&st).is_empty() => {
-                waiting.push(format!("{id}: waiting for the human's answers to the run's plan questions"))
+                waiting.push(strings::t("sweep_core.run_next.next_body.5", &[("id", &id.to_string())]))
             }
             "ready" => directives.push(json!({"role": "builder", "action": "start-unit", "unit": id, "tier": tier_for(p, u, "builder"),
                 "working_copy": wc, "brief": brief("builder"), "limits": limits(rounds),
@@ -518,7 +524,10 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
         directives.push(crate::wavecheck::directive(&k, w, &pl));
     }
     for (k, w) in crate::wavecheck::running(p, &pl, &st) {
-        waiting.push(format!("{k}: the wave check of wave {w} is running"));
+        waiting.push(strings::t(
+            "sweep_core.run_next.next_body.6",
+            &[("k", &k.to_string()), ("w", &w.to_string())],
+        ));
     }
     // Checkpoints whose units have all landed.
     for k in &pl.checkpoints {
@@ -557,8 +566,9 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
                 continue;
             }
             Some(Hold::Question { .. }) => {
-                waiting.push(format!(
-                    "{kid}: waiting for the human's answer to its question"
+                waiting.push(strings::t(
+                    "sweep_core.run_next.next_body.7",
+                    &[("kid", &kid.to_string())],
                 ));
                 continue;
             }
@@ -707,7 +717,12 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
                             .collect();
                         !crate::enforce::id_proven(&st, &receipts, &cs, kid, &content)
                     })
-                    .map(|id| format!("{id}: no passing receipt at this content from a check the checkpoint lists"))
+                    .map(|id| {
+                        strings::t(
+                            "sweep_core.run_next.next_body.8",
+                            &[("id", &id.to_string())],
+                        )
+                    })
                     .collect();
                 let (check_gaps, unproven) =
                     crate::enforce::checkpoint_gaps(p, &pl, &st, &receipts, k, &content)?;
@@ -725,7 +740,15 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
                             &[("id", fid), ("sev", sev), ("title", title)],
                         )
                     } else if source.is_empty() {
-                        format!("the finding {fid} ({sev}: {title}) of the checkpoint review is still open and holds the close of {kid}")
+                        strings::t(
+                            "sweep_core.run_next.next_body.9",
+                            &[
+                                ("fid", &fid.to_string()),
+                                ("sev", &sev.to_string()),
+                                ("title", &title.to_string()),
+                                ("kid", &kid.to_string()),
+                            ],
+                        )
                     } else {
                         crate::strings::t(
                             "ck_audit.close.open",
@@ -743,19 +766,19 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
                     let fix = format!("bf checkpoint finding {kid} --fix-findings {fid} --quote \"<the human's words>\"");
                     directives.push(json!({"role": "conductor", "action": "fix-checkpoint-gaps", "checkpoint": kid, "finding": fid, "gaps": [note.clone()],
                         "steps": [
-                            format!("Ask the human what to do with {fid}, and take their words."),
-                            format!("If they want it fixed, run `{fix}`."),
-                            format!("If they accept it, run `{accept}`; if they decline it, run `{decline}`."),
-                            format!("Run `bf checkpoint close {kid}` again."),
+                            strings::t("sweep_core.run_next.next_body.10", &[("fid", &fid.to_string())]),
+                            strings::t("sweep_core.run_next.next_body.11", &[("fix", &fix.to_string())]),
+                            strings::t("sweep_core.run_next.next_body.12", &[("accept", &accept.to_string()), ("decline", &decline.to_string())]),
+                            strings::t("sweep_core.run_next.next_body.13", &[("kid", &kid.to_string())]),
                         ],
                         "commands": [fix, accept, decline],
-                        "note": format!("`bf checkpoint close {kid}` would refuse: {note}.")}));
+                        "note": strings::t("sweep_core.run_next.next_body.14", &[("kid", &kid.to_string()), ("note", &note.to_string())])}));
                 } else if gaps.is_empty() {
                     directives.push(json!({"role": "engine", "action": "close-checkpoint", "checkpoint": kid, "command": format!("bf checkpoint close {kid}")}));
                 } else {
                     directives.push(json!({"role": "conductor", "action": "fix-checkpoint-gaps", "checkpoint": kid, "gaps": gaps,
                         "steps": crate::enforce::way_out_steps(&st, &unproven),
-                        "note": format!("`bf checkpoint close {kid}` would refuse: {}. Settle each gap, or ask the human to switch the check off for the run.", gaps.join("; "))}));
+                        "note": strings::t("sweep_core.run_next.next_body.15", &[("kid", &kid.to_string()), ("v2", &gaps.join("; ").to_string())])}));
                 }
             }
             for c in &audits {
@@ -766,7 +789,10 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
                 directives.push(d);
             }
         } else {
-            waiting.push(format!("{kid}: waiting for its units to land"));
+            waiting.push(strings::t(
+                "sweep_core.run_next.next_body.16",
+                &[("kid", &kid.to_string())],
+            ));
         }
     }
     Ok(json!({"run": run, "directives": directives, "waiting": waiting}))
@@ -889,7 +915,7 @@ pub fn next(p: &Project) -> R<Value> {
     let reason = if can_start {
         Value::Null
     } else if all_landed && all_closed {
-        json!("run done: every unit has landed and every checkpoint is closed")
+        json!(&strings::t("sweep_core.run_next.next.2", &[]))
     } else if human_needed {
         let parked: Vec<String> = st
             .units
@@ -898,16 +924,22 @@ pub fn next(p: &Project) -> R<Value> {
             .map(|(id, u)| format!("{id} ({})", u.state))
             .collect();
         if let Some(d) = dirs.iter().find(|d| d["action"] == "decide-check") {
-            json!(format!(
-                "a check of {} failed or is unreachable; the human decides",
-                d["checkpoint"].as_str().unwrap_or("a checkpoint")
+            json!(strings::t(
+                "sweep_core.run_next.next.3",
+                &[(
+                    "v1",
+                    &d["checkpoint"]
+                        .as_str()
+                        .unwrap_or(&strings::t("sweep_core.run_next.next.3_fallback", &[]))
+                        .to_string()
+                )]
             ))
         } else if parked.is_empty() {
-            json!("waiting on a human step; see the human directives")
+            json!(&strings::t("sweep_core.run_next.next.4", &[]))
         } else {
-            json!(format!(
-                "units parked or blocked: {}; the human decides",
-                parked.join(", ")
+            json!(strings::t(
+                "sweep_core.run_next.next.5",
+                &[("v1", &parked.join(", ").to_string())]
             ))
         }
     } else {
@@ -917,13 +949,17 @@ pub fn next(p: &Project) -> R<Value> {
             .flatten()
             .filter_map(|x| x.as_str().map(|s| s.to_string()))
             .collect();
-        json!(format!(
-            "nothing is ready: {}",
-            if w.is_empty() {
-                "no unit is waiting either".into()
-            } else {
-                w.join("; ")
-            }
+        json!(strings::t(
+            "sweep_core.run_next.next.6",
+            &[(
+                "v1",
+                &(if w.is_empty() {
+                    strings::t("sweep_core.run_next.next.7", &[]).into()
+                } else {
+                    w.join("; ")
+                })
+                .to_string()
+            )]
         ))
     };
     // A directive that waits on the human for a gate or for questions carries the page's link when one
@@ -1004,7 +1040,10 @@ pub fn next(p: &Project) -> R<Value> {
     v["main_ahead"] = json!(main_ahead(p, &st, &pl));
     v["human_turns_note"] = json!(st.human_turns_note().unwrap_or_default());
     if let Some(n) = st.human_turns_note() {
-        eprintln!("note: {n}");
+        eprintln!(
+            "{}",
+            strings::t("sweep_core.run_next.next.1", &[("n", &n.to_string())])
+        );
     }
     v["can_start"] = json!(can_start);
     v["human_needed"] = json!(human_needed);

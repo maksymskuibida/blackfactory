@@ -12,6 +12,7 @@ use crate::plan::{self, Plan};
 use crate::refusal::{refuse, refuse_owned, R};
 use crate::run;
 use crate::store::{s, str_list, Project};
+use crate::strings;
 use crate::util;
 use serde_json::{json, Value};
 use std::fs;
@@ -145,16 +146,19 @@ pub fn land_blocker(pl: &Plan, st: &State, unit: &str) -> Option<String> {
             continue;
         }
         let why = match run_of(st, k, w).map(|r| r.state.as_str()) {
-            _ if !landed(pl, st, k, w) => {
-                "not every unit of that wave has landed, so its check cannot run yet"
-            }
-            Some("running") => "its check is still running",
-            Some("failed") => "its check failed and is being fixed",
-            Some("stale") => "its check ran on content that changed meanwhile and must run again",
-            _ => "its check has not run yet",
+            _ if !landed(pl, st, k, w) => strings::t("sweep_core.wavecheck.land_blocker.1", &[]),
+            Some("running") => strings::t("sweep_core.wavecheck.land_blocker.2", &[]),
+            Some("failed") => strings::t("sweep_core.wavecheck.land_blocker.3", &[]),
+            Some("stale") => strings::t("sweep_core.wavecheck.land_blocker.4", &[]),
+            _ => strings::t("sweep_core.wavecheck.land_blocker.5", &[]),
         };
-        return Some(format!(
-            "the wave check of wave {w} of {k} has not passed ({why}), and no unit lands on {k} until it has"
+        return Some(strings::t(
+            "sweep_core.wavecheck.land_blocker.6",
+            &[
+                ("w", &w.to_string()),
+                ("k", &k.to_string()),
+                ("why", &why.to_string()),
+            ],
         ));
     }
     None
@@ -169,11 +173,21 @@ pub fn close_blockers(pl: &Plan, st: &State, k: &str) -> Vec<String> {
         .into_iter()
         .filter(|w| landed(pl, st, k, *w) && !is_passed(st, k, *w))
         .map(|w| {
-            format!(
-                "the wave check of wave {w} of {k} has not passed ({})",
-                run_of(st, k, w)
-                    .map(|r| r.state.clone())
-                    .unwrap_or_else(|| "not run yet".into())
+            strings::t(
+                "sweep_core.wavecheck.close_blockers.1",
+                &[
+                    ("w", &w.to_string()),
+                    ("k", &k.to_string()),
+                    (
+                        "v3",
+                        &(run_of(st, k, w)
+                            .map(|r| r.state.clone())
+                            .unwrap_or_else(|| {
+                                strings::t("sweep_core.wavecheck.close_blockers.2", &[]).into()
+                            }))
+                        .to_string(),
+                    ),
+                ],
             )
         })
         .collect()
@@ -265,10 +279,8 @@ fn execute(p: &Project, pl: &Plan, k: &str, wave: u32) -> R<Executed> {
             let cid = s(c, "id").to_string();
             let argv = evidence::command_words(c);
             let attempt = evidence::next_attempt(p, &cid, &argv, &copy)?;
-            let repeat = (attempt > 1).then_some((
-                attempt,
-                "the engine runs the wave check again on content it already ran on",
-            ));
+            let repeat_reason = strings::t("sweep_core.wavecheck.execute.1", &[]);
+            let repeat = (attempt > 1).then_some((attempt, repeat_reason.as_str()));
             match evidence::run_with(p, &cid, None, &argv, &copy, repeat) {
                 Ok(r) => {
                     receipts.push(s(&r, "id").to_string());
@@ -350,10 +362,10 @@ fn count_for_checkpoint(
 fn require_k(pl: &Plan, k: &str) -> R<()> {
     if pl.checkpoint(k).is_none() {
         return Err(refuse(
-            format!("run a wave check for {k}"),
-            "no such checkpoint",
-            &["Use a checkpoint ID from `bf status`."],
-            "The command prints the result of the wave check.",
+            strings::t("sweep_core.wavecheck.require_k.1", &[("k", &k.to_string())]),
+            &strings::t("sweep_core.wavecheck.require_k.2", &[]),
+            &[&strings::t("sweep_core.wavecheck.require_k.3", &[])],
+            &strings::t("sweep_core.wavecheck.require_k.4", &[]),
         ));
     }
     Ok(())
@@ -365,64 +377,75 @@ fn require_k(pl: &Plan, k: &str) -> R<()> {
 pub fn run_step(p: &Project, k: &str, wave: u32) -> R<Value> {
     let pl;
     {
-        let _lock = crate::lock::engine(p, &format!("start the wave check of {k}"))?;
+        let _lock = crate::lock::engine(
+            p,
+            &strings::t("sweep_core.wavecheck.run_step.20", &[("k", &k.to_string())]),
+        )?;
         let st = events::require_chain(p)?;
         run::need_run(&st)?;
         pl = plan::load(p)?;
         require_k(&pl, k)?;
         if !st.gate_passed("plan", None) {
             return Err(refuse(
-                format!("run the wave check of {k}"),
-                "the plan gate has not been approved",
-                &["`bf next` shows what comes first."],
-                "`bf status` shows the plan gate approved.",
+                strings::t("sweep_core.wavecheck.run_step.1", &[("k", &k.to_string())]),
+                &strings::t("sweep_core.wavecheck.run_step.2", &[]),
+                &[&strings::t("sweep_core.wavecheck.run_step.3", &[])],
+                &strings::t("sweep_core.wavecheck.run_step.4", &[]),
             ));
         }
         if !active(&pl) {
             return Err(refuse(
-                format!("run the wave check of {k}"),
-                "the plan holds no wave check",
-                &["The human decides the wave checks at the plan stage: `bf checks wave state` shows what was decided."],
-                "`bf checks wave state` lists the wave checks.",
+                strings::t("sweep_core.wavecheck.run_step.1", &[("k", &k.to_string())]),
+                &strings::t("sweep_core.wavecheck.run_step.5", &[]),
+                &[&strings::t("sweep_core.wavecheck.run_step.6", &[])],
+                &strings::t("sweep_core.wavecheck.run_step.7", &[]),
             ));
         }
         if st.closed.contains_key(k) {
             return Err(refuse(
-                format!("run the wave check of {k}"),
-                "the checkpoint is closed",
-                &["`bf next` shows what is waiting."],
-                "`bf status` shows the checkpoint closed.",
+                strings::t("sweep_core.wavecheck.run_step.1", &[("k", &k.to_string())]),
+                &strings::t("sweep_core.wavecheck.run_step.8", &[]),
+                &[&strings::t("sweep_core.wavecheck.run_step.9", &[])],
+                &strings::t("sweep_core.wavecheck.run_step.10", &[]),
             ));
         }
         if !waves_of(&pl, k).contains(&wave) || !landed(&pl, &st, k, wave) {
             return Err(refuse(
-                format!("run the wave check of wave {wave} of {k}"),
-                "that wave has not landed: some unit of it, or of an earlier wave of the checkpoint, is not landed yet",
-                &["`bf next` offers the step when the last unit of a wave has landed."],
-                "`bf next` offers the wave check.",
+                strings::t(
+                    "sweep_core.wavecheck.run_step.11",
+                    &[("wave", &wave.to_string()), ("k", &k.to_string())],
+                ),
+                &strings::t("sweep_core.wavecheck.run_step.12", &[]),
+                &[&strings::t("sweep_core.wavecheck.run_step.13", &[])],
+                &strings::t("sweep_core.wavecheck.run_step.14", &[]),
             ));
         }
         if st.ck_fix.as_ref().map(|f| f.checkpoint == k) == Some(true) {
             return Err(refuse(
-                format!("run the wave check of {k}"),
-                "a fix of the checkpoint is open: the check runs again when it is done",
-                &["`bf next` gives the fix's directive."],
-                "`bf status` shows no open fix.",
+                strings::t("sweep_core.wavecheck.run_step.1", &[("k", &k.to_string())]),
+                &strings::t("sweep_core.wavecheck.run_step.15", &[]),
+                &[&strings::t("sweep_core.wavecheck.run_step.16", &[])],
+                &strings::t("sweep_core.wavecheck.run_step.17", &[]),
             ));
         }
         if let Some(r) = run_of(&st, k, wave) {
             let why = match r.state.as_str() {
-                "passed" => Some("it passed already"),
-                "running" if !overdue(p, r) => Some("it is running"),
-                "failed" => Some("it failed, and a fix runs it again"),
+                "passed" => Some(&strings::t("sweep_core.wavecheck.run_step.21", &[])),
+                "running" if !overdue(p, r) => {
+                    Some(&strings::t("sweep_core.wavecheck.run_step.22", &[]))
+                }
+                "failed" => Some(&strings::t("sweep_core.wavecheck.run_step.23", &[])),
                 _ => None,
             };
             if let Some(why) = why {
                 return Err(refuse(
-                    format!("run the wave check of wave {wave} of {k}"),
+                    strings::t(
+                        "sweep_core.wavecheck.run_step.11",
+                        &[("wave", &wave.to_string()), ("k", &k.to_string())],
+                    ),
                     why,
-                    &["`bf status` shows the state of each wave check."],
-                    "`bf status` shows the wave check passed.",
+                    &[&strings::t("sweep_core.wavecheck.run_step.18", &[])],
+                    &strings::t("sweep_core.wavecheck.run_step.19", &[]),
                 ));
             }
         }
@@ -528,7 +551,13 @@ pub fn maybe_open(p: &Project) -> R<()> {
             .into_iter()
             .filter(|u| pl.wave.get(u).map(|x| *x > last_pass).unwrap_or(false))
             .collect();
-        let _lock = crate::lock::engine(p, &format!("open a fix of the wave check of {k}"))?;
+        let _lock = crate::lock::engine(
+            p,
+            &strings::t(
+                "sweep_core.wavecheck.maybe_open.1",
+                &[("k", &k.to_string())],
+            ),
+        )?;
         let st2 = events::require_chain(p)?;
         if st2.ck_fix.is_some() || st2.sync_open.is_some() {
             return Ok(());
@@ -545,10 +574,10 @@ pub fn maybe_open(p: &Project) -> R<()> {
 fn command_checks(commands: &[String]) -> R<Vec<Value>> {
     if commands.is_empty() || commands.iter().any(|c| c.trim().is_empty()) {
         return Err(refuse(
-            "propose wave checks",
-            "an override needs at least one command, each non-empty",
-            &["Give each command as one quoted argument, for example `bf checks wave propose override \"cargo test\"`."],
-            "`bf checks wave propose` prints the proposal.",
+            &strings::t("sweep_core.wavecheck.command_checks.1", &[]),
+            &strings::t("sweep_core.wavecheck.command_checks.2", &[]),
+            &[&strings::t("sweep_core.wavecheck.command_checks.3", &[])],
+            &strings::t("sweep_core.wavecheck.command_checks.4", &[]),
         ));
     }
     let mut out = Vec::new();
@@ -558,16 +587,22 @@ fn command_checks(commands: &[String]) -> R<Vec<Value>> {
             .or_else(|| evidence::shell_operator_word(&words, false))
         {
             return Err(refuse(
-                "propose wave checks",
-                evidence::operator_message(&format!("wave check `{}`", c.trim()), &w),
+                &strings::t("sweep_core.wavecheck.command_checks.1", &[]),
+                evidence::operator_message(
+                    &strings::t(
+                        "sweep_core.wavecheck.command_checks.5",
+                        &[("trim", &c.trim().to_string())],
+                    ),
+                    &w,
+                ),
                 &[
-                    "Propose one wave check per program.",
-                    "Or keep an argument with a space whole by quoting it: the engine stores the words as a list.",
+                    &strings::t("sweep_core.wavecheck.command_checks.6", &[]),
+                    &strings::t("sweep_core.wavecheck.command_checks.7", &[]),
                 ],
-                "`bf checks wave propose` prints the proposal.",
+                &strings::t("sweep_core.wavecheck.command_checks.4", &[]),
             ));
         }
-        out.push(json!({"title": format!("Wave check: {}", c.trim()), "command": words}));
+        out.push(json!({"title": strings::t("sweep_core.wavecheck.command_checks.8", &[("trim", &c.trim().to_string())]), "command": words}));
     }
     Ok(out)
 }
@@ -583,18 +618,21 @@ fn pick_scope(st: &State, scope: Option<&str>) -> R<String> {
     });
     if !matches!(sc.as_str(), "run" | "default" | "both") {
         return Err(refuse(
-            "propose settings",
-            format!("the scope `{sc}` is not `run`, `default` or `both`"),
-            &["Use `--scope run` for this run, `--scope default` for the project default, or `--scope both`."],
-            "The command prints the proposal.",
+            &strings::t("sweep_core.wavecheck.pick_scope.1", &[]),
+            strings::t(
+                "sweep_core.wavecheck.pick_scope.2",
+                &[("sc", &sc.to_string())],
+            ),
+            &[&strings::t("sweep_core.wavecheck.pick_scope.3", &[])],
+            &strings::t("sweep_core.wavecheck.pick_scope.4", &[]),
         ));
     }
     if sc != "default" && st.active_run().is_none() {
         return Err(refuse(
-            "propose settings for a run",
-            "no run is active",
-            &["Start a run with `bf run start`, or use `--scope default`."],
-            "The command prints the proposal.",
+            &strings::t("sweep_core.wavecheck.pick_scope.5", &[]),
+            &strings::t("sweep_core.wavecheck.pick_scope.6", &[]),
+            &[&strings::t("sweep_core.wavecheck.pick_scope.7", &[])],
+            &strings::t("sweep_core.wavecheck.pick_scope.4", &[]),
         ));
     }
     Ok(sc)
@@ -619,10 +657,16 @@ pub(crate) fn run_answered(st: &State, topic: &str) -> bool {
 pub(crate) fn refuse_after_plan_gate(st: &State, what: &str, topic: &str) -> R<()> {
     if st.gate_passed("plan", None) && run_answered(st, topic) {
         return Err(refuse(
-            format!("change {what} of the run"),
-            "the plan gate has passed, so the run's settings are frozen with the plan",
-            &["The human changes them by an amendment: `bf amend open`."],
-            "`bf checks wave state` shows what the run uses.",
+            strings::t(
+                "sweep_core.wavecheck.refuse_after_plan_gate.1",
+                &[("what", &what.to_string())],
+            ),
+            &strings::t("sweep_core.wavecheck.refuse_after_plan_gate.2", &[]),
+            &[&strings::t(
+                "sweep_core.wavecheck.refuse_after_plan_gate.3",
+                &[],
+            )],
+            &strings::t("sweep_core.wavecheck.refuse_after_plan_gate.4", &[]),
         ));
     }
     Ok(())
@@ -657,34 +701,38 @@ pub(crate) fn confirm(
         .cloned()
     else {
         return Err(refuse(
-            "record the settings",
-            "no proposal is waiting: none was shown to the human yet, or the last one was already recorded",
+            &strings::t("sweep_core.wavecheck.confirm.1", &[]),
+            &strings::t("sweep_core.wavecheck.confirm.2", &[]),
             &[
-                "Run the `propose` command and show the human the result.",
-                "Ask the human in chat, then run `set` with `--quote`.",
+                &strings::t("sweep_core.wavecheck.confirm.3", &[]),
+                &strings::t("sweep_core.wavecheck.confirm.4", &[]),
             ],
-            "The `state` command shows what is decided.",
+            &strings::t("sweep_core.wavecheck.confirm.5", &[]),
         ));
     };
     if scope.map(|x| x != prop.scope).unwrap_or(false) {
         return Err(refuse(
-            "record settings that differ from the proposal",
-            "the human saw the latest proposal; the command may record only that one",
-            &["Run `propose` again with the scope you mean and show the human the result."],
-            "The `state` command shows what is decided.",
+            &strings::t("sweep_core.wavecheck.confirm.6", &[]),
+            &strings::t("sweep_core.wavecheck.confirm.7", &[]),
+            &[&strings::t("sweep_core.wavecheck.confirm.8", &[])],
+            &strings::t("sweep_core.wavecheck.confirm.5", &[]),
         ));
     }
     if prop.scope != "default" {
         let active = st.active_run().map(|r| r.id.clone()).unwrap_or_default();
         if active.is_empty() || prop.run != active {
             return Err(refuse(
-                "record settings for a run",
-                "the proposal was made for a run that is no longer the active one, or no run is active",
-                &["Run `propose` again in the active run and show the human the result."],
-                "The `state` command shows what is decided.",
+                &strings::t("sweep_core.wavecheck.confirm.9", &[]),
+                &strings::t("sweep_core.wavecheck.confirm.10", &[]),
+                &[&strings::t("sweep_core.wavecheck.confirm.11", &[])],
+                &strings::t("sweep_core.wavecheck.confirm.5", &[]),
             ));
         }
-        refuse_after_plan_gate(&st, "the settings", topic)?;
+        refuse_after_plan_gate(
+            &st,
+            &strings::t("sweep_core.wavecheck.confirm.12", &[]),
+            topic,
+        )?;
         // A wave proposal made before the plan gate may be set after it: compare with the approved
         // records before anything is recorded.
         if topic == "wave" && st.gate_passed("plan", None) {
@@ -721,10 +769,10 @@ pub fn question(st: &State, proposed: &[String]) -> R<Value> {
             }
             _ if default.is_none() => {
                 return Err(refuse(
-                    "propose wave-check commands",
-                    format!("`{a}` has no reason: each proposed command needs one"),
-                    &["Write each proposal as `<command>=<reason>`, for example `cargo test=the whole suite`."],
-                    "`bf checks wave question` prints the question with each reason.",
+                    &strings::t("sweep_core.wavecheck.question.1", &[]),
+                    strings::t("sweep_core.wavecheck.question.2", &[("a", &a.to_string())]),
+                    &[&strings::t("sweep_core.wavecheck.question.3", &[])],
+                    &strings::t("sweep_core.wavecheck.question.4", &[]),
                 ));
             }
             _ => {}
@@ -734,19 +782,22 @@ pub fn question(st: &State, proposed: &[String]) -> R<Value> {
     let mut options = vec![];
     match &default {
         Some(d) => options.push(json!({"choice": "use-default",
-            "text": "Use the project default",
+            "text": &strings::t("sweep_core.wavecheck.question.5", &[]),
             "shows": d})),
         None => options.push(json!({"choice": "propose",
-            "text": "The project has no default: choose commands from the project's own test commands, or no wave checks",
+            "text": &strings::t("sweep_core.wavecheck.question.6", &[]),
             "proposed": proposed})),
     }
-    options
-        .push(json!({"choice": "override", "text": "Override it for this run: give the commands"}));
-    options.push(json!({"choice": "none", "text": "No wave checks for this run"}));
+    options.push(
+        json!({"choice": "override", "text": &strings::t("sweep_core.wavecheck.question.7", &[])}),
+    );
+    options.push(
+        json!({"choice": "none", "text": &strings::t("sweep_core.wavecheck.question.8", &[])}),
+    );
     Ok(
-        json!({"ask": "Which wave checks does this run use?", "project_default": default,
+        json!({"ask": &strings::t("sweep_core.wavecheck.question.9", &[]), "project_default": default,
         "options": options,
-        "then": "After an override or a first choice, ask whether it also becomes the project default; it changes only on a yes."}),
+        "then": &strings::t("sweep_core.wavecheck.question.10", &[])}),
     )
 }
 
@@ -772,7 +823,11 @@ pub fn settings(
             let st = events::require_chain(p)?;
             let sc = pick_scope(&st, scope)?;
             if sc != "default" {
-                refuse_after_plan_gate(&st, "the wave checks", "wave")?;
+                refuse_after_plan_gate(
+                    &st,
+                    &strings::t("sweep_core.wavecheck.settings.16", &[]),
+                    "wave",
+                )?;
             }
             let mode = rest.get(1).map(|x| x.as_str()).unwrap_or("");
             let cmds: Vec<String> = rest.iter().skip(2).cloned().collect();
@@ -780,18 +835,18 @@ pub fn settings(
                 "use-default" => {
                     let Some(d) = st.wave_default.clone() else {
                         return Err(refuse(
-                            "propose the project default",
-                            "the project has no default wave checks",
-                            &["Propose commands instead: `bf checks wave propose override \"<command>\"`, or `none`."],
-                            "`bf checks wave state` shows the default.",
+                            &strings::t("sweep_core.wavecheck.settings.1", &[]),
+                            &strings::t("sweep_core.wavecheck.settings.2", &[]),
+                            &[&strings::t("sweep_core.wavecheck.settings.3", &[])],
+                            &strings::t("sweep_core.wavecheck.settings.4", &[]),
                         ));
                     };
                     if sc != "run" {
                         return Err(refuse(
-                            "propose the project default as the default",
-                            "`use-default` is a choice for a run",
-                            &["Use `--scope run`."],
-                            "The command prints the proposal.",
+                            &strings::t("sweep_core.wavecheck.settings.5", &[]),
+                            &strings::t("sweep_core.wavecheck.settings.6", &[]),
+                            &[&strings::t("sweep_core.wavecheck.settings.7", &[])],
+                            &strings::t("sweep_core.wavecheck.settings.8", &[]),
                         ));
                     }
                     if d["enabled"] == true {
@@ -806,10 +861,13 @@ pub fn settings(
                 "none" => json!({"source": "none", "checks": []}),
                 _ => {
                     return Err(refuse(
-                        "propose wave checks",
-                        format!("`{mode}` is not `use-default`, `override` or `none`"),
-                        &["Run `bf checks wave question` for the question to ask the human."],
-                        "The command prints the proposal.",
+                        &strings::t("sweep_core.wavecheck.settings.9", &[]),
+                        strings::t(
+                            "sweep_core.wavecheck.settings.10",
+                            &[("mode", &mode.to_string())],
+                        ),
+                        &[&strings::t("sweep_core.wavecheck.settings.11", &[])],
+                        &strings::t("sweep_core.wavecheck.settings.8", &[]),
                     ))
                 }
             };
@@ -833,10 +891,13 @@ pub fn settings(
             Ok(state_value(&st, &pl))
         }
         other => Err(refuse(
-            "run `bf checks wave`",
-            format!("unknown subcommand `{other}`"),
-            &["Run `bf checks wave question`, `propose`, `set` or `state`."],
-            "The command prints the state of the wave checks.",
+            &strings::t("sweep_core.wavecheck.settings.12", &[]),
+            strings::t(
+                "sweep_core.wavecheck.settings.13",
+                &[("other", &other.to_string())],
+            ),
+            &[&strings::t("sweep_core.wavecheck.settings.14", &[])],
+            &strings::t("sweep_core.wavecheck.settings.15", &[]),
         )),
     }
 }
@@ -868,13 +929,13 @@ fn keeps_plan_records(p: &Project, value: &Value) -> R<()> {
     given.sort();
     if held != given {
         return Err(refuse(
-            "propose wave checks that differ from the approved plan",
-            "the plan gate has passed, so the wave check records of the plan are approved and this answer would change them",
+            &strings::t("sweep_core.wavecheck.keeps_plan_records.1", &[]),
+            &strings::t("sweep_core.wavecheck.keeps_plan_records.2", &[]),
             &[
-                "Answer with the plan's own wave checks: `bf checks wave state` shows them (`override` with the same commands, or `none` when the plan has none).",
-                "To change them the human opens an amendment: `bf amend open`.",
+                &strings::t("sweep_core.wavecheck.keeps_plan_records.3", &[]),
+                &strings::t("sweep_core.wavecheck.keeps_plan_records.4", &[]),
             ],
-            "`bf checks wave state` shows what the plan holds.",
+            &strings::t("sweep_core.wavecheck.keeps_plan_records.5", &[]),
         ));
     }
     Ok(())
@@ -893,8 +954,7 @@ fn write_records(p: &Project, value: &Value) -> R<()> {
         let mut rec = json!({
             "kind": "check",
             "title": s(&c, "title"),
-            "text": format!("Run after each wave of units has landed, on a copy of the checkpoint's content. From the {}.",
-                if source == "default" { "project default" } else { "run's override" }),
+            "text": strings::t("sweep_core.wavecheck.write_records.1", &[("v1", &(if source == "default" { strings::t("sweep_core.wavecheck.write_records.2", &[]) } else { strings::t("sweep_core.wavecheck.write_records.runs_override", &[]) }).to_string())]),
             "how": "command",
             "command": evidence::command_words(&c),
             "proves": [],
@@ -932,7 +992,7 @@ pub fn directive(k: &str, wave: u32, pl: &Plan) -> Value {
         "background": true,
         "checks": records(pl).iter().map(|c| s(c, "id").to_string()).collect::<Vec<_>>(),
         "command": format!("bf checkpoint wave-check {k} --wave {wave}"),
-        "note": format!("Start this in the background: the units of the next wave are offered at the same time and are built without waiting; only their landing waits for wave {wave} of {k} to pass.")})
+        "note": strings::t("sweep_core.wavecheck.directive.1", &[("wave", &wave.to_string()), ("k", &k.to_string())])})
 }
 
 /// A section of the plan page: the wave checks the run uses and where they came from, or the plain
@@ -941,39 +1001,44 @@ pub fn plan_section(pl: &Plan, st: &State) -> Value {
     let recs = records(pl);
     let choice = st.runs.last().and_then(|r| r.wave.clone());
     let came = match choice.as_ref().and_then(|c| c["source"].as_str()) {
-        Some("default") => "from the project default",
-        Some("override") => "from an override for this run",
-        Some("none") => "the run chose no wave checks",
-        _ => "not decided yet: the human is asked at the plan stage",
+        Some("default") => &strings::t("sweep_core.wavecheck.plan_section.1", &[]),
+        Some("override") => &strings::t("sweep_core.wavecheck.plan_section.2", &[]),
+        Some("none") => &strings::t("sweep_core.wavecheck.plan_section.3", &[]),
+        _ => &strings::t("sweep_core.wavecheck.plan_section.4", &[]),
     };
     let mut rows: Vec<Value> = recs
         .iter()
         .map(|c| {
             json!({"id": s(c, "id"), "title": s(c, "title"), "body": [
                 {"type": "code", "text": evidence::command_words(c).join(" ")},
-                {"type": "text", "text": format!("Runs after each wave has landed, on a copy of the content. {came}.")}]})
+                {"type": "text", "text": strings::t("sweep_core.wavecheck.plan_section.5", &[("came", &came.to_string())])}]})
         })
         .collect();
     if rows.is_empty() {
-        rows.push(json!({"id": "wave-none", "title": "This plan has no wave check", "body": [
-            {"type": "text", "text": format!("No wave check runs between waves: a failure shows only at the checkpoint ({came}).")}]}));
+        rows.push(json!({"id": "wave-none", "title": &strings::t("sweep_core.wavecheck.plan_section.6", &[]), "body": [
+            {"type": "text", "text": strings::t("sweep_core.wavecheck.plan_section.7", &[("came", &came.to_string())])}]}));
     }
     let default_text = match &st.wave_default {
-        Some(d) if d["enabled"] == true => format!(
-            "Project default: {}.",
-            d["checks"]
-                .as_array()
-                .map(|a| a
-                    .iter()
-                    .map(|x| evidence::command_words(x).join(" "))
-                    .collect::<Vec<_>>()
-                    .join("; "))
-                .unwrap_or_default()
+        Some(d) if d["enabled"] == true => strings::t(
+            "sweep_core.wavecheck.plan_section.8",
+            &[(
+                "v1",
+                &(d["checks"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .map(|x| evidence::command_words(x).join(" "))
+                            .collect::<Vec<_>>()
+                            .join("; ")
+                    })
+                    .unwrap_or_default())
+                .to_string(),
+            )],
         ),
-        Some(_) => "Project default: no wave checks.".to_string(),
-        None => "The project has no default for wave checks.".to_string(),
+        Some(_) => strings::t("sweep_core.wavecheck.plan_section.9", &[]).to_string(),
+        None => strings::t("sweep_core.wavecheck.plan_section.10", &[]).to_string(),
     };
-    json!({"id": "wave-checks", "title": "Wave checks", "hint": default_text, "open": true,
+    json!({"id": "wave-checks", "title": &strings::t("sweep_core.wavecheck.plan_section.11", &[]), "hint": default_text, "open": true,
         "blocks": [], "rows": rows})
 }
 
@@ -983,8 +1048,8 @@ pub fn unit_checks_section(p: &Project, pl: &Plan, st: &State) -> Value {
     let mut rows = Vec::new();
     for k in &pl.checkpoints {
         if k.get("unit_checks").is_some() {
-            rows.push(json!({"id": s(k, "id"), "title": format!("{} overrides the checks every unit must pass", s(k, "id")),
-                "label": "medium", "body": [{"type": "text", "text": format!("Reason: {}", s(k, "unit_checks_reason"))}]}));
+            rows.push(json!({"id": s(k, "id"), "title": strings::t("sweep_core.wavecheck.unit_checks_section.1", &[("v1", &s(k, "id").to_string())]),
+                "label": "medium", "body": [{"type": "text", "text": strings::t("sweep_core.wavecheck.unit_checks_section.7", &[("v1", &s(k, "unit_checks_reason").to_string())])}]}));
         }
     }
     for u in &pl.units {
@@ -993,19 +1058,19 @@ pub fn unit_checks_section(p: &Project, pl: &Plan, st: &State) -> Value {
         let lines = crate::checks::attached_lines(p, pl, st, id);
         let mut body: Vec<Value> = vec![];
         if lines.is_empty() {
-            body.push(json!({"type": "text", "text": format!("No check is attached to this unit (source: {source}).")}));
+            body.push(json!({"type": "text", "text": strings::t("sweep_core.wavecheck.unit_checks_section.2", &[("source", &source.to_string())])}));
         } else {
             body.push(json!({"type": "list", "items": lines}));
         }
         if u.get("own_checks").is_some() {
             body.push(
-                json!({"type": "text", "text": format!("This unit overrides the list: {reason}")}),
+                json!({"type": "text", "text": strings::t("sweep_core.wavecheck.unit_checks_section.3", &[("reason", &reason.to_string())])}),
             );
         }
         let _ = list;
-        rows.push(json!({"id": format!("{id}-checks"), "title": format!("{id}: checks every unit must pass"), "body": body}));
+        rows.push(json!({"id": format!("{id}-checks"), "title": strings::t("sweep_core.wavecheck.unit_checks_section.4", &[("id", &id.to_string())]), "body": body}));
     }
-    json!({"id": "unit-checks", "title": "Checks every unit must pass", "hint": "The most specific list wins: the unit's, the checkpoint's, the run's, the project's",
+    json!({"id": "unit-checks", "title": &strings::t("sweep_core.wavecheck.unit_checks_section.5", &[]), "hint": &strings::t("sweep_core.wavecheck.unit_checks_section.6", &[]),
         "open": false, "blocks": [], "rows": rows})
 }
 
@@ -1022,13 +1087,10 @@ pub fn plan_questions(st: &State) -> Value {
 pub fn parse_wave(v: Option<&str>) -> R<u32> {
     v.and_then(|x| x.trim().parse::<u32>().ok()).ok_or_else(|| {
         refuse_owned(
-            "run a wave check",
-            "it needs the wave number",
-            vec![
-                "Run `bf checkpoint wave-check <K> --wave <n>`; `bf next` gives the exact command."
-                    .to_string(),
-            ],
-            "The command prints the result of the wave check.",
+            &strings::t("sweep_core.wavecheck.parse_wave.1", &[]),
+            &strings::t("sweep_core.wavecheck.parse_wave.2", &[]),
+            vec![strings::t("sweep_core.wavecheck.parse_wave.3", &[]).to_string()],
+            &strings::t("sweep_core.wavecheck.parse_wave.4", &[]),
         )
     })
 }

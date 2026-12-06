@@ -9,6 +9,7 @@ use crate::plan;
 use crate::refusal::{refuse, Fail, R};
 use crate::run;
 use crate::store::{s, str_list, Project};
+use crate::strings;
 use crate::util;
 use serde_json::{json, Value};
 
@@ -53,14 +54,24 @@ impl Role {
                 &[],
             )
         } else {
-            self.summary.to_string()
+            Self::text_of(self.summary)
+        }
+    }
+
+    /// The text of a table entry: a key of the sweep's strings gives its text, any other entry is
+    /// itself (a command line of a role's list).
+    fn text_of(entry: &str) -> String {
+        if entry.starts_with("sweep_core.") {
+            strings::t(entry, &[])
+        } else {
+            entry.to_string()
         }
     }
 
     /// A list of the role: the table's items, then the items the strings add under
     /// `roles.<list>.<name>` (one per line). The text this unit adds lives in the strings.
     fn list(&self, which: &str, table: &'static [&'static str]) -> Vec<String> {
-        let mut v: Vec<String> = table.iter().map(|x| x.to_string()).collect();
+        let mut v: Vec<String> = table.iter().map(|x| Self::text_of(x)).collect();
         let key = format!("roles.{which}.{}", self.name.replace('-', "_"));
         v.extend(
             crate::strings::t(&key, &[])
@@ -97,8 +108,12 @@ pub const ROLES: &[Role] = &[
         kinds: &[],
         amendment_kinds: &[],
         stage: "built",
-        summary: "Judges the screens and the built interface against the contract, blind.",
-        reads: &["the brief", "the contract", "the built result and its screens"],
+        summary: "sweep_core.roles.at_design.1",
+        reads: &[
+            "sweep_core.roles.at_design.2",
+            "sweep_core.roles.at_design.3",
+            "sweep_core.roles.at_design.4",
+        ],
         writes: &[],
         runs: &[
             "bf evidence run|verify|fail|unreachable|attach",
@@ -118,9 +133,13 @@ pub const ROLES: &[Role] = &[
         kinds: &[],
         amendment_kinds: &[],
         stage: "design",
-        summary: "Drafts the threats at the design stage: what is protected, the attack, the mitigation.",
-        reads: &["the brief", "the design records", "the architecture"],
-        writes: &["threat records (`bf record put threat`)"],
+        summary: "sweep_core.roles.at_design.5",
+        reads: &[
+            "sweep_core.roles.at_design.2",
+            "sweep_core.roles.at_design.6",
+            "sweep_core.roles.at_design.7",
+        ],
+        writes: &["sweep_core.roles.at_design.8"],
         runs: &[
             "bf record put threat",
             "bf report",
@@ -139,9 +158,14 @@ pub const ROLES: &[Role] = &[
         kinds: &[],
         amendment_kinds: &[],
         stage: "built",
-        summary: "Files findings on the built result against the threat model, the diff and the scan output.",
-        reads: &["the brief", "the threat records", "the diff", "the scan output"],
-        writes: &["findings (`bf record put finding`)"],
+        summary: "sweep_core.roles.at_design.9",
+        reads: &[
+            "sweep_core.roles.at_design.2",
+            "sweep_core.roles.at_design.10",
+            "sweep_core.roles.at_design.11",
+            "sweep_core.roles.at_design.12",
+        ],
+        writes: &["sweep_core.roles.at_design.13"],
         runs: &[
             "bf evidence verify",
             "bf record put finding",
@@ -161,16 +185,16 @@ pub const ROLES: &[Role] = &[
         kinds: &[],
         amendment_kinds: &[],
         stage: "design",
-        summary: "Reads the design against the markets the product serves and files what the law needs.",
+        summary: "sweep_core.roles.at_design.14",
         reads: &[
-            "the brief",
-            "the design records",
-            "the markets statement",
-            "sources fetched on demand",
+            "sweep_core.roles.at_design.2",
+            "sweep_core.roles.at_design.6",
+            "sweep_core.roles.at_design.15",
+            "sweep_core.roles.at_design.16",
         ],
         writes: &[
-            "legal records (`bf record put legal`)",
-            "the markets record (`bf record put markets`)",
+            "sweep_core.roles.at_design.17",
+            "sweep_core.roles.at_design.18",
         ],
         runs: &[
             "bf record put legal",
@@ -191,15 +215,15 @@ pub const ROLES: &[Role] = &[
         kinds: &[],
         amendment_kinds: &[],
         stage: "built",
-        summary: "Audits the built result against the markets statement and files legal findings.",
+        summary: "sweep_core.roles.at_design.19",
         reads: &[
-            "the brief",
-            "the design records",
-            "the markets statement",
-            "the diff",
-            "sources fetched on demand",
+            "sweep_core.roles.at_design.2",
+            "sweep_core.roles.at_design.6",
+            "sweep_core.roles.at_design.15",
+            "sweep_core.roles.at_design.11",
+            "sweep_core.roles.at_design.16",
         ],
-        writes: &["legal findings (`bf record put legal`)"],
+        writes: &["sweep_core.roles.at_design.20"],
         runs: &[
             "bf evidence verify",
             "bf record put legal",
@@ -219,14 +243,14 @@ pub const ROLES: &[Role] = &[
         kinds: &["idea", "requirements", "architecture", "plan"],
         amendment_kinds: &["amendment", "requirements", "architecture", "legal", "plan"],
         stage: "design",
-        summary: "Judges the records of a design stage or of an amendment cold, from the records alone, and files findings.",
+        summary: "sweep_core.roles.at_design.21",
         reads: &[
-            "the brief",
-            "the records of the stage it judges",
-            "the approved records of earlier stages they link to",
-            "the stage's questions with the human's answers",
+            "sweep_core.roles.at_design.2",
+            "sweep_core.roles.at_design.22",
+            "sweep_core.roles.at_design.23",
+            "sweep_core.roles.at_design.24",
         ],
-        writes: &["findings (`bf record put finding`)"],
+        writes: &["sweep_core.roles.at_design.13"],
         runs: &[
             "bf record put finding",
             "bf report",
@@ -245,11 +269,15 @@ pub const ROLES: &[Role] = &[
         kinds: &[],
         amendment_kinds: &[],
         stage: "design",
-        summary: "Writes the screens and journeys its brief names.",
-        reads: &["the brief", "the design records", "the approved records they link to"],
+        summary: "sweep_core.roles.at_design.25",
+        reads: &[
+            "sweep_core.roles.at_design.2",
+            "sweep_core.roles.at_design.6",
+            "sweep_core.roles.at_design.26",
+        ],
         writes: &[
-            "screens (`bf record put screen`)",
-            "journeys (`bf record put journey`)",
+            "sweep_core.roles.at_design.27",
+            "sweep_core.roles.at_design.28",
         ],
         runs: &[
             "bf record put screen",
@@ -270,9 +298,12 @@ pub const ROLES: &[Role] = &[
         kinds: &[],
         amendment_kinds: &[],
         stage: "design",
-        summary: "Writes the records of the design stage or of the amendment its brief names.",
-        reads: &["the brief", "the design records"],
-        writes: &["the records of the design stage or amendment its brief names (`bf record put`)"],
+        summary: "sweep_core.roles.at_design.29",
+        reads: &[
+            "sweep_core.roles.at_design.2",
+            "sweep_core.roles.at_design.6",
+        ],
+        writes: &["sweep_core.roles.at_design.30"],
         runs: &[
             "bf record put",
             "bf report",
@@ -340,7 +371,10 @@ pub fn get(name: &str) -> Option<&'static Role> {
 
 /// The roles that write records of `kind` (`threat` or `legal`), by name.
 pub fn writers_of(kind: &str) -> Vec<&'static str> {
-    let needle = format!("`bf record put {kind}`");
+    let needle = strings::t(
+        "sweep_core.roles.writers_of.1",
+        &[("kind", &kind.to_string())],
+    );
     ROLES
         .iter()
         .filter(|r| r.writes_list().iter().any(|w| w.contains(&needle)))
@@ -436,10 +470,22 @@ pub fn check_subject(p: &Project, subject: &str, role: &str) -> R<&'static Role>
         // An amendment's general designer: the token key is `<A-n>:designer`.
         if role != "designer" {
             return Err(refuse(
-                format!("use the role `{role}` on {subject}"),
-                format!("an amendment is drafted by its designer; `{role}` works on it only as a stage agent, with `bf review token --subject {subject} --stage <stage> --role {role}`"),
-                &["Use `designer`, or issue a stage token."],
-                "The command prints its result.",
+                strings::t(
+                    "sweep_core.roles.check_subject.1",
+                    &[
+                        ("role", &role.to_string()),
+                        ("subject", &subject.to_string()),
+                    ],
+                ),
+                strings::t(
+                    "sweep_core.roles.check_subject.2",
+                    &[
+                        ("role", &role.to_string()),
+                        ("subject", &subject.to_string()),
+                    ],
+                ),
+                &[&strings::t("sweep_core.roles.check_subject.3", &[])],
+                &strings::t("sweep_core.roles.check_subject.4", &[]),
             ));
         }
         open_non_repair_amendment(p, subject)?;
@@ -448,13 +494,16 @@ pub fn check_subject(p: &Project, subject: &str, role: &str) -> R<&'static Role>
     if subject == DESIGN {
         if !r.at_design() {
             return Err(refuse(
-                format!("use the role `{role}` at the design stage"),
-                format!(
-                    "`{role}` works at the {} stage, on a unit or a checkpoint",
-                    r.stage
+                strings::t(
+                    "sweep_core.roles.check_subject.5",
+                    &[("role", &role.to_string())],
                 ),
-                &["Use a design-stage role here: `security-expert`, `lawyer` or `uiux-verifier`."],
-                "The command prints its result.",
+                strings::t(
+                    "sweep_core.roles.check_subject.6",
+                    &[("role", &role.to_string()), ("stage", &r.stage.to_string())],
+                ),
+                &[&strings::t("sweep_core.roles.check_subject.7", &[])],
+                &strings::t("sweep_core.roles.check_subject.4", &[]),
             ));
         }
         return Ok(r);
@@ -463,18 +512,33 @@ pub fn check_subject(p: &Project, subject: &str, role: &str) -> R<&'static Role>
     let known = pl.unit(subject).is_some() || pl.checkpoints.iter().any(|k| s(k, "id") == subject);
     if !known {
         return Err(refuse(
-            format!("use the role `{role}` on {subject}"),
-            "no such unit or checkpoint, and it is not the design stage",
-            &["Use a unit or checkpoint ID from `bf status`, or `design` for a design-stage role."],
-            "The command prints its result.",
+            strings::t(
+                "sweep_core.roles.check_subject.1",
+                &[
+                    ("role", &role.to_string()),
+                    ("subject", &subject.to_string()),
+                ],
+            ),
+            &strings::t("sweep_core.roles.check_subject.8", &[]),
+            &[&strings::t("sweep_core.roles.check_subject.9", &[])],
+            &strings::t("sweep_core.roles.check_subject.4", &[]),
         ));
     }
     if r.stage != "built" {
         return Err(refuse(
-            format!("use the role `{role}` on {subject}"),
-            format!("`{role}` works at the design stage, not on a unit or a checkpoint"),
-            &["Use `design` as the subject: `bf roles token design <role>`, `bf brief design --role <role>`."],
-            "The command prints its result.",
+            strings::t(
+                "sweep_core.roles.check_subject.1",
+                &[
+                    ("role", &role.to_string()),
+                    ("subject", &subject.to_string()),
+                ],
+            ),
+            strings::t(
+                "sweep_core.roles.check_subject.10",
+                &[("role", &role.to_string())],
+            ),
+            &[&strings::t("sweep_core.roles.check_subject.11", &[])],
+            &strings::t("sweep_core.roles.check_subject.4", &[]),
         ));
     }
     Ok(r)
@@ -488,24 +552,33 @@ pub fn is_amendment(subject: &str) -> bool {
 /// The open amendment `id` when it is not a plan repair; a repair needs no designer.
 fn open_non_repair_amendment(p: &Project, id: &str) -> R<crate::events::Amend> {
     let st = crate::events::require_chain(p)?;
-    let what = format!("use a designer on {id}");
+    let what = strings::t(
+        "sweep_core.roles.open_non_repair_amendment.6",
+        &[("id", &id.to_string())],
+    );
     let Some(a) = st.amends.iter().find(|a| a.id == id) else {
         return Err(refuse(
             what,
-            "there is no such amendment",
-            &["Use the ID of the open amendment from `bf status`."],
-            "The command prints its result.",
+            &strings::t("sweep_core.roles.open_non_repair_amendment.1", &[]),
+            &[&strings::t(
+                "sweep_core.roles.open_non_repair_amendment.2",
+                &[],
+            )],
+            &strings::t("sweep_core.roles.open_non_repair_amendment.3", &[]),
         ));
     };
     if !matches!(a.status.as_str(), "open" | "narrowed") {
         return Err(refuse(
             what,
-            format!(
-                "{id} is {}, and a designer works on an open amendment",
-                a.status
+            strings::t(
+                "sweep_core.roles.open_non_repair_amendment.4",
+                &[("id", &id.to_string()), ("status", &a.status.to_string())],
             ),
-            &["Open one with `bf amend open <ID>...`."],
-            "The command prints its result.",
+            &[&strings::t(
+                "sweep_core.roles.open_non_repair_amendment.5",
+                &[],
+            )],
+            &strings::t("sweep_core.roles.open_non_repair_amendment.3", &[]),
         ));
     }
     if crate::amend::is_repair(a) {
@@ -533,19 +606,25 @@ fn work_kind(subject: &str) -> &'static str {
 fn designer_section(p: &Project, subject: &str) -> String {
     let kind = work_kind(subject);
     let e = run::work_entry(p, kind);
-    let mut md = format!(
-        "\n## Model\n\nThis is work of the kind `{kind}`: tier {}, effort {}",
-        e["tier"].as_str().unwrap_or(""),
-        e["effort"].as_str().unwrap_or("")
+    let mut md = strings::t(
+        "sweep_core.roles.designer_section.1",
+        &[
+            ("kind", &kind.to_string()),
+            ("v2", &e["tier"].as_str().unwrap_or("").to_string()),
+            ("v3", &e["effort"].as_str().unwrap_or("").to_string()),
+        ],
     );
     if let Some(m) = e["model"].as_object() {
         let list: Vec<String> = m
             .iter()
             .map(|(h, v)| format!("{h}: {}", v.as_str().unwrap_or("")))
             .collect();
-        md.push_str(&format!(", model named outright: {}", list.join(", ")));
+        md.push_str(&strings::t(
+            "sweep_core.roles.designer_section.2",
+            &[("v1", &list.join(", ").to_string())],
+        ));
     }
-    md.push_str(".\n\nPut every record with `--token <token> --model <the model you run on>`. The model is your own report; the engine keeps it with each record you make and shows the human that the designer agent made it.\n");
+    md.push_str(&strings::t("sweep_core.roles.designer_section.3", &[]));
     md
 }
 
@@ -553,16 +632,25 @@ fn designer_section(p: &Project, subject: &str) -> String {
 fn amend_brief(p: &Project, amend: &str, r: &Role) -> R<std::path::PathBuf> {
     let a = open_non_repair_amendment(p, amend)?;
     let role = r.name;
-    let mut md = format!("# Brief: {amend} as {role}\n\n");
-    md.push_str(&format!(
-        "## Your role\n\n{} Amendment: {amend}. Its set: {}.\n\n## The records of the set\n\n",
-        r.summary_text(),
-        a.ids.join(", ")
+    let mut md = strings::t(
+        "sweep_core.roles.amend_brief.1",
+        &[("amend", &amend.to_string()), ("role", &role.to_string())],
+    );
+    md.push_str(&strings::t(
+        "sweep_core.roles.amend_brief.2",
+        &[
+            ("summary_text", &r.summary_text().to_string()),
+            ("amend", &amend.to_string()),
+            ("v3", &a.ids.join(", ").to_string()),
+        ],
     ));
     for id in &a.ids {
         match p.get_record(id)? {
             Some(rec) => md.push_str(&format!("- {id}: {}\n", s(&rec, "title"))),
-            None => md.push_str(&format!("- {id}: no record yet\n")),
+            None => md.push_str(&strings::t(
+                "sweep_core.roles.amend_brief.3",
+                &[("id", &id.to_string())],
+            )),
         }
     }
     let set: Vec<Value> = a
@@ -572,19 +660,19 @@ fn amend_brief(p: &Project, amend: &str, r: &Role) -> R<std::path::PathBuf> {
         .collect();
     md.push('\n');
     md.push_str(&crate::intent_links::brief_section(p, &set));
-    md.push_str("\n## You may\n\nRead:\n");
+    md.push_str(&strings::t("sweep_core.roles.amend_brief.4", &[]));
     for x in r.reads_list() {
         md.push_str(&format!("- {x}\n"));
     }
-    md.push_str("\nWrite:\n");
+    md.push_str(&strings::t("sweep_core.brief.write_head", &[]));
     for x in r.writes_list() {
         md.push_str(&format!("- {x}\n"));
     }
-    md.push_str("\nRun:\n");
+    md.push_str(&strings::t("sweep_core.brief.run_head", &[]));
     for x in r.runs_list() {
         md.push_str(&format!("- `{x}`\n"));
     }
-    md.push_str("- `bf review split` with your own token, to hand stages of the amendment to stage agents\n");
+    md.push_str(&strings::t("sweep_core.roles.amend_brief.5", &[]));
     md.push_str(&designer_section(p, amend));
     md.push_str(&design::design_only_section(false));
     md.push('\n');
@@ -594,12 +682,16 @@ fn amend_brief(p: &Project, amend: &str, r: &Role) -> R<std::path::PathBuf> {
         &a,
     ));
     md.push_str(&crate::knowledge::brief_section(p, role));
-    md.push_str(&format!(
-        "\n## Limits\n\n- Review rounds: up to {}.\n- Idle limit: {} minutes.\n",
-        p.policy.limits.max_rounds, p.policy.limits.idle_minutes
+    md.push_str(&strings::t(
+        "sweep_core.roles.amend_brief.6",
+        &[
+            ("max_rounds", &p.policy.limits.max_rounds.to_string()),
+            ("idle_minutes", &p.policy.limits.idle_minutes.to_string()),
+        ],
     ));
-    md.push_str(&format!(
-        "\n## Rules\n\n- Report with `bf report {amend} --result built|blocked --role {role} --token <token>`; the report spends your token.\n- Never edit anything under the factory or engine folders.\n- Never run the human's commands (gates, the human's turns), `git push` or `git merge`.\n- If you cannot go on without the human's decision, ask: `bf ask --title \"<the question>\"`.\n- A check counts only when `bf evidence run` ran it.\n"
+    md.push_str(&strings::t(
+        "sweep_core.roles.amend_brief.7",
+        &[("amend", &amend.to_string()), ("role", &role.to_string())],
     ));
     let path = p.briefs_dir().join(format!("{amend}-{role}.md"));
     util::atomic_write(&path, md.as_bytes())?;
@@ -609,7 +701,10 @@ fn amend_brief(p: &Project, amend: &str, r: &Role) -> R<std::path::PathBuf> {
 /// The brief of the design stage for a design-stage role: no unit exists, so it lists the design records.
 fn design_brief(p: &Project, r: &Role) -> R<std::path::PathBuf> {
     let role = r.name;
-    let mut md = format!("# Brief: {DESIGN} as {role}\n\n");
+    let mut md = strings::t(
+        "sweep_core.roles.design_brief.1",
+        &[("design", &DESIGN.to_string()), ("role", &role.to_string())],
+    );
     if role == crate::knowledge::ROLE {
         // The writer of a note reads no design record: its brief is the repository, the copy and the limits.
         md.push_str(&format!(
@@ -629,9 +724,9 @@ fn design_brief(p: &Project, r: &Role) -> R<std::path::PathBuf> {
         util::atomic_write(&path, md.as_bytes())?;
         return Ok(path);
     }
-    md.push_str(&format!(
-        "## Your role\n\n{} Stage: design. No plan exists yet.\n\n## The design records\n\n",
-        r.summary_text()
+    md.push_str(&strings::t(
+        "sweep_core.roles.design_brief.2",
+        &[("summary_text", &r.summary_text().to_string())],
     ));
     for kind in [
         "requirement",
@@ -657,18 +752,18 @@ fn design_brief(p: &Project, r: &Role) -> R<std::path::PathBuf> {
         p,
         &p.list_records(None)?,
     ));
-    md.push_str("\n## You may\n\nRead:\n");
+    md.push_str(&strings::t("sweep_core.roles.design_brief.3", &[]));
     for x in r.reads_list() {
         md.push_str(&format!("- {x}\n"));
     }
-    md.push_str("\nWrite:\n");
+    md.push_str(&strings::t("sweep_core.brief.write_head", &[]));
     if r.writes_list().is_empty() {
-        md.push_str("- nothing\n");
+        md.push_str(&strings::t("sweep_core.brief.nothing_line", &[]));
     }
     for x in r.writes_list() {
         md.push_str(&format!("- {x}\n"));
     }
-    md.push_str("\nRun:\n");
+    md.push_str(&strings::t("sweep_core.brief.run_head", &[]));
     for x in r.runs_list() {
         md.push_str(&format!("- `{x}`\n"));
     }
@@ -682,12 +777,16 @@ fn design_brief(p: &Project, r: &Role) -> R<std::path::PathBuf> {
         &crate::spacefiles::layers::key_for(DESIGN, role),
     ));
     md.push_str(&crate::knowledge::brief_section(p, role));
-    md.push_str(&format!(
-        "\n## Limits\n\n- Review rounds: up to {}.\n- Idle limit: {} minutes.\n",
-        p.policy.limits.max_rounds, p.policy.limits.idle_minutes
+    md.push_str(&strings::t(
+        "sweep_core.roles.design_brief.4",
+        &[
+            ("max_rounds", &p.policy.limits.max_rounds.to_string()),
+            ("idle_minutes", &p.policy.limits.idle_minutes.to_string()),
+        ],
     ));
-    md.push_str(&format!(
-        "\n## Rules\n\n- Report with `bf report {DESIGN} --result built|blocked --role {role} --token <token>`; the report spends your token and works outside a run.\n- Your token ends when a run starts or stops.\n- Never edit anything under the factory or engine folders.\n- Never run `bf gate`, `bf human-turn`, `git push` or `git merge`.\n- If you cannot go on without the human's decision, ask: `bf ask --title \"<the question>\"`.\n- A check counts only when `bf evidence run` ran it.\n"
+    md.push_str(&strings::t(
+        "sweep_core.roles.design_brief.5",
+        &[("design", &DESIGN.to_string()), ("role", &role.to_string())],
     ));
     let path = p.briefs_dir().join(format!("{DESIGN}-{role}.md"));
     util::atomic_write(&path, md.as_bytes())?;
@@ -726,31 +825,38 @@ pub fn brief(p: &Project, unit: &str, role: &str) -> R<std::path::PathBuf> {
             Some(k) => (k, "checkpoint", str_list(k, "proves"), "Checkpoint"),
             None => {
                 return Err(refuse(
-                    format!("brief {unit}"),
-                    "no such unit or checkpoint",
-                    &["Use a unit or checkpoint ID from `bf status`."],
-                    "The command prints a path.",
+                    strings::t("sweep_core.roles.brief.1", &[("unit", &unit.to_string())]),
+                    &strings::t("sweep_core.roles.brief.2", &[]),
+                    &[&strings::t("sweep_core.roles.brief.3", &[])],
+                    &strings::t("sweep_core.roles.brief.4", &[]),
                 ));
             }
         },
     };
     let wc = p.work_dir().join(unit);
-    let mut md = format!(
-        "# Brief: {unit} as {role}\n\n{label}: {}\n\n",
-        s(u, "title")
+    let mut md = strings::t(
+        "sweep_core.roles.brief.5",
+        &[
+            ("unit", &unit.to_string()),
+            ("role", &role.to_string()),
+            ("label", &label.to_string()),
+            ("v4", &s(u, "title").to_string()),
+        ],
     );
     if !s(u, "text").is_empty() {
         md.push_str(&format!("{}\n\n", s(u, "text")));
     }
-    md.push_str(&format!(
-        "## Your role\n\n{} Stage: {}.\n\n",
-        r.summary_text(),
-        r.stage
+    md.push_str(&strings::t(
+        "sweep_core.roles.brief.6",
+        &[
+            ("summary_text", &r.summary_text().to_string()),
+            ("stage", &r.stage.to_string()),
+        ],
     ));
     if what == "checkpoint" {
-        md.push_str("## What this checkpoint proves\n\n");
+        md.push_str(&strings::t("sweep_core.roles.brief.7", &[]));
     } else {
-        md.push_str("## What this unit delivers\n\n");
+        md.push_str(&strings::t("sweep_core.roles.brief.8", &[]));
     }
     for id in ids {
         if let Some(rec) = p.get_record(&id)? {
@@ -759,7 +865,10 @@ pub fn brief(p: &Project, unit: &str, role: &str) -> R<std::path::PathBuf> {
                 md.push_str(&format!("{}\n\n", s(&rec, "text")));
             }
             for a in str_list(&rec, "acceptance") {
-                md.push_str(&format!("- Acceptance: {a}\n"));
+                md.push_str(&strings::t(
+                    "sweep_core.roles.brief.9",
+                    &[("a", &a.to_string())],
+                ));
             }
         }
     }
@@ -800,40 +909,44 @@ pub fn brief(p: &Project, unit: &str, role: &str) -> R<std::path::PathBuf> {
         md.push('\n');
         md.push_str(&run::findings_filed_md(p, &units)?);
     }
-    md.push_str("\n## You may\n\nRead:\n");
+    md.push_str(&strings::t("sweep_core.roles.brief.10", &[]));
     for x in r.reads_list() {
         md.push_str(&format!("- {x}\n"));
     }
-    md.push_str("\nWrite:\n");
+    md.push_str(&strings::t("sweep_core.brief.write_head", &[]));
     if r.writes_list().is_empty() {
-        md.push_str("- nothing\n");
+        md.push_str(&strings::t("sweep_core.brief.nothing_line", &[]));
     }
     for x in r.writes_list() {
         md.push_str(&format!("- {x}\n"));
     }
-    md.push_str("\nRun:\n");
+    md.push_str(&strings::t("sweep_core.brief.run_head", &[]));
     for x in r.runs_list() {
         md.push_str(&format!("- `{x}`\n"));
     }
-    md.push_str("\n## Where you work\n\n");
+    md.push_str(&strings::t("sweep_core.roles.brief.11", &[]));
     if r.blind {
-        md.push_str("You are a blind verifier: judge the built result against the contract above. Do not read the source.\n\n");
+        md.push_str(&strings::t("sweep_core.roles.brief.12", &[]));
     } else {
-        md.push_str(&format!(
-            "Working copy: `{}`\n\nYou write no code and no file in it.\n\n",
-            wc.display()
+        md.push_str(&strings::t(
+            "sweep_core.roles.brief.13",
+            &[("display", &wc.display().to_string())],
         ));
     }
     md.push_str(&crate::spacefiles::brief_sections(p, role));
-    md.push_str(&format!(
-        "## Limits\n\n- Review rounds: up to {}.\n- Idle limit: {} minutes.\n",
-        p.policy.limits.max_rounds, p.policy.limits.idle_minutes
+    md.push_str(&strings::t(
+        "sweep_core.roles.brief.14",
+        &[
+            ("max_rounds", &p.policy.limits.max_rounds.to_string()),
+            ("idle_minutes", &p.policy.limits.idle_minutes.to_string()),
+        ],
     ));
-    md.push_str(&format!(
-        "\n## Rules\n\n- Report with `bf report <unit> --result built|blocked --role {role} --token <token>`; the report spends your token and does not move the unit.\n- Never edit anything under the factory or engine folders.\n- Never run `bf gate`, `bf human-turn`, `git push` or `git merge`.\n- If you cannot go on without the human's decision, ask: `bf ask --title \"<the question>\"`.\n- A check counts only when `bf evidence run` ran it.\n"
+    md.push_str(&strings::t(
+        "sweep_core.roles.brief.15",
+        &[("role", &role.to_string())],
     ));
     if r.stage == "built" && !r.writes_list().is_empty() {
-        md.push_str("- Put each record from the working copy with `--token <token>`; a finding names the `unit` it is about, a unit that has started.\n");
+        md.push_str(&strings::t("sweep_core.roles.brief.16", &[]));
     }
     let path = p.briefs_dir().join(format!("{unit}-{role}.md"));
     util::atomic_write(&path, md.as_bytes())?;
@@ -879,19 +992,19 @@ pub fn run_with(p: &Project, sub: &str, rest: &[String], quote: Option<&str>) ->
             Ok(json!({"unit": unit, "role": role, "token": token}))
         }
         _ => Err(refuse(
-            format!("run `bf roles {sub}`"),
-            "unknown subcommand",
-            &["Use `bf roles list`, `bf roles show <role>`, `bf roles token <unit> <role>` or `bf roles lift <stage|A-n> --quote \"<their words>\"`."],
-            "The command prints its result.",
+            strings::t("sweep_core.roles.run_with.1", &[("sub", &sub.to_string())]),
+            &strings::t("sweep_core.roles.run_with.2", &[]),
+            &[&strings::t("sweep_core.roles.run_with.3", &[])],
+            &strings::t("sweep_core.roles.run_with.4", &[]),
         )),
     }
 }
 
 fn unknown(name: &str) -> Fail {
     refuse(
-        format!("use the role `{name}`"),
-        "that is not one of the new roles",
-        &["Run `bf roles list` for the names."],
-        "The command prints the role.",
+        strings::t("sweep_core.roles.unknown.1", &[("name", &name.to_string())]),
+        &strings::t("sweep_core.roles.unknown.2", &[]),
+        &[&strings::t("sweep_core.roles.unknown.3", &[])],
+        &strings::t("sweep_core.roles.unknown.4", &[]),
     )
 }

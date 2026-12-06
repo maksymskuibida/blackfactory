@@ -10,6 +10,7 @@ use super::{
 use crate::events::{self, Event, Scope};
 use crate::refusal::{from_key, R};
 use crate::store::Project;
+use crate::strings;
 use crate::strings::t;
 use crate::util;
 use serde_json::{json, Value};
@@ -164,7 +165,10 @@ fn read_nofollow(path: &Path) -> std::io::Result<Vec<u8>> {
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)?;
     if !f.metadata()?.is_file() {
-        return Err(std::io::Error::other("not a regular file"));
+        return Err(std::io::Error::other(strings::t(
+            "sweep_core.spacefiles_edit.read_nofollow.1",
+            &[],
+        )));
     }
     let mut v = Vec::new();
     f.take(READ_CAP).read_to_end(&mut v)?;
@@ -314,7 +318,7 @@ fn hash_of_change(deltas: &[Delta]) -> String {
 
 // ---- the edit copy ----
 
-fn read_base(p: &Project, space: &str) -> Option<(String, BTreeMap<String, String>)> {
+pub(crate) fn read_base(p: &Project, space: &str) -> Option<(String, BTreeMap<String, String>)> {
     let v: Value = serde_json::from_slice(&std::fs::read(base_file(p, space)).ok()?).ok()?;
     let files = v["files"]
         .as_object()?
@@ -324,7 +328,7 @@ fn read_base(p: &Project, space: &str) -> Option<(String, BTreeMap<String, Strin
     Some((v["made"].as_str().unwrap_or("").to_string(), files))
 }
 
-fn has_copy(p: &Project, space: &str) -> bool {
+pub(crate) fn has_copy(p: &Project, space: &str) -> bool {
     std::fs::symlink_metadata(edit_dir(p, space)).is_ok()
 }
 

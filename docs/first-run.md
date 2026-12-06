@@ -113,3 +113,7 @@ Every refusal prints four parts: what was refused, why, numbered steps, and how 
 - On macOS checks run in a sandbox with no network; on other systems they run unsandboxed and the receipt says so.
 - Look at the words the engine took as your decision: `bf gate status` prints them, and so does each gate page.
 - To stop for the day, just stop. State is kept in `factory/` and the state folder, and `/factory` resumes where it was. If the conductor session ends in the middle of a run, start it again the same way: that restart is your part for now. Do not delete `~/.local/state/blackfactory`: it holds the key that seals the log and receipts.
+
+## Spaces and intents
+
+A first run works in the space `default`. Every project, new or old, starts with one intent named `first` in `default`. A session is tied to it only on your words (`bf intent use first --quote ...`), and `first` is never current by itself. Describe your idea and the conductor works on it once your words tie the session. Later pieces of work are new intents made beside it with `bf intent new`, and `bf waiting` shows everything that waits for you across them. An older project, made before spaces, is the same and needs no change.

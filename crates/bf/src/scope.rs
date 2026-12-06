@@ -8,6 +8,7 @@ use crate::events::{self, State};
 use crate::plan::Plan;
 use crate::refusal::{refuse_owned, R};
 use crate::store::{s, str_list, Project};
+use crate::strings;
 use crate::util;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -213,8 +214,7 @@ pub fn normalize_path(raw: &str) -> Option<String> {
 /// The rule that makes a file impossible to grant, if one does: a place the guard protects, a file
 /// outside the unit's code repository, or a file a unit beside it holds.
 pub fn hard_rule(p: &Project, pl: &Plan, st: &State, unit: &str, raw: &str) -> Option<String> {
-    let outside =
-        || Some("a file outside the code repository of the unit is never granted".to_string());
+    let outside = || Some(strings::t("sweep_core.scope.hard_rule.1", &[]).to_string());
     if raw.starts_with('/')
         || raw.contains('\\')
         || raw.chars().any(|c| c.is_control())
@@ -223,7 +223,7 @@ pub fn hard_rule(p: &Project, pl: &Plan, st: &State, unit: &str, raw: &str) -> O
         return outside();
     }
     if has_ascii_lookalike(raw) {
-        return Some("a path with a character that case-folds to an ASCII letter (a Unicode look-alike) can open a file under another name and is never granted; name the file in plain ASCII: rename the file, or ask the human for a plan repair".into());
+        return Some(strings::t("sweep_core.scope.hard_rule.2", &[]).into());
     }
     let Some(path) = normalize_path(raw) else {
         return outside();
@@ -240,7 +240,7 @@ pub fn hard_rule(p: &Project, pl: &Plan, st: &State, unit: &str, raw: &str) -> O
             .iter()
             .any(|g| util::path_matches(g, path) || util::path_matches(&g.to_lowercase(), &lower))
     {
-        return Some("a place the guard protects (the factory's records, the policy, the run's state, the hook settings, the git folders, the installed skill and panel, the policy's extra protected paths) is never granted".into());
+        return Some(strings::t("sweep_core.scope.hard_rule.3", &[]).into());
     }
     // A link in the unit's working copy, or a folder that is one, leads somewhere the name does not say.
     let wc = p.work_dir().join(unit);
@@ -248,11 +248,14 @@ pub fn hard_rule(p: &Project, pl: &Plan, st: &State, unit: &str, raw: &str) -> O
     for c in &comps {
         at.push(c);
         if std::fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink()) {
-            return Some("a path that is a symbolic link, or lies under a folder that is one, leads to a place the name does not show and is never granted".into());
+            return Some(strings::t("sweep_core.scope.hard_rule.4", &[]).into());
         }
     }
     holder_beside(p, pl, st, unit, path).map(|v| {
-        format!("{v} holds it and may run beside {unit}: a file held by two units that can be built at the same moment is never granted, and only an order change fixes it")
+        strings::t(
+            "sweep_core.scope.hard_rule.5",
+            &[("v", &v.to_string()), ("unit", &unit.to_string())],
+        )
     })
 }
 
@@ -455,22 +458,24 @@ pub fn grants_md_unit(st: &State, unit: &str) -> String {
     let Some(sc) = st.scope.get(unit).filter(|sc| !sc.grants.is_empty()) else {
         return String::new();
     };
-    let mut md = String::from("## Files granted beyond the list\n\nA cold reviewer granted these files to the unit. File a finding when a change in one of them goes beyond what was granted, weakens a test or leaves a check out.\n\n");
+    let mut md = String::from(&strings::t("sweep_core.scope.grants_md_unit.1", &[]));
     for g in &sc.grants {
-        md.push_str(&format!(
-            "### Grant {}{}\n\n",
-            g.n,
+        md.push_str(&strings::t(
             if g.withdrawn.is_some() {
-                " (withdrawn)"
+                "sweep_core.scope.grants_md_unit.3w"
             } else {
-                ""
-            }
+                "sweep_core.scope.grants_md_unit.3"
+            },
+            &[("n", &g.n.to_string())],
         ));
         for f in &g.files {
             let path = s(f, "path");
             md.push_str(&format!("- `{path}`: {}", one_line(s(f, "why"))));
             if let Some(m) = mark_of(g, path) {
-                md.push_str(&format!(" Marked: {m}."));
+                md.push_str(&strings::t(
+                    "sweep_core.scope.grants_md_unit.2",
+                    &[("m", &m.to_string())],
+                ));
             }
             md.push_str("\n\n");
             md.push_str(&code_block(s(f, "patch")));
@@ -488,20 +493,30 @@ pub fn grants_md_checkpoint(st: &State, pl: &Plan, k: &str) -> String {
         let Some(sc) = st.scope.get(id) else { continue };
         for g in &sc.grants {
             let marked = !g.marks.is_empty();
-            let mut t = format!(
-                "### {id} grant {}{}\n\n",
-                g.n,
-                if g.withdrawn.is_some() {
-                    " (withdrawn)"
-                } else {
-                    ""
-                }
+            let mut t = strings::t(
+                "sweep_core.scope.grants_md_checkpoint.3",
+                &[
+                    ("id", &id.to_string()),
+                    ("n", &g.n.to_string()),
+                    (
+                        "v3",
+                        &(if g.withdrawn.is_some() {
+                            " (withdrawn)"
+                        } else {
+                            ""
+                        })
+                        .to_string(),
+                    ),
+                ],
             );
             for f in &g.files {
                 let path = s(f, "path");
                 t.push_str(&format!("- `{path}`: {}", one_line(s(f, "why"))));
                 if let Some(m) = mark_of(g, path) {
-                    t.push_str(&format!(" Look first, marked: {m}."));
+                    t.push_str(&strings::t(
+                        "sweep_core.scope.grants_md_checkpoint.1",
+                        &[("m", &m.to_string())],
+                    ));
                 }
                 t.push_str("\n\n");
                 t.push_str(&code_block(s(f, "patch")));
@@ -514,7 +529,7 @@ pub fn grants_md_checkpoint(st: &State, pl: &Plan, k: &str) -> String {
         return String::new();
     }
     rows.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)).then(a.2.cmp(&b.2)));
-    let mut md = String::from("## Files granted beyond the units' lists\n\nJudge each grant: was the file needed for the unit's original scope, and was no test weakened? For a marked grant (listed first, with its mark), also judge whether the instruction file, the configuration or the new source file changes more than the unit's records need. A finding opens a checkpoint fix as usual.\n\n");
+    let mut md = String::from(&strings::t("sweep_core.scope.grants_md_checkpoint.2", &[]));
     for (_, _, _, t) in rows {
         md.push_str(&t);
     }
@@ -537,9 +552,17 @@ pub fn undo_md(st: &State, unit: &str) -> String {
     if files.is_empty() {
         return String::new();
     }
-    format!(
-        "## Withdrawn grants\n\nThe human withdrew a grant of files. Undo your changes to these files, they are no longer yours to change: {}.\n\n",
-        files.iter().map(|f| format!("`{f}`")).collect::<Vec<_>>().join(", ")
+    strings::t(
+        "sweep_core.scope.undo_md.1",
+        &[(
+            "v1",
+            &(files
+                .iter()
+                .map(|f| format!("`{f}`"))
+                .collect::<Vec<_>>()
+                .join(", "))
+            .to_string(),
+        )],
     )
 }
 
@@ -573,7 +596,7 @@ pub fn rows(st: &State, pl: &Plan, only: Option<&[String]>) -> Vec<Value> {
                 body.push(json!({"type": "text", "text": format!("`{path}`: {}", s(f, "why"))}));
                 body.push(json!({"type": "code", "text": s(f, "patch")}));
             }
-            body.push(json!({"type": "text", "text": format!("Granted {}.", g.at)}));
+            body.push(json!({"type": "text", "text": strings::t("sweep_core.scope.rows.4", &[("at", &g.at.to_string())])}));
             let mut look: Vec<String> = Vec::new();
             for m in &g.marks {
                 let t = format!("{} ({})", s(m, "mark"), s(m, "path"));
@@ -583,11 +606,11 @@ pub fn rows(st: &State, pl: &Plan, only: Option<&[String]>) -> Vec<Value> {
             }
             if !look.is_empty() {
                 body.push(
-                    json!({"type": "text", "text": format!("Look first: {}.", look.join(", "))}),
+                    json!({"type": "text", "text": strings::t("sweep_core.scope.rows.1", &[("v1", &look.join(", ").to_string())])}),
                 );
             }
             let mut row = json!({"id": format!("{id} #{}", g.n),
-                "title": format!("{} file{} granted by the scope reviewer to {id}", g.files.len(), if g.files.len() == 1 { "" } else { "s" }),
+                "title": strings::t("sweep_core.scope.rows.2", &[("len", &g.files.len().to_string()), ("v2", &(if g.files.len() == 1 { "" } else { "s" }).to_string()), ("id", &id.to_string())]),
                 "needs_you": false, "look_first": !g.marks.is_empty(), "body": body});
             if let Some((q, at)) = &g.withdrawn {
                 row["round"] = json!("removed");
@@ -596,7 +619,7 @@ pub fn rows(st: &State, pl: &Plan, only: Option<&[String]>) -> Vec<Value> {
                     .as_array_mut()
                     .unwrap()
                     .push(json!({"type": "text",
-                    "text": format!("Withdrawn at {at}: \"{q}\"")}));
+                    "text": strings::t("sweep_core.scope.rows.3", &[("at", &at.to_string()), ("q", &q.to_string())])}));
             }
             all.push((g.seq, row));
         }
@@ -665,7 +688,7 @@ pub fn rows(st: &State, pl: &Plan, only: Option<&[String]>) -> Vec<Value> {
             body.push(json!({"type": "text", "text": wait}));
             all.push((
                 r["seq"].as_u64().unwrap_or(0),
-                json!({"id": format!("{id} refused"), "title": title,
+                json!({"id": strings::t("sweep_core.scope.rows.5", &[("id", &id.to_string())]), "title": title,
                     "needs_you": needs,
                     "handled": {"tone": "open", "text": handled}, "body": body}),
             ));
@@ -684,17 +707,17 @@ pub fn section(st: &State, pl: &Plan, only: Option<&[String]>) -> Value {
         let id = s(u, "id");
         if only.map(|o| o.iter().any(|x| x == id)).unwrap_or(true) {
             if let Some(r) = open_request(st, id) {
-                rows.insert(0, json!({"id": format!("{id} request"), "title": format!("{id} asked for {} file(s); the reviewer is judging the request", r.files.len()),
+                rows.insert(0, json!({"id": strings::t("sweep_core.scope.section.5", &[("id", &id.to_string())]), "title": strings::t("sweep_core.scope.section.1", &[("id", &id.to_string()), ("len", &r.files.len().to_string())]),
                     "needs_you": false, "body": [{"type": "text", "text": paths(&r.files).join(", ")}]}));
             }
         }
     }
     let quiet = rows.is_empty();
     if quiet {
-        rows.push(json!({"id": "none", "title": "No file was granted beyond a unit's list.", "needs_you": false, "note": false}));
+        rows.push(json!({"id": "none", "title": &strings::t("sweep_core.scope.section.2", &[]), "needs_you": false, "note": false}));
     }
-    json!({"id": "scope-grants", "title": "Files granted beyond the list",
-        "hint": "Each grant with the reviewer's reasons and the patches; a marked one is looked at first",
+    json!({"id": "scope-grants", "title": &strings::t("sweep_core.scope.section.3", &[]),
+        "hint": &strings::t("sweep_core.scope.section.4", &[]),
         "open": !quiet, "blocks": blocks, "rows": rows})
 }
 

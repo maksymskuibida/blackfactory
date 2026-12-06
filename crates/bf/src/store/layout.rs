@@ -552,7 +552,7 @@ pub fn state_base() -> Option<(PathBuf, &'static str)> {
         return Some((p.join("blackfactory"), "XDG_STATE_HOME"));
     }
     crate::session::home::account_home()
-        .map(|h| (h.join(".local/state/blackfactory"), "account home"))
+        .map(|h| (h.join(".local/state/blackfactory"), "account_home"))
 }
 
 // ---- missing is empty ----

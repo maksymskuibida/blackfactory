@@ -166,14 +166,23 @@ pub fn refuse_if_changed_since_narrowing(p: &Project, a: &Amend, narrowed: &Valu
     }
     let aid = &a.id;
     Err(refuse_owned(
-        format!("approve {aid}"),
-        "a record of the amendment was put or replaced after it was narrowed, so the human has not read it".to_string(),
+        strings::t(
+            "sweep_core.amend.refuse_if_changed_since_narrowing.1",
+            &[("aid", &aid.to_string())],
+        ),
+        strings::t("sweep_core.amend.refuse_if_changed_since_narrowing.2", &[]).to_string(),
         vec![
-            format!("Run `bf amend revise <the IDs it names now> plus every record that changed` on {aid} (revise replaces the whole set; a kept record that must change is named there)."),
-            format!("Narrow {aid} again with `bf amend narrow --file <f>`."),
-            "Ask the human to read it and say yes after that.".to_string(),
+            strings::t(
+                "sweep_core.amend.refuse_if_changed_since_narrowing.3",
+                &[("aid", &aid.to_string())],
+            ),
+            strings::t(
+                "sweep_core.amend.refuse_if_changed_since_narrowing.4",
+                &[("aid", &aid.to_string())],
+            ),
+            strings::t("sweep_core.amend.refuse_if_changed_since_narrowing.5", &[]).to_string(),
         ],
-        "`bf amend approve` prints the approved amendment.",
+        &strings::t("sweep_core.amend.refuse_if_changed_since_narrowing.6", &[]),
     ))
 }
 
@@ -446,32 +455,39 @@ pub fn refuse_if_uncovered(p: &Project, a: &Amend) -> R<()> {
     let mut because = Vec::new();
     let mut steps = Vec::new();
     if !missing.is_empty() {
-        because.push(format!(
-            "the stage(s) {} have neither records nor a not affected sentence",
-            missing.join(", ")
+        because.push(strings::t(
+            "sweep_core.amend.refuse_if_uncovered.3",
+            &[("v1", &missing.join(", ").to_string())],
         ));
         for st in &missing {
-            steps.push(format!(
-                "For {st}: put its new or changed records and run `bf amend revise` with them, or put a decision record with maker = \"agent\" and stage = \"{st}\" that says in one sentence why it is not affected, and name it in `bf amend revise`."
+            steps.push(strings::t(
+                "sweep_core.amend.refuse_if_uncovered.4",
+                &[("st", &st.to_string())],
             ));
         }
     }
     for r in &unlinked {
-        because.push(format!(
-            "the requirement {r} has no link to another design part"
+        because.push(strings::t(
+            "sweep_core.amend.refuse_if_uncovered.5",
+            &[("r", &r.to_string())],
         ));
-        steps.push(format!(
-            "Give {r} a link in `links`, or link a design part to it."
+        steps.push(strings::t(
+            "sweep_core.amend.refuse_if_uncovered.6",
+            &[("r", &r.to_string())],
         ));
     }
-    steps.push(format!(
-        "Narrow {aid} again with `bf amend narrow --file <f>`; the human reads it after its last change."
+    steps.push(strings::t(
+        "sweep_core.amend.refuse_if_uncovered.7",
+        &[("aid", &aid.to_string())],
     ));
     Err(refuse_owned(
-        format!("approve {aid}"),
+        strings::t(
+            "sweep_core.amend.refuse_if_uncovered.1",
+            &[("aid", &aid.to_string())],
+        ),
         because.join("; "),
         steps,
-        "`bf amend approve` prints the approved amendment.",
+        &strings::t("sweep_core.amend.refuse_if_uncovered.2", &[]),
     ))
 }
 
@@ -489,13 +505,22 @@ pub fn refuse_if_unreviewed(p: &Project, a: &Amend) -> R<()> {
     }
     let aid = &a.id;
     Err(refuse_owned(
-        format!("approve {aid}"),
-        format!("the amendment review holds it: {}", lines.join("; ")),
+        strings::t(
+            "sweep_core.amend.refuse_if_unreviewed.1",
+            &[("aid", &aid.to_string())],
+        ),
+        strings::t(
+            "sweep_core.amend.refuse_if_unreviewed.2",
+            &[("v1", &lines.join("; ").to_string())],
+        ),
         vec![
-            format!("Have the missing reviews run on the records of {aid} as they are now (`bf review token amendment --subject {aid}`)."),
-            "Fix each open finding, or ask the human to accept it in their own words: `bf review finding <A-n> --accept <F-ids> --quote \"<their words>\"`.".to_string(),
+            strings::t(
+                "sweep_core.amend.refuse_if_unreviewed.3",
+                &[("aid", &aid.to_string())],
+            ),
+            strings::t("sweep_core.amend.refuse_if_unreviewed.4", &[]).to_string(),
         ],
-        "`bf amend approve` prints the approved amendment.",
+        &strings::t("sweep_core.amend.refuse_if_unreviewed.5", &[]),
     ))
 }
 
@@ -531,14 +556,15 @@ pub fn refuse_repair_mark(what: &str, ids: &[String]) -> R<()> {
         .collect();
     Err(refuse_owned(
         what.to_string(),
-        format!(
-            "a plan repair covers only a check's command, a unit's file list or order, or moving a unit between checkpoints, and the set holds {}",
-            named.join(", ")
+        strings::t(
+            "sweep_core.amend.refuse_repair_mark.1",
+            &[("v1", &named.join(", ").to_string())],
         ),
-        vec![
-            format!("Leave {} out of the set, or open it without `--repair` as a design amendment that covers each stage.", bad.join(", ")),
-        ],
-        "`bf status` lists the amendment as a repair.",
+        vec![strings::t(
+            "sweep_core.amend.refuse_repair_mark.2",
+            &[("v1", &bad.join(", ").to_string())],
+        )],
+        &strings::t("sweep_core.amend.refuse_repair_mark.3", &[]),
     ))
 }
 
@@ -872,23 +898,27 @@ fn apply_op(p: &Project, st: &State, e: &mut Edit, op: &Value) -> R<()> {
     }
     let how = s(op, "how").to_string();
     let at = s(op, "at").to_string();
-    let what = if how == "split" {
-        "split a checkpoint"
-    } else {
-        "insert a checkpoint"
-    };
+    let what_text = strings::t(
+        if how == "split" {
+            "sweep_core.amend.apply_op.what_split"
+        } else {
+            "sweep_core.amend.apply_op.what_insert"
+        },
+        &[],
+    );
+    let what = what_text.as_str();
     let fail = |because: String, steps: Vec<String>| {
         refuse_owned(
             what,
             because,
             steps,
-            "`bf amend checkpoint` prints the renamed numbers and the plan check on the result.",
+            &strings::t("sweep_core.amend.apply_op.1", &[]),
         )
     };
     if !e.cps.iter().any(|k| s(k, "id") == at) {
         return Err(fail(
-            format!("{at} is not a checkpoint of the plan"),
-            vec!["Name a checkpoint that `bf plan check` lists.".to_string()],
+            strings::t("sweep_core.amend.apply_op.2", &[("at", &at.to_string())]),
+            vec![strings::t("sweep_core.amend.apply_op.3", &[]).to_string()],
         ));
     }
     let named = str_list(op, "units");
@@ -901,11 +931,14 @@ fn apply_op(p: &Project, st: &State, e: &mut Edit, op: &Value) -> R<()> {
     if named.is_empty() || !unknown.is_empty() {
         return Err(fail(
             if named.is_empty() {
-                "no units were named".to_string()
+                strings::t("sweep_core.amend.apply_op.4", &[]).to_string()
             } else {
-                format!("{} is not a unit", unknown.join(", "))
+                strings::t(
+                    "sweep_core.amend.apply_op.5",
+                    &[("v1", &unknown.join(", ").to_string())],
+                )
             },
-            vec!["Name units of the plan.".to_string()],
+            vec![strings::t("sweep_core.amend.apply_op.6", &[]).to_string()],
         ));
     }
     let at_num = num(&at);
@@ -922,8 +955,14 @@ fn apply_op(p: &Project, st: &State, e: &mut Edit, op: &Value) -> R<()> {
     let moved: Vec<String> = if how == "split" {
         if let Some(u) = named.iter().find(|u| unit_cp(e, u) != at) {
             return Err(fail(
-                format!("{u} is not on {at}, so it cannot stay there"),
-                vec![format!("Name only units that {at} lists in `after`.")],
+                strings::t(
+                    "sweep_core.amend.apply_op.7",
+                    &[("u", &u.to_string()), ("at", &at.to_string())],
+                ),
+                vec![strings::t(
+                    "sweep_core.amend.apply_op.8",
+                    &[("at", &at.to_string())],
+                )],
             ));
         }
         let rest: Vec<String> = e
@@ -937,8 +976,11 @@ fn apply_op(p: &Project, st: &State, e: &mut Edit, op: &Value) -> R<()> {
             .collect();
         if rest.is_empty() {
             return Err(fail(
-                format!("every unit of {at} was named, so nothing goes onto the new checkpoint"),
-                vec![format!("Name only the units that stay on {at}.")],
+                strings::t("sweep_core.amend.apply_op.9", &[("at", &at.to_string())]),
+                vec![strings::t(
+                    "sweep_core.amend.apply_op.10",
+                    &[("at", &at.to_string())],
+                )],
             ));
         }
         rest
@@ -949,8 +991,9 @@ fn apply_op(p: &Project, st: &State, e: &mut Edit, op: &Value) -> R<()> {
     let mut refusals: Vec<String> = vec![];
     for u in &moved {
         if st.units.contains_key(u) {
-            refusals.push(format!(
-                "{u} has started, so it cannot move to another checkpoint"
+            refusals.push(strings::t(
+                "sweep_core.amend.apply_op.11",
+                &[("u", &u.to_string())],
             ));
         }
         let from = unit_cp(e, u);
@@ -958,7 +1001,10 @@ fn apply_op(p: &Project, st: &State, e: &mut Edit, op: &Value) -> R<()> {
             .map(|o| st.closed.contains_key(&o))
             .unwrap_or(false)
         {
-            refusals.push(format!("{from} is closed, so {u} cannot leave it"));
+            refusals.push(strings::t(
+                "sweep_core.amend.apply_op.12",
+                &[("from", &from.to_string()), ("u", &u.to_string())],
+            ));
         }
     }
     if how == "split"
@@ -966,7 +1012,10 @@ fn apply_op(p: &Project, st: &State, e: &mut Edit, op: &Value) -> R<()> {
             .map(|o| st.closed.contains_key(&o))
             .unwrap_or(false)
     {
-        refusals.push(format!("{at} is closed, so it cannot be split"));
+        refusals.push(strings::t(
+            "sweep_core.amend.apply_op.13",
+            &[("at", &at.to_string())],
+        ));
     }
     for k in e.cps.iter().filter(|k| num(s(k, "id")) >= new_num) {
         let id = s(k, "id");
@@ -974,17 +1023,20 @@ fn apply_op(p: &Project, st: &State, e: &mut Edit, op: &Value) -> R<()> {
             .map(|o| st.closed.contains_key(&o))
             .unwrap_or(false)
         {
-            refusals.push(format!(
-                "{id} is closed, so it cannot be renamed to K-{}",
-                num(id) + 1
+            refusals.push(strings::t(
+                "sweep_core.amend.apply_op.14",
+                &[("id", &id.to_string()), ("v2", &(num(id) + 1).to_string())],
             ));
         }
         for u in e.units.iter().filter(|u| s(u, "checkpoint") == id) {
             if st.units.contains_key(s(u, "id")) {
-                refusals.push(format!(
-                    "{id} holds {}, which has started, so it cannot be renamed to K-{}",
-                    s(u, "id"),
-                    num(id) + 1
+                refusals.push(strings::t(
+                    "sweep_core.amend.apply_op.15",
+                    &[
+                        ("id", &id.to_string()),
+                        ("v2", &s(u, "id").to_string()),
+                        ("v3", &(num(id) + 1).to_string()),
+                    ],
                 ));
             }
         }
@@ -993,9 +1045,7 @@ fn apply_op(p: &Project, st: &State, e: &mut Edit, op: &Value) -> R<()> {
     if !refusals.is_empty() {
         return Err(fail(
             refusals.join("; "),
-            vec![
-                "Only a checkpoint that has not started can be renamed: insert after the last checkpoint that has started, or pick units that have not started.".to_string(),
-            ],
+            vec![strings::t("sweep_core.amend.apply_op.16", &[]).to_string()],
         ));
     }
     // Rename every checkpoint from the new number on, one number forward.
@@ -1095,7 +1145,10 @@ fn apply_op(p: &Project, st: &State, e: &mut Edit, op: &Value) -> R<()> {
         let (gone, stay): (Vec<String>, Vec<String>) =
             after.into_iter().partition(|u| moved.contains(u));
         if stay.is_empty() {
-            leftovers.push(format!("{was} would be left with no unit"));
+            leftovers.push(strings::t(
+                "sweep_core.amend.apply_op.17",
+                &[("was", &was.to_string())],
+            ));
         }
         let proves: Vec<String> = e
             .cps
@@ -1115,8 +1168,9 @@ fn apply_op(p: &Project, st: &State, e: &mut Edit, op: &Value) -> R<()> {
                 && ((by_gone.contains(t) && !by_stay.contains(t)) || handoff_to_gone(t))
         });
         if keep.is_empty() {
-            leftovers.push(format!(
-                "{was} would prove nothing after the units leave it"
+            leftovers.push(strings::t(
+                "sweep_core.amend.apply_op.18",
+                &[("was", &was.to_string())],
             ));
         }
         for t in &take {
@@ -1127,15 +1181,12 @@ fn apply_op(p: &Project, st: &State, e: &mut Edit, op: &Value) -> R<()> {
         cut.push((sid.clone(), stay, keep));
     }
     if new_proves.is_empty() {
-        leftovers.push(
-            "none of the units that go onto it has a command check that proves a part it delivers"
-                .to_string(),
-        );
+        leftovers.push(strings::t("sweep_core.amend.apply_op.19", &[]).to_string());
     }
     if !leftovers.is_empty() {
         return Err(fail(
             leftovers.join("; "),
-            vec!["Pick units so that every checkpoint keeps a unit and a part it proves, and each unit that moves has a check with `how = \"command\"` and `scope = \"unit\"` that proves what it delivers.".to_string()],
+            vec![strings::t("sweep_core.amend.apply_op.20", &[]).to_string()],
         ));
     }
     // The stop for the human and the checks for the units follow the units to the new checkpoint.
@@ -1292,19 +1343,28 @@ pub fn refuse_if_result_breaks_plan(p: &Project, a: &Amend, e: &Edit) -> R<()> {
     let mut steps: Vec<String> = problems
         .iter()
         .take(20)
-        .map(|x| format!("Fix: {x}."))
+        .map(|x| {
+            strings::t(
+                "sweep_core.amend.refuse_if_result_breaks_plan.4",
+                &[("x", &x.to_string())],
+            )
+        })
         .collect();
-    steps.push(format!(
-        "Change the records or the operations of {aid}, and narrow it again with `bf amend narrow --file <f>`."
+    steps.push(strings::t(
+        "sweep_core.amend.refuse_if_result_breaks_plan.5",
+        &[("aid", &aid.to_string())],
     ));
     Err(refuse_owned(
-        format!("approve {aid}"),
-        format!(
-            "the plan check finds {} problem(s) in the plan its checkpoint operations would leave",
-            problems.len()
+        strings::t(
+            "sweep_core.amend.refuse_if_result_breaks_plan.1",
+            &[("aid", &aid.to_string())],
+        ),
+        strings::t(
+            "sweep_core.amend.refuse_if_result_breaks_plan.2",
+            &[("len", &problems.len().to_string())],
         ),
         steps,
-        "`bf amend approve` prints the approved amendment.",
+        &strings::t("sweep_core.amend.refuse_if_result_breaks_plan.3", &[]),
     ))
 }
 

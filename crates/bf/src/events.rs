@@ -19,6 +19,7 @@ pub use crate::decisions::{caution, check_decision, Decide, Words};
 
 use crate::refusal::{refuse, R};
 use crate::store::Project;
+use crate::strings;
 use crate::util;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -89,7 +90,7 @@ fn load_log_unlocked(p: &Project, place: Place) -> R<Log> {
     let mut chain_error = None;
     if key.is_none() && !body.trim().is_empty() {
         chain_ok = false;
-        chain_error = Some("the state key is missing, so no line can be checked".to_string());
+        chain_error = Some(strings::t("sweep_core.events.load_log_unlocked.1", &[]).to_string());
     }
     let key_s = key.clone().unwrap_or_default();
     let want_name = place.seal_name(p);
@@ -110,7 +111,10 @@ fn load_log_unlocked(p: &Project, place: Place) -> R<Log> {
                 let ok_hash = key.is_some() && event_hash(&key_s, &prev, &m) == h;
                 if chain_ok && !(ok_seq && ok_prev && ok_hash) {
                     chain_ok = false;
-                    chain_error = Some(format!("line {} breaks the hash chain", i + 1));
+                    chain_error = Some(strings::t(
+                        "sweep_core.events.load_log_unlocked.2",
+                        &[("v1", &(i + 1).to_string())],
+                    ));
                 }
                 // The name inside the seal: a line whose name is not the place it lies in is
                 // refused; a line with no name verifies only in the flat place (TH-9).
@@ -134,7 +138,10 @@ fn load_log_unlocked(p: &Project, place: Place) -> R<Log> {
             _ => {
                 if chain_ok {
                     chain_ok = false;
-                    chain_error = Some(format!("line {} is not a JSON object", i + 1));
+                    chain_error = Some(strings::t(
+                        "sweep_core.events.load_log_unlocked.3",
+                        &[("v1", &(i + 1).to_string())],
+                    ));
                 }
             }
         }
@@ -144,23 +151,26 @@ fn load_log_unlocked(p: &Project, place: Place) -> R<Log> {
     match read_head_at(p, place) {
         Some(h) => {
             if (events.len() as u64) < h.count {
-                head_error = Some(format!(
-                    "the log is shorter than it was: it has {} events and the state head says {}",
-                    events.len(),
-                    h.count
+                head_error = Some(strings::t(
+                    "sweep_core.events.load_log_unlocked.4",
+                    &[
+                        ("len", &events.len().to_string()),
+                        ("count", &h.count.to_string()),
+                    ],
                 ));
             } else if h.count > 0
                 && events[h.count as usize - 1]["h"].as_str() != Some(h.last_hash.as_str())
             {
-                head_error = Some(format!(
-                    "the log diverges from the state head at event {}: another history has been put in its place",
-                    h.count
+                head_error = Some(strings::t(
+                    "sweep_core.events.load_log_unlocked.5",
+                    &[("count", &h.count.to_string())],
                 ));
             }
         }
         None => {
             if !events.is_empty() {
-                head_error = Some("the state head is missing, so this log has not been seen by this machine's state folder".to_string());
+                head_error =
+                    Some(strings::t("sweep_core.events.load_log_unlocked.6", &[]).to_string());
             }
         }
     }
@@ -339,10 +349,13 @@ pub fn append_many_at(p: &Project, place: Place, items: Vec<(String, Value)>) ->
     let lock = place.lock(p)?;
     let key = p.read_key().ok_or_else(|| {
         refuse(
-            "write to the run log",
-            "the state key is missing; it lives in the project's state folder, outside the project",
-            &["Run `bf init` in the project: it creates a key if none exists.", "Then the human runs `bf head accept` to take the log under the new key (old receipts must be re-run)."],
-            "`bf doctor` reports `key: ok`.",
+            &strings::t("sweep_core.events.append_many_at.1", &[]),
+            &strings::t("sweep_core.events.append_many_at.2", &[]),
+            &[
+                &strings::t("sweep_core.events.append_many_at.3", &[]),
+                &strings::t("sweep_core.events.append_many_at.4", &[]),
+            ],
+            &strings::t("sweep_core.events.append_many_at.5", &[]),
         )
     })?;
     let log = load_log_unlocked(p, place)?;
@@ -970,56 +983,88 @@ impl Hold {
     /// The hold in words, for a refusal ("because ...").
     pub fn because(&self) -> String {
         match self {
-            Hold::Sync { checkpoint } => {
-                format!("a sync of main into {checkpoint} is open")
-            }
-            Hold::Fix { checkpoint } => {
-                format!("a checkpoint fix is at work on {checkpoint}")
-            }
-            Hold::Marked { checkpoint, checks } => format!(
-                "a check of {checkpoint} is marked failed or unreachable ({})",
-                checks.join(", ")
+            Hold::Sync { checkpoint } => strings::t(
+                "sweep_core.events.because.1",
+                &[("checkpoint", &checkpoint.to_string())],
             ),
-            Hold::Question { checkpoint, id } => {
-                format!("a worker's question on {checkpoint} ({id}) is unanswered")
-            }
-            Hold::Wave { checkpoint, reason } => {
-                format!("a wave check holds the close of {checkpoint} ({reason})")
-            }
+            Hold::Fix { checkpoint } => strings::t(
+                "sweep_core.events.because.2",
+                &[("checkpoint", &checkpoint.to_string())],
+            ),
+            Hold::Marked { checkpoint, checks } => strings::t(
+                "sweep_core.events.because.3",
+                &[
+                    ("checkpoint", &checkpoint.to_string()),
+                    ("v2", &checks.join(", ").to_string()),
+                ],
+            ),
+            Hold::Question { checkpoint, id } => strings::t(
+                "sweep_core.events.because.4",
+                &[
+                    ("checkpoint", &checkpoint.to_string()),
+                    ("id", &id.to_string()),
+                ],
+            ),
+            Hold::Wave { checkpoint, reason } => strings::t(
+                "sweep_core.events.because.5",
+                &[
+                    ("checkpoint", &checkpoint.to_string()),
+                    ("reason", &reason.to_string()),
+                ],
+            ),
             Hold::Run { gate, .. } => match gate {
-                RunHold::Open { gate } => {
-                    format!("the plan gate of the run is open again ({gate}) and waits for the human's decision")
-                }
+                RunHold::Open { gate } => strings::t(
+                    "sweep_core.events.because.6",
+                    &[("gate", &gate.to_string())],
+                ),
                 RunHold::NotOpen { rejected: true } => {
-                    "the plan gate of the run is rejected and not approved".to_string()
+                    strings::t("sweep_core.events.because.7", &[]).to_string()
                 }
                 RunHold::NotOpen { rejected: false } => {
-                    "the plan gate of the run is not open and not approved".to_string()
+                    strings::t("sweep_core.events.because.8", &[]).to_string()
                 }
             },
-            Hold::Budget { .. } => "the budget cap is reached".to_string(),
+            Hold::Budget { .. } => strings::t("sweep_core.events.because.9", &[]).to_string(),
         }
     }
     /// The hold in words of the past, for the note of an ignored event.
     pub fn during(&self) -> String {
         match self {
-            Hold::Sync { checkpoint } => format!("a sync of main into {checkpoint} was open"),
-            Hold::Fix { .. } => "a checkpoint fix was at work".to_string(),
-            Hold::Marked { checkpoint, checks } => format!(
-                "a check of {checkpoint} was marked failed or unreachable ({})",
-                checks.join(", ")
+            Hold::Sync { checkpoint } => strings::t(
+                "sweep_core.events.during.1",
+                &[("checkpoint", &checkpoint.to_string())],
             ),
-            Hold::Question { checkpoint, id } => {
-                format!("a worker's question on {checkpoint} ({id}) was unanswered")
-            }
-            Hold::Wave { checkpoint, reason } => {
-                format!("a wave check held the close of {checkpoint} ({reason})")
-            }
+            Hold::Fix { .. } => strings::t("sweep_core.events.during.2", &[]).to_string(),
+            Hold::Marked { checkpoint, checks } => strings::t(
+                "sweep_core.events.during.3",
+                &[
+                    ("checkpoint", &checkpoint.to_string()),
+                    ("v2", &checks.join(", ").to_string()),
+                ],
+            ),
+            Hold::Question { checkpoint, id } => strings::t(
+                "sweep_core.events.during.4",
+                &[
+                    ("checkpoint", &checkpoint.to_string()),
+                    ("id", &id.to_string()),
+                ],
+            ),
+            Hold::Wave { checkpoint, reason } => strings::t(
+                "sweep_core.events.during.5",
+                &[
+                    ("checkpoint", &checkpoint.to_string()),
+                    ("reason", &reason.to_string()),
+                ],
+            ),
             Hold::Run { gate, .. } => match gate {
-                RunHold::Open { gate } => format!("the plan gate was open ({gate})"),
-                RunHold::NotOpen { .. } => "the plan gate was not approved".to_string(),
+                RunHold::Open { gate } => {
+                    strings::t("sweep_core.events.during.6", &[("gate", &gate.to_string())])
+                }
+                RunHold::NotOpen { .. } => {
+                    strings::t("sweep_core.events.during.7", &[]).to_string()
+                }
             },
-            Hold::Budget { .. } => "the budget cap was reached".to_string(),
+            Hold::Budget { .. } => strings::t("sweep_core.events.during.8", &[]).to_string(),
         }
     }
 }
@@ -1387,7 +1432,7 @@ impl State {
     /// been recorded or rejected since the project started: the hook that records them is not loaded.
     pub fn human_turns_note(&self) -> Option<String> {
         if self.work_events > 0 && self.human_events == 0 {
-            Some("no message of the human has been recorded since the project started, although the factory is at work: the hook that records them is not loaded. Start Claude Code in the folder that holds factory/ and .claude/settings.json (for a workspace, the workspace folder itself), then type a message.".to_string())
+            Some(strings::t("sweep_core.events.human_turns_note.1", &[]).to_string())
         } else {
             None
         }
@@ -1907,12 +1952,17 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 let gid = sv("gate");
                 let simulated = ev["simulated"].as_bool().unwrap_or(false);
                 let Some(gi) = st.gates.iter().position(|g| g.id == gid) else {
-                    st.ignored.push(format!("event {seq}: unknown gate {gid}"));
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.1",
+                        &[("seq", &seq.to_string()), ("gid", &gid.to_string())],
+                    ));
                     continue;
                 };
                 if st.gates[gi].status != "open" {
-                    st.ignored
-                        .push(format!("event {seq}: gate {gid} was already decided"));
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.2",
+                        &[("seq", &seq.to_string()), ("gid", &gid.to_string())],
+                    ));
                     continue;
                 }
                 // A run hold that stood just before the approval of the plan gate ends with it.
@@ -1934,8 +1984,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                             .map(|g| st.pending_grants.contains(&g))
                             .unwrap_or(false);
                     if !(approve && (by_run || by_grant)) {
-                        st.ignored.push(format!(
-                            "event {seq}: simulated approval of {gid} outside a granted test run"
+                        st.ignored.push(strings::t(
+                            "sweep_core.events.replay_log_with.3",
+                            &[("seq", &seq.to_string()), ("gid", &gid.to_string())],
                         ));
                         continue;
                     }
@@ -1963,8 +2014,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                             Decide::Reject
                         },
                     ) {
-                        st.ignored.push(format!(
-                            "event {seq}: {gid} decision cites no valid human turn and quote"
+                        st.ignored.push(strings::t(
+                            "sweep_core.events.replay_log_with.4",
+                            &[("seq", &seq.to_string()), ("gid", &gid.to_string())],
                         ));
                         continue;
                     }
@@ -2026,8 +2078,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     &sv("quote"),
                     Decide::Grant,
                 ) {
-                    st.ignored.push(format!(
-                        "event {seq}: test-mode grant cites no valid human turn"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.5",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 }
@@ -2123,8 +2176,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         Decide::Approve,
                     );
                 if !ok {
-                    st.ignored.push(format!(
-                        "event {seq}: a {topic} setting cites no matching proposal or no valid human turn and quote after it"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.6",
+                        &[("seq", &seq.to_string()), ("topic", &topic.to_string())],
                     ));
                     continue;
                 }
@@ -2217,9 +2271,12 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         match review_off_bound(&st, &open, pseq, seq) {
                             Ok(b) => bound = b,
                             Err((_, h)) => {
-                                st.ignored.push(format!(
-                                    "event {seq}: the checkpoint review was switched off while {}",
-                                    h.during()
+                                st.ignored.push(strings::t(
+                                    "sweep_core.events.replay_log_with.7",
+                                    &[
+                                        ("seq", &seq.to_string()),
+                                        ("during", &h.during().to_string()),
+                                    ],
                                 ));
                                 continue;
                             }
@@ -2257,8 +2314,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         Decide::Approve,
                     );
                 if !ok {
-                    st.ignored.push(format!(
-                        "event {seq}: a check setting cites no matching proposal or no valid human turn and quote after it"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.8",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 }
@@ -2438,8 +2496,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     &sv("quote"),
                     Decide::Approve,
                 ) {
-                    st.ignored.push(format!(
-                        "event {seq}: a withdrawal of a grant cites no valid human turn and quote"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.9",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 }
@@ -2522,8 +2581,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     &sv("quote"),
                     Decide::Approve,
                 ) {
-                    st.ignored.push(format!(
-                        "event {seq}: a checkpoint sync cites no valid human turn and quote"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.10",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 }
@@ -2616,8 +2676,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     &sv("quote"),
                     Decide::Approve,
                 ) {
-                    st.ignored.push(format!(
-                        "event {seq}: a sync release cites no valid human turn and quote, or words written before the park"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.11",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 }
@@ -2759,8 +2820,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         &sv("quote"),
                         Decide::Approve,
                     ) {
-                        st.ignored.push(format!(
-                            "event {seq}: a checkpoint sync cites no valid human turn and quote, or words written before the sync opened"
+                        st.ignored.push(strings::t(
+                            "sweep_core.events.replay_log_with.12",
+                            &[("seq", &seq.to_string())],
                         ));
                         continue;
                     }
@@ -2833,7 +2895,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 let mut report_round: Option<(String, u32)> = None;
                 let why: Option<&str> = if source == "check" || source == "wave" {
                     if !findings_named.is_empty() || !ids_named.is_empty() {
-                        Some("a fix of a failed check names review findings")
+                        Some(&strings::t("sweep_core.events.replay_log_with.13", &[]))
                     } else {
                         None
                     }
@@ -2843,7 +2905,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     match ev.get("opened_by") {
                         None => {
                             if marked_seen {
-                                Some("a fix of review findings records no way it was opened, after the log recorded one")
+                                Some(&strings::t("sweep_core.events.replay_log_with.14", &[]))
                             } else {
                                 None
                             }
@@ -2853,7 +2915,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                                 if ev["human"]["turn"].as_u64().is_some() {
                                     None
                                 } else {
-                                    Some("a fix opened by a pick cites no human turn")
+                                    Some(&strings::t("sweep_core.events.replay_log_with.15", &[]))
                                 }
                             }
                             "low" => {
@@ -2875,7 +2937,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                                 {
                                     None
                                 } else {
-                                    Some("a fix opened as low names a finding that is not low")
+                                    Some(&strings::t("sweep_core.events.replay_log_with.16", &[]))
                                 }
                             }
                             "release" => {
@@ -2909,13 +2971,16 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                                 if ok {
                                     None
                                 } else {
-                                    Some("a fix opened as a release is not followed by the human's release of the checkpoint with a valid turn")
+                                    Some(&strings::t("sweep_core.events.replay_log_with.17", &[]))
                                 }
                             }
                             "report" => {
                                 if ids_named.is_empty() {
                                     if crate::ckreview::required(&st) {
-                                        Some("a fix opened by a report names no review round, and the run requires the checkpoint review")
+                                        Some(&strings::t(
+                                            "sweep_core.events.replay_log_with.18",
+                                            &[],
+                                        ))
                                     } else {
                                         None
                                     }
@@ -2923,18 +2988,33 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                                     let round = ids_named[0].0;
                                     let key = (ck.clone(), round);
                                     if ids_named.iter().any(|i| i.0 != round) {
-                                        Some("a fix opened by a report names findings of more than one round")
+                                        Some(&strings::t(
+                                            "sweep_core.events.replay_log_with.19",
+                                            &[],
+                                        ))
                                     } else {
                                         match ck_rounds.get(&key) {
-                                            None => Some("a fix opened by a report names a round with no findings"),
+                                            None => Some(&strings::t(
+                                                "sweep_core.events.replay_log_with.20",
+                                                &[],
+                                            )),
                                             Some(list) if *list != findings_named => {
-                                                Some("a fix opened by a report names findings that differ from its round's")
+                                                Some(&strings::t(
+                                                    "sweep_core.events.replay_log_with.21",
+                                                    &[],
+                                                ))
                                             }
                                             Some(_) if report_used.contains(&key) => {
-                                                Some("a report already opened a fix for this round")
+                                                Some(&strings::t(
+                                                    "sweep_core.events.replay_log_with.22",
+                                                    &[],
+                                                ))
                                             }
                                             Some(_) if parked_rounds.contains(&key) => {
-                                                Some("a fix opened by a report names a round that parked the checkpoint")
+                                                Some(&strings::t(
+                                                    "sweep_core.events.replay_log_with.23",
+                                                    &[],
+                                                ))
                                             }
                                             Some(_)
                                                 if !ix
@@ -2950,7 +3030,10 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                                                     })
                                                     .unwrap_or(false) =>
                                             {
-                                                Some("a fix opened by a report does not follow its round's report at once")
+                                                Some(&strings::t(
+                                                    "sweep_core.events.replay_log_with.24",
+                                                    &[],
+                                                ))
                                             }
                                             Some(_) => {
                                                 report_round = Some(key);
@@ -2981,7 +3064,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                                 if ok {
                                     None
                                 } else {
-                                    Some("a fix opened after the audits names findings that differ from their rounds' or are not blocking")
+                                    Some(&strings::t("sweep_core.events.replay_log_with.25", &[]))
                                 }
                             }
                             "human" => {
@@ -3041,9 +3124,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                                     continue;
                                 }
                             }
-                            _ => {
-                                Some("a fix of review findings names an unknown way it was opened")
-                            }
+                            _ => Some(&strings::t("sweep_core.events.replay_log_with.26", &[])),
                         },
                     }
                 };
@@ -3060,9 +3141,12 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     let bound = match decision_bound(&st, &sv("checkpoint"), base, seq) {
                         Ok(b) => b,
                         Err(h) => {
-                            st.ignored.push(format!(
-                                "event {seq}: a fix was picked for findings while {}",
-                                h.during()
+                            st.ignored.push(strings::t(
+                                "sweep_core.events.replay_log_with.27",
+                                &[
+                                    ("seq", &seq.to_string()),
+                                    ("during", &h.during().to_string()),
+                                ],
                             ));
                             continue;
                         }
@@ -3077,15 +3161,19 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         &quote,
                         Decide::Approve,
                     ) {
-                        st.ignored.push(format!(
-                            "event {seq}: a fix opened for findings cites no valid human turn and quote, or words written before the bound"
+                        st.ignored.push(strings::t(
+                            "sweep_core.events.replay_log_with.28",
+                            &[("seq", &seq.to_string())],
                         ));
                         continue;
                     }
                     cited = Some(tseq);
                 }
                 if let Some(w) = why {
-                    st.ignored.push(format!("event {seq}: {w}"));
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.29",
+                        &[("seq", &seq.to_string()), ("w", &w.to_string())],
+                    ));
                     continue;
                 }
                 if let Some(tseq) = cited {
@@ -3272,17 +3360,21 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     .filter(|f| matches!(f.phase.as_str(), "parked" | "low"))
                     .map(|f| f.park_seq)
                 else {
-                    st.ignored.push(format!(
-                        "event {seq}: a checkpoint fix release of a fix that was not parked"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.30",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 };
                 let bound = match decision_bound(&st, &sv("checkpoint"), parked_at, seq) {
                     Ok(b) => b,
                     Err(h) => {
-                        st.ignored.push(format!(
-                            "event {seq}: a checkpoint fix release was written while {}",
-                            h.during()
+                        st.ignored.push(strings::t(
+                            "sweep_core.events.replay_log_with.31",
+                            &[
+                                ("seq", &seq.to_string()),
+                                ("during", &h.during().to_string()),
+                            ],
                         ));
                         continue;
                     }
@@ -3297,8 +3389,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     &sv("quote"),
                     Decide::Approve,
                 ) {
-                    st.ignored.push(format!(
-                        "event {seq}: a checkpoint fix release cites no valid human turn and quote, or words written before the park"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.32",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 }
@@ -3332,8 +3425,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     .clone()
                     .filter(|f| f.checkpoint == ck && matches!(f.phase.as_str(), "low" | "parked"))
                 else {
-                    st.ignored.push(format!(
-                        "event {seq}: findings were sent to a fix of {ck} that was not waiting for them (it was at work or none was open)"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.33",
+                        &[("seq", &seq.to_string()), ("ck", &ck.to_string())],
                     ));
                     continue;
                 };
@@ -3365,14 +3459,16 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     }
                 }
                 if let Some(id) = bad {
-                    st.ignored.push(format!(
-                        "event {seq}: a checkpoint fix add names `{id}`, which is not an open finding the fix can take"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.34",
+                        &[("seq", &seq.to_string()), ("id", &id.to_string())],
                     ));
                     continue;
                 }
                 if items.is_empty() {
-                    st.ignored.push(format!(
-                        "event {seq}: a checkpoint fix add names no finding"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.35",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 }
@@ -3393,9 +3489,12 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 let bound = match decision_bound(&st, &ck, base, seq) {
                     Ok(b) => b,
                     Err(h) => {
-                        st.ignored.push(format!(
-                            "event {seq}: a checkpoint fix add was written while {}",
-                            h.during()
+                        st.ignored.push(strings::t(
+                            "sweep_core.events.replay_log_with.36",
+                            &[
+                                ("seq", &seq.to_string()),
+                                ("during", &h.during().to_string()),
+                            ],
                         ));
                         continue;
                     }
@@ -3410,8 +3509,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     &sv("quote"),
                     Decide::Approve,
                 ) {
-                    st.ignored.push(format!(
-                        "event {seq}: a checkpoint fix add cites no valid human turn and quote, or words written before the findings were put to the human"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.37",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 }
@@ -3441,16 +3541,21 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 } {
                     Ok(b) => b,
                     Err(h) => {
-                        st.ignored.push(format!(
-                            "event {seq}: a finding settled while {}",
-                            h.during()
+                        st.ignored.push(strings::t(
+                            "sweep_core.events.replay_log_with.38",
+                            &[
+                                ("seq", &seq.to_string()),
+                                ("during", &h.during().to_string()),
+                            ],
                         ));
                         continue;
                     }
                 };
                 if fate == "declined" && sv("reason").trim().is_empty() {
-                    st.ignored
-                        .push(format!("event {seq}: a finding declined with no reason"));
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.39",
+                        &[("seq", &seq.to_string())],
+                    ));
                     continue;
                 }
                 let by_judge = sv("by") == crate::judge::findings::BY;
@@ -3490,8 +3595,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     Decide::Approve,
                 ) || !matches!(fate.as_str(), "accepted" | "declined")
                 {
-                    st.ignored.push(format!(
-                        "event {seq}: a finding settled with no valid human turn and quote, or words written before the bound"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.40",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 } else {
@@ -3533,9 +3639,12 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 let bound = match decision_bound(&st, &sv("checkpoint"), base, before) {
                     Ok(b) => b,
                     Err(h) => {
-                        st.ignored.push(format!(
-                            "event {seq}: a checkpoint review release was written while {}",
-                            h.during()
+                        st.ignored.push(strings::t(
+                            "sweep_core.events.replay_log_with.41",
+                            &[
+                                ("seq", &seq.to_string()),
+                                ("during", &h.during().to_string()),
+                            ],
                         ));
                         continue;
                     }
@@ -3550,8 +3659,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     &sv("quote"),
                     Decide::Approve,
                 ) {
-                    st.ignored.push(format!(
-                        "event {seq}: a checkpoint review release cites no valid human turn and quote, or words written before the bound"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.42",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 }
@@ -3571,9 +3681,12 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 let bound = match decision_bound(&st, &sv("checkpoint"), base, seq) {
                     Ok(b) => b,
                     Err(h) => {
-                        st.ignored.push(format!(
-                            "event {seq}: another review was asked for while {}",
-                            h.during()
+                        st.ignored.push(strings::t(
+                            "sweep_core.events.replay_log_with.43",
+                            &[
+                                ("seq", &seq.to_string()),
+                                ("during", &h.during().to_string()),
+                            ],
                         ));
                         continue;
                     }
@@ -3588,8 +3701,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     &sv("quote"),
                     Decide::Approve,
                 ) {
-                    st.ignored.push(format!(
-                        "event {seq}: another review was asked for with no valid human turn and quote, or words written before the bound"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.44",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 }
@@ -3671,8 +3785,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         &sv("quote"),
                         Decide::Approve,
                     ) {
-                        st.ignored.push(format!(
-                            "event {seq}: a review round was aborted with no valid human turn and quote"
+                        st.ignored.push(strings::t(
+                            "sweep_core.events.replay_log_with.45",
+                            &[("seq", &seq.to_string())],
                         ));
                         st.ck_abort_ignored.insert(seq);
                         continue;
@@ -3858,8 +3973,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     Decide::Approve,
                 ) || sv("gate_kind") != "ui"
                 {
-                    st.ignored.push(format!(
-                        "event {seq}: a gate skip cites no valid human turn and quote"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.46",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 }
@@ -3879,8 +3995,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     Decide::Approve,
                 ) || sv("record").is_empty()
                 {
-                    st.ignored.push(format!(
-                        "event {seq}: a legal acceptance cites no valid human turn and quote"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.47",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 }
@@ -3943,8 +4060,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     &sv("quote"),
                     Decide::Approve,
                 ) {
-                    st.ignored.push(format!(
-                        "event {seq}: {kind} cites no valid human turn and quote"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.48",
+                        &[("seq", &seq.to_string()), ("kind", &kind.to_string())],
                     ));
                     continue;
                 }
@@ -3963,8 +4081,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     &sv("quote"),
                     Decide::Approve,
                 ) {
-                    st.ignored.push(format!(
-                        "event {seq}: unit release cites no valid human turn and quote"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.49",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 }
@@ -4285,29 +4404,35 @@ pub fn require_chain(p: &Project) -> R<State> {
     let st = replay(p)?;
     if !st.chain_ok {
         return Err(refuse(
-            "continue with a damaged run log",
-            format!(
-                "the hash chain of factory/log/events.jsonl is broken ({})",
-                st.chain_error.clone().unwrap_or_default()
+            &strings::t("sweep_core.events.require_chain.1", &[]),
+            strings::t(
+                "sweep_core.events.require_chain.2",
+                &[(
+                    "v1",
+                    &st.chain_error.clone().unwrap_or_default().to_string(),
+                )],
             ),
             &[
-                "Do not edit, restore, stash or reset the log: that drops events. Copy the file aside first so nothing is lost.",
-                "Tell the human what you saw. Only they decide what to do with a log that does not verify.",
-                "If they say in chat to accept the log as it is, run `bf head accept --quote \"<their words>\"`; it takes the whole log under the current key.",
+                &strings::t("sweep_core.events.require_chain.3", &[]),
+                &strings::t("sweep_core.events.require_chain.4", &[]),
+                &strings::t("sweep_core.events.require_chain.5", &[]),
             ],
-            "`bf log --verify` prints `chain ok`.",
+            &strings::t("sweep_core.events.require_chain.6", &[]),
         ));
     }
     if let Some(e) = &st.head_error {
         return Err(refuse(
-            "continue with a log that does not match the state head",
-            format!("{e}. A rollback (a stash, a checkout, an older copy put back) would undo gates, findings and parked units."),
+            &strings::t("sweep_core.events.require_chain.7", &[]),
+            strings::t(
+                "sweep_core.events.require_chain.8",
+                &[("e", &e.to_string())],
+            ),
             &[
-                "Do not edit, restore, stash or reset the log. Copy `factory/log/events.jsonl` aside so nothing is lost.",
-                "Tell the human what happened. If the older log is what they want, they say so in chat and you run `bf head accept --quote \"<their words>\"`.",
-                "If it was not on purpose, the human puts the newer copy of the file back; the head then matches again.",
+                &strings::t("sweep_core.events.require_chain.9", &[]),
+                &strings::t("sweep_core.events.require_chain.10", &[]),
+                &strings::t("sweep_core.events.require_chain.11", &[]),
             ],
-            "`bf status` prints the project and the log has the events it had before.",
+            &strings::t("sweep_core.events.require_chain.12", &[]),
         ));
     }
     Ok(st)
@@ -4328,13 +4453,13 @@ pub fn accept_head(p: &Project, quote: &str) -> R<Value> {
     )?;
     let key = p.read_key().ok_or_else(|| {
         refuse(
-            "accept the log",
-            "the state key is missing",
+            &strings::t("sweep_core.events.accept_head.1", &[]),
+            &strings::t("sweep_core.events.accept_head.2", &[]),
             &[
-                "Run `bf init`: it creates a key if none exists.",
-                "Then run `bf head accept` again.",
+                &strings::t("sweep_core.events.accept_head.3", &[]),
+                &strings::t("sweep_core.events.accept_head.4", &[]),
             ],
-            "`bf log --verify` prints `chain ok`.",
+            &strings::t("sweep_core.events.accept_head.5", &[]),
         )
     })?;
     let _repo_locks = if crate::lock::repo_held() {
