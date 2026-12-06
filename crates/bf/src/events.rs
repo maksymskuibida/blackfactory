@@ -93,14 +93,15 @@ fn load_log_unlocked(p: &Project, place: Place) -> R<Log> {
         chain_ok = false;
         chain_error = Some(strings::t("sweep_core.events.load_log_unlocked.1", &[]).to_string());
     }
-    let key_s = key.clone().unwrap_or_default();
     let want_name = place.seal_name(p);
-    for (i, line) in body.lines().enumerate() {
+    let lines: Vec<&str> = body.lines().collect();
+    let mut parsed = parse_lines(&lines, key.as_deref()).into_iter();
+    for (i, line) in lines.iter().enumerate() {
         if line.trim().is_empty() {
             continue;
         }
-        match serde_json::from_str::<Value>(line) {
-            Ok(Value::Object(m)) => {
+        match parsed.next().flatten() {
+            Some((m, self_ok)) => {
                 let want_seq = events.len() as u64 + 1;
                 let ok_seq = m.get("seq").and_then(|v| v.as_u64()) == Some(want_seq);
                 let ok_prev = m.get("prev").and_then(|v| v.as_str()) == Some(prev.as_str());
@@ -109,7 +110,9 @@ fn load_log_unlocked(p: &Project, place: Place) -> R<Log> {
                     .and_then(|v| v.as_str())
                     .unwrap_or("")
                     .to_string();
-                let ok_hash = key.is_some() && event_hash(&key_s, &prev, &m) == h;
+                // The line's own hash was checked against the `prev` it names; that is this chain's
+                // when the `prev` agrees with the line before.
+                let ok_hash = key.is_some() && ok_prev && self_ok;
                 if chain_ok && !(ok_seq && ok_prev && ok_hash) {
                     chain_ok = false;
                     chain_error = Some(strings::t(
@@ -136,7 +139,7 @@ fn load_log_unlocked(p: &Project, place: Place) -> R<Log> {
                 prev = h;
                 events.push(Value::Object(m));
             }
-            _ => {
+            None => {
                 if chain_ok {
                     chain_ok = false;
                     chain_error = Some(strings::t(
@@ -183,6 +186,47 @@ fn load_log_unlocked(p: &Project, place: Place) -> R<Log> {
         last_hash: prev,
         valid_len,
         file_len,
+    })
+}
+
+/// One slot for each line that is not blank: the object the line holds and whether its hash is the one
+/// its own `prev` gives (checked on several threads for a long log), or none for a line that is no object.
+fn parse_lines(lines: &[&str], key: Option<&str>) -> Vec<Option<(Map<String, Value>, bool)>> {
+    let work: Vec<&str> = lines
+        .iter()
+        .copied()
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+    let one = |line: &&str| -> Option<(Map<String, Value>, bool)> {
+        match serde_json::from_str::<Value>(line) {
+            Ok(Value::Object(m)) => {
+                let ok = key.is_some_and(|k| {
+                    let prev = m.get("prev").and_then(|v| v.as_str()).unwrap_or("");
+                    let h = m.get("h").and_then(|v| v.as_str()).unwrap_or("");
+                    event_hash(k, prev, &m) == h
+                });
+                Some((m, ok))
+            }
+            _ => None,
+        }
+    };
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .min(8);
+    if work.len() < 256 || threads < 2 {
+        return work.iter().map(one).collect();
+    }
+    let per = work.len().div_ceil(threads);
+    std::thread::scope(|s| {
+        let handles: Vec<_> = work
+            .chunks(per)
+            .map(|chunk| s.spawn(|| chunk.iter().map(one).collect::<Vec<_>>()))
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
     })
 }
 
