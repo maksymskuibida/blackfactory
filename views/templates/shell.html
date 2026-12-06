@@ -569,7 +569,7 @@ window.BF = (function () {
   /* the parts: each registers its renderer or shared helper with the registry, and the one named by the page's kind is K */
   var QS = {}, Q = {};
   window.BF.start({ L: L, el: el, add: add, T: T, $: $, inline: inline, safeHref: safeHref, plain: plain, plural: plural, twist: twist, seg: seg, fmt: fmt,
-    S: S, PICKS: PICKS, D: D, P: P, QS: QS, Q: Q, SB: SB, B: B, LSK: LSK, lsSet: lsSet, answerWriter: answerWriter, paint: paint, buildTheme: function () { return buildTheme(); }, setStatus: function (st) { setStatus(st); } });
+    S: S, PICKS: PICKS, D: D, P: P, QS: QS, Q: Q, SB: SB, B: B, LSK: LSK, lsSet: lsSet, answerWriter: answerWriter, paint: paint, redraw: function () { ROWS.length = 0; build(); paint(); }, buildTheme: function () { return buildTheme(); }, setStatus: function (st) { setStatus(st); } });
   var K = window.BF.spec(kind);
   /* every page the shell draws rows for keeps its read marks in the shared read part and opens with its unread filter on;
      a part that says read: false keeps its own, and a part that draws its own rows (K.row) has no read marks */

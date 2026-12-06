@@ -30,6 +30,7 @@ pub mod layers;
 pub mod ledger;
 pub mod legal;
 pub mod lock;
+pub mod mapstale;
 pub mod mockup;
 pub mod outside;
 pub mod plan;

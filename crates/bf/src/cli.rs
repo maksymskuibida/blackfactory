@@ -23,6 +23,7 @@ mod id;
 mod init;
 mod ledger;
 mod log;
+mod map;
 mod mockup;
 mod next;
 mod page;
@@ -68,6 +69,7 @@ const VALUE_FLAGS: &[&str] = &[
     "cost",
     "ref",
     "template",
+    "covers",
     "canvas",
     "out",
     "checkpoint",
@@ -360,7 +362,7 @@ fn dispatch_stamped(args: &Args) -> R<()> {
     let cmd = args.pos.first().map(|x| x.as_str()).unwrap_or("");
     if matches!(
         cmd,
-        "" | "guard" | "human-turn" | "init" | "help" | "version"
+        "" | "guard" | "human-turn" | "init" | "help" | "version" | "map"
     ) {
         return dispatch(args);
     }
@@ -711,6 +713,7 @@ fn dispatch(args: &Args) -> R<()> {
         "cost" => cost::cmd_cost(args),
         "repo" => repo::cmd_repo(args),
         "page" => page::cmd_page(args),
+        "map" => map::cmd_map(args),
         "stuck" => stuck::cmd_stuck(args),
         "policy" => policy::cmd_policy(args),
         "head" => head::cmd_head(args),

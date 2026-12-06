@@ -67,6 +67,7 @@
       "Bash(bf amend withdraw *)",
       "Bash(bf page list *)",
       "Bash(bf page set *)",
+      "Bash(bf map *)",
       "Bash(bf preset list *)",
       "Bash(bf preset fill *)",
       "Bash(bf scan secrets *)",
@@ -139,6 +140,15 @@
       {
         "hooks": [
           { "type": "command", "command": "bf hook stop", "timeout": 30 }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/map-stale.sh\"",
+            "timeout": 10
+          }
         ]
       }
     ],

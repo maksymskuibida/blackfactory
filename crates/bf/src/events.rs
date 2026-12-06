@@ -354,6 +354,29 @@ pub fn changes_map(kind: &str) -> bool {
     MAP_EVENTS.contains(&kind)
 }
 
+/// The revision of the live map page: a page published with this revision redraws itself from the data
+/// rows a push writes into its database. A page recorded with an older revision (or none) is republished
+/// whole instead. It equals `MAP_LIVE_REV` in `views/templates/parts/map.html`; a test holds the two together.
+pub const MAP_LIVE_REV: u64 = 1;
+
+/// The log position an event brings the unit map up to, when it is a "map updated" event. This is the one
+/// place that says which events count: a publish of the `map` page (it covers its own position) and a
+/// data push (`map.pushed`, it covers the position its data was built at). The map is behind when a
+/// `MAP_EVENTS` event comes after the highest such position. To add another way of updating the map,
+/// add its kind here.
+pub fn map_updated_at(ev: &Value, seq: u64) -> Option<u64> {
+    match ev["kind"].as_str()? {
+        "page.published"
+            if ev["name"].as_str() == Some("map")
+                && !ev["url"].as_str().unwrap_or("").is_empty() =>
+        {
+            Some(seq)
+        }
+        "map.pushed" => Some(ev["covers"].as_u64().unwrap_or(0).min(seq)),
+        _ => None,
+    }
+}
+
 /// Set when this process appended an event that changes the map.
 static MAP_TOUCHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -1219,6 +1242,8 @@ pub struct State {
     pub map_published_seq: Option<u64>,
     /// The position of the latest event that changes what the unit map shows (`MAP_EVENTS`).
     pub map_changed_seq: u64,
+    /// The `MAP_LIVE_REV` the latest publish of the `map` page was recorded with (0: none or older).
+    pub map_live_rev: u64,
     /// Events from a conductor at work: anything but the project's start, the human's messages and
     /// the acceptance of the policy or the log.
     pub work_events: usize,
@@ -1825,6 +1850,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
         let kind = ev["kind"].as_str().unwrap_or("");
         if changes_map(kind) {
             st.map_changed_seq = seq;
+        }
+        if let Some(upto) = map_updated_at(ev, seq) {
+            st.map_published_seq = Some(st.map_published_seq.unwrap_or(0).max(upto));
         }
         match kind {
             "human.turn" => {
@@ -3782,7 +3810,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 if !sv("name").is_empty() && !sv("url").is_empty() {
                     st.pages.insert(sv("name"), (sv("url"), at.clone()));
                     if sv("name") == "map" {
-                        st.map_published_seq = Some(seq);
+                        st.map_live_rev = ev["live_rev"].as_u64().unwrap_or(0);
                     }
                 }
             }
