@@ -706,15 +706,12 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
             ("idle_minutes", &p.policy.limits.idle_minutes.to_string()),
         ],
     ));
-    let rule_list_line = format!(
-        "- {}\n",
-        crate::strings::t("run.brief.rule.list_recommended", &[])
-    );
+    let rule_list = crate::strings::t("run.brief.rule.list_recommended", &[]);
     md.push_str(&strings::t(
         "sweep_core.run_brief.brief_file.29",
         &[
             ("v1", &p.work_dir().join(unit).display().to_string()),
-            ("rule_list_line", &rule_list_line.to_string()),
+            ("rule_list", &rule_list),
             ("unit", &unit.to_string()),
         ],
     ));

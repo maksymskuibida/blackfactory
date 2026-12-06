@@ -169,13 +169,29 @@ pub fn fate(st: &State, k: &str, round: u32, index: usize, f: &Value) -> Option<
 
 /// The fate of a finding as a sentence: `open` while it has none.
 pub fn fate_text(st: &State, k: &str, round: u32, index: usize, f: &Value) -> String {
+    fate_text_with(st, k, round, index, f, strings::t)
+}
+
+/// The same sentence for a brief file: the human's words keep their line breaks.
+fn fate_text_raw(st: &State, k: &str, round: u32, index: usize, f: &Value) -> String {
+    fate_text_with(st, k, round, index, f, strings::t_raw)
+}
+
+fn fate_text_with(
+    st: &State,
+    k: &str,
+    round: u32,
+    index: usize,
+    f: &Value,
+    t: fn(&str, &[(&str, &str)]) -> String,
+) -> String {
     match fate(st, k, round, index, f) {
         None => "open".to_string(),
-        Some((x, why)) if x == "fixed" => strings::t(
+        Some((x, why)) if x == "fixed" => t(
             "sweep_core.ckreview.fate_text.1",
             &[("why", &why.to_string())],
         ),
-        Some((x, why)) if x == "answered" => crate::strings::t(
+        Some((x, why)) if x == "answered" => t(
             "ck_confirm.fate.answered",
             &[
                 ("by", &why),
@@ -193,17 +209,17 @@ pub fn fate_text(st: &State, k: &str, round: u32, index: usize, f: &Value) -> St
                 .find(|x| x.checkpoint == k && x.round == round && x.index as usize == index + 1)
                 .is_some_and(|x| x.by == crate::judge::findings::BY);
             if by_judge {
-                crate::strings::t("judge_findings.fate.accepted", &[("why", &why)])
+                t("judge_findings.fate.accepted", &[("why", &why)])
             } else if why.is_empty() {
-                strings::t("sweep_core.ckreview.fate_text.2", &[]).to_string()
+                t("sweep_core.ckreview.fate_text.2", &[])
             } else {
-                strings::t(
+                t(
                     "sweep_core.ckreview.fate_text.3",
                     &[("why", &why.to_string())],
                 )
             }
         }
-        Some((_, why)) => strings::t(
+        Some((_, why)) => t(
             "sweep_core.ckreview.fate_text.4",
             &[("why", &why.to_string())],
         ),
@@ -930,7 +946,7 @@ pub(crate) fn outcomes_json(st: &State, k: &str, r: &Round) -> Value {
 pub(crate) fn report_lines(r: &Round) -> String {
     let mut t = String::new();
     for a in &r.areas {
-        t.push_str(&strings::t(
+        t.push_str(&strings::t_raw(
             "sweep_core.ckreview.report_lines.2",
             &[
                 ("v1", &s(a, "area").to_string()),
@@ -939,7 +955,7 @@ pub(crate) fn report_lines(r: &Round) -> String {
         ));
     }
     for x in &r.probes {
-        t.push_str(&strings::t(
+        t.push_str(&strings::t_raw(
             "sweep_core.ckreview.report_lines.1",
             &[
                 ("v1", &s(x, "name").to_string()),
@@ -1381,7 +1397,7 @@ pub fn brief(p: &Project, k: &str) -> R<PathBuf> {
                             .to_string(),
                         ),
                         ("v6", &s(f, "action").to_string()),
-                        ("v7", &fate_text(&st, k, r.round, i, f).to_string()),
+                        ("v7", &fate_text_raw(&st, k, r.round, i, f)),
                     ],
                 ));
             }

@@ -983,12 +983,169 @@ const BLOCK_KEYS: &[(&str, &str, &str)] = &[
     ("ckfix.rs", "fix_sources.item", "action"),
     ("ckfix.rs", "human_fix.brief.item", "action"),
     ("run/brief.rs", "briefs_roles.findings.item", "action"),
+    ("ckreview.rs", "sweep_core.ckreview.report_lines.1", "v3"),
+    ("ckreview.rs", "sweep_core.ckreview.report_lines.2", "v2"),
 ];
 
+/// Whether the nearest call of `t(` or `t_raw(` before `before` is the raw one. The key's quote may
+/// stand on the next line (rustfmt lays long calls out that way). None when there is no such call.
+fn nearest_call_is_raw(before: &str) -> Option<bool> {
+    let mut best: Option<(usize, bool)> = None;
+    for (pat, raw) in [("t_raw(", true), ("t(", false)] {
+        let mut end = before.len();
+        while let Some(i) = before[..end].rfind(pat) {
+            let lone = before[..i]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
+            if lone && before[i + pat.len()..].trim_start().starts_with('"') {
+                if best.is_none_or(|(at, _)| i > at) {
+                    best = Some((i, raw));
+                }
+                break;
+            }
+            end = i;
+        }
+    }
+    best.map(|(_, raw)| raw)
+}
+
+/// The values built with a line break in `src` that are filled through the sentence helper.
+fn line_break_values_filled_through_t(src: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    {
+        let mut names = Vec::new();
+        for (at, _) in src.match_indices("let ") {
+            let head: String = src[at + 4..].chars().take(200).collect();
+            let name: String = head
+                .trim_start_matches("mut ")
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            let stmt = head.split(';').next().unwrap_or("");
+            if !name.is_empty() && stmt.contains("format!(") && stmt.contains("\\n") {
+                names.push((name, at));
+            }
+        }
+        for (name, start) in names {
+            let needle = format!("&{name}");
+            // The name lives until the next function begins.
+            let end = ["\nfn ", "\npub fn ", "\n    fn ", "\n    pub fn "]
+                .iter()
+                .filter_map(|m| src[start..].find(m))
+                .min()
+                .map_or(src.len(), |e| start + e);
+            for (off, _) in src[start..end].match_indices(&needle) {
+                let at = start + off;
+                let after = src[at + needle.len()..].chars().next().unwrap_or(' ');
+                if after.is_alphanumeric() || after == '_' {
+                    continue;
+                }
+                let before = &src[..at];
+                // Only a value of a key counts: `("place", &name`.
+                let lead = before.trim_end();
+                if !lead.ends_with(',') || !lead.trim_end_matches(',').ends_with('"') {
+                    continue;
+                }
+                match nearest_call_is_raw(before) {
+                    Some(true) => {}
+                    Some(false) => found.push(format!(
+                        "{name} holds a line break and is filled through strings::t"
+                    )),
+                    None => found.push(format!(
+                        "{name} holds a line break and no sentence call was found for it"
+                    )),
+                }
+            }
+        }
+    }
+    found
+}
+
 #[test]
-fn a_raw_result_is_never_filled_again_through_the_sentence_helper() {
-    // `let x = ... t_raw(...)` then `&x` as a value of a `t(` call would clean the lines away again.
+fn a_value_built_with_a_line_break_is_never_filled_through_the_sentence_helper() {
+    // `let x = format!(".. \n ..")` then `&x` as a value of a `t(` call would turn the break into a
+    // space (F-1172).
     for (rel, src) in swept() {
+        let found = line_break_values_filled_through_t(&src);
+        assert!(found.is_empty(), "{rel}: {found:?}");
+    }
+}
+
+#[test]
+fn the_line_break_guard_sees_a_call_whose_key_stands_on_the_next_line() {
+    let planted = "fn f() {\n    let note = format!(\"{}\\n{}\", 1, 2);\n    md.push_str(&strings::t(\n        \"k.b\",\n        &[(\"v\", &note)],\n    ));\n}\n";
+    assert_eq!(line_break_values_filled_through_t(planted).len(), 1);
+    let raw = planted.replace("strings::t(", "strings::t_raw(");
+    assert!(line_break_values_filled_through_t(&raw).is_empty());
+    let no_call = "fn f() {\n    let note = format!(\"{}\\n{}\", 1, 2);\n    other(&[(\"v\", &note)]);\n}\n";
+    assert_eq!(line_break_values_filled_through_t(no_call).len(), 1);
+}
+
+#[test]
+fn the_rules_of_a_brief_stand_on_their_own_lines() {
+    let text = strings::t(
+        "sweep_core.run_brief.brief_file.29",
+        &[
+            ("v1", "/work/U-1"),
+            ("rule_list", "The list of files is a recommendation."),
+            ("unit", "U-1"),
+        ],
+    );
+    assert!(text.contains("\n- The list of files is a recommendation.\n- A file you changed by mistake"));
+}
+
+#[test]
+fn a_probe_and_a_fate_keep_their_lines_in_a_review_brief() {
+    let probe = strings::t_raw(
+        "sweep_core.ckreview.report_lines.1",
+        &[
+            ("v1", "a"),
+            ("v2", "m"),
+            ("v3", "first\nsecond"),
+            ("v4", "p"),
+        ],
+    );
+    assert!(probe.contains("first\nsecond"));
+    let fate = strings::t_raw(
+        "sweep_core.ckreview.fate_text.4",
+        &[("why", "one\ntwo")],
+    );
+    assert!(fate.contains("one\ntwo"));
+}
+
+#[test]
+fn the_earlier_rounds_of_a_review_brief_fill_the_fate_from_the_raw_form() {
+    // Rendering needs a whole checkpoint state (rounds, settled findings, a human's answer), so
+    // this reads the source: `fate_text_raw` goes in as a function pointer, which BLOCK_KEYS and
+    // the raw-call guards never see (F-1180).
+    let src = swept()
+        .into_iter()
+        .find(|(rel, _)| rel == "ckreview.rs")
+        .map(|(_, src)| src)
+        .expect("ckreview.rs is swept");
+    let key = src
+        .find("\"sweep_core.ckreview.brief.33\"")
+        .expect("the earlier-rounds finding line");
+    let opener = &src[..key];
+    assert!(
+        opener.trim_end().ends_with("strings::t_raw("),
+        "brief.33 must be filled through strings::t_raw"
+    );
+    let call = &src[key..];
+    let call = &call[..call.find("));").expect("the call ends")];
+    let v7 = &call[call.find("(\"v7\"").expect("brief.33 fills v7")..];
+    assert!(
+        v7.contains("&fate_text_raw("),
+        "v7 of brief.33 must come from fate_text_raw, which keeps the human's lines"
+    );
+    assert!(src.contains("fate_text_with(st, k, round, index, f, strings::t_raw)"));
+}
+
+/// The names bound to a `t_raw` result in `src` that are filled again through the sentence helper.
+fn raw_results_filled_through_t(src: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    {
         let mut raw_names = Vec::new();
         for (at, _) in src.match_indices("let ") {
             let head: String = src[at + 4..].chars().take(160).collect();
@@ -1010,15 +1167,43 @@ fn a_raw_result_is_never_filled_again_through_the_sentence_helper() {
                     continue;
                 }
                 let before = &src[..at];
-                let t_at = before.rfind("t(\"").map(|i| i as isize).unwrap_or(-1);
-                let raw_at = before.rfind("t_raw(").map(|i| i as isize).unwrap_or(-1);
-                assert!(
-                    t_at < raw_at || t_at < 0,
-                    "{rel}: {name} holds a raw block and is filled again through strings::t"
-                );
+                // Only a value of a call counts: `("place", &name`.
+                let lead = before.trim_end();
+                if !lead.ends_with(',') || !lead.trim_end_matches(',').ends_with('"') {
+                    continue;
+                }
+                match nearest_call_is_raw(before) {
+                    Some(true) => {}
+                    Some(false) => found.push(format!(
+                        "{name} holds a raw block and is filled again through strings::t"
+                    )),
+                    None => found.push(format!(
+                        "{name} holds a raw block and no sentence call was found for it"
+                    )),
+                }
             }
         }
     }
+    found
+}
+
+#[test]
+fn a_raw_result_is_never_filled_again_through_the_sentence_helper() {
+    // `let x = ... t_raw(...)` then `&x` as a value of a `t(` call would clean the lines away again.
+    for (rel, src) in swept() {
+        let found = raw_results_filled_through_t(&src);
+        assert!(found.is_empty(), "{rel}: {found:?}");
+    }
+}
+
+#[test]
+fn the_raw_guard_sees_a_call_whose_key_stands_on_the_next_line() {
+    let planted = "fn f() {\n    let block = strings::t_raw(\"k.a\", &[]);\n    md.push_str(&strings::t(\n        \"k.b\",\n        &[(\"v\", &block)],\n    ));\n}\n";
+    assert_eq!(raw_results_filled_through_t(planted).len(), 1);
+    let fine = planted.replace("strings::t(", "strings::t_raw(");
+    assert!(raw_results_filled_through_t(&fine).is_empty());
+    let no_call = "fn f() {\n    let block = strings::t_raw(key, &[]);\n    other(&[(\"v\", &block)]);\n}\n";
+    assert_eq!(raw_results_filled_through_t(no_call).len(), 1);
 }
 
 #[test]
