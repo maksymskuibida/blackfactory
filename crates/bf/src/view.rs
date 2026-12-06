@@ -12,6 +12,7 @@ use crate::refusal::{refuse, R};
 use crate::run;
 use crate::schema;
 use crate::store::{s, str_list, Project};
+use crate::strings;
 use crate::util;
 use crate::waits::Kind;
 use serde_json::{json, Value};
@@ -67,9 +68,9 @@ fn text(t: &str) -> Value {
 
 fn plural(kind: &str) -> String {
     match kind {
-        "decision" => "Decisions".into(),
-        "threat" => "Threats".into(),
-        "markets" => "Markets".into(),
+        "decision" => strings::t("sweep_core.view.label.1", &[]),
+        "threat" => strings::t("sweep_core.view.label.2", &[]),
+        "markets" => strings::t("sweep_core.view.label.3", &[]),
         k => {
             let mut c = k.chars();
             let first = c
@@ -178,16 +179,22 @@ fn mark_made(rows: &mut [Value], made: &std::collections::BTreeMap<String, Value
         let lifted = m["lifted"].as_str().unwrap_or("");
         let (by, line) = if lifted.is_empty() {
             (
-                "designer agent",
-                format!(
-                    "Made by the designer agent ({}) on the model it reported: {model}.",
-                    m["role"].as_str().unwrap_or("designer")
+                strings::t("sweep_core.view.mark_made.1", &[]),
+                strings::t(
+                    "sweep_core.view.mark_made.2",
+                    &[
+                        ("v1", &m["role"].as_str().unwrap_or("designer").to_string()),
+                        ("model", &model.to_string()),
+                    ],
                 ),
             )
         } else {
             (
-                "conductor",
-                format!("Made without a designer: the human lifted the rule in their words: \"{lifted}\"."),
+                "conductor".to_string(),
+                strings::t(
+                    "sweep_core.view.mark_made.3",
+                    &[("lifted", &lifted.to_string())],
+                ),
             )
         };
         row["made_by"] = json!({"by": by, "role": m["role"], "model": model, "subject": m["subject"], "lifted": lifted});
@@ -213,13 +220,13 @@ fn policy_section(p: &Project) -> Value {
                         .join(", ")
                 })
                 .unwrap_or_default();
-            json!({"id": k, "title": format!("{}: tier {}, effort {}", k.replace('_', " "), e["tier"].as_str().unwrap_or(""), e["effort"].as_str().unwrap_or("")),
+            json!({"id": k, "title": strings::t("sweep_core.view.policy_section.4", &[("v1", &k.replace('_', " ").to_string()), ("v2", &e["tier"].as_str().unwrap_or("").to_string()), ("v3", &e["effort"].as_str().unwrap_or("").to_string())]),
                 "tier": e["tier"], "effort": e["effort"], "model": e.get("model").cloned().unwrap_or(Value::Null),
-                "handled": {"tone": "accepted", "text": if model.is_empty() { "tier of the harness".to_string() } else { model }},
+                "handled": {"tone": "accepted", "text": if model.is_empty() { strings::t("sweep_core.view.policy_section.1", &[]).to_string() } else { model }},
                 "body": []})
         })
         .collect();
-    json!({"id": "policy", "title": "Policy in force", "hint": "The tier and effort for each kind of work; only the human changes it", "open": false, "blocks": [], "rows": rows})
+    json!({"id": "policy", "title": &strings::t("sweep_core.view.policy_section.2", &[]), "hint": &strings::t("sweep_core.view.policy_section.3", &[]), "open": false, "blocks": [], "rows": rows})
 }
 
 fn design_row(rec: &Value, round: Option<(&str, String, Option<String>)>) -> Value {
@@ -232,12 +239,15 @@ fn design_row(rec: &Value, round: Option<(&str, String, Option<String>)>) -> Val
         body.push(json!({"type": "list", "items": acc}));
     }
     for (k, label) in [
-        ("chosen", "Chosen"),
-        ("rejected", "Rejected"),
-        ("protects", "Protects"),
-        ("attack", "Attacked by"),
-        ("mitigation", "Answered by"),
-        ("measure", "Measure"),
+        ("chosen", &strings::t("sweep_core.view.label.4", &[])),
+        ("rejected", &strings::t("sweep_core.view.label.5", &[])),
+        ("protects", &strings::t("sweep_core.view.label.6", &[])),
+        ("attack", &strings::t("sweep_core.view.design_row.1", &[])),
+        (
+            "mitigation",
+            &strings::t("sweep_core.view.design_row.2", &[]),
+        ),
+        ("measure", &strings::t("sweep_core.view.label.7", &[])),
     ] {
         if !s(rec, k).is_empty() {
             body.push(text(&format!("{label}: {}", s(rec, k))));
@@ -289,12 +299,14 @@ fn gate_view(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
                 format!("{a}-draft"),
                 Value::Null,
             ),
-            _ => return Err(refuse(
-                "build a gate page",
-                "no gate matches and none is open",
-                &["Open one with `bf gate open <kind>`, or name a gate kind to preview its page."],
-                "`bf view gate --json` prints the page data.",
-            )),
+            _ => {
+                return Err(refuse(
+                    &strings::t("sweep_core.view.gate_view.1", &[]),
+                    &strings::t("sweep_core.view.gate_view.2", &[]),
+                    &[&strings::t("sweep_core.view.gate_view.3", &[])],
+                    &strings::t("sweep_core.view.gate_view.4", &[]),
+                ))
+            }
         },
     };
     let prev: Option<&Gate> = st
@@ -417,7 +429,10 @@ fn gate_view(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
         } else {
             (
                 plural(k),
-                format!("{} in this gate", plural(k).to_lowercase()),
+                strings::t(
+                    "sweep_core.view.gate_view.5",
+                    &[("v1", &plural(k).to_lowercase().to_string())],
+                ),
             )
         };
         sections.push(json!({"id": *k, "title": title, "hint": hint, "open": true, "blocks": [], "rows": rows}));
@@ -428,11 +443,11 @@ fn gate_view(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
                 match prev_snap.get("idea.md") {
                     None => {
                         new += 1;
-                        Some(("new", "New in this round."))
+                        Some(("new", &strings::t("sweep_core.view.gate_view.6", &[])))
                     }
                     Some(old) if old["h"].as_str() != Some(&util::sha256_hex(text.as_bytes())) => {
                         changed += 1;
-                        Some(("changed", "Changed since the last round."))
+                        Some(("changed", &strings::t("sweep_core.view.gate_view.7", &[])))
                     }
                     _ => None,
                 }
@@ -445,7 +460,7 @@ fn gate_view(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
                 row["round_note"] = json!(note);
             }
             if sections.is_empty() {
-                sections.push(json!({"id": "idea", "title": "The idea", "hint": "The brief the human wrote", "open": true, "blocks": [], "rows": [row]}));
+                sections.push(json!({"id": "idea", "title": &strings::t("sweep_core.view.gate_view.8", &[]), "hint": &strings::t("sweep_core.view.gate_view.9", &[]), "open": true, "blocks": [], "rows": [row]}));
             } else {
                 sections[0]["rows"].as_array_mut().unwrap().insert(0, row);
             }
@@ -466,7 +481,7 @@ fn gate_view(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
         sections.push(crate::wavecheck::plan_section(&pl, st));
         sections.push(crate::wavecheck::unit_checks_section(p, &pl, st));
         if !pl.problems.is_empty() {
-            sections.insert(0, json!({"id": "problems", "title": "Plan problems", "hint": "Fix these before the gate opens", "open": true, "blocks": [],
+            sections.insert(0, json!({"id": "problems", "title": &strings::t("sweep_core.view.gate_view.10", &[]), "hint": &strings::t("sweep_core.view.gate_view.11", &[]), "open": true, "blocks": [],
                 "rows": pl.problems.iter().enumerate().map(|(i, x)| json!({"id": format!("P-{}", i + 1), "title": x, "needs_you": false, "label": "high", "body": []})).collect::<Vec<_>>()}));
         }
     }
@@ -480,7 +495,7 @@ fn gate_view(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
                 row["needs_you"] = json!(status == "open");
                 rows.push(row);
             }
-            sections.push(json!({"id": "proofs", "title": "What this checkpoint proves", "hint": s(&rec, "human_step"), "open": true, "blocks": [], "rows": rows}));
+            sections.push(json!({"id": "proofs", "title": &strings::t("sweep_core.view.gate_view.12", &[]), "hint": s(&rec, "human_step"), "open": true, "blocks": [], "rows": rows}));
             records.push(
                 json!({"title": format!("{k}.toml"), "format": "toml", "text": record_toml(&rec)}),
             );
@@ -542,42 +557,42 @@ fn gate_view(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
     if kind == "architecture" {
         if let Some(q) = st.skipped_words("ui") {
             v["page"]["facts"].as_array_mut().unwrap().push(fact(
-                "UI gate skipped",
+                &strings::t("sweep_core.view.gate_view.13", &[]),
                 q,
-                "the human skipped the ui gate: this product has no interface",
+                &strings::t("sweep_core.view.gate_view.14", &[]),
             ));
         }
         if p.list_records(schema::kind_by_name("threat"))?.is_empty() {
             v["page"]["facts"].as_array_mut().unwrap().push(fact(
-                "Caution",
-                "No threat was recorded",
-                "the architecture has no threat record: nobody wrote down what could go wrong",
+                &strings::t("sweep_core.view.label.8", &[]),
+                &strings::t("sweep_core.view.gate_view.15", &[]),
+                &strings::t("sweep_core.view.gate_view.16", &[]),
             ));
         }
     }
     if let Some(g) = gate.filter(|g| !g.quote.is_empty()) {
         v["page"]["facts"].as_array_mut().unwrap().push(fact(
-            "Decided on the words",
+            &strings::t("sweep_core.view.gate_view.17", &[]),
             &g.quote,
-            "taken from the human's message; check that they say what you meant",
+            &strings::t("sweep_core.view.gate_view.18", &[]),
         ));
         v["page"]["facts"].as_array_mut().unwrap().push(fact(
-            "The human's whole message",
+            &strings::t("sweep_core.view.gate_view.19", &[]),
             &g.message,
-            "so you can see what the quote was cut from",
+            &strings::t("sweep_core.view.gate_view.20", &[]),
         ));
         if !g.transcript.is_empty() {
             v["page"]["facts"].as_array_mut().unwrap().push(fact(
-                "Transcript",
+                &strings::t("sweep_core.view.label.9", &[]),
                 &g.transcript,
-                "what the harness's transcript said about this message (information only)",
+                &strings::t("sweep_core.view.gate_view.21", &[]),
             ));
         }
         if !g.caution.is_empty() {
             v["page"]["facts"].as_array_mut().unwrap().push(fact(
-                "Caution",
+                &strings::t("sweep_core.view.label.10", &[]),
                 &g.caution,
-                "not a refusal: check that the words above say what you meant",
+                &strings::t("sweep_core.view.gate_view.22", &[]),
             ));
         }
     }
@@ -600,16 +615,18 @@ fn proved_table(pl: &Plan, ids: &[String]) -> Value {
             return s(d, "title").to_string();
         }
         if let Some(h) = pl.handoffs.iter().find(|h| s(h, "id") == id) {
-            return format!(
-                "Handoff: {} from {} to {}",
-                s(h, "thing"),
-                s(h, "from"),
-                s(h, "to")
+            return strings::t(
+                "sweep_core.view.proved_table.2",
+                &[
+                    ("v1", &s(h, "thing").to_string()),
+                    ("v2", &s(h, "from").to_string()),
+                    ("v3", &s(h, "to").to_string()),
+                ],
             );
         }
         String::new()
     };
-    json!({"type": "table", "head": ["Proves", "What it is"],
+    json!({"type": "table", "head": [strings::t("sweep_core.view.label.11", &[]), &strings::t("sweep_core.view.proved_table.1", &[])],
         "rows": ids.iter().map(|i| vec![i.clone(), title_of(i)]).collect::<Vec<_>>()})
 }
 
@@ -846,32 +863,44 @@ fn plan_row(p: &Project, r: &Value, pl: &Plan) -> Value {
     let mut body = Vec::new();
     match s(r, "kind") {
         "unit" => {
-            body.push(text(&format!(
-                "Delivers {}. Checkpoint {}.",
-                str_list(r, "delivers").join(", "),
-                s(r, "checkpoint")
+            body.push(text(&strings::t(
+                "sweep_core.view.plan_row.7",
+                &[
+                    ("v1", &str_list(r, "delivers").join(", ").to_string()),
+                    ("v2", &s(r, "checkpoint").to_string()),
+                ],
             )));
             // Where a row names a file, it says which repository the file is in (in a workspace).
             let repo = if p.workspace {
                 p.repo_of_unit(r)
-                    .map(|x| format!(" in {}", x.name))
+                    .map(|x| {
+                        strings::t(
+                            "sweep_core.view.plan_row.8",
+                            &[("name", &x.name.to_string())],
+                        )
+                    })
                     .unwrap_or_default()
             } else {
                 String::new()
             };
-            body.push(json!({"type": "list", "items": str_list(r, "files").iter().map(|f| format!("May touch {f}{repo}")).collect::<Vec<_>>()}));
+            body.push(json!({"type": "list", "items": str_list(r, "files").iter().map(|f| strings::t("sweep_core.view.plan_row.1", &[("f", &f.to_string()), ("repo", &repo.to_string())])).collect::<Vec<_>>()}));
             let deps = str_list(r, "depends_on");
             if !deps.is_empty() {
-                body.push(text(&format!("Waits for {}.", deps.join(", "))));
+                body.push(text(&strings::t(
+                    "sweep_core.view.plan_row.2",
+                    &[("v1", &deps.join(", ").to_string())],
+                )));
             }
             body.push(text(&unit_tests_line(pl, r)));
         }
         "handoff" => {
-            body.push(text(&format!(
-                "{} hands {} to {}.",
-                s(r, "from"),
-                s(r, "thing"),
-                s(r, "to")
+            body.push(text(&strings::t(
+                "sweep_core.view.plan_row.9",
+                &[
+                    ("v1", &s(r, "from").to_string()),
+                    ("v2", &s(r, "thing").to_string()),
+                    ("v3", &s(r, "to").to_string()),
+                ],
             )));
             if !s(r, "contract").is_empty() {
                 body.push(text(s(r, "contract")));
@@ -879,18 +908,21 @@ fn plan_row(p: &Project, r: &Value, pl: &Plan) -> Value {
         }
         "checkpoint" => {
             body.push(proved_table(pl, &str_list(r, "proves")));
-            body.push(text(&format!(
-                "Its checks: {}.",
-                str_list(r, "checks").join(", ")
+            body.push(text(&strings::t(
+                "sweep_core.view.plan_row.3",
+                &[("v1", &str_list(r, "checks").join(", ").to_string())],
             )));
             if !s(r, "human_step").is_empty() {
-                body.push(text(&format!("Human step: {}", s(r, "human_step"))));
+                body.push(text(&strings::t(
+                    "sweep_core.view.plan_row.4",
+                    &[("v1", &s(r, "human_step").to_string())],
+                )));
             }
             // Every checkpoint either stops for the human or has no stop; the page says which is
             // proposed, and why when a reason is given.
             let stop = crate::enforce::stops(r);
             body.push(json!({"type": "text", "text": format!("{}{}",
-                if stop { "Proposed: stops and waits for you." } else { "Proposed: no stop." },
+                if stop { strings::t("sweep_core.view.plan_row.5", &[]) } else { strings::t("sweep_core.view.plan_row.6", &[]) },
                 if s(r, "stop_why").is_empty() { String::new() } else { format!(" {}", s(r, "stop_why")) })}));
         }
         _ => {
@@ -901,7 +933,14 @@ fn plan_row(p: &Project, r: &Value, pl: &Plan) -> Value {
         }
     }
     let title = if s(r, "title").is_empty() {
-        format!("{} {} to {}", id, s(r, "from"), s(r, "to"))
+        strings::t(
+            "sweep_core.view.plan_row.10",
+            &[
+                ("id", &id.to_string()),
+                ("v2", &s(r, "from").to_string()),
+                ("v3", &s(r, "to").to_string()),
+            ],
+        )
     } else {
         s(r, "title").to_string()
     };
@@ -951,11 +990,13 @@ fn proof_row(
     if let Some(h) = content {
         for c in &checks {
             if let Some(r) = evidence::standing_outcome(rc, s(c, "id"), h) {
-                marked.push(format!(
-                    "{} is {}: {}",
-                    s(c, "id"),
-                    r.outcome().unwrap_or(""),
-                    s(&r.v, "reason")
+                marked.push(strings::t(
+                    "sweep_core.view.proof_row.1",
+                    &[
+                        ("v1", &s(c, "id").to_string()),
+                        ("v2", &r.outcome().unwrap_or("").to_string()),
+                        ("v3", &s(&r.v, "reason").to_string()),
+                    ],
                 ));
                 // The human has not accepted the mark for this content: it waits for the decision.
                 if evidence::standing_unaccepted(st, rc, kid, s(c, "id"), h).is_some() {
@@ -1134,9 +1175,12 @@ pub fn evidence_row(r: &evidence::Receipt) -> Value {
     if let Some(a) = r.v["attempt"].as_u64() {
         let why = s(&r.v, "reason").trim();
         row["reason"] = json!(if why.is_empty() {
-            format!("attempt {a}")
+            strings::t("sweep_core.view.evidence_row.1", &[("a", &a.to_string())])
         } else {
-            format!("attempt {a}, {why}")
+            strings::t(
+                "sweep_core.view.evidence_row.2",
+                &[("a", &a.to_string()), ("why", &why.to_string())],
+            )
         });
     }
     row
@@ -1149,7 +1193,7 @@ fn judgment_text(r: &evidence::Receipt) -> Option<String> {
         "attach" => "met",
         "fail" if !s(&r.v, "file_hash").is_empty() => "failed",
         "unreachable" if !s(&r.v, "file_hash").is_empty() => "unreachable",
-        "support" => "supporting file only (settles nothing)",
+        "support" => &strings::t("sweep_core.view.judgment_text.1", &[]),
         _ => return None,
     };
     let file = format!(
@@ -1158,9 +1202,24 @@ fn judgment_text(r: &evidence::Receipt) -> Option<String> {
         &s(&r.v, "file_hash")[..s(&r.v, "file_hash").len().min(12)]
     );
     Some(if s(&r.v, "reason").is_empty() {
-        format!("{}: {kind}. File: {file}.", r.check())
+        strings::t(
+            "sweep_core.view.judgment_text.2",
+            &[
+                ("check", &r.check().to_string()),
+                ("kind", &kind.to_string()),
+                ("file", &file.to_string()),
+            ],
+        )
     } else {
-        format!("{}: {kind}. {} File: {file}.", r.check(), s(&r.v, "reason"))
+        strings::t(
+            "sweep_core.view.judgment_text.3",
+            &[
+                ("check", &r.check().to_string()),
+                ("kind", &kind.to_string()),
+                ("v3", &s(&r.v, "reason").to_string()),
+                ("file", &file.to_string()),
+            ],
+        )
     })
 }
 
@@ -1178,40 +1237,46 @@ fn ledger_view(p: &Project) -> R<Value> {
         .map(|r| {
             json!({
                 "id": r.id, "title": r.title, "needs_you": false,
-                "handled": {"tone": if r.missing.is_empty() { "ok" } else { "open" }, "text": if r.missing.is_empty() { "Linked".to_string() } else { format!("Missing {}", r.missing.join(", ")) }},
+                "handled": {"tone": if r.missing.is_empty() { "ok" } else { "open" }, "text": if r.missing.is_empty() { strings::t("sweep_core.view.label.12", &[]) } else { strings::t("sweep_core.view.ledger_view.8", &[("v1", &r.missing.join(", ").to_string())]) }},
                 "body": [
-                    {"type": "table", "head": ["Link", "IDs"], "rows": [
-                        ["Units", r.units.join(", ")], ["Checkpoints", r.checkpoints.join(", ")],
-                        ["Checks", r.checks.join(", ")], ["Receipts", r.evidence.join(", ")]]}
+                    {"type": "table", "head": [strings::t("sweep_core.view.label.13", &[]), strings::t("sweep_core.view.label.14", &[])], "rows": [
+                        [strings::t("sweep_core.view.label.15", &[]), r.units.join(", ")], [strings::t("sweep_core.view.label.16", &[]), r.checkpoints.join(", ")],
+                        [strings::t("sweep_core.view.label.17", &[]), r.checks.join(", ")], [strings::t("sweep_core.view.label.18", &[]), r.evidence.join(", ")]]}
                 ],
             })
         })
         .collect();
+    let status_text = if gaps == 0 {
+        strings::t("sweep_core.view.ledger_view.2", &[])
+    } else {
+        strings::t("sweep_core.view.ledger_view.3", &[])
+    };
     let mut v = base(
         p,
         "ledger",
         "ledger",
         vec![
-            "All pages".into(),
+            strings::t("sweep_core.view.ledger_view.1", &[]).into(),
             p.config.project.clone(),
-            "Ledger".into(),
+            strings::t("sweep_core.view.label.19", &[]),
         ],
-        (
-            if gaps == 0 {
-                "Ledger closed"
-            } else {
-                "Ledger open · gaps remain"
-            },
-            if gaps == 0 { "ok" } else { "wait" },
-        ),
-        "Traceability ledger",
-        "Every designed part needs a unit, a check and evidence.",
+        (status_text.as_str(), if gaps == 0 { "ok" } else { "wait" }),
+        &strings::t("sweep_core.view.ledger_view.4", &[]),
+        &strings::t("sweep_core.view.ledger_view.5", &[]),
         vec![
-            fact("Parts", rows.len(), "designed"),
-            fact("Gaps", gaps, "unlinked"),
+            fact(
+                &strings::t("sweep_core.view.label.20", &[]),
+                rows.len(),
+                &strings::t("sweep_core.view.label.21", &[]),
+            ),
+            fact(
+                &strings::t("sweep_core.view.label.22", &[]),
+                gaps,
+                &strings::t("sweep_core.view.label.23", &[]),
+            ),
         ],
     );
-    v["sections"] = json!([{"id": "parts", "title": "Designed parts", "hint": "Each with its links", "open": true, "blocks": [], "rows": out_rows}]);
+    v["sections"] = json!([{"id": "parts", "title": &strings::t("sweep_core.view.ledger_view.6", &[]), "hint": &strings::t("sweep_core.view.ledger_view.7", &[]), "open": true, "blocks": [], "rows": out_rows}]);
     Ok(v)
 }
 
@@ -1226,27 +1291,41 @@ fn coverage_view(p: &Project) -> R<Value> {
         "coverage",
         "coverage",
         vec![
-            "All pages".into(),
+            strings::t("sweep_core.view.coverage_view.1", &[]).into(),
             p.config.project.clone(),
-            "Coverage".into(),
+            strings::t("sweep_core.view.label.24", &[]),
         ],
         (
-            &format!("{proven} of {} proven", rows.len()),
+            &strings::t(
+                "sweep_core.view.coverage_view.8",
+                &[
+                    ("proven", &proven.to_string()),
+                    ("len", &rows.len().to_string()),
+                ],
+            ),
             if proven == rows.len() && !rows.is_empty() {
                 "ok"
             } else {
                 "info"
             },
         ),
-        "Coverage",
-        "Which designed parts are proven, planned or missing a link.",
+        &strings::t("sweep_core.view.label.25", &[]),
+        &strings::t("sweep_core.view.coverage_view.2", &[]),
         vec![
-            fact("Proven", proven, "with a passing receipt"),
-            fact("Total", rows.len(), "designed parts"),
+            fact(
+                &strings::t("sweep_core.view.label.26", &[]),
+                proven,
+                &strings::t("sweep_core.view.coverage_view.3", &[]),
+            ),
+            fact(
+                &strings::t("sweep_core.view.label.27", &[]),
+                rows.len(),
+                &strings::t("sweep_core.view.coverage_view.4", &[]),
+            ),
         ],
     );
-    v["sections"] = json!([{"id": "coverage", "title": "Coverage", "hint": "One row per designed part", "open": true,
-        "blocks": [coverage_block(&rows), {"type": "meter", "label": "Proven", "value": proven, "max": rows.len(), "unit": "parts"}], "rows": []}]);
+    v["sections"] = json!([{"id": "coverage", "title": strings::t("sweep_core.view.label.28", &[]), "hint": &strings::t("sweep_core.view.coverage_view.5", &[]), "open": true,
+        "blocks": [coverage_block(&rows), {"type": "meter", "label": strings::t("sweep_core.view.label.29", &[]), "value": proven, "max": rows.len(), "unit": strings::t("sweep_core.view.label.30", &[])}], "rows": []}]);
     // Checks judged by an agent: the outcome, what was looked at, and the file kept with it.
     let judged: Vec<Value> = evidence::load_receipts(p)?
         .iter()
@@ -1255,7 +1334,7 @@ fn coverage_view(p: &Project) -> R<Value> {
         })
         .collect();
     if !judged.is_empty() {
-        v["sections"].as_array_mut().unwrap().push(json!({"id": "judged", "title": "Judged by an agent", "hint": "Outcome, what was looked at, the file", "open": true, "blocks": [], "rows": judged}));
+        v["sections"].as_array_mut().unwrap().push(json!({"id": "judged", "title": &strings::t("sweep_core.view.coverage_view.6", &[]), "hint": &strings::t("sweep_core.view.coverage_view.7", &[]), "open": true, "blocks": [], "rows": judged}));
     }
     Ok(v)
 }
@@ -1430,26 +1509,37 @@ fn plan_view(p: &Project, st: &State) -> R<Value> {
 /// A unit's row names its grants: number, files and whether it was withdrawn.
 fn grants_line(st: &State, unit: &str) -> Option<String> {
     let sc = st.scope.get(unit).filter(|sc| !sc.grants.is_empty())?;
-    Some(format!(
-        "Files granted beyond the list: {}.",
-        sc.grants
-            .iter()
-            .map(|g| format!(
-                "grant {}{} ({})",
-                g.n,
-                if g.withdrawn.is_some() {
-                    ", withdrawn"
-                } else {
-                    ""
-                },
-                g.files
-                    .iter()
-                    .map(|f| s(f, "path"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ))
-            .collect::<Vec<_>>()
-            .join("; ")
+    Some(strings::t(
+        "sweep_core.view.grants_line.1",
+        &[(
+            "v1",
+            &(sc.grants
+                .iter()
+                .map(|g| {
+                    strings::t(
+                        if g.withdrawn.is_some() {
+                            "sweep_core.view.grants_line.2w"
+                        } else {
+                            "sweep_core.view.grants_line.2"
+                        },
+                        &[
+                            ("n", &g.n.to_string()),
+                            (
+                                "v3",
+                                &(g.files
+                                    .iter()
+                                    .map(|f| s(f, "path"))
+                                    .collect::<Vec<_>>()
+                                    .join(", "))
+                                .to_string(),
+                            ),
+                        ],
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("; "))
+            .to_string(),
+        )],
     ))
 }
 
@@ -1470,16 +1560,27 @@ fn run_view(p: &Project, st: &State) -> R<Value> {
     let mut rows = Vec::new();
     for (id, state, why) in &states {
         let u = pl.unit(id).unwrap();
-        let mut body = vec![text(&format!(
-            "State: {state}.{}",
-            why.as_ref()
-                .map(|w| format!(" Waiting: {w}."))
-                .unwrap_or_default()
+        let mut body = vec![text(&strings::t(
+            "sweep_core.view.run_view.1",
+            &[
+                ("state", &state.to_string()),
+                (
+                    "v2",
+                    &(why
+                        .as_ref()
+                        .map(|w| strings::t("sweep_core.view.run_view.2", &[("w", &w.to_string())]))
+                        .unwrap_or_default())
+                    .to_string(),
+                ),
+            ],
         ))];
         if let Some(us) = st.units.get(id) {
-            body.push(text(&format!(
-                "Review rounds: {}. Spent: {:.2}.",
-                us.rounds, us.cost
+            body.push(text(&strings::t(
+                "sweep_core.view.run_view.3",
+                &[
+                    ("rounds", &us.rounds.to_string()),
+                    ("cost", &format!("{:.2}", us.cost)),
+                ],
             )));
             for n in &us.notes {
                 body.push(text(n));
@@ -1488,9 +1589,9 @@ fn run_view(p: &Project, st: &State) -> R<Value> {
         }
         let fx = crate::ckfix::fixes_of_unit(st, id);
         if !fx.is_empty() {
-            body.push(text(&format!(
-                "Checkpoint fixes attributed: {}.",
-                fx.join(", ")
+            body.push(text(&strings::t(
+                "sweep_core.view.run_view.4",
+                &[("v1", &fx.join(", ").to_string())],
             )));
         }
         if let Some(l) = grants_line(st, id) {
@@ -1627,8 +1728,7 @@ fn run_view(p: &Project, st: &State) -> R<Value> {
             let on = c.required && why.is_none();
             json!({"id": c.name, "title": c.name,
                 "handled": {"tone": if on { "ok" } else { "open" }, "text": if on { "required" } else { "off" }},
-                "body": [text(&format!("Family: {}. Stage: {}. Proof: {}.{}", c.family.name(), c.stage.name(), c.proof.name(),
-                    why.map(|r| format!(" Switched off: {r}")).unwrap_or_default()))]})
+                "body": [text(&strings::t("sweep_core.view.run_view.11", &[("name", &c.family.name().to_string()), ("name_2", &c.stage.name().to_string()), ("name_3", &c.proof.name().to_string()), ("v4", &(why.map(|r| strings::t("sweep_core.view.run_view.5", &[("r", &r.to_string())])).unwrap_or_default()).to_string())]))]})
         }).collect()
     };
     let mut secs = vec![
@@ -1669,7 +1769,7 @@ fn run_view(p: &Project, st: &State) -> R<Value> {
         secs.push(json!({"id": "amendments", "title": crate::strings::t("page.amend.title", &[]), "hint": crate::strings::t("page.amend.hint", &[]), "open": true, "blocks": [],
             "rows": amends.iter().map(|a| json!({"id": a["id"], "title": a["ids"].as_array().map(|x| x.iter().filter_map(|i| i.as_str()).collect::<Vec<_>>().join(", ")).unwrap_or_default(),
                 "handled": {"tone": match a["status"].as_str() { Some("approved") => "ok", Some("withdrawn") => "accepted", _ => "open" },
-                    "text": if a["repair"] == true { format!("{}, plan repair", a["status"].as_str().unwrap_or("")) } else { a["status"].as_str().unwrap_or("").to_string() }},
+                    "text": if a["repair"] == true { strings::t("sweep_core.view.run_view.6", &[("v1", &a["status"].as_str().unwrap_or("").to_string())]) } else { a["status"].as_str().unwrap_or("").to_string() }},
                 "tags": intent::amend_tags(a["status"].as_str().unwrap_or("")),
                 "needs_you": matches!(a["status"].as_str(), Some("open") | Some("narrowed")) && a["repair"] != true,
                 "body": amendment_body_with(a, &log.events)})).collect::<Vec<_>>()}));
@@ -1699,7 +1799,7 @@ fn run_view(p: &Project, st: &State) -> R<Value> {
         for c in crate::amend::coverage(p, a)? {
             let mut rows: Vec<Value> = if let Some(d) = &c.sentence {
                 vec![json!({"id": s(d, "id"), "title": s(d, "title"),
-                    "handled": {"tone": "accepted", "text": "not affected"},
+                    "handled": {"tone": "accepted", "text": &strings::t("sweep_core.view.run_view.7", &[])},
                     "body": [text(if s(d, "text").is_empty() { s(d, "chosen") } else { s(d, "text") })]})]
             } else {
                 c.records
@@ -1761,14 +1861,18 @@ fn run_view(p: &Project, st: &State) -> R<Value> {
                 }
             }
             let tail = if c.covered() || repair {
-                ""
+                String::new()
             } else {
-                " (neither records nor a not affected sentence yet)"
+                strings::t("sweep_core.view.run_view.8", &[])
             };
-            let mark = if repair { " (plan repair)" } else { "" };
+            let mark = if repair {
+                strings::t("sweep_core.view.run_view.9", &[])
+            } else {
+                String::new()
+            };
             secs.push(json!({"id": format!("{}-{}", a.id, c.stage),
                 "title": format!("{}: {}{}{}", a.id, c.stage, mark, tail),
-                "hint": "Its records, or the sentence that says it is not affected",
+                "hint": &strings::t("sweep_core.view.run_view.10", &[]),
                 "open": true, "blocks": [], "rows": rows}));
         }
         // Everything the narrowing recorded as differing from the approved content, kept records
@@ -1892,11 +1996,22 @@ fn diff_lines(was: &Value, now: &Value) -> Vec<String> {
     for k in keys {
         match (w.get(k), n.get(k)) {
             (Some(a), Some(b)) if a == b => {}
-            (Some(a), Some(b)) => {
-                out.push(format!("{k}: was {}, now {}", field_text(a), field_text(b)))
-            }
-            (None, Some(b)) => out.push(format!("{k}: added {}", field_text(b))),
-            (Some(a), None) => out.push(format!("{k}: removed {}", field_text(a))),
+            (Some(a), Some(b)) => out.push(strings::t(
+                "sweep_core.view.diff_lines.1",
+                &[
+                    ("k", &k.to_string()),
+                    ("v2", &field_text(a).to_string()),
+                    ("v3", &field_text(b).to_string()),
+                ],
+            )),
+            (None, Some(b)) => out.push(strings::t(
+                "sweep_core.view.diff_lines.2",
+                &[("k", &k.to_string()), ("v2", &field_text(b).to_string())],
+            )),
+            (Some(a), None) => out.push(strings::t(
+                "sweep_core.view.diff_lines.3",
+                &[("k", &k.to_string()), ("v2", &field_text(a).to_string())],
+            )),
             (None, None) => {}
         }
     }
@@ -1941,16 +2056,25 @@ fn round_lines(rounds: &[Value]) -> Vec<Value> {
                     &[("content", &content[..content.len().min(12)])],
                 ));
             }
-            text(&format!(
-                "Review round {} judged content {}; covered: {}.{}",
-                r["round"],
-                &content[..content.len().min(12)],
-                r["covered"].as_str().unwrap_or(""),
-                if result.is_empty() {
-                    String::new()
-                } else {
-                    format!(" Result: {result}.")
-                }
+            text(&strings::t(
+                "sweep_core.view.round_lines.1",
+                &[
+                    ("v1", &r["round"].to_string()),
+                    ("v2", &&content[..content.len().min(12)].to_string()),
+                    ("v3", &r["covered"].as_str().unwrap_or("").to_string()),
+                    (
+                        "v4",
+                        &(if result.is_empty() {
+                            String::new()
+                        } else {
+                            strings::t(
+                                "sweep_core.view.round_lines.2",
+                                &[("result", &result.to_string())],
+                            )
+                        })
+                        .to_string(),
+                    ),
+                ],
             ))
         })
         .collect()
@@ -2715,19 +2839,22 @@ fn checkpoint_view(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
             .map(|k| s(k, "id").to_string())
             .ok_or_else(|| {
                 refuse(
-                    "build a checkpoint page",
-                    "the plan has no checkpoint",
-                    &["Add a checkpoint record."],
-                    "`bf view checkpoint K-1 --json` prints the page data.",
+                    &strings::t("sweep_core.view.checkpoint_view.1", &[]),
+                    &strings::t("sweep_core.view.checkpoint_view.2", &[]),
+                    &[&strings::t("sweep_core.view.checkpoint_view.3", &[])],
+                    &strings::t("sweep_core.view.checkpoint_view.4", &[]),
                 )
             })?,
     };
     let k = pl.checkpoint(&kid).ok_or_else(|| {
         refuse(
-            "build a checkpoint page",
-            format!("no checkpoint {kid}"),
-            &["Use an ID from `bf record list --kind checkpoint`."],
-            "The page data prints.",
+            &strings::t("sweep_core.view.checkpoint_view.1", &[]),
+            strings::t(
+                "sweep_core.view.checkpoint_view.5",
+                &[("kid", &kid.to_string())],
+            ),
+            &[&strings::t("sweep_core.view.checkpoint_view.6", &[])],
+            &strings::t("sweep_core.view.checkpoint_view.7", &[]),
         )
     })?;
     let rc = evidence::load_receipts(p)?;
@@ -2780,37 +2907,50 @@ fn checkpoint_view(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
         .iter()
         .all(|r| crate::ckreview::is_human(&r.source))
     {
-        rbody.push(text("Review rounds: none yet."));
+        rbody.push(text(&strings::t("sweep_core.view.checkpoint_view.8", &[])));
     }
     for r in review_rounds
         .iter()
         .filter(|r| !crate::ckreview::is_human(&r.source))
     {
-        rbody.push(text(&format!(
-            "Review round {} judged content {}; covered: {}.{}",
-            r.round,
-            &r.content[..r.content.len().min(12)],
-            r.covered,
-            match r.result.as_deref() {
-                Some(x) if !x.is_empty() => format!(" Result: {x}."),
-                _ => String::new(),
-            }
+        rbody.push(text(&strings::t(
+            "sweep_core.view.checkpoint_view.9",
+            &[
+                ("round", &r.round.to_string()),
+                ("v2", &&r.content[..r.content.len().min(12)].to_string()),
+                ("covered", &r.covered.to_string()),
+                (
+                    "v4",
+                    &(match r.result.as_deref() {
+                        Some(x) if !x.is_empty() => strings::t(
+                            "sweep_core.view.checkpoint_view.10",
+                            &[("x", &x.to_string())],
+                        ),
+                        _ => String::new(),
+                    })
+                    .to_string(),
+                ),
+            ],
         )));
         for a in &r.areas {
-            rbody.push(text(&format!(
-                "Round {} probed: {} ({}).",
-                r.round,
-                a["area"].as_str().unwrap_or(""),
-                a["how"].as_str().unwrap_or("")
+            rbody.push(text(&strings::t(
+                "sweep_core.view.checkpoint_view.17",
+                &[
+                    ("round", &r.round.to_string()),
+                    ("v2", &a["area"].as_str().unwrap_or("").to_string()),
+                    ("v3", &a["how"].as_str().unwrap_or("").to_string()),
+                ],
             )));
         }
         for x in &r.probes {
-            rbody.push(text(&format!(
-                "Round {} probe {}: meant to show {}; showed {}.",
-                r.round,
-                x["name"].as_str().unwrap_or(""),
-                x["meant"].as_str().unwrap_or(""),
-                x["showed"].as_str().unwrap_or("")
+            rbody.push(text(&strings::t(
+                "sweep_core.view.checkpoint_view.11",
+                &[
+                    ("round", &r.round.to_string()),
+                    ("v2", &x["name"].as_str().unwrap_or("").to_string()),
+                    ("v3", &x["meant"].as_str().unwrap_or("").to_string()),
+                    ("v4", &x["showed"].as_str().unwrap_or("").to_string()),
+                ],
             )));
         }
     }
@@ -2822,14 +2962,14 @@ fn checkpoint_view(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
         .map(|r| r.check().to_string())
         .collect();
     rbody.push(text(&if flaky.is_empty() {
-        "Flaky: none flagged.".to_string()
+        strings::t("sweep_core.view.checkpoint_view.12", &[]).to_string()
     } else {
-        format!(
-            "Flaky: {} passed on a repeat and was judged acceptable flakiness.",
-            flaky.join(", ")
+        strings::t(
+            "sweep_core.view.checkpoint_view.13",
+            &[("v1", &flaky.join(", ").to_string())],
         )
     }));
-    rows.push(json!({"id": format!("{kid}-review"), "title": "Checkpoint review", "needs_you": false, "body": rbody}));
+    rows.push(json!({"id": format!("{kid}-review"), "title": &strings::t("sweep_core.view.checkpoint_view.14", &[]), "needs_you": false, "body": rbody}));
     let unit_rows: Vec<Value> = pl
         .units
         .iter()
@@ -2838,9 +2978,12 @@ fn checkpoint_view(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
             let id = s(u, "id");
             let fx = crate::ckfix::fixes_of_unit(st, id);
             let mut body = vec![text(&if fx.is_empty() {
-                "Fixes attributed: none.".to_string()
+                strings::t("sweep_core.view.checkpoint_view.15", &[]).to_string()
             } else {
-                format!("Fixes attributed: {}.", fx.join(", "))
+                strings::t(
+                    "sweep_core.view.checkpoint_view.16",
+                    &[("v1", &fx.join(", ").to_string())],
+                )
             })];
             if let Some(l) = grants_line(st, id) {
                 body.push(text(&l));
@@ -3029,10 +3172,10 @@ pub fn build(p: &Project, kind: &str, arg: Option<&str>) -> R<Value> {
         "checkpoint" => checkpoint_view(p, &st, arg),
         "coverage" => coverage_view(p),
         _ => Err(refuse(
-            format!("build a `{kind}` page"),
-            "that is not a page kind",
-            &["Use one of: index, gate, questions, ledger, plan, run, checkpoint, coverage."],
-            "`bf view <kind> --json` prints the page data.",
+            strings::t("sweep_core.view.build.1", &[("kind", &kind.to_string())]),
+            &strings::t("sweep_core.view.build.2", &[]),
+            &[&strings::t("sweep_core.view.build.3", &[])],
+            &strings::t("sweep_core.view.build.4", &[]),
         )),
     };
     let mut v = built?;
@@ -3054,18 +3197,24 @@ pub const MARKER: &str = "/*BF_DATA*/";
 pub fn render(data: &Value, template: &Path) -> R<String> {
     let t = fs::read_to_string(template).map_err(|e| {
         refuse(
-            "render a page",
-            format!("the template cannot be read: {e}"),
-            &["Give the path of an HTML template with `--template`."],
-            "The command writes the HTML file.",
+            &strings::t("sweep_core.view.render.1", &[]),
+            strings::t("sweep_core.view.render.2", &[("e", &e.to_string())]),
+            &[&strings::t("sweep_core.view.render.3", &[])],
+            &strings::t("sweep_core.view.render.4", &[]),
         )
     })?;
     if !t.contains(MARKER) {
         return Err(refuse(
-            "render a page",
-            format!("the template has no `{MARKER}` marker"),
-            &[&format!("Put {MARKER} where the page data should go, for example `const BF_DATA = {MARKER} null;`.")],
-            "The command writes the HTML file.",
+            &strings::t("sweep_core.view.render.1", &[]),
+            strings::t(
+                "sweep_core.view.render.5",
+                &[("marker", &MARKER.to_string())],
+            ),
+            &[&strings::t(
+                "sweep_core.view.render.6",
+                &[("marker", &MARKER.to_string())],
+            )],
+            &strings::t("sweep_core.view.render.4", &[]),
         ));
     }
     let json = script_safe(&serde_json::to_string(data)?);
@@ -3096,7 +3245,7 @@ pub fn render(data: &Value, template: &Path) -> R<String> {
     } else {
         html.replacen(
             "<title>Black Factory</title>",
-            &format!("<title>{esc} \u{b7} Black Factory</title>"),
+            &strings::t("sweep_core.view.render.7", &[("esc", &esc.to_string())]),
             1,
         )
     })

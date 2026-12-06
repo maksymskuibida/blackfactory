@@ -8,6 +8,7 @@
 use crate::events;
 use crate::refusal::{err, refuse, R};
 use crate::store::{s, str_list, Project};
+use crate::strings;
 use crate::util;
 use serde_json::{json, Value};
 use std::fs;
@@ -292,10 +293,10 @@ fn next_receipt_id(p: &Project) -> String {
 pub(crate) fn write_receipt(p: &Project, mut v: Value) -> R<Value> {
     let key = read_key(p).ok_or_else(|| {
         refuse(
-            "write a receipt",
-            "the sealing key in the project's state folder is missing",
-            &["Run `bf init` again in this project; it creates the key if it is absent."],
-            "`bf doctor` reports `key: ok`.",
+            &strings::t("sweep_core.evidence.write_receipt.1", &[]),
+            &strings::t("sweep_core.evidence.write_receipt.2", &[]),
+            &[&strings::t("sweep_core.evidence.write_receipt.3", &[])],
+            &strings::t("sweep_core.evidence.write_receipt.4", &[]),
         )
     })?;
     fs::create_dir_all(p.receipts_dir())?;
@@ -419,8 +420,9 @@ pub fn record_operator_word(check: &Value) -> Option<String> {
 
 /// The refusal text for a command with an operator word: the check, the word and the two ways out.
 pub fn operator_message(check: &str, word: &str) -> String {
-    format!(
-        "{check}: the command holds `{word}`, which a check cannot use: a check's command is one program and its arguments, run without a shell. Split it into one check per program, or write the command as a list (`command = [...]`) when an argument holds a space"
+    strings::t(
+        "sweep_core.evidence.operator_message.1",
+        &[("check", &check.to_string()), ("word", &word.to_string())],
     )
 }
 
@@ -497,12 +499,13 @@ pub fn run_at(
 fn attached_record(p: &Project, check_id: &str, unit: Option<&str>) -> R<Value> {
     let Some(u) = unit else {
         return Err(refuse(
-            format!("run evidence for {check_id}"),
-            "a check every unit must pass is run for one unit: name it with `--unit`",
-            &[
-                "Run `bf evidence run <check> --unit <U> -- <its command>`; the unit's brief gives the exact line.",
-            ],
-            "The command prints a receipt with exit 0.",
+            strings::t(
+                "sweep_core.evidence.attached_record.1",
+                &[("check_id", &check_id.to_string())],
+            ),
+            &strings::t("sweep_core.evidence.attached_record.2", &[]),
+            &[&strings::t("sweep_core.evidence.attached_record.3", &[])],
+            &strings::t("sweep_core.evidence.attached_record.4", &[]),
         ));
     };
     let st = events::replay(p)?;
@@ -511,12 +514,16 @@ fn attached_record(p: &Project, check_id: &str, unit: Option<&str>) -> R<Value> 
         Some(a) => Ok(json!({"id": check_id, "kind": "check", "how": "command",
             "command": a.command, "heavy": a.heavy, "scope": "unit"})),
         None => Err(refuse(
-            format!("run evidence for {check_id}"),
-            format!(
-                "no check of that name applies to {u}: the list that applies to it does not hold it"
+            strings::t(
+                "sweep_core.evidence.attached_record.1",
+                &[("check_id", &check_id.to_string())],
             ),
-            &["The unit's brief lists the checks that apply to it and where they come from."],
-            "`bf brief <U> --role builder` lists the check.",
+            strings::t(
+                "sweep_core.evidence.attached_record.5",
+                &[("u", &u.to_string())],
+            ),
+            &[&strings::t("sweep_core.evidence.attached_record.6", &[])],
+            &strings::t("sweep_core.evidence.attached_record.7", &[]),
         )),
     }
 }
@@ -573,44 +580,83 @@ fn refuse_repeat(
     let receipts = load_receipts(p)?;
     let command = argv.join(" ");
     let n = earlier_runs(&receipts, check_id, &command, content).len() as u64;
-    let unit_flag = unit.map(|u| format!(" --unit {u}")).unwrap_or_default();
-    let how = format!(
-        "bf evidence run {check_id}{unit_flag} --attempt {} --reason \"<why it is run again>\" -- {command}",
-        n + 1
+    let unit_flag = unit
+        .map(|u| {
+            strings::t(
+                "sweep_core.evidence.refuse_repeat.11",
+                &[("u", &u.to_string())],
+            )
+        })
+        .unwrap_or_default();
+    let how = strings::t(
+        "sweep_core.evidence.refuse_repeat.how",
+        &[
+            ("check_id", &check_id.to_string()),
+            ("unit_flag", &unit_flag.to_string()),
+            ("attempt", &(n + 1).to_string()),
+            ("command", &command.to_string()),
+        ],
     );
     match repeat {
         None if n == 0 => Ok(()),
         None => Err(refuse(
-            format!("run `{command}` for {check_id} again"),
-            format!(
-                "it already ran {n} time(s) on this same content, and a run again on the same content is a repeat that must be stated"
+            strings::t(
+                "sweep_core.evidence.refuse_repeat.1",
+                &[
+                    ("command", &command.to_string()),
+                    ("check_id", &check_id.to_string()),
+                ],
+            ),
+            strings::t(
+                "sweep_core.evidence.refuse_repeat.2",
+                &[("n", &n.to_string())],
             ),
             &[
-                "A run on changed content is not a repeat; if nothing changed, the earlier receipt already says what happened.",
-                &format!(
-                    "To repeat on purpose, give the number of the attempt and a reason: `{how}`."
+                &strings::t("sweep_core.evidence.refuse_repeat.3", &[]),
+                &strings::t(
+                    "sweep_core.evidence.refuse_repeat.4",
+                    &[("how", &how.to_string())],
                 ),
             ],
-            "The command writes a receipt that records the attempt number and the reason.",
+            &strings::t("sweep_core.evidence.refuse_repeat.5", &[]),
         )),
         Some((a, reason)) => {
             if a != n + 1 {
                 return Err(refuse(
-                    format!("run `{command}` for {check_id} as attempt {a}"),
-                    format!(
-                        "it ran {n} time(s) on this content, so the next attempt is {}",
-                        n + 1
+                    strings::t(
+                        "sweep_core.evidence.refuse_repeat.6",
+                        &[
+                            ("command", &command.to_string()),
+                            ("check_id", &check_id.to_string()),
+                            ("a", &a.to_string()),
+                        ],
                     ),
-                    &[&format!("Run it as `{how}`.")],
-                    "The command writes a receipt that records the attempt number and the reason.",
+                    strings::t(
+                        "sweep_core.evidence.refuse_repeat.7",
+                        &[("n", &n.to_string()), ("v2", &(n + 1).to_string())],
+                    ),
+                    &[&strings::t(
+                        "sweep_core.evidence.refuse_repeat.8",
+                        &[("how", &how.to_string())],
+                    )],
+                    &strings::t("sweep_core.evidence.refuse_repeat.5", &[]),
                 ));
             }
             if n > 0 && reason.trim().is_empty() {
                 return Err(refuse(
-                    format!("repeat `{command}` for {check_id}"),
-                    "a deliberate repeat needs a reason",
-                    &[&format!("Run it as `{how}`.")],
-                    "The command writes a receipt that records the attempt number and the reason.",
+                    strings::t(
+                        "sweep_core.evidence.refuse_repeat.9",
+                        &[
+                            ("command", &command.to_string()),
+                            ("check_id", &check_id.to_string()),
+                        ],
+                    ),
+                    &strings::t("sweep_core.evidence.refuse_repeat.10", &[]),
+                    &[&strings::t(
+                        "sweep_core.evidence.refuse_repeat.8",
+                        &[("how", &how.to_string())],
+                    )],
+                    &strings::t("sweep_core.evidence.refuse_repeat.5", &[]),
                 ));
             }
             Ok(())
@@ -628,12 +674,10 @@ pub fn run_with(
 ) -> R<Value> {
     if argv.is_empty() {
         return Err(refuse(
-            "run evidence",
-            "no command was given after `--`",
-            &[
-                "Put the check's command after `--`, for example `bf evidence run X-1 -- cargo test`.",
-            ],
-            "The command prints a receipt with exit 0.",
+            &strings::t("sweep_core.evidence.run_with.1", &[]),
+            &strings::t("sweep_core.evidence.run_with.2", &[]),
+            &[&strings::t("sweep_core.evidence.run_with.3", &[])],
+            &strings::t("sweep_core.evidence.run_with.4", &[]),
         ));
     }
     let chk = if check_id.starts_with(crate::checks::ATTACHED_PREFIX) {
@@ -643,21 +687,27 @@ pub fn run_with(
     };
     if s(&chk, "kind") != "check" {
         return Err(refuse(
-            format!("run evidence for {check_id}"),
-            "that ID is not a check",
-            &["Use the ID of a check record (X-<number>)."],
-            "`bf record get <id>` shows kind = \"check\".",
+            strings::t(
+                "sweep_core.evidence.run_with.5",
+                &[("check_id", &check_id.to_string())],
+            ),
+            &strings::t("sweep_core.evidence.run_with.6", &[]),
+            &[&strings::t("sweep_core.evidence.run_with.7", &[])],
+            &strings::t("sweep_core.evidence.run_with.8", &[]),
         ));
     }
     if s(&chk, "how") != "command" {
         return Err(refuse(
-            format!("run a command for {check_id}"),
-            format!(
-                "this check is done by an {}, not by a command",
-                s(&chk, "how")
+            strings::t(
+                "sweep_core.evidence.run_with.9",
+                &[("check_id", &check_id.to_string())],
             ),
-            &["Use `bf evidence attach` to store the file that proves it."],
-            "`bf evidence verify` lists the receipt.",
+            strings::t(
+                "sweep_core.evidence.run_with.10",
+                &[("v1", &(s(&chk, "how")).to_string())],
+            ),
+            &[&strings::t("sweep_core.evidence.run_with.12", &[])],
+            &strings::t("sweep_core.evidence.run_with.13", &[]),
         ));
     }
     let want = command_words(&chk);
@@ -681,13 +731,16 @@ pub fn run_with(
     };
     if let Some(w) = operator {
         return Err(refuse(
-            format!("run evidence for {check_id}"),
+            strings::t(
+                "sweep_core.evidence.run_with.5",
+                &[("check_id", &check_id.to_string())],
+            ),
             operator_message(check_id, &w),
             &[
-                "Split the check into one check per program, or use the list form (`command = [...]`) for an argument with a space.",
-                "To change what the check runs, change the record (the human's step).",
+                &strings::t("sweep_core.evidence.run_with.14", &[]),
+                &strings::t("sweep_core.evidence.run_with.15", &[]),
             ],
-            "The check's command holds no shell operator, and `bf evidence run` writes a receipt.",
+            &strings::t("sweep_core.evidence.run_with.16", &[]),
         ));
     }
     {
@@ -709,25 +762,31 @@ pub fn run_with(
     }
     if want != argv && !full_suite {
         return Err(refuse(
-            format!("run `{}` as evidence for {check_id}", argv.join(" ")),
-            format!(
-                "the check defines its own command: `{}`; a receipt for another command would prove nothing about this check",
-                want.join(" ")
+            strings::t(
+                "sweep_core.evidence.run_with.17",
+                &[
+                    ("v1", &argv.join(" ").to_string()),
+                    ("check_id", &check_id.to_string()),
+                ],
+            ),
+            strings::t(
+                "sweep_core.evidence.run_with.18",
+                &[("v1", &want.join(" ").to_string())],
             ),
             &[
-                "Run exactly the command stored in the check record, after `--`.",
-                "To change what the check runs, change the record (the human's step).",
+                &strings::t("sweep_core.evidence.run_with.19", &[]),
+                &strings::t("sweep_core.evidence.run_with.15", &[]),
             ],
-            "The receipt's command equals the check's command.",
+            &strings::t("sweep_core.evidence.run_with.20", &[]),
         ));
     }
     if let Some(u) = unit {
         if p.get_record(u)?.is_none() {
             return Err(refuse(
-                format!("run evidence for unit {u}"),
-                "no such unit",
-                &["Use a unit ID from `bf record list --kind unit`."],
-                "`bf record get` prints the unit.",
+                strings::t("sweep_core.evidence.run_with.21", &[("u", &u.to_string())]),
+                &strings::t("sweep_core.evidence.run_with.22", &[]),
+                &[&strings::t("sweep_core.evidence.run_with.23", &[])],
+                &strings::t("sweep_core.evidence.run_with.24", &[]),
             ));
         }
     }
@@ -771,7 +830,10 @@ pub fn run_with(
     let tail_bytes = p.policy.evidence.tail_bytes;
     let program_note = crate::programs::verify(p, check_id, &argv[0])?;
     if let Some(n) = &program_note {
-        eprintln!("note: {n}");
+        eprintln!(
+            "{}",
+            strings::t("sweep_core.evidence.run_with.25", &[("n", &n.to_string())])
+        );
     }
     // R-63: a heavy check takes a place first and waits its turn; the wait is no attempt.
     let _place = if heavy {
@@ -841,14 +903,17 @@ pub fn run_with(
     if before != after {
         let _ = fs::remove_file(&pending);
         return Err(refuse(
-            format!("write a receipt for {check_id}"),
-            "the command changed the files of the working copy while it ran, so the receipt would not describe the content it started on",
+            strings::t(
+                "sweep_core.evidence.run_with.26",
+                &[("check_id", &check_id.to_string())],
+            ),
+            &strings::t("sweep_core.evidence.run_with.27", &[]),
             &[
-                "Find which files the command writes (see `git status`).",
-                "Add generated files to `.gitignore`, or make the command leave tracked files alone.",
-                "Run the same `bf evidence run` command again.",
+                &strings::t("sweep_core.evidence.run_with.28", &[]),
+                &strings::t("sweep_core.evidence.run_with.29", &[]),
+                &strings::t("sweep_core.evidence.run_with.30", &[]),
             ],
-            "The receipt is written and its content hash equals the one before the command.",
+            &strings::t("sweep_core.evidence.run_with.31", &[]),
         ));
     }
     // R-31: a failed run keeps its whole output and names every failing test.
@@ -1732,8 +1797,18 @@ pub(crate) fn exec_capture_cache(
         Some(k) => Some(fs::File::create(k)?),
         None => None,
     };
-    let (mut reader, writer) = std::io::pipe().map_err(|e| err(format!("pipe: {e}")))?;
-    let w2 = writer.try_clone().map_err(|e| err(format!("pipe: {e}")))?;
+    let (mut reader, writer) = std::io::pipe().map_err(|e| {
+        err(strings::t(
+            "sweep_core.evidence.exec_capture_cache.5",
+            &[("e", &e.to_string())],
+        ))
+    })?;
+    let w2 = writer.try_clone().map_err(|e| {
+        err(strings::t(
+            "sweep_core.evidence.exec_capture_cache.5",
+            &[("e", &e.to_string())],
+        ))
+    })?;
     let path = if p.policy.exec.path.is_empty() {
         "/usr/bin:/bin:/usr/sbin:/sbin".to_string()
     } else {
@@ -1804,10 +1879,16 @@ pub(crate) fn exec_capture_cache(
     crate::session::home::set_env(&mut cmd);
     let mut child = cmd.spawn().map_err(|e| {
         refuse(
-            format!("run `{}`", argv.join(" ")),
-            format!("the command could not be started: {e}"),
-            &["Check that the program exists and is on PATH."],
-            "The command starts and a receipt is written.",
+            strings::t(
+                "sweep_core.evidence.exec_capture_cache.1",
+                &[("v1", &argv.join(" ").to_string())],
+            ),
+            strings::t(
+                "sweep_core.evidence.exec_capture_cache.2",
+                &[("e", &e.to_string())],
+            ),
+            &[&strings::t("sweep_core.evidence.exec_capture_cache.3", &[])],
+            &strings::t("sweep_core.evidence.exec_capture_cache.4", &[]),
         )
     })?;
     drop(cmd);
@@ -1900,7 +1981,10 @@ pub fn path_notes(p: &Project) -> Vec<String> {
             continue;
         };
         if canon.starts_with(&root) {
-            out.push(format!("{dir} lies inside the project"));
+            out.push(strings::t(
+                "sweep_core.evidence.path_notes.1",
+                &[("dir", &dir.to_string())],
+            ));
             continue;
         }
         let standard = ["/bin", "/usr/bin", "/sbin", "/usr/sbin"];
@@ -1911,7 +1995,10 @@ pub fn path_notes(p: &Project) -> Vec<String> {
             .map(|h| h.to_string_lossy().to_string())
             .unwrap_or_default();
         if !home.is_empty() && canon.starts_with(&home) {
-            out.push(format!("{dir} is in the user's home folder (the user, and so any program they run, can change what is in it)"));
+            out.push(strings::t(
+                "sweep_core.evidence.path_notes.2",
+                &[("dir", &dir.to_string())],
+            ));
         }
     }
     out
@@ -1942,40 +2029,55 @@ pub fn attach(
     let chk = p.require_record(check_id)?;
     if s(&chk, "kind") != "check" {
         return Err(refuse(
-            format!("attach evidence to {check_id}"),
-            "that ID is not a check",
-            &["Use the ID of a check record (X-<number>)."],
-            "`bf record get` shows kind = \"check\".",
+            strings::t(
+                "sweep_core.evidence.attach.1",
+                &[("check_id", &check_id.to_string())],
+            ),
+            &strings::t("sweep_core.evidence.attach.2", &[]),
+            &[&strings::t("sweep_core.evidence.attach.3", &[])],
+            &strings::t("sweep_core.evidence.attach.4", &[]),
         ));
     }
     if s(&chk, "how") == "command" {
         return Err(refuse(
-            format!("attach a file to {check_id}"),
-            "a command check is proven only by running its command; a stored file would prove nothing",
-            &["Use `bf evidence run` for this check."],
-            "`bf evidence verify` lists a run receipt.",
+            strings::t(
+                "sweep_core.evidence.attach.5",
+                &[("check_id", &check_id.to_string())],
+            ),
+            &strings::t("sweep_core.evidence.attach.6", &[]),
+            &[&strings::t("sweep_core.evidence.attach.7", &[])],
+            &strings::t("sweep_core.evidence.attach.8", &[]),
         ));
     }
     let meta = fs::metadata(file).map_err(|e| {
         refuse(
-            format!("attach {}", file.display()),
-            format!("the file cannot be read: {e}"),
-            &["Give the path of an existing file."],
-            "The command prints a receipt.",
+            strings::t(
+                "sweep_core.evidence.attach.9",
+                &[("display", &file.display().to_string())],
+            ),
+            strings::t("sweep_core.evidence.attach.10", &[("e", &e.to_string())]),
+            &[&strings::t("sweep_core.evidence.attach.11", &[])],
+            &strings::t("sweep_core.evidence.attach.12", &[]),
         )
     })?;
     if meta.len() > p.policy.evidence.max_attach_bytes {
         return Err(refuse(
-            format!("attach {}", file.display()),
-            format!(
-                "the file is {} bytes; the policy limit is {}",
-                meta.len(),
-                p.policy.evidence.max_attach_bytes
+            strings::t(
+                "sweep_core.evidence.attach.9",
+                &[("display", &file.display().to_string())],
             ),
-            &[
-                "Attach a smaller file, or ask the human to raise `evidence.max_attach_bytes` in factory/policy.toml.",
-            ],
-            "The command prints a receipt.",
+            strings::t(
+                "sweep_core.evidence.attach.13",
+                &[
+                    ("len", &meta.len().to_string()),
+                    (
+                        "max_attach_bytes",
+                        &p.policy.evidence.max_attach_bytes.to_string(),
+                    ),
+                ],
+            ),
+            &[&strings::t("sweep_core.evidence.attach.14", &[])],
+            &strings::t("sweep_core.evidence.attach.12", &[]),
         ));
     }
     let says = j.says.trim();
@@ -1987,38 +2089,42 @@ pub fn attach(
         Some("unreachable") => "unreachable",
         Some(o) => {
             return Err(refuse(
-                format!("attach with the outcome `{o}`"),
-                "that is not an outcome",
-                &["Use `--outcome met`, `--outcome failed` or `--outcome unreachable`."],
-                "The command prints a receipt.",
+                strings::t("sweep_core.evidence.attach.15", &[("o", &o.to_string())]),
+                &strings::t("sweep_core.evidence.attach.16", &[]),
+                &[&strings::t("sweep_core.evidence.attach.17", &[])],
+                &strings::t("sweep_core.evidence.attach.12", &[]),
             ));
         }
     };
     if j.outcome.is_some() {
-        refuse_review_check(&chk, "give an outcome")?;
+        refuse_review_check(&chk, &strings::t("sweep_core.evidence.attach.28", &[]))?;
         // An audit is settled by the engine from its auditor's report; no worker marks it (R-77). A step of
         // a UI/UX verification and `unreachable` are taken as before.
         let is_step = s(&chk, "named") == "built-uiux-verification"
             && crate::uiux::parse_step(says).is_some();
         if matches!(j.outcome, Some("met") | Some("failed")) && !is_step {
-            refuse_audit_mark(p, &chk, "give an outcome")?;
+            refuse_audit_mark(p, &chk, &strings::t("sweep_core.evidence.attach.28", &[]))?;
         }
         if s(&chk, "how") != "agent" {
             return Err(refuse(
-                format!("give {check_id} an outcome"),
-                "only a check judged by an agent takes an outcome; a human check is settled by the human's gate",
-                &["Attach the file without an outcome as supporting material."],
-                "`bf evidence verify` lists the receipt.",
+                strings::t(
+                    "sweep_core.evidence.attach.18",
+                    &[("check_id", &check_id.to_string())],
+                ),
+                &strings::t("sweep_core.evidence.attach.19", &[]),
+                &[&strings::t("sweep_core.evidence.attach.20", &[])],
+                &strings::t("sweep_core.evidence.attach.21", &[]),
             ));
         }
         if says.is_empty() || says.contains('\n') || says.chars().count() > 400 {
             return Err(refuse(
-                format!("give {check_id} an outcome"),
-                "an outcome needs one sentence saying what was looked at (`--says \"...\"`, one line)",
-                &[
-                    "Say what you looked at and what you saw: `--says \"I opened the page at 375px and read every label\"`.",
-                ],
-                "The command prints a receipt.",
+                strings::t(
+                    "sweep_core.evidence.attach.18",
+                    &[("check_id", &check_id.to_string())],
+                ),
+                &strings::t("sweep_core.evidence.attach.22", &[]),
+                &[&strings::t("sweep_core.evidence.attach.23", &[])],
+                &strings::t("sweep_core.evidence.attach.12", &[]),
             ));
         }
         let named = crate::checks::by_name(s(&chk, "named"));
@@ -2085,13 +2191,16 @@ pub fn attach(
             }
             if !keys.iter().any(|k| crate::run::holds_token(p, k, j.token)) {
                 return Err(refuse(
-                    format!("give {check_id} an outcome"),
-                    "an outcome on a check judged by an agent is accepted only with the verifier's token (the reviewer's, for a check of one unit; the token of the role of the check's family; for a design-stage check, the design-stage role's token); none, or the wrong one, was given",
+                    strings::t(
+                        "sweep_core.evidence.attach.18",
+                        &[("check_id", &check_id.to_string())],
+                    ),
+                    &strings::t("sweep_core.evidence.attach.24", &[]),
                     &[
-                        "The conductor runs `bf next --json`; the verifier's directive for the checkpoint carries its `token`. A design-stage check takes the token from `bf roles token design <role>`.",
-                        "The verifier passes it: `bf evidence attach <check> <file> --outcome met --says \"...\" --token <token>`. A builder cannot settle a check for its own unit.",
+                        &strings::t("sweep_core.evidence.attach.25", &[]),
+                        &strings::t("sweep_core.evidence.attach.26", &[]),
                     ],
-                    "`bf evidence verify` lists the outcome.",
+                    &strings::t("sweep_core.evidence.attach.27", &[]),
                 ));
             }
         }
@@ -2183,22 +2292,37 @@ pub fn outcome(
     let chk = p.require_record(check_id)?;
     if s(&chk, "kind") != "check" {
         return Err(refuse(
-            format!("record an outcome for {check_id}"),
-            "that ID is not a check",
-            &["Use the ID of a check record (X-<number>)."],
-            "`bf evidence verify` lists the outcome.",
+            strings::t(
+                "sweep_core.evidence.outcome.1",
+                &[("check_id", &check_id.to_string())],
+            ),
+            &strings::t("sweep_core.evidence.outcome.2", &[]),
+            &[&strings::t("sweep_core.evidence.outcome.3", &[])],
+            &strings::t("sweep_core.evidence.outcome.4", &[]),
         ));
     }
-    refuse_review_check(&chk, &format!("mark it as {kind}"))?;
+    refuse_review_check(
+        &chk,
+        &strings::t(
+            "sweep_core.evidence.outcome.9",
+            &[("kind", &kind.to_string())],
+        ),
+    )?;
     if kind == "fail" {
-        refuse_audit_mark(p, &chk, "mark it as fail")?;
+        refuse_audit_mark(p, &chk, &strings::t("sweep_core.evidence.outcome.10", &[]))?;
     }
     if reason.trim().is_empty() {
         return Err(refuse(
-            format!("mark {check_id} as {kind}"),
-            "no reason was given",
-            &["Say what you saw or what blocked you: `--reason \"the staging service is down\"`."],
-            "The command prints a receipt of type fail or unreachable.",
+            strings::t(
+                "sweep_core.evidence.outcome.5",
+                &[
+                    ("check_id", &check_id.to_string()),
+                    ("kind", &kind.to_string()),
+                ],
+            ),
+            &strings::t("sweep_core.evidence.outcome.6", &[]),
+            &[&strings::t("sweep_core.evidence.outcome.7", &[])],
+            &strings::t("sweep_core.evidence.outcome.8", &[]),
         ));
     }
     let content = p.content_hash(&p.top)?;
@@ -2342,29 +2466,39 @@ pub const JUDGEMENTS: [&str; 3] = ["flaky", "failure", "other"];
 pub fn judge(p: &Project, check_id: &str, judgement: &str, reason: &str, top: &Path) -> R<Value> {
     if !JUDGEMENTS.contains(&judgement) {
         return Err(refuse(
-            format!("judge {check_id} as `{judgement}`"),
-            "that is not a judgement",
-            &[
-                "Use `flaky` (acceptable flakiness), `failure` (the failure stands) or `other` (another cause, such as an interrupted run).",
-            ],
-            "The command prints a receipt.",
+            strings::t(
+                "sweep_core.evidence.judge.1",
+                &[
+                    ("check_id", &check_id.to_string()),
+                    ("judgement", &judgement.to_string()),
+                ],
+            ),
+            &strings::t("sweep_core.evidence.judge.2", &[]),
+            &[&strings::t("sweep_core.evidence.judge.3", &[])],
+            &strings::t("sweep_core.evidence.judge.4", &[]),
         ));
     }
     if reason.trim().is_empty() {
         return Err(refuse(
-            format!("judge {check_id}"),
-            "a judgement needs a reason",
-            &["Add `--reason \"<what you saw>\"`."],
-            "The command prints a receipt.",
+            strings::t(
+                "sweep_core.evidence.judge.5",
+                &[("check_id", &check_id.to_string())],
+            ),
+            &strings::t("sweep_core.evidence.judge.6", &[]),
+            &[&strings::t("sweep_core.evidence.judge.7", &[])],
+            &strings::t("sweep_core.evidence.judge.4", &[]),
         ));
     }
     let chk = p.require_record(check_id)?;
     if s(&chk, "kind") != "check" || s(&chk, "how") != "command" {
         return Err(refuse(
-            format!("judge {check_id}"),
-            "only a command check that failed and then passed is judged",
-            &["Use the ID of a command check."],
-            "The command prints a receipt.",
+            strings::t(
+                "sweep_core.evidence.judge.5",
+                &[("check_id", &check_id.to_string())],
+            ),
+            &strings::t("sweep_core.evidence.judge.8", &[]),
+            &[&strings::t("sweep_core.evidence.judge.9", &[])],
+            &strings::t("sweep_core.evidence.judge.4", &[]),
         ));
     }
     let content = p.content_hash(top)?;
@@ -2379,12 +2513,13 @@ pub fn judge(p: &Project, check_id: &str, judgement: &str, reason: &str, top: &P
     let passed = here.iter().any(|r| r.passes());
     if !(failed && passed) {
         return Err(refuse(
-            format!("judge {check_id}"),
-            "it has no failing run followed by a passing run at this content, so there is nothing to judge",
-            &[
-                "Judge only a check that failed and then passed on a deliberate repeat at the same content (`--attempt <n> --reason ...`).",
-            ],
-            "The command prints a receipt.",
+            strings::t(
+                "sweep_core.evidence.judge.5",
+                &[("check_id", &check_id.to_string())],
+            ),
+            &strings::t("sweep_core.evidence.judge.10", &[]),
+            &[&strings::t("sweep_core.evidence.judge.11", &[])],
+            &strings::t("sweep_core.evidence.judge.4", &[]),
         ));
     }
     let (kind, flag) = match judgement {
@@ -2417,12 +2552,10 @@ pub fn judge(p: &Project, check_id: &str, judgement: &str, reason: &str, top: &P
 pub fn probe(p: &Project, checkpoint: &str, argv: &[String], top: &Path) -> R<Value> {
     if argv.is_empty() {
         return Err(refuse(
-            "run a probe",
-            "no command was given after `--`",
-            &[
-                "Put the command after `--`, for example `bf evidence run --probe K-1 -- cargo test probe_`.",
-            ],
-            "The command prints a probe receipt.",
+            &strings::t("sweep_core.evidence.probe.1", &[]),
+            &strings::t("sweep_core.evidence.probe.2", &[]),
+            &[&strings::t("sweep_core.evidence.probe.3", &[])],
+            &strings::t("sweep_core.evidence.probe.4", &[]),
         ));
     }
     let content = p.content_hash(top)?;
@@ -2539,12 +2672,19 @@ fn refuse_audit_mark(p: &Project, chk: &Value, what: &str) -> R<()> {
 fn refuse_review_check(chk: &Value, what: &str) -> R<()> {
     if s(chk, "named") == crate::checks::CHECKPOINT_REVIEW {
         return Err(refuse(
-            format!("{what} for {}", s(chk, "id")),
-            "the checkpoint review is settled only by the checkpoint reviewer's own report; no verifier or auditor settles it, and the reviewer settles no other check",
-            &[
-                "The checkpoint reviewer reports with `bf report <K> --result findings --role reviewer --token <token>`.",
-            ],
-            "`bf evidence verify` lists the review's receipt after a clean report.",
+            strings::t(
+                "sweep_core.evidence.refuse_review_check.1",
+                &[
+                    ("what", &what.to_string()),
+                    ("v2", &(s(chk, "id")).to_string()),
+                ],
+            ),
+            &strings::t("sweep_core.evidence.refuse_review_check.3", &[]),
+            &[&strings::t(
+                "sweep_core.evidence.refuse_review_check.4",
+                &[],
+            )],
+            &strings::t("sweep_core.evidence.refuse_review_check.5", &[]),
         ));
     }
     Ok(())
@@ -2623,14 +2763,22 @@ pub fn unit_landing_needs<'a>(
             id: cid.to_string(),
             attached: false,
             met,
-            line: format!(
-                "{cid}: {} - run `bf evidence run {cid} --unit {unit} -- <its command>` inside {}",
-                if stale {
-                    "the receipts on file are for other content"
-                } else {
-                    "no passing sealed receipt"
-                },
-                wt.display()
+            line: strings::t(
+                "sweep_core.evidence.unit_landing_needs.1",
+                &[
+                    ("cid", &cid.to_string()),
+                    (
+                        "v2",
+                        &(if stale {
+                            strings::t("sweep_core.evidence.unit_landing_needs.2", &[])
+                        } else {
+                            strings::t("sweep_core.evidence.unit_landing_needs.3", &[])
+                        })
+                        .to_string(),
+                    ),
+                    ("unit", &unit.to_string()),
+                    ("display", &wt.display().to_string()),
+                ],
             ),
         });
     }
@@ -2655,17 +2803,24 @@ pub fn unit_landing_needs<'a>(
             id: a.id(),
             attached: true,
             met,
-            line: format!(
-                "{}: {} - run `bf evidence run {} --unit {unit} -- {}` inside {}",
-                a.id(),
-                if stale {
-                    "the receipts on file are for other content or another command"
-                } else {
-                    "no passing sealed receipt"
-                },
-                a.id(),
-                a.command_line(),
-                wt.display()
+            line: strings::t(
+                "sweep_core.evidence.unit_landing_needs.4",
+                &[
+                    ("id", &a.id().to_string()),
+                    (
+                        "v2",
+                        &(if stale {
+                            strings::t("sweep_core.evidence.unit_landing_needs.5", &[])
+                        } else {
+                            strings::t("sweep_core.evidence.unit_landing_needs.3", &[])
+                        })
+                        .to_string(),
+                    ),
+                    ("id_2", &a.id().to_string()),
+                    ("unit", &unit.to_string()),
+                    ("command_line", &a.command_line().to_string()),
+                    ("display", &wt.display().to_string()),
+                ],
             ),
         });
     }

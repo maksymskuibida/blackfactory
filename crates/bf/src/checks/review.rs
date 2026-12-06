@@ -4,6 +4,7 @@
 
 use crate::refusal::R;
 use crate::store::Project;
+use crate::strings;
 use crate::util;
 use serde_json::Value;
 
@@ -265,10 +266,13 @@ pub fn hash_for(p: &Project, kind: &str, set: Option<&[String]>) -> R<String> {
     match ReviewKind::parse(kind) {
         Some(k) => records_hash(p, k, set),
         None => Err(refuse(
-            format!("hash the records of a review of kind `{kind}`"),
-            "that is not a kind of review",
-            &["Use idea, requirements, architecture, legal, plan, amendment or ui."],
-            "The command prints a hash.",
+            strings::t(
+                "sweep_core.checks_review.hash_for.1",
+                &[("kind", &kind.to_string())],
+            ),
+            &strings::t("sweep_core.checks_review.hash_for.2", &[]),
+            &[&strings::t("sweep_core.checks_review.hash_for.3", &[])],
+            &strings::t("sweep_core.checks_review.hash_for.4", &[]),
         )),
     }
 }
@@ -622,15 +626,21 @@ fn holding_lines(fs: &[Finding], skip: &dyn Fn(&Finding) -> bool) -> Vec<String>
     fs.iter()
         .filter(|f| f.outcome == "open" && f.blocking() && !skip(f))
         .map(|f| {
-            format!(
-                "{} ({}): {} - fix it, or the human accepts it in their own words",
-                f.id,
-                if f.severity.is_empty() {
-                    "no severity, read as medium"
-                } else {
-                    &f.severity
-                },
-                f.title
+            strings::t(
+                "sweep_core.checks_review.holding_lines.1",
+                &[
+                    ("id", &f.id.to_string()),
+                    (
+                        "v2",
+                        &(if f.severity.is_empty() {
+                            strings::t("sweep_core.checks_review.holding_lines.2", &[])
+                        } else {
+                            f.severity.clone()
+                        })
+                        .to_string(),
+                    ),
+                    ("title", &f.title.to_string()),
+                ],
             )
         })
         .collect()
@@ -650,13 +660,19 @@ pub fn gate_blocker(p: &Project, st: &State, gate: &str) -> R<Vec<String>> {
         .iter()
         .any(|r| r.counts() && r.hash == h && r.kind == gate)
     {
-        out.push(format!(
-            "no review of the {gate} records as they are now: a change to any of them needs the review again (check {})",
-            check_name(gate)
+        out.push(strings::t(
+            "sweep_core.checks_review.gate_blocker.1",
+            &[
+                ("gate", &gate.to_string()),
+                ("v2", &check_name(gate).to_string()),
+            ],
         ));
     }
     if parked(p, gate)? {
-        out.push(format!("the {gate} review is parked: the human releases it with `bf review release {gate} --quote \"<their words>\"`"));
+        out.push(strings::t(
+            "sweep_core.checks_review.gate_blocker.2",
+            &[("gate", &gate.to_string())],
+        ));
     }
     out.extend(holding_lines(&findings_in(p, &evs, gate)?, &|_| false));
     Ok(out)
@@ -694,23 +710,29 @@ pub fn amendment_blocker(p: &Project, st: &State, id: &str) -> R<Vec<String>> {
         let h = hash_for(p, st_name, set)?;
         match current(&rs, st_name, &h) {
             Some(r) => newest_stage = newest_stage.max(r.order()),
-            None => out.push(format!(
-                "no review of the {st_name} stage of {id} as its records are now"
+            None => out.push(strings::t(
+                "sweep_core.checks_review.amendment_blocker.1",
+                &[("st_name", &st_name.to_string()), ("id", &id.to_string())],
             )),
         }
     }
     let h = hash_for(p, "amendment", set)?;
     match current(&rs, "amendment", &h) {
-        None => out.push(format!(
-            "no review of kind amendment of {id} as its records are now"
+        None => out.push(strings::t(
+            "sweep_core.checks_review.amendment_blocker.2",
+            &[("id", &id.to_string())],
         )),
-        Some(r) if !ctx.split.is_empty() && r.order() <= newest_stage => out.push(format!(
-            "the review of kind amendment of {id} is older than a stage review: the stages must be reviewed first, then the review that they agree"
+        Some(r) if !ctx.split.is_empty() && r.order() <= newest_stage => out.push(strings::t(
+            "sweep_core.checks_review.amendment_blocker.3",
+            &[("id", &id.to_string())],
         )),
         _ => {}
     }
     if parked(p, id)? {
-        out.push(format!("the review of {id} is parked: the human releases it with `bf review release {id} --quote \"<their words>\"`"));
+        out.push(strings::t(
+            "sweep_core.checks_review.amendment_blocker.4",
+            &[("id", &id.to_string())],
+        ));
     }
     let mut skip_ids: Vec<String> = Vec::new();
     for f in &fs {
@@ -775,10 +797,10 @@ fn claim_from_token(p: &Project, token: &str) -> Vec<(String, String)> {
 
 fn refuse_outcome(why: String, steps: &[&str]) -> crate::refusal::Fail {
     refuse(
-        "give a design review an outcome",
+        &strings::t("sweep_core.checks_review.refuse_outcome.1", &[]),
         why,
         steps,
-        "`bf evidence verify` lists the receipt with its kind and hash.",
+        &strings::t("sweep_core.checks_review.refuse_outcome.2", &[]),
     )
 }
 
@@ -814,15 +836,18 @@ pub fn on_attach(
         });
         found.into_iter().next().ok_or_else(|| {
             refuse_outcome(
-                "an outcome on a design review is accepted only with the design reviewer's token of that kind (the UI/UX verifier's for the ui stage of an amendment); none, or the wrong one, was given".into(),
-                &["Run `bf review token <kind> [--subject A-n]` for the reviewer's token.", "The reviewer passes it with `--token`."],
+                strings::t("sweep_core.checks_review.on_attach.5", &[]).into(),
+                &[
+                    &strings::t("sweep_core.checks_review.on_attach.6", &[]),
+                    &strings::t("sweep_core.checks_review.on_attach.7", &[]),
+                ],
             )
         })?
     } else if let Some(a) = amendment {
         let Some(k) = kind else {
             return Err(refuse_outcome(
-                "the kind of the review is missing".into(),
-                &["Name the kind with the outcome."],
+                strings::t("sweep_core.checks_review.on_attach.8", &[]).into(),
+                &[&strings::t("sweep_core.checks_review.on_attach.9", &[])],
             ));
         };
         (a.to_string(), k.to_string())
@@ -830,16 +855,19 @@ pub fn on_attach(
         (g.to_string(), g.to_string())
     } else {
         return Err(refuse_outcome(
-            "the amendment the review is for is missing".into(),
-            &["Name the amendment with the outcome."],
+            strings::t("sweep_core.checks_review.on_attach.10", &[]).into(),
+            &[&strings::t("sweep_core.checks_review.on_attach.11", &[])],
         ));
     };
     let amend_id = is_amendment(&subject).then(|| subject.clone());
     if amend_id.is_none() {
         if gate_of_check != Some(subject.as_str()) || kind != subject {
             return Err(refuse_outcome(
-                format!("the token is for a review of {kind}, not for check {named}"),
-                &["Use the check that matches the kind of the token."],
+                strings::t(
+                    "sweep_core.checks_review.on_attach.12",
+                    &[("kind", &kind.to_string()), ("named", &named.to_string())],
+                ),
+                &[&strings::t("sweep_core.checks_review.on_attach.13", &[])],
             ));
         }
     } else {
@@ -848,8 +876,11 @@ pub fn on_attach(
             || gate_of_check == Some(kind.as_str());
         if !ok || !(kind == "amendment" || STAGES.contains(&kind.as_str())) {
             return Err(refuse_outcome(
-                format!("a review of kind {kind} of an amendment is not given on check {named}"),
-                &["Use the check amendment-review."],
+                strings::t(
+                    "sweep_core.checks_review.on_attach.14",
+                    &[("kind", &kind.to_string()), ("named", &named.to_string())],
+                ),
+                &[&strings::t("sweep_core.checks_review.on_attach.15", &[])],
             ));
         }
         let evs = events_of(p)?;
@@ -858,21 +889,33 @@ pub fn on_attach(
             .unwrap_or(false)
         {
             return Err(refuse_outcome(
-                format!("{subject} is not an open amendment"),
-                &["`bf status` lists the amendments."],
+                strings::t(
+                    "sweep_core.checks_review.on_attach.16",
+                    &[("subject", &subject.to_string())],
+                ),
+                &[&strings::t("sweep_core.checks_review.on_attach.17", &[])],
             ));
         }
     }
     if !matches!(outcome, "met" | "failed" | "unreachable") {
         return Err(refuse_outcome(
-            format!("`{outcome}` is not an outcome"),
-            &["Use met, failed or unreachable."],
+            strings::t(
+                "sweep_core.checks_review.on_attach.18",
+                &[("outcome", &outcome.to_string())],
+            ),
+            &[&strings::t("sweep_core.checks_review.on_attach.19", &[])],
         ));
     }
     if parked(p, &subject)? {
         return Err(refuse_outcome(
-            format!("the review of {subject} is parked after {} rounds without a clean result", p.policy.limits.max_rounds),
-            &["The human releases it in their own words: `bf review release <gate or A-n> --quote \"<their words>\"`."],
+            strings::t(
+                "sweep_core.checks_review.on_attach.20",
+                &[
+                    ("subject", &subject.to_string()),
+                    ("max_rounds", &p.policy.limits.max_rounds.to_string()),
+                ],
+            ),
+            &[&strings::t("sweep_core.checks_review.on_attach.21", &[])],
         ));
     }
     let evs = events_of(p)?;
@@ -898,14 +941,14 @@ pub fn on_attach(
     );
     if outcome == "met" && !held.is_empty() {
         return Err(refuse_owned(
-            "give a design review the outcome met",
-            "a critical, high or medium finding of this review is open",
+            &strings::t("sweep_core.checks_review.on_attach.1", &[]),
+            &strings::t("sweep_core.checks_review.on_attach.2", &[]),
             {
                 let mut v = held;
-                v.push("Fix them and file them fixed, or record the outcome failed.".into());
+                v.push(strings::t("sweep_core.checks_review.on_attach.3", &[]).into());
                 v
             },
-            "`bf evidence verify` lists the receipt.",
+            &strings::t("sweep_core.checks_review.on_attach.4", &[]),
         ));
     }
     let (_, done) = rounds_in(&subject, &evs, &rs);
@@ -957,20 +1000,26 @@ pub fn may_put_finding(
     if gate.is_empty() && amend.is_empty() {
         return Ok(());
     }
-    let refused = format!("put finding {}", s(rec, "id"));
+    let refused = strings::t(
+        "sweep_core.checks_review.may_put_finding.2",
+        &[("v1", &s(rec, "id").to_string())],
+    );
     let no = |why: String, steps: &[&str]| {
         refuse(
             refused.clone(),
             why,
             steps,
-            "`bf record get` shows the finding.",
+            &strings::t("sweep_core.checks_review.may_put_finding.1", &[]),
         )
     };
     let was = existing.map(|e| s(e, "outcome")).unwrap_or("");
     if s(rec, "outcome") == "accepted" && was != "accepted" {
         return Err(no(
-            "a finding is never accepted by a put; the human accepts it in their own words".into(),
-            &["The human says so in chat; then `bf review finding <gate or A-n> --accept <F-ids> --quote \"<their words>\"`."],
+            strings::t("sweep_core.checks_review.may_put_finding.3", &[]).into(),
+            &[&strings::t(
+                "sweep_core.checks_review.may_put_finding.4",
+                &[],
+            )],
         ));
     }
     let (subject, kind) = if amend.is_empty() {
@@ -1017,8 +1066,17 @@ pub fn may_put_finding(
         });
         if filed_by_other || (!verifier && !crate::run::holds_token(p, &key, token)) {
             return Err(no(
-                format!("a finding of {subject} is put only with the token of its kind ({kind}); none, or the wrong one, was given"),
-                &["The design reviewer passes the token `bf review token` issued for its kind."],
+                strings::t(
+                    "sweep_core.checks_review.may_put_finding.5",
+                    &[
+                        ("subject", &subject.to_string()),
+                        ("kind", &kind.to_string()),
+                    ],
+                ),
+                &[&strings::t(
+                    "sweep_core.checks_review.may_put_finding.6",
+                    &[],
+                )],
             ));
         }
     }
@@ -1027,16 +1085,22 @@ pub fn may_put_finding(
         let split = !amend.is_empty() && !split_stages(&evs, amend).is_empty();
         if amend.is_empty() || kind != "amendment" || split {
             return Err(no(
-                "a request for a stage review comes only from the solo amendment reviewer of an amendment that was not split".into(),
-                &["Leave `asks` out."],
+                strings::t("sweep_core.checks_review.may_put_finding.7", &[]).into(),
+                &[&strings::t(
+                    "sweep_core.checks_review.may_put_finding.8",
+                    &[],
+                )],
             ));
         }
         if p.policy.roles.tokens
             && !crate::run::holds_token(p, &token_key(&subject, "amendment"), token)
         {
             return Err(no(
-                "a request for a stage review needs the solo amendment reviewer's token".into(),
-                &["Use the token of kind amendment."],
+                strings::t("sweep_core.checks_review.may_put_finding.9", &[]).into(),
+                &[&strings::t(
+                    "sweep_core.checks_review.may_put_finding.10",
+                    &[],
+                )],
             ));
         }
         let asked = s(rec, "asks");
@@ -1047,7 +1111,16 @@ pub fn may_put_finding(
                 s(&f, "amendment") == amend && s(&f, "asks") == asked && s(&f, "id") != s(rec, "id")
             });
         if other {
-            return Err(no(format!("{amend} already asks for a review of the {asked} stage: at most one finding per stage"), &["Leave this one out."]));
+            return Err(no(
+                strings::t(
+                    "sweep_core.checks_review.may_put_finding.11",
+                    &[("amend", &amend.to_string()), ("asked", &asked.to_string())],
+                ),
+                &[&strings::t(
+                    "sweep_core.checks_review.may_put_finding.12",
+                    &[],
+                )],
+            ));
         }
     }
     let _ = st;
@@ -1097,13 +1170,13 @@ pub fn check_accept(p: &Project, ids: &[String], quote: &str) -> R<u64> {
 /// The log position the words that accept these findings of a design review or an amendment's review
 /// must come after, and the log read for it. Each finding must be open and have a review to answer.
 pub(crate) fn accept_bound(p: &Project, ids: &[String]) -> R<(u64, Vec<Value>)> {
-    let refused = "accept findings of a design review";
+    let refused = &strings::t("sweep_core.checks_review.accept_bound.12", &[]);
     if ids.is_empty() {
         return Err(refuse(
             refused,
-            "no finding was named",
-            &["Name the findings: `--accept F-1,F-2`."],
-            "The command prints the accepted findings.",
+            &strings::t("sweep_core.checks_review.accept_bound.1", &[]),
+            &[&strings::t("sweep_core.checks_review.accept_bound.2", &[])],
+            &strings::t("sweep_core.checks_review.accept_bound.3", &[]),
         ));
     }
     let evs = events_of(p)?;
@@ -1113,9 +1186,12 @@ pub(crate) fn accept_bound(p: &Project, ids: &[String]) -> R<(u64, Vec<Value>)> 
         let Some(rec) = rec else {
             return Err(refuse(
                 refused,
-                format!("{id} is not a finding"),
-                &["Use the ID of a finding."],
-                "The command prints the accepted findings.",
+                strings::t(
+                    "sweep_core.checks_review.accept_bound.4",
+                    &[("id", &id.to_string())],
+                ),
+                &[&strings::t("sweep_core.checks_review.accept_bound.5", &[])],
+                &strings::t("sweep_core.checks_review.accept_bound.3", &[]),
             ));
         };
         let (gate, amend) = (s(&rec, "gate"), s(&rec, "amendment"));
@@ -1134,9 +1210,12 @@ pub(crate) fn accept_bound(p: &Project, ids: &[String]) -> R<(u64, Vec<Value>)> 
         if subject.is_empty() {
             return Err(refuse(
                 refused,
-                format!("{id} belongs to a unit, not to a gate or an amendment"),
-                &["Use the finding of a gate or an amendment."],
-                "The command prints the accepted findings.",
+                strings::t(
+                    "sweep_core.checks_review.accept_bound.6",
+                    &[("id", &id.to_string())],
+                ),
+                &[&strings::t("sweep_core.checks_review.accept_bound.7", &[])],
+                &strings::t("sweep_core.checks_review.accept_bound.3", &[]),
             ));
         }
         let f = findings_in(p, &evs, &subject)?
@@ -1145,9 +1224,12 @@ pub(crate) fn accept_bound(p: &Project, ids: &[String]) -> R<(u64, Vec<Value>)> 
         if f.map(|f| f.outcome != "open").unwrap_or(true) {
             return Err(refuse(
                 refused,
-                format!("{id} is not open"),
-                &["Only an open finding is accepted."],
-                "The command prints the accepted findings.",
+                strings::t(
+                    "sweep_core.checks_review.accept_bound.8",
+                    &[("id", &id.to_string())],
+                ),
+                &[&strings::t("sweep_core.checks_review.accept_bound.9", &[])],
+                &strings::t("sweep_core.checks_review.accept_bound.3", &[]),
             ));
         }
         let latest = reviews_in(p, &evs, &subject)?
@@ -1158,9 +1240,15 @@ pub(crate) fn accept_bound(p: &Project, ids: &[String]) -> R<(u64, Vec<Value>)> 
         let Some(latest) = latest else {
             return Err(refuse(
                 refused,
-                format!("no review of kind {kind} of {subject} exists to answer"),
-                &["The review comes first."],
-                "The command prints the accepted findings.",
+                strings::t(
+                    "sweep_core.checks_review.accept_bound.10",
+                    &[
+                        ("kind", &kind.to_string()),
+                        ("subject", &subject.to_string()),
+                    ],
+                ),
+                &[&strings::t("sweep_core.checks_review.accept_bound.11", &[])],
+                &strings::t("sweep_core.checks_review.accept_bound.3", &[]),
             ));
         };
         bound = bound.max(latest);
@@ -1175,10 +1263,13 @@ pub fn check_release(p: &Project, subject: &str, quote: &str) -> R<u64> {
     let park = last_seq(&evs, PARK_EVENT, subject);
     if park == 0 || park < last_seq(&evs, RELEASE_EVENT, subject) {
         return Err(refuse(
-            format!("release the review of {subject}"),
-            "the review is not parked",
-            &["`bf status` shows the review."],
-            "`bf status` shows the review.",
+            strings::t(
+                "sweep_core.checks_review.check_release.1",
+                &[("subject", &subject.to_string())],
+            ),
+            &strings::t("sweep_core.checks_review.check_release.2", &[]),
+            &[&strings::t("sweep_core.checks_review.check_release.3", &[])],
+            &strings::t("sweep_core.checks_review.check_release.3", &[]),
         ));
     }
     let st = marked_state(p, &evs)?;

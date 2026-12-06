@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::refusal::Fail;
+use crate::strings;
 
 /// Replay of `unit.sync`: the unit's base moves to the checkpoint commit taken in; nothing else changes.
 pub(crate) fn replay(st: &mut State, ev: &Value, _seq: u64, _at: &str) {
@@ -117,7 +118,13 @@ fn no(unit: &str, because: String, step: String) -> Fail {
 
 pub(crate) fn unit_sync(p: &Project, unit: &str) -> R<Value> {
     use crate::strings::t;
-    let _lock = crate::lock::engine(p, &format!("sync {unit}"))?;
+    let _lock = crate::lock::engine(
+        p,
+        &strings::t(
+            "sweep_core.run_unit_sync.unit_sync.1",
+            &[("unit", &unit.to_string())],
+        ),
+    )?;
     let st = events::require_chain(p)?;
     need_run(&st)?;
     let cur = st.unit_state(unit).to_string();

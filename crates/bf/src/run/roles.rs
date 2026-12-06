@@ -1,6 +1,7 @@
 //! The reports of the new roles, their tokens and the brief of a checkpoint's verifier.
 
 use super::*;
+use crate::strings;
 
 /// One of the five new roles reports with its own token; the unit's state does not move. The design
 /// stage (`design`) and an amendment (`A-n`, its designer) need no run and no plan; a unit or a checkpoint needs a run. A role reports only
@@ -21,10 +22,13 @@ pub(crate) fn role_report(
     }
     if !["built", "blocked"].contains(&result) {
         return Err(refuse(
-            format!("report {result} as {r}"),
-            "a new role reports `built` (done) or `blocked`",
-            &["Use --result built or --result blocked; findings and threats are filed with `bf record put`."],
-            "The command prints the unit's state.",
+            strings::t(
+                "sweep_core.run_roles.role_report.1",
+                &[("result", &result.to_string()), ("r", &r.to_string())],
+            ),
+            &strings::t("sweep_core.run_roles.role_report.2", &[]),
+            &[&strings::t("sweep_core.run_roles.role_report.3", &[])],
+            &strings::t("sweep_core.run_roles.role_report.4", &[]),
         ));
     }
     crate::roles::check_subject(p, subject, r)?;
@@ -91,10 +95,13 @@ pub(crate) fn brief_checkpoint(p: &Project, k: &str, role: &str) -> R<PathBuf> {
     }
     if role != "verifier" {
         return Err(refuse(
-            format!("write a brief for {k} as {role}"),
-            "a checkpoint is briefed to its verifier only",
-            &["Use --role verifier, or give a unit ID."],
-            "The command prints the path of the brief.",
+            strings::t(
+                "sweep_core.run_roles.brief_checkpoint.1",
+                &[("k", &k.to_string()), ("role", &role.to_string())],
+            ),
+            &strings::t("sweep_core.run_roles.brief_checkpoint.2", &[]),
+            &[&strings::t("sweep_core.run_roles.brief_checkpoint.3", &[])],
+            &strings::t("sweep_core.run_roles.brief_checkpoint.4", &[]),
         ));
     }
     if crate::ckreview::round_is_open(p, k) {
@@ -108,17 +115,20 @@ pub(crate) fn brief_checkpoint(p: &Project, k: &str, role: &str) -> R<PathBuf> {
     let pl = plan::load(p)?;
     let Some(kr) = pl.checkpoint(k) else {
         return Err(refuse(
-            format!("brief {k}"),
-            "no such checkpoint",
-            &["Use a K- ID from `bf record list --kind checkpoint`."],
-            "The command prints a path.",
+            strings::t(
+                "sweep_core.run_roles.brief_checkpoint.5",
+                &[("k", &k.to_string())],
+            ),
+            &strings::t("sweep_core.run_roles.brief_checkpoint.6", &[]),
+            &[&strings::t("sweep_core.run_roles.brief_checkpoint.7", &[])],
+            &strings::t("sweep_core.run_roles.brief_checkpoint.8", &[]),
         ));
     };
-    let mut md = format!(
-        "# Brief: {k} as verifier\n\nCheckpoint: {}\n\n",
-        s(kr, "title")
+    let mut md = strings::t(
+        "sweep_core.run_roles.brief_checkpoint.9",
+        &[("k", &k.to_string()), ("v2", &s(kr, "title").to_string())],
     );
-    md.push_str("You are a blind verifier: judge the built result against the contract below. Do not read the source.\n\n## What this checkpoint proves\n\n");
+    md.push_str(&strings::t("sweep_core.run_roles.brief_checkpoint.10", &[]));
     for id in str_list(kr, "proves") {
         if let Some(r) = p.get_record(&id)? {
             md.push_str(&format!("### {} {}\n\n", id, s(&r, "title")));
@@ -126,12 +136,15 @@ pub(crate) fn brief_checkpoint(p: &Project, k: &str, role: &str) -> R<PathBuf> {
                 md.push_str(&format!("{}\n\n", s(&r, "text")));
             }
             for a in str_list(&r, "acceptance") {
-                md.push_str(&format!("- Acceptance: {a}\n"));
+                md.push_str(&strings::t(
+                    "sweep_core.run_roles.brief_checkpoint.11",
+                    &[("a", &a.to_string())],
+                ));
             }
             md.push('\n');
         }
     }
-    md.push_str("## Checks\n\n");
+    md.push_str(&strings::t("sweep_core.brief.checks_head", &[]));
     let wc = p.work_dir().join(k);
     for cid in str_list(kr, "checks") {
         if let Some(c) = pl.checks.iter().find(|c| s(c, "id") == cid) {
@@ -144,28 +157,44 @@ pub(crate) fn brief_checkpoint(p: &Project, k: &str, role: &str) -> R<PathBuf> {
                     .join(" "),
                 _ => String::new(),
             };
-            md.push_str(&format!(
-                "- {} ({}), proves {}: ",
-                cid,
-                s(c, "title"),
-                str_list(c, "proves").join(", ")
+            md.push_str(&strings::t(
+                "sweep_core.run_roles.brief_checkpoint.16",
+                &[
+                    ("cid", &cid.to_string()),
+                    ("v2", &s(c, "title").to_string()),
+                    ("v3", &str_list(c, "proves").join(", ").to_string()),
+                ],
             ));
             if s(c, "how") == "command" {
-                md.push_str(&format!(
-                    "run `bf evidence run {cid} -- {cmd}` inside `{}`\n",
-                    wc.display()
+                md.push_str(&strings::t(
+                    "sweep_core.run_roles.brief_checkpoint.12",
+                    &[
+                        ("cid", &cid.to_string()),
+                        ("cmd", &cmd.to_string()),
+                        ("display", &wc.display().to_string()),
+                    ],
                 ));
             } else {
-                md.push_str(&format!("{} check: store the proof with `bf evidence attach {cid} <file>` inside `{}`\n", s(c, "how"), wc.display()));
+                md.push_str(&strings::t(
+                    "sweep_core.run_roles.brief_checkpoint.13",
+                    &[
+                        ("v1", &s(c, "how").to_string()),
+                        ("cid", &cid.to_string()),
+                        ("display", &wc.display().to_string()),
+                    ],
+                ));
             }
         }
     }
     if !s(kr, "human_step").is_empty() {
-        md.push_str(&format!("\n## Human step\n\n{}\n", s(kr, "human_step")));
+        md.push_str(&strings::t_raw(
+            "sweep_core.run_roles.brief_checkpoint.14",
+            &[("v1", &s(kr, "human_step").to_string())],
+        ));
     }
-    md.push_str(&format!(
-        "\n## Outcomes\n\nRun each check from inside `{wc}` so the receipt is for the checkpoint's content. Then, for each ID you judged:\n\n- met: the receipt from `bf evidence run` is the proof.\n- failed: the check ran and does not match the contract, or it fails without a receipt you can show: `bf evidence fail <check> --reason \"what you saw\"`.\n- unreachable: you could not run it: `bf evidence unreachable <check> --reason \"what blocked you\"`. This is not a pass. The checkpoint then waits for the human.\n\nGive your outcomes in your last message too.\n\n## Rules\n\n- Never edit anything under `factory/` or `.bf/` (the working copy named above is the only place under `.bf/` you may use).\n- Never run `bf gate`, `bf human-turn`, `git push` or `git merge`.\n- If you cannot judge without the human's decision, ask: `bf ask --title \"<the question>\"`. This checkpoint then waits for the answer.\n",
-        wc = wc.display()
+    md.push_str(&strings::t(
+        "sweep_core.run_roles.brief_checkpoint.15",
+        &[("display", &wc.display().to_string())],
     ));
     md.push_str(&crate::spacefiles::brief_sections(p, "verifier"));
     let path = p.briefs_dir().join(format!("{k}-verifier.md"));

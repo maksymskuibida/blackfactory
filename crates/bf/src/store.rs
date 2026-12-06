@@ -5,6 +5,7 @@ pub mod layout;
 pub use crate::policy::*;
 use crate::refusal::{err, refuse, R};
 use crate::schema::{self, Kind};
+use crate::strings;
 use crate::util;
 use serde_json::{json, Value};
 use std::fs;
@@ -189,19 +190,26 @@ impl Project {
         chosen: Option<(&str, &str)>,
         need_intent: bool,
     ) -> R<Project> {
-        let start = fs::canonicalize(start)
-            .map_err(|e| err(format!("cannot open {}: {e}", start.display())))?;
+        let start = fs::canonicalize(start).map_err(|e| {
+            err(strings::t(
+                "sweep_core.store.discover_with_need.5",
+                &[
+                    ("display", &start.display().to_string()),
+                    ("e", &e.to_string()),
+                ],
+            ))
+        })?;
         if let Some((root, top)) = layout::find_roots(&start) {
             return Project::open(root, top, &start, chosen, need_intent);
         }
         Err(refuse(
-            "use a Black Factory project here",
-            format!(
-                "no `factory/config.toml` was found in {} or any folder above it",
-                start.display()
+            &strings::t("sweep_core.store.discover_with_need.1", &[]),
+            strings::t(
+                "sweep_core.store.discover_with_need.2",
+                &[("display", &start.display().to_string())],
             ),
-            &["Change into the project folder, or run `bf init` in the root of a git repository."],
-            "`bf status` prints the project name.",
+            &[&strings::t("sweep_core.store.discover_with_need.3", &[])],
+            &strings::t("sweep_core.store.discover_with_need.4", &[]),
         ))
     }
 
@@ -219,10 +227,10 @@ impl Project {
         let p = Project::open_inner(root, top, chosen, need_intent)?;
         if p.config.project_id.is_empty() {
             return Err(refuse(
-                "use this project",
-                "its config has no project id, so there is no state folder for the key and the log head",
-                &["Run `bf init` once: it adds the id and creates the state folder."],
-                "`bf status` prints the project name.",
+                &strings::t("sweep_core.store.open.1", &[]),
+                &strings::t("sweep_core.store.open.2", &[]),
+                &[&strings::t("sweep_core.store.open.3", &[])],
+                &strings::t("sweep_core.store.open.4", &[]),
             ));
         }
         Ok(p)
@@ -352,18 +360,24 @@ impl Project {
     pub fn safe_input(&self, path: &Path) -> R<PathBuf> {
         let canon = fs::canonicalize(path).map_err(|e| {
             refuse(
-                format!("read {}", path.display()),
-                format!("the file cannot be read: {e}"),
-                &["Give the path of an existing file."],
-                "The command prints its result.",
+                strings::t(
+                    "sweep_core.store.safe_input.1",
+                    &[("display", &path.display().to_string())],
+                ),
+                strings::t("sweep_core.store.safe_input.2", &[("e", &e.to_string())]),
+                &[&strings::t("sweep_core.store.safe_input.3", &[])],
+                &strings::t("sweep_core.store.safe_input.4", &[]),
             )
         })?;
         if canon.starts_with(self.state_dir_resolved()) {
             return Err(refuse(
-                format!("read {}", path.display()),
-                "that path leads into the project's state folder (it may be a link): the engine does not read from there for a caller",
-                &["Copy the file you mean into the project and give that path."],
-                "The command reads the file.",
+                strings::t(
+                    "sweep_core.store.safe_input.1",
+                    &[("display", &path.display().to_string())],
+                ),
+                &strings::t("sweep_core.store.safe_input.5", &[]),
+                &[&strings::t("sweep_core.store.safe_input.6", &[])],
+                &strings::t("sweep_core.store.safe_input.7", &[]),
             ));
         }
         Ok(canon)
@@ -391,14 +405,20 @@ impl Project {
         let root = &self.root;
         let bad = |why: &str| {
             refuse(
-                format!("write {}", path.display()),
-                format!("that path leads into {why}"),
-                &["Write the page somewhere else, for example under .bf/pages/."],
-                "The command writes the file.",
+                strings::t(
+                    "sweep_core.store.safe_output.1",
+                    &[("display", &path.display().to_string())],
+                ),
+                strings::t(
+                    "sweep_core.store.safe_output.2",
+                    &[("why", &why.to_string())],
+                ),
+                &[&strings::t("sweep_core.store.safe_output.3", &[])],
+                &strings::t("sweep_core.store.safe_output.4", &[]),
             )
         };
         if target.starts_with(self.state_dir_resolved()) {
-            return Err(bad("the state folder"));
+            return Err(bad(&strings::t("sweep_core.store.safe_output.5", &[])));
         }
         if target.starts_with(layout::workspace_git(root)) {
             return Err(bad("factory/"));
@@ -408,12 +428,12 @@ impl Project {
         }
         let tr = self.transcript_root();
         if !tr.is_empty() && target.starts_with(&tr) {
-            return Err(bad("the harness's transcripts"));
+            return Err(bad(&strings::t("sweep_core.store.safe_output.6", &[])));
         }
         if let Ok(rel) = target.strip_prefix(layout::workspace_bf(root)) {
             let r = rel.to_string_lossy();
             if !(r.starts_with("pages/") || r.starts_with("drafts/") || r.starts_with("work/")) {
-                return Err(bad("the private part of .bf/"));
+                return Err(bad(&strings::t("sweep_core.store.safe_output.7", &[])));
             }
         }
         Ok(target)
@@ -575,10 +595,10 @@ impl Project {
     pub fn repo(&self, name: &str) -> R<&Repo> {
         self.repos.iter().find(|r| r.name == name).ok_or_else(|| {
             refuse(
-                format!("use the repository `{name}`"),
-                "the workspace lists no such repository",
-                &["`bf repo list` shows the repositories; `bf repo add <name> <path>` adds one."],
-                "`bf repo list` shows it.",
+                strings::t("sweep_core.store.repo.1", &[("name", &name.to_string())]),
+                &strings::t("sweep_core.store.repo.2", &[]),
+                &[&strings::t("sweep_core.store.repo.3", &[])],
+                &strings::t("sweep_core.store.repo.4", &[]),
             )
         })
     }
@@ -590,16 +610,19 @@ impl Project {
             match self.repos.as_slice() {
                 [only] => Ok(only),
                 [] => Err(refuse(
-                    "find the unit's repository",
-                    "the workspace lists no repository",
-                    &["`bf repo add <name> <path>` adds one."],
-                    "`bf repo list` shows it.",
+                    &strings::t("sweep_core.store.repo_of_unit.1", &[]),
+                    &strings::t("sweep_core.store.repo_of_unit.2", &[]),
+                    &[&strings::t("sweep_core.store.repo_of_unit.3", &[])],
+                    &strings::t("sweep_core.store.repo_of_unit.4", &[]),
                 )),
                 _ => Err(refuse(
-                    format!("find the repository of {}", s(unit, "id")),
-                    "the workspace lists several repositories and the unit names none",
-                    &["Add `repo = \"<name>\"` to the unit (the plan problem says which)."],
-                    "`bf plan check` passes.",
+                    strings::t(
+                        "sweep_core.store.repo_of_unit.5",
+                        &[("v1", &(s(unit, "id")).to_string())],
+                    ),
+                    &strings::t("sweep_core.store.repo_of_unit.7", &[]),
+                    &[&strings::t("sweep_core.store.repo_of_unit.8", &[])],
+                    &strings::t("sweep_core.store.repo_of_unit.9", &[]),
                 )),
             }
         } else {
@@ -796,10 +819,10 @@ impl Project {
     pub fn record_path(&self, id: &str) -> R<PathBuf> {
         if schema::parse_id(id).is_none() || schema::kind_of_id(id).is_none() {
             return Err(refuse(
-                format!("use the ID `{id}`"),
-                "it is not a valid record ID",
-                &["Use an ID made of a kind prefix, a dash and a number, for example R-1 or TH-2."],
-                "`bf record list` shows the IDs that exist.",
+                strings::t("sweep_core.store.record_path.1", &[("id", &id.to_string())]),
+                &strings::t("sweep_core.store.record_path.2", &[]),
+                &[&strings::t("sweep_core.store.record_path.3", &[])],
+                &strings::t("sweep_core.store.record_path.4", &[]),
             ));
         }
         Ok(self.records_dir().join(format!("{id}.toml")))
@@ -810,16 +833,19 @@ impl Project {
         match fs::read_to_string(&p) {
             Ok(s) => toml::from_str::<Value>(&s).map(Some).map_err(|e| {
                 refuse(
-                    format!("read record {id}"),
-                    format!(
-                        "the file factory/records/{id}.toml cannot be read as a record: {}",
-                        e.to_string().replace('\n', " ")
+                    strings::t("sweep_core.store.get_record.1", &[("id", &id.to_string())]),
+                    strings::t(
+                        "sweep_core.store.get_record.2",
+                        &[
+                            ("id", &id.to_string()),
+                            ("v2", &e.to_string().replace('\n', " ").to_string()),
+                        ],
                     ),
                     &[
-                        "Fix the file, or restore it from git history (the human's step).",
-                        "`bf status` lists every record file that cannot be read.",
+                        &strings::t("sweep_core.store.get_record.3", &[]),
+                        &strings::t("sweep_core.store.get_record.4", &[]),
                     ],
-                    format!("`bf record get {id}` prints the record."),
+                    strings::t("sweep_core.store.get_record.5", &[("id", &id.to_string())]),
                 )
             }),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -830,10 +856,16 @@ impl Project {
     pub fn require_record(&self, id: &str) -> R<Value> {
         self.get_record(id)?.ok_or_else(|| {
             refuse(
-                format!("read record {id}"),
-                "no record with that ID exists",
-                &["Run `bf record list` to see the IDs, or `bf record put` to add it."],
-                format!("`bf record get {id}` prints the record."),
+                strings::t(
+                    "sweep_core.store.require_record.1",
+                    &[("id", &id.to_string())],
+                ),
+                &strings::t("sweep_core.store.require_record.2", &[]),
+                &[&strings::t("sweep_core.store.require_record.3", &[])],
+                strings::t(
+                    "sweep_core.store.require_record.4",
+                    &[("id", &id.to_string())],
+                ),
             )
         })
     }
@@ -842,7 +874,7 @@ impl Project {
         let id = rec
             .get("id")
             .and_then(|v| v.as_str())
-            .ok_or_else(|| err("record without id"))?;
+            .ok_or_else(|| err(&strings::t("sweep_core.store.write_record.1", &[])))?;
         let path = self.record_path(id)?;
         let clean = strip_nulls(rec.clone());
         let text = toml::to_string_pretty(&clean)?;
@@ -856,7 +888,7 @@ impl Project {
         let id = rec
             .get("id")
             .and_then(|v| v.as_str())
-            .ok_or_else(|| err("record without id"))?;
+            .ok_or_else(|| err(&strings::t("sweep_core.store.write_record_new.1", &[])))?;
         let path = self.record_path(id)?;
         let text = toml::to_string_pretty(&strip_nulls(rec.clone()))?;
         let tmp = path.with_extension(format!("new{}", std::process::id()));
@@ -939,7 +971,7 @@ impl Project {
                 return Ok(id);
             }
         }
-        Err(err("cannot find a free record number"))
+        Err(err(&strings::t("sweep_core.store.write_numbered.1", &[])))
     }
 
     /// The highest number handed out by `bf id new` for this kind (derived, in `.bf/reserved.json`).

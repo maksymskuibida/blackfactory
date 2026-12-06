@@ -5,7 +5,12 @@
 use super::*;
 use crate::checks::Attached;
 use crate::lock;
+use crate::strings;
 use crate::strings::t;
+
+/// The start of the subject of the engine's own merge commit: the writer and the reader of the
+/// subject both use it, so it is never a key.
+const LAND_PREFIX: &str = "Land ";
 
 /// A unit that passes every rule of a landing now.
 struct Ready {
@@ -52,10 +57,13 @@ fn waits_turn(unit: &str, k: &str) -> Value {
 fn check_state(st: &State, pl: &Plan, unit: &str) -> R<Option<Value>> {
     if pl.unit(unit).is_none() {
         return Err(refuse(
-            format!("land {unit}"),
-            "no such unit",
-            &["Use a unit ID from `bf status`."],
-            "The command prints the merge.",
+            strings::t(
+                "sweep_core.run_land.check_state.1",
+                &[("unit", &unit.to_string())],
+            ),
+            &strings::t("sweep_core.run_land.check_state.2", &[]),
+            &[&strings::t("sweep_core.run_land.check_state.3", &[])],
+            &strings::t("sweep_core.run_land.check_state.4", &[]),
         ));
     }
     let cur = st.unit_state(unit).to_string();
@@ -64,16 +72,26 @@ fn check_state(st: &State, pl: &Plan, unit: &str) -> R<Option<Value>> {
     }
     if cur != "reviewed" {
         return Err(refuse(
-            format!("land {unit}"),
-            format!(
-                "it is `{}`; only a reviewed unit lands",
-                if cur.is_empty() { "not started" } else { &cur }
+            strings::t(
+                "sweep_core.run_land.check_state.1",
+                &[("unit", &unit.to_string())],
+            ),
+            strings::t(
+                "sweep_core.run_land.check_state.5",
+                &[(
+                    "v1",
+                    &(if cur.is_empty() {
+                        strings::t("sweep_core.run_land.check_state.6", &[])
+                    } else {
+                        cur.to_string()
+                    }),
+                )],
             ),
             &[
-                "Build it, have it reviewed clean, and report both with `bf report`.",
-                "`bf next` shows what is waiting.",
+                &strings::t("sweep_core.run_land.check_state.7", &[]),
+                &strings::t("sweep_core.run_land.check_state.8", &[]),
             ],
-            "`bf status` shows the unit `reviewed`.",
+            &strings::t("sweep_core.run_land.check_state.9", &[]),
         ));
     }
     Ok(None)
@@ -83,7 +101,14 @@ pub fn unit_land(p: &Project, unit: &str) -> R<Value> {
     // One memo for this call (U-118): see `gitx::memo` for what it keeps and what clears it.
     let _memo = gitx::memo::begin();
     let st = events::require_chain(p)?;
-    gates::refuse_if_drift(p, &st, &format!("land {unit}"))?;
+    gates::refuse_if_drift(
+        p,
+        &st,
+        &strings::t(
+            "sweep_core.run_land.unit_land.1",
+            &[("unit", &unit.to_string())],
+        ),
+    )?;
     refuse_if_main_moved(p, &st)?;
     need_run(&st)?;
     let pl = plan::load(p)?;
@@ -103,7 +128,13 @@ pub fn unit_land(p: &Project, unit: &str) -> R<Value> {
     if res.is_err() && marked {
         // Whatever stopped the turn, its own merges go back; a refusal about the branch keeps the mark.
         if let (Ok(_g), Ok(st), Ok(pl)) = (
-            lock::engine(p, &format!("land {unit}")),
+            lock::engine(
+                p,
+                &strings::t(
+                    "sweep_core.run_land.unit_land.1",
+                    &[("unit", &unit.to_string())],
+                ),
+            ),
             events::replay(p),
             plan::load(p),
         ) {
@@ -169,13 +200,26 @@ pub(crate) fn hold_point(name: &str, k: &str) {
 
 fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
     hold_point("land-before-lock", k);
-    let eng = lock::engine(p, &format!("land {unit}"))?;
+    let eng = lock::engine(
+        p,
+        &strings::t(
+            "sweep_core.run_land.run_turn.1",
+            &[("unit", &unit.to_string())],
+        ),
+    )?;
     // The branches `unit_land` read before the lock may have moved while this landing waited for it:
     // another process writes them too. The branch reads and counts are read again under the lock.
     let top = p.work_dir().join(k);
     gitx::memo::unlocked(&top);
     let st = events::require_chain(p)?;
-    gates::refuse_if_drift(p, &st, &format!("land {unit}"))?;
+    gates::refuse_if_drift(
+        p,
+        &st,
+        &strings::t(
+            "sweep_core.run_land.run_turn.1",
+            &[("unit", &unit.to_string())],
+        ),
+    )?;
     // Dropped call (U-118): only the `rev-list --count` between the recorded commit and the main tip,
     // two commit ids, comes from the memo, since no write changes it.
     refuse_if_main_moved(p, &st)?;
@@ -330,7 +374,13 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
             Verdict::Fail { check, tests } if !several => {
                 let m = merged.into_iter().next().unwrap();
                 {
-                    let _g = lock::engine(p, &format!("land {unit}"))?;
+                    let _g = lock::engine(
+                        p,
+                        &strings::t(
+                            "sweep_core.run_land.run_turn.1",
+                            &[("unit", &unit.to_string())],
+                        ),
+                    )?;
                     under_repo(p, &m.r.repo.name, || {
                         gitx::must(&cpwt_of(&m.r.repo.name), &["reset", "--hard", &m.before])
                     })?;
@@ -342,13 +392,25 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
                 // time in the same order, each with its own run.
                 let again: Vec<Ready> = merged.into_iter().map(|m| m.r).collect();
                 {
-                    let _g = lock::engine(p, &format!("land {unit}"))?;
+                    let _g = lock::engine(
+                        p,
+                        &strings::t(
+                            "sweep_core.run_land.run_turn.1",
+                            &[("unit", &unit.to_string())],
+                        ),
+                    )?;
                     put_back(p, &pl, k, &heads)?;
                 }
                 for r in again {
                     let cpwt = cpwt_of(&r.repo.name);
                     let step = {
-                        let _g = lock::engine(p, &format!("land {unit}"))?;
+                        let _g = lock::engine(
+                            p,
+                            &strings::t(
+                                "sweep_core.run_land.run_turn.1",
+                                &[("unit", &unit.to_string())],
+                            ),
+                        )?;
                         under_repo(p, &r.repo.name, || merge_one(&cpwt, &r, None))?
                     };
                     match step {
@@ -377,7 +439,13 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
                             match v {
                                 Verdict::Pass => landed.push((r, tip, content)),
                                 Verdict::Fail { check, tests } => {
-                                    let _g = lock::engine(p, &format!("land {unit}"))?;
+                                    let _g = lock::engine(
+                                        p,
+                                        &strings::t(
+                                            "sweep_core.run_land.run_turn.1",
+                                            &[("unit", &unit.to_string())],
+                                        ),
+                                    )?;
                                     under_repo(p, &r.repo.name, || {
                                         gitx::must(&cpwt, &["reset", "--hard", &before])
                                     })?;
@@ -392,11 +460,24 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
     }
 
     // The outcome: one `unit.land` event for each unit, in order; then the mark goes.
-    let _eng = lock::engine(p, &format!("land {unit}"))?;
+    let _eng = lock::engine(
+        p,
+        &strings::t(
+            "sweep_core.run_land.run_turn.1",
+            &[("unit", &unit.to_string())],
+        ),
+    )?;
     // The log and the branches are read again: the suite ran for a long time without the engine lock.
     gitx::memo::unlocked(&top);
     let st3 = events::require_chain(p)?;
-    gates::refuse_if_drift(p, &st3, &format!("land {unit}"))?;
+    gates::refuse_if_drift(
+        p,
+        &st3,
+        &strings::t(
+            "sweep_core.run_land.run_turn.1",
+            &[("unit", &unit.to_string())],
+        ),
+    )?;
     // The branches are read anew here. Dropped call (U-118): only its `rev-list --count` between the
     // recorded commit and the main tip, two commit ids, comes from the memo, since no write changes it.
     refuse_if_main_moved(p, &st3)?;
@@ -596,21 +677,30 @@ fn ready(
         .collect();
     if !open.is_empty() {
         return Err(refuse(
-            format!("land {unit}"),
-            format!("open findings: {}", open.join(", ")),
-            &["Fix them and have the reviewer report clean."],
-            "No open findings remain.",
+            strings::t(
+                "sweep_core.run_land.ready.1",
+                &[("unit", &unit.to_string())],
+            ),
+            strings::t(
+                "sweep_core.run_land.ready.2",
+                &[("v1", &open.join(", ").to_string())],
+            ),
+            &[&strings::t("sweep_core.run_land.ready.3", &[])],
+            &strings::t("sweep_core.run_land.ready.4", &[]),
         ));
     }
     if let Some(why) = crate::wavecheck::land_blocker(pl, st, unit) {
         return Err(refuse(
-            format!("land {unit}"),
+            strings::t(
+                "sweep_core.run_land.ready.1",
+                &[("unit", &unit.to_string())],
+            ),
             why,
             &[
-                "`bf next` offers the wave check step, or the fix of a failed one.",
-                "The unit may be built and reviewed meanwhile; only its landing waits.",
+                &strings::t("sweep_core.run_land.ready.5", &[]),
+                &strings::t("sweep_core.run_land.ready.6", &[]),
             ],
-            "`bf status` shows the wave check passed.",
+            &strings::t("sweep_core.run_land.ready.7", &[]),
         ));
     }
     let repo = p.repo_of_unit(&u)?.clone();
@@ -623,18 +713,24 @@ fn ready(
     refuse_moved(p, st, &repo, ck, &p.checkpoint_branch(ck), &step)?;
     if !wt.join(".git").exists() {
         return Err(refuse(
-            format!("land {unit}"),
-            "its working copy is missing",
-            &["Run `bf unit start` to recreate it."],
-            "The working copy exists.",
+            strings::t(
+                "sweep_core.run_land.ready.1",
+                &[("unit", &unit.to_string())],
+            ),
+            &strings::t("sweep_core.run_land.ready.8", &[]),
+            &[&strings::t("sweep_core.run_land.ready.9", &[])],
+            &strings::t("sweep_core.run_land.ready.10", &[]),
         ));
     }
     if pl.unit_checks(unit).is_empty() {
         return Err(refuse(
-            format!("land {unit}"),
-            "the unit has no check, so nothing could prove it",
-            &["Add a check record with `unit = \"<id>\"` through the plan."],
-            "`bf plan check` passes.",
+            strings::t(
+                "sweep_core.run_land.ready.1",
+                &[("unit", &unit.to_string())],
+            ),
+            &strings::t("sweep_core.run_land.ready.11", &[]),
+            &[&strings::t("sweep_core.run_land.ready.12", &[])],
+            &strings::t("sweep_core.run_land.ready.13", &[]),
         ));
     }
     let content = p.content_hash(&wt)?;
@@ -648,14 +744,20 @@ fn ready(
         {
             let short = |h: &str| h[..12.min(h.len())].to_string();
             let round = r["round"].as_u64().unwrap_or(0);
-            let why = format!(
-                "the content now in the working copy (hash {}) is not the content its last clean review judged (round {round}, hash {})",
-                short(&content),
-                short(&judged)
+            let why = strings::t(
+                "sweep_core.run_land.ready.20",
+                &[
+                    ("v1", &short(&content).to_string()),
+                    ("round", &round.to_string()),
+                    ("v3", &short(&judged).to_string()),
+                ],
             );
             if !requested {
                 return Err(refuse(
-                    format!("land {unit}"),
+                    strings::t(
+                        "sweep_core.run_land.ready.1",
+                        &[("unit", &unit.to_string())],
+                    ),
                     why,
                     &[&t("land_merge.left.review_step", &[("unit", unit)])],
                     t("land_merge.left.review_worked", &[]),
@@ -666,7 +768,7 @@ fn ready(
                 "unit.report",
                 json!({
                     "unit": unit, "result": "changed", "role": "engine", "from": "reviewed",
-                    "to": "review", "note": format!("the content changed after review round {round}"),
+                    "to": "review", "note": strings::t("sweep_core.run_land.ready.21", &[("round", &round.to_string())]),
                     "cost": 0.0, "findings": [],
                     "judged_content": judged, "changed_content": content,
                 }),
@@ -674,14 +776,23 @@ fn ready(
             brief::write_brief(p, unit, "reviewer");
             p.write_guard()?;
             return Err(refuse(
-                format!("land {unit}"),
+                strings::t(
+                    "sweep_core.run_land.ready.1",
+                    &[("unit", &unit.to_string())],
+                ),
                 why,
                 &[
-                    &format!("{unit} is back in review. `bf next` gives the reviewer's directive."),
-                    "The reviewer reviews what changed since that round and reports with `bf report`.",
-                    &format!("Run `bf unit land {unit}` again after a clean report."),
+                    &strings::t(
+                        "sweep_core.run_land.ready.14",
+                        &[("unit", &unit.to_string())],
+                    ),
+                    &strings::t("sweep_core.run_land.ready.15", &[]),
+                    &strings::t(
+                        "sweep_core.run_land.ready.16",
+                        &[("unit", &unit.to_string())],
+                    ),
                 ],
-                "`bf status` shows the unit reviewed, and landing goes on.",
+                &strings::t("sweep_core.run_land.ready.17", &[]),
             ));
         }
     }
@@ -692,15 +803,21 @@ fn ready(
         .collect();
     if !missing.is_empty() {
         let mut steps = missing;
-        steps.push(format!("Run `bf unit land {unit}` again."));
+        steps.push(strings::t(
+            "sweep_core.run_land.ready.22",
+            &[("unit", &unit.to_string())],
+        ));
         return Err(refuse_owned(
-            format!("land {unit}"),
-            format!(
-                "receipts do not match the content now in the working copy (hash {})",
-                &content[..12.min(content.len())]
+            strings::t(
+                "sweep_core.run_land.ready.1",
+                &[("unit", &unit.to_string())],
+            ),
+            strings::t(
+                "sweep_core.run_land.ready.18",
+                &[("v1", &&content[..12.min(content.len())].to_string())],
             ),
             steps,
-            "`bf evidence verify --unit` prints every check ok.",
+            &strings::t("sweep_core.run_land.ready.19", &[]),
         ));
     }
     if gitx::has_uncommitted(&wt) {
@@ -786,7 +903,7 @@ fn merge_one(cpwt: &Path, r: &Ready, known: Option<String>) -> R<Merge> {
             "--no-ff",
             "--no-edit",
             "-m",
-            &format!("Land {}: {}", r.unit, r.title),
+            &format!("{LAND_PREFIX}{}: {}", r.unit, r.title),
             &r.ub,
         ],
         &[],
@@ -1048,14 +1165,14 @@ fn recover(p: &Project, st: &State, pl: &Plan, k: &str, unit: &str) -> R<()> {
             );
             let ours = parents.split_whitespace().count() >= 2
                 && subject
-                    .strip_prefix("Land ")
+                    .strip_prefix(LAND_PREFIX)
                     .and_then(|x| x.split(':').next())
                     .is_some_and(|u| units.iter().any(|y| y == u));
             if !ours {
                 foreign.push(format!("{} {}", &hash[..7.min(hash.len())], subject));
             } else if !found {
                 let u = subject
-                    .strip_prefix("Land ")
+                    .strip_prefix(LAND_PREFIX)
                     .and_then(|x| x.split(':').next())
                     .unwrap_or("");
                 if st.unit_state(u) == "landed" {

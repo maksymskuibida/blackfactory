@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::refusal::from_key;
+use crate::strings;
 
 fn short(c: &str) -> &str {
     &c[..c.len().min(10)]
@@ -188,7 +189,10 @@ pub fn merge_onto_main(
                     "--no-ff",
                     "--no-edit",
                     "-m",
-                    &format!("Close {k}: {title}"),
+                    &strings::t(
+                        "sweep_core.run_branches.merge_onto_main.1",
+                        &[("k", &k.to_string()), ("title", &title.to_string())],
+                    ),
                     &cpb,
                 ],
                 &[],

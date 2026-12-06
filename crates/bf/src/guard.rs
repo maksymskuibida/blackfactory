@@ -10,6 +10,7 @@
 //! stop" in docs/engine.md.
 
 use crate::refusal::Refusal;
+use crate::strings;
 use crate::util;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -41,7 +42,7 @@ fn deny(refused: &str, because: &str, steps: &[&str], worked: &str) -> Decision 
 fn allow() -> Decision {
     Decision {
         allow: true,
-        reason: "bf guard: nothing in the guard table forbids this call".into(),
+        reason: strings::t("sweep_core.guard.allow.1", &[]).into(),
     }
 }
 
@@ -710,10 +711,10 @@ fn in_state(table: &Value, abs: &str) -> bool {
 
 fn state_denial() -> Decision {
     deny(
-        "touch the project's state folder",
-        "it holds the key that seals receipts and the log, the head of the log and the role tokens; an agent that could read or write it could forge evidence and approvals",
-        &["Use the engine's own commands: `bf evidence run`, `bf report`, `bf status`."],
-        "`bf evidence verify` lists your receipt as sealed.",
+        &strings::t("sweep_core.guard.state_denial.1", &[]),
+        &strings::t("sweep_core.guard.state_denial.2", &[]),
+        &[&strings::t("sweep_core.guard.state_denial.3", &[])],
+        &strings::t("sweep_core.guard.state_denial.4", &[]),
     )
 }
 
@@ -1427,21 +1428,30 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
             let low = rel.to_lowercase();
             if low == ".git/config" || low == ".git/hooks" || low.starts_with(".git/hooks/") {
                 return deny(
-                    &format!("write {rel} in a code repository"),
-                    "git hooks and git config belong to git and the human",
+                    &strings::t(
+                        "sweep_core.guard.check_write.1",
+                        &[("rel", &rel.to_string())],
+                    ),
+                    &strings::t("sweep_core.guard.check_write.2", &[]),
                     &[&crate::strings::t("guard_recommended.protected.step", &[])],
                     &crate::strings::t("guard_recommended.protected.worked", &[]),
                 );
             }
             if here.kind == "unit" || here.kind == "checkpoint" {
                 return deny(
-                    &format!("write {raw}"),
-                    &format!(
-                        "that is the checkout of a code repository ({repo}); you work in {}",
-                        here.base
+                    &strings::t(
+                        "sweep_core.guard.check_write.3",
+                        &[("raw", &raw.to_string())],
                     ),
-                    &["Write inside your unit's working copy; landing merges it into the repository."],
-                    "The path starts with your working copy's folder.",
+                    &strings::t(
+                        "sweep_core.guard.check_write.4",
+                        &[
+                            ("repo", &repo.to_string()),
+                            ("base", &here.base.to_string()),
+                        ],
+                    ),
+                    &[&strings::t("sweep_core.guard.check_write.5", &[])],
+                    &strings::t("sweep_core.guard.check_write.6", &[]),
                 );
             }
             return allow();
@@ -1450,7 +1460,10 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
             // Outside the project. A builder in a working copy writes nothing there but scratch places.
             if (here.kind == "unit" || here.kind == "checkpoint") && !is_scratch(&abs) {
                 return deny(
-                    &format!("write {raw}"),
+                    &strings::t(
+                        "sweep_core.guard.check_write.3",
+                        &[("raw", &raw.to_string())],
+                    ),
                     &crate::strings::t(
                         "guard_recommended.outside_project.because",
                         &[("base", here.base.as_str())],
@@ -1466,7 +1479,10 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
         };
         if has_lookalike(rel) {
             return deny(
-                &format!("write {rel}"),
+                &strings::t(
+                    "sweep_core.guard.check_write.7",
+                    &[("rel", &rel.to_string())],
+                ),
                 &crate::strings::t("guard_recommended.lookalike.because", &[]),
                 &[&crate::strings::t("guard_recommended.lookalike.step", &[])],
                 &crate::strings::t("guard_recommended.lookalike.worked", &[]),
@@ -1474,10 +1490,13 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
         }
         if rel.to_lowercase() == ".bf/work" || rel.to_lowercase().starts_with(".bf/work/") {
             return deny(
-                &format!("write {raw}"),
-                "that folder holds working copies and is not a unit's or checkpoint's own working copy",
-                &["Work inside the working copy that `bf unit start` created for your unit."],
-                "The write goes to a path inside your unit's working copy.",
+                &strings::t(
+                    "sweep_core.guard.check_write.3",
+                    &[("raw", &raw.to_string())],
+                ),
+                &strings::t("sweep_core.guard.check_write.8", &[]),
+                &[&strings::t("sweep_core.guard.check_write.9", &[])],
+                &strings::t("sweep_core.guard.check_write.10", &[]),
             );
         }
         let from_main = here.kind == "main";
@@ -1492,22 +1511,34 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
         }
         if is_protected_rel(table, rel) {
             return deny(
-                &format!("write {rel}"),
-                "factory records, the policy, gates, the guard table and the hook settings are changed by the engine and the human only",
-                &["Use an engine command: `bf record put`, `bf report`, `bf evidence run`.", "If the policy or a gate must change, ask the human."],
-                "`bf record get <id>` shows the change you asked the engine to make.",
+                &strings::t(
+                    "sweep_core.guard.check_write.7",
+                    &[("rel", &rel.to_string())],
+                ),
+                &strings::t("sweep_core.guard.check_write.11", &[]),
+                &[
+                    &strings::t("sweep_core.guard.check_write.12", &[]),
+                    &strings::t("sweep_core.guard.check_write.13", &[]),
+                ],
+                &strings::t("sweep_core.guard.check_write.14", &[]),
             );
         }
         if here.kind == "unit" || (here.kind == "checkpoint" && here.sync && !here.files.is_empty())
         {
             return deny(
-                &format!("write {rel}"),
-                &format!(
-                    "you work in the working copy of {}; that path is outside it",
-                    here.id
+                &strings::t(
+                    "sweep_core.guard.check_write.7",
+                    &[("rel", &rel.to_string())],
                 ),
-                &[&format!("Write the file inside {}.", here.base)],
-                "The path starts with your working copy's folder.",
+                &strings::t(
+                    "sweep_core.guard.check_write.15",
+                    &[("id", &here.id.to_string())],
+                ),
+                &[&strings::t(
+                    "sweep_core.guard.check_write.16",
+                    &[("base", &here.base.to_string())],
+                )],
+                &strings::t("sweep_core.guard.check_write.6", &[]),
             );
         }
         return allow();
@@ -1515,7 +1546,10 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
     let rel = under(&abs, &zone.base).unwrap_or("");
     if has_lookalike(rel) {
         return deny(
-            &format!("write {rel} in {}", zone.id),
+            &strings::t(
+                "sweep_core.guard.check_write.17",
+                &[("rel", &rel.to_string()), ("id", &zone.id.to_string())],
+            ),
             &crate::strings::t("guard_recommended.lookalike.because", &[]),
             &[&crate::strings::t("guard_recommended.lookalike.step", &[])],
             &crate::strings::t("guard_recommended.lookalike.worked", &[]),
@@ -1524,8 +1558,11 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
     let low_rel = rel.to_lowercase();
     if is_protected_in_wc(table, rel) || low_rel == ".git" || low_rel.starts_with(".git/") {
         return deny(
-            &format!("write {rel} in {}", zone.id),
-            "that path belongs to the engine, the human or git, not to a unit's work",
+            &strings::t(
+                "sweep_core.guard.check_write.17",
+                &[("rel", &rel.to_string()), ("id", &zone.id.to_string())],
+            ),
+            &strings::t("sweep_core.guard.check_write.18", &[]),
             &[&crate::strings::t("guard_recommended.protected.step", &[])],
             &crate::strings::t("guard_recommended.protected.worked", &[]),
         );
@@ -1539,10 +1576,16 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
             return allow();
         }
         return deny(
-            &format!("write {rel} in {}", zone.id),
-            "that is the checkpoint reviewer's own copy; only the reviewer working inside it writes there",
-            &["Write inside your own working copy.", "A change for the checkpoint goes through a unit's working copy and `bf unit land`."],
-            "The path starts with your own working copy's folder.",
+            &strings::t(
+                "sweep_core.guard.check_write.17",
+                &[("rel", &rel.to_string()), ("id", &zone.id.to_string())],
+            ),
+            &strings::t("sweep_core.guard.check_write.19", &[]),
+            &[
+                &strings::t("sweep_core.guard.check_write.20", &[]),
+                &strings::t("sweep_core.guard.check_write.21", &[]),
+            ],
+            &strings::t("sweep_core.guard.check_write.22", &[]),
         );
     }
     // The list is a recommendation only for a session that works in this very copy (D-115, D-116); a
@@ -1569,23 +1612,41 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
     }
     if zone.kind == "checkpoint" {
         return deny(
-            &format!("write {rel} in the checkpoint working copy {}", zone.id),
-            "a checkpoint's content changes only by landing units, by the resolver of an open sync, or by the fix of a failed checkpoint inside the files of its units",
-            &["Make the change in a unit's working copy and land the unit.", "A checkpoint fix may change only the files of the checkpoint's units and new test files beside them; anything more is a plan gap the human decides by amendment."],
-            "`bf unit land` merges your change.",
+            &strings::t(
+                "sweep_core.guard.check_write.23",
+                &[("rel", &rel.to_string()), ("id", &zone.id.to_string())],
+            ),
+            &strings::t("sweep_core.guard.check_write.24", &[]),
+            &[
+                &strings::t("sweep_core.guard.check_write.25", &[]),
+                &strings::t("sweep_core.guard.check_write.26", &[]),
+            ],
+            &strings::t("sweep_core.guard.check_write.27", &[]),
         );
     }
     if here.kind == "unit" && !here.base.eq_ignore_ascii_case(&zone.base) {
         return deny(
-            &format!("write {rel} in {}", zone.id),
-            &format!("you work in the working copy of {}", here.id),
-            &[&format!("Write inside {}.", here.base)],
-            "The path starts with your working copy's folder.",
+            &strings::t(
+                "sweep_core.guard.check_write.17",
+                &[("rel", &rel.to_string()), ("id", &zone.id.to_string())],
+            ),
+            &strings::t(
+                "sweep_core.guard.check_write.28",
+                &[("id", &here.id.to_string())],
+            ),
+            &[&strings::t(
+                "sweep_core.guard.check_write.29",
+                &[("base", &here.base.to_string())],
+            )],
+            &strings::t("sweep_core.guard.check_write.6", &[]),
         );
     }
     if !zone.at_work {
         return deny(
-            &format!("write {rel} in {}", zone.id),
+            &strings::t(
+                "sweep_core.guard.check_write.17",
+                &[("rel", &rel.to_string()), ("id", &zone.id.to_string())],
+            ),
             &crate::strings::t("guard_recommended.idle.because", &[("id", zone.id)]),
             &[&crate::strings::t("guard_recommended.idle.step", &[])],
             &crate::strings::t("guard_recommended.idle.worked", &[]),
@@ -1595,7 +1656,10 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
     // session that works in the copy. Any other session writes only the listed files.
     if !same_copy && !zone.files.iter().any(|g| util::path_matches(g, rel)) {
         return deny(
-            &format!("write {rel}"),
+            &strings::t(
+                "sweep_core.guard.check_write.7",
+                &[("rel", &rel.to_string())],
+            ),
             &crate::strings::t(
                 "guard_recommended.foreign.because",
                 &[("id", zone.id), ("base", here.base.as_str())],
@@ -4264,7 +4328,10 @@ fn find_filter_denial(table: &Value, args: &[String], dir: &Option<String>) -> O
                 let f = &filters[0];
                 return Some(path_denial(
                     &hit,
-                    &format!("`find` with the filter `{}`", f.pattern),
+                    &strings::t(
+                        "sweep_core.guard.find_filter_denial.1",
+                        &[("pattern", &f.pattern.to_string())],
+                    ),
                     Reach::Delete,
                 ));
             }
@@ -4677,44 +4744,49 @@ enum Reach {
 }
 
 fn path_denial(abs: &str, part: &str, reach: Reach) -> Decision {
-    let (verb, steps): (&str, Vec<&str>) = match reach {
+    let (verb, steps): (&str, Vec<String>) = match reach {
         Reach::Write | Reach::Make | Reach::Perm => (
             "write",
             vec![
-                "Change a record, a finding or a report with an engine command: `bf record put`, `bf report`, `bf evidence run`.",
-                "To write a file of your own, give a path inside your working copy.",
-                "If the policy, a gate or the hook settings must change, ask the human.",
+                strings::t("sweep_core.guard.path_denial.1", &[]),
+                strings::t("sweep_core.guard.path_denial.2", &[]),
+                strings::t("sweep_core.guard.path_denial.3", &[]),
             ],
         ),
         Reach::Delete => (
             "delete",
             vec![
-                "Remove only files inside your working copy, by a path that lies there.",
-                "Records are removed by engine commands only; ask the human if one must go.",
+                strings::t("sweep_core.guard.path_denial.4", &[]),
+                strings::t("sweep_core.guard.path_denial.5", &[]),
             ],
         ),
         Reach::Run => (
             "run",
             vec![
-                "Run a program or script that lives in your working copy.",
-                "Reading a protected file with `cat` or `ls` is fine.",
+                strings::t("sweep_core.guard.path_denial.6", &[]),
+                strings::t("sweep_core.guard.path_denial.7", &[]),
             ],
         ),
         Reach::Text => (
             "open",
             vec![
-                "Open files from a path inside your working copy, or read the protected file with `cat`.",
-                "A record changes through an engine command: `bf record put`, `bf report`.",
+                strings::t("sweep_core.guard.path_denial.8", &[]),
+                strings::t("sweep_core.guard.path_denial.9", &[]),
             ],
         ),
     };
     deny(
         &format!("{verb} {abs}"),
-        &format!(
-            "{part} would {verb} {abs}, a protected place: factory records, the policy, gates, the guard table, the hook settings and the git folder of a code repository are changed by the engine and the human only"
+        &strings::t(
+            "sweep_core.guard.path_denial.10",
+            &[
+                ("part", &part.to_string()),
+                ("verb", &verb.to_string()),
+                ("abs", &abs.to_string()),
+            ],
         ),
-        &steps,
-        "The path the command writes, deletes, runs or opens lies outside those places.",
+        &steps.iter().map(|x| x.as_str()).collect::<Vec<_>>(),
+        &strings::t("sweep_core.guard.path_denial.11", &[]),
     )
 }
 
@@ -4771,27 +4843,44 @@ fn covers_protected(table: &Value, abs: &str) -> Option<String> {
 
 fn cover_denial(abs: &str, hit: &str, prog: &str, t: &str) -> Decision {
     deny(
-        &format!("run `{prog}` on {abs}"),
-        &format!("`{prog}` with the argument `{t}` would remove, move, re-permission, link, check out or fill {abs}, a folder that holds the protected place {hit}: factory records, the policy, gates, the guard table, the git hooks and the hook settings are changed by the engine and the human only"),
+        &strings::t(
+            "sweep_core.guard.cover_denial.1",
+            &[("prog", &prog.to_string()), ("abs", &abs.to_string())],
+        ),
+        &strings::t(
+            "sweep_core.guard.cover_denial.2",
+            &[
+                ("prog", &prog.to_string()),
+                ("t", &t.to_string()),
+                ("abs", &abs.to_string()),
+                ("hit", &hit.to_string()),
+            ],
+        ),
         &[
-            "Name the files you mean, inside your working copy, for example `rm src/old.rs`.",
-            "To discard your own changes use a path in your working copy; records change through engine commands.",
-            "If the project itself must be moved or cleaned, ask the human.",
+            &strings::t("sweep_core.guard.cover_denial.3", &[]),
+            &strings::t("sweep_core.guard.cover_denial.4", &[]),
+            &strings::t("sweep_core.guard.cover_denial.5", &[]),
         ],
-        "The command names only paths that hold no protected place.",
+        &strings::t("sweep_core.guard.cover_denial.6", &[]),
     )
 }
 
 fn unresolved_denial(t: &str, part: &str, why: &str) -> Decision {
     deny(
-        &format!("write `{t}`"),
-        &format!("{part} writes a path that cannot be resolved ({why}), so the guard cannot tell where it lands"),
+        &strings::t(
+            "sweep_core.guard.unresolved_denial.1",
+            &[("t", &t.to_string())],
+        ),
+        &strings::t(
+            "sweep_core.guard.unresolved_denial.2",
+            &[("part", &part.to_string()), ("why", &why.to_string())],
+        ),
         &[
-            "Write the path out in full, for example `src/a.rs`.",
-            "Change into a folder with a plain `cd <folder>` first, not a folder built from a variable.",
-            "Or assign the variable in the same command line with a value that lies in your working copy, for example `D=out; echo x > $D/a.txt`.",
+            &strings::t("sweep_core.guard.unresolved_denial.3", &[]),
+            &strings::t("sweep_core.guard.unresolved_denial.4", &[]),
+            &strings::t("sweep_core.guard.unresolved_denial.5", &[]),
         ],
-        "The command names every path it writes and every folder it changes into.",
+        &strings::t("sweep_core.guard.unresolved_denial.6", &[]),
     )
 }
 
@@ -4850,7 +4939,7 @@ fn judge_alt(
                 return Err(unresolved_denial(
                     t,
                     part,
-                    "the folder it is relative to was built at run time",
+                    &strings::t("sweep_core.guard.judge_alt.1", &[]),
                 ))
             }
         };
@@ -4923,14 +5012,14 @@ fn judge_alt(
                 return Err(unresolved_denial(
                     t,
                     part,
-                    "part of it is built at run time",
+                    &strings::t("sweep_core.guard.judge_alt.2", &[]),
                 ));
             }
             if !(t.contains('$') || t.contains('`')) {
                 return Err(unresolved_denial(
                     t,
                     part,
-                    "the folder it is relative to was built at run time",
+                    &strings::t("sweep_core.guard.judge_alt.1", &[]),
                 ));
             }
             // A path that starts with a variable the command line does not assign (`$OUT`, `$TMPDIR/x`)
@@ -4948,7 +5037,7 @@ fn judge_alt(
                 return Err(unresolved_denial(
                     t,
                     part,
-                    "it holds a variable that this command does not assign, and the environment's value could be a protected place",
+                    &strings::t("sweep_core.guard.judge_alt.3", &[]),
                 ));
             }
             Ok(vec![])
@@ -5048,13 +5137,19 @@ fn holds_variable(seg: &str) -> bool {
 
 fn pattern_denial(t: &str, part: &str, hit: &str) -> Decision {
     deny(
-        &format!("write `{t}`"),
-        &format!("{part} writes a path with a wildcard, a brace or a substitution that could land in {hit}, a protected place"),
+        &strings::t(
+            "sweep_core.guard.pattern_denial.1",
+            &[("t", &t.to_string())],
+        ),
+        &strings::t(
+            "sweep_core.guard.pattern_denial.2",
+            &[("part", &part.to_string()), ("hit", &hit.to_string())],
+        ),
         &[
-            "Write the path out in full, for example `src/a.rs`, so that the guard can see where it lands.",
-            "If you meant a file in your working copy, name it without a wildcard.",
+            &strings::t("sweep_core.guard.pattern_denial.3", &[]),
+            &strings::t("sweep_core.guard.pattern_denial.4", &[]),
         ],
-        "The command names every path it writes and none of them can reach a protected place.",
+        &strings::t("sweep_core.guard.pattern_denial.5", &[]),
     )
 }
 
@@ -6255,13 +6350,13 @@ fn judge_git(table: &Value, dir: &str, w: &[String]) -> Decision {
     let rest: Vec<&str> = w[i + 1..].iter().map(|s| s.as_str()).collect();
     let why = |s: &str| {
         deny(
-            &format!("run `git {sub}`"),
+            &strings::t("sweep_core.guard.judge_git.1", &[("sub", &sub.to_string())]),
             s,
             &[
-                "Use `bf unit land` / `bf checkpoint close` for merges.",
-                "Ask the human to do it with git.",
+                &strings::t("sweep_core.guard.judge_git.2", &[]),
+                &strings::t("sweep_core.guard.judge_git.3", &[]),
             ],
-            "The branch you need is updated by the engine.",
+            &strings::t("sweep_core.guard.judge_git.4", &[]),
         )
     };
     if w.iter().any(|x| {
@@ -6275,7 +6370,7 @@ fn judge_git(table: &Value, dir: &str, w: &[String]) -> Decision {
             || x.starts_with("--exec-path=")
             || x.starts_with("--namespace=")
     }) {
-        return why("pointing git at another repository would hide what is being changed");
+        return why(&strings::t("sweep_core.guard.judge_git.5", &[]));
     }
     // Config given on the command line, by `-c` or `--config-env`, with the key compared in any case.
     let bad_key = |k: &str| {
@@ -6320,9 +6415,7 @@ fn judge_git(table: &Value, dir: &str, w: &[String]) -> Decision {
             .windows(2)
             .any(|p| p[0] == "--config-env" && bad_key(&p[1]))
     {
-        return why(
-            "git config given on the command line can run programs or change what git sees",
-        );
+        return why(&strings::t("sweep_core.guard.judge_git.6", &[]));
     }
     let session_wc = matches!(zone_of(table, dir).kind, "unit" | "checkpoint");
     if session_wc {
@@ -6349,30 +6442,26 @@ fn judge_git(table: &Value, dir: &str, w: &[String]) -> Decision {
                 || a.starts_with("url.")
         })
     {
-        return why("setting an alias, a filter or a core option in git config can make git run programs or move branches");
+        return why(&strings::t("sweep_core.guard.judge_git.7", &[]));
     }
     match sub {
         "stash" if !in_unit && matches!(rest.first(), Some(&"list") | Some(&"show")) => {}
-        "push" => {
-            return why("nothing is pushed until the human decides; no engine command touches the network")
-        }
+        "push" => return why(&strings::t("sweep_core.guard.judge_git.8", &[])),
         "update-ref" | "pull" | "worktree" | "reflog" | "gc" | "replace" | "filter-branch"
-        | "symbolic-ref" => {
-            return why("branch pointers and working copies are managed by the engine only")
-        }
+        | "symbolic-ref" => return why(&strings::t("sweep_core.guard.judge_git.9", &[])),
         "fetch" if rest.iter().any(|a| a.contains(':') || a.starts_with('+')) => {
-            return why("a fetch with a refspec can move the main branch or a checkpoint branch")
+            return why(&strings::t("sweep_core.guard.judge_git.10", &[]))
         }
         // Taking in another branch's commits is the engine's step even in a unit's own working copy: it
         // would bring in files that the unit's scope never covered, and the guard cannot judge them.
         "merge" | "rebase" | "cherry-pick" | "am" if in_unit => {
-            return why("taking in another branch's commits (merge, rebase, cherry-pick, am) brings in files outside the unit's scope; the engine joins the branches (`bf unit land`), and a change of yours is made with the editing tools");
+            return why(&strings::t("sweep_core.guard.judge_git.11", &[]));
         }
         // Moving the working tree onto another branch's files brings in what the unit's scope never
         // covered: `git switch`, `git read-tree`, and a reset that names the main branch or an engine
         // branch, or a hard reset onto a revision.
         "switch" | "read-tree" if in_unit => {
-            return why("switching branches or reading another tree into the working copy brings in files outside the unit's scope; the engine joins the branches (`bf unit land`)");
+            return why(&strings::t("sweep_core.guard.judge_git.12", &[]));
         }
         "reset" if in_unit => {
             let before_paths: Vec<&str> = rest.iter().copied().take_while(|a| *a != "--").collect();
@@ -6388,7 +6477,7 @@ fn judge_git(table: &Value, dir: &str, w: &[String]) -> Decision {
                 .iter()
                 .any(|a| *a == main_branch || a.starts_with(prefix) || a.starts_with("origin/"));
             if names_branch || (hard && !revs.is_empty()) {
-                return why("a reset onto the main branch, an engine branch or a revision brings in files outside the unit's scope; `git reset --hard` with no revision, and `git reset HEAD <file>`, stay open");
+                return why(&strings::t("sweep_core.guard.judge_git.13", &[]));
             }
         }
         // A patch writes the files it names, links and other modes too, and the guard does not read
@@ -6397,7 +6486,9 @@ fn judge_git(table: &Value, dir: &str, w: &[String]) -> Decision {
             let reads_only = rest
                 .iter()
                 .any(|a| matches!(*a, "--check" | "--stat" | "--numstat" | "--summary"))
-                && !rest.iter().any(|a| matches!(*a, "--apply" | "--index" | "--cached" | "--3way" | "-3"));
+                && !rest
+                    .iter()
+                    .any(|a| matches!(*a, "--apply" | "--index" | "--cached" | "--3way" | "-3"));
             if !reads_only {
                 return why(&crate::strings::t("guard_recommended.apply.because", &[]));
             }
@@ -6405,10 +6496,15 @@ fn judge_git(table: &Value, dir: &str, w: &[String]) -> Decision {
         "merge" | "rebase" | "cherry-pick" | "revert" | "am" | "stash" | "clean" | "apply"
             if !in_unit =>
         {
-            return why("merging, rebasing, stashing or cleaning in the main checkout or a checkpoint working copy can move the main branch or lose records; `bf unit land` and `bf checkpoint close` do the merging, and the human does the rest with git");
+            return why(&strings::t("sweep_core.guard.judge_git.14", &[]));
         }
-        "reset" if !in_unit && rest.iter().any(|a| matches!(*a, "--hard" | "--merge" | "--keep")) => {
-            return why("a hard reset in the main checkout or a checkpoint working copy can move the main branch or lose records")
+        "reset"
+            if !in_unit
+                && rest
+                    .iter()
+                    .any(|a| matches!(*a, "--hard" | "--merge" | "--keep")) =>
+        {
+            return why(&strings::t("sweep_core.guard.judge_git.15", &[]))
         }
         "checkout" | "switch" | "restore" | "commit"
             if !in_unit
@@ -6417,7 +6513,7 @@ fn judge_git(table: &Value, dir: &str, w: &[String]) -> Decision {
                     .iter()
                     .any(|a| a.starts_with(prefix) || a.contains(&format!(":{main_branch}"))) =>
         {
-            return why("switching to or committing onto the engine's branches would change them behind its back")
+            return why(&strings::t("sweep_core.guard.judge_git.16", &[]))
         }
         // Git plumbing that writes the index or the working tree without a name the scope can judge, or
         // that turns a file into a symbolic link.
@@ -6425,8 +6521,11 @@ fn judge_git(table: &Value, dir: &str, w: &[String]) -> Decision {
             let owned: Vec<String> = rest.iter().map(|s| s.to_string()).collect();
             let link = |s: &str| {
                 deny(
-                    &format!("run `git {sub}` that {s}"),
-                    "a file of a working copy made into a symbolic link, or written without a name, can lead a later write to a place outside the unit's scope or to a protected place",
+                    &strings::t(
+                        "sweep_core.guard.judge_git.17",
+                        &[("sub", &sub.to_string()), ("s", &s.to_string())],
+                    ),
+                    &strings::t("sweep_core.guard.judge_git.18", &[]),
                     &[
                         &crate::strings::t("guard_recommended.link.step1", &[]),
                         &crate::strings::t("guard_recommended.link.step2", &[]),
@@ -6436,11 +6535,13 @@ fn judge_git(table: &Value, dir: &str, w: &[String]) -> Decision {
             };
             if sub == "update-index" {
                 if owned.iter().any(|a| long_option(a, "--index-info", 5)) {
-                    return link("reads index entries from the input");
+                    return link(&strings::t("sweep_core.guard.judge_git.19", &[]));
                 }
                 for (mode, _) in cacheinfo_entries(&owned) {
-                    if u32::from_str_radix(mode.trim(), 8).map_or(true, |m| m & 0o170000 == 0o120000) {
-                        return link("records a symbolic link (mode 120000)");
+                    if u32::from_str_radix(mode.trim(), 8)
+                        .map_or(true, |m| m & 0o170000 == 0o120000)
+                    {
+                        return link(&strings::t("sweep_core.guard.judge_git.20", &[]));
                     }
                 }
             } else if owned.iter().any(|a| {
@@ -6450,21 +6551,30 @@ fn judge_git(table: &Value, dir: &str, w: &[String]) -> Decision {
                     || long_option(a, "--prefix", 4)
                     || long_option(a, "--temp", 4)
             }) {
-                return link("writes files that it does not name");
+                return link(&strings::t("sweep_core.guard.judge_git.21", &[]));
             }
         }
         "branch" => {
             let force = rest.iter().any(|x| {
                 matches!(
                     *x,
-                    "-d" | "-D" | "-f" | "--force" | "-m" | "-M" | "--delete" | "-c" | "-C" | "--move" | "--copy"
+                    "-d" | "-D"
+                        | "-f"
+                        | "--force"
+                        | "-m"
+                        | "-M"
+                        | "--delete"
+                        | "-c"
+                        | "-C"
+                        | "--move"
+                        | "--copy"
                 )
             });
             let names = rest
                 .iter()
                 .any(|x| *x == main_branch || x.starts_with(prefix));
             if force && names {
-                return why("the main branch and the engine's branches move only through the engine");
+                return why(&strings::t("sweep_core.guard.judge_git.22", &[]));
             }
         }
         _ => {}
@@ -6554,10 +6664,13 @@ const CP_BF: &[(&str, &[&str])] = &[
 
 fn human_turn_denial() -> Decision {
     deny(
-        "run `bf human-turn`",
-        "only the harness hook records what the human typed; an agent that could record a turn could approve its own gate",
-        &["Ask the human in chat for their decision.", "The hook records their message by itself."],
-        "`bf log --tail 3` shows a human turn that you did not write.",
+        &strings::t("sweep_core.guard.human_turn_denial.1", &[]),
+        &strings::t("sweep_core.guard.human_turn_denial.2", &[]),
+        &[
+            &strings::t("sweep_core.guard.human_turn_denial.3", &[]),
+            &strings::t("sweep_core.guard.human_turn_denial.4", &[]),
+        ],
+        &strings::t("sweep_core.guard.human_turn_denial.5", &[]),
     )
 }
 
@@ -6595,15 +6708,19 @@ fn names_bf_word_call(words: &[String], word: &str) -> bool {
 fn judge_call(c: &crate::shellparse::Call) -> Option<Decision> {
     let misuse = |why: String| {
         Some(deny(
-            "run `bf` this way",
-            &format!("{why}; the engine's commands are written out in full so that the guard can read them"),
-            &["Write the command plainly, for example `bf status` or `bf report U-1 --result built`."],
-            "The command starts with `bf` and a subcommand from `bf help`.",
+            &strings::t("sweep_core.guard.judge_call.1", &[]),
+            &strings::t(
+                "sweep_core.guard.judge_call.2",
+                &[("why", &why.to_string())],
+            ),
+            &[&strings::t("sweep_core.guard.judge_call.3", &[])],
+            &strings::t("sweep_core.guard.judge_call.4", &[]),
         ))
     };
     if let Some(v) = &c.via {
-        return misuse(format!(
-            "`bf` is run through `{v}`, which hides what it does"
+        return misuse(strings::t(
+            "sweep_core.guard.judge_call.5",
+            &[("v", &v.to_string())],
         ));
     }
     if c.group {
@@ -6619,11 +6736,14 @@ fn judge_call(c: &crate::shellparse::Call) -> Option<Decision> {
         return Some(human_turn_denial());
     }
     if sub.contains('$') || sub.contains('`') {
-        return misuse("the `bf` subcommand is built at run time".into());
+        return misuse(strings::t("sweep_core.guard.judge_call.6", &[]).into());
     }
     if !sub.chars().all(|c| c.is_ascii_lowercase() || c == '-') || !BF_KNOWN.contains(&sub.as_str())
     {
-        return misuse(format!("`bf {sub}` is not a plain subcommand of the list"));
+        return misuse(strings::t(
+            "sweep_core.guard.judge_call.7",
+            &[("sub", &sub.to_string())],
+        ));
     }
     None
 }
@@ -8101,10 +8221,10 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
             }
             if (in_worker || in_cp) && dash_c {
                 return deny(
-                    "run `bf -C` from a working copy",
-                    "workers and verifiers act in their own working copy; `-C` would point the engine somewhere else",
-                    &["Run the command without -C, from your working copy."],
-                    "The command runs in your working copy.",
+                    &strings::t("sweep_core.guard.check_bash.1", &[]),
+                    &strings::t("sweep_core.guard.check_bash.2", &[]),
+                    &[&strings::t("sweep_core.guard.check_bash.3", &[])],
+                    &strings::t("sweep_core.guard.check_bash.4", &[]),
                 );
             }
             if in_worker || in_cp {
@@ -8126,14 +8246,21 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
                         && !PUT_KINDS.contains(&w.get(i + 2).map(|x| x.as_str()).unwrap_or("")));
                 if !ok {
                     return deny(
-                        &format!("run `bf {sub} {second}` from a working copy").replace("  ", " "),
-                        if in_worker {
-                            "a worker may report, file a finding, run evidence and read the status, and put a threat or a legal record with the token of a role that writes it; nothing else"
+                        &strings::t(
+                            "sweep_core.guard.check_bash.5",
+                            &[("sub", &sub.to_string()), ("second", &second.to_string())],
+                        )
+                        .replace("  ", " "),
+                        &(if in_worker {
+                            strings::t("sweep_core.guard.check_bash.6", &[])
                         } else {
-                            "a checkpoint's working copy is for running its checks, reading state, and an auditor's report and records with its token"
-                        },
-                        &["Use `bf report`, `bf evidence run|verify|fail|unreachable`, `bf record put finding|threat|legal`, `bf record get|list` or `bf status`.", "Ask the conductor for anything else."],
-                        "The command you need is on that list.",
+                            strings::t("sweep_core.guard.check_bash.7", &[])
+                        }),
+                        &[
+                            &strings::t("sweep_core.guard.check_bash.8", &[]),
+                            &strings::t("sweep_core.guard.check_bash.9", &[]),
+                        ],
+                        &strings::t("sweep_core.guard.check_bash.10", &[]),
                     );
                 }
             }
@@ -8272,7 +8399,11 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
             if t.starts_with("/dev/") {
                 continue;
             }
-            writes.push((t.clone(), format!("the redirect `> {t}`"), Reach::Write));
+            writes.push((
+                t.clone(),
+                strings::t("sweep_core.guard.check_bash.11", &[("t", &t.to_string())]),
+                Reach::Write,
+            ));
         }
         if let Some(i) = crate::shellparse::program_index(&p.words) {
             let prog = basename(&p.words[i]).to_string();
@@ -8466,7 +8597,13 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
                 // -- what it would execute
                 let mut runs: Vec<(String, String)> = Vec::new();
                 if p.words[i].contains('/') {
-                    runs.push((p.words[i].clone(), format!("the program `{}`", p.words[i])));
+                    runs.push((
+                        p.words[i].clone(),
+                        strings::t(
+                            "sweep_core.guard.check_bash.12",
+                            &[("v1", &p.words[i].to_string())],
+                        ),
+                    ));
                 }
                 if matches!(prog.as_str(), "source" | ".") {
                     if let Some(a) = args.iter().find(|a| !is_flag(a)) {
@@ -8479,7 +8616,13 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
                     && !args.iter().any(|a| is_inline_flag(a))
                 {
                     if let Some(a) = args.iter().find(|a| !is_flag(a) && a.as_str() != "-") {
-                        runs.push((a.clone(), format!("the script `{a}` given to `{prog}`")));
+                        runs.push((
+                            a.clone(),
+                            strings::t(
+                                "sweep_core.guard.check_bash.13",
+                                &[("a", &a.to_string()), ("prog", &prog.to_string())],
+                            ),
+                        ));
                     }
                 }
                 for (t, part) in runs {
@@ -8558,7 +8701,10 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
                         };
                         writes.push((
                             t.clone(),
-                            format!("the code given to `{prog}` (it writes the path `{t}`)"),
+                            strings::t(
+                                "sweep_core.guard.check_bash.14",
+                                &[("prog", &prog.to_string()), ("t", &t.to_string())],
+                            ),
                             reach,
                         ));
                     }
@@ -8568,7 +8714,10 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
                     let may_write = code_may_write(&code);
                     let reads = read_literals(&code);
                     for t in interpreter_paths(p, args) {
-                        let part = format!("the code given to `{prog}` (it holds the path `{t}`)");
+                        let part = strings::t(
+                            "sweep_core.guard.check_bash.15",
+                            &[("prog", &prog.to_string()), ("t", &t.to_string())],
+                        );
                         if let Some(abs) = target_abs(&t, &start) {
                             if in_state_or_base(table, &abs) {
                                 return state_denial();
@@ -8652,13 +8801,19 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
                             };
                             if becomes_target && !deletes_or_edits(&prog, args) {
                                 return deny(
-                                    &format!("run `{prog}` through `xargs` on input the guard cannot read"),
-                                    &format!("`{prog}` would write the files `xargs` hands it, and the guard cannot tell which files those are"),
+                                    &strings::t(
+                                        "sweep_core.guard.check_bash.16",
+                                        &[("prog", &prog.to_string())],
+                                    ),
+                                    &strings::t(
+                                        "sweep_core.guard.check_bash.17",
+                                        &[("prog", &prog.to_string())],
+                                    ),
                                     &[
-                                        "Name the files in the command, for example `cp src/a.txt out/a.txt`.",
-                                        "Or feed `xargs` from `echo` or `printf` with the paths written out.",
+                                        &strings::t("sweep_core.guard.check_bash.18", &[]),
+                                        &strings::t("sweep_core.guard.check_bash.19", &[]),
                                     ],
-                                    "The command names every path it writes.",
+                                    &strings::t("sweep_core.guard.check_bash.20", &[]),
                                 );
                             }
                             // Unknown names handed to a copy into a folder land in that folder as a
@@ -8668,13 +8823,19 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
                             }
                             if deletes_or_edits(&prog, args) {
                                 return deny(
-                                    &format!("run `{prog}` through `xargs` on input the guard cannot read"),
-                                    &format!("`{prog}` would delete or edit in place the files `xargs` hands it, and the guard cannot tell which files those are"),
+                                    &strings::t(
+                                        "sweep_core.guard.check_bash.16",
+                                        &[("prog", &prog.to_string())],
+                                    ),
+                                    &strings::t(
+                                        "sweep_core.guard.check_bash.21",
+                                        &[("prog", &prog.to_string())],
+                                    ),
                                     &[
-                                        "Name the files in the command, for example `rm src/a.o src/b.o`.",
-                                        "Or feed `xargs` from `echo` or `printf` with the paths written out.",
+                                        &strings::t("sweep_core.guard.check_bash.22", &[]),
+                                        &strings::t("sweep_core.guard.check_bash.19", &[]),
                                     ],
-                                    "The command names every path it deletes or edits.",
+                                    &strings::t("sweep_core.guard.check_bash.23", &[]),
                                 );
                             }
                         }
@@ -8695,23 +8856,35 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
                     if let Some(n) = hit {
                         if destructive {
                             return deny(
-                                &format!("run `{prog}` on `${n}`, set by `read` from input the guard cannot read"),
-                                &format!("`{prog}` would delete or edit in place the files `${n}` names, and the guard cannot tell which files those are"),
+                                &strings::t(
+                                    "sweep_core.guard.check_bash.24",
+                                    &[("prog", &prog.to_string()), ("n", &n.to_string())],
+                                ),
+                                &strings::t(
+                                    "sweep_core.guard.check_bash.25",
+                                    &[("prog", &prog.to_string()), ("n", &n.to_string())],
+                                ),
                                 &[
-                                    "Name the files in the command, for example `rm src/a.o src/b.o`.",
-                                    "Or loop over paths written out: `for f in src/a.o src/b.o; do rm \"$f\"; done`.",
+                                    &strings::t("sweep_core.guard.check_bash.22", &[]),
+                                    &strings::t("sweep_core.guard.check_bash.26", &[]),
                                 ],
-                                "The command names every path it deletes or edits.",
+                                &strings::t("sweep_core.guard.check_bash.23", &[]),
                             );
                         }
                         return deny(
-                            &format!("run `{prog}` on `${n}`, set by `read` from input the guard cannot read"),
-                            &format!("`{prog}` would write the files `${n}` names (a copy or compressed file lands on them), and the guard cannot tell which files those are"),
+                            &strings::t(
+                                "sweep_core.guard.check_bash.24",
+                                &[("prog", &prog.to_string()), ("n", &n.to_string())],
+                            ),
+                            &strings::t(
+                                "sweep_core.guard.check_bash.27",
+                                &[("prog", &prog.to_string()), ("n", &n.to_string())],
+                            ),
                             &[
-                                "Name the destination in the command, for example `cp /tmp/new src/a.txt`.",
-                                "Or loop over destinations written out: `for f in src/a.txt src/b.txt; do cp /tmp/new \"$f\"; done`.",
+                                &strings::t("sweep_core.guard.check_bash.28", &[]),
+                                &strings::t("sweep_core.guard.check_bash.29", &[]),
                             ],
-                            "The command names every path it writes.",
+                            &strings::t("sweep_core.guard.check_bash.20", &[]),
                         );
                     }
                 }
@@ -8722,13 +8895,19 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
                         if let Some(abs) = target_abs(base, &start) {
                             if under(&abs, &here.base).is_some() {
                                 return deny(
-                                    &format!("unpack an archive into {abs} without naming its members"),
-                                    &format!("`{prog}` would write every member of the archive into your working copy, and the guard cannot tell whether each one is a file your unit may touch"),
+                                    &strings::t(
+                                        "sweep_core.guard.check_bash.30",
+                                        &[("abs", &abs.to_string())],
+                                    ),
+                                    &strings::t(
+                                        "sweep_core.guard.check_bash.31",
+                                        &[("prog", &prog.to_string())],
+                                    ),
                                     &[
-                                        "Name the members to unpack, for example `tar xf a.tar src/hello.txt`.",
-                                        "Or unpack into a folder outside the project, such as `tar xf a.tar -C /tmp/x`, and copy the files you need with `cp`.",
+                                        &strings::t("sweep_core.guard.check_bash.32", &[]),
+                                        &strings::t("sweep_core.guard.check_bash.33", &[]),
                                     ],
-                                    "Every file the command writes is named and lies in your unit's files.",
+                                    &strings::t("sweep_core.guard.check_bash.34", &[]),
                                 );
                             }
                         }
@@ -8865,9 +9044,15 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
                 }
                 for t in writer_args(&prog, &writer_in, &start) {
                     let part = if via_xargs {
-                        format!("`{prog}` started by `xargs`, with the path `{t}`")
+                        strings::t(
+                            "sweep_core.guard.check_bash.35",
+                            &[("prog", &prog.to_string()), ("t", &t.to_string())],
+                        )
                     } else {
-                        format!("`{prog}` with the argument `{t}`")
+                        strings::t(
+                            "sweep_core.guard.check_bash.36",
+                            &[("prog", &prog.to_string()), ("t", &t.to_string())],
+                        )
                     };
                     writes.push((
                         t,
@@ -8951,7 +9136,10 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
                         let own = under(&abs, &here.base).is_some();
                         if (in_cp || in_worker) && !inside_root && !own && !is_scratch(&abs) {
                             return deny(
-                                &format!("write {abs}"),
+                                &strings::t(
+                                    "sweep_core.guard.check_bash.37",
+                                    &[("abs", &abs.to_string())],
+                                ),
                                 &crate::strings::t(
                                     "guard_recommended.outside_project.because",
                                     &[("base", here.base.as_str())],
@@ -8965,14 +9153,18 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
                         }
                         if (in_cp || in_worker) && inside_root && !own {
                             return deny(
-                            "write outside your working copy",
-                            &format!(
-                                "{part} would write {abs}, which is somewhere else in the project; you work in {}",
-                                here.base
-                            ),
-                            &[&crate::strings::t("guard_recommended.outside.step", &[])],
-                            "Every path you write is inside your working copy.",
-                        );
+                                &strings::t("sweep_core.guard.check_bash.38", &[]),
+                                &strings::t(
+                                    "sweep_core.guard.check_bash.39",
+                                    &[
+                                        ("part", &part.to_string()),
+                                        ("abs", &abs.to_string()),
+                                        ("base", &here.base.to_string()),
+                                    ],
+                                ),
+                                &[&crate::strings::t("guard_recommended.outside.step", &[])],
+                                &strings::t("sweep_core.guard.check_bash.40", &[]),
+                            );
                         }
                         // -- a call from the main checkout into a working copy of an intent the session is not
                         // tied to is judged as the write tool judges it (R-12)
@@ -9000,17 +9192,20 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
                                 && matches!(reach, Reach::Delete | Reach::Perm)
                             {
                                 let verb = if matches!(reach, Reach::Perm) {
-                                    "change the permissions of"
+                                    strings::t("sweep_core.guard.check_bash.41", &[])
                                 } else {
-                                    "delete"
+                                    strings::t("sweep_core.guard.check_bash.verb_delete", &[])
                                 };
                                 return deny(
-                                    &format!("{verb} the whole working copy"),
+                                    &strings::t(
+                                        "sweep_core.guard.check_bash.42",
+                                        &[("verb", &verb.to_string())],
+                                    ),
                                     &crate::strings::t(
                                         "guard_recommended.whole.because",
                                         &[
                                             ("part", part.as_str()),
-                                            ("verb", verb),
+                                            ("verb", verb.as_str()),
                                             ("abs", abs.as_str()),
                                         ],
                                     ),
@@ -9213,39 +9408,35 @@ fn find_project(start: &Path) -> Option<Loc> {
 fn load_table(loc: &Loc) -> Result<Value, String> {
     let Some(text) = &loc.table_text else {
         return Err(if loc.has_factory {
-            "the project has a factory/ folder but no guard table (.bf/guard.json)".into()
+            strings::t("sweep_core.guard.load_table.1", &[]).into()
         } else {
-            "no guard table".into()
+            strings::t("sweep_core.guard.load_table.2", &[]).into()
         });
     };
-    let mut table: Value =
-        serde_json::from_str(text).map_err(|_| "the guard table is not valid JSON".to_string())?;
+    let mut table: Value = serde_json::from_str(text)
+        .map_err(|_| strings::t("sweep_core.guard.load_table.3", &[]).to_string())?;
     let canon = fs::canonicalize(&loc.dir).unwrap_or_else(|_| loc.dir.clone());
     if table["root"].as_str().map(Path::new) != Some(canon.as_path()) {
-        return Err("the guard table is empty or belongs to another folder (its `root` is not this project)".into());
+        return Err(strings::t("sweep_core.guard.load_table.4", &[]).into());
     }
     let sig = table.as_object_mut().and_then(|o| o.remove("sig"));
     match sig.as_ref().and_then(|s| s.as_str()) {
         Some(sig) => {
             let sd = state_dir_at_call(&table);
             let key_path = Path::new(if sd.is_empty() { "/nonexistent" } else { &sd }).join("key");
-            let key = read_counted(&key_path).map_err(|_| {
-                "the guard table cannot be checked: the key in the state folder cannot be read"
-                    .to_string()
-            })?;
+            let key = read_counted(&key_path)
+                .map_err(|_| strings::t("sweep_core.guard.load_table.5", &[]).to_string())?;
             let want = util::hmac_sha256_hex(
                 key.trim().as_bytes(),
                 serde_json::to_string(&table).unwrap_or_default().as_bytes(),
             );
             if want != sig {
-                return Err(
-                    "the guard table's signature does not match: it was changed by hand".into(),
-                );
+                return Err(strings::t("sweep_core.guard.load_table.6", &[]).into());
             }
         }
         None => {
             if loc.has_factory {
-                return Err("the guard table is not signed".into());
+                return Err(strings::t("sweep_core.guard.load_table.7", &[]).into());
             }
         }
     }
@@ -9258,7 +9449,7 @@ fn load_table(loc: &Loc) -> Result<Value, String> {
     .and_then(|t| t.trim().parse::<u64>().ok())
     .unwrap_or(0);
     if table["gen"].as_u64().unwrap_or(0) < counter {
-        return Err("the guard table is older than the newest one the engine wrote: an old copy was put back".into());
+        return Err(strings::t("sweep_core.guard.load_table.8", &[]).into());
     }
     if table["sections"].is_array() {
         flatten_sections(&mut table);

@@ -5,6 +5,7 @@
 use crate::events::{self, CheckChange, State};
 use crate::refusal::{refuse, refuse_owned, R};
 use crate::store::Project;
+use crate::strings;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
@@ -214,8 +215,7 @@ pub const HELD_BEFORE_REVIEW: [&str; 10] = [
 ];
 
 /// Why a check the catalogue gained after the settings were decided is off.
-pub const LATE_REASON: &str =
-    "added after the check settings were decided; off until the human switches it on";
+pub const LATE_REASON: &str = "sweep_core.checks.c.1";
 
 /// The named check of the cold review of a whole checkpoint (D-29).
 pub const CHECKPOINT_REVIEW: &str = "checkpoint-review";
@@ -501,17 +501,24 @@ pub fn attached_missing(
         .iter()
         .filter(|a| attached_receipt(receipts, a, content).is_none())
         .map(|a| {
-            format!(
-                "{}: {} - run `bf evidence run {} --unit {unit} -- {}` inside {}",
-                a.id(),
-                if receipts.iter().any(|r| r.check() == a.id() && r.passes()) {
-                    "the receipts on file are for other content or another command"
-                } else {
-                    "no passing sealed receipt"
-                },
-                a.id(),
-                a.command_line(),
-                wt.display()
+            strings::t(
+                "sweep_core.checks.attached_missing.1",
+                &[
+                    ("id", &a.id().to_string()),
+                    (
+                        "v2",
+                        &(if receipts.iter().any(|r| r.check() == a.id() && r.passes()) {
+                            strings::t("sweep_core.checks.attached_missing.2", &[])
+                        } else {
+                            strings::t("sweep_core.checks.attached_missing.3", &[])
+                        })
+                        .to_string(),
+                    ),
+                    ("id_2", &a.id().to_string()),
+                    ("unit", &unit.to_string()),
+                    ("command_line", &a.command_line().to_string()),
+                    ("display", &wt.display().to_string()),
+                ],
             )
         })
         .collect()
@@ -554,22 +561,35 @@ pub fn attached_lines(p: &Project, pl: &crate::plan::Plan, st: &State, unit: &st
     let (list, source, reason) = attached_for_unit(p, pl, st, unit);
     list.iter()
         .map(|a| {
-            format!(
-                "{} ({}): `{}`, from {}{}",
-                a.id(),
-                a.name,
-                a.command_line(),
-                match source {
-                    "unit" => "the unit's own list",
-                    "checkpoint" => "the checkpoint's list",
-                    "run" => "the run's list",
-                    _ => "the project's list",
-                },
-                if reason.is_empty() {
-                    String::new()
-                } else {
-                    format!(" (override: {reason})")
-                }
+            strings::t(
+                "sweep_core.checks.attached_lines.6",
+                &[
+                    ("id", &a.id().to_string()),
+                    ("name", &a.name.to_string()),
+                    ("command_line", &a.command_line().to_string()),
+                    (
+                        "v4",
+                        &(match source {
+                            "unit" => strings::t("sweep_core.checks.attached_lines.1", &[]),
+                            "checkpoint" => strings::t("sweep_core.checks.attached_lines.2", &[]),
+                            "run" => strings::t("sweep_core.checks.attached_lines.3", &[]),
+                            _ => strings::t("sweep_core.checks.attached_lines.4", &[]),
+                        })
+                        .to_string(),
+                    ),
+                    (
+                        "v5",
+                        &(if reason.is_empty() {
+                            String::new()
+                        } else {
+                            strings::t(
+                                "sweep_core.checks.attached_lines.5",
+                                &[("reason", &reason.to_string())],
+                            )
+                        })
+                        .to_string(),
+                    ),
+                ],
             )
         })
         .collect()
@@ -595,10 +615,10 @@ pub fn run(sub: &str, rest: &[String]) -> R<Value> {
 
 fn unknown(sub: &str, _rest: &[String]) -> crate::refusal::Fail {
     refuse(
-        "run `bf checks`",
-        format!("unknown subcommand `{sub}`"),
-        &["Run `bf checks list`, `propose`, `set`, `state` or `mirror`."],
-        "The command prints the checks.",
+        &strings::t("sweep_core.checks.unknown.1", &[]),
+        strings::t("sweep_core.checks.unknown.2", &[("sub", &sub.to_string())]),
+        &[&strings::t("sweep_core.checks.unknown.3", &[])],
+        &strings::t("sweep_core.checks.unknown.4", &[]),
     )
 }
 
@@ -637,7 +657,7 @@ fn late_off(st: &State, run: &str) -> BTreeMap<String, String> {
             .map(|(_, c)| c.is_none())
             .unwrap_or(false);
         if !switched_on {
-            out.insert(x.name.to_string(), LATE_REASON.to_string());
+            out.insert(x.name.to_string(), strings::t(LATE_REASON, &[]));
         }
     }
     out
@@ -727,33 +747,41 @@ fn parse_changes(rest: &[String]) -> R<Vec<CheckChange>> {
     for a in rest {
         let bad = |why: String| {
             refuse_owned(
-                "change the check settings",
+                &strings::t("sweep_core.checks.parse_changes.1", &[]),
                 why,
                 vec![
-                    "Write each change as `<check>=on` or `<check>=off:<the reason>`.".into(),
-                    "Run `bf checks list` to see the names of the checks.".into(),
+                    strings::t("sweep_core.checks.parse_changes.2", &[]).into(),
+                    strings::t("sweep_core.checks.parse_changes.3", &[]).into(),
                 ],
-                "`bf checks propose` prints the proposal with a reason for each check switched off.",
+                &strings::t("sweep_core.checks.parse_changes.4", &[]),
             )
         };
         let Some((name, what)) = a.split_once('=') else {
-            return Err(bad(format!(
-                "`{a}` is not `<check>=on` or `<check>=off:<reason>`"
+            return Err(bad(strings::t(
+                "sweep_core.checks.parse_changes.5",
+                &[("a", &a.to_string())],
             )));
         };
         if by_name(name).is_none() {
-            return Err(bad(format!("`{name}` is not a named check")));
+            return Err(bad(strings::t(
+                "sweep_core.checks.parse_changes.6",
+                &[("name", &name.to_string())],
+            )));
         }
         let change = if what == "on" {
             None
         } else if let Some(r) = what.strip_prefix("off:") {
             if r.trim().is_empty() {
-                return Err(bad(format!("`{name}` is switched off with no reason")));
+                return Err(bad(strings::t(
+                    "sweep_core.checks.parse_changes.7",
+                    &[("name", &name.to_string())],
+                )));
             }
             Some(r.trim().to_string())
         } else {
-            return Err(bad(format!(
-                "`{a}` is not `<check>=on` or `<check>=off:<reason>`"
+            return Err(bad(strings::t(
+                "sweep_core.checks.parse_changes.5",
+                &[("a", &a.to_string())],
             )));
         };
         out.retain(|(n, _)| n != name);
@@ -856,13 +884,13 @@ pub fn run_in(
             let st = events::require_chain(p)?;
             let Some(prop) = st.checks_proposals.last().cloned().filter(|x| !x.used) else {
                 return Err(refuse(
-                    "record the check settings",
-                    "no proposal is waiting: none was shown to the human yet, or the last one was already recorded",
+                    &strings::t("sweep_core.checks.run_in.1", &[]),
+                    &strings::t("sweep_core.checks.run_in.2", &[]),
                     &[
-                        "Run `bf checks propose <check>=off:<reason> ...` and show the human the result.",
-                        "Ask the human in chat, then run `bf checks set` with `--quote`.",
+                        &strings::t("sweep_core.checks.run_in.3", &[]),
+                        &strings::t("sweep_core.checks.run_in.4", &[]),
                     ],
-                    "`bf checks state` shows the checks that are on and off.",
+                    &strings::t("sweep_core.checks.run_in.5", &[]),
                 ));
             };
             let changes = with_catalogue_names(parse_changes(rest)?);
@@ -870,34 +898,30 @@ pub fn run_in(
                 || scope.map(|s| s != prop.scope).unwrap_or(false)
             {
                 return Err(refuse(
-                    "record check settings that differ from the proposal",
-                    "the human saw the latest proposal; the command may record only that one",
+                    &strings::t("sweep_core.checks.run_in.6", &[]),
+                    &strings::t("sweep_core.checks.run_in.7", &[]),
                     &[
-                        "Run `bf checks propose` again with the changes and the scope you mean.",
-                        "Show the human the new proposal and ask again.",
+                        &strings::t("sweep_core.checks.run_in.8", &[]),
+                        &strings::t("sweep_core.checks.run_in.9", &[]),
                     ],
-                    "`bf checks state` shows the checks that are on and off.",
+                    &strings::t("sweep_core.checks.run_in.5", &[]),
                 ));
             }
             if (prop.scope == "run" || prop.scope == "both") && st.active_run().is_none() {
                 return Err(refuse(
-                    "record check settings for a run",
-                    "no run is active",
-                    &[
-                        "Start a run with `bf run start`, or propose the project default with `--scope default`.",
-                    ],
-                    "`bf checks state` shows the checks that are on and off.",
+                    &strings::t("sweep_core.checks.run_in.10", &[]),
+                    &strings::t("sweep_core.checks.run_in.11", &[]),
+                    &[&strings::t("sweep_core.checks.run_in.12", &[])],
+                    &strings::t("sweep_core.checks.run_in.5", &[]),
                 ));
             }
             let active = st.active_run().map(|r| r.id.clone()).unwrap_or_default();
             if prop.scope != "default" && prop.run != active {
                 return Err(refuse(
-                    "record check settings for another run",
-                    "the proposal was made for a run that is no longer the active one",
-                    &[
-                        "Run `bf checks propose` again in the active run and show the human the result.",
-                    ],
-                    "`bf checks state` shows the checks that are on and off.",
+                    &strings::t("sweep_core.checks.run_in.13", &[]),
+                    &strings::t("sweep_core.checks.run_in.14", &[]),
+                    &[&strings::t("sweep_core.checks.run_in.15", &[])],
+                    &strings::t("sweep_core.checks.run_in.5", &[]),
                 ));
             }
             let q = quote.unwrap_or("");
@@ -924,7 +948,7 @@ pub fn run_in(
                     Ok(b) => b,
                     Err((k, h)) => {
                         return Err(crate::ckreview::hold_refusal(
-                            "switch the checkpoint review off",
+                            &strings::t("sweep_core.checks.run_in.16", &[]),
                             &k,
                             &h,
                         ));
@@ -996,11 +1020,11 @@ fn unit_settings(
             });
             if sub == "question" {
                 v["question"] = json!({
-                    "ask": "Which checks must every unit of this run pass?",
+                    "ask": &strings::t("sweep_core.checks.unit_settings.23", &[]),
                     "options": [
-                        {"choice": "project", "text": "Use the project's list", "shows": v["project_list"]},
-                        {"choice": "override", "text": "Override it for this run: give each check as name=command"},
-                        {"choice": "none", "text": "No checks for every unit in this run"},
+                        {"choice": "project", "text": &strings::t("sweep_core.checks.unit_settings.24", &[]), "shows": v["project_list"]},
+                        {"choice": "override", "text": &strings::t("sweep_core.checks.unit_settings.25", &[])},
+                        {"choice": "none", "text": &strings::t("sweep_core.checks.unit_settings.26", &[])},
                     ],
                     "note": format!(
                         "{} {}",
@@ -1016,23 +1040,23 @@ fn unit_settings(
             let st = events::require_chain(p)?;
             if scope.map(|s| s != "run").unwrap_or(false) {
                 return Err(refuse(
-                    "propose the checks every unit must pass for another scope",
-                    "only the run's choice is made here: the project's list is in factory/policy.toml, which only the human edits",
-                    &["Use `--scope run`, or leave the scope out."],
-                    "`bf checks unit state` shows the list.",
+                    &strings::t("sweep_core.checks.unit_settings.1", &[]),
+                    &strings::t("sweep_core.checks.unit_settings.2", &[]),
+                    &[&strings::t("sweep_core.checks.unit_settings.3", &[])],
+                    &strings::t("sweep_core.checks.unit_settings.4", &[]),
                 ));
             }
             if st.active_run().is_none() {
                 return Err(refuse(
-                    "propose the checks every unit must pass",
-                    "no run is active",
-                    &["Start a run with `bf run start`."],
-                    "`bf checks unit state` shows the list.",
+                    &strings::t("sweep_core.checks.unit_settings.5", &[]),
+                    &strings::t("sweep_core.checks.unit_settings.6", &[]),
+                    &[&strings::t("sweep_core.checks.unit_settings.7", &[])],
+                    &strings::t("sweep_core.checks.unit_settings.4", &[]),
                 ));
             }
             crate::wavecheck::refuse_after_plan_gate(
                 &st,
-                "the checks every unit must pass",
+                &strings::t("sweep_core.checks.unit_settings.27", &[]),
                 "unitchecks",
             )?;
             let mode = rest.get(1).map(|x| x.as_str()).unwrap_or("");
@@ -1044,10 +1068,13 @@ fn unit_settings(
                     for a in rest.iter().skip(2) {
                         let Some((n, c)) = a.split_once('=') else {
                             return Err(refuse(
-                                "propose the checks every unit must pass",
-                                format!("`{a}` is not `<name>=<command>`"),
-                                &["Write each check as `lint=cargo clippy -- -D warnings`."],
-                                "The command prints the proposal.",
+                                &strings::t("sweep_core.checks.unit_settings.5", &[]),
+                                strings::t(
+                                    "sweep_core.checks.unit_settings.8",
+                                    &[("a", &a.to_string())],
+                                ),
+                                &[&strings::t("sweep_core.checks.unit_settings.9", &[])],
+                                &strings::t("sweep_core.checks.unit_settings.10", &[]),
                             ));
                         };
                         if n.trim().is_empty()
@@ -1057,12 +1084,13 @@ fn unit_settings(
                             })
                         {
                             return Err(refuse(
-                                "propose the checks every unit must pass",
-                                format!(
-                                    "`{a}` needs a name of letters, digits, `-`, `_` or `.` and a command"
+                                &strings::t("sweep_core.checks.unit_settings.5", &[]),
+                                strings::t(
+                                    "sweep_core.checks.unit_settings.11",
+                                    &[("a", &a.to_string())],
                                 ),
-                                &["Write each check as `lint=cargo clippy -- -D warnings`."],
-                                "The command prints the proposal.",
+                                &[&strings::t("sweep_core.checks.unit_settings.9", &[])],
+                                &strings::t("sweep_core.checks.unit_settings.10", &[]),
                             ));
                         }
                         if let Some(w) =
@@ -1071,36 +1099,42 @@ fn unit_settings(
                             })
                         {
                             return Err(refuse(
-                                "propose the checks every unit must pass",
+                                &strings::t("sweep_core.checks.unit_settings.5", &[]),
                                 crate::evidence::operator_message(
-                                    &format!("check `{}`", n.trim()),
+                                    &strings::t(
+                                        "sweep_core.checks.unit_settings.12",
+                                        &[("trim", &n.trim().to_string())],
+                                    ),
                                     &w,
                                 ),
                                 &[
-                                    "Propose one check per program.",
-                                    "Or keep an argument with a space whole by quoting it: the engine passes the quoted words as they are.",
+                                    &strings::t("sweep_core.checks.unit_settings.13", &[]),
+                                    &strings::t("sweep_core.checks.unit_settings.14", &[]),
                                 ],
-                                "The command prints the proposal.",
+                                &strings::t("sweep_core.checks.unit_settings.10", &[]),
                             ));
                         }
                         checks.push(json!({"name": n.trim(), "command": c.trim()}));
                     }
                     if checks.is_empty() {
                         return Err(refuse(
-                            "propose the checks every unit must pass",
-                            "an override needs at least one check; use `none` for no checks",
-                            &["Write each check as `<name>=<command>`."],
-                            "The command prints the proposal.",
+                            &strings::t("sweep_core.checks.unit_settings.5", &[]),
+                            &strings::t("sweep_core.checks.unit_settings.15", &[]),
+                            &[&strings::t("sweep_core.checks.unit_settings.16", &[])],
+                            &strings::t("sweep_core.checks.unit_settings.10", &[]),
                         ));
                     }
                     json!({"mode": "override", "checks": checks})
                 }
                 _ => {
                     return Err(refuse(
-                        "propose the checks every unit must pass",
-                        format!("`{mode}` is not `project`, `override` or `none`"),
-                        &["Run `bf checks unit question` for the question to ask the human."],
-                        "The command prints the proposal.",
+                        &strings::t("sweep_core.checks.unit_settings.5", &[]),
+                        strings::t(
+                            "sweep_core.checks.unit_settings.17",
+                            &[("mode", &mode.to_string())],
+                        ),
+                        &[&strings::t("sweep_core.checks.unit_settings.18", &[])],
+                        &strings::t("sweep_core.checks.unit_settings.10", &[]),
                     ));
                 }
             };
@@ -1111,10 +1145,13 @@ fn unit_settings(
             unit_settings(p, &["state".to_string()], None, None)
         }
         other => Err(refuse(
-            "run `bf checks unit`",
-            format!("unknown subcommand `{other}`"),
-            &["Run `bf checks unit question`, `propose`, `set` or `state`."],
-            "The command prints the state.",
+            &strings::t("sweep_core.checks.unit_settings.19", &[]),
+            strings::t(
+                "sweep_core.checks.unit_settings.20",
+                &[("other", &other.to_string())],
+            ),
+            &[&strings::t("sweep_core.checks.unit_settings.21", &[])],
+            &strings::t("sweep_core.checks.unit_settings.22", &[]),
         )),
     }
 }
@@ -1143,18 +1180,27 @@ fn refuse_if_plan_cannot_meet(
     if problems.is_empty() {
         return Ok(());
     }
-    let mut steps: Vec<String> = problems.iter().map(|x| format!("Fix: {x}.")).collect();
-    steps.push(format!(
-        "The plan is frozen: the human changes it by an amendment, or the check stays off (scope `{scope}`)."
+    let mut steps: Vec<String> = problems
+        .iter()
+        .map(|x| {
+            strings::t(
+                "sweep_core.checks.refuse_if_plan_cannot_meet.4",
+                &[("x", &x.to_string())],
+            )
+        })
+        .collect();
+    steps.push(strings::t(
+        "sweep_core.checks.refuse_if_plan_cannot_meet.5",
+        &[("scope", &scope.to_string())],
     ));
     Err(refuse_owned(
-        "switch a check on",
-        format!(
-            "the frozen plan cannot meet {} check(s) switched on",
-            problems.len()
+        &strings::t("sweep_core.checks.refuse_if_plan_cannot_meet.1", &[]),
+        strings::t(
+            "sweep_core.checks.refuse_if_plan_cannot_meet.2",
+            &[("len", &problems.len().to_string())],
         ),
         steps,
-        "`bf checks state` shows the checks that are on and off.",
+        &strings::t("sweep_core.checks.refuse_if_plan_cannot_meet.3", &[]),
     ))
 }
 
@@ -1169,20 +1215,18 @@ fn pick_scope(st: &State, scope: Option<&str>) -> R<String> {
     });
     if !matches!(s.as_str(), "run" | "default" | "both") {
         return Err(refuse(
-            "propose check settings",
-            format!("the scope `{s}` is not `run`, `default` or `both`"),
-            &[
-                "Use `--scope run` for this run, `--scope default` for the project default, or `--scope both`.",
-            ],
-            "`bf checks propose` prints the proposal.",
+            &strings::t("sweep_core.checks.pick_scope.1", &[]),
+            strings::t("sweep_core.checks.pick_scope.2", &[("s", &s.to_string())]),
+            &[&strings::t("sweep_core.checks.pick_scope.3", &[])],
+            &strings::t("sweep_core.checks.pick_scope.4", &[]),
         ));
     }
     if s != "default" && st.active_run().is_none() {
         return Err(refuse(
-            "propose check settings for a run",
-            "no run is active",
-            &["Start a run with `bf run start`, or use `--scope default`."],
-            "`bf checks propose` prints the proposal.",
+            &strings::t("sweep_core.checks.pick_scope.5", &[]),
+            &strings::t("sweep_core.checks.pick_scope.6", &[]),
+            &[&strings::t("sweep_core.checks.pick_scope.7", &[])],
+            &strings::t("sweep_core.checks.pick_scope.4", &[]),
         ));
     }
     Ok(s)
@@ -1190,16 +1234,17 @@ fn pick_scope(st: &State, scope: Option<&str>) -> R<String> {
 
 pub fn text(v: &Value) -> String {
     let head = match (v["proposal"].as_u64(), v["scope"].as_str()) {
-        (Some(n), Some(sc)) if v.get("changed").is_some() => {
-            format!("proposal {n} for scope {sc}; nothing is changed yet\n")
-        }
+        (Some(n), Some(sc)) if v.get("changed").is_some() => strings::t(
+            "sweep_core.checks.text.1",
+            &[("n", &n.to_string()), ("sc", &sc.to_string())],
+        ),
         _ => String::new(),
     };
     let mut out = head;
     if v.get("default_checks").is_some() {
-        out += "project default:\n";
+        out += &strings::t("sweep_core.checks.text.2", &[]);
         out += &rows_text(&v["default_checks"]);
-        out += "\nthis run:\n";
+        out += &strings::t("sweep_core.checks.text.3", &[]);
     }
     out + &rows_text(&v["checks"])
 }
@@ -1217,7 +1262,10 @@ fn rows_text(rows: &Value) -> String {
                         x["how"].as_str().unwrap_or(""),
                         match (x["required"] == true, x["reason"].as_str()) {
                             (true, _) => "required".to_string(),
-                            (false, Some(r)) => format!("off: {r}"),
+                            (false, Some(r)) => strings::t(
+                                "sweep_core.checks.rows_text.1",
+                                &[("r", &r.to_string())]
+                            ),
                             (false, None) => "optional".to_string(),
                         }
                     )

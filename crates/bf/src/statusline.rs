@@ -3,6 +3,7 @@
 
 use crate::refusal::{err, R};
 use crate::store::{s, str_list, Project};
+use crate::strings;
 use crate::{events, evidence, plan, run, util};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -11,24 +12,24 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 /// The sign and the words for a state. `None` for states that are not work in progress (planned, ready).
-pub fn sign(state: &str) -> Option<(&'static str, &'static str)> {
+pub fn sign(state: &str) -> Option<(&'static str, String)> {
     Some(match state {
-        "running" => ("▶", "building"),
-        "review" => ("◐", "in review"),
-        "fixing" => ("↻", "fixing"),
-        "reviewed" => ("●", "reviewed, ready to land"),
-        "landed" => ("✔", "landed"),
-        "blocked" => ("⚠", "blocked"),
-        "parked" => ("⚠", "parked"),
-        "verifying" => ("◎", "checkpoint being verified"),
-        "fix-review" => ("◐", "checkpoint fix in review"),
-        "fix-fixing" => ("↻", "checkpoint being fixed"),
-        "closed" => ("■", "checkpoint closed"),
-        "wave-running" => ("◌", "wave check running"),
-        "wave-passed" => ("✓", "wave check passed"),
-        "wave-failed" => ("✗", "wave check failed"),
-        "wave-fix-fixing" => ("↻", "wave check being fixed"),
-        "wave-fix-review" => ("◐", "wave check fix in review"),
+        "running" => ("▶", strings::t("sweep_core.statusline.sign.101", &[])),
+        "review" => ("◐", strings::t("sweep_core.statusline.sign.1", &[])),
+        "fixing" => ("↻", strings::t("sweep_core.statusline.sign.102", &[])),
+        "reviewed" => ("●", strings::t("sweep_core.statusline.sign.2", &[])),
+        "landed" => ("✔", strings::t("sweep_core.statusline.sign.103", &[])),
+        "blocked" => ("⚠", strings::t("sweep_core.statusline.sign.104", &[])),
+        "parked" => ("⚠", strings::t("sweep_core.statusline.sign.105", &[])),
+        "verifying" => ("◎", strings::t("sweep_core.statusline.sign.3", &[])),
+        "fix-review" => ("◐", strings::t("sweep_core.statusline.sign.4", &[])),
+        "fix-fixing" => ("↻", strings::t("sweep_core.statusline.sign.5", &[])),
+        "closed" => ("■", strings::t("sweep_core.statusline.sign.6", &[])),
+        "wave-running" => ("◌", strings::t("sweep_core.statusline.sign.7", &[])),
+        "wave-passed" => ("✓", strings::t("sweep_core.statusline.sign.8", &[])),
+        "wave-failed" => ("✗", strings::t("sweep_core.statusline.sign.9", &[])),
+        "wave-fix-fixing" => ("↻", strings::t("sweep_core.statusline.sign.10", &[])),
+        "wave-fix-review" => ("◐", strings::t("sweep_core.statusline.sign.11", &[])),
         _ => return None,
     })
 }
@@ -89,7 +90,10 @@ pub fn render(items: &[Item]) -> String {
             .iter()
             .map(|(id, r)| {
                 if !same && *r > 0 {
-                    format!("{id} (round {r})")
+                    strings::t(
+                        "sweep_core.statusline.render.1",
+                        &[("id", &id.to_string()), ("r", &r.to_string())],
+                    )
                 } else {
                     id.to_string()
                 }
@@ -97,12 +101,15 @@ pub fn render(items: &[Item]) -> String {
             .collect();
         let mut t = format!("{sg} {} {words}", ids.join(", "));
         if same && units[0].1 > 0 {
-            t.push_str(&format!(", round {}", units[0].1));
+            t.push_str(&strings::t(
+                "sweep_core.statusline.render.3",
+                &[("v1", &(units[0].1).to_string())],
+            ));
         }
         parts.push(t);
     }
     if parts.is_empty() {
-        "no unit has started".to_string()
+        strings::t("sweep_core.statusline.render.2", &[]).to_string()
     } else {
         parts.join(" · ")
     }
@@ -150,7 +157,14 @@ pub fn items(p: &Project) -> R<Vec<Item>> {
                     _ => "",
                 };
                 if !state.is_empty() {
-                    out.push((format!("{kid} wave {w}"), state.into(), 0));
+                    out.push((
+                        strings::t(
+                            "sweep_core.statusline.items.1",
+                            &[("kid", &kid.to_string()), ("w", &w.to_string())],
+                        ),
+                        state.into(),
+                        0,
+                    ));
                 }
             }
         }
@@ -161,7 +175,10 @@ pub fn items(p: &Project) -> R<Vec<Item>> {
             // under review), or waiting for the human like a parked unit. A wave fix says so.
             let judged = f.rounds_log.len() as u32;
             let label = if f.source == "wave" {
-                format!("{kid} wave {}", f.wave)
+                strings::t(
+                    "sweep_core.statusline.items.2",
+                    &[("kid", &kid.to_string()), ("wave", &f.wave.to_string())],
+                )
             } else {
                 kid.clone()
             };
@@ -394,7 +411,12 @@ pub fn save(p: &Project, input: &Value) -> R<()> {
             .unwrap_or_default()
             .as_bytes(),
     )
-    .map_err(|e| err(format!("cannot save the session state: {e}")))
+    .map_err(|e| {
+        err(strings::t(
+            "sweep_core.statusline.save.1",
+            &[("e", &e.to_string())],
+        ))
+    })
 }
 
 /// What was saved for a session, if anything.

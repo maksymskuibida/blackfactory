@@ -5,6 +5,7 @@ use crate::evidence::{self, Receipt};
 use crate::plan::Plan;
 use crate::refusal::{refuse_owned, R};
 use crate::store::{s, str_list, Project};
+use crate::strings;
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap};
 
@@ -198,7 +199,14 @@ pub fn rows(pl: &Plan, receipts: &[Receipt], with_evidence: bool, st: &State) ->
             off: vec![],
             off_runs: vec![],
             id,
-            title: format!("{} from {} to {}", s(h, "thing"), s(h, "from"), s(h, "to")),
+            title: strings::t(
+                "sweep_core.ledger.rows.1",
+                &[
+                    ("v1", &s(h, "thing").to_string()),
+                    ("v2", &s(h, "from").to_string()),
+                    ("v3", &s(h, "to").to_string()),
+                ],
+            ),
             kind: "handoff".into(),
             units: vec![s(h, "from").to_string(), s(h, "to").to_string()],
             checkpoints: pl
@@ -239,30 +247,39 @@ pub fn refuse_if_gaps(rows: &[Row], plan_only: bool) -> R<()> {
     }
     let mut steps: Vec<String> = Vec::new();
     for g in gaps.iter().take(40) {
-        steps.push(format!(
-            "{} ({}) has no {} linked: add it to a unit's `delivers`, a check's `proves`{}.",
-            g.id,
-            g.title,
-            g.missing.join(", no "),
-            if plan_only {
-                ""
-            } else {
-                ", or run the check with `bf evidence run`"
-            }
+        steps.push(strings::t(
+            "sweep_core.ledger.refuse_if_gaps.4",
+            &[
+                ("id", &g.id.to_string()),
+                ("title", &g.title.to_string()),
+                ("v3", &g.missing.join(", no ").to_string()),
+                (
+                    "v4",
+                    &(if plan_only {
+                        String::new()
+                    } else {
+                        strings::t("sweep_core.ledger.refuse_if_gaps.5", &[])
+                    })
+                    .to_string(),
+                ),
+            ],
         ));
     }
     if gaps.len() > 40 {
-        steps.push(format!(
-            "...and {} more; run `bf ledger check --json` for all of them.",
-            gaps.len() - 40
+        steps.push(strings::t(
+            "sweep_core.ledger.refuse_if_gaps.6",
+            &[("v1", &(gaps.len() - 40).to_string())],
         ));
     }
-    steps.push("Run `bf ledger check` again.".into());
+    steps.push(strings::t("sweep_core.ledger.refuse_if_gaps.7", &[]).into());
     Err(refuse_owned(
-        "close the ledger",
-        format!("{} designed part(s) are not fully linked", gaps.len()),
+        &strings::t("sweep_core.ledger.refuse_if_gaps.1", &[]),
+        strings::t(
+            "sweep_core.ledger.refuse_if_gaps.2",
+            &[("len", &gaps.len().to_string())],
+        ),
         steps,
-        "`bf ledger check` prints `ledger closed` and exits 0.",
+        &strings::t("sweep_core.ledger.refuse_if_gaps.3", &[]),
     ))
 }
 

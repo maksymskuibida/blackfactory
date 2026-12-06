@@ -9,6 +9,7 @@ use crate::plan;
 use crate::refusal::{from_key, R};
 use crate::run;
 use crate::store::{s, Project};
+use crate::strings;
 use crate::strings::t;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -427,7 +428,7 @@ pub fn brief(p: &Project, f: &CkFixOpen) -> R<std::path::PathBuf> {
     for x in &f.failed {
         report.push_str(&format!(
             "{}\n\n",
-            t(
+            strings::t_raw(
                 "fix_design.designer.failed",
                 &[
                     ("id", s(x, "check")),
@@ -490,7 +491,10 @@ pub fn report(
     cost: f64,
     token: Option<&str>,
 ) -> R<Value> {
-    let _lock = crate::lock::engine(p, &format!("report the design of the fix of {k}"))?;
+    let _lock = crate::lock::engine(
+        p,
+        &strings::t("sweep_core.ckfix_design.report.1", &[("k", &k.to_string())]),
+    )?;
     // A report with no cost passed is recorded as unknown, never as 0.0 (T-10, R-66).
     let cost_v = if cost < 0.0 { Value::Null } else { json!(cost) };
     let st = events::require_chain(p)?;
@@ -649,7 +653,10 @@ pub fn report(
 /// `bf checkpoint fix <K> --design-yes|--design-redo --quote "..."`: the human's words on the design (D-30).
 /// A yes approves the design only. Words that turn it down or change it send it back to the fix designer.
 pub fn decide(p: &Project, k: &str, quote: &str, yes: bool) -> R<Value> {
-    let _lock = crate::lock::engine(p, &format!("answer the design of the fix of {k}"))?;
+    let _lock = crate::lock::engine(
+        p,
+        &strings::t("sweep_core.ckfix_design.decide.1", &[("k", &k.to_string())]),
+    )?;
     let st = events::require_chain(p)?;
     run::need_run(&st)?;
     let no = |key: &str| {

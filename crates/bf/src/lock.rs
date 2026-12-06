@@ -4,6 +4,7 @@
 
 use crate::refusal::{err, R};
 use crate::store::Project;
+use crate::strings;
 use std::fs;
 
 /// The rank of a lock in the one order of D-50: the intent's engine lock, the repository locks by
@@ -446,7 +447,7 @@ pub fn tokens(p: &Project) -> R<EngineLock> {
     take(
         p,
         "tokens.lock",
-        "change the role tokens",
+        &strings::t("sweep_core.lock.tokens.1", &[]),
         wait_ms().max(10_000),
     )
 }

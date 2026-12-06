@@ -2,6 +2,7 @@
 
 use crate::programs;
 use crate::store::{s, Project};
+use crate::strings;
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::os::unix::process::ExitStatusExt;
@@ -54,7 +55,7 @@ pub(super) fn exec(
             _ => {
                 let _ = ch.kill();
                 let _ = ch.wait();
-                return Err("it did not finish in 60 seconds".into());
+                return Err(strings::t("sweep_core.scope_fmtproof_exec.exec.1", &[]).into());
             }
         }
     };
@@ -79,28 +80,40 @@ fn failure(st: ExitStatus, out: &[u8], err: &[u8]) -> String {
         return e;
     }
     let how = match (st.code(), st.signal()) {
-        (Some(c), _) => format!("it ended with exit code {c}"),
-        (None, Some(s)) => format!("it was stopped by signal {s}"),
-        _ => "it ended without an exit code".to_string(),
+        (Some(c), _) => strings::t(
+            "sweep_core.scope_fmtproof_exec.failure.1",
+            &[("c", &c.to_string())],
+        ),
+        (None, Some(s)) => strings::t(
+            "sweep_core.scope_fmtproof_exec.failure.2",
+            &[("s", &s.to_string())],
+        ),
+        _ => strings::t("sweep_core.scope_fmtproof_exec.failure.3", &[]).to_string(),
     };
     match first_line(out) {
-        Some(o) => {
-            format!("{how}, wrote nothing to standard error, and its standard output began `{o}`")
-        }
-        None => format!("{how} and wrote nothing to standard output or standard error"),
+        Some(o) => strings::t(
+            "sweep_core.scope_fmtproof_exec.failure.4",
+            &[("how", &how.to_string()), ("o", &o.to_string())],
+        ),
+        None => strings::t(
+            "sweep_core.scope_fmtproof_exec.failure.5",
+            &[("how", &how.to_string())],
+        ),
     }
 }
 
 /// rustfmt from the policy's check PATH: (path, hash, version), unless it is missing or lies inside
 /// the project folder, the unit's repository or a working copy.
 pub(super) fn locate_rustfmt(p: &Project, repo: &Path) -> Result<Value, String> {
-    let l = programs::locate(p, "rustfmt")
-        .ok_or("the formatter `rustfmt` is not on the policy's check PATH")?;
+    let l = programs::locate(p, "rustfmt").ok_or(&strings::t(
+        "sweep_core.scope_fmtproof_exec.locate_rustfmt.1",
+        &[],
+    ))?;
     let f = std::fs::canonicalize(s(&l, "path")).map_err(|e| e.to_string())?;
     for d in [p.root.clone(), repo.to_path_buf(), p.work_dir()] {
         let d = std::fs::canonicalize(&d).unwrap_or(d);
         if f.starts_with(&d) || Path::new(s(&l, "run")).starts_with(&d) {
-            return Err("the formatter `rustfmt` lies inside the project folder or a working copy, which the engine does not run".into());
+            return Err(strings::t("sweep_core.scope_fmtproof_exec.locate_rustfmt.2", &[]).into());
         }
     }
     let v = exec(

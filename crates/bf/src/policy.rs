@@ -1,5 +1,6 @@
 //! The space policy and settings: the policy types and the default policy file (component: the space policy and settings). Moved out of `store.rs` with no change of behaviour (C-1).
 
+use crate::strings;
 use serde::Deserialize;
 
 pub mod space;
@@ -45,6 +46,8 @@ pub const SPACE_SECTIONS: [&str; 10] = [
 
 /// The default policy file. `exec_path` and `git` are captured from the human's shell at `bf init`.
 pub fn default_policy_text(exec_path: &str, git: &str) -> String {
+    // A config template the engine parses back: kept in code, not in a key (the parser and the
+    // writer must agree on it).
     format!(
         r#"# Black Factory policy. Only the human edits this file.
 [limits]
@@ -152,7 +155,7 @@ protected_extra = []  # more paths agents may not write
 "#,
         path = toml::Value::String(exec_path.to_string()),
         git = toml::Value::String(git.to_string()),
-        cc_comment = crate::strings::t("cli.policy.compile_cache.comment", &[]),
+        cc_comment = strings::t("cli.policy.compile_cache.comment", &[]),
         approve = toml::Value::Array(
             DEFAULT_APPROVAL
                 .iter()

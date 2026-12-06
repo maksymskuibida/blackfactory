@@ -1,6 +1,7 @@
 //! `bf report`: what a worker says about its unit.
 
 use super::*;
+use crate::strings;
 
 /// `bf report <K> --role <role> --check <X>` is an audit's report; without `--check` nothing changes.
 #[allow(clippy::too_many_arguments)]
@@ -107,18 +108,24 @@ pub fn report(
     let pl = plan::load(p)?;
     if pl.unit(unit).is_none() {
         return Err(refuse(
-            format!("report on {unit}"),
-            "no such unit",
-            &["Use a unit ID from `bf status`."],
-            "`bf status` lists the unit.",
+            strings::t(
+                "sweep_core.run_report.report.1",
+                &[("unit", &unit.to_string())],
+            ),
+            &strings::t("sweep_core.run_report.report.2", &[]),
+            &[&strings::t("sweep_core.run_report.report.3", &[])],
+            &strings::t("sweep_core.run_report.report.4", &[]),
         ));
     }
     if !["built", "findings", "fixed", "blocked"].contains(&result) {
         return Err(refuse(
-            format!("report `{result}`"),
-            "that is not a result the engine knows",
-            &["Use one of: built, findings, fixed, blocked."],
-            "The command prints the unit's new state.",
+            strings::t(
+                "sweep_core.run_report.report.5",
+                &[("result", &result.to_string())],
+            ),
+            &strings::t("sweep_core.run_report.report.6", &[]),
+            &[&strings::t("sweep_core.run_report.report.7", &[])],
+            &strings::t("sweep_core.run_report.report.8", &[]),
         ));
     }
     let cur = st.unit_state(unit).to_string();
@@ -131,10 +138,13 @@ pub fn report(
     };
     if crate::scope::open_request(&st, unit).is_some() {
         return Err(refuse(
-            format!("report {result} on {unit}"),
-            "a request of this unit for files is with the scope reviewer; the unit goes on when the verdict is in",
-            &["`bf next` shows the review-scope directive; its reviewer reports the verdict."],
-            "`bf status` shows the unit without an open request.",
+            strings::t(
+                "sweep_core.run_report.report.9",
+                &[("result", &result.to_string()), ("unit", &unit.to_string())],
+            ),
+            &strings::t("sweep_core.run_report.report.10", &[]),
+            &[&strings::t("sweep_core.run_report.report.11", &[])],
+            &strings::t("sweep_core.run_report.report.12", &[]),
         ));
     }
     // Findings given in a file, and findings already filed with `bf record put finding`.
@@ -164,10 +174,19 @@ pub fn report(
     // must never read as a clean review.
     if cur == "review" && role != Some("reviewer") {
         return Err(refuse(
-            format!("report {result} on {unit}"),
-            format!("{unit} is waiting for its reviewer; reports on it need `--role reviewer`"),
-            &["The cold reviewer reports with `bf report <unit> --result findings|built --role reviewer`.", "A builder waits until the unit comes back as `fixing`."],
-            "`bf status` shows the unit in its new state.",
+            strings::t(
+                "sweep_core.run_report.report.9",
+                &[("result", &result.to_string()), ("unit", &unit.to_string())],
+            ),
+            strings::t(
+                "sweep_core.run_report.report.13",
+                &[("unit", &unit.to_string())],
+            ),
+            &[
+                &strings::t("sweep_core.run_report.report.14", &[]),
+                &strings::t("sweep_core.run_report.report.15", &[]),
+            ],
+            &strings::t("sweep_core.run_report.report.16", &[]),
         ));
     }
     // The audit of an open ask runs first: only it closes the asking finding, never a fixing round.
@@ -189,10 +208,17 @@ pub fn report(
     if let Some(r) = role {
         if r != expected_role && !cur.is_empty() {
             return Err(refuse(
-                format!("report as {r}"),
-                format!("{unit} is `{cur}`, so the next report comes from the {expected_role}"),
-                &["Report with the role the unit is waiting for."],
-                "The command prints the unit's new state.",
+                strings::t("sweep_core.run_report.report.17", &[("r", &r.to_string())]),
+                strings::t(
+                    "sweep_core.run_report.report.18",
+                    &[
+                        ("unit", &unit.to_string()),
+                        ("cur", &cur.to_string()),
+                        ("expected_role", &expected_role.to_string()),
+                    ],
+                ),
+                &[&strings::t("sweep_core.run_report.report.19", &[])],
+                &strings::t("sweep_core.run_report.report.8", &[]),
             ));
         }
     }
@@ -237,16 +263,34 @@ pub fn report(
         ("review", "built") => "reviewed".into(),
         (c, r) => {
             let why = match c {
-                "" => format!("{unit} has not been started"),
-                "reviewed" | "landed" => format!("{unit} is already `{c}`"),
-                "blocked" | "parked" => format!("{unit} is `{c}` and waits for the human"),
-                _ => format!("a `{r}` report does not fit a unit that is `{c}`"),
+                "" => strings::t(
+                    "sweep_core.run_report.report.28",
+                    &[("unit", &unit.to_string())],
+                ),
+                "reviewed" | "landed" => strings::t(
+                    "sweep_core.run_report.report.29",
+                    &[("unit", &unit.to_string()), ("c", &c.to_string())],
+                ),
+                "blocked" | "parked" => strings::t(
+                    "sweep_core.run_report.report.30",
+                    &[("unit", &unit.to_string()), ("c", &c.to_string())],
+                ),
+                _ => strings::t(
+                    "sweep_core.run_report.report.31",
+                    &[("r", &r.to_string()), ("c", &c.to_string())],
+                ),
             };
             return Err(refuse(
-                format!("report {r} on {unit}"),
+                strings::t(
+                    "sweep_core.run_report.report.20",
+                    &[("r", &r.to_string()), ("unit", &unit.to_string())],
+                ),
                 why,
-                &["Check the state with `bf status`.", "Builders report built, fixed or blocked; reviewers report findings or built (clean)."],
-                "`bf status` shows the unit in its new state.",
+                &[
+                    &strings::t("sweep_core.run_report.report.21", &[]),
+                    &strings::t("sweep_core.run_report.report.22", &[]),
+                ],
+                &strings::t("sweep_core.run_report.report.16", &[]),
             ));
         }
     };
@@ -290,13 +334,19 @@ pub fn report(
             .collect();
         if !open.is_empty() {
             return Err(refuse(
-                format!("report {unit} clean"),
-                format!("findings are still open: {}", open.join(", ")),
+                strings::t(
+                    "sweep_core.run_report.report.23",
+                    &[("unit", &unit.to_string())],
+                ),
+                strings::t(
+                    "sweep_core.run_report.report.24",
+                    &[("v1", &open.join(", ").to_string())],
+                ),
                 &[
-                    "Have the builder fix them and report `fixed`.",
-                    "Or have the human accept them (outcome accepted).",
+                    &strings::t("sweep_core.run_report.report.25", &[]),
+                    &strings::t("sweep_core.run_report.report.26", &[]),
                 ],
-                "`bf report` is accepted and the unit is `reviewed`.",
+                &strings::t("sweep_core.run_report.report.27", &[]),
             ));
         }
     }
@@ -332,9 +382,9 @@ pub fn report(
             .map(|u| u.review_rounds.is_empty())
             .unwrap_or(true)
         {
-            "everything in its scope".to_string()
+            strings::t("sweep_core.run_report.report.32", &[]).to_string()
         } else {
-            "the earlier findings and what changed since the round before".to_string()
+            strings::t("sweep_core.run_report.report.33", &[]).to_string()
         });
     }
     // The level each new finding was filed with, kept in the event: the judge's rule counts it (D-98).
@@ -358,7 +408,7 @@ pub fn report(
     if to == "parked" {
         evs.push((
             "unit.park".to_string(),
-            json!({"unit": unit, "reason": format!("more than {} review rounds", p.policy.limits.max_rounds)}),
+            json!({"unit": unit, "reason": strings::t("sweep_core.run_report.report.34", &[("max_rounds", &p.policy.limits.max_rounds.to_string())])}),
         ));
     }
     events::append_many(p, evs)?;

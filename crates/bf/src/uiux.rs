@@ -15,6 +15,7 @@
 use crate::evidence::{self, Receipt};
 use crate::refusal::{refuse, R};
 use crate::store::{s, Project};
+use crate::strings;
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -82,25 +83,39 @@ pub fn require_step_exists(p: &Project, subject: &str, n: &str) -> R<()> {
     let rec = p.get_record(subject)?;
     let bad = |why: String| {
         refuse(
-            format!("attach evidence for {subject} step {n}"),
+            strings::t(
+                "sweep_core.uiux.require_step_exists.1",
+                &[("subject", &subject.to_string()), ("n", &n.to_string())],
+            ),
             why,
-            &["Name a recorded journey step (`J-<n> step <k>`, k from 1) or screen state (`S-<n> state <label>`); `bf record get <ID>` shows the steps."],
-            "The command prints a receipt.",
+            &[&strings::t("sweep_core.uiux.require_step_exists.2", &[])],
+            &strings::t("sweep_core.uiux.require_step_exists.3", &[]),
         )
     };
     let Some(rec) = rec else {
-        return Err(bad(format!("no record {subject} exists")));
+        return Err(bad(strings::t(
+            "sweep_core.uiux.require_step_exists.4",
+            &[("subject", &subject.to_string())],
+        )));
     };
     if subject.starts_with("J-") {
         let count = crate::store::str_list(&rec, "steps").len();
         let k: usize = n.parse().unwrap_or(0);
         if k == 0 || k > count {
-            return Err(bad(format!(
-                "{subject} has {count} step(s); there is no step {n}"
+            return Err(bad(strings::t(
+                "sweep_core.uiux.require_step_exists.5",
+                &[
+                    ("subject", &subject.to_string()),
+                    ("count", &count.to_string()),
+                    ("n", &n.to_string()),
+                ],
             )));
         }
     } else if s(&rec, "kind") != "screen" {
-        return Err(bad(format!("{subject} is not a screen")));
+        return Err(bad(strings::t(
+            "sweep_core.uiux.require_step_exists.6",
+            &[("subject", &subject.to_string())],
+        )));
     }
     Ok(())
 }
@@ -112,10 +127,16 @@ pub fn refuse_evidence_from_built_result(p: &Project, file: &Path) -> R<()> {
     let top = std::fs::canonicalize(&p.top).unwrap_or_else(|_| p.top.clone());
     if canon.starts_with(&top) {
         return Err(refuse(
-            format!("attach {} as evidence of the built result", file.display()),
-            "the file lies inside the built result, so the product itself could have written it",
-            &["Take the screenshot or transcript with your own tools and save it outside the project folder, then attach that file."],
-            "The command prints a receipt of type step.",
+            strings::t(
+                "sweep_core.uiux.refuse_evidence_from_built_result.1",
+                &[("display", &file.display().to_string())],
+            ),
+            &strings::t("sweep_core.uiux.refuse_evidence_from_built_result.2", &[]),
+            &[&strings::t(
+                "sweep_core.uiux.refuse_evidence_from_built_result.3",
+                &[],
+            )],
+            &strings::t("sweep_core.uiux.refuse_evidence_from_built_result.4", &[]),
         ));
     }
     Ok(())
@@ -205,16 +226,23 @@ pub fn coverage_of(p: &Project, check_id: &str, named: &str) -> R<Coverage> {
             let status = r.map(|r| s(&r.v, "step_outcome")).unwrap_or("missing");
             if status != "met" {
                 cov.problems.push(match status {
-                    "missing" => format!("{id} step {n} has no evidence"),
-                    "unreachable" => {
-                        format!("{id} step {n} could not be reached; it is not passed")
-                    }
-                    _ => format!("{id} step {n} failed"),
+                    "missing" => strings::t(
+                        "sweep_core.uiux.coverage_of.1",
+                        &[("id", &id.to_string()), ("n", &n.to_string())],
+                    ),
+                    "unreachable" => strings::t(
+                        "sweep_core.uiux.coverage_of.2",
+                        &[("id", &id.to_string()), ("n", &n.to_string())],
+                    ),
+                    _ => strings::t(
+                        "sweep_core.uiux.coverage_of.3",
+                        &[("id", &id.to_string()), ("n", &n.to_string())],
+                    ),
                 });
             }
             if let Some(r) = r.filter(|_| status == "failed" || status == "unreachable") {
                 for c in criteria(s(&r.v, "reason")) {
-                    cov.failed_criteria.push(json!({"criterion": c, "where": format!("{id} step {n}"), "receipt": r.id()}));
+                    cov.failed_criteria.push(json!({"criterion": c, "where": strings::t("sweep_core.uiux.coverage_of.4", &[("id", &id.to_string()), ("n", &n.to_string())]), "receipt": r.id()}));
                 }
             }
             cov.rows.push(json!({"journey": id, "step": i + 1, "text": text, "status": status, "receipt": r.map(|r| r.id())}));
@@ -235,18 +263,28 @@ pub fn coverage_of(p: &Project, check_id: &str, named: &str) -> R<Coverage> {
         }
         for (st, o, rid) in &states {
             if *o != "met" {
-                cov.problems.push(format!("{id} state {st} is {o}"));
+                cov.problems.push(strings::t(
+                    "sweep_core.uiux.coverage_of.5",
+                    &[
+                        ("id", &id.to_string()),
+                        ("st", &st.to_string()),
+                        ("o", &o.to_string()),
+                    ],
+                ));
             }
             if *o == "failed" || *o == "unreachable" {
                 if let Some(r) = mine.iter().rev().find(|r| s(&r.v, "step") == st) {
                     for c in criteria(s(&r.v, "reason")) {
-                        cov.failed_criteria.push(json!({"criterion": c, "where": format!("{id} state {st}"), "receipt": rid}));
+                        cov.failed_criteria.push(json!({"criterion": c, "where": strings::t("sweep_core.uiux.coverage_of.6", &[("id", &id.to_string()), ("st", &st.to_string())]), "receipt": rid}));
                     }
                 }
             }
         }
         if states.is_empty() {
-            cov.problems.push(format!("{id} has no evidence"));
+            cov.problems.push(strings::t(
+                "sweep_core.uiux.coverage_of.7",
+                &[("id", &id.to_string())],
+            ));
         }
         cov.screens.push(json!({"screen": id, "states": states.iter().map(|(a, b, c)| json!({"state": a, "status": b, "receipt": c})).collect::<Vec<_>>()}));
     }
@@ -257,7 +295,7 @@ pub fn coverage_of(p: &Project, check_id: &str, named: &str) -> R<Coverage> {
     if let Some(r) = ar.filter(|_| astatus != "met") {
         for c in criteria(s(&r.v, "reason")) {
             cov.failed_criteria
-                .push(json!({"criterion": c, "where": "accessibility check", "receipt": r.id()}));
+                .push(json!({"criterion": c, "where": &strings::t("sweep_core.uiux.coverage_of.8", &[]), "receipt": r.id()}));
         }
     }
     if astatus == "met" && !cov.failed_criteria.is_empty() {
@@ -265,15 +303,17 @@ pub fn coverage_of(p: &Project, check_id: &str, named: &str) -> R<Coverage> {
     }
     match astatus {
         "met" => {}
-        "missing" => cov
-            .problems
-            .push(format!("accessibility has no evidence against {std}")),
+        "missing" => cov.problems.push(strings::t(
+            "sweep_core.uiux.coverage_of.9",
+            &[("std", &std.to_string())],
+        )),
         "unreachable" => cov
             .problems
-            .push("accessibility could not be checked; it is not passed".to_string()),
-        _ => cov
-            .problems
-            .push(format!("accessibility failed against {std}")),
+            .push(strings::t("sweep_core.uiux.coverage_of.10", &[]).to_string()),
+        _ => cov.problems.push(strings::t(
+            "sweep_core.uiux.coverage_of.11",
+            &[("std", &std.to_string())],
+        )),
     }
     cov.accessibility = json!({
         "standard": std,
@@ -292,17 +332,29 @@ pub fn require_covered(p: &Project, check_id: &str, named: &str) -> R<()> {
     }
     let shown: Vec<String> = cov.problems.iter().take(8).cloned().collect();
     Err(refuse(
-        format!("settle {check_id} as met"),
-        format!(
-            "not every step is met at the content as it is now: {}{}",
-            shown.join("; "),
-            if cov.problems.len() > shown.len() { "; and more" } else { "" }
+        strings::t(
+            "sweep_core.uiux.require_covered.1",
+            &[("check_id", &check_id.to_string())],
+        ),
+        strings::t(
+            "sweep_core.uiux.require_covered.2",
+            &[
+                ("v1", &shown.join("; ").to_string()),
+                (
+                    "v2",
+                    &(if cov.problems.len() > shown.len() {
+                        strings::t("sweep_core.uiux.require_covered.3", &[])
+                    } else {
+                        String::new()
+                    }),
+                ),
+            ],
         ),
         &[
-            "Attach evidence for each step, each screen state and the accessibility result (`--says \"accessibility: <what was checked>\"`): `bf evidence attach <check> <file> --outcome met|failed|unreachable --says \"J-<n> step <k>: <what was seen>\" --token <token>`.",
-            "If a step failed or cannot be reached, file it with `bf record put finding` and settle the check with `bf evidence fail` or `bf evidence unreachable`, not as met.",
+            &strings::t("sweep_core.uiux.require_covered.4", &[]),
+            &strings::t("sweep_core.uiux.require_covered.5", &[]),
         ],
-        "`bf uiux coverage <check>` lists every step as met.",
+        &strings::t("sweep_core.uiux.require_covered.6", &[]),
     ))
 }
 
@@ -317,10 +369,10 @@ pub fn run(sub: &str, rest: &[String]) -> R<Value> {
 
 fn unknown(sub: &str) -> crate::refusal::Fail {
     refuse(
-        format!("run `bf uiux {sub}`"),
-        "only `bf uiux coverage <check>` exists",
-        &["Run `bf uiux coverage <check>`."],
-        "The command prints its result.",
+        strings::t("sweep_core.uiux.unknown.1", &[("sub", &sub.to_string())]),
+        &strings::t("sweep_core.uiux.unknown.2", &[]),
+        &[&strings::t("sweep_core.uiux.unknown.3", &[])],
+        &strings::t("sweep_core.uiux.unknown.4", &[]),
     )
 }
 
@@ -335,10 +387,10 @@ pub fn run_in(p: &Project, sub: &str, rest: &[String]) -> R<Value> {
                 "design-uiux-verification" | "built-uiux-verification"
             ) {
                 return Err(refuse(
-                    format!("show the coverage of {check}"),
-                    "that check is not a UI/UX verification",
-                    &["Give the ID of the check named design-uiux-verification or built-uiux-verification."],
-                    "The command prints its result.",
+                    strings::t("sweep_core.uiux.run_in.1", &[("check", &check.to_string())]),
+                    &strings::t("sweep_core.uiux.run_in.2", &[]),
+                    &[&strings::t("sweep_core.uiux.run_in.3", &[])],
+                    &strings::t("sweep_core.uiux.run_in.4", &[]),
                 ));
             }
             let cov = coverage_of(p, check, &named)?;

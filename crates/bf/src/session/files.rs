@@ -9,6 +9,7 @@ use super::id::valid_id;
 use crate::events::{self, Event, Scope};
 use crate::refusal::{from_key, R};
 use crate::store::Project;
+use crate::strings;
 use crate::util;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -167,7 +168,11 @@ pub fn pending_transcript(p: &Project, id: &str) -> Option<String> {
 /// Hold the lock of the session files while `body` runs. It is a leaf lock of the state folder: it waits
 /// as long as every other lock, is refused the same way, writes its holder and is listed by `bf doctor`.
 fn locked<T>(p: &Project, body: impl FnOnce() -> R<T>) -> R<T> {
-    let _held = crate::lock::state_leaf(p, "sessions.lock", "tie or move a session")?;
+    let _held = crate::lock::state_leaf(
+        p,
+        "sessions.lock",
+        &strings::t("sweep_core.session_files.locked.1", &[]),
+    )?;
     body()
 }
 
@@ -361,7 +366,11 @@ fn in_marked_list(p: &Project, id: &str) -> bool {
 /// never cleared, and a read of the file takes the list into account, so a file written at the same
 /// moment by another command cannot lose it.
 pub fn mark_conductor(p: &Project, id: &str) -> R<()> {
-    let lock = crate::lock::state_leaf(p, "marked.lock", "mark the conductor")?;
+    let lock = crate::lock::state_leaf(
+        p,
+        "marked.lock",
+        &strings::t("sweep_core.session_files.mark_conductor.1", &[]),
+    )?;
     let mut ids = marked_ids(p);
     if ids.iter().any(|x| x == id) {
         return Ok(());
