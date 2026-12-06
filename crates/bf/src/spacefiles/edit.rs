@@ -863,7 +863,14 @@ fn hash_text(b: &[u8]) -> String {
     util::sha256_hex(b)
 }
 
-fn scan_in_force(p: &Project, space: &str, acc: &BTreeMap<String, Accepted>) -> Vec<Find> {
+/// The finds of a space's files in force. With `only`, a regular file is read and hashed only when its
+/// path is in the set: the look under the lock asks again about what the first look found.
+fn scan_in_force(
+    p: &Project,
+    space: &str,
+    acc: &BTreeMap<String, Accepted>,
+    only: Option<&BTreeSet<String>>,
+) -> Vec<Find> {
     let mut finds: Vec<Find> = Vec::new();
     let root = space_dir(p, space);
     // The way from the workspace down to the space's folder: a link there is a write.
@@ -895,7 +902,7 @@ fn scan_in_force(p: &Project, space: &str, acc: &BTreeMap<String, Accepted>) -> 
                     let mut entries = Vec::new();
                     walk_entries(&root, &folder, 0, &mut entries);
                     // The files are read and hashed on several threads, in the order they were found.
-                    let mut checked = check_files(&root, &entries, acc).into_iter();
+                    let mut checked = check_files(&root, &entries, acc, only).into_iter();
                     for (rel, found) in entries {
                         match found {
                             Found::File(_) => {
@@ -989,7 +996,9 @@ fn check_files(
     root: &Path,
     entries: &[(String, Found)],
     acc: &BTreeMap<String, Accepted>,
+    only: Option<&BTreeSet<String>>,
 ) -> Vec<Option<Find>> {
+    // A file left out of `only` keeps its slot and gives no find.
     let files: Vec<(&str, u64)> = entries
         .iter()
         .filter_map(|(rel, f)| match f {
@@ -997,6 +1006,7 @@ fn check_files(
             Found::Odd { .. } => None,
         })
         .collect();
+    let wanted = |rel: &str| only.is_none_or(|o| o.contains(rel));
     let threads = std::thread::available_parallelism()
         .map(|n| n.get())
         .unwrap_or(1)
@@ -1004,7 +1014,11 @@ fn check_files(
     if files.len() < 64 || threads < 2 {
         return files
             .iter()
-            .map(|(rel, size)| file_find(root, rel, *size, acc))
+            .map(|(rel, size)| {
+                wanted(rel)
+                    .then(|| file_find(root, rel, *size, acc))
+                    .flatten()
+            })
             .collect();
     }
     let per = files.len().div_ceil(threads);
@@ -1015,7 +1029,11 @@ fn check_files(
                 s.spawn(move || {
                     chunk
                         .iter()
-                        .map(|(rel, size)| file_find(root, rel, *size, acc))
+                        .map(|(rel, size)| {
+                            wanted(rel)
+                                .then(|| file_find(root, rel, *size, acc))
+                                .flatten()
+                        })
                         .collect::<Vec<_>>()
                 })
             })
@@ -1114,7 +1132,8 @@ fn look_space(
     acc: &BTreeMap<String, Accepted>,
     log: &events::Log,
 ) -> R<Option<Vec<Value>>> {
-    if scan_in_force(p, space, acc).is_empty() {
+    let first = scan_in_force(p, space, acc, None);
+    if first.is_empty() {
         return Ok(Some(Vec::new()));
     }
     // Something differs: do it again under the workspace lock, against the accepted hashes now. The
@@ -1131,7 +1150,10 @@ fn look_space(
     let root = space_dir(p, space);
     // The writes put back are told in one append, so the log is read and sealed once for all of them.
     let mut told: Vec<(String, Value)> = Vec::new();
-    for f in scan_in_force(p, space, &acc) {
+    // With the log as it was read, the same accepted files stand, so only what the first look found is
+    // asked about again; if the log moved, every file is.
+    let found: BTreeSet<String> = first.iter().map(|f| f.path.clone()).collect();
+    for f in scan_in_force(p, space, &acc, same.then_some(&found)) {
         if let Some(path) = &f.remove {
             let _ = std::fs::remove_file(path);
         }
