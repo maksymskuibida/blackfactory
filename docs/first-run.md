@@ -116,4 +116,4 @@ Every refusal prints four parts: what was refused, why, numbered steps, and how 
 
 ## Spaces and intents
 
-A first run works in the space `default`. Describe your idea and the conductor creates the first intent with your words. Later pieces of work are new intents, and `bf waiting` shows everything that waits for you across them. An older project, made before spaces, is one intent named `first` and needs no change.
+A first run works in the space `default`. Every project, new or old, starts with one intent named `first` in `default`. A session is tied to it only on your words (`bf intent use first --quote ...`), and `first` is never current by itself. Describe your idea and the conductor works on it once your words tie the session. Later pieces of work are new intents made beside it with `bf intent new`, and `bf waiting` shows everything that waits for you across them. An older project, made before spaces, is the same and needs no change.
