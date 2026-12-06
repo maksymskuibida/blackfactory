@@ -505,7 +505,7 @@ window.BF.part('common-bar', function (C) {
 .gr-rec.gr-fcard { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 12px 52px 12px 14px; border: 1px solid var(--line); border-radius: var(--r-box); background: var(--surface); }
 .gr-rec.gr-fcard.settled { background: var(--raised); border-color: var(--line-soft); box-shadow: inset 4px 0 0 var(--control); }
 .gr-fhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; min-width: 0; }
-.gr-fhead .rc-id { font: 500 var(--fs-sm) var(--mono); color: var(--muted); }
+.gr-fhead .rc-id { flex: none; white-space: nowrap; font: 500 var(--fs-sm) var(--mono); color: var(--muted); }
 .gr-fh { margin: 0; width: 100%; font-size: var(--fs-base); }
 .gr-fname { margin: 0; flex: 1 1 220px; min-width: 0; font-size: var(--fs-base); font-weight: 600; overflow-wrap: anywhere; }
 .gr-fcard.settled .gr-fname { font-weight: 500; color: var(--fg-2); }
@@ -1629,14 +1629,16 @@ section.card:has(.am-host) > .secbody > .blocks { padding: 0; border: 0; gap: 0;
 .am-card { display: flex; flex-direction: column; gap: var(--sp-3); padding: 16px 20px; scroll-margin-top: calc(var(--bar-h) + 16px); }
 .am-decide { background: var(--accent-soft); border-color: var(--accent); }
 .am-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
-.am-row.am-split { justify-content: space-between; }
+.am-row.am-split { justify-content: space-between; flex-wrap: nowrap; }
+.am-row.am-split > h2 { min-width: 0; }
+.am-row .am-slot:empty { display: none; }
 .am-card h2, .am-sechead h2 { margin: 0; font-size: var(--fs-lg); font-weight: 600; }
 .am-sechead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin-top: var(--sp-2); }
 .am-sechead h2 { font-size: var(--fs-fact); }
 .am-sechead span { font-size: var(--fs-md); color: var(--muted); }
 .am-sent { margin: 0; font-size: var(--fs-lg); line-height: 1.5; overflow-wrap: anywhere; }
 .am-sent.am-small { font-size: var(--fs-md); color: var(--fg-2); }
-.am-id { font: 600 var(--fs-md) var(--mono); }
+.am-id { flex: none; white-space: nowrap; font: 600 var(--fs-md) var(--mono); }
 .am-name { flex: 1 1 140px; min-width: 0; margin: 0; font-size: var(--fs-lg); font-weight: 600; overflow-wrap: anywhere; }
 .am-meter { display: flex; align-items: center; gap: 12px; }
 .am-meter .am-track { flex: 1 1 auto; height: 6px; border-radius: 3px; background: var(--surface); overflow: hidden; }
@@ -1656,7 +1658,7 @@ section.card:has(.am-host) > .secbody > .blocks { padding: 0; border: 0; gap: 0;
 .am-card[hidden], .am-fitem[hidden], .am-host[hidden] { display: none; }
 .am-rec { gap: 0; padding-top: 4px; padding-bottom: 4px; }
 .am-rec.is-open { gap: var(--sp-3); padding-top: 10px; padding-bottom: 14px; }
-.am-h { margin: 0; flex: 1 1 200px; min-width: 0; font-size: var(--fs-lg); font-weight: 600; }
+.am-h { margin: 0; flex: 1 1 0;  min-width: 0; font-size: var(--fs-lg); font-weight: 600; }
 .am-open { display: flex; align-items: center; gap: 4px 12px; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--r-ctl); min-width: 0; }
 .am-open > .am-name { flex: 1 1 auto; font-size: var(--fs-base); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .am-rec.is-open .am-open > .am-name { white-space: normal; }
@@ -1691,6 +1693,11 @@ section.card:has(.am-host) > .secbody > .blocks { padding: 0; border: 0; gap: 0;
 @media (max-width: 699px) {
   .am-card { padding: 14px 16px; }
   .am-fld { grid-template-columns: minmax(0, 1fr); }
+  /* on a phone the head is two lines: chevron, id and tag, then the title, which may wrap to two lines */
+  .am-open { flex-wrap: wrap; align-content: center; min-height: 52px; }
+  .am-open > .am-name { order: 3; flex: 1 1 100%; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+  .am-rec.is-open .am-open > .am-name { display: block; }
+  .am-open > .am-tag { margin-right: auto; }
 }
 </style>
 <script>

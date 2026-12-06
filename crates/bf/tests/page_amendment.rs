@@ -501,6 +501,7 @@ fn busy_page(dir: &Path) -> PathBuf {
         "low": [settled("F-4", "fixed")]}});
     d["amendment"]["reasons"] = serde_json::json!(["The report must change.", "Files split by month."]);
     d["amendment"]["reason"] = serde_json::json!("The report must change. Files split by month.");
+    d["amendment"]["changed"][1]["id"] = serde_json::json!("TH-13");
     let e = &mut d["amendment"]["changed"][0];
     e["title"] = serde_json::json!("Export with `report.csv`");
     for f in e["fields"].as_array_mut().unwrap() {
@@ -523,7 +524,7 @@ fn the_bar_has_the_unread_filter_with_a_hidden_count_and_show_as_the_questions_p
          const start = { pressed: flt.getAttribute('aria-pressed'), hidden: hid().hidden, text: hid().firstElementChild.textContent,
                          settled: shown(document.getElementById('F-1')), open: shown(document.getElementById('F-3')) };
          toggle('U-6').click(); await until(() => !shown(rec('U-6')), 3000, 'a read record leaves the list');
-         const after = { text: hid().firstElementChild.textContent, bar: count(), others: shown(rec('U-9')) };
+         const after = { text: hid().firstElementChild.textContent, bar: count(), others: shown(rec('TH-13')) };
          document.getElementById('bar-show').click(); await until(() => shown(rec('U-6')), 3000, 'Show brings it back');
          return { start, after, shownAll: [shown(document.getElementById('F-1')), hid().hidden, flt.getAttribute('aria-pressed')] };",
     );
@@ -638,5 +639,24 @@ fn a_sample_row_carries_no_second_copy_of_the_record_and_the_page_still_draws_fr
                 assert!(keys.iter().all(|k| ["id", "title", "handled"].contains(&k.as_str())), "{name}: {row}");
             }
         }
+    }
+}
+
+#[test]
+fn a_record_id_stays_on_one_line_and_a_phone_head_is_two_lines_at_most() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let file = busy_page(dir.path());
+    let s = script(
+        "await until(() => document.getElementById('F-3'), 5000, 'the cards are drawn');
+         const ids = [...document.querySelectorAll('.am-id, .rc-id')].filter(e => e.getBoundingClientRect().width > 0);
+         const tall = ids.filter(e => e.getBoundingClientRect().height > 1.6 * parseFloat(getComputedStyle(e).lineHeight || 20)).map(e => e.textContent);
+         const heads = cards().map(c => c.querySelector('.am-open').getBoundingClientRect().height);
+         return { n: ids.length, tall, maxHead: Math.max(...heads), wide: [...document.querySelectorAll('.am-open .am-id')].map(e => e.textContent) };",
+    );
+    for size in BOTH {
+        let r = run_path(&file, size, Scheme::Light, &s).result;
+        assert_eq!(r["tall"], serde_json::json!([]), "{r}");
+        assert!(r["wide"].as_array().unwrap().iter().any(|i| i == "TH-13"), "{r}");
+        assert!(r["maxHead"].as_f64().unwrap() <= 80.0, "{r}");
     }
 }
