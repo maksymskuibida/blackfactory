@@ -116,10 +116,7 @@ fn load(path: &Path) -> Result<Preset, String> {
     let get = |k: &str| -> Result<String, String> {
         match v.get(k).and_then(|x| x.as_str()).map(|x| x.trim()) {
             Some(x) if !x.is_empty() => Ok(x.to_string()),
-            _ => Err(strings::t(
-                "sweep_core.preset.load.3",
-                &[("k", &k.to_string())],
-            )),
+            _ => Err(strings::t("sweep_core.preset.load.3", &[("k", k)])),
         }
     };
     let kind = get("kind")?;
@@ -130,7 +127,7 @@ fn load(path: &Path) -> Result<Preset, String> {
         return Err(strings::t(
             "sweep_core.preset.load.4",
             &[
-                ("stem", &stem.to_string()),
+                ("stem", stem),
                 ("kind", &kind.to_string()),
                 ("language", &language.to_string()),
                 ("expected", &expected.to_string()),
@@ -141,7 +138,7 @@ fn load(path: &Path) -> Result<Preset, String> {
     let draft_mark = get("draft_mark")?;
     let upper = draft_mark.to_uppercase();
     if !(upper.contains("DRAFT") || upper.contains("ENTWURF")) {
-        return Err(strings::t("sweep_core.preset.load.5", &[]).into());
+        return Err(strings::t("sweep_core.preset.load.5", &[]));
     }
     let body = get("body")?;
     let mut blanks = vec![];
@@ -149,10 +146,7 @@ fn load(path: &Path) -> Result<Preset, String> {
         for b in arr {
             let name = b.get("name").and_then(|x| x.as_str()).unwrap_or("").trim();
             if !is_blank_name(name) {
-                return Err(strings::t(
-                    "sweep_core.preset.load.6",
-                    &[("name", &name.to_string())],
-                ));
+                return Err(strings::t("sweep_core.preset.load.6", &[("name", name)]));
             }
             let hint = b.get("hint").and_then(|x| x.as_str()).unwrap_or("").trim();
             blanks.push((name.to_string(), hint.to_string()));
@@ -160,7 +154,7 @@ fn load(path: &Path) -> Result<Preset, String> {
     }
     let declared: BTreeSet<&str> = blanks.iter().map(|b| b.0.as_str()).collect();
     if declared.len() != blanks.len() {
-        return Err(strings::t("sweep_core.preset.load.7", &[]).into());
+        return Err(strings::t("sweep_core.preset.load.7", &[]));
     }
     for p in placeholders(&format!("{title}\n{body}")) {
         if !declared.contains(p.as_str()) {
@@ -235,14 +229,14 @@ fn read_values(path: &str) -> R<BTreeMap<String, String>> {
     let text = fs::read_to_string(path).map_err(|e| {
         err(strings::t(
             "sweep_core.preset.read_values.1",
-            &[("path", &path.to_string()), ("e", &e.to_string())],
+            &[("path", path), ("e", &e.to_string())],
         ))
     })?;
     let v: Value = if path.ends_with(".toml") {
         let t: toml::Table = text.parse::<toml::Table>().map_err(|e| {
             err(strings::t(
                 "sweep_core.preset.read_values.2",
-                &[("path", &path.to_string()), ("e", &e.to_string())],
+                &[("path", path), ("e", &e.to_string())],
             ))
         })?;
         serde_json::to_value(t)?
@@ -250,14 +244,14 @@ fn read_values(path: &str) -> R<BTreeMap<String, String>> {
         serde_json::from_str(&text).map_err(|e| {
             err(strings::t(
                 "sweep_core.preset.read_values.3",
-                &[("path", &path.to_string()), ("e", &e.to_string())],
+                &[("path", path), ("e", &e.to_string())],
             ))
         })?
     };
     let Some(o) = v.as_object() else {
         return Err(err(strings::t(
             "sweep_core.preset.read_values.4",
-            &[("path", &path.to_string())],
+            &[("path", path)],
         )));
     };
     let mut m = BTreeMap::new();
@@ -268,7 +262,7 @@ fn read_values(path: &str) -> R<BTreeMap<String, String>> {
             _ => {
                 return Err(err(strings::t(
                     "sweep_core.preset.read_values.5",
-                    &[("k", &k.to_string()), ("path", &path.to_string())],
+                    &[("k", &k.to_string()), ("path", path)],
                 )))
             }
         };
@@ -304,10 +298,10 @@ fn fill(project: &crate::store::Project, rest: &[String]) -> R<Value> {
     let need = |i: usize, what: &str| -> R<&str> {
         rest.get(i).map(|x| x.as_str()).ok_or_else(|| {
             refuse(
-                &strings::t("sweep_core.preset.fill.1", &[]),
-                strings::t("sweep_core.preset.fill.2", &[("what", &what.to_string())]),
+                strings::t("sweep_core.preset.fill.1", &[]),
+                strings::t("sweep_core.preset.fill.2", &[("what", what)]),
                 &[&strings::t("sweep_core.preset.fill.3", &[])],
-                &strings::t("sweep_core.preset.fill.4", &[]),
+                strings::t("sweep_core.preset.fill.4", &[]),
             )
         })
     };
@@ -318,7 +312,7 @@ fn fill(project: &crate::store::Project, rest: &[String]) -> R<Value> {
     let Some(p) = ps.iter().find(|p| p.kind == kind && p.language == lang) else {
         let mut why = strings::t(
             "sweep_core.preset.fill.14",
-            &[("kind", &kind.to_string()), ("lang", &lang.to_string())],
+            &[("kind", kind), ("lang", lang)],
         );
         if !bad.is_empty() {
             why.push_str(&strings::t(
@@ -329,11 +323,11 @@ fn fill(project: &crate::store::Project, rest: &[String]) -> R<Value> {
         return Err(refuse(
             strings::t(
                 "sweep_core.preset.fill.5",
-                &[("kind", &kind.to_string()), ("lang", &lang.to_string())],
+                &[("kind", kind), ("lang", lang)],
             ),
             why,
             &[&strings::t("sweep_core.preset.fill.6", &[])],
-            &strings::t("sweep_core.preset.fill.7", &[]),
+            strings::t("sweep_core.preset.fill.7", &[]),
         ));
     };
     let vals = read_values(values)?;
@@ -347,14 +341,14 @@ fn fill(project: &crate::store::Project, rest: &[String]) -> R<Value> {
         return Err(refuse(
             strings::t(
                 "sweep_core.preset.fill.5",
-                &[("kind", &kind.to_string()), ("lang", &lang.to_string())],
+                &[("kind", kind), ("lang", lang)],
             ),
             strings::t(
                 "sweep_core.preset.fill.8",
                 &[("v1", &missing.join(", ").to_string())],
             ),
             &[&strings::t("sweep_core.preset.fill.9", &[])],
-            &strings::t("sweep_core.preset.fill.10", &[]),
+            strings::t("sweep_core.preset.fill.10", &[]),
         ));
     }
     let text = format!(
@@ -384,13 +378,10 @@ fn fill(project: &crate::store::Project, rest: &[String]) -> R<Value> {
 fn draft_path(dir: &Path, out: &str) -> R<PathBuf> {
     let refused = |why: String| {
         refuse(
-            strings::t(
-                "sweep_core.preset.draft_path.1",
-                &[("out", &out.to_string())],
-            ),
+            strings::t("sweep_core.preset.draft_path.1", &[("out", out)]),
             why,
             &[&strings::t("sweep_core.preset.draft_path.2", &[])],
-            &strings::t("sweep_core.preset.draft_path.3", &[]),
+            strings::t("sweep_core.preset.draft_path.3", &[]),
         )
     };
     let given = Path::new(out);
@@ -405,9 +396,7 @@ fn draft_path(dir: &Path, out: &str) -> R<PathBuf> {
         .components()
         .any(|c| matches!(c, std::path::Component::ParentDir))
     {
-        return Err(refused(
-            strings::t("sweep_core.preset.draft_path.4", &[]).into(),
-        ));
+        return Err(refused(strings::t("sweep_core.preset.draft_path.4", &[])));
     }
     fs::create_dir_all(dir)?;
     let real_dir = fs::canonicalize(dir)?;
@@ -431,9 +420,7 @@ fn draft_path(dir: &Path, out: &str) -> R<PathBuf> {
         real.push(n);
     }
     if real == real_dir || !real.starts_with(&real_dir) {
-        return Err(refused(
-            strings::t("sweep_core.preset.draft_path.5", &[]).into(),
-        ));
+        return Err(refused(strings::t("sweep_core.preset.draft_path.5", &[])));
     }
     Ok(real)
 }
@@ -455,10 +442,10 @@ pub fn run_in(p: &crate::store::Project, sub: &str, rest: &[String]) -> R<Value>
         "list" | "" => list(),
         "fill" => fill(p, rest),
         _ => Err(refuse(
-            strings::t("sweep_core.preset.run_in.1", &[("sub", &sub.to_string())]),
-            &strings::t("sweep_core.preset.run_in.2", &[]),
+            strings::t("sweep_core.preset.run_in.1", &[("sub", sub)]),
+            strings::t("sweep_core.preset.run_in.2", &[]),
             &[&strings::t("sweep_core.preset.run_in.3", &[])],
-            &strings::t("sweep_core.preset.run_in.4", &[]),
+            strings::t("sweep_core.preset.run_in.4", &[]),
         )),
     }
 }

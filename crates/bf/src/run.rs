@@ -88,10 +88,10 @@ pub(crate) fn unanswered_questions(st: &State) -> Vec<(&'static str, &'static st
 pub(crate) fn need_run(st: &State) -> R<String> {
     st.active_run().map(|r| r.id.clone()).ok_or_else(|| {
         refuse(
-            &strings::t("sweep_core.run.need_run.1", &[]),
-            &strings::t("sweep_core.run.need_run.2", &[]),
+            strings::t("sweep_core.run.need_run.1", &[]),
+            strings::t("sweep_core.run.need_run.2", &[]),
             &[&strings::t("sweep_core.run.need_run.3", &[])],
-            &strings::t("sweep_core.run.need_run.4", &[]),
+            strings::t("sweep_core.run.need_run.4", &[]),
         )
     })
 }
@@ -100,10 +100,10 @@ pub fn run_start(p: &Project) -> R<Value> {
     let st = events::require_chain(p)?;
     if let Some(r) = st.active_run() {
         return Err(refuse(
-            &strings::t("sweep_core.run.run_start.1", &[]),
+            strings::t("sweep_core.run.run_start.1", &[]),
             strings::t("sweep_core.run.run_start.2", &[("id", &r.id.to_string())]),
             &[&strings::t("sweep_core.run.run_start.3", &[])],
-            &strings::t("sweep_core.run.run_start.4", &[]),
+            strings::t("sweep_core.run.run_start.4", &[]),
         ));
     }
     // A complete intent takes no run: a new piece of work is a new intent (R-5, D-2, D-18).

@@ -266,13 +266,10 @@ pub fn hash_for(p: &Project, kind: &str, set: Option<&[String]>) -> R<String> {
     match ReviewKind::parse(kind) {
         Some(k) => records_hash(p, k, set),
         None => Err(refuse(
-            strings::t(
-                "sweep_core.checks_review.hash_for.1",
-                &[("kind", &kind.to_string())],
-            ),
-            &strings::t("sweep_core.checks_review.hash_for.2", &[]),
+            strings::t("sweep_core.checks_review.hash_for.1", &[("kind", kind)]),
+            strings::t("sweep_core.checks_review.hash_for.2", &[]),
             &[&strings::t("sweep_core.checks_review.hash_for.3", &[])],
-            &strings::t("sweep_core.checks_review.hash_for.4", &[]),
+            strings::t("sweep_core.checks_review.hash_for.4", &[]),
         )),
     }
 }
@@ -662,16 +659,13 @@ pub fn gate_blocker(p: &Project, st: &State, gate: &str) -> R<Vec<String>> {
     {
         out.push(strings::t(
             "sweep_core.checks_review.gate_blocker.1",
-            &[
-                ("gate", &gate.to_string()),
-                ("v2", &check_name(gate).to_string()),
-            ],
+            &[("gate", gate), ("v2", &check_name(gate).to_string())],
         ));
     }
     if parked(p, gate)? {
         out.push(strings::t(
             "sweep_core.checks_review.gate_blocker.2",
-            &[("gate", &gate.to_string())],
+            &[("gate", gate)],
         ));
     }
     out.extend(holding_lines(&findings_in(p, &evs, gate)?, &|_| false));
@@ -712,7 +706,7 @@ pub fn amendment_blocker(p: &Project, st: &State, id: &str) -> R<Vec<String>> {
             Some(r) => newest_stage = newest_stage.max(r.order()),
             None => out.push(strings::t(
                 "sweep_core.checks_review.amendment_blocker.1",
-                &[("st_name", &st_name.to_string()), ("id", &id.to_string())],
+                &[("st_name", &st_name.to_string()), ("id", id)],
             )),
         }
     }
@@ -720,18 +714,18 @@ pub fn amendment_blocker(p: &Project, st: &State, id: &str) -> R<Vec<String>> {
     match current(&rs, "amendment", &h) {
         None => out.push(strings::t(
             "sweep_core.checks_review.amendment_blocker.2",
-            &[("id", &id.to_string())],
+            &[("id", id)],
         )),
         Some(r) if !ctx.split.is_empty() && r.order() <= newest_stage => out.push(strings::t(
             "sweep_core.checks_review.amendment_blocker.3",
-            &[("id", &id.to_string())],
+            &[("id", id)],
         )),
         _ => {}
     }
     if parked(p, id)? {
         out.push(strings::t(
             "sweep_core.checks_review.amendment_blocker.4",
-            &[("id", &id.to_string())],
+            &[("id", id)],
         ));
     }
     let mut skip_ids: Vec<String> = Vec::new();
@@ -797,10 +791,10 @@ fn claim_from_token(p: &Project, token: &str) -> Vec<(String, String)> {
 
 fn refuse_outcome(why: String, steps: &[&str]) -> crate::refusal::Fail {
     refuse(
-        &strings::t("sweep_core.checks_review.refuse_outcome.1", &[]),
+        strings::t("sweep_core.checks_review.refuse_outcome.1", &[]),
         why,
         steps,
-        &strings::t("sweep_core.checks_review.refuse_outcome.2", &[]),
+        strings::t("sweep_core.checks_review.refuse_outcome.2", &[]),
     )
 }
 
@@ -836,7 +830,7 @@ pub fn on_attach(
         });
         found.into_iter().next().ok_or_else(|| {
             refuse_outcome(
-                strings::t("sweep_core.checks_review.on_attach.5", &[]).into(),
+                strings::t("sweep_core.checks_review.on_attach.5", &[]),
                 &[
                     &strings::t("sweep_core.checks_review.on_attach.6", &[]),
                     &strings::t("sweep_core.checks_review.on_attach.7", &[]),
@@ -846,7 +840,7 @@ pub fn on_attach(
     } else if let Some(a) = amendment {
         let Some(k) = kind else {
             return Err(refuse_outcome(
-                strings::t("sweep_core.checks_review.on_attach.8", &[]).into(),
+                strings::t("sweep_core.checks_review.on_attach.8", &[]),
                 &[&strings::t("sweep_core.checks_review.on_attach.9", &[])],
             ));
         };
@@ -855,7 +849,7 @@ pub fn on_attach(
         (g.to_string(), g.to_string())
     } else {
         return Err(refuse_outcome(
-            strings::t("sweep_core.checks_review.on_attach.10", &[]).into(),
+            strings::t("sweep_core.checks_review.on_attach.10", &[]),
             &[&strings::t("sweep_core.checks_review.on_attach.11", &[])],
         ));
     };
@@ -865,7 +859,7 @@ pub fn on_attach(
             return Err(refuse_outcome(
                 strings::t(
                     "sweep_core.checks_review.on_attach.12",
-                    &[("kind", &kind.to_string()), ("named", &named.to_string())],
+                    &[("kind", &kind.to_string()), ("named", named)],
                 ),
                 &[&strings::t("sweep_core.checks_review.on_attach.13", &[])],
             ));
@@ -878,7 +872,7 @@ pub fn on_attach(
             return Err(refuse_outcome(
                 strings::t(
                     "sweep_core.checks_review.on_attach.14",
-                    &[("kind", &kind.to_string()), ("named", &named.to_string())],
+                    &[("kind", &kind.to_string()), ("named", named)],
                 ),
                 &[&strings::t("sweep_core.checks_review.on_attach.15", &[])],
             ));
@@ -901,7 +895,7 @@ pub fn on_attach(
         return Err(refuse_outcome(
             strings::t(
                 "sweep_core.checks_review.on_attach.18",
-                &[("outcome", &outcome.to_string())],
+                &[("outcome", outcome)],
             ),
             &[&strings::t("sweep_core.checks_review.on_attach.19", &[])],
         ));
@@ -941,14 +935,14 @@ pub fn on_attach(
     );
     if outcome == "met" && !held.is_empty() {
         return Err(refuse_owned(
-            &strings::t("sweep_core.checks_review.on_attach.1", &[]),
-            &strings::t("sweep_core.checks_review.on_attach.2", &[]),
+            strings::t("sweep_core.checks_review.on_attach.1", &[]),
+            strings::t("sweep_core.checks_review.on_attach.2", &[]),
             {
                 let mut v = held;
-                v.push(strings::t("sweep_core.checks_review.on_attach.3", &[]).into());
+                v.push(strings::t("sweep_core.checks_review.on_attach.3", &[]));
                 v
             },
-            &strings::t("sweep_core.checks_review.on_attach.4", &[]),
+            strings::t("sweep_core.checks_review.on_attach.4", &[]),
         ));
     }
     let (_, done) = rounds_in(&subject, &evs, &rs);
@@ -1002,20 +996,20 @@ pub fn may_put_finding(
     }
     let refused = strings::t(
         "sweep_core.checks_review.may_put_finding.2",
-        &[("v1", &s(rec, "id").to_string())],
+        &[("v1", s(rec, "id"))],
     );
     let no = |why: String, steps: &[&str]| {
         refuse(
             refused.clone(),
             why,
             steps,
-            &strings::t("sweep_core.checks_review.may_put_finding.1", &[]),
+            strings::t("sweep_core.checks_review.may_put_finding.1", &[]),
         )
     };
     let was = existing.map(|e| s(e, "outcome")).unwrap_or("");
     if s(rec, "outcome") == "accepted" && was != "accepted" {
         return Err(no(
-            strings::t("sweep_core.checks_review.may_put_finding.3", &[]).into(),
+            strings::t("sweep_core.checks_review.may_put_finding.3", &[]),
             &[&strings::t(
                 "sweep_core.checks_review.may_put_finding.4",
                 &[],
@@ -1085,7 +1079,7 @@ pub fn may_put_finding(
         let split = !amend.is_empty() && !split_stages(&evs, amend).is_empty();
         if amend.is_empty() || kind != "amendment" || split {
             return Err(no(
-                strings::t("sweep_core.checks_review.may_put_finding.7", &[]).into(),
+                strings::t("sweep_core.checks_review.may_put_finding.7", &[]),
                 &[&strings::t(
                     "sweep_core.checks_review.may_put_finding.8",
                     &[],
@@ -1096,7 +1090,7 @@ pub fn may_put_finding(
             && !crate::run::holds_token(p, &token_key(&subject, "amendment"), token)
         {
             return Err(no(
-                strings::t("sweep_core.checks_review.may_put_finding.9", &[]).into(),
+                strings::t("sweep_core.checks_review.may_put_finding.9", &[]),
                 &[&strings::t(
                     "sweep_core.checks_review.may_put_finding.10",
                     &[],
@@ -1114,7 +1108,7 @@ pub fn may_put_finding(
             return Err(no(
                 strings::t(
                     "sweep_core.checks_review.may_put_finding.11",
-                    &[("amend", &amend.to_string()), ("asked", &asked.to_string())],
+                    &[("amend", amend), ("asked", asked)],
                 ),
                 &[&strings::t(
                     "sweep_core.checks_review.may_put_finding.12",
@@ -1174,9 +1168,9 @@ pub(crate) fn accept_bound(p: &Project, ids: &[String]) -> R<(u64, Vec<Value>)> 
     if ids.is_empty() {
         return Err(refuse(
             refused,
-            &strings::t("sweep_core.checks_review.accept_bound.1", &[]),
+            strings::t("sweep_core.checks_review.accept_bound.1", &[]),
             &[&strings::t("sweep_core.checks_review.accept_bound.2", &[])],
-            &strings::t("sweep_core.checks_review.accept_bound.3", &[]),
+            strings::t("sweep_core.checks_review.accept_bound.3", &[]),
         ));
     }
     let evs = events_of(p)?;
@@ -1191,7 +1185,7 @@ pub(crate) fn accept_bound(p: &Project, ids: &[String]) -> R<(u64, Vec<Value>)> 
                     &[("id", &id.to_string())],
                 ),
                 &[&strings::t("sweep_core.checks_review.accept_bound.5", &[])],
-                &strings::t("sweep_core.checks_review.accept_bound.3", &[]),
+                strings::t("sweep_core.checks_review.accept_bound.3", &[]),
             ));
         };
         let (gate, amend) = (s(&rec, "gate"), s(&rec, "amendment"));
@@ -1215,7 +1209,7 @@ pub(crate) fn accept_bound(p: &Project, ids: &[String]) -> R<(u64, Vec<Value>)> 
                     &[("id", &id.to_string())],
                 ),
                 &[&strings::t("sweep_core.checks_review.accept_bound.7", &[])],
-                &strings::t("sweep_core.checks_review.accept_bound.3", &[]),
+                strings::t("sweep_core.checks_review.accept_bound.3", &[]),
             ));
         }
         let f = findings_in(p, &evs, &subject)?
@@ -1229,7 +1223,7 @@ pub(crate) fn accept_bound(p: &Project, ids: &[String]) -> R<(u64, Vec<Value>)> 
                     &[("id", &id.to_string())],
                 ),
                 &[&strings::t("sweep_core.checks_review.accept_bound.9", &[])],
-                &strings::t("sweep_core.checks_review.accept_bound.3", &[]),
+                strings::t("sweep_core.checks_review.accept_bound.3", &[]),
             ));
         }
         let latest = reviews_in(p, &evs, &subject)?
@@ -1248,7 +1242,7 @@ pub(crate) fn accept_bound(p: &Project, ids: &[String]) -> R<(u64, Vec<Value>)> 
                     ],
                 ),
                 &[&strings::t("sweep_core.checks_review.accept_bound.11", &[])],
-                &strings::t("sweep_core.checks_review.accept_bound.3", &[]),
+                strings::t("sweep_core.checks_review.accept_bound.3", &[]),
             ));
         };
         bound = bound.max(latest);
@@ -1265,11 +1259,11 @@ pub fn check_release(p: &Project, subject: &str, quote: &str) -> R<u64> {
         return Err(refuse(
             strings::t(
                 "sweep_core.checks_review.check_release.1",
-                &[("subject", &subject.to_string())],
+                &[("subject", subject)],
             ),
-            &strings::t("sweep_core.checks_review.check_release.2", &[]),
+            strings::t("sweep_core.checks_review.check_release.2", &[]),
             &[&strings::t("sweep_core.checks_review.check_release.3", &[])],
-            &strings::t("sweep_core.checks_review.check_release.3", &[]),
+            strings::t("sweep_core.checks_review.check_release.3", &[]),
         ));
     }
     let st = marked_state(p, &evs)?;

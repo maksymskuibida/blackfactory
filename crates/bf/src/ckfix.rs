@@ -349,10 +349,7 @@ fn open_for_human(p: &Project, pl: &Plan, st: &State, receipts: &[Receipt]) -> R
         }
         let _lock = crate::lock::engine(
             p,
-            &strings::t(
-                "sweep_core.ckfix.open_for_human.1",
-                &[("kid", &kid.to_string())],
-            ),
+            &strings::t("sweep_core.ckfix.open_for_human.1", &[("kid", kid)]),
         )?;
         let st2 = events::require_chain(p)?;
         if st2.ck_fix.is_some() || st2.sync_open.is_some() {
@@ -431,10 +428,7 @@ pub fn maybe_open(p: &Project) -> R<()> {
         }
         let _lock = crate::lock::engine(
             p,
-            &strings::t(
-                "sweep_core.ckfix.maybe_open.1",
-                &[("kid", &kid.to_string())],
-            ),
+            &strings::t("sweep_core.ckfix.maybe_open.1", &[("kid", kid)]),
         )?;
         let st2 = events::require_chain(p)?;
         if st2.ck_fix.is_some() || st2.sync_open.is_some() {
@@ -587,13 +581,10 @@ fn open_locked_with(
         if gitx::has_uncommitted(&wt) {
             if strict {
                 return Err(refuse(
-                    strings::t(
-                        "sweep_core.ckfix.open_locked_with.1",
-                        &[("k", &k.to_string())],
-                    ),
-                    &strings::t("sweep_core.ckfix.open_locked_with.2", &[]),
+                    strings::t("sweep_core.ckfix.open_locked_with.1", &[("k", k)]),
+                    strings::t("sweep_core.ckfix.open_locked_with.2", &[]),
                     &[&strings::t("sweep_core.ckfix.open_locked_with.3", &[])],
-                    &strings::t("sweep_core.ckfix.open_locked_with.4", &[]),
+                    strings::t("sweep_core.ckfix.open_locked_with.4", &[]),
                 ));
             }
             return Ok(false);
@@ -734,11 +725,7 @@ fn probe_tests_missing(p: &Project, pl: &Plan, f: &CkFixOpen) -> R<Vec<String>> 
         let Some((dir, rel)) = in_repo else {
             missing.push(strings::t(
                 "sweep_core.ckfix.probe_tests_missing.1",
-                &[
-                    ("name", &name.to_string()),
-                    ("file", &file.to_string()),
-                    ("k", &k.to_string()),
-                ],
+                &[("name", name), ("file", file), ("k", &k.to_string())],
             ));
             continue;
         };
@@ -748,14 +735,14 @@ fn probe_tests_missing(p: &Project, pl: &Plan, f: &CkFixOpen) -> R<Vec<String>> 
             None => {
                 missing.push(strings::t(
                     "sweep_core.ckfix.probe_tests_missing.2",
-                    &[("name", &name.to_string()), ("file", &file.to_string())],
+                    &[("name", name), ("file", file)],
                 ));
                 continue;
             }
             Some(body) if !stored.trim().is_empty() && !body.contains(stored.trim()) => {
                 missing.push(strings::t(
                     "sweep_core.ckfix.probe_tests_missing.3",
-                    &[("name", &name.to_string()), ("file", &file.to_string())],
+                    &[("name", name), ("file", file)],
                 ));
                 continue;
             }
@@ -774,7 +761,7 @@ fn probe_tests_missing(p: &Project, pl: &Plan, f: &CkFixOpen) -> R<Vec<String>> 
         if argv.is_empty() {
             missing.push(strings::t(
                 "sweep_core.ckfix.probe_tests_missing.4",
-                &[("name", &name.to_string())],
+                &[("name", name)],
             ));
             continue;
         }
@@ -785,12 +772,12 @@ fn probe_tests_missing(p: &Project, pl: &Plan, f: &CkFixOpen) -> R<Vec<String>> 
             missing.push(strings::t(
                 "sweep_core.ckfix.probe_tests_missing.5",
                 &[
-                    ("name", &name.to_string()),
-                    ("v2", &s(x, "probe_command").to_string()),
+                    ("name", name),
+                    ("v2", s(x, "probe_command")),
                     ("exit", &exit.to_string()),
                     ("want", &want.to_string()),
-                    ("v5", &s(x, "probe_expect").to_string()),
-                    ("v6", &tail.lines().last().unwrap_or("").to_string()),
+                    ("v5", s(x, "probe_expect")),
+                    ("v6", tail.lines().last().unwrap_or("")),
                 ],
             ));
         }
@@ -1330,17 +1317,16 @@ fn fail_lines(failed: &[Value]) -> Vec<String> {
             strings::t(
                 "sweep_core.ckfix.fail_lines.1",
                 &[
-                    ("v1", &x["check"].as_str().unwrap_or("").to_string()),
-                    ("v2", &x["command"].as_str().unwrap_or("").to_string()),
+                    ("v1", x["check"].as_str().unwrap_or("")),
+                    ("v2", x["command"].as_str().unwrap_or("")),
                     (
                         "v3",
-                        &(x["tail"]
+                        (x["tail"]
                             .as_str()
                             .unwrap_or("")
                             .lines()
                             .last()
-                            .unwrap_or(""))
-                        .to_string(),
+                            .unwrap_or("")),
                     ),
                 ],
             )
@@ -1739,7 +1725,7 @@ fn report_inner(
 ) -> R<Value> {
     let _lock = crate::lock::engine(
         p,
-        &strings::t("sweep_core.ckfix.report_inner.21", &[("k", &k.to_string())]),
+        &strings::t("sweep_core.ckfix.report_inner.21", &[("k", k)]),
     )?;
     let _taking = crate::lock::taking(p, k)?;
     let st = events::require_chain(p)?;
@@ -1814,21 +1800,21 @@ fn report_inner(
         }
         "gap" => {
             return Err(refuse(
-                strings::t("sweep_core.ckfix.report_inner.1", &[("k", &k.to_string())]),
-                &strings::t("sweep_core.ckfix.report_inner.2", &[]),
+                strings::t("sweep_core.ckfix.report_inner.1", &[("k", k)]),
+                strings::t("sweep_core.ckfix.report_inner.2", &[]),
                 &[
                     &strings::t("sweep_core.ckfix.report_inner.3", &[]),
                     &strings::t("sweep_core.ckfix.report_inner.4", &[]),
                 ],
-                &strings::t("sweep_core.ckfix.report_inner.5", &[]),
+                strings::t("sweep_core.ckfix.report_inner.5", &[]),
             ));
         }
         _ => {
             return Err(refuse(
-                strings::t("sweep_core.ckfix.report_inner.1", &[("k", &k.to_string())]),
-                &strings::t("sweep_core.ckfix.report_inner.6", &[]),
+                strings::t("sweep_core.ckfix.report_inner.1", &[("k", k)]),
+                strings::t("sweep_core.ckfix.report_inner.6", &[]),
                 &[&strings::t("sweep_core.ckfix.report_inner.7", &[])],
-                &strings::t("sweep_core.ckfix.report_inner.8", &[]),
+                strings::t("sweep_core.ckfix.report_inner.8", &[]),
             ));
         }
     };
@@ -1836,28 +1822,28 @@ fn report_inner(
         return Err(refuse(
             strings::t(
                 "sweep_core.ckfix.report_inner.9",
-                &[("v1", &role.unwrap_or("").to_string())],
+                &[("v1", role.unwrap_or(""))],
             ),
             strings::t(
                 "sweep_core.ckfix.report_inner.10",
-                &[("k", &k.to_string()), ("expected", &expected.to_string())],
+                &[("k", k), ("expected", expected)],
             ),
             &[&strings::t("sweep_core.ckfix.report_inner.11", &[])],
-            &strings::t("sweep_core.ckfix.report_inner.12", &[]),
+            strings::t("sweep_core.ckfix.report_inner.12", &[]),
         ));
     }
     if p.policy.roles.tokens && !run::holds_token(p, &format!("{k}:{expected}"), token) {
         return Err(refuse(
             strings::t(
                 "sweep_core.ckfix.report_inner.13",
-                &[("k", &k.to_string()), ("expected", &expected.to_string())],
+                &[("k", k), ("expected", expected)],
             ),
             strings::t(
                 "sweep_core.ckfix.report_inner.14",
-                &[("expected", &expected.to_string())],
+                &[("expected", expected)],
             ),
             &[&strings::t("sweep_core.ckfix.report_inner.15", &[])],
-            &strings::t("sweep_core.ckfix.report_inner.12", &[]),
+            strings::t("sweep_core.ckfix.report_inner.12", &[]),
         ));
     }
     if expected == "reviewer" && !via_round && !run::written(p, &st, k, "reviewer") {
@@ -1957,13 +1943,13 @@ fn report_inner(
                     .unwrap_or(false);
                 if merging || gitx::has_uncommitted(&wt) {
                     return Err(refuse(
-                        strings::t("sweep_core.ckfix.report_inner.16", &[("k", &k.to_string())]),
+                        strings::t("sweep_core.ckfix.report_inner.16", &[("k", k)]),
                         strings::t(
                             "sweep_core.ckfix.report_inner.17",
                             &[("name", &name.to_string())],
                         ),
                         &[&strings::t("sweep_core.ckfix.report_inner.18", &[])],
-                        &strings::t("sweep_core.ckfix.report_inner.19", &[]),
+                        strings::t("sweep_core.ckfix.report_inner.19", &[]),
                     ));
                 }
             }
@@ -2071,18 +2057,18 @@ fn report_inner(
                 let to = attempt(p, &f, &failed)?;
                 let mut steps = fail_lines(&failed);
                 steps.push(if to == "parked" {
-                    strings::t("sweep_core.ckfix.report_inner.30", &[]).into()
+                    strings::t("sweep_core.ckfix.report_inner.30", &[])
                 } else {
                     crate::strings::t("ckfix_recommended.fail.repair", &[])
                 });
                 return Err(refuse_owned(
-                    strings::t("sweep_core.ckfix.report_inner.16", &[("k", &k.to_string())]),
+                    strings::t("sweep_core.ckfix.report_inner.16", &[("k", k)]),
                     strings::t(
                         "sweep_core.ckfix.report_inner.20",
                         &[("len", &failed.len().to_string())],
                     ),
                     steps,
-                    &strings::t("sweep_core.ckfix.report_inner.19", &[]),
+                    strings::t("sweep_core.ckfix.report_inner.19", &[]),
                 ));
             }
             let accepted: BTreeMap<String, String> = files
@@ -2151,10 +2137,10 @@ fn report_inner(
             }
             if listed.is_empty() {
                 return Err(refuse(
-                    strings::t("sweep_core.ckfix.report_inner.23", &[("k", &k.to_string())]),
-                    &strings::t("sweep_core.ckfix.report_inner.24", &[]),
+                    strings::t("sweep_core.ckfix.report_inner.23", &[("k", k)]),
+                    strings::t("sweep_core.ckfix.report_inner.24", &[]),
                     &[&strings::t("sweep_core.ckfix.report_inner.25", &[])],
-                    &strings::t("sweep_core.ckfix.report_inner.12", &[]),
+                    strings::t("sweep_core.ckfix.report_inner.12", &[]),
                 ));
             }
             // R-71: a fix review that files only low findings asks the human to accept or fix them. A low
@@ -2225,16 +2211,10 @@ fn report_inner(
             go_on(p, &pl, &f)
         }
         (ph, r) => Err(refuse(
-            strings::t(
-                "sweep_core.ckfix.report_inner.26",
-                &[("r", &r.to_string()), ("k", &k.to_string())],
-            ),
-            strings::t(
-                "sweep_core.ckfix.report_inner.27",
-                &[("r", &r.to_string()), ("ph", &ph.to_string())],
-            ),
+            strings::t("sweep_core.ckfix.report_inner.26", &[("r", r), ("k", k)]),
+            strings::t("sweep_core.ckfix.report_inner.27", &[("r", r), ("ph", ph)]),
             &[&strings::t("sweep_core.ckfix.report_inner.28", &[])],
-            &strings::t("sweep_core.ckfix.report_inner.12", &[]),
+            strings::t("sweep_core.ckfix.report_inner.12", &[]),
         )),
     }
 }
@@ -2283,13 +2263,13 @@ fn plan_gap(p: &Project, k: &str, missing: &[String], reason: &str) -> R<Value> 
     write_overlay(p)?;
     p.write_guard()?;
     Err(refuse_owned(
-        strings::t("sweep_core.ckfix.plan_gap.1", &[("k", &k.to_string())]),
+        strings::t("sweep_core.ckfix.plan_gap.1", &[("k", k)]),
         format!("{reason}: {}", missing.join("; ")),
         vec![
             strings::t("sweep_core.ckfix.plan_gap.2", &[]).to_string(),
-            strings::t("sweep_core.ckfix.plan_gap.3", &[("k", &k.to_string())]),
+            strings::t("sweep_core.ckfix.plan_gap.3", &[("k", k)]),
         ],
-        &strings::t("sweep_core.ckfix.plan_gap.4", &[]),
+        strings::t("sweep_core.ckfix.plan_gap.4", &[]),
     ))
 }
 
@@ -2308,16 +2288,13 @@ fn open_from_review(
 ) -> R<Value> {
     let bad = |because: &str| {
         refuse(
-            strings::t(
-                "sweep_core.ckfix.open_from_review.1",
-                &[("k", &k.to_string())],
-            ),
+            strings::t("sweep_core.ckfix.open_from_review.1", &[("k", k)]),
             because.to_string(),
             &[
                 &strings::t("sweep_core.ckfix.open_from_review.2", &[]),
                 &strings::t("sweep_core.ckfix.open_from_review.3", &[]),
             ],
-            &strings::t("sweep_core.ckfix.open_from_review.4", &[]),
+            strings::t("sweep_core.ckfix.open_from_review.4", &[]),
         )
     };
     let Some(kr) = pl.checkpoint(k) else {
@@ -2344,39 +2321,30 @@ fn open_from_review(
     // checkpoint whose review is switched off for the run.
     if !via_round && (crate::ckreview::required(st) || crate::ckreview::parked(p, st, k)?) {
         return Err(refuse(
-            strings::t(
-                "sweep_core.ckfix.open_from_review.5",
-                &[("k", &k.to_string())],
-            ),
-            &strings::t("sweep_core.ckfix.open_from_review.6", &[]),
+            strings::t("sweep_core.ckfix.open_from_review.5", &[("k", k)]),
+            strings::t("sweep_core.ckfix.open_from_review.6", &[]),
             &[
                 &strings::t("sweep_core.ckfix.open_from_review.7", &[]),
                 &strings::t("sweep_core.ckfix.open_from_review.8", &[]),
             ],
-            &strings::t("sweep_core.ckfix.open_from_review.9", &[]),
+            strings::t("sweep_core.ckfix.open_from_review.9", &[]),
         ));
     }
     if p.policy.roles.tokens && !run::holds_token(p, &format!("{k}:reviewer"), token) {
         return Err(refuse(
-            strings::t(
-                "sweep_core.ckfix.open_from_review.5",
-                &[("k", &k.to_string())],
-            ),
-            &strings::t("sweep_core.ckfix.open_from_review.10", &[]),
+            strings::t("sweep_core.ckfix.open_from_review.5", &[("k", k)]),
+            strings::t("sweep_core.ckfix.open_from_review.10", &[]),
             &[&strings::t("sweep_core.ckfix.open_from_review.11", &[])],
-            &strings::t("sweep_core.ckfix.open_from_review.12", &[]),
+            strings::t("sweep_core.ckfix.open_from_review.12", &[]),
         ));
     }
     let listed = finding_list(findings);
     if listed.is_empty() {
         return Err(refuse(
-            strings::t(
-                "sweep_core.ckfix.open_from_review.5",
-                &[("k", &k.to_string())],
-            ),
-            &strings::t("sweep_core.ckfix.open_from_review.13", &[]),
+            strings::t("sweep_core.ckfix.open_from_review.5", &[("k", k)]),
+            strings::t("sweep_core.ckfix.open_from_review.13", &[]),
             &[&strings::t("sweep_core.ckfix.open_from_review.14", &[])],
-            &strings::t("sweep_core.ckfix.open_from_review.12", &[]),
+            strings::t("sweep_core.ckfix.open_from_review.12", &[]),
         ));
     }
     let content = p.content_hash(&p.work_dir().join(k)).unwrap_or_default();
@@ -2679,10 +2647,7 @@ pub fn command(
     release: bool,
     open: bool,
 ) -> R<Value> {
-    let _lock = crate::lock::engine(
-        p,
-        &strings::t("sweep_core.ckfix.command.1", &[("k", &k.to_string())]),
-    )?;
+    let _lock = crate::lock::engine(p, &strings::t("sweep_core.ckfix.command.1", &[("k", k)]))?;
     let st = events::require_chain(p)?;
     run::need_run(&st)?;
     if open {
@@ -3012,7 +2977,7 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
     let wc = p.work_dir().join(k);
     let mut md = strings::t(
         "sweep_core.ckfix.brief.1",
-        &[("k", &k.to_string()), ("role", &role.to_string())],
+        &[("k", &k.to_string()), ("role", role)],
     );
     md.push_str(&strings::t(
         "sweep_core.ckfix.brief.2",
@@ -3042,8 +3007,8 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
             md.push_str(&strings::t_raw(
                 "sweep_core.ckfix.brief.6",
                 &[
-                    ("v1", &x["check"].as_str().unwrap_or("").to_string()),
-                    ("v2", &x["command"].as_str().unwrap_or("").to_string()),
+                    ("v1", x["check"].as_str().unwrap_or("")),
+                    ("v2", x["command"].as_str().unwrap_or("")),
                     ("v3", &x["exit"].to_string()),
                     (
                         "v4",
@@ -3097,22 +3062,22 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
             md.push_str(&strings::t_raw(
                 "sweep_core.ckfix.brief.17",
                 &[
-                    ("v1", &x["severity"].as_str().unwrap_or("").to_string()),
-                    ("v2", &x["title"].as_str().unwrap_or("").to_string()),
-                    ("v3", &x["where"].as_str().unwrap_or("").to_string()),
-                    ("v4", &x["action"].as_str().unwrap_or("").to_string()),
+                    ("v1", x["severity"].as_str().unwrap_or("")),
+                    ("v2", x["title"].as_str().unwrap_or("")),
+                    ("v3", x["where"].as_str().unwrap_or("")),
+                    ("v4", x["action"].as_str().unwrap_or("")),
                 ],
             ));
             if !s(x, "probe").is_empty() {
                 md.push_str(&strings::t(
                     "sweep_core.ckfix.brief.8",
                     &[
-                        ("v1", &s(x, "probe").to_string()),
-                        ("v2", &s(x, "probe_stored").to_string()),
-                        ("v3", &s(x, "probe_file").to_string()),
-                        ("v4", &s(x, "probe_expect").to_string()),
+                        ("v1", s(x, "probe")),
+                        ("v2", s(x, "probe_stored")),
+                        ("v3", s(x, "probe_file")),
+                        ("v4", s(x, "probe_expect")),
                         ("v5", &x["probe_expect_exit"].to_string()),
-                        ("v6", &s(x, "probe_command").to_string()),
+                        ("v6", s(x, "probe_command")),
                     ],
                 ));
             }
@@ -3378,10 +3343,10 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
                         "sweep_core.ckfix.brief.14",
                         &[
                             ("v1", &h["round"].to_string()),
-                            ("v2", &x["severity"].as_str().unwrap_or("").to_string()),
-                            ("v3", &x["title"].as_str().unwrap_or("").to_string()),
-                            ("v4", &x["where"].as_str().unwrap_or("").to_string()),
-                            ("v5", &x["action"].as_str().unwrap_or("").to_string()),
+                            ("v2", x["severity"].as_str().unwrap_or("")),
+                            ("v3", x["title"].as_str().unwrap_or("")),
+                            ("v4", x["where"].as_str().unwrap_or("")),
+                            ("v5", x["action"].as_str().unwrap_or("")),
                         ],
                     ));
                 }

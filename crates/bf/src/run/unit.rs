@@ -8,10 +8,7 @@ pub fn unit_start(p: &Project, unit: &str) -> R<Value> {
     crate::cost::take(p);
     let _lock = crate::lock::engine(
         p,
-        &strings::t(
-            "sweep_core.run_unit.unit_start.22",
-            &[("unit", &unit.to_string())],
-        ),
+        &strings::t("sweep_core.run_unit.unit_start.22", &[("unit", unit)]),
     )?;
     let st = events::require_chain(p)?;
     need_run(&st)?;
@@ -19,65 +16,47 @@ pub fn unit_start(p: &Project, unit: &str) -> R<Value> {
     let pl = plan::load(p)?;
     let Some(u) = pl.unit(unit) else {
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_unit.unit_start.1",
-                &[("unit", &unit.to_string())],
-            ),
-            &strings::t("sweep_core.run_unit.unit_start.2", &[]),
+            strings::t("sweep_core.run_unit.unit_start.1", &[("unit", unit)]),
+            strings::t("sweep_core.run_unit.unit_start.2", &[]),
             &[&strings::t("sweep_core.run_unit.unit_start.3", &[])],
-            &strings::t("sweep_core.run_unit.unit_start.4", &[]),
+            strings::t("sweep_core.run_unit.unit_start.4", &[]),
         ));
     };
     if !st.gate_passed("plan", None) {
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_unit.unit_start.1",
-                &[("unit", &unit.to_string())],
-            ),
-            &strings::t("sweep_core.run_unit.unit_start.5", &[]),
+            strings::t("sweep_core.run_unit.unit_start.1", &[("unit", unit)]),
+            strings::t("sweep_core.run_unit.unit_start.5", &[]),
             &[
                 &strings::t("sweep_core.run_unit.unit_start.6", &[]),
                 &strings::t("sweep_core.run_unit.unit_start.7", &[]),
             ],
-            &strings::t("sweep_core.run_unit.unit_start.8", &[]),
+            strings::t("sweep_core.run_unit.unit_start.8", &[]),
         ));
     }
     gates::refuse_if_drift(
         p,
         &st,
-        &strings::t(
-            "sweep_core.run_unit.unit_start.22",
-            &[("unit", &unit.to_string())],
-        ),
+        &strings::t("sweep_core.run_unit.unit_start.22", &[("unit", unit)]),
     )?;
     if st.unit_state(unit).is_empty() {
         if let Some((_, command, what)) = unanswered_questions(&st).first() {
             return Err(refuse(
-                strings::t(
-                    "sweep_core.run_unit.unit_start.1",
-                    &[("unit", &unit.to_string())],
-                ),
+                strings::t("sweep_core.run_unit.unit_start.1", &[("unit", unit)]),
                 strings::t(
                     "sweep_core.run_unit.unit_start.9",
                     &[("what", &what.to_string())],
                 ),
                 &[
-                    &strings::t(
-                        "sweep_core.run_unit.unit_start.10",
-                        &[("command", &command.to_string())],
-                    ),
+                    &strings::t("sweep_core.run_unit.unit_start.10", &[("command", command)]),
                     &strings::t("sweep_core.run_unit.unit_start.11", &[]),
                 ],
-                &strings::t("sweep_core.run_unit.unit_start.12", &[]),
+                strings::t("sweep_core.run_unit.unit_start.12", &[]),
             ));
         }
     }
     if let Some(so) = &st.sync_open {
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_unit.unit_start.1",
-                &[("unit", &unit.to_string())],
-            ),
+            strings::t("sweep_core.run_unit.unit_start.1", &[("unit", unit)]),
             strings::t(
                 "sweep_core.run_unit.unit_start.13",
                 &[
@@ -92,23 +71,20 @@ pub fn unit_start(p: &Project, unit: &str) -> R<Value> {
                     &[("checkpoint", &so.checkpoint.to_string())],
                 ),
             ],
-            &strings::t("sweep_core.run_unit.unit_start.16", &[]),
+            strings::t("sweep_core.run_unit.unit_start.16", &[]),
         ));
     }
     let cur = st.unit_state(unit).to_string();
     // Starting a unit that is already in flight only makes sure its working copy exists.
     if !cur.is_empty() && !matches!(cur.as_str(), "running" | "review" | "fixing" | "reviewed") {
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_unit.unit_start.1",
-                &[("unit", &unit.to_string())],
-            ),
+            strings::t("sweep_core.run_unit.unit_start.1", &[("unit", unit)]),
             strings::t(
                 "sweep_core.run_unit.unit_start.17",
                 &[("cur", &cur.to_string())],
             ),
             &[&strings::t("sweep_core.run_unit.unit_start.18", &[])],
-            &strings::t("sweep_core.run_unit.unit_start.19", &[]),
+            strings::t("sweep_core.run_unit.unit_start.19", &[]),
         ));
     }
     if cur.is_empty() {
@@ -124,13 +100,10 @@ pub fn unit_start(p: &Project, unit: &str) -> R<Value> {
         let receipts = evidence::load_receipts(p)?;
         if let Some(why) = plan::not_ready(p, &pl, &st, unit, &receipts) {
             return Err(refuse(
-                strings::t(
-                    "sweep_core.run_unit.unit_start.1",
-                    &[("unit", &unit.to_string())],
-                ),
+                strings::t("sweep_core.run_unit.unit_start.1", &[("unit", unit)]),
                 why,
                 &[&strings::t("sweep_core.run_unit.unit_start.20", &[])],
-                &strings::t("sweep_core.run_unit.unit_start.21", &[]),
+                strings::t("sweep_core.run_unit.unit_start.21", &[]),
             ));
         }
     }
@@ -221,27 +194,21 @@ pub fn unit_release(p: &Project, unit: &str, quote: &str) -> R<Value> {
     need_run(&st)?;
     let Some(u) = st.units.get(unit) else {
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_unit.unit_release.1",
-                &[("unit", &unit.to_string())],
-            ),
-            &strings::t("sweep_core.run_unit.unit_release.2", &[]),
+            strings::t("sweep_core.run_unit.unit_release.1", &[("unit", unit)]),
+            strings::t("sweep_core.run_unit.unit_release.2", &[]),
             &[&strings::t("sweep_core.run_unit.unit_release.3", &[])],
-            &strings::t("sweep_core.run_unit.unit_release.4", &[]),
+            strings::t("sweep_core.run_unit.unit_release.4", &[]),
         ));
     };
     if !matches!(u.state.as_str(), "parked" | "blocked") {
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_unit.unit_release.1",
-                &[("unit", &unit.to_string())],
-            ),
+            strings::t("sweep_core.run_unit.unit_release.1", &[("unit", unit)]),
             strings::t(
                 "sweep_core.run_unit.unit_release.5",
                 &[("state", &u.state.to_string())],
             ),
             &[&strings::t("sweep_core.run_unit.unit_release.6", &[])],
-            &strings::t("sweep_core.run_unit.unit_release.4", &[]),
+            strings::t("sweep_core.run_unit.unit_release.4", &[]),
         ));
     }
     let to = match u.prev_state.as_str() {

@@ -57,13 +57,10 @@ fn waits_turn(unit: &str, k: &str) -> Value {
 fn check_state(st: &State, pl: &Plan, unit: &str) -> R<Option<Value>> {
     if pl.unit(unit).is_none() {
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_land.check_state.1",
-                &[("unit", &unit.to_string())],
-            ),
-            &strings::t("sweep_core.run_land.check_state.2", &[]),
+            strings::t("sweep_core.run_land.check_state.1", &[("unit", unit)]),
+            strings::t("sweep_core.run_land.check_state.2", &[]),
             &[&strings::t("sweep_core.run_land.check_state.3", &[])],
-            &strings::t("sweep_core.run_land.check_state.4", &[]),
+            strings::t("sweep_core.run_land.check_state.4", &[]),
         ));
     }
     let cur = st.unit_state(unit).to_string();
@@ -72,10 +69,7 @@ fn check_state(st: &State, pl: &Plan, unit: &str) -> R<Option<Value>> {
     }
     if cur != "reviewed" {
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_land.check_state.1",
-                &[("unit", &unit.to_string())],
-            ),
+            strings::t("sweep_core.run_land.check_state.1", &[("unit", unit)]),
             strings::t(
                 "sweep_core.run_land.check_state.5",
                 &[(
@@ -91,7 +85,7 @@ fn check_state(st: &State, pl: &Plan, unit: &str) -> R<Option<Value>> {
                 &strings::t("sweep_core.run_land.check_state.7", &[]),
                 &strings::t("sweep_core.run_land.check_state.8", &[]),
             ],
-            &strings::t("sweep_core.run_land.check_state.9", &[]),
+            strings::t("sweep_core.run_land.check_state.9", &[]),
         ));
     }
     Ok(None)
@@ -104,10 +98,7 @@ pub fn unit_land(p: &Project, unit: &str) -> R<Value> {
     gates::refuse_if_drift(
         p,
         &st,
-        &strings::t(
-            "sweep_core.run_land.unit_land.1",
-            &[("unit", &unit.to_string())],
-        ),
+        &strings::t("sweep_core.run_land.unit_land.1", &[("unit", unit)]),
     )?;
     refuse_if_main_moved(p, &st)?;
     need_run(&st)?;
@@ -130,10 +121,7 @@ pub fn unit_land(p: &Project, unit: &str) -> R<Value> {
         if let (Ok(_g), Ok(st), Ok(pl)) = (
             lock::engine(
                 p,
-                &strings::t(
-                    "sweep_core.run_land.unit_land.1",
-                    &[("unit", &unit.to_string())],
-                ),
+                &strings::t("sweep_core.run_land.unit_land.1", &[("unit", unit)]),
             ),
             events::replay(p),
             plan::load(p),
@@ -202,10 +190,7 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
     hold_point("land-before-lock", k);
     let eng = lock::engine(
         p,
-        &strings::t(
-            "sweep_core.run_land.run_turn.1",
-            &[("unit", &unit.to_string())],
-        ),
+        &strings::t("sweep_core.run_land.run_turn.1", &[("unit", unit)]),
     )?;
     // The branches `unit_land` read before the lock may have moved while this landing waited for it:
     // another process writes them too. The branch reads and counts are read again under the lock.
@@ -215,10 +200,7 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
     gates::refuse_if_drift(
         p,
         &st,
-        &strings::t(
-            "sweep_core.run_land.run_turn.1",
-            &[("unit", &unit.to_string())],
-        ),
+        &strings::t("sweep_core.run_land.run_turn.1", &[("unit", unit)]),
     )?;
     // Dropped call (U-118): only the `rev-list --count` between the recorded commit and the main tip,
     // two commit ids, comes from the memo, since no write changes it.
@@ -376,10 +358,7 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
                 {
                     let _g = lock::engine(
                         p,
-                        &strings::t(
-                            "sweep_core.run_land.run_turn.1",
-                            &[("unit", &unit.to_string())],
-                        ),
+                        &strings::t("sweep_core.run_land.run_turn.1", &[("unit", unit)]),
                     )?;
                     under_repo(p, &m.r.repo.name, || {
                         gitx::must(&cpwt_of(&m.r.repo.name), &["reset", "--hard", &m.before])
@@ -394,10 +373,7 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
                 {
                     let _g = lock::engine(
                         p,
-                        &strings::t(
-                            "sweep_core.run_land.run_turn.1",
-                            &[("unit", &unit.to_string())],
-                        ),
+                        &strings::t("sweep_core.run_land.run_turn.1", &[("unit", unit)]),
                     )?;
                     put_back(p, &pl, k, &heads)?;
                 }
@@ -406,10 +382,7 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
                     let step = {
                         let _g = lock::engine(
                             p,
-                            &strings::t(
-                                "sweep_core.run_land.run_turn.1",
-                                &[("unit", &unit.to_string())],
-                            ),
+                            &strings::t("sweep_core.run_land.run_turn.1", &[("unit", unit)]),
                         )?;
                         under_repo(p, &r.repo.name, || merge_one(&cpwt, &r, None))?
                     };
@@ -443,7 +416,7 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
                                         p,
                                         &strings::t(
                                             "sweep_core.run_land.run_turn.1",
-                                            &[("unit", &unit.to_string())],
+                                            &[("unit", unit)],
                                         ),
                                     )?;
                                     under_repo(p, &r.repo.name, || {
@@ -462,10 +435,7 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
     // The outcome: one `unit.land` event for each unit, in order; then the mark goes.
     let _eng = lock::engine(
         p,
-        &strings::t(
-            "sweep_core.run_land.run_turn.1",
-            &[("unit", &unit.to_string())],
-        ),
+        &strings::t("sweep_core.run_land.run_turn.1", &[("unit", unit)]),
     )?;
     // The log and the branches are read again: the suite ran for a long time without the engine lock.
     gitx::memo::unlocked(&top);
@@ -473,10 +443,7 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
     gates::refuse_if_drift(
         p,
         &st3,
-        &strings::t(
-            "sweep_core.run_land.run_turn.1",
-            &[("unit", &unit.to_string())],
-        ),
+        &strings::t("sweep_core.run_land.run_turn.1", &[("unit", unit)]),
     )?;
     // The branches are read anew here. Dropped call (U-118): only its `rev-list --count` between the
     // recorded commit and the main tip, two commit ids, comes from the memo, since no write changes it.
@@ -677,30 +644,24 @@ fn ready(
         .collect();
     if !open.is_empty() {
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_land.ready.1",
-                &[("unit", &unit.to_string())],
-            ),
+            strings::t("sweep_core.run_land.ready.1", &[("unit", unit)]),
             strings::t(
                 "sweep_core.run_land.ready.2",
                 &[("v1", &open.join(", ").to_string())],
             ),
             &[&strings::t("sweep_core.run_land.ready.3", &[])],
-            &strings::t("sweep_core.run_land.ready.4", &[]),
+            strings::t("sweep_core.run_land.ready.4", &[]),
         ));
     }
     if let Some(why) = crate::wavecheck::land_blocker(pl, st, unit) {
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_land.ready.1",
-                &[("unit", &unit.to_string())],
-            ),
+            strings::t("sweep_core.run_land.ready.1", &[("unit", unit)]),
             why,
             &[
                 &strings::t("sweep_core.run_land.ready.5", &[]),
                 &strings::t("sweep_core.run_land.ready.6", &[]),
             ],
-            &strings::t("sweep_core.run_land.ready.7", &[]),
+            strings::t("sweep_core.run_land.ready.7", &[]),
         ));
     }
     let repo = p.repo_of_unit(&u)?.clone();
@@ -713,24 +674,18 @@ fn ready(
     refuse_moved(p, st, &repo, ck, &p.checkpoint_branch(ck), &step)?;
     if !wt.join(".git").exists() {
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_land.ready.1",
-                &[("unit", &unit.to_string())],
-            ),
-            &strings::t("sweep_core.run_land.ready.8", &[]),
+            strings::t("sweep_core.run_land.ready.1", &[("unit", unit)]),
+            strings::t("sweep_core.run_land.ready.8", &[]),
             &[&strings::t("sweep_core.run_land.ready.9", &[])],
-            &strings::t("sweep_core.run_land.ready.10", &[]),
+            strings::t("sweep_core.run_land.ready.10", &[]),
         ));
     }
     if pl.unit_checks(unit).is_empty() {
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_land.ready.1",
-                &[("unit", &unit.to_string())],
-            ),
-            &strings::t("sweep_core.run_land.ready.11", &[]),
+            strings::t("sweep_core.run_land.ready.1", &[("unit", unit)]),
+            strings::t("sweep_core.run_land.ready.11", &[]),
             &[&strings::t("sweep_core.run_land.ready.12", &[])],
-            &strings::t("sweep_core.run_land.ready.13", &[]),
+            strings::t("sweep_core.run_land.ready.13", &[]),
         ));
     }
     let content = p.content_hash(&wt)?;
@@ -754,10 +709,7 @@ fn ready(
             );
             if !requested {
                 return Err(refuse(
-                    strings::t(
-                        "sweep_core.run_land.ready.1",
-                        &[("unit", &unit.to_string())],
-                    ),
+                    strings::t("sweep_core.run_land.ready.1", &[("unit", unit)]),
                     why,
                     &[&t("land_merge.left.review_step", &[("unit", unit)])],
                     t("land_merge.left.review_worked", &[]),
@@ -776,23 +728,14 @@ fn ready(
             brief::write_brief(p, unit, "reviewer");
             p.write_guard()?;
             return Err(refuse(
-                strings::t(
-                    "sweep_core.run_land.ready.1",
-                    &[("unit", &unit.to_string())],
-                ),
+                strings::t("sweep_core.run_land.ready.1", &[("unit", unit)]),
                 why,
                 &[
-                    &strings::t(
-                        "sweep_core.run_land.ready.14",
-                        &[("unit", &unit.to_string())],
-                    ),
+                    &strings::t("sweep_core.run_land.ready.14", &[("unit", unit)]),
                     &strings::t("sweep_core.run_land.ready.15", &[]),
-                    &strings::t(
-                        "sweep_core.run_land.ready.16",
-                        &[("unit", &unit.to_string())],
-                    ),
+                    &strings::t("sweep_core.run_land.ready.16", &[("unit", unit)]),
                 ],
-                &strings::t("sweep_core.run_land.ready.17", &[]),
+                strings::t("sweep_core.run_land.ready.17", &[]),
             ));
         }
     }
@@ -805,19 +748,16 @@ fn ready(
         let mut steps = missing;
         steps.push(strings::t(
             "sweep_core.run_land.ready.22",
-            &[("unit", &unit.to_string())],
+            &[("unit", unit)],
         ));
         return Err(refuse_owned(
-            strings::t(
-                "sweep_core.run_land.ready.1",
-                &[("unit", &unit.to_string())],
-            ),
+            strings::t("sweep_core.run_land.ready.1", &[("unit", unit)]),
             strings::t(
                 "sweep_core.run_land.ready.18",
-                &[("v1", &&content[..12.min(content.len())].to_string())],
+                &[("v1", &content[..12.min(content.len())])],
             ),
             steps,
-            &strings::t("sweep_core.run_land.ready.19", &[]),
+            strings::t("sweep_core.run_land.ready.19", &[]),
         ));
     }
     if gitx::has_uncommitted(&wt) {

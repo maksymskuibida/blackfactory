@@ -212,10 +212,7 @@ pub fn text_fault(text: &str) -> Option<&'static str> {
         return Some("too_long");
     }
     for c in text.chars() {
-        let zero_width = matches!(c as u32,
-            0x00AD | 0x061C | 0x180E | 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x2064
-            | 0x2066..=0x206F | 0xFEFF | 0xFFF9..=0xFFFB);
-        if (c.is_control() && c != '\n') || zero_width {
+        if (c.is_control() && c != '\n') || crate::spacefiles::edit::invisible(c) {
             return Some("control");
         }
     }

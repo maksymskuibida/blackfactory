@@ -391,7 +391,7 @@ fn id_ok(id: &str, allowed: &str) -> bool {
 pub fn validate(kind: &Kind, rec: &Value) -> Vec<String> {
     let mut bad = Vec::new();
     let Some(obj) = rec.as_object() else {
-        return vec![strings::t("sweep_core.schema.validate.1", &[]).into()];
+        return vec![strings::t("sweep_core.schema.validate.1", &[])];
     };
     for fld in kind.fields {
         match obj.get(fld.name) {
@@ -399,7 +399,7 @@ pub fn validate(kind: &Kind, rec: &Value) -> Vec<String> {
                 if fld.required {
                     bad.push(strings::t(
                         "sweep_core.schema.validate.2",
-                        &[("name", &fld.name.to_string())],
+                        &[("name", fld.name)],
                     ));
                 }
             }
@@ -410,7 +410,7 @@ pub fn validate(kind: &Kind, rec: &Value) -> Vec<String> {
         if !kind.fields.iter().any(|fl| fl.name == k) {
             bad.push(strings::t(
                 "sweep_core.schema.validate.3",
-                &[("k", &k.to_string()), ("name", &kind.name.to_string())],
+                &[("k", &k.to_string()), ("name", kind.name)],
             ));
         }
     }
@@ -419,10 +419,7 @@ pub fn validate(kind: &Kind, rec: &Value) -> Vec<String> {
             Some((p, _)) if p == kind.prefix => {}
             _ => bad.push(strings::t(
                 "sweep_core.schema.validate.4",
-                &[
-                    ("id", &id.to_string()),
-                    ("prefix", &kind.prefix.to_string()),
-                ],
+                &[("id", id), ("prefix", kind.prefix)],
             )),
         }
     }
@@ -430,25 +427,25 @@ pub fn validate(kind: &Kind, rec: &Value) -> Vec<String> {
         if k != kind.name {
             bad.push(strings::t(
                 "sweep_core.schema.validate.5",
-                &[("k", &k.to_string()), ("name", &kind.name.to_string())],
+                &[("k", k), ("name", kind.name)],
             ));
         }
     }
     if kind.name == "check" {
         let how = obj.get("how").and_then(|v| v.as_str()).unwrap_or("");
         if how == "command" && !obj.contains_key("command") {
-            bad.push(strings::t("sweep_core.schema.validate.6", &[]).into());
+            bad.push(strings::t("sweep_core.schema.validate.6", &[]));
         }
         if obj.get("scope").and_then(|v| v.as_str()) == Some("unit") && !obj.contains_key("unit") {
-            bad.push(strings::t("sweep_core.schema.validate.7", &[]).into());
+            bad.push(strings::t("sweep_core.schema.validate.7", &[]));
         }
     }
     if kind.name == "check" && obj.get("scope").and_then(|v| v.as_str()) == Some("wave") {
         if obj.get("how").and_then(|v| v.as_str()) != Some("command") {
-            bad.push(strings::t("sweep_core.schema.validate.8", &[]).into());
+            bad.push(strings::t("sweep_core.schema.validate.8", &[]));
         }
         if obj.contains_key("unit") {
-            bad.push(strings::t("sweep_core.schema.validate.9", &[]).into());
+            bad.push(strings::t("sweep_core.schema.validate.9", &[]));
         }
     }
     if kind.name == "unit" || kind.name == "checkpoint" {
@@ -468,7 +465,7 @@ pub fn validate(kind: &Kind, rec: &Value) -> Vec<String> {
                 if !ok("name") || !ok("command") {
                     bad.push(strings::t(
                         "sweep_core.schema.validate.10",
-                        &[("list", &list.to_string())],
+                        &[("list", list)],
                     ));
                 }
             }
@@ -480,23 +477,20 @@ pub fn validate(kind: &Kind, rec: &Value) -> Vec<String> {
             if !has_reason {
                 bad.push(strings::t(
                     "sweep_core.schema.validate.11",
-                    &[("list", &list.to_string()), ("reason", &reason.to_string())],
+                    &[("list", list), ("reason", reason)],
                 ));
             }
         } else if obj.contains_key(reason) {
             bad.push(strings::t(
                 "sweep_core.schema.validate.12",
-                &[("reason", &reason.to_string()), ("list", &list.to_string())],
+                &[("reason", reason), ("list", list)],
             ));
         }
     }
     if kind.name == "check" {
         if let Some(n) = obj.get("named").and_then(|v| v.as_str()) {
             if crate::checks::by_name(n).is_none() {
-                bad.push(strings::t(
-                    "sweep_core.schema.validate.13",
-                    &[("n", &n.to_string())],
-                ));
+                bad.push(strings::t("sweep_core.schema.validate.13", &[("n", n)]));
             }
         }
     }
@@ -507,14 +501,14 @@ pub fn validate(kind: &Kind, rec: &Value) -> Vec<String> {
             .map(|x| x.trim().is_empty())
             .unwrap_or(true)
     {
-        bad.push(strings::t("sweep_core.schema.validate.14", &[]).into());
+        bad.push(strings::t("sweep_core.schema.validate.14", &[]));
     }
     if kind.name == "finding"
         && !obj.contains_key("unit")
         && !obj.contains_key("gate")
         && !obj.contains_key("amendment")
     {
-        bad.push(strings::t("sweep_core.schema.validate.15", &[]).into());
+        bad.push(strings::t("sweep_core.schema.validate.15", &[]));
     }
     if kind.name == "finding"
         && !obj.contains_key("unit")
@@ -582,7 +576,7 @@ pub fn validate(kind: &Kind, rec: &Value) -> Vec<String> {
     if kind.name == "unit" {
         if let Some(a) = obj.get("delivers").and_then(|v| v.as_array()) {
             if a.is_empty() {
-                bad.push(strings::t("sweep_core.schema.validate.16", &[]).into());
+                bad.push(strings::t("sweep_core.schema.validate.16", &[]));
             }
         }
     }
@@ -597,32 +591,20 @@ fn check_field(fld: &Field, v: &Value, bad: &mut Vec<String>) {
                 if !fld.allowed.is_empty() && !fld.allowed.contains(&s) {
                     bad.push(strings::t(
                         "sweep_core.schema.check_field.1",
-                        &[
-                            ("n", &n.to_string()),
-                            ("v2", &fld.allowed.join(", ").to_string()),
-                        ],
+                        &[("n", n), ("v2", &fld.allowed.join(", ").to_string())],
                     ));
                 }
             }
-            _ => bad.push(strings::t(
-                "sweep_core.schema.check_field.2",
-                &[("n", &n.to_string())],
-            )),
+            _ => bad.push(strings::t("sweep_core.schema.check_field.2", &[("n", n)])),
         },
         Ty::Int => {
             if v.as_i64().is_none() {
-                bad.push(strings::t(
-                    "sweep_core.schema.check_field.3",
-                    &[("n", &n.to_string())],
-                ));
+                bad.push(strings::t("sweep_core.schema.check_field.3", &[("n", n)]));
             }
         }
         Ty::Bool => {
             if !v.is_boolean() {
-                bad.push(strings::t(
-                    "sweep_core.schema.check_field.4",
-                    &[("n", &n.to_string())],
-                ));
+                bad.push(strings::t("sweep_core.schema.check_field.4", &[("n", n)]));
             }
         }
         Ty::StrList => {
@@ -631,10 +613,7 @@ fn check_field(fld: &Field, v: &Value, bad: &mut Vec<String>) {
                 .map(|a| a.iter().all(|x| x.is_string()))
                 .unwrap_or(false);
             if !ok {
-                bad.push(strings::t(
-                    "sweep_core.schema.check_field.5",
-                    &[("n", &n.to_string())],
-                ));
+                bad.push(strings::t("sweep_core.schema.check_field.5", &[("n", n)]));
             }
         }
         Ty::Ids(p) => match v.as_array() {
@@ -646,7 +625,7 @@ fn check_field(fld: &Field, v: &Value, bad: &mut Vec<String>) {
                         _ => bad.push(strings::t(
                             "sweep_core.schema.check_field.6",
                             &[
-                                ("n", &n.to_string()),
+                                ("n", n),
                                 ("x", &x.to_string()),
                                 (
                                     "v3",
@@ -665,16 +644,13 @@ fn check_field(fld: &Field, v: &Value, bad: &mut Vec<String>) {
                     }
                 }
             }
-            None => bad.push(strings::t(
-                "sweep_core.schema.check_field.8",
-                &[("n", &n.to_string())],
-            )),
+            None => bad.push(strings::t("sweep_core.schema.check_field.8", &[("n", n)])),
         },
         Ty::Id(p) => match v.as_str() {
             Some(s) if id_ok(s, p) => {}
             _ => bad.push(strings::t(
                 "sweep_core.schema.check_field.9",
-                &[("n", &n.to_string()), ("p", &p.to_string())],
+                &[("n", n), ("p", p)],
             )),
         },
         Ty::Tables => {
@@ -683,10 +659,7 @@ fn check_field(fld: &Field, v: &Value, bad: &mut Vec<String>) {
                 .map(|a| a.iter().all(|x| x.is_object()))
                 .unwrap_or(false);
             if !ok {
-                bad.push(strings::t(
-                    "sweep_core.schema.check_field.10",
-                    &[("n", &n.to_string())],
-                ));
+                bad.push(strings::t("sweep_core.schema.check_field.10", &[("n", n)]));
             }
         }
         Ty::Any => {}
@@ -708,21 +681,18 @@ pub fn validate_or_refuse(kind: &Kind, rec: &Value) -> R<()> {
             )
         })
         .collect();
-    steps.push(strings::t("sweep_core.schema.validate_or_refuse.5", &[]).into());
+    steps.push(strings::t("sweep_core.schema.validate_or_refuse.5", &[]));
     Err(refuse_owned(
         strings::t(
             "sweep_core.schema.validate_or_refuse.1",
-            &[("name", &kind.name.to_string())],
+            &[("name", kind.name)],
         ),
         strings::t(
             "sweep_core.schema.validate_or_refuse.2",
-            &[
-                ("name", &kind.name.to_string()),
-                ("len", &bad.len().to_string()),
-            ],
+            &[("name", kind.name), ("len", &bad.len().to_string())],
         ),
         steps,
-        &strings::t("sweep_core.schema.validate_or_refuse.3", &[]),
+        strings::t("sweep_core.schema.validate_or_refuse.3", &[]),
     ))
 }
 

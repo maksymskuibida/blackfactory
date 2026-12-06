@@ -16,7 +16,7 @@ fn no(what: String, because: String, steps: Vec<String>) -> crate::refusal::Fail
         what,
         because,
         steps,
-        &strings::t("sweep_core.scope_restore.no.1", &[]),
+        strings::t("sweep_core.scope_restore.no.1", &[]),
     )
 }
 
@@ -42,7 +42,7 @@ type Held = Option<(String, String, Vec<u8>)>;
 
 fn held(g: &str, repo: &Path, base: &str, path: &str) -> Result<Held, String> {
     let Some(t) = git(g, repo, &["ls-tree", base, "--", path]) else {
-        return Err(strings::t("sweep_core.scope_restore.held.1", &[]).into());
+        return Err(strings::t("sweep_core.scope_restore.held.1", &[]));
     };
     let t = String::from_utf8_lossy(&t).to_string();
     let Some(line) = t.lines().next() else {
@@ -51,44 +51,38 @@ fn held(g: &str, repo: &Path, base: &str, path: &str) -> Result<Held, String> {
     let (meta, name) = line.split_once('\t').unwrap_or((line, ""));
     let m: Vec<&str> = meta.split(' ').collect();
     if name != path || m.len() < 3 {
-        return Err(strings::t("sweep_core.scope_restore.held.2", &[]).into());
+        return Err(strings::t("sweep_core.scope_restore.held.2", &[]));
     }
     if m[1] != "blob" || m[0] == "120000" {
-        return Err(strings::t("sweep_core.scope_restore.held.3", &[]).into());
+        return Err(strings::t("sweep_core.scope_restore.held.3", &[]));
     }
     let Some(bytes) = git(g, repo, &["cat-file", "blob", m[2]]) else {
-        return Err(strings::t("sweep_core.scope_restore.held.4", &[]).into());
+        return Err(strings::t("sweep_core.scope_restore.held.4", &[]));
     };
     Ok(Some((m[0].to_string(), m[2].to_string(), bytes)))
 }
 
 fn write_fail(path: &str, e: std::io::Error) -> crate::refusal::Fail {
     no(
-        strings::t(
-            "sweep_core.scope_restore.write_fail.1",
-            &[("path", &path.to_string())],
-        ),
+        strings::t("sweep_core.scope_restore.write_fail.1", &[("path", path)]),
         strings::t(
             "sweep_core.scope_restore.write_fail.2",
             &[("e", &e.to_string())],
         ),
-        vec![strings::t("sweep_core.scope_restore.write_fail.3", &[]).into()],
+        vec![strings::t("sweep_core.scope_restore.write_fail.3", &[])],
     )
 }
 
 pub fn restore(p: &Project, unit: &str, paths: &[String], token: Option<&str>) -> R<Value> {
-    let what = strings::t(
-        "sweep_core.scope_restore.restore.1",
-        &[("unit", &unit.to_string())],
-    );
+    let what = strings::t("sweep_core.scope_restore.restore.1", &[("unit", unit)]);
     let st = events::require_chain(p)?;
     run::need_run(&st)?;
     let pl = plan::load(p)?;
     let Some(u) = pl.unit(unit) else {
         return Err(no(
             what,
-            strings::t("sweep_core.scope_restore.restore.2", &[]).into(),
-            vec![strings::t("sweep_core.scope_restore.restore.3", &[]).into()],
+            strings::t("sweep_core.scope_restore.restore.2", &[]),
+            vec![strings::t("sweep_core.scope_restore.restore.3", &[])],
         ));
     };
     let cur = st.unit_state(unit).to_string();
@@ -96,12 +90,12 @@ pub fn restore(p: &Project, unit: &str, paths: &[String], token: Option<&str>) -
     if !(matches!(cur.as_str(), "running" | "fixing") || again) || paths.is_empty() {
         let why = strings::t(
             "sweep_core.scope_restore.restore.4",
-            &[("unit", &unit.to_string()), ("cur", &cur.to_string())],
+            &[("unit", unit), ("cur", &cur.to_string())],
         );
         return Err(no(
             what,
             why,
-            vec![strings::t("sweep_core.scope_restore.restore.5", &[]).into()],
+            vec![strings::t("sweep_core.scope_restore.restore.5", &[])],
         ));
     }
     if p.policy.roles.tokens {
@@ -122,8 +116,8 @@ pub fn restore(p: &Project, unit: &str, paths: &[String], token: Option<&str>) -
         .ok_or_else(|| {
             no(
                 what.clone(),
-                strings::t("sweep_core.scope_restore.restore.6", &[]).into(),
-                vec![strings::t("sweep_core.scope_restore.restore.7", &[]).into()],
+                strings::t("sweep_core.scope_restore.restore.6", &[]),
+                vec![strings::t("sweep_core.scope_restore.restore.7", &[])],
             )
         })?;
     let files = scope::unit_files(&st, u);
@@ -151,11 +145,11 @@ pub fn restore(p: &Project, unit: &str, paths: &[String], token: Option<&str>) -
             .iter()
             .any(|f| util::path_matches(&f.to_lowercase(), &lower))
         {
-            Err(strings::t("sweep_core.scope_restore.restore.10", &[]).into())
+            Err(strings::t("sweep_core.scope_restore.restore.10", &[]))
         } else if let Some(h) = hard {
             Err(h)
         } else if wc.join(&path).is_dir() {
-            Err(strings::t("sweep_core.scope_restore.restore.11", &[]).into())
+            Err(strings::t("sweep_core.scope_restore.restore.11", &[]))
         } else {
             held(&g, &repo.path, &base, &path)
         };
@@ -172,8 +166,8 @@ pub fn restore(p: &Project, unit: &str, paths: &[String], token: Option<&str>) -
                 &[("v1", &bad.join("; ").to_string())],
             ),
             vec![
-                strings::t("sweep_core.scope_restore.restore.13", &[]).into(),
-                strings::t("sweep_core.scope_restore.restore.14", &[]).into(),
+                strings::t("sweep_core.scope_restore.restore.13", &[]),
+                strings::t("sweep_core.scope_restore.restore.14", &[]),
             ],
         ));
     }

@@ -12,7 +12,7 @@ pub(crate) fn write_brief(p: &Project, unit: &str, role: &str) -> Option<String>
             let _ = std::fs::remove_file(p.briefs_dir().join(format!("{unit}-{role}.md")));
             let note = strings::t(
                 "sweep_core.run_brief.write_brief.2",
-                &[("role", &role.to_string()), ("unit", &unit.to_string())],
+                &[("role", role), ("unit", unit)],
             );
             eprintln!(
                 "{}",
@@ -273,25 +273,19 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
     }
     if !["builder", "reviewer", "verifier"].contains(&role) {
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_brief.brief_file.1",
-                &[("role", &role.to_string())],
-            ),
-            &strings::t("sweep_core.run_brief.brief_file.2", &[]),
+            strings::t("sweep_core.run_brief.brief_file.1", &[("role", role)]),
+            strings::t("sweep_core.run_brief.brief_file.2", &[]),
             &[&strings::t("sweep_core.run_brief.brief_file.3", &[])],
-            &strings::t("sweep_core.run_brief.brief_file.4", &[]),
+            strings::t("sweep_core.run_brief.brief_file.4", &[]),
         ));
     }
     let pl = plan::load(p)?;
     let Some(u) = pl.unit(unit) else {
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_brief.brief_file.5",
-                &[("unit", &unit.to_string())],
-            ),
-            &strings::t("sweep_core.run_brief.brief_file.6", &[]),
+            strings::t("sweep_core.run_brief.brief_file.5", &[("unit", unit)]),
+            strings::t("sweep_core.run_brief.brief_file.6", &[]),
             &[&strings::t("sweep_core.run_brief.brief_file.7", &[])],
-            &strings::t("sweep_core.run_brief.brief_file.8", &[]),
+            strings::t("sweep_core.run_brief.brief_file.8", &[]),
         ));
     };
     let st = events::replay(p)?;
@@ -311,7 +305,7 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
     let mut md = String::new();
     md.push_str(&strings::t(
         "sweep_core.run_brief.brief_file.30",
-        &[("unit", &unit.to_string()), ("role", &role.to_string())],
+        &[("unit", unit), ("role", role)],
     ));
     if let Some(r) = crate::scope::reconsider::open_retry(&st, unit).filter(|_| role == "builder") {
         md.push_str(&retry_md(p, unit, &r));
@@ -341,13 +335,13 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
             &[
                 ("said", &said.to_string()),
                 ("list", &list.to_string()),
-                ("unit", &unit.to_string()),
+                ("unit", unit),
             ],
         ));
     }
     md.push_str(&strings::t(
         "sweep_core.run_brief.brief_file.31",
-        &[("v1", &s(u, "title").to_string())],
+        &[("v1", s(u, "title"))],
     ));
     if !s(u, "text").is_empty() {
         md.push_str(&format!("{}\n\n", s(u, "text")));
@@ -375,10 +369,10 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
             md.push_str(&strings::t_raw(
                 "sweep_core.run_brief.brief_file.32",
                 &[
-                    ("v1", &s(h, "id").to_string()),
-                    ("v2", &s(h, "thing").to_string()),
-                    ("v3", &s(h, "from").to_string()),
-                    ("v4", &s(h, "contract").to_string()),
+                    ("v1", s(h, "id")),
+                    ("v2", s(h, "thing")),
+                    ("v3", s(h, "from")),
+                    ("v4", s(h, "contract")),
                 ],
             ));
         }
@@ -395,10 +389,10 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
             md.push_str(&strings::t_raw(
                 "sweep_core.run_brief.brief_file.33",
                 &[
-                    ("v1", &s(h, "id").to_string()),
-                    ("v2", &s(h, "thing").to_string()),
-                    ("v3", &s(h, "to").to_string()),
-                    ("v4", &s(h, "contract").to_string()),
+                    ("v1", s(h, "id")),
+                    ("v2", s(h, "thing")),
+                    ("v3", s(h, "to")),
+                    ("v4", s(h, "contract")),
                 ],
             ));
         }
@@ -418,11 +412,11 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
         md.push_str(&strings::t(
             "sweep_core.run_brief.brief_file.15",
             &[
-                ("v1", &s(c, "id").to_string()),
-                ("v2", &s(c, "title").to_string()),
+                ("v1", s(c, "id")),
+                ("v2", s(c, "title")),
                 ("cmd", &cmd.to_string()),
-                ("v4", &s(c, "id").to_string()),
-                ("unit", &unit.to_string()),
+                ("v4", s(c, "id")),
+                ("unit", unit),
                 ("cmd_2", &cmd.to_string()),
             ],
         ));
@@ -438,7 +432,7 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
             &[
                 ("line", &line.to_string()),
                 ("id", &a.id().to_string()),
-                ("unit", &unit.to_string()),
+                ("unit", unit),
                 ("command_line", &a.command_line().to_string()),
             ],
         ));
@@ -505,17 +499,14 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
                 Some(_) => md.push_str(&strings::t_raw(
                     "sweep_core.run_brief.brief_file.34",
                     &[
-                        ("v1", &s(q, "id").to_string()),
-                        ("v2", &s(q, "title").to_string()),
+                        ("v1", s(q, "id")),
+                        ("v2", s(q, "title")),
                         ("v3", &crate::store::answer_text(q).to_string()),
                     ],
                 )),
                 None => md.push_str(&strings::t(
                     "sweep_core.run_brief.brief_file.23",
-                    &[
-                        ("v1", &s(q, "id").to_string()),
-                        ("v2", &s(q, "title").to_string()),
-                    ],
+                    &[("v1", s(q, "id")), ("v2", s(q, "title"))],
                 )),
             }
         }
@@ -529,12 +520,12 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
             md.push_str(&strings::t_raw(
                 "sweep_core.run_brief.brief_file.35",
                 &[
-                    ("v1", &s(f, "id").to_string()),
-                    ("v2", &s(f, "severity").to_string()),
-                    ("v3", &s(f, "title").to_string()),
-                    ("v4", &s(f, "where").to_string()),
-                    ("v5", &s(f, "action").to_string()),
-                    ("v6", &s(f, "outcome").to_string()),
+                    ("v1", s(f, "id")),
+                    ("v2", s(f, "severity")),
+                    ("v3", s(f, "title")),
+                    ("v4", s(f, "where")),
+                    ("v5", s(f, "action")),
+                    ("v6", s(f, "outcome")),
                 ],
             ));
         }
@@ -550,11 +541,11 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
                 md.push_str(&strings::t(
                     "sweep_core.run_brief.brief_file.36",
                     &[
-                        ("id", &r.id().to_string()),
-                        ("check", &r.check().to_string()),
+                        ("id", r.id()),
+                        ("check", r.check()),
                         ("seal_ok", &r.seal_ok.to_string()),
                         ("v4", &r.v["exit"].to_string()),
-                        ("content", &r.content().to_string()),
+                        ("content", r.content()),
                     ],
                 ));
             }
@@ -712,7 +703,7 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
         &[
             ("v1", &p.work_dir().join(unit).display().to_string()),
             ("rule_list", &rule_list),
-            ("unit", &unit.to_string()),
+            ("unit", unit),
         ],
     ));
     md.push_str(&format!(

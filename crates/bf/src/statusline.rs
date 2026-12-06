@@ -92,7 +92,7 @@ pub fn render(items: &[Item]) -> String {
                 if !same && *r > 0 {
                     strings::t(
                         "sweep_core.statusline.render.1",
-                        &[("id", &id.to_string()), ("r", &r.to_string())],
+                        &[("id", id), ("r", &r.to_string())],
                     )
                 } else {
                     id.to_string()

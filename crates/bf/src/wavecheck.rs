@@ -154,11 +154,7 @@ pub fn land_blocker(pl: &Plan, st: &State, unit: &str) -> Option<String> {
         };
         return Some(strings::t(
             "sweep_core.wavecheck.land_blocker.6",
-            &[
-                ("w", &w.to_string()),
-                ("k", &k.to_string()),
-                ("why", &why.to_string()),
-            ],
+            &[("w", &w.to_string()), ("k", k), ("why", &why.to_string())],
         ));
     }
     None
@@ -177,13 +173,13 @@ pub fn close_blockers(pl: &Plan, st: &State, k: &str) -> Vec<String> {
                 "sweep_core.wavecheck.close_blockers.1",
                 &[
                     ("w", &w.to_string()),
-                    ("k", &k.to_string()),
+                    ("k", k),
                     (
                         "v3",
                         &(run_of(st, k, w)
                             .map(|r| r.state.clone())
                             .unwrap_or_else(|| {
-                                strings::t("sweep_core.wavecheck.close_blockers.2", &[]).into()
+                                strings::t("sweep_core.wavecheck.close_blockers.2", &[])
                             }))
                         .to_string(),
                     ),
@@ -362,10 +358,10 @@ fn count_for_checkpoint(
 fn require_k(pl: &Plan, k: &str) -> R<()> {
     if pl.checkpoint(k).is_none() {
         return Err(refuse(
-            strings::t("sweep_core.wavecheck.require_k.1", &[("k", &k.to_string())]),
-            &strings::t("sweep_core.wavecheck.require_k.2", &[]),
+            strings::t("sweep_core.wavecheck.require_k.1", &[("k", k)]),
+            strings::t("sweep_core.wavecheck.require_k.2", &[]),
             &[&strings::t("sweep_core.wavecheck.require_k.3", &[])],
-            &strings::t("sweep_core.wavecheck.require_k.4", &[]),
+            strings::t("sweep_core.wavecheck.require_k.4", &[]),
         ));
     }
     Ok(())
@@ -379,7 +375,7 @@ pub fn run_step(p: &Project, k: &str, wave: u32) -> R<Value> {
     {
         let _lock = crate::lock::engine(
             p,
-            &strings::t("sweep_core.wavecheck.run_step.20", &[("k", &k.to_string())]),
+            &strings::t("sweep_core.wavecheck.run_step.20", &[("k", k)]),
         )?;
         let st = events::require_chain(p)?;
         run::need_run(&st)?;
@@ -387,45 +383,45 @@ pub fn run_step(p: &Project, k: &str, wave: u32) -> R<Value> {
         require_k(&pl, k)?;
         if !st.gate_passed("plan", None) {
             return Err(refuse(
-                strings::t("sweep_core.wavecheck.run_step.1", &[("k", &k.to_string())]),
-                &strings::t("sweep_core.wavecheck.run_step.2", &[]),
+                strings::t("sweep_core.wavecheck.run_step.1", &[("k", k)]),
+                strings::t("sweep_core.wavecheck.run_step.2", &[]),
                 &[&strings::t("sweep_core.wavecheck.run_step.3", &[])],
-                &strings::t("sweep_core.wavecheck.run_step.4", &[]),
+                strings::t("sweep_core.wavecheck.run_step.4", &[]),
             ));
         }
         if !active(&pl) {
             return Err(refuse(
-                strings::t("sweep_core.wavecheck.run_step.1", &[("k", &k.to_string())]),
-                &strings::t("sweep_core.wavecheck.run_step.5", &[]),
+                strings::t("sweep_core.wavecheck.run_step.1", &[("k", k)]),
+                strings::t("sweep_core.wavecheck.run_step.5", &[]),
                 &[&strings::t("sweep_core.wavecheck.run_step.6", &[])],
-                &strings::t("sweep_core.wavecheck.run_step.7", &[]),
+                strings::t("sweep_core.wavecheck.run_step.7", &[]),
             ));
         }
         if st.closed.contains_key(k) {
             return Err(refuse(
-                strings::t("sweep_core.wavecheck.run_step.1", &[("k", &k.to_string())]),
-                &strings::t("sweep_core.wavecheck.run_step.8", &[]),
+                strings::t("sweep_core.wavecheck.run_step.1", &[("k", k)]),
+                strings::t("sweep_core.wavecheck.run_step.8", &[]),
                 &[&strings::t("sweep_core.wavecheck.run_step.9", &[])],
-                &strings::t("sweep_core.wavecheck.run_step.10", &[]),
+                strings::t("sweep_core.wavecheck.run_step.10", &[]),
             ));
         }
         if !waves_of(&pl, k).contains(&wave) || !landed(&pl, &st, k, wave) {
             return Err(refuse(
                 strings::t(
                     "sweep_core.wavecheck.run_step.11",
-                    &[("wave", &wave.to_string()), ("k", &k.to_string())],
+                    &[("wave", &wave.to_string()), ("k", k)],
                 ),
-                &strings::t("sweep_core.wavecheck.run_step.12", &[]),
+                strings::t("sweep_core.wavecheck.run_step.12", &[]),
                 &[&strings::t("sweep_core.wavecheck.run_step.13", &[])],
-                &strings::t("sweep_core.wavecheck.run_step.14", &[]),
+                strings::t("sweep_core.wavecheck.run_step.14", &[]),
             ));
         }
         if st.ck_fix.as_ref().map(|f| f.checkpoint == k) == Some(true) {
             return Err(refuse(
-                strings::t("sweep_core.wavecheck.run_step.1", &[("k", &k.to_string())]),
-                &strings::t("sweep_core.wavecheck.run_step.15", &[]),
+                strings::t("sweep_core.wavecheck.run_step.1", &[("k", k)]),
+                strings::t("sweep_core.wavecheck.run_step.15", &[]),
                 &[&strings::t("sweep_core.wavecheck.run_step.16", &[])],
-                &strings::t("sweep_core.wavecheck.run_step.17", &[]),
+                strings::t("sweep_core.wavecheck.run_step.17", &[]),
             ));
         }
         if let Some(r) = run_of(&st, k, wave) {
@@ -441,11 +437,11 @@ pub fn run_step(p: &Project, k: &str, wave: u32) -> R<Value> {
                 return Err(refuse(
                     strings::t(
                         "sweep_core.wavecheck.run_step.11",
-                        &[("wave", &wave.to_string()), ("k", &k.to_string())],
+                        &[("wave", &wave.to_string()), ("k", k)],
                     ),
                     why,
                     &[&strings::t("sweep_core.wavecheck.run_step.18", &[])],
-                    &strings::t("sweep_core.wavecheck.run_step.19", &[]),
+                    strings::t("sweep_core.wavecheck.run_step.19", &[]),
                 ));
             }
         }
@@ -574,10 +570,10 @@ pub fn maybe_open(p: &Project) -> R<()> {
 fn command_checks(commands: &[String]) -> R<Vec<Value>> {
     if commands.is_empty() || commands.iter().any(|c| c.trim().is_empty()) {
         return Err(refuse(
-            &strings::t("sweep_core.wavecheck.command_checks.1", &[]),
-            &strings::t("sweep_core.wavecheck.command_checks.2", &[]),
+            strings::t("sweep_core.wavecheck.command_checks.1", &[]),
+            strings::t("sweep_core.wavecheck.command_checks.2", &[]),
             &[&strings::t("sweep_core.wavecheck.command_checks.3", &[])],
-            &strings::t("sweep_core.wavecheck.command_checks.4", &[]),
+            strings::t("sweep_core.wavecheck.command_checks.4", &[]),
         ));
     }
     let mut out = Vec::new();
@@ -587,11 +583,11 @@ fn command_checks(commands: &[String]) -> R<Vec<Value>> {
             .or_else(|| evidence::shell_operator_word(&words, false))
         {
             return Err(refuse(
-                &strings::t("sweep_core.wavecheck.command_checks.1", &[]),
+                strings::t("sweep_core.wavecheck.command_checks.1", &[]),
                 evidence::operator_message(
                     &strings::t(
                         "sweep_core.wavecheck.command_checks.5",
-                        &[("trim", &c.trim().to_string())],
+                        &[("trim", c.trim())],
                     ),
                     &w,
                 ),
@@ -599,10 +595,10 @@ fn command_checks(commands: &[String]) -> R<Vec<Value>> {
                     &strings::t("sweep_core.wavecheck.command_checks.6", &[]),
                     &strings::t("sweep_core.wavecheck.command_checks.7", &[]),
                 ],
-                &strings::t("sweep_core.wavecheck.command_checks.4", &[]),
+                strings::t("sweep_core.wavecheck.command_checks.4", &[]),
             ));
         }
-        out.push(json!({"title": strings::t("sweep_core.wavecheck.command_checks.8", &[("trim", &c.trim().to_string())]), "command": words}));
+        out.push(json!({"title": strings::t("sweep_core.wavecheck.command_checks.8", &[("trim", c.trim())]), "command": words}));
     }
     Ok(out)
 }
@@ -618,21 +614,21 @@ fn pick_scope(st: &State, scope: Option<&str>) -> R<String> {
     });
     if !matches!(sc.as_str(), "run" | "default" | "both") {
         return Err(refuse(
-            &strings::t("sweep_core.wavecheck.pick_scope.1", &[]),
+            strings::t("sweep_core.wavecheck.pick_scope.1", &[]),
             strings::t(
                 "sweep_core.wavecheck.pick_scope.2",
                 &[("sc", &sc.to_string())],
             ),
             &[&strings::t("sweep_core.wavecheck.pick_scope.3", &[])],
-            &strings::t("sweep_core.wavecheck.pick_scope.4", &[]),
+            strings::t("sweep_core.wavecheck.pick_scope.4", &[]),
         ));
     }
     if sc != "default" && st.active_run().is_none() {
         return Err(refuse(
-            &strings::t("sweep_core.wavecheck.pick_scope.5", &[]),
-            &strings::t("sweep_core.wavecheck.pick_scope.6", &[]),
+            strings::t("sweep_core.wavecheck.pick_scope.5", &[]),
+            strings::t("sweep_core.wavecheck.pick_scope.6", &[]),
             &[&strings::t("sweep_core.wavecheck.pick_scope.7", &[])],
-            &strings::t("sweep_core.wavecheck.pick_scope.4", &[]),
+            strings::t("sweep_core.wavecheck.pick_scope.4", &[]),
         ));
     }
     Ok(sc)
@@ -659,14 +655,14 @@ pub(crate) fn refuse_after_plan_gate(st: &State, what: &str, topic: &str) -> R<(
         return Err(refuse(
             strings::t(
                 "sweep_core.wavecheck.refuse_after_plan_gate.1",
-                &[("what", &what.to_string())],
+                &[("what", what)],
             ),
-            &strings::t("sweep_core.wavecheck.refuse_after_plan_gate.2", &[]),
+            strings::t("sweep_core.wavecheck.refuse_after_plan_gate.2", &[]),
             &[&strings::t(
                 "sweep_core.wavecheck.refuse_after_plan_gate.3",
                 &[],
             )],
-            &strings::t("sweep_core.wavecheck.refuse_after_plan_gate.4", &[]),
+            strings::t("sweep_core.wavecheck.refuse_after_plan_gate.4", &[]),
         ));
     }
     Ok(())
@@ -701,31 +697,31 @@ pub(crate) fn confirm(
         .cloned()
     else {
         return Err(refuse(
-            &strings::t("sweep_core.wavecheck.confirm.1", &[]),
-            &strings::t("sweep_core.wavecheck.confirm.2", &[]),
+            strings::t("sweep_core.wavecheck.confirm.1", &[]),
+            strings::t("sweep_core.wavecheck.confirm.2", &[]),
             &[
                 &strings::t("sweep_core.wavecheck.confirm.3", &[]),
                 &strings::t("sweep_core.wavecheck.confirm.4", &[]),
             ],
-            &strings::t("sweep_core.wavecheck.confirm.5", &[]),
+            strings::t("sweep_core.wavecheck.confirm.5", &[]),
         ));
     };
     if scope.map(|x| x != prop.scope).unwrap_or(false) {
         return Err(refuse(
-            &strings::t("sweep_core.wavecheck.confirm.6", &[]),
-            &strings::t("sweep_core.wavecheck.confirm.7", &[]),
+            strings::t("sweep_core.wavecheck.confirm.6", &[]),
+            strings::t("sweep_core.wavecheck.confirm.7", &[]),
             &[&strings::t("sweep_core.wavecheck.confirm.8", &[])],
-            &strings::t("sweep_core.wavecheck.confirm.5", &[]),
+            strings::t("sweep_core.wavecheck.confirm.5", &[]),
         ));
     }
     if prop.scope != "default" {
         let active = st.active_run().map(|r| r.id.clone()).unwrap_or_default();
         if active.is_empty() || prop.run != active {
             return Err(refuse(
-                &strings::t("sweep_core.wavecheck.confirm.9", &[]),
-                &strings::t("sweep_core.wavecheck.confirm.10", &[]),
+                strings::t("sweep_core.wavecheck.confirm.9", &[]),
+                strings::t("sweep_core.wavecheck.confirm.10", &[]),
                 &[&strings::t("sweep_core.wavecheck.confirm.11", &[])],
-                &strings::t("sweep_core.wavecheck.confirm.5", &[]),
+                strings::t("sweep_core.wavecheck.confirm.5", &[]),
             ));
         }
         refuse_after_plan_gate(
@@ -769,10 +765,10 @@ pub fn question(st: &State, proposed: &[String]) -> R<Value> {
             }
             _ if default.is_none() => {
                 return Err(refuse(
-                    &strings::t("sweep_core.wavecheck.question.1", &[]),
+                    strings::t("sweep_core.wavecheck.question.1", &[]),
                     strings::t("sweep_core.wavecheck.question.2", &[("a", &a.to_string())]),
                     &[&strings::t("sweep_core.wavecheck.question.3", &[])],
-                    &strings::t("sweep_core.wavecheck.question.4", &[]),
+                    strings::t("sweep_core.wavecheck.question.4", &[]),
                 ));
             }
             _ => {}
@@ -835,18 +831,18 @@ pub fn settings(
                 "use-default" => {
                     let Some(d) = st.wave_default.clone() else {
                         return Err(refuse(
-                            &strings::t("sweep_core.wavecheck.settings.1", &[]),
-                            &strings::t("sweep_core.wavecheck.settings.2", &[]),
+                            strings::t("sweep_core.wavecheck.settings.1", &[]),
+                            strings::t("sweep_core.wavecheck.settings.2", &[]),
                             &[&strings::t("sweep_core.wavecheck.settings.3", &[])],
-                            &strings::t("sweep_core.wavecheck.settings.4", &[]),
+                            strings::t("sweep_core.wavecheck.settings.4", &[]),
                         ));
                     };
                     if sc != "run" {
                         return Err(refuse(
-                            &strings::t("sweep_core.wavecheck.settings.5", &[]),
-                            &strings::t("sweep_core.wavecheck.settings.6", &[]),
+                            strings::t("sweep_core.wavecheck.settings.5", &[]),
+                            strings::t("sweep_core.wavecheck.settings.6", &[]),
                             &[&strings::t("sweep_core.wavecheck.settings.7", &[])],
-                            &strings::t("sweep_core.wavecheck.settings.8", &[]),
+                            strings::t("sweep_core.wavecheck.settings.8", &[]),
                         ));
                     }
                     if d["enabled"] == true {
@@ -861,13 +857,10 @@ pub fn settings(
                 "none" => json!({"source": "none", "checks": []}),
                 _ => {
                     return Err(refuse(
-                        &strings::t("sweep_core.wavecheck.settings.9", &[]),
-                        strings::t(
-                            "sweep_core.wavecheck.settings.10",
-                            &[("mode", &mode.to_string())],
-                        ),
+                        strings::t("sweep_core.wavecheck.settings.9", &[]),
+                        strings::t("sweep_core.wavecheck.settings.10", &[("mode", mode)]),
                         &[&strings::t("sweep_core.wavecheck.settings.11", &[])],
-                        &strings::t("sweep_core.wavecheck.settings.8", &[]),
+                        strings::t("sweep_core.wavecheck.settings.8", &[]),
                     ))
                 }
             };
@@ -891,13 +884,10 @@ pub fn settings(
             Ok(state_value(&st, &pl))
         }
         other => Err(refuse(
-            &strings::t("sweep_core.wavecheck.settings.12", &[]),
-            strings::t(
-                "sweep_core.wavecheck.settings.13",
-                &[("other", &other.to_string())],
-            ),
+            strings::t("sweep_core.wavecheck.settings.12", &[]),
+            strings::t("sweep_core.wavecheck.settings.13", &[("other", other)]),
             &[&strings::t("sweep_core.wavecheck.settings.14", &[])],
-            &strings::t("sweep_core.wavecheck.settings.15", &[]),
+            strings::t("sweep_core.wavecheck.settings.15", &[]),
         )),
     }
 }
@@ -929,13 +919,13 @@ fn keeps_plan_records(p: &Project, value: &Value) -> R<()> {
     given.sort();
     if held != given {
         return Err(refuse(
-            &strings::t("sweep_core.wavecheck.keeps_plan_records.1", &[]),
-            &strings::t("sweep_core.wavecheck.keeps_plan_records.2", &[]),
+            strings::t("sweep_core.wavecheck.keeps_plan_records.1", &[]),
+            strings::t("sweep_core.wavecheck.keeps_plan_records.2", &[]),
             &[
                 &strings::t("sweep_core.wavecheck.keeps_plan_records.3", &[]),
                 &strings::t("sweep_core.wavecheck.keeps_plan_records.4", &[]),
             ],
-            &strings::t("sweep_core.wavecheck.keeps_plan_records.5", &[]),
+            strings::t("sweep_core.wavecheck.keeps_plan_records.5", &[]),
         ));
     }
     Ok(())
@@ -992,7 +982,7 @@ pub fn directive(k: &str, wave: u32, pl: &Plan) -> Value {
         "background": true,
         "checks": records(pl).iter().map(|c| s(c, "id").to_string()).collect::<Vec<_>>(),
         "command": format!("bf checkpoint wave-check {k} --wave {wave}"),
-        "note": strings::t("sweep_core.wavecheck.directive.1", &[("wave", &wave.to_string()), ("k", &k.to_string())])})
+        "note": strings::t("sweep_core.wavecheck.directive.1", &[("wave", &wave.to_string()), ("k", k)])})
 }
 
 /// A section of the plan page: the wave checks the run uses and where they came from, or the plain
@@ -1048,8 +1038,8 @@ pub fn unit_checks_section(p: &Project, pl: &Plan, st: &State) -> Value {
     let mut rows = Vec::new();
     for k in &pl.checkpoints {
         if k.get("unit_checks").is_some() {
-            rows.push(json!({"id": s(k, "id"), "title": strings::t("sweep_core.wavecheck.unit_checks_section.1", &[("v1", &s(k, "id").to_string())]),
-                "label": "medium", "body": [{"type": "text", "text": strings::t("sweep_core.wavecheck.unit_checks_section.7", &[("v1", &s(k, "unit_checks_reason").to_string())])}]}));
+            rows.push(json!({"id": s(k, "id"), "title": strings::t("sweep_core.wavecheck.unit_checks_section.1", &[("v1", s(k, "id"))]),
+                "label": "medium", "body": [{"type": "text", "text": strings::t("sweep_core.wavecheck.unit_checks_section.7", &[("v1", s(k, "unit_checks_reason"))])}]}));
         }
     }
     for u in &pl.units {
@@ -1058,7 +1048,7 @@ pub fn unit_checks_section(p: &Project, pl: &Plan, st: &State) -> Value {
         let lines = crate::checks::attached_lines(p, pl, st, id);
         let mut body: Vec<Value> = vec![];
         if lines.is_empty() {
-            body.push(json!({"type": "text", "text": strings::t("sweep_core.wavecheck.unit_checks_section.2", &[("source", &source.to_string())])}));
+            body.push(json!({"type": "text", "text": strings::t("sweep_core.wavecheck.unit_checks_section.2", &[("source", source)])}));
         } else {
             body.push(json!({"type": "list", "items": lines}));
         }
@@ -1068,7 +1058,7 @@ pub fn unit_checks_section(p: &Project, pl: &Plan, st: &State) -> Value {
             );
         }
         let _ = list;
-        rows.push(json!({"id": format!("{id}-checks"), "title": strings::t("sweep_core.wavecheck.unit_checks_section.4", &[("id", &id.to_string())]), "body": body}));
+        rows.push(json!({"id": format!("{id}-checks"), "title": strings::t("sweep_core.wavecheck.unit_checks_section.4", &[("id", id)]), "body": body}));
     }
     json!({"id": "unit-checks", "title": &strings::t("sweep_core.wavecheck.unit_checks_section.5", &[]), "hint": &strings::t("sweep_core.wavecheck.unit_checks_section.6", &[]),
         "open": false, "blocks": [], "rows": rows})
@@ -1087,10 +1077,10 @@ pub fn plan_questions(st: &State) -> Value {
 pub fn parse_wave(v: Option<&str>) -> R<u32> {
     v.and_then(|x| x.trim().parse::<u32>().ok()).ok_or_else(|| {
         refuse_owned(
-            &strings::t("sweep_core.wavecheck.parse_wave.1", &[]),
-            &strings::t("sweep_core.wavecheck.parse_wave.2", &[]),
+            strings::t("sweep_core.wavecheck.parse_wave.1", &[]),
+            strings::t("sweep_core.wavecheck.parse_wave.2", &[]),
             vec![strings::t("sweep_core.wavecheck.parse_wave.3", &[]).to_string()],
-            &strings::t("sweep_core.wavecheck.parse_wave.4", &[]),
+            strings::t("sweep_core.wavecheck.parse_wave.4", &[]),
         )
     })
 }

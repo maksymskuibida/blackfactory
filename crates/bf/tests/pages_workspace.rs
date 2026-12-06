@@ -175,6 +175,7 @@ fn texts(v: &Value) -> String {
     v.to_string()
 }
 
+#[allow(clippy::module_inception)]
 mod pages_workspace {
     use super::*;
 

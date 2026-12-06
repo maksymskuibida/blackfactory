@@ -34,7 +34,7 @@ pub fn doctor(p: &Project) -> R<Value> {
     add(
         "key",
         evidence::read_key(p).is_some(),
-        strings::t("sweep_core.doctor.doctor.1", &[]).into(),
+        strings::t("sweep_core.doctor.doctor.1", &[]),
     );
     add(
         "policy",
@@ -159,7 +159,7 @@ pub fn doctor(p: &Project) -> R<Value> {
             st.head_error.is_none(),
             st.head_error
                 .clone()
-                .unwrap_or_else(|| strings::t("sweep_core.doctor.doctor.19", &[]).into()),
+                .unwrap_or_else(|| strings::t("sweep_core.doctor.doctor.19", &[])),
         );
         let mirror_path = p.checks_mirror_path();
         let mirror = std::fs::read_to_string(&mirror_path)
@@ -219,7 +219,7 @@ pub fn doctor(p: &Project) -> R<Value> {
             &strings::t("sweep_core.doctor.doctor.26", &[]),
             drift.is_empty(),
             if drift.is_empty() {
-                strings::t("sweep_core.doctor.doctor.27", &[]).into()
+                strings::t("sweep_core.doctor.doctor.27", &[])
             } else {
                 drift.join("; ")
             },
@@ -247,7 +247,7 @@ pub fn doctor(p: &Project) -> R<Value> {
     add(
         ".gitignore",
         gi.lines().any(|l| l.trim() == ".bf/" || l.trim() == ".bf"),
-        strings::t("sweep_core.doctor.doctor.30", &[]).into(),
+        strings::t("sweep_core.doctor.doctor.30", &[]),
     );
     if has_intent {
         add(
@@ -315,10 +315,7 @@ pub fn doctor(p: &Project) -> R<Value> {
             }
             for wc in wcs.into_iter().filter(|w| w.join(".git").exists()) {
                 if crate::gitx::has_uncommitted(&wc) {
-                    dirty.push(strings::t(
-                        "sweep_core.doctor.doctor.34",
-                        &[("k", &k.to_string())],
-                    ));
+                    dirty.push(strings::t("sweep_core.doctor.doctor.34", &[("k", k)]));
                 }
             }
         }

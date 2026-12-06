@@ -67,10 +67,7 @@ fn listed_by_last(pl: &Plan, record: &Value) -> bool {
 /// The way out that every refusal for a missing proof names: the human may switch the check off for
 /// this run.
 pub fn switch_off_step(name: &str) -> String {
-    strings::t(
-        "sweep_core.enforce.switch_off_step.1",
-        &[("name", &name.to_string())],
-    )
+    strings::t("sweep_core.enforce.switch_off_step.1", &[("name", name)])
 }
 
 /// The steps every refusal at a checkpoint close adds for a required check without proof.
@@ -91,7 +88,7 @@ fn undecided_step(st: &State) -> Option<String> {
     if decided(st) {
         return None;
     }
-    Some(strings::t("sweep_core.enforce.undecided_step.1", &[]).into())
+    Some(strings::t("sweep_core.enforce.undecided_step.1", &[]))
 }
 
 /// A check record counts for a named check only when it is proven the way the catalogue says: a scan
@@ -205,17 +202,12 @@ pub fn unproven_text(list: &[Value]) -> String {
             strings::t(
                 "sweep_core.enforce.unproven_text.1",
                 &[
-                    ("v1", &o["id"].as_str().unwrap_or("").to_string()),
+                    ("v1", o["id"].as_str().unwrap_or("")),
                     ("v2", &names.join(", ").to_string()),
                     (
                         "v3",
                         &(run
-                            .map(|r| {
-                                strings::t(
-                                    "sweep_core.enforce.unproven_text.2",
-                                    &[("r", &r.to_string())],
-                                )
-                            })
+                            .map(|r| strings::t("sweep_core.enforce.unproven_text.2", &[("r", r)]))
                             .unwrap_or_default())
                         .to_string(),
                     ),
@@ -240,8 +232,8 @@ pub fn off_text(off: &[Value]) -> String {
             strings::t(
                 "sweep_core.enforce.off_text.1",
                 &[
-                    ("v1", &o["name"].as_str().unwrap_or("").to_string()),
-                    ("v2", &o["reason"].as_str().unwrap_or("").to_string()),
+                    ("v1", o["name"].as_str().unwrap_or("")),
+                    ("v2", o["reason"].as_str().unwrap_or("")),
                 ],
             )
         })
@@ -279,10 +271,7 @@ pub fn plan_problems(pl: &Plan, st: &State, decided: bool) -> Vec<String> {
         if !in_unit && !listed {
             out.push(strings::t(
                 "sweep_core.enforce.plan_problems.3",
-                &[
-                    ("v1", &s(c, "id").to_string()),
-                    ("named", &named.to_string()),
-                ],
+                &[("v1", s(c, "id")), ("named", named)],
             ));
         }
     }
@@ -307,12 +296,12 @@ pub fn plan_problems_for(pl: &Plan, st: &State, req: &[&'static NamedCheck]) -> 
                 out.push(strings::t(
                     "sweep_core.enforce.plan_problems_for.1",
                     &[
-                        ("v1", &s(r, "id").to_string()),
-                        ("name", &c.name.to_string()),
-                        ("name_2", &c.proof.name().to_string()),
-                        ("name_3", &c.proof.name().to_string()),
-                        ("v5", &s(r, "how").to_string()),
-                        ("name_4", &c.name.to_string()),
+                        ("v1", s(r, "id")),
+                        ("name", c.name),
+                        ("name_2", c.proof.name()),
+                        ("name_3", c.proof.name()),
+                        ("v5", s(r, "how")),
+                        ("name_4", c.name),
                     ],
                 ));
             }
@@ -327,11 +316,7 @@ pub fn plan_problems_for(pl: &Plan, st: &State, req: &[&'static NamedCheck]) -> 
                 if recs.is_empty() && !wrong {
                     out.push(strings::t(
                         "sweep_core.enforce.plan_problems_for.2",
-                        &[
-                            ("name", &c.name.to_string()),
-                            ("name_2", &c.name.to_string()),
-                            ("name_3", &c.name.to_string()),
-                        ],
+                        &[("name", c.name), ("name_2", c.name), ("name_3", c.name)],
                     ));
                 }
             }
@@ -340,11 +325,7 @@ pub fn plan_problems_for(pl: &Plan, st: &State, req: &[&'static NamedCheck]) -> 
                     if !wrong {
                         out.push(strings::t(
                             "sweep_core.enforce.plan_problems_for.2",
-                            &[
-                                ("name", &c.name.to_string()),
-                                ("name_2", &c.name.to_string()),
-                                ("name_3", &c.name.to_string()),
-                            ],
+                            &[("name", c.name), ("name_2", c.name), ("name_3", c.name)],
                         ));
                     }
                 } else if let Some(k) = last_checkpoint(pl) {
@@ -352,8 +333,8 @@ pub fn plan_problems_for(pl: &Plan, st: &State, req: &[&'static NamedCheck]) -> 
                         out.push(strings::t(
                             "sweep_core.enforce.plan_problems_for.3",
                             &[
-                                ("name", &c.name.to_string()),
-                                ("v2", &s(k, "id").to_string()),
+                                ("name", c.name),
+                                ("v2", s(k, "id")),
                                 (
                                     "v3",
                                     &(recs
@@ -453,7 +434,7 @@ pub fn design_product_gaps(p: &Project, st: &State, on: &[&'static NamedCheck]) 
         if missing && st.gate_passed(gate, None) {
             out.push(strings::t(
                 "sweep_core.enforce.design_product_gaps.1",
-                &[("name", &c.name.to_string()), ("gate", &gate.to_string())],
+                &[("name", c.name), ("gate", gate)],
             ));
         }
     }
@@ -470,20 +451,20 @@ pub fn design_blocker(p: &Project, st: &State, kind: &str) -> R<()> {
             let pl = plan::load(p)?;
             let receipts = evidence::load_receipts(p)?;
             if !design_receipt(p, &pl, &receipts, "design-uiux-verification")? {
-                gaps.push(strings::t("sweep_core.enforce.design_blocker.4", &[]).into());
+                gaps.push(strings::t("sweep_core.enforce.design_blocker.4", &[]));
             }
         }
         "architecture" => {
             if on("threat-model") && count(p, "threat")? == 0 {
-                gaps.push(strings::t("sweep_core.enforce.design_blocker.5", &[]).into());
+                gaps.push(strings::t("sweep_core.enforce.design_blocker.5", &[]));
             } else if on("threat-model") && !threat_model_proven(p)? {
-                gaps.push(strings::t("sweep_core.enforce.design_blocker.6", &[]).into());
+                gaps.push(strings::t("sweep_core.enforce.design_blocker.6", &[]));
             }
             let legal_on = checks::in_family(checks::Family::Legal)
                 .iter()
                 .any(|c| on(c.name));
             if legal_on && count(p, "markets")? == 0 {
-                gaps.push(strings::t("sweep_core.enforce.design_blocker.7", &[]).into());
+                gaps.push(strings::t("sweep_core.enforce.design_blocker.7", &[]));
             }
         }
         _ => {}
@@ -494,22 +475,16 @@ pub fn design_blocker(p: &Project, st: &State, kind: &str) -> R<()> {
     let mut steps = gaps.clone();
     steps.push(strings::t(
         "sweep_core.enforce.design_blocker.8",
-        &[("kind", &kind.to_string())],
+        &[("kind", kind)],
     ));
     Err(refuse_owned(
-        strings::t(
-            "sweep_core.enforce.design_blocker.1",
-            &[("kind", &kind.to_string())],
-        ),
+        strings::t("sweep_core.enforce.design_blocker.1", &[("kind", kind)]),
         strings::t(
             "sweep_core.enforce.design_blocker.2",
             &[("len", &gaps.len().to_string())],
         ),
         steps,
-        strings::t(
-            "sweep_core.enforce.design_blocker.3",
-            &[("kind", &kind.to_string())],
-        ),
+        strings::t("sweep_core.enforce.design_blocker.3", &[("kind", kind)]),
     ))
 }
 
@@ -542,15 +517,12 @@ fn no_record_or_proof(pl: &Plan, name: &str) -> String {
     let recs = records_naming(pl, name);
     let last = last_checkpoint(pl).map(|k| s(k, "id").to_string());
     if recs.is_empty() {
-        strings::t(
-            "sweep_core.enforce.no_record_or_proof.1",
-            &[("name", &name.to_string())],
-        )
+        strings::t("sweep_core.enforce.no_record_or_proof.1", &[("name", name)])
     } else if !recs.iter().any(|c| listed_by_last(pl, c)) {
         strings::t(
             "sweep_core.enforce.no_record_or_proof.2",
             &[
-                ("name", &name.to_string()),
+                ("name", name),
                 ("unwrap_or_default", &last.unwrap_or_default().to_string()),
             ],
         )
@@ -558,7 +530,7 @@ fn no_record_or_proof(pl: &Plan, name: &str) -> String {
         strings::t(
             "sweep_core.enforce.no_record_or_proof.3",
             &[
-                ("name", &name.to_string()),
+                ("name", name),
                 (
                     "v2",
                     &(recs
@@ -604,7 +576,7 @@ pub fn refuse_if_unproven_for(p: &Project, pl: &Plan, act: &str, retry: &str) ->
             gaps.push(match c.stage {
                 Stage::Design => strings::t(
                     "sweep_core.enforce.refuse_if_unproven_for.3",
-                    &[("name", &c.name.to_string())],
+                    &[("name", c.name)],
                 ),
                 Stage::Built => no_record_or_proof(pl, c.name),
             });
@@ -631,7 +603,7 @@ pub fn refuse_if_unproven_for(p: &Project, pl: &Plan, act: &str, retry: &str) ->
         steps.extend(unproven.iter().map(|n| switch_off_step(n)));
         steps.push(strings::t(
             "sweep_core.enforce.refuse_if_unproven_for.6",
-            &[("retry", &retry.to_string())],
+            &[("retry", retry)],
         ));
         return Err(refuse_owned(
             act.to_string(),
@@ -642,7 +614,7 @@ pub fn refuse_if_unproven_for(p: &Project, pl: &Plan, act: &str, retry: &str) ->
             steps,
             strings::t(
                 "sweep_core.enforce.refuse_if_unproven_for.2",
-                &[("retry", &retry.to_string())],
+                &[("retry", retry)],
             ),
         ));
     }
@@ -683,7 +655,7 @@ pub fn checkpoint_gaps(
                 unproven.push(c.name.to_string());
                 gaps.push(strings::t(
                     "sweep_core.enforce.checkpoint_gaps.1",
-                    &[("name", &c.name.to_string())],
+                    &[("name", c.name)],
                 ));
             }
             continue;
@@ -704,7 +676,7 @@ pub fn checkpoint_gaps(
             gaps.push(strings::t(
                 "sweep_core.enforce.checkpoint_gaps.2",
                 &[
-                    ("name", &c.name.to_string()),
+                    ("name", c.name),
                     (
                         "v2",
                         &(recs

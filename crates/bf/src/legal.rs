@@ -61,14 +61,14 @@ fn text_of(v: &Value, k: &str) -> String {
 
 fn bad(because: impl Into<String>) -> crate::refusal::Fail {
     refuse(
-        &strings::t("sweep_core.legal.bad.1", &[]),
+        strings::t("sweep_core.legal.bad.1", &[]),
         because,
         &[
             &strings::t("sweep_core.legal.bad.2", &[]),
             &strings::t("sweep_core.legal.bad.3", &[]),
             &strings::t("sweep_core.legal.bad.4", &[]),
         ],
-        &strings::t("sweep_core.legal.bad.5", &[]),
+        strings::t("sweep_core.legal.bad.5", &[]),
     )
 }
 
@@ -136,57 +136,57 @@ fn source_problems(sources: &[Value]) -> Vec<String> {
 pub fn validate_finding(f: &Value) -> Vec<String> {
     let mut out = Vec::new();
     if text_of(f, "title").is_empty() {
-        out.push(strings::t("sweep_core.legal.validate_finding.1", &[]).into());
+        out.push(strings::t("sweep_core.legal.validate_finding.1", &[]));
     }
     match f.get("markets").and_then(|m| m.as_array()) {
         Some(a)
             if !a.is_empty()
                 && a.iter()
                     .all(|x| x.as_str().is_some_and(|t| !t.trim().is_empty())) => {}
-        _ => out.push(strings::t("sweep_core.legal.validate_finding.2", &[]).into()),
+        _ => out.push(strings::t("sweep_core.legal.validate_finding.2", &[])),
     }
     if text_of(f, "risk").is_empty() {
-        out.push(strings::t("sweep_core.legal.validate_finding.3", &[]).into());
+        out.push(strings::t("sweep_core.legal.validate_finding.3", &[]));
     }
     if f.get("lawyer_check").and_then(|v| v.as_bool()).is_none() {
-        out.push(strings::t("sweep_core.legal.validate_finding.4", &[]).into());
+        out.push(strings::t("sweep_core.legal.validate_finding.4", &[]));
     }
     let sources: Vec<Value> = match f.get("sources") {
         None => vec![],
         Some(Value::Array(a)) => a.clone(),
         Some(_) => {
-            out.push(strings::t("sweep_core.legal.validate_finding.5", &[]).into());
+            out.push(strings::t("sweep_core.legal.validate_finding.5", &[]));
             vec![]
         }
     };
     match f.get("researched").and_then(|v| v.as_bool()) {
-        None => out.push(strings::t("sweep_core.legal.validate_finding.6", &[]).into()),
+        None => out.push(strings::t("sweep_core.legal.validate_finding.6", &[])),
         Some(true) => {
             if sources.is_empty() {
-                out.push(strings::t("sweep_core.legal.validate_finding.7", &[]).into());
+                out.push(strings::t("sweep_core.legal.validate_finding.7", &[]));
             }
         }
         Some(false) => {
             if !sources.is_empty() {
-                out.push(strings::t("sweep_core.legal.validate_finding.8", &[]).into());
+                out.push(strings::t("sweep_core.legal.validate_finding.8", &[]));
             }
         }
     }
     out.extend(source_problems(&sources));
     if matches!(text_of(f, "outcome").as_str(), "accepted") {
-        out.push(strings::t("sweep_core.legal.validate_finding.9", &[]).into());
+        out.push(strings::t("sweep_core.legal.validate_finding.9", &[]));
     }
     if !matches!(
         text_of(f, "outcome").as_str(),
         "" | "open" | "fixed" | "accepted"
     ) {
-        out.push(strings::t("sweep_core.legal.validate_finding.10", &[]).into());
+        out.push(strings::t("sweep_core.legal.validate_finding.10", &[]));
     }
     if !matches!(
         text_of(f, "severity").as_str(),
         "" | "critical" | "high" | "medium" | "low"
     ) {
-        out.push(strings::t("sweep_core.legal.validate_finding.11", &[]).into());
+        out.push(strings::t("sweep_core.legal.validate_finding.11", &[]));
     }
     out
 }
@@ -286,14 +286,14 @@ pub fn unacknowledged(p: &Project) -> R<Vec<String>> {
         if qid.is_empty() {
             out.push(strings::t(
                 "sweep_core.legal.unacknowledged.1",
-                &[("id", &id.to_string()), ("title", &title.to_string())],
+                &[("id", &id.to_string()), ("title", title)],
             ));
             continue;
         }
         if text_of(&d, "asked_hash") != content_hash(f, &d) {
             out.push(strings::t(
                 "sweep_core.legal.unacknowledged.2",
-                &[("id", &id.to_string()), ("title", &title.to_string())],
+                &[("id", &id.to_string()), ("title", title)],
             ));
             continue;
         }
@@ -306,7 +306,7 @@ pub fn unacknowledged(p: &Project) -> R<Vec<String>> {
                 "sweep_core.legal.unacknowledged.3",
                 &[
                     ("id", &id.to_string()),
-                    ("title", &title.to_string()),
+                    ("title", title),
                     ("qid", &qid.to_string()),
                 ],
             ));
@@ -319,13 +319,10 @@ fn read_file(p: &Project, path: &str) -> R<Value> {
     let safe = p.safe_input(std::path::Path::new(path))?;
     let text = fs::read_to_string(&safe).map_err(|e| {
         refuse(
-            strings::t(
-                "sweep_core.legal.read_file.1",
-                &[("path", &path.to_string())],
-            ),
+            strings::t("sweep_core.legal.read_file.1", &[("path", path)]),
             strings::t("sweep_core.legal.read_file.2", &[("e", &e.to_string())]),
             &[&strings::t("sweep_core.legal.read_file.3", &[])],
-            &strings::t("sweep_core.legal.read_file.4", &[]),
+            strings::t("sweep_core.legal.read_file.4", &[]),
         )
     })?;
     let parsed: Result<Value, String> = if path.ends_with(".json") {
@@ -335,16 +332,13 @@ fn read_file(p: &Project, path: &str) -> R<Value> {
     };
     parsed.map_err(|e| {
         refuse(
-            strings::t(
-                "sweep_core.legal.read_file.1",
-                &[("path", &path.to_string())],
-            ),
+            strings::t("sweep_core.legal.read_file.1", &[("path", path)]),
             strings::t(
                 "sweep_core.legal.read_file.5",
                 &[("v1", &e.replace('\n', " ").to_string())],
             ),
             &[&strings::t("sweep_core.legal.read_file.6", &[])],
-            &strings::t("sweep_core.legal.read_file.4", &[]),
+            strings::t("sweep_core.legal.read_file.4", &[]),
         )
     })
 }
@@ -357,7 +351,7 @@ pub fn file_finding(p: &Project, f: &Value) -> R<Value> {
         return Err(bad(problems.join("; ")));
     }
     let kind = schema::kind_by_name("legal")
-        .ok_or_else(|| err(&strings::t("sweep_core.legal.file_finding.1", &[])))?;
+        .ok_or_else(|| err(strings::t("sweep_core.legal.file_finding.1", &[])))?;
     let markets: Vec<String> = f["markets"]
         .as_array()
         .map(|a| {
@@ -450,8 +444,8 @@ fn question_for(p: &Project, f: &Value, d: &Value) -> Value {
     let mut ctx = strings::t(
         "sweep_core.legal.question_for.1",
         &[
-            ("id", &id.to_string()),
-            ("v2", &s(f, "title").to_string()),
+            ("id", id),
+            ("v2", s(f, "title")),
             ("markets", &markets.to_string()),
             ("v4", &text_of(d, "risk").to_string()),
         ],
@@ -483,7 +477,7 @@ fn question_for(p: &Project, f: &Value, d: &Value) -> Value {
     }
     json!({
         "kind": "question",
-        "title": strings::t("sweep_core.legal.question_for.3", &[("id", &id.to_string())]),
+        "title": strings::t("sweep_core.legal.question_for.3", &[("id", id)]),
         "context": ctx,
         "answer_kind": "single",
         "stage": CLOSE_STAGE,
@@ -499,7 +493,7 @@ fn question_for(p: &Project, f: &Value, d: &Value) -> Value {
 /// question IDs by finding.
 pub fn ask_questions(p: &Project) -> R<Value> {
     let qkind = schema::kind_by_name("question")
-        .ok_or_else(|| err(&strings::t("sweep_core.legal.ask_questions.1", &[])))?;
+        .ok_or_else(|| err(strings::t("sweep_core.legal.ask_questions.1", &[])))?;
     let findings = p.list_records(schema::kind_by_name("legal"))?;
     let mut made = Vec::new();
     let mut ctx: Option<(events::Log, events::State)> = None;
@@ -597,7 +591,7 @@ pub fn run_in(p: &Project, sub: &str, rest: &[String]) -> R<Value> {
     match sub {
         "finding" => {
             let Some(path) = rest.first() else {
-                return Err(bad(&strings::t("sweep_core.legal.run_in.5", &[])));
+                return Err(bad(strings::t("sweep_core.legal.run_in.5", &[])));
             };
             if let Some((_, zone_id)) = crate::cli::real_zone(p).filter(|(z, _)| *z == "checkpoint")
             {
@@ -609,10 +603,10 @@ pub fn run_in(p: &Project, sub: &str, rest: &[String]) -> R<Value> {
         "questions" => ask_questions(p),
         "list" => list(p),
         _ => Err(refuse(
-            strings::t("sweep_core.legal.run_in.1", &[("sub", &sub.to_string())]),
-            &strings::t("sweep_core.legal.run_in.2", &[]),
+            strings::t("sweep_core.legal.run_in.1", &[("sub", sub)]),
+            strings::t("sweep_core.legal.run_in.2", &[]),
             &[&strings::t("sweep_core.legal.run_in.3", &[])],
-            &strings::t("sweep_core.legal.run_in.4", &[]),
+            strings::t("sweep_core.legal.run_in.4", &[]),
         )),
     }
 }

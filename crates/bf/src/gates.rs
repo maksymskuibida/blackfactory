@@ -57,22 +57,19 @@ pub fn host_form(text: &str) -> Option<String> {
     let (t, stripped) = without_reminders(text);
     if t.is_empty() {
         return if stripped {
-            Some(strings::t("sweep_core.gates.host_form.1", &[]).into())
+            Some(strings::t("sweep_core.gates.host_form.1", &[]))
         } else {
             None
         };
     }
     if t == QUIT_SENTENCE {
-        return Some(strings::t("sweep_core.gates.host_form.2", &[]).into());
+        return Some(strings::t("sweep_core.gates.host_form.2", &[]));
     }
     for lead in ["Background", "Task"] {
-        let head = strings::t(
-            "sweep_core.gates.host_form.3",
-            &[("lead", &lead.to_string())],
-        );
+        let head = strings::t("sweep_core.gates.host_form.3", &[("lead", lead)]);
         if let Some(rest) = t.strip_prefix(&head) {
             if rest.starts_with('\n') || rest.starts_with("\r\n") {
-                return Some(strings::t("sweep_core.gates.host_form.4", &[]).into());
+                return Some(strings::t("sweep_core.gates.host_form.4", &[]));
             }
         }
     }
@@ -103,7 +100,7 @@ pub fn host_form(text: &str) -> Option<String> {
             if after[p + len..].trim().is_empty() {
                 return Some(strings::t(
                     "sweep_core.gates.element_of",
-                    &[("what", &what), ("name", &name.to_string())],
+                    &[("what", &what), ("name", name)],
                 ));
             }
         }
@@ -252,10 +249,10 @@ pub fn classify_prompt(
         Some(h) => {
             return Err(strings::t(
                 "sweep_core.gates.classify_prompt.1",
-                &[("h", &h.to_string())],
+                &[("h", h)],
             ))
         }
-        None => return Err(strings::t("sweep_core.gates.classify_prompt.2", &[]).into()),
+        None => return Err(strings::t("sweep_core.gates.classify_prompt.2", &[])),
     }
     // A payload with no `session_id` is the human's message with no session id (D-51); the policy's list
     // of sessions, when it has one, refuses it below, since nothing shows it came from a listed session.
@@ -273,7 +270,7 @@ pub fn classify_prompt(
         {
             return Err(strings::t(
                 "sweep_core.gates.classify_prompt.3",
-                &[("key", &key.to_string())],
+                &[("key", key)],
             ));
         }
     }
@@ -281,7 +278,7 @@ pub fn classify_prompt(
         if !matches!(src, "user" | "keyboard" | "typed" | "human") {
             return Err(strings::t(
                 "sweep_core.gates.classify_prompt.4",
-                &[("src", &src.to_string())],
+                &[("src", src)],
             ));
         }
     }
@@ -292,7 +289,7 @@ pub fn classify_prompt(
         .ok_or_else(|| strings::t("sweep_core.gates.classify_prompt.5", &[]).to_string())?;
     let trimmed = text.trim();
     if trimmed.is_empty() {
-        return Err(strings::t("sweep_core.gates.classify_prompt.6", &[]).into());
+        return Err(strings::t("sweep_core.gates.classify_prompt.6", &[]));
     }
     // Who wrote this prompt? The transcript row for it, when it can be found, says so by its own marks;
     // without a decisive mark the words decide: the whole prompt must be one of the host's own forms.
@@ -322,18 +319,18 @@ pub fn classify_prompt(
     if let Some(cwd) = payload.get("cwd").and_then(|v| v.as_str()) {
         if !project_root.is_empty() {
             if !Path::new(cwd).starts_with(project_root) {
-                return Err(strings::t("sweep_core.gates.classify_prompt.10", &[]).into());
+                return Err(strings::t("sweep_core.gates.classify_prompt.10", &[]));
             }
             if Path::new(cwd).starts_with(crate::store::layout::work_root(Path::new(project_root)))
             {
-                return Err(strings::t("sweep_core.gates.classify_prompt.11", &[]).into());
+                return Err(strings::t("sweep_core.gates.classify_prompt.11", &[]));
             }
         }
     }
     if !policy_sessions.is_empty() {
         let sid = payload_session(payload);
         if !policy_sessions.iter().any(|x| x == sid) {
-            return Err(strings::t("sweep_core.gates.classify_prompt.12", &[]).into());
+            return Err(strings::t("sweep_core.gates.classify_prompt.12", &[]));
         }
     }
     let strict = pol.transcript_match == "strict";
@@ -341,7 +338,7 @@ pub fn classify_prompt(
     if strict && check != "match" {
         return Err(strings::t(
             "sweep_core.gates.classify_prompt.13",
-            &[("check", &check.to_string())],
+            &[("check", check)],
         ));
     }
     Ok((text.to_string(), check))
@@ -829,9 +826,7 @@ pub fn drafts_off_unit(st: &State, plan_checks: &[Value], unit: &str) -> Vec<(St
                         .iter()
                         .find(|a| matches!(a.status.as_str(), "open" | "narrowed"))
                         .map(|a| a.id.clone())
-                        .unwrap_or_else(|| {
-                            strings::t("sweep_core.gates.drafts_off_unit.1", &[]).into()
-                        });
+                        .unwrap_or_else(|| strings::t("sweep_core.gates.drafts_off_unit.1", &[]));
                     out.push((id, a));
                 }
             }
@@ -914,7 +909,7 @@ pub fn drift(p: &Project, st: &State) -> R<Vec<String>> {
                         "sweep_core.gates.drift.1",
                         &[
                             ("id", &id.to_string()),
-                            ("stage", &stage.to_string()),
+                            ("stage", stage),
                             ("id_2", &g.id.to_string()),
                         ],
                     )),
@@ -924,7 +919,7 @@ pub fn drift(p: &Project, st: &State) -> R<Vec<String>> {
                                 "sweep_core.gates.drift.2",
                                 &[
                                     ("id", &id.to_string()),
-                                    ("stage", &stage.to_string()),
+                                    ("stage", stage),
                                     ("id_2", &g.id.to_string()),
                                 ],
                             ));
@@ -945,7 +940,7 @@ pub fn drift(p: &Project, st: &State) -> R<Vec<String>> {
                     "sweep_core.gates.drift.3",
                     &[
                         ("id", &id.to_string()),
-                        ("stage", &stage.to_string()),
+                        ("stage", stage),
                         ("id_2", &g.id.to_string()),
                     ],
                 ));
@@ -961,7 +956,7 @@ pub fn refuse_if_drift(p: &Project, st: &State, what: &str) -> R<()> {
         return Ok(());
     }
     let mut steps: Vec<String> = d.iter().take(20).map(|x| format!("{x}.")).collect();
-    steps.push(strings::t("sweep_core.gates.refuse_if_drift.3", &[]).into());
+    steps.push(strings::t("sweep_core.gates.refuse_if_drift.3", &[]));
     Err(crate::refusal::refuse_owned(
         what.to_string(),
         strings::t(
@@ -969,7 +964,7 @@ pub fn refuse_if_drift(p: &Project, st: &State, what: &str) -> R<()> {
             &[("len", &d.len().to_string())],
         ),
         steps,
-        &strings::t("sweep_core.gates.refuse_if_drift.2", &[]),
+        strings::t("sweep_core.gates.refuse_if_drift.2", &[]),
     ))
 }
 
@@ -983,26 +978,26 @@ pub fn gate_id(kind: &str, refr: Option<&str>, round: u32) -> String {
 pub fn open(p: &Project, kind: &str, refr: Option<&str>) -> R<Gate> {
     if !GATE_KINDS.contains(&kind) {
         return Err(refuse(
-            strings::t("sweep_core.gates.open.1", &[("kind", &kind.to_string())]),
-            &strings::t("sweep_core.gates.open.2", &[]),
+            strings::t("sweep_core.gates.open.1", &[("kind", kind)]),
+            strings::t("sweep_core.gates.open.2", &[]),
             &[&strings::t("sweep_core.gates.open.3", &[])],
-            &strings::t("sweep_core.gates.open.4", &[]),
+            strings::t("sweep_core.gates.open.4", &[]),
         ));
     }
     if kind == "checkpoint-step" && refr.is_none() {
         return Err(refuse(
-            &strings::t("sweep_core.gates.open.5", &[]),
-            &strings::t("sweep_core.gates.open.6", &[]),
+            strings::t("sweep_core.gates.open.5", &[]),
+            strings::t("sweep_core.gates.open.6", &[]),
             &[&strings::t("sweep_core.gates.open.7", &[])],
-            &strings::t("sweep_core.gates.open.8", &[]),
+            strings::t("sweep_core.gates.open.8", &[]),
         ));
     }
     if kind != "checkpoint-step" && refr.is_some() {
         return Err(refuse(
-            strings::t("sweep_core.gates.open.9", &[("kind", &kind.to_string())]),
-            &strings::t("sweep_core.gates.open.10", &[]),
+            strings::t("sweep_core.gates.open.9", &[("kind", kind)]),
+            strings::t("sweep_core.gates.open.10", &[]),
             &[&strings::t("sweep_core.gates.open.11", &[])],
-            &strings::t("sweep_core.gates.open.12", &[]),
+            strings::t("sweep_core.gates.open.12", &[]),
         ));
     }
     if let Some(r) = refr {
@@ -1012,13 +1007,13 @@ pub fn open(p: &Project, kind: &str, refr: Option<&str>) -> R<Gate> {
     if let Some(g) = st.latest_gate(kind, refr) {
         if g.status == "open" {
             return Err(refuse(
-                strings::t("sweep_core.gates.open.13", &[("kind", &kind.to_string())]),
+                strings::t("sweep_core.gates.open.13", &[("kind", kind)]),
                 strings::t("sweep_core.gates.open.14", &[("id", &g.id.to_string())]),
                 &[&strings::t(
                     "sweep_core.gates.open.15",
                     &[("id", &g.id.to_string()), ("id_2", &g.id.to_string())],
                 )],
-                &strings::t("sweep_core.gates.open.16", &[]),
+                strings::t("sweep_core.gates.open.16", &[]),
             ));
         }
     }
@@ -1031,7 +1026,7 @@ pub fn open(p: &Project, kind: &str, refr: Option<&str>) -> R<Gate> {
     let held = crate::checks::review::gate_blocker(p, &st, kind)?;
     if !held.is_empty() {
         return Err(refuse_owned(
-            strings::t("sweep_core.gates.open.17", &[("kind", &kind.to_string())]),
+            strings::t("sweep_core.gates.open.17", &[("kind", kind)]),
             strings::t(
                 "sweep_core.gates.open.18",
                 &[("v1", &held.join("; ").to_string())],
@@ -1040,7 +1035,7 @@ pub fn open(p: &Project, kind: &str, refr: Option<&str>) -> R<Gate> {
                 strings::t("sweep_core.gates.open.19", &[]).replace("{kind}", kind),
                 strings::t("sweep_core.gates.open.20", &[]).to_string(),
             ],
-            strings::t("sweep_core.gates.open.21", &[("kind", &kind.to_string())]),
+            strings::t("sweep_core.gates.open.21", &[("kind", kind)]),
         ));
     }
     // Decision D-19: a stage's questions come before its gate.
@@ -1052,7 +1047,7 @@ pub fn open(p: &Project, kind: &str, refr: Option<&str>) -> R<Gate> {
         .collect();
     if !open_q.is_empty() {
         return Err(refuse(
-            strings::t("sweep_core.gates.open.17", &[("kind", &kind.to_string())]),
+            strings::t("sweep_core.gates.open.17", &[("kind", kind)]),
             strings::t(
                 "sweep_core.gates.open.22",
                 &[("v1", &open_q.join(", ").to_string())],
@@ -1061,7 +1056,7 @@ pub fn open(p: &Project, kind: &str, refr: Option<&str>) -> R<Gate> {
                 &strings::t("sweep_core.gates.open.23", &[]),
                 &strings::t("sweep_core.gates.open.24", &[]),
             ],
-            &strings::t("sweep_core.gates.open.25", &[]),
+            strings::t("sweep_core.gates.open.25", &[]),
         ));
     }
     if kind == "plan" {
@@ -1096,16 +1091,13 @@ pub fn open_blocker(p: &Project, st: &State, kind: &str) -> Option<String> {
             Ok(())
         } else {
             Err(refuse(
-                strings::t(
-                    "sweep_core.gates.open_blocker.1",
-                    &[("kind", &kind.to_string())],
-                ),
+                strings::t("sweep_core.gates.open_blocker.1", &[("kind", kind)]),
                 strings::t(
                     "sweep_core.gates.open_blocker.2",
                     &[("v1", &held.join("; ").to_string())],
                 ),
                 &[&strings::t("sweep_core.gates.open_blocker.3", &[])],
-                &strings::t("sweep_core.gates.open_blocker.4", &[]),
+                strings::t("sweep_core.gates.open_blocker.4", &[]),
             ))
         }
     });
@@ -1166,17 +1158,11 @@ fn check_order_and_content(p: &Project, st: &State, kind: &str) -> R<()> {
             return Err(refuse(
                 strings::t(
                     "sweep_core.gates.check_order_and_content.1",
-                    &[("kind", &kind.to_string())],
+                    &[("kind", kind)],
                 ),
-                strings::t(
-                    "sweep_core.gates.check_order_and_content.2",
-                    &[("e", &e.to_string())],
-                ),
+                strings::t("sweep_core.gates.check_order_and_content.2", &[("e", e)]),
                 &[
-                    &strings::t(
-                        "sweep_core.gates.check_order_and_content.3",
-                        &[("e", &e.to_string())],
-                    ),
+                    &strings::t("sweep_core.gates.check_order_and_content.3", &[("e", e)]),
                     &(if *e == "ui" {
                         strings::t("sweep_core.gates.check_order_and_content.5", &[])
                     } else {
@@ -1185,7 +1171,7 @@ fn check_order_and_content(p: &Project, st: &State, kind: &str) -> R<()> {
                 ],
                 strings::t(
                     "sweep_core.gates.check_order_and_content.7",
-                    &[("e", &e.to_string()), ("kind", &kind.to_string())],
+                    &[("e", e), ("kind", kind)],
                 ),
             ));
         }
@@ -1232,11 +1218,11 @@ fn check_order_and_content(p: &Project, st: &State, kind: &str) -> R<()> {
         return Err(refuse(
             strings::t(
                 "sweep_core.gates.check_order_and_content.1",
-                &[("kind", &kind.to_string())],
+                &[("kind", kind)],
             ),
             strings::t(
                 "sweep_core.gates.check_order_and_content.8",
-                &[("what", &what.to_string())],
+                &[("what", what)],
             ),
             &[
                 how,
@@ -1244,7 +1230,7 @@ fn check_order_and_content(p: &Project, st: &State, kind: &str) -> R<()> {
             ],
             strings::t(
                 "sweep_core.gates.check_order_and_content.10",
-                &[("kind", &kind.to_string())],
+                &[("kind", kind)],
             ),
         ));
     }
@@ -1258,18 +1244,18 @@ pub fn skip(p: &Project, kind: &str, quote: &str) -> R<Value> {
     let st = events::require_chain(p)?;
     if kind != "ui" {
         return Err(refuse(
-            strings::t("sweep_core.gates.skip.1", &[("kind", &kind.to_string())]),
-            &strings::t("sweep_core.gates.skip.2", &[]),
+            strings::t("sweep_core.gates.skip.1", &[("kind", kind)]),
+            strings::t("sweep_core.gates.skip.2", &[]),
             &[&strings::t("sweep_core.gates.skip.3", &[])],
-            &strings::t("sweep_core.gates.skip.4", &[]),
+            strings::t("sweep_core.gates.skip.4", &[]),
         ));
     }
     if st.skipped_words("ui").is_some() {
         return Err(refuse(
-            &strings::t("sweep_core.gates.skip.5", &[]),
-            &strings::t("sweep_core.gates.skip.6", &[]),
+            strings::t("sweep_core.gates.skip.5", &[]),
+            strings::t("sweep_core.gates.skip.6", &[]),
             &[&strings::t("sweep_core.gates.skip.7", &[])],
-            &strings::t("sweep_core.gates.skip.8", &[]),
+            strings::t("sweep_core.gates.skip.8", &[]),
         ));
     }
     if st.gate_passed("ui", None)
@@ -1279,10 +1265,10 @@ pub fn skip(p: &Project, kind: &str, quote: &str) -> R<Value> {
             .unwrap_or(false)
     {
         return Err(refuse(
-            &strings::t("sweep_core.gates.skip.5", &[]),
-            &strings::t("sweep_core.gates.skip.9", &[]),
+            strings::t("sweep_core.gates.skip.5", &[]),
+            strings::t("sweep_core.gates.skip.9", &[]),
             &[&strings::t("sweep_core.gates.skip.10", &[])],
-            &strings::t("sweep_core.gates.skip.11", &[]),
+            strings::t("sweep_core.gates.skip.11", &[]),
         ));
     }
     let (seq, _) = decisions::decide_turn(p, &st, 0, events::Decide::Approve, Kind::Gate, quote)?;
@@ -1304,10 +1290,10 @@ pub fn find_gate<'a>(st: &'a State, arg: &str) -> R<&'a Gate> {
         return Ok(g);
     }
     Err(refuse(
-        strings::t("sweep_core.gates.find_gate.1", &[("arg", &arg.to_string())]),
-        &strings::t("sweep_core.gates.find_gate.2", &[]),
+        strings::t("sweep_core.gates.find_gate.1", &[("arg", arg)]),
+        strings::t("sweep_core.gates.find_gate.2", &[]),
         &[&strings::t("sweep_core.gates.find_gate.3", &[])],
-        &strings::t("sweep_core.gates.find_gate.4", &[]),
+        strings::t("sweep_core.gates.find_gate.4", &[]),
     ))
 }
 
@@ -1322,7 +1308,7 @@ pub fn approve(p: &Project, arg: &str, simulated: bool, quote: &str) -> R<Gate> 
                 &[("status", &g.status.to_string())],
             ),
             &[&strings::t("sweep_core.gates.approve.3", &[])],
-            &strings::t("sweep_core.gates.approve.4", &[]),
+            strings::t("sweep_core.gates.approve.4", &[]),
         ));
     }
     if simulated {
@@ -1345,13 +1331,13 @@ pub fn approve(p: &Project, arg: &str, simulated: bool, quote: &str) -> R<Gate> 
         } else {
             return Err(refuse(
                 strings::t("sweep_core.gates.approve.5", &[("id", &g.id.to_string())]),
-                &strings::t("sweep_core.gates.approve.6", &[]),
+                strings::t("sweep_core.gates.approve.6", &[]),
                 &[
                     &strings::t("sweep_core.gates.approve.7", &[]),
                     &strings::t("sweep_core.gates.approve.8", &[]),
                     &strings::t("sweep_core.gates.approve.9", &[]),
                 ],
-                &strings::t("sweep_core.gates.approve.10", &[]),
+                strings::t("sweep_core.gates.approve.10", &[]),
             ));
         }
     } else {
@@ -1385,9 +1371,9 @@ pub fn approve(p: &Project, arg: &str, simulated: bool, quote: &str) -> R<Gate> 
     if ng.status != "approved" {
         return Err(refuse(
             strings::t("sweep_core.gates.approve.1", &[("id", &g.id.to_string())]),
-            &strings::t("sweep_core.gates.approve.11", &[]),
+            strings::t("sweep_core.gates.approve.11", &[]),
             &[&strings::t("sweep_core.gates.approve.12", &[])],
-            &strings::t("sweep_core.gates.approve.13", &[]),
+            strings::t("sweep_core.gates.approve.13", &[]),
         ));
     }
     Ok(ng)
@@ -1404,7 +1390,7 @@ pub fn reject(p: &Project, arg: &str, note: &str, quote: &str) -> R<Gate> {
                 &[("status", &g.status.to_string())],
             ),
             &[&strings::t("sweep_core.gates.reject.3", &[])],
-            &strings::t("sweep_core.gates.reject.4", &[]),
+            strings::t("sweep_core.gates.reject.4", &[]),
         ));
     }
     let (seq, _) = decisions::decide_turn_with(
@@ -1439,13 +1425,13 @@ pub fn grant(p: &Project, quote: &str) -> R<Value> {
     let (seq, _) = decisions::decide_turn(p, &st, 0, events::Decide::Grant, Kind::Gate, quote)?;
     if st.turns.last().map(|t| t.seq) != Some(seq) {
         return Err(refuse(
-            &strings::t("sweep_core.gates.grant.1", &[]),
-            &strings::t("sweep_core.gates.grant.2", &[]),
+            strings::t("sweep_core.gates.grant.1", &[]),
+            strings::t("sweep_core.gates.grant.2", &[]),
             &[
                 &strings::t("sweep_core.gates.grant.3", &[]),
                 &strings::t("sweep_core.gates.grant.4", &[]),
             ],
-            &strings::t("sweep_core.gates.grant.5", &[]),
+            strings::t("sweep_core.gates.grant.5", &[]),
         ));
     }
     let run = st.active_run().map(|r| r.id.clone());
@@ -1456,7 +1442,7 @@ pub fn grant(p: &Project, quote: &str) -> R<Value> {
     )?;
     p.write_guard()?;
     Ok(
-        json!({"granted": true, "turn": seq, "run": run, "event": ev["seq"], "applies_to": run.clone().unwrap_or_else(|| strings::t("sweep_core.gates.grant.6", &[]).into())}),
+        json!({"granted": true, "turn": seq, "run": run, "event": ev["seq"], "applies_to": run.clone().unwrap_or_else(|| strings::t("sweep_core.gates.grant.6", &[]))}),
     )
 }
 
@@ -1470,10 +1456,7 @@ pub const LIFT_EVENT: &str = "designer.lift";
 /// The roles whose tokens put a record of this kind at the design stage: the designer for every kind,
 /// and each role that writes the kind.
 fn design_writers(kind: &str) -> Vec<&'static str> {
-    let needle = strings::t(
-        "sweep_core.gates.design_writers.1",
-        &[("kind", &kind.to_string())],
-    );
+    let needle = strings::t("sweep_core.gates.design_writers.1", &[("kind", kind)]);
     crate::roles::ROLES
         .iter()
         .filter(|r| {
@@ -1603,7 +1586,7 @@ pub fn designer_accept(
         return Err(refuse(
             strings::t(
                 "sweep_core.gates.designer_accept.1",
-                &[("kind", &kind.to_string()), ("id", &id.to_string())],
+                &[("kind", kind), ("id", id)],
             ),
             strings::t(
                 "sweep_core.gates.designer_accept.2",
@@ -1614,12 +1597,11 @@ pub fn designer_accept(
                     "sweep_core.gates.designer_accept.3",
                     &[(
                         "v1",
-                        &(if amendment {
+                        (if amendment {
                             subject.as_str()
                         } else {
                             crate::roles::DESIGN
-                        })
-                        .to_string(),
+                        }),
                     )],
                 ),
                 &strings::t("sweep_core.gates.designer_accept.4", &[]),
@@ -1631,24 +1613,18 @@ pub fn designer_accept(
                     ],
                 ),
             ],
-            strings::t(
-                "sweep_core.gates.designer_accept.6",
-                &[("id", &id.to_string())],
-            ),
+            strings::t("sweep_core.gates.designer_accept.6", &[("id", id)]),
         ));
     }
     if model.is_empty() {
         return Err(refuse(
             strings::t(
                 "sweep_core.gates.designer_accept.1",
-                &[("kind", &kind.to_string()), ("id", &id.to_string())],
+                &[("kind", kind), ("id", id)],
             ),
-            &strings::t("sweep_core.gates.designer_accept.7", &[]),
+            strings::t("sweep_core.gates.designer_accept.7", &[]),
             &[&strings::t("sweep_core.gates.designer_accept.8", &[])],
-            strings::t(
-                "sweep_core.gates.designer_accept.9",
-                &[("id", &id.to_string())],
-            ),
+            strings::t("sweep_core.gates.designer_accept.9", &[("id", id)]),
         ));
     }
     Ok(Some(Made {
@@ -1687,18 +1663,15 @@ pub fn made_by(p: &Project) -> R<BTreeMap<String, Value>> {
 /// amendment. The words are recorded with the quote; a message lifts once.
 pub fn designer_lift(p: &Project, subject: &str, quote: &str) -> R<Value> {
     let st = events::require_chain(p)?;
-    let what = strings::t(
-        "sweep_core.gates.designer_lift.10",
-        &[("subject", &subject.to_string())],
-    );
+    let what = strings::t("sweep_core.gates.designer_lift.10", &[("subject", subject)]);
     let is_stage = DESIGN_ORDER.contains(&subject);
     let amend = st.amends.iter().find(|a| a.id == subject);
     if !is_stage && amend.is_none() {
         return Err(refuse(
             what,
-            &strings::t("sweep_core.gates.designer_lift.1", &[]),
+            strings::t("sweep_core.gates.designer_lift.1", &[]),
             &[&strings::t("sweep_core.gates.designer_lift.2", &[])],
-            &strings::t("sweep_core.gates.designer_lift.3", &[]),
+            strings::t("sweep_core.gates.designer_lift.3", &[]),
         ));
     }
     if let Some(a) = amend {
@@ -1708,7 +1681,7 @@ pub fn designer_lift(p: &Project, subject: &str, quote: &str) -> R<Value> {
                 strings::t(
                     "sweep_core.gates.designer_lift.4",
                     &[
-                        ("subject", &subject.to_string()),
+                        ("subject", subject),
                         (
                             "v2",
                             &(if crate::amend::is_repair(a) {
@@ -1721,16 +1694,16 @@ pub fn designer_lift(p: &Project, subject: &str, quote: &str) -> R<Value> {
                     ],
                 ),
                 &[&strings::t("sweep_core.gates.designer_lift.6", &[])],
-                &strings::t("sweep_core.gates.designer_lift.3", &[]),
+                strings::t("sweep_core.gates.designer_lift.3", &[]),
             ));
         }
     }
     if lifted_words(p, subject)?.is_some() {
         return Err(refuse(
             what,
-            &strings::t("sweep_core.gates.designer_lift.7", &[]),
+            strings::t("sweep_core.gates.designer_lift.7", &[]),
             &[&strings::t("sweep_core.gates.designer_lift.8", &[])],
-            &strings::t("sweep_core.gates.designer_lift.9", &[]),
+            strings::t("sweep_core.gates.designer_lift.9", &[]),
         ));
     }
     // Only words written after the work they lift: after the amendment was opened, or after the gate
@@ -1870,10 +1843,10 @@ pub fn amend_open_answering(
     let st = events::require_chain(p)?;
     if ids.is_empty() {
         return Err(refuse(
-            &strings::t("sweep_core.gates.amend_open_answering.1", &[]),
-            &strings::t("sweep_core.gates.amend_open_answering.2", &[]),
+            strings::t("sweep_core.gates.amend_open_answering.1", &[]),
+            strings::t("sweep_core.gates.amend_open_answering.2", &[]),
             &[&strings::t("sweep_core.gates.amend_open_answering.3", &[])],
-            &strings::t("sweep_core.gates.amend_open_answering.4", &[]),
+            strings::t("sweep_core.gates.amend_open_answering.4", &[]),
         ));
     }
     // While the run's flag is on, nothing that only the human can approve may hold the one open place
@@ -1894,7 +1867,7 @@ pub fn amend_open_answering(
     if let Some(open) = open_amendment(&st) {
         let o = open.id.clone();
         return Err(refuse_owned(
-            &strings::t("sweep_core.gates.amend_open_answering.1", &[]),
+            strings::t("sweep_core.gates.amend_open_answering.1", &[]),
             strings::t(
                 "sweep_core.gates.amend_open_answering.5",
                 &[("o", &o.to_string())],
@@ -1909,7 +1882,7 @@ pub fn amend_open_answering(
                     &[("o", &o.to_string())],
                 ),
             ],
-            &strings::t("sweep_core.gates.amend_open_answering.8", &[]),
+            strings::t("sweep_core.gates.amend_open_answering.8", &[]),
         ));
     }
     if repair {
@@ -1943,10 +1916,10 @@ pub fn amend_checkpoint(p: &Project, pos: &[String], title: Option<&str>) -> R<V
     let st = events::require_chain(p)?;
     let Some(open) = open_amendment(&st) else {
         return Err(refuse(
-            &strings::t("sweep_core.gates.amend_checkpoint.1", &[]),
-            &strings::t("sweep_core.gates.amend_checkpoint.2", &[]),
+            strings::t("sweep_core.gates.amend_checkpoint.1", &[]),
+            strings::t("sweep_core.gates.amend_checkpoint.2", &[]),
             &[&strings::t("sweep_core.gates.amend_checkpoint.3", &[])],
-            &strings::t("sweep_core.gates.amend_checkpoint.4", &[]),
+            strings::t("sweep_core.gates.amend_checkpoint.4", &[]),
         ));
     };
     let aid = open.id.clone();
@@ -1980,25 +1953,25 @@ pub fn amend_revise_answering(p: &Project, ids: &[String], answers: Option<&str>
     let st = events::require_chain(p)?;
     let Some(open) = open_amendment(&st) else {
         return Err(refuse(
-            &strings::t("sweep_core.gates.amend_revise_answering.1", &[]),
-            &strings::t("sweep_core.gates.amend_revise_answering.2", &[]),
+            strings::t("sweep_core.gates.amend_revise_answering.1", &[]),
+            strings::t("sweep_core.gates.amend_revise_answering.2", &[]),
             &[&strings::t(
                 "sweep_core.gates.amend_revise_answering.3",
                 &[],
             )],
-            &strings::t("sweep_core.gates.amend_revise_answering.4", &[]),
+            strings::t("sweep_core.gates.amend_revise_answering.4", &[]),
         ));
     };
     let aid = open.id.clone();
     if ids.is_empty() {
         return Err(refuse(
-            &strings::t("sweep_core.gates.amend_revise_answering.1", &[]),
-            &strings::t("sweep_core.gates.amend_revise_answering.5", &[]),
+            strings::t("sweep_core.gates.amend_revise_answering.1", &[]),
+            strings::t("sweep_core.gates.amend_revise_answering.5", &[]),
             &[&strings::t(
                 "sweep_core.gates.amend_revise_answering.6",
                 &[],
             )],
-            &strings::t("sweep_core.gates.amend_revise_answering.7", &[]),
+            strings::t("sweep_core.gates.amend_revise_answering.7", &[]),
         ));
     }
     if open.repair {
@@ -2030,49 +2003,40 @@ pub fn amend_withdraw(p: &Project, arg: Option<&str>, reason: &str) -> R<Value> 
     let st = events::require_chain(p)?;
     let Some(aid) = arg else {
         return Err(refuse(
-            &strings::t("sweep_core.gates.amend_withdraw.1", &[]),
-            &strings::t("sweep_core.gates.amend_withdraw.2", &[]),
+            strings::t("sweep_core.gates.amend_withdraw.1", &[]),
+            strings::t("sweep_core.gates.amend_withdraw.2", &[]),
             &[&strings::t("sweep_core.gates.amend_withdraw.3", &[])],
-            &strings::t("sweep_core.gates.amend_withdraw.4", &[]),
+            strings::t("sweep_core.gates.amend_withdraw.4", &[]),
         ));
     };
     let Some(a) = st.amends.iter().find(|a| a.id == aid) else {
         return Err(refuse(
-            &strings::t("sweep_core.gates.amend_withdraw.1", &[]),
-            strings::t(
-                "sweep_core.gates.amend_withdraw.5",
-                &[("aid", &aid.to_string())],
-            ),
+            strings::t("sweep_core.gates.amend_withdraw.1", &[]),
+            strings::t("sweep_core.gates.amend_withdraw.5", &[("aid", aid)]),
             &[&strings::t("sweep_core.gates.amend_withdraw.6", &[])],
-            &strings::t("sweep_core.gates.amend_withdraw.4", &[]),
+            strings::t("sweep_core.gates.amend_withdraw.4", &[]),
         ));
     };
     if a.status == "approved" || a.status == "withdrawn" {
         return Err(refuse(
-            strings::t(
-                "sweep_core.gates.amend_withdraw.7",
-                &[("aid", &aid.to_string())],
-            ),
+            strings::t("sweep_core.gates.amend_withdraw.7", &[("aid", aid)]),
             strings::t(
                 "sweep_core.gates.amend_withdraw.8",
                 &[("status", &a.status.to_string())],
             ),
             &[&strings::t("sweep_core.gates.amend_withdraw.9", &[])],
-            &strings::t("sweep_core.gates.amend_withdraw.4", &[]),
+            strings::t("sweep_core.gates.amend_withdraw.4", &[]),
         ));
     }
     if reason.trim().is_empty() {
         return Err(refuse(
-            strings::t(
-                "sweep_core.gates.amend_withdraw.7",
-                &[("aid", &aid.to_string())],
-            ),
-            &strings::t("sweep_core.gates.amend_withdraw.10", &[]),
+            strings::t("sweep_core.gates.amend_withdraw.7", &[("aid", aid)]),
+            strings::t("sweep_core.gates.amend_withdraw.10", &[]),
             &[&strings::t(
                 "sweep_core.gates.amend_withdraw.11",
-                &[("aid", &aid.to_string())],
+                &[("aid", aid)],
             )],
-            &strings::t("sweep_core.gates.amend_withdraw.12", &[]),
+            strings::t("sweep_core.gates.amend_withdraw.12", &[]),
         ));
     }
     // The records the amendment changed go back to the content last approved, and one it added is
@@ -2137,43 +2101,43 @@ pub fn amend_narrow(p: &Project, file: &Value) -> R<Value> {
         .or_else(|| open_amendment(&st).map(|a| a.id.clone()));
     let Some(aid) = aid else {
         return Err(refuse(
-            &strings::t("sweep_core.gates.amend_narrow.1", &[]),
-            &strings::t("sweep_core.gates.amend_narrow.2", &[]),
+            strings::t("sweep_core.gates.amend_narrow.1", &[]),
+            strings::t("sweep_core.gates.amend_narrow.2", &[]),
             &[&strings::t("sweep_core.gates.amend_narrow.3", &[])],
-            &strings::t("sweep_core.gates.amend_narrow.4", &[]),
+            strings::t("sweep_core.gates.amend_narrow.4", &[]),
         ));
     };
     let Some(a) = st.amends.iter().find(|a| a.id == aid) else {
         return Err(refuse(
-            &strings::t("sweep_core.gates.amend_narrow.1", &[]),
+            strings::t("sweep_core.gates.amend_narrow.1", &[]),
             strings::t(
                 "sweep_core.gates.amend_narrow.5",
                 &[("aid", &aid.to_string())],
             ),
             &[&strings::t("sweep_core.gates.amend_narrow.6", &[])],
-            &strings::t("sweep_core.gates.amend_narrow.7", &[]),
+            strings::t("sweep_core.gates.amend_narrow.7", &[]),
         ));
     };
     if a.status == "withdrawn" {
         return Err(refuse(
-            &strings::t("sweep_core.gates.amend_narrow.1", &[]),
+            strings::t("sweep_core.gates.amend_narrow.1", &[]),
             strings::t(
                 "sweep_core.gates.amend_narrow.8",
                 &[("aid", &aid.to_string())],
             ),
             &[&strings::t("sweep_core.gates.amend_narrow.9", &[])],
-            &strings::t("sweep_core.gates.amend_narrow.10", &[]),
+            strings::t("sweep_core.gates.amend_narrow.10", &[]),
         ));
     }
     if a.status == "approved" {
         return Err(refuse(
-            &strings::t("sweep_core.gates.amend_narrow.1", &[]),
+            strings::t("sweep_core.gates.amend_narrow.1", &[]),
             strings::t(
                 "sweep_core.gates.amend_narrow.11",
                 &[("aid", &aid.to_string())],
             ),
             &[&strings::t("sweep_core.gates.amend_narrow.12", &[])],
-            &strings::t("sweep_core.gates.amend_narrow.13", &[]),
+            strings::t("sweep_core.gates.amend_narrow.13", &[]),
         ));
     }
     crate::amend::refuse_if_names_missing(p, a, "cli.amend.missing_narrow")?;
@@ -2273,33 +2237,33 @@ pub fn amend_approve(p: &Project, arg: Option<&str>, quote: &str) -> R<Value> {
     });
     let Some(aid) = aid else {
         return Err(refuse(
-            &strings::t("sweep_core.gates.amend_approve.1", &[]),
-            &strings::t("sweep_core.gates.amend_approve.2", &[]),
+            strings::t("sweep_core.gates.amend_approve.1", &[]),
+            strings::t("sweep_core.gates.amend_approve.2", &[]),
             &[&strings::t("sweep_core.gates.amend_approve.3", &[])],
-            &strings::t("sweep_core.gates.amend_approve.4", &[]),
+            strings::t("sweep_core.gates.amend_approve.4", &[]),
         ));
     };
     let a = st.amends.iter().find(|a| a.id == aid);
     if a.map(|a| a.status == "withdrawn").unwrap_or(false) {
         return Err(refuse(
-            &strings::t("sweep_core.gates.amend_approve.1", &[]),
+            strings::t("sweep_core.gates.amend_approve.1", &[]),
             strings::t(
                 "sweep_core.gates.amend_approve.5",
                 &[("aid", &aid.to_string())],
             ),
             &[&strings::t("sweep_core.gates.amend_approve.6", &[])],
-            &strings::t("sweep_core.gates.amend_approve.7", &[]),
+            strings::t("sweep_core.gates.amend_approve.7", &[]),
         ));
     }
     if a.map(|a| a.status != "narrowed").unwrap_or(true) {
         return Err(refuse(
-            &strings::t("sweep_core.gates.amend_approve.1", &[]),
+            strings::t("sweep_core.gates.amend_approve.1", &[]),
             strings::t(
                 "sweep_core.gates.amend_approve.8",
                 &[("aid", &aid.to_string())],
             ),
             &[&strings::t("sweep_core.gates.amend_approve.9", &[])],
-            &strings::t("sweep_core.gates.amend_approve.4", &[]),
+            strings::t("sweep_core.gates.amend_approve.4", &[]),
         ));
     }
     if let Some(a) = a {
@@ -2785,13 +2749,13 @@ pub fn accept_policy_bytes(p: &Project, quote: &str, disk: &[u8]) -> R<Value> {
     let (seq, _) = decisions::decide_turn(p, &st, 0, events::Decide::Approve, Kind::Policy, quote)?;
     if let Err(e) = toml::from_str::<crate::store::Policy>(&String::from_utf8_lossy(disk)) {
         return Err(refuse(
-            &strings::t("sweep_core.gates.accept_policy_bytes.1", &[]),
+            strings::t("sweep_core.gates.accept_policy_bytes.1", &[]),
             strings::t(
                 "sweep_core.gates.accept_policy_bytes.2",
                 &[("e", &e.to_string())],
             ),
             &[&strings::t("sweep_core.gates.accept_policy_bytes.3", &[])],
-            &strings::t("sweep_core.gates.accept_policy_bytes.4", &[]),
+            strings::t("sweep_core.gates.accept_policy_bytes.4", &[]),
         ));
     }
     let old_bytes = std::fs::read(p.accepted_policy_path()).unwrap_or_default();

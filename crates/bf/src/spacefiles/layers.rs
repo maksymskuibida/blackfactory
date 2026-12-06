@@ -365,7 +365,8 @@ pub struct Doc {
     pub not_read: Option<&'static str>,
 }
 
-fn is_text_name(rel: &str) -> bool {
+/// Whether a document is read: plain text and Markdown only (R-21). The one list every view uses.
+pub(crate) fn is_text_name(rel: &str) -> bool {
     let low = rel.to_ascii_lowercase();
     [".md", ".markdown", ".txt"]
         .iter()

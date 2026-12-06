@@ -168,7 +168,7 @@ fn rule_ledger_a_sixth_proposal_of_a_round_is_refused_whole() {
     rules::propose(&p, &json!(five), Some(&tok)).unwrap();
     // The round holds five: one more, in another file, is the sixth.
     let e = rules::propose(&p, &json!([item("One more rule.")]), Some(&tok)).unwrap_err();
-    assert!(format!("{e:?}").len() > 0);
+    assert!(!format!("{e:?}").is_empty());
     assert_eq!(
         rules::waiting(&rules::ledger(&p).unwrap(), "default").len(),
         5

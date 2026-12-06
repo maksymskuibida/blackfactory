@@ -120,10 +120,7 @@ pub(crate) fn unit_sync(p: &Project, unit: &str) -> R<Value> {
     use crate::strings::t;
     let _lock = crate::lock::engine(
         p,
-        &strings::t(
-            "sweep_core.run_unit_sync.unit_sync.1",
-            &[("unit", &unit.to_string())],
-        ),
+        &strings::t("sweep_core.run_unit_sync.unit_sync.1", &[("unit", unit)]),
     )?;
     let st = events::require_chain(p)?;
     need_run(&st)?;

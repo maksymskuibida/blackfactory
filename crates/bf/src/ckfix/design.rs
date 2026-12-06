@@ -493,7 +493,7 @@ pub fn report(
 ) -> R<Value> {
     let _lock = crate::lock::engine(
         p,
-        &strings::t("sweep_core.ckfix_design.report.1", &[("k", &k.to_string())]),
+        &strings::t("sweep_core.ckfix_design.report.1", &[("k", k)]),
     )?;
     // A report with no cost passed is recorded as unknown, never as 0.0 (T-10, R-66).
     let cost_v = if cost < 0.0 { Value::Null } else { json!(cost) };
@@ -655,7 +655,7 @@ pub fn report(
 pub fn decide(p: &Project, k: &str, quote: &str, yes: bool) -> R<Value> {
     let _lock = crate::lock::engine(
         p,
-        &strings::t("sweep_core.ckfix_design.decide.1", &[("k", &k.to_string())]),
+        &strings::t("sweep_core.ckfix_design.decide.1", &[("k", k)]),
     )?;
     let st = events::require_chain(p)?;
     run::need_run(&st)?;

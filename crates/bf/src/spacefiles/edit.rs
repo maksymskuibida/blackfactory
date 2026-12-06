@@ -29,22 +29,12 @@ pub const KEPT_SPACE_MAX: u64 = 100 * 1024 * 1024;
 /// The most a file is read, so a file grown by a hidden write costs a bounded read.
 const READ_CAP: u64 = 2 * MAX_BYTES;
 
-/// The kinds of document an agent is given the text of (R-21). Any other kind is compared by name and size.
-const READ_EXT: [&str; 10] = [
-    "md", "markdown", "txt", "text", "rst", "csv", "json", "yaml", "yml", "toml",
-];
-
 /// Whether an agent is given the text of the file: a rule or a template always, a document by its kind.
 pub fn doc_read(rel: &str) -> bool {
     if !rel.starts_with("documents/") {
         return true;
     }
-    let lower = Path::new(rel)
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.to_ascii_lowercase())
-        .unwrap_or_default();
-    READ_EXT.contains(&lower.as_str())
+    super::layers::is_text_name(rel)
 }
 
 // ---- places ----
@@ -177,7 +167,8 @@ fn read_nofollow(path: &Path) -> std::io::Result<Vec<u8>> {
 
 // ---- characters ----
 
-fn invisible(c: char) -> bool {
+/// Whether a character cannot be seen in a difference. One list for the edit copy, the rules and the notes.
+pub fn invisible(c: char) -> bool {
     // The format category (Cf), the line and paragraph separators, the zero-width fillers and the
     // variation selectors: every character a human cannot see in a difference.
     matches!(c,

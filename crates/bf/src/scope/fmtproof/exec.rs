@@ -55,7 +55,7 @@ pub(super) fn exec(
             _ => {
                 let _ = ch.kill();
                 let _ = ch.wait();
-                return Err(strings::t("sweep_core.scope_fmtproof_exec.exec.1", &[]).into());
+                return Err(strings::t("sweep_core.scope_fmtproof_exec.exec.1", &[]));
             }
         }
     };
@@ -113,7 +113,10 @@ pub(super) fn locate_rustfmt(p: &Project, repo: &Path) -> Result<Value, String> 
     for d in [p.root.clone(), repo.to_path_buf(), p.work_dir()] {
         let d = std::fs::canonicalize(&d).unwrap_or(d);
         if f.starts_with(&d) || Path::new(s(&l, "run")).starts_with(&d) {
-            return Err(strings::t("sweep_core.scope_fmtproof_exec.locate_rustfmt.2", &[]).into());
+            return Err(strings::t(
+                "sweep_core.scope_fmtproof_exec.locate_rustfmt.2",
+                &[],
+            ));
         }
     }
     let v = exec(

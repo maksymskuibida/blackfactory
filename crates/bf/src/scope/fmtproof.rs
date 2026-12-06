@@ -25,36 +25,33 @@ fn no(what: String, because: String, steps: Vec<String>) -> crate::refusal::Fail
         what,
         because,
         steps,
-        &strings::t("sweep_core.scope_fmtproof.no.1", &[]),
+        strings::t("sweep_core.scope_fmtproof.no.1", &[]),
     )
 }
 
 /// `bf unit format <U> <path>...`: run by the conductor, with no token and no quote.
 pub fn format(p: &Project, unit: &str, paths: &[String]) -> R<Value> {
-    let what = strings::t(
-        "sweep_core.scope_fmtproof.format.1",
-        &[("unit", &unit.to_string())],
-    );
+    let what = strings::t("sweep_core.scope_fmtproof.format.1", &[("unit", unit)]);
     let st = events::require_chain(p)?;
     run::need_run(&st)?;
     let pl = plan::load(p)?;
     let Some(u) = pl.unit(unit) else {
         return Err(no(
             what,
-            strings::t("sweep_core.scope_fmtproof.format.2", &[]).into(),
-            vec![strings::t("sweep_core.scope_fmtproof.format.3", &[]).into()],
+            strings::t("sweep_core.scope_fmtproof.format.2", &[]),
+            vec![strings::t("sweep_core.scope_fmtproof.format.3", &[])],
         ));
     };
     let cur = st.unit_state(unit).to_string();
     if !matches!(cur.as_str(), "running" | "fixing" | "review") || paths.is_empty() {
         let why = strings::t(
             "sweep_core.scope_fmtproof.format.4",
-            &[("unit", &unit.to_string()), ("cur", &cur.to_string())],
+            &[("unit", unit), ("cur", &cur.to_string())],
         );
         return Err(no(
             what,
             why,
-            vec![strings::t("sweep_core.scope_fmtproof.format.5", &[]).into()],
+            vec![strings::t("sweep_core.scope_fmtproof.format.5", &[])],
         ));
     }
     let norm: Vec<String> = paths
@@ -81,8 +78,8 @@ pub fn format(p: &Project, unit: &str, paths: &[String]) -> R<Value> {
     .ok_or_else(|| {
         no(
             what.clone(),
-            strings::t("sweep_core.scope_fmtproof.format.6", &[]).into(),
-            vec![strings::t("sweep_core.scope_fmtproof.format.7", &[]).into()],
+            strings::t("sweep_core.scope_fmtproof.format.6", &[]),
+            vec![strings::t("sweep_core.scope_fmtproof.format.7", &[])],
         )
     })?;
     let fmt = norm
@@ -117,14 +114,8 @@ pub fn format(p: &Project, unit: &str, paths: &[String]) -> R<Value> {
             what,
             bad.join("; "),
             vec![
-                strings::t(
-                    "sweep_core.scope_fmtproof.format.9",
-                    &[("unit", &unit.to_string())],
-                ),
-                strings::t(
-                    "sweep_core.scope_fmtproof.format.10",
-                    &[("unit", &unit.to_string())],
-                ),
+                strings::t("sweep_core.scope_fmtproof.format.9", &[("unit", unit)]),
+                strings::t("sweep_core.scope_fmtproof.format.10", &[("unit", unit)]),
             ],
         ));
     }
@@ -140,7 +131,7 @@ pub fn format(p: &Project, unit: &str, paths: &[String]) -> R<Value> {
     )?;
     p.write_guard()?;
     let names: Vec<&str> = ok.iter().map(|f| s(f, "path")).collect();
-    let mut out = json!({"unit": unit, "grant": n, "files": names, "line": strings::t("sweep_core.scope_fmtproof.format.11", &[("unit", &unit.to_string()), ("v2", &names.join(", ").to_string())])});
+    let mut out = json!({"unit": unit, "grant": n, "files": names, "line": strings::t("sweep_core.scope_fmtproof.format.11", &[("unit", unit), ("v2", &names.join(", ").to_string())])});
     if cur == "review" {
         if let Some(note) = run::write_brief(p, unit, "reviewer") {
             out["brief_note"] = json!(note);
@@ -199,20 +190,17 @@ pub fn landing(_st: &State, unit: &str, repo: &Path, range: &str, file: &Value) 
         _ => None,
     }?;
     Some(Err(no(
-        strings::t(
-            "sweep_core.scope_fmtproof.landing.4",
-            &[("unit", &unit.to_string())],
-        ),
+        strings::t("sweep_core.scope_fmtproof.landing.4", &[("unit", unit)]),
         strings::t(
             "sweep_core.scope_fmtproof.landing.5",
-            &[("path", &path.to_string()), ("why", &why.to_string())],
+            &[("path", path), ("why", &why.to_string())],
         ),
         vec![
             strings::t(
                 "sweep_core.scope_fmtproof.landing.6",
-                &[("unit", &unit.to_string()), ("path", &path.to_string())],
+                &[("unit", unit), ("path", path)],
             ),
-            strings::t("sweep_core.scope_fmtproof.landing.7", &[]).into(),
+            strings::t("sweep_core.scope_fmtproof.landing.7", &[]),
         ],
     )))
 }

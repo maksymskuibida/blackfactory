@@ -380,7 +380,7 @@ pub fn index_page(p: &Project, st: &State) -> R<Value> {
     if let Some(q) = st.skipped_words("ui") {
         state_rows.push(page_row(
             "ui-skipped",
-            &t("page.index.state.ui_skipped", &[("quote", &q)]),
+            &t("page.index.state.ui_skipped", &[("quote", q)]),
             "run.html",
             &when(&st.last_at),
             &t("page.index.state.ui_skipped_note", &[]),

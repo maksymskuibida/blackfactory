@@ -46,6 +46,7 @@ fn brief_text(fx: &Fx, subject: &str, role: &str) -> String {
     std::fs::read_to_string(v["path"].as_str().unwrap()).unwrap()
 }
 
+#[allow(clippy::module_inception)]
 mod space_layers {
     use super::*;
 

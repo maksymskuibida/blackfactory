@@ -64,21 +64,18 @@ fn bad_amend(what: &str, because: String, step: &str) -> Fail {
         what.to_string(),
         because,
         &[step],
-        &strings::t("sweep_core.roles_design.bad_amend.1", &[]),
+        strings::t("sweep_core.roles_design.bad_amend.1", &[]),
     )
 }
 
 /// The amendment `id`, when it is open (not approved, not withdrawn) and not a plan repair.
 fn open_amend(p: &Project, id: &str) -> R<Amend> {
     let st = events::require_chain(p)?;
-    let what = strings::t(
-        "sweep_core.roles_design.open_amend.1",
-        &[("id", &id.to_string())],
-    );
+    let what = strings::t("sweep_core.roles_design.open_amend.1", &[("id", id)]);
     let Some(a) = st.amends.iter().find(|a| a.id == id) else {
         return Err(bad_amend(
             &what,
-            strings::t("sweep_core.roles_design.open_amend.2", &[]).into(),
+            strings::t("sweep_core.roles_design.open_amend.2", &[]),
             &strings::t("sweep_core.roles_design.open_amend.3", &[]),
         ));
     };
@@ -87,7 +84,7 @@ fn open_amend(p: &Project, id: &str) -> R<Amend> {
             &what,
             strings::t(
                 "sweep_core.roles_design.open_amend.4",
-                &[("id", &id.to_string()), ("status", &a.status.to_string())],
+                &[("id", id), ("status", &a.status.to_string())],
             ),
             &strings::t("sweep_core.roles_design.open_amend.5", &[]),
         ));
@@ -95,10 +92,7 @@ fn open_amend(p: &Project, id: &str) -> R<Amend> {
     if crate::amend::is_repair(a) {
         return Err(bad_amend(
             &what,
-            strings::t(
-                "sweep_core.roles_design.open_amend.6",
-                &[("id", &id.to_string())],
-            ),
+            strings::t("sweep_core.roles_design.open_amend.6", &[("id", id)]),
             &strings::t("sweep_core.roles_design.open_amend.7", &[]),
         ));
     }
@@ -111,9 +105,9 @@ fn subject_id(subject: &str) -> R<()> {
         _ => Err(bad_amend(
             &strings::t(
                 "sweep_core.roles_design.subject_id.1",
-                &[("subject", &subject.to_string())],
+                &[("subject", subject)],
             ),
-            strings::t("sweep_core.roles_design.subject_id.2", &[]).into(),
+            strings::t("sweep_core.roles_design.subject_id.2", &[]),
             &strings::t("sweep_core.roles_design.subject_id.3", &[]),
         )),
     }
@@ -142,10 +136,7 @@ fn review_kind(kind: &str, amend: bool) -> R<&'static str> {
             r.kinds.to_vec()
         };
         bad_amend(
-            &strings::t(
-                "sweep_core.roles_design.review_kind.1",
-                &[("kind", &kind.to_string())],
-            ),
+            &strings::t("sweep_core.roles_design.review_kind.1", &[("kind", kind)]),
             strings::t(
                 "sweep_core.roles_design.review_kind.2",
                 &[
@@ -224,7 +215,7 @@ pub fn issue_stage_token(p: &Project, amend: &str, stage: &str, role: &str) -> R
         return Err(bad_amend(
             &strings::t(
                 "sweep_core.roles_design.issue_stage_token.1",
-                &[("stage", &stage.to_string())],
+                &[("stage", stage)],
             ),
             strings::t(
                 "sweep_core.roles_design.issue_stage_token.2",
@@ -237,12 +228,12 @@ pub fn issue_stage_token(p: &Project, amend: &str, stage: &str, role: &str) -> R
         return Err(bad_amend(
             &strings::t(
                 "sweep_core.roles_design.issue_stage_token.4",
-                &[("role", &role.to_string()), ("stage", &stage.to_string())],
+                &[("role", role), ("stage", stage)],
             ),
             strings::t(
                 "sweep_core.roles_design.issue_stage_token.5",
                 &[
-                    ("stage", &stage.to_string()),
+                    ("stage", stage),
                     (
                         "v2",
                         &stage_roles(stage)
@@ -261,18 +252,14 @@ pub fn issue_stage_token(p: &Project, amend: &str, stage: &str, role: &str) -> R
             return Err(bad_amend(
                 &strings::t(
                     "sweep_core.roles_design.issue_stage_token.7",
-                    &[
-                        ("role", &role.to_string()),
-                        ("stage", &stage.to_string()),
-                        ("amend", &amend.to_string()),
-                    ],
+                    &[("role", role), ("stage", stage), ("amend", amend)],
                 ),
                 if split.is_empty() {
                     strings::t("sweep_core.roles_design.issue_stage_token.8", &[]).to_string()
                 } else {
                     strings::t(
                         "sweep_core.roles_design.issue_stage_token.9",
-                        &[("amend", &amend.to_string()), ("stage", &stage.to_string())],
+                        &[("amend", amend), ("stage", stage)],
                     )
                 },
                 &strings::t("sweep_core.roles_design.issue_stage_token.10", &[]),
@@ -285,9 +272,9 @@ pub fn issue_stage_token(p: &Project, amend: &str, stage: &str, role: &str) -> R
             return Err(bad_amend(
                 &strings::t(
                     "sweep_core.roles_design.issue_stage_token.11",
-                    &[("stage", &stage.to_string()), ("amend", &amend.to_string())],
+                    &[("stage", stage), ("amend", amend)],
                 ),
-                strings::t("sweep_core.roles_design.issue_stage_token.12", &[]).into(),
+                strings::t("sweep_core.roles_design.issue_stage_token.12", &[]),
                 &strings::t("sweep_core.roles_design.issue_stage_token.13", &[]),
             ));
         }
@@ -308,21 +295,15 @@ pub fn split(p: &Project, amend: &str, stages: &[String], token: Option<&str>) -
     let a = open_amend(p, amend)?;
     if !run::holds_token(p, &format!("{amend}:designer"), token) {
         return Err(bad_amend(
-            &strings::t(
-                "sweep_core.roles_design.split.1",
-                &[("amend", &amend.to_string())],
-            ),
-            strings::t("sweep_core.roles_design.split.2", &[]).into(),
+            &strings::t("sweep_core.roles_design.split.1", &[("amend", amend)]),
+            strings::t("sweep_core.roles_design.split.2", &[]),
             &strings::t("sweep_core.roles_design.split.3", &[]),
         ));
     }
     if stages.is_empty() {
         return Err(bad_amend(
-            &strings::t(
-                "sweep_core.roles_design.split.1",
-                &[("amend", &amend.to_string())],
-            ),
-            strings::t("sweep_core.roles_design.split.4", &[]).into(),
+            &strings::t("sweep_core.roles_design.split.1", &[("amend", amend)]),
+            strings::t("sweep_core.roles_design.split.4", &[]),
             &strings::t("sweep_core.roles_design.split.5", &[]),
         ));
     }
@@ -332,12 +313,12 @@ pub fn split(p: &Project, amend: &str, stages: &[String], token: Option<&str>) -
     for spec in stages {
         let what = strings::t(
             "sweep_core.roles_design.split.6",
-            &[("amend", &amend.to_string()), ("spec", &spec.to_string())],
+            &[("amend", amend), ("spec", &spec.to_string())],
         );
         let Some((stage, ids)) = spec.split_once('=') else {
             return Err(bad_amend(
                 &what,
-                strings::t("sweep_core.roles_design.split.7", &[]).into(),
+                strings::t("sweep_core.roles_design.split.7", &[]),
                 &strings::t("sweep_core.roles_design.split.8", &[]),
             ));
         };
@@ -346,10 +327,7 @@ pub fn split(p: &Project, amend: &str, stages: &[String], token: Option<&str>) -
                 &what,
                 strings::t(
                     "sweep_core.roles_design.split.9",
-                    &[
-                        ("stage", &stage.to_string()),
-                        ("v2", &STAGES.join(", ").to_string()),
-                    ],
+                    &[("stage", stage), ("v2", &STAGES.join(", ").to_string())],
                 ),
                 &strings::t("sweep_core.roles_design.split.10", &[]),
             ));
@@ -357,10 +335,7 @@ pub fn split(p: &Project, amend: &str, stages: &[String], token: Option<&str>) -
         if have.contains_key(stage) || new.contains_key(stage) {
             return Err(bad_amend(
                 &what,
-                strings::t(
-                    "sweep_core.roles_design.split.11",
-                    &[("stage", &stage.to_string())],
-                ),
+                strings::t("sweep_core.roles_design.split.11", &[("stage", stage)]),
                 &strings::t("sweep_core.roles_design.split.12", &[]),
             ));
         }
@@ -372,7 +347,7 @@ pub fn split(p: &Project, amend: &str, stages: &[String], token: Option<&str>) -
         if ids.is_empty() {
             return Err(bad_amend(
                 &what,
-                strings::t("sweep_core.roles_design.split.13", &[]).into(),
+                strings::t("sweep_core.roles_design.split.13", &[]),
                 &strings::t("sweep_core.roles_design.split.14", &[]),
             ));
         }
@@ -384,7 +359,7 @@ pub fn split(p: &Project, amend: &str, stages: &[String], token: Option<&str>) -
                         "sweep_core.roles_design.split.15",
                         &[
                             ("id", &id.to_string()),
-                            ("amend", &amend.to_string()),
+                            ("amend", amend),
                             ("v3", &a.ids.join(", ").to_string()),
                         ],
                     ),
@@ -523,13 +498,13 @@ pub fn brief_kind(p: &Project, kind: &str, subject: Option<&str>) -> R<PathBuf> 
     let r = super::get("design-reviewer").expect("the design reviewer is in the table");
     let mut md = strings::t(
         "sweep_core.roles_design.brief_kind.1",
-        &[("subj", &subj.to_string()), ("kind", &kind.to_string())],
+        &[("subj", subj), ("kind", kind)],
     );
     md.push_str(&strings::t(
         "sweep_core.roles_design.brief_kind.2",
         &[
             ("summary_text", &r.summary_text().to_string()),
-            ("kind", &kind.to_string()),
+            ("kind", kind),
         ],
     ));
     md.push_str(&strings::t("sweep_core.roles_design.brief_kind.3", &[]));
@@ -595,8 +570,8 @@ pub fn brief_kind(p: &Project, kind: &str, subject: Option<&str>) -> R<PathBuf> 
                         "sweep_core.roles_design.brief_kind.24",
                         &[
                             ("name", &name.to_string()),
-                            ("v2", &s(&v, "stage").to_string()),
-                            ("v3", &s(&v, "title").to_string()),
+                            ("v2", s(&v, "stage")),
+                            ("v3", s(&v, "title")),
                         ],
                     ));
                     any = true;
@@ -786,10 +761,7 @@ pub fn brief_stage(p: &Project, stage: &str, amend: &str, role: Option<&str>) ->
         Some(r) if stage_roles(stage).contains(&r) => r,
         _ => {
             return Err(bad_amend(
-                &strings::t(
-                    "sweep_core.roles_design.brief_stage.1",
-                    &[("stage", &stage.to_string())],
-                ),
+                &strings::t("sweep_core.roles_design.brief_stage.1", &[("stage", stage)]),
                 strings::t(
                     "sweep_core.roles_design.brief_stage.2",
                     &[("v1", &STAGES.join(", ").to_string())],
@@ -809,13 +781,9 @@ pub fn brief_stage(p: &Project, stage: &str, amend: &str, role: Option<&str>) ->
                 return Err(bad_amend(
                     &strings::t(
                         "sweep_core.roles_design.brief_stage.4",
-                        &[
-                            ("role", &role.to_string()),
-                            ("stage", &stage.to_string()),
-                            ("amend", &amend.to_string()),
-                        ],
+                        &[("role", role), ("stage", stage), ("amend", amend)],
                     ),
-                    strings::t("sweep_core.roles_design.brief_stage.5", &[]).into(),
+                    strings::t("sweep_core.roles_design.brief_stage.5", &[]),
                     &strings::t("sweep_core.roles_design.brief_stage.6", &[]),
                 ))
             }
@@ -823,18 +791,14 @@ pub fn brief_stage(p: &Project, stage: &str, amend: &str, role: Option<&str>) ->
     };
     let mut md = strings::t(
         "sweep_core.roles_design.brief_stage.7",
-        &[
-            ("amend", &amend.to_string()),
-            ("role", &role.to_string()),
-            ("stage", &stage.to_string()),
-        ],
+        &[("amend", amend), ("role", role), ("stage", stage)],
     );
     md.push_str(&strings::t(
         "sweep_core.roles_design.brief_stage.8",
         &[
             ("summary_text", &r.summary_text().to_string()),
-            ("stage", &stage.to_string()),
-            ("amend", &amend.to_string()),
+            ("stage", stage),
+            ("amend", amend),
         ],
     ));
     md.push_str(&strings::t(

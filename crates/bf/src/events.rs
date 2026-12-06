@@ -349,13 +349,13 @@ pub fn append_many_at(p: &Project, place: Place, items: Vec<(String, Value)>) ->
     let lock = place.lock(p)?;
     let key = p.read_key().ok_or_else(|| {
         refuse(
-            &strings::t("sweep_core.events.append_many_at.1", &[]),
-            &strings::t("sweep_core.events.append_many_at.2", &[]),
+            strings::t("sweep_core.events.append_many_at.1", &[]),
+            strings::t("sweep_core.events.append_many_at.2", &[]),
             &[
                 &strings::t("sweep_core.events.append_many_at.3", &[]),
                 &strings::t("sweep_core.events.append_many_at.4", &[]),
             ],
-            &strings::t("sweep_core.events.append_many_at.5", &[]),
+            strings::t("sweep_core.events.append_many_at.5", &[]),
         )
     })?;
     let log = load_log_unlocked(p, place)?;
@@ -2178,7 +2178,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 if !ok {
                     st.ignored.push(strings::t(
                         "sweep_core.events.replay_log_with.6",
-                        &[("seq", &seq.to_string()), ("topic", &topic.to_string())],
+                        &[("seq", &seq.to_string()), ("topic", topic)],
                     ));
                     continue;
                 }
@@ -3172,7 +3172,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 if let Some(w) = why {
                     st.ignored.push(strings::t(
                         "sweep_core.events.replay_log_with.29",
-                        &[("seq", &seq.to_string()), ("w", &w.to_string())],
+                        &[("seq", &seq.to_string()), ("w", w)],
                     ));
                     continue;
                 }
@@ -4062,7 +4062,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 ) {
                     st.ignored.push(strings::t(
                         "sweep_core.events.replay_log_with.48",
-                        &[("seq", &seq.to_string()), ("kind", &kind.to_string())],
+                        &[("seq", &seq.to_string()), ("kind", kind)],
                     ));
                     continue;
                 }
@@ -4404,7 +4404,7 @@ pub fn require_chain(p: &Project) -> R<State> {
     let st = replay(p)?;
     if !st.chain_ok {
         return Err(refuse(
-            &strings::t("sweep_core.events.require_chain.1", &[]),
+            strings::t("sweep_core.events.require_chain.1", &[]),
             strings::t(
                 "sweep_core.events.require_chain.2",
                 &[(
@@ -4417,12 +4417,12 @@ pub fn require_chain(p: &Project) -> R<State> {
                 &strings::t("sweep_core.events.require_chain.4", &[]),
                 &strings::t("sweep_core.events.require_chain.5", &[]),
             ],
-            &strings::t("sweep_core.events.require_chain.6", &[]),
+            strings::t("sweep_core.events.require_chain.6", &[]),
         ));
     }
     if let Some(e) = &st.head_error {
         return Err(refuse(
-            &strings::t("sweep_core.events.require_chain.7", &[]),
+            strings::t("sweep_core.events.require_chain.7", &[]),
             strings::t(
                 "sweep_core.events.require_chain.8",
                 &[("e", &e.to_string())],
@@ -4432,7 +4432,7 @@ pub fn require_chain(p: &Project) -> R<State> {
                 &strings::t("sweep_core.events.require_chain.10", &[]),
                 &strings::t("sweep_core.events.require_chain.11", &[]),
             ],
-            &strings::t("sweep_core.events.require_chain.12", &[]),
+            strings::t("sweep_core.events.require_chain.12", &[]),
         ));
     }
     Ok(st)
@@ -4453,13 +4453,13 @@ pub fn accept_head(p: &Project, quote: &str) -> R<Value> {
     )?;
     let key = p.read_key().ok_or_else(|| {
         refuse(
-            &strings::t("sweep_core.events.accept_head.1", &[]),
-            &strings::t("sweep_core.events.accept_head.2", &[]),
+            strings::t("sweep_core.events.accept_head.1", &[]),
+            strings::t("sweep_core.events.accept_head.2", &[]),
             &[
                 &strings::t("sweep_core.events.accept_head.3", &[]),
                 &strings::t("sweep_core.events.accept_head.4", &[]),
             ],
-            &strings::t("sweep_core.events.accept_head.5", &[]),
+            strings::t("sweep_core.events.accept_head.5", &[]),
         )
     })?;
     let _repo_locks = if crate::lock::repo_held() {

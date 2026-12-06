@@ -556,10 +556,7 @@ fn extra_mode(
 /// The refusal of a review of a parked checkpoint that nothing allows.
 fn refuse_parked(k: &str, same_content: bool) -> crate::refusal::Fail {
     use crate::strings::t;
-    let what = strings::t(
-        "sweep_core.ckreview.refuse_parked.1",
-        &[("k", &k.to_string())],
-    );
+    let what = strings::t("sweep_core.ckreview.refuse_parked.1", &[("k", k)]);
     if same_content {
         refuse_owned(
             what,
@@ -581,7 +578,7 @@ fn refuse_parked(k: &str, same_content: bool) -> crate::refusal::Fail {
 /// in their own words, from a message written after the engine asked. One message asks for one review.
 pub fn ask(p: &Project, k: &str, quote: &str) -> R<Value> {
     use crate::strings::t;
-    let what = strings::t("sweep_core.ckreview.ask.1", &[("k", &k.to_string())]);
+    let what = strings::t("sweep_core.ckreview.ask.1", &[("k", k)]);
     let _lock = crate::lock::engine(p, &what)?;
     let st = events::require_chain(p)?;
     run::need_run(&st)?;
@@ -917,13 +914,10 @@ pub(crate) fn cp_content(p: &Project, k: &str) -> R<String> {
 
 fn refuse_not_ready(k: &str, because: &str) -> crate::refusal::Fail {
     refuse(
-        strings::t(
-            "sweep_core.ckreview.refuse_not_ready.1",
-            &[("k", &k.to_string())],
-        ),
+        strings::t("sweep_core.ckreview.refuse_not_ready.1", &[("k", k)]),
         because.to_string(),
         &[&strings::t("sweep_core.ckreview.refuse_not_ready.2", &[])],
-        &strings::t("sweep_core.ckreview.refuse_not_ready.3", &[]),
+        strings::t("sweep_core.ckreview.refuse_not_ready.3", &[]),
     )
 }
 
@@ -948,20 +942,17 @@ pub(crate) fn report_lines(r: &Round) -> String {
     for a in &r.areas {
         t.push_str(&strings::t_raw(
             "sweep_core.ckreview.report_lines.2",
-            &[
-                ("v1", &s(a, "area").to_string()),
-                ("v2", &s(a, "how").to_string()),
-            ],
+            &[("v1", s(a, "area")), ("v2", s(a, "how"))],
         ));
     }
     for x in &r.probes {
         t.push_str(&strings::t_raw(
             "sweep_core.ckreview.report_lines.1",
             &[
-                ("v1", &s(x, "name").to_string()),
-                ("v2", &s(x, "meant").to_string()),
-                ("v3", &s(x, "showed").to_string()),
-                ("v4", &s(x, "stored").to_string()),
+                ("v1", s(x, "name")),
+                ("v2", s(x, "meant")),
+                ("v3", s(x, "showed")),
+                ("v4", s(x, "stored")),
             ],
         ));
     }
@@ -1138,10 +1129,7 @@ fn builders_md(p: &Project, st: &State, pl: &Plan, k: &str, rs: &[Round], n: u32
 /// `bf brief <K> --role reviewer` for the review of a whole checkpoint: opens the round, makes the
 /// reviewer's copy and writes the brief.
 pub fn brief(p: &Project, k: &str) -> R<PathBuf> {
-    let _lock = crate::lock::engine(
-        p,
-        &strings::t("sweep_core.ckreview.brief.6", &[("k", &k.to_string())]),
-    )?;
+    let _lock = crate::lock::engine(p, &strings::t("sweep_core.ckreview.brief.6", &[("k", k)]))?;
     let st = events::require_chain(p)?;
     run::need_run(&st)?;
     let pl = plan::load(p)?;
@@ -1208,13 +1196,13 @@ pub fn brief(p: &Project, k: &str) -> R<PathBuf> {
         && !open_blocking_only(&st, k, &rs).is_empty()
     {
         return Err(refuse(
-            strings::t("sweep_core.ckreview.brief.1", &[("k", &k.to_string())]),
-            &strings::t("sweep_core.ckreview.brief.2", &[]),
+            strings::t("sweep_core.ckreview.brief.1", &[("k", k)]),
+            strings::t("sweep_core.ckreview.brief.2", &[]),
             &[
-                &strings::t("sweep_core.ckreview.brief.3", &[("k", &k.to_string())]),
+                &strings::t("sweep_core.ckreview.brief.3", &[("k", k)]),
                 &strings::t("sweep_core.ckreview.brief.4", &[]),
             ],
-            &strings::t("sweep_core.ckreview.brief.5", &[]),
+            strings::t("sweep_core.ckreview.brief.5", &[]),
         ));
     }
     let n = match open_round(&rs, "") {
@@ -1281,11 +1269,7 @@ pub fn brief(p: &Project, k: &str) -> R<PathBuf> {
 
     let mut md = strings::t(
         "sweep_core.ckreview.brief.14",
-        &[
-            ("k", &k.to_string()),
-            ("n", &n.to_string()),
-            ("v3", &s(&kr, "title").to_string()),
-        ],
+        &[("k", k), ("n", &n.to_string()), ("v3", s(&kr, "title"))],
     );
     let is_repeat = rs
         .iter()
@@ -1300,11 +1284,10 @@ pub fn brief(p: &Project, k: &str) -> R<PathBuf> {
             ("n", &n.to_string()),
             (
                 "v3",
-                &(rs.iter()
+                (rs.iter()
                     .find(|r| r.round == n)
                     .map(|r| r.covered.as_str())
-                    .unwrap_or(""))
-                .to_string(),
+                    .unwrap_or("")),
             ),
         ],
     ));
@@ -1372,7 +1355,7 @@ pub fn brief(p: &Project, k: &str) -> R<PathBuf> {
                 "sweep_core.ckreview.brief.21",
                 &[
                     ("round", &r.round.to_string()),
-                    ("v2", &&r.content[..12.min(r.content.len())].to_string()),
+                    ("v2", &r.content[..12.min(r.content.len())]),
                 ],
             ));
             md.push_str(&report_lines(r));
@@ -1385,18 +1368,17 @@ pub fn brief(p: &Project, k: &str) -> R<PathBuf> {
                     &[
                         ("round", &r.round.to_string()),
                         ("v2", &(i + 1).to_string()),
-                        ("v3", &s(f, "severity").to_string()),
-                        ("v4", &s(f, "title").to_string()),
+                        ("v3", s(f, "severity")),
+                        ("v4", s(f, "title")),
                         (
                             "v5",
-                            &(if s(f, "where").is_empty() {
+                            (if s(f, "where").is_empty() {
                                 s(f, "file")
                             } else {
                                 s(f, "where")
-                            })
-                            .to_string(),
+                            }),
                         ),
-                        ("v6", &s(f, "action").to_string()),
+                        ("v6", s(f, "action")),
                         ("v7", &fate_text_raw(&st, k, r.round, i, f)),
                     ],
                 ));
@@ -1496,31 +1478,22 @@ pub fn brief(p: &Project, k: &str) -> R<PathBuf> {
         if evidence::satisfied_at(&receipts, &cid, &content).is_some() {
             md.push_str(&strings::t(
                 "sweep_core.ckreview.brief.27",
-                &[
-                    ("cid", &cid.to_string()),
-                    ("v2", &s(c, "title").to_string()),
-                ],
+                &[("cid", &cid.to_string()), ("v2", s(c, "title"))],
             ));
         } else {
             md.push_str(&strings::t(
                 "sweep_core.ckreview.brief.28",
                 &[
                     ("cid", &cid.to_string()),
-                    ("v2", &s(c, "title").to_string()),
+                    ("v2", s(c, "title")),
                     ("cmd", &cmd.to_string()),
                 ],
             ));
         }
     }
-    md.push_str(&strings::t(
-        "sweep_core.ckreview.brief.29",
-        &[("k", &k.to_string())],
-    ));
+    md.push_str(&strings::t("sweep_core.ckreview.brief.29", &[("k", k)]));
     md.push_str(&strings::t("sweep_core.ckreview.brief.30", &[]));
-    md.push_str(&strings::t(
-        "sweep_core.ckreview.brief.31",
-        &[("k", &k.to_string())],
-    ));
+    md.push_str(&strings::t("sweep_core.ckreview.brief.31", &[("k", k)]));
     md.push_str(&crate::spacefiles::brief_sections(p, "reviewer"));
     let path = p.briefs_dir().join(format!("{k}-reviewer.md"));
     util::atomic_write(&path, md.as_bytes())?;
@@ -1585,29 +1558,23 @@ pub(crate) fn check_areas(k: &str, raw: Vec<Value>) -> R<Vec<Value>> {
             (false, Some(how)) => out.push(json!({"area": name, "how": how})),
             _ => {
                 return Err(refuse(
-                    strings::t(
-                        "sweep_core.ckreview.check_areas.1",
-                        &[("k", &k.to_string())],
-                    ),
+                    strings::t("sweep_core.ckreview.check_areas.1", &[("k", k)]),
                     strings::t(
                         "sweep_core.ckreview.check_areas.2",
                         &[("v1", &(i + 1).to_string())],
                     ),
                     &[&strings::t("sweep_core.ckreview.check_areas.3", &[])],
-                    &strings::t("sweep_core.ckreview.check_areas.4", &[]),
+                    strings::t("sweep_core.ckreview.check_areas.4", &[]),
                 ));
             }
         }
     }
     if out.is_empty() {
         return Err(refuse(
-            strings::t(
-                "sweep_core.ckreview.check_areas.1",
-                &[("k", &k.to_string())],
-            ),
-            &strings::t("sweep_core.ckreview.check_areas.5", &[]),
+            strings::t("sweep_core.ckreview.check_areas.1", &[("k", k)]),
+            strings::t("sweep_core.ckreview.check_areas.5", &[]),
             &[&strings::t("sweep_core.ckreview.check_areas.6", &[])],
-            &strings::t("sweep_core.ckreview.check_areas.7", &[]),
+            strings::t("sweep_core.ckreview.check_areas.7", &[]),
         ));
     }
     Ok(out)
@@ -1679,19 +1646,13 @@ fn leak_in(p: &Project, text: &str) -> Option<String> {
 
 fn refuse_probe(k: &str, name: &str, because: String) -> crate::refusal::Fail {
     refuse(
-        strings::t(
-            "sweep_core.ckreview.refuse_probe.1",
-            &[("k", &k.to_string())],
-        ),
+        strings::t("sweep_core.ckreview.refuse_probe.1", &[("k", k)]),
         strings::t(
             "sweep_core.ckreview.refuse_probe.2",
-            &[
-                ("name", &name.to_string()),
-                ("because", &because.to_string()),
-            ],
+            &[("name", name), ("because", &because.to_string())],
         ),
         &[&strings::t("sweep_core.ckreview.refuse_probe.3", &[])],
-        &strings::t("sweep_core.ckreview.refuse_probe.4", &[]),
+        strings::t("sweep_core.ckreview.refuse_probe.4", &[]),
     )
 }
 
@@ -1734,14 +1695,14 @@ pub(crate) fn store_probes_in(
             return Err(refuse_probe(
                 k,
                 &name,
-                strings::t("sweep_core.ckreview.store_probes_in.1", &[]).into(),
+                strings::t("sweep_core.ckreview.store_probes_in.1", &[]),
             ));
         }
         if out.iter().any(|o| s(o, "name") == name) {
             return Err(refuse_probe(
                 k,
                 &name,
-                strings::t("sweep_core.ckreview.store_probes_in.2", &[]).into(),
+                strings::t("sweep_core.ckreview.store_probes_in.2", &[]),
             ));
         }
         for key in ["meant", "showed"] {
@@ -1749,10 +1710,7 @@ pub(crate) fn store_probes_in(
                 return Err(refuse_probe(
                     k,
                     &name,
-                    strings::t(
-                        "sweep_core.ckreview.store_probes_in.3",
-                        &[("key", &key.to_string())],
-                    ),
+                    strings::t("sweep_core.ckreview.store_probes_in.3", &[("key", key)]),
                 ));
             }
         }
@@ -1775,7 +1733,7 @@ pub(crate) fn store_probes_in(
             return Err(refuse_probe(
                 k,
                 &name,
-                strings::t("sweep_core.ckreview.store_probes_in.5", &[]).into(),
+                strings::t("sweep_core.ckreview.store_probes_in.5", &[]),
             ));
         }
         let mut hold = vec![name.clone()];
@@ -1793,7 +1751,7 @@ pub(crate) fn store_probes_in(
                 return Err(refuse_probe(
                     k,
                     &name,
-                    strings::t("sweep_core.ckreview.store_probes_in.6", &[]).into(),
+                    strings::t("sweep_core.ckreview.store_probes_in.6", &[]),
                 ));
             }
             let body = fs::read_to_string(copy.join(rel)).map_err(|_| {
@@ -1871,16 +1829,13 @@ pub(crate) fn prepare_findings(
     for f in list {
         if settled.contains(&(norm(s(f, "title")), norm(finding_where(f)))) {
             return Err(refuse(
-                strings::t(
-                    "sweep_core.ckreview.prepare_findings.1",
-                    &[("k", &k.to_string())],
-                ),
+                strings::t("sweep_core.ckreview.prepare_findings.1", &[("k", k)]),
                 strings::t(
                     "sweep_core.ckreview.prepare_findings.2",
-                    &[("v1", &(s(f, "title")).to_string())],
+                    &[("v1", (s(f, "title")))],
                 ),
                 &[&strings::t("sweep_core.ckreview.prepare_findings.4", &[])],
-                &strings::t("sweep_core.ckreview.prepare_findings.5", &[]),
+                strings::t("sweep_core.ckreview.prepare_findings.5", &[]),
             ));
         }
         let mut f = f.clone();
@@ -1888,19 +1843,13 @@ pub(crate) fn prepare_findings(
         if !name.is_empty() {
             let Some(pr) = probes.iter().find(|x| s(x, "name") == name) else {
                 return Err(refuse(
-                    strings::t(
-                        "sweep_core.ckreview.prepare_findings.1",
-                        &[("k", &k.to_string())],
-                    ),
+                    strings::t("sweep_core.ckreview.prepare_findings.1", &[("k", k)]),
                     strings::t(
                         "sweep_core.ckreview.prepare_findings.6",
-                        &[
-                            ("v1", &(s(&f, "title")).to_string()),
-                            ("name", &name.to_string()),
-                        ],
+                        &[("v1", (s(&f, "title"))), ("name", &name.to_string())],
                     ),
                     &[&strings::t("sweep_core.ckreview.prepare_findings.7", &[])],
-                    &strings::t("sweep_core.ckreview.prepare_findings.5", &[]),
+                    strings::t("sweep_core.ckreview.prepare_findings.5", &[]),
                 ));
             };
             f["probe_file"] = pr["file"].clone();
@@ -1973,16 +1922,13 @@ pub(crate) fn check_findings(k: &str, list: &[Value]) -> R<()> {
         };
         if let Some(w) = why {
             return Err(refuse(
-                strings::t(
-                    "sweep_core.ckreview.check_findings.1",
-                    &[("k", &k.to_string())],
-                ),
+                strings::t("sweep_core.ckreview.check_findings.1", &[("k", k)]),
                 strings::t(
                     "sweep_core.ckreview.check_findings.2",
                     &[("v1", &(i + 1).to_string()), ("w", &w.to_string())],
                 ),
                 &[&strings::t("sweep_core.ckreview.check_findings.3", &[])],
-                &strings::t("sweep_core.ckreview.check_findings.4", &[]),
+                strings::t("sweep_core.ckreview.check_findings.4", &[]),
             ));
         }
     }
@@ -2021,11 +1967,11 @@ pub fn report(
         return Err(refuse(
             strings::t(
                 "sweep_core.ckreview.report.1",
-                &[("result", &result.to_string()), ("k", &k.to_string())],
+                &[("result", result), ("k", k)],
             ),
-            &strings::t("sweep_core.ckreview.report.2", &[]),
+            strings::t("sweep_core.ckreview.report.2", &[]),
             &[&strings::t("sweep_core.ckreview.report.3", &[])],
-            &strings::t("sweep_core.ckreview.report.4", &[]),
+            strings::t("sweep_core.ckreview.report.4", &[]),
         ));
     }
     // The same report sent again, after a cut or by mistake, finishes what the cut left or says it is taken;
@@ -2038,10 +1984,10 @@ pub fn report(
     }
     if p.policy.roles.tokens && !run::holds_token(p, &format!("{k}:reviewer"), token) {
         return Err(refuse(
-            strings::t("sweep_core.ckreview.report.5", &[("k", &k.to_string())]),
-            &strings::t("sweep_core.ckreview.report.6", &[]),
+            strings::t("sweep_core.ckreview.report.5", &[("k", k)]),
+            strings::t("sweep_core.ckreview.report.6", &[]),
             &[&strings::t("sweep_core.ckreview.report.7", &[])],
-            &strings::t("sweep_core.ckreview.report.4", &[]),
+            strings::t("sweep_core.ckreview.report.4", &[]),
         ));
     }
     let done = {
@@ -2060,10 +2006,10 @@ pub fn report(
                 return complete_review(p, k, &done, note, token);
             }
             return Err(refuse(
-                strings::t("sweep_core.ckreview.report.5", &[("k", &k.to_string())]),
-                &strings::t("sweep_core.ckreview.report.8", &[]),
+                strings::t("sweep_core.ckreview.report.5", &[("k", k)]),
+                strings::t("sweep_core.ckreview.report.8", &[]),
                 &[&strings::t("sweep_core.ckreview.report.9", &[])],
-                &strings::t("sweep_core.ckreview.report.4", &[]),
+                strings::t("sweep_core.ckreview.report.4", &[]),
             ));
         };
         // R-50: the reviewer's report is refused while the engine has not written the brief of this round.
@@ -2075,10 +2021,10 @@ pub fn report(
         let content = cp_content(p, k)?;
         if content != round.content {
             return Err(refuse(
-                strings::t("sweep_core.ckreview.report.5", &[("k", &k.to_string())]),
-                &strings::t("sweep_core.ckreview.report.10", &[]),
+                strings::t("sweep_core.ckreview.report.5", &[("k", k)]),
+                strings::t("sweep_core.ckreview.report.10", &[]),
                 &[&strings::t("sweep_core.ckreview.report.11", &[])],
-                &strings::t("sweep_core.ckreview.report.4", &[]),
+                strings::t("sweep_core.ckreview.report.4", &[]),
             ));
         }
         let areas = check_areas(k, raw_areas)?;
@@ -2113,7 +2059,7 @@ pub fn report(
             let missing = unrun_checks(&pl, &st, &receipts, k, &content);
             if !missing.is_empty() {
                 return Err(refuse_owned(
-                    strings::t("sweep_core.ckreview.report.13", &[("k", &k.to_string())]),
+                    strings::t("sweep_core.ckreview.report.13", &[("k", k)]),
                     strings::t(
                         "sweep_core.ckreview.report.14",
                         &[("len", &missing.len().to_string())],
@@ -2124,7 +2070,7 @@ pub fn report(
                             strings::t("sweep_core.ckreview.report.15", &[("m", &m.to_string())])
                         })
                         .collect(),
-                    &strings::t("sweep_core.ckreview.report.16", &[]),
+                    strings::t("sweep_core.ckreview.report.16", &[]),
                 ));
             }
             let result = if list.is_empty() && said.still_open.is_empty() {
@@ -2462,18 +2408,18 @@ fn copy_of_open_round(p: &Project, what: &str) -> R<(String, PathBuf)> {
     if k.is_empty() || !crate::sandbox::is_review_copy(&p.work_dir(), &top) {
         return Err(refuse(
             what.to_string(),
-            &strings::t("sweep_core.ckreview.copy_of_open_round.1", &[]),
+            strings::t("sweep_core.ckreview.copy_of_open_round.1", &[]),
             &[&strings::t("sweep_core.ckreview.copy_of_open_round.2", &[])],
-            &strings::t("sweep_core.ckreview.copy_of_open_round.3", &[]),
+            strings::t("sweep_core.ckreview.copy_of_open_round.3", &[]),
         ));
     }
     let rs = rounds(p, &k)?;
     if open_round(&rs, "").is_none() {
         return Err(refuse(
             what.to_string(),
-            &strings::t("sweep_core.ckreview.copy_of_open_round.4", &[]),
+            strings::t("sweep_core.ckreview.copy_of_open_round.4", &[]),
             &[&strings::t("sweep_core.ckreview.copy_of_open_round.5", &[])],
-            &strings::t("sweep_core.ckreview.copy_of_open_round.3", &[]),
+            strings::t("sweep_core.ckreview.copy_of_open_round.3", &[]),
         ));
     }
     Ok((k, top))
@@ -2484,10 +2430,10 @@ pub fn probe(p: &Project, k: &str, argv: &[String]) -> R<Value> {
     let (own, top) = copy_of_open_round(p, &strings::t("sweep_core.ckreview.probe.what", &[]))?;
     if own != k {
         return Err(refuse(
-            strings::t("sweep_core.ckreview.probe.1", &[("k", &k.to_string())]),
+            strings::t("sweep_core.ckreview.probe.1", &[("k", k)]),
             strings::t("sweep_core.ckreview.probe.2", &[("own", &own.to_string())]),
             &[&strings::t("sweep_core.ckreview.probe.3", &[])],
-            &strings::t("sweep_core.ckreview.probe.4", &[]),
+            strings::t("sweep_core.ckreview.probe.4", &[]),
         ));
     }
     evidence::probe(p, k, argv, &top)
@@ -2509,35 +2455,26 @@ pub fn judge(
         .unwrap_or(false);
     if !listed {
         return Err(refuse(
-            strings::t(
-                "sweep_core.ckreview.judge.1",
-                &[("check", &check.to_string())],
-            ),
+            strings::t("sweep_core.ckreview.judge.1", &[("check", check)]),
             strings::t("sweep_core.ckreview.judge.2", &[("k", &k.to_string())]),
             &[&strings::t("sweep_core.ckreview.judge.3", &[])],
-            &strings::t("sweep_core.ckreview.judge.4", &[]),
+            strings::t("sweep_core.ckreview.judge.4", &[]),
         ));
     }
     if p.policy.roles.tokens && !run::holds_token(p, &format!("{k}:reviewer"), token) {
         return Err(refuse(
-            strings::t(
-                "sweep_core.ckreview.judge.1",
-                &[("check", &check.to_string())],
-            ),
-            &strings::t("sweep_core.ckreview.judge.5", &[]),
+            strings::t("sweep_core.ckreview.judge.1", &[("check", check)]),
+            strings::t("sweep_core.ckreview.judge.5", &[]),
             &[&strings::t("sweep_core.ckreview.judge.6", &[])],
-            &strings::t("sweep_core.ckreview.judge.4", &[]),
+            strings::t("sweep_core.ckreview.judge.4", &[]),
         ));
     }
     if p.content_hash(&top)? != cp_content(p, &k)? {
         return Err(refuse(
-            strings::t(
-                "sweep_core.ckreview.judge.1",
-                &[("check", &check.to_string())],
-            ),
-            &strings::t("sweep_core.ckreview.judge.7", &[]),
+            strings::t("sweep_core.ckreview.judge.1", &[("check", check)]),
+            strings::t("sweep_core.ckreview.judge.7", &[]),
             &[&strings::t("sweep_core.ckreview.judge.8", &[])],
-            &strings::t("sweep_core.ckreview.judge.4", &[]),
+            strings::t("sweep_core.ckreview.judge.4", &[]),
         ));
     }
     // The runs judged are the checkpoint's: those at its content.
@@ -2594,10 +2531,10 @@ fn pick_all(p: &Project, st: &State, k: &str, spec: &str) -> R<Picks> {
     let rs = rounds(p, k)?;
     let bad = |because: String| {
         refuse(
-            strings::t("sweep_core.ckreview.pick_all.1", &[("k", &k.to_string())]),
+            strings::t("sweep_core.ckreview.pick_all.1", &[("k", k)]),
             because,
             &[&crate::strings::t("fix_add.pick.step", &[])],
-            &strings::t("sweep_core.ckreview.pick_all.2", &[]),
+            strings::t("sweep_core.ckreview.pick_all.2", &[]),
         )
     };
     let open_fix = st.ck_fix.as_ref().filter(|f| f.checkpoint == k);
@@ -2609,7 +2546,7 @@ fn pick_all(p: &Project, st: &State, k: &str, spec: &str) -> R<Picks> {
             if lasts.is_empty() {
                 return Err(bad(strings::t(
                     "sweep_core.ckreview.pick_all.3",
-                    &[("k", &k.to_string())],
+                    &[("k", k)],
                 )));
             }
             for last in lasts {
@@ -2645,7 +2582,7 @@ fn pick_all(p: &Project, st: &State, k: &str, spec: &str) -> R<Picks> {
         let Some((round, idx)) = split('r') else {
             return Err(bad(strings::t(
                 "sweep_core.ckreview.pick_all.4",
-                &[("word", &word.to_string())],
+                &[("word", word)],
             )));
         };
         let Some(f) = rs
@@ -2655,14 +2592,14 @@ fn pick_all(p: &Project, st: &State, k: &str, spec: &str) -> R<Picks> {
         else {
             return Err(bad(strings::t(
                 "sweep_core.ckreview.pick_all.5",
-                &[("word", &word.to_string()), ("k", &k.to_string())],
+                &[("word", word), ("k", k)],
             )));
         };
         if fate(st, k, round, idx - 1, f).is_some() {
             return Err(bad(strings::t(
                 "sweep_core.ckreview.pick_all.6",
                 &[
-                    ("word", &word.to_string()),
+                    ("word", word),
                     ("v2", &fate_text(st, k, round, idx - 1, f).to_string()),
                 ],
             )));
@@ -2683,13 +2620,10 @@ fn pick_findings(p: &Project, st: &State, k: &str, spec: &str) -> R<Vec<(u32, us
     let (r, f) = pick_all(p, st, k, spec)?;
     if let Some((id, _)) = f.first() {
         return Err(refuse(
-            strings::t(
-                "sweep_core.ckreview.pick_findings.1",
-                &[("k", &k.to_string())],
-            ),
+            strings::t("sweep_core.ckreview.pick_findings.1", &[("k", k)]),
             crate::strings::t("fix_add.pick.not_fix_finding", &[("word", id), ("k", k)]),
             &[&crate::strings::t("fix_add.pick.step", &[])],
-            &strings::t("sweep_core.ckreview.pick_findings.2", &[]),
+            strings::t("sweep_core.ckreview.pick_findings.2", &[]),
         ));
     }
     Ok(r)
@@ -2764,14 +2698,10 @@ pub(crate) fn message_check(
 pub(crate) fn hold_refusal(what: &str, k: &str, h: &events::Hold) -> crate::refusal::Fail {
     let hk = h.checkpoint();
     let ends = match h {
-        events::Hold::Sync { .. } => strings::t(
-            "sweep_core.ckreview.hold_refusal.6",
-            &[("hk", &hk.to_string())],
-        ),
-        events::Hold::Fix { .. } => strings::t(
-            "sweep_core.ckreview.hold_refusal.7",
-            &[("hk", &hk.to_string())],
-        ),
+        events::Hold::Sync { .. } => {
+            strings::t("sweep_core.ckreview.hold_refusal.6", &[("hk", hk)])
+        }
+        events::Hold::Fix { .. } => strings::t("sweep_core.ckreview.hold_refusal.7", &[("hk", hk)]),
         events::Hold::Question { id, .. } => strings::t(
             "sweep_core.ckreview.hold_refusal.8",
             &[("id", &id.to_string())],
@@ -2797,11 +2727,11 @@ pub(crate) fn hold_refusal(what: &str, k: &str, h: &events::Hold) -> crate::refu
     refuse(
         strings::t(
             "sweep_core.ckreview.hold_refusal.1",
-            &[("what", &what.to_string()), ("k", &k.to_string())],
+            &[("what", what), ("k", k)],
         ),
         strings::t(
             "sweep_core.ckreview.hold_refusal.2",
-            &[("k", &k.to_string()), ("because", &h.because().to_string())],
+            &[("k", k), ("because", &h.because().to_string())],
         ),
         &[
             &strings::t("sweep_core.ckreview.hold_refusal.3", &[]),
@@ -2810,7 +2740,7 @@ pub(crate) fn hold_refusal(what: &str, k: &str, h: &events::Hold) -> crate::refu
                 &[("ends", &ends.to_string())],
             ),
         ],
-        &strings::t("sweep_core.ckreview.hold_refusal.5", &[]),
+        strings::t("sweep_core.ckreview.hold_refusal.5", &[]),
     )
 }
 
@@ -2864,18 +2794,15 @@ pub fn settle(
     reason: &str,
     quote: &str,
 ) -> R<Value> {
-    let _lock = crate::lock::engine(
-        p,
-        &strings::t("sweep_core.ckreview.settle.5", &[("k", &k.to_string())]),
-    )?;
+    let _lock = crate::lock::engine(p, &strings::t("sweep_core.ckreview.settle.5", &[("k", k)]))?;
     let st = events::require_chain(p)?;
     run::need_run(&st)?;
     if fate_name == "declined" && reason.trim().is_empty() {
         return Err(refuse(
-            strings::t("sweep_core.ckreview.settle.1", &[("k", &k.to_string())]),
-            &strings::t("sweep_core.ckreview.settle.2", &[]),
+            strings::t("sweep_core.ckreview.settle.1", &[("k", k)]),
+            strings::t("sweep_core.ckreview.settle.2", &[]),
             &[&strings::t("sweep_core.ckreview.settle.3", &[])],
-            &strings::t("sweep_core.ckreview.settle.4", &[]),
+            strings::t("sweep_core.ckreview.settle.4", &[]),
         ));
     }
     // The findings of a fix's review have ids of their own, `f<round>.<number>` (R-71).
@@ -3052,7 +2979,7 @@ fn add_to_fix(
             || f.added.iter().any(|a| a.0 == format!("r{r}.{i}"))
         {
             return Err(refuse_owned(
-                strings::t("sweep_core.ckreview.add_to_fix.1", &[("k", &k.to_string())]),
+                strings::t("sweep_core.ckreview.add_to_fix.1", &[("k", k)]),
                 crate::strings::t("fix_add.pick.already", &[("word", &format!("r{r}.{i}"))]),
                 vec![crate::strings::t("fix_add.pick.step", &[])],
                 strings::t("sweep_core.ckreview.add_to_fix.3", &[]).to_string(),
@@ -3119,19 +3046,16 @@ fn add_to_fix(
 pub fn fix_chosen(p: &Project, k: &str, spec: &str, quote: &str) -> R<Value> {
     let _lock = crate::lock::engine(
         p,
-        &strings::t("sweep_core.ckreview.fix_chosen.8", &[("k", &k.to_string())]),
+        &strings::t("sweep_core.ckreview.fix_chosen.8", &[("k", k)]),
     )?;
     let st = events::require_chain(p)?;
     run::need_run(&st)?;
     if parked(p, &st, k)? {
         return Err(refuse(
-            strings::t("sweep_core.ckreview.fix_chosen.1", &[("k", &k.to_string())]),
-            &strings::t("sweep_core.ckreview.fix_chosen.2", &[]),
-            &[&strings::t(
-                "sweep_core.ckreview.fix_chosen.3",
-                &[("k", &k.to_string())],
-            )],
-            &strings::t("sweep_core.ckreview.fix_chosen.4", &[]),
+            strings::t("sweep_core.ckreview.fix_chosen.1", &[("k", k)]),
+            strings::t("sweep_core.ckreview.fix_chosen.2", &[]),
+            &[&strings::t("sweep_core.ckreview.fix_chosen.3", &[("k", k)])],
+            strings::t("sweep_core.ckreview.fix_chosen.4", &[]),
         ));
     }
     if let Some(f) = st.ck_fix.as_ref().filter(|f| f.checkpoint == k) {
@@ -3144,7 +3068,7 @@ pub fn fix_chosen(p: &Project, k: &str, spec: &str, quote: &str) -> R<Value> {
                 ));
             }
             return Err(refuse_owned(
-                strings::t("sweep_core.ckreview.fix_chosen.1", &[("k", &k.to_string())]),
+                strings::t("sweep_core.ckreview.fix_chosen.1", &[("k", k)]),
                 crate::strings::t("fix_add.work.because", &[("k", k), ("phase", &f.phase)]),
                 vec![crate::strings::t("fix_add.work.step", &[("k", k)])],
                 crate::strings::t("fix_add.work.check", &[]),
@@ -3214,10 +3138,10 @@ pub fn fix_chosen(p: &Project, k: &str, spec: &str, quote: &str) -> R<Value> {
     let pl = plan::load(p)?;
     if st.ck_fix.is_some() || st.sync_open.is_some() {
         return Err(refuse(
-            strings::t("sweep_core.ckreview.fix_chosen.1", &[("k", &k.to_string())]),
-            &strings::t("sweep_core.ckreview.fix_chosen.5", &[]),
+            strings::t("sweep_core.ckreview.fix_chosen.1", &[("k", k)]),
+            strings::t("sweep_core.ckreview.fix_chosen.5", &[]),
             &[&strings::t("sweep_core.ckreview.fix_chosen.6", &[])],
-            &strings::t("sweep_core.ckreview.fix_chosen.7", &[]),
+            strings::t("sweep_core.ckreview.fix_chosen.7", &[]),
         ));
     }
     let content = cp_content(p, k)?;
@@ -3244,18 +3168,15 @@ pub fn fix_chosen(p: &Project, k: &str, spec: &str, quote: &str) -> R<Value> {
 /// `bf checkpoint review <K> --release --quote ...`: only the human releases a parked checkpoint, in their
 /// own words. The reviews had so far stop counting, and the open high and medium findings go to a fix.
 pub fn release(p: &Project, k: &str, quote: &str) -> R<Value> {
-    let _lock = crate::lock::engine(
-        p,
-        &strings::t("sweep_core.ckreview.release.6", &[("k", &k.to_string())]),
-    )?;
+    let _lock = crate::lock::engine(p, &strings::t("sweep_core.ckreview.release.6", &[("k", k)]))?;
     let st = events::require_chain(p)?;
     run::need_run(&st)?;
     if !parked(p, &st, k)? {
         return Err(refuse(
-            strings::t("sweep_core.ckreview.release.1", &[("k", &k.to_string())]),
-            &strings::t("sweep_core.ckreview.release.2", &[]),
+            strings::t("sweep_core.ckreview.release.1", &[("k", k)]),
+            strings::t("sweep_core.ckreview.release.2", &[]),
             &[&strings::t("sweep_core.ckreview.release.3", &[])],
-            &strings::t("sweep_core.ckreview.release.4", &[]),
+            strings::t("sweep_core.ckreview.release.4", &[]),
         ));
     }
     let rs = rounds(p, k)?;
@@ -3266,10 +3187,10 @@ pub fn release(p: &Project, k: &str, quote: &str) -> R<Value> {
         .cloned()
     else {
         return Err(refuse(
-            strings::t("sweep_core.ckreview.release.1", &[("k", &k.to_string())]),
-            &strings::t("sweep_core.ckreview.release.5", &[]),
+            strings::t("sweep_core.ckreview.release.1", &[("k", k)]),
+            strings::t("sweep_core.ckreview.release.5", &[]),
             &[&strings::t("sweep_core.ckreview.release.4", &[])],
-            &strings::t("sweep_core.ckreview.release.4", &[]),
+            strings::t("sweep_core.ckreview.release.4", &[]),
         ));
     };
     let base = events::round_report_seq(&st, k, last.round);
@@ -3320,7 +3241,7 @@ pub fn release(p: &Project, k: &str, quote: &str) -> R<Value> {
 /// words. The round is recorded void, as a stale round is, so it counts as no review and no longer holds
 /// landing back.
 pub fn abort(p: &Project, k: &str, quote: &str) -> R<Value> {
-    let what = strings::t("sweep_core.ckreview.abort.1", &[("k", &k.to_string())]);
+    let what = strings::t("sweep_core.ckreview.abort.1", &[("k", k)]);
     let _lock = crate::lock::engine(p, &what)?;
     let st = events::require_chain(p)?;
     run::need_run(&st)?;

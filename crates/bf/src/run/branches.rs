@@ -191,7 +191,7 @@ pub fn merge_onto_main(
                     "-m",
                     &strings::t(
                         "sweep_core.run_branches.merge_onto_main.1",
-                        &[("k", &k.to_string()), ("title", &title.to_string())],
+                        &[("k", k), ("title", title)],
                     ),
                     &cpb,
                 ],

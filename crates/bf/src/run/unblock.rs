@@ -374,10 +374,7 @@ fn why_not(p: &Project, events: &[Value], st: &State, unit: &str) -> (String, St
 pub fn unit_unblock(p: &Project, unit: &str, why: &str, wait: bool, human: bool) -> R<Value> {
     let _lock = crate::lock::engine(
         p,
-        &strings::t(
-            "sweep_core.run_unblock.unit_unblock.1",
-            &[("unit", &unit.to_string())],
-        ),
+        &strings::t("sweep_core.run_unblock.unit_unblock.1", &[("unit", unit)]),
     )?;
     let st = events::require_chain(p)?;
     need_run(&st)?;

@@ -85,17 +85,17 @@ pub fn require_step_exists(p: &Project, subject: &str, n: &str) -> R<()> {
         refuse(
             strings::t(
                 "sweep_core.uiux.require_step_exists.1",
-                &[("subject", &subject.to_string()), ("n", &n.to_string())],
+                &[("subject", subject), ("n", n)],
             ),
             why,
             &[&strings::t("sweep_core.uiux.require_step_exists.2", &[])],
-            &strings::t("sweep_core.uiux.require_step_exists.3", &[]),
+            strings::t("sweep_core.uiux.require_step_exists.3", &[]),
         )
     };
     let Some(rec) = rec else {
         return Err(bad(strings::t(
             "sweep_core.uiux.require_step_exists.4",
-            &[("subject", &subject.to_string())],
+            &[("subject", subject)],
         )));
     };
     if subject.starts_with("J-") {
@@ -105,16 +105,16 @@ pub fn require_step_exists(p: &Project, subject: &str, n: &str) -> R<()> {
             return Err(bad(strings::t(
                 "sweep_core.uiux.require_step_exists.5",
                 &[
-                    ("subject", &subject.to_string()),
+                    ("subject", subject),
                     ("count", &count.to_string()),
-                    ("n", &n.to_string()),
+                    ("n", n),
                 ],
             )));
         }
     } else if s(&rec, "kind") != "screen" {
         return Err(bad(strings::t(
             "sweep_core.uiux.require_step_exists.6",
-            &[("subject", &subject.to_string())],
+            &[("subject", subject)],
         )));
     }
     Ok(())
@@ -131,12 +131,12 @@ pub fn refuse_evidence_from_built_result(p: &Project, file: &Path) -> R<()> {
                 "sweep_core.uiux.refuse_evidence_from_built_result.1",
                 &[("display", &file.display().to_string())],
             ),
-            &strings::t("sweep_core.uiux.refuse_evidence_from_built_result.2", &[]),
+            strings::t("sweep_core.uiux.refuse_evidence_from_built_result.2", &[]),
             &[&strings::t(
                 "sweep_core.uiux.refuse_evidence_from_built_result.3",
                 &[],
             )],
-            &strings::t("sweep_core.uiux.refuse_evidence_from_built_result.4", &[]),
+            strings::t("sweep_core.uiux.refuse_evidence_from_built_result.4", &[]),
         ));
     }
     Ok(())
@@ -228,21 +228,21 @@ pub fn coverage_of(p: &Project, check_id: &str, named: &str) -> R<Coverage> {
                 cov.problems.push(match status {
                     "missing" => strings::t(
                         "sweep_core.uiux.coverage_of.1",
-                        &[("id", &id.to_string()), ("n", &n.to_string())],
+                        &[("id", id), ("n", &n.to_string())],
                     ),
                     "unreachable" => strings::t(
                         "sweep_core.uiux.coverage_of.2",
-                        &[("id", &id.to_string()), ("n", &n.to_string())],
+                        &[("id", id), ("n", &n.to_string())],
                     ),
                     _ => strings::t(
                         "sweep_core.uiux.coverage_of.3",
-                        &[("id", &id.to_string()), ("n", &n.to_string())],
+                        &[("id", id), ("n", &n.to_string())],
                     ),
                 });
             }
             if let Some(r) = r.filter(|_| status == "failed" || status == "unreachable") {
                 for c in criteria(s(&r.v, "reason")) {
-                    cov.failed_criteria.push(json!({"criterion": c, "where": strings::t("sweep_core.uiux.coverage_of.4", &[("id", &id.to_string()), ("n", &n.to_string())]), "receipt": r.id()}));
+                    cov.failed_criteria.push(json!({"criterion": c, "where": strings::t("sweep_core.uiux.coverage_of.4", &[("id", id), ("n", &n.to_string())]), "receipt": r.id()}));
                 }
             }
             cov.rows.push(json!({"journey": id, "step": i + 1, "text": text, "status": status, "receipt": r.map(|r| r.id())}));
@@ -265,26 +265,20 @@ pub fn coverage_of(p: &Project, check_id: &str, named: &str) -> R<Coverage> {
             if *o != "met" {
                 cov.problems.push(strings::t(
                     "sweep_core.uiux.coverage_of.5",
-                    &[
-                        ("id", &id.to_string()),
-                        ("st", &st.to_string()),
-                        ("o", &o.to_string()),
-                    ],
+                    &[("id", id), ("st", &st.to_string()), ("o", o)],
                 ));
             }
             if *o == "failed" || *o == "unreachable" {
                 if let Some(r) = mine.iter().rev().find(|r| s(&r.v, "step") == st) {
                     for c in criteria(s(&r.v, "reason")) {
-                        cov.failed_criteria.push(json!({"criterion": c, "where": strings::t("sweep_core.uiux.coverage_of.6", &[("id", &id.to_string()), ("st", &st.to_string())]), "receipt": rid}));
+                        cov.failed_criteria.push(json!({"criterion": c, "where": strings::t("sweep_core.uiux.coverage_of.6", &[("id", id), ("st", &st.to_string())]), "receipt": rid}));
                     }
                 }
             }
         }
         if states.is_empty() {
-            cov.problems.push(strings::t(
-                "sweep_core.uiux.coverage_of.7",
-                &[("id", &id.to_string())],
-            ));
+            cov.problems
+                .push(strings::t("sweep_core.uiux.coverage_of.7", &[("id", id)]));
         }
         cov.screens.push(json!({"screen": id, "states": states.iter().map(|(a, b, c)| json!({"state": a, "status": b, "receipt": c})).collect::<Vec<_>>()}));
     }
@@ -334,7 +328,7 @@ pub fn require_covered(p: &Project, check_id: &str, named: &str) -> R<()> {
     Err(refuse(
         strings::t(
             "sweep_core.uiux.require_covered.1",
-            &[("check_id", &check_id.to_string())],
+            &[("check_id", check_id)],
         ),
         strings::t(
             "sweep_core.uiux.require_covered.2",
@@ -354,7 +348,7 @@ pub fn require_covered(p: &Project, check_id: &str, named: &str) -> R<()> {
             &strings::t("sweep_core.uiux.require_covered.4", &[]),
             &strings::t("sweep_core.uiux.require_covered.5", &[]),
         ],
-        &strings::t("sweep_core.uiux.require_covered.6", &[]),
+        strings::t("sweep_core.uiux.require_covered.6", &[]),
     ))
 }
 
@@ -369,10 +363,10 @@ pub fn run(sub: &str, rest: &[String]) -> R<Value> {
 
 fn unknown(sub: &str) -> crate::refusal::Fail {
     refuse(
-        strings::t("sweep_core.uiux.unknown.1", &[("sub", &sub.to_string())]),
-        &strings::t("sweep_core.uiux.unknown.2", &[]),
+        strings::t("sweep_core.uiux.unknown.1", &[("sub", sub)]),
+        strings::t("sweep_core.uiux.unknown.2", &[]),
         &[&strings::t("sweep_core.uiux.unknown.3", &[])],
-        &strings::t("sweep_core.uiux.unknown.4", &[]),
+        strings::t("sweep_core.uiux.unknown.4", &[]),
     )
 }
 
@@ -388,9 +382,9 @@ pub fn run_in(p: &Project, sub: &str, rest: &[String]) -> R<Value> {
             ) {
                 return Err(refuse(
                     strings::t("sweep_core.uiux.run_in.1", &[("check", &check.to_string())]),
-                    &strings::t("sweep_core.uiux.run_in.2", &[]),
+                    strings::t("sweep_core.uiux.run_in.2", &[]),
                     &[&strings::t("sweep_core.uiux.run_in.3", &[])],
-                    &strings::t("sweep_core.uiux.run_in.4", &[]),
+                    strings::t("sweep_core.uiux.run_in.4", &[]),
                 ));
             }
             let cov = coverage_of(p, check, &named)?;

@@ -182,7 +182,7 @@ pub fn refuse_if_changed_since_narrowing(p: &Project, a: &Amend, narrowed: &Valu
             ),
             strings::t("sweep_core.amend.refuse_if_changed_since_narrowing.5", &[]).to_string(),
         ],
-        &strings::t("sweep_core.amend.refuse_if_changed_since_narrowing.6", &[]),
+        strings::t("sweep_core.amend.refuse_if_changed_since_narrowing.6", &[]),
     ))
 }
 
@@ -462,7 +462,7 @@ pub fn refuse_if_uncovered(p: &Project, a: &Amend) -> R<()> {
         for st in &missing {
             steps.push(strings::t(
                 "sweep_core.amend.refuse_if_uncovered.4",
-                &[("st", &st.to_string())],
+                &[("st", st)],
             ));
         }
     }
@@ -487,7 +487,7 @@ pub fn refuse_if_uncovered(p: &Project, a: &Amend) -> R<()> {
         ),
         because.join("; "),
         steps,
-        &strings::t("sweep_core.amend.refuse_if_uncovered.2", &[]),
+        strings::t("sweep_core.amend.refuse_if_uncovered.2", &[]),
     ))
 }
 
@@ -520,7 +520,7 @@ pub fn refuse_if_unreviewed(p: &Project, a: &Amend) -> R<()> {
             ),
             strings::t("sweep_core.amend.refuse_if_unreviewed.4", &[]).to_string(),
         ],
-        &strings::t("sweep_core.amend.refuse_if_unreviewed.5", &[]),
+        strings::t("sweep_core.amend.refuse_if_unreviewed.5", &[]),
     ))
 }
 
@@ -564,7 +564,7 @@ pub fn refuse_repair_mark(what: &str, ids: &[String]) -> R<()> {
             "sweep_core.amend.refuse_repair_mark.2",
             &[("v1", &bad.join(", ").to_string())],
         )],
-        &strings::t("sweep_core.amend.refuse_repair_mark.3", &[]),
+        strings::t("sweep_core.amend.refuse_repair_mark.3", &[]),
     ))
 }
 
@@ -912,7 +912,7 @@ fn apply_op(p: &Project, st: &State, e: &mut Edit, op: &Value) -> R<()> {
             what,
             because,
             steps,
-            &strings::t("sweep_core.amend.apply_op.1", &[]),
+            strings::t("sweep_core.amend.apply_op.1", &[]),
         )
     };
     if !e.cps.iter().any(|k| s(k, "id") == at) {
@@ -1025,7 +1025,7 @@ fn apply_op(p: &Project, st: &State, e: &mut Edit, op: &Value) -> R<()> {
         {
             refusals.push(strings::t(
                 "sweep_core.amend.apply_op.14",
-                &[("id", &id.to_string()), ("v2", &(num(id) + 1).to_string())],
+                &[("id", id), ("v2", &(num(id) + 1).to_string())],
             ));
         }
         for u in e.units.iter().filter(|u| s(u, "checkpoint") == id) {
@@ -1033,8 +1033,8 @@ fn apply_op(p: &Project, st: &State, e: &mut Edit, op: &Value) -> R<()> {
                 refusals.push(strings::t(
                     "sweep_core.amend.apply_op.15",
                     &[
-                        ("id", &id.to_string()),
-                        ("v2", &s(u, "id").to_string()),
+                        ("id", id),
+                        ("v2", s(u, "id")),
                         ("v3", &(num(id) + 1).to_string()),
                     ],
                 ));
@@ -1364,7 +1364,7 @@ pub fn refuse_if_result_breaks_plan(p: &Project, a: &Amend, e: &Edit) -> R<()> {
             &[("len", &problems.len().to_string())],
         ),
         steps,
-        &strings::t("sweep_core.amend.refuse_if_result_breaks_plan.3", &[]),
+        strings::t("sweep_core.amend.refuse_if_result_breaks_plan.3", &[]),
     ))
 }
 

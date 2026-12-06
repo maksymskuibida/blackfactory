@@ -371,7 +371,7 @@ fn analyse(p: &Project, pl: &mut Plan, ids: &HashSet<String>, landed: &HashSet<S
             if !ids.contains(&d) {
                 bad.push(strings::t(
                     "sweep_core.plan.analyse.1",
-                    &[("id", &id.to_string()), ("d", &d.to_string())],
+                    &[("id", id), ("d", &d.to_string())],
                 ));
             }
         }
@@ -379,23 +379,17 @@ fn analyse(p: &Project, pl: &mut Plan, ids: &HashSet<String>, landed: &HashSet<S
             if !unit_ids.contains(&d) {
                 bad.push(strings::t(
                     "sweep_core.plan.analyse.2",
-                    &[("id", &id.to_string()), ("d", &d.to_string())],
+                    &[("id", id), ("d", &d.to_string())],
                 ));
             }
             if d == id {
-                bad.push(strings::t(
-                    "sweep_core.plan.analyse.3",
-                    &[("id", &id.to_string())],
-                ));
+                bad.push(strings::t("sweep_core.plan.analyse.3", &[("id", id)]));
             }
         }
         if !cp_ids.contains(s(u, "checkpoint")) {
             bad.push(strings::t(
                 "sweep_core.plan.analyse.4",
-                &[
-                    ("id", &id.to_string()),
-                    ("v2", &s(u, "checkpoint").to_string()),
-                ],
+                &[("id", id), ("v2", s(u, "checkpoint"))],
             ));
         }
     }
@@ -442,37 +436,27 @@ fn analyse(p: &Project, pl: &mut Plan, ids: &HashSet<String>, landed: &HashSet<S
         if !unit_ids.contains(from) {
             bad.push(strings::t(
                 "sweep_core.plan.analyse.6",
-                &[("id", &id.to_string()), ("from", &from.to_string())],
+                &[("id", id), ("from", from)],
             ));
         }
         if !unit_ids.contains(to) {
             bad.push(strings::t(
                 "sweep_core.plan.analyse.7",
-                &[("id", &id.to_string()), ("to", &to.to_string())],
+                &[("id", id), ("to", to)],
             ));
         }
         if s(h, "thing").trim().is_empty() {
-            bad.push(strings::t(
-                "sweep_core.plan.analyse.8",
-                &[("id", &id.to_string())],
-            ));
+            bad.push(strings::t("sweep_core.plan.analyse.8", &[("id", id)]));
         }
         if from == to {
-            bad.push(strings::t(
-                "sweep_core.plan.analyse.9",
-                &[("id", &id.to_string())],
-            ));
+            bad.push(strings::t("sweep_core.plan.analyse.9", &[("id", id)]));
         } else if unit_ids.contains(from)
             && unit_ids.contains(to)
             && !depends_transitively(&deps, to, from)
         {
             bad.push(strings::t(
                 "sweep_core.plan.analyse.10",
-                &[
-                    ("id", &id.to_string()),
-                    ("to", &to.to_string()),
-                    ("from", &from.to_string()),
-                ],
+                &[("id", id), ("to", to), ("from", from)],
             ));
         }
     }
@@ -484,10 +468,7 @@ fn analyse(p: &Project, pl: &mut Plan, ids: &HashSet<String>, landed: &HashSet<S
             .iter()
             .any(|c| str_list(c, "proves").iter().any(|x| x == hid))
         {
-            bad.push(strings::t(
-                "sweep_core.plan.analyse.11",
-                &[("hid", &hid.to_string())],
-            ));
+            bad.push(strings::t("sweep_core.plan.analyse.11", &[("hid", hid)]));
         } else if !pl.checks.iter().any(|c| {
             str_list(c, "proves").iter().any(|x| x == hid)
                 && (unit_ids.contains(s(c, "unit"))
@@ -496,10 +477,7 @@ fn analyse(p: &Project, pl: &mut Plan, ids: &HashSet<String>, landed: &HashSet<S
                         .iter()
                         .any(|k| str_list(k, "checks").iter().any(|x| x == s(c, "id"))))
         }) {
-            bad.push(strings::t(
-                "sweep_core.plan.analyse.12",
-                &[("hid", &hid.to_string())],
-            ));
+            bad.push(strings::t("sweep_core.plan.analyse.12", &[("hid", hid)]));
         }
     }
     // Checks.
@@ -509,7 +487,7 @@ fn analyse(p: &Project, pl: &mut Plan, ids: &HashSet<String>, landed: &HashSet<S
             if !ids.contains(&t) {
                 bad.push(strings::t(
                     "sweep_core.plan.analyse.13",
-                    &[("id", &id.to_string()), ("t", &t.to_string())],
+                    &[("id", id), ("t", &t.to_string())],
                 ));
             }
         }
@@ -517,7 +495,7 @@ fn analyse(p: &Project, pl: &mut Plan, ids: &HashSet<String>, landed: &HashSet<S
         if !u.is_empty() && !unit_ids.contains(u) {
             bad.push(strings::t(
                 "sweep_core.plan.analyse.14",
-                &[("id", &id.to_string()), ("u", &u.to_string())],
+                &[("id", id), ("u", u)],
             ));
         }
         if s(c, "how") == "command" {
@@ -543,16 +521,13 @@ fn analyse(p: &Project, pl: &mut Plan, ids: &HashSet<String>, landed: &HashSet<S
         let proves = str_list(k, "proves");
         let cp_checks = str_list(k, "checks");
         if proves.is_empty() {
-            bad.push(strings::t(
-                "sweep_core.plan.analyse.15",
-                &[("id", &id.to_string())],
-            ));
+            bad.push(strings::t("sweep_core.plan.analyse.15", &[("id", id)]));
         }
         for t in &proves {
             if !ids.contains(t) {
                 bad.push(strings::t(
                     "sweep_core.plan.analyse.13",
-                    &[("id", &id.to_string()), ("t", &t.to_string())],
+                    &[("id", id), ("t", &t.to_string())],
                 ));
             }
             proved_by_cp.insert(t.clone());
@@ -565,7 +540,7 @@ fn analyse(p: &Project, pl: &mut Plan, ids: &HashSet<String>, landed: &HashSet<S
             if !covered {
                 bad.push(strings::t(
                     "sweep_core.plan.analyse.16",
-                    &[("id", &id.to_string()), ("t", &t.to_string())],
+                    &[("id", id), ("t", &t.to_string())],
                 ));
             }
         }
@@ -573,7 +548,7 @@ fn analyse(p: &Project, pl: &mut Plan, ids: &HashSet<String>, landed: &HashSet<S
             if !check_ids.contains(&cid) {
                 bad.push(strings::t(
                     "sweep_core.plan.analyse.17",
-                    &[("id", &id.to_string()), ("cid", &cid.to_string())],
+                    &[("id", id), ("cid", &cid.to_string())],
                 ));
             }
         }
@@ -581,14 +556,14 @@ fn analyse(p: &Project, pl: &mut Plan, ids: &HashSet<String>, landed: &HashSet<S
             match pl.units.iter().find(|x| s(x, "id") == u) {
                 None => bad.push(strings::t(
                     "sweep_core.plan.analyse.18",
-                    &[("id", &id.to_string()), ("u", &u.to_string())],
+                    &[("id", id), ("u", &u.to_string())],
                 )),
                 Some(unit) if s(unit, "checkpoint") != id => bad.push(strings::t(
                     "sweep_core.plan.analyse.19",
                     &[
-                        ("id", &id.to_string()),
+                        ("id", id),
                         ("u", &u.to_string()),
-                        ("v3", &s(unit, "checkpoint").to_string()),
+                        ("v3", s(unit, "checkpoint")),
                     ],
                 )),
                 _ => {}
@@ -606,15 +581,12 @@ fn analyse(p: &Project, pl: &mut Plan, ids: &HashSet<String>, landed: &HashSet<S
             if !str_list(k, "after").iter().any(|x| x == id) {
                 bad.push(strings::t(
                     "sweep_core.plan.analyse.20",
-                    &[("v1", &s(k, "id").to_string()), ("id", &id.to_string())],
+                    &[("v1", s(k, "id")), ("id", id)],
                 ));
             }
         }
         if pl.unit_checks(id).is_empty() {
-            bad.push(strings::t(
-                "sweep_core.plan.analyse.21",
-                &[("id", &id.to_string())],
-            ));
+            bad.push(strings::t("sweep_core.plan.analyse.21", &[("id", id)]));
         }
     }
     let mut notes: Vec<String> = Vec::new();
@@ -643,16 +615,10 @@ fn analyse(p: &Project, pl: &mut Plan, ids: &HashSet<String>, landed: &HashSet<S
     for d in &pl.designed {
         let id = s(d, "id");
         if !delivered.contains(id) {
-            bad.push(strings::t(
-                "sweep_core.plan.analyse.22",
-                &[("id", &id.to_string())],
-            ));
+            bad.push(strings::t("sweep_core.plan.analyse.22", &[("id", id)]));
         }
         if !proved_by_cp.contains(id) {
-            bad.push(strings::t(
-                "sweep_core.plan.analyse.23",
-                &[("id", &id.to_string())],
-            ));
+            bad.push(strings::t("sweep_core.plan.analyse.23", &[("id", id)]));
         }
     }
     // Each unit changes one repository: the one it names, or the only one the workspace has.
@@ -662,7 +628,7 @@ fn analyse(p: &Project, pl: &mut Plan, ids: &HashSet<String>, landed: &HashSet<S
             bad.push(strings::t(
                 "sweep_core.plan.analyse.24",
                 &[
-                    ("v1", &s(u, "id").to_string()),
+                    ("v1", s(u, "id")),
                     (
                         "v2",
                         &(p.repos
@@ -677,15 +643,12 @@ fn analyse(p: &Project, pl: &mut Plan, ids: &HashSet<String>, landed: &HashSet<S
         } else if !named.is_empty() && !p.repos.iter().any(|r| r.name == named) {
             bad.push(strings::t(
                 "sweep_core.plan.analyse.25",
-                &[
-                    ("v1", &s(u, "id").to_string()),
-                    ("named", &named.to_string()),
-                ],
+                &[("v1", s(u, "id")), ("named", named)],
             ));
         } else if p.repos.is_empty() {
             bad.push(strings::t(
                 "sweep_core.plan.analyse.26",
-                &[("v1", &s(u, "id").to_string())],
+                &[("v1", s(u, "id"))],
             ));
         }
     }
@@ -805,15 +768,15 @@ pub fn check_or_refuse(pl: &Plan) -> R<()> {
             &[("v1", &(pl.problems.len() - 40).to_string())],
         ));
     }
-    steps.push(strings::t("sweep_core.plan.check_or_refuse.6", &[]).into());
+    steps.push(strings::t("sweep_core.plan.check_or_refuse.6", &[]));
     Err(refuse_owned(
-        &strings::t("sweep_core.plan.check_or_refuse.1", &[]),
+        strings::t("sweep_core.plan.check_or_refuse.1", &[]),
         strings::t(
             "sweep_core.plan.check_or_refuse.2",
             &[("len", &pl.problems.len().to_string())],
         ),
         steps,
-        &strings::t("sweep_core.plan.check_or_refuse.3", &[]),
+        strings::t("sweep_core.plan.check_or_refuse.3", &[]),
     ))
 }
 
@@ -842,8 +805,8 @@ pub fn not_ready(
             return Some(strings::t(
                 "sweep_core.plan.not_ready.2",
                 &[
-                    ("asker", &asker.to_string()),
-                    ("v2", &s(o, "path").to_string()),
+                    ("asker", asker),
+                    ("v2", s(o, "path")),
                     ("v3", &o["seq"].as_u64().unwrap_or(0).to_string()),
                 ],
             ));
@@ -857,7 +820,7 @@ pub fn not_ready(
         if st.unit_state(s(h, "from")) != "landed" {
             return Some(strings::t(
                 "sweep_core.plan.not_ready.3",
-                &[("hid", &hid.to_string()), ("v2", &s(h, "from").to_string())],
+                &[("hid", hid), ("v2", s(h, "from"))],
             ));
         }
         // The sender's own checks that prove the handoff need a sealed passing receipt before the
@@ -873,7 +836,7 @@ pub fn not_ready(
             {
                 return Some(strings::t(
                     "sweep_core.plan.not_ready.4",
-                    &[("hid", &hid.to_string()), ("v2", &s(c, "id").to_string())],
+                    &[("hid", hid), ("v2", s(c, "id"))],
                 ));
             }
         }
@@ -890,7 +853,7 @@ pub fn not_ready(
             {
                 return Some(strings::t(
                     "sweep_core.plan.not_ready.5",
-                    &[("k", &k.to_string()), ("prev", &prev.to_string())],
+                    &[("k", k), ("prev", &prev.to_string())],
                 ));
             }
         }

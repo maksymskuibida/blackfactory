@@ -819,7 +819,7 @@ fn the_writer_is_denied_every_write_into_a_code_repository_and_may_write_its_dra
         format!("chmod +x {draft}"),
         format!("chmod +x {}/bf", drafts_of(&draft)),
         format!("{}/bf status", drafts_of(&draft)),
-        format!("./bf status"),
+        "./bf status".to_string(),
         format!("/usr/local/bin/bf knowledge put app --file {draft} --token t"),
         // F-1122: a shell copied under a reader's name, a program at a path, a line that only assigns.
         format!("cp /bin/bash {draft}.cat"),

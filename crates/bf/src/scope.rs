@@ -223,7 +223,7 @@ pub fn hard_rule(p: &Project, pl: &Plan, st: &State, unit: &str, raw: &str) -> O
         return outside();
     }
     if has_ascii_lookalike(raw) {
-        return Some(strings::t("sweep_core.scope.hard_rule.2", &[]).into());
+        return Some(strings::t("sweep_core.scope.hard_rule.2", &[]));
     }
     let Some(path) = normalize_path(raw) else {
         return outside();
@@ -240,7 +240,7 @@ pub fn hard_rule(p: &Project, pl: &Plan, st: &State, unit: &str, raw: &str) -> O
             .iter()
             .any(|g| util::path_matches(g, path) || util::path_matches(&g.to_lowercase(), &lower))
     {
-        return Some(strings::t("sweep_core.scope.hard_rule.3", &[]).into());
+        return Some(strings::t("sweep_core.scope.hard_rule.3", &[]));
     }
     // A link in the unit's working copy, or a folder that is one, leads somewhere the name does not say.
     let wc = p.work_dir().join(unit);
@@ -248,13 +248,13 @@ pub fn hard_rule(p: &Project, pl: &Plan, st: &State, unit: &str, raw: &str) -> O
     for c in &comps {
         at.push(c);
         if std::fs::symlink_metadata(&at).is_ok_and(|m| m.file_type().is_symlink()) {
-            return Some(strings::t("sweep_core.scope.hard_rule.4", &[]).into());
+            return Some(strings::t("sweep_core.scope.hard_rule.4", &[]));
         }
     }
     holder_beside(p, pl, st, unit, path).map(|v| {
         strings::t(
             "sweep_core.scope.hard_rule.5",
-            &[("v", &v.to_string()), ("unit", &unit.to_string())],
+            &[("v", &v.to_string()), ("unit", unit)],
         )
     })
 }
@@ -496,16 +496,15 @@ pub fn grants_md_checkpoint(st: &State, pl: &Plan, k: &str) -> String {
             let mut t = strings::t(
                 "sweep_core.scope.grants_md_checkpoint.3",
                 &[
-                    ("id", &id.to_string()),
+                    ("id", id),
                     ("n", &g.n.to_string()),
                     (
                         "v3",
-                        &(if g.withdrawn.is_some() {
+                        (if g.withdrawn.is_some() {
                             " (withdrawn)"
                         } else {
                             ""
-                        })
-                        .to_string(),
+                        }),
                     ),
                 ],
             );
@@ -610,7 +609,7 @@ pub fn rows(st: &State, pl: &Plan, only: Option<&[String]>) -> Vec<Value> {
                 );
             }
             let mut row = json!({"id": format!("{id} #{}", g.n),
-                "title": strings::t("sweep_core.scope.rows.2", &[("len", &g.files.len().to_string()), ("v2", &(if g.files.len() == 1 { "" } else { "s" }).to_string()), ("id", &id.to_string())]),
+                "title": strings::t("sweep_core.scope.rows.2", &[("len", &g.files.len().to_string()), ("v2", (if g.files.len() == 1 { "" } else { "s" })), ("id", id)]),
                 "needs_you": false, "look_first": !g.marks.is_empty(), "body": body});
             if let Some((q, at)) = &g.withdrawn {
                 row["round"] = json!("removed");
@@ -688,7 +687,7 @@ pub fn rows(st: &State, pl: &Plan, only: Option<&[String]>) -> Vec<Value> {
             body.push(json!({"type": "text", "text": wait}));
             all.push((
                 r["seq"].as_u64().unwrap_or(0),
-                json!({"id": strings::t("sweep_core.scope.rows.5", &[("id", &id.to_string())]), "title": title,
+                json!({"id": strings::t("sweep_core.scope.rows.5", &[("id", id)]), "title": title,
                     "needs_you": needs,
                     "handled": {"tone": "open", "text": handled}, "body": body}),
             ));
@@ -707,7 +706,7 @@ pub fn section(st: &State, pl: &Plan, only: Option<&[String]>) -> Value {
         let id = s(u, "id");
         if only.map(|o| o.iter().any(|x| x == id)).unwrap_or(true) {
             if let Some(r) = open_request(st, id) {
-                rows.insert(0, json!({"id": strings::t("sweep_core.scope.section.5", &[("id", &id.to_string())]), "title": strings::t("sweep_core.scope.section.1", &[("id", &id.to_string()), ("len", &r.files.len().to_string())]),
+                rows.insert(0, json!({"id": strings::t("sweep_core.scope.section.5", &[("id", id)]), "title": strings::t("sweep_core.scope.section.1", &[("id", id), ("len", &r.files.len().to_string())]),
                     "needs_you": false, "body": [{"type": "text", "text": paths(&r.files).join(", ")}]}));
             }
         }

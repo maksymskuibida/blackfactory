@@ -47,19 +47,19 @@ pub fn page_set(p: &Project, name: &str, url: &str) -> R<Value> {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
     {
         return Err(refuse(
-            &strings::t("sweep_core.run_status.page_set.1", &[]),
-            &strings::t("sweep_core.run_status.page_set.2", &[]),
+            strings::t("sweep_core.run_status.page_set.1", &[]),
+            strings::t("sweep_core.run_status.page_set.2", &[]),
             &[&strings::t("sweep_core.run_status.page_set.3", &[])],
-            &strings::t("sweep_core.run_status.page_set.4", &[]),
+            strings::t("sweep_core.run_status.page_set.4", &[]),
         ));
     }
     let scheme = format!("{}{}", "https", ":/\u{2f}");
     if !url.starts_with(&scheme) || url.len() < 12 || url.contains(char::is_whitespace) {
         return Err(refuse(
-            &strings::t("sweep_core.run_status.page_set.1", &[]),
-            &strings::t("sweep_core.run_status.page_set.5", &[]),
+            strings::t("sweep_core.run_status.page_set.1", &[]),
+            strings::t("sweep_core.run_status.page_set.5", &[]),
             &[&strings::t("sweep_core.run_status.page_set.6", &[])],
-            &strings::t("sweep_core.run_status.page_set.4", &[]),
+            strings::t("sweep_core.run_status.page_set.4", &[]),
         ));
     }
     events::append(p, "page.published", json!({"name": name, "url": url}))?;

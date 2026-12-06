@@ -57,7 +57,7 @@ pub(crate) fn ensure_checkpoint_worktree(p: &Project, k: &str, repo: &Repo) -> R
     };
     if !gitx::branch_exists(&repo.path, main) {
         return Err(refuse(
-            &strings::t(
+            strings::t(
                 "sweep_core.run_checkpoint.ensure_checkpoint_worktree.1",
                 &[],
             ),
@@ -78,7 +78,7 @@ pub(crate) fn ensure_checkpoint_worktree(p: &Project, k: &str, repo: &Repo) -> R
                     &[],
                 ),
             ],
-            &strings::t(
+            strings::t(
                 "sweep_core.run_checkpoint.ensure_checkpoint_worktree.5",
                 &[],
             ),
@@ -155,17 +155,17 @@ pub(crate) fn ensure_checkpoint_worktree(p: &Project, k: &str, repo: &Repo) -> R
                 return Err(refuse(
                     strings::t(
                         "sweep_core.run_checkpoint.ensure_checkpoint_worktree.6",
-                        &[("c", &c.to_string()), ("k", &k.to_string())],
+                        &[("c", &c.to_string()), ("k", k)],
                     ),
                     strings::t(
                         "sweep_core.run_checkpoint.ensure_checkpoint_worktree.7",
-                        &[("v1", &out.stderr.lines().next().unwrap_or("").to_string())],
+                        &[("v1", out.stderr.lines().next().unwrap_or(""))],
                     ),
                     &[&strings::t(
                         "sweep_core.run_checkpoint.ensure_checkpoint_worktree.8",
                         &[],
                     )],
-                    &strings::t(
+                    strings::t(
                         "sweep_core.run_checkpoint.ensure_checkpoint_worktree.9",
                         &[],
                     ),
@@ -272,7 +272,7 @@ pub fn repo_main_position_in(
                 detail: strings::t(
                     "sweep_core.run_checkpoint.repo_main_position_in.4",
                     &[
-                        ("v1", &short(&tip).to_string()),
+                        ("v1", short(&tip)),
                         ("id", &id.to_string()),
                         ("why", &why.to_string()),
                     ],
@@ -296,8 +296,8 @@ pub fn repo_main_position_in(
     m.note = strings::t(
         "sweep_core.run_checkpoint.repo_main_position_in.5",
         &[
-            ("v1", &short(&rec).to_string()),
-            ("v2", &short(&tip).to_string()),
+            ("v1", short(&rec)),
+            ("v2", short(&tip)),
             (
                 "v3",
                 &(if count.trim().is_empty() {
@@ -374,13 +374,13 @@ pub fn refuse_if_main_moved(p: &Project, st: &State) -> R<()> {
         return Ok(());
     }
     Err(refuse(
-        &strings::t("sweep_core.run_checkpoint.refuse_if_main_moved.1", &[]),
+        strings::t("sweep_core.run_checkpoint.refuse_if_main_moved.1", &[]),
         m.detail,
         &[
             &strings::t("sweep_core.run_checkpoint.refuse_if_main_moved.2", &[]),
             &strings::t("sweep_core.run_checkpoint.refuse_if_main_moved.3", &[]),
         ],
-        &strings::t("sweep_core.run_checkpoint.refuse_if_main_moved.4", &[]),
+        strings::t("sweep_core.run_checkpoint.refuse_if_main_moved.4", &[]),
     ))
 }
 
@@ -415,49 +415,37 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
     let pl = plan::load(p)?;
     let Some(kr) = pl.checkpoint(k) else {
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_checkpoint.checkpoint_close.1",
-                &[("k", &k.to_string())],
-            ),
-            &strings::t("sweep_core.run_checkpoint.checkpoint_close.2", &[]),
+            strings::t("sweep_core.run_checkpoint.checkpoint_close.1", &[("k", k)]),
+            strings::t("sweep_core.run_checkpoint.checkpoint_close.2", &[]),
             &[&strings::t(
                 "sweep_core.run_checkpoint.checkpoint_close.3",
                 &[],
             )],
-            &strings::t("sweep_core.run_checkpoint.checkpoint_close.4", &[]),
+            strings::t("sweep_core.run_checkpoint.checkpoint_close.4", &[]),
         ));
     };
     if let Some(so) = st.sync_open.as_ref().filter(|o| o.checkpoint == k) {
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_checkpoint.checkpoint_close.1",
-                &[("k", &k.to_string())],
-            ),
+            strings::t("sweep_core.run_checkpoint.checkpoint_close.1", &[("k", k)]),
             strings::t(
                 "sweep_core.run_checkpoint.checkpoint_close.5",
                 &[("phase", &so.phase.to_string())],
             ),
             &[
                 &strings::t("sweep_core.run_checkpoint.checkpoint_close.6", &[]),
-                &strings::t(
-                    "sweep_core.run_checkpoint.checkpoint_close.7",
-                    &[("k", &k.to_string())],
-                ),
+                &strings::t("sweep_core.run_checkpoint.checkpoint_close.7", &[("k", k)]),
             ],
-            &strings::t("sweep_core.run_checkpoint.checkpoint_close.8", &[]),
+            strings::t("sweep_core.run_checkpoint.checkpoint_close.8", &[]),
         ));
     }
     if let Some(f) = st.ck_fix.as_ref().filter(|f| f.checkpoint == k) {
         let n = st.ck_fixes.iter().filter(|d| d.checkpoint == k).count() + 1;
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_checkpoint.checkpoint_close.1",
-                &[("k", &k.to_string())],
-            ),
+            strings::t("sweep_core.run_checkpoint.checkpoint_close.1", &[("k", k)]),
             strings::t(
                 "sweep_core.run_checkpoint.checkpoint_close.9",
                 &[
-                    ("k", &k.to_string()),
+                    ("k", k),
                     ("n", &n.to_string()),
                     (
                         "v3",
@@ -477,12 +465,9 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
             ),
             &[
                 &strings::t("sweep_core.run_checkpoint.checkpoint_close.15", &[]),
-                &strings::t(
-                    "sweep_core.run_checkpoint.checkpoint_close.16",
-                    &[("k", &k.to_string())],
-                ),
+                &strings::t("sweep_core.run_checkpoint.checkpoint_close.16", &[("k", k)]),
             ],
-            &strings::t("sweep_core.run_checkpoint.checkpoint_close.17", &[]),
+            strings::t("sweep_core.run_checkpoint.checkpoint_close.17", &[]),
         ));
     }
     let after = str_list(kr, "after");
@@ -492,10 +477,7 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
         .collect();
     if !unlanded.is_empty() {
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_checkpoint.checkpoint_close.1",
-                &[("k", &k.to_string())],
-            ),
+            strings::t("sweep_core.run_checkpoint.checkpoint_close.1", &[("k", k)]),
             strings::t(
                 "sweep_core.run_checkpoint.checkpoint_close.18",
                 &[(
@@ -512,24 +494,21 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
                 "sweep_core.run_checkpoint.checkpoint_close.19",
                 &[],
             )],
-            &strings::t("sweep_core.run_checkpoint.checkpoint_close.20", &[]),
+            strings::t("sweep_core.run_checkpoint.checkpoint_close.20", &[]),
         ));
     }
     let held = crate::wavecheck::close_blockers(&pl, &st, k);
     if !held.is_empty() {
         return Err(refuse_owned(
-            strings::t(
-                "sweep_core.run_checkpoint.checkpoint_close.1",
-                &[("k", &k.to_string())],
-            ),
-            &strings::t("sweep_core.run_checkpoint.checkpoint_close.21", &[]),
+            strings::t("sweep_core.run_checkpoint.checkpoint_close.1", &[("k", k)]),
+            strings::t("sweep_core.run_checkpoint.checkpoint_close.21", &[]),
             held.iter()
                 .map(|h| format!("{h}."))
                 .chain([
                     strings::t("sweep_core.run_checkpoint.checkpoint_close.22", &[]).to_string(),
                 ])
                 .collect(),
-            &strings::t("sweep_core.run_checkpoint.checkpoint_close.23", &[]),
+            strings::t("sweep_core.run_checkpoint.checkpoint_close.23", &[]),
         ));
     }
     // The checkpoint's working copy: its folder, which holds one working copy per repository when its
@@ -558,10 +537,7 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
         let wt = checkpoint_wt(p, &pl, k, r)?;
         if !wt.join(".git").exists() {
             return Err(refuse(
-                strings::t(
-                    "sweep_core.run_checkpoint.checkpoint_close.1",
-                    &[("k", &k.to_string())],
-                ),
+                strings::t("sweep_core.run_checkpoint.checkpoint_close.1", &[("k", k)]),
                 strings::t(
                     "sweep_core.run_checkpoint.checkpoint_close.24",
                     &[("name", &r.name.to_string())],
@@ -570,16 +546,13 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
                     "sweep_core.run_checkpoint.checkpoint_close.25",
                     &[],
                 )],
-                &strings::t("sweep_core.run_checkpoint.checkpoint_close.26", &[]),
+                strings::t("sweep_core.run_checkpoint.checkpoint_close.26", &[]),
             ));
         }
         if gitx::has_uncommitted(&wt) {
             return Err(refuse(
-                strings::t(
-                    "sweep_core.run_checkpoint.checkpoint_close.1",
-                    &[("k", &k.to_string())],
-                ),
-                &strings::t("sweep_core.run_checkpoint.checkpoint_close.27", &[]),
+                strings::t("sweep_core.run_checkpoint.checkpoint_close.1", &[("k", k)]),
+                strings::t("sweep_core.run_checkpoint.checkpoint_close.27", &[]),
                 &[
                     &strings::t(
                         "sweep_core.run_checkpoint.checkpoint_close.28",
@@ -587,7 +560,7 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
                     ),
                     &strings::t("sweep_core.run_checkpoint.checkpoint_close.29", &[]),
                 ],
-                &strings::t("sweep_core.run_checkpoint.checkpoint_close.30", &[]),
+                strings::t("sweep_core.run_checkpoint.checkpoint_close.30", &[]),
             ));
         }
     }
@@ -622,9 +595,9 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
                     strings::t(
                         "sweep_core.run_checkpoint.checkpoint_close.10",
                         &[
-                            ("v1", &s(c, "id").to_string()),
-                            ("v2", &r.outcome().unwrap_or("").to_string()),
-                            ("v3", &s(&r.v, "reason").to_string()),
+                            ("v1", s(c, "id")),
+                            ("v2", r.outcome().unwrap_or("")),
+                            ("v3", s(&r.v, "reason")),
                         ],
                     )
                 })
@@ -644,7 +617,7 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
                 "sweep_core.run_checkpoint.checkpoint_close.45",
                 &[
                     ("id", &id.to_string()),
-                    ("v2", &&content[..12.min(content.len())].to_string()),
+                    ("v2", &content[..12.min(content.len())]),
                     (
                         "v3",
                         &(if names.is_empty() {
@@ -666,14 +639,13 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
             &[
                 (
                     "v1",
-                    &(if s(kr, "human_step").is_empty() {
+                    (if s(kr, "human_step").is_empty() {
                         s(kr, "stop_why")
                     } else {
                         s(kr, "human_step")
-                    })
-                    .to_string(),
+                    }),
                 ),
-                ("k", &k.to_string()),
+                ("k", k),
             ],
         ));
     }
@@ -729,7 +701,7 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
     } else if !was_closed_already(&st, k) && crate::ckreview::needed(p, &st, k, &content)? {
         check_gaps.push(strings::t(
             "sweep_core.run_checkpoint.checkpoint_close.49",
-            &[("v1", &&content[..12.min(content.len())].to_string())],
+            &[("v1", &content[..12.min(content.len())])],
         ));
         unproven_names.push(crate::checks::CHECKPOINT_REVIEW.to_string());
     }
@@ -742,7 +714,7 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
         }
         steps.push(strings::t(
             "sweep_core.run_checkpoint.checkpoint_close.50",
-            &[("k", &k.to_string())],
+            &[("k", k)],
         ));
         let because = match held_by.first() {
             Some((id, sev, title, source)) if !was_closed_already(&st, k) => {
@@ -789,13 +761,10 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
             ),
         };
         return Err(refuse_owned(
-            strings::t(
-                "sweep_core.run_checkpoint.checkpoint_close.1",
-                &[("k", &k.to_string())],
-            ),
+            strings::t("sweep_core.run_checkpoint.checkpoint_close.1", &[("k", k)]),
             because,
             steps,
-            &strings::t("sweep_core.run_checkpoint.checkpoint_close.31", &[]),
+            strings::t("sweep_core.run_checkpoint.checkpoint_close.31", &[]),
         ));
     }
     let was_closed = st.closed.contains_key(k);
@@ -807,16 +776,13 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
         let closed_seq = st.closed.get(k).map(|c| c.seq);
         let Some(closed_seq) = closed_seq else {
             return Err(refuse(
-                strings::t(
-                    "sweep_core.run_checkpoint.checkpoint_close.32",
-                    &[("k", &k.to_string())],
-                ),
-                &strings::t("sweep_core.run_checkpoint.checkpoint_close.33", &[]),
+                strings::t("sweep_core.run_checkpoint.checkpoint_close.32", &[("k", k)]),
+                strings::t("sweep_core.run_checkpoint.checkpoint_close.33", &[]),
                 &[&strings::t(
                     "sweep_core.run_checkpoint.checkpoint_close.34",
-                    &[("k", &k.to_string())],
+                    &[("k", k)],
                 )],
-                &strings::t("sweep_core.run_checkpoint.checkpoint_close.35", &[]),
+                strings::t("sweep_core.run_checkpoint.checkpoint_close.35", &[]),
             ));
         };
         // The last checkpoint holds everything: it merges only when every required check has proof.
@@ -827,10 +793,7 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
             crate::enforce::refuse_if_unproven_for(
                 p,
                 &pl,
-                &strings::t(
-                    "sweep_core.run_checkpoint.checkpoint_close.54",
-                    &[("k", &k.to_string())],
-                ),
+                &strings::t("sweep_core.run_checkpoint.checkpoint_close.54", &[("k", k)]),
                 &format!("bf checkpoint close {k} --merge"),
             )?;
         }
@@ -863,16 +826,13 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
                 .unwrap_or(false);
         if tainted_unit || tainted_gate {
             return Err(refuse(
-                strings::t(
-                    "sweep_core.run_checkpoint.checkpoint_close.32",
-                    &[("k", &k.to_string())],
-                ),
-                &strings::t("sweep_core.run_checkpoint.checkpoint_close.36", &[]),
+                strings::t("sweep_core.run_checkpoint.checkpoint_close.32", &[("k", k)]),
+                strings::t("sweep_core.run_checkpoint.checkpoint_close.36", &[]),
                 &[
                     &strings::t("sweep_core.run_checkpoint.checkpoint_close.37", &[]),
                     &strings::t("sweep_core.run_checkpoint.checkpoint_close.38", &[]),
                 ],
-                &strings::t("sweep_core.run_checkpoint.checkpoint_close.39", &[]),
+                strings::t("sweep_core.run_checkpoint.checkpoint_close.39", &[]),
             ));
         }
         let approved_after = st.gates.iter().any(|g| {
@@ -884,23 +844,14 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
         });
         if !approved_after {
             return Err(refuse(
-                strings::t(
-                    "sweep_core.run_checkpoint.checkpoint_close.32",
-                    &[("k", &k.to_string())],
-                ),
-                &strings::t("sweep_core.run_checkpoint.checkpoint_close.40", &[]),
+                strings::t("sweep_core.run_checkpoint.checkpoint_close.32", &[("k", k)]),
+                strings::t("sweep_core.run_checkpoint.checkpoint_close.40", &[]),
                 &[
-                    &strings::t(
-                        "sweep_core.run_checkpoint.checkpoint_close.41",
-                        &[("k", &k.to_string())],
-                    ),
+                    &strings::t("sweep_core.run_checkpoint.checkpoint_close.41", &[("k", k)]),
                     &strings::t("sweep_core.run_checkpoint.checkpoint_close.42", &[]),
-                    &strings::t(
-                        "sweep_core.run_checkpoint.checkpoint_close.43",
-                        &[("k", &k.to_string())],
-                    ),
+                    &strings::t("sweep_core.run_checkpoint.checkpoint_close.43", &[("k", k)]),
                 ],
-                &strings::t("sweep_core.run_checkpoint.checkpoint_close.44", &[]),
+                strings::t("sweep_core.run_checkpoint.checkpoint_close.44", &[]),
             ));
         }
         // Every repository the checkpoint touches is merged one at a time under the repositories' locks:

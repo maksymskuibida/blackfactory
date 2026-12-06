@@ -203,13 +203,13 @@ impl Project {
             return Project::open(root, top, &start, chosen, need_intent);
         }
         Err(refuse(
-            &strings::t("sweep_core.store.discover_with_need.1", &[]),
+            strings::t("sweep_core.store.discover_with_need.1", &[]),
             strings::t(
                 "sweep_core.store.discover_with_need.2",
                 &[("display", &start.display().to_string())],
             ),
             &[&strings::t("sweep_core.store.discover_with_need.3", &[])],
-            &strings::t("sweep_core.store.discover_with_need.4", &[]),
+            strings::t("sweep_core.store.discover_with_need.4", &[]),
         ))
     }
 
@@ -227,10 +227,10 @@ impl Project {
         let p = Project::open_inner(root, top, chosen, need_intent)?;
         if p.config.project_id.is_empty() {
             return Err(refuse(
-                &strings::t("sweep_core.store.open.1", &[]),
-                &strings::t("sweep_core.store.open.2", &[]),
+                strings::t("sweep_core.store.open.1", &[]),
+                strings::t("sweep_core.store.open.2", &[]),
                 &[&strings::t("sweep_core.store.open.3", &[])],
-                &strings::t("sweep_core.store.open.4", &[]),
+                strings::t("sweep_core.store.open.4", &[]),
             ));
         }
         Ok(p)
@@ -366,7 +366,7 @@ impl Project {
                 ),
                 strings::t("sweep_core.store.safe_input.2", &[("e", &e.to_string())]),
                 &[&strings::t("sweep_core.store.safe_input.3", &[])],
-                &strings::t("sweep_core.store.safe_input.4", &[]),
+                strings::t("sweep_core.store.safe_input.4", &[]),
             )
         })?;
         if canon.starts_with(self.state_dir_resolved()) {
@@ -375,9 +375,9 @@ impl Project {
                     "sweep_core.store.safe_input.1",
                     &[("display", &path.display().to_string())],
                 ),
-                &strings::t("sweep_core.store.safe_input.5", &[]),
+                strings::t("sweep_core.store.safe_input.5", &[]),
                 &[&strings::t("sweep_core.store.safe_input.6", &[])],
-                &strings::t("sweep_core.store.safe_input.7", &[]),
+                strings::t("sweep_core.store.safe_input.7", &[]),
             ));
         }
         Ok(canon)
@@ -409,12 +409,9 @@ impl Project {
                     "sweep_core.store.safe_output.1",
                     &[("display", &path.display().to_string())],
                 ),
-                strings::t(
-                    "sweep_core.store.safe_output.2",
-                    &[("why", &why.to_string())],
-                ),
+                strings::t("sweep_core.store.safe_output.2", &[("why", why)]),
                 &[&strings::t("sweep_core.store.safe_output.3", &[])],
-                &strings::t("sweep_core.store.safe_output.4", &[]),
+                strings::t("sweep_core.store.safe_output.4", &[]),
             )
         };
         if target.starts_with(self.state_dir_resolved()) {
@@ -595,10 +592,10 @@ impl Project {
     pub fn repo(&self, name: &str) -> R<&Repo> {
         self.repos.iter().find(|r| r.name == name).ok_or_else(|| {
             refuse(
-                strings::t("sweep_core.store.repo.1", &[("name", &name.to_string())]),
-                &strings::t("sweep_core.store.repo.2", &[]),
+                strings::t("sweep_core.store.repo.1", &[("name", name)]),
+                strings::t("sweep_core.store.repo.2", &[]),
                 &[&strings::t("sweep_core.store.repo.3", &[])],
-                &strings::t("sweep_core.store.repo.4", &[]),
+                strings::t("sweep_core.store.repo.4", &[]),
             )
         })
     }
@@ -610,19 +607,19 @@ impl Project {
             match self.repos.as_slice() {
                 [only] => Ok(only),
                 [] => Err(refuse(
-                    &strings::t("sweep_core.store.repo_of_unit.1", &[]),
-                    &strings::t("sweep_core.store.repo_of_unit.2", &[]),
+                    strings::t("sweep_core.store.repo_of_unit.1", &[]),
+                    strings::t("sweep_core.store.repo_of_unit.2", &[]),
                     &[&strings::t("sweep_core.store.repo_of_unit.3", &[])],
-                    &strings::t("sweep_core.store.repo_of_unit.4", &[]),
+                    strings::t("sweep_core.store.repo_of_unit.4", &[]),
                 )),
                 _ => Err(refuse(
                     strings::t(
                         "sweep_core.store.repo_of_unit.5",
-                        &[("v1", &(s(unit, "id")).to_string())],
+                        &[("v1", (s(unit, "id")))],
                     ),
-                    &strings::t("sweep_core.store.repo_of_unit.7", &[]),
+                    strings::t("sweep_core.store.repo_of_unit.7", &[]),
                     &[&strings::t("sweep_core.store.repo_of_unit.8", &[])],
-                    &strings::t("sweep_core.store.repo_of_unit.9", &[]),
+                    strings::t("sweep_core.store.repo_of_unit.9", &[]),
                 )),
             }
         } else {
@@ -819,10 +816,10 @@ impl Project {
     pub fn record_path(&self, id: &str) -> R<PathBuf> {
         if schema::parse_id(id).is_none() || schema::kind_of_id(id).is_none() {
             return Err(refuse(
-                strings::t("sweep_core.store.record_path.1", &[("id", &id.to_string())]),
-                &strings::t("sweep_core.store.record_path.2", &[]),
+                strings::t("sweep_core.store.record_path.1", &[("id", id)]),
+                strings::t("sweep_core.store.record_path.2", &[]),
                 &[&strings::t("sweep_core.store.record_path.3", &[])],
-                &strings::t("sweep_core.store.record_path.4", &[]),
+                strings::t("sweep_core.store.record_path.4", &[]),
             ));
         }
         Ok(self.records_dir().join(format!("{id}.toml")))
@@ -833,11 +830,11 @@ impl Project {
         match fs::read_to_string(&p) {
             Ok(s) => toml::from_str::<Value>(&s).map(Some).map_err(|e| {
                 refuse(
-                    strings::t("sweep_core.store.get_record.1", &[("id", &id.to_string())]),
+                    strings::t("sweep_core.store.get_record.1", &[("id", id)]),
                     strings::t(
                         "sweep_core.store.get_record.2",
                         &[
-                            ("id", &id.to_string()),
+                            ("id", id),
                             ("v2", &e.to_string().replace('\n', " ").to_string()),
                         ],
                     ),
@@ -845,7 +842,7 @@ impl Project {
                         &strings::t("sweep_core.store.get_record.3", &[]),
                         &strings::t("sweep_core.store.get_record.4", &[]),
                     ],
-                    strings::t("sweep_core.store.get_record.5", &[("id", &id.to_string())]),
+                    strings::t("sweep_core.store.get_record.5", &[("id", id)]),
                 )
             }),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -856,16 +853,10 @@ impl Project {
     pub fn require_record(&self, id: &str) -> R<Value> {
         self.get_record(id)?.ok_or_else(|| {
             refuse(
-                strings::t(
-                    "sweep_core.store.require_record.1",
-                    &[("id", &id.to_string())],
-                ),
-                &strings::t("sweep_core.store.require_record.2", &[]),
+                strings::t("sweep_core.store.require_record.1", &[("id", id)]),
+                strings::t("sweep_core.store.require_record.2", &[]),
                 &[&strings::t("sweep_core.store.require_record.3", &[])],
-                strings::t(
-                    "sweep_core.store.require_record.4",
-                    &[("id", &id.to_string())],
-                ),
+                strings::t("sweep_core.store.require_record.4", &[("id", id)]),
             )
         })
     }
@@ -874,7 +865,7 @@ impl Project {
         let id = rec
             .get("id")
             .and_then(|v| v.as_str())
-            .ok_or_else(|| err(&strings::t("sweep_core.store.write_record.1", &[])))?;
+            .ok_or_else(|| err(strings::t("sweep_core.store.write_record.1", &[])))?;
         let path = self.record_path(id)?;
         let clean = strip_nulls(rec.clone());
         let text = toml::to_string_pretty(&clean)?;
@@ -888,7 +879,7 @@ impl Project {
         let id = rec
             .get("id")
             .and_then(|v| v.as_str())
-            .ok_or_else(|| err(&strings::t("sweep_core.store.write_record_new.1", &[])))?;
+            .ok_or_else(|| err(strings::t("sweep_core.store.write_record_new.1", &[])))?;
         let path = self.record_path(id)?;
         let text = toml::to_string_pretty(&strip_nulls(rec.clone()))?;
         let tmp = path.with_extension(format!("new{}", std::process::id()));
@@ -971,7 +962,7 @@ impl Project {
                 return Ok(id);
             }
         }
-        Err(err(&strings::t("sweep_core.store.write_numbered.1", &[])))
+        Err(err(strings::t("sweep_core.store.write_numbered.1", &[])))
     }
 
     /// The highest number handed out by `bf id new` for this kind (derived, in `.bf/reserved.json`).

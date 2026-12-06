@@ -515,7 +515,7 @@ pub fn attached_missing(
                         .to_string(),
                     ),
                     ("id_2", &a.id().to_string()),
-                    ("unit", &unit.to_string()),
+                    ("unit", unit),
                     ("command_line", &a.command_line().to_string()),
                     ("display", &wt.display().to_string()),
                 ],
@@ -615,10 +615,10 @@ pub fn run(sub: &str, rest: &[String]) -> R<Value> {
 
 fn unknown(sub: &str, _rest: &[String]) -> crate::refusal::Fail {
     refuse(
-        &strings::t("sweep_core.checks.unknown.1", &[]),
-        strings::t("sweep_core.checks.unknown.2", &[("sub", &sub.to_string())]),
+        strings::t("sweep_core.checks.unknown.1", &[]),
+        strings::t("sweep_core.checks.unknown.2", &[("sub", sub)]),
         &[&strings::t("sweep_core.checks.unknown.3", &[])],
-        &strings::t("sweep_core.checks.unknown.4", &[]),
+        strings::t("sweep_core.checks.unknown.4", &[]),
     )
 }
 
@@ -747,13 +747,13 @@ fn parse_changes(rest: &[String]) -> R<Vec<CheckChange>> {
     for a in rest {
         let bad = |why: String| {
             refuse_owned(
-                &strings::t("sweep_core.checks.parse_changes.1", &[]),
+                strings::t("sweep_core.checks.parse_changes.1", &[]),
                 why,
                 vec![
-                    strings::t("sweep_core.checks.parse_changes.2", &[]).into(),
-                    strings::t("sweep_core.checks.parse_changes.3", &[]).into(),
+                    strings::t("sweep_core.checks.parse_changes.2", &[]),
+                    strings::t("sweep_core.checks.parse_changes.3", &[]),
                 ],
-                &strings::t("sweep_core.checks.parse_changes.4", &[]),
+                strings::t("sweep_core.checks.parse_changes.4", &[]),
             )
         };
         let Some((name, what)) = a.split_once('=') else {
@@ -765,7 +765,7 @@ fn parse_changes(rest: &[String]) -> R<Vec<CheckChange>> {
         if by_name(name).is_none() {
             return Err(bad(strings::t(
                 "sweep_core.checks.parse_changes.6",
-                &[("name", &name.to_string())],
+                &[("name", name)],
             )));
         }
         let change = if what == "on" {
@@ -774,7 +774,7 @@ fn parse_changes(rest: &[String]) -> R<Vec<CheckChange>> {
             if r.trim().is_empty() {
                 return Err(bad(strings::t(
                     "sweep_core.checks.parse_changes.7",
-                    &[("name", &name.to_string())],
+                    &[("name", name)],
                 )));
             }
             Some(r.trim().to_string())
@@ -884,13 +884,13 @@ pub fn run_in(
             let st = events::require_chain(p)?;
             let Some(prop) = st.checks_proposals.last().cloned().filter(|x| !x.used) else {
                 return Err(refuse(
-                    &strings::t("sweep_core.checks.run_in.1", &[]),
-                    &strings::t("sweep_core.checks.run_in.2", &[]),
+                    strings::t("sweep_core.checks.run_in.1", &[]),
+                    strings::t("sweep_core.checks.run_in.2", &[]),
                     &[
                         &strings::t("sweep_core.checks.run_in.3", &[]),
                         &strings::t("sweep_core.checks.run_in.4", &[]),
                     ],
-                    &strings::t("sweep_core.checks.run_in.5", &[]),
+                    strings::t("sweep_core.checks.run_in.5", &[]),
                 ));
             };
             let changes = with_catalogue_names(parse_changes(rest)?);
@@ -898,30 +898,30 @@ pub fn run_in(
                 || scope.map(|s| s != prop.scope).unwrap_or(false)
             {
                 return Err(refuse(
-                    &strings::t("sweep_core.checks.run_in.6", &[]),
-                    &strings::t("sweep_core.checks.run_in.7", &[]),
+                    strings::t("sweep_core.checks.run_in.6", &[]),
+                    strings::t("sweep_core.checks.run_in.7", &[]),
                     &[
                         &strings::t("sweep_core.checks.run_in.8", &[]),
                         &strings::t("sweep_core.checks.run_in.9", &[]),
                     ],
-                    &strings::t("sweep_core.checks.run_in.5", &[]),
+                    strings::t("sweep_core.checks.run_in.5", &[]),
                 ));
             }
             if (prop.scope == "run" || prop.scope == "both") && st.active_run().is_none() {
                 return Err(refuse(
-                    &strings::t("sweep_core.checks.run_in.10", &[]),
-                    &strings::t("sweep_core.checks.run_in.11", &[]),
+                    strings::t("sweep_core.checks.run_in.10", &[]),
+                    strings::t("sweep_core.checks.run_in.11", &[]),
                     &[&strings::t("sweep_core.checks.run_in.12", &[])],
-                    &strings::t("sweep_core.checks.run_in.5", &[]),
+                    strings::t("sweep_core.checks.run_in.5", &[]),
                 ));
             }
             let active = st.active_run().map(|r| r.id.clone()).unwrap_or_default();
             if prop.scope != "default" && prop.run != active {
                 return Err(refuse(
-                    &strings::t("sweep_core.checks.run_in.13", &[]),
-                    &strings::t("sweep_core.checks.run_in.14", &[]),
+                    strings::t("sweep_core.checks.run_in.13", &[]),
+                    strings::t("sweep_core.checks.run_in.14", &[]),
                     &[&strings::t("sweep_core.checks.run_in.15", &[])],
-                    &strings::t("sweep_core.checks.run_in.5", &[]),
+                    strings::t("sweep_core.checks.run_in.5", &[]),
                 ));
             }
             let q = quote.unwrap_or("");
@@ -1040,18 +1040,18 @@ fn unit_settings(
             let st = events::require_chain(p)?;
             if scope.map(|s| s != "run").unwrap_or(false) {
                 return Err(refuse(
-                    &strings::t("sweep_core.checks.unit_settings.1", &[]),
-                    &strings::t("sweep_core.checks.unit_settings.2", &[]),
+                    strings::t("sweep_core.checks.unit_settings.1", &[]),
+                    strings::t("sweep_core.checks.unit_settings.2", &[]),
                     &[&strings::t("sweep_core.checks.unit_settings.3", &[])],
-                    &strings::t("sweep_core.checks.unit_settings.4", &[]),
+                    strings::t("sweep_core.checks.unit_settings.4", &[]),
                 ));
             }
             if st.active_run().is_none() {
                 return Err(refuse(
-                    &strings::t("sweep_core.checks.unit_settings.5", &[]),
-                    &strings::t("sweep_core.checks.unit_settings.6", &[]),
+                    strings::t("sweep_core.checks.unit_settings.5", &[]),
+                    strings::t("sweep_core.checks.unit_settings.6", &[]),
                     &[&strings::t("sweep_core.checks.unit_settings.7", &[])],
-                    &strings::t("sweep_core.checks.unit_settings.4", &[]),
+                    strings::t("sweep_core.checks.unit_settings.4", &[]),
                 ));
             }
             crate::wavecheck::refuse_after_plan_gate(
@@ -1068,13 +1068,13 @@ fn unit_settings(
                     for a in rest.iter().skip(2) {
                         let Some((n, c)) = a.split_once('=') else {
                             return Err(refuse(
-                                &strings::t("sweep_core.checks.unit_settings.5", &[]),
+                                strings::t("sweep_core.checks.unit_settings.5", &[]),
                                 strings::t(
                                     "sweep_core.checks.unit_settings.8",
                                     &[("a", &a.to_string())],
                                 ),
                                 &[&strings::t("sweep_core.checks.unit_settings.9", &[])],
-                                &strings::t("sweep_core.checks.unit_settings.10", &[]),
+                                strings::t("sweep_core.checks.unit_settings.10", &[]),
                             ));
                         };
                         if n.trim().is_empty()
@@ -1084,13 +1084,13 @@ fn unit_settings(
                             })
                         {
                             return Err(refuse(
-                                &strings::t("sweep_core.checks.unit_settings.5", &[]),
+                                strings::t("sweep_core.checks.unit_settings.5", &[]),
                                 strings::t(
                                     "sweep_core.checks.unit_settings.11",
                                     &[("a", &a.to_string())],
                                 ),
                                 &[&strings::t("sweep_core.checks.unit_settings.9", &[])],
-                                &strings::t("sweep_core.checks.unit_settings.10", &[]),
+                                strings::t("sweep_core.checks.unit_settings.10", &[]),
                             ));
                         }
                         if let Some(w) =
@@ -1099,11 +1099,11 @@ fn unit_settings(
                             })
                         {
                             return Err(refuse(
-                                &strings::t("sweep_core.checks.unit_settings.5", &[]),
+                                strings::t("sweep_core.checks.unit_settings.5", &[]),
                                 crate::evidence::operator_message(
                                     &strings::t(
                                         "sweep_core.checks.unit_settings.12",
-                                        &[("trim", &n.trim().to_string())],
+                                        &[("trim", n.trim())],
                                     ),
                                     &w,
                                 ),
@@ -1111,30 +1111,27 @@ fn unit_settings(
                                     &strings::t("sweep_core.checks.unit_settings.13", &[]),
                                     &strings::t("sweep_core.checks.unit_settings.14", &[]),
                                 ],
-                                &strings::t("sweep_core.checks.unit_settings.10", &[]),
+                                strings::t("sweep_core.checks.unit_settings.10", &[]),
                             ));
                         }
                         checks.push(json!({"name": n.trim(), "command": c.trim()}));
                     }
                     if checks.is_empty() {
                         return Err(refuse(
-                            &strings::t("sweep_core.checks.unit_settings.5", &[]),
-                            &strings::t("sweep_core.checks.unit_settings.15", &[]),
+                            strings::t("sweep_core.checks.unit_settings.5", &[]),
+                            strings::t("sweep_core.checks.unit_settings.15", &[]),
                             &[&strings::t("sweep_core.checks.unit_settings.16", &[])],
-                            &strings::t("sweep_core.checks.unit_settings.10", &[]),
+                            strings::t("sweep_core.checks.unit_settings.10", &[]),
                         ));
                     }
                     json!({"mode": "override", "checks": checks})
                 }
                 _ => {
                     return Err(refuse(
-                        &strings::t("sweep_core.checks.unit_settings.5", &[]),
-                        strings::t(
-                            "sweep_core.checks.unit_settings.17",
-                            &[("mode", &mode.to_string())],
-                        ),
+                        strings::t("sweep_core.checks.unit_settings.5", &[]),
+                        strings::t("sweep_core.checks.unit_settings.17", &[("mode", mode)]),
                         &[&strings::t("sweep_core.checks.unit_settings.18", &[])],
-                        &strings::t("sweep_core.checks.unit_settings.10", &[]),
+                        strings::t("sweep_core.checks.unit_settings.10", &[]),
                     ));
                 }
             };
@@ -1145,13 +1142,10 @@ fn unit_settings(
             unit_settings(p, &["state".to_string()], None, None)
         }
         other => Err(refuse(
-            &strings::t("sweep_core.checks.unit_settings.19", &[]),
-            strings::t(
-                "sweep_core.checks.unit_settings.20",
-                &[("other", &other.to_string())],
-            ),
+            strings::t("sweep_core.checks.unit_settings.19", &[]),
+            strings::t("sweep_core.checks.unit_settings.20", &[("other", other)]),
             &[&strings::t("sweep_core.checks.unit_settings.21", &[])],
-            &strings::t("sweep_core.checks.unit_settings.22", &[]),
+            strings::t("sweep_core.checks.unit_settings.22", &[]),
         )),
     }
 }
@@ -1191,16 +1185,16 @@ fn refuse_if_plan_cannot_meet(
         .collect();
     steps.push(strings::t(
         "sweep_core.checks.refuse_if_plan_cannot_meet.5",
-        &[("scope", &scope.to_string())],
+        &[("scope", scope)],
     ));
     Err(refuse_owned(
-        &strings::t("sweep_core.checks.refuse_if_plan_cannot_meet.1", &[]),
+        strings::t("sweep_core.checks.refuse_if_plan_cannot_meet.1", &[]),
         strings::t(
             "sweep_core.checks.refuse_if_plan_cannot_meet.2",
             &[("len", &problems.len().to_string())],
         ),
         steps,
-        &strings::t("sweep_core.checks.refuse_if_plan_cannot_meet.3", &[]),
+        strings::t("sweep_core.checks.refuse_if_plan_cannot_meet.3", &[]),
     ))
 }
 
@@ -1215,18 +1209,18 @@ fn pick_scope(st: &State, scope: Option<&str>) -> R<String> {
     });
     if !matches!(s.as_str(), "run" | "default" | "both") {
         return Err(refuse(
-            &strings::t("sweep_core.checks.pick_scope.1", &[]),
+            strings::t("sweep_core.checks.pick_scope.1", &[]),
             strings::t("sweep_core.checks.pick_scope.2", &[("s", &s.to_string())]),
             &[&strings::t("sweep_core.checks.pick_scope.3", &[])],
-            &strings::t("sweep_core.checks.pick_scope.4", &[]),
+            strings::t("sweep_core.checks.pick_scope.4", &[]),
         ));
     }
     if s != "default" && st.active_run().is_none() {
         return Err(refuse(
-            &strings::t("sweep_core.checks.pick_scope.5", &[]),
-            &strings::t("sweep_core.checks.pick_scope.6", &[]),
+            strings::t("sweep_core.checks.pick_scope.5", &[]),
+            strings::t("sweep_core.checks.pick_scope.6", &[]),
             &[&strings::t("sweep_core.checks.pick_scope.7", &[])],
-            &strings::t("sweep_core.checks.pick_scope.4", &[]),
+            strings::t("sweep_core.checks.pick_scope.4", &[]),
         ));
     }
     Ok(s)
@@ -1236,7 +1230,7 @@ pub fn text(v: &Value) -> String {
     let head = match (v["proposal"].as_u64(), v["scope"].as_str()) {
         (Some(n), Some(sc)) if v.get("changed").is_some() => strings::t(
             "sweep_core.checks.text.1",
-            &[("n", &n.to_string()), ("sc", &sc.to_string())],
+            &[("n", &n.to_string()), ("sc", sc)],
         ),
         _ => String::new(),
     };
@@ -1262,10 +1256,8 @@ fn rows_text(rows: &Value) -> String {
                         x["how"].as_str().unwrap_or(""),
                         match (x["required"] == true, x["reason"].as_str()) {
                             (true, _) => "required".to_string(),
-                            (false, Some(r)) => strings::t(
-                                "sweep_core.checks.rows_text.1",
-                                &[("r", &r.to_string())]
-                            ),
+                            (false, Some(r)) =>
+                                strings::t("sweep_core.checks.rows_text.1", &[("r", r)]),
                             (false, None) => "optional".to_string(),
                         }
                     )

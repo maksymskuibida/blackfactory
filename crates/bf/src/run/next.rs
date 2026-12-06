@@ -568,7 +568,7 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
             Some(Hold::Question { .. }) => {
                 waiting.push(strings::t(
                     "sweep_core.run_next.next_body.7",
-                    &[("kid", &kid.to_string())],
+                    &[("kid", kid)],
                 ));
                 continue;
             }
@@ -746,7 +746,7 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
                                 ("fid", &fid.to_string()),
                                 ("sev", &sev.to_string()),
                                 ("title", &title.to_string()),
-                                ("kid", &kid.to_string()),
+                                ("kid", kid),
                             ],
                         )
                     } else {
@@ -769,16 +769,16 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
                             strings::t("sweep_core.run_next.next_body.10", &[("fid", &fid.to_string())]),
                             strings::t("sweep_core.run_next.next_body.11", &[("fix", &fix.to_string())]),
                             strings::t("sweep_core.run_next.next_body.12", &[("accept", &accept.to_string()), ("decline", &decline.to_string())]),
-                            strings::t("sweep_core.run_next.next_body.13", &[("kid", &kid.to_string())]),
+                            strings::t("sweep_core.run_next.next_body.13", &[("kid", kid)]),
                         ],
                         "commands": [fix, accept, decline],
-                        "note": strings::t("sweep_core.run_next.next_body.14", &[("kid", &kid.to_string()), ("note", &note.to_string())])}));
+                        "note": strings::t("sweep_core.run_next.next_body.14", &[("kid", kid), ("note", &note.to_string())])}));
                 } else if gaps.is_empty() {
                     directives.push(json!({"role": "engine", "action": "close-checkpoint", "checkpoint": kid, "command": format!("bf checkpoint close {kid}")}));
                 } else {
                     directives.push(json!({"role": "conductor", "action": "fix-checkpoint-gaps", "checkpoint": kid, "gaps": gaps,
                         "steps": crate::enforce::way_out_steps(&st, &unproven),
-                        "note": strings::t("sweep_core.run_next.next_body.15", &[("kid", &kid.to_string()), ("v2", &gaps.join("; ").to_string())])}));
+                        "note": strings::t("sweep_core.run_next.next_body.15", &[("kid", kid), ("v2", &gaps.join("; ").to_string())])}));
                 }
             }
             for c in &audits {
@@ -791,7 +791,7 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
         } else {
             waiting.push(strings::t(
                 "sweep_core.run_next.next_body.16",
-                &[("kid", &kid.to_string())],
+                &[("kid", kid)],
             ));
         }
     }
@@ -928,10 +928,9 @@ pub fn next(p: &Project) -> R<Value> {
                 "sweep_core.run_next.next.3",
                 &[(
                     "v1",
-                    &d["checkpoint"]
+                    d["checkpoint"]
                         .as_str()
                         .unwrap_or(&strings::t("sweep_core.run_next.next.3_fallback", &[]))
-                        .to_string()
                 )]
             ))
         } else if parked.is_empty() {
@@ -954,7 +953,7 @@ pub fn next(p: &Project) -> R<Value> {
             &[(
                 "v1",
                 &(if w.is_empty() {
-                    strings::t("sweep_core.run_next.next.7", &[]).into()
+                    strings::t("sweep_core.run_next.next.7", &[])
                 } else {
                     w.join("; ")
                 })

@@ -202,9 +202,9 @@ pub fn rows(pl: &Plan, receipts: &[Receipt], with_evidence: bool, st: &State) ->
             title: strings::t(
                 "sweep_core.ledger.rows.1",
                 &[
-                    ("v1", &s(h, "thing").to_string()),
-                    ("v2", &s(h, "from").to_string()),
-                    ("v3", &s(h, "to").to_string()),
+                    ("v1", s(h, "thing")),
+                    ("v2", s(h, "from")),
+                    ("v3", s(h, "to")),
                 ],
             ),
             kind: "handoff".into(),
@@ -271,15 +271,15 @@ pub fn refuse_if_gaps(rows: &[Row], plan_only: bool) -> R<()> {
             &[("v1", &(gaps.len() - 40).to_string())],
         ));
     }
-    steps.push(strings::t("sweep_core.ledger.refuse_if_gaps.7", &[]).into());
+    steps.push(strings::t("sweep_core.ledger.refuse_if_gaps.7", &[]));
     Err(refuse_owned(
-        &strings::t("sweep_core.ledger.refuse_if_gaps.1", &[]),
+        strings::t("sweep_core.ledger.refuse_if_gaps.1", &[]),
         strings::t(
             "sweep_core.ledger.refuse_if_gaps.2",
             &[("len", &gaps.len().to_string())],
         ),
         steps,
-        &strings::t("sweep_core.ledger.refuse_if_gaps.3", &[]),
+        strings::t("sweep_core.ledger.refuse_if_gaps.3", &[]),
     ))
 }
 

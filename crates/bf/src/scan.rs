@@ -225,20 +225,17 @@ fn quote(a: &str) -> String {
 
 fn missing(tool: &str, install: &str, what: &str) -> crate::refusal::Fail {
     refuse_owned(
-        strings::t("sweep_core.scan.missing.1", &[("what", &what.to_string())]),
-        strings::t("sweep_core.scan.missing.2", &[("tool", &tool.to_string())]),
+        strings::t("sweep_core.scan.missing.1", &[("what", what)]),
+        strings::t("sweep_core.scan.missing.2", &[("tool", tool)]),
         vec![
             strings::t(
                 "sweep_core.scan.missing.3",
-                &[
-                    ("tool", &tool.to_string()),
-                    ("install", &install.to_string()),
-                ],
+                &[("tool", tool), ("install", install)],
             ),
             strings::t("sweep_core.scan.missing.4", &[]).to_string(),
             strings::t("sweep_core.scan.missing.5", &[]).to_string(),
         ],
-        strings::t("sweep_core.scan.missing.6", &[("tool", &tool.to_string())]),
+        strings::t("sweep_core.scan.missing.6", &[("tool", tool)]),
     )
 }
 
@@ -321,10 +318,10 @@ fn run_tool(
     crate::session::home::set_env(&mut cmd);
     let o = cmd.output().map_err(|e| {
         refuse(
-            strings::t("sweep_core.scan.run_tool.1", &[("tool", &tool.to_string())]),
+            strings::t("sweep_core.scan.run_tool.1", &[("tool", tool)]),
             strings::t("sweep_core.scan.run_tool.2", &[("e", &e.to_string())]),
             &[&strings::t("sweep_core.scan.run_tool.3", &[])],
-            &strings::t("sweep_core.scan.run_tool.4", &[]),
+            strings::t("sweep_core.scan.run_tool.4", &[]),
         )
     })?;
     Ok(ToolRun {
@@ -410,33 +407,30 @@ fn check_for(p: &Project, sub: &str, fallback: &str) -> R<String> {
         return Err(refuse_owned(
             strings::t(
                 "sweep_core.scan.check_for.1",
-                &[("sub", &sub.to_string()), ("n", &n.to_string())],
+                &[("sub", sub), ("n", &n.to_string())],
             ),
             strings::t(
                 "sweep_core.scan.check_for.2",
-                &[("n", &n.to_string()), ("sub", &sub.to_string())],
+                &[("n", &n.to_string()), ("sub", sub)],
             ),
             vec![
-                strings::t("sweep_core.scan.check_for.3", &[("sub", &sub.to_string())]),
+                strings::t("sweep_core.scan.check_for.3", &[("sub", sub)]),
                 strings::t("sweep_core.scan.check_for.4", &[]).to_string(),
             ],
-            &strings::t("sweep_core.scan.check_for.5", &[]),
+            strings::t("sweep_core.scan.check_for.5", &[]),
         ));
     }
     Err(refuse_owned(
-        strings::t("sweep_core.scan.check_for.6", &[("sub", &sub.to_string())]),
+        strings::t("sweep_core.scan.check_for.6", &[("sub", sub)]),
         strings::t(
             "sweep_core.scan.check_for.7",
-            &[
-                ("sub", &sub.to_string()),
-                ("fallback", &fallback.to_string()),
-            ],
+            &[("sub", sub), ("fallback", fallback)],
         ),
         vec![
-            strings::t("sweep_core.scan.check_for.8", &[("sub", &sub.to_string())]),
+            strings::t("sweep_core.scan.check_for.8", &[("sub", sub)]),
             strings::t("sweep_core.scan.check_for.4", &[]).to_string(),
         ],
-        &strings::t("sweep_core.scan.check_for.5", &[]),
+        strings::t("sweep_core.scan.check_for.5", &[]),
     ))
 }
 
@@ -460,15 +454,15 @@ fn write_scan_receipt(
         return Err(refuse(
             strings::t(
                 "sweep_core.scan.write_scan_receipt.1",
-                &[("command", &command.to_string())],
+                &[("command", command)],
             ),
-            &strings::t("sweep_core.scan.write_scan_receipt.2", &[]),
+            strings::t("sweep_core.scan.write_scan_receipt.2", &[]),
             &[
                 &strings::t("sweep_core.scan.write_scan_receipt.3", &[]),
                 &strings::t("sweep_core.scan.write_scan_receipt.4", &[]),
                 &strings::t("sweep_core.scan.write_scan_receipt.5", &[]),
             ],
-            &strings::t("sweep_core.scan.write_scan_receipt.6", &[]),
+            strings::t("sweep_core.scan.write_scan_receipt.6", &[]),
         ));
     }
     let mut v = json!({
@@ -545,22 +539,19 @@ fn scan_secrets_with(p: &Project, ctx: &Ctx) -> R<Value> {
             // Not a report: the scan did not happen, whatever the exit said. Nothing the tool printed
             // is quoted, because there is no report to tell which part of it is a secret.
             return Err(refuse_owned(
-                &strings::t("sweep_core.scan.scan_secrets_with.1", &[]),
+                strings::t("sweep_core.scan.scan_secrets_with.1", &[]),
                 strings::t(
                     "sweep_core.scan.scan_secrets_with.2",
-                    &[
-                        ("secret_tool", &SECRET_TOOL.to_string()),
-                        ("exit", &r.exit.to_string()),
-                    ],
+                    &[("secret_tool", SECRET_TOOL), ("exit", &r.exit.to_string())],
                 ),
                 vec![
                     strings::t(
                         "sweep_core.scan.scan_secrets_with.3",
-                        &[("secret_tool", &SECRET_TOOL.to_string())],
+                        &[("secret_tool", SECRET_TOOL)],
                     ),
                     strings::t("sweep_core.scan.scan_secrets_with.4", &[]).to_string(),
                 ],
-                &strings::t("sweep_core.scan.scan_secrets_with.5", &[]),
+                strings::t("sweep_core.scan.scan_secrets_with.5", &[]),
             ));
         };
         // The values in the tool's own report are the ones to remove, wherever they would show.
@@ -575,16 +566,13 @@ fn scan_secrets_with(p: &Project, ctx: &Ctx) -> R<Value> {
         }
         if r.exit != 0 && r.exit != 1 {
             return Err(refuse(
-                &strings::t("sweep_core.scan.scan_secrets_with.1", &[]),
+                strings::t("sweep_core.scan.scan_secrets_with.1", &[]),
                 strings::t(
                     "sweep_core.scan.scan_secrets_with.6",
-                    &[
-                        ("secret_tool", &SECRET_TOOL.to_string()),
-                        ("exit", &r.exit.to_string()),
-                    ],
+                    &[("secret_tool", SECRET_TOOL), ("exit", &r.exit.to_string())],
                 ),
                 &[&strings::t("sweep_core.scan.scan_secrets_with.7", &[])],
-                &strings::t("sweep_core.scan.scan_secrets_with.8", &[]),
+                strings::t("sweep_core.scan.scan_secrets_with.8", &[]),
             ));
         }
         leaks.extend(a);
@@ -618,10 +606,10 @@ fn scan_secrets_with(p: &Project, ctx: &Ctx) -> R<Value> {
             t.push_str(&strings::t(
                 "sweep_core.scan.scan_secrets_with.12",
                 &[
-                    ("v1", &s(f, "rule").to_string()),
-                    ("v2", &s(f, "file").to_string()),
-                    ("v3", &s(f, "line").to_string()),
-                    ("v4", &s(f, "commit").to_string()),
+                    ("v1", s(f, "rule")),
+                    ("v2", s(f, "file")),
+                    ("v3", s(f, "line")),
+                    ("v4", s(f, "commit")),
                 ],
             ));
         }
@@ -682,13 +670,13 @@ fn load_rule(p: &Project) -> R<Rule> {
     };
     let v: toml::Value = toml::from_str(&text).map_err(|e| {
         refuse(
-            &strings::t("sweep_core.scan.load_rule.1", &[]),
+            strings::t("sweep_core.scan.load_rule.1", &[]),
             strings::t(
                 "sweep_core.scan.load_rule.2",
                 &[("v1", &e.to_string().replace('\n', " ").to_string())],
             ),
             &[&strings::t("sweep_core.scan.load_rule.3", &[])],
-            &strings::t("sweep_core.scan.load_rule.4", &[]),
+            strings::t("sweep_core.scan.load_rule.4", &[]),
         )
     })?;
     for (k, set) in [("allow", &mut r.allow), ("refuse", &mut r.refuse)] {
@@ -985,20 +973,20 @@ fn scan_licences_with(p: &Project, ctx: &Ctx) -> R<Value> {
             .map(|g| {
                 strings::t(
                     "sweep_core.scan.scan_licences_with.10",
-                    &[("v1", &(g.0).to_string()), ("v2", &(g.1).to_string())],
+                    &[("v1", (g.0)), ("v2", &(g.1).to_string())],
                 )
             })
             .collect();
-        steps.push(strings::t("sweep_core.scan.scan_licences_with.11", &[]).into());
-        steps.push(strings::t("sweep_core.scan.scan_licences_with.12", &[]).into());
+        steps.push(strings::t("sweep_core.scan.scan_licences_with.11", &[]));
+        steps.push(strings::t("sweep_core.scan.scan_licences_with.12", &[]));
         return Err(refuse_owned(
-            &strings::t("sweep_core.scan.scan_licences_with.1", &[]),
+            strings::t("sweep_core.scan.scan_licences_with.1", &[]),
             strings::t(
                 "sweep_core.scan.scan_licences_with.2",
                 &[("v1", &names.join(", ").to_string())],
             ),
             steps,
-            &strings::t("sweep_core.scan.scan_licences_with.3", &[]),
+            strings::t("sweep_core.scan.scan_licences_with.3", &[]),
         ));
     }
     let mut last: Option<ToolRun> = None;
@@ -1039,29 +1027,23 @@ fn scan_licences_with(p: &Project, ctx: &Ctx) -> R<Value> {
         let Some(list) = parsed.filter(|_| r.exit == 0) else {
             let said: String = r.stderr.trim().chars().take(300).collect();
             let where_report = match e.report {
-                Some(f) => strings::t(
-                    "sweep_core.scan.scan_licences_with.14",
-                    &[("f", &f.to_string())],
-                ),
+                Some(f) => strings::t("sweep_core.scan.scan_licences_with.14", &[("f", f)]),
                 None => String::new(),
             };
             let doubt = if e.verified {
                 String::new()
             } else {
-                strings::t(
-                    "sweep_core.scan.scan_licences_with.15",
-                    &[("tool", &e.tool.to_string())],
-                )
+                strings::t("sweep_core.scan.scan_licences_with.15", &[("tool", e.tool)])
             };
             return Err(refuse_owned(
-                &strings::t("sweep_core.scan.scan_licences_with.4", &[]),
+                strings::t("sweep_core.scan.scan_licences_with.4", &[]),
                 strings::t(
                     "sweep_core.scan.scan_licences_with.5",
                     &[
-                        ("tool", &e.tool.to_string()),
+                        ("tool", e.tool),
                         ("exit", &r.exit.to_string()),
                         ("where_report", &where_report.to_string()),
-                        ("name", &e.name.to_string()),
+                        ("name", e.name),
                         ("doubt", &doubt.to_string()),
                         (
                             "v6",
@@ -1080,14 +1062,11 @@ fn scan_licences_with(p: &Project, ctx: &Ctx) -> R<Value> {
                 vec![
                     strings::t(
                         "sweep_core.scan.scan_licences_with.7",
-                        &[
-                            ("tool", &e.tool.to_string()),
-                            ("display", &dir.display().to_string()),
-                        ],
+                        &[("tool", e.tool), ("display", &dir.display().to_string())],
                     ),
                     strings::t("sweep_core.scan.scan_licences_with.8", &[]).to_string(),
                 ],
-                &strings::t("sweep_core.scan.scan_licences_with.9", &[]),
+                strings::t("sweep_core.scan.scan_licences_with.9", &[]),
             ));
         };
         let rel = dir
@@ -1206,11 +1185,11 @@ fn scan_licences_with(p: &Project, ctx: &Ctx) -> R<Value> {
         summary.push_str(&strings::t(
             "sweep_core.scan.scan_licences_with.28",
             &[
-                ("v1", &s(f, "licence").to_string()),
-                ("v2", &s(f, "class").to_string()),
-                ("v3", &s(f, "lockfiles").to_string()),
+                ("v1", s(f, "licence")),
+                ("v2", s(f, "class")),
+                ("v3", s(f, "lockfiles")),
                 ("v4", &f["packages"].to_string()),
-                ("v5", &s(f, "id").to_string()),
+                ("v5", s(f, "id")),
             ],
         ));
     }
@@ -1292,9 +1271,9 @@ pub fn run_as_check(
         .ok_or_else(|| {
             refuse(
                 strings::t("sweep_core.scan.run_as_check.1", &[("id", &id.to_string())]),
-                &strings::t("sweep_core.scan.run_as_check.2", &[]),
+                strings::t("sweep_core.scan.run_as_check.2", &[]),
                 &[&strings::t("sweep_core.scan.run_as_check.3", &[])],
-                &strings::t("sweep_core.scan.run_as_check.4", &[]),
+                strings::t("sweep_core.scan.run_as_check.4", &[]),
             )
         })
 }
@@ -1310,10 +1289,10 @@ pub fn run_in(p: &Project, sub: &str, _rest: &[String]) -> R<Value> {
         "secrets" => scan_secrets(p),
         "licences" | "licenses" => scan_licences(p),
         _ => Err(refuse(
-            strings::t("sweep_core.scan.run_in.1", &[("sub", &sub.to_string())]),
-            &strings::t("sweep_core.scan.run_in.2", &[]),
+            strings::t("sweep_core.scan.run_in.1", &[("sub", sub)]),
+            strings::t("sweep_core.scan.run_in.2", &[]),
             &[&strings::t("sweep_core.scan.run_in.3", &[])],
-            &strings::t("sweep_core.scan.run_in.4", &[]),
+            strings::t("sweep_core.scan.run_in.4", &[]),
         )),
     }
 }

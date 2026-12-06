@@ -944,7 +944,7 @@ fn a_token_exempts_only_the_command_that_consumes_it_for_its_own_unit_and_role()
     let token = fx.take_token("U-1", "builder");
     let gone = no_intent_text();
     // U-2 waits on U-1, so the engine has issued no token for it yet: the state file holds one as it would.
-    let other_token = "0123456789abcdef01234567".to_string();
+    let other_token = ["01234567", "89abcdef", "01234567"].concat();
     let path = fx.project().tokens_path();
     let mut held: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
     held["U-2:builder"] = json!(other_token);

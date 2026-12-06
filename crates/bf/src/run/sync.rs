@@ -85,7 +85,7 @@ fn remote_of(r: &Repo) -> Option<String> {
 fn update_main_from_remote(k: &str, r: &Repo, local: bool) -> R<Value> {
     let what = strings::t(
         "sweep_core.run_sync.update_main_from_remote.15",
-        &[("k", &k.to_string())],
+        &[("k", k)],
     );
     let b = &r.branch;
     let Some(remote) = remote_of(r) else {
@@ -101,9 +101,9 @@ fn update_main_from_remote(k: &str, r: &Repo, local: bool) -> R<Value> {
             ),
             &[&strings::t(
                 "sweep_core.run_sync.update_main_from_remote.2",
-                &[("k", &k.to_string())],
+                &[("k", k)],
             )],
-            &strings::t("sweep_core.run_sync.update_main_from_remote.3", &[]),
+            strings::t("sweep_core.run_sync.update_main_from_remote.3", &[]),
         ));
     };
     let spec = format!("+refs/heads/{b}:refs/remotes/{remote}/{b}");
@@ -125,9 +125,9 @@ fn update_main_from_remote(k: &str, r: &Repo, local: bool) -> R<Value> {
             ),
             &[&strings::t(
                 "sweep_core.run_sync.update_main_from_remote.5",
-                &[("k", &k.to_string())],
+                &[("k", k)],
             )],
-            &strings::t("sweep_core.run_sync.update_main_from_remote.3", &[]),
+            strings::t("sweep_core.run_sync.update_main_from_remote.3", &[]),
         ));
     }
     let remote_ref = format!("refs/remotes/{remote}/{b}");
@@ -144,7 +144,7 @@ fn update_main_from_remote(k: &str, r: &Repo, local: bool) -> R<Value> {
                     "sweep_core.run_sync.update_main_from_remote.7",
                     &[],
                 )],
-                &strings::t("sweep_core.run_sync.update_main_from_remote.8", &[]),
+                strings::t("sweep_core.run_sync.update_main_from_remote.8", &[]),
             )
         })?;
     if remote_tip == local_tip || gitx::is_ancestor(&r.path, &remote_tip, &local_tip) {
@@ -173,7 +173,7 @@ fn update_main_from_remote(k: &str, r: &Repo, local: bool) -> R<Value> {
                 ),
                 &strings::t("sweep_core.run_sync.update_main_from_remote.11", &[]),
             ],
-            &strings::t("sweep_core.run_sync.update_main_from_remote.12", &[]),
+            strings::t("sweep_core.run_sync.update_main_from_remote.12", &[]),
         ));
     }
     let moved = if gitx::current_branch(&r.path).as_deref() == Some(b.as_str()) {
@@ -210,7 +210,7 @@ fn update_main_from_remote(k: &str, r: &Repo, local: bool) -> R<Value> {
                 "sweep_core.run_sync.update_main_from_remote.14",
                 &[],
             )],
-            &strings::t("sweep_core.run_sync.update_main_from_remote.12", &[]),
+            strings::t("sweep_core.run_sync.update_main_from_remote.12", &[]),
         ));
     }
     Ok(
@@ -221,10 +221,7 @@ fn update_main_from_remote(k: &str, r: &Repo, local: bool) -> R<Value> {
 pub fn checkpoint_sync(p: &Project, k: &str, quote: &str, mode: SyncMode) -> R<Value> {
     let _lock = crate::lock::engine(
         p,
-        &strings::t(
-            "sweep_core.run_sync.checkpoint_sync.34",
-            &[("k", &k.to_string())],
-        ),
+        &strings::t("sweep_core.run_sync.checkpoint_sync.34", &[("k", k)]),
     )?;
     let resolved = mode.resolved;
     let st = events::require_chain(p)?;
@@ -241,10 +238,7 @@ pub fn checkpoint_sync(p: &Project, k: &str, quote: &str, mode: SyncMode) -> R<V
             return sync_hand_resolved(p, &st, &pl, &so, quote);
         }
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_sync.checkpoint_sync.1",
-                &[("k", &k.to_string())],
-            ),
+            strings::t("sweep_core.run_sync.checkpoint_sync.1", &[("k", k)]),
             strings::t(
                 "sweep_core.run_sync.checkpoint_sync.2",
                 &[
@@ -259,15 +253,12 @@ pub fn checkpoint_sync(p: &Project, k: &str, quote: &str, mode: SyncMode) -> R<V
                     &[("checkpoint", &so.checkpoint.to_string())],
                 ),
             ],
-            &strings::t("sweep_core.run_sync.checkpoint_sync.5", &[]),
+            strings::t("sweep_core.run_sync.checkpoint_sync.5", &[]),
         ));
     }
     if let Some(f) = st.ck_fix.as_ref() {
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_sync.checkpoint_sync.1",
-                &[("k", &k.to_string())],
-            ),
+            strings::t("sweep_core.run_sync.checkpoint_sync.1", &[("k", k)]),
             strings::t(
                 "sweep_core.run_sync.checkpoint_sync.6",
                 &[
@@ -282,30 +273,24 @@ pub fn checkpoint_sync(p: &Project, k: &str, quote: &str, mode: SyncMode) -> R<V
                     &[("checkpoint", &f.checkpoint.to_string())],
                 ),
             ],
-            &strings::t("sweep_core.run_sync.checkpoint_sync.9", &[]),
+            strings::t("sweep_core.run_sync.checkpoint_sync.9", &[]),
         ));
     }
     refuse_if_main_moved(p, &st)?;
     let Some(kr) = pl.checkpoint(k) else {
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_sync.checkpoint_sync.1",
-                &[("k", &k.to_string())],
-            ),
-            &strings::t("sweep_core.run_sync.checkpoint_sync.10", &[]),
+            strings::t("sweep_core.run_sync.checkpoint_sync.1", &[("k", k)]),
+            strings::t("sweep_core.run_sync.checkpoint_sync.10", &[]),
             &[&strings::t("sweep_core.run_sync.checkpoint_sync.11", &[])],
-            &strings::t("sweep_core.run_sync.checkpoint_sync.12", &[]),
+            strings::t("sweep_core.run_sync.checkpoint_sync.12", &[]),
         ));
     };
     if st.closed.contains_key(k) {
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_sync.checkpoint_sync.1",
-                &[("k", &k.to_string())],
-            ),
-            &strings::t("sweep_core.run_sync.checkpoint_sync.13", &[]),
+            strings::t("sweep_core.run_sync.checkpoint_sync.1", &[("k", k)]),
+            strings::t("sweep_core.run_sync.checkpoint_sync.13", &[]),
             &[&strings::t("sweep_core.run_sync.checkpoint_sync.14", &[])],
-            &strings::t("sweep_core.run_sync.checkpoint_sync.15", &[]),
+            strings::t("sweep_core.run_sync.checkpoint_sync.15", &[]),
         ));
     }
     let repos: Vec<Repo> = checkpoint_repos(p, &pl, k)?.into_iter().cloned().collect();
@@ -324,19 +309,13 @@ pub fn checkpoint_sync(p: &Project, k: &str, quote: &str, mode: SyncMode) -> R<V
             .any(|r| gitx::branch_exists(&r.path, &p.checkpoint_branch(cid)));
         if started {
             return Err(refuse(
-                strings::t(
-                    "sweep_core.run_sync.checkpoint_sync.1",
-                    &[("k", &k.to_string())],
-                ),
-                strings::t(
-                    "sweep_core.run_sync.checkpoint_sync.16",
-                    &[("cid", &cid.to_string())],
-                ),
+                strings::t("sweep_core.run_sync.checkpoint_sync.1", &[("k", k)]),
+                strings::t("sweep_core.run_sync.checkpoint_sync.16", &[("cid", cid)]),
                 &[&strings::t(
                     "sweep_core.run_sync.checkpoint_sync.17",
-                    &[("cid", &cid.to_string())],
+                    &[("cid", cid)],
                 )],
-                &strings::t("sweep_core.run_sync.checkpoint_sync.18", &[]),
+                strings::t("sweep_core.run_sync.checkpoint_sync.18", &[]),
             ));
         }
     }
@@ -354,10 +333,7 @@ pub fn checkpoint_sync(p: &Project, k: &str, quote: &str, mode: SyncMode) -> R<V
         .collect();
     if !busy.is_empty() {
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_sync.checkpoint_sync.1",
-                &[("k", &k.to_string())],
-            ),
+            strings::t("sweep_core.run_sync.checkpoint_sync.1", &[("k", k)]),
             strings::t(
                 "sweep_core.run_sync.checkpoint_sync.19",
                 &[("v1", &busy.join(", ").to_string())],
@@ -367,7 +343,7 @@ pub fn checkpoint_sync(p: &Project, k: &str, quote: &str, mode: SyncMode) -> R<V
                 &strings::t("sweep_core.run_sync.checkpoint_sync.21", &[]),
                 &strings::t("sweep_core.run_sync.checkpoint_sync.22", &[]),
             ],
-            &strings::t("sweep_core.run_sync.checkpoint_sync.23", &[]),
+            strings::t("sweep_core.run_sync.checkpoint_sync.23", &[]),
         ));
     }
     // The first step: the main branch comes in from the remote, by fast-forward only, and only on the
@@ -405,10 +381,7 @@ pub fn checkpoint_sync(p: &Project, k: &str, quote: &str, mode: SyncMode) -> R<V
     for r in &repos {
         let main_tip = gitx::must(&r.path, &["rev-parse", &r.branch]).map_err(|_| {
             refuse(
-                strings::t(
-                    "sweep_core.run_sync.checkpoint_sync.1",
-                    &[("k", &k.to_string())],
-                ),
+                strings::t("sweep_core.run_sync.checkpoint_sync.1", &[("k", k)]),
                 strings::t(
                     "sweep_core.run_sync.checkpoint_sync.24",
                     &[
@@ -417,22 +390,19 @@ pub fn checkpoint_sync(p: &Project, k: &str, quote: &str, mode: SyncMode) -> R<V
                     ],
                 ),
                 &[&strings::t("sweep_core.run_sync.checkpoint_sync.25", &[])],
-                &strings::t("sweep_core.run_sync.checkpoint_sync.26", &[]),
+                strings::t("sweep_core.run_sync.checkpoint_sync.26", &[]),
             )
         })?;
         let wt = ensure_checkpoint_worktree(p, k, r)?;
         if gitx::has_uncommitted(&wt) {
             return Err(refuse(
-                strings::t(
-                    "sweep_core.run_sync.checkpoint_sync.1",
-                    &[("k", &k.to_string())],
-                ),
-                &strings::t("sweep_core.run_sync.checkpoint_sync.27", &[]),
+                strings::t("sweep_core.run_sync.checkpoint_sync.1", &[("k", k)]),
+                strings::t("sweep_core.run_sync.checkpoint_sync.27", &[]),
                 &[&strings::t(
                     "sweep_core.run_sync.checkpoint_sync.28",
                     &[("display", &wt.display().to_string())],
                 )],
-                &strings::t("sweep_core.run_sync.checkpoint_sync.29", &[]),
+                strings::t("sweep_core.run_sync.checkpoint_sync.29", &[]),
             ));
         }
         let lacks = !gitx::is_ancestor(&r.path, &main_tip, &cpb);
@@ -456,10 +426,7 @@ pub fn checkpoint_sync(p: &Project, k: &str, quote: &str, mode: SyncMode) -> R<V
     if resolved {
         if let Some(s0) = steps.iter().find(|x| x.lacks) {
             return Err(refuse(
-                strings::t(
-                    "sweep_core.run_sync.checkpoint_sync.1",
-                    &[("k", &k.to_string())],
-                ),
+                strings::t("sweep_core.run_sync.checkpoint_sync.1", &[("k", k)]),
                 strings::t(
                     "sweep_core.run_sync.checkpoint_sync.30",
                     &[("name", &s0.repo.name.to_string())],
@@ -472,12 +439,9 @@ pub fn checkpoint_sync(p: &Project, k: &str, quote: &str, mode: SyncMode) -> R<V
                             ("branch", &s0.repo.branch.to_string()),
                         ],
                     ),
-                    &strings::t(
-                        "sweep_core.run_sync.checkpoint_sync.32",
-                        &[("k", &k.to_string())],
-                    ),
+                    &strings::t("sweep_core.run_sync.checkpoint_sync.32", &[("k", k)]),
                 ],
-                &strings::t("sweep_core.run_sync.checkpoint_sync.33", &[]),
+                strings::t("sweep_core.run_sync.checkpoint_sync.33", &[]),
             ));
         }
     }
@@ -525,10 +489,7 @@ pub fn checkpoint_sync(p: &Project, k: &str, quote: &str, mode: SyncMode) -> R<V
                 "-m",
                 &strings::t(
                     "sweep_core.run_sync.checkpoint_sync.36",
-                    &[
-                        ("branch", &step.repo.branch.to_string()),
-                        ("k", &k.to_string()),
-                    ],
+                    &[("branch", &step.repo.branch.to_string()), ("k", k)],
                 ),
                 &step.main_tip,
             ],
@@ -838,7 +799,7 @@ fn sync_problems(p: &Project, so: &events::SyncOpen) -> R<Vec<String>> {
         for f in unmerged.lines() {
             out.push(strings::t(
                 "sweep_core.run_sync.sync_problems.1",
-                &[("repo", &r.repo.to_string()), ("f", &f.to_string())],
+                &[("repo", &r.repo.to_string()), ("f", f)],
             ));
         }
         for f in &r.files {
@@ -875,7 +836,7 @@ fn sync_problems(p: &Project, so: &events::SyncOpen) -> R<Vec<String>> {
                 "sweep_core.run_sync.sync_problems.5",
                 &[
                     ("repo", &r.repo.to_string()),
-                    ("v2", &&r.main[..r.main.len().min(10)].to_string()),
+                    ("v2", &r.main[..r.main.len().min(10)]),
                 ],
             ));
         }
@@ -926,10 +887,10 @@ fn sync_extra_files(p: &Project, so: &events::SyncOpen) -> Vec<String> {
 fn sync_abort(p: &Project, st: &State, k: &str) -> R<Value> {
     let Some(so) = st.sync_open.clone().filter(|o| o.checkpoint == k) else {
         return Err(refuse(
-            strings::t("sweep_core.run_sync.sync_abort.1", &[("k", &k.to_string())]),
-            &strings::t("sweep_core.run_sync.sync_abort.2", &[]),
+            strings::t("sweep_core.run_sync.sync_abort.1", &[("k", k)]),
+            strings::t("sweep_core.run_sync.sync_abort.2", &[]),
             &[&strings::t("sweep_core.run_sync.sync_abort.3", &[])],
-            &strings::t("sweep_core.run_sync.sync_abort.4", &[]),
+            strings::t("sweep_core.run_sync.sync_abort.4", &[]),
         ));
     };
     let _locks = lock_repos(p, &p.repos, "git.lock.step.sync")?;
@@ -950,27 +911,21 @@ fn sync_abort(p: &Project, st: &State, k: &str) -> R<Value> {
 fn sync_release(p: &Project, st: &State, k: &str, quote: &str) -> R<Value> {
     let Some(so) = st.sync_open.clone().filter(|o| o.checkpoint == k) else {
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_sync.sync_release.1",
-                &[("k", &k.to_string())],
-            ),
-            &strings::t("sweep_core.run_sync.sync_release.2", &[]),
+            strings::t("sweep_core.run_sync.sync_release.1", &[("k", k)]),
+            strings::t("sweep_core.run_sync.sync_release.2", &[]),
             &[&strings::t("sweep_core.run_sync.sync_release.3", &[])],
-            &strings::t("sweep_core.run_sync.sync_release.4", &[]),
+            strings::t("sweep_core.run_sync.sync_release.4", &[]),
         ));
     };
     if so.phase != "parked" && !sync_release::wait_stalled(p, st, &so) {
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_sync.sync_release.1",
-                &[("k", &k.to_string())],
-            ),
+            strings::t("sweep_core.run_sync.sync_release.1", &[("k", k)]),
             strings::t(
                 "sweep_core.run_sync.sync_release.5",
                 &[("phase", &so.phase.to_string())],
             ),
             &[&strings::t("sweep_core.run_sync.sync_release.6", &[])],
-            &strings::t("sweep_core.run_sync.sync_release.7", &[]),
+            strings::t("sweep_core.run_sync.sync_release.7", &[]),
         ));
     }
     let (turn, _) = sync_turn(p, st, events::sync_bound(st, &so, true), "release", quote)?;
@@ -1008,7 +963,7 @@ fn sync_hand_resolved(
                 &[("len", &problems.len().to_string())],
             ),
             steps,
-            &strings::t("sweep_core.run_sync.sync_hand_resolved.3", &[]),
+            strings::t("sweep_core.run_sync.sync_hand_resolved.3", &[]),
         ));
     }
     // The joined content must be proven too.
@@ -1020,13 +975,13 @@ fn sync_hand_resolved(
                 strings::t(
                     "sweep_core.run_sync.sync_hand_resolved.7",
                     &[
-                        ("v1", &f["check"].as_str().unwrap_or("").to_string()),
-                        ("v2", &f["command"].as_str().unwrap_or("").to_string()),
+                        ("v1", f["check"].as_str().unwrap_or("")),
+                        ("v2", f["command"].as_str().unwrap_or("")),
                     ],
                 )
             })
             .collect();
-        steps.push(strings::t("sweep_core.run_sync.sync_hand_resolved.6", &[]).into());
+        steps.push(strings::t("sweep_core.run_sync.sync_hand_resolved.6", &[]));
         return Err(refuse_owned(
             strings::t(
                 "sweep_core.run_sync.sync_hand_resolved.1",
@@ -1037,7 +992,7 @@ fn sync_hand_resolved(
                 &[("len", &failed.len().to_string())],
             ),
             steps,
-            &strings::t("sweep_core.run_sync.sync_hand_resolved.3", &[]),
+            strings::t("sweep_core.run_sync.sync_hand_resolved.3", &[]),
         ));
     }
     let (turn, _) = sync_turn(p, st, events::sync_bound(st, so, false), "record", quote)?;
@@ -1055,10 +1010,7 @@ fn sync_turn(p: &Project, st: &State, bound: u64, what: &str, quote: &str) -> R<
     };
     if bound > 0 && !candidates(bound) && candidates(0) {
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_sync.sync_turn.1",
-                &[("what", &what.to_string())],
-            ),
+            strings::t("sweep_core.run_sync.sync_turn.1", &[("what", what)]),
             strings::t(
                 "sweep_core.run_sync.sync_turn.2",
                 &[("bound", &bound.to_string())],
@@ -1067,7 +1019,7 @@ fn sync_turn(p: &Project, st: &State, bound: u64, what: &str, quote: &str) -> R<
                 &strings::t("sweep_core.run_sync.sync_turn.3", &[]),
                 &strings::t("sweep_core.run_sync.sync_turn.4", &[]),
             ],
-            &strings::t("sweep_core.run_sync.sync_turn.5", &[]),
+            strings::t("sweep_core.run_sync.sync_turn.5", &[]),
         ));
     }
     crate::decisions::decide_turn_with(
@@ -1085,10 +1037,7 @@ fn sync_turn(p: &Project, st: &State, bound: u64, what: &str, quote: &str) -> R<
 pub fn sync_unblock(p: &Project, k: &str, judgment: &str, reason: &str) -> R<Value> {
     let _lock = crate::lock::engine(
         p,
-        &strings::t(
-            "sweep_core.run_sync.sync_unblock.1",
-            &[("k", &k.to_string())],
-        ),
+        &strings::t("sweep_core.run_sync.sync_unblock.1", &[("k", k)]),
     )?;
     let st = events::require_chain(p)?;
     need_run(&st)?;
@@ -1108,22 +1057,16 @@ pub fn sync_report(
 ) -> R<Value> {
     let _lock = crate::lock::engine(
         p,
-        &strings::t(
-            "sweep_core.run_sync.sync_report.26",
-            &[("k", &k.to_string())],
-        ),
+        &strings::t("sweep_core.run_sync.sync_report.26", &[("k", k)]),
     )?;
     let st = events::require_chain(p)?;
     need_run(&st)?;
     let Some(so) = st.sync_open.clone().filter(|o| o.checkpoint == k) else {
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_sync.sync_report.1",
-                &[("k", &k.to_string())],
-            ),
-            &strings::t("sweep_core.run_sync.sync_report.2", &[]),
+            strings::t("sweep_core.run_sync.sync_report.1", &[("k", k)]),
+            strings::t("sweep_core.run_sync.sync_report.2", &[]),
             &[&strings::t("sweep_core.run_sync.sync_report.3", &[])],
-            &strings::t("sweep_core.run_sync.sync_report.4", &[]),
+            strings::t("sweep_core.run_sync.sync_report.4", &[]),
         ));
     };
     let expected = match so.phase.as_str() {
@@ -1137,13 +1080,10 @@ pub fn sync_report(
         }
         _ => {
             return Err(refuse(
-                strings::t(
-                    "sweep_core.run_sync.sync_report.5",
-                    &[("k", &k.to_string())],
-                ),
-                &strings::t("sweep_core.run_sync.sync_report.6", &[]),
+                strings::t("sweep_core.run_sync.sync_report.5", &[("k", k)]),
+                strings::t("sweep_core.run_sync.sync_report.6", &[]),
                 &[&strings::t("sweep_core.run_sync.sync_report.7", &[])],
-                &strings::t("sweep_core.run_sync.sync_report.8", &[]),
+                strings::t("sweep_core.run_sync.sync_report.8", &[]),
             ))
         }
     };
@@ -1151,28 +1091,28 @@ pub fn sync_report(
         return Err(refuse(
             strings::t(
                 "sweep_core.run_sync.sync_report.9",
-                &[("v1", &role.unwrap_or("").to_string())],
+                &[("v1", role.unwrap_or(""))],
             ),
             strings::t(
                 "sweep_core.run_sync.sync_report.10",
-                &[("k", &k.to_string()), ("expected", &expected.to_string())],
+                &[("k", k), ("expected", expected)],
             ),
             &[&strings::t("sweep_core.run_sync.sync_report.11", &[])],
-            &strings::t("sweep_core.run_sync.sync_report.12", &[]),
+            strings::t("sweep_core.run_sync.sync_report.12", &[]),
         ));
     }
     if p.policy.roles.tokens && !holds_token(p, &format!("{k}:{expected}"), token) {
         return Err(refuse(
             strings::t(
                 "sweep_core.run_sync.sync_report.13",
-                &[("k", &k.to_string()), ("expected", &expected.to_string())],
+                &[("k", k), ("expected", expected)],
             ),
             strings::t(
                 "sweep_core.run_sync.sync_report.14",
-                &[("expected", &expected.to_string())],
+                &[("expected", expected)],
             ),
             &[&strings::t("sweep_core.run_sync.sync_report.15", &[])],
-            &strings::t("sweep_core.run_sync.sync_report.12", &[]),
+            strings::t("sweep_core.run_sync.sync_report.12", &[]),
         ));
     }
     if expected == "reviewer" && !written(p, &st, k, "reviewer") {
@@ -1186,18 +1126,15 @@ pub fn sync_report(
             let problems = sync_problems(p, &so)?;
             if !problems.is_empty() {
                 let mut steps = problems.clone();
-                steps.push(strings::t("sweep_core.run_sync.sync_report.27", &[]).into());
+                steps.push(strings::t("sweep_core.run_sync.sync_report.27", &[]));
                 return Err(refuse_owned(
-                    strings::t(
-                        "sweep_core.run_sync.sync_report.16",
-                        &[("k", &k.to_string())],
-                    ),
+                    strings::t("sweep_core.run_sync.sync_report.16", &[("k", k)]),
                     strings::t(
                         "sweep_core.run_sync.sync_report.17",
                         &[("len", &problems.len().to_string())],
                     ),
                     steps,
-                    &strings::t("sweep_core.run_sync.sync_report.18", &[]),
+                    strings::t("sweep_core.run_sync.sync_report.18", &[]),
                 ));
             }
             // The joined content must be proven: the sync's checks run on it, through the engine, and
@@ -1210,34 +1147,30 @@ pub fn sync_report(
                         strings::t(
                             "sweep_core.run_sync.sync_report.30",
                             &[
-                                ("v1", &f["check"].as_str().unwrap_or("").to_string()),
-                                ("v2", &f["command"].as_str().unwrap_or("").to_string()),
+                                ("v1", f["check"].as_str().unwrap_or("")),
+                                ("v2", f["command"].as_str().unwrap_or("")),
                                 (
                                     "v3",
-                                    &f["tail"]
+                                    f["tail"]
                                         .as_str()
                                         .unwrap_or("")
                                         .lines()
                                         .last()
-                                        .unwrap_or("")
-                                        .to_string(),
+                                        .unwrap_or(""),
                                 ),
                             ],
                         )
                     })
                     .collect();
-                steps.push(strings::t("sweep_core.run_sync.sync_report.28", &[]).into());
+                steps.push(strings::t("sweep_core.run_sync.sync_report.28", &[]));
                 return Err(refuse_owned(
-                    strings::t(
-                        "sweep_core.run_sync.sync_report.16",
-                        &[("k", &k.to_string())],
-                    ),
+                    strings::t("sweep_core.run_sync.sync_report.16", &[("k", k)]),
                     strings::t(
                         "sweep_core.run_sync.sync_report.19",
                         &[("len", &failed.len().to_string())],
                     ),
                     steps,
-                    &strings::t("sweep_core.run_sync.sync_report.18", &[]),
+                    strings::t("sweep_core.run_sync.sync_report.18", &[]),
                 ));
             }
             // Untouched since a clean merge: nothing was resolved, so there is nothing to review.
@@ -1276,13 +1209,10 @@ pub fn sync_report(
                 .unwrap_or_default();
             if listed.is_empty() {
                 return Err(refuse(
-                    strings::t(
-                        "sweep_core.run_sync.sync_report.20",
-                        &[("k", &k.to_string())],
-                    ),
-                    &strings::t("sweep_core.run_sync.sync_report.21", &[]),
+                    strings::t("sweep_core.run_sync.sync_report.20", &[("k", k)]),
+                    strings::t("sweep_core.run_sync.sync_report.21", &[]),
                     &[&strings::t("sweep_core.run_sync.sync_report.22", &[])],
-                    &strings::t("sweep_core.run_sync.sync_report.12", &[]),
+                    strings::t("sweep_core.run_sync.sync_report.12", &[]),
                 ));
             }
             let rounds = so.rounds + 1;
@@ -1302,16 +1232,13 @@ pub fn sync_report(
             Ok(v)
         }
         (ph, r) => Err(refuse(
-            strings::t(
-                "sweep_core.run_sync.sync_report.23",
-                &[("r", &r.to_string()), ("k", &k.to_string())],
-            ),
+            strings::t("sweep_core.run_sync.sync_report.23", &[("r", r), ("k", k)]),
             strings::t(
                 "sweep_core.run_sync.sync_report.24",
-                &[("r", &r.to_string()), ("ph", &ph.to_string())],
+                &[("r", r), ("ph", ph)],
             ),
             &[&strings::t("sweep_core.run_sync.sync_report.25", &[])],
-            &strings::t("sweep_core.run_sync.sync_report.12", &[]),
+            strings::t("sweep_core.run_sync.sync_report.12", &[]),
         )),
     }
 }
@@ -1321,7 +1248,7 @@ pub(crate) fn brief_sync(p: &Project, so: &events::SyncOpen, role: &str) -> R<Pa
     let k = &so.checkpoint;
     let mut md = strings::t(
         "sweep_core.run_sync.brief_sync.1",
-        &[("k", &k.to_string()), ("role", &role.to_string())],
+        &[("k", &k.to_string()), ("role", role)],
     );
     md.push_str(&strings::t(
         "sweep_core.run_sync.brief_sync.2",
@@ -1515,9 +1442,9 @@ pub(crate) fn brief_sync(p: &Project, so: &events::SyncOpen, role: &str) -> R<Pa
                 md.push_str(&strings::t_raw(
                     "sweep_core.run_sync.brief_sync.19",
                     &[
-                        ("v1", &f["title"].as_str().unwrap_or("").to_string()),
-                        ("v2", &f["where"].as_str().unwrap_or("").to_string()),
-                        ("v3", &f["action"].as_str().unwrap_or("").to_string()),
+                        ("v1", f["title"].as_str().unwrap_or("")),
+                        ("v2", f["where"].as_str().unwrap_or("")),
+                        ("v3", f["action"].as_str().unwrap_or("")),
                     ],
                 ));
             }

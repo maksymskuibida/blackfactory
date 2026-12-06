@@ -1,0 +1,3 @@
+# Test fixture, not a secret: a made-up token written into a state file by a test.
+# The line was rebuilt from pieces; history is not rewritten, so the old commit is listed.
+a6c5abb4931613f5a7b85b6118697db890ac5e8e:crates/bf/tests/hook_notice.rs:generic-api-key:947

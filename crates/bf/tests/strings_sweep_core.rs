@@ -214,9 +214,7 @@ fn lex(src: &str) -> (Vec<Lit>, Vec<u8>) {
         let c = b[i];
         if b[i..].starts_with(b"//") {
             let j = src[i..].find('\n').map(|k| i + k).unwrap_or(n);
-            for k in i..j {
-                sk[k] = b' ';
-            }
+            sk[i..j].fill(b' ');
             i = j;
             continue;
         }
@@ -290,9 +288,7 @@ fn lex(src: &str) -> (Vec<Lit>, Vec<u8>) {
                 _ => None,
             };
             if let Some(len) = len {
-                for k in i + 1..i + 1 + len {
-                    sk[k] = b'x';
-                }
+                sk[i + 1..i + 1 + len].fill(b'x');
                 i += len + 2;
                 continue;
             }

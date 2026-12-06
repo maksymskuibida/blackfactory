@@ -130,9 +130,9 @@ pub fn verify(p: &Project, check_id: &str, word: &str) -> R<Option<String>> {
         Some(strings::t(
             "sweep_core.programs.verify.1",
             &[
-                ("word", &word.to_string()),
+                ("word", word),
                 ("display", &path.display().to_string()),
-                ("v3", &s(&stored, "path").to_string()),
+                ("v3", s(&stored, "path")),
             ],
         ))
     } else if hash.as_deref() != stored["hash"].as_str() {

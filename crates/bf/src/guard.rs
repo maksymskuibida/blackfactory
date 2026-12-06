@@ -42,7 +42,7 @@ fn deny(refused: &str, because: &str, steps: &[&str], worked: &str) -> Decision 
 fn allow() -> Decision {
     Decision {
         allow: true,
-        reason: strings::t("sweep_core.guard.allow.1", &[]).into(),
+        reason: strings::t("sweep_core.guard.allow.1", &[]),
     }
 }
 
@@ -1428,10 +1428,7 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
             let low = rel.to_lowercase();
             if low == ".git/config" || low == ".git/hooks" || low.starts_with(".git/hooks/") {
                 return deny(
-                    &strings::t(
-                        "sweep_core.guard.check_write.1",
-                        &[("rel", &rel.to_string())],
-                    ),
+                    &strings::t("sweep_core.guard.check_write.1", &[("rel", rel)]),
                     &strings::t("sweep_core.guard.check_write.2", &[]),
                     &[&crate::strings::t("guard_recommended.protected.step", &[])],
                     &crate::strings::t("guard_recommended.protected.worked", &[]),
@@ -1439,10 +1436,7 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
             }
             if here.kind == "unit" || here.kind == "checkpoint" {
                 return deny(
-                    &strings::t(
-                        "sweep_core.guard.check_write.3",
-                        &[("raw", &raw.to_string())],
-                    ),
+                    &strings::t("sweep_core.guard.check_write.3", &[("raw", raw)]),
                     &strings::t(
                         "sweep_core.guard.check_write.4",
                         &[
@@ -1460,10 +1454,7 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
             // Outside the project. A builder in a working copy writes nothing there but scratch places.
             if (here.kind == "unit" || here.kind == "checkpoint") && !is_scratch(&abs) {
                 return deny(
-                    &strings::t(
-                        "sweep_core.guard.check_write.3",
-                        &[("raw", &raw.to_string())],
-                    ),
+                    &strings::t("sweep_core.guard.check_write.3", &[("raw", raw)]),
                     &crate::strings::t(
                         "guard_recommended.outside_project.because",
                         &[("base", here.base.as_str())],
@@ -1479,10 +1470,7 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
         };
         if has_lookalike(rel) {
             return deny(
-                &strings::t(
-                    "sweep_core.guard.check_write.7",
-                    &[("rel", &rel.to_string())],
-                ),
+                &strings::t("sweep_core.guard.check_write.7", &[("rel", rel)]),
                 &crate::strings::t("guard_recommended.lookalike.because", &[]),
                 &[&crate::strings::t("guard_recommended.lookalike.step", &[])],
                 &crate::strings::t("guard_recommended.lookalike.worked", &[]),
@@ -1490,10 +1478,7 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
         }
         if rel.to_lowercase() == ".bf/work" || rel.to_lowercase().starts_with(".bf/work/") {
             return deny(
-                &strings::t(
-                    "sweep_core.guard.check_write.3",
-                    &[("raw", &raw.to_string())],
-                ),
+                &strings::t("sweep_core.guard.check_write.3", &[("raw", raw)]),
                 &strings::t("sweep_core.guard.check_write.8", &[]),
                 &[&strings::t("sweep_core.guard.check_write.9", &[])],
                 &strings::t("sweep_core.guard.check_write.10", &[]),
@@ -1511,10 +1496,7 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
         }
         if is_protected_rel(table, rel) {
             return deny(
-                &strings::t(
-                    "sweep_core.guard.check_write.7",
-                    &[("rel", &rel.to_string())],
-                ),
+                &strings::t("sweep_core.guard.check_write.7", &[("rel", rel)]),
                 &strings::t("sweep_core.guard.check_write.11", &[]),
                 &[
                     &strings::t("sweep_core.guard.check_write.12", &[]),
@@ -1526,14 +1508,8 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
         if here.kind == "unit" || (here.kind == "checkpoint" && here.sync && !here.files.is_empty())
         {
             return deny(
-                &strings::t(
-                    "sweep_core.guard.check_write.7",
-                    &[("rel", &rel.to_string())],
-                ),
-                &strings::t(
-                    "sweep_core.guard.check_write.15",
-                    &[("id", &here.id.to_string())],
-                ),
+                &strings::t("sweep_core.guard.check_write.7", &[("rel", rel)]),
+                &strings::t("sweep_core.guard.check_write.15", &[("id", here.id)]),
                 &[&strings::t(
                     "sweep_core.guard.check_write.16",
                     &[("base", &here.base.to_string())],
@@ -1548,7 +1524,7 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
         return deny(
             &strings::t(
                 "sweep_core.guard.check_write.17",
-                &[("rel", &rel.to_string()), ("id", &zone.id.to_string())],
+                &[("rel", rel), ("id", zone.id)],
             ),
             &crate::strings::t("guard_recommended.lookalike.because", &[]),
             &[&crate::strings::t("guard_recommended.lookalike.step", &[])],
@@ -1560,7 +1536,7 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
         return deny(
             &strings::t(
                 "sweep_core.guard.check_write.17",
-                &[("rel", &rel.to_string()), ("id", &zone.id.to_string())],
+                &[("rel", rel), ("id", zone.id)],
             ),
             &strings::t("sweep_core.guard.check_write.18", &[]),
             &[&crate::strings::t("guard_recommended.protected.step", &[])],
@@ -1578,7 +1554,7 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
         return deny(
             &strings::t(
                 "sweep_core.guard.check_write.17",
-                &[("rel", &rel.to_string()), ("id", &zone.id.to_string())],
+                &[("rel", rel), ("id", zone.id)],
             ),
             &strings::t("sweep_core.guard.check_write.19", &[]),
             &[
@@ -1614,7 +1590,7 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
         return deny(
             &strings::t(
                 "sweep_core.guard.check_write.23",
-                &[("rel", &rel.to_string()), ("id", &zone.id.to_string())],
+                &[("rel", rel), ("id", zone.id)],
             ),
             &strings::t("sweep_core.guard.check_write.24", &[]),
             &[
@@ -1628,12 +1604,9 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
         return deny(
             &strings::t(
                 "sweep_core.guard.check_write.17",
-                &[("rel", &rel.to_string()), ("id", &zone.id.to_string())],
+                &[("rel", rel), ("id", zone.id)],
             ),
-            &strings::t(
-                "sweep_core.guard.check_write.28",
-                &[("id", &here.id.to_string())],
-            ),
+            &strings::t("sweep_core.guard.check_write.28", &[("id", here.id)]),
             &[&strings::t(
                 "sweep_core.guard.check_write.29",
                 &[("base", &here.base.to_string())],
@@ -1645,7 +1618,7 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
         return deny(
             &strings::t(
                 "sweep_core.guard.check_write.17",
-                &[("rel", &rel.to_string()), ("id", &zone.id.to_string())],
+                &[("rel", rel), ("id", zone.id)],
             ),
             &crate::strings::t("guard_recommended.idle.because", &[("id", zone.id)]),
             &[&crate::strings::t("guard_recommended.idle.step", &[])],
@@ -1656,10 +1629,7 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
     // session that works in the copy. Any other session writes only the listed files.
     if !same_copy && !zone.files.iter().any(|g| util::path_matches(g, rel)) {
         return deny(
-            &strings::t(
-                "sweep_core.guard.check_write.7",
-                &[("rel", &rel.to_string())],
-            ),
+            &strings::t("sweep_core.guard.check_write.7", &[("rel", rel)]),
             &crate::strings::t(
                 "guard_recommended.foreign.because",
                 &[("id", zone.id), ("base", here.base.as_str())],
@@ -4779,11 +4749,7 @@ fn path_denial(abs: &str, part: &str, reach: Reach) -> Decision {
         &format!("{verb} {abs}"),
         &strings::t(
             "sweep_core.guard.path_denial.10",
-            &[
-                ("part", &part.to_string()),
-                ("verb", &verb.to_string()),
-                ("abs", &abs.to_string()),
-            ],
+            &[("part", part), ("verb", verb), ("abs", abs)],
         ),
         &steps.iter().map(|x| x.as_str()).collect::<Vec<_>>(),
         &strings::t("sweep_core.guard.path_denial.11", &[]),
@@ -4845,16 +4811,11 @@ fn cover_denial(abs: &str, hit: &str, prog: &str, t: &str) -> Decision {
     deny(
         &strings::t(
             "sweep_core.guard.cover_denial.1",
-            &[("prog", &prog.to_string()), ("abs", &abs.to_string())],
+            &[("prog", prog), ("abs", abs)],
         ),
         &strings::t(
             "sweep_core.guard.cover_denial.2",
-            &[
-                ("prog", &prog.to_string()),
-                ("t", &t.to_string()),
-                ("abs", &abs.to_string()),
-                ("hit", &hit.to_string()),
-            ],
+            &[("prog", prog), ("t", t), ("abs", abs), ("hit", hit)],
         ),
         &[
             &strings::t("sweep_core.guard.cover_denial.3", &[]),
@@ -4867,13 +4828,10 @@ fn cover_denial(abs: &str, hit: &str, prog: &str, t: &str) -> Decision {
 
 fn unresolved_denial(t: &str, part: &str, why: &str) -> Decision {
     deny(
-        &strings::t(
-            "sweep_core.guard.unresolved_denial.1",
-            &[("t", &t.to_string())],
-        ),
+        &strings::t("sweep_core.guard.unresolved_denial.1", &[("t", t)]),
         &strings::t(
             "sweep_core.guard.unresolved_denial.2",
-            &[("part", &part.to_string()), ("why", &why.to_string())],
+            &[("part", part), ("why", why)],
         ),
         &[
             &strings::t("sweep_core.guard.unresolved_denial.3", &[]),
@@ -5137,13 +5095,10 @@ fn holds_variable(seg: &str) -> bool {
 
 fn pattern_denial(t: &str, part: &str, hit: &str) -> Decision {
     deny(
-        &strings::t(
-            "sweep_core.guard.pattern_denial.1",
-            &[("t", &t.to_string())],
-        ),
+        &strings::t("sweep_core.guard.pattern_denial.1", &[("t", t)]),
         &strings::t(
             "sweep_core.guard.pattern_denial.2",
-            &[("part", &part.to_string()), ("hit", &hit.to_string())],
+            &[("part", part), ("hit", hit)],
         ),
         &[
             &strings::t("sweep_core.guard.pattern_denial.3", &[]),
@@ -6350,7 +6305,7 @@ fn judge_git(table: &Value, dir: &str, w: &[String]) -> Decision {
     let rest: Vec<&str> = w[i + 1..].iter().map(|s| s.as_str()).collect();
     let why = |s: &str| {
         deny(
-            &strings::t("sweep_core.guard.judge_git.1", &[("sub", &sub.to_string())]),
+            &strings::t("sweep_core.guard.judge_git.1", &[("sub", sub)]),
             s,
             &[
                 &strings::t("sweep_core.guard.judge_git.2", &[]),
@@ -6521,10 +6476,7 @@ fn judge_git(table: &Value, dir: &str, w: &[String]) -> Decision {
             let owned: Vec<String> = rest.iter().map(|s| s.to_string()).collect();
             let link = |s: &str| {
                 deny(
-                    &strings::t(
-                        "sweep_core.guard.judge_git.17",
-                        &[("sub", &sub.to_string()), ("s", &s.to_string())],
-                    ),
+                    &strings::t("sweep_core.guard.judge_git.17", &[("sub", sub), ("s", s)]),
                     &strings::t("sweep_core.guard.judge_git.18", &[]),
                     &[
                         &crate::strings::t("guard_recommended.link.step1", &[]),
@@ -6736,7 +6688,7 @@ fn judge_call(c: &crate::shellparse::Call) -> Option<Decision> {
         return Some(human_turn_denial());
     }
     if sub.contains('$') || sub.contains('`') {
-        return misuse(strings::t("sweep_core.guard.judge_call.6", &[]).into());
+        return misuse(strings::t("sweep_core.guard.judge_call.6", &[]));
     }
     if !sub.chars().all(|c| c.is_ascii_lowercase() || c == '-') || !BF_KNOWN.contains(&sub.as_str())
     {
@@ -8248,7 +8200,7 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
                     return deny(
                         &strings::t(
                             "sweep_core.guard.check_bash.5",
-                            &[("sub", &sub.to_string()), ("second", &second.to_string())],
+                            &[("sub", sub), ("second", second)],
                         )
                         .replace("  ", " "),
                         &(if in_worker {
@@ -9408,16 +9360,16 @@ fn find_project(start: &Path) -> Option<Loc> {
 fn load_table(loc: &Loc) -> Result<Value, String> {
     let Some(text) = &loc.table_text else {
         return Err(if loc.has_factory {
-            strings::t("sweep_core.guard.load_table.1", &[]).into()
+            strings::t("sweep_core.guard.load_table.1", &[])
         } else {
-            strings::t("sweep_core.guard.load_table.2", &[]).into()
+            strings::t("sweep_core.guard.load_table.2", &[])
         });
     };
     let mut table: Value = serde_json::from_str(text)
         .map_err(|_| strings::t("sweep_core.guard.load_table.3", &[]).to_string())?;
     let canon = fs::canonicalize(&loc.dir).unwrap_or_else(|_| loc.dir.clone());
     if table["root"].as_str().map(Path::new) != Some(canon.as_path()) {
-        return Err(strings::t("sweep_core.guard.load_table.4", &[]).into());
+        return Err(strings::t("sweep_core.guard.load_table.4", &[]));
     }
     let sig = table.as_object_mut().and_then(|o| o.remove("sig"));
     match sig.as_ref().and_then(|s| s.as_str()) {
@@ -9431,12 +9383,12 @@ fn load_table(loc: &Loc) -> Result<Value, String> {
                 serde_json::to_string(&table).unwrap_or_default().as_bytes(),
             );
             if want != sig {
-                return Err(strings::t("sweep_core.guard.load_table.6", &[]).into());
+                return Err(strings::t("sweep_core.guard.load_table.6", &[]));
             }
         }
         None => {
             if loc.has_factory {
-                return Err(strings::t("sweep_core.guard.load_table.7", &[]).into());
+                return Err(strings::t("sweep_core.guard.load_table.7", &[]));
             }
         }
     }
@@ -9449,7 +9401,7 @@ fn load_table(loc: &Loc) -> Result<Value, String> {
     .and_then(|t| t.trim().parse::<u64>().ok())
     .unwrap_or(0);
     if table["gen"].as_u64().unwrap_or(0) < counter {
-        return Err(strings::t("sweep_core.guard.load_table.8", &[]).into());
+        return Err(strings::t("sweep_core.guard.load_table.8", &[]));
     }
     if table["sections"].is_array() {
         flatten_sections(&mut table);

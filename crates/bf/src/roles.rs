@@ -371,10 +371,7 @@ pub fn get(name: &str) -> Option<&'static Role> {
 
 /// The roles that write records of `kind` (`threat` or `legal`), by name.
 pub fn writers_of(kind: &str) -> Vec<&'static str> {
-    let needle = strings::t(
-        "sweep_core.roles.writers_of.1",
-        &[("kind", &kind.to_string())],
-    );
+    let needle = strings::t("sweep_core.roles.writers_of.1", &[("kind", kind)]);
     ROLES
         .iter()
         .filter(|r| r.writes_list().iter().any(|w| w.contains(&needle)))
@@ -472,20 +469,14 @@ pub fn check_subject(p: &Project, subject: &str, role: &str) -> R<&'static Role>
             return Err(refuse(
                 strings::t(
                     "sweep_core.roles.check_subject.1",
-                    &[
-                        ("role", &role.to_string()),
-                        ("subject", &subject.to_string()),
-                    ],
+                    &[("role", role), ("subject", subject)],
                 ),
                 strings::t(
                     "sweep_core.roles.check_subject.2",
-                    &[
-                        ("role", &role.to_string()),
-                        ("subject", &subject.to_string()),
-                    ],
+                    &[("role", role), ("subject", subject)],
                 ),
                 &[&strings::t("sweep_core.roles.check_subject.3", &[])],
-                &strings::t("sweep_core.roles.check_subject.4", &[]),
+                strings::t("sweep_core.roles.check_subject.4", &[]),
             ));
         }
         open_non_repair_amendment(p, subject)?;
@@ -494,16 +485,13 @@ pub fn check_subject(p: &Project, subject: &str, role: &str) -> R<&'static Role>
     if subject == DESIGN {
         if !r.at_design() {
             return Err(refuse(
-                strings::t(
-                    "sweep_core.roles.check_subject.5",
-                    &[("role", &role.to_string())],
-                ),
+                strings::t("sweep_core.roles.check_subject.5", &[("role", role)]),
                 strings::t(
                     "sweep_core.roles.check_subject.6",
-                    &[("role", &role.to_string()), ("stage", &r.stage.to_string())],
+                    &[("role", role), ("stage", r.stage)],
                 ),
                 &[&strings::t("sweep_core.roles.check_subject.7", &[])],
-                &strings::t("sweep_core.roles.check_subject.4", &[]),
+                strings::t("sweep_core.roles.check_subject.4", &[]),
             ));
         }
         return Ok(r);
@@ -514,31 +502,22 @@ pub fn check_subject(p: &Project, subject: &str, role: &str) -> R<&'static Role>
         return Err(refuse(
             strings::t(
                 "sweep_core.roles.check_subject.1",
-                &[
-                    ("role", &role.to_string()),
-                    ("subject", &subject.to_string()),
-                ],
+                &[("role", role), ("subject", subject)],
             ),
-            &strings::t("sweep_core.roles.check_subject.8", &[]),
+            strings::t("sweep_core.roles.check_subject.8", &[]),
             &[&strings::t("sweep_core.roles.check_subject.9", &[])],
-            &strings::t("sweep_core.roles.check_subject.4", &[]),
+            strings::t("sweep_core.roles.check_subject.4", &[]),
         ));
     }
     if r.stage != "built" {
         return Err(refuse(
             strings::t(
                 "sweep_core.roles.check_subject.1",
-                &[
-                    ("role", &role.to_string()),
-                    ("subject", &subject.to_string()),
-                ],
+                &[("role", role), ("subject", subject)],
             ),
-            strings::t(
-                "sweep_core.roles.check_subject.10",
-                &[("role", &role.to_string())],
-            ),
+            strings::t("sweep_core.roles.check_subject.10", &[("role", role)]),
             &[&strings::t("sweep_core.roles.check_subject.11", &[])],
-            &strings::t("sweep_core.roles.check_subject.4", &[]),
+            strings::t("sweep_core.roles.check_subject.4", &[]),
         ));
     }
     Ok(r)
@@ -554,17 +533,17 @@ fn open_non_repair_amendment(p: &Project, id: &str) -> R<crate::events::Amend> {
     let st = crate::events::require_chain(p)?;
     let what = strings::t(
         "sweep_core.roles.open_non_repair_amendment.6",
-        &[("id", &id.to_string())],
+        &[("id", id)],
     );
     let Some(a) = st.amends.iter().find(|a| a.id == id) else {
         return Err(refuse(
             what,
-            &strings::t("sweep_core.roles.open_non_repair_amendment.1", &[]),
+            strings::t("sweep_core.roles.open_non_repair_amendment.1", &[]),
             &[&strings::t(
                 "sweep_core.roles.open_non_repair_amendment.2",
                 &[],
             )],
-            &strings::t("sweep_core.roles.open_non_repair_amendment.3", &[]),
+            strings::t("sweep_core.roles.open_non_repair_amendment.3", &[]),
         ));
     };
     if !matches!(a.status.as_str(), "open" | "narrowed") {
@@ -572,13 +551,13 @@ fn open_non_repair_amendment(p: &Project, id: &str) -> R<crate::events::Amend> {
             what,
             strings::t(
                 "sweep_core.roles.open_non_repair_amendment.4",
-                &[("id", &id.to_string()), ("status", &a.status.to_string())],
+                &[("id", id), ("status", &a.status.to_string())],
             ),
             &[&strings::t(
                 "sweep_core.roles.open_non_repair_amendment.5",
                 &[],
             )],
-            &strings::t("sweep_core.roles.open_non_repair_amendment.3", &[]),
+            strings::t("sweep_core.roles.open_non_repair_amendment.3", &[]),
         ));
     }
     if crate::amend::is_repair(a) {
@@ -609,9 +588,9 @@ fn designer_section(p: &Project, subject: &str) -> String {
     let mut md = strings::t(
         "sweep_core.roles.designer_section.1",
         &[
-            ("kind", &kind.to_string()),
-            ("v2", &e["tier"].as_str().unwrap_or("").to_string()),
-            ("v3", &e["effort"].as_str().unwrap_or("").to_string()),
+            ("kind", kind),
+            ("v2", e["tier"].as_str().unwrap_or("")),
+            ("v3", e["effort"].as_str().unwrap_or("")),
         ],
     );
     if let Some(m) = e["model"].as_object() {
@@ -634,13 +613,13 @@ fn amend_brief(p: &Project, amend: &str, r: &Role) -> R<std::path::PathBuf> {
     let role = r.name;
     let mut md = strings::t(
         "sweep_core.roles.amend_brief.1",
-        &[("amend", &amend.to_string()), ("role", &role.to_string())],
+        &[("amend", amend), ("role", role)],
     );
     md.push_str(&strings::t(
         "sweep_core.roles.amend_brief.2",
         &[
             ("summary_text", &r.summary_text().to_string()),
-            ("amend", &amend.to_string()),
+            ("amend", amend),
             ("v3", &a.ids.join(", ").to_string()),
         ],
     ));
@@ -691,7 +670,7 @@ fn amend_brief(p: &Project, amend: &str, r: &Role) -> R<std::path::PathBuf> {
     ));
     md.push_str(&strings::t(
         "sweep_core.roles.amend_brief.7",
-        &[("amend", &amend.to_string()), ("role", &role.to_string())],
+        &[("amend", amend), ("role", role)],
     ));
     let path = p.briefs_dir().join(format!("{amend}-{role}.md"));
     util::atomic_write(&path, md.as_bytes())?;
@@ -703,7 +682,7 @@ fn design_brief(p: &Project, r: &Role) -> R<std::path::PathBuf> {
     let role = r.name;
     let mut md = strings::t(
         "sweep_core.roles.design_brief.1",
-        &[("design", &DESIGN.to_string()), ("role", &role.to_string())],
+        &[("design", DESIGN), ("role", role)],
     );
     if role == crate::knowledge::ROLE {
         // The writer of a note reads no design record: its brief is the repository, the copy and the limits.
@@ -786,7 +765,7 @@ fn design_brief(p: &Project, r: &Role) -> R<std::path::PathBuf> {
     ));
     md.push_str(&strings::t(
         "sweep_core.roles.design_brief.5",
-        &[("design", &DESIGN.to_string()), ("role", &role.to_string())],
+        &[("design", DESIGN), ("role", role)],
     ));
     let path = p.briefs_dir().join(format!("{DESIGN}-{role}.md"));
     util::atomic_write(&path, md.as_bytes())?;
@@ -825,10 +804,10 @@ pub fn brief(p: &Project, unit: &str, role: &str) -> R<std::path::PathBuf> {
             Some(k) => (k, "checkpoint", str_list(k, "proves"), "Checkpoint"),
             None => {
                 return Err(refuse(
-                    strings::t("sweep_core.roles.brief.1", &[("unit", &unit.to_string())]),
-                    &strings::t("sweep_core.roles.brief.2", &[]),
+                    strings::t("sweep_core.roles.brief.1", &[("unit", unit)]),
+                    strings::t("sweep_core.roles.brief.2", &[]),
                     &[&strings::t("sweep_core.roles.brief.3", &[])],
-                    &strings::t("sweep_core.roles.brief.4", &[]),
+                    strings::t("sweep_core.roles.brief.4", &[]),
                 ));
             }
         },
@@ -837,10 +816,10 @@ pub fn brief(p: &Project, unit: &str, role: &str) -> R<std::path::PathBuf> {
     let mut md = strings::t(
         "sweep_core.roles.brief.5",
         &[
-            ("unit", &unit.to_string()),
-            ("role", &role.to_string()),
-            ("label", &label.to_string()),
-            ("v4", &s(u, "title").to_string()),
+            ("unit", unit),
+            ("role", role),
+            ("label", label),
+            ("v4", s(u, "title")),
         ],
     );
     if !s(u, "text").is_empty() {
@@ -850,7 +829,7 @@ pub fn brief(p: &Project, unit: &str, role: &str) -> R<std::path::PathBuf> {
         "sweep_core.roles.brief.6",
         &[
             ("summary_text", &r.summary_text().to_string()),
-            ("stage", &r.stage.to_string()),
+            ("stage", r.stage),
         ],
     ));
     if what == "checkpoint" {
@@ -941,10 +920,7 @@ pub fn brief(p: &Project, unit: &str, role: &str) -> R<std::path::PathBuf> {
             ("idle_minutes", &p.policy.limits.idle_minutes.to_string()),
         ],
     ));
-    md.push_str(&strings::t(
-        "sweep_core.roles.brief.15",
-        &[("role", &role.to_string())],
-    ));
+    md.push_str(&strings::t("sweep_core.roles.brief.15", &[("role", role)]));
     if r.stage == "built" && !r.writes_list().is_empty() {
         md.push_str(&strings::t("sweep_core.roles.brief.16", &[]));
     }
@@ -992,19 +968,19 @@ pub fn run_with(p: &Project, sub: &str, rest: &[String], quote: Option<&str>) ->
             Ok(json!({"unit": unit, "role": role, "token": token}))
         }
         _ => Err(refuse(
-            strings::t("sweep_core.roles.run_with.1", &[("sub", &sub.to_string())]),
-            &strings::t("sweep_core.roles.run_with.2", &[]),
+            strings::t("sweep_core.roles.run_with.1", &[("sub", sub)]),
+            strings::t("sweep_core.roles.run_with.2", &[]),
             &[&strings::t("sweep_core.roles.run_with.3", &[])],
-            &strings::t("sweep_core.roles.run_with.4", &[]),
+            strings::t("sweep_core.roles.run_with.4", &[]),
         )),
     }
 }
 
 fn unknown(name: &str) -> Fail {
     refuse(
-        strings::t("sweep_core.roles.unknown.1", &[("name", &name.to_string())]),
-        &strings::t("sweep_core.roles.unknown.2", &[]),
+        strings::t("sweep_core.roles.unknown.1", &[("name", name)]),
+        strings::t("sweep_core.roles.unknown.2", &[]),
         &[&strings::t("sweep_core.roles.unknown.3", &[])],
-        &strings::t("sweep_core.roles.unknown.4", &[]),
+        strings::t("sweep_core.roles.unknown.4", &[]),
     )
 }

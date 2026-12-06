@@ -293,10 +293,10 @@ fn next_receipt_id(p: &Project) -> String {
 pub(crate) fn write_receipt(p: &Project, mut v: Value) -> R<Value> {
     let key = read_key(p).ok_or_else(|| {
         refuse(
-            &strings::t("sweep_core.evidence.write_receipt.1", &[]),
-            &strings::t("sweep_core.evidence.write_receipt.2", &[]),
+            strings::t("sweep_core.evidence.write_receipt.1", &[]),
+            strings::t("sweep_core.evidence.write_receipt.2", &[]),
             &[&strings::t("sweep_core.evidence.write_receipt.3", &[])],
-            &strings::t("sweep_core.evidence.write_receipt.4", &[]),
+            strings::t("sweep_core.evidence.write_receipt.4", &[]),
         )
     })?;
     fs::create_dir_all(p.receipts_dir())?;
@@ -422,7 +422,7 @@ pub fn record_operator_word(check: &Value) -> Option<String> {
 pub fn operator_message(check: &str, word: &str) -> String {
     strings::t(
         "sweep_core.evidence.operator_message.1",
-        &[("check", &check.to_string()), ("word", &word.to_string())],
+        &[("check", check), ("word", word)],
     )
 }
 
@@ -501,11 +501,11 @@ fn attached_record(p: &Project, check_id: &str, unit: Option<&str>) -> R<Value> 
         return Err(refuse(
             strings::t(
                 "sweep_core.evidence.attached_record.1",
-                &[("check_id", &check_id.to_string())],
+                &[("check_id", check_id)],
             ),
-            &strings::t("sweep_core.evidence.attached_record.2", &[]),
+            strings::t("sweep_core.evidence.attached_record.2", &[]),
             &[&strings::t("sweep_core.evidence.attached_record.3", &[])],
-            &strings::t("sweep_core.evidence.attached_record.4", &[]),
+            strings::t("sweep_core.evidence.attached_record.4", &[]),
         ));
     };
     let st = events::replay(p)?;
@@ -516,14 +516,11 @@ fn attached_record(p: &Project, check_id: &str, unit: Option<&str>) -> R<Value> 
         None => Err(refuse(
             strings::t(
                 "sweep_core.evidence.attached_record.1",
-                &[("check_id", &check_id.to_string())],
+                &[("check_id", check_id)],
             ),
-            strings::t(
-                "sweep_core.evidence.attached_record.5",
-                &[("u", &u.to_string())],
-            ),
+            strings::t("sweep_core.evidence.attached_record.5", &[("u", u)]),
             &[&strings::t("sweep_core.evidence.attached_record.6", &[])],
-            &strings::t("sweep_core.evidence.attached_record.7", &[]),
+            strings::t("sweep_core.evidence.attached_record.7", &[]),
         )),
     }
 }
@@ -581,17 +578,12 @@ fn refuse_repeat(
     let command = argv.join(" ");
     let n = earlier_runs(&receipts, check_id, &command, content).len() as u64;
     let unit_flag = unit
-        .map(|u| {
-            strings::t(
-                "sweep_core.evidence.refuse_repeat.11",
-                &[("u", &u.to_string())],
-            )
-        })
+        .map(|u| strings::t("sweep_core.evidence.refuse_repeat.11", &[("u", u)]))
         .unwrap_or_default();
     let how = strings::t(
         "sweep_core.evidence.refuse_repeat.how",
         &[
-            ("check_id", &check_id.to_string()),
+            ("check_id", check_id),
             ("unit_flag", &unit_flag.to_string()),
             ("attempt", &(n + 1).to_string()),
             ("command", &command.to_string()),
@@ -602,10 +594,7 @@ fn refuse_repeat(
         None => Err(refuse(
             strings::t(
                 "sweep_core.evidence.refuse_repeat.1",
-                &[
-                    ("command", &command.to_string()),
-                    ("check_id", &check_id.to_string()),
-                ],
+                &[("command", &command.to_string()), ("check_id", check_id)],
             ),
             strings::t(
                 "sweep_core.evidence.refuse_repeat.2",
@@ -618,7 +607,7 @@ fn refuse_repeat(
                     &[("how", &how.to_string())],
                 ),
             ],
-            &strings::t("sweep_core.evidence.refuse_repeat.5", &[]),
+            strings::t("sweep_core.evidence.refuse_repeat.5", &[]),
         )),
         Some((a, reason)) => {
             if a != n + 1 {
@@ -627,7 +616,7 @@ fn refuse_repeat(
                         "sweep_core.evidence.refuse_repeat.6",
                         &[
                             ("command", &command.to_string()),
-                            ("check_id", &check_id.to_string()),
+                            ("check_id", check_id),
                             ("a", &a.to_string()),
                         ],
                     ),
@@ -639,24 +628,21 @@ fn refuse_repeat(
                         "sweep_core.evidence.refuse_repeat.8",
                         &[("how", &how.to_string())],
                     )],
-                    &strings::t("sweep_core.evidence.refuse_repeat.5", &[]),
+                    strings::t("sweep_core.evidence.refuse_repeat.5", &[]),
                 ));
             }
             if n > 0 && reason.trim().is_empty() {
                 return Err(refuse(
                     strings::t(
                         "sweep_core.evidence.refuse_repeat.9",
-                        &[
-                            ("command", &command.to_string()),
-                            ("check_id", &check_id.to_string()),
-                        ],
+                        &[("command", &command.to_string()), ("check_id", check_id)],
                     ),
-                    &strings::t("sweep_core.evidence.refuse_repeat.10", &[]),
+                    strings::t("sweep_core.evidence.refuse_repeat.10", &[]),
                     &[&strings::t(
                         "sweep_core.evidence.refuse_repeat.8",
                         &[("how", &how.to_string())],
                     )],
-                    &strings::t("sweep_core.evidence.refuse_repeat.5", &[]),
+                    strings::t("sweep_core.evidence.refuse_repeat.5", &[]),
                 ));
             }
             Ok(())
@@ -674,10 +660,10 @@ pub fn run_with(
 ) -> R<Value> {
     if argv.is_empty() {
         return Err(refuse(
-            &strings::t("sweep_core.evidence.run_with.1", &[]),
-            &strings::t("sweep_core.evidence.run_with.2", &[]),
+            strings::t("sweep_core.evidence.run_with.1", &[]),
+            strings::t("sweep_core.evidence.run_with.2", &[]),
             &[&strings::t("sweep_core.evidence.run_with.3", &[])],
-            &strings::t("sweep_core.evidence.run_with.4", &[]),
+            strings::t("sweep_core.evidence.run_with.4", &[]),
         ));
     }
     let chk = if check_id.starts_with(crate::checks::ATTACHED_PREFIX) {
@@ -687,27 +673,21 @@ pub fn run_with(
     };
     if s(&chk, "kind") != "check" {
         return Err(refuse(
-            strings::t(
-                "sweep_core.evidence.run_with.5",
-                &[("check_id", &check_id.to_string())],
-            ),
-            &strings::t("sweep_core.evidence.run_with.6", &[]),
+            strings::t("sweep_core.evidence.run_with.5", &[("check_id", check_id)]),
+            strings::t("sweep_core.evidence.run_with.6", &[]),
             &[&strings::t("sweep_core.evidence.run_with.7", &[])],
-            &strings::t("sweep_core.evidence.run_with.8", &[]),
+            strings::t("sweep_core.evidence.run_with.8", &[]),
         ));
     }
     if s(&chk, "how") != "command" {
         return Err(refuse(
-            strings::t(
-                "sweep_core.evidence.run_with.9",
-                &[("check_id", &check_id.to_string())],
-            ),
+            strings::t("sweep_core.evidence.run_with.9", &[("check_id", check_id)]),
             strings::t(
                 "sweep_core.evidence.run_with.10",
-                &[("v1", &(s(&chk, "how")).to_string())],
+                &[("v1", (s(&chk, "how")))],
             ),
             &[&strings::t("sweep_core.evidence.run_with.12", &[])],
-            &strings::t("sweep_core.evidence.run_with.13", &[]),
+            strings::t("sweep_core.evidence.run_with.13", &[]),
         ));
     }
     let want = command_words(&chk);
@@ -731,16 +711,13 @@ pub fn run_with(
     };
     if let Some(w) = operator {
         return Err(refuse(
-            strings::t(
-                "sweep_core.evidence.run_with.5",
-                &[("check_id", &check_id.to_string())],
-            ),
+            strings::t("sweep_core.evidence.run_with.5", &[("check_id", check_id)]),
             operator_message(check_id, &w),
             &[
                 &strings::t("sweep_core.evidence.run_with.14", &[]),
                 &strings::t("sweep_core.evidence.run_with.15", &[]),
             ],
-            &strings::t("sweep_core.evidence.run_with.16", &[]),
+            strings::t("sweep_core.evidence.run_with.16", &[]),
         ));
     }
     {
@@ -764,10 +741,7 @@ pub fn run_with(
         return Err(refuse(
             strings::t(
                 "sweep_core.evidence.run_with.17",
-                &[
-                    ("v1", &argv.join(" ").to_string()),
-                    ("check_id", &check_id.to_string()),
-                ],
+                &[("v1", &argv.join(" ").to_string()), ("check_id", check_id)],
             ),
             strings::t(
                 "sweep_core.evidence.run_with.18",
@@ -777,16 +751,16 @@ pub fn run_with(
                 &strings::t("sweep_core.evidence.run_with.19", &[]),
                 &strings::t("sweep_core.evidence.run_with.15", &[]),
             ],
-            &strings::t("sweep_core.evidence.run_with.20", &[]),
+            strings::t("sweep_core.evidence.run_with.20", &[]),
         ));
     }
     if let Some(u) = unit {
         if p.get_record(u)?.is_none() {
             return Err(refuse(
-                strings::t("sweep_core.evidence.run_with.21", &[("u", &u.to_string())]),
-                &strings::t("sweep_core.evidence.run_with.22", &[]),
+                strings::t("sweep_core.evidence.run_with.21", &[("u", u)]),
+                strings::t("sweep_core.evidence.run_with.22", &[]),
                 &[&strings::t("sweep_core.evidence.run_with.23", &[])],
-                &strings::t("sweep_core.evidence.run_with.24", &[]),
+                strings::t("sweep_core.evidence.run_with.24", &[]),
             ));
         }
     }
@@ -903,17 +877,14 @@ pub fn run_with(
     if before != after {
         let _ = fs::remove_file(&pending);
         return Err(refuse(
-            strings::t(
-                "sweep_core.evidence.run_with.26",
-                &[("check_id", &check_id.to_string())],
-            ),
-            &strings::t("sweep_core.evidence.run_with.27", &[]),
+            strings::t("sweep_core.evidence.run_with.26", &[("check_id", check_id)]),
+            strings::t("sweep_core.evidence.run_with.27", &[]),
             &[
                 &strings::t("sweep_core.evidence.run_with.28", &[]),
                 &strings::t("sweep_core.evidence.run_with.29", &[]),
                 &strings::t("sweep_core.evidence.run_with.30", &[]),
             ],
-            &strings::t("sweep_core.evidence.run_with.31", &[]),
+            strings::t("sweep_core.evidence.run_with.31", &[]),
         ));
     }
     // R-31: a failed run keeps its whole output and names every failing test.
@@ -1888,7 +1859,7 @@ pub(crate) fn exec_capture_cache(
                 &[("e", &e.to_string())],
             ),
             &[&strings::t("sweep_core.evidence.exec_capture_cache.3", &[])],
-            &strings::t("sweep_core.evidence.exec_capture_cache.4", &[]),
+            strings::t("sweep_core.evidence.exec_capture_cache.4", &[]),
         )
     })?;
     drop(cmd);
@@ -1983,7 +1954,7 @@ pub fn path_notes(p: &Project) -> Vec<String> {
         if canon.starts_with(&root) {
             out.push(strings::t(
                 "sweep_core.evidence.path_notes.1",
-                &[("dir", &dir.to_string())],
+                &[("dir", dir)],
             ));
             continue;
         }
@@ -1997,7 +1968,7 @@ pub fn path_notes(p: &Project) -> Vec<String> {
         if !home.is_empty() && canon.starts_with(&home) {
             out.push(strings::t(
                 "sweep_core.evidence.path_notes.2",
-                &[("dir", &dir.to_string())],
+                &[("dir", dir)],
             ));
         }
     }
@@ -2029,24 +2000,18 @@ pub fn attach(
     let chk = p.require_record(check_id)?;
     if s(&chk, "kind") != "check" {
         return Err(refuse(
-            strings::t(
-                "sweep_core.evidence.attach.1",
-                &[("check_id", &check_id.to_string())],
-            ),
-            &strings::t("sweep_core.evidence.attach.2", &[]),
+            strings::t("sweep_core.evidence.attach.1", &[("check_id", check_id)]),
+            strings::t("sweep_core.evidence.attach.2", &[]),
             &[&strings::t("sweep_core.evidence.attach.3", &[])],
-            &strings::t("sweep_core.evidence.attach.4", &[]),
+            strings::t("sweep_core.evidence.attach.4", &[]),
         ));
     }
     if s(&chk, "how") == "command" {
         return Err(refuse(
-            strings::t(
-                "sweep_core.evidence.attach.5",
-                &[("check_id", &check_id.to_string())],
-            ),
-            &strings::t("sweep_core.evidence.attach.6", &[]),
+            strings::t("sweep_core.evidence.attach.5", &[("check_id", check_id)]),
+            strings::t("sweep_core.evidence.attach.6", &[]),
             &[&strings::t("sweep_core.evidence.attach.7", &[])],
-            &strings::t("sweep_core.evidence.attach.8", &[]),
+            strings::t("sweep_core.evidence.attach.8", &[]),
         ));
     }
     let meta = fs::metadata(file).map_err(|e| {
@@ -2057,7 +2022,7 @@ pub fn attach(
             ),
             strings::t("sweep_core.evidence.attach.10", &[("e", &e.to_string())]),
             &[&strings::t("sweep_core.evidence.attach.11", &[])],
-            &strings::t("sweep_core.evidence.attach.12", &[]),
+            strings::t("sweep_core.evidence.attach.12", &[]),
         )
     })?;
     if meta.len() > p.policy.evidence.max_attach_bytes {
@@ -2077,7 +2042,7 @@ pub fn attach(
                 ],
             ),
             &[&strings::t("sweep_core.evidence.attach.14", &[])],
-            &strings::t("sweep_core.evidence.attach.12", &[]),
+            strings::t("sweep_core.evidence.attach.12", &[]),
         ));
     }
     let says = j.says.trim();
@@ -2089,10 +2054,10 @@ pub fn attach(
         Some("unreachable") => "unreachable",
         Some(o) => {
             return Err(refuse(
-                strings::t("sweep_core.evidence.attach.15", &[("o", &o.to_string())]),
-                &strings::t("sweep_core.evidence.attach.16", &[]),
+                strings::t("sweep_core.evidence.attach.15", &[("o", o)]),
+                strings::t("sweep_core.evidence.attach.16", &[]),
                 &[&strings::t("sweep_core.evidence.attach.17", &[])],
-                &strings::t("sweep_core.evidence.attach.12", &[]),
+                strings::t("sweep_core.evidence.attach.12", &[]),
             ));
         }
     };
@@ -2107,24 +2072,18 @@ pub fn attach(
         }
         if s(&chk, "how") != "agent" {
             return Err(refuse(
-                strings::t(
-                    "sweep_core.evidence.attach.18",
-                    &[("check_id", &check_id.to_string())],
-                ),
-                &strings::t("sweep_core.evidence.attach.19", &[]),
+                strings::t("sweep_core.evidence.attach.18", &[("check_id", check_id)]),
+                strings::t("sweep_core.evidence.attach.19", &[]),
                 &[&strings::t("sweep_core.evidence.attach.20", &[])],
-                &strings::t("sweep_core.evidence.attach.21", &[]),
+                strings::t("sweep_core.evidence.attach.21", &[]),
             ));
         }
         if says.is_empty() || says.contains('\n') || says.chars().count() > 400 {
             return Err(refuse(
-                strings::t(
-                    "sweep_core.evidence.attach.18",
-                    &[("check_id", &check_id.to_string())],
-                ),
-                &strings::t("sweep_core.evidence.attach.22", &[]),
+                strings::t("sweep_core.evidence.attach.18", &[("check_id", check_id)]),
+                strings::t("sweep_core.evidence.attach.22", &[]),
                 &[&strings::t("sweep_core.evidence.attach.23", &[])],
-                &strings::t("sweep_core.evidence.attach.12", &[]),
+                strings::t("sweep_core.evidence.attach.12", &[]),
             ));
         }
         let named = crate::checks::by_name(s(&chk, "named"));
@@ -2191,16 +2150,13 @@ pub fn attach(
             }
             if !keys.iter().any(|k| crate::run::holds_token(p, k, j.token)) {
                 return Err(refuse(
-                    strings::t(
-                        "sweep_core.evidence.attach.18",
-                        &[("check_id", &check_id.to_string())],
-                    ),
-                    &strings::t("sweep_core.evidence.attach.24", &[]),
+                    strings::t("sweep_core.evidence.attach.18", &[("check_id", check_id)]),
+                    strings::t("sweep_core.evidence.attach.24", &[]),
                     &[
                         &strings::t("sweep_core.evidence.attach.25", &[]),
                         &strings::t("sweep_core.evidence.attach.26", &[]),
                     ],
-                    &strings::t("sweep_core.evidence.attach.27", &[]),
+                    strings::t("sweep_core.evidence.attach.27", &[]),
                 ));
             }
         }
@@ -2292,21 +2248,15 @@ pub fn outcome(
     let chk = p.require_record(check_id)?;
     if s(&chk, "kind") != "check" {
         return Err(refuse(
-            strings::t(
-                "sweep_core.evidence.outcome.1",
-                &[("check_id", &check_id.to_string())],
-            ),
-            &strings::t("sweep_core.evidence.outcome.2", &[]),
+            strings::t("sweep_core.evidence.outcome.1", &[("check_id", check_id)]),
+            strings::t("sweep_core.evidence.outcome.2", &[]),
             &[&strings::t("sweep_core.evidence.outcome.3", &[])],
-            &strings::t("sweep_core.evidence.outcome.4", &[]),
+            strings::t("sweep_core.evidence.outcome.4", &[]),
         ));
     }
     refuse_review_check(
         &chk,
-        &strings::t(
-            "sweep_core.evidence.outcome.9",
-            &[("kind", &kind.to_string())],
-        ),
+        &strings::t("sweep_core.evidence.outcome.9", &[("kind", kind)]),
     )?;
     if kind == "fail" {
         refuse_audit_mark(p, &chk, &strings::t("sweep_core.evidence.outcome.10", &[]))?;
@@ -2315,14 +2265,11 @@ pub fn outcome(
         return Err(refuse(
             strings::t(
                 "sweep_core.evidence.outcome.5",
-                &[
-                    ("check_id", &check_id.to_string()),
-                    ("kind", &kind.to_string()),
-                ],
+                &[("check_id", check_id), ("kind", kind)],
             ),
-            &strings::t("sweep_core.evidence.outcome.6", &[]),
+            strings::t("sweep_core.evidence.outcome.6", &[]),
             &[&strings::t("sweep_core.evidence.outcome.7", &[])],
-            &strings::t("sweep_core.evidence.outcome.8", &[]),
+            strings::t("sweep_core.evidence.outcome.8", &[]),
         ));
     }
     let content = p.content_hash(&p.top)?;
@@ -2468,37 +2415,28 @@ pub fn judge(p: &Project, check_id: &str, judgement: &str, reason: &str, top: &P
         return Err(refuse(
             strings::t(
                 "sweep_core.evidence.judge.1",
-                &[
-                    ("check_id", &check_id.to_string()),
-                    ("judgement", &judgement.to_string()),
-                ],
+                &[("check_id", check_id), ("judgement", judgement)],
             ),
-            &strings::t("sweep_core.evidence.judge.2", &[]),
+            strings::t("sweep_core.evidence.judge.2", &[]),
             &[&strings::t("sweep_core.evidence.judge.3", &[])],
-            &strings::t("sweep_core.evidence.judge.4", &[]),
+            strings::t("sweep_core.evidence.judge.4", &[]),
         ));
     }
     if reason.trim().is_empty() {
         return Err(refuse(
-            strings::t(
-                "sweep_core.evidence.judge.5",
-                &[("check_id", &check_id.to_string())],
-            ),
-            &strings::t("sweep_core.evidence.judge.6", &[]),
+            strings::t("sweep_core.evidence.judge.5", &[("check_id", check_id)]),
+            strings::t("sweep_core.evidence.judge.6", &[]),
             &[&strings::t("sweep_core.evidence.judge.7", &[])],
-            &strings::t("sweep_core.evidence.judge.4", &[]),
+            strings::t("sweep_core.evidence.judge.4", &[]),
         ));
     }
     let chk = p.require_record(check_id)?;
     if s(&chk, "kind") != "check" || s(&chk, "how") != "command" {
         return Err(refuse(
-            strings::t(
-                "sweep_core.evidence.judge.5",
-                &[("check_id", &check_id.to_string())],
-            ),
-            &strings::t("sweep_core.evidence.judge.8", &[]),
+            strings::t("sweep_core.evidence.judge.5", &[("check_id", check_id)]),
+            strings::t("sweep_core.evidence.judge.8", &[]),
             &[&strings::t("sweep_core.evidence.judge.9", &[])],
-            &strings::t("sweep_core.evidence.judge.4", &[]),
+            strings::t("sweep_core.evidence.judge.4", &[]),
         ));
     }
     let content = p.content_hash(top)?;
@@ -2513,13 +2451,10 @@ pub fn judge(p: &Project, check_id: &str, judgement: &str, reason: &str, top: &P
     let passed = here.iter().any(|r| r.passes());
     if !(failed && passed) {
         return Err(refuse(
-            strings::t(
-                "sweep_core.evidence.judge.5",
-                &[("check_id", &check_id.to_string())],
-            ),
-            &strings::t("sweep_core.evidence.judge.10", &[]),
+            strings::t("sweep_core.evidence.judge.5", &[("check_id", check_id)]),
+            strings::t("sweep_core.evidence.judge.10", &[]),
             &[&strings::t("sweep_core.evidence.judge.11", &[])],
-            &strings::t("sweep_core.evidence.judge.4", &[]),
+            strings::t("sweep_core.evidence.judge.4", &[]),
         ));
     }
     let (kind, flag) = match judgement {
@@ -2552,10 +2487,10 @@ pub fn judge(p: &Project, check_id: &str, judgement: &str, reason: &str, top: &P
 pub fn probe(p: &Project, checkpoint: &str, argv: &[String], top: &Path) -> R<Value> {
     if argv.is_empty() {
         return Err(refuse(
-            &strings::t("sweep_core.evidence.probe.1", &[]),
-            &strings::t("sweep_core.evidence.probe.2", &[]),
+            strings::t("sweep_core.evidence.probe.1", &[]),
+            strings::t("sweep_core.evidence.probe.2", &[]),
             &[&strings::t("sweep_core.evidence.probe.3", &[])],
-            &strings::t("sweep_core.evidence.probe.4", &[]),
+            strings::t("sweep_core.evidence.probe.4", &[]),
         ));
     }
     let content = p.content_hash(top)?;
@@ -2674,17 +2609,14 @@ fn refuse_review_check(chk: &Value, what: &str) -> R<()> {
         return Err(refuse(
             strings::t(
                 "sweep_core.evidence.refuse_review_check.1",
-                &[
-                    ("what", &what.to_string()),
-                    ("v2", &(s(chk, "id")).to_string()),
-                ],
+                &[("what", what), ("v2", (s(chk, "id")))],
             ),
-            &strings::t("sweep_core.evidence.refuse_review_check.3", &[]),
+            strings::t("sweep_core.evidence.refuse_review_check.3", &[]),
             &[&strings::t(
                 "sweep_core.evidence.refuse_review_check.4",
                 &[],
             )],
-            &strings::t("sweep_core.evidence.refuse_review_check.5", &[]),
+            strings::t("sweep_core.evidence.refuse_review_check.5", &[]),
         ));
     }
     Ok(())
@@ -2766,7 +2698,7 @@ pub fn unit_landing_needs<'a>(
             line: strings::t(
                 "sweep_core.evidence.unit_landing_needs.1",
                 &[
-                    ("cid", &cid.to_string()),
+                    ("cid", cid),
                     (
                         "v2",
                         &(if stale {
@@ -2776,7 +2708,7 @@ pub fn unit_landing_needs<'a>(
                         })
                         .to_string(),
                     ),
-                    ("unit", &unit.to_string()),
+                    ("unit", unit),
                     ("display", &wt.display().to_string()),
                 ],
             ),
@@ -2817,7 +2749,7 @@ pub fn unit_landing_needs<'a>(
                         .to_string(),
                     ),
                     ("id_2", &a.id().to_string()),
-                    ("unit", &unit.to_string()),
+                    ("unit", unit),
                     ("command_line", &a.command_line().to_string()),
                     ("display", &wt.display().to_string()),
                 ],

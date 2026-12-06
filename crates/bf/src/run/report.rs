@@ -108,24 +108,18 @@ pub fn report(
     let pl = plan::load(p)?;
     if pl.unit(unit).is_none() {
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_report.report.1",
-                &[("unit", &unit.to_string())],
-            ),
-            &strings::t("sweep_core.run_report.report.2", &[]),
+            strings::t("sweep_core.run_report.report.1", &[("unit", unit)]),
+            strings::t("sweep_core.run_report.report.2", &[]),
             &[&strings::t("sweep_core.run_report.report.3", &[])],
-            &strings::t("sweep_core.run_report.report.4", &[]),
+            strings::t("sweep_core.run_report.report.4", &[]),
         ));
     }
     if !["built", "findings", "fixed", "blocked"].contains(&result) {
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_report.report.5",
-                &[("result", &result.to_string())],
-            ),
-            &strings::t("sweep_core.run_report.report.6", &[]),
+            strings::t("sweep_core.run_report.report.5", &[("result", result)]),
+            strings::t("sweep_core.run_report.report.6", &[]),
             &[&strings::t("sweep_core.run_report.report.7", &[])],
-            &strings::t("sweep_core.run_report.report.8", &[]),
+            strings::t("sweep_core.run_report.report.8", &[]),
         ));
     }
     let cur = st.unit_state(unit).to_string();
@@ -140,11 +134,11 @@ pub fn report(
         return Err(refuse(
             strings::t(
                 "sweep_core.run_report.report.9",
-                &[("result", &result.to_string()), ("unit", &unit.to_string())],
+                &[("result", result), ("unit", unit)],
             ),
-            &strings::t("sweep_core.run_report.report.10", &[]),
+            strings::t("sweep_core.run_report.report.10", &[]),
             &[&strings::t("sweep_core.run_report.report.11", &[])],
-            &strings::t("sweep_core.run_report.report.12", &[]),
+            strings::t("sweep_core.run_report.report.12", &[]),
         ));
     }
     // Findings given in a file, and findings already filed with `bf record put finding`.
@@ -176,17 +170,14 @@ pub fn report(
         return Err(refuse(
             strings::t(
                 "sweep_core.run_report.report.9",
-                &[("result", &result.to_string()), ("unit", &unit.to_string())],
+                &[("result", result), ("unit", unit)],
             ),
-            strings::t(
-                "sweep_core.run_report.report.13",
-                &[("unit", &unit.to_string())],
-            ),
+            strings::t("sweep_core.run_report.report.13", &[("unit", unit)]),
             &[
                 &strings::t("sweep_core.run_report.report.14", &[]),
                 &strings::t("sweep_core.run_report.report.15", &[]),
             ],
-            &strings::t("sweep_core.run_report.report.16", &[]),
+            strings::t("sweep_core.run_report.report.16", &[]),
         ));
     }
     // The audit of an open ask runs first: only it closes the asking finding, never a fixing round.
@@ -208,17 +199,17 @@ pub fn report(
     if let Some(r) = role {
         if r != expected_role && !cur.is_empty() {
             return Err(refuse(
-                strings::t("sweep_core.run_report.report.17", &[("r", &r.to_string())]),
+                strings::t("sweep_core.run_report.report.17", &[("r", r)]),
                 strings::t(
                     "sweep_core.run_report.report.18",
                     &[
-                        ("unit", &unit.to_string()),
+                        ("unit", unit),
                         ("cur", &cur.to_string()),
-                        ("expected_role", &expected_role.to_string()),
+                        ("expected_role", expected_role),
                     ],
                 ),
                 &[&strings::t("sweep_core.run_report.report.19", &[])],
-                &strings::t("sweep_core.run_report.report.8", &[]),
+                strings::t("sweep_core.run_report.report.8", &[]),
             ));
         }
     }
@@ -263,34 +254,28 @@ pub fn report(
         ("review", "built") => "reviewed".into(),
         (c, r) => {
             let why = match c {
-                "" => strings::t(
-                    "sweep_core.run_report.report.28",
-                    &[("unit", &unit.to_string())],
-                ),
+                "" => strings::t("sweep_core.run_report.report.28", &[("unit", unit)]),
                 "reviewed" | "landed" => strings::t(
                     "sweep_core.run_report.report.29",
-                    &[("unit", &unit.to_string()), ("c", &c.to_string())],
+                    &[("unit", unit), ("c", c)],
                 ),
                 "blocked" | "parked" => strings::t(
                     "sweep_core.run_report.report.30",
-                    &[("unit", &unit.to_string()), ("c", &c.to_string())],
+                    &[("unit", unit), ("c", c)],
                 ),
-                _ => strings::t(
-                    "sweep_core.run_report.report.31",
-                    &[("r", &r.to_string()), ("c", &c.to_string())],
-                ),
+                _ => strings::t("sweep_core.run_report.report.31", &[("r", r), ("c", c)]),
             };
             return Err(refuse(
                 strings::t(
                     "sweep_core.run_report.report.20",
-                    &[("r", &r.to_string()), ("unit", &unit.to_string())],
+                    &[("r", r), ("unit", unit)],
                 ),
                 why,
                 &[
                     &strings::t("sweep_core.run_report.report.21", &[]),
                     &strings::t("sweep_core.run_report.report.22", &[]),
                 ],
-                &strings::t("sweep_core.run_report.report.16", &[]),
+                strings::t("sweep_core.run_report.report.16", &[]),
             ));
         }
     };
@@ -334,10 +319,7 @@ pub fn report(
             .collect();
         if !open.is_empty() {
             return Err(refuse(
-                strings::t(
-                    "sweep_core.run_report.report.23",
-                    &[("unit", &unit.to_string())],
-                ),
+                strings::t("sweep_core.run_report.report.23", &[("unit", unit)]),
                 strings::t(
                     "sweep_core.run_report.report.24",
                     &[("v1", &open.join(", ").to_string())],
@@ -346,7 +328,7 @@ pub fn report(
                     &strings::t("sweep_core.run_report.report.25", &[]),
                     &strings::t("sweep_core.run_report.report.26", &[]),
                 ],
-                &strings::t("sweep_core.run_report.report.27", &[]),
+                strings::t("sweep_core.run_report.report.27", &[]),
             ));
         }
     }

@@ -183,18 +183,15 @@ fn mark_made(rows: &mut [Value], made: &std::collections::BTreeMap<String, Value
                 strings::t(
                     "sweep_core.view.mark_made.2",
                     &[
-                        ("v1", &m["role"].as_str().unwrap_or("designer").to_string()),
-                        ("model", &model.to_string()),
+                        ("v1", m["role"].as_str().unwrap_or("designer")),
+                        ("model", model),
                     ],
                 ),
             )
         } else {
             (
                 "conductor".to_string(),
-                strings::t(
-                    "sweep_core.view.mark_made.3",
-                    &[("lifted", &lifted.to_string())],
-                ),
+                strings::t("sweep_core.view.mark_made.3", &[("lifted", lifted)]),
             )
         };
         row["made_by"] = json!({"by": by, "role": m["role"], "model": model, "subject": m["subject"], "lifted": lifted});
@@ -220,7 +217,7 @@ fn policy_section(p: &Project) -> Value {
                         .join(", ")
                 })
                 .unwrap_or_default();
-            json!({"id": k, "title": strings::t("sweep_core.view.policy_section.4", &[("v1", &k.replace('_', " ").to_string()), ("v2", &e["tier"].as_str().unwrap_or("").to_string()), ("v3", &e["effort"].as_str().unwrap_or("").to_string())]),
+            json!({"id": k, "title": strings::t("sweep_core.view.policy_section.4", &[("v1", &k.replace('_', " ").to_string()), ("v2", e["tier"].as_str().unwrap_or("")), ("v3", e["effort"].as_str().unwrap_or(""))]),
                 "tier": e["tier"], "effort": e["effort"], "model": e.get("model").cloned().unwrap_or(Value::Null),
                 "handled": {"tone": "accepted", "text": if model.is_empty() { strings::t("sweep_core.view.policy_section.1", &[]).to_string() } else { model }},
                 "body": []})
@@ -301,10 +298,10 @@ fn gate_view(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
             ),
             _ => {
                 return Err(refuse(
-                    &strings::t("sweep_core.view.gate_view.1", &[]),
-                    &strings::t("sweep_core.view.gate_view.2", &[]),
+                    strings::t("sweep_core.view.gate_view.1", &[]),
+                    strings::t("sweep_core.view.gate_view.2", &[]),
                     &[&strings::t("sweep_core.view.gate_view.3", &[])],
-                    &strings::t("sweep_core.view.gate_view.4", &[]),
+                    strings::t("sweep_core.view.gate_view.4", &[]),
                 ))
             }
         },
@@ -565,7 +562,7 @@ fn gate_view(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
         if p.list_records(schema::kind_by_name("threat"))?.is_empty() {
             v["page"]["facts"].as_array_mut().unwrap().push(fact(
                 &strings::t("sweep_core.view.label.8", &[]),
-                &strings::t("sweep_core.view.gate_view.15", &[]),
+                strings::t("sweep_core.view.gate_view.15", &[]),
                 &strings::t("sweep_core.view.gate_view.16", &[]),
             ));
         }
@@ -618,9 +615,9 @@ fn proved_table(pl: &Plan, ids: &[String]) -> Value {
             return strings::t(
                 "sweep_core.view.proved_table.2",
                 &[
-                    ("v1", &s(h, "thing").to_string()),
-                    ("v2", &s(h, "from").to_string()),
-                    ("v3", &s(h, "to").to_string()),
+                    ("v1", s(h, "thing")),
+                    ("v2", s(h, "from")),
+                    ("v3", s(h, "to")),
                 ],
             );
         }
@@ -867,7 +864,7 @@ fn plan_row(p: &Project, r: &Value, pl: &Plan) -> Value {
                 "sweep_core.view.plan_row.7",
                 &[
                     ("v1", &str_list(r, "delivers").join(", ").to_string()),
-                    ("v2", &s(r, "checkpoint").to_string()),
+                    ("v2", s(r, "checkpoint")),
                 ],
             )));
             // Where a row names a file, it says which repository the file is in (in a workspace).
@@ -897,9 +894,9 @@ fn plan_row(p: &Project, r: &Value, pl: &Plan) -> Value {
             body.push(text(&strings::t(
                 "sweep_core.view.plan_row.9",
                 &[
-                    ("v1", &s(r, "from").to_string()),
-                    ("v2", &s(r, "thing").to_string()),
-                    ("v3", &s(r, "to").to_string()),
+                    ("v1", s(r, "from")),
+                    ("v2", s(r, "thing")),
+                    ("v3", s(r, "to")),
                 ],
             )));
             if !s(r, "contract").is_empty() {
@@ -915,7 +912,7 @@ fn plan_row(p: &Project, r: &Value, pl: &Plan) -> Value {
             if !s(r, "human_step").is_empty() {
                 body.push(text(&strings::t(
                     "sweep_core.view.plan_row.4",
-                    &[("v1", &s(r, "human_step").to_string())],
+                    &[("v1", s(r, "human_step"))],
                 )));
             }
             // Every checkpoint either stops for the human or has no stop; the page says which is
@@ -935,11 +932,7 @@ fn plan_row(p: &Project, r: &Value, pl: &Plan) -> Value {
     let title = if s(r, "title").is_empty() {
         strings::t(
             "sweep_core.view.plan_row.10",
-            &[
-                ("id", &id.to_string()),
-                ("v2", &s(r, "from").to_string()),
-                ("v3", &s(r, "to").to_string()),
-            ],
+            &[("id", id), ("v2", s(r, "from")), ("v3", s(r, "to"))],
         )
     } else {
         s(r, "title").to_string()
@@ -993,9 +986,9 @@ fn proof_row(
                 marked.push(strings::t(
                     "sweep_core.view.proof_row.1",
                     &[
-                        ("v1", &s(c, "id").to_string()),
-                        ("v2", &r.outcome().unwrap_or("").to_string()),
-                        ("v3", &s(&r.v, "reason").to_string()),
+                        ("v1", s(c, "id")),
+                        ("v2", r.outcome().unwrap_or("")),
+                        ("v3", s(&r.v, "reason")),
                     ],
                 ));
                 // The human has not accepted the mark for this content: it waits for the decision.
@@ -1179,7 +1172,7 @@ pub fn evidence_row(r: &evidence::Receipt) -> Value {
         } else {
             strings::t(
                 "sweep_core.view.evidence_row.2",
-                &[("a", &a.to_string()), ("why", &why.to_string())],
+                &[("a", &a.to_string()), ("why", why)],
             )
         });
     }
@@ -1205,8 +1198,8 @@ fn judgment_text(r: &evidence::Receipt) -> Option<String> {
         strings::t(
             "sweep_core.view.judgment_text.2",
             &[
-                ("check", &r.check().to_string()),
-                ("kind", &kind.to_string()),
+                ("check", r.check()),
+                ("kind", kind),
                 ("file", &file.to_string()),
             ],
         )
@@ -1214,9 +1207,9 @@ fn judgment_text(r: &evidence::Receipt) -> Option<String> {
         strings::t(
             "sweep_core.view.judgment_text.3",
             &[
-                ("check", &r.check().to_string()),
-                ("kind", &kind.to_string()),
-                ("v3", &s(&r.v, "reason").to_string()),
+                ("check", r.check()),
+                ("kind", kind),
+                ("v3", s(&r.v, "reason")),
                 ("file", &file.to_string()),
             ],
         )
@@ -1256,7 +1249,7 @@ fn ledger_view(p: &Project) -> R<Value> {
         "ledger",
         "ledger",
         vec![
-            strings::t("sweep_core.view.ledger_view.1", &[]).into(),
+            strings::t("sweep_core.view.ledger_view.1", &[]),
             p.config.project.clone(),
             strings::t("sweep_core.view.label.19", &[]),
         ],
@@ -1291,7 +1284,7 @@ fn coverage_view(p: &Project) -> R<Value> {
         "coverage",
         "coverage",
         vec![
-            strings::t("sweep_core.view.coverage_view.1", &[]).into(),
+            strings::t("sweep_core.view.coverage_view.1", &[]),
             p.config.project.clone(),
             strings::t("sweep_core.view.label.24", &[]),
         ],
@@ -1728,7 +1721,7 @@ fn run_view(p: &Project, st: &State) -> R<Value> {
             let on = c.required && why.is_none();
             json!({"id": c.name, "title": c.name,
                 "handled": {"tone": if on { "ok" } else { "open" }, "text": if on { "required" } else { "off" }},
-                "body": [text(&strings::t("sweep_core.view.run_view.11", &[("name", &c.family.name().to_string()), ("name_2", &c.stage.name().to_string()), ("name_3", &c.proof.name().to_string()), ("v4", &(why.map(|r| strings::t("sweep_core.view.run_view.5", &[("r", &r.to_string())])).unwrap_or_default()).to_string())]))]})
+                "body": [text(&strings::t("sweep_core.view.run_view.11", &[("name", c.family.name()), ("name_2", c.stage.name()), ("name_3", c.proof.name()), ("v4", &(why.map(|r| strings::t("sweep_core.view.run_view.5", &[("r", &r.to_string())])).unwrap_or_default()).to_string())]))]})
         }).collect()
     };
     let mut secs = vec![
@@ -1769,7 +1762,7 @@ fn run_view(p: &Project, st: &State) -> R<Value> {
         secs.push(json!({"id": "amendments", "title": crate::strings::t("page.amend.title", &[]), "hint": crate::strings::t("page.amend.hint", &[]), "open": true, "blocks": [],
             "rows": amends.iter().map(|a| json!({"id": a["id"], "title": a["ids"].as_array().map(|x| x.iter().filter_map(|i| i.as_str()).collect::<Vec<_>>().join(", ")).unwrap_or_default(),
                 "handled": {"tone": match a["status"].as_str() { Some("approved") => "ok", Some("withdrawn") => "accepted", _ => "open" },
-                    "text": if a["repair"] == true { strings::t("sweep_core.view.run_view.6", &[("v1", &a["status"].as_str().unwrap_or("").to_string())]) } else { a["status"].as_str().unwrap_or("").to_string() }},
+                    "text": if a["repair"] == true { strings::t("sweep_core.view.run_view.6", &[("v1", a["status"].as_str().unwrap_or(""))]) } else { a["status"].as_str().unwrap_or("").to_string() }},
                 "tags": intent::amend_tags(a["status"].as_str().unwrap_or("")),
                 "needs_you": matches!(a["status"].as_str(), Some("open") | Some("narrowed")) && a["repair"] != true,
                 "body": amendment_body_with(a, &log.events)})).collect::<Vec<_>>()}));
@@ -2060,17 +2053,14 @@ fn round_lines(rounds: &[Value]) -> Vec<Value> {
                 "sweep_core.view.round_lines.1",
                 &[
                     ("v1", &r["round"].to_string()),
-                    ("v2", &&content[..content.len().min(12)].to_string()),
-                    ("v3", &r["covered"].as_str().unwrap_or("").to_string()),
+                    ("v2", &content[..content.len().min(12)]),
+                    ("v3", r["covered"].as_str().unwrap_or("")),
                     (
                         "v4",
                         &(if result.is_empty() {
                             String::new()
                         } else {
-                            strings::t(
-                                "sweep_core.view.round_lines.2",
-                                &[("result", &result.to_string())],
-                            )
+                            strings::t("sweep_core.view.round_lines.2", &[("result", result)])
                         })
                         .to_string(),
                     ),
@@ -2839,22 +2829,22 @@ fn checkpoint_view(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
             .map(|k| s(k, "id").to_string())
             .ok_or_else(|| {
                 refuse(
-                    &strings::t("sweep_core.view.checkpoint_view.1", &[]),
-                    &strings::t("sweep_core.view.checkpoint_view.2", &[]),
+                    strings::t("sweep_core.view.checkpoint_view.1", &[]),
+                    strings::t("sweep_core.view.checkpoint_view.2", &[]),
                     &[&strings::t("sweep_core.view.checkpoint_view.3", &[])],
-                    &strings::t("sweep_core.view.checkpoint_view.4", &[]),
+                    strings::t("sweep_core.view.checkpoint_view.4", &[]),
                 )
             })?,
     };
     let k = pl.checkpoint(&kid).ok_or_else(|| {
         refuse(
-            &strings::t("sweep_core.view.checkpoint_view.1", &[]),
+            strings::t("sweep_core.view.checkpoint_view.1", &[]),
             strings::t(
                 "sweep_core.view.checkpoint_view.5",
                 &[("kid", &kid.to_string())],
             ),
             &[&strings::t("sweep_core.view.checkpoint_view.6", &[])],
-            &strings::t("sweep_core.view.checkpoint_view.7", &[]),
+            strings::t("sweep_core.view.checkpoint_view.7", &[]),
         )
     })?;
     let rc = evidence::load_receipts(p)?;
@@ -2917,15 +2907,14 @@ fn checkpoint_view(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
             "sweep_core.view.checkpoint_view.9",
             &[
                 ("round", &r.round.to_string()),
-                ("v2", &&r.content[..r.content.len().min(12)].to_string()),
+                ("v2", &r.content[..r.content.len().min(12)]),
                 ("covered", &r.covered.to_string()),
                 (
                     "v4",
                     &(match r.result.as_deref() {
-                        Some(x) if !x.is_empty() => strings::t(
-                            "sweep_core.view.checkpoint_view.10",
-                            &[("x", &x.to_string())],
-                        ),
+                        Some(x) if !x.is_empty() => {
+                            strings::t("sweep_core.view.checkpoint_view.10", &[("x", x)])
+                        }
                         _ => String::new(),
                     })
                     .to_string(),
@@ -2937,8 +2926,8 @@ fn checkpoint_view(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
                 "sweep_core.view.checkpoint_view.17",
                 &[
                     ("round", &r.round.to_string()),
-                    ("v2", &a["area"].as_str().unwrap_or("").to_string()),
-                    ("v3", &a["how"].as_str().unwrap_or("").to_string()),
+                    ("v2", a["area"].as_str().unwrap_or("")),
+                    ("v3", a["how"].as_str().unwrap_or("")),
                 ],
             )));
         }
@@ -2947,9 +2936,9 @@ fn checkpoint_view(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
                 "sweep_core.view.checkpoint_view.11",
                 &[
                     ("round", &r.round.to_string()),
-                    ("v2", &x["name"].as_str().unwrap_or("").to_string()),
-                    ("v3", &x["meant"].as_str().unwrap_or("").to_string()),
-                    ("v4", &x["showed"].as_str().unwrap_or("").to_string()),
+                    ("v2", x["name"].as_str().unwrap_or("")),
+                    ("v3", x["meant"].as_str().unwrap_or("")),
+                    ("v4", x["showed"].as_str().unwrap_or("")),
                 ],
             )));
         }
@@ -3172,10 +3161,10 @@ pub fn build(p: &Project, kind: &str, arg: Option<&str>) -> R<Value> {
         "checkpoint" => checkpoint_view(p, &st, arg),
         "coverage" => coverage_view(p),
         _ => Err(refuse(
-            strings::t("sweep_core.view.build.1", &[("kind", &kind.to_string())]),
-            &strings::t("sweep_core.view.build.2", &[]),
+            strings::t("sweep_core.view.build.1", &[("kind", kind)]),
+            strings::t("sweep_core.view.build.2", &[]),
             &[&strings::t("sweep_core.view.build.3", &[])],
-            &strings::t("sweep_core.view.build.4", &[]),
+            strings::t("sweep_core.view.build.4", &[]),
         )),
     };
     let mut v = built?;
@@ -3197,24 +3186,21 @@ pub const MARKER: &str = "/*BF_DATA*/";
 pub fn render(data: &Value, template: &Path) -> R<String> {
     let t = fs::read_to_string(template).map_err(|e| {
         refuse(
-            &strings::t("sweep_core.view.render.1", &[]),
+            strings::t("sweep_core.view.render.1", &[]),
             strings::t("sweep_core.view.render.2", &[("e", &e.to_string())]),
             &[&strings::t("sweep_core.view.render.3", &[])],
-            &strings::t("sweep_core.view.render.4", &[]),
+            strings::t("sweep_core.view.render.4", &[]),
         )
     })?;
     if !t.contains(MARKER) {
         return Err(refuse(
-            &strings::t("sweep_core.view.render.1", &[]),
-            strings::t(
-                "sweep_core.view.render.5",
-                &[("marker", &MARKER.to_string())],
-            ),
+            strings::t("sweep_core.view.render.1", &[]),
+            strings::t("sweep_core.view.render.5", &[("marker", MARKER)]),
             &[&strings::t(
                 "sweep_core.view.render.6",
-                &[("marker", &MARKER.to_string())],
+                &[("marker", MARKER)],
             )],
-            &strings::t("sweep_core.view.render.4", &[]),
+            strings::t("sweep_core.view.render.4", &[]),
         ));
     }
     let json = script_safe(&serde_json::to_string(data)?);

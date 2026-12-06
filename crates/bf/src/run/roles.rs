@@ -24,11 +24,11 @@ pub(crate) fn role_report(
         return Err(refuse(
             strings::t(
                 "sweep_core.run_roles.role_report.1",
-                &[("result", &result.to_string()), ("r", &r.to_string())],
+                &[("result", result), ("r", r)],
             ),
-            &strings::t("sweep_core.run_roles.role_report.2", &[]),
+            strings::t("sweep_core.run_roles.role_report.2", &[]),
             &[&strings::t("sweep_core.run_roles.role_report.3", &[])],
-            &strings::t("sweep_core.run_roles.role_report.4", &[]),
+            strings::t("sweep_core.run_roles.role_report.4", &[]),
         ));
     }
     crate::roles::check_subject(p, subject, r)?;
@@ -97,11 +97,11 @@ pub(crate) fn brief_checkpoint(p: &Project, k: &str, role: &str) -> R<PathBuf> {
         return Err(refuse(
             strings::t(
                 "sweep_core.run_roles.brief_checkpoint.1",
-                &[("k", &k.to_string()), ("role", &role.to_string())],
+                &[("k", k), ("role", role)],
             ),
-            &strings::t("sweep_core.run_roles.brief_checkpoint.2", &[]),
+            strings::t("sweep_core.run_roles.brief_checkpoint.2", &[]),
             &[&strings::t("sweep_core.run_roles.brief_checkpoint.3", &[])],
-            &strings::t("sweep_core.run_roles.brief_checkpoint.4", &[]),
+            strings::t("sweep_core.run_roles.brief_checkpoint.4", &[]),
         ));
     }
     if crate::ckreview::round_is_open(p, k) {
@@ -115,18 +115,15 @@ pub(crate) fn brief_checkpoint(p: &Project, k: &str, role: &str) -> R<PathBuf> {
     let pl = plan::load(p)?;
     let Some(kr) = pl.checkpoint(k) else {
         return Err(refuse(
-            strings::t(
-                "sweep_core.run_roles.brief_checkpoint.5",
-                &[("k", &k.to_string())],
-            ),
-            &strings::t("sweep_core.run_roles.brief_checkpoint.6", &[]),
+            strings::t("sweep_core.run_roles.brief_checkpoint.5", &[("k", k)]),
+            strings::t("sweep_core.run_roles.brief_checkpoint.6", &[]),
             &[&strings::t("sweep_core.run_roles.brief_checkpoint.7", &[])],
-            &strings::t("sweep_core.run_roles.brief_checkpoint.8", &[]),
+            strings::t("sweep_core.run_roles.brief_checkpoint.8", &[]),
         ));
     };
     let mut md = strings::t(
         "sweep_core.run_roles.brief_checkpoint.9",
-        &[("k", &k.to_string()), ("v2", &s(kr, "title").to_string())],
+        &[("k", k), ("v2", s(kr, "title"))],
     );
     md.push_str(&strings::t("sweep_core.run_roles.brief_checkpoint.10", &[]));
     for id in str_list(kr, "proves") {
@@ -161,7 +158,7 @@ pub(crate) fn brief_checkpoint(p: &Project, k: &str, role: &str) -> R<PathBuf> {
                 "sweep_core.run_roles.brief_checkpoint.16",
                 &[
                     ("cid", &cid.to_string()),
-                    ("v2", &s(c, "title").to_string()),
+                    ("v2", s(c, "title")),
                     ("v3", &str_list(c, "proves").join(", ").to_string()),
                 ],
             ));
@@ -178,7 +175,7 @@ pub(crate) fn brief_checkpoint(p: &Project, k: &str, role: &str) -> R<PathBuf> {
                 md.push_str(&strings::t(
                     "sweep_core.run_roles.brief_checkpoint.13",
                     &[
-                        ("v1", &s(c, "how").to_string()),
+                        ("v1", s(c, "how")),
                         ("cid", &cid.to_string()),
                         ("display", &wc.display().to_string()),
                     ],
@@ -189,7 +186,7 @@ pub(crate) fn brief_checkpoint(p: &Project, k: &str, role: &str) -> R<PathBuf> {
     if !s(kr, "human_step").is_empty() {
         md.push_str(&strings::t_raw(
             "sweep_core.run_roles.brief_checkpoint.14",
-            &[("v1", &s(kr, "human_step").to_string())],
+            &[("v1", s(kr, "human_step"))],
         ));
     }
     md.push_str(&strings::t(

@@ -484,14 +484,7 @@ pub fn bad_char(c: char) -> bool {
     if c.is_control() {
         return c != '\n' && c != '\t';
     }
-    matches!(c,
-        '\u{00AD}' | '\u{061C}' | '\u{180E}'
-        | '\u{200B}'..='\u{200F}'
-        | '\u{2028}'..='\u{202E}'
-        | '\u{2060}'..='\u{2064}'
-        | '\u{2066}'..='\u{206F}'
-        | '\u{FEFF}'
-        | '\u{E0000}'..='\u{E007F}')
+    crate::spacefiles::edit::invisible(c)
 }
 
 /// The checks of the text of a note before it is taken: size, text, characters and engine markers.

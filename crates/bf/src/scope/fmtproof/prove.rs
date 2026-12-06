@@ -23,25 +23,20 @@ pub(super) fn prove(c: &Ctx, path: &str) -> Result<Value, String> {
     let (old, now) = (at(g, repo, base, path), std::fs::read(c.wc.join(path)).ok());
     let (old, now) = match (old, now) {
         (Some(o), Some(n)) => (o, n),
-        (None, Some(_)) => {
-            return Err(strings::t("sweep_core.scope_fmtproof_prove.prove.1", &[]).into())
-        }
-        (Some(_), None) => {
-            return Err(strings::t("sweep_core.scope_fmtproof_prove.prove.2", &[]).into())
-        }
-        _ => return Err(strings::t("sweep_core.scope_fmtproof_prove.prove.3", &[]).into()),
+        (None, Some(_)) => return Err(strings::t("sweep_core.scope_fmtproof_prove.prove.1", &[])),
+        (Some(_), None) => return Err(strings::t("sweep_core.scope_fmtproof_prove.prove.2", &[])),
+        _ => return Err(strings::t("sweep_core.scope_fmtproof_prove.prove.3", &[])),
     };
     if old == now {
-        return Err(strings::t("sweep_core.scope_fmtproof_prove.prove.4", &[]).into());
+        return Err(strings::t("sweep_core.scope_fmtproof_prove.prove.4", &[]));
     }
     if !path.ends_with(".rs") {
-        return Err(strings::t("sweep_core.scope_fmtproof_prove.prove.5", &[]).into());
+        return Err(strings::t("sweep_core.scope_fmtproof_prove.prove.5", &[]));
     }
     let fmt = c.fmt.clone().unwrap_or(Err(strings::t(
         "sweep_core.scope_fmtproof_prove.prove.6",
         &[],
-    )
-    .into()))?;
+    )))?;
     let ed = edition(g, repo, base, path);
     let cfg = nearest(g, repo, base, path, &[".rustfmt.toml", "rustfmt.toml"]);
     let dir = std::env::temp_dir().join(format!(
@@ -70,7 +65,7 @@ pub(super) fn prove(c: &Ctx, path: &str) -> Result<Value, String> {
         )
     })? != now
     {
-        return Err(strings::t("sweep_core.scope_fmtproof_prove.prove.8", &[]).into());
+        return Err(strings::t("sweep_core.scope_fmtproof_prove.prove.8", &[]));
     }
     let blob = |x: &str| blob_id(g, repo, base, x).unwrap_or_default();
     Ok(

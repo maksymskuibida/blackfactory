@@ -263,17 +263,17 @@ pub(crate) fn check_token(p: &Project, unit: &str, role: &str, token: Option<&st
     Err(refuse(
         strings::t(
             "sweep_core.run_tokens.check_token.1",
-            &[("unit", &unit.to_string()), ("role", &role.to_string())],
+            &[("unit", unit), ("role", role)],
         ),
         strings::t(
             "sweep_core.run_tokens.check_token.2",
-            &[("role", &role.to_string()), ("unit", &unit.to_string())],
+            &[("role", role), ("unit", unit)],
         ),
         &[
             &strings::t("sweep_core.run_tokens.check_token.3", &[]),
             &strings::t("sweep_core.run_tokens.check_token.4", &[]),
         ],
-        &strings::t("sweep_core.run_tokens.check_token.5", &[]),
+        strings::t("sweep_core.run_tokens.check_token.5", &[]),
     ))
 }
 
