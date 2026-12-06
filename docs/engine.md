@@ -173,6 +173,8 @@ Given a checkpoint ID (`K-1`), it writes the verifier's brief for the checkpoint
 
 The only way a worker changes a unit's state.
 
+**A stage agent reports with `--stage`.** `bf report <A-n> --stage <stage> --role <role> --result built|blocked --token T` is the report of a stage designer of a split amendment. The engine accepts it when the split of the amendment named the stage, the role is one that works that stage, and T is the stage token (`bf review token --subject <A-n> --stage <stage> --role <role>`); it spends the token and appends `unit.role-report` with a `stage` field. It works outside a run, moves no unit, and is refused on a subject that is not an amendment. The general designer reports without `--stage`.
+
 **Role tokens.** With `[roles] tokens = true` (the default), `bf report` needs the token of the directive it reports on: the builder's token for `built`, `fixed` and `blocked`, the reviewer's for the review. The token only says which role is reporting. `bf next` shows the current token in every builder and reviewer directive (`token`), **every time it is asked**, until a report spends it: a conductor that resumes, or a new one, always has the token of the work already handed out, and nothing needs the human to reset it. Tokens of directives that no longer exist are dropped. A builder cannot report as the reviewer: the reviewer's directive exists only while the unit is in review, and `bf next` and `bf brief` refuse to run from inside a working copy. **Cost.** With a budget cap, every report must carry `--cost <number>` (the conductor reads the session's real usage); text that is not a number is refused, never counted as zero.
 
 | Unit is | Report | Becomes |

@@ -292,8 +292,8 @@ pub fn check_subject(p: &Project, subject: &str, role: &str) -> R<&'static Role>
         if role != "designer" {
             return Err(refuse(
                 format!("use the role `{role}` on {subject}"),
-                format!("an amendment is drafted by its designer; `{role}` works on it only as a stage agent, with `bf review token --subject {subject} --stage <stage> --role {role}`"),
-                &["Use `designer`, or issue a stage token."],
+                format!("an amendment is drafted by its designer; `{role}` works on it only as a stage agent: issue its token with `bf review token --subject {subject} --stage <stage> --role {role}`, then it reports with `bf report {subject} --stage <stage> --role {role} --result built --token <token>`"),
+                &["Use `designer`, or issue a stage token and report with `--stage <stage>`."],
                 "The command prints its result.",
             ));
         }
@@ -341,7 +341,7 @@ pub fn is_amendment(subject: &str) -> bool {
 }
 
 /// The open amendment `id` when it is not a plan repair; a repair needs no designer.
-fn open_non_repair_amendment(p: &Project, id: &str) -> R<crate::events::Amend> {
+pub(crate) fn open_non_repair_amendment(p: &Project, id: &str) -> R<crate::events::Amend> {
     let st = crate::events::require_chain(p)?;
     let what = format!("use a designer on {id}");
     let Some(a) = st.amends.iter().find(|a| a.id == id) else {
@@ -674,7 +674,7 @@ pub fn run_with(p: &Project, sub: &str, rest: &[String], quote: Option<&str>) ->
     }
 }
 
-fn unknown(name: &str) -> Fail {
+pub(crate) fn unknown(name: &str) -> Fail {
     refuse(
         format!("use the role `{name}`"),
         "that is not one of the new roles",

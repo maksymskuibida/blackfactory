@@ -23,6 +23,7 @@
 "accept.fix.low.report.check" = "`bf status` shows the fix back at work or done."
 "accept.checks.skip" = "{check} of {k} passed on this content already: the receipt {receipt} stands and the check is not run again"
 "accept.report.now" = "{unit} is now {state}"
+"accept.report.stage" = "{unit} stage {stage} reported"
 "accept.report.no_state" = "{unit} was reported on"
 "accept.fix.hold_what" = "accept findings"
 "accept.fix.over_rounds" = "more than {max} review rounds"

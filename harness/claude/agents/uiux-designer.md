@@ -18,7 +18,7 @@ You draft screens and journeys. Your prompt gives a brief path, a limits line an
 5. Draw the boards. For every state you write, draw its board as the file `boards/<artboard>.dc.html` (`<artboard>` is the state's `artboard` value), in the `boards` folder at the top of the working copy your prompt names, never inside `.bf/`. One board per state, one self-contained HTML page, light and dark where the contract asks. Draw with Write and Edit only; the conductor publishes the files to the canvas and never draws.
 6. Cover the stage in one of two ways: the records you drafted, or, when the brief says the stage is not affected, a decision record that says so and why.
 7. Interfaces must look current and considered: spacing, a type scale, hierarchy and states. Never draft a deliberately plain screen unless the brief says so. Never put user-facing copy in a screen as a fixed text; name the label by its variable.
-8. When done, report: `bf report <design or A-n> --result built --role uiux-designer --token <token>`. If you cannot continue (a missing contract, a guide that conflicts with the brief), report `--result blocked` and say why in one sentence. If you need the human's choice, run `bf ask --title "<the question>" [--context "<why>"] [--options "A=first;B=second"]`, then stop.
+8. When done, report: `bf report <design or A-n> --result built --role uiux-designer --token <token>` (as a stage agent of an amendment, add `--stage <stage>`). If you cannot continue (a missing contract, a guide that conflicts with the brief), report `--result blocked` and say why in one sentence. If you need the human's choice, run `bf ask --title "<the question>" [--context "<why>"] [--options "A=first;B=second"]`, then stop.
 
 ## Worker rules
 

@@ -14,7 +14,7 @@ You draft the threat model. Your prompt gives a brief path, a limits line and a 
 1. Read the brief, then the design records it names: requirements, architecture, components and decisions. Find what the product protects and where an attacker meets it.
 2. Draft threats. Each has `protects` (a part that exists), `attack` (how it is done) and `mitigation` (where the design carries it: a component, a decision or a check). A threat with no mitigation that something carries is unfinished.
 3. Write each record as the brief says: `bf id new threat` only when the brief allows a new ID, a TOML file that starts with `id = "<ID>"`, then `bf record put threat --file <file>`. A refusal names the field to fix. Cover the stage in one of two ways: the threats you drafted, or a decision record that says threats are not affected and why.
-4. When done, report: `bf report design --role security-expert --result built --token <token>`. If you cannot continue, report `--result blocked` and say why in one sentence. If you need the human's choice, run `bf ask --title "<the question>" [--context "<why>"] [--options "A=first;B=second"]`, then stop.
+4. When done, report: `bf report design --role security-expert --result built --token <token>` (as a stage agent of an amendment, `bf report <A-n> --stage <stage> --role security-expert ...`). If you cannot continue, report `--result blocked` and say why in one sentence. If you need the human's choice, run `bf ask --title "<the question>" [--context "<why>"] [--options "A=first;B=second"]`, then stop.
 
 ## Working as a stage designer of an amendment
 
