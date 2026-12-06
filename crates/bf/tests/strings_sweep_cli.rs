@@ -244,13 +244,17 @@ const SINKS: &[&str] = &[
     "refuse",
     "refuse_owned",
 ];
+/// Calls whose string argument names a field of a record, which is data.
+const ACCESSORS: &[&str] = &["s", "get", "get_mut", "contains_key"];
 const LOOKUPS: &[&str] = &["t", "from_key", "raw"];
 
 #[derive(Clone, PartialEq)]
 enum Paren {
-    Plain,
+    Plain(String),
     Sink(String),
     Lookup,
+    /// A data form (`json!`, `env!`): its field names are data, not words.
+    Data,
 }
 
 /// The literals of a source text that are words of the command layer, outside the exceptions.
@@ -267,8 +271,10 @@ fn found(src: &str) -> Vec<String> {
                 }
                 let kind = match k.checked_sub(1).map(|k| &toks[k]) {
                     Some(Tok::Ident(n)) if LOOKUPS.contains(&n.as_str()) => Paren::Lookup,
+                    Some(Tok::Ident(n)) if matches!(n.as_str(), "json" | "env") => Paren::Data,
                     Some(Tok::Ident(n)) if SINKS.contains(&n.as_str()) => Paren::Sink(n.clone()),
-                    _ => Paren::Plain,
+                    Some(Tok::Ident(n)) => Paren::Plain(n.clone()),
+                    _ => Paren::Plain(String::new()),
                 };
                 stack.push(kind);
             }
@@ -279,22 +285,27 @@ fn found(src: &str) -> Vec<String> {
                 if stack.contains(&Paren::Lookup) || is_key(s) {
                     continue;
                 }
+                let prev = i.checked_sub(1).map(|k| &toks[k]);
                 let text = bare(s);
                 let has_letters = text.chars().any(|c| c.is_alphabetic());
                 let words = text
                     .split_whitespace()
                     .filter(|w| w.chars().any(|c| c.is_alphabetic()))
                     .count();
-                let prev = i.checked_sub(1).map(|k| &toks[k]);
-                let in_sink = match stack.last() {
-                    Some(Paren::Sink(n)) => {
-                        matches!(n.as_str(), "refuse" | "refuse_owned" | "err")
-                            || prev == Some(&Tok::Punct('('))
-                            || (matches!(n.as_str(), "write" | "writeln")
-                                && prev == Some(&Tok::Punct(',')))
-                    }
-                    _ => false,
-                };
+                // A field name: an index `r["day"]` or the key of an accessor call `s(r, "id")`.
+                let indexed =
+                    prev == Some(&Tok::Punct('[')) && toks.get(i + 1) == Some(&Tok::Punct(']'));
+                let accessed = matches!(stack.last(), Some(Paren::Plain(n)) if ACCESSORS.contains(&n.as_str()));
+                if indexed || accessed {
+                    continue;
+                }
+                // A literal with letters at any depth of a print, format, write or refusal call,
+                // also inside an if/else or match that feeds it, is a word.
+                let in_sink = stack
+                    .iter()
+                    .rev()
+                    .find(|p| matches!(p, Paren::Sink(_) | Paren::Data))
+                    .is_some_and(|p| matches!(p, Paren::Sink(_)));
                 if (in_sink && has_letters) || words >= 2 {
                     if EXCEPTIONS.iter().any(|(e, _)| e == s) {
                         continue;
@@ -359,6 +370,14 @@ fn a_planted_print_is_found() {
         vec!["cannot find {x}".to_string()]
     );
     assert_eq!(
+        found("fn f() { println!(\"{}\", \"Finished\"); }"),
+        vec!["Finished".to_string()]
+    );
+    assert_eq!(
+        found("fn f() { format!(\"{}: {}\", x, if c { \"ok\" } else { \"PROBLEM\" }); }"),
+        vec!["ok".to_string(), "PROBLEM".to_string()]
+    );
+    assert_eq!(
         found("fn f() { let m = \"no gates yet\"; }"),
         vec!["no gates yet".to_string()]
     );
@@ -366,10 +385,15 @@ fn a_planted_print_is_found() {
 
 #[test]
 fn keys_places_and_tests_are_not_found() {
-    assert!(found("fn f() { println!(\"{}\", strings::t(\"cli.log.whole_hint\", &[(\"space\", s)])); }").is_empty());
+    assert!(found(
+        "fn f() { println!(\"{}\", strings::t(\"cli.log.whole_hint\", &[(\"space\", s)])); }"
+    )
+    .is_empty());
     assert!(found("fn f() { println!(\"{{}}\"); println!(\"{ctx}\"); }").is_empty());
     assert!(found("// println!(\"Done\")\nfn f() {}").is_empty());
-    assert!(found("#[cfg(test)]\nmod tests { fn f() { println!(\"Done\"); } }\nfn g() {}").is_empty());
+    assert!(
+        found("#[cfg(test)]\nmod tests { fn f() { println!(\"Done\"); } }\nfn g() {}").is_empty()
+    );
     assert!(found("fn f() { x.eq_ignore_ascii_case(\"required model:\"); }").is_empty());
 }
 

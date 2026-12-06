@@ -82,11 +82,21 @@ pub(crate) fn cmd_doctor(args: &Args) -> R<()> {
                 .unwrap()
                 .iter()
                 .map(|c| {
-                    format!(
-                        "{}: {} ({})",
-                        c["check"].as_str().unwrap_or(""),
-                        if c["ok"] == true { "ok" } else { "PROBLEM" },
-                        c["note"].as_str().unwrap_or("")
+                    let state = crate::strings::t(
+                        if c["ok"] == true {
+                            "cli.doctor.state.ok"
+                        } else {
+                            "cli.doctor.state.problem"
+                        },
+                        &[],
+                    );
+                    crate::strings::t(
+                        "cli.doctor.row",
+                        &[
+                            ("check", c["check"].as_str().unwrap_or("")),
+                            ("state", &state),
+                            ("note", c["note"].as_str().unwrap_or("")),
+                        ],
                     )
                 })
                 .collect();

@@ -64,7 +64,6 @@
 "cli.ask.untagged.do_this.2" = "A question about a unit's work: add `--unit U-<n>` (a worker asks from its working copy and is tagged by itself); that unit waits for the answer while the others go on."
 "cli.ask.untagged.worked_when" = "`bf questions --open` lists the question with its stage or unit."
 "cli.ask.no_free_number" = "cannot find a free question number"
-"cli.ask.note" = "note: {note}"
 "cli.ask.what_question_id" = "a question ID"
 "cli.ask.what_answer_file" = "an answer file (JSON or TOML)"
 "cli.ask.not_a_question.refused" = "answer {id}"
@@ -418,3 +417,6 @@
 "cli.status.gate_row" = "  gate {id} {status}"
 "cli.status.amendment_row" = "  amendment {id} {status}"
 
+"cli.doctor.row" = "{check}: {state} ({note})"
+"cli.doctor.state.ok" = "ok"
+"cli.doctor.state.problem" = "PROBLEM"

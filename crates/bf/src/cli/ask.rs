@@ -131,7 +131,7 @@ pub(crate) fn cmd_ask(args: &Args) -> R<()> {
     }
     p.write_guard()?;
     if let Some(n) = events::replay(&p)?.human_turns_note() {
-        eprintln!("{}", crate::strings::t("cli.ask.note", &[("note", &n)]));
+        eprintln!("{}", crate::strings::info(&n));
     }
     out(args, &json!(made), || {
         made.iter()
