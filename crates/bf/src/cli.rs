@@ -1133,9 +1133,14 @@ fn open_with_states(args: &Args) -> Vec<(String, String, String)> {
         return Vec::new();
     };
     let open = crate::session::notice::open_intents(&p).unwrap_or_default();
+    states_of(&p, open)
+}
+
+/// The open intents with the state of each, from the list already read.
+fn states_of(p: &Project, open: Vec<(String, String)>) -> Vec<(String, String, String)> {
     open.into_iter()
         .map(|(s, i)| {
-            let st = crate::intents::derive(&p, &s, &i)
+            let st = crate::intents::derive(p, &s, &i)
                 .map(|d| intent::state_text(d.state))
                 .unwrap_or_default();
             (s, i, st)
@@ -1182,7 +1187,7 @@ fn no_intent_answer(args: &Args) -> R<()> {
         .filter(|c| !c.no_space)
         .map(|c| c.space.clone());
     let no_id = args.ctx.as_ref().is_some_and(|c| c.session_id.is_none());
-    let rows = open_with_states(args);
+    let rows = states_of(&p, open.clone());
     let v = json!({
         "open_intents": open.iter().map(|(s, i)| json!({"space": s, "intent": i})).collect::<Vec<_>>(),
         "intents": rows.iter().map(|(s, i, st)| json!({"space": s, "intent": i, "state": st, "current": false})).collect::<Vec<_>>(),
