@@ -1182,7 +1182,7 @@ fn look_space(
     let stored = if told.is_empty() {
         Vec::new()
     } else {
-        events::append_many_at(p, events::head::Place::Workspace, told)?
+        events::append_many_at_known(p, events::head::Place::Workspace, told, same.then_some(log))?
     };
     Ok(same.then_some(stored))
 }

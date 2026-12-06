@@ -29,6 +29,7 @@ use std::io::Write;
 /// The gates of the design phase: a test-mode grant may satisfy these before a run starts.
 pub const DESIGN_GATES: &[&str] = &["idea", "requirements", "ui", "architecture", "plan"];
 
+#[derive(Clone)]
 pub struct Log {
     pub events: Vec<Value>,
     pub chain_ok: bool,
@@ -342,6 +343,17 @@ fn refuse_used_message(log: &Log, items: &[(String, Value)]) -> R<()> {
 
 /// Append several events in one write to the log of a place, under that log's lock.
 pub fn append_many_at(p: &Project, place: Place, items: Vec<(String, Value)>) -> R<Vec<Value>> {
+    append_many_at_known(p, place, items, None)
+}
+
+/// The same, for a caller that read the log of the place a moment ago: when the file still has the
+/// length it was read at, once the lock is held, that log serves and the file is not read again.
+pub fn append_many_at_known(
+    p: &Project,
+    place: Place,
+    items: Vec<(String, Value)>,
+    known: Option<&Log>,
+) -> R<Vec<Value>> {
     let log_path = place.log_path(p);
     if let Some(dir) = log_path.parent() {
         fs::create_dir_all(dir)?;
@@ -358,7 +370,16 @@ pub fn append_many_at(p: &Project, place: Place, items: Vec<(String, Value)>) ->
             strings::t("sweep_core.events.append_many_at.5", &[]),
         )
     })?;
-    let log = load_log_unlocked(p, place)?;
+    let log = match known {
+        Some(k)
+            if k.chain_ok
+                && k.head_error.is_none()
+                && fs::metadata(&log_path).is_ok_and(|m| m.len() as usize == k.file_len) =>
+        {
+            k.clone()
+        }
+        _ => load_log_unlocked(p, place)?,
+    };
     refuse_used_message(&log, &items)?;
     let mut items = items;
     if let Some(b) = crate::decisions::batch_turn() {
