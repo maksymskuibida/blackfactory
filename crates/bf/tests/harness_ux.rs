@@ -230,7 +230,7 @@ fn the_installer_puts_the_ux_files_where_the_role_files_say() {
         let t = fs::read_to_string(proj.join(".claude").join(f)).unwrap();
         for w in t.split(|c: char| c == '`' || c.is_whitespace()) {
             if let Some(rest) = w.strip_prefix(".claude/ux/") {
-                let rest = rest.trim_end_matches(|c: char| c == '.' || c == ',' || c == ';' || c == ':');
+                let rest = rest.trim_end_matches(['.', ',', ';', ':']);
                 assert!(proj.join(".claude/ux").join(rest).is_file(), "{f} names a missing file: {w}");
             }
         }
