@@ -346,6 +346,16 @@ for rule in wanted_deny:
         deny.append(rule)
         added.append("deny rule: " + rule)
 
+# Permission allow rules for routine factory commands: add the missing ones, keep everything else.
+allow = perms.setdefault("allow", [])
+if not isinstance(allow, list):
+    print("refused: 'permissions.allow' in %s is not a list." % rel, file=sys.stderr)
+    sys.exit(2)
+for rule in frag.get("permissions", {}).get("allow", []):
+    if rule not in allow:
+        allow.append(rule)
+        added.append("allow rule: " + rule)
+
 # The status line: set only when the project has none; an existing one is kept and named (R-47).
 status_note = ""
 want_status = frag.get("statusLine")
@@ -389,7 +399,7 @@ for event, entries in frag.get("hooks", {}).items():
         added.append("%s: %s" % (event, ", ".join(want)))
 
 if not added:
-    print("  unchanged  %s  (hooks and deny rules already present)" % rel)
+    print("  unchanged  %s  (hooks and permission rules already present)" % rel)
     if status_note:
         print("  " + status_note)
     sys.exit(0)
