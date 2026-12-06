@@ -10,6 +10,6 @@
 "uiux.drivers.section.title" = "Drivers"
 "uiux.drivers.section.hint" = "The tools that drive each screen kind with no driver guide. Approving the gate approves them."
 "uiux.drivers.brief.title" = "Approved drivers"
-"uiux.drivers.brief.intro" = "A screen kind with no driver guide uses `harness/claude/ux/drivers/default.md` with only the tools the human approved at the ui gate. Name the tool you used in each sentence of evidence."
+"uiux.drivers.brief.intro" = "A screen kind with no driver guide uses `.claude/ux/drivers/default.md` with only the tools the human approved at the ui gate. Name the tool you used in each sentence of evidence."
 "uiux.drivers.brief.approved" = "- `{kind}` ({id}): tools {tools}. Steps: {steps}"
 "uiux.drivers.brief.none" = "- `{kind}`: no approved tools. Every step on a screen of this kind is unreachable."
