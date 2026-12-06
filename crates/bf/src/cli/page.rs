@@ -1,22 +1,25 @@
 //! `bf page set|list`.
 
 use super::{out, project, Args};
-use crate::refusal::{refuse, R};
+use crate::refusal::R;
 use crate::store::s;
 use crate::{events, run};
 use serde_json::json;
 
 pub(crate) fn cmd_page(args: &Args) -> R<()> {
     let p = project(args)?;
-    match args.pos_at(1, "`set` or `list`")? {
+    match args.pos_at(1, &super::what("page_sub"))? {
         "set" => {
             let v = run::page_set(
                 &p,
-                args.pos_at(2, "a page name")?,
-                args.pos_at(3, "the page's secure web address")?,
+                args.pos_at(2, &super::what("page_name"))?,
+                args.pos_at(3, &super::what("page_url"))?,
             )?;
             out(args, &v, || {
-                format!("{} is at {}", s(&v, "name"), s(&v, "url"))
+                crate::strings::t(
+                    "cli.page.set",
+                    &[("name", s(&v, "name")), ("url", s(&v, "url"))],
+                )
             });
         }
         "list" => {
@@ -30,14 +33,7 @@ pub(crate) fn cmd_page(args: &Args) -> R<()> {
                     .join("\n")
             });
         }
-        _ => {
-            return Err(refuse(
-                "run `bf page`",
-                "unknown subcommand",
-                &["Use `bf page set <name> <url>` or `bf page list`."],
-                "The command prints the result.",
-            ))
-        }
+        _ => return Err(crate::refusal::from_key("cli.page.usage", &[])),
     }
     Ok(())
 }

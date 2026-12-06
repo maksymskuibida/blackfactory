@@ -11,7 +11,9 @@ pub(crate) fn cmd_next(args: &Args) -> R<()> {
     v["others_wait"] = serde_json::json!(crate::waits::others_waiting(&p));
     out(args, &v, || {
         let mut t = match v["run"].as_str() {
-            Some(r) if !r.is_empty() => format!("run {r}\n"),
+            Some(r) if !r.is_empty() => {
+                format!("{}\n", crate::strings::t("cli.next.run", &[("run", r)]))
+            }
             _ => String::new(),
         };
         if let Some(a) = v["human_absent"].as_object() {
@@ -97,7 +99,10 @@ pub(crate) fn cmd_next(args: &Args) -> R<()> {
             t.push_str(&format!("{l}\n"));
         }
         for w in v["waiting"].as_array().into_iter().flatten() {
-            t.push_str(&format!("  waiting: {}\n", w.as_str().unwrap_or("")));
+            t.push_str(&format!(
+                "{}\n",
+                crate::strings::t("cli.next.waiting", &[("wait", w.as_str().unwrap_or(""))])
+            ));
         }
         t
     });

@@ -1,7 +1,7 @@
 //! `bf report <unit> --result ...`.
 
 use super::{out, project, read_data_in, read_stdin, Args};
-use crate::refusal::{refuse, R};
+use crate::refusal::R;
 use crate::run;
 use serde_json::Value;
 use std::fs;
@@ -9,8 +9,8 @@ use std::path::Path;
 
 pub(crate) fn cmd_report(args: &Args) -> R<()> {
     let p = project(args)?;
-    let unit = args.pos_at(1, "a unit ID")?;
-    let result = args.need("result", "a result: built, findings, fixed or blocked")?;
+    let unit = args.pos_at(1, &super::what("unit_id"))?;
+    let result = args.need("result", &super::what("report_result"))?;
     let need_files = match args.flag("need-files") {
         Some(f) => {
             let raw = if f == "-" {
@@ -18,21 +18,14 @@ pub(crate) fn cmd_report(args: &Args) -> R<()> {
             } else {
                 let safe = p.safe_input(Path::new(f))?;
                 fs::read_to_string(safe).map_err(|e| {
-                    refuse(
-                        "read the request for files",
-                        format!("{f} cannot be read: {e}"),
-                        &["Pipe the JSON list into the command with `--need-files -`."],
-                        "The command prints the new state of the unit.",
+                    crate::refusal::from_key(
+                        "cli.report.files_unreadable",
+                        &[("file", f), ("error", &e.to_string())],
                     )
                 })?
             };
             Some(serde_json::from_str::<Value>(&raw).map_err(|e| {
-                refuse(
-                    "read the request for files",
-                    format!("the input is not valid JSON: {e}"),
-                    &["Pipe a JSON list such as [{\"path\": \"tests/a.rs\", \"why\": \"...\", \"patch\": \"...\"}] into the command."],
-                    "The command prints the new state of the unit.",
-                )
+                crate::refusal::from_key("cli.report.files_not_json", &[("error", &e.to_string())])
             })?)
         }
         None => None,
@@ -40,12 +33,7 @@ pub(crate) fn cmd_report(args: &Args) -> R<()> {
     let findings_flag = args.flag("findings").or(args.flag("verdict"));
     let findings = match findings_flag {
         Some("-") => Some(serde_json::from_str::<Value>(&read_stdin()).map_err(|e| {
-            refuse(
-                "read findings from stdin",
-                format!("the input is not valid JSON: {e}"),
-                &["Pipe a JSON list such as [{\"title\": \"...\", \"severity\": \"high\"}] into the command."],
-                "The command prints the new state of the unit.",
-            )
+            crate::refusal::from_key("cli.report.findings_not_json", &[("error", &e.to_string())])
         })?),
         Some(f) => Some(read_data_in(&p, f)?),
         None => None,
@@ -58,27 +46,16 @@ pub(crate) fn cmd_report(args: &Args) -> R<()> {
             .parse::<f64>()
             .ok()
             .filter(|x| x.is_finite() && *x >= 0.0)
-            .ok_or_else(|| {
-                refuse(
-                    "report with this cost",
-                    format!("`{c}` is not a number of at least 0"),
-                    &["Pass the spend as a plain number, for example `--cost 0.42`."],
-                    "The command prints the unit's new state.",
-                )
-            })?,
+            .ok_or_else(|| crate::refusal::from_key("cli.report.bad_cost", &[("cost", c)]))?,
         // The engine reads the cost from the harness's transcripts at the next step (R-66); a cost
         // below zero says none was passed, and it counts as unknown until that reading.
         None => -1.0,
     };
     if let Some(list) = &need_files {
         if result != "blocked" {
-            return Err(refuse(
-                "ask for files",
-                "a request for files comes with `--result blocked`",
-                &[
-                    "Report `bf report <unit> --result blocked --token <token> --need-files -` with the list on stdin.",
-                ],
-                "The command prints the new state of the unit.",
+            return Err(crate::refusal::from_key(
+                "cli.report.files_need_blocked",
+                &[],
             ));
         }
         if unit.starts_with("K-") {
@@ -149,15 +126,18 @@ pub(crate) fn cmd_report(args: &Args) -> R<()> {
                 })
                 .collect();
             if refused.is_empty() {
-                format!(
-                    "{unit} asked for files; a reviewer judges the request ({})",
-                    v["state"].as_str().unwrap_or("")
+                crate::strings::t(
+                    "cli.report.files_asked",
+                    &[("unit", unit), ("state", v["state"].as_str().unwrap_or(""))],
                 )
             } else {
-                format!(
-                    "{unit} is now {}; refused: {}",
-                    v["state"].as_str().unwrap_or(""),
-                    refused.join("; ")
+                crate::strings::t(
+                    "cli.report.files_refused",
+                    &[
+                        ("unit", unit),
+                        ("state", v["state"].as_str().unwrap_or("")),
+                        ("refused", &refused.join("; ")),
+                    ],
                 )
             }
         });

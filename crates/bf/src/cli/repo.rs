@@ -1,7 +1,7 @@
 //! `bf repo add|list`: the code repositories of a workspace.
 
 use super::{out, project, Args};
-use crate::refusal::{refuse, R};
+use crate::refusal::R;
 use crate::store::Project;
 use crate::{events, gitx, run, util};
 use serde_json::json;
@@ -11,36 +11,24 @@ use std::path::{Path, PathBuf};
 /// `bf repo add <name> <path> [--branch B]` and `bf repo list`: the code repositories of a workspace.
 pub(crate) fn cmd_repo(args: &Args) -> R<()> {
     let p = project(args)?;
-    match args.pos_at(1, "`add` or `list`")? {
+    match args.pos_at(1, &super::what("repo_sub"))? {
         "add" => {
             if !p.workspace {
-                return Err(refuse(
-                    "add a repository",
-                    "this project is not a workspace: its one repository is the project folder",
-                    &["Run `bf init --workspace` in a new folder to make a workspace that points at code repositories."],
-                    "`bf repo list` shows the repositories.",
-                ));
+                return Err(crate::refusal::from_key("cli.repo.not_workspace", &[]));
             }
-            let name = args.pos_at(2, "a short name")?;
-            let path = args.pos_at(3, "the path of the repository")?;
+            let name = args.pos_at(2, &super::what("repo_name"))?;
+            let path = args.pos_at(3, &super::what("repo_path"))?;
             if name.is_empty()
                 || !name
                     .chars()
                     .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
             {
-                return Err(refuse(
-                    "add a repository",
-                    "the name must be letters, digits, `-` or `_`",
-                    &["Pick a short name such as `app` or `api`."],
-                    "`bf repo list` shows it.",
-                ));
+                return Err(crate::refusal::from_key("cli.repo.bad_name", &[]));
             }
             if p.repos.iter().any(|r| r.name == name) {
-                return Err(refuse(
-                    "add a repository",
-                    format!("the workspace already lists `{name}`"),
-                    &["Pick another name, or edit factory/workspace.toml by hand."],
-                    "`bf repo list` shows it once.",
+                return Err(crate::refusal::from_key(
+                    "cli.repo.listed",
+                    &[("name", name)],
                 ));
             }
             let given = Path::new(path);
@@ -50,11 +38,12 @@ pub(crate) fn cmd_repo(args: &Args) -> R<()> {
                 std::env::current_dir()?.join(given)
             };
             let abs = fs::canonicalize(&joined).map_err(|e| {
-                refuse(
-                    "add a repository",
-                    format!("{} cannot be opened: {e}", joined.display()),
-                    &["Give the path of an existing git repository."],
-                    "`bf repo list` shows it.",
+                crate::refusal::from_key(
+                    "cli.repo.cannot_open",
+                    &[
+                        ("path", &joined.display().to_string()),
+                        ("error", &e.to_string()),
+                    ],
                 )
             })?;
             check_repo_path(&p, &abs)?;
@@ -63,14 +52,9 @@ pub(crate) fn cmd_repo(args: &Args) -> R<()> {
                 None => gitx::current_branch(&abs).unwrap_or_else(|| "main".into()),
             };
             if !gitx::branch_exists(&abs, &branch) {
-                return Err(refuse(
-                    "add a repository",
-                    format!(
-                        "the branch `{branch}` does not exist or has no commit in {}",
-                        abs.display()
-                    ),
-                    &["Make an initial commit, or name the main branch with `--branch`."],
-                    "`bf repo list` shows it.",
+                return Err(crate::refusal::from_key(
+                    "cli.repo.no_branch",
+                    &[("branch", &branch), ("path", &abs.display().to_string())],
                 ));
             }
             // Relative to the workspace when it lies beside it, otherwise absolute: the file is tracked.
@@ -100,11 +84,15 @@ pub(crate) fn cmd_repo(args: &Args) -> R<()> {
             let added = p2.ensure_excludes()?;
             let v = json!({"name": name, "path": abs.to_string_lossy(), "branch": branch, "excluded": added});
             out(args, &v, || {
-                let mut t = format!("added {name}: {}", abs.display());
+                let mut t = crate::strings::t(
+                    "cli.repo.added",
+                    &[("name", name), ("path", &abs.display().to_string())],
+                );
                 if !added.is_empty() {
-                    t.push_str(&format!(
-                        "\nadded {} to the workspace's local ignore file (.git/info/exclude): nothing of the code repository is committed into the workspace",
-                        added.join(", ")
+                    t.push('\n');
+                    t.push_str(&crate::strings::t(
+                        "cli.repo.excluded",
+                        &[("files", &added.join(", "))],
                     ));
                 }
                 t
@@ -124,26 +112,21 @@ pub(crate) fn cmd_repo(args: &Args) -> R<()> {
                     .iter()
                     .zip(pos.iter())
                     .map(|(r, m)| {
-                        format!(
-                            "{} {} {} at {}",
-                            r.name,
-                            r.path.display(),
-                            r.branch,
-                            m.tip.chars().take(10).collect::<String>()
+                        crate::strings::t(
+                            "cli.repo.row",
+                            &[
+                                ("name", &r.name),
+                                ("path", &r.path.display().to_string()),
+                                ("branch", &r.branch),
+                                ("tip", &m.tip.chars().take(10).collect::<String>()),
+                            ],
                         )
                     })
                     .collect::<Vec<_>>()
                     .join("\n")
             });
         }
-        _ => {
-            return Err(refuse(
-                "run `bf repo`",
-                "unknown subcommand",
-                &["Use `bf repo add <name> <path> [--branch B]` or `bf repo list`."],
-                "The command prints the result.",
-            ))
-        }
+        _ => return Err(crate::refusal::from_key("cli.repo.usage", &[])),
     }
     Ok(())
 }
@@ -160,14 +143,8 @@ fn shown_path(p: &Project, abs: &Path) -> String {
 /// A code repository may be apart from the workspace or a folder inside it; it must be the top of its own
 /// git repository, and not the workspace itself or a place the factory keeps its own files.
 fn check_repo_path(p: &Project, abs: &Path) -> R<()> {
-    let bad = |why: String, step: &str| {
-        refuse("add a repository", why, &[step], "`bf repo list` shows it.")
-    };
     if abs == p.root || p.root.starts_with(abs) {
-        return Err(bad(
-            "that is the workspace itself (or a folder above it), not a code repository".into(),
-            "Give the path of a code repository: a folder of its own with its own `.git`, beside the workspace or inside it.",
-        ));
+        return Err(crate::refusal::from_key("cli.repo.workspace_itself", &[]));
     }
     if let Ok(rel) = abs.strip_prefix(&p.root) {
         let first = rel
@@ -176,19 +153,16 @@ fn check_repo_path(p: &Project, abs: &Path) -> R<()> {
             .map(|c| c.as_os_str().to_string_lossy().to_string())
             .unwrap_or_default();
         if matches!(first.as_str(), "factory" | ".bf" | ".claude" | ".git") {
-            return Err(bad(
-                format!(
-                    "{} is inside `{first}/`, where the factory keeps its own files",
-                    abs.display()
-                ),
-                "Put the code repository in a folder of its own, for example `./app`.",
+            return Err(crate::refusal::from_key(
+                "cli.repo.inside_factory",
+                &[("path", &abs.display().to_string()), ("first", &first)],
             ));
         }
     }
     if !gitx::is_repo(abs) || !abs.join(".git").exists() {
-        return Err(bad(
-            format!("{} is not the top of a git repository", abs.display()),
-            "Give the main checkout of the repository (the folder that holds `.git`).",
+        return Err(crate::refusal::from_key(
+            "cli.repo.not_top",
+            &[("path", &abs.display().to_string())],
         ));
     }
     Ok(())

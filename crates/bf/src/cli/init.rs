@@ -1,7 +1,7 @@
 //! `bf init [--workspace]`.
 
 use super::{out, start_dir, Args};
-use crate::refusal::{refuse, R};
+use crate::refusal::R;
 use crate::store::{default_policy_text, Project};
 use crate::{events, gitx, util};
 use serde_json::json;
@@ -16,24 +16,14 @@ pub(crate) fn cmd_init(args: &Args) -> R<()> {
     if workspace && !dir.join(".git").exists() {
         let o = gitx::run(&dir, &["init", "-q", "-b", "main"], &[])?;
         if !o.ok {
-            return Err(refuse(
-                "create the workspace's git repository",
-                format!("git init failed: {}", o.stderr),
-                &["Run `git init` in the folder yourself, then `bf init --workspace` again."],
-                "`bf status` prints the project name.",
+            return Err(crate::refusal::from_key(
+                "cli.init.git_failed",
+                &[("error", &o.stderr)],
             ));
         }
     }
     if !workspace && !dir.join(".git").exists() {
-        return Err(refuse(
-            "initialise a project here",
-            "this folder is not the top of a git repository",
-            &[
-                "Run `git init` (and make a first commit) or change into the repository root.",
-                "Run `bf init` again.",
-            ],
-            "`bf status` prints the project name.",
-        ));
+        return Err(crate::refusal::from_key("cli.init.not_a_repository", &[]));
     }
     let existed = crate::store::layout::config_file(&dir).is_file();
     for d in crate::store::layout::init_folders(&dir) {
@@ -51,16 +41,19 @@ pub(crate) fn cmd_init(args: &Args) -> R<()> {
         } else {
             gitx::current_branch(&dir).unwrap_or_else(|| "main".into())
         };
-        let cfg = format!(
-            "# Black Factory project config.\nproject = {}\nproject_id = \"{project_id}\"\nmain_branch = {}\nbranch_prefix = \"bf/\"\n",
-            toml::Value::String(name),
-            toml::Value::String(main)
+        let cfg = crate::strings::t(
+            "cli.init.config_file",
+            &[
+                ("project", &toml::Value::String(name).to_string()),
+                ("project_id", &project_id),
+                ("main", &toml::Value::String(main).to_string()),
+            ],
         );
         fs::write(crate::store::layout::config_file(&dir), cfg)?;
         if workspace && !crate::store::layout::workspace_file(&dir).exists() {
             fs::write(
                 crate::store::layout::workspace_file(&dir),
-                "# The code repositories this workspace works on. `bf repo add <name> <path>` adds one.\n",
+                crate::strings::t("cli.init.workspace_file", &[]),
             )?;
         }
         // The PATH and the git program that checks and git calls will use are captured from this shell.
@@ -119,9 +112,9 @@ pub(crate) fn cmd_init(args: &Args) -> R<()> {
         &json!({"initialised": !existed, "root": dir.to_string_lossy(), "project": p.config.project}),
         || {
             if existed {
-                "already initialised; key, log head and guard table refreshed".to_string()
+                crate::strings::t("cli.init.refreshed", &[])
             } else {
-                format!("initialised {}", p.config.project)
+                crate::strings::t("cli.init.initialised", &[("project", &p.config.project)])
             }
         },
     );
