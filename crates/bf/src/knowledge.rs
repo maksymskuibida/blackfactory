@@ -220,7 +220,13 @@ pub fn writer_brief(p: &Project, role: &str) -> String {
             "{}\n\n",
             t(
                 "knowledge.writer.put",
-                &[("repo", &repo.name), ("draft", &draft), ("token", &token)]
+                &[
+                    ("space", &space),
+                    ("intent", p.intent()),
+                    ("repo", &repo.name),
+                    ("draft", &draft),
+                    ("token", &token)
+                ]
             )
         ));
         // The old note and the files changed since its commit, so the writer keeps what still holds.

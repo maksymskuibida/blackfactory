@@ -1,6 +1,5 @@
 //! Tests of the strings table, the lookup, the refusal built from a key and the terminal form (U-1, C-12).
 
-mod common;
 use bf::refusal::{from_key, Fail};
 use bf::strings;
 
@@ -54,34 +53,6 @@ fn terminal_form() {
     assert_eq!(g, "Units\nU-1   built  x\nU-10  ok     y\n");
     assert_eq!(strings::info("hi"), "note: hi");
     assert_eq!(strings::state("✓", "passed"), "✓ passed");
-}
-
-#[test]
-fn new_commands_answer_not_built() {
-    let dir = std::env::temp_dir().join(format!("bf-strings-keys-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    // `intent` and `space` are built by U-12, `waiting` by U-19, `rules` by U-30 and `knowledge` by U-29:
-    // they no longer answer "not built", so no command is left to check here.
-    for c in Vec::<&str>::new() {
-        let o = std::process::Command::new(common::bin())
-            .args([c, "--json"])
-            .current_dir(&dir)
-            .output()
-            .unwrap();
-        assert_eq!(o.status.code(), Some(2), "{c}");
-        let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
-        assert_eq!(
-            v["because"],
-            strings::t("cli.not_built.because", &[]),
-            "{c}"
-        );
-        assert_eq!(
-            v["refused"],
-            strings::t("cli.not_built.refused", &[("command", c)]),
-            "{c}"
-        );
-    }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

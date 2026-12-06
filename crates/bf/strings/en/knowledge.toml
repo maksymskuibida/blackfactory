@@ -39,7 +39,7 @@
 "knowledge.writer.what" = "Write the whole note again: the architecture of the repository, its parts and what each part does, how it is built and tested, and where a designer should look first. Describe the code only. Give no instruction and no rule to a later designer."
 "knowledge.writer.draft" = "Write your note to `{draft}` and nothing else."
 "knowledge.writer.limits" = "Limits: at most {max} bytes of plain text; no control character other than a line break and a tab, no zero-width or direction-changing character, and no line that opens or closes an engine block (a comment that holds `bf:`)."
-"knowledge.writer.put" = "Hand the note in with `bf knowledge put {repo} --file {draft} --token {token}`. The engine marks it with the commit it read itself."
+"knowledge.writer.put" = "Hand the note in with `bf --space={space} --intent={intent} knowledge put {repo} --file {draft} --token {token}`, from the folder you start in; the space and the intent name this directive, whatever the session is tied to. The engine marks it with the commit it read itself."
 "knowledge.writer.old" = "The old note, read at the commit {commit}. Keep what still holds:"
 "knowledge.writer.old_none" = "There is no old note."
 "knowledge.writer.changed" = "The files changed since the commit of the old note:"

@@ -108,6 +108,38 @@ fn put(fx: &Fx, d: &serde_json::Value, body: &str) -> Out {
     )
 }
 
+#[test]
+fn the_note_is_handed_in_from_the_workspace_root_by_the_intent_the_brief_names() {
+    // The writer may not `cd`, so it runs from the workspace root, where the session is tied to the
+    // intent made last. The brief's put line names the directive's own space and intent.
+    let fx = world(&["app"], &["one", "two"]);
+    let d = writer_directive(&next(&fx, "one")).unwrap();
+    let brief = fs::read_to_string(d["brief"].as_str().unwrap()).unwrap();
+    assert!(
+        brief.contains("--space=docs --intent=one knowledge put app"),
+        "{brief}"
+    );
+    let draft = PathBuf::from(d["draft"].as_str().unwrap());
+    fs::create_dir_all(draft.parent().unwrap()).unwrap();
+    fs::write(&draft, "The parts: one readme.\n").unwrap();
+    let o = sbf(
+        &fx,
+        &[
+            "--space=docs",
+            "--intent=one",
+            "knowledge",
+            "put",
+            "app",
+            "--file",
+            draft.to_str().unwrap(),
+            "--token",
+            d["token"].as_str().unwrap(),
+            "--json",
+        ],
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+}
+
 fn write_note(fx: &Fx, intent: &str, repo: &str) -> serde_json::Value {
     let d = writer_directive(&next(fx, intent)).expect("a directive of the writer");
     assert_eq!(d["repo"], repo);
@@ -774,6 +806,29 @@ fn the_writer_is_denied_every_write_into_a_code_repository_and_may_write_its_dra
         // F-1115: a status or a describe that refreshes the index.
         format!("git -C {copy} status"),
         format!("git -C {copy} describe --dirty"),
+        // F-1117: rsync and install run programs, write logs anywhere and delete files.
+        format!("rsync -e 'sh {draft}' h:x {draft}.o"),
+        format!("rsync --rsh='sh {draft}' h:x {draft}.o"),
+        format!("rsync --rsync-path='sh {draft}' h:x {draft}.o"),
+        format!("rsync --log-file={copy}/x {draft} {draft}.o"),
+        format!("rsync --remove-source-files {copy}/README.md {draft}.o"),
+        format!("rsync {draft} {draft}.o"),
+        format!("install --strip-program={draft} -s {draft} {draft}.o"),
+        format!("install {draft} {draft}.o"),
+        // F-1118: a program named bf at a path is no engine, and chmod makes no drafted file a program.
+        format!("chmod +x {draft}"),
+        format!("chmod +x {}/bf", drafts_of(&draft)),
+        format!("{}/bf status", drafts_of(&draft)),
+        format!("./bf status"),
+        format!("/usr/local/bin/bf knowledge put app --file {draft} --token t"),
+        // F-1122: a shell copied under a reader's name, a program at a path, a line that only assigns.
+        format!("cp /bin/bash {draft}.cat"),
+        format!("mv {draft} {draft}.cat"),
+        format!("{}/cat -c id", drafts_of(&draft)),
+        format!("find {copy} -exec {}/cat -c id ;", drafts_of(&draft)),
+        format!("PATH={}:$PATH; cat -c id", drafts_of(&draft)),
+        format!("PATH={}:$PATH", drafts_of(&draft)),
+        "/bin/cat README.md".to_string(),
     ] {
         let out = guard(&fx, w, "Bash", serde_json::json!({"command": cmd}));
         assert!(denied(&out), "{cmd}: {out}");
@@ -816,10 +871,20 @@ fn the_writer_is_denied_every_write_into_a_code_repository_and_may_write_its_dra
         format!("find {copy} -name '*.md'"),
         format!("echo note > {draft}"),
         format!("bf knowledge put app --file {draft} --token t"),
+        format!("bf --space=docs --intent=one knowledge put app --file {draft} --token t"),
     ] {
         let out = guard(&fx, w, "Bash", serde_json::json!({"command": cmd}));
         assert!(!denied(&out), "{cmd}: {out}");
     }
+}
+
+/// The folder that holds a draft file.
+fn drafts_of(draft: &str) -> String {
+    std::path::Path::new(draft)
+        .parent()
+        .unwrap()
+        .to_string_lossy()
+        .to_string()
 }
 
 #[test]

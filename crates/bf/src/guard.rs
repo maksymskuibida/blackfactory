@@ -6889,9 +6889,16 @@ fn writer_shell_write(cmd: &str, cwd: &str, table: &Value) -> Option<String> {
             return Some(shown);
         }
         let Some(i) = crate::shellparse::program_index(&p.words) else {
+            // A line that is only an assignment (`PATH=<drafts>:$PATH`) changes how the next program is
+            // found, so the writer may not make one.
+            if !p.words.is_empty() && p.words.iter().all(|x| x.contains('=')) {
+                return Some(shown);
+            }
             continue;
         };
-        if crate::shellparse::is_engine(&p.words[i]) {
+        // Only the plain word `bf`, resolved on the path, is the engine: a program of that name at any
+        // path (a script the writer drafted) is no engine and is refused below as an unknown program.
+        if p.words[i] == "bf" {
             continue;
         }
         // A variable set before the program (GIT_PAGER, GIT_EXTERNAL_DIFF, LD_PRELOAD, ...) can run code.
@@ -6927,6 +6934,11 @@ fn writer_shell_write(cmd: &str, cwd: &str, table: &Value) -> Option<String> {
             continue;
         }
         let w = &p.words[at..];
+        // A program word with a `/` names a path: a file the writer copied or drafted would run under a
+        // reader's name. The writer uses plain program names, found on the path.
+        if w[0].contains('/') {
+            return Some(shown);
+        }
         let prog = basename(&w[0]);
         let args = &p.words[at + 1..];
         if prog == "git" {
@@ -6958,7 +6970,10 @@ fn writer_shell_write(cmd: &str, cwd: &str, table: &Value) -> Option<String> {
                     crate::shellparse::program_index(words)
                         .map(|k| {
                             let pr = basename(&words[k]);
-                            !WRITER_READS.contains(&pr) || pr == "find" || pr == "cd"
+                            words[k].contains('/')
+                                || !WRITER_READS.contains(&pr)
+                                || pr == "find"
+                                || pr == "cd"
                         })
                         .unwrap_or(true)
                 }))
@@ -6999,7 +7014,23 @@ fn writer_shell_write(cmd: &str, cwd: &str, table: &Value) -> Option<String> {
         }
         // The writer only reads and needs no shell, interpreter or awk: a script it drafted, a file that
         // inline code loads and an awk pipe to a command all run code nobody reads. All are refused.
-        if code_prog || matches!(prog, "nawk" | "busybox") {
+        // `rsync` (`-e`, `--rsh`, `--rsync-path` run a program, `--log-file` and `--write-batch` write
+        // anywhere, `--remove-source-files` deletes) and `install` (`--strip-program` runs a program) are
+        // refused outright, and so is `chmod`, which would make a drafted file a program.
+        if code_prog
+            || matches!(
+                prog,
+                "nawk"
+                    | "busybox"
+                    | "rsync"
+                    | "install"
+                    | "chmod"
+                    | "chown"
+                    | "chgrp"
+                    | "cp"
+                    | "mv"
+            )
+        {
             return Some(shown);
         }
         if COMPRESSORS.contains(&prog)

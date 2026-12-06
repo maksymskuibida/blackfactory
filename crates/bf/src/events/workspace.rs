@@ -192,7 +192,10 @@ pub fn replay_workspace(p: &Project) -> R<WorkspaceState> {
                 });
             }
             "knowledge.refreshed" => {
-                st.notes.entry((space, text(ev, "repo"))).or_default().marked = true;
+                st.notes
+                    .entry((space, text(ev, "repo")))
+                    .or_default()
+                    .marked = true;
             }
             "knowledge.put" => {
                 accept_files(&mut st, &space, ev);
