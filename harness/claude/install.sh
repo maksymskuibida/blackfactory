@@ -60,7 +60,7 @@ fi
 
 # Never write through a symbolic link: it could lead outside the project.
 for p in "$project/.claude" "$project/.claude/skills" "$project/.claude/skills/factory" \
-         "$project/.claude/skills/factory-panel" "$project/.claude/agents" "$project/.claude/commands" \
+         "$project/.claude/skills/factory-panel" "$project/.claude/hooks" "$project/.claude/agents" "$project/.claude/commands" \
          "$project/.claude/commands/factory" "$project/.claude/ux" "$project/.claude/ux/drivers" "$project/.claude/settings.json"; do
   if [ -L "$p" ]; then
     echo "refused: $p is a symbolic link; it could point outside the project." >&2
@@ -272,6 +272,12 @@ for c in "$here"/commands/*.md; do
   [ -f "$c" ] || break
   install_file "$c" "$project/.claude/commands/$(basename "$c")"
   command_names="$command_names /$(basename "$c" .md)"
+done
+
+# The hook scripts the settings fragment wires (the Stop hook that asks for a stale unit map).
+for h in "$here"/hooks/*.sh; do
+  [ -f "$h" ] || break
+  install_file "$h" "$project/.claude/hooks/$(basename "$h")"
 done
 
 # The page template the skill renders pages with.

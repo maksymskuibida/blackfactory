@@ -94,6 +94,42 @@ window.BF.part('map', function (C) {
     document.documentElement.classList.add('is-map');
     D.sections.push({ id: 'map', title: L('map.title'), open: true, blocks: [{ type: 'map' }] });
   }
+  /* The live map. The page keeps its data in the artifact's own database, in the collection map-data: a head row
+     (rev, live_rev, parts) and one row per part (rev, i, text), the text being a slice of the map data as JSON.
+     The conductor pushes them; this page subscribes once and redraws in place. The data baked in at the last
+     publish stays on screen when the database is empty, out of reach, or the viewer has no access, and a row set that
+     is incomplete, of another live_rev, or not newer than what is shown is ignored. Nothing here writes. */
+  var MAP_LIVE_REV = 1;   /* equals MAP_LIVE_REV in the engine (events.rs); a test holds the two together */
+  function live() {
+    if (!window.claude || !window.claude.use || !C.redraw) return;
+    var fresh = false, timer = null;
+    function apply(docs) {
+      var by = {}, head = null;
+      docs.forEach(function (d) { var v = d.data(); if (!v) return; if (d.id === 'head') head = v; else by[d.id] = v; });
+      if (!head || head.live_rev !== MAP_LIVE_REV || typeof head.rev !== 'string' || typeof head.parts !== 'number' || head.parts < 1 || head.parts > 200) return;
+      var text = '';
+      for (var i = 0; i < head.parts; i++) {
+        var r = by['p' + i];
+        if (!r || r.rev !== head.rev || typeof r.text !== 'string') return;
+        text += r.text;
+      }
+      var v; try { v = JSON.parse(text); } catch (e) { return; }
+      if (!v || v.kind !== 'map' || !Array.isArray(v.checkpoints)) return;
+      if (typeof v.built_at !== 'string' || (typeof D.built_at === 'string' && v.built_at <= D.built_at)) return;
+      ['checkpoints', 'units', 'edges', 'current', 'built_at'].forEach(function (k) { if (v[k] === undefined) delete D[k]; else D[k] = v[k]; });
+      if (v.page && C.P) ['facts', 'lede', 'status'].forEach(function (k) { if (v.page[k] === undefined) delete C.P[k]; else C.P[k] = v.page[k]; });
+      C.redraw();
+    }
+    window.claude.use('db').then(function (db) {
+      if (!db) return;
+      timer = setTimeout(function () { if (!fresh && C.setStatus) C.setStatus('slow'); }, 10000);
+      db.collection('map-data').onSnapshot(function (snap) {
+        if (!snap.metadata.fromCache) { fresh = true; clearTimeout(timer); }
+        apply(snap.docs);
+      }, function () { clearTimeout(timer); });
+    }, function () { });
+  }
+  if (isMap) live();
   var GLYPH = { planned: '○', ready: '◎', running: '◐', review: '◑', fixing: '◒', reviewed: '◕', blocked: '⊘', parked: '‖', landed: '✓' };
   var TONE = { running: 'b', building: 'b', review: 'b', reviewed: 'b', verification: 'b', fixing: 'r', blocked: 'r', parked: 'r', landed: 'g' };
   var ORDER = ['landed', 'reviewed', 'review', 'running', 'fixing', 'ready', 'planned', 'blocked', 'parked'];
