@@ -86,7 +86,7 @@ fn rules() -> Vec<Rule> {
 fn the_data_file_lists_every_named_rule_with_its_files() {
     let rs = rules();
     let keys: Vec<&str> = rs.iter().map(|r| r.key.as_str()).collect();
-    let want: Vec<String> = (1..=26).map(|n| format!("WR-{n}")).collect();
+    let want: Vec<String> = (1..=27).map(|n| format!("WR-{n}")).collect();
     assert_eq!(keys, want.iter().map(|s| s.as_str()).collect::<Vec<_>>());
     for r in &rs {
         assert!(!r.files.is_empty(), "{} names no file", r.key);
@@ -319,7 +319,7 @@ fn the_rules_name_the_files_the_design_says_they_hold_for() {
     let rs = rules();
     let by = |k: &str| rs.iter().find(|r| r.key == k).unwrap();
     let all_roles: BTreeSet<String> = role_files().iter().map(|f| format!("agents/{f}")).collect();
-    for k in ["WR-14", "WR-15", "WR-17", "WR-19", "WR-24", "WR-25"] {
+    for k in ["WR-14", "WR-15", "WR-17", "WR-19", "WR-24", "WR-25", "WR-27"] {
         let got: BTreeSet<String> = by(k)
             .files
             .iter()

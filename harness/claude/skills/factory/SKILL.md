@@ -19,6 +19,7 @@ You drive this project through the `bf` engine. The engine decides; you call it 
 8. When a message of the human arrives with a note from the engine that the session's context is fuller than the policy allows, finish the step in hand, then ask the human: new session, compact, or continue here. Never compact yourself; on compact the human runs it. The engine only adds the note: that you ask rests on this rule.
 9. Start every worker on the model its directive names. Never pass another model.
 10. After `bf amend approve`, the next step is to commit the factory's records (see `amendments.md`).
+11. Never ask the human to approve, decide or answer something that has a page (a gate, an amendment, a checkpoint or a questions page) before that page is rendered and published. Put its link in the same message as the ask. If publishing fails, say so and use the chat fallback in `asking.md`.
 
 ## Worker rules of the conductor
 
@@ -30,6 +31,7 @@ You drive this project through the `bf` engine. The engine decides; you call it 
 - The step right after `bf amend approve` is the commit of the factory's records; you neither judge whether to commit nor ask the human.
 - A session you start begins with the required-model line for the model the policy names.
 - Keep `bf` out of command substitution, name no protected folder in a shell command, and never disguise a command the guard refused.
+- Before you tell the human that you cannot do something (draw a board, publish a page, use a tool), try it or check your tools; if you truly cannot, say what you tried.
 
 The rest of the conductor's worker rules are in `design-stages.md`, `build-loop.md`, `checkpoint.md` and `asking.md`.
 

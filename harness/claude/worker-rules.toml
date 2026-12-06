@@ -263,3 +263,26 @@ files = [
   "agents/verifier.md",
 ]
 text = "A test or a command check runs without a window, and nothing it runs may show on the human's screen: a designer asks, with `bf ask`, how a visual thing is tested without a window, and a reviewer files a finding when a test opens a window, a browser or a simulator on the screen."
+
+[[rule]]
+key = "WR-27"
+roles = ["conductor", "every role"]
+files = [
+  "skills/factory/SKILL.md",
+  "agents/builder.md",
+  "agents/reviewer.md",
+  "agents/verifier.md",
+  "agents/uiux-verifier.md",
+  "agents/security-expert.md",
+  "agents/security-auditor.md",
+  "agents/lawyer.md",
+  "agents/legal-auditor.md",
+  "agents/design-reviewer.md",
+  "agents/designer.md",
+  "agents/uiux-designer.md",
+  "agents/fix-designer.md",
+  "agents/knowledge-writer.md",
+  "agents/rule-proposer.md",
+  "agents/repair-judge.md",
+]
+text = "Before you tell the human that you cannot do something (draw a board, publish a page, use a tool), try it or check your tools; if you truly cannot, say what you tried."
