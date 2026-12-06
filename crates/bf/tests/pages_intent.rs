@@ -726,13 +726,8 @@ fn the_workspace_space_and_rules_kinds_are_routed_to_the_workspace_module() {
     let fx = Fx::new();
     for kind in ["workspace", "space", "rules"] {
         let o = fx.bf(&["view", kind, "--json"]);
-        assert_ne!(o.code, 0, "{kind}: {}", o.all());
-        assert!(
-            o.all()
-                .contains(&bf::strings::t("page.workspace.pending.why", &[])),
-            "{kind}: {}",
-            o.all()
-        );
+        assert_eq!(o.code, 0, "{kind}: {}", o.all());
+        assert_eq!(o.json()["kind"], kind);
     }
     assert_eq!(fx.bf(&["view", "index", "--json"]).code, 0);
     assert!(bf::view::workspace::handles("rules") && !bf::view::workspace::handles("index"));

@@ -135,6 +135,11 @@ impl Kind {
 
     /// The key of the kind's word on the pages.
     pub fn page_word_key(self) -> String {
+        // A test seam: the probe's word on the pages has no text (T-14, S-1 state `unknown-kind`).
+        #[cfg(feature = "test_seam")]
+        if self == Kind::TestProbe && std::env::var_os("BF_TEST_NO_PAGE_WORD").is_some() {
+            return "page.waits.kind.test_probe_without_text".to_string();
+        }
         format!("page.waits.kind.{}", self.name())
     }
 }

@@ -1049,6 +1049,18 @@ fn worker_place(args: &Args) -> Option<(String, String)> {
     Some((q.space().to_string(), q.intent().to_string()))
 }
 
+/// `bf view` and `bf render` of a page that belongs to no intent: the workspace, space and rules pages
+/// read the whole workspace, so they answer with no intent in hand and while a policy waits (S-1, S-3, S-4).
+fn reads_workspace_page(args: &Args) -> bool {
+    matches!(
+        args.pos.first().map(|x| x.as_str()),
+        Some("view" | "render")
+    ) && args
+        .pos
+        .get(1)
+        .is_some_and(|k| crate::view::workspace::handles(k))
+}
+
 /// The context of a call that works on no intent: a session with an id and no intent in its file acts
 /// in none, whatever the workspace's current intent and however many intents are open; a command with no
 /// session id acts in none when no intent is current (D-51).
@@ -1074,7 +1086,10 @@ pub(crate) fn refuse_no_intent(args: &Args) -> R<()> {
     let reads_intent_log =
         cmd == "log" && (args.has("whole") || (args.has("verify") && !args.has("all")));
     let policy_accept = cmd == "policy" && args.pos.get(1).map(|x| x.as_str()) == Some("accept");
-    if READS_WITH_NO_INTENT.contains(&cmd) && !reads_intent_log && !policy_accept {
+    if (READS_WITH_NO_INTENT.contains(&cmd) || reads_workspace_page(args))
+        && !reads_intent_log
+        && !policy_accept
+    {
         return Ok(());
     }
     if worker_form(args) {
@@ -1223,7 +1238,8 @@ pub(crate) fn project(args: &Args) -> R<Project> {
     // A project with no intent in hand can build no path of an intent: a command that is no read of
     // the workspace is refused with the steps, never run on it.
     let cmd = args.pos.first().map(|x| x.as_str()).unwrap_or("");
-    if !p.layout.has_intent() && !READS_WITH_NO_INTENT.contains(&cmd) {
+    if !p.layout.has_intent() && !READS_WITH_NO_INTENT.contains(&cmd) && !reads_workspace_page(args)
+    {
         return Err(crate::refusal::from_key(
             "cli.refusal.session_no_intent",
             &[("command", cmd)],
@@ -1233,7 +1249,7 @@ pub(crate) fn project(args: &Args) -> R<Project> {
     if p.layout.has_intent() {
         refuse_archived(args, &p)?;
         // `bf waiting` and `bf status` print the hold of a policy that waits, so they are not refused by it.
-        if matches!(cmd, "waiting" | "status") {
+        if matches!(cmd, "waiting" | "status") || reads_workspace_page(args) {
             // The refusal of the policy was also what turned away an intent that does not exist.
             let known = crate::store::layout::intents_of(&p.root)
                 .iter()
