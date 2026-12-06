@@ -122,7 +122,12 @@ pub fn decorate(p: &Project, st: &State, kind: &str, v: &mut Value) {
 
 /// The page a step of the human leads to when the entry holds no published address.
 fn fallback_link(st: &State, e: &Entry) -> String {
-    let name = match e.kind {
+    page_file(st, &fallback_name(e))
+}
+
+/// The name of the page a step leads to when the entry holds no published address.
+pub(super) fn fallback_name(e: &Entry) -> String {
+    match e.kind {
         Kind::Gate => format!("gate-{}", e.thing),
         Kind::Questions => match e.fields["stage"].as_str() {
             Some(sg) => format!("questions-{sg}"),
@@ -135,8 +140,7 @@ fn fallback_link(st: &State, e: &Entry) -> String {
         }
         Kind::Policy | Kind::BudgetCap => format!("space-{}", e.space),
         _ => "run".to_string(),
-    };
-    page_file(st, &name)
+    }
 }
 
 /// One row of the list of what waits: the title, the tag and the link of the entry, from the keys the
@@ -194,7 +198,7 @@ fn decisions(p: &Project) -> Vec<Value> {
     list
 }
 
-fn decision_row(i: usize, r: &Value) -> Value {
+pub(super) fn decision_row(i: usize, r: &Value) -> Value {
     let kind = r["kind"].as_str().unwrap_or("");
     let label = {
         let l = t(&format!("page.audit.kind.{kind}"), &[]);
