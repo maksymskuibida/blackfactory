@@ -77,6 +77,52 @@ One JSON object per line. Each event has `seq`, `at`, `kind`, its data, `prev` (
 
 The policy in force is the copy the human accepted, kept in the state folder with its hash in the log head; the file `factory/policy.toml` is where the human edits. `bf init` accepts the policy that is there the first time. After that, **every command refuses while the file on disk says something different from the accepted copy** (a comment, blank line or reordering that leaves the parsed policy equal is not a difference), with the reason and a recipe: the human reads the change with `bf policy diff` (lines removed and added), and if they agree they say so in chat and `bf policy accept --quote "<their words>"` takes it (a decision like an approval, logged as `policy.accept`). Running `bf init` again does not accept a changed policy. The guard table, the role-token setting, the approval words, the check PATH, the transcript root and every other setting are read from the accepted copy only, so an edit of the file switches nothing on or off by itself. `bf doctor` and `bf log` still run while the policy is unaccepted. The tools the policy names (`absent.deny_tools`, `guard.command_tools`, `guard.input_tools`) are judged by the guard from the accepted copy, but reach the tool hook only through its matcher, which `harness/claude/install.sh` writes from the policy file: after such a list changes, `bf policy accept` says so and the human runs the installer again.
 
+## Spaces and intents
+
+A workspace holds one or more **spaces**, and a space holds one or more **intents**. A space is a place of shared rules: its own policy, its own layers of rules, its templates, its knowledge documents, its note of code knowledge, its budget cap and its cost. An intent is one piece of work inside a space, with its own records, receipts, log, working copies and branches. A session of the harness is tied to at most one intent at a time (see `bf intent` and `bf space` below).
+
+- **The default space.** Every workspace has the space `default`. Every project, new or old, starts with one intent, the **flat first intent**, named `first` in the space `default` (an old project, made before spaces existed, is the same): its records, receipts and log stay directly under `factory/` where they always were, and nothing is moved or rewritten (see "Old projects" in [records.md](records.md)). The name `first` is reserved in `default`. A session is tied to `first` only on the human's words (`bf intent use first --quote ...`), `bf intent new` creates a further intent beside it, and `first` is never current by itself. The names `log` and `seen` may not be taken by a space.
+- **Names.** A space or intent name starts with a lowercase letter, holds lowercase letters, digits and dashes, is at most 40 characters long, and may not begin with one or two letters, a dash and a digit (the start of an id, so `ui-2fix` and `ab-1x` are refused).
+- **What the session does.** The engine finds the space and the intent of a command in this order: the flags `--space` and `--intent` name what one call acts on and change no session; with no flag, the session's own file names them; a command with no session id falls to the workspace's current intent. A session tied to nothing acts in no intent. The engine never ties a session by itself: every tie and every move of a session, to an intent or to a space, needs the human's quoted words that name the target, in a message of the human that no other decision has used, and goes through `bf intent new`, `bf intent use`, `bf intent unarchive` or `bf space use`.
+- **Cost and holds.** Every piece of work is counted for its space. A cost that is not known is counted and shown as unknown, never as zero, and a space with a cap holds its intents once its spend reaches the cap or once it counts more unknown costs than `[budget] unknown_limit` (with the default of 5, the sixth unknown cost holds it).
+
+### The layout
+
+| Path | What | In git? |
+|---|---|---|
+| `factory/records/`, `receipts/`, `evidence/`, `log/events.jsonl` (directly under `factory/`) | The flat first intent, in every project | yes |
+| `factory/spaces/<space>/intents/<intent>/` | One intent: `records/`, `receipts/`, `evidence/`, `log/events.jsonl`, `idea.md` | yes |
+| `factory/spaces/<space>/policy.toml` | The space's own policy sections (the default space's file is `factory/policy.toml`) | yes |
+| `factory/spaces/<space>/checks.json` | The mirror of the space's default of the named checks | yes |
+| `factory/spaces/<space>/rules/`, `templates/`, `documents/`, `code/` | The space's layers of rules, templates, knowledge documents and notes of code knowledge | yes |
+| `factory/spaces/log/events.jsonl` | The workspace log (below) | yes |
+| `.bf/intents/<space>/<intent>/` | An intent's private files: `drafts/`, `briefs/`, `pages/` and its lock files | never |
+| `.bf/work/<id>` and `.bf/work/<space>/<intent>/<id>` | Working copies: the flat first intent's lie directly under `.bf/work/`, every other intent's under its own folder | never |
+| `.bf/locks/repo-<repo>.lock` | The lock of one code repository's git writes | never |
+| `<state>/<project id>/` | The key, the workspace head, `main-note.json` and the workspace's accepted policy | never, outside the project tree |
+| `<state>/<project id>/spaces/<space>/` | A space's accepted copy of its policy | never |
+| `<state>/<project id>/intents/<space>/<intent>/` | An intent's `head.json`, `tokens.json` and `programs.json` | never |
+
+One component knows these paths: nothing else joins a path of `factory/` or `.bf/` by itself. A branch of an intent other than the flat first is named `<prefix><space>/<intent>/<id>`, so two intents never share a branch.
+
+### The logs and locks
+
+- **The intent log.** Each intent has its own sealed log, with its own head in the state folder, as in "The run log" above.
+- **The workspace log.** The events that belong to no intent are in `factory/spaces/log/events.jsonl`, sealed with the workspace's one key: `space.created`, `space.archived`, `space.unarchived`, `intent.created`, `intent.archived`, `intent.unarchived`, `session.switched`, `policy.accepted` and `policy.listed` (written for a space other than `default` only: the default space's acceptance is `policy.accept` and its listing is `policy.listed`, both in the log of the intent in hand), `human.turn` and `human.turn.rejected` (the messages of a session tied to no intent), the accepted hashes of a space's files, the change of a space's files that waits and the writes put back, `knowledge.asked`, `knowledge.put` and `knowledge.refreshed` for the notes of code knowledge, the proposals of rules (`rule.proposed`) and their decisions (`rule.accepted`, `rule.declined`, `rule.retired`), `cost.recorded` for the cost of sessions outside any intent or tied to nothing and of the work of a space (the knowledge writer's and the rule proposer's), `intent.current.set` and `message.used`. The list gives the main kinds and not every one. A project of an old kind gets this log only when its first event of the workspace is written. Replaying it gives the state of the spaces with no read of the log of any intent.
+- **The locks.** A command takes the locks it needs in one fixed order and never the other way: the intent's engine lock, then the repository locks by name, then the workspace lock, then the intent's log lock. A lock the same thread already holds is taken again as the same hold. A second command waits its turn for up to three minutes (`BF_LOCK_WAIT_MS` changes it) and is then refused cleanly. The operating system frees a lock when its holder dies. A lock file holds its holder's process, command, space and intent as data, which only `bf doctor --json` prints.
+
+### The policy split
+
+The policy is split by what a section describes. The sections that describe the machine, the human and the guard are **the workspace's**, held in the default space's file and accepted once: `exec`, `guard`, `human`, `roles`, `context`, `evidence`, `absent` and `disk`. The sections that steer the work are **each space's own**, in its own file and accepted by its own `bf policy accept --space <space>`: `gates`, `limits`, `tiers`, `efforts`, `models`, `budget`, `review`, `unit_checks`, `ledger` and `rules`. The policy in force for a space is built from the workspace's accepted copy and the space's accepted copy; a policy is accepted only in a space the session works in, while the diff only reads. A key an accepted copy lacks reads the default of D-57 (see "Old projects" in [records.md](records.md)), and no accepted copy is rewritten to add it.
+
+### The strings
+
+Every text the engine shows a human is a **key** in `crates/bf/strings/en/*.toml`: flat quoted keys such as `"cli.waiting.none" = "..."`, with named places written `{place}`. The build merges the files into one sorted table that the binary holds, and it fails, naming the key, for a doubled key, an empty text, a broken alias, a place no value is given for or a key a wait kind or a screen needs and does not have. A key with no text gives an empty text, never other words. Control characters of a value are stripped before it is printed. No fixed English lives in code.
+
+### The wait kinds
+
+`bf next`, `bf status`, `bf waiting` and the pages are built from one registry of **the kinds of step the engine asks of the human**: `gate`, `questions`, `worker_question`, `plan_questions`, `unit`, `check`, `sync_parked`, `fix_parked`, `review_parked`, `findings`, `fix_design`, `amendment`, `policy`, `budget_cap` and `head`. Each kind has its word and the sentences of its steps as keys of the strings, and no command holds a list of kinds of its own, so a kind added to the registry shows in every output at once. `policy` and `budget_cap` are **holds of a space** and are listed once for the space, with the intents they stop. What holds no step of the human is information and no wait: a heavy check that waits for a place prints that it waits (`[plan_settings]` `heavy_limit` is the number of heavy checks that may run at once, see [records.md](records.md)), and a wait longer than ten minutes, a fixed threshold that is not that field, shows as an information line, not as an entry of what waits.
+
 ## Common behaviour
 
 - Exit codes: `0` done, `2` refused, `1` error.
@@ -571,6 +617,38 @@ The engine removes a working copy when nothing needs it any more and keeps no ar
 ### `bf doctor [--perf]`
 
 `doctor` checks the key, the log chain, the guard table, the ignore line, ignored events and the plan. It also prints one line for the disk: the gigabytes the run's working copies hold and the gigabytes free on their volume, with no path, and the warnings of the clean-up section above (`disk` in the JSON answer, with `held_bytes`, `free_bytes`, `warn` and `low`). The disk never makes `doctor` fail. `--perf` times each class of command in the current project and prints medians and 99th percentiles, including `bf guard` as a real child process.
+
+### The flags `--space` and `--intent`
+
+Every command that acts on an intent takes `--space <name>` and `--intent <name>`. They name what one call acts on and change no session. With `--space` and no `--intent`, `bf audit`, `bf rules` and `bf policy` act on the space alone. A flag naming an intent or a space that does not exist is refused with the four parts.
+
+### `bf intent new|list|use|archive|unarchive`
+
+`bf intent new <name> --quote "<their words>" [--space S] [--do-not-make-current]` creates an intent in the space, writes its idea file from the space's template `templates/idea.md` when the space has one (with no template no idea file is written; `--json` gives `idea_written`, false when the space has no `templates/idea.md`), makes it the workspace's current intent (unless `--do-not-make-current`) and ties the session that made it only when the call has a session id (`--json` gives `session_moved`). Creating, archiving and unarchiving take the human's quoted words. `bf intent list` prints each intent with its state, for the session's space only (a session tied to nothing is shown the open intents of every space) and with no archived intent, unless the flags lift it, each on its own: `--all-spaces` lists the intents of every space and `--all` adds the archived intents. `bf intent use <name> --quote "..."` always needs the human's words that name the intent, for a first tie and for a move alike; no tie of a session is free, and the engine never ties a session by itself. `bf intent archive <name> --quote "..."` and `unarchive` change the state; an archived intent starts no work.
+
+### `bf space new|list|use|archive|unarchive|show|edit`
+
+`bf space new <name> --quote "..."` creates a space with its own policy file. `bf space list` prints for each space the counts of its intents by state, the cap, the spend and the policy and change waits, and hides archived spaces unless `--all` is given. `bf space use <name> --quote "..."` moves a session to a space and no intent; the words must name the space with the word `space` beside its name. `archive` and `unarchive` take quoted words. `bf space show [--space S]` prints, for the space of the call's context (the session's space or `--space`), what the space holds: the layers of rules, the templates, the documents read or not read, the notes of code knowledge with their commit, and the change that waits; `--put-back <n>` takes the number shown in the row of the write in `bf space show` (the event's number), prints the text found in a write the engine put back, and is refused under a role token, in a working copy or from a worker (`cli.refusal.put_back.workers`). `bf space edit` and its subcommands run only from a session of the human that is tied to the space and to no intent (after `bf space use`), never under a role token or in a working copy and never from a session tied to an intent (`cli.refusal.space_edit.wrong_session`), and are refused with no session id, from a session tied to nothing, or with the space named by `--space` instead of the session's own file (`cli.refusal.space_edit.no_space`); `--space` does not choose the space here, and a session with the conductor mark is refused too (`cli.refusal.space_edit.conductor_mark`). `bf space edit` makes an edit copy of the space's files, `bf space edit diff` prints the difference, `bf space edit accept --quote "..."` accepts it as a decision of the human and `bf space edit drop` discards it. A write into the space's files by any other way is put back and noted. A space holds at most 1,000 files and 32 MiB.
+
+### `bf waiting`
+
+Prints every step the engine asks of the human in the workspace, with its space, its intent, what it waits for and the link of its page. A hold of a space is listed once, with the intents it stops. Proposed rules and the changes of a space's files that wait are listed in groups apart, because they hold no work. A heavy check that waits is an information line. `--json` gives the same data.
+
+### `bf knowledge put|show|refresh`
+
+The note of code knowledge of a repository, kept in the space. `bf knowledge put <repo> --file <f> --token T` stores the note a knowledge writer made, marked with the commit it read. `bf knowledge show [<repo>]` prints the note with its commit and whether it is fresh, and says when a note was changed outside the engine. `bf knowledge refresh <repo>` asks for a new note. The note is given to five roles only: the designer, the UI/UX designer, the design reviewer, the security expert and the lawyer.
+
+### `bf rules propose|proposals|accept|decline|retire|list`
+
+The learning loop. A rule proposer hands in proposals with its own token (`bf rules propose --file f --token T`). `bf rules proposals` lists them. `bf rules accept <id>... --quote "..."`, `decline` and `retire` are the human's decisions, taken by the ids the command printed. `bf rules list` prints the space's rules by layer, with the human's own text outside the blocks of rules shown with no id. `bf rules accept` writes each accepted rule's block into its layer itself; an id may be given as `<id>:<layer>` to choose the layer, and `--decline <ids>` declines others in the same call. `retire` removes the rule's block. Only the human's own text outside the blocks of rules reaches a layer through a change of the space's files that the human accepted with `bf space edit accept`.
+
+### `bf audit`
+
+Prints each decision the human's words made, for the session's intent or, with `--space` and no intent, for a space: gates, amendments, policy, rules, switches and accepted changes of a space's files, each with the quote.
+
+### The amendment's stage coverage, in the engine's own proof
+
+A stage an amendment does not affect is covered by its one-sentence decision (a decision with `maker = "agent"` and the stage it names), as the records document says for the not-affected decision. This is how D-43 to D-45 and D-73 to D-84 covered the plan and the other stages of the amendments A-1 and A-3 to A-7. Their proof is the amendment review X-4.
 
 ## The content hash
 
