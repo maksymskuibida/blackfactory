@@ -8,6 +8,7 @@ use crate::events;
 use crate::refusal::{refuse, R};
 use crate::roles::design;
 use crate::store::{s, Project};
+use crate::strings::t;
 use serde_json::json;
 
 /// A gate that has a design review, or an amendment.
@@ -17,9 +18,9 @@ fn check_subject(what: &str, subject: &str) -> R<()> {
     }
     Err(refuse(
         what,
-        format!("`{subject}` is neither a gate with a design review nor an amendment"),
-        &["Name idea, requirements, architecture or plan, or an amendment such as A-3."],
-        "`bf status` shows the reviews.",
+        t("cli.review.bad_subject.because", &[("subject", subject)]),
+        &[t("cli.review.bad_subject.do_this.1", &[]).as_str()],
+        t("cli.review.bad_subject.worked_when", &[]),
     ))
 }
 
@@ -28,9 +29,9 @@ fn refuse_in_copy(p: &Project, what: &str) -> R<()> {
     if real_zone(p).is_some() {
         return Err(refuse(
             what,
-            "the human's answer to a review is recorded from the main checkout, not from a working copy",
-            &["Ask the conductor to run it from the main checkout."],
-            "`bf status` shows the review.",
+            t("cli.review.in_copy.because", &[]),
+            &[t("cli.review.in_copy.do_this.1", &[]).as_str()],
+            t("cli.review.in_copy.worked_when", &[]),
         ));
     }
     Ok(())
@@ -38,12 +39,12 @@ fn refuse_in_copy(p: &Project, what: &str) -> R<()> {
 
 /// `bf review finding <subject> --accept <F-ids> --quote <words>`.
 fn finding(p: &Project, args: &Args) -> R<serde_json::Value> {
-    let subject = args.pos_at(2, "a gate or an amendment ID")?;
-    let what = format!("accept findings of the review of {subject}");
+    let subject = args.pos_at(2, &super::what("review_gate_or_amendment"))?;
+    let what = t("cli.review.accept_what", &[("subject", subject)]);
     check_subject(&what, subject)?;
     refuse_in_copy(p, &what)?;
     let ids: Vec<String> = args
-        .need("accept", "the findings to accept, as F-1,F-2")?
+        .need("accept", &super::what("review_accept"))?
         .split(|c: char| c == ',' || c.is_whitespace())
         .filter(|x| !x.is_empty())
         .map(|x| x.to_string())
@@ -61,9 +62,12 @@ fn finding(p: &Project, args: &Args) -> R<serde_json::Value> {
             if !mine {
                 return Err(refuse(
                     what,
-                    format!("{id} is not a finding of {subject}"),
-                    &["Name the subject the finding belongs to."],
-                    "The command prints the accepted findings.",
+                    t(
+                        "cli.review.not_mine.because",
+                        &[("id", id), ("subject", subject)],
+                    ),
+                    &[t("cli.review.not_mine.do_this.1", &[]).as_str()],
+                    t("cli.review.not_mine.worked_when", &[]),
                 ));
             }
         }
@@ -85,8 +89,8 @@ fn finding(p: &Project, args: &Args) -> R<serde_json::Value> {
 
 /// `bf review release <subject> --quote <words>`.
 fn release(p: &Project, args: &Args) -> R<serde_json::Value> {
-    let subject = args.pos_at(2, "a gate or an amendment ID")?;
-    let what = format!("release the review of {subject}");
+    let subject = args.pos_at(2, &super::what("review_gate_or_amendment"))?;
+    let what = t("cli.review.release_what", &[("subject", subject)]);
     check_subject(&what, subject)?;
     refuse_in_copy(p, &what)?;
     let quote = args.flag("quote").unwrap_or("").trim().to_string();
@@ -105,24 +109,24 @@ pub(crate) fn cmd_review(args: &Args) -> R<()> {
     let v = match args.pos.get(1).map(|x| x.as_str()) {
         Some("token") => {
             if let Some(stage) = args.flag("stage") {
-                let amend = args.need("subject", "the amendment the stage belongs to")?;
-                let role = args.need("role", "the role of the stage agent")?;
+                let amend = args.need("subject", &super::what("review_subject"))?;
+                let role = args.need("role", &super::what("review_role"))?;
                 design::issue_stage_token(&p, amend, stage, role)?
             } else {
-                design::issue_kind_token(&p, args.pos_at(2, "a review kind")?, subject)?
+                design::issue_kind_token(&p, args.pos_at(2, &super::what("review_kind"))?, subject)?
             }
         }
         Some("split") => {
-            let amend = args.pos_at(2, "an amendment ID")?;
+            let amend = args.pos_at(2, &super::what("amendment_id"))?;
             let stages = args.multi.get("stage").cloned().unwrap_or_default();
             design::split(&p, amend, &stages, args.flag("token"))?
         }
         Some("finding") => finding(&p, args)?,
         Some("release") => release(&p, args)?,
         Some("brief") => {
-            let what = args.pos_at(2, "a review kind or a stage")?;
+            let what = args.pos_at(2, &super::what("review_kind_or_stage"))?;
             let path = if args.flag("role").is_some() || design::stage_only(what) {
-                let amend = args.need("subject", "the amendment the stage belongs to")?;
+                let amend = args.need("subject", &super::what("review_subject"))?;
                 design::brief_stage(&p, what, amend, args.flag("role"))?
             } else {
                 design::brief_kind(&p, what, subject)?
@@ -130,14 +134,7 @@ pub(crate) fn cmd_review(args: &Args) -> R<()> {
             crate::run::stamp_place(&p, &path)?;
             json!({"path": path.to_string_lossy()})
         }
-        _ => {
-            return Err(refuse(
-                "run `bf review`",
-                "unknown subcommand",
-                &["Use `bf review token <kind> [--subject A-n]`, `bf review token --subject A-n --stage <stage> --role <role>`, `bf review split <A-n> --stage <stage>=<ID,ID> --token <token>`, `bf review brief <kind or stage> [--subject A-n]`, `bf review finding <gate or A-n> --accept <F-ids> --quote <words>` or `bf review release <gate or A-n> --quote <words>`."],
-                "The command prints its result.",
-            ))
-        }
+        _ => return Err(crate::refusal::from_key("cli.review.usage", &[])),
     };
     out(args, &v, || match v["path"].as_str() {
         Some(path) => path.to_string(),

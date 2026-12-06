@@ -165,17 +165,29 @@ pub(crate) fn cmd_progress(args: &Args) -> R<()> {
 }
 
 fn status_text(v: &Value) -> String {
+    let none = crate::strings::t("cli.status.run_none", &[]);
     let mut t = format!(
-        "project: {}\nrun: {}\ntest mode: {}\nlog: {} events, chain {}\n",
-        v["project"].as_str().unwrap_or(""),
-        v["run"].as_str().unwrap_or("none"),
-        v["test_mode"].as_str().unwrap_or(""),
-        v["events"],
-        if v["chain_ok"] == true {
-            "ok"
-        } else {
-            "BROKEN"
-        }
+        "{}\n",
+        crate::strings::t(
+            "cli.status.head",
+            &[
+                ("project", v["project"].as_str().unwrap_or("")),
+                ("run", v["run"].as_str().unwrap_or(&none)),
+                ("test_mode", v["test_mode"].as_str().unwrap_or("")),
+                ("events", &v["events"].to_string()),
+                (
+                    "chain",
+                    &crate::strings::t(
+                        if v["chain_ok"] == true {
+                            "cli.status.chain_ok"
+                        } else {
+                            "cli.status.chain_broken"
+                        },
+                        &[]
+                    ),
+                ),
+            ]
+        )
     );
     t.insert_str(
         t.find('\n').map(|i| i + 1).unwrap_or(t.len()),
@@ -238,32 +250,46 @@ fn status_text(v: &Value) -> String {
     for n in v["links_refused"].as_array().into_iter().flatten() {
         t.push_str(&format!("{}\n", n.as_str().unwrap_or("")));
     }
+    let note = |text: &str| format!("{}\n", crate::strings::info(text));
     if let Some(n) = v["main"]["note"].as_str().filter(|n| !n.is_empty()) {
-        t.push_str(&format!("note: {n}\n"));
+        t.push_str(&note(n));
     }
     for r in v["report_taken"].as_array().into_iter().flatten() {
-        t.push_str(&format!("note: {}\n", r["note"].as_str().unwrap_or("")));
+        t.push_str(&note(r["note"].as_str().unwrap_or("")));
     }
     if let Some(n) = v["human_turns_note"].as_str().filter(|n| !n.is_empty()) {
-        t.push_str(&format!("note: {n}\n"));
+        t.push_str(&note(n));
     }
     if let Some(o) = v["sync_open"].as_object() {
-        t.push_str(&format!(
-            "note: a sync of the main branch into {} is open ({}); conflicted: {}; `bf next` gives the directive, `bf checkpoint sync {} --abort` goes back\n",
-            o["checkpoint"].as_str().unwrap_or(""),
-            o["phase"].as_str().unwrap_or(""),
-            o["files"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", ")).unwrap_or_default(),
-            o["checkpoint"].as_str().unwrap_or(""),
-        ));
+        t.push_str(&note(&crate::strings::t(
+            "cli.status.sync_open",
+            &[
+                ("checkpoint", o["checkpoint"].as_str().unwrap_or("")),
+                ("phase", o["phase"].as_str().unwrap_or("")),
+                (
+                    "files",
+                    &o["files"]
+                        .as_array()
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|x| x.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        })
+                        .unwrap_or_default(),
+                ),
+            ],
+        )));
     }
     for m in v["main_ahead"].as_array().into_iter().flatten() {
-        t.push_str(&format!(
-            "note: the main branch of {} holds {} commit(s) that {} lacks; `bf checkpoint sync {} --quote \"<the human's words>\"` takes them in\n",
-            m["repo"].as_str().unwrap_or(""),
-            m["commits"],
-            m["checkpoint"].as_str().unwrap_or(""),
-            m["checkpoint"].as_str().unwrap_or(""),
-        ));
+        t.push_str(&note(&crate::strings::t(
+            "cli.status.main_ahead",
+            &[
+                ("repo", m["repo"].as_str().unwrap_or("")),
+                ("commits", &m["commits"].to_string()),
+                ("checkpoint", m["checkpoint"].as_str().unwrap_or("")),
+            ],
+        )));
     }
     for c in v["checkpoint_reviews"].as_array().into_iter().flatten() {
         if let Some(l) = c["recovery_line"].as_str().filter(|l| !l.is_empty()) {
@@ -318,46 +344,77 @@ fn status_text(v: &Value) -> String {
     }
     for pg in v["pages"].as_array().into_iter().flatten() {
         t.push_str(&format!(
-            "page {}: {}\n",
-            pg["name"].as_str().unwrap_or(""),
-            pg["url"].as_str().unwrap_or("")
+            "{}\n",
+            crate::strings::t(
+                "cli.status.page",
+                &[
+                    ("name", pg["name"].as_str().unwrap_or("")),
+                    ("url", pg["url"].as_str().unwrap_or("")),
+                ]
+            )
         ));
     }
     for b in v["bad_records"].as_array().into_iter().flatten() {
         t.push_str(&format!(
-            "record file {} cannot be read: {}\n",
-            b["file"].as_str().unwrap_or(""),
-            b["error"].as_str().unwrap_or("")
+            "{}\n",
+            crate::strings::t(
+                "cli.status.bad_record",
+                &[
+                    ("file", b["file"].as_str().unwrap_or("")),
+                    ("error", b["error"].as_str().unwrap_or("")),
+                ]
+            )
         ));
     }
     if v["workspace"] == true {
         for r in v["repos"].as_array().into_iter().flatten() {
+            let moved = if r["ok"] == false {
+                crate::strings::t("cli.status.moved_mark", &[])
+            } else {
+                String::new()
+            };
             t.push_str(&format!(
-                "repository {}: {} at {} ({}){}\n",
-                r["name"].as_str().unwrap_or(""),
-                r["branch"].as_str().unwrap_or(""),
-                r["tip"]
-                    .as_str()
-                    .unwrap_or("")
-                    .chars()
-                    .take(10)
-                    .collect::<String>(),
-                r["path"].as_str().unwrap_or(""),
-                if r["ok"] == false { " - MOVED" } else { "" }
+                "{}\n",
+                crate::strings::t(
+                    "cli.status.repository",
+                    &[
+                        ("name", r["name"].as_str().unwrap_or("")),
+                        ("branch", r["branch"].as_str().unwrap_or("")),
+                        (
+                            "tip",
+                            &r["tip"]
+                                .as_str()
+                                .unwrap_or("")
+                                .chars()
+                                .take(10)
+                                .collect::<String>(),
+                        ),
+                        ("path", r["path"].as_str().unwrap_or("")),
+                        ("moved", &moved),
+                    ]
+                )
             ));
         }
     }
     if v["main"]["ok"] == false {
         t.push_str(&format!(
-            "main: MOVED - {}\n",
-            v["main"]["detail"].as_str().unwrap_or("")
+            "{}\n",
+            crate::strings::t(
+                "cli.status.main_moved",
+                &[("detail", v["main"]["detail"].as_str().unwrap_or(""))]
+            )
         ));
     }
     for u in v["units"].as_array().into_iter().flatten() {
         t.push_str(&format!(
-            "  {} {}\n",
-            u["id"].as_str().unwrap_or(""),
-            u["state"].as_str().unwrap_or("")
+            "{}\n",
+            crate::strings::t(
+                "cli.status.unit_row",
+                &[
+                    ("id", u["id"].as_str().unwrap_or("")),
+                    ("state", u["state"].as_str().unwrap_or("")),
+                ]
+            )
         ));
         for (field, key) in [
             ("sync_conflicts", "status.unit.sync_conflicts"),
@@ -379,16 +436,26 @@ fn status_text(v: &Value) -> String {
     }
     for g in v["gates"].as_array().into_iter().flatten() {
         t.push_str(&format!(
-            "  gate {} {}\n",
-            g["id"].as_str().unwrap_or(""),
-            g["status"].as_str().unwrap_or("")
+            "{}\n",
+            crate::strings::t(
+                "cli.status.gate_row",
+                &[
+                    ("id", g["id"].as_str().unwrap_or("")),
+                    ("status", g["status"].as_str().unwrap_or("")),
+                ]
+            )
         ));
     }
     for a in v["amendments"].as_array().into_iter().flatten() {
         t.push_str(&format!(
-            "  amendment {} {}\n",
-            a["id"].as_str().unwrap_or(""),
-            a["status"].as_str().unwrap_or("")
+            "{}\n",
+            crate::strings::t(
+                "cli.status.amendment_row",
+                &[
+                    ("id", a["id"].as_str().unwrap_or("")),
+                    ("status", a["status"].as_str().unwrap_or("")),
+                ]
+            )
         ));
     }
     t.push_str(&waits_lines(v));

@@ -1,7 +1,7 @@
 //! `bf ask`, `bf answer` and `bf questions`.
 
 use super::{out, project, read_data_in, real_zone, Args};
-use crate::refusal::{refuse, R};
+use crate::refusal::R;
 use crate::store::{s, Project};
 use crate::{events, schema, util};
 use serde_json::{json, Value};
@@ -36,14 +36,7 @@ pub(crate) fn cmd_ask(args: &Args) -> R<()> {
             }
             q
         }
-        (None, None) => {
-            return Err(refuse(
-                "ask a question",
-                "it needs a question file (`--file`) or a title (`--title`)",
-                &["Write the question as `bf ask --title \"...\" [--context \"...\"] [--options \"A=first;B=second\"]`, or give a JSON file with `--file`."],
-                "The command prints the new question ID.",
-            ))
-        }
+        (None, None) => return Err(crate::refusal::from_key("cli.ask.needs_question", &[])),
     };
     // A question belongs to a stage (the gate waits for it) or to a unit (a worker's question to
     // the human; that unit waits for the answer, the others go on).
@@ -61,12 +54,7 @@ pub(crate) fn cmd_ask(args: &Args) -> R<()> {
         },
     };
     if items.is_empty() {
-        return Err(refuse(
-            "ask questions",
-            "the file holds no question",
-            &["Put a list of questions in the file: [{\"title\": \"...\", \"kind\": \"single\", \"options\": [...]}]."],
-            "The command prints the new question IDs.",
-        ));
+        return Err(crate::refusal::from_key("cli.ask.empty_list", &[]));
     }
     let kind = schema::kind_by_name("question").unwrap();
     let mut made: Vec<Value> = Vec::new();
@@ -89,11 +77,13 @@ pub(crate) fn cmd_ask(args: &Args) -> R<()> {
                 .iter()
                 .any(|o| s(o, "key").eq_ignore_ascii_case("other"))
             {
-                return Err(refuse(
-                    format!("ask {}", f.get("title").and_then(|t| t.as_str()).unwrap_or("a question")),
-                    "an option uses the key `other`, which is reserved: every choice question already takes an Other answer in the human's own words",
-                    &["Give that option another key (A, B, C ...), or drop it.", "To switch the Other answer off for this question, put `\"other\": false` in it."],
-                    "`bf questions` lists the question.",
+                let named = match f.get("title").and_then(|t| t.as_str()) {
+                    Some(t) => t.to_string(),
+                    None => crate::strings::t("cli.ask.a_question", &[]),
+                };
+                return Err(crate::refusal::from_key(
+                    "cli.ask.reserved_other",
+                    &[("title", &named)],
                 ));
             }
         }
@@ -110,15 +100,7 @@ pub(crate) fn cmd_ask(args: &Args) -> R<()> {
             rec.as_object_mut().map(|o| o.remove("stage"));
         }
         if rec.get("stage").is_none() && rec.get("unit").is_none() {
-            return Err(refuse(
-                "ask a question that blocks nothing",
-                "the question is not tagged: it names no stage and no unit, so no gate and no unit would wait for the answer",
-                &[
-                    "A design question: add `--stage idea|requirements|ui|architecture|plan` (or `stage` in the file); that gate will not open until it is answered.",
-                    "A question about a unit's work: add `--unit U-<n>` (a worker asks from its working copy and is tagged by itself); that unit waits for the answer while the others go on.",
-                ],
-                "`bf questions --open` lists the question with its stage or unit.",
-            ));
+            return Err(crate::refusal::from_key("cli.ask.untagged", &[]));
         }
         schema::validate_or_refuse(kind, &rec)?;
         recs.push(rec);
@@ -134,7 +116,10 @@ pub(crate) fn cmd_ask(args: &Args) -> R<()> {
             while !p.write_record_new(rec)? {
                 tries += 1;
                 if tries > 1000 {
-                    return Err(crate::refusal::err("cannot find a free question number"));
+                    return Err(crate::refusal::err(crate::strings::t(
+                        "cli.ask.no_free_number",
+                        &[],
+                    )));
                 }
                 let n = schema::parse_id(s(rec, "id")).map(|x| x.1).unwrap_or(0);
                 let next = next_q(&p, &[]).max(n + 1);
@@ -146,7 +131,7 @@ pub(crate) fn cmd_ask(args: &Args) -> R<()> {
     }
     p.write_guard()?;
     if let Some(n) = events::replay(&p)?.human_turns_note() {
-        eprintln!("note: {n}");
+        eprintln!("{}", crate::strings::t("cli.ask.note", &[("note", &n)]));
     }
     out(args, &json!(made), || {
         made.iter()
@@ -159,15 +144,16 @@ pub(crate) fn cmd_ask(args: &Args) -> R<()> {
 
 pub(crate) fn cmd_answer(args: &Args) -> R<()> {
     let p = project(args)?;
-    let id = args.pos_at(1, "a question ID")?;
-    let f = read_data_in(&p, args.need("file", "an answer file (JSON or TOML)")?)?;
+    let id = args.pos_at(1, &crate::strings::t("cli.ask.what_question_id", &[]))?;
+    let f = read_data_in(
+        &p,
+        args.need("file", &crate::strings::t("cli.ask.what_answer_file", &[]))?,
+    )?;
     let mut q = p.require_record(id)?;
     if s(&q, "kind") != "question" {
-        return Err(refuse(
-            format!("answer {id}"),
-            "that ID is not a question",
-            &["Use a Q-<number> ID."],
-            "`bf questions` lists it answered.",
+        return Err(crate::refusal::from_key(
+            "cli.ask.not_a_question",
+            &[("id", id)],
         ));
     }
     // An answer is the human's. It needs a human turn recorded after the question was asked: the
@@ -181,14 +167,9 @@ pub(crate) fn cmd_answer(args: &Args) -> R<()> {
         .unwrap_or(0);
     let st = events::replay(&p)?;
     let Some(turn) = st.turns.iter().rev().find(|t| t.seq > asked_seq) else {
-        return Err(refuse(
-            format!("answer {id}"),
-            "no human turn was recorded after the question was asked, so nothing shows that the human answered",
-            &[
-                "Show the human the question form and wait for them to say they are done.",
-                "The hook records their message; then run `bf answer` with what they chose.",
-            ],
-            "`bf questions` lists the question as answered.",
+        return Err(crate::refusal::from_key(
+            "cli.ask.no_human_turn",
+            &[("id", id)],
         ));
     };
     // An answer whose event is already in the log (a retry after the record write failed) finishes the
@@ -214,12 +195,7 @@ pub(crate) fn cmd_answer(args: &Args) -> R<()> {
                 .unwrap_or(false);
         if chose_other {
             if !crate::store::question_takes_other(&q) {
-                return Err(refuse(
-                    format!("answer {id} with Other"),
-                    "this question does not take an Other answer",
-                    &["Answer with one of its options."],
-                    "`bf questions` lists the question as answered.",
-                ));
+                return Err(crate::refusal::from_key("cli.ask.no_other", &[("id", id)]));
             }
             let text = o
                 .get("other")
@@ -228,11 +204,9 @@ pub(crate) fn cmd_answer(args: &Args) -> R<()> {
                 .trim()
                 .to_string();
             if text.is_empty() {
-                return Err(refuse(
-                    format!("answer {id} with Other"),
-                    "the answer chooses `other` but gives no text; Other means the human's own answer",
-                    &["Put the human's own words in `other`: `{\"choice\": \"other\", \"other\": \"<their answer>\"}` (for a multi question `{\"choices\": [\"A\", \"other\"], \"other\": \"<text>\"}`).", "Run `bf answer` again."],
-                    "`bf questions` lists the question as answered, with their text.",
+                return Err(crate::refusal::from_key(
+                    "cli.ask.other_no_text",
+                    &[("id", id)],
                 ));
             }
             o.insert("other".into(), json!(text));
@@ -252,7 +226,9 @@ pub(crate) fn cmd_answer(args: &Args) -> R<()> {
     }
     p.write_record(&q)?;
     p.write_guard()?;
-    out(args, &q, || format!("answered {id}"));
+    out(args, &q, || {
+        crate::strings::t("cli.ask.answered_line", &[("id", id)])
+    });
     Ok(())
 }
 
@@ -271,9 +247,12 @@ pub(crate) fn cmd_questions(args: &Args) -> R<()> {
                     s(q, "id"),
                     s(q, "title"),
                     if q.get("answer").is_some() {
-                        format!("answered: {}", crate::store::answer_text(q))
+                        crate::strings::t(
+                            "cli.ask.state_answered",
+                            &[("answer", &crate::store::answer_text(q))],
+                        )
                     } else {
-                        "open".to_string()
+                        crate::strings::t("cli.ask.state_open", &[])
                     }
                 )
             })

@@ -3,7 +3,7 @@
 use super::{out, project_unchecked, start_dir, Args};
 use crate::gates;
 use crate::policy::space;
-use crate::refusal::{refuse, R};
+use crate::refusal::R;
 use crate::store::layout::DEFAULT_SPACE;
 use crate::store::Project;
 use crate::strings::t;
@@ -92,14 +92,7 @@ pub(crate) fn cmd_policy(args: &Args) -> R<()> {
                 out(args, &v, || space::report_text(&r, tail.as_deref()));
             }
         }
-        _ => {
-            return Err(refuse(
-                "run `bf policy`",
-                "only `accept` and `diff` exist",
-                &["`bf policy diff` shows what changed; `bf policy accept --quote \"<the human's words>\"` takes it."],
-                "`bf status` runs again.",
-            ))
-        }
+        _ => return Err(crate::refusal::from_key("cli.policy.usage", &[])),
     }
     Ok(())
 }
@@ -139,14 +132,20 @@ fn cmd_work(args: &Args, p: &Project) -> R<()> {
         let mut t = String::new();
         for k in crate::store::WORK_KINDS {
             let e = &w[k];
-            t.push_str(&format!(
-                "{k}: tier {} effort {}",
-                e["tier"].as_str().unwrap_or(""),
-                e["effort"].as_str().unwrap_or("")
+            t.push_str(&crate::strings::t(
+                "cli.policy.work_row",
+                &[
+                    ("kind", k),
+                    ("tier", e["tier"].as_str().unwrap_or("")),
+                    ("effort", e["effort"].as_str().unwrap_or("")),
+                ],
             ));
             if let Some(m) = e["model"].as_object() {
                 for (h, name) in m {
-                    t.push_str(&format!(" model {h}={}", name.as_str().unwrap_or("")));
+                    t.push_str(&crate::strings::t(
+                        "cli.policy.work_model",
+                        &[("harness", h), ("name", name.as_str().unwrap_or(""))],
+                    ));
                 }
             }
             t.push('\n');

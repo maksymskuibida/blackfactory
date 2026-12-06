@@ -11,8 +11,12 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 
 pub(crate) fn cmd_human_turn(args: &Args) -> R<()> {
-    let payload: Value = serde_json::from_str(&read_stdin())
-        .map_err(|e| err(format!("the hook payload is not JSON: {e}")))?;
+    let payload: Value = serde_json::from_str(&read_stdin()).map_err(|e| {
+        err(t(
+            "cli.human_turn.payload_not_json",
+            &[("error", &e.to_string())],
+        ))
+    })?;
     let dir = payload
         .get("cwd")
         .and_then(|c| c.as_str())

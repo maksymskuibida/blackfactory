@@ -33,7 +33,12 @@ pub(crate) fn cmd_doctor(args: &Args) -> R<()> {
         Vec::new()
     };
     if args.has("perf") {
-        let exe = std::env::current_exe().map_err(|e| err(format!("cannot find myself: {e}")))?;
+        let exe = std::env::current_exe().map_err(|e| {
+            err(crate::strings::t(
+                "cli.doctor.no_exe",
+                &[("error", &e.to_string())],
+            ))
+        })?;
         let v = doctor::perf(&p, &exe)?;
         out(args, &v, || {
             v["rows"]
@@ -41,11 +46,22 @@ pub(crate) fn cmd_doctor(args: &Args) -> R<()> {
                 .unwrap()
                 .iter()
                 .map(|r| {
-                    format!(
-                        "{:<24} median {:>8.2} ms   p99 {:>8.2} ms",
-                        r["command"].as_str().unwrap_or(""),
-                        r["median_ms"].as_f64().unwrap_or(0.0),
-                        r["p99_ms"].as_f64().unwrap_or(0.0)
+                    crate::strings::t(
+                        "cli.doctor.perf_row",
+                        &[
+                            (
+                                "command",
+                                &format!("{:<24}", r["command"].as_str().unwrap_or("")),
+                            ),
+                            (
+                                "median",
+                                &format!("{:>8.2}", r["median_ms"].as_f64().unwrap_or(0.0)),
+                            ),
+                            (
+                                "p99",
+                                &format!("{:>8.2}", r["p99_ms"].as_f64().unwrap_or(0.0)),
+                            ),
+                        ],
                     )
                 })
                 .collect::<Vec<_>>()

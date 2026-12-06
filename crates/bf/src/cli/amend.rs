@@ -65,7 +65,7 @@ pub(crate) fn cmd_amend(args: &Args) -> R<()> {
         Some("revise") => gates::amend_revise_answering(&p, &args.pos[2..], args.flag("answers"))?,
         Some("narrow") => gates::amend_narrow(
             &p,
-            &read_data_in(&p, args.need("file", "a narrowing file")?)?,
+            &read_data_in(&p, args.need("file", &super::what("narrowing_file"))?)?,
         )?,
         Some("withdraw") => gates::amend_withdraw(
             &p,

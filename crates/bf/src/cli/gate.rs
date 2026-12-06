@@ -1,27 +1,29 @@
 //! `bf gate open|skip|approve|reject|status`.
 
 use super::{out, project, Args};
-use crate::refusal::{refuse, R};
+use crate::refusal::R;
 use crate::{events, gates};
 use serde_json::json;
 
 pub(crate) fn cmd_gate(args: &Args) -> R<()> {
     let p = project(args)?;
-    match args.pos_at(1, "`open`, `approve`, `reject` or `status`")? {
+    match args.pos_at(1, &super::what("gate_sub"))? {
         "open" => {
-            let kind = args.pos_at(2, "a gate kind")?;
+            let kind = args.pos_at(2, &super::what("gate_kind"))?;
             let g = gates::open(&p, kind, args.flag("ref"))?;
             out(args, &gates::gate_json(&g), || g.id.clone());
         }
         "skip" => {
-            let kind = args.pos_at(2, "a gate kind (ui)")?;
+            let kind = args.pos_at(2, &super::what("gate_kind_ui"))?;
             let v = gates::skip(&p, kind, args.flag("quote").unwrap_or(""))?;
-            out(args, &v, || format!("the {kind} gate is skipped"));
+            out(args, &v, || {
+                crate::strings::t("cli.gate.skipped", &[("kind", kind)])
+            });
         }
         "approve" => {
             let g = gates::approve(
                 &p,
-                args.pos_at(2, "a gate ID")?,
+                args.pos_at(2, &super::what("gate_id"))?,
                 args.has("simulated"),
                 args.flag("quote").unwrap_or(""),
             )?;
@@ -39,7 +41,7 @@ pub(crate) fn cmd_gate(args: &Args) -> R<()> {
         "reject" => {
             let g = gates::reject(
                 &p,
-                args.pos_at(2, "a gate ID")?,
+                args.pos_at(2, &super::what("gate_id"))?,
                 args.flag("note").unwrap_or(""),
                 args.flag("quote").unwrap_or(""),
             )?;
@@ -59,34 +61,48 @@ pub(crate) fn cmd_gate(args: &Args) -> R<()> {
             let v = json!(st.gates.iter().map(gates::gate_json).collect::<Vec<_>>());
             out(args, &v, || {
                 if st.gates.is_empty() {
-                    "no gates yet".into()
+                    crate::strings::t("cli.gate.none", &[])
                 } else {
                     st.gates
                         .iter()
                         .map(|g| {
-                            format!(
-                                "{} {}{}{}",
-                                g.id,
-                                g.status,
-                                if g.simulated { " (simulated)" } else { "" },
-                                if g.quote.is_empty() {
+                            let t = crate::strings::t;
+                            let simulated = if g.simulated {
+                                t("cli.gate.simulated", &[])
+                            } else {
+                                String::new()
+                            };
+                            let decided = if g.quote.is_empty() {
+                                String::new()
+                            } else {
+                                let caution = if g.caution.is_empty() {
                                     String::new()
                                 } else {
-                                    format!(
-                                        " - decided on the words: \"{}\" (the human's whole message: \"{}\"){}",
-                                        g.quote,
-                                        g.message,
-                                        if g.caution.is_empty() {
-                                            String::new()
-                                        } else {
-                                            format!(" - caution: {}", g.caution)
-                                        } + &if g.transcript.is_empty() {
-                                            String::new()
-                                        } else {
-                                            format!(" - transcript: {}", g.transcript)
-                                        }
-                                    )
-                                }
+                                    t("cli.gate.caution", &[("caution", &g.caution)])
+                                };
+                                let transcript = if g.transcript.is_empty() {
+                                    String::new()
+                                } else {
+                                    t("cli.gate.transcript", &[("transcript", &g.transcript)])
+                                };
+                                t(
+                                    "cli.gate.decided",
+                                    &[
+                                        ("quote", &g.quote),
+                                        ("message", &g.message),
+                                        ("caution", &caution),
+                                        ("transcript", &transcript),
+                                    ],
+                                )
+                            };
+                            t(
+                                "cli.gate.row",
+                                &[
+                                    ("id", &g.id),
+                                    ("status", &g.status.to_string()),
+                                    ("simulated", &simulated),
+                                    ("decided", &decided),
+                                ],
                             )
                         })
                         .collect::<Vec<_>>()
@@ -94,14 +110,7 @@ pub(crate) fn cmd_gate(args: &Args) -> R<()> {
                 }
             });
         }
-        _ => {
-            return Err(refuse(
-                "run `bf gate`",
-                "unknown subcommand",
-                &["Use `open`, `approve`, `reject` or `status`."],
-                "The command prints its result.",
-            ))
-        }
+        _ => return Err(crate::refusal::from_key("cli.gate.usage", &[])),
     }
     Ok(())
 }

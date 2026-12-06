@@ -182,24 +182,20 @@ impl Args {
     }
     pub(crate) fn need(&self, k: &str, what: &str) -> R<&str> {
         self.flag(k).ok_or_else(|| {
-            refuse(
-                format!("run this command without --{k}"),
-                format!("it needs {what}"),
-                &[&format!("Add `--{k} <value>` and run the command again.")],
-                "The command prints its result.",
-            )
+            crate::refusal::from_key("cli.need_flag", &[("flag", k), ("what", what)])
         })
     }
     pub(crate) fn pos_at(&self, i: usize, what: &str) -> R<&str> {
-        self.pos.get(i).map(|x| x.as_str()).ok_or_else(|| {
-            refuse(
-                "run this command with a missing argument",
-                format!("it needs {what}"),
-                &["Add the argument and run the command again; docs/engine.md lists every command."],
-                "The command prints its result.",
-            )
-        })
+        self.pos
+            .get(i)
+            .map(|x| x.as_str())
+            .ok_or_else(|| crate::refusal::from_key("cli.need_arg", &[("what", what)]))
     }
+}
+
+/// What a missing flag or argument is, named by its key `cli.what.<name>`.
+pub(crate) fn what(name: &str) -> String {
+    crate::strings::t(&format!("cli.what.{name}"), &[])
 }
 
 /// The judge's turn on findings (R-75): `--judge --list --token T` prints the token's findings, and
@@ -238,29 +234,23 @@ pub(crate) fn read_data_in(p: &Project, path: &str) -> R<Value> {
 
 pub(crate) fn read_data(path: &str) -> R<Value> {
     let text = fs::read_to_string(path).map_err(|e| {
-        refuse(
-            format!("read {path}"),
-            format!("the file cannot be read: {e}"),
-            &["Give the path of an existing file with `--file`."],
-            "The command prints its result.",
+        crate::refusal::from_key(
+            "cli.read_data.unreadable",
+            &[("path", path), ("error", &e.to_string())],
         )
     })?;
     if path.ends_with(".json") {
         serde_json::from_str(&text).map_err(|e| {
-            refuse(
-                format!("read {path}"),
-                format!("it is not valid JSON: {e}"),
-                &["Fix the JSON syntax."],
-                "The command prints its result.",
+            crate::refusal::from_key(
+                "cli.read_data.json",
+                &[("path", path), ("error", &e.to_string())],
             )
         })
     } else {
         toml::from_str(&text).map_err(|e| {
-            refuse(
-                format!("read {path}"),
-                format!("it is not valid TOML: {e}"),
-                &["Fix the TOML syntax (or use a .json file)."],
-                "The command prints its result.",
+            crate::refusal::from_key(
+                "cli.read_data.toml",
+                &[("path", path), ("error", &e.to_string())],
             )
         })
     }
@@ -758,11 +748,15 @@ pub(crate) fn enforce_zone(p: &Project, args: &Args) -> R<()> {
     if ok {
         return Ok(());
     }
+    let t = crate::strings::t;
     Err(refuse(
-        format!("run `bf {cmd}` from the working copy of {id}"),
-        "commands run from inside a working copy are a worker's or a verifier's: they may run evidence, read the status, and (a unit's worker, or an auditor with its token) report and file findings; planning, gates, briefs, landing, the log and the pages belong to the conductor and the human",
-        &["Run the command from the project folder, as the conductor.", crate::strings::t("briefs_roles.zone.step_from_copy", &[]).as_str()],
-        "The command runs from the project folder.",
+        t("cli.zone.refused", &[("cmd", cmd), ("id", &id)]),
+        t("cli.zone.because", &[]),
+        &[
+            t("cli.zone.do_this.1", &[]).as_str(),
+            t("briefs_roles.zone.step_from_copy", &[]).as_str(),
+        ],
+        t("cli.zone.worked_when", &[]),
     ))
 }
 
@@ -1306,7 +1300,13 @@ fn print_version(args: &Args) {
         );
         return;
     }
-    println!("bf {}", env!("CARGO_PKG_VERSION"));
+    println!(
+        "{}",
+        crate::strings::t(
+            "cli.version.line",
+            &[("version", env!("CARGO_PKG_VERSION"))]
+        )
+    );
     // The line and its key exist only in a build with the feature (C-3, TH-5).
     #[cfg(feature = "test_seam")]
     println!("{}", crate::strings::t("cli.version.test_seam_build", &[]));
@@ -1429,11 +1429,9 @@ fn dispatch(args: &Args) -> R<()> {
         "knowledge" => knowledge::cmd_knowledge(args),
         "rules" => rules::cmd_rules(args),
         "audit" => audit::cmd_audit(args),
-        other => Err(refuse(
-            format!("run `bf {other}`"),
-            "there is no such command",
-            &["Run `bf help` for the list of commands."],
-            "`bf help` prints the usage.",
+        other => Err(crate::refusal::from_key(
+            "cli.unknown_command",
+            &[("command", other)],
         )),
     }
 }
@@ -1444,12 +1442,6 @@ pub(crate) fn not_built(command: &str) -> Fail {
 }
 
 pub(crate) fn kind_arg(name: &str) -> R<&'static schema::Kind> {
-    schema::kind_by_name(name).ok_or_else(|| {
-        refuse(
-            format!("use the kind `{name}`"),
-            "it is not a record kind",
-            &["Use one of: requirement, component, screen, journey, target, threat, decision, unit, handoff, checkpoint, check, finding, question."],
-            "The command prints its result.",
-        )
-    })
+    schema::kind_by_name(name)
+        .ok_or_else(|| crate::refusal::from_key("cli.kind_arg", &[("name", name)]))
 }
