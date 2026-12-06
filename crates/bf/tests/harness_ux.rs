@@ -236,3 +236,15 @@ fn the_installer_puts_the_ux_files_where_the_role_files_say() {
         }
     }
 }
+
+#[test]
+fn the_designer_draws_the_boards_and_the_conductor_only_publishes_them() {
+    has(
+        "harness/claude/agents/uiux-designer.md",
+        &["boards/<artboard>.dc.html", "never inside `.bf/`", "Write and Edit only"],
+    );
+    has(
+        "harness/claude/skills/factory/design-stages.md",
+        &["publish the designer's `boards/<artboard>.dc.html`", "Artifact tool", "Never draw or edit a board", "goes back to the UI/UX designer"],
+    );
+}

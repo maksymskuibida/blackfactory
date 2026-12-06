@@ -169,7 +169,7 @@ A problem a reviewer found. Findings are created by `bf report ... --result find
 
 ### Who writes states and pins
 
-The mockup check and the pins work only when someone takes each step, and each step has an owner. The UI/UX designer writes the `states` of each screen record, each state with the `artboard` path that draws it. The verifiers of the ui and design reviews write a `pin` on each finding that is about a place on the mockup or a phrase in a record. The conductor attaches the canvas snapshot with `bf mockup attach` before the ui gate opens (see [engine](engine.md)). The role files of the UI/UX designer and of the verifiers do not point to this section, so in this version the steps live here and in the engine document only. If the designer writes no states, the ui gate holds nothing for the mockup check, and if the verifiers write no pins, the pages show no pin.
+The mockup check and the pins work only when someone takes each step, and each step has an owner. The UI/UX designer writes the `states` of each screen record, each state with the `artboard` path that draws it. The verifiers of the ui and design reviews write a `pin` on each finding that is about a place on the mockup or a phrase in a record. The conductor attaches the canvas snapshot with `bf mockup attach` before the ui gate opens (see [engine](engine.md)). The UI/UX designer also draws each state's board as the file `boards/<artboard>.dc.html`, and the conductor publishes those files to the canvas before it attaches the snapshot; the role files of the designer and the conductor name these steps. If the designer writes no states, the ui gate holds nothing for the mockup check, and if the verifiers write no pins, the pages show no pin.
 
 ### Who made a design record
 
