@@ -350,7 +350,7 @@ pub fn make_copy(p: &Project, space: &str) -> R<Value> {
         let st = events::workspace::replay_workspace(p)?;
         return Ok(json!({"made": false, "at": at, "listed": st.waiting.contains_key(space)}));
     }
-    let _ = look(p);
+    look_quiet(p);
     let acc = scoped(&accepted(p, space)?);
     let dir = edit_dir(p, space);
     std::fs::create_dir_all(&dir)?;
@@ -642,7 +642,7 @@ fn listed_event(p: &Project, space: &str) -> R<Option<(u64, String)>> {
 /// `bf space edit diff`: the whole difference of the edit copy, listed with its hash.
 pub fn diff(p: &Project, space: &str) -> R<Value> {
     let _l = lock(p)?;
-    let _ = look(p);
+    look_quiet(p);
     let mut s = scan_copy(p, space)?;
     refuse_odd(&s)?;
     let acc = accepted(p, space)?;
@@ -748,7 +748,7 @@ fn take_pass(p: &Project, ctx: &crate::session::Ctx) -> R<()> {
 pub fn accept(p: &Project, ctx: &crate::session::Ctx, space: &str, quote: &str) -> R<Value> {
     take_pass(p, ctx)?;
     let _l = lock(p)?;
-    let _ = look(p);
+    look_quiet(p);
     let mut s = scan_copy(p, space)?;
     refuse_odd(&s)?;
     let st = events::workspace::replay_workspace(p)?;
@@ -1194,9 +1194,19 @@ pub fn look(p: &Project) -> Vec<String> {
     look_state(p).0
 }
 
+/// The look for a caller that wants the files put back and no lines about it: the rows of the writes
+/// put back are not built.
+pub fn look_quiet(p: &Project) {
+    look_inner(p, false);
+}
+
 /// The look, with the state of the workspace log as it stands after it, so a caller that needs the
 /// state does not read and replay the log again.
 pub fn look_state(p: &Project) -> (Vec<String>, Option<events::workspace::WorkspaceState>) {
+    look_inner(p, true)
+}
+
+fn look_inner(p: &Project, rows: bool) -> (Vec<String>, Option<events::workspace::WorkspaceState>) {
     // One read of the workspace log serves the state and the rows, unless the look wrote to it.
     let Ok(mut log) = events::load_workspace_log(p) else {
         return (Vec::new(), None);
@@ -1239,9 +1249,11 @@ pub fn look_state(p: &Project) -> (Vec<String>, Option<events::workspace::Worksp
         st = events::workspace::replay_log(&log);
     }
     let mut lines = Vec::new();
-    for space in &spaces {
-        for r in put_back_rows_in(p, space, &log) {
-            lines.push(row_line(&r));
+    if rows {
+        for space in &spaces {
+            for r in put_back_rows_in(p, space, &log) {
+                lines.push(row_line(&r));
+            }
         }
     }
     (lines, Some(st))

@@ -81,7 +81,7 @@ pub fn report(
 ) -> R<Value> {
     if let Some(r) = role.filter(|r| crate::roles::is_new_role(r)) {
         // A design role's report is a look at the files in force (H-11, T-15).
-        let _ = crate::spacefiles::look(p);
+        crate::spacefiles::look_quiet(p);
         return role_report(p, unit, result, r, note, cost, token);
     }
     if result == "scope" && !unit.starts_with("K-") {

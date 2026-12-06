@@ -317,7 +317,7 @@ fn space_folders_the_places_for_the_next_units_are_called_where_they_belong() {
                 "knowledge::brief_section(",
                 "knowledge::writer_brief(",
                 "rules::proposer_brief(",
-                "spacefiles::look(",
+                "spacefiles::look_quiet(",
             ],
         ),
         ("src/roles/design.rs", &["spacefiles::brief_sections("]),
@@ -325,7 +325,7 @@ fn space_folders_the_places_for_the_next_units_are_called_where_they_belong() {
             "src/run/next.rs",
             &["knowledge::next_directive(", "rules::next_directive("],
         ),
-        ("src/run/report.rs", &["spacefiles::look("]),
+        ("src/run/report.rs", &["spacefiles::look_quiet("]),
         (
             "src/doctor.rs",
             &["spacefiles::look_state(", "knowledge::doctor_lines_in("],

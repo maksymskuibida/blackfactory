@@ -51,7 +51,7 @@ pub fn brief_checked(p: &Project, unit: &str, role: &str, check: Option<&str>) -
 /// judged against that event, so a file put at the brief's path by another hand never counts.
 pub fn brief(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
     // A look at the files in force comes before a brief is written (H-11, T-15).
-    let _ = crate::spacefiles::look(p);
+    crate::spacefiles::look_quiet(p);
     let path = brief_file(p, unit, role)?;
     stamp_place(p, &path)?;
     let piece = events::replay(p)
