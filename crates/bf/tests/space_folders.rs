@@ -328,7 +328,7 @@ fn space_folders_the_places_for_the_next_units_are_called_where_they_belong() {
         ("src/run/report.rs", &["spacefiles::look("]),
         (
             "src/doctor.rs",
-            &["spacefiles::look(", "knowledge::doctor_lines("],
+            &["spacefiles::look_state(", "knowledge::doctor_lines_in("],
         ),
         (
             "src/cli/space/show.rs",

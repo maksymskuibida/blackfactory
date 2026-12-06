@@ -1105,14 +1105,29 @@ fn keep_found(p: &Project, space: &str, hash: &str, bytes: &[u8]) {
     }
 }
 
-/// Returns whether anything was found, so the caller knows the log may have grown.
-fn look_space(p: &Project, space: &str, acc: &BTreeMap<String, Accepted>) -> R<bool> {
+/// Puts back the writes found in a space, against the accepted files `acc` read from `log`. Gives the
+/// events it appended to the workspace log (none when nothing differs), or `None` when the log had
+/// moved on since `log` was read, so the caller must read it again.
+fn look_space(
+    p: &Project,
+    space: &str,
+    acc: &BTreeMap<String, Accepted>,
+    log: &events::Log,
+) -> R<Option<Vec<Value>>> {
     if scan_in_force(p, space, acc).is_empty() {
-        return Ok(false);
+        return Ok(Some(Vec::new()));
     }
-    // Something differs: do it again under the workspace lock, against the accepted hashes now.
+    // Something differs: do it again under the workspace lock, against the accepted hashes now. The
+    // log is read again only when it is not the length it was read at.
     let _l = lock(p)?;
-    let acc = accepted(p, space)?;
+    let same = std::fs::metadata(events::head::Place::Workspace.log_path(p))
+        .map(|m| m.len() as usize == log.file_len)
+        .unwrap_or(false);
+    let acc = if same {
+        acc.clone()
+    } else {
+        accepted(p, space)?
+    };
     let root = space_dir(p, space);
     // The writes put back are told in one append, so the log is read and sealed once for all of them.
     let mut told: Vec<(String, Value)> = Vec::new();
@@ -1142,34 +1157,64 @@ fn look_space(p: &Project, space: &str, acc: &BTreeMap<String, Accepted>) -> R<b
         );
         told.push((ev.kind, ev.data));
     }
-    if !told.is_empty() {
-        events::append_many_at(p, events::head::Place::Workspace, told)?;
-    }
-    Ok(true)
+    let stored = if told.is_empty() {
+        Vec::new()
+    } else {
+        events::append_many_at(p, events::head::Place::Workspace, told)?
+    };
+    Ok(same.then_some(stored))
 }
 
 /// The look at the files in force, made when a brief is written, when a design role reports, in
 /// `bf space show` and in `bf doctor` (H-11, T-15). It puts back every write the engine did not make and
 /// gives the lines of the writes put back since each space's latest accepted change.
 pub fn look(p: &Project) -> Vec<String> {
+    look_state(p).0
+}
+
+/// The look, with the state of the workspace log as it stands after it, so a caller that needs the
+/// state does not read and replay the log again.
+pub fn look_state(p: &Project) -> (Vec<String>, Option<events::workspace::WorkspaceState>) {
     // One read of the workspace log serves the state and the rows, unless the look wrote to it.
     let Ok(mut log) = events::load_workspace_log(p) else {
-        return Vec::new();
+        return (Vec::new(), None);
     };
-    let st = events::workspace::replay_log(&log);
+    let mut st = events::workspace::replay_log(&log);
     let mut spaces: BTreeSet<String> = st.spaces.keys().cloned().collect();
     spaces.extend(st.accepted.keys().cloned());
+    // The events this look appended, not yet in `log`.
+    let mut pending: Vec<Value> = Vec::new();
+    let mut stale = false;
     for space in &spaces {
-        if std::fs::symlink_metadata(space_dir(p, space)).is_ok() || st.accepted.contains_key(space)
+        if std::fs::symlink_metadata(space_dir(p, space)).is_err()
+            && !st.accepted.contains_key(space)
         {
-            let acc = accepted_in(&st, space);
-            // A look that found something wrote to the log (or failed half way): read it again.
-            if !matches!(look_space(p, space, &acc), Ok(false)) {
-                if let Ok(fresh) = events::load_workspace_log(p) {
-                    log = fresh;
-                }
-            }
+            continue;
         }
+        if stale || !pending.is_empty() {
+            // An earlier space wrote to the log: take it as it stands.
+            if let Ok(fresh) = events::load_workspace_log(p) {
+                log = fresh;
+                st = events::workspace::replay_log(&log);
+            }
+            pending.clear();
+            stale = false;
+        }
+        let acc = accepted_in(&st, space);
+        match look_space(p, space, &acc, &log) {
+            Ok(Some(ev)) => pending = ev,
+            // The log moved on, or the look failed half way: read it again.
+            _ => stale = true,
+        }
+    }
+    if stale || (!pending.is_empty() && !log.chain_ok) {
+        if let Ok(fresh) = events::load_workspace_log(p) {
+            log = fresh;
+            st = events::workspace::replay_log(&log);
+        }
+    } else if !pending.is_empty() {
+        log.events.extend(pending);
+        st = events::workspace::replay_log(&log);
     }
     let mut lines = Vec::new();
     for space in &spaces {
@@ -1177,7 +1222,7 @@ pub fn look(p: &Project) -> Vec<String> {
             lines.push(row_line(&r));
         }
     }
-    lines
+    (lines, Some(st))
 }
 
 /// The writes put back since a space's latest accepted change, from the events that hold them.

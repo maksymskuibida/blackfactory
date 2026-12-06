@@ -122,6 +122,11 @@ pub fn views(p: &Project, space: &str) -> Vec<View> {
     let Ok(ws) = workspace::replay_workspace(p) else {
         return Vec::new();
     };
+    views_in(p, space, &ws)
+}
+
+/// The same, from a state of the workspace already replayed.
+fn views_in(p: &Project, space: &str, ws: &workspace::WorkspaceState) -> Vec<View> {
     p.repos
         .iter()
         .filter_map(|r| {
@@ -444,9 +449,14 @@ fn try_next(p: &Project) -> R<Vec<Value>> {
 
 /// The lines `bf doctor` adds for code knowledge, as a name and a note.
 pub fn doctor_lines(p: &Project) -> Vec<(String, String)> {
-    let Ok(ws) = workspace::replay_workspace(p) else {
-        return Vec::new();
-    };
+    match workspace::replay_workspace(p) {
+        Ok(ws) => doctor_lines_in(p, &ws),
+        Err(_) => Vec::new(),
+    }
+}
+
+/// The same, from a state of the workspace already replayed.
+pub fn doctor_lines_in(p: &Project, ws: &workspace::WorkspaceState) -> Vec<(String, String)> {
     let spaces: Vec<String> = ws
         .notes
         .keys()
@@ -456,7 +466,7 @@ pub fn doctor_lines(p: &Project) -> Vec<(String, String)> {
         .collect();
     let mut out = Vec::new();
     for space in spaces {
-        for v in views(p, &space).into_iter().filter(|v| v.changed) {
+        for v in views_in(p, &space, ws).into_iter().filter(|v| v.changed) {
             out.push((
                 t("knowledge.doctor.name", &[]),
                 t(

@@ -10,7 +10,7 @@ pub mod edit;
 pub mod layers;
 pub mod rules;
 
-pub use edit::look;
+pub use edit::{look, look_state};
 pub use layers::brief_sections;
 
 use crate::events::{self, Event, Scope};

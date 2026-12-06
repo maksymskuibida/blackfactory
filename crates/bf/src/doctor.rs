@@ -53,14 +53,20 @@ pub fn doctor(p: &Project) -> R<Value> {
         add(&name, true, note);
     }
     // The look at the space's files and the code knowledge add their lines when they are built.
-    for line in crate::spacefiles::look(p) {
+    let (look_lines, ws) = crate::spacefiles::look_state(p);
+    for line in look_lines {
         add(
             &crate::strings::t("spacefiles.doctor.name", &[]),
             true,
             line,
         );
     }
-    for (name, note) in crate::knowledge::doctor_lines(p) {
+    // The state the look ended on serves the code knowledge too: the log is replayed once.
+    let knowledge = match &ws {
+        Some(ws) => crate::knowledge::doctor_lines_in(p, ws),
+        None => Vec::new(),
+    };
+    for (name, note) in knowledge {
         add(&name, true, note);
     }
     if let Some(line) = crate::session::state::doctor_line(Some(p)) {
