@@ -46,9 +46,22 @@ pub struct Log {
 /// event's own fields. Without the key (it lives outside the project) no line can be made to verify.
 pub fn event_hash(key: &str, prev: &str, ev: &Map<String, Value>) -> String {
     let mut m = ev.clone();
-    m.remove("h");
-    let body = serde_json::to_string(&Value::Object(m)).unwrap_or_default();
-    util::hmac_sha256_hex(key.as_bytes(), format!("{prev}\n{body}").as_bytes())
+    event_hash_of(key, prev, &mut m)
+}
+
+/// The same for an event the caller owns: its `h` is taken out for the hash and put back, so the event
+/// is not copied.
+fn event_hash_of(key: &str, prev: &str, m: &mut Map<String, Value>) -> String {
+    let h = m.remove("h");
+    let body = serde_json::to_string(&*m).unwrap_or_default();
+    if let Some(h) = h {
+        m.insert("h".into(), h);
+    }
+    let mut msg = String::with_capacity(prev.len() + 1 + body.len());
+    msg.push_str(prev);
+    msg.push('\n');
+    msg.push_str(&body);
+    util::hmac_sha256_hex(key.as_bytes(), msg.as_bytes())
 }
 
 /// Read the log of the intent in hand and compare it with its head. A shared hold on the log lock
@@ -199,11 +212,19 @@ fn parse_lines(lines: &[&str], key: Option<&str>) -> Vec<Option<(Map<String, Val
         .collect();
     let one = |line: &&str| -> Option<(Map<String, Value>, bool)> {
         match serde_json::from_str::<Value>(line) {
-            Ok(Value::Object(m)) => {
+            Ok(Value::Object(mut m)) => {
                 let ok = key.is_some_and(|k| {
-                    let prev = m.get("prev").and_then(|v| v.as_str()).unwrap_or("");
-                    let h = m.get("h").and_then(|v| v.as_str()).unwrap_or("");
-                    event_hash(k, prev, &m) == h
+                    let prev = m
+                        .get("prev")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let h = m
+                        .get("h")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    event_hash_of(k, &prev, &mut m) == h
                 });
                 Some((m, ok))
             }
