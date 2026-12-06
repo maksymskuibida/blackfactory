@@ -11,6 +11,8 @@ Checkpoint actions in `bf next --json`:
 - `decide-wave-check` (human; a wave check failed and its fix was turned down).
 - `answer-wave-checks` and `answer-unit-checks` (human; the two plan questions, see `build-loop.md`).
 
+A human action above that has a page (`checkpoint-<K>`) is asked only once that page is published, with its link in the same message (rule 11 of `SKILL.md`).
+
 A checkpoint is briefed to its verifier, its reviewer and its fix builder (`bf brief <K> --role <role>`). `bf checkpoint finding|review|fix` hold the checkpoint's findings, its reviews and its fix. Say what a checkpoint's state is only as `bf status` or `bf next` gives it.
 
 ## The fix of a checkpoint

@@ -248,3 +248,40 @@ fn the_designer_draws_the_boards_and_the_conductor_only_publishes_them() {
         &["publish the designer's `boards/<artboard>.dc.html`", "Artifact tool", "Never draw or edit a board", "goes back to the UI/UX designer"],
     );
 }
+
+#[test]
+fn no_ask_goes_out_before_its_page_and_the_files_point_at_the_one_rule() {
+    has(
+        "harness/claude/skills/factory/SKILL.md",
+        &[
+            "11. Never ask the human to approve, decide or answer something that has a page",
+            "before that page is rendered and published",
+            "in the same message as the ask",
+            "chat fallback in `asking.md`",
+        ],
+    );
+    for f in ["amendments.md", "design-stages.md", "checkpoint.md"] {
+        has(&format!("harness/claude/skills/factory/{f}"), &["rule 11 of `SKILL.md`"]);
+    }
+    // The old sentence of the amendment step is gone: the rule is stated once.
+    let t = read("harness/claude/skills/factory/amendments.md");
+    assert!(!t.contains("Before you ask, render the amendment page"), "amendments.md still states the rule itself");
+    has("harness/claude/skills/factory/asking.md", &["or a publish fails, say so once"]);
+}
+
+#[test]
+fn the_conductor_and_every_role_check_before_they_say_they_cannot() {
+    let rule = "Before you tell the human that you cannot do something (draw a board, publish a page, use a tool), try it or check your tools; if you truly cannot, say what you tried.";
+    let mut files = vec!["harness/claude/skills/factory/SKILL.md".to_string()];
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/agents");
+    for e in fs::read_dir(dir).unwrap() {
+        let p = e.unwrap().path();
+        if p.extension().is_some_and(|x| x == "md") {
+            files.push(format!("harness/claude/agents/{}", p.file_name().unwrap().to_string_lossy()));
+        }
+    }
+    assert!(files.len() >= 16, "{files:?}");
+    for f in &files {
+        has(f, &[rule]);
+    }
+}
