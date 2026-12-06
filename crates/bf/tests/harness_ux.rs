@@ -60,9 +60,9 @@ fn the_role_file_has_the_amendment_stage_paragraph() {
 #[test]
 fn the_role_file_names_every_driver_and_contract() {
     let mut needles = vec![
-        "harness/claude/ux/journey-contract.md",
-        "harness/claude/ux/report-contract.md",
-        "harness/claude/ux/accessibility-checklist.md",
+        ".claude/ux/journey-contract.md",
+        ".claude/ux/report-contract.md",
+        ".claude/ux/accessibility-checklist.md",
     ];
     for (d, _) in DRIVERS {
         needles.push(Box::leak(format!("drivers/{d}.md").into_boxed_str()));
@@ -189,4 +189,50 @@ fn the_macos_driver_says_what_needs_each_permission_and_how_a_missing_one_is_rep
 fn the_desktop_driver_is_chosen_by_platform() {
     has(ROLE, &["`desktop` with `platform = \"macos\"` uses `drivers/macos.md`"]);
     has("harness/claude/agents/uiux-designer.md", &["its `platform`"]);
+}
+
+#[test]
+fn the_installer_puts_the_ux_files_where_the_role_files_say() {
+    let tmp = tempfile::tempdir().unwrap();
+    let proj = tmp.path().join("proj");
+    fs::create_dir(&proj).unwrap();
+    assert!(std::process::Command::new("git")
+        .args(["init", "-q", "-b", "main"])
+        .current_dir(&proj)
+        .status()
+        .unwrap()
+        .success());
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/install.sh");
+    let o = std::process::Command::new("bash")
+        .arg(script)
+        .arg(&proj)
+        .env("BF_STATE_HOME", tmp.path().join("state-home"))
+        .output()
+        .unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/ux");
+    let mut names = vec!["journey-contract.md".to_string(), "report-contract.md".to_string(), "accessibility-checklist.md".to_string()];
+    for e in fs::read_dir(src.join("drivers")).unwrap() {
+        names.push(format!("drivers/{}", e.unwrap().file_name().to_string_lossy()));
+    }
+    for n in &names {
+        let got = fs::read_to_string(proj.join(".claude/ux").join(n)).unwrap_or_else(|e| panic!("{n}: {e}"));
+        assert_eq!(got, fs::read_to_string(src.join(n)).unwrap(), "{n} differs");
+    }
+    // The installed role files name the installed path, never the source tree.
+    for role in ["uiux-verifier", "uiux-designer"] {
+        let t = fs::read_to_string(proj.join(format!(".claude/agents/{role}.md"))).unwrap();
+        assert!(t.contains(".claude/ux/"), "{role} should name .claude/ux/");
+        assert!(!t.contains("harness/claude/ux"), "{role} names the source tree");
+    }
+    // Every `.claude/ux/<file>` an installed role or the conductor's design stages name exists.
+    for f in ["agents/uiux-verifier.md", "agents/uiux-designer.md", "skills/factory/design-stages.md"] {
+        let t = fs::read_to_string(proj.join(".claude").join(f)).unwrap();
+        for w in t.split(|c: char| c == '`' || c.is_whitespace()) {
+            if let Some(rest) = w.strip_prefix(".claude/ux/") {
+                let rest = rest.trim_end_matches(|c: char| c == '.' || c == ',' || c == ';' || c == ':');
+                assert!(proj.join(".claude/ux").join(rest).is_file(), "{f} names a missing file: {w}");
+            }
+        }
+    }
 }

@@ -61,7 +61,7 @@ fi
 # Never write through a symbolic link: it could lead outside the project.
 for p in "$project/.claude" "$project/.claude/skills" "$project/.claude/skills/factory" \
          "$project/.claude/skills/factory-panel" "$project/.claude/agents" "$project/.claude/commands" \
-         "$project/.claude/commands/factory" "$project/.claude/settings.json"; do
+         "$project/.claude/commands/factory" "$project/.claude/ux" "$project/.claude/ux/drivers" "$project/.claude/settings.json"; do
   if [ -L "$p" ]; then
     echo "refused: $p is a symbolic link; it could point outside the project." >&2
     echo "  1. Replace it with a real folder or file." >&2
@@ -282,6 +282,33 @@ if [ -n "$tpl" ]; then
   install_file "$tpl" "$project/.claude/skills/factory/page.html"
 else
   echo "  warning    no page template found in views/templates/; pages cannot be rendered until .claude/skills/factory/page.html exists" >&2
+fi
+
+# The UI/UX contracts, checklist and driver guides the UI/UX roles read: every file of ux/, kept at .claude/ux/.
+ux_src="$here/ux"
+ux_dst="$project/.claude/ux"
+if [ -d "$ux_src" ]; then
+  ux_files="$(cd "$ux_src" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)"
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    install_file "$ux_src/$f" "$ux_dst/$f"
+  done <<EOF_UX
+$ux_files
+EOF_UX
+  # A file the installed folder holds that the harness no longer has is named and left.
+  if [ -d "$ux_dst" ]; then
+    while IFS= read -r g; do
+      [ -n "$g" ] || continue
+      case "$g" in *.bak) continue ;; esac
+      if ! grep -qxF -- "$g" <<<"$ux_files"; then
+        note "left       .claude/ux/$g  (the harness no longer has it; remove it by hand if you do not use it)"
+      fi
+    done <<EOF_UXOLD
+$(cd "$ux_dst" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)
+EOF_UXOLD
+  fi
+else
+  echo "  warning    no ux folder found in harness/claude/ux/; the UI/UX contracts are not installed" >&2
 fi
 
 # The panel for the Claude desktop app: every file of panel/ but tests/ and fixtures/.

@@ -65,7 +65,7 @@ Extra fields by kind:
 | decision | `driver` | `web`, `mobile`, `desktop`, `terminal`, `voice` or `api` | Optional. Makes it a **driver decision**: the screen kind with no driver guide that it proposes tools for. A kind with a guide (`web`, `terminal`, `mobile`) is refused. It needs `tools` and, in `chosen`, the steps that drive the kind on the built result. The ui gate approves it |
 | decision | `tools` | list of strings | Optional. Only with `driver`: the command-line tools the UI/UX verifier may use on that kind once the ui gate approves the decision |
 | screen | `interface` | `web`, `mobile`, `desktop`, `terminal`, `voice` or `api` | The kind of interface the screen is |
-| screen | `platform` | string | Optional. The system the screen runs on, for a kind whose driver guide depends on it: a `desktop` screen with `platform = "macos"` is driven by `harness/claude/ux/drivers/macos.md`; on any other platform, or with none, it needs a driver decision |
+| screen | `platform` | string | Optional. The system the screen runs on, for a kind whose driver guide depends on it: a `desktop` screen with `platform = "macos"` is driven by `.claude/ux/drivers/macos.md` (the source is `harness/claude/ux/drivers/macos.md` in this repository; `install.sh` installs it); on any other platform, or with none, it needs a driver decision |
 | journey | `steps` | list of strings | The steps of the journey, in order |
 
 ```toml
