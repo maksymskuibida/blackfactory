@@ -9,6 +9,7 @@ use crate::plan::{self, Plan};
 use crate::refusal::{refuse, refuse_owned, R};
 use crate::schema;
 use crate::store::{s, str_list, Project, Repo};
+use crate::strings;
 use crate::util;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -63,21 +64,21 @@ pub fn is_open(f: &Value) -> bool {
 
 /// The plan questions the active run has not answered (R-89): the directive action, the command that
 /// asks it and what it asks. Empty when no run is active.
-pub(crate) fn unanswered_questions(st: &State) -> Vec<(&'static str, &'static str, &'static str)> {
+pub(crate) fn unanswered_questions(st: &State) -> Vec<(&'static str, &'static str, String)> {
     let mut out = vec![];
     if let Some(r) = st.active_run() {
         if r.wave.is_none() {
             out.push((
                 "answer-wave-checks",
                 "bf checks wave question",
-                "which wave checks this run uses",
+                strings::t("sweep_core.run.unanswered_questions.1", &[]),
             ));
         }
         if r.unit_checks.is_none() {
             out.push((
                 "answer-unit-checks",
                 "bf checks unit question",
-                "which checks every unit of this run must pass",
+                strings::t("sweep_core.run.unanswered_questions.2", &[]),
             ));
         }
     }
@@ -87,10 +88,10 @@ pub(crate) fn unanswered_questions(st: &State) -> Vec<(&'static str, &'static st
 pub(crate) fn need_run(st: &State) -> R<String> {
     st.active_run().map(|r| r.id.clone()).ok_or_else(|| {
         refuse(
-            "continue without a run",
-            "no run is active",
-            &["Run `bf run start`."],
-            "`bf status` shows an active run.",
+            &strings::t("sweep_core.run.need_run.1", &[]),
+            &strings::t("sweep_core.run.need_run.2", &[]),
+            &[&strings::t("sweep_core.run.need_run.3", &[])],
+            &strings::t("sweep_core.run.need_run.4", &[]),
         )
     })
 }
@@ -99,10 +100,10 @@ pub fn run_start(p: &Project) -> R<Value> {
     let st = events::require_chain(p)?;
     if let Some(r) = st.active_run() {
         return Err(refuse(
-            "start a run",
-            format!("run {} is already active", r.id),
-            &["Continue it with `bf next`, or end it with `bf run stop`."],
-            "`bf status` shows one active run.",
+            &strings::t("sweep_core.run.run_start.1", &[]),
+            strings::t("sweep_core.run.run_start.2", &[("id", &r.id.to_string())]),
+            &[&strings::t("sweep_core.run.run_start.3", &[])],
+            &strings::t("sweep_core.run.run_start.4", &[]),
         ));
     }
     // A complete intent takes no run: a new piece of work is a new intent (R-5, D-2, D-18).
@@ -135,7 +136,12 @@ pub fn run_stop(p: &Project) -> R<Value> {
     let st = events::require_chain(p)?;
     let id = need_run(&st)?;
     let pl = plan::load(p)?;
-    let off = crate::enforce::refuse_if_unproven_for(p, &pl, "stop the run", "bf run stop")?;
+    let off = crate::enforce::refuse_if_unproven_for(
+        p,
+        &pl,
+        &strings::t("sweep_core.run.run_stop.1", &[]),
+        "bf run stop",
+    )?;
     let unproven = crate::enforce::off_unproven_summary(&pl, &st);
     events::append(
         p,
@@ -280,7 +286,7 @@ pub fn stuck_at(p: &Project, dry: bool, now: u64) -> R<Value> {
             let asked = u.state == "review" && expert::asked(p, &st, id)?.is_some();
             if idle > expert::park_limit(limit, asked) {
                 parked
-                    .push(json!({"unit": id, "reason": format!("idle for {} minutes", idle / 60)}));
+                    .push(json!({"unit": id, "reason": strings::t("sweep_core.run.stuck_at.1", &[("v1", &(idle / 60).to_string())])}));
             }
         }
     }

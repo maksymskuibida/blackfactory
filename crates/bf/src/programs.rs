@@ -6,6 +6,7 @@
 
 use crate::refusal::R;
 use crate::store::{s, Project};
+use crate::strings;
 use crate::util;
 use serde_json::{json, Value};
 use std::fs;
@@ -126,15 +127,18 @@ pub fn verify(p: &Project, check_id: &str, word: &str) -> R<Option<String>> {
     }
     let hash = util::sha256_file(&path).ok();
     let note = if !same_file {
-        Some(format!(
-            "the program `{word}` is now found at {}, not at {} where it was when the plan was approved",
-            path.display(),
-            s(&stored, "path")
+        Some(strings::t(
+            "sweep_core.programs.verify.1",
+            &[
+                ("word", &word.to_string()),
+                ("display", &path.display().to_string()),
+                ("v3", &s(&stored, "path").to_string()),
+            ],
         ))
     } else if hash.as_deref() != stored["hash"].as_str() {
-        Some(format!(
-            "the file {} is not the one recorded when the plan was approved (it changed)",
-            path.display()
+        Some(strings::t(
+            "sweep_core.programs.verify.2",
+            &[("display", &path.display().to_string())],
         ))
     } else {
         None

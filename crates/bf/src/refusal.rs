@@ -131,22 +131,34 @@ pub fn err(msg: impl Into<String>) -> Fail {
 
 impl From<std::io::Error> for Fail {
     fn from(e: std::io::Error) -> Self {
-        Fail::Error(format!("io: {e}"))
+        Fail::Error(strings::t(
+            "sweep_core.refusal.from.1",
+            &[("e", &e.to_string())],
+        ))
     }
 }
 impl From<serde_json::Error> for Fail {
     fn from(e: serde_json::Error) -> Self {
-        Fail::Error(format!("json: {e}"))
+        Fail::Error(strings::t(
+            "sweep_core.refusal.from.2",
+            &[("e", &e.to_string())],
+        ))
     }
 }
 impl From<toml::de::Error> for Fail {
     fn from(e: toml::de::Error) -> Self {
-        Fail::Error(format!("toml: {e}"))
+        Fail::Error(strings::t(
+            "sweep_core.refusal.from.3",
+            &[("e", &e.to_string())],
+        ))
     }
 }
 impl From<toml::ser::Error> for Fail {
     fn from(e: toml::ser::Error) -> Self {
-        Fail::Error(format!("toml: {e}"))
+        Fail::Error(strings::t(
+            "sweep_core.refusal.from.3",
+            &[("e", &e.to_string())],
+        ))
     }
 }
 

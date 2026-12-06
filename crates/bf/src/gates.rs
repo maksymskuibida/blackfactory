@@ -25,14 +25,11 @@ pub const GATE_KINDS: &[&str] = &[
 /// Host-written elements that are a prompt only when they are the WHOLE prompt (a message of the human
 /// that quotes one inside other words is still theirs): the tag and the names of its closing forms.
 const HOST_ELEMENTS: &[(&str, &str)] = &[
-    ("task-notification", "a background task's notification"),
-    (
-        "agent-message",
-        "an agent's message (a subagent's hand-back)",
-    ),
-    ("cross-session-message", "another session's message"),
-    ("side-sessions-event", "a side-session event"),
-    ("ci-monitor-event", "a CI monitor event"),
+    ("task-notification", "sweep_core.gates.top.1"),
+    ("agent-message", "sweep_core.gates.top.2"),
+    ("cross-session-message", "sweep_core.gates.top.3"),
+    ("side-sessions-event", "sweep_core.gates.top.4"),
+    ("ci-monitor-event", "sweep_core.gates.top.5"),
 ];
 
 const QUIT_SENTENCE: &str =
@@ -60,23 +57,27 @@ pub fn host_form(text: &str) -> Option<String> {
     let (t, stripped) = without_reminders(text);
     if t.is_empty() {
         return if stripped {
-            Some("only host reminders".into())
+            Some(strings::t("sweep_core.gates.host_form.1", &[]).into())
         } else {
             None
         };
     }
     if t == QUIT_SENTENCE {
-        return Some("the host's note that the app was quit".into());
+        return Some(strings::t("sweep_core.gates.host_form.2", &[]).into());
     }
     for lead in ["Background", "Task"] {
-        let head = format!("{lead} (from the session that started this one):");
+        let head = strings::t(
+            "sweep_core.gates.host_form.3",
+            &[("lead", &lead.to_string())],
+        );
         if let Some(rest) = t.strip_prefix(&head) {
             if rest.starts_with('\n') || rest.starts_with("\r\n") {
-                return Some("the brief a session is started with".into());
+                return Some(strings::t("sweep_core.gates.host_form.4", &[]).into());
             }
         }
     }
     for (name, what) in HOST_ELEMENTS {
+        let what = strings::t(what, &[]);
         // `<name ...>` with an optional `\` and `~` before the name, and a matching close tag.
         let Some(rest) = t.strip_prefix('<') else {
             continue;
@@ -100,7 +101,10 @@ pub fn host_form(text: &str) -> Option<String> {
             .min();
         if let Some((p, len)) = first {
             if after[p + len..].trim().is_empty() {
-                return Some(format!("{what}, a <{name}> element"));
+                return Some(strings::t(
+                    "sweep_core.gates.element_of",
+                    &[("what", &what), ("name", &name.to_string())],
+                ));
             }
         }
     }
@@ -246,13 +250,12 @@ pub fn classify_prompt(
     match payload.get("hook_event_name").and_then(|v| v.as_str()) {
         Some("UserPromptSubmit") => {}
         Some(h) => {
-            return Err(format!(
-                "the payload is for the `{h}` hook, not a prompt the human submitted"
+            return Err(strings::t(
+                "sweep_core.gates.classify_prompt.1",
+                &[("h", &h.to_string())],
             ))
         }
-        None => {
-            return Err("the payload does not say which hook it is from (`hook_event_name`)".into())
-        }
+        None => return Err(strings::t("sweep_core.gates.classify_prompt.2", &[]).into()),
     }
     // A payload with no `session_id` is the human's message with no session id (D-51); the policy's list
     // of sessions, when it has one, refuses it below, since nothing shows it came from a listed session.
@@ -268,67 +271,77 @@ pub fn classify_prompt(
             .map(|v| !v.is_null() && v != &json!(false) && v != &json!(""))
             .unwrap_or(false)
         {
-            return Err(format!(
-                "the payload carries `{key}`: it came from a subagent"
+            return Err(strings::t(
+                "sweep_core.gates.classify_prompt.3",
+                &[("key", &key.to_string())],
             ));
         }
     }
     if let Some(src) = payload.get("source").and_then(|v| v.as_str()) {
         if !matches!(src, "user" | "keyboard" | "typed" | "human") {
-            return Err(format!("the payload source is `{src}`, not the human"));
+            return Err(strings::t(
+                "sweep_core.gates.classify_prompt.4",
+                &[("src", &src.to_string())],
+            ));
         }
     }
     let text = payload
         .get("prompt")
         .or_else(|| payload.get("user_prompt"))
         .and_then(|v| v.as_str())
-        .ok_or_else(|| "the payload has no `prompt` text".to_string())?;
+        .ok_or_else(|| strings::t("sweep_core.gates.classify_prompt.5", &[]).to_string())?;
     let trimmed = text.trim();
     if trimmed.is_empty() {
-        return Err("the prompt is empty".into());
+        return Err(strings::t("sweep_core.gates.classify_prompt.6", &[]).into());
     }
     // Who wrote this prompt? The transcript row for it, when it can be found, says so by its own marks;
     // without a decisive mark the words decide: the whole prompt must be one of the host's own forms.
     match transcript_origin(payload, text) {
         Some(Origin::Host(why)) => {
-            return Err(format!(
-                "the transcript marks this prompt as the host's, not the human's ({why})"
+            return Err(strings::t(
+                "sweep_core.gates.classify_prompt.7",
+                &[("why", &why.to_string())],
             ))
         }
         Some(Origin::Human) => {}
         None => {
             if let Some(form) = host_form(text) {
-                return Err(format!(
-                    "the prompt is {form}: the host's own message, not one the human typed"
+                return Err(strings::t(
+                    "sweep_core.gates.classify_prompt.8",
+                    &[("form", &form.to_string())],
                 ));
             }
             if let Some(tag) = machine_tag_prefix(text) {
-                return Err(format!("the text starts with a <{tag}> wrapper: it was written by a program or another session"));
+                return Err(strings::t(
+                    "sweep_core.gates.classify_prompt.9",
+                    &[("tag", &tag.to_string())],
+                ));
             }
         }
     }
     if let Some(cwd) = payload.get("cwd").and_then(|v| v.as_str()) {
         if !project_root.is_empty() {
             if !Path::new(cwd).starts_with(project_root) {
-                return Err("the session's working directory is outside this project".into());
+                return Err(strings::t("sweep_core.gates.classify_prompt.10", &[]).into());
             }
             if Path::new(cwd).starts_with(crate::store::layout::work_root(Path::new(project_root)))
             {
-                return Err("the session works inside a unit working copy: it is a worker, not the human's session".into());
+                return Err(strings::t("sweep_core.gates.classify_prompt.11", &[]).into());
             }
         }
     }
     if !policy_sessions.is_empty() {
         let sid = payload_session(payload);
         if !policy_sessions.iter().any(|x| x == sid) {
-            return Err("the session is not on the policy's list of the human's sessions".into());
+            return Err(strings::t("sweep_core.gates.classify_prompt.12", &[]).into());
         }
     }
     let strict = pol.transcript_match == "strict";
     let check = transcript_status(payload, &pol.transcript_root);
     if strict && check != "match" {
-        return Err(format!(
-            "strict mode: the transcript's last human message is not this prompt (check: {check}); a turn is recorded only when the harness's own transcript already ends with it"
+        return Err(strings::t(
+            "sweep_core.gates.classify_prompt.13",
+            &[("check", &check.to_string())],
         ));
     }
     Ok((text.to_string(), check))
@@ -592,7 +605,7 @@ pub fn idea_brief(p: &Project) -> Option<(String, String)> {
         .lines()
         .map(|l| l.trim().trim_start_matches('#').trim())
         .find(|l| !l.is_empty())
-        .unwrap_or("The idea")
+        .unwrap_or(&strings::t("sweep_core.gates.idea_brief.1", &[]))
         .to_string();
     Some((title, text))
 }
@@ -764,7 +777,7 @@ pub fn unapproved_change(st: &State, rec: &Value) -> Option<String> {
             // record in force. A change of a record that no amendment ever named is not a draft: its
             // receipts stop counting and the plan is frozen (`drift`), as before.
             None if named_ever(st, id) => {
-                Some("an edit that no approved amendment covers".to_string())
+                Some(strings::t("sweep_core.gates.unapproved_change.1", &[]).to_string())
             }
             None => None,
         },
@@ -816,7 +829,9 @@ pub fn drafts_off_unit(st: &State, plan_checks: &[Value], unit: &str) -> Vec<(St
                         .iter()
                         .find(|a| matches!(a.status.as_str(), "open" | "narrowed"))
                         .map(|a| a.id.clone())
-                        .unwrap_or_else(|| "an edit that no approved amendment covers".into());
+                        .unwrap_or_else(|| {
+                            strings::t("sweep_core.gates.drafts_off_unit.1", &[]).into()
+                        });
                     out.push((id, a));
                 }
             }
@@ -895,15 +910,23 @@ pub fn drift(p: &Project, st: &State) -> R<Vec<String>> {
                     continue;
                 }
                 match approved_entry(st, stage, &id) {
-                    None => out.push(format!(
-                        "{id} is new since the {stage} gate ({}) was approved",
-                        g.id
+                    None => out.push(strings::t(
+                        "sweep_core.gates.drift.1",
+                        &[
+                            ("id", &id.to_string()),
+                            ("stage", &stage.to_string()),
+                            ("id_2", &g.id.to_string()),
+                        ],
                     )),
                     Some((h, _)) => {
                         if h != crate::evidence::record_hash(&rec) {
-                            out.push(format!(
-                                "{id} was changed after the {stage} gate ({}) was approved",
-                                g.id
+                            out.push(strings::t(
+                                "sweep_core.gates.drift.2",
+                                &[
+                                    ("id", &id.to_string()),
+                                    ("stage", &stage.to_string()),
+                                    ("id_2", &g.id.to_string()),
+                                ],
                             ));
                         }
                     }
@@ -918,9 +941,13 @@ pub fn drift(p: &Project, st: &State) -> R<Vec<String>> {
                 .map(|(h, _)| h == "missing")
                 .unwrap_or(false);
             if !gone {
-                out.push(format!(
-                    "{id} was removed after the {stage} gate ({}) was approved",
-                    g.id
+                out.push(strings::t(
+                    "sweep_core.gates.drift.3",
+                    &[
+                        ("id", &id.to_string()),
+                        ("stage", &stage.to_string()),
+                        ("id_2", &g.id.to_string()),
+                    ],
                 ));
             }
         }
@@ -934,12 +961,15 @@ pub fn refuse_if_drift(p: &Project, st: &State, what: &str) -> R<()> {
         return Ok(());
     }
     let mut steps: Vec<String> = d.iter().take(20).map(|x| format!("{x}.")).collect();
-    steps.push("The plan and the design are frozen once their gate is approved. Open an amendment (`bf amend open <ID>...`), or ask the human to reopen the gate with `bf gate open <kind>`.".into());
+    steps.push(strings::t("sweep_core.gates.refuse_if_drift.3", &[]).into());
     Err(crate::refusal::refuse_owned(
         what.to_string(),
-        format!("{} record(s) differ from what the human approved", d.len()),
+        strings::t(
+            "sweep_core.gates.refuse_if_drift.1",
+            &[("len", &d.len().to_string())],
+        ),
         steps,
-        "`bf doctor` reports `frozen records: ok`.",
+        &strings::t("sweep_core.gates.refuse_if_drift.2", &[]),
     ))
 }
 
@@ -953,26 +983,26 @@ pub fn gate_id(kind: &str, refr: Option<&str>, round: u32) -> String {
 pub fn open(p: &Project, kind: &str, refr: Option<&str>) -> R<Gate> {
     if !GATE_KINDS.contains(&kind) {
         return Err(refuse(
-            format!("open a `{kind}` gate"),
-            "that is not a gate kind",
-            &["Use one of: idea, requirements, ui, architecture, plan, checkpoint-step."],
-            "`bf gate status` lists the new gate as open.",
+            strings::t("sweep_core.gates.open.1", &[("kind", &kind.to_string())]),
+            &strings::t("sweep_core.gates.open.2", &[]),
+            &[&strings::t("sweep_core.gates.open.3", &[])],
+            &strings::t("sweep_core.gates.open.4", &[]),
         ));
     }
     if kind == "checkpoint-step" && refr.is_none() {
         return Err(refuse(
-            "open a checkpoint-step gate",
-            "it needs the checkpoint it belongs to",
-            &["Run `bf gate open checkpoint-step --ref K-<number>`."],
-            "`bf gate status` lists the gate with its checkpoint.",
+            &strings::t("sweep_core.gates.open.5", &[]),
+            &strings::t("sweep_core.gates.open.6", &[]),
+            &[&strings::t("sweep_core.gates.open.7", &[])],
+            &strings::t("sweep_core.gates.open.8", &[]),
         ));
     }
     if kind != "checkpoint-step" && refr.is_some() {
         return Err(refuse(
-            format!("open a `{kind}` gate with --ref"),
-            "only checkpoint-step gates take a reference",
-            &["Run the command again without --ref."],
-            "`bf gate status` lists the gate.",
+            strings::t("sweep_core.gates.open.9", &[("kind", &kind.to_string())]),
+            &strings::t("sweep_core.gates.open.10", &[]),
+            &[&strings::t("sweep_core.gates.open.11", &[])],
+            &strings::t("sweep_core.gates.open.12", &[]),
         ));
     }
     if let Some(r) = refr {
@@ -982,10 +1012,13 @@ pub fn open(p: &Project, kind: &str, refr: Option<&str>) -> R<Gate> {
     if let Some(g) = st.latest_gate(kind, refr) {
         if g.status == "open" {
             return Err(refuse(
-                format!("open a new `{kind}` gate"),
-                format!("gate {} is still open", g.id),
-                &[&format!("Decide it first: the human says approve or reject in chat, then `bf gate approve {}` or `bf gate reject {}`.", g.id, g.id)],
-                "`bf gate status` shows no open gate of this kind.",
+                strings::t("sweep_core.gates.open.13", &[("kind", &kind.to_string())]),
+                strings::t("sweep_core.gates.open.14", &[("id", &g.id.to_string())]),
+                &[&strings::t(
+                    "sweep_core.gates.open.15",
+                    &[("id", &g.id.to_string()), ("id_2", &g.id.to_string())],
+                )],
+                &strings::t("sweep_core.gates.open.16", &[]),
             ));
         }
     }
@@ -998,13 +1031,16 @@ pub fn open(p: &Project, kind: &str, refr: Option<&str>) -> R<Gate> {
     let held = crate::checks::review::gate_blocker(p, &st, kind)?;
     if !held.is_empty() {
         return Err(refuse_owned(
-            format!("open the `{kind}` gate"),
-            format!("its review holds it: {}", held.join("; ")),
+            strings::t("sweep_core.gates.open.17", &[("kind", &kind.to_string())]),
+            strings::t(
+                "sweep_core.gates.open.18",
+                &[("v1", &held.join("; ").to_string())],
+            ),
             vec![
-                "Have the design reviewer judge the records: `bf review token {kind}`, then its findings and receipt.".replace("{kind}", kind),
-                "Open the gate again once the review is clean.".to_string(),
+                strings::t("sweep_core.gates.open.19", &[]).replace("{kind}", kind),
+                strings::t("sweep_core.gates.open.20", &[]).to_string(),
             ],
-            format!("`bf gate status` lists the {kind} gate as open."),
+            strings::t("sweep_core.gates.open.21", &[("kind", &kind.to_string())]),
         ));
     }
     // Decision D-19: a stage's questions come before its gate.
@@ -1016,10 +1052,16 @@ pub fn open(p: &Project, kind: &str, refr: Option<&str>) -> R<Gate> {
         .collect();
     if !open_q.is_empty() {
         return Err(refuse(
-            format!("open the `{kind}` gate"),
-            format!("these questions for the stage are unanswered: {}", open_q.join(", ")),
-            &["Show the questions to the human and record each answer with `bf answer <Q> --file <answer.json>`.", "Open the gate again."],
-            "`bf questions --open` lists none for this stage.",
+            strings::t("sweep_core.gates.open.17", &[("kind", &kind.to_string())]),
+            strings::t(
+                "sweep_core.gates.open.22",
+                &[("v1", &open_q.join(", ").to_string())],
+            ),
+            &[
+                &strings::t("sweep_core.gates.open.23", &[]),
+                &strings::t("sweep_core.gates.open.24", &[]),
+            ],
+            &strings::t("sweep_core.gates.open.25", &[]),
         ));
     }
     if kind == "plan" {
@@ -1054,10 +1096,16 @@ pub fn open_blocker(p: &Project, st: &State, kind: &str) -> Option<String> {
             Ok(())
         } else {
             Err(refuse(
-                format!("open the `{kind}` gate"),
-                format!("its review holds it: {}", held.join("; ")),
-                &["Have the design reviewer judge the records."],
-                "`bf gate status` lists the gate as open.",
+                strings::t(
+                    "sweep_core.gates.open_blocker.1",
+                    &[("kind", &kind.to_string())],
+                ),
+                strings::t(
+                    "sweep_core.gates.open_blocker.2",
+                    &[("v1", &held.join("; ").to_string())],
+                ),
+                &[&strings::t("sweep_core.gates.open_blocker.3", &[])],
+                &strings::t("sweep_core.gates.open_blocker.4", &[]),
             ))
         }
     });
@@ -1068,14 +1116,18 @@ pub fn open_blocker(p: &Project, st: &State, kind: &str) -> Option<String> {
             if kind == "plan" {
                 if let Ok(pl) = plan::load(p) {
                     if !pl.problems.is_empty() {
-                        why = format!(
-                            "the plan has problems: {}",
-                            pl.problems
-                                .iter()
-                                .take(5)
-                                .cloned()
-                                .collect::<Vec<_>>()
-                                .join("; ")
+                        why = strings::t(
+                            "sweep_core.gates.open_blocker.5",
+                            &[(
+                                "v1",
+                                &(pl.problems
+                                    .iter()
+                                    .take(5)
+                                    .cloned()
+                                    .collect::<Vec<_>>()
+                                    .join("; "))
+                                .to_string(),
+                            )],
                         );
                     }
                 }
@@ -1112,17 +1164,29 @@ fn check_order_and_content(p: &Project, st: &State, kind: &str) -> R<()> {
                 continue;
             }
             return Err(refuse(
-                format!("open the `{kind}` gate"),
-                format!("the `{e}` gate comes first and is not approved"),
+                strings::t(
+                    "sweep_core.gates.check_order_and_content.1",
+                    &[("kind", &kind.to_string())],
+                ),
+                strings::t(
+                    "sweep_core.gates.check_order_and_content.2",
+                    &[("e", &e.to_string())],
+                ),
                 &[
-                    &format!("Open the `{e}` gate (`bf gate open {e}`), show the human its page and get their decision in chat."),
-                    if *e == "ui" {
-                        "A product with no interface: the human can skip the ui gate once, in their words: `bf gate skip ui --quote \"<their words>\"`."
+                    &strings::t(
+                        "sweep_core.gates.check_order_and_content.3",
+                        &[("e", &e.to_string())],
+                    ),
+                    &(if *e == "ui" {
+                        strings::t("sweep_core.gates.check_order_and_content.5", &[])
                     } else {
-                        "Gates are approved in this order: idea, requirements, ui, architecture, plan."
-                    },
+                        strings::t("sweep_core.gates.check_order_and_content.6", &[])
+                    }),
                 ],
-                format!("`bf gate status` shows `{e}` approved, then `bf gate open {kind}` works."),
+                strings::t(
+                    "sweep_core.gates.check_order_and_content.7",
+                    &[("e", &e.to_string()), ("kind", &kind.to_string())],
+                ),
             ));
         }
     }
@@ -1134,42 +1198,54 @@ fn check_order_and_content(p: &Project, st: &State, kind: &str) -> R<()> {
                 .unwrap_or(false);
             (
                 count("idea")? == 0 && !file,
-                "an idea record or the idea file (factory/idea.md)",
-                "Write the idea in `factory/idea.md` or put an idea record (`bf id new idea`).",
+                &strings::t("sweep_core.gates.check_order_and_content.4", &[]),
+                &strings::t("sweep_core.gates.check_order_and_content.11", &[]),
             )
         }
         "requirements" => (
             count("requirement")? == 0,
-            "at least one requirement",
-            "Put requirement records (`bf id new requirement`, then `bf record put requirement --file <f>`).",
+            &strings::t("sweep_core.gates.check_order_and_content.12", &[]),
+            &strings::t("sweep_core.gates.check_order_and_content.13", &[]),
         ),
         "ui" => (
             count("screen")? + count("journey")? == 0,
-            "at least one screen or journey",
-            "Put screen or journey records. A product with no interface skips this gate: `bf gate skip ui --quote \"<the human's words>\"`.",
+            &strings::t("sweep_core.gates.check_order_and_content.14", &[]),
+            &strings::t("sweep_core.gates.check_order_and_content.15", &[]),
         ),
         "architecture" => (
             count("component")? == 0 || count("decision")? == 0,
-            "at least one component and one decision",
-            "Put component and decision records (threat records are welcome too).",
+            &strings::t("sweep_core.gates.check_order_and_content.16", &[]),
+            &strings::t("sweep_core.gates.check_order_and_content.17", &[]),
         ),
         "plan" => {
             let pl = plan::load(p)?;
             plan::check_or_refuse(&pl)?;
             (
                 pl.units.is_empty() || pl.checkpoints.is_empty(),
-                "a plan with at least one unit and one checkpoint",
-                "Put unit, check and checkpoint records, then `bf plan check`.",
+                &strings::t("sweep_core.gates.check_order_and_content.18", &[]),
+                &strings::t("sweep_core.gates.check_order_and_content.19", &[]),
             )
         }
         _ => (false, "", ""),
     };
     if empty {
         return Err(refuse(
-            format!("open the `{kind}` gate"),
-            format!("there is nothing to approve yet: the stage needs {what}"),
-            &[how, "Then open the gate again."],
-            format!("`bf gate open {kind}` prints a gate ID."),
+            strings::t(
+                "sweep_core.gates.check_order_and_content.1",
+                &[("kind", &kind.to_string())],
+            ),
+            strings::t(
+                "sweep_core.gates.check_order_and_content.8",
+                &[("what", &what.to_string())],
+            ),
+            &[
+                how,
+                &strings::t("sweep_core.gates.check_order_and_content.9", &[]),
+            ],
+            strings::t(
+                "sweep_core.gates.check_order_and_content.10",
+                &[("kind", &kind.to_string())],
+            ),
         ));
     }
     Ok(())
@@ -1182,18 +1258,18 @@ pub fn skip(p: &Project, kind: &str, quote: &str) -> R<Value> {
     let st = events::require_chain(p)?;
     if kind != "ui" {
         return Err(refuse(
-            format!("skip the `{kind}` gate"),
-            "only the ui gate can be skipped, for a product with no interface",
-            &["Open the gate and have it decided like any other."],
-            "`bf gate status` lists the gate.",
+            strings::t("sweep_core.gates.skip.1", &[("kind", &kind.to_string())]),
+            &strings::t("sweep_core.gates.skip.2", &[]),
+            &[&strings::t("sweep_core.gates.skip.3", &[])],
+            &strings::t("sweep_core.gates.skip.4", &[]),
         ));
     }
     if st.skipped_words("ui").is_some() {
         return Err(refuse(
-            "skip the ui gate",
-            "it was skipped already",
-            &["Nothing more to do: the architecture gate can open once the requirements are approved."],
-            "`bf gate status` shows the earlier gates.",
+            &strings::t("sweep_core.gates.skip.5", &[]),
+            &strings::t("sweep_core.gates.skip.6", &[]),
+            &[&strings::t("sweep_core.gates.skip.7", &[])],
+            &strings::t("sweep_core.gates.skip.8", &[]),
         ));
     }
     if st.gate_passed("ui", None)
@@ -1203,10 +1279,10 @@ pub fn skip(p: &Project, kind: &str, quote: &str) -> R<Value> {
             .unwrap_or(false)
     {
         return Err(refuse(
-            "skip the ui gate",
-            "the ui gate has been opened or approved; it is decided there",
-            &["Decide the open gate, or leave the approved one as it is."],
-            "`bf gate status` shows the ui gate.",
+            &strings::t("sweep_core.gates.skip.5", &[]),
+            &strings::t("sweep_core.gates.skip.9", &[]),
+            &[&strings::t("sweep_core.gates.skip.10", &[])],
+            &strings::t("sweep_core.gates.skip.11", &[]),
         ));
     }
     let (seq, _) = decisions::decide_turn(p, &st, 0, events::Decide::Approve, Kind::Gate, quote)?;
@@ -1228,10 +1304,10 @@ pub fn find_gate<'a>(st: &'a State, arg: &str) -> R<&'a Gate> {
         return Ok(g);
     }
     Err(refuse(
-        format!("find gate `{arg}`"),
-        "no gate has that ID or kind",
-        &["Run `bf gate status` to list the gates."],
-        "`bf gate status` shows the gate you named.",
+        strings::t("sweep_core.gates.find_gate.1", &[("arg", &arg.to_string())]),
+        &strings::t("sweep_core.gates.find_gate.2", &[]),
+        &[&strings::t("sweep_core.gates.find_gate.3", &[])],
+        &strings::t("sweep_core.gates.find_gate.4", &[]),
     ))
 }
 
@@ -1240,10 +1316,13 @@ pub fn approve(p: &Project, arg: &str, simulated: bool, quote: &str) -> R<Gate> 
     let g = find_gate(&st, arg)?.clone();
     if g.status != "open" {
         return Err(refuse(
-            format!("approve gate {}", g.id),
-            format!("it is already {}", g.status),
-            &["Open a new round with `bf gate open` if the design changed."],
-            "`bf gate status` shows the new round open.",
+            strings::t("sweep_core.gates.approve.1", &[("id", &g.id.to_string())]),
+            strings::t(
+                "sweep_core.gates.approve.2",
+                &[("status", &g.status.to_string())],
+            ),
+            &[&strings::t("sweep_core.gates.approve.3", &[])],
+            &strings::t("sweep_core.gates.approve.4", &[]),
         ));
     }
     if simulated {
@@ -1265,14 +1344,14 @@ pub fn approve(p: &Project, arg: &str, simulated: bool, quote: &str) -> R<Gate> 
             )?;
         } else {
             return Err(refuse(
-                format!("approve gate {} as simulated", g.id),
-                "there is no granted test run; a simulated approval outside one satisfies nothing",
+                strings::t("sweep_core.gates.approve.5", &[("id", &g.id.to_string())]),
+                &strings::t("sweep_core.gates.approve.6", &[]),
                 &[
-                    "Ask the human whether this should be a test run. If they say yes in chat, run `bf test-mode grant`.",
-                    "Then approve again: the grant covers the design gates before `bf run start`, and every gate inside the run.",
-                    "For a real approval, the human says approve in chat and you run `bf gate approve <gate>` without --simulated.",
+                    &strings::t("sweep_core.gates.approve.7", &[]),
+                    &strings::t("sweep_core.gates.approve.8", &[]),
+                    &strings::t("sweep_core.gates.approve.9", &[]),
                 ],
-                "`bf status` shows `test mode: granted` or `pending`.",
+                &strings::t("sweep_core.gates.approve.10", &[]),
             ));
         }
     } else {
@@ -1305,10 +1384,10 @@ pub fn approve(p: &Project, arg: &str, simulated: bool, quote: &str) -> R<Gate> 
     let ng = st.gate(&g.id).cloned().unwrap();
     if ng.status != "approved" {
         return Err(refuse(
-            format!("approve gate {}", g.id),
-            "the approval was written but does not count; check `bf doctor`",
-            &["Run `bf doctor` and read the ignored events."],
-            "`bf gate status` shows the gate approved.",
+            strings::t("sweep_core.gates.approve.1", &[("id", &g.id.to_string())]),
+            &strings::t("sweep_core.gates.approve.11", &[]),
+            &[&strings::t("sweep_core.gates.approve.12", &[])],
+            &strings::t("sweep_core.gates.approve.13", &[]),
         ));
     }
     Ok(ng)
@@ -1319,10 +1398,13 @@ pub fn reject(p: &Project, arg: &str, note: &str, quote: &str) -> R<Gate> {
     let g = find_gate(&st, arg)?.clone();
     if g.status != "open" {
         return Err(refuse(
-            format!("reject gate {}", g.id),
-            format!("it is already {}", g.status),
-            &["Open a new round with `bf gate open`."],
-            "`bf gate status` shows the new round open.",
+            strings::t("sweep_core.gates.reject.1", &[("id", &g.id.to_string())]),
+            strings::t(
+                "sweep_core.gates.reject.2",
+                &[("status", &g.status.to_string())],
+            ),
+            &[&strings::t("sweep_core.gates.reject.3", &[])],
+            &strings::t("sweep_core.gates.reject.4", &[]),
         ));
     }
     let (seq, _) = decisions::decide_turn_with(
@@ -1357,13 +1439,13 @@ pub fn grant(p: &Project, quote: &str) -> R<Value> {
     let (seq, _) = decisions::decide_turn(p, &st, 0, events::Decide::Grant, Kind::Gate, quote)?;
     if st.turns.last().map(|t| t.seq) != Some(seq) {
         return Err(refuse(
-            "grant test mode",
-            "a grant must come from the human's latest message",
+            &strings::t("sweep_core.gates.grant.1", &[]),
+            &strings::t("sweep_core.gates.grant.2", &[]),
             &[
-                "Ask the human in chat: \"Should this be a test run, where approvals are simulated and nothing can land on main?\"",
-                "When they say yes in their own words, run `bf test-mode grant --quote \"<their words>\"` straight away.",
+                &strings::t("sweep_core.gates.grant.3", &[]),
+                &strings::t("sweep_core.gates.grant.4", &[]),
             ],
-            "`bf status` shows `test mode: granted` or `pending`.",
+            &strings::t("sweep_core.gates.grant.5", &[]),
         ));
     }
     let run = st.active_run().map(|r| r.id.clone());
@@ -1374,7 +1456,7 @@ pub fn grant(p: &Project, quote: &str) -> R<Value> {
     )?;
     p.write_guard()?;
     Ok(
-        json!({"granted": true, "turn": seq, "run": run, "event": ev["seq"], "applies_to": run.clone().unwrap_or_else(|| "the next run".into())}),
+        json!({"granted": true, "turn": seq, "run": run, "event": ev["seq"], "applies_to": run.clone().unwrap_or_else(|| strings::t("sweep_core.gates.grant.6", &[]).into())}),
     )
 }
 
@@ -1388,7 +1470,10 @@ pub const LIFT_EVENT: &str = "designer.lift";
 /// The roles whose tokens put a record of this kind at the design stage: the designer for every kind,
 /// and each role that writes the kind.
 fn design_writers(kind: &str) -> Vec<&'static str> {
-    let needle = format!("`bf record put {kind}`");
+    let needle = strings::t(
+        "sweep_core.gates.design_writers.1",
+        &[("kind", &kind.to_string())],
+    );
     crate::roles::ROLES
         .iter()
         .filter(|r| {
@@ -1505,32 +1590,65 @@ pub fn designer_accept(
             }));
         }
         let what = if amendment {
-            format!("the amendment {subject}")
+            strings::t(
+                "sweep_core.gates.designer_accept.10",
+                &[("subject", &subject.to_string())],
+            )
         } else {
-            format!("the {subject} stage")
+            strings::t(
+                "sweep_core.gates.designer_accept.11",
+                &[("subject", &subject.to_string())],
+            )
         };
         return Err(refuse(
-            format!("put the {kind} {id}"),
-            format!(
-                "a record of {what} is accepted only with the designer's token that the engine issued for it; none, or another one, was given. The conductor drafts no design record itself"
+            strings::t(
+                "sweep_core.gates.designer_accept.1",
+                &[("kind", &kind.to_string()), ("id", &id.to_string())],
+            ),
+            strings::t(
+                "sweep_core.gates.designer_accept.2",
+                &[("what", &what.to_string())],
             ),
             &[
-                &format!(
-                    "Start a designer agent on the model the policy names (`bf policy` prints it) and issue its token: `bf roles token {} designer`.",
-                    if amendment { subject.as_str() } else { crate::roles::DESIGN }
+                &strings::t(
+                    "sweep_core.gates.designer_accept.3",
+                    &[(
+                        "v1",
+                        &(if amendment {
+                            subject.as_str()
+                        } else {
+                            crate::roles::DESIGN
+                        })
+                        .to_string(),
+                    )],
                 ),
-                "The designer puts the record with `--token <token> --model <the model it runs on>`.",
-                &format!("Only the human lifts this, for {what} alone: `bf roles lift {subject} --quote \"<their words>\"`."),
+                &strings::t("sweep_core.gates.designer_accept.4", &[]),
+                &strings::t(
+                    "sweep_core.gates.designer_accept.5",
+                    &[
+                        ("what", &what.to_string()),
+                        ("subject", &subject.to_string()),
+                    ],
+                ),
             ],
-            format!("`bf record get {id}` shows the record, made by the designer agent."),
+            strings::t(
+                "sweep_core.gates.designer_accept.6",
+                &[("id", &id.to_string())],
+            ),
         ));
     }
     if model.is_empty() {
         return Err(refuse(
-            format!("put the {kind} {id}"),
-            "the designer reports the model it ran on with every record, and none was given",
-            &["Put the record again with `--model <the model you run on>`; it is your own report, and the engine keeps it with the record."],
-            format!("`bf record get {id}` shows the record."),
+            strings::t(
+                "sweep_core.gates.designer_accept.1",
+                &[("kind", &kind.to_string()), ("id", &id.to_string())],
+            ),
+            &strings::t("sweep_core.gates.designer_accept.7", &[]),
+            &[&strings::t("sweep_core.gates.designer_accept.8", &[])],
+            strings::t(
+                "sweep_core.gates.designer_accept.9",
+                &[("id", &id.to_string())],
+            ),
         ));
     }
     Ok(Some(Made {
@@ -1569,33 +1687,50 @@ pub fn made_by(p: &Project) -> R<BTreeMap<String, Value>> {
 /// amendment. The words are recorded with the quote; a message lifts once.
 pub fn designer_lift(p: &Project, subject: &str, quote: &str) -> R<Value> {
     let st = events::require_chain(p)?;
-    let what = format!("lift the designer rule for {subject}");
+    let what = strings::t(
+        "sweep_core.gates.designer_lift.10",
+        &[("subject", &subject.to_string())],
+    );
     let is_stage = DESIGN_ORDER.contains(&subject);
     let amend = st.amends.iter().find(|a| a.id == subject);
     if !is_stage && amend.is_none() {
         return Err(refuse(
             what,
-            "the rule is lifted for one design stage (idea, requirements, ui, architecture or plan) or one amendment (A-n)",
-            &["Name the stage or the amendment: `bf roles lift requirements --quote \"<their words>\"`."],
-            "The command prints the words recorded.",
+            &strings::t("sweep_core.gates.designer_lift.1", &[]),
+            &[&strings::t("sweep_core.gates.designer_lift.2", &[])],
+            &strings::t("sweep_core.gates.designer_lift.3", &[]),
         ));
     }
     if let Some(a) = amend {
         if !matches!(a.status.as_str(), "open" | "narrowed") || crate::amend::is_repair(a) {
             return Err(refuse(
                 what,
-                format!("{subject} is {}, and only an open amendment that is not a plan repair has the rule", if crate::amend::is_repair(a) { "a plan repair".to_string() } else { a.status.clone() }),
-                &["A plan repair needs no designer; nothing to lift."],
-                "The command prints the words recorded.",
+                strings::t(
+                    "sweep_core.gates.designer_lift.4",
+                    &[
+                        ("subject", &subject.to_string()),
+                        (
+                            "v2",
+                            &(if crate::amend::is_repair(a) {
+                                strings::t("sweep_core.gates.designer_lift.5", &[]).to_string()
+                            } else {
+                                a.status.clone()
+                            })
+                            .to_string(),
+                        ),
+                    ],
+                ),
+                &[&strings::t("sweep_core.gates.designer_lift.6", &[])],
+                &strings::t("sweep_core.gates.designer_lift.3", &[]),
             ));
         }
     }
     if lifted_words(p, subject)?.is_some() {
         return Err(refuse(
             what,
-            "it was lifted already",
-            &["Nothing more to do: the records of it are accepted without the designer's token."],
-            "`bf view run --json` shows the words.",
+            &strings::t("sweep_core.gates.designer_lift.7", &[]),
+            &[&strings::t("sweep_core.gates.designer_lift.8", &[])],
+            &strings::t("sweep_core.gates.designer_lift.9", &[]),
         ));
     }
     // Only words written after the work they lift: after the amendment was opened, or after the gate
@@ -1735,10 +1870,10 @@ pub fn amend_open_answering(
     let st = events::require_chain(p)?;
     if ids.is_empty() {
         return Err(refuse(
-            "open an amendment",
-            "no IDs were given",
-            &["Run `bf amend open R-1 C-2` with the IDs that change."],
-            "The command prints the impact set.",
+            &strings::t("sweep_core.gates.amend_open_answering.1", &[]),
+            &strings::t("sweep_core.gates.amend_open_answering.2", &[]),
+            &[&strings::t("sweep_core.gates.amend_open_answering.3", &[])],
+            &strings::t("sweep_core.gates.amend_open_answering.4", &[]),
         ));
     }
     // While the run's flag is on, nothing that only the human can approve may hold the one open place
@@ -1759,17 +1894,29 @@ pub fn amend_open_answering(
     if let Some(open) = open_amendment(&st) {
         let o = open.id.clone();
         return Err(refuse_owned(
-            "open an amendment",
-            format!("{o} is still open; only one amendment is open at a time"),
+            &strings::t("sweep_core.gates.amend_open_answering.1", &[]),
+            strings::t(
+                "sweep_core.gates.amend_open_answering.5",
+                &[("o", &o.to_string())],
+            ),
             vec![
-                format!("Run `bf amend revise <ID>...` to change the records {o} covers."),
-                format!("Or run `bf amend withdraw {o} --reason \"<why>\"` and open a new one."),
+                strings::t(
+                    "sweep_core.gates.amend_open_answering.6",
+                    &[("o", &o.to_string())],
+                ),
+                strings::t(
+                    "sweep_core.gates.amend_open_answering.7",
+                    &[("o", &o.to_string())],
+                ),
             ],
-            "The status lists one open amendment.",
+            &strings::t("sweep_core.gates.amend_open_answering.8", &[]),
         ));
     }
     if repair {
-        crate::amend::refuse_repair_mark("open an amendment as a plan repair", ids)?;
+        crate::amend::refuse_repair_mark(
+            &strings::t("sweep_core.gates.amend_open_answering.9", &[]),
+            ids,
+        )?;
     }
     if let Some(k) = from_design {
         crate::judge::refuse_bad_from_design(p, k, repair)?;
@@ -1796,10 +1943,10 @@ pub fn amend_checkpoint(p: &Project, pos: &[String], title: Option<&str>) -> R<V
     let st = events::require_chain(p)?;
     let Some(open) = open_amendment(&st) else {
         return Err(refuse(
-            "insert or split a checkpoint",
-            "no amendment is open",
-            &["Run `bf amend open <ID>...` (or `bf amend open --repair <ID>...` for a plan repair) first."],
-            "`bf amend open` prints an amendment ID.",
+            &strings::t("sweep_core.gates.amend_checkpoint.1", &[]),
+            &strings::t("sweep_core.gates.amend_checkpoint.2", &[]),
+            &[&strings::t("sweep_core.gates.amend_checkpoint.3", &[])],
+            &strings::t("sweep_core.gates.amend_checkpoint.4", &[]),
         ));
     };
     let aid = open.id.clone();
@@ -1818,7 +1965,7 @@ pub fn amend_checkpoint(p: &Project, pos: &[String], title: Option<&str>) -> R<V
     Ok(json!({"amend": aid, "op": op,
         "renamed": edit.renames.iter().map(|(o, n)| json!({"from": o, "to": n})).collect::<Vec<_>>(),
         "created": edit.created, "touched": touched, "plan_problems": problems,
-        "note": "Nothing is written until the human approves the amendment: narrow it again with `bf amend narrow --file <f>`."}))
+        "note": &strings::t("sweep_core.gates.amend_checkpoint.5", &[])}))
 }
 
 /// Change the records the open amendment covers. It keeps its ID, goes back to open (the narrowing
@@ -1833,23 +1980,32 @@ pub fn amend_revise_answering(p: &Project, ids: &[String], answers: Option<&str>
     let st = events::require_chain(p)?;
     let Some(open) = open_amendment(&st) else {
         return Err(refuse(
-            "revise an amendment",
-            "no amendment is open",
-            &["Run `bf amend open <ID>...` to open one."],
-            "`bf amend open` prints an amendment ID.",
+            &strings::t("sweep_core.gates.amend_revise_answering.1", &[]),
+            &strings::t("sweep_core.gates.amend_revise_answering.2", &[]),
+            &[&strings::t(
+                "sweep_core.gates.amend_revise_answering.3",
+                &[],
+            )],
+            &strings::t("sweep_core.gates.amend_revise_answering.4", &[]),
         ));
     };
     let aid = open.id.clone();
     if ids.is_empty() {
         return Err(refuse(
-            "revise an amendment",
-            "no IDs were given",
-            &["Run `bf amend revise R-1 C-2` with the IDs the amendment should cover."],
-            "The command prints the impact set.",
+            &strings::t("sweep_core.gates.amend_revise_answering.1", &[]),
+            &strings::t("sweep_core.gates.amend_revise_answering.5", &[]),
+            &[&strings::t(
+                "sweep_core.gates.amend_revise_answering.6",
+                &[],
+            )],
+            &strings::t("sweep_core.gates.amend_revise_answering.7", &[]),
         ));
     }
     if open.repair {
-        crate::amend::refuse_repair_mark("revise a plan repair", ids)?;
+        crate::amend::refuse_repair_mark(
+            &strings::t("sweep_core.gates.amend_revise_answering.8", &[]),
+            ids,
+        )?;
     }
     let named = match answers {
         Some(a) => Some(check_answers(p, &st, a)?),
@@ -1864,7 +2020,7 @@ pub fn amend_revise_answering(p: &Project, ids: &[String], answers: Option<&str>
     p.write_guard()?;
     Ok(
         json!({"amend": aid, "revised": true, "ids": ids, "impact": imp, "impact_ids": all,
-        "note": "Narrow it again with `bf amend narrow --file <f>`; the human approves after that."}),
+        "note": &strings::t("sweep_core.gates.amend_revise_answering.9", &[])}),
     )
 }
 
@@ -1874,36 +2030,49 @@ pub fn amend_withdraw(p: &Project, arg: Option<&str>, reason: &str) -> R<Value> 
     let st = events::require_chain(p)?;
     let Some(aid) = arg else {
         return Err(refuse(
-            "withdraw an amendment",
-            "no amendment ID was given",
-            &["Run the withdraw command with the ID that the status lists as open."],
-            "The status lists the amendment as withdrawn.",
+            &strings::t("sweep_core.gates.amend_withdraw.1", &[]),
+            &strings::t("sweep_core.gates.amend_withdraw.2", &[]),
+            &[&strings::t("sweep_core.gates.amend_withdraw.3", &[])],
+            &strings::t("sweep_core.gates.amend_withdraw.4", &[]),
         ));
     };
     let Some(a) = st.amends.iter().find(|a| a.id == aid) else {
         return Err(refuse(
-            "withdraw an amendment",
-            format!("{aid} does not exist"),
-            &["Use an ID that the status lists under amendments."],
-            "The status lists the amendment as withdrawn.",
+            &strings::t("sweep_core.gates.amend_withdraw.1", &[]),
+            strings::t(
+                "sweep_core.gates.amend_withdraw.5",
+                &[("aid", &aid.to_string())],
+            ),
+            &[&strings::t("sweep_core.gates.amend_withdraw.6", &[])],
+            &strings::t("sweep_core.gates.amend_withdraw.4", &[]),
         ));
     };
     if a.status == "approved" || a.status == "withdrawn" {
         return Err(refuse(
-            format!("withdraw {aid}"),
-            format!("it is already {}", a.status),
-            &["Only an amendment that is not approved can be withdrawn; open a new one to change an approved one."],
-            "The status lists the amendment as withdrawn.",
+            strings::t(
+                "sweep_core.gates.amend_withdraw.7",
+                &[("aid", &aid.to_string())],
+            ),
+            strings::t(
+                "sweep_core.gates.amend_withdraw.8",
+                &[("status", &a.status.to_string())],
+            ),
+            &[&strings::t("sweep_core.gates.amend_withdraw.9", &[])],
+            &strings::t("sweep_core.gates.amend_withdraw.4", &[]),
         ));
     }
     if reason.trim().is_empty() {
         return Err(refuse(
-            format!("withdraw {aid}"),
-            "no reason was given",
-            &[&format!(
-                "Run `bf amend withdraw {aid} --reason \"<why>\"`."
+            strings::t(
+                "sweep_core.gates.amend_withdraw.7",
+                &[("aid", &aid.to_string())],
+            ),
+            &strings::t("sweep_core.gates.amend_withdraw.10", &[]),
+            &[&strings::t(
+                "sweep_core.gates.amend_withdraw.11",
+                &[("aid", &aid.to_string())],
             )],
-            "The status lists the amendment as withdrawn, with its reason.",
+            &strings::t("sweep_core.gates.amend_withdraw.12", &[]),
         ));
     }
     // The records the amendment changed go back to the content last approved, and one it added is
@@ -1968,34 +2137,43 @@ pub fn amend_narrow(p: &Project, file: &Value) -> R<Value> {
         .or_else(|| open_amendment(&st).map(|a| a.id.clone()));
     let Some(aid) = aid else {
         return Err(refuse(
-            "narrow an amendment",
-            "no amendment is open",
-            &["Run `bf amend open <ID>...` first."],
-            "`bf amend open` prints an amendment ID.",
+            &strings::t("sweep_core.gates.amend_narrow.1", &[]),
+            &strings::t("sweep_core.gates.amend_narrow.2", &[]),
+            &[&strings::t("sweep_core.gates.amend_narrow.3", &[])],
+            &strings::t("sweep_core.gates.amend_narrow.4", &[]),
         ));
     };
     let Some(a) = st.amends.iter().find(|a| a.id == aid) else {
         return Err(refuse(
-            "narrow an amendment",
-            format!("{aid} does not exist"),
-            &["Use the ID that `bf amend open` printed."],
-            "The command prints the narrowed set.",
+            &strings::t("sweep_core.gates.amend_narrow.1", &[]),
+            strings::t(
+                "sweep_core.gates.amend_narrow.5",
+                &[("aid", &aid.to_string())],
+            ),
+            &[&strings::t("sweep_core.gates.amend_narrow.6", &[])],
+            &strings::t("sweep_core.gates.amend_narrow.7", &[]),
         ));
     };
     if a.status == "withdrawn" {
         return Err(refuse(
-            "narrow an amendment",
-            format!("{aid} was withdrawn"),
-            &["Open a new amendment over the same records."],
-            "A new amendment ID is printed.",
+            &strings::t("sweep_core.gates.amend_narrow.1", &[]),
+            strings::t(
+                "sweep_core.gates.amend_narrow.8",
+                &[("aid", &aid.to_string())],
+            ),
+            &[&strings::t("sweep_core.gates.amend_narrow.9", &[])],
+            &strings::t("sweep_core.gates.amend_narrow.10", &[]),
         ));
     }
     if a.status == "approved" {
         return Err(refuse(
-            "narrow an amendment",
-            format!("{aid} is already approved"),
-            &["Open a new amendment."],
-            "`bf amend open` prints a new ID.",
+            &strings::t("sweep_core.gates.amend_narrow.1", &[]),
+            strings::t(
+                "sweep_core.gates.amend_narrow.11",
+                &[("aid", &aid.to_string())],
+            ),
+            &[&strings::t("sweep_core.gates.amend_narrow.12", &[])],
+            &strings::t("sweep_core.gates.amend_narrow.13", &[]),
         ));
     }
     crate::amend::refuse_if_names_missing(p, a, "cli.amend.missing_narrow")?;
@@ -2095,27 +2273,33 @@ pub fn amend_approve(p: &Project, arg: Option<&str>, quote: &str) -> R<Value> {
     });
     let Some(aid) = aid else {
         return Err(refuse(
-            "approve an amendment",
-            "no narrowed amendment exists",
-            &["Run `bf amend open` and `bf amend narrow --file <f>` first."],
-            "`bf amend approve` prints the approved set.",
+            &strings::t("sweep_core.gates.amend_approve.1", &[]),
+            &strings::t("sweep_core.gates.amend_approve.2", &[]),
+            &[&strings::t("sweep_core.gates.amend_approve.3", &[])],
+            &strings::t("sweep_core.gates.amend_approve.4", &[]),
         ));
     };
     let a = st.amends.iter().find(|a| a.id == aid);
     if a.map(|a| a.status == "withdrawn").unwrap_or(false) {
         return Err(refuse(
-            "approve an amendment",
-            format!("{aid} was withdrawn"),
-            &["A withdrawn amendment cannot be approved: open a new one over the same records."],
-            "The approved set is printed.",
+            &strings::t("sweep_core.gates.amend_approve.1", &[]),
+            strings::t(
+                "sweep_core.gates.amend_approve.5",
+                &[("aid", &aid.to_string())],
+            ),
+            &[&strings::t("sweep_core.gates.amend_approve.6", &[])],
+            &strings::t("sweep_core.gates.amend_approve.7", &[]),
         ));
     }
     if a.map(|a| a.status != "narrowed").unwrap_or(true) {
         return Err(refuse(
-            "approve an amendment",
-            format!("{aid} is not narrowed yet"),
-            &["Run `bf amend narrow --file <f>` first."],
-            "`bf amend approve` prints the approved set.",
+            &strings::t("sweep_core.gates.amend_approve.1", &[]),
+            strings::t(
+                "sweep_core.gates.amend_approve.8",
+                &[("aid", &aid.to_string())],
+            ),
+            &[&strings::t("sweep_core.gates.amend_approve.9", &[])],
+            &strings::t("sweep_core.gates.amend_approve.4", &[]),
         ));
     }
     if let Some(a) = a {
@@ -2601,10 +2785,13 @@ pub fn accept_policy_bytes(p: &Project, quote: &str, disk: &[u8]) -> R<Value> {
     let (seq, _) = decisions::decide_turn(p, &st, 0, events::Decide::Approve, Kind::Policy, quote)?;
     if let Err(e) = toml::from_str::<crate::store::Policy>(&String::from_utf8_lossy(disk)) {
         return Err(refuse(
-            "accept this policy",
-            format!("the file on disk is not a valid policy: {e}"),
-            &["Fix factory/policy.toml, or put the accepted one back."],
-            "`bf policy accept` prints the new hash.",
+            &strings::t("sweep_core.gates.accept_policy_bytes.1", &[]),
+            strings::t(
+                "sweep_core.gates.accept_policy_bytes.2",
+                &[("e", &e.to_string())],
+            ),
+            &[&strings::t("sweep_core.gates.accept_policy_bytes.3", &[])],
+            &strings::t("sweep_core.gates.accept_policy_bytes.4", &[]),
         ));
     }
     let old_bytes = std::fs::read(p.accepted_policy_path()).unwrap_or_default();
@@ -2655,7 +2842,7 @@ pub fn policy_diff(p: &Project) -> String {
         out.push_str(&format!("+ {l}\n"));
     }
     if out.is_empty() {
-        out.push_str("no difference\n");
+        out.push_str(&strings::t("sweep_core.gates.policy_diff.1", &[]));
     }
     out
 }

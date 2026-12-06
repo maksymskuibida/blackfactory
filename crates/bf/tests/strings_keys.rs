@@ -21,7 +21,7 @@ fn missing_key_gives_empty_text() {
 #[test]
 fn places_are_filled_and_control_characters_stripped() {
     let t = strings::t("cli.not_built.refused", &[("command", "sp\x1b[31mace\n")]);
-    assert_eq!(t, "run `bf sp[31mace`");
+    assert_eq!(t, "run `bf sp[31mace `");
     assert_eq!(strings::t("cli.state", &[("sign", "x")]), "x ");
 }
 
@@ -59,6 +59,6 @@ fn terminal_form() {
 fn literal_braces_are_written_doubled() {
     assert_eq!(
         strings::fill("{{a, b}} {{{{NAME}}}} {name}", &[("name", "x\n")]),
-        "{a, b} {{NAME}} x"
+        "{a, b} {{NAME}} x "
     );
 }

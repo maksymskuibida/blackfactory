@@ -10,6 +10,7 @@ use super::{
 use crate::events::{self, Event, Scope};
 use crate::refusal::{from_key, R};
 use crate::store::Project;
+use crate::strings;
 use crate::strings::t;
 use crate::util;
 use serde_json::{json, Value};
@@ -164,7 +165,10 @@ fn read_nofollow(path: &Path) -> std::io::Result<Vec<u8>> {
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)?;
     if !f.metadata()?.is_file() {
-        return Err(std::io::Error::other("not a regular file"));
+        return Err(std::io::Error::other(strings::t(
+            "sweep_core.spacefiles_edit.read_nofollow.1",
+            &[],
+        )));
     }
     let mut v = Vec::new();
     f.take(READ_CAP).read_to_end(&mut v)?;

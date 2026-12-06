@@ -1,6 +1,7 @@
 //! The one-use tokens that say which role is speaking.
 
 use super::*;
+use crate::strings;
 
 /// Whether `token` is the current token for `key` (`<unit or checkpoint>:<role>`), as shown by `bf next`.
 pub fn holds_token(p: &Project, key: &str, token: Option<&str>) -> bool {
@@ -260,13 +261,19 @@ pub(crate) fn check_token(p: &Project, unit: &str, role: &str, token: Option<&st
         }
     }
     Err(refuse(
-        format!("report on {unit} as {role}"),
-        format!("a report needs the token of the {role}'s directive for {unit}; none, or the wrong one, was given"),
+        strings::t(
+            "sweep_core.run_tokens.check_token.1",
+            &[("unit", &unit.to_string()), ("role", &role.to_string())],
+        ),
+        strings::t(
+            "sweep_core.run_tokens.check_token.2",
+            &[("role", &role.to_string()), ("unit", &unit.to_string())],
+        ),
         &[
-            "The conductor runs `bf next --json`; each builder and reviewer directive carries its `token`.",
-            "The worker reports with `--token <token>`. A builder cannot report as the reviewer: the reviewer's directive exists only while the unit is in review.",
+            &strings::t("sweep_core.run_tokens.check_token.3", &[]),
+            &strings::t("sweep_core.run_tokens.check_token.4", &[]),
         ],
-        "`bf status` shows the unit in its new state.",
+        &strings::t("sweep_core.run_tokens.check_token.5", &[]),
     ))
 }
 

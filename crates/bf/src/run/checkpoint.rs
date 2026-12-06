@@ -1,6 +1,7 @@
 //! Checkpoints: their working copies, where the main branch stands, closing and the checks the engine runs.
 
 use super::*;
+use crate::strings;
 
 /// The checkpoint that comes just before `k` in plan order, if any.
 pub fn previous_checkpoint(pl: &Plan, k: &str) -> Option<String> {
@@ -56,13 +57,31 @@ pub(crate) fn ensure_checkpoint_worktree(p: &Project, k: &str, repo: &Repo) -> R
     };
     if !gitx::branch_exists(&repo.path, main) {
         return Err(refuse(
-            "create a working copy",
-            format!("the main branch `{main}` of the repository `{}` does not exist or has no commit", repo.name),
+            &strings::t(
+                "sweep_core.run_checkpoint.ensure_checkpoint_worktree.1",
+                &[],
+            ),
+            strings::t(
+                "sweep_core.run_checkpoint.ensure_checkpoint_worktree.2",
+                &[
+                    ("main", &main.to_string()),
+                    ("name", &repo.name.to_string()),
+                ],
+            ),
             &[
-                "Make an initial commit on the main branch.",
-                "Or set the branch the project files name (`main_branch` in factory/config.toml or factory/workspace.toml) to the branch you use.",
+                &strings::t(
+                    "sweep_core.run_checkpoint.ensure_checkpoint_worktree.3",
+                    &[],
+                ),
+                &strings::t(
+                    "sweep_core.run_checkpoint.ensure_checkpoint_worktree.4",
+                    &[],
+                ),
             ],
-            "`git rev-parse <branch>` prints a commit.",
+            &strings::t(
+                "sweep_core.run_checkpoint.ensure_checkpoint_worktree.5",
+                &[],
+            ),
         ));
     }
     let cpb = p.checkpoint_branch(k);
@@ -119,7 +138,10 @@ pub(crate) fn ensure_checkpoint_worktree(p: &Project, k: &str, repo: &Repo) -> R
                         "--no-ff",
                         "--no-edit",
                         "-m",
-                        &format!("Bring in {c}"),
+                        &strings::t(
+                            "sweep_core.run_checkpoint.ensure_checkpoint_worktree.10",
+                            &[("c", &c.to_string())],
+                        ),
                         &pb,
                     ],
                     &[],
@@ -131,10 +153,22 @@ pub(crate) fn ensure_checkpoint_worktree(p: &Project, k: &str, repo: &Repo) -> R
             })?;
             if !out.ok {
                 return Err(refuse(
-                    format!("bring {c} into {k}"),
-                    format!("the merge conflicts: {}", out.stderr.lines().next().unwrap_or("")),
-                    &["The human resolves the conflict between the two checkpoint branches by hand."],
-                    "`bf unit land` merges.",
+                    strings::t(
+                        "sweep_core.run_checkpoint.ensure_checkpoint_worktree.6",
+                        &[("c", &c.to_string()), ("k", &k.to_string())],
+                    ),
+                    strings::t(
+                        "sweep_core.run_checkpoint.ensure_checkpoint_worktree.7",
+                        &[("v1", &out.stderr.lines().next().unwrap_or("").to_string())],
+                    ),
+                    &[&strings::t(
+                        "sweep_core.run_checkpoint.ensure_checkpoint_worktree.8",
+                        &[],
+                    )],
+                    &strings::t(
+                        "sweep_core.run_checkpoint.ensure_checkpoint_worktree.9",
+                        &[],
+                    ),
                 ));
             }
         }
@@ -188,7 +222,10 @@ pub fn repo_main_position_in(
             return Ok(MainPos {
                 repo: repo.name.clone(),
                 moved: true,
-                detail: format!("the main branch `{main}` does not exist any more"),
+                detail: strings::t(
+                    "sweep_core.run_checkpoint.repo_main_position_in.1",
+                    &[("main", &main.to_string())],
+                ),
                 tip: String::new(),
                 note: String::new(),
             });
@@ -225,16 +262,20 @@ pub fn repo_main_position_in(
         }
         if gitx::is_ancestor(&repo.path, &ub, main) {
             let why = if test_landed {
-                "landed in a test run"
+                strings::t("sweep_core.run_checkpoint.repo_main_position_in.2", &[])
             } else {
-                "never landed"
+                strings::t("sweep_core.run_checkpoint.repo_main_position_in.3", &[])
             };
             return Ok(MainPos {
                 repo: repo.name.clone(),
                 moved: true,
-                detail: format!(
-                    "the main branch (now at {}) contains the commits of {id}, which {why}",
-                    short(&tip)
+                detail: strings::t(
+                    "sweep_core.run_checkpoint.repo_main_position_in.4",
+                    &[
+                        ("v1", &short(&tip).to_string()),
+                        ("id", &id.to_string()),
+                        ("why", &why.to_string()),
+                    ],
                 ),
                 tip,
                 note: String::new(),
@@ -252,11 +293,21 @@ pub fn repo_main_position_in(
     )
     .unwrap_or_default();
     let mut m = ok(&tip);
-    m.note = format!(
-        "the main branch has moved on from {} to {} by commits the engine did not make ({} new); they hold no unlanded or test-run work",
-        short(&rec),
-        short(&tip),
-        if count.trim().is_empty() { "some".to_string() } else { count.trim().to_string() }
+    m.note = strings::t(
+        "sweep_core.run_checkpoint.repo_main_position_in.5",
+        &[
+            ("v1", &short(&rec).to_string()),
+            ("v2", &short(&tip).to_string()),
+            (
+                "v3",
+                &(if count.trim().is_empty() {
+                    "some".to_string()
+                } else {
+                    count.trim().to_string()
+                })
+                .to_string(),
+            ),
+        ],
     );
     Ok(m)
 }
@@ -323,13 +374,13 @@ pub fn refuse_if_main_moved(p: &Project, st: &State) -> R<()> {
         return Ok(());
     }
     Err(refuse(
-        "continue while the main branch is where the engine did not put it",
+        &strings::t("sweep_core.run_checkpoint.refuse_if_main_moved.1", &[]),
         m.detail,
         &[
-            "Do not push anything. Tell the human what happened: the main branch holds work of a unit that never landed, or of a test run.",
-            "They move the branch back with git to the last good commit, or have the work reviewed and landed through the engine.",
+            &strings::t("sweep_core.run_checkpoint.refuse_if_main_moved.2", &[]),
+            &strings::t("sweep_core.run_checkpoint.refuse_if_main_moved.3", &[]),
         ],
-        "`bf status` shows `main: ok`.",
+        &strings::t("sweep_core.run_checkpoint.refuse_if_main_moved.4", &[]),
     ))
 }
 
@@ -364,41 +415,74 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
     let pl = plan::load(p)?;
     let Some(kr) = pl.checkpoint(k) else {
         return Err(refuse(
-            format!("close {k}"),
-            "no such checkpoint",
-            &["Use a checkpoint ID from `bf record list --kind checkpoint`."],
-            "The command prints the closure.",
+            strings::t(
+                "sweep_core.run_checkpoint.checkpoint_close.1",
+                &[("k", &k.to_string())],
+            ),
+            &strings::t("sweep_core.run_checkpoint.checkpoint_close.2", &[]),
+            &[&strings::t(
+                "sweep_core.run_checkpoint.checkpoint_close.3",
+                &[],
+            )],
+            &strings::t("sweep_core.run_checkpoint.checkpoint_close.4", &[]),
         ));
     };
     if let Some(so) = st.sync_open.as_ref().filter(|o| o.checkpoint == k) {
         return Err(refuse(
-            format!("close {k}"),
-            format!("a sync of the main branch into it is open ({})", so.phase),
+            strings::t(
+                "sweep_core.run_checkpoint.checkpoint_close.1",
+                &[("k", &k.to_string())],
+            ),
+            strings::t(
+                "sweep_core.run_checkpoint.checkpoint_close.5",
+                &[("phase", &so.phase.to_string())],
+            ),
             &[
-                "`bf next` gives the directive that settles it.",
-                &format!("Or go back: `bf checkpoint sync {k} --abort`."),
+                &strings::t("sweep_core.run_checkpoint.checkpoint_close.6", &[]),
+                &strings::t(
+                    "sweep_core.run_checkpoint.checkpoint_close.7",
+                    &[("k", &k.to_string())],
+                ),
             ],
-            "`bf status` shows no open sync.",
+            &strings::t("sweep_core.run_checkpoint.checkpoint_close.8", &[]),
         ));
     }
     if let Some(f) = st.ck_fix.as_ref().filter(|f| f.checkpoint == k) {
         let n = st.ck_fixes.iter().filter(|d| d.checkpoint == k).count() + 1;
         return Err(refuse(
-            format!("close {k}"),
-            format!(
-                "a fix of it is open ({k}-fix-{n}, opened by {}, now in `{}`)",
-                match f.source.as_str() {
-                    "check" => "a failed check",
-                    "wave" => "a failed wave check",
-                    _ => "findings",
-                },
-                f.phase
+            strings::t(
+                "sweep_core.run_checkpoint.checkpoint_close.1",
+                &[("k", &k.to_string())],
+            ),
+            strings::t(
+                "sweep_core.run_checkpoint.checkpoint_close.9",
+                &[
+                    ("k", &k.to_string()),
+                    ("n", &n.to_string()),
+                    (
+                        "v3",
+                        &(match f.source.as_str() {
+                            "check" => {
+                                strings::t("sweep_core.run_checkpoint.checkpoint_close.11", &[])
+                            }
+                            "wave" => {
+                                strings::t("sweep_core.run_checkpoint.checkpoint_close.13", &[])
+                            }
+                            _ => strings::t("sweep_core.run_checkpoint.checkpoint_close.14", &[]),
+                        })
+                        .to_string(),
+                    ),
+                    ("phase", &f.phase.to_string()),
+                ],
             ),
             &[
-                "`bf next` gives the directive that settles the fix.",
-                &format!("Or put the checkpoint back as it was: `bf checkpoint fix {k} --abort`."),
+                &strings::t("sweep_core.run_checkpoint.checkpoint_close.15", &[]),
+                &strings::t(
+                    "sweep_core.run_checkpoint.checkpoint_close.16",
+                    &[("k", &k.to_string())],
+                ),
             ],
-            "`bf status` shows no open fix.",
+            &strings::t("sweep_core.run_checkpoint.checkpoint_close.17", &[]),
         ));
     }
     let after = str_list(kr, "after");
@@ -408,31 +492,44 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
         .collect();
     if !unlanded.is_empty() {
         return Err(refuse(
-            format!("close {k}"),
-            format!(
-                "units not landed: {}",
-                unlanded
-                    .iter()
-                    .map(|x| x.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
+            strings::t(
+                "sweep_core.run_checkpoint.checkpoint_close.1",
+                &[("k", &k.to_string())],
             ),
-            &["Land them with `bf unit land`; `bf next` shows where each one is."],
-            "`bf status` shows them landed.",
+            strings::t(
+                "sweep_core.run_checkpoint.checkpoint_close.18",
+                &[(
+                    "v1",
+                    &(unlanded
+                        .iter()
+                        .map(|x| x.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", "))
+                    .to_string(),
+                )],
+            ),
+            &[&strings::t(
+                "sweep_core.run_checkpoint.checkpoint_close.19",
+                &[],
+            )],
+            &strings::t("sweep_core.run_checkpoint.checkpoint_close.20", &[]),
         ));
     }
     let held = crate::wavecheck::close_blockers(&pl, &st, k);
     if !held.is_empty() {
         return Err(refuse_owned(
-            format!("close {k}"),
-            "a wave check has not passed",
+            strings::t(
+                "sweep_core.run_checkpoint.checkpoint_close.1",
+                &[("k", &k.to_string())],
+            ),
+            &strings::t("sweep_core.run_checkpoint.checkpoint_close.21", &[]),
             held.iter()
                 .map(|h| format!("{h}."))
                 .chain([
-                    "`bf next` offers the wave check step, or the fix of a failed one.".to_string(),
+                    strings::t("sweep_core.run_checkpoint.checkpoint_close.22", &[]).to_string(),
                 ])
                 .collect(),
-            "`bf status` shows every wave check of the checkpoint passed.",
+            &strings::t("sweep_core.run_checkpoint.checkpoint_close.23", &[]),
         ));
     }
     // The checkpoint's working copy: its folder, which holds one working copy per repository when its
@@ -461,21 +558,36 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
         let wt = checkpoint_wt(p, &pl, k, r)?;
         if !wt.join(".git").exists() {
             return Err(refuse(
-                format!("close {k}"),
-                format!(
-                    "the checkpoint's working copy in the repository `{}` does not exist",
-                    r.name
+                strings::t(
+                    "sweep_core.run_checkpoint.checkpoint_close.1",
+                    &[("k", &k.to_string())],
                 ),
-                &["Land a unit of this checkpoint in that repository first."],
-                "`bf checkpoint close` succeeds.",
+                strings::t(
+                    "sweep_core.run_checkpoint.checkpoint_close.24",
+                    &[("name", &r.name.to_string())],
+                ),
+                &[&strings::t(
+                    "sweep_core.run_checkpoint.checkpoint_close.25",
+                    &[],
+                )],
+                &strings::t("sweep_core.run_checkpoint.checkpoint_close.26", &[]),
             ));
         }
         if gitx::has_uncommitted(&wt) {
             return Err(refuse(
-                format!("close {k}"),
-                "the checkpoint's working copy has uncommitted changes, so no receipt describes the branch",
-                &[&format!("Inspect `git -C {} status`.", wt.display()), "Remove the changes; checkpoint content only changes by landing units."],
-                "The working copy is clean.",
+                strings::t(
+                    "sweep_core.run_checkpoint.checkpoint_close.1",
+                    &[("k", &k.to_string())],
+                ),
+                &strings::t("sweep_core.run_checkpoint.checkpoint_close.27", &[]),
+                &[
+                    &strings::t(
+                        "sweep_core.run_checkpoint.checkpoint_close.28",
+                        &[("display", &wt.display().to_string())],
+                    ),
+                    &strings::t("sweep_core.run_checkpoint.checkpoint_close.29", &[]),
+                ],
+                &strings::t("sweep_core.run_checkpoint.checkpoint_close.30", &[]),
             ));
         }
     }
@@ -507,32 +619,63 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
             .iter()
             .filter_map(|c| {
                 evidence::standing_outcome(&receipts, s(c, "id"), &content).map(|r| {
-                    format!(
-                        "{} is marked {} ({})",
-                        s(c, "id"),
-                        r.outcome().unwrap_or(""),
-                        s(&r.v, "reason")
+                    strings::t(
+                        "sweep_core.run_checkpoint.checkpoint_close.10",
+                        &[
+                            ("v1", &s(c, "id").to_string()),
+                            ("v2", &r.outcome().unwrap_or("").to_string()),
+                            ("v3", &s(&r.v, "reason").to_string()),
+                        ],
                     )
                 })
             })
             .collect();
         if !ok && !marked.is_empty() {
-            gaps.push(format!(
-                "{id}: {}; the human decides whether to fix the cause and run it again, to accept the gap by amendment, or to change the plan",
-                marked.join("; ")
+            gaps.push(strings::t(
+                "sweep_core.run_checkpoint.checkpoint_close.12",
+                &[
+                    ("id", &id.to_string()),
+                    ("v2", &marked.join("; ").to_string()),
+                ],
             ));
         } else if !ok {
             let names: Vec<&str> = checks.iter().map(|c| s(c, "id")).collect();
-            gaps.push(format!(
-                "{id}: no sealed passing receipt at this content (hash {}) from {}; run `bf evidence run <check> -- <its command>` inside {}, or ask the human to approve an amendment",
-                &content[..12.min(content.len())],
-                if names.is_empty() { "any check".to_string() } else { names.join(" or ") },
-                cpwt.display()
+            gaps.push(strings::t(
+                "sweep_core.run_checkpoint.checkpoint_close.45",
+                &[
+                    ("id", &id.to_string()),
+                    ("v2", &&content[..12.min(content.len())].to_string()),
+                    (
+                        "v3",
+                        &(if names.is_empty() {
+                            strings::t("sweep_core.run_checkpoint.checkpoint_close.46", &[])
+                                .to_string()
+                        } else {
+                            names.join(&strings::t("sweep_core.joiner.or", &[]))
+                        })
+                        .to_string(),
+                    ),
+                    ("display", &cpwt.display().to_string()),
+                ],
             ));
         }
     }
     if crate::enforce::stops(kr) && !st.gate_passed("checkpoint-step", Some(k)) {
-        gaps.push(format!("the stop `{}` has no approved checkpoint-step gate: run `bf gate open checkpoint-step --ref {k}`", if s(kr, "human_step").is_empty() { s(kr, "stop_why") } else { s(kr, "human_step") }));
+        gaps.push(strings::t(
+            "sweep_core.run_checkpoint.checkpoint_close.47",
+            &[
+                (
+                    "v1",
+                    &(if s(kr, "human_step").is_empty() {
+                        s(kr, "stop_why")
+                    } else {
+                        s(kr, "human_step")
+                    })
+                    .to_string(),
+                ),
+                ("k", &k.to_string()),
+            ],
+        ));
     }
     let (mut check_gaps, mut unproven_names) =
         crate::enforce::checkpoint_gaps(p, &pl, &st, &receipts, kr, &content)?;
@@ -551,8 +694,13 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
                 &[("id", id), ("sev", sev), ("title", title)],
             ));
         } else if source.is_empty() {
-            check_gaps.push(format!(
-                "the finding {id} ({sev}: {title}) of the checkpoint review is still open and holds the close: `bf next` gives the way on"
+            check_gaps.push(strings::t(
+                "sweep_core.run_checkpoint.checkpoint_close.48",
+                &[
+                    ("id", &id.to_string()),
+                    ("sev", &sev.to_string()),
+                    ("title", &title.to_string()),
+                ],
             ));
         } else {
             check_gaps.push(crate::strings::t(
@@ -579,9 +727,9 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
         ));
         unproven_names.push(crate::checks::CHECKPOINT_REVIEW.to_string());
     } else if !was_closed_already(&st, k) && crate::ckreview::needed(p, &st, k, &content)? {
-        check_gaps.push(format!(
-            "the checkpoint review has not run on this content (hash {}): `bf next` gives the reviewer's directive",
-            &content[..12.min(content.len())]
+        check_gaps.push(strings::t(
+            "sweep_core.run_checkpoint.checkpoint_close.49",
+            &[("v1", &&content[..12.min(content.len())].to_string())],
         ));
         unproven_names.push(crate::checks::CHECKPOINT_REVIEW.to_string());
     }
@@ -592,7 +740,10 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
         if has_check_gaps {
             steps.extend(crate::enforce::way_out_steps(&st, &unproven_names));
         }
-        steps.push(format!("Run `bf checkpoint close {k}` again."));
+        steps.push(strings::t(
+            "sweep_core.run_checkpoint.checkpoint_close.50",
+            &[("k", &k.to_string())],
+        ));
         let because = match held_by.first() {
             Some((id, sev, title, source)) if !was_closed_already(&st, k) => {
                 let head = if crate::ckreview::is_human(source) {
@@ -601,8 +752,13 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
                         &[("id", id), ("sev", sev), ("title", title)],
                     )
                 } else if source.is_empty() {
-                    format!(
-                        "the finding {id} ({sev}: {title}) of the checkpoint review is still open and holds the close"
+                    strings::t(
+                        "sweep_core.run_checkpoint.checkpoint_close.51",
+                        &[
+                            ("id", &id.to_string()),
+                            ("sev", &sev.to_string()),
+                            ("title", &title.to_string()),
+                        ],
                     )
                 } else {
                     crate::strings::t(
@@ -616,18 +772,30 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
                     )
                 };
                 if gaps.len() > 1 {
-                    format!("{head}, and {} other gap(s) have no proof", gaps.len() - 1)
+                    strings::t(
+                        "sweep_core.run_checkpoint.checkpoint_close.52",
+                        &[
+                            ("head", &head.to_string()),
+                            ("v2", &(gaps.len() - 1).to_string()),
+                        ],
+                    )
                 } else {
                     head
                 }
             }
-            _ => format!("{} ID(s) have no proof", gaps.len()),
+            _ => strings::t(
+                "sweep_core.run_checkpoint.checkpoint_close.53",
+                &[("len", &gaps.len().to_string())],
+            ),
         };
         return Err(refuse_owned(
-            format!("close {k}"),
+            strings::t(
+                "sweep_core.run_checkpoint.checkpoint_close.1",
+                &[("k", &k.to_string())],
+            ),
             because,
             steps,
-            "`bf checkpoint close` prints the closure.",
+            &strings::t("sweep_core.run_checkpoint.checkpoint_close.31", &[]),
         ));
     }
     let was_closed = st.closed.contains_key(k);
@@ -639,10 +807,16 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
         let closed_seq = st.closed.get(k).map(|c| c.seq);
         let Some(closed_seq) = closed_seq else {
             return Err(refuse(
-                format!("merge {k} onto the main branch"),
-                "the checkpoint is not closed yet; merging follows the closure and a human act",
-                &[&format!("Run `bf checkpoint close {k}` first.")],
-                "`bf status` lists the checkpoint as closed.",
+                strings::t(
+                    "sweep_core.run_checkpoint.checkpoint_close.32",
+                    &[("k", &k.to_string())],
+                ),
+                &strings::t("sweep_core.run_checkpoint.checkpoint_close.33", &[]),
+                &[&strings::t(
+                    "sweep_core.run_checkpoint.checkpoint_close.34",
+                    &[("k", &k.to_string())],
+                )],
+                &strings::t("sweep_core.run_checkpoint.checkpoint_close.35", &[]),
             ));
         };
         // The last checkpoint holds everything: it merges only when every required check has proof.
@@ -653,7 +827,10 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
             crate::enforce::refuse_if_unproven_for(
                 p,
                 &pl,
-                &format!("merge {k} onto the main branch"),
+                &strings::t(
+                    "sweep_core.run_checkpoint.checkpoint_close.54",
+                    &[("k", &k.to_string())],
+                ),
                 &format!("bf checkpoint close {k} --merge"),
             )?;
         }
@@ -686,10 +863,16 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
                 .unwrap_or(false);
         if tainted_unit || tainted_gate {
             return Err(refuse(
-                format!("merge {k} onto the main branch"),
-                "the run contains a simulated approval or test-mode work; such a run can never land on the main branch",
-                &["Leave the checkpoint branch as it is for inspection.", "Redo the work in a real run: the human approves each gate in their own words."],
-                "`bf checkpoint close` without --merge still records the closure.",
+                strings::t(
+                    "sweep_core.run_checkpoint.checkpoint_close.32",
+                    &[("k", &k.to_string())],
+                ),
+                &strings::t("sweep_core.run_checkpoint.checkpoint_close.36", &[]),
+                &[
+                    &strings::t("sweep_core.run_checkpoint.checkpoint_close.37", &[]),
+                    &strings::t("sweep_core.run_checkpoint.checkpoint_close.38", &[]),
+                ],
+                &strings::t("sweep_core.run_checkpoint.checkpoint_close.39", &[]),
             ));
         }
         let approved_after = st.gates.iter().any(|g| {
@@ -701,14 +884,23 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
         });
         if !approved_after {
             return Err(refuse(
-                format!("merge {k} onto the main branch"),
-                "merging onto the main branch needs the human's go-ahead after the checkpoint closed",
+                strings::t(
+                    "sweep_core.run_checkpoint.checkpoint_close.32",
+                    &[("k", &k.to_string())],
+                ),
+                &strings::t("sweep_core.run_checkpoint.checkpoint_close.40", &[]),
                 &[
-                    &format!("Open the gate: `bf gate open checkpoint-step --ref {k}` and show the human the checkpoint page."),
-                    "When the human says in chat to merge it, `bf gate approve <gate> --quote \"<their words>\"`.",
-                    &format!("Then run `bf checkpoint close {k} --merge` again."),
+                    &strings::t(
+                        "sweep_core.run_checkpoint.checkpoint_close.41",
+                        &[("k", &k.to_string())],
+                    ),
+                    &strings::t("sweep_core.run_checkpoint.checkpoint_close.42", &[]),
+                    &strings::t(
+                        "sweep_core.run_checkpoint.checkpoint_close.43",
+                        &[("k", &k.to_string())],
+                    ),
                 ],
-                "The command prints the merge.",
+                &strings::t("sweep_core.run_checkpoint.checkpoint_close.44", &[]),
             ));
         }
         // Every repository the checkpoint touches is merged one at a time under the repositories' locks:
@@ -982,10 +1174,8 @@ pub(crate) fn run_k_checks_into(
         // The engine runs the checks again on content they may already have run on: that is a deliberate
         // repeat, stated as one.
         let attempt = evidence::next_attempt(p, &cid, &argv, &top)?;
-        let repeat = (attempt > 1).then_some((
-            attempt,
-            "the engine runs the checkpoint's checks again after a fix or a sync",
-        ));
+        let repeat_reason = strings::t("sweep_core.run_checkpoint.run_k_checks_into.1", &[]);
+        let repeat = (attempt > 1).then_some((attempt, repeat_reason.as_str()));
         match evidence::run_with(p, &cid, None, &argv, &top, repeat) {
             Ok(r) if r["exit"].as_i64() == Some(0) => {}
             Ok(r) => failed.push(

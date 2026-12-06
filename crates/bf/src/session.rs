@@ -19,6 +19,7 @@ pub mod state;
 
 use crate::refusal::R;
 use crate::store::layout::{self, Layout};
+use crate::strings;
 use std::path::Path;
 
 /// Where the session id of a command came from.
@@ -309,7 +310,7 @@ pub fn doctor_lines() -> Vec<(String, String)> {
     use crate::strings::t;
     use id::{Folder, IdRefusal};
     let r = current();
-    let name = "session id".to_string();
+    let name = strings::t("sweep_core.session.doctor_lines.1", &[]).to_string();
     let mut v: Vec<(String, String)> = Vec::new();
     let source = match (r.source, &r.refusal) {
         (SessionSource::HarnessFile, None) => "harness_file",
