@@ -247,3 +247,19 @@ The full table is in [engine.md](engine.md), section "What the engine does not s
 - The UI/UX mode, the security and legal roles, and the operations phase (deploy, observe).
 - Team work: one person per project. Records that are not in git.
 - One unit that changes two repositories: a unit names one repository.
+
+## 16. Spaces and intents
+
+Work is grouped in **spaces**, and each piece of work is an **intent** inside one. A new workspace has the space `default`. A project from before spaces is one intent, `first`, in `default`, and works as it did.
+
+```bash
+bf space new docs --quote "<your words>"      # a new space
+bf intent new login --quote "<your words>"    # a new intent; the session moves to it
+bf intent list                                # the open intents of your space (--all-spaces for every space, --all for archived ones)
+bf waiting                                    # every step that waits for you, by space and intent
+bf audit                                      # each decision your words made
+bf rules proposals                            # rules the factory proposes from what it learned
+bf knowledge show                             # the note of code knowledge, with its commit
+```
+
+Creating, moving and archiving need your own words in chat, naming the target; the conductor passes them with `--quote`. Use `--space` and `--intent` to ask about one without moving. See [engine.md](engine.md).
