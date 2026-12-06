@@ -112,6 +112,16 @@ pub fn accepted_in(
 /// The accepted text of a file in force, kept by its hash, never read from the place it lies in.
 pub fn accepted_text(p: &Project, space: &str, rel: &str) -> Option<Vec<u8>> {
     let a = accepted(p, space).ok()?;
+    accepted_text_of(p, space, rel, &a)
+}
+
+/// The same, with the accepted files of the space already in hand.
+pub fn accepted_text_of(
+    p: &Project,
+    space: &str,
+    rel: &str,
+    a: &BTreeMap<String, Accepted>,
+) -> Option<Vec<u8>> {
     let want = a.get(rel)?;
     let bytes = std::fs::read(seen_dir(p, space).join(&want.hash)).ok()?;
     (util::sha256_hex(&bytes) == want.hash).then_some(bytes)

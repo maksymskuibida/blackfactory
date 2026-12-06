@@ -4,8 +4,8 @@
 //! engine did not make, keeping the text it found outside the project.
 
 use super::{
-    accepted, accepted_in, accepted_text, check_limit_in, space_dir, Accepted, Change, MAX_BYTES,
-    MAX_FILES,
+    accepted, accepted_in, accepted_text, accepted_text_of, check_limit_in, space_dir, Accepted,
+    Change, MAX_BYTES, MAX_FILES,
 };
 use crate::events::{self, Event, Scope};
 use crate::refusal::{from_key, R};
@@ -1114,12 +1114,14 @@ fn look_space(p: &Project, space: &str, acc: &BTreeMap<String, Accepted>) -> R<b
     let _l = lock(p)?;
     let acc = accepted(p, space)?;
     let root = space_dir(p, space);
+    // The writes put back are told in one append, so the log is read and sealed once for all of them.
+    let mut told: Vec<(String, Value)> = Vec::new();
     for f in scan_in_force(p, space, &acc) {
         if let Some(path) = &f.remove {
             let _ = std::fs::remove_file(path);
         }
         if let Some(rel) = &f.restore {
-            if let Some(bytes) = accepted_text(p, space, rel) {
+            if let Some(bytes) = accepted_text_of(p, space, rel, &acc) {
                 let target = root.join(rel);
                 if let Some(dir) = target.parent() {
                     let _ = std::fs::create_dir_all(dir);
@@ -1133,15 +1135,15 @@ fn look_space(p: &Project, space: &str, acc: &BTreeMap<String, Accepted>) -> R<b
         if let Some(kept) = &f.kept {
             keep_found(p, space, &f.hash, kept);
         }
-        events::append_to(
-            p,
-            &Scope::Workspace,
-            Event::new(
-                "space.edit.put_back",
-                json!({"space": space, "path": f.path, "word": f.word, "found": f.found,
-                    "accepted": f.accepted, "hash": f.hash, "size": f.size}),
-            ),
-        )?;
+        let ev = Event::new(
+            "space.edit.put_back",
+            json!({"space": space, "path": f.path, "word": f.word, "found": f.found,
+                "accepted": f.accepted, "hash": f.hash, "size": f.size}),
+        );
+        told.push((ev.kind, ev.data));
+    }
+    if !told.is_empty() {
+        events::append_many_at(p, events::head::Place::Workspace, told)?;
     }
     Ok(true)
 }
