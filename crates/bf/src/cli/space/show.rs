@@ -137,6 +137,8 @@ pub(crate) fn cmd_show(args: &Args) -> R<()> {
         if !notes.is_empty() {
             lines.push(t("spacefiles.show.notes", &[]));
             lines.extend(notes.iter().map(|n| format!("  {n}")));
+        } else {
+            lines.push(t("knowledge.show.none", &[("space", &space)]));
         }
         if waits {
             lines.push(t("spacefiles.show.waits", &[]));

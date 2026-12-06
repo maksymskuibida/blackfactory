@@ -810,6 +810,8 @@ const CLASSES: &[(&str, &str)] = &[
     ("design-checkpoint-fix", "neither"),
     ("propose-rules", "neither"),
     ("decide-fix-design", "neither"),
+    ("write-code-knowledge", "neither"),
+    ("wait-code-knowledge", "neither"),
 ];
 
 // The guard of closure: every directive action `bf next` can give is classified as asking the human about

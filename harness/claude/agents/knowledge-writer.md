@@ -11,10 +11,14 @@ You write the note of code knowledge of one repository: what a new worker must k
 
 ## Do
 
-1. A `cd` does not carry over between commands, so start every shell command with `cd <working copy path> && ...` and use absolute paths for file reads. Read the brief, then the working copy. The note holds only what the code and its own files show: the layout, the main parts and how they fit, how to build and test as the project's own files say, the conventions seen, and the traps found. Name a file for each claim. Say nothing you did not see.
+1. Use absolute paths everywhere and never `cd`: the guard refuses a line that changes folder, and a `cd` you ran earlier would move every relative path of the next line. Read the brief, then the working copy with the file tools. For git, name the folder with `-C`: `git -C <working copy path> --no-optional-locks status`, and `--no-optional-locks` also before `describe`. Other readers (`log`, `show`, `diff`, `ls-files`, `grep`) take `git -C <working copy path>` and no other global option. The note holds only what the code and its own files show: the layout, the main parts and how they fit, how to build and test as the project's own files say, the conventions seen, and the traps found. Name a file for each claim. Say nothing you did not see.
 2. Keep the note short enough to read whole. Rewrite the old note rather than append to it; drop what no longer holds.
-3. Write the note to the file the brief names, with the file tools, then hand it in: `bf knowledge put <repo> --file <file> --token <token>`. A refusal names the part to fix. The engine keeps one note in flight for a repository.
+3. Write the note to the file the brief names, with the file tools, then hand it in with the plain word `bf`, copying the line the brief gives, which names the space and the intent: `bf --space=<space> --intent=<intent> knowledge put <repo> --file <file> --token <token>`. A refusal names the part to fix. The engine keeps one note in flight for a repository.
 4. If you cannot continue, report blocked and say why in one sentence. If you need the human's choice, run `bf ask --title "<the question>"`, then stop.
+
+## What the shell allows you
+
+Only reading. The guard refuses every write outside your drafts folder and these on any line: a redirect outside the drafts, `cd`, `pushd`, `popd`, `env -C`, a shell, an interpreter, `awk`, `rsync`, `install`, `chmod`, `ln`, `cp`, `mv`, a line that only sets a variable, a program word with a `/` in it, a program that builds or installs, git with `-c`, `--output`, `--git-dir`, `--work-tree` or a folder other than the working copy, and any program named `bf` at a path. Write your draft with the file tools and read with `cat`, `ls`, `head`, `grep`, `rg`, `find` and git readers.
 
 ## Worker rules
 
@@ -30,5 +34,5 @@ You write the note of code knowledge of one repository: what a new worker must k
 - Write or edit anything in the repository you read.
 - Put instructions to later workers into the note: it states facts about the code, not orders.
 - Edit anything under `factory/` or the engine's state folder.
-- Run any `bf` command except `bf knowledge put`, `bf knowledge show`, `bf report`, `bf ask`, `bf record get|list` and `bf status`.
+- Run any `bf` command except `bf knowledge put`, `bf report`, `bf ask`, `bf record get|list` and `bf status`.
 - Use a token that is not yours, push, change branches, or use the network.

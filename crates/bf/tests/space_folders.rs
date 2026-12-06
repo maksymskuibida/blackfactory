@@ -373,7 +373,8 @@ fn space_folders_space_edit_and_put_back_answer_not_built_for_now() {
     assert_eq!(o.code, 0, "{}", o.all());
     assert!(!o.all().contains("not built"), "{}", o.all());
     assert!(
-        o.stdout.contains(&bf::strings::t("spacefiles.show.layers", &[])),
+        o.stdout
+            .contains(&bf::strings::t("spacefiles.show.layers", &[])),
         "{}",
         o.all()
     );

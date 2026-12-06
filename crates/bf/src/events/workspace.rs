@@ -36,6 +36,30 @@ pub struct WaitingChange {
     pub at: String,
 }
 
+/// A note of code knowledge as the workspace log last left it, for one space and repository.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NoteSt {
+    /// Whether a note was taken.
+    pub taken: bool,
+    /// The commit the engine read for the note taken, and the hash of its file as taken.
+    pub commit: String,
+    pub hash: String,
+    pub at: String,
+    /// The human asked for a rewrite since the note was taken.
+    pub marked: bool,
+    /// The write that is in flight, if any.
+    pub asked: Option<AskedSt>,
+}
+
+/// A write of a note that was asked for and not yet taken.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AskedSt {
+    pub intent: String,
+    pub commit: String,
+    pub copy: String,
+    pub at: String,
+}
+
 /// The state the workspace log replays into.
 #[derive(Clone, Debug, Default)]
 pub struct WorkspaceState {
@@ -48,6 +72,8 @@ pub struct WorkspaceState {
     pub accepted_sizes: BTreeMap<String, BTreeMap<String, u64>>,
     /// The change of a space that waits, if any.
     pub waiting: BTreeMap<String, WaitingChange>,
+    /// The notes of code knowledge, by space and repository.
+    pub notes: BTreeMap<(String, String), NoteSt>,
     /// The writes put back, as space and path, in the order they happened.
     pub put_back: Vec<(String, String)>,
     pub chain_ok: bool,
@@ -155,6 +181,31 @@ pub fn replay_workspace(p: &Project) -> R<WorkspaceState> {
             }
             "space.edit.dropped" => {
                 st.waiting.remove(&space);
+            }
+            "knowledge.asked" => {
+                let n = st.notes.entry((space, text(ev, "repo"))).or_default();
+                n.asked = Some(AskedSt {
+                    intent,
+                    commit: text(ev, "commit"),
+                    copy: text(ev, "copy"),
+                    at: text(ev, "at"),
+                });
+            }
+            "knowledge.refreshed" => {
+                st.notes
+                    .entry((space, text(ev, "repo")))
+                    .or_default()
+                    .marked = true;
+            }
+            "knowledge.put" => {
+                accept_files(&mut st, &space, ev);
+                let n = st.notes.entry((space, text(ev, "repo"))).or_default();
+                n.taken = true;
+                n.commit = text(ev, "commit");
+                n.hash = text(ev, "hash");
+                n.at = text(ev, "at");
+                n.marked = false;
+                n.asked = None;
             }
             "space.edit.put_back" => {
                 st.put_back.push((space, text(ev, "path")));

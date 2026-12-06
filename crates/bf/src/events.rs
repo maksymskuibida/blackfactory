@@ -195,6 +195,7 @@ pub const NEW_KINDS: &[&str] = &[
     "rule.accepted",
     "rule.declined",
     "rule.retired",
+    "knowledge.asked",
     "knowledge.refreshed",
     "knowledge.put",
     "cost.recorded",
