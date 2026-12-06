@@ -894,11 +894,13 @@ fn scan_in_force(p: &Project, space: &str, acc: &BTreeMap<String, Accepted>) -> 
                 Ok(m) if m.is_dir() => {
                     let mut entries = Vec::new();
                     walk_entries(&root, &folder, 0, &mut entries);
+                    // The files are read and hashed on several threads, in the order they were found.
+                    let mut checked = check_files(&root, &entries, acc).into_iter();
                     for (rel, found) in entries {
                         match found {
-                            Found::File(size) => {
+                            Found::File(_) => {
                                 seen.insert(rel.clone());
-                                if let Some(fd) = file_find(p, space, &root, &rel, size, acc) {
+                                if let Some(fd) = checked.next().flatten() {
                                     finds.push(fd);
                                 }
                             }
@@ -982,16 +984,51 @@ fn odd_find(full: &Path, rel: &str, code: &'static str, above: bool) -> Find {
     }
 }
 
-fn file_find(
-    p: &Project,
-    space: &str,
+/// The finds of the regular files among the entries, one slot for each file in the order of the entries.
+fn check_files(
     root: &Path,
-    rel: &str,
-    size: u64,
+    entries: &[(String, Found)],
     acc: &BTreeMap<String, Accepted>,
-) -> Option<Find> {
+) -> Vec<Option<Find>> {
+    let files: Vec<(&str, u64)> = entries
+        .iter()
+        .filter_map(|(rel, f)| match f {
+            Found::File(size) => Some((rel.as_str(), *size)),
+            Found::Odd { .. } => None,
+        })
+        .collect();
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .min(8);
+    if files.len() < 64 || threads < 2 {
+        return files
+            .iter()
+            .map(|(rel, size)| file_find(root, rel, *size, acc))
+            .collect();
+    }
+    let per = files.len().div_ceil(threads);
+    std::thread::scope(|s| {
+        let handles: Vec<_> = files
+            .chunks(per)
+            .map(|chunk| {
+                s.spawn(move || {
+                    chunk
+                        .iter()
+                        .map(|(rel, size)| file_find(root, rel, *size, acc))
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
+    })
+}
+
+fn file_find(root: &Path, rel: &str, size: u64, acc: &BTreeMap<String, Accepted>) -> Option<Find> {
     let full = root.join(rel);
-    let _ = (p, space);
     match acc.get(rel) {
         None => {
             let bytes = read_nofollow(&full).unwrap_or_default();
@@ -1068,10 +1105,10 @@ fn keep_found(p: &Project, space: &str, hash: &str, bytes: &[u8]) {
     }
 }
 
-fn look_space(p: &Project, space: &str) -> R<()> {
-    let acc = accepted(p, space)?;
-    if scan_in_force(p, space, &acc).is_empty() {
-        return Ok(());
+/// Returns whether anything was found, so the caller knows the log may have grown.
+fn look_space(p: &Project, space: &str, acc: &BTreeMap<String, Accepted>) -> R<bool> {
+    if scan_in_force(p, space, acc).is_empty() {
+        return Ok(false);
     }
     // Something differs: do it again under the workspace lock, against the accepted hashes now.
     let _l = lock(p)?;
@@ -1106,27 +1143,35 @@ fn look_space(p: &Project, space: &str) -> R<()> {
             ),
         )?;
     }
-    Ok(())
+    Ok(true)
 }
 
 /// The look at the files in force, made when a brief is written, when a design role reports, in
 /// `bf space show` and in `bf doctor` (H-11, T-15). It puts back every write the engine did not make and
 /// gives the lines of the writes put back since each space's latest accepted change.
 pub fn look(p: &Project) -> Vec<String> {
-    let Ok(st) = events::workspace::replay_workspace(p) else {
+    // One read of the workspace log serves the state and the rows, unless the look wrote to it.
+    let Ok(mut log) = events::load_workspace_log(p) else {
         return Vec::new();
     };
+    let st = events::workspace::replay_log(&log);
     let mut spaces: BTreeSet<String> = st.spaces.keys().cloned().collect();
     spaces.extend(st.accepted.keys().cloned());
     for space in &spaces {
         if std::fs::symlink_metadata(space_dir(p, space)).is_ok() || st.accepted.contains_key(space)
         {
-            let _ = look_space(p, space);
+            let acc = accepted_in(&st, space);
+            // A look that found something wrote to the log (or failed half way): read it again.
+            if !matches!(look_space(p, space, &acc), Ok(false)) {
+                if let Ok(fresh) = events::load_workspace_log(p) {
+                    log = fresh;
+                }
+            }
         }
     }
     let mut lines = Vec::new();
     for space in &spaces {
-        for r in put_back_rows(p, space) {
+        for r in put_back_rows_in(p, space, &log) {
             lines.push(row_line(&r));
         }
     }
@@ -1138,6 +1183,11 @@ pub fn put_back_rows(p: &Project, space: &str) -> Vec<Value> {
     let Ok(log) = events::load_workspace_log(p) else {
         return Vec::new();
     };
+    put_back_rows_in(p, space, &log)
+}
+
+/// The same, from a workspace log already loaded.
+fn put_back_rows_in(p: &Project, space: &str, log: &events::Log) -> Vec<Value> {
     let last = log
         .events
         .iter()

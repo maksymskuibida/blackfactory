@@ -132,6 +132,11 @@ fn paths_in(ev: &serde_json::Value, key: &str) -> Vec<String> {
 /// Replay the workspace log into the state of the spaces. It reads the workspace log only.
 pub fn replay_workspace(p: &Project) -> R<WorkspaceState> {
     let log = super::load_workspace_log(p)?;
+    Ok(replay_log(&log))
+}
+
+/// The state of the spaces from a workspace log already loaded, so one read serves several uses.
+pub fn replay_log(log: &super::Log) -> WorkspaceState {
     let mut st = WorkspaceState {
         chain_ok: log.chain_ok,
         chain_error: log.chain_error.clone(),
@@ -213,5 +218,5 @@ pub fn replay_workspace(p: &Project) -> R<WorkspaceState> {
             _ => {}
         }
     }
-    Ok(st)
+    st
 }
