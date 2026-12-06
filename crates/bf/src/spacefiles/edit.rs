@@ -318,7 +318,7 @@ fn hash_of_change(deltas: &[Delta]) -> String {
 
 // ---- the edit copy ----
 
-fn read_base(p: &Project, space: &str) -> Option<(String, BTreeMap<String, String>)> {
+pub(crate) fn read_base(p: &Project, space: &str) -> Option<(String, BTreeMap<String, String>)> {
     let v: Value = serde_json::from_slice(&std::fs::read(base_file(p, space)).ok()?).ok()?;
     let files = v["files"]
         .as_object()?
@@ -328,7 +328,7 @@ fn read_base(p: &Project, space: &str) -> Option<(String, BTreeMap<String, Strin
     Some((v["made"].as_str().unwrap_or("").to_string(), files))
 }
 
-fn has_copy(p: &Project, space: &str) -> bool {
+pub(crate) fn has_copy(p: &Project, space: &str) -> bool {
     std::fs::symlink_metadata(edit_dir(p, space)).is_ok()
 }
 
