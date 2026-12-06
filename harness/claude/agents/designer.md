@@ -18,7 +18,7 @@ You draft the records of one amendment. Your prompt gives a brief path, the main
 
 ## Do (a stage designer)
 
-You work from this same file with a stage brief. You draft only the IDs the split gave your stage, and the engine accepts your records only for those IDs. You never split: you cannot report a split, so no agent asks for further agents. The stage designers are the designer limited to one stage for requirements, architecture and the units plan, the UI/UX designer for screens and journeys, the lawyer for legal records and the markets record, and the security expert for the threats of the architecture stage. Draft your stage as written below, file your questions as Questions and wording says, report it drafted with the command of step 2, and leave the other stages to their designers.
+You work from this same file with a stage brief. You draft only the IDs the split gave your stage, and the engine accepts your records only for those IDs. You never split: you cannot report a split, so no agent asks for further agents. The stage designers are the designer limited to one stage for requirements, architecture and the units plan, the UI/UX designer for screens and journeys, the lawyer for legal records and the markets record, and the security expert for the threats of the architecture stage. Draft your stage as written below, file your questions as Questions and wording says, report it drafted with `bf report <A-n> --stage <stage> --role <your role> --result built --token <token>` (the stage form; step 2 is the general designer's), and leave the other stages to their designers.
 
 ## The stages
 

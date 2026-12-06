@@ -51,6 +51,90 @@ pub(crate) fn role_report(
     Ok(json!({"unit": subject, "result": result, "state": state, "role": r}))
 }
 
+/// `bf report <A-n> --stage <stage> --role <role> --result built|blocked --token T`: the report of a
+/// stage agent of a split amendment. Its token is `<A-n>:<role>:<stage>`; it works outside a run.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn stage_report(
+    p: &Project,
+    subject: &str,
+    stage: &str,
+    result: &str,
+    r: &str,
+    note: &str,
+    cost: f64,
+    token: Option<&str>,
+) -> R<Value> {
+    use crate::roles::design::{is_reviewing_role, splits, stage_roles};
+    let what = format!("report {subject} at the stage `{stage}` as {r}");
+    if !crate::roles::is_amendment(subject) {
+        return Err(refuse(
+            what,
+            "`--stage` is the report of a stage agent, and only an amendment (`A-n`) has stages",
+            &["Report on the amendment with `--stage`, or leave `--stage` out for a unit, a checkpoint or the design stage."],
+            "The command prints the report.",
+        ));
+    }
+    let _ = events::require_chain(p)?;
+    if !["built", "blocked"].contains(&result) {
+        return Err(refuse(
+            format!("report {result} as {r}"),
+            "a stage agent reports `built` (done) or `blocked`",
+            &["Use --result built or --result blocked."],
+            "The command prints the report.",
+        ));
+    }
+    crate::roles::get(r).ok_or_else(|| crate::roles::unknown(r))?;
+    crate::roles::open_non_repair_amendment(p, subject)?;
+    if !crate::roles::design::STAGES.contains(&stage) {
+        return Err(refuse(
+            what,
+            format!(
+                "a stage is one of {}",
+                crate::roles::design::STAGES.join(", ")
+            ),
+            &["Use `--stage` with the stage you were given."],
+            "The command prints the report.",
+        ));
+    }
+    if !stage_roles(stage).contains(&r) {
+        return Err(refuse(
+            what,
+            format!(
+                "the stage `{stage}` is worked by {}, not by `{r}`",
+                stage_roles(stage).join(" or ")
+            ),
+            &["Use `--role` with the role of your directive."],
+            "The command prints the report.",
+        ));
+    }
+    if !is_reviewing_role(r) && !splits(p, subject)?.contains_key(stage) {
+        return Err(refuse(
+            what,
+            format!("the split of {subject} did not name the stage `{stage}`"),
+            &["The general designer splits with `bf review split <A-n> --stage <stage>=<ID,ID> --token <token>`."],
+            "The command prints the report.",
+        ));
+    }
+    if p.policy.roles.tokens {
+        let key = format!("{subject}:{r}:{stage}");
+        if !holds_token(p, &key, token) {
+            return Err(refuse(
+                what,
+                format!("a stage report needs the stage token of {r} for {stage} of {subject}; none, or the wrong one, was given"),
+                &["Use the token issued by `bf review token --subject <A-n> --stage <stage> --role <role>`, with `--token`."],
+                "The command prints the report.",
+            ));
+        }
+        spend_token(p, &key)?;
+    }
+    events::append(
+        p,
+        "unit.role-report",
+        json!({"unit": subject, "result": result, "role": r, "stage": stage, "note": note, "cost": cost.max(0.0)}),
+    )?;
+    Ok(json!({"unit": subject, "result": result, "state": "", "role": r, "stage": stage}))
+}
+
 /// A role's token ends with the run it was issued in: starting or stopping a run drops every token
 /// of the new roles (a design-stage token is dropped when the first run starts).
 pub(crate) fn drop_role_tokens(p: &Project) -> R<()> {

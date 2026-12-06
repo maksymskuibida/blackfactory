@@ -171,6 +171,23 @@ pub(crate) fn cmd_report(args: &Args) -> R<()> {
         });
         return Ok(());
     }
+    if let Some(stage) = args.flag("stage") {
+        let role = args.need("role", "a role for a stage report")?;
+        let v = run::stage_report(
+            &p,
+            unit,
+            stage,
+            result,
+            role,
+            args.flag("note").unwrap_or(""),
+            cost,
+            args.flag("token"),
+        )?;
+        out(args, &v, || {
+            crate::strings::t("accept.report.stage", &[("unit", unit), ("stage", stage)])
+        });
+        return Ok(());
+    }
     let v = run::report_checked(
         &p,
         unit,
