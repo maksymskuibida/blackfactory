@@ -478,9 +478,17 @@ pub fn brief(p: &Project, k: &str, role: &str, check: &str) -> R<PathBuf> {
     md.push_str("\n\n");
     md.push_str(&t("ck_audit.brief.rules", &[]));
     md.push('\n');
+    md.push_str(&crate::spacefiles::brief_sections(p, role));
     let path = p.briefs_dir().join(format!("{k}-audit-{check}.md"));
     util::atomic_write(&path, md.as_bytes())?;
     p.write_guard()?;
+    crate::spacefiles::layers::record_brief_rules(
+        p,
+        k,
+        role,
+        &format!("{k}-audit-{check}.md"),
+        crate::spacefiles::layers::brief_facts(p, role),
+    )?;
     Ok(path)
 }
 

@@ -619,7 +619,19 @@ pub fn brief_kind(p: &Project, kind: &str, subject: Option<&str>) -> R<PathBuf> 
     }
     md.push_str(&design_only_section(true));
     md.push('\n');
-    md.push_str(&crate::spacefiles::brief_sections(p, "design-reviewer"));
+    let rkey = format!("design-reviewer:{kind}");
+    let facts = match &amend {
+        Some(a) => {
+            md.push_str(&crate::spacefiles::layers::brief_sections_amend(
+                p, &rkey, a,
+            ));
+            crate::spacefiles::layers::brief_facts_amend(p, &rkey, a)
+        }
+        None => {
+            md.push_str(&crate::spacefiles::brief_sections(p, &rkey));
+            crate::spacefiles::layers::brief_facts(p, &rkey)
+        }
+    };
     md.push_str(&crate::knowledge::brief_section(p, "design-reviewer"));
     md.push_str(&limits_and_tier(p));
     md.push_str(
@@ -629,6 +641,13 @@ pub fn brief_kind(p: &Project, kind: &str, subject: Option<&str>) -> R<PathBuf> 
         .briefs_dir()
         .join(format!("{subj}-design-reviewer-{kind}.md"));
     util::atomic_write(&path, md.as_bytes())?;
+    crate::spacefiles::layers::record_brief_rules(
+        p,
+        subj,
+        "design-reviewer",
+        &format!("{subj}-design-reviewer-{kind}.md"),
+        facts,
+    )?;
     Ok(path)
 }
 
@@ -721,7 +740,13 @@ pub fn brief_stage(p: &Project, stage: &str, amend: &str, role: Option<&str>) ->
     }
     md.push_str(&design_only_section(is_reviewing_role(role)));
     md.push('\n');
-    md.push_str(&crate::spacefiles::brief_sections(p, role));
+    let key = match role {
+        "designer" => format!("designer:{stage}"),
+        "uiux-verifier" => "uiux-verifier:design".to_string(),
+        r => r.to_string(),
+    };
+    md.push_str(&crate::spacefiles::brief_sections(p, &key));
+    let facts = crate::spacefiles::layers::brief_facts(p, &key);
     md.push_str(&crate::knowledge::brief_section(p, role));
     md.push_str(&limits_and_tier(p));
     md.push_str(
@@ -729,6 +754,13 @@ pub fn brief_stage(p: &Project, stage: &str, amend: &str, role: Option<&str>) ->
     );
     let path = p.briefs_dir().join(format!("{amend}-{role}-{stage}.md"));
     util::atomic_write(&path, md.as_bytes())?;
+    crate::spacefiles::layers::record_brief_rules(
+        p,
+        amend,
+        role,
+        &format!("{amend}-{role}-{stage}.md"),
+        facts,
+    )?;
     Ok(path)
 }
 
@@ -849,6 +881,7 @@ pub fn fix_designer_brief(
             md.push_str(&format!("### {name}\n\n{}\n\n", text.trim()));
         }
     }
+    md.push_str(&crate::spacefiles::brief_sections(p, role));
     md.push_str(&format!(
         "## {}\n\n{}\n",
         t("briefs_roles.fixdesigner.may", &[]),

@@ -366,8 +366,18 @@ fn space_folders_the_places_for_the_next_units_are_called_where_they_belong() {
 
 #[test]
 fn space_folders_space_edit_and_put_back_answer_not_built_for_now() {
-    // `bf space show` itself now lists the notes of code knowledge (unit U-29); the rest waits for U-28.
+    // `bf space show` is built by unit U-41 and has its own tests in `space_layers.rs`.
     let fx = Fx::new();
+    // `bf space show` is built (U-41): it lists the layers and no longer answers "not built".
+    let o = fx.bf(&["space", "show"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(!o.all().contains("not built"), "{}", o.all());
+    assert!(
+        o.stdout
+            .contains(&bf::strings::t("spacefiles.show.layers", &[])),
+        "{}",
+        o.all()
+    );
     // `bf space edit` is built (U-28): a session of an intent is refused in the form of S-20.
     let o = fx.bf(&["space", "edit"]);
     assert_eq!(o.code, 2, "{}", o.all());
