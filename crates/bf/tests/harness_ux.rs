@@ -222,6 +222,14 @@ fn the_installer_puts_the_ux_files_where_the_role_files_say() {
         .arg(script)
         .arg(&proj)
         .env("BF_STATE_HOME", tmp.path().join("state-home"))
+        .env("BF_INSTALL_BUILD_COMMAND", "true")
+        .env(
+            "BF_INSTALL_BIN",
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/standin_bf_release.sh"
+            ),
+        )
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));

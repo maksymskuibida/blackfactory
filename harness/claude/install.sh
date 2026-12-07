@@ -401,14 +401,14 @@ EOF_UX
       [ -n "$g" ] || continue
       case "$g" in *.bak) continue ;; esac
       if ! grep -qxF -- "$g" <<<"$ux_files"; then
-        note "left       .claude/ux/$g  (the harness no longer has it; remove it by hand if you do not use it)"
+        note "$(say install.row.left path=".claude/ux/$g" why="$(say install.row.left.agent)")"
       fi
     done <<EOF_UXOLD
 $(cd "$ux_dst" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)
 EOF_UXOLD
   fi
 else
-  echo "  warning    no ux folder found in harness/claude/ux/; the UI/UX contracts are not installed" >&2
+  sayerr install.warning.no_ux
 fi
 
 panel_src="$here/panel"
@@ -554,12 +554,12 @@ for rule in wanted_deny:
 # Permission allow rules for routine factory commands: add the missing ones, keep everything else.
 allow = perms.setdefault("allow", [])
 if not isinstance(allow, list):
-    print("refused: 'permissions.allow' in %s is not a list." % rel, file=sys.stderr)
+    err("install.refuse.not_list.allow", path=rel)
     sys.exit(2)
 for rule in frag.get("permissions", {}).get("allow", []):
     if rule not in allow:
         allow.append(rule)
-        added.append("allow rule: " + rule)
+        added.append(s("install.added.allow_rule", rule=rule))
 
 # The status line: set only when the project has none; an existing one is kept and named (R-47).
 status_notes = []

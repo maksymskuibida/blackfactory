@@ -38,6 +38,7 @@
 "install.next.project" = "Next: cd into the project, run 'bf init --name <project>', commit the new files, start Claude Code there, type /factory, then say what you want built."
 
 "install.warning.no_template" = "  warning    no page template found in views/templates/; pages cannot be rendered until .claude/skills/factory/page.html exists"
+"install.warning.no_ux" = "  warning    no ux folder found in harness/claude/ux/; the UI/UX contracts are not installed"
 "install.warning.no_panel" = "  warning    no panel found in harness/claude/panel/; the panel is not installed"
 "install.warning.not_installed" = "warning: {count} file(s) could not be installed; each is named above as 'not installed'."
 "install.warning.no_bf" = "warning: 'bf' is not on your PATH. The hooks call it by name. Put {path} on your PATH."
@@ -50,6 +51,7 @@
 "install.release_build_command" = "cargo build --release --locked -p bf"
 "install.warning.path_bf_test_build" = "warning: the 'bf' on your PATH ({path}) is a test build, and the hooks run it by name. Put the release build on your PATH instead."
 "install.warning.path_bf_unreadable" = "warning: the installer could not read whether the 'bf' on your PATH ({path}) is a test build, its run of --version --json gave {exit}. The hooks run it by name."
+"install.added.allow_rule" = "allow rule: {rule}"
 "install.added.deny_rule" = "deny rule: {rule}"
 "install.added.status_line" = "statusLine: {command}"
 "install.added.matcher" = "{event}: matcher of {hooks} now {matcher}"
@@ -75,5 +77,6 @@
 "install.refuse.bad_json.fix" = "  1. Fix or move that file."
 "install.refuse.not_object" = "refused: {path} is not a JSON object."
 "install.refuse.not_object.permissions" = "refused: 'permissions' in {path} is not an object."
+"install.refuse.not_list.allow" = "refused: 'permissions.allow' in {path} is not a list."
 "install.refuse.not_list.deny" = "refused: 'permissions.deny' in {path} is not a list."
 "install.refuse.not_object.hooks" = "refused: 'hooks' in {path} is not an object."

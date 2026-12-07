@@ -6,7 +6,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn repo(rel: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(rel)
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(rel)
 }
 
 fn fragment_allow() -> Vec<String> {
@@ -95,7 +97,11 @@ fn no_allow_rule_is_broad_or_takes_a_human_decision() {
                 "cargo subcommand not on the list: {rule}"
             );
             if words[1] == "fmt" {
-                assert_eq!(words.get(2), Some(&"--check"), "cargo fmt writes files: {rule}");
+                assert_eq!(
+                    words.get(2),
+                    Some(&"--check"),
+                    "cargo fmt writes files: {rule}"
+                );
             }
         }
         if words[0] == "rustfmt" {
@@ -156,6 +162,14 @@ fn install(settings: Option<&str>) -> (PathBuf, String, tempfile::TempDir) {
         .arg(&proj)
         .env("HOME", base.join("home"))
         .env("BF_STATE_HOME", base.join("state-home"))
+        .env("BF_INSTALL_BUILD_COMMAND", "true")
+        .env(
+            "BF_INSTALL_BIN",
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/standin_bf_release.sh"
+            ),
+        )
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
@@ -164,7 +178,8 @@ fn install(settings: Option<&str>) -> (PathBuf, String, tempfile::TempDir) {
 
 fn allow_of(proj: &Path) -> Vec<String> {
     let s: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(proj.join(".claude/settings.json")).unwrap()).unwrap();
+        serde_json::from_str(&fs::read_to_string(proj.join(".claude/settings.json")).unwrap())
+            .unwrap();
     s["permissions"]["allow"]
         .as_array()
         .unwrap()
@@ -175,10 +190,14 @@ fn allow_of(proj: &Path) -> Vec<String> {
 
 #[test]
 fn the_installer_adds_the_allow_rules_and_keeps_the_project_s_own() {
-    let (proj, _out, _t) =
-        install(Some(r#"{"permissions": {"allow": ["Bash(make lint)"], "deny": []}}"#));
+    let (proj, _out, _t) = install(Some(
+        r#"{"permissions": {"allow": ["Bash(make lint)"], "deny": []}}"#,
+    ));
     let allow = allow_of(&proj);
-    assert_eq!(allow[0], "Bash(make lint)", "the project's own rule is kept first");
+    assert_eq!(
+        allow[0], "Bash(make lint)",
+        "the project's own rule is kept first"
+    );
     for rule in fragment_allow() {
         assert_eq!(
             allow.iter().filter(|r| **r == rule).count(),
@@ -192,6 +211,14 @@ fn the_installer_adds_the_allow_rules_and_keeps_the_project_s_own() {
         .arg(&proj)
         .env("HOME", proj.parent().unwrap().join("home"))
         .env("BF_STATE_HOME", proj.parent().unwrap().join("state-home"))
+        .env("BF_INSTALL_BUILD_COMMAND", "true")
+        .env(
+            "BF_INSTALL_BIN",
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/standin_bf_release.sh"
+            ),
+        )
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
@@ -220,6 +247,14 @@ fn the_installer_refuses_an_allow_list_that_is_not_a_list() {
         .arg(&proj)
         .env("HOME", base.join("home"))
         .env("BF_STATE_HOME", base.join("state-home"))
+        .env("BF_INSTALL_BUILD_COMMAND", "true")
+        .env(
+            "BF_INSTALL_BIN",
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/standin_bf_release.sh"
+            ),
+        )
         .output()
         .unwrap();
     assert!(!o.status.success());
