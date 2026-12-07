@@ -131,6 +131,36 @@ pub fn session_root(procs: &[Proc], me: i32) -> Option<i32> {
 }
 
 /// The working folders of `pids`. A process whose folder cannot be read is left out.
+#[cfg(target_os = "macos")]
+fn mac_cwd(pid: i32) -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let mut info: libc::proc_vnodepathinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_vnodepathinfo>() as libc::c_int;
+    let got = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDVNODEPATHINFO,
+            0,
+            &mut info as *mut _ as *mut libc::c_void,
+            size,
+        )
+    };
+    if got < size {
+        return None;
+    }
+    let raw: &[u8] = unsafe {
+        std::slice::from_raw_parts(
+            info.pvi_cdir.vip_path.as_ptr() as *const u8,
+            std::mem::size_of_val(&info.pvi_cdir.vip_path),
+        )
+    };
+    let end = raw.iter().position(|b| *b == 0)?;
+    if end == 0 {
+        return None;
+    }
+    Some(PathBuf::from(std::ffi::OsStr::from_bytes(&raw[..end])))
+}
+
 fn cwds(pids: &[i32]) -> HashMap<i32, PathBuf> {
     let mut out = HashMap::new();
     if pids.is_empty() {
@@ -142,6 +172,22 @@ fn cwds(pids: &[i32]) -> HashMap<i32, PathBuf> {
                 out.insert(*pid, d);
             }
         }
+        return out;
+    }
+    // On macOS the kernel is asked directly, so no helper program is needed and a sandbox that stops
+    // `lsof` does not hide a working folder; what it cannot answer is asked of `lsof` below.
+    #[cfg(target_os = "macos")]
+    for pid in pids {
+        if let Some(d) = mac_cwd(*pid) {
+            out.insert(*pid, d);
+        }
+    }
+    let pids: Vec<i32> = pids
+        .iter()
+        .copied()
+        .filter(|p| !out.contains_key(p))
+        .collect();
+    if pids.is_empty() {
         return out;
     }
     let list = pids
