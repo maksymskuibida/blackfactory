@@ -3,6 +3,7 @@
  "amend.decide_ask": "Approve this change to the approved records, or tell the chat what to fix.",
  "amend.decide_how": "Read the {n} items below. Your marks and notes are saved. You give the decision itself in the chat.",
  "amend.why": "Why",
+ "amend.hidden_read": "{n} read hidden",
  "amend.changed": "What changes",
  "amend.unchanged": "What is not affected",
  "amend.new": "New",

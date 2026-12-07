@@ -5,7 +5,7 @@
 .bar.sb-bar { box-sizing: border-box; height: var(--bar-h); flex-wrap: wrap; align-content: center; gap: 4px 12px; padding: 4px 8px 4px 14px; }
 .sb-a { flex: 1 1 260px; min-width: 0; display: flex; align-items: center; gap: 6px 14px; min-height: 44px; }
 .sb-label { flex: 0 1 auto; min-width: 0; font-weight: 600; font-size: var(--fs-md); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sb-meter { flex: 1 1 140px; min-width: 0; max-width: 360px; display: flex; align-items: center; gap: 10px; }
+.sb-meter { flex: 1 1 140px; min-width: min-content; max-width: 360px; display: flex; align-items: center; gap: 10px; }
 .sb-track { flex: 1 1 60px; min-width: 40px; height: 6px; border-radius: 3px; background: var(--line-soft); overflow: hidden; }
 .sb-track i { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--accent); transition: width .2s; }
 .sb-meter.done .sb-track i { background: var(--ok-fg); }

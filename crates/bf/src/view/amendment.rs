@@ -65,8 +65,8 @@ fn shorten(s: &str, max: usize) -> String {
     format!("{}...", cut.trim_end_matches([',', ';', ' ']))
 }
 
-/// Why the amendment was made: the reasons its narrowing gave, once each, or the words of its withdrawal.
-fn reason_of(a: &Amend) -> String {
+/// Why the amendment was made: the reasons its narrowing gave, once each, then the words of its withdrawal.
+fn reasons_of(a: &Amend) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut add = |s: &str| {
         let s = s.trim();
@@ -81,7 +81,29 @@ fn reason_of(a: &Amend) -> String {
         _ => {}
     }
     add(&a.withdrawn_why);
-    out.join("; ")
+    out
+}
+
+/// The reasons as one text: one reason as it is, several as sentences one after the other, so a reason that already
+/// ends in a full stop is not followed by a semicolon.
+fn join_reasons(all: &[String]) -> String {
+    if all.len() < 2 {
+        return all.first().cloned().unwrap_or_default();
+    }
+    all.iter()
+        .map(|s| {
+            if s.ends_with(['.', '!', '?']) {
+                s.clone()
+            } else {
+                format!("{s}.")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn reason_of(a: &Amend) -> String {
+    join_reasons(&reasons_of(a))
 }
 
 /// The change list of one record: its words and fields that differ between the approved version and the
@@ -139,20 +161,12 @@ fn changed_entry(c: &Value) -> (Value, Value) {
         Some(x) => x.to_string(),
         None => show(&was["title"]),
     };
-    let (fields, all) = changed_fields(id, was, rec);
+    let (fields, _) = changed_fields(id, was, rec);
     let entry =
         json!({"id": id, "title": title, "how": how, "kept": c["kept"] == true, "fields": fields});
-    let mut body = Vec::new();
-    for f in fields.iter().filter(|f| f["changed"] == true) {
-        let name = f["field"].as_str().unwrap_or("");
-        if !f["old"].is_null() {
-            body.push(json!({"type": "was", "label": name, "text": show(&f["old"])}));
-        }
-        if !f["new"].is_null() {
-            body.push(text(&format!("{name}: {}", show(&f["new"]))));
-        }
-    }
-    let row = json!({"id": id, "title": title, "body": body, "changes": all,
+    // The row carries no body and no change list: the page reads them from `amendment.changed`, which holds
+    // each record once.
+    let row = json!({"id": id, "title": title,
         "handled": {"tone": if c["kept"] == true { "open" } else { "accepted" }, "text": how_word(how)}});
     (entry, row)
 }
@@ -189,18 +203,15 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
         };
         let title = show(&rec["title"]);
         let mut fields = Vec::new();
-        let mut body = Vec::new();
         for (f, v) in rec.as_object().into_iter().flatten() {
             fields.push(json!({"field": f, "value": v}));
-            if matches!(f.as_str(), "text" | "chosen" | "acceptance") && !show(v).is_empty() {
-                body.push(text(&show(v)));
-            }
         }
         unchanged.push(json!({"id": id, "title": title, "fields": fields}));
-        unchanged_rows.push(json!({"id": id, "title": title, "body": body,
+        unchanged_rows.push(json!({"id": id, "title": title,
             "handled": {"tone": "accepted", "text": t("view.amendment.unchanged_tag", &[])}}));
     }
     let reason = reason_of(a);
+    let reasons = reasons_of(a);
     let title_ids = amendment_title(p, a);
     let status = match a.status.as_str() {
         "approved" => "ok",
@@ -237,7 +248,7 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
         o.remove("built_at");
     }
     v["amendment"] = json!({"id": a.id, "title": title_ids, "status": a.status, "reason": reason,
-        "changed": changed, "unchanged": unchanged});
+        "reasons": reasons, "changed": changed, "unchanged": unchanged});
     v["back"] = json!({"text": t("view.amendment.back", &[]), "href": "index.html"});
     // The findings of the amendment's design review, as a gate page carries them.
     v["review"] = crate::checks::review::page_section(p, st, &a.id)?;
@@ -265,4 +276,23 @@ pub(crate) fn index_rows(p: &Project, st: &State) -> R<Vec<Value>> {
             )
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::join_reasons;
+
+    fn v(x: &[&str]) -> Vec<String> {
+        x.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn several_reasons_read_as_sentences_and_never_end_in_a_full_stop_and_a_semicolon() {
+        let one = join_reasons(&v(&["It stays as it is"]));
+        assert_eq!(one, "It stays as it is");
+        let two = join_reasons(&v(&["First reason.", "Second reason"]));
+        assert_eq!(two, "First reason. Second reason.");
+        assert!(!two.contains(".;") && !two.contains(';'), "{two}");
+        assert_eq!(join_reasons(&[]), "");
+    }
 }

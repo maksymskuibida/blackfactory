@@ -8,14 +8,16 @@ section.card:has(.am-host) > .secbody > .blocks { padding: 0; border: 0; gap: 0;
 .am-card { display: flex; flex-direction: column; gap: var(--sp-3); padding: 16px 20px; scroll-margin-top: calc(var(--bar-h) + 16px); }
 .am-decide { background: var(--accent-soft); border-color: var(--accent); }
 .am-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
-.am-row.am-split { justify-content: space-between; }
+.am-row.am-split { justify-content: space-between; flex-wrap: nowrap; }
+.am-row.am-split > h2 { min-width: 0; }
+.am-row .am-slot:empty { display: none; }
 .am-card h2, .am-sechead h2 { margin: 0; font-size: var(--fs-lg); font-weight: 600; }
 .am-sechead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin-top: var(--sp-2); }
 .am-sechead h2 { font-size: var(--fs-fact); }
 .am-sechead span { font-size: var(--fs-md); color: var(--muted); }
 .am-sent { margin: 0; font-size: var(--fs-lg); line-height: 1.5; overflow-wrap: anywhere; }
 .am-sent.am-small { font-size: var(--fs-md); color: var(--fg-2); }
-.am-id { font: 600 var(--fs-md) var(--mono); }
+.am-id { flex: none; white-space: nowrap; font: 600 var(--fs-md) var(--mono); }
 .am-name { flex: 1 1 140px; min-width: 0; margin: 0; font-size: var(--fs-lg); font-weight: 600; overflow-wrap: anywhere; }
 .am-meter { display: flex; align-items: center; gap: 12px; }
 .am-meter .am-track { flex: 1 1 auto; height: 6px; border-radius: 3px; background: var(--surface); overflow: hidden; }
@@ -32,6 +34,19 @@ section.card:has(.am-host) > .secbody > .blocks { padding: 0; border: 0; gap: 0;
 .am-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: var(--fs-md); color: var(--fg-2); }
 .am-fields b { font-size: var(--fs-sm); color: var(--muted); letter-spacing: .02em; }
 .am-fields code { font: 500 var(--fs-sm) var(--mono); }
+.am-card[hidden], .am-fitem[hidden], .am-host[hidden] { display: none; }
+.am-rec { gap: 0; padding-top: 4px; padding-bottom: 4px; }
+.am-rec.is-open { gap: var(--sp-3); padding-top: 10px; padding-bottom: 14px; }
+.am-h { margin: 0; flex: 1 1 0;  min-width: 0; font-size: var(--fs-lg); font-weight: 600; }
+.am-open { display: flex; align-items: center; gap: 4px 12px; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: var(--r-ctl); min-width: 0; }
+.am-open > .am-name { flex: 1 1 auto; font-size: var(--fs-base); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.am-rec.is-open .am-open > .am-name { white-space: normal; }
+.am-open > .am-tag { flex: none; }
+.am-open::before, .am-secbtn::before { content: ""; flex: none; width: 7px; height: 7px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); transition: transform .15s; }
+.am-open[aria-expanded="true"]::before, .am-secbtn[aria-expanded="true"]::before { transform: rotate(45deg); }
+.am-open:focus-visible, .am-secbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.am-secbtn { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.am-reasons { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-lg); line-height: 1.5; overflow-wrap: anywhere; }
 .am-link { align-self: flex-start; min-height: 44px; padding: 0; border: 0; background: none; color: var(--accent); font: 500 var(--fs-md) var(--body); text-decoration: underline; cursor: pointer; }
 .am-link[aria-expanded="true"] { color: var(--fg-2); }
 .am-notewrap { margin-top: -8px; }
@@ -57,6 +72,11 @@ section.card:has(.am-host) > .secbody > .blocks { padding: 0; border: 0; gap: 0;
 @media (max-width: 699px) {
   .am-card { padding: 14px 16px; }
   .am-fld { grid-template-columns: minmax(0, 1fr); }
+  /* on a phone the head is two lines: chevron, id and tag, then the title, which may wrap to two lines */
+  .am-open { flex-wrap: wrap; align-content: center; min-height: 52px; }
+  .am-open > .am-name { order: 3; flex: 1 1 100%; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+  .am-rec.is-open .am-open > .am-name { display: block; }
+  .am-open > .am-tag { margin-right: auto; }
 }
 </style>
 <script>
@@ -118,8 +138,6 @@ window.BF.part('amendment', function (C) {
   P.lede = lede;
 
   SB.sections.placeSelector = '[data-place]';
-  /* every item shows read or unread and stays on the page: the unread filter of the other pages is off here */
-  rd().showSection('review_findings', true, function () {});
   var out = [{ id: 'amend-decide', title: L('amend.decide'), open: true, blocks: [{ type: 'amdecide' }], rows: [] },
     { id: 'amend-why', title: L('amend.why'), open: true, blocks: [{ type: 'amwhy' }], rows: [] }];
   if (FI.length) out.push({ id: 'review_findings', title: L('findings.review'), open: true, blocks: [{ type: 'amfindings' }], rows: [] });
@@ -164,13 +182,15 @@ window.BF.part('amendment', function (C) {
   }
 
   /* ------------------------------------------------------------ the records */
-  var ITEMS = [], BAR = null, DECIDE = null;
+  var ITEMS = [], SECS = [], BAR = null, DECIDE = null, FLT = null;
   function itemOf(rec) { var it = { rec: rec }; ITEMS.push(it); return it; }
   function renderAll() {
     var read = 0;
+    var hid = 0;
     ITEMS.forEach(function (it) {
       var s = rd().state(it.rec);
       if (s === 'read') read++;
+      if (it.box) { var show = rd().shown(it.rec); it.box.hidden = !show; if (!show) hid++; }
       if (it.btn) {
         it.btn.setAttribute('aria-pressed', String(s === 'read'));
         it.word.textContent = s === 'read' ? L('amend.is_read') : L('amend.mark_read');
@@ -179,7 +199,8 @@ window.BF.part('amendment', function (C) {
       if (it.slot) { it.slot.textContent = ''; if (s === 'changed') it.slot.appendChild(rd().mark(it.rec)); }
     });
     SB.findings.sync();
-    if (BAR) BAR.count(read, total);
+    SECS.forEach(function (sc) { sc.host.hidden = sc.items.length > 0 && sc.items.every(function (i) { return i.box.hidden; }); });
+    if (BAR) { BAR.count(read, total); BAR.hidden(hid, L('amend.hidden_read', { n: hid })); }
     if (DECIDE) { DECIDE.fill.style.width = (total ? Math.min(100, 100 * read / total) : 0) + '%'; DECIDE.text.textContent = L('bar.read_of', { n: read, total: total }); }
   }
   function done() { built++; if (built === expected) renderAll(); }
@@ -196,14 +217,15 @@ window.BF.part('amendment', function (C) {
   function applyOnce() { if (!applied) { applied = true; readBeforeChange(); rd().apply(READ.concat([DEC])); } }
 
   /* the read mark of an item: one button that says Mark read, or Read once it is read */
-  function readButton(it, name) {
+  function readButton(it, name, box) {
+    it.box = box;
     var chk = el('span', 'am-chk', null, { 'aria-hidden': 'true' });
     chk.innerHTML = '<svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7.5l3.2 3L12 3.5"/></svg>';
     it.word = el('span', null, L('amend.mark_read'));
     var b = el('button', 'am-read', [chk, it.word], { type: 'button', 'aria-pressed': 'false', 'aria-label': L('amend.read_name', { name: name }), 'data-read-toggle': '1' });
     b.addEventListener('click', function (ev) {
       if (ev && ev.detail > 1) return;
-      rd().setRead(it.rec, rd().state(it.rec) !== 'read', { render: renderAll, button: b });
+      rd().setRead(it.rec, rd().state(it.rec) !== 'read', { render: renderAll, button: b, el: it.box });
     });
     it.btn = b;
     it.slot = el('span', 'am-slot');
@@ -229,9 +251,10 @@ window.BF.part('amendment', function (C) {
     return el('span', 'am-tag how-' + h, word);
   }
   /* what is behind the fold of a changed record: each field that changed, with the changed words marked */
-  function detail(x, id) {
+  function detail(x, id, pre) {
     var e = x.e, h = how(e), fs = fieldsOf(e), diffs = fs.filter(function (f) { return f.changed === true; }), same = fs.length - diffs.length;
     var box = el('div', 'am-fold', null, { id: id });
+    arr(pre).forEach(function (k) { box.appendChild(k); });
     diffs.forEach(function (f) {
       var body;
       if (h === 'removed') body = el('div', 'am-gone', value(f.old, f.field, null));
@@ -243,28 +266,40 @@ window.BF.part('amendment', function (C) {
     if (h === 'changed' && same > 0) box.legend.push(cnt('amend.same_fields', same));
     return box;
   }
-  function recItem(x, i) {
-    var it = itemOf(x.rec), e = x.e, h = how(e), id = 'am-d-' + seg(x.rec.id);
-    var li = el('li', 'am-panel am-card', null, { 'data-place': '1', 'data-record': x.rec.id, 'data-how': h });
-    var head = el('div', 'am-row', [el('span', 'am-id', x.rec.id), el('h3', 'am-name', SB.records.title(x.rec.title, { changes: x.rec.changes })), tagOf(e)].concat(readButton(it, x.rec.id)));
-    li.appendChild(head);
-    li.appendChild(el('p', 'am-sent', sentence(e)));
+  /* a fold the person opens from its own head; the choice is kept with the marks */
+  function disclose(b, body, key, dflt, card) {
+    function sync(o) { b.setAttribute('aria-expanded', String(o)); body.hidden = !o; if (card) card.classList.toggle('is-open', o); }
+    sync(foldOpen(key, dflt));
+    b.addEventListener('click', function () {
+      var o = b.getAttribute('aria-expanded') !== 'true';
+      var f = folds(); f[key] = { o: o ? 1 : 0 }; rd().save();
+      SB.sections.keepPlace(function () { sync(o); }, { anchor: b });
+    });
+  }
+  /* a changed record starts as its head: id, title, tag and read mark; its sentence, fields and note are behind the head */
+  function recItem(x) {
+    var e = x.e, h = how(e), id = 'am-d-' + seg(x.rec.id);
+    var li = el('li', 'am-panel am-card am-rec', null, { 'data-place': '1', 'data-record': x.rec.id, 'data-how': h });
+    var it = itemOf(x.rec);
+    var kids = [el('p', 'am-sent', SB.text.line(sentence(e)))];
     var names = fieldsOf(e).filter(function (f) { return f.changed === true; }).map(function (f) { return f.field; });
-    if (h === 'changed' && names.length) li.appendChild(el('div', 'am-fields', [el('b', null, L('amend.fields_changed'))].concat(names.map(function (n) { return el('code', null, n); }))));
-    var body = detail(x, id);
-    li.appendChild(foldButton(x.rec.key, body, L('amend.fold_' + h), i === 0));
+    if (h === 'changed' && names.length) kids.push(el('div', 'am-fields', [el('b', null, L('amend.fields_changed'))].concat(names.map(function (n) { return el('code', null, n); }))));
+    var body = detail(x, id, kids);
+    var open = el('button', 'am-open', [el('span', 'am-id', x.rec.id), el('span', 'am-name', SB.records.title(x.rec.title, { changes: x.rec.changes })), tagOf(e)], { type: 'button', 'aria-controls': id });
+    li.appendChild(el('div', 'am-row', [el('h3', 'am-h', open)].concat(readButton(it, x.rec.id, li))));
     li.appendChild(body);
     /* every change that marks the record changed shows on it: what the title and the fold did not show gets a note */
     var left = SB.text.leftOut(li, x.rec.changes);
     if (left) body.appendChild(left);
     body.appendChild(el('span', 'am-legend', body.legend.join(' ')));
-    li.appendChild(SB.records.note(x.rec));
+    body.appendChild(SB.records.note(x.rec));
+    disclose(open, body, x.rec.key, false, li);
     return li;
   }
   function groupCard() {
     var it = itemOf(UNREC), id = 'am-d-unchanged';
     var li = el('div', 'am-panel am-card', null, { 'data-place': '1', 'data-record': 'unchanged', id: 'am-unchanged' });
-    li.appendChild(el('div', 'am-row', [el('h3', 'am-name', cnt('amend.unaffected_head', unchanged.length))].concat(readButton(it, L('amend.unchanged')))));
+    li.appendChild(el('div', 'am-row', [el('h3', 'am-name', cnt('amend.unaffected_head', unchanged.length))].concat(readButton(it, L('amend.unchanged'), li))));
     var ids = unchanged.map(function (e) { return String(e.id); });
     var shown = ids.length > 8 ? L('amend.unaffected_more', { ids: ids.slice(0, 8).join(', '), n: ids.length - 8 }) : ids.join(', ');
     li.appendChild(el('p', 'am-sent', L('amend.unaffected_sent' + (unchanged.length === 1 ? '_one' : '_other'), { ids: shown })));
@@ -282,6 +317,7 @@ window.BF.part('amendment', function (C) {
     var c = SB.findings.card(x.e, x.rec, { render: renderAll, takeId: true });
     it.toggle = c.toggle;
     var li = el('li', 'am-fitem', c.root, { 'data-place': '1', 'data-record': x.rec.id });
+    it.box = li;
     c.root.removeAttribute('data-place');
     return li;
   }
@@ -290,7 +326,8 @@ window.BF.part('amendment', function (C) {
   /* ------------------------------------------------------------ the bar and the blocks */
   function buildBar() {
     var who = el('span', 'am-who', [el('span', 'am-bid', String(A.id || '')), state ? el('span', 'am-bstate', state) : null, el('span', 'am-btitle', String(A.title || ''))]);
-    BAR = SB.bar.make({ label: who, meter: true, save: true });
+    FLT = rd().makeFilterButton(renderAll);
+    BAR = SB.bar.make({ label: who, meter: true, filter: FLT, hidden: true, save: true });
     return BAR.root;
   }
   SB.amdecide = function () {
@@ -311,10 +348,16 @@ window.BF.part('amendment', function (C) {
   SB.amwhy = function () {
     applyOnce();
     var it = itemOf(WHY);
-    var kids = [el('div', 'am-row am-split', [el('h2', null, L('amend.why'))].concat(readButton(it, L('amend.why'))))];
-    if (has(A.reason)) kids.push(el('div', 'am-sent', SB.text.render(String(A.reason), {})));
+    var card = el('div', 'am-panel am-card', null, { id: 'am-why', 'data-place': '1', 'data-record': 'why' });
+    var kids = [el('div', 'am-row am-split', [el('h2', null, L('amend.why'))].concat(readButton(it, L('amend.why'), card)))];
+    /* several reasons are a list, each one a sentence; one reason is a paragraph */
+    var rs = arr(A.reasons).filter(has);
+    if (rs.length > 1) kids.push(el('ul', 'am-reasons', rs.map(function (r) { return el('li', null, SB.text.line(String(r))); })));
+    else if (has(A.reason)) kids.push(el('div', 'am-sent', SB.text.render(String(A.reason), {})));
     kids.push(SB.records.note(WHY));
-    var host = el('div', 'am-host', el('div', 'am-panel am-card', kids, { id: 'am-why', 'data-place': '1', 'data-record': 'why' }));
+    kids.forEach(function (k) { card.appendChild(k); });
+    var host = el('div', 'am-host', card);
+    SECS.push({ host: host, items: [it] });
     done();
     return host;
   };
@@ -324,8 +367,12 @@ window.BF.part('amendment', function (C) {
     ['critical', 'high', 'medium', 'low'].forEach(function (k) {
       if (FR.counts[k]) lv.appendChild(el('span', 'gr-lv lvl-' + k, L('findings.level_count', { level: L('findings.level_' + k) || k, n: FR.counts[k] })));
     });
-    var ul = el('ul', 'am-list gr-fcards', FI.map(findingItem), { 'aria-label': L('findings.review') });
-    var host = el('div', 'am-host', el('div', 'am-panel', [el('div', 'am-fhead', [el('h2', null, L('findings.review')), lv]), ul], { id: 'am-sec-review_findings' }));
+    var ul = el('ul', 'am-list gr-fcards', FI.map(findingItem), { 'aria-label': L('findings.review'), id: 'am-fl' });
+    var sb = el('button', 'am-secbtn', el('h2', null, L('findings.review')), { type: 'button', 'aria-controls': 'am-fl' });
+    var fh = el('div', 'am-fhead', [sb, lv]);
+    disclose(sb, ul, 'section~review_findings', FR.rows.some(function (r) { return r.outcome === 'open'; }));
+    var host = el('div', 'am-host', el('div', 'am-panel', [fh, ul], { id: 'am-sec-review_findings' }));
+    SECS.push({ host: host, items: ITEMS.filter(function (i) { return i.rec.section === 'review_findings'; }) });
     done();
     return host;
   };
@@ -335,12 +382,14 @@ window.BF.part('amendment', function (C) {
     if (!CH.length) kids.push(el('p', 'am-none', L('amend.none_changed')));
     else kids.push(el('ul', 'am-list', CH.map(recItem), { 'aria-label': L('amend.changed') }));
     var host = el('div', 'am-host', kids, { id: 'am-sec-changed' });
+    SECS.push({ host: host, items: ITEMS.filter(function (i) { return i.rec.section === 'changed'; }) });
     done();
     return host;
   };
   SB.amunchanged = function () {
     applyOnce();
     var host = el('div', 'am-host', [head(L('amend.unchanged'), unchanged.length), groupCard()], { id: 'am-sec-unchanged' });
+    SECS.push({ host: host, items: ITEMS.filter(function (i) { return i.rec.section === 'unchanged'; }) });
     done();
     return host;
   };

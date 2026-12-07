@@ -71,11 +71,12 @@ window.BF.part('common-records', function (C) {
     }), { 'data-problems': String(groups.reduce(function (a, g) { return a + g.n; }, 0)) });
   }
 
-  /* title(text, ctx): a record's title, with the words its revisions changed marked in place when ctx carries changes */
+  /* title(text, ctx): a record's title, its inline code drawn as code, with the words its revisions changed marked in place when ctx carries changes */
   function title(text, ctx) {
     var t = text == null ? '' : String(text);
     var any = ctx && Array.isArray(ctx.changes) && ctx.changes.some(function (c) { return c && c.field === 'title'; });
-    return any && T() && T().line ? T().line(t, { field: 'title', changes: ctx.changes }) : t;
+    /* inline code and bold in a title read as code and bold, with or without changes to mark */
+    return T() && T().line ? T().line(t, any ? { field: 'title', changes: ctx.changes } : {}) : t;
   }
 
   /* revsOf(changes): the revisions a change list names, each once, oldest first; the engine's list or the grouped one */

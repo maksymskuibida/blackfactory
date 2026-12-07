@@ -102,12 +102,6 @@
         {
           "id": "U-1",
           "title": "Read the sales table",
-          "body": [
-            {
-              "type": "text",
-              "text": "Reads the rows of the sales table."
-            }
-          ],
           "handled": {
             "tone": "accepted",
             "text": "unchanged"
@@ -116,12 +110,6 @@
         {
           "id": "U-2",
           "title": "Show the totals",
-          "body": [
-            {
-              "type": "text",
-              "text": "Shows the total of each month."
-            }
-          ],
           "handled": {
             "tone": "accepted",
             "text": "unchanged"
@@ -130,12 +118,6 @@
         {
           "id": "U-3",
           "title": "Draw the chart",
-          "body": [
-            {
-              "type": "text",
-              "text": "Draws one bar for each month."
-            }
-          ],
           "handled": {
             "tone": "accepted",
             "text": "unchanged"
