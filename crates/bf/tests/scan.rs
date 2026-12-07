@@ -284,34 +284,3 @@ fn a_gradle_run_with_no_report_file_is_a_refusal_naming_the_tool() {
     assert!(o.stderr.contains("not checked"), "{}", o.stderr);
 }
 
-/// A stand-in scanner that finds a secret in the files run unless it was told to leave out `target/`.
-fn leak_unless_target_skipped() -> String {
-    format!(
-        "case \"$*\" in *--no-git*) case \"$GITLEAKS_CONFIG_TOML\" in *'^target/'*) echo '[]'; exit 0;; esac;; *) echo '[]'; exit 0;; esac\n{}",
-        leak_report()
-    )
-}
-
-#[test]
-fn the_files_scan_of_a_cargo_project_leaves_out_its_build_output_only() {
-    let (fx, bin) = fx_with_tools();
-    tool(&bin, "gitleaks", &leak_unless_target_skipped());
-    // Not a cargo project, or no build output folder: the whole folder is scanned.
-    let v = fx.must(&["scan", "secrets", "--json"]).json();
-    assert_eq!(v["ok"], false);
-    fs::write(
-        fx.root.join("Cargo.toml"),
-        "[package]\nname = \"x\"\nversion = \"0.1.0\"\n",
-    )
-    .unwrap();
-    let v = fx.must(&["scan", "secrets", "--json"]).json();
-    assert_eq!(v["ok"], false);
-    // A cargo project with its build output: the scanner is told to skip `target/` and nothing else.
-    fs::create_dir_all(fx.root.join("target/debug")).unwrap();
-    let v = fx.must(&["scan", "secrets", "--json"]).json();
-    assert_eq!(v["ok"], true);
-    // A config of the project's own is kept: the scan is not narrowed then.
-    fs::write(fx.root.join(".gitleaks.toml"), "[extend]\nuseDefault = true\n").unwrap();
-    let v = fx.must(&["scan", "secrets", "--json"]).json();
-    assert_eq!(v["ok"], false);
-}

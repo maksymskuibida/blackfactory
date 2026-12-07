@@ -183,9 +183,6 @@ const SECRET_ARGS_FILES: &[&str] = &[
     "--no-banner",
     "--redact",
 ];
-/// The scanner's default rules, with the cargo build output folder at the top of the project left out.
-const SECRET_SKIP_BUILD_OUTPUT: &str =
-    "[extend]\nuseDefault = true\n\n[allowlist]\npaths = ['''^target/''']\n";
 const MARK: &str = "[redacted]";
 
 // ---- redaction ---------------------------------------------------------------------------------
@@ -314,17 +311,6 @@ fn run_tool(
         if let Some(v) = std::env::var_os(k) {
             cmd.env(k, v);
         }
-    }
-    // The files scan of a cargo project leaves out its build output folder: the compiled files hold
-    // random bytes that look like keys. Source, tests, docs and everything else stay in the scan, and
-    // a project with a config of its own for the scanner keeps it.
-    if tool == SECRET_TOOL
-        && args.contains(&"--no-git")
-        && dir.join("Cargo.toml").is_file()
-        && dir.join("target").is_dir()
-        && !dir.join(".gitleaks.toml").exists()
-    {
-        cmd.env("GITLEAKS_CONFIG_TOML", SECRET_SKIP_BUILD_OUTPUT);
     }
     // R-76: no caller's wrapper brings a compile cache into a scan tool; both variables are empty.
     cmd.env("RUSTC_WRAPPER", "")
