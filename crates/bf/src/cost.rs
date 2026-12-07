@@ -175,6 +175,12 @@ fn read_from(path: &Path, from: u64) -> Pass {
     if len < from {
         return Pass::Lower { len };
     }
+    if len == from {
+        return Pass::Read {
+            usage: Usage::default(),
+            end: from,
+        };
+    }
     if f.seek(SeekFrom::Start(from)).is_err() {
         return Pass::Unreadable;
     }
@@ -792,11 +798,13 @@ const UNKNOWN_AT: &str = "unknown_at";
 /// nothing. A transcript never recorded, or one that cannot be read, is one piece of unknown cost.
 pub fn read_session(p: &Project, id: &str, f: &mut SessionFile) -> R<()> {
     let (scope, space, word) = place_of(p, f);
-    let budget = budget_of(p, &space);
+    // Loaded when a line is first written or priced: a session with nothing new never loads it.
+    let budget_cell = std::cell::OnceCell::new();
+    let budget = || budget_cell.get_or_init(|| budget_of(p, &space));
     let root = p.transcript_root();
     let base = |lower: bool| {
         let mut d = json!({"what": "session", "session": id, "role": "conductor", "unit": "",
-            "space": space, "place": word, "cost_unit": budget.unit, "lower": lower});
+            "space": space, "place": word, "cost_unit": budget().unit, "lower": lower});
         if let Scope::Intent { intent, .. } = &scope {
             d["intent"] = json!(intent);
         }
@@ -889,7 +897,7 @@ pub fn read_session(p: &Project, id: &str, f: &mut SessionFile) -> R<()> {
     }
     if !own_ok {
         unknown_once(f);
-    } else if f.unknown_counted && (delta.is_empty() || value_of(&delta, &budget).is_some()) {
+    } else if f.unknown_counted && (delta.is_empty() || value_of(&delta, budget()).is_some()) {
         // The transcript became readable: the unknown it was counted for ends, in the log that counted it.
         if let Some(at) = f.transcripts.remove(UNKNOWN_AT) {
             let sp = at["space"].as_str().unwrap_or(&space).to_string();
@@ -919,7 +927,7 @@ pub fn read_session(p: &Project, id: &str, f: &mut SessionFile) -> R<()> {
     if !delta.is_empty() {
         let mut d = base(false);
         d["tokens"] = delta.to_json();
-        match value_of(&delta, &budget) {
+        match value_of(&delta, budget()) {
             Some(v) => {
                 d["value"] = json!(v);
                 d["delta"] = json!(v);
