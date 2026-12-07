@@ -92,7 +92,7 @@ pub(crate) fn cmd_ask(args: &Args) -> R<()> {
                 .get("title")
                 .and_then(|t| t.as_str())
                 .map(|x| x.to_string())
-                .unwrap_or_else(|| crate::strings::t("sweep_cli.join.a_question", &[]));
+                .unwrap_or_else(|| crate::strings::t("cli.ask.a_question", &[]));
             return Err(crate::refusal::from_key("ask_other", &[("title", &title)]));
         }
         if rec.get("stage").is_none() {

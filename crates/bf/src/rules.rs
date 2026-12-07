@@ -406,7 +406,11 @@ pub fn review_findings(p: &Project) -> R<Vec<Value>> {
                     .ck_fix
                     .as_ref()
                     .filter(|x| x.checkpoint == k && x.open_seq == fix_open)
-                    .is_some_and(|x| crate::ckfix::open_ids(x).iter().any(|(o, _)| *o == id));
+                    .is_some_and(|x| {
+                        let name =
+                            crate::ckfix::id_of(x, round, i as u32 + 1).unwrap_or(id.clone());
+                        crate::ckfix::open_ids(x).iter().any(|(o, _)| *o == name)
+                    });
                 if counted {
                     state = "accepted";
                     t("cli.rules.brief.outcome.fix_accepted", &[])

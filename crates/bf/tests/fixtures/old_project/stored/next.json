@@ -1,6 +1,18 @@
 {
   "can_start": false,
-  "directives": [],
+  "directives": [
+    {
+      "action": "publish-map",
+      "effort": "medium",
+      "note": "The plan has units and no unit map is published yet: render it, publish it as a new private artifact, record it with `bf page set map <url>`, then show the map link in chat.",
+      "page_url": "",
+      "record_command": "bf page set map <url>",
+      "render_command": "bf render map --template .claude/skills/factory/page.html --out .bf/pages/map.html",
+      "role": "conductor",
+      "since": 0,
+      "tier": "standard"
+    }
+  ],
   "human_needed": false,
   "human_turns_note": "",
   "idle_reason": "run done: every unit has landed and every checkpoint is closed",

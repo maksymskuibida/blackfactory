@@ -3,7 +3,6 @@
 "sweep_cli.join.judge_release.1" = "run `bf {command_kind} {subject}`"
 "sweep_cli.join.judge_release.2" = "only the judge's form exists here"
 "sweep_cli.join.result_printed" = "The command prints its result."
-"sweep_cli.join.a_question" = "a question"
 "sweep_cli.join.a_checkpoint_id" = "a checkpoint ID"
 "sweep_cli.join.a_stage_role" = "a role for a stage report"
 "sweep_cli.join.map.new_artifact" = "a new private artifact"

@@ -888,19 +888,10 @@ fn every_choice_question_takes_an_other_answer_in_the_humans_words() {
         .json();
     assert_eq!(r["answer"]["other"], "never mind");
     assert_eq!(r["answer"]["choice"], "A");
-    // Other is switched off for Q-3: it cannot be chosen there (a fresh question, since Q-3 is answered).
-    let off = ask_file(
-        &fx,
-        "off.json",
-        serde_json::json!([{"title": "Closed again", "kind": "single", "other": false, "stage": "ui", "options": [{"key": "A", "text": "Yes"}]}]),
-    );
-    let id = fx
-        .must(&["ask", "--file", off.to_str().unwrap(), "--json"])
-        .items()[0]["id"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    let id = id.as_str();
+    // An old record with Other switched off still takes an Other answer (`bf ask` refuses `other = false`
+    // now, so it is put straight into the store).
+    put_old_closed(&fx, "Q-9", "Closed again", "ui");
+    let id = "Q-9";
     fx.human("And this one too.");
     let a = answer_file(&fx, serde_json::json!({"choice": "other", "other": "x"}));
     fx.must(&["answer", id, "--file", a.to_str().unwrap()]);
