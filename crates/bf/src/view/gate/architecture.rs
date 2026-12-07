@@ -54,13 +54,20 @@ fn threat_section(p: &Project, rows: Vec<Value>) -> R<Value> {
         if let Some(t) = threats.iter().find(|t| s(t, "id") == id) {
             let body = row["body"].as_array().cloned().unwrap_or_default();
             // The points of a threat replace the one paragraph the plain row made of them.
+            let labels: Vec<String> = [
+                "sweep_core.view.label.6",
+                "sweep_core.view.design_row.1",
+                "sweep_core.view.design_row.2",
+                "sweep_core.view.label.5",
+            ]
+            .iter()
+            .map(|k| format!("{}: ", crate::strings::t(k, &[])))
+            .collect();
             let mut out: Vec<Value> = body
                 .into_iter()
                 .filter(|b| {
                     let line = b["text"].as_str().unwrap_or("");
-                    !["Protects: ", "Attacked by: ", "Answered by: ", "Rejected: "]
-                        .iter()
-                        .any(|pre| line.starts_with(pre))
+                    !labels.iter().any(|pre| line.starts_with(pre.as_str()))
                 })
                 .collect();
             for f in ["attack", "mitigation", "rejected", "not_covered"] {

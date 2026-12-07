@@ -173,6 +173,19 @@ fn fix_pairs(list: &[&Pick]) -> Vec<(u32, u32)> {
         .collect()
 }
 
+/// The names the open fix of `k` gives the fix-review findings of `list`, as `settle_fix` takes them.
+fn fix_names(p: &Project, k: &str, list: &[&Pick]) -> R<Vec<String>> {
+    let st = events::replay(p)?;
+    let open = st.ck_fix.as_ref().filter(|f| f.checkpoint == k);
+    Ok(fix_pairs(list)
+        .into_iter()
+        .map(|pair| {
+            open.and_then(|f| crate::ckfix::id_of(f, pair.0, pair.1))
+                .unwrap_or_else(|| format!("f{}.{}", pair.0, pair.1))
+        })
+        .collect())
+}
+
 /// Settle the findings the command names with the one message `quote` holds.
 pub fn settle(
     p: &Project,
@@ -406,7 +419,7 @@ pub fn settle(
         // The findings of fixes' reviews.
         for (k, list) in &fixes {
             let _lock = crate::lock::engine(p, &t("findings_message.lock.settle", &[("k", k)]))?;
-            let v = crate::accept::settle_fix(p, k, &fix_pairs(list), quote)?;
+            let v = crate::accept::settle_fix(p, k, &fix_names(p, k, list)?, quote)?;
             done.push(json!({"checkpoint": k, "result": v}));
         }
         // Accepts and declines of checkpoint reviews, then the pick to a fix last: a fix open for the
@@ -433,7 +446,7 @@ pub fn settle(
             done.push(json!({"checkpoint": k, "result": v}));
         }
         for (k, list) in &fix_adds {
-            let v = crate::ckreview::fix_chosen(p, k, &spec_of(list), quote)?;
+            let v = crate::ckreview::fix_chosen(p, k, &fix_names(p, k, list)?.join(","), quote)?;
             done.push(json!({"checkpoint": k, "result": v}));
         }
         Ok(())

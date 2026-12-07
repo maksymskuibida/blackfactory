@@ -169,9 +169,10 @@ pub(crate) fn message_check_fix(
     let mut named = Vec::new();
     for (r, i) in ids {
         let id = format!("f{r}.{i}");
-        let Some((_, x)) = open.iter().find(|x| x.0 == id) else {
+        let name = crate::ckfix::id_of(&f, *r, *i).unwrap_or_else(|| id.clone());
+        let Some((_, x)) = open.iter().find(|x| x.0 == name) else {
             return Err(bad(
-                crate::strings::t("accept.fix.unknown", &[("id", &id)]),
+                crate::strings::t("accept.fix.unknown", &[("id", &name)]),
                 crate::strings::t("accept.fix.step_open", &[("open", &names.join(", "))]),
             ));
         };

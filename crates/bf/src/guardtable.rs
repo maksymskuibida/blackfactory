@@ -111,7 +111,7 @@ impl Project {
         let cps = q
             .list_records(schema::kind_by_name("checkpoint"))
             .unwrap_or_default();
-        let pl = crate::plan::load(self).ok();
+        let pl = crate::plan::load(&q).ok();
         for u in &units {
             let id = u["id"].as_str().unwrap_or("");
             let active = state

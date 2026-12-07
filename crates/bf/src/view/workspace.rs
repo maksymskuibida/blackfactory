@@ -3,7 +3,9 @@
 //! registry, the policy, the costs and the space's files, and the rules page from the rules ledger.
 //! Every label is a key of the strings file `pages.toml` (D-62); no text is held here.
 
-use super::{base, fact, intent as vi, text, when};
+use super::index::when;
+use super::intent as vi;
+use super::shared::{base, fact, text};
 use crate::decisions::audit::{rows as audit_rows, Scope};
 use crate::events::{self, State as EvState};
 use crate::intents::{Registry, State as IState};

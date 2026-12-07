@@ -46,10 +46,10 @@ fn block_types(data: &Value) -> BTreeSet<&str> {
 
 fn broken(why: impl Into<String>) -> Fail {
     refuse(
-        "cut the template down to the parts of the page",
+        crate::strings::t("sweep_core.join.trim.1", &[]),
         why,
-        &["Build the template again with `python3 views/dev/build.py`."],
-        "`python3 views/dev/build.py --check` passes.",
+        &[&crate::strings::t("sweep_core.join.trim.2", &[])],
+        crate::strings::t("sweep_core.join.trim.3", &[]),
     )
 }
 
@@ -57,8 +57,9 @@ fn names(v: &Value, what: &str) -> R<Vec<String>> {
     v.as_array()
         .and_then(|a| a.iter().map(|x| x.as_str().map(str::to_string)).collect())
         .ok_or_else(|| {
-            broken(format!(
-                "{what} of the page plan is not a list of part names"
+            broken(crate::strings::t(
+                "sweep_core.join.trim.4",
+                &[("what", what)],
             ))
         })
 }
@@ -68,20 +69,29 @@ fn wanted(plan: &Value, data: &Value) -> R<Option<BTreeSet<String>>> {
     let Some(entry) = data["kind"].as_str().and_then(|k| plan["kinds"].get(k)) else {
         return Ok(None);
     };
-    let mut keep: BTreeSet<String> = names(&entry["parts"], "the parts of a kind")?
-        .into_iter()
-        .collect();
+    let mut keep: BTreeSet<String> = names(
+        &entry["parts"],
+        &crate::strings::t("sweep_core.join.trim.12", &[]),
+    )?
+    .into_iter()
+    .collect();
     for when in [&entry["when"], &plan["when"]] {
         for (field, parts) in when.as_object().into_iter().flatten() {
             if present(&data[field.as_str()]) {
-                keep.extend(names(parts, "a `when` entry")?);
+                keep.extend(names(
+                    parts,
+                    &crate::strings::t("sweep_core.join.trim.5", &[]),
+                )?);
             }
         }
     }
     let types = block_types(data);
     for (kind, parts) in plan["blocks"].as_object().into_iter().flatten() {
         if types.contains(kind.as_str()) {
-            keep.extend(names(parts, "a `blocks` entry")?);
+            keep.extend(names(
+                parts,
+                &crate::strings::t("sweep_core.join.trim.6", &[]),
+            )?);
         }
     }
     Ok(Some(keep))
@@ -105,12 +115,16 @@ fn cut<'a>(template: &'a str, page: Option<&Value>) -> R<Cow<'a, str>> {
     let json_at = start + PLAN_OPEN.len();
     let end = template[json_at..]
         .find(COMMENT_END)
-        .ok_or_else(|| broken("the page plan comment is not closed"))?
+        .ok_or_else(|| broken(crate::strings::t("sweep_core.join.trim.7", &[])))?
         + json_at;
     let keep = match page {
         Some(data) => {
-            let plan: Value = serde_json::from_str(&template[json_at..end])
-                .map_err(|e| broken(format!("the page plan is not JSON: {e}")))?;
+            let plan: Value = serde_json::from_str(&template[json_at..end]).map_err(|e| {
+                broken(crate::strings::t(
+                    "sweep_core.join.trim.8",
+                    &[("e", &e.to_string())],
+                ))
+            })?;
             wanted(&plan, data)?
         }
         None => None,
@@ -124,12 +138,17 @@ fn cut<'a>(template: &'a str, page: Option<&Value>) -> R<Cow<'a, str>> {
         let after = &rest[i + PART_OPEN.len()..];
         let name_end = after
             .find(COMMENT_END)
-            .ok_or_else(|| broken("a part comment is not closed"))?;
+            .ok_or_else(|| broken(crate::strings::t("sweep_core.join.trim.9", &[])))?;
         let (name, body) = (&after[..name_end], &after[name_end + COMMENT_END.len()..]);
         let close = body
             .find(PART_CLOSE)
             .filter(|c| !body[..*c].contains(PART_OPEN))
-            .ok_or_else(|| broken(format!("the part `{name}` is never closed")))?;
+            .ok_or_else(|| {
+                broken(crate::strings::t(
+                    "sweep_core.join.trim.10",
+                    &[("name", name)],
+                ))
+            })?;
         if keep.as_ref().is_none_or(|k| k.contains(name)) {
             out.push_str(&body[..close]);
         }
@@ -138,8 +157,9 @@ fn cut<'a>(template: &'a str, page: Option<&Value>) -> R<Cow<'a, str>> {
     }
     out.push_str(rest);
     if let Some(missing) = keep.iter().flatten().find(|n| !seen.contains(*n)) {
-        return Err(broken(format!(
-            "the page plan names the part `{missing}` and the template has none"
+        return Err(broken(crate::strings::t(
+            "sweep_core.join.trim.11",
+            &[("missing", missing)],
         )));
     }
     Ok(Cow::Owned(out))

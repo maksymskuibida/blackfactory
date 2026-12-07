@@ -1274,24 +1274,30 @@ fn components_say_their_dependencies(p: &Project) -> R<()> {
     if missing.is_empty() {
         return Ok(());
     }
+    let list = if missing.len() > 10 {
+        crate::strings::t(
+            "sweep_core.join.arch_depends.3",
+            &[
+                ("first", &missing[..10].join(", ")),
+                ("more", &(missing.len() - 10).to_string()),
+            ],
+        )
+    } else {
+        missing.join(", ")
+    };
+    let (n, total) = (missing.len().to_string(), comps.len().to_string());
     Err(refuse_owned(
-        "open the `architecture` gate".to_string(),
-        format!(
-            "{} of {} components do not say what they depend on (`depends_on`): {}",
-            missing.len(),
-            comps.len(),
-            if missing.len() > 10 {
-                format!("{} and {} more", missing[..10].join(", "), missing.len() - 10)
-            } else {
-                missing.join(", ")
-            }
+        crate::strings::t("sweep_core.join.arch_depends.1", &[]),
+        crate::strings::t(
+            "sweep_core.join.arch_depends.2",
+            &[("n", &n), ("total", &total), ("list", &list)],
         ),
         vec![
-            "Have the designer add `depends_on = [\"C-n\", ...]` to each of them: the components it uses directly.".to_string(),
-            "A component that uses no other gets `depends_on = []`.".to_string(),
-            "Then open the gate again.".to_string(),
+            crate::strings::t("sweep_core.join.arch_depends.4", &[]),
+            crate::strings::t("sweep_core.join.arch_depends.5", &[]),
+            crate::strings::t("sweep_core.join.arch_depends.6", &[]),
         ],
-        "`bf gate open architecture` prints a gate ID.".to_string(),
+        crate::strings::t("sweep_core.join.arch_depends.7", &[]),
     ))
 }
 

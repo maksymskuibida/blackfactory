@@ -246,13 +246,16 @@ pub fn refuse_unreachable_at_design(chk: &Value, what: &str) -> R<()> {
         return Ok(());
     }
     Err(refuse(
-        format!("{what} for {}", s(chk, "id")),
-        "the design-stage UI/UX verification drives nothing, so no step of it is unreachable",
+        crate::strings::t(
+            "sweep_core.join.design_unreachable.1",
+            &[("what", what), ("id", s(chk, "id"))],
+        ),
+        crate::strings::t("sweep_core.join.design_unreachable.2", &[]),
         &[
-            "Judge the screen and journey records, their states and the mockup snapshot against the journey contract and the accessibility checklist.",
-            "Settle each step as met, or as failed with what the records lack: `bf evidence attach <check> <file> --outcome met|failed --says \"J-<n> step <k>: <what was seen>\" --token <token>`.",
+            &crate::strings::t("sweep_core.join.design_unreachable.3", &[]),
+            &crate::strings::t("sweep_core.join.design_unreachable.4", &[]),
         ],
-        "`bf uiux coverage <check>` lists each step as met or failed.",
+        crate::strings::t("sweep_core.join.design_unreachable.5", &[]),
     ))
 }
 

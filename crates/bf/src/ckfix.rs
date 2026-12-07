@@ -574,6 +574,7 @@ fn open_locked_with(
         human,
         opened_by,
         None,
+        follow,
     )
 }
 
@@ -592,6 +593,7 @@ fn open_locked_judged(
     human: Option<(u64, &str, Option<u64>)>,
     opened_by: Option<&str>,
     judge_seq: Option<u64>,
+    follow: Option<(&str, Value)>,
 ) -> R<bool> {
     // Every opening of review findings also takes the human findings that wait for a fix (R-81).
     let (mut findings, mut finding_ids) = (findings, finding_ids);
@@ -746,7 +748,13 @@ pub(crate) fn release_judged(p: &Project, k: &str, judge_seq: u64) -> R<Value> {
     else {
         return Err(refuse_owned(
             crate::strings::t("accept.fix.release.what", &[("k", k)]),
-            crate::strings::t("accept.fix.release.because", &[("phase", "not parked")]),
+            crate::strings::t(
+                "accept.fix.release.because",
+                &[(
+                    "phase",
+                    &crate::strings::t("sweep_core.join.not_parked", &[]),
+                )],
+            ),
             vec![crate::strings::t("accept.fix.step_next", &[])],
             crate::strings::t("accept.fix.release.check", &[]),
         ));
@@ -793,6 +801,7 @@ pub(crate) fn open_judged(
         None,
         Some("judge"),
         Some(judge_seq),
+        None,
     )?;
     Ok(())
 }

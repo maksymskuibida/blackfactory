@@ -164,7 +164,10 @@ pub(crate) fn cmd_report(args: &Args) -> R<()> {
         return Ok(());
     }
     if let Some(stage) = args.flag("stage") {
-        let role = args.need("role", "a role for a stage report")?;
+        let role = args.need(
+            "role",
+            &crate::strings::t("sweep_cli.join.a_stage_role", &[]),
+        )?;
         let v = run::stage_report(
             &p,
             unit,

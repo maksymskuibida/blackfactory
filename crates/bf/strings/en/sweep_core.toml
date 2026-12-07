@@ -1013,7 +1013,7 @@
 "sweep_core.view.checkpoint_view.7" = "The page data prints."
 "sweep_core.view.build.1" = "build a `{kind}` page"
 "sweep_core.view.build.2" = "that is not a page kind"
-"sweep_core.view.build.3" = "Use one of: index, gate, questions, ledger, plan, run, checkpoint, coverage."
+"sweep_core.view.build.3" = "Use one of: index, gate, questions, ledger, plan, run, checkpoint, coverage, amendment, map."
 "sweep_core.view.build.4" = "`bf view <kind> --json` prints the page data."
 "sweep_core.view.render.1" = "render a page"
 "sweep_core.view.render.2" = "the template cannot be read: {e}"

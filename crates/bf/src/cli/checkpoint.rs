@@ -78,7 +78,7 @@ pub(crate) fn cmd_checkpoint(args: &Args) -> R<()> {
     }
     if args.pos.get(1).map(|x| x.as_str()) == Some("release") {
         // Only the judge's form exists: the human releases with `bf checkpoint review|fix <K> --release`.
-        let k = args.pos_at(2, "a checkpoint ID")?;
+        let k = args.pos_at(2, &crate::strings::t("sweep_cli.join.a_checkpoint_id", &[]))?;
         let v = super::judge_release(&p, args, crate::judge::release::CMD_CHECKPOINT, k)?;
         out(args, &v, || v["line"].as_str().unwrap_or("").to_string());
         return Ok(());

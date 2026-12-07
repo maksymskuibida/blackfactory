@@ -46,7 +46,8 @@ fn every_view_kind_validates_against_the_contract() {
     }
     assert_contract(
         "questions",
-        &fx.must(&["view", "questions", "requirements", "--json"]).json(),
+        &fx.must(&["view", "questions", "requirements", "--json"])
+            .json(),
     );
     fx.tiny();
     fs::write(
@@ -183,7 +184,8 @@ fn render_with_the_real_template_keeps_valid_json_and_sets_the_title() {
     let end = html[start..].find("</script>").unwrap();
     let data: serde_json::Value = serde_json::from_str(&html[start..start + end]).unwrap();
     let template = fs::read_to_string(&tpl).unwrap();
-    let cut = bf::view::trim::trim(&template, &data).unwrap_or_else(|e| panic!("did not cut: {e:?}"));
+    let cut =
+        bf::view::trim::trim(&template, &data).unwrap_or_else(|e| panic!("did not cut: {e:?}"));
     assert_eq!(
         html.matches("</script>").count(),
         cut.matches("</script>").count(),
@@ -306,7 +308,7 @@ fn the_contract_grows_by_additions_only_and_an_old_page_validates_unchanged() {
         assert!(row.get(f).is_some(), "row field {f} was removed");
     }
     // a page of an old project: none of the new fields, still valid
-    for n in ["questions", "ledger", "coverage", "plan-gate"] {
+    for n in ["questions", "ledger", "coverage", "gate-plan"] {
         let v = sample(n);
         assert!(
             v.get("space").is_none() && v["page"].get("context").is_none(),
@@ -454,7 +456,10 @@ fn required_lists(n: &serde_json::Value, p: &str, out: &mut Vec<(String, Vec<Str
             for (k, v) in o {
                 if k == "required" {
                     if let Some(a) = v.as_array() {
-                        let l = a.iter().filter_map(|x| x.as_str().map(String::from)).collect();
+                        let l = a
+                            .iter()
+                            .filter_map(|x| x.as_str().map(String::from))
+                            .collect();
                         out.push((p.to_string(), l));
                         continue;
                     }
@@ -496,8 +501,7 @@ fn the_split_schema_keeps_version_1_and_no_required_list_grows() {
         let name = format!("kinds/{k}.schema.json");
         assert!(refs.contains(&name.as_str()), "{name} is not referred to");
         let kf: serde_json::Value =
-            serde_json::from_str(&fs::read_to_string(contract_dir().join(&name)).unwrap())
-                .unwrap();
+            serde_json::from_str(&fs::read_to_string(contract_dir().join(&name)).unwrap()).unwrap();
         let mut l = Vec::new();
         required_lists(&kf, "#", &mut l);
         assert!(l.is_empty(), "{name} holds a required list");
@@ -505,10 +509,9 @@ fn the_split_schema_keeps_version_1_and_no_required_list_grows() {
     let row = &schema["$defs"]["row"]["properties"];
     assert!(row.get("problems").is_some() && row.get("changes").is_some());
 
-    let v1: serde_json::Value = serde_json::from_str(
-        &fs::read_to_string(contract_dir().join("v1-required.json")).unwrap(),
-    )
-    .unwrap();
+    let v1: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(contract_dir().join("v1-required.json")).unwrap())
+            .unwrap();
     let old = v1["required"].as_object().unwrap();
     let mut now = Vec::new();
     required_lists(&schema, "#", &mut now);

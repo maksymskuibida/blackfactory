@@ -3204,9 +3204,9 @@ pub fn fix_judged(p: &Project, k: &str, ids: &[String], judge_seq: u64) -> R<Val
     if st.ck_fix.is_some() || st.sync_open.is_some() {
         return Err(refuse(
             what,
-            "a fix or a sync is open already",
-            &["`bf next` shows what it waits for."],
-            "`bf status` shows the fix.",
+            crate::strings::t("sweep_core.join.fix_open.1", &[]),
+            &[&crate::strings::t("sweep_core.join.fix_open.2", &[])],
+            crate::strings::t("sweep_core.join.fix_open.3", &[]),
         ));
     }
     let pl = plan::load(p)?;
@@ -3304,13 +3304,13 @@ pub fn release(p: &Project, k: &str, quote: &str) -> R<Value> {
 pub fn release_judged(p: &Project, k: &str, judge_seq: u64) -> R<Value> {
     let st = events::require_chain(p)?;
     run::need_run(&st)?;
-    let what = format!("release the review of {k}");
+    let what = crate::strings::t("sweep_core.join.release_review.1", &[("k", k)]);
     if !parked(p, &st, k)? {
         return Err(refuse(
             what,
-            "the checkpoint is not parked",
-            &["`bf next` shows what the checkpoint waits for."],
-            "`bf status` shows the review.",
+            crate::strings::t("sweep_core.join.release_review.2", &[]),
+            &[&crate::strings::t("sweep_core.join.release_review.3", &[])],
+            crate::strings::t("sweep_core.join.release_review.4", &[]),
         ));
     }
     let rs = rounds(p, k)?;
@@ -3322,23 +3322,27 @@ pub fn release_judged(p: &Project, k: &str, judge_seq: u64) -> R<Value> {
     else {
         return Err(refuse(
             what,
-            "no review report",
-            &["`bf status` shows the review."],
-            "`bf status` shows the review.",
+            crate::strings::t("sweep_core.join.release_review.5", &[]),
+            &[&crate::strings::t("sweep_core.join.release_review.4", &[])],
+            crate::strings::t("sweep_core.join.release_review.4", &[]),
         ));
     };
     let base = events::round_report_seq(&st, k, last.round);
     run::observe_holds(p)?;
     let st = events::require_chain(p)?;
     if let Err(h) = events::decision_bound(&st, k, base, u64::MAX) {
-        return Err(hold_refusal("release the review", k, &h));
+        return Err(hold_refusal(
+            &crate::strings::t("sweep_core.join.release_review.6", &[]),
+            k,
+            &h,
+        ));
     }
     let pl = plan::load(p)?;
     let held = open_blocking_only(&st, k, &rs);
     let ids: Vec<(u32, u32)> = held.iter().map(|x| (x.0, x.1 as u32)).collect();
     let open: Vec<Value> = held.into_iter().map(|x| x.2).collect();
     let content = cp_content(p, k)?;
-    crate::ckfix::open_chosen(p, &pl, k, open, ids, &content, None, "release")?;
+    crate::ckfix::open_chosen(p, &pl, k, open, ids, &content, None, "release", None)?;
     events::append(
         p,
         "checkpoint.review.release",

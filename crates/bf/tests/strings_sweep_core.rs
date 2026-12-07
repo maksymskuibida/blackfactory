@@ -31,6 +31,7 @@ const DIRS: &[&str] = &[
     "session",
     "spacefiles",
     "ckfix",
+    "view",
 ];
 
 /// The files of the sweep, under `src/`.
@@ -67,7 +68,6 @@ const FILES: &[&str] = &[
     "strings",
     "uiux",
     "util",
-    "view",
     "wavecheck",
     "session",
     "adapter",
@@ -1074,7 +1074,8 @@ fn the_line_break_guard_sees_a_call_whose_key_stands_on_the_next_line() {
     assert_eq!(line_break_values_filled_through_t(planted).len(), 1);
     let raw = planted.replace("strings::t(", "strings::t_raw(");
     assert!(line_break_values_filled_through_t(&raw).is_empty());
-    let no_call = "fn f() {\n    let note = format!(\"{}\\n{}\", 1, 2);\n    other(&[(\"v\", &note)]);\n}\n";
+    let no_call =
+        "fn f() {\n    let note = format!(\"{}\\n{}\", 1, 2);\n    other(&[(\"v\", &note)]);\n}\n";
     assert_eq!(line_break_values_filled_through_t(no_call).len(), 1);
 }
 
@@ -1088,7 +1089,8 @@ fn the_rules_of_a_brief_stand_on_their_own_lines() {
             ("unit", "U-1"),
         ],
     );
-    assert!(text.contains("\n- The list of files is a recommendation.\n- A file you changed by mistake"));
+    assert!(text
+        .contains("\n- The list of files is a recommendation.\n- A file you changed by mistake"));
 }
 
 #[test]
@@ -1103,10 +1105,7 @@ fn a_probe_and_a_fate_keep_their_lines_in_a_review_brief() {
         ],
     );
     assert!(probe.contains("first\nsecond"));
-    let fate = strings::t_raw(
-        "sweep_core.ckreview.fate_text.4",
-        &[("why", "one\ntwo")],
-    );
+    let fate = strings::t_raw("sweep_core.ckreview.fate_text.4", &[("why", "one\ntwo")]);
     assert!(fate.contains("one\ntwo"));
 }
 
@@ -1198,7 +1197,8 @@ fn the_raw_guard_sees_a_call_whose_key_stands_on_the_next_line() {
     assert_eq!(raw_results_filled_through_t(planted).len(), 1);
     let fine = planted.replace("strings::t(", "strings::t_raw(");
     assert!(raw_results_filled_through_t(&fine).is_empty());
-    let no_call = "fn f() {\n    let block = strings::t_raw(key, &[]);\n    other(&[(\"v\", &block)]);\n}\n";
+    let no_call =
+        "fn f() {\n    let block = strings::t_raw(key, &[]);\n    other(&[(\"v\", &block)]);\n}\n";
     assert_eq!(raw_results_filled_through_t(no_call).len(), 1);
 }
 

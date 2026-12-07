@@ -2879,8 +2879,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             "mockup.unreadable" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);
                 let Some(hold) = st.mockup_hold_seq() else {
-                    st.ignored.push(format!(
-                        "event {seq}: a canvas settled as unreadable with no hold noted by the engine"
+                    st.ignored.push(crate::strings::t(
+                        "sweep_core.join.canvas_no_hold",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 };
@@ -2894,8 +2895,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     &sv("quote"),
                     Decide::Approve,
                 ) {
-                    st.ignored.push(format!(
-                        "event {seq}: a canvas settled as unreadable cites no valid human turn and quote"
+                    st.ignored.push(crate::strings::t(
+                        "sweep_core.join.canvas_no_turn",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 }

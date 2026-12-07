@@ -3,7 +3,8 @@
 //! index with its rows of what waits, its stages' questions and the human's decisions, and the lists a gate
 //! page shows under a record (S-2, S-6, D-32, D-62).
 
-use super::{base, fact, page_row, state_map, text, when};
+use super::index::{page_row, when, Source};
+use super::shared::{base, fact, state_map, text, CATALOGUE};
 use crate::events::{self, State};
 use crate::evidence;
 use crate::intents::{self, Registry};
@@ -312,7 +313,7 @@ fn question_rows(p: &Project, st: &State, waiting_out: &mut usize) -> R<Vec<Valu
 
 /// The index page of an intent (S-2): what waits, the other intents that wait, the questions, the state of
 /// the intent, the gates so far and the human's decisions.
-pub fn index_page(p: &Project, st: &State) -> R<Value> {
+pub fn index_page(p: &Project, st: &State, sources: &[Source]) -> R<Value> {
     let pl = plan::load(p)?;
     let rc = evidence::load_receipts(p)?;
     let states = state_map(p, &pl, st, &rc);
@@ -406,6 +407,15 @@ pub fn index_page(p: &Project, st: &State) -> R<Value> {
             ),
         ));
     }
+    // Every catalogue page with a row source adds its rows, in the order of the catalogue.
+    let mut catalogue_rows = 0usize;
+    for page in CATALOGUE {
+        for (_, rows) in sources.iter().filter(|(n, _)| *n == page.name) {
+            let more = rows(p, st)?;
+            catalogue_rows += more.len();
+            state_rows.extend(more);
+        }
+    }
     let history: Vec<Value> = st
         .gates
         .iter()
@@ -438,7 +448,11 @@ pub fn index_page(p: &Project, st: &State) -> R<Value> {
         })
         .collect();
     let decided = decisions(p);
-    let empty = st.gates.is_empty() && questions.is_empty() && run.is_none() && !archived;
+    let empty = st.gates.is_empty()
+        && questions.is_empty()
+        && run.is_none()
+        && catalogue_rows == 0
+        && !archived;
     if entries.is_empty() && empty {
         waiting.push(json!({"id": "first-step", "needs_you": false, "href": "index.html", "title": t("page.index.waiting.first_step", &[]), "body": []}));
     }

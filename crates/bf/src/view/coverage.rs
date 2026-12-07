@@ -4,6 +4,7 @@ use super::shared::*;
 use crate::evidence;
 use crate::refusal::R;
 use crate::store::Project;
+use crate::strings;
 use serde_json::{json, Value};
 
 pub(crate) fn build(p: &Project) -> R<Value> {
@@ -17,27 +18,41 @@ pub(crate) fn build(p: &Project) -> R<Value> {
         "coverage",
         "coverage",
         vec![
-            "All pages".into(),
+            strings::t("sweep_core.view.coverage_view.1", &[]),
             p.config.project.clone(),
-            "Coverage".into(),
+            strings::t("sweep_core.view.label.24", &[]),
         ],
         (
-            &format!("{proven} of {} proven", rows.len()),
+            &strings::t(
+                "sweep_core.view.coverage_view.8",
+                &[
+                    ("proven", &proven.to_string()),
+                    ("len", &rows.len().to_string()),
+                ],
+            ),
             if proven == rows.len() && !rows.is_empty() {
                 "ok"
             } else {
                 "info"
             },
         ),
-        "Coverage",
-        "Which designed parts are proven, planned or missing a link.",
+        &strings::t("sweep_core.view.label.25", &[]),
+        &strings::t("sweep_core.view.coverage_view.2", &[]),
         vec![
-            fact("Proven", proven, "with a passing receipt"),
-            fact("Total", rows.len(), "designed parts"),
+            fact(
+                &strings::t("sweep_core.view.label.26", &[]),
+                proven,
+                &strings::t("sweep_core.view.coverage_view.3", &[]),
+            ),
+            fact(
+                &strings::t("sweep_core.view.label.27", &[]),
+                rows.len(),
+                &strings::t("sweep_core.view.coverage_view.4", &[]),
+            ),
         ],
     );
-    v["sections"] = json!([{"id": "coverage", "title": "Coverage", "hint": "One row per designed part", "open": true,
-        "blocks": [coverage_block(&rows), {"type": "meter", "label": "Proven", "value": proven, "max": rows.len(), "unit": "parts"}], "rows": []}]);
+    v["sections"] = json!([{"id": "coverage", "title": strings::t("sweep_core.view.label.28", &[]), "hint": &strings::t("sweep_core.view.coverage_view.5", &[]), "open": true,
+        "blocks": [coverage_block(&rows), {"type": "meter", "label": strings::t("sweep_core.view.label.29", &[]), "value": proven, "max": rows.len(), "unit": strings::t("sweep_core.view.label.30", &[])}], "rows": []}]);
     // Checks judged by an agent: the outcome, what was looked at, and the file kept with it.
     let judged: Vec<Value> = evidence::load_receipts(p)?
         .iter()
@@ -46,7 +61,7 @@ pub(crate) fn build(p: &Project) -> R<Value> {
         })
         .collect();
     if !judged.is_empty() {
-        v["sections"].as_array_mut().unwrap().push(json!({"id": "judged", "title": "Judged by an agent", "hint": "Outcome, what was looked at, the file", "open": true, "blocks": [], "rows": judged}));
+        v["sections"].as_array_mut().unwrap().push(json!({"id": "judged", "title": &strings::t("sweep_core.view.coverage_view.6", &[]), "hint": &strings::t("sweep_core.view.coverage_view.7", &[]), "open": true, "blocks": [], "rows": judged}));
     }
     Ok(v)
 }

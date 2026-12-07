@@ -817,8 +817,8 @@ pub fn next_ending_leftovers(p: &Project) -> R<Value> {
             .collect::<Vec<_>>()
             .join(" ");
         eprintln!(
-            "note: {}",
-            crate::strings::t(
+            "{}",
+            crate::strings::info(&crate::strings::t(
                 key,
                 &[
                     ("pid", &l.pid.to_string()),
@@ -827,7 +827,7 @@ pub fn next_ending_leftovers(p: &Project) -> R<Value> {
                     ("why", &l.why),
                     ("pids", &pids),
                 ],
-            )
+            ))
         );
     }
     let v = next(p)?;

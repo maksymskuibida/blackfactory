@@ -670,7 +670,10 @@ fn check_field(fld: &Field, v: &Value, bad: &mut Vec<String>) {
                                         strings::t("sweep_core.schema.check_field.7", &[])
                                             .to_string()
                                     } else if p == "UK" {
-                                        "U-<number> or K-<number>".to_string()
+                                        crate::strings::t(
+                                            "sweep_core.join.unit_or_checkpoint_id",
+                                            &[],
+                                        )
                                     } else {
                                         format!("{p}-<number>")
                                     })

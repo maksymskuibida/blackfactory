@@ -11,6 +11,7 @@ command -v bf >/dev/null 2>&1 || exit 0
 cd "${CLAUDE_PROJECT_DIR:-.}" 2>/dev/null || exit 0
 answer=$(bf map stale 2>/dev/null)
 [ $? -eq 1 ] || exit 0
-case "$answer" in stale*) ;; *) exit 0 ;; esac
+# The answer may open with a line naming the space and the intent before the word `stale`.
+printf '%s\n' "$answer" | grep -q '^stale' || exit 0
 printf '%s\n' '{"decision":"block","reason":"The unit map is behind the log. Refresh the unit map now (the step in build-loop.md), then finish your turn."}'
 exit 0

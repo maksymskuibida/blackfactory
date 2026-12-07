@@ -302,10 +302,10 @@ pub fn unit_release_judged_wait(p: &Project, unit: &str, judge_seq: u64) -> R<Va
         .filter(|u| matches!(u.state.as_str(), "parked" | "blocked"))
     else {
         return Err(refuse(
-            format!("release {unit}"),
-            "only a parked or blocked unit is released",
-            &["`bf next` shows what each unit is waiting for."],
-            "`bf status` shows the unit back at work.",
+            crate::strings::t("sweep_core.join.release_unit.1", &[("unit", unit)]),
+            crate::strings::t("sweep_core.join.release_unit.2", &[]),
+            &[&crate::strings::t("sweep_core.join.release_unit.3", &[])],
+            crate::strings::t("sweep_core.join.release_unit.4", &[]),
         ));
     };
     let to = release_to(u);

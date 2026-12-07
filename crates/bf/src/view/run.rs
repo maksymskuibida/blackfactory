@@ -1,14 +1,56 @@
 //! The run page, with the amendment sections it shows.
 
+use super::gate::record_toml;
+use super::intent;
 use super::shared::*;
 use crate::events::{self, State};
 use crate::evidence;
 use crate::plan::{self, Plan};
 use crate::refusal::R;
 use crate::run;
+use crate::schema;
 use crate::store::{s, str_list, Project};
+use crate::strings;
+use crate::waits::Kind;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+
+/// The steps the engine asks of the human in this intent now, the same list the index page and
+/// `bf status` read.
+fn intent_waits(p: &Project) -> Vec<crate::waits::Entry> {
+    crate::waits::intent_entries(p, None).unwrap_or_default()
+}
+
+/// The body of an amendment's row: why it was withdrawn, and the findings it answers (R-38).
+fn amendment_body(a: &Value) -> Vec<Value> {
+    let mut body = Vec::new();
+    if let Some(why) = a["withdrawn_why"].as_str().filter(|w| !w.is_empty()) {
+        body.push(text(why));
+    }
+    let answers: Vec<&str> = a["answers"]
+        .as_array()
+        .map(|x| x.iter().filter_map(|i| i.as_str()).collect())
+        .unwrap_or_default();
+    if !answers.is_empty() {
+        body.push(text(&crate::strings::t(
+            "findings_message.page.answers",
+            &[("ids", &answers.join(", "))],
+        )));
+    }
+    body
+}
+
+/// The same, with what a withdrawn amendment put back and had created (R-44).
+fn amendment_body_with(a: &Value, events: &[Value]) -> Vec<Value> {
+    let mut b = amendment_body(a);
+    if a["status"] == "withdrawn" {
+        b.extend(intent::withdrawn_lines(
+            events,
+            a["id"].as_str().unwrap_or(""),
+        ));
+    }
+    b
+}
 
 /// The repairs the judge approved, and each `ask` and failed judge with its reasons, withdrawn ones
 /// included, until the human marks it seen (F-213, H-25).
@@ -112,16 +154,27 @@ pub(crate) fn build(p: &Project, st: &State) -> R<Value> {
     let mut rows = Vec::new();
     for (id, state, why) in &states {
         let u = pl.unit(id).unwrap();
-        let mut body = vec![text(&format!(
-            "State: {state}.{}",
-            why.as_ref()
-                .map(|w| format!(" Waiting: {w}."))
-                .unwrap_or_default()
+        let mut body = vec![text(&strings::t(
+            "sweep_core.view.run_view.1",
+            &[
+                ("state", &state.to_string()),
+                (
+                    "v2",
+                    &(why
+                        .as_ref()
+                        .map(|w| strings::t("sweep_core.view.run_view.2", &[("w", &w.to_string())]))
+                        .unwrap_or_default())
+                    .to_string(),
+                ),
+            ],
         ))];
         if let Some(us) = st.units.get(id) {
-            body.push(text(&format!(
-                "Review rounds: {}. Spent: {:.2}.",
-                us.rounds, us.cost
+            body.push(text(&strings::t(
+                "sweep_core.view.run_view.3",
+                &[
+                    ("rounds", &us.rounds.to_string()),
+                    ("cost", &format!("{:.2}", us.cost)),
+                ],
             )));
             for n in &us.notes {
                 body.push(text(n));
@@ -130,9 +183,9 @@ pub(crate) fn build(p: &Project, st: &State) -> R<Value> {
         }
         let fx = crate::ckfix::fixes_of_unit(st, id);
         if !fx.is_empty() {
-            body.push(text(&format!(
-                "Checkpoint fixes attributed: {}.",
-                fx.join(", ")
+            body.push(text(&strings::t(
+                "sweep_core.view.run_view.4",
+                &[("v1", &fx.join(", ").to_string())],
             )));
         }
         if let Some(l) = grants_line(st, id) {
@@ -157,44 +210,110 @@ pub(crate) fn build(p: &Project, st: &State) -> R<Value> {
                 body.push(evidence_row(r));
             }
         }
-        rows.push(json!({"id": id, "title": s(u, "title"), "needs_you": matches!(state.as_str(), "blocked" | "parked"),
-            "handled": {"tone": tone_of_state(state), "text": state}, "body": body}));
+        let waits_here = matches!(state.as_str(), "blocked" | "parked");
+        let mut tags = Vec::new();
+        if waits_here {
+            // The tag of its kind and its step, from the keys of the lists of what waits (S-9).
+            tags.push(
+                json!({"text": crate::strings::t("page.waits.kind.unit", &[]), "tone": "wait"}),
+            );
+            body.push(text(&crate::waits::sentence(
+                crate::waits::Kind::Unit,
+                state,
+                id,
+                "",
+                &json!({"unit": id, "state": state}),
+            )));
+        }
+        // A unit whose report is being taken carries its tag and no new step (R-34).
+        if crate::lock::taking_open(p, id).is_some() {
+            tags.push(
+                json!({"text": crate::strings::t("page.run.unit.report_taken", &[]), "tone": "info"}),
+            );
+        }
+        rows.push(
+            json!({"id": id, "title": s(u, "title"), "needs_you": waits_here, "tags": tags,
+            "handled": {"tone": tone_of_state(state), "text": state}, "body": body}),
+        );
+    }
+    // The rows that wait for the human on a unit or a wave: a worker's question, a parked sync and a
+    // check marked failed or unreachable, each with its tag and its step, the thing an entry of the lists
+    // of what waits leads to (S-9, D-32).
+    for e in intent_waits(p).iter().filter(|e| {
+        matches!(
+            e.kind,
+            Kind::WorkerQuestion | Kind::SyncParked | Kind::Check
+        )
+    }) {
+        rows.push(intent::entry_row(st, e));
+    }
+    // The main branch holds work the intent lacks: one information row that is no step (R-13).
+    for m in crate::run::main_ahead(p, st, &pl) {
+        rows.push(json!({"id": format!("main-ahead-{}", s(&m, "repo")), "needs_you": false,
+            "title": crate::strings::t("page.run.main_ahead", &[("repo", s(&m, "repo")), ("command", s(&m, "command"))]),
+            "body": []}));
     }
     let log = events::load_log(p)?;
     let recent: Vec<Value> = log.events.iter().rev().take(15).map(|e| {
         let (short, cut) = crate::amend::shorten_event(e);
-        let line = crate::amend::event_line(&strip_event(&short), cut);
+        let mut line = crate::amend::event_line(&strip_event(&short), cut);
+        // No event row holds more than 2,000 bytes (R-52).
+        if line.len() > crate::amend::EVENT_LINE_MAX {
+            let mut at = crate::amend::EVENT_LINE_MAX;
+            while !line.is_char_boundary(at) {
+                at -= 1;
+            }
+            line.truncate(at);
+        }
         json!({"id": format!("E-{}", e["seq"]), "title": format!("{} {}", s(e, "at"), s(e, "kind")), "body": [{"type": "code", "text": line}]})
     }).collect();
     let run = st.active_run();
-    let mut blocks = vec![wave_block(&pl, &map)];
-    if p.policy.budget.cap > 0.0 {
-        blocks.push(json!({"type": "meter", "label": "Budget", "value": st.cost, "max": p.policy.budget.cap, "unit": p.policy.budget.unit}));
-    }
+    let blocks = vec![wave_block(&pl, &map)];
+    let cost = intent::cost_section(p, st);
     let landed = map.values().filter(|x| x.as_str() == "landed").count();
     let mut v = base(
         p,
         "run",
         run.map(|r| r.id.as_str()).unwrap_or("no-run"),
-        vec!["All pages".into(), p.config.project.clone(), "Run".into()],
+        vec![],
         (
             &match run {
-                Some(r) => format!(
-                    "{} · {}{}",
-                    r.id,
-                    if r.test_mode { "test run" } else { "real run" },
-                    ""
+                Some(r) => crate::strings::t(
+                    if r.test_mode {
+                        "page.run.status.test"
+                    } else {
+                        "page.run.status.real"
+                    },
+                    &[("run", &r.id)],
                 ),
-                None => "No active run".into(),
+                None => crate::strings::t("page.index.state.run_none", &[]),
             },
             if run.is_some() { "info" } else { "wait" },
         ),
-        "Run",
-        "Where each unit is, and what happened last.",
+        &crate::strings::t("page.run.title", &[]),
+        &crate::strings::t("page.run.lede", &[]),
         vec![
-            fact("Landed", format!("{landed} of {}", pl.units.len()), "units"),
-            fact("Events", st.event_count, "in the log"),
-            fact("Spent", format!("{:.2}", st.cost), &p.policy.budget.unit),
+            fact(
+                &crate::strings::t("page.run.fact.landed", &[]),
+                crate::strings::t(
+                    "page.fact.of",
+                    &[
+                        ("n", &landed.to_string()),
+                        ("m", &pl.units.len().to_string()),
+                    ],
+                ),
+                &crate::strings::t("page.run.fact.landed_sub", &[]),
+            ),
+            fact(
+                &crate::strings::t("page.run.fact.events", &[]),
+                st.event_count,
+                &crate::strings::t("page.run.fact.events_sub", &[]),
+            ),
+            fact(
+                &crate::strings::t("page.run.fact.cost", &[]),
+                format!("{:.2}", st.cost),
+                &p.policy.budget.unit,
+            ),
         ],
     );
     let check_rows = |off: &std::collections::BTreeMap<String, String>| -> Vec<Value> {
@@ -203,17 +322,17 @@ pub(crate) fn build(p: &Project, st: &State) -> R<Value> {
             let on = c.required && why.is_none();
             json!({"id": c.name, "title": c.name,
                 "handled": {"tone": if on { "ok" } else { "open" }, "text": if on { "required" } else { "off" }},
-                "body": [text(&format!("Family: {}. Stage: {}. Proof: {}.{}", c.family.name(), c.stage.name(), c.proof.name(),
-                    why.map(|r| format!(" Switched off: {r}")).unwrap_or_default()))]})
+                "body": [text(&strings::t("sweep_core.view.run_view.11", &[("name", c.family.name()), ("name_2", c.stage.name()), ("name_3", c.proof.name()), ("v4", &(why.map(|r| strings::t("sweep_core.view.run_view.5", &[("r", &r.to_string())])).unwrap_or_default()).to_string())]))]})
         }).collect()
     };
     let mut secs = vec![
-        json!({"id": "units", "title": "Units", "hint": "State of each", "open": true, "blocks": blocks, "rows": rows}),
+        json!({"id": "units", "title": crate::strings::t("page.run.units.title", &[]), "hint": crate::strings::t("page.run.units.hint", &[]), "open": true, "blocks": blocks, "rows": rows}),
+        cost,
         crate::scope::section(st, &pl, None),
-        json!({"id": "checks-default", "title": "Checks: project default", "hint": "Each switched-off check shows its reason", "open": false, "blocks": [], "rows": check_rows(&st.checks_default)}),
+        json!({"id": "checks-default", "title": crate::strings::t("page.run.checks_default.title", &[]), "hint": crate::strings::t("page.run.checks_default.hint", &[]), "open": false, "blocks": [], "rows": check_rows(&st.checks_default)}),
     ];
     if let Some(r) = run {
-        secs.push(json!({"id": "checks-run", "title": format!("Checks: {}", r.id), "hint": "The choice in force for this run", "open": false, "blocks": [], "rows": check_rows(&r.checks_off)}));
+        secs.push(json!({"id": "checks-run", "title": crate::strings::t("page.run.checks_run.title", &[("run", &r.id)]), "hint": crate::strings::t("page.run.checks_run.hint", &[]), "open": false, "blocks": [], "rows": check_rows(&r.checks_off)}));
     }
     if st.absent.on {
         let list = st
@@ -241,11 +360,13 @@ pub(crate) fn build(p: &Project, st: &State) -> R<Value> {
     let made = crate::gates::made_by(p)?;
     let amends = crate::gates::amendments_json(st);
     if !amends.is_empty() {
-        secs.push(json!({"id": "amendments", "title": "Amendments", "hint": "Open, approved or withdrawn", "open": true, "blocks": [],
+        secs.push(json!({"id": "amendments", "title": crate::strings::t("page.amend.title", &[]), "hint": crate::strings::t("page.amend.hint", &[]), "open": true, "blocks": [],
             "rows": amends.iter().map(|a| json!({"id": a["id"], "title": match a["title"].as_str().filter(|t| !t.is_empty()) { Some(t) => t.to_string(), None => a["ids"].as_array().map(|x| x.iter().filter_map(|i| i.as_str()).collect::<Vec<_>>().join(", ")).unwrap_or_default() },
                 "handled": {"tone": match a["status"].as_str() { Some("approved") => "ok", Some("withdrawn") => "accepted", _ => "open" },
-                    "text": if a["repair"] == true { format!("{}, plan repair", a["status"].as_str().unwrap_or("")) } else { a["status"].as_str().unwrap_or("").to_string() }},
-                "body": if a["withdrawn_why"].as_str().unwrap_or("").is_empty() { vec![] } else { vec![text(a["withdrawn_why"].as_str().unwrap_or(""))] }})).collect::<Vec<_>>()}));
+                    "text": if a["repair"] == true { strings::t("sweep_core.view.run_view.6", &[("v1", a["status"].as_str().unwrap_or(""))]) } else { a["status"].as_str().unwrap_or("").to_string() }},
+                "tags": intent::amend_tags(a["status"].as_str().unwrap_or("")),
+                "needs_you": matches!(a["status"].as_str(), Some("open") | Some("narrowed")) && a["repair"] != true,
+                "body": amendment_body_with(a, &log.events)})).collect::<Vec<_>>()}));
     }
     // The amendment page: for each amendment that is not withdrawn, the four stages as sections,
     // each with its records or its not affected sentence.
@@ -266,13 +387,23 @@ pub(crate) fn build(p: &Project, st: &State) -> R<Value> {
         } else {
             crate::amend::edit_of(p, st, &a.ops).ok()
         };
+        if let Some(sec) = intent::answers_section(p, a) {
+            secs.push(sec);
+        }
         for c in crate::amend::coverage(p, a)? {
             let mut rows: Vec<Value> = if let Some(d) = &c.sentence {
                 vec![json!({"id": s(d, "id"), "title": s(d, "title"),
-                    "handled": {"tone": "accepted", "text": "not affected"},
+                    "handled": {"tone": "accepted", "text": &strings::t("sweep_core.view.run_view.7", &[])},
                     "body": [text(if s(d, "text").is_empty() { s(d, "chosen") } else { s(d, "text") })]})]
             } else {
-                c.records.iter().map(|r| design_row(r, None)).collect()
+                c.records
+                    .iter()
+                    .map(|r| {
+                        let mut row = design_row(r, None);
+                        crate::intent_links::decorate_row(p, &mut row, r);
+                        row
+                    })
+                    .collect()
             };
             if c.sentence.is_none() {
                 for (row, rec) in rows.iter_mut().zip(c.records.iter()) {
@@ -285,6 +416,29 @@ pub(crate) fn build(p: &Project, st: &State) -> R<Value> {
                             ));
                         }
                     }
+                }
+            }
+            // A record that did not exist before the amendment is drawn as new, with every field in its
+            // body (R-43). An id it names with no record yet is one row with the problem tag.
+            if c.sentence.is_none() {
+                for (row, rec) in rows.iter_mut().zip(c.records.iter()) {
+                    if a.changes
+                        .iter()
+                        .any(|ch| s(ch, "id") == s(rec, "id") && s(ch, "how") == "new")
+                    {
+                        row["round"] = json!("new");
+                        row["round_note"] = json!(crate::strings::t("page.round.new", &[]));
+                        if let Some(b) = row["body"].as_array_mut() {
+                            b.push(json!({"type": "code", "text": record_toml(rec)}));
+                        }
+                    }
+                }
+            }
+            for m in intent::missing_rows(p, a) {
+                let stage = schema::kind_of_id(s(&m, "id"))
+                    .and_then(|k| crate::gates::stage_of_kind(k.name));
+                if stage == Some(c.stage) {
+                    rows.push(m);
                 }
             }
             mark_made(&mut rows, &made);
@@ -306,14 +460,19 @@ pub(crate) fn build(p: &Project, st: &State) -> R<Value> {
                 }
             }
             let tail = if c.covered() || repair {
-                ""
+                String::new()
             } else {
-                " (neither records nor a not affected sentence yet)"
+                strings::t("sweep_core.view.run_view.8", &[])
             };
-            let mark = if repair { " (plan repair)" } else { "" };
+            let mark = if repair {
+                strings::t("sweep_core.view.run_view.9", &[])
+            } else {
+                String::new()
+            };
+
             secs.push(json!({"id": format!("{}-{}", a.id, c.stage),
                 "title": format!("{}: {}{}{}", a.id, c.stage, mark, tail),
-                "hint": "Its records, or the sentence that says it is not affected",
+                "hint": &strings::t("sweep_core.view.run_view.10", &[]),
                 "open": true, "blocks": [], "rows": rows}));
         }
         // Everything the narrowing recorded as differing from the approved content, kept records
@@ -339,12 +498,68 @@ pub(crate) fn build(p: &Project, st: &State) -> R<Value> {
                 })
                 .collect();
             secs.push(json!({"id": format!("{}-changes", a.id),
-                "title": format!("{}: everything that differs from the approved content", a.id),
-                "hint": "What the narrowing recorded; approval binds exactly this",
+                "title": format!("{}: {}", a.id, crate::strings::t("page.amend.changes.title", &[])),
+                "hint": crate::strings::t("page.amend.changes.hint", &[]),
                 "open": true, "blocks": [], "rows": rows}));
         }
     }
-    secs.push(json!({"id": "events", "title": "Recent events", "hint": "Newest first", "open": false, "blocks": [], "rows": recent}));
+    // The records of other intents that link to what an amendment changes, named before the human
+    // approves it (R-28, J-10).
+    for a in st.amends.iter().filter(|a| a.status != "withdrawn") {
+        let mut set: Vec<String> = a.ids.clone();
+        set.extend(a.touched.iter().cloned());
+        let Some(linking) = crate::intent_links::linked_records(p, &set) else {
+            secs.push(json!({"id": format!("{}-linked", a.id),
+                "title": crate::strings::t("cli.links.page.title", &[("amend", &a.id)]),
+                "hint": crate::strings::t("cli.links.impact.unreadable", &[]),
+                "open": true, "blocks": [], "rows": []}));
+            continue;
+        };
+        if linking.is_empty() {
+            continue;
+        }
+        if let Some(sec) = intent::impact_section(a, &linking) {
+            secs.push(sec);
+        }
+    }
+    let mut recent = recent;
+    recent.push(json!({"id": "events-whole-note", "needs_you": false, "title": crate::strings::t("page.run.events.whole_note", &[]), "body": []}));
+    secs.push(json!({"id": "events", "title": crate::strings::t("page.run.events.title", &[]), "hint": crate::strings::t("page.run.events.hint", &[]), "open": false, "blocks": [], "rows": recent}));
+    if st.runs.is_empty() {
+        // An intent in design with no run: one line each in the units, cost and events sections, and the page
+        // names the open gate or the open questions, never a step to start a run (R-46).
+        let line = |id: &str| json!({"id": id, "title": crate::strings::t("page.run.none_yet", &[]), "needs_you": false, "body": []});
+        let open_gate = st
+            .gates
+            .iter()
+            .find(|g| g.status == "open")
+            .map(|g| g.id.clone());
+        let open_questions = p
+            .list_records(schema::kind_by_name("question"))
+            .map(|q| q.iter().filter(|q| q.get("answer").is_none()).count())
+            .unwrap_or(0);
+        for sec in secs.iter_mut() {
+            match sec["id"].as_str() {
+                Some("units") => {
+                    let mut rows = vec![line("none-yet")];
+                    if let Some(g) = &open_gate {
+                        rows.push(json!({"id": "none-gate", "needs_you": false, "body": [],
+                            "title": crate::strings::t("page.run.none_gate", &[("gate", g)])}));
+                    } else if open_questions > 0 {
+                        rows.push(json!({"id": "none-questions", "needs_you": false, "body": [],
+                            "title": crate::strings::t("page.run.none_questions", &[("count", &open_questions.to_string())])}));
+                    }
+                    sec["rows"] = json!(rows);
+                }
+                Some("cost") => sec["rows"] = json!([line("none-yet")]),
+                Some("events") => sec["rows"] = json!([line("none-yet")]),
+                _ => {}
+            }
+        }
+    }
+    if st.amends.iter().any(|a| a.status != "withdrawn") {
+        v["answer"] = json!({"how": "chat", "prompt": crate::strings::t("page.amend.answer", &[])});
+    }
     v["amendment_reviews"] = Value::Object(reviews);
     v["sections"] = json!(secs);
     Ok(v)
@@ -381,11 +596,22 @@ pub(crate) fn diff_lines(was: &Value, now: &Value) -> Vec<String> {
     for k in keys {
         match (w.get(k), n.get(k)) {
             (Some(a), Some(b)) if a == b => {}
-            (Some(a), Some(b)) => {
-                out.push(format!("{k}: was {}, now {}", field_text(a), field_text(b)))
-            }
-            (None, Some(b)) => out.push(format!("{k}: added {}", field_text(b))),
-            (Some(a), None) => out.push(format!("{k}: removed {}", field_text(a))),
+            (Some(a), Some(b)) => out.push(strings::t(
+                "sweep_core.view.diff_lines.1",
+                &[
+                    ("k", &k.to_string()),
+                    ("v2", &field_text(a).to_string()),
+                    ("v3", &field_text(b).to_string()),
+                ],
+            )),
+            (None, Some(b)) => out.push(strings::t(
+                "sweep_core.view.diff_lines.2",
+                &[("k", &k.to_string()), ("v2", &field_text(b).to_string())],
+            )),
+            (Some(a), None) => out.push(strings::t(
+                "sweep_core.view.diff_lines.3",
+                &[("k", &k.to_string()), ("v2", &field_text(a).to_string())],
+            )),
             (None, None) => {}
         }
     }

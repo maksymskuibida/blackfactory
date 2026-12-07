@@ -7,129 +7,163 @@
  "intent": "Place reports",
  "built_at": "2026-01-15T10:00:00Z",
  "page": {
-  "crumbs": ["Workspace", "Field apps", "Place reports"],
-  "crumb_hrefs": ["workspace.html", "space-Field apps.html", null],
+  "crumbs": [
+   "Workspace",
+   "Field apps",
+   "Place reports"
+  ],
+  "crumb_hrefs": [
+   "workspace.html",
+   "space-Field apps.html",
+   null
+  ],
   "context_label": "Where this page sits",
   "context": [
-   {"label": "Space", "value": "Field apps"},
-   {"label": "Intent", "value": "Place reports"},
-   {"label": "State", "value": "Building", "tone": "info"}
+   {
+    "label": "Space",
+    "value": "Field apps"
+   },
+   {
+    "label": "Intent",
+    "value": "Place reports"
+   },
+   {
+    "label": "State",
+    "value": "Building",
+    "tone": "info"
+   }
   ],
   "status": {
-   "text": "3 wait for you",
+   "text": "2 pages need you",
    "tone": "wait"
   },
-  "title": "What waits in this intent",
-  "lede": "The steps asked of you here, the pages of the intent and your decisions for it.",
+  "title": "All pages",
+  "lede": "Every page the factory has built for this project, newest first.",
   "facts": [
-   {"label": "Pages", "value": "9"},
-   {"label": "Need you", "value": "3"},
-   {"label": "Units landed", "value": "2 of 7"}
+   {
+    "label": "Pages",
+    "value": "7"
+   },
+   {
+    "label": "Need you",
+    "value": "2"
+   }
   ]
  },
  "sections": [
   {
    "id": "open",
    "title": "Waiting for you",
-   "hint": "The steps the engine asks of you in this intent",
+   "hint": "Open these first",
    "open": true,
    "rows": [
     {
-     "id": "gate:plan-r1",
-     "title": "The plan gate is open and waits for the human's decision.",
-     "href": "gate-plan-r1.html",
-     "meta": "2026-01-15 10:00",
-     "needs_you": true,
-     "tags": [{"text": "Gate", "tone": "wait"}],
-     "body": []
+     "id": "design-r2",
+     "title": "Approve the design of Example app",
+     "href": "gate.html",
+     "round": "changed",
+     "handled": {
+      "tone": "open",
+      "text": "Round 2"
+     },
+     "meta": "15 Jan 10:00",
+     "body": [
+      {
+       "type": "text",
+       "text": "Design gate · answer in chat"
+      }
+     ]
     },
     {
-     "id": "questions:requirements",
-     "title": "Three questions of the requirements stage wait for the human's answers.",
-     "href": "questions-requirements.html",
-     "meta": "2026-01-14 10:00",
-     "needs_you": true,
-     "tags": [{"text": "Questions", "tone": "wait"}],
-     "body": []
+     "id": "requirements-q1",
+     "title": "Three questions before the requirements are written",
+     "href": "questions.html",
+     "meta": "14 Jan 10:00",
+     "body": [
+      {
+       "type": "text",
+       "text": "Requirements · 3 questions"
+      }
+     ]
     },
     {
-     "id": "unit:U-5",
-     "title": "The unit U-5 is parked and waits for the human's decision.",
-     "href": "run.html",
-     "meta": "2026-01-15 10:00",
-     "needs_you": true,
-     "tags": [{"text": "Unit", "tone": "wait"}],
-     "body": []
-    }
-   ]
-  },
-  {
-   "id": "elsewhere",
-   "title": "Other intents",
-   "open": true,
-   "rows": [
-    {
-     "id": "elsewhere",
-     "title": "2 other intents wait for you",
-     "href": "workspace.html",
-     "needs_you": false,
-     "body": [{"type": "text", "text": "Open the workspace page"}]
-    }
-   ]
-  },
-  {
-   "id": "questions",
-   "title": "Questions",
-   "hint": "One page for each stage",
-   "open": true,
-   "rows": [
-    {
-     "id": "questions-requirements",
-     "title": "Requirements questions",
-     "href": "questions-requirements.html",
-     "meta": "3 open, 2 answered",
-     "tags": [{"text": "open", "tone": "wait"}],
-     "body": []
+     "id": "plan-r1",
+     "title": "Approve the delivery plan",
+     "href": "gate-plan.html",
+     "meta": "15 Jan 10:00",
+     "body": [
+      {
+       "type": "text",
+       "text": "Plan gate · answer in chat"
+      }
+     ]
     }
    ]
   },
   {
    "id": "state",
-   "title": "State of the intent",
+   "title": "Project state",
+   "hint": "Live views",
    "open": true,
    "rows": [
-    {"id": "run", "title": "run-3: 2 of 7 units landed", "href": "run.html", "meta": "2026-01-15 10:00", "body": [{"type": "text", "text": "Where each unit is"}]},
-    {"id": "plan", "title": "Delivery plan: 7 units in 3 waves", "href": "plan.html", "meta": "2026-01-14 10:00", "body": [{"type": "text", "text": "Plan ok"}]},
-    {"id": "ledger", "title": "Every designed part and what is linked to it", "href": "ledger.html", "meta": "2026-01-15 10:00", "body": [{"type": "text", "text": "Units, checks and receipts for each part"}]},
-    {"id": "coverage", "title": "Coverage of the designed parts", "href": "coverage.html", "meta": "2026-01-15 10:00", "body": [{"type": "text", "text": "Proven, planned or missing a link"}]},
-    {"id": "K-1", "title": "Checkpoint K-1: reports can be filed and read back", "href": "checkpoint-K-1.html", "meta": "2026-01-15 10:00", "body": [{"type": "text", "text": "Open"}]}
-   ]
-  },
-  {
-   "id": "gates",
-   "title": "Gates so far",
-   "hint": "Newest first",
-   "open": false,
-   "rows": [
-    {"id": "design-r2", "title": "The design gate, round 2", "href": "gate-design-r2.html", "meta": "2026-01-14 10:00", "handled": {"tone": "ok", "text": "approved"}, "body": [{"type": "text", "text": "approved"}]}
-   ]
-  },
-  {
-   "id": "decisions",
-   "title": "Your decisions",
-   "hint": "What you decided for this intent, newest first",
-   "open": false,
-   "rows": [
     {
-     "id": "decision-1",
-     "title": "gate approved",
-     "href": "index.html",
-     "meta": "2026-01-14",
-     "tags": [{"text": "Recorded on 2026-01-14", "tone": "none"}],
+     "id": "run-3",
+     "title": "Run 3: wave 2 of 3",
+     "href": "run.html",
+     "meta": "15 Jan 10:00",
      "body": [
-      {"type": "text", "text": "Settled: design-r2"},
-      {"type": "text", "text": "Your words: I approve the design."},
-      {"type": "note", "label": "The whole message", "text": "I approve the design."}
+      {
+       "type": "text",
+       "text": "Running · wave 2"
+      }
+     ]
+    },
+    {
+     "id": "plan",
+     "title": "Delivery plan: seven units in three waves",
+     "href": "plan.html",
+     "meta": "14 Jan 10:00",
+     "body": [
+      {
+       "type": "text",
+       "text": "Approved"
+      }
+     ]
+    },
+    {
+     "id": "ledger",
+     "title": "Every designed part and what is linked to it",
+     "href": "ledger.html",
+     "meta": "15 Jan 10:00",
+     "body": [
+      {
+       "type": "text",
+       "text": "3 parts without a link"
+      }
+     ]
+    },
+    {
+     "id": "coverage",
+     "title": "Requirements coverage",
+     "href": "coverage.html",
+     "meta": "15 Jan 10:00",
+     "body": [
+      {
+       "type": "text",
+       "text": "9 of 12 proven"
+      }
+     ]
+    },
+    {
+     "id": "K-1",
+     "title": "Checkpoint K-1: reports can be filed and read back",
+     "href": "checkpoint.html",
+     "meta": "15 Jan 10:00",
+     "body": [
+      {
+       "type": "text",
+       "text": "Your step is waiting; it follows run-3 and checks the plan."
+      }
      ]
     }
    ]
@@ -137,6 +171,6 @@
  ],
  "answer": {
   "how": "chat",
-  "prompt": "Decide in chat, in the session of this intent. Nothing on this page records a decision."
+  "prompt": "Open a page, or ask for another in chat."
  }
 }

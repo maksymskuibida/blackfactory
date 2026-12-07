@@ -18,22 +18,30 @@ pub(crate) fn cmd_map(args: &Args) -> R<()> {
                 }
                 let first = v["first"].as_bool().unwrap_or(false);
                 let url = if first {
-                    "a new private artifact"
+                    crate::strings::t("sweep_cli.join.map.new_artifact", &[])
                 } else {
-                    s(&v, "page_url")
+                    s(&v, "page_url").to_string()
                 };
                 let push = if v["push"].as_bool().unwrap_or(false) {
-                    "\npush instead: bf map data --out .bf/pages/map-data (the step is in build-loop.md)"
+                    crate::strings::t("sweep_cli.join.map.push_instead", &[])
                 } else {
-                    ""
+                    String::new()
                 };
-                format!(
-                    "stale{}\n{}\nrender: {}\npublish to: {}\nthen: {}{push}",
-                    if first { " (first publish)" } else { "" },
-                    s(&v, "note"),
-                    s(&v, "render_command"),
-                    url,
-                    s(&v, "record_command")
+                let first_mark = if first {
+                    crate::strings::t("sweep_cli.join.map.first_publish", &[])
+                } else {
+                    String::new()
+                };
+                crate::strings::t(
+                    "sweep_cli.join.map.stale",
+                    &[
+                        ("first", &first_mark),
+                        ("note", s(&v, "note")),
+                        ("render", s(&v, "render_command")),
+                        ("url", &url),
+                        ("then", s(&v, "record_command")),
+                        ("push", &push),
+                    ],
                 )
             });
             if stale {
@@ -45,10 +53,10 @@ pub(crate) fn cmd_map(args: &Args) -> R<()> {
         "data" => cmd_data(args),
         "pushed" => cmd_pushed(args),
         _ => Err(refuse(
-            "run `bf map`",
-            "unknown subcommand",
-            &["Use `bf map stale`, `bf map data --out <folder>` or `bf map pushed --covers <n>`."],
-            "The command prints its result.",
+            crate::strings::t("sweep_cli.join.map.run", &[]),
+            crate::strings::t("sweep_cli.join.map.unknown", &[]),
+            &[&crate::strings::t("sweep_cli.join.map.use", &[])],
+            crate::strings::t("sweep_cli.join.result_printed", &[]),
         )),
     }
 }
@@ -61,7 +69,7 @@ const ROW_TEXT_BYTES: usize = 100_000;
 /// head row last. The engine writes files only; the conductor puts them into the page's database.
 fn cmd_data(args: &Args) -> R<()> {
     let p = project(args)?;
-    let dir = args.need("out", "a folder for the row files")?;
+    let dir = args.need("out", &crate::strings::t("sweep_cli.join.map.folder", &[]))?;
     // The position the data is built at is read first, so an event that lands while it is built is
     // never counted as covered.
     let covers = crate::events::read_head(&p).map(|h| h.count).unwrap_or(0);
@@ -80,7 +88,7 @@ fn cmd_data(args: &Args) -> R<()> {
     }
     let mut rows = Vec::new();
     let mut put = |name: &str, path: String, body: serde_json::Value| -> R<()> {
-        let rel = format!("{}/{name}.json", dir.trim_end_matches('/'));
+        let rel = [dir.trim_end_matches('/'), "/", name, ".json"].concat();
         let target = p.safe_output(std::path::Path::new(&rel))?;
         crate::util::atomic_write(&target, body.to_string().as_bytes())?;
         rows.push(json!({"path": path, "file": rel}));
@@ -88,8 +96,8 @@ fn cmd_data(args: &Args) -> R<()> {
     };
     for (i, c) in chunks.iter().enumerate() {
         put(
-            &format!("p{i}"),
-            format!("map-data/p{i}"),
+            &["p", &i.to_string()].concat(),
+            ["map-data/p", &i.to_string()].concat(),
             json!({"rev": rev, "i": i, "text": c}),
         )?;
     }
@@ -99,13 +107,21 @@ fn cmd_data(args: &Args) -> R<()> {
         json!({"rev": rev, "live_rev": crate::events::MAP_LIVE_REV, "parts": chunks.len(), "covers": covers}),
     )?;
     let v = json!({"covers": covers, "rev": rev, "rows": rows,
-        "record_command": format!("bf map pushed --covers {covers}")});
+        "record_command": crate::strings::t("sweep_cli.join.map.pushed_command", &[("covers", &covers.to_string())])});
     out(args, &v, || {
         let mut l: Vec<String> = rows
             .iter()
-            .map(|r| format!("write {} into row {}", s(r, "file"), s(r, "path")))
+            .map(|r| {
+                crate::strings::t(
+                    "sweep_cli.join.map.write",
+                    &[("file", s(r, "file")), ("path", s(r, "path"))],
+                )
+            })
             .collect();
-        l.push(format!("then: {}", s(&v, "record_command")));
+        l.push(crate::strings::t(
+            "sweep_cli.join.map.then",
+            &[("command", s(&v, "record_command"))],
+        ));
         l.join("\n")
     });
     Ok(())
@@ -115,14 +131,17 @@ fn cmd_data(args: &Args) -> R<()> {
 fn cmd_pushed(args: &Args) -> R<()> {
     let p = project(args)?;
     let covers: u64 = args
-        .need("covers", "the position `bf map data` printed")?
+        .need(
+            "covers",
+            &crate::strings::t("sweep_cli.join.map.position", &[]),
+        )?
         .parse()
         .map_err(|_| {
             refuse(
-                "record a map push",
-                "`--covers` is not a number",
-                &["Pass the position `bf map data` printed."],
-                "`bf map stale` answers fresh.",
+                crate::strings::t("sweep_cli.join.map.push.1", &[]),
+                crate::strings::t("sweep_cli.join.map.push.2", &[]),
+                &[&crate::strings::t("sweep_cli.join.map.push.3", &[])],
+                crate::strings::t("sweep_cli.join.map.push.4", &[]),
             )
         })?;
     let st = crate::events::replay(&p)?;
@@ -132,18 +151,21 @@ fn cmd_pushed(args: &Args) -> R<()> {
         || covers > count
     {
         return Err(refuse(
-            "record a map push",
-            "no live map page is recorded, or the position is past the end of the log",
+            crate::strings::t("sweep_cli.join.map.push.1", &[]),
+            crate::strings::t("sweep_cli.join.map.push.5", &[]),
             &[
-                "Publish the map whole: `bf render map ...`, publish the file, then `bf page set map <url>`.",
-                "Then push data with `bf map data --out <folder>` and record it with the position it printed.",
+                &crate::strings::t("sweep_cli.join.map.push.6", &[]),
+                &crate::strings::t("sweep_cli.join.map.push.7", &[]),
             ],
-            "`bf map stale` shows whether a push is enough.",
+            crate::strings::t("sweep_cli.join.map.push.8", &[]),
         ));
     }
     crate::events::append(&p, "map.pushed", json!({"covers": covers}))?;
     out(args, &json!({"covers": covers}), || {
-        format!("recorded a map push covering position {covers}")
+        crate::strings::t(
+            "sweep_cli.join.map.recorded",
+            &[("covers", &covers.to_string())],
+        )
     });
     Ok(())
 }

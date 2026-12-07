@@ -76,22 +76,28 @@ pub(crate) fn stage_report(
     token: Option<&str>,
 ) -> R<Value> {
     use crate::roles::design::{is_reviewing_role, splits, stage_roles};
-    let what = format!("report {subject} at the stage `{stage}` as {r}");
+    let what = crate::strings::t(
+        "sweep_core.join.stage_report.1",
+        &[("subject", subject), ("stage", stage), ("r", r)],
+    );
     if !crate::roles::is_amendment(subject) {
         return Err(refuse(
             what,
-            "`--stage` is the report of a stage agent, and only an amendment (`A-n`) has stages",
-            &["Report on the amendment with `--stage`, or leave `--stage` out for a unit, a checkpoint or the design stage."],
-            "The command prints the report.",
+            crate::strings::t("sweep_core.join.stage_report.2", &[]),
+            &[&crate::strings::t("sweep_core.join.stage_report.3", &[])],
+            crate::strings::t("sweep_core.join.stage_report.4", &[]),
         ));
     }
     let _ = events::require_chain(p)?;
     if !["built", "blocked"].contains(&result) {
         return Err(refuse(
-            format!("report {result} as {r}"),
-            "a stage agent reports `built` (done) or `blocked`",
-            &["Use --result built or --result blocked."],
-            "The command prints the report.",
+            crate::strings::t(
+                "sweep_core.join.stage_report.5",
+                &[("result", result), ("r", r)],
+            ),
+            crate::strings::t("sweep_core.join.stage_report.6", &[]),
+            &[&crate::strings::t("sweep_core.join.stage_report.7", &[])],
+            crate::strings::t("sweep_core.join.stage_report.4", &[]),
         ));
     }
     crate::roles::get(r).ok_or_else(|| crate::roles::unknown(r))?;
@@ -99,31 +105,42 @@ pub(crate) fn stage_report(
     if !crate::roles::design::STAGES.contains(&stage) {
         return Err(refuse(
             what,
-            format!(
-                "a stage is one of {}",
-                crate::roles::design::STAGES.join(", ")
+            crate::strings::t(
+                "sweep_core.join.stage_report.8",
+                &[("list", &crate::roles::design::STAGES.join(", "))],
             ),
-            &["Use `--stage` with the stage you were given."],
-            "The command prints the report.",
+            &[&crate::strings::t("sweep_core.join.stage_report.9", &[])],
+            crate::strings::t("sweep_core.join.stage_report.4", &[]),
         ));
     }
     if !stage_roles(stage).contains(&r) {
         return Err(refuse(
             what,
-            format!(
-                "the stage `{stage}` is worked by {}, not by `{r}`",
-                stage_roles(stage).join(" or ")
+            crate::strings::t(
+                "sweep_core.join.stage_report.10",
+                &[
+                    ("stage", stage),
+                    (
+                        "roles",
+                        &stage_roles(stage)
+                            .join(&crate::strings::t("sweep_core.join.stage_report.11", &[])),
+                    ),
+                    ("r", r),
+                ],
             ),
-            &["Use `--role` with the role of your directive."],
-            "The command prints the report.",
+            &[&crate::strings::t("sweep_core.join.stage_report.12", &[])],
+            crate::strings::t("sweep_core.join.stage_report.4", &[]),
         ));
     }
     if !is_reviewing_role(r) && !splits(p, subject)?.contains_key(stage) {
         return Err(refuse(
             what,
-            format!("the split of {subject} did not name the stage `{stage}`"),
-            &["The general designer splits with `bf review split <A-n> --stage <stage>=<ID,ID> --token <token>`."],
-            "The command prints the report.",
+            crate::strings::t(
+                "sweep_core.join.stage_report.13",
+                &[("subject", subject), ("stage", stage)],
+            ),
+            &[&crate::strings::t("sweep_core.join.stage_report.14", &[])],
+            crate::strings::t("sweep_core.join.stage_report.4", &[]),
         ));
     }
     if p.policy.roles.tokens {
@@ -131,9 +148,12 @@ pub(crate) fn stage_report(
         if !holds_token(p, &key, token) {
             return Err(refuse(
                 what,
-                format!("a stage report needs the stage token of {r} for {stage} of {subject}; none, or the wrong one, was given"),
-                &["Use the token issued by `bf review token --subject <A-n> --stage <stage> --role <role>`, with `--token`."],
-                "The command prints the report.",
+                crate::strings::t(
+                    "sweep_core.join.stage_report.15",
+                    &[("r", r), ("stage", stage), ("subject", subject)],
+                ),
+                &[&crate::strings::t("sweep_core.join.stage_report.16", &[])],
+                crate::strings::t("sweep_core.join.stage_report.4", &[]),
             ));
         }
         spend_token(p, &key)?;

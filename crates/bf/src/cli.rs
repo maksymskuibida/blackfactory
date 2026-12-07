@@ -235,10 +235,10 @@ pub(crate) fn judge_release(
 ) -> R<Value> {
     if !args.has("judge") {
         return Err(refuse(
-            format!("run `bf {command_kind} {subject}`"),
-            "only the judge's form exists here",
+            crate::strings::t("sweep_cli.join.judge_release.1", &[("command_kind", command_kind), ("subject", subject)]),
+            crate::strings::t("sweep_cli.join.judge_release.2", &[]),
             &["Release a parked review or fix in the human's words with `bf checkpoint review <K> --release --quote \"<their words>\"` or `bf checkpoint fix <K> --release --quote \"<their words>\"`."],
-            "The command prints its result.",
+            crate::strings::t("sweep_cli.join.result_printed", &[]),
         ));
     }
     let token = args.flag("token");

@@ -2193,7 +2193,10 @@ pub fn attach(
         crate::uiux::refuse_evidence_from_built_result(p, file)?;
     }
     if j.outcome == Some("unreachable") {
-        crate::uiux::refuse_unreachable_at_design(&chk, "attach an unreachable outcome")?;
+        crate::uiux::refuse_unreachable_at_design(
+            &chk,
+            &crate::strings::t("sweep_core.join.attach_unreachable", &[]),
+        )?;
     }
     if let (true, Some(o)) = (uiux_name, j.outcome) {
         if let Some((subject, n, _)) = crate::uiux::parse_step(says) {

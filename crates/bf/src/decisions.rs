@@ -544,6 +544,7 @@ pub(crate) const TURN_JUDGED_KINDS: &[&str] = &[
     "policy.accept",
     "head.accept",
     "checkpoint.review.done",
+    "mockup.unreadable",
 ];
 
 /// Does the replay judge the human's turn this event cites? True for the kinds of `TURN_JUDGED_KINDS`

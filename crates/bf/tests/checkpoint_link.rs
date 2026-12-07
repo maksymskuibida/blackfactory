@@ -51,7 +51,7 @@ fn a_plan_that_names_no_checkpoint_is_judged_as_before() {
     assert_eq!(o.code, 2, "{}", o.all());
     assert_eq!(
         o.all(),
-        "\nrefused: accept the delivery plan\nbecause: the plan has 2 problem(s)\ndo this:\n  1. Fix: U-3 has no check (a check with `unit = \"U-3\"`), so it could not land.\n  2. Fix: U-4 has no check (a check with `unit = \"U-4\"`), so it could not land.\n  3. Run `bf plan check` again.\nit worked when: `bf plan check` prints `plan ok` and exits 0.\n"
+        "\nrefused: accept the delivery plan (space: default  intent: first)\nbecause: the plan has 2 problem(s)\ndo this:\n  1. Fix: U-3 has no check (a check with `unit = \"U-3\"`), so it could not land.\n  2. Fix: U-4 has no check (a check with `unit = \"U-4\"`), so it could not land.\n  3. Run `bf plan check` again.\nit worked when: `bf plan check` prints `plan ok` and exits 0.\n"
     );
 }
 

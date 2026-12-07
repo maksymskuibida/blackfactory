@@ -25,7 +25,11 @@ fn a_project_with_no_units_is_fresh() {
     let (code, v) = stale(&fx);
     assert_eq!((code, &v["stale"]), (0, &serde_json::json!(false)), "{v}");
     let o = fx.bf(&["map", "stale"]);
-    assert_eq!((o.code, o.stdout.trim()), (0, "fresh"));
+    // Every output of an intent names its space and its intent first (S-2).
+    assert_eq!(
+        (o.code, o.stdout.trim()),
+        (0, "space: default  intent: first\nfresh")
+    );
 }
 
 #[test]
@@ -39,10 +43,17 @@ fn the_first_publish_is_stale_with_since_zero_and_clears_when_the_map_is_recorde
     assert_eq!(v["since"], 0, "{v}");
     assert_eq!(v["page_url"], "", "{v}");
     assert_eq!(v["record_command"], "bf page set map <url>", "{v}");
-    assert!(v["render_command"].as_str().unwrap().starts_with("bf render map"));
+    assert!(v["render_command"]
+        .as_str()
+        .unwrap()
+        .starts_with("bf render map"));
     let text = fx.bf(&["map", "stale"]);
     assert_eq!(text.code, 1);
-    assert!(text.stdout.starts_with("stale (first publish)"), "{}", text.stdout);
+    assert!(
+        text.stdout.contains("stale (first publish)"),
+        "{}",
+        text.stdout
+    );
     fx.must(&["page", "set", "map", URL]);
     assert_eq!(stale(&fx).0, 0);
 }
@@ -67,7 +78,13 @@ fn a_map_change_after_the_publish_is_stale_with_the_directives_content() {
         .find(|d| d["action"] == "publish-map")
         .cloned()
         .unwrap();
-    for k in ["since", "render_command", "page_url", "record_command", "note"] {
+    for k in [
+        "since",
+        "render_command",
+        "page_url",
+        "record_command",
+        "note",
+    ] {
         assert_eq!(d[k], v[k], "{k}");
     }
     fx.must(&["page", "set", "map", URL]);
@@ -96,7 +113,11 @@ fn the_cache_follows_every_append_and_is_rebuilt_when_missing_or_wrong() {
     assert_eq!(stale(&fx).0, 1);
     assert_eq!(fs::read_to_string(cache(&fx)).unwrap(), kept);
     let wrong = kept.replace("\"changed_seq\":", "\"changed_seq\":0,\"x\":");
-    fs::write(cache(&fx), wrong.replace("\"count\":", "\"count\":1,\"y\":")).unwrap();
+    fs::write(
+        cache(&fx),
+        wrong.replace("\"count\":", "\"count\":1,\"y\":"),
+    )
+    .unwrap();
     assert_eq!(stale(&fx).0, 1);
     assert_eq!(fs::read_to_string(cache(&fx)).unwrap(), kept);
     // Recording the map after the cache was written is seen at once.
@@ -108,7 +129,12 @@ fn the_cache_follows_every_append_and_is_rebuilt_when_missing_or_wrong() {
 fn a_gate_after_the_cache_was_written_is_seen() {
     let fx = Fx::tiny_project();
     fx.human("yes, make this a test run with simulated approvals");
-    fx.must(&["test-mode", "grant", "--quote", "yes, make this a test run with simulated approvals"]);
+    fx.must(&[
+        "test-mode",
+        "grant",
+        "--quote",
+        "yes, make this a test run with simulated approvals",
+    ]);
     fx.must(&["run", "start"]);
     fx.answer_plan_questions();
     assert_eq!(stale(&fx).0, 0, "no plan gate open yet");
@@ -130,7 +156,8 @@ fn outside_a_project_the_command_is_refused_with_exit_two() {
 }
 
 fn hook(dir: &std::path::Path, stdin: &str, path: &str, state: &std::path::Path) -> (i32, String) {
-    let script = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/hooks/map-stale.sh");
+    let script =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/hooks/map-stale.sh");
     let mut c = Command::new("sh")
         .arg(script)
         .env("PATH", path)
@@ -144,27 +171,42 @@ fn hook(dir: &std::path::Path, stdin: &str, path: &str, state: &std::path::Path)
     use std::io::Write;
     c.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
     let o = c.wait_with_output().unwrap();
-    (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).to_string())
+    (
+        o.status.code().unwrap_or(-1),
+        String::from_utf8_lossy(&o.stdout).to_string(),
+    )
 }
 
 #[test]
 fn the_stop_hook_blocks_once_when_the_map_is_stale_and_otherwise_does_nothing() {
     let fx = Fx::tiny_project();
     fx.start_test_run();
-    let bin_dir = PathBuf::from(env!("CARGO_BIN_EXE_bf")).parent().unwrap().to_path_buf();
+    let bin_dir = PathBuf::from(env!("CARGO_BIN_EXE_bf"))
+        .parent()
+        .unwrap()
+        .to_path_buf();
     let path = format!("{}:/usr/bin:/bin", bin_dir.display());
     let st = fx.state_base.clone();
     let (code, out) = hook(&fx.root, r#"{"stop_hook_active":false}"#, &path, &st);
     assert_eq!(code, 0);
     let v: serde_json::Value = serde_json::from_str(out.trim()).expect(&out);
     assert_eq!(v["decision"], "block");
-    assert!(v["reason"].as_str().unwrap().contains("Refresh the unit map"));
+    assert!(v["reason"]
+        .as_str()
+        .unwrap()
+        .contains("Refresh the unit map"));
     // Already blocked once this turn: let the turn end.
-    for s in [r#"{"stop_hook_active":true}"#, r#"{"stop_hook_active": true}"#] {
+    for s in [
+        r#"{"stop_hook_active":true}"#,
+        r#"{"stop_hook_active": true}"#,
+    ] {
         assert_eq!(hook(&fx.root, s, &path, &st), (0, String::new()));
     }
     // No bf on the path.
-    assert_eq!(hook(&fx.root, "{}", "/usr/bin:/bin", &st), (0, String::new()));
+    assert_eq!(
+        hook(&fx.root, "{}", "/usr/bin:/bin", &st),
+        (0, String::new())
+    );
     // Not a factory project.
     let tmp = tempfile::TempDir::new().unwrap();
     assert_eq!(hook(tmp.path(), "{}", &path, &st), (0, String::new()));
@@ -225,9 +267,15 @@ fn the_data_files_are_the_view_data_cut_into_rows_with_the_head_last() {
     let rows = d["rows"].as_array().unwrap();
     assert_eq!(rows.last().unwrap()["path"], "map-data/head", "{d}");
     assert_eq!(rows[0]["path"], "map-data/p0", "{d}");
-    assert_eq!(d["record_command"], format!("bf map pushed --covers {}", d["covers"]));
+    assert_eq!(
+        d["record_command"],
+        format!("bf map pushed --covers {}", d["covers"])
+    );
     let read = |r: &serde_json::Value| -> serde_json::Value {
-        serde_json::from_str(&fs::read_to_string(fx.root.join(r["file"].as_str().unwrap())).unwrap()).unwrap()
+        serde_json::from_str(
+            &fs::read_to_string(fx.root.join(r["file"].as_str().unwrap())).unwrap(),
+        )
+        .unwrap()
     };
     let head = read(rows.last().unwrap());
     assert_eq!(head["live_rev"], bf::events::MAP_LIVE_REV);
@@ -236,7 +284,10 @@ fn the_data_files_are_the_view_data_cut_into_rows_with_the_head_last() {
     let mut text = String::new();
     for (i, r) in rows[..rows.len() - 1].iter().enumerate() {
         let row = read(r);
-        assert_eq!((&row["rev"], row["i"].as_u64()), (&head["rev"], Some(i as u64)));
+        assert_eq!(
+            (&row["rev"], row["i"].as_u64()),
+            (&head["rev"], Some(i as u64))
+        );
         assert!(serde_json::to_string(&row).unwrap().len() < 256 * 1024);
         text.push_str(row["text"].as_str().unwrap());
     }

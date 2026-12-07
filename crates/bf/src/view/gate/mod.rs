@@ -1,5 +1,6 @@
 //! The gate page: the records of a gate with their rows and the sections of its stage.
 
+use super::intent;
 use super::shared::*;
 use crate::events::{Gate, State};
 use crate::evidence;
@@ -9,6 +10,7 @@ use crate::refusal::{refuse, R};
 use crate::run;
 use crate::schema;
 use crate::store::{s, str_list, Project};
+use crate::strings;
 use crate::util;
 use serde_json::{json, Value};
 
@@ -18,9 +20,9 @@ pub mod ui;
 
 pub(crate) fn plural(kind: &str) -> String {
     match kind {
-        "decision" => "Decisions".into(),
-        "threat" => "Threats".into(),
-        "markets" => "Markets".into(),
+        "decision" => strings::t("sweep_core.view.label.1", &[]),
+        "threat" => strings::t("sweep_core.view.label.2", &[]),
+        "markets" => strings::t("sweep_core.view.label.3", &[]),
         k => {
             let mut c = k.chars();
             let first = c
@@ -76,12 +78,14 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
                 format!("{a}-draft"),
                 Value::Null,
             ),
-            _ => return Err(refuse(
-                "build a gate page",
-                "no gate matches and none is open",
-                &["Open one with `bf gate open <kind>`, or name a gate kind to preview its page."],
-                "`bf view gate --json` prints the page data.",
-            )),
+            _ => {
+                return Err(refuse(
+                    strings::t("sweep_core.view.gate_view.1", &[]),
+                    strings::t("sweep_core.view.gate_view.2", &[]),
+                    &[&strings::t("sweep_core.view.gate_view.3", &[])],
+                    strings::t("sweep_core.view.gate_view.4", &[]),
+                ))
+            }
         },
     };
     let prev: Option<&Gate> = st
@@ -143,7 +147,7 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
                 match prev_snap.get(id) {
                     None => {
                         new += 1;
-                        Some(("new", "New in this round.".to_string(), None))
+                        Some(("new", crate::strings::t("page.round.new", &[]), None))
                     }
                     Some(old) => {
                         let canon = serde_json::to_string(r).unwrap_or_default();
@@ -153,7 +157,7 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
                                 .as_str()
                                 .filter(|t| *t != s(r, "title"))
                                 .map(|t| t.to_string());
-                            Some(("changed", "Changed since the last round.".to_string(), was))
+                            Some(("changed", crate::strings::t("page.round.changed", &[]), was))
                         } else {
                             None
                         }
@@ -166,7 +170,20 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
             {
                 plan_row(p, r, &pl)
             } else {
-                design_row(r, mark.clone())
+                let mut row = design_row(r, mark.clone());
+                crate::intent_links::decorate_row(p, &mut row, r);
+                // Under the record: the records of other intents it links to and the knowledge
+                // documents it rests on (S-6, R-21, R-28).
+                intent::linked_list(p, &mut row, r);
+                if let Some((blocks, missing)) = intent::rests_on(p, r) {
+                    if let Some(b) = row["body"].as_array_mut() {
+                        b.extend(blocks);
+                    }
+                    if missing {
+                        row["doc_missing"] = json!(true);
+                    }
+                }
+                row
             };
             if *k == "plan_settings" {
                 let line = match pl.heavy_limit() {
@@ -177,12 +194,19 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
                 };
                 row["body"].as_array_mut().unwrap().push(text(&line));
             }
+            for line in crate::spacefiles::layers::named_document_lines(p, p.space(), r) {
+                if let Some(b) = row["body"].as_array_mut() {
+                    b.push(text(&line));
+                }
+            }
             if let Some((rd, note, _)) = &mark {
                 row["round"] = json!(rd);
                 row["round_note"] = json!(note);
             }
-            row["needs_you"] =
-                json!(status == "open" && (mark.is_some() || prev.is_none()) && *k != "check");
+            row["needs_you"] = json!(
+                (status == "open" && (mark.is_some() || prev.is_none()) && *k != "check")
+                    || row["doc_missing"] == true
+            );
             rows.push(row);
             records.push(
                 json!({"title": format!("{id}.toml"), "format": "toml", "text": record_toml(r)}),
@@ -197,7 +221,7 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
                     && !recs.iter().any(|r| s(r, "id") == id)
                 {
                     removed += 1;
-                    rows.push(json!({"id": id, "title": old["title"], "round": "removed", "round_note": "Removed in this round.", "body": []}));
+                    rows.push(json!({"id": id, "title": old["title"], "round": "removed", "round_note": crate::strings::t("page.round.removed", &[]), "body": []}));
                 }
             }
         }
@@ -216,7 +240,10 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
         } else {
             (
                 plural(k),
-                format!("{} in this gate", plural(k).to_lowercase()),
+                strings::t(
+                    "sweep_core.view.gate_view.5",
+                    &[("v1", &plural(k).to_lowercase().to_string())],
+                ),
             )
         };
         sections.push(json!({"id": *k, "title": title, "hint": hint, "open": true, "blocks": [], "rows": rows}));
@@ -227,11 +254,11 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
                 match prev_snap.get("idea.md") {
                     None => {
                         new += 1;
-                        Some(("new", "New in this round."))
+                        Some(("new", &strings::t("sweep_core.view.gate_view.6", &[])))
                     }
                     Some(old) if old["h"].as_str() != Some(&util::sha256_hex(text.as_bytes())) => {
                         changed += 1;
-                        Some(("changed", "Changed since the last round."))
+                        Some(("changed", &strings::t("sweep_core.view.gate_view.7", &[])))
                     }
                     _ => None,
                 }
@@ -244,7 +271,7 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
                 row["round_note"] = json!(note);
             }
             if sections.is_empty() {
-                sections.push(json!({"id": "idea", "title": "The idea", "hint": "The brief the human wrote", "open": true, "blocks": [], "rows": [row]}));
+                sections.push(json!({"id": "idea", "title": &strings::t("sweep_core.view.gate_view.8", &[]), "hint": &strings::t("sweep_core.view.gate_view.9", &[]), "open": true, "blocks": [], "rows": [row]}));
             } else {
                 sections[0]["rows"].as_array_mut().unwrap().insert(0, row);
             }
@@ -265,7 +292,7 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
         sections.push(crate::wavecheck::plan_section(&pl, st));
         sections.push(crate::wavecheck::unit_checks_section(p, &pl, st));
         if !pl.problems.is_empty() {
-            sections.insert(0, json!({"id": "problems", "title": "Plan problems", "hint": "Fix these before the gate opens", "open": true, "blocks": [],
+            sections.insert(0, json!({"id": "problems", "title": &strings::t("sweep_core.view.gate_view.10", &[]), "hint": &strings::t("sweep_core.view.gate_view.11", &[]), "open": true, "blocks": [],
                 "rows": pl.problems.iter().enumerate().map(|(i, x)| json!({"id": format!("P-{}", i + 1), "title": x, "needs_you": false, "label": "high", "body": []})).collect::<Vec<_>>()}));
         }
     }
@@ -275,99 +302,108 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
             let rc = evidence::load_receipts(p)?;
             let mut rows = Vec::new();
             for id in str_list(&rec, "proves") {
-                let mut row = proof_row(p, &pl, &rc, &id, None);
+                let mut row = proof_row(p, st, &pl, &rc, k, &id, None);
                 row["needs_you"] = json!(status == "open");
                 rows.push(row);
             }
-            sections.push(json!({"id": "proofs", "title": "What this checkpoint proves", "hint": s(&rec, "human_step"), "open": true, "blocks": [], "rows": rows}));
+            sections.push(json!({"id": "proofs", "title": &strings::t("sweep_core.view.gate_view.12", &[]), "hint": s(&rec, "human_step"), "open": true, "blocks": [], "rows": rows}));
             records.push(
                 json!({"title": format!("{k}.toml"), "format": "toml", "text": record_toml(&rec)}),
             );
         }
     }
     let _ = cur_snapshot;
-    let (stext, tone) = match status.as_str() {
-        "approved" => ("Approved", "ok"),
-        "rejected" => ("Changes requested", "info"),
-        "open" => ("Open · answer in chat", "wait"),
-        _ => ("Draft · not opened yet", "info"),
+    let (skey, tone) = match status.as_str() {
+        "approved" => ("page.gate.status.approved", "ok"),
+        "rejected" => ("page.gate.status.rejected", "info"),
+        "open" => ("page.gate.status.open", "wait"),
+        _ => ("page.gate.status.draft", "info"),
     };
-    let title = format!(
-        "{} the {}",
+    let kind_word = kind.replace('-', " ");
+    let title = crate::strings::t(
         if status == "approved" {
-            "Approved:"
+            "page.gate.title.approved"
         } else {
-            "Approve"
+            "page.gate.title.open"
         },
-        kind.replace('-', " ")
+        &[("kind", &kind_word)],
     );
+    // A gate never opened whose stage has no record yet says what is missing (S-6).
+    if gate.is_none()
+        && sections
+            .iter()
+            .all(|sec| sec["rows"].as_array().is_none_or(|r| r.is_empty()))
+    {
+        sections.push(json!({"id": "draft", "title": title, "open": true, "blocks": [],
+            "rows": [{"id": "draft-missing", "title": crate::strings::t("page.gate.draft.missing", &[]), "needs_you": false, "body": []}]}));
+    }
     let mut v = base(
         p,
         "gate",
         &gid,
-        vec![
-            "All pages".into(),
-            p.config.project.clone(),
-            "Gates".into(),
-            kind.clone(),
-        ],
-        (&format!("{} gate · {stext}", kind), tone),
+        vec![],
+        (&crate::strings::t(skey, &[("kind", &kind_word)]), tone),
         &title,
-        &format!(
-            "Round {round}. Say approve or ask for changes in chat; the page only helps you read."
-        ),
+        &crate::strings::t("page.gate.lede", &[("round", &round.to_string())]),
         vec![
             fact(
-                "Round",
+                &crate::strings::t("page.gate.fact.round", &[]),
                 round,
-                if prev.is_some() {
-                    "after your changes"
-                } else {
-                    "first look"
-                },
+                &crate::strings::t(
+                    if prev.is_some() {
+                        "page.gate.fact.round_after"
+                    } else {
+                        "page.gate.fact.round_first"
+                    },
+                    &[],
+                ),
             ),
-            fact("Records", records.len(), "shown on this page"),
+            fact(
+                &crate::strings::t("page.gate.fact.records", &[]),
+                records.len(),
+                &crate::strings::t("page.gate.fact.records_sub", &[]),
+            ),
         ],
     );
     if kind == "architecture" {
         if let Some(q) = st.skipped_words("ui") {
             v["page"]["facts"].as_array_mut().unwrap().push(fact(
-                "UI gate skipped",
+                &strings::t("sweep_core.view.gate_view.13", &[]),
                 q,
-                "the human skipped the ui gate: this product has no interface",
+                &strings::t("sweep_core.view.gate_view.14", &[]),
             ));
         }
         if p.list_records(schema::kind_by_name("threat"))?.is_empty() {
             v["page"]["facts"].as_array_mut().unwrap().push(fact(
-                "Caution",
-                "No threat was recorded",
-                "the architecture has no threat record: nobody wrote down what could go wrong",
+                &strings::t("sweep_core.view.label.8", &[]),
+                strings::t("sweep_core.view.gate_view.15", &[]),
+                &strings::t("sweep_core.view.gate_view.16", &[]),
             ));
         }
     }
     if let Some(g) = gate.filter(|g| !g.quote.is_empty()) {
         v["page"]["facts"].as_array_mut().unwrap().push(fact(
-            "Decided on the words",
+            &strings::t("sweep_core.view.gate_view.17", &[]),
             &g.quote,
-            "taken from the human's message; check that they say what you meant",
+            &strings::t("sweep_core.view.gate_view.18", &[]),
         ));
         v["page"]["facts"].as_array_mut().unwrap().push(fact(
-            "The human's whole message",
+            &strings::t("sweep_core.view.gate_view.19", &[]),
             &g.message,
-            "so you can see what the quote was cut from",
+            &strings::t("sweep_core.view.gate_view.20", &[]),
         ));
         if !g.transcript.is_empty() {
             v["page"]["facts"].as_array_mut().unwrap().push(fact(
-                "Transcript",
+                &strings::t("sweep_core.view.label.9", &[]),
                 &g.transcript,
-                "what the harness's transcript said about this message (information only)",
+                &strings::t("sweep_core.view.gate_view.21", &[]),
             ));
         }
         if !g.caution.is_empty() {
             v["page"]["facts"].as_array_mut().unwrap().push(fact(
-                "Caution",
+                &strings::t("sweep_core.view.label.10", &[]),
                 &g.caution,
-                "not a refusal: check that the words above say what you meant",
+                &strings::t("sweep_core.view.gate_view.22", &[]),
             ));
         }
     }
@@ -405,6 +441,6 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
     ));
     v["sections"] = json!(sections);
     v["records"] = json!(records);
-    v["answer"] = json!({"how": "chat", "prompt": "Approve in chat in your own words, or ask for changes. Nothing on this page records a decision."});
+    v["answer"] = json!({"how": "chat", "prompt": crate::strings::t("page.gate.answer", &[("intent", p.intent())])});
     Ok(v)
 }

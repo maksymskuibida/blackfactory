@@ -15,8 +15,8 @@ pub const CATALOGUE: &[Page] = &[
         file: "index.html",
     },
     Page {
-        name: "gate-<gate id>",
-        file: "gate-<gate id>.html",
+        name: "gate-<gate-id>",
+        file: "gate-<gate-id>.html",
     },
     Page {
         name: "questions",
