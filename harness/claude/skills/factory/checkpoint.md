@@ -21,6 +21,7 @@ Aborting a fix that has a built round is the human's choice; never abort it your
 
 What to run on a checkpoint fix:
 - `--open`: `bf checkpoint fix <K> --open` opens a fix for a failed check of the checkpoint's current content when none is open. A failed format or lint check ends with no review round once every change is accounted for.
+- Writes: while a fix is open, its builder may write any unprotected file in the checkpoint's copy; the reviewer judges files outside the units' lists. The conductor writes nothing there. A write refused because the fix is parked needs the human's `bf checkpoint fix <K> --release`; it is not a plan gap.
 - `failed`: a failed check goes to a checkpoint fix, never to an amendment; this holds for a command or agent check, for an item of a human check the human reports as failed, and after the checkpoint's branches were merged.
 - `accept`: from `decide-check` the human may accept a check in their own words with `bf checkpoint check <K> --accept <X-ids> --quote "<their words>"`, for an unreachable mark at once and for a failed mark only once its fix was turned down or waits for the human.
 - An accept is run from the main checkout with words written after `bf next` gave `decide-check`; the engine refuses it while the human-absent flag is on, and it ends when the content changes.

@@ -573,8 +573,8 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
     if zone.kind == "checkpoint" {
         return deny(
             &format!("write {rel} in the checkpoint working copy {}", zone.id),
-            "a checkpoint's content changes only by landing units, by the resolver of an open sync, or by the fix of a failed checkpoint inside the files of its units",
-            &["Make the change in a unit's working copy and land the unit.", "A checkpoint fix may change only the files of the checkpoint's units and new test files beside them; anything more is a plan gap the human decides by amendment."],
+            "a checkpoint's copy is written only by landing units, or by the builder working inside it while a fix or a sync of that checkpoint is open",
+            &["Make the change in a unit's working copy and land the unit.", "While a fix or sync is open, the builder working inside this copy may write any file that is not protected; the reviewer judges files outside the units' lists. A parked fix is released first, with `bf checkpoint fix <K> --release --quote \"<their words>\"` (the human's words), and `bf next` shows which fix or sync is open."],
             "`bf unit land` merges your change.",
         );
     }
