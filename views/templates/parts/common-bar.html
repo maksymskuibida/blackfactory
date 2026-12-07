@@ -1,0 +1,193 @@
+<style>
+/* the one bar every page shares: what the page is and how far the read has come on the left, the controls on the right.
+   One row on a desktop; on a phone the label and the meter take the first row and the controls the second. It is always
+   --bar-h tall (one row, or two on a phone), so the end space and every scroll margin can rely on it. */
+.bar.sb-bar { box-sizing: border-box; height: var(--bar-h); flex-wrap: wrap; align-content: center; gap: 4px 12px; padding: 4px 8px 4px 14px; }
+.sb-a { flex: 1 1 260px; min-width: 0; display: flex; align-items: center; gap: 6px 14px; min-height: 44px; }
+.sb-label { flex: 0 1 auto; min-width: 0; font-weight: 600; font-size: var(--fs-md); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sb-meter { flex: 1 1 140px; min-width: min-content; max-width: 360px; display: flex; align-items: center; gap: 10px; }
+.sb-track { flex: 1 1 60px; min-width: 40px; height: 6px; border-radius: 3px; background: var(--line-soft); overflow: hidden; }
+.sb-track i { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--accent); transition: width .2s; }
+.sb-meter.done .sb-track i { background: var(--ok-fg); }
+.sb-mtext { flex: none; font-size: var(--fs-md); color: var(--fg-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sb-b { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 6px 10px; margin-left: auto; min-width: 0; }
+.sb-hid { display: inline-flex; align-items: center; gap: 2px; font-size: var(--fs-sm); color: var(--muted); white-space: nowrap; }
+.sb-hid button { min-height: 32px; padding: 0 6px; border: 0; background: transparent; color: var(--accent); font: 500 var(--fs-sm) var(--body); border-radius: var(--r-ctl); cursor: pointer; }
+.sb-hid button:hover { text-decoration: underline; }
+.sb-bar .rd-filter { min-height: 40px; height: 40px; flex: none; }
+.sb-theme { flex: none; min-height: 40px; height: 40px; padding: 0 12px; border: 1px solid var(--control); border-radius: var(--r-ctl); background: var(--surface); color: var(--fg); font: 500 var(--fs-md) var(--body); white-space: nowrap; cursor: pointer; }
+.sb-theme { display: inline-flex; align-items: center; gap: 8px; }
+.sb-theme .th-icon { display: inline-flex; color: var(--fg-2); }
+.sb-theme:hover { border-color: var(--accent); }
+/* the key under the bar: what each mark on the page means, in one quiet line */
+/* one line at every width: on a narrow screen it scrolls sideways inside itself */
+.sb-key { list-style: none; margin: 0; padding: 2px 4px; display: flex; flex-wrap: nowrap; align-items: center; gap: 18px; min-width: 0; overflow-x: auto; scrollbar-width: none; font-size: var(--fs-sm); color: var(--fg-2); }
+.sb-key::-webkit-scrollbar { display: none; }
+.sb-key li { flex: none; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.sb-key .sb-knote { color: var(--muted); }
+/* the revisions of the page's document under the key: each with its number in its own colour, what it changed and the note it answers */
+.rv-list { display: flex; flex-direction: column; gap: 6px; padding: 10px 14px; border: 1px solid var(--line); border-radius: var(--r-card); background: var(--surface); min-width: 0; }
+.rv-h { margin: 0; font: 600 var(--fs-sm) var(--body); color: var(--muted); }
+.rv-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rv-item { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; }
+.rv-pick { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 10px 0 4px; border: 1px solid transparent; border-radius: var(--r-pill); background: transparent; color: var(--fg-2); font: 500 var(--fs-sm) var(--body); }
+button.rv-pick { cursor: pointer; } button.rv-pick:hover { background: var(--hover); }
+button.rv-pick[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--fg); }
+.rv-note { min-width: 0; color: var(--fg-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.rv-dim { opacity: .4; transition: opacity .15s; }
+/* a narrow page on a desktop (the questions page) keeps its bar on one row: the theme switch and the save status lose their words */
+.bar.sb-bar { container-type: inline-size; }
+@container (max-width: 900px) {
+  .sb-a { flex-basis: 200px; }
+  .sb-theme .th-word { display: none; }
+  .sb-theme { width: 40px; justify-content: center; padding: 0; }
+  .sb-b .savestat > span { display: none; }
+}
+.sb-hid .sb-hshort { display: none; }
+@media (max-width: 767px) {
+  .sb-hid.sb-hlong > span:first-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .sb-hid.sb-hlong .sb-hshort:not([hidden]) { display: inline; }
+  .bar.sb-bar { padding: 4px 8px 4px 12px; }
+  .sb-a { flex-basis: 100%; }
+  .sb-b { margin-left: 0; justify-content: flex-start; width: 100%; min-height: 44px; overflow-x: auto; scrollbar-width: none; }
+  .sb-b::-webkit-scrollbar { display: none; }
+  .sb-meter { flex: 0 0 auto; margin-left: auto; }
+  .sb-track { display: none; }
+  .sb-theme .th-word { display: none; }
+  .sb-theme { width: 40px; justify-content: center; padding: 0; }
+  .sb-b .savestat > span { display: none; }
+  .sb-bar .rd-filter { padding: 0 10px; }
+  /* a bar with no meter and few controls keeps one row on a phone too */
+  :root.sb-one { --bar-h: var(--bar-h-row); }
+  .sb-one .sb-a { flex-basis: auto; }
+  .sb-one .sb-b { width: auto; margin-left: auto; }
+}
+</style>
+<script>
+window.BF.part('common-bar', function (C) {
+  'use strict';
+  var el = C.el, L = C.L, SB = C.SB, D = C.D || {};
+  function has(s) { return s != null && String(s).trim() !== ''; }
+
+  /* the label of a gate page, the same on every stage: "Gate · requirements · Round 2" */
+  function gateLabel() {
+    var m = /^(.*)-r\d+$/.exec(String(D.id || '')), crumbs = (D.page && D.page.crumbs) || [];
+    var stage = m ? m[1] : (crumbs.length ? crumbs[crumbs.length - 1] : '');
+    var n = D.page && D.page.round && D.page.round.n ? D.page.round.n : null;
+    return [L('bar.gate'), stage, n ? L('bar.round', { n: n }) : ''].filter(has).join(' · ');
+  }
+
+  /* make(o): the bar. o.label (text or a node), o.lead (nodes after the label), o.meter (true for the meter and its count), o.filter (a button), o.hidden (true
+     for the hidden count with its Show button), o.slot and o.extra (nodes of the page's own), o.save (the save status),
+     o.theme (false leaves the theme switch out), o.one (one row on a phone too), o.label_aria (the region's name). */
+  function make(o) {
+    o = o || {};
+    var a = el('div', 'sb-a', has(o.label) ? [el('span', 'sb-label', o.label, { id: 'bar-label' })] : []);
+    var fill = null, text = null, meter = null;
+    if (o.meter) {
+      fill = el('i');
+      text = el('span', 'sb-mtext', '', { id: 'bar-count' });
+      meter = el('div', 'sb-meter', [el('span', 'sb-track', fill, { 'aria-hidden': 'true' }), text], { role: 'meter', 'aria-valuemin': '0' });
+      a.appendChild(meter);
+    }
+    (o.lead || []).forEach(function (n) { if (n) a.appendChild(n); });
+    var b = el('div', 'sb-b');
+    (o.slot || []).forEach(function (n) { if (n) b.appendChild(n); });
+    if (o.filter) b.appendChild(o.filter);
+    var hid = null, hidText = null, hidShort = null;
+    if (o.hidden) {
+      hidText = el('span', null, '');
+      /* a page's own words ("3 answered hidden") give way on a phone to the short count, so the row keeps its theme switch */
+      hidShort = el('span', 'sb-hshort', '', { 'aria-hidden': 'true', hidden: true });
+      var show = el('button', null, L('bar.show'), { type: 'button', id: 'bar-show' });
+      show.addEventListener('click', function () { if (api.onShow) api.onShow(); else if (o.filter && o.filter.getAttribute('aria-pressed') === 'true') o.filter.click(); });
+      hid = el('span', 'sb-hid', [hidText, hidShort, show], { id: 'bar-hidden', hidden: true });
+      b.appendChild(hid);
+    }
+    (o.extra || []).forEach(function (n) { if (n) b.appendChild(n); });
+    if (o.save) b.appendChild(el('span', 'savestat', [el('i'), el('span', null, '')], { id: 'savestat', 'aria-live': 'polite' }));
+    if (o.theme !== false) { var t = C.buildTheme(); t.className = 'sb-theme'; b.appendChild(t); }
+    if (o.one) document.documentElement.classList.add('sb-one');
+    var root = el('div', 'bar sb-bar' + (o.one ? ' sb-one' : '') + (o.cls ? ' ' + o.cls : ''), [a, b], { id: 'bar', role: 'region', 'aria-label': o.label_aria || L('bar.label') });
+    /* the save status shows the store's state as soon as the bar is on the page */
+    if (o.save && C.setStatus && C.S) Promise.resolve().then(function () { C.setStatus(C.S.status); });
+    var api = {
+      root: root, onShow: null,
+      /* count(n, total, words): the meter's fill and its words; words default to "n of total read" */
+      count: function (n, total, words) {
+        if (!meter) return;
+        fill.style.width = (total ? Math.min(100, 100 * n / total) : 0) + '%';
+        meter.classList.toggle('done', total > 0 && n >= total);
+        text.textContent = has(words) ? words : L('bar.read_of', { n: n, total: total });
+        meter.setAttribute('aria-valuemax', String(total)); meter.setAttribute('aria-valuenow', String(n));
+        meter.setAttribute('aria-label', text.textContent);
+      },
+      /* hidden(n, words): the hidden count, shown only while it is above zero */
+      hidden: function (n, words) {
+        if (!hid) return;
+        hid.hidden = !(n > 0);
+        hidText.textContent = has(words) ? words : L('bar.hidden', { n: n });
+        hidShort.textContent = has(words) ? L('bar.hidden', { n: n }) : '';
+        hidShort.hidden = !has(words); hid.classList.toggle('sb-hlong', has(words));
+      }
+    };
+    return api;
+  }
+
+  /* key(o): the key row under the bar. o.marks lists read states ('unread', 'changed', 'read'), each drawn as its mark with
+     what it means; o.items adds the page's own [node, words] pairs; o.note is a closing sentence; o.label names the list. */
+  function key(o) {
+    o = o || {};
+    var lis = (o.marks || []).map(function (s) { return el('li', null, [el('span', 'rd-mark ' + s, L('read.state_' + s)), has(L('key.' + s)) ? el('span', null, L('key.' + s)) : null]); });
+    (o.items || []).forEach(function (x) { lis.push(el('li', null, [x[0], has(x[1]) ? el('span', null, x[1]) : null])); });
+    if (has(o.note)) lis.push(el('li', 'sb-knote', o.note));
+    return el('ul', 'sb-key', lis, { id: 'bar-key', 'aria-label': has(o.label) ? o.label : L('key.label') });
+  }
+
+  /* revisions(o): the revisions of the page's document, oldest first, each with its number in its own colour, how many
+     items it changed and the note it answers. o = {list: the page's revisions, sections: the sections whose rows carry the
+     changes}. Pressing a revision lights the items it changed and quiets the rest; pressing it again shows all. Nothing
+     is drawn before a second revision exists. */
+  function revisions(o) {
+    o = o || {};
+    var TX = SB.text, num = function (v) { return parseInt(v, 10); };
+    var list = (Array.isArray(o.list) ? o.list : []).filter(function (r) { return r && typeof r === 'object' && num(r.n) >= 1; });
+    if (!TX || !TX.revClass || !list.some(function (r) { return num(r.n) >= 2; })) return null;
+    var per = {};
+    (Array.isArray(o.sections) ? o.sections : []).forEach(function (s) {
+      ((s && s.rows) || []).forEach(function (row) {
+        var seen = {};
+        (Array.isArray(row && row.changes) ? row.changes : []).forEach(function (c) {
+          var n = c && typeof c === 'object' ? num(c.revision != null ? c.revision : c.rev) : NaN;
+          if (n >= 1 && !seen[n]) { seen[n] = true; per[n] = (per[n] || 0) + 1; }
+        });
+      });
+    });
+    var picked = null, btns = [];
+    function paint() {
+      btns.forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-rev') === picked)); });
+      [].forEach.call(document.querySelectorAll('.gr-rec, .ar-card, .ui-screen'), function (item) {
+        var tags = item.querySelector('.rc-revs'), revs = tags ? String(tags.getAttribute('data-revs') || '').split(' ') : [];
+        item.classList.toggle('rv-dim', picked !== null && revs.indexOf(picked) < 0);
+      });
+    }
+    var items = list.map(function (r) {
+      var n = num(r.n), k = String(n), cnt = per[n] || 0;
+      var what = n < 2 ? L('rev.first') : L('rev.items_' + (cnt === 1 ? 'one' : 'other'), { n: cnt });
+      var kids = [el('span', 'rv-tag ' + TX.revClass(n), L('rev.tag', { n: n })), el('span', 'rv-what', what)];
+      var pick;
+      if (n >= 2 && cnt > 0) {
+        pick = el('button', 'rv-pick', kids, { type: 'button', 'aria-pressed': 'false', 'data-rev': k, title: L('rev.pick', { n: n }) });
+        pick.addEventListener('click', function () { picked = picked === k ? null : k; paint(); });
+        btns.push(pick);
+      } else pick = el('span', 'rv-pick', kids, { 'data-rev': k });
+      var note = r.note == null ? '' : String(r.note).trim();
+      return el('li', 'rv-item', [pick, note ? el('span', 'rv-note', L('rev.note', { note: note })) : null], { 'data-rev': k });
+    });
+    return el('section', 'rv-list', [el('h2', 'rv-h', L('rev.list_title'), { id: 'bar-revisions-h' }), el('ol', 'rv-items', items)], { id: 'bar-revisions', 'aria-labelledby': 'bar-revisions-h' });
+  }
+
+  SB.bar = { make: make, gateLabel: gateLabel, key: key, revisions: revisions };
+  return null;
+});
+</script>

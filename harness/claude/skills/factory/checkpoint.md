@@ -6,9 +6,12 @@ Checkpoint actions in `bf next --json`:
 - `decide-checkpoint-review` (human; a parked review; their words come from a message written after the question was put to them).
 - `audit-checkpoint` (an auditor; start the role the directive names with its brief and token, beside the verifier; it files its findings through its audit round and the engine writes the check's receipt).
 - `decide-low-findings` (human; accept, decline or pick low findings).
+- `decide-check` (human; a check failed or could not be run: the human may accept it, see `accept` below).
 - `decide-checkpoint-fix` (human; a fix needs a plan change, was turned down or was aborted; opening it again takes their words, from a message written after the question was put to them).
 - `decide-wave-check` (human; a wave check failed and its fix was turned down).
 - `answer-wave-checks` and `answer-unit-checks` (human; the two plan questions, see `build-loop.md`).
+
+A human action above that has a page (`checkpoint-<K>`) is asked only once that page is published, with its link in the same message (rule 11 of `SKILL.md`).
 
 A checkpoint is briefed to its verifier, its reviewer and its fix builder (`bf brief <K> --role <role>`). `bf checkpoint finding|review|fix` hold the checkpoint's findings, its reviews and its fix. Say what a checkpoint's state is only as `bf status` or `bf next` gives it.
 
@@ -18,10 +21,15 @@ Aborting a fix that has a built round is the human's choice; never abort it your
 
 What to run on a checkpoint fix:
 - `--open`: `bf checkpoint fix <K> --open` opens a fix for a failed check of the checkpoint's current content when none is open. A failed format or lint check ends with no review round once every change is accounted for.
+- `failed`: a failed check goes to a checkpoint fix, never to an amendment; this holds for a command or agent check, for an item of a human check the human reports as failed, and after the checkpoint's branches were merged.
+- `accept`: from `decide-check` the human may accept a check in their own words with `bf checkpoint check <K> --accept <X-ids> --quote "<their words>"`, for an unreachable mark at once and for a failed mark only once its fix was turned down or waits for the human.
+- An accept is run from the main checkout with words written after `bf next` gave `decide-check`; the engine refuses it while the human-absent flag is on, and it ends when the content changes.
+- `record`: the verifier records the failure with `bf evidence fail <X> --reason "<what failed>"` run in `.bf/work/<K>/`, since a receipt made elsewhere names other content and the engine ignores it; then follow `bf next`, or run `--open`.
+- `amend`: open an amendment only when the fix reports what the plan never gave it (`plan-gap`).
 - `scope`: a fix builder may change a file outside the lists, and its reviewer is shown that file (D-115); there is no request for files and no `bf checkpoint scope` command.
 - `low`: low findings of a review are the human's: `bf checkpoint finding <K> --accept low --quote "<their words>"` accepts them together, `--fix-findings <ids>` picks some to be fixed.
 - The human may accept any finding of a parked fix or review in their own words.
-- `--fix-findings` also sends named open findings to a fix that waits (its review filed only low findings, or it is parked): `bf checkpoint finding <K> --fix-findings <ids> --quote "<their words>"` adds them and puts the fix back to work. Fix review ids are `f<round>.<number>`.
+- `--fix-findings` also sends named open findings to a fix that waits (its review filed only low findings, or it is parked): `bf checkpoint finding <K> --fix-findings <ids> --quote "<their words>"` adds them and puts the fix back to work. Fix review ids are `<K>-FF-<round>.<number>`, the round counted over all fixes of the checkpoint.
 - A finding the human writes themselves: `bf checkpoint finding <K> --human --quote "<their words>"`, quoting their words exactly and adding nothing of your own. Give `--severity` only when they named one. Add `--fix --fix-quote "<their words asking for the fix>"` only when they asked for a fix. Several findings in one message: `--human --findings -` with a JSON list of `{quote, severity}`. When one message both decides findings and names a new problem, run the decision command and the filing each, with quotes of the same message; the message files once. Filing is taken during every hold. Only you file, never a subagent.
 
 ## Syncs
@@ -44,4 +52,4 @@ Never suggest it. Only after the human writes in chat that they grant a test run
 ## Load
 
 - The conductor never tells a worker to skip a check for load and writes no load limit into a prompt. With the human present it asks the human one short question, run now or wait; with the human absent it waits for its next read of `bf next`.
-- When a timing check fails a second time on a quiet machine at about the same margin, the conductor puts the choice (run again, accept by amendment, open a fix unit) to the human instead of running a third time.
+- When a timing check fails a second time on a quiet machine at about the same margin, the conductor puts the choice to the human instead of running a third time: run again, open a checkpoint fix, or, once that fix was turned down or waits for the human, accept the check with `bf checkpoint check <K> --accept`.

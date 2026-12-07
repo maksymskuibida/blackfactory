@@ -68,7 +68,7 @@ fn command_alone_in_a_conductor_session_sets_the_flag() {
     assert!(st["since"].is_string());
     assert!(kinds(&fx).contains(&"absent.set".to_string()));
     let h = human_text(&o);
-    assert!(h.contains("`yes`"), "the set message says how it ends: {h}");
+    assert!(h.contains("say `I'm here`"), "the set message says how it ends: {h}");
     assert!(h.contains("permission mode"), "default mode asks: {h}");
     assert!(h.contains("checkpoint"), "it names the checkpoint in hand: {h}");
     assert!(context_text(&o).contains("bf next"));
@@ -96,21 +96,41 @@ fn a_session_started_by_another_session_sets_and_marks_nothing() {
     let o = say(&fx, "nested", "hello there");
     assert!(status(&fx)["returning"].as_array().unwrap().is_empty());
     assert!(human_text(&o).contains("conductor session"));
-    assert!(!human_text(&o).contains("Are you back"));
+    assert!(!human_text(&o).contains("I'm here"));
 }
 
 #[test]
-fn yes_releases_only_after_another_message_in_the_same_session() {
+fn im_here_releases_only_after_another_message_in_the_same_session() {
     let fx = Fx::new();
     say(&fx, "s1", CMD);
-    let o = say(&fx, "s1", "yes");
-    assert!(on(&fx), "yes as the first message does not release");
-    assert!(human_text(&o).contains("Are you back"));
-    let o = say(&fx, "s1", "YES!");
+    let o = say(&fx, "s1", "I'm here");
+    assert!(on(&fx), "I'm here as the first message does not release");
+    assert!(human_text(&o).contains("I'm here"));
+    let o = say(&fx, "s1", "I'M HERE!");
     assert!(!on(&fx));
     assert!(human_text(&o).contains("off"));
     assert!(context_text(&o).contains("Report"));
     assert!(status(&fx)["last_release"]["by"] == "message");
+}
+
+#[test]
+fn the_release_word_has_its_forms_and_nothing_else_releases() {
+    for word in ["I\u{2019}m here.", "i'm here", "  I AM HERE!  ", "im here", "I\u{2019}m  here..."] {
+        let fx = Fx::new();
+        say(&fx, "s1", CMD);
+        say(&fx, "s1", "hello");
+        say(&fx, "s1", word);
+        assert!(!on(&fx), "{word:?} releases");
+    }
+    for word in ["yes", "I'm here now", "I'm not here", "stay absent", "ok, I'm here"] {
+        let fx = Fx::new();
+        say(&fx, "s1", CMD);
+        say(&fx, "s1", "hello");
+        let o = say(&fx, "s1", word);
+        assert!(on(&fx), "{word:?} keeps the flag on");
+        assert!(human_text(&o).contains("I'm here"), "the line is shown again");
+        assert!(!human_text(&o).contains("`stay absent`"), "the old answer is not shown");
+    }
 }
 
 #[test]
@@ -119,16 +139,16 @@ fn a_new_conductor_session_releases_it() {
     say(&fx, "s1", CMD);
     say(&fx, "s2", "I am back, tell me more");
     assert!(on(&fx));
-    say(&fx, "s2", "yes");
+    say(&fx, "s2", "I'm here");
     assert!(!on(&fx));
 }
 
 #[test]
-fn yes_in_a_session_where_it_is_not_returning_does_not_release() {
+fn im_here_in_a_session_where_it_is_not_returning_does_not_release() {
     let fx = Fx::new();
     say(&fx, "s1", CMD);
     say(&fx, "s1", "what is going on");
-    say(&fx, "s2", "yes");
+    say(&fx, "s2", "I'm here");
     assert!(on(&fx));
     let ret = status(&fx)["returning"].clone();
     assert!(ret.as_array().unwrap().contains(&json!("s1")));
@@ -140,8 +160,8 @@ fn the_question_is_shown_to_the_human_and_the_conductor_on_every_message() {
     say(&fx, "s1", CMD);
     for text in ["first", "second"] {
         let o = say(&fx, "s1", text);
-        assert!(human_text(&o).contains("`yes`"));
-        assert!(context_text(&o).contains("ask this question"));
+        assert!(human_text(&o).contains("Say `I'm here`"));
+        assert!(context_text(&o).contains("Ask nothing"));
     }
 }
 
@@ -225,4 +245,47 @@ fn no_subcommand_sets_the_flag() {
     let o = fx.refused(&["absent", "set"]);
     assert!(o.all().contains("bf absent status"));
     assert!(!on(&fx));
+}
+
+/// A release an older engine recorded for the whole message `yes` still counts when the log is replayed,
+/// while a new `yes` releases nothing.
+#[test]
+fn a_recorded_yes_release_from_an_older_engine_still_counts_on_replay() {
+    let fx = Fx::new();
+    say(&fx, "s1", CMD);
+    say(&fx, "s1", "hello");
+    say(&fx, "s1", "yes");
+    assert!(on(&fx), "a new yes keeps the flag on");
+    let p = fx.project();
+    let key = p.read_key().unwrap();
+    let text = std::fs::read_to_string(p.log_path()).unwrap();
+    let last: Value = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+    let turn = text
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .rfind(|v| v["kind"] == "human.turn" && v["text"] == "yes")
+        .unwrap()["seq"]
+        .as_u64()
+        .unwrap();
+    let seq = text.lines().count() as u64 + 1;
+    let prev = last["h"].as_str().unwrap().to_string();
+    let mut m = serde_json::Map::new();
+    m.insert("seq".into(), json!(seq));
+    m.insert("at".into(), json!("2026-01-01T00:00:00Z"));
+    m.insert("kind".into(), json!("absent.release"));
+    m.insert("prev".into(), json!(prev));
+    m.insert("by".into(), json!("message"));
+    m.insert("session".into(), json!("s1"));
+    m.insert("turn".into(), json!(turn));
+    let h = bf::events::event_hash(&key, &prev, &m);
+    m.insert("h".into(), json!(h));
+    std::fs::write(p.log_path(), format!("{text}{}\n", Value::Object(m))).unwrap();
+    let mut head = bf::events::read_head(&p).unwrap_or_default();
+    head.count = seq;
+    head.last_hash = h;
+    bf::events::write_head(&p, &head).unwrap();
+    assert!(!on(&fx), "the recorded release stands");
+    assert_eq!(status(&fx)["last_release"]["by"], "message");
+    let doctor = fx.bf(&["doctor"]).all();
+    assert!(!doctor.contains("is not valid"), "no ignored event: {doctor}");
 }

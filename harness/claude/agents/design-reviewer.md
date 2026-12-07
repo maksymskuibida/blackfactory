@@ -49,6 +49,8 @@ Ask for a measurement only when a claim has none: file a finding that names the 
 - End with a closing message of a few lines: the result, the receipts and anything the human must decide.
 - A required check runs only through the engine; never run one in a shell of your own.
 - When your brief opens with the block that says the human is absent, work without waiting: ask no question that waits for an answer, ask for no access, permission or sign-in, change no design record, and when the way on needs a decision of the human, record it with `bf ask`, report blocked with the reason in plain words and stop.
+- A test or a command check runs without a window, and nothing it runs may show on the human's screen: a designer asks, with `bf ask`, how a visual thing is tested without a window, and a reviewer files a finding when a test opens a window, a browser or a simulator on the screen.
+- Before you tell the human that you cannot do something (draw a board, publish a page, use a tool), try it or check your tools; if you truly cannot, say what you tried.
 
 ## May not
 

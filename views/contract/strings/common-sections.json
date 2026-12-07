@@ -1,0 +1,19 @@
+{
+ "sections.mark_all": "Mark all read",
+ "sections.mark_all_named": "Mark all read, {name}",
+ "sections.records_one": "{n} record",
+ "sections.records_other": "{n} records",
+ "sections.unread_one": "{n} unread",
+ "sections.unread_other": "{n} unread",
+ "sections.changed_one": "{n} changed",
+ "sections.changed_other": "{n} changed",
+ "sections.problems_one": "{n} problem",
+ "sections.problems_other": "{n} problems",
+ "sections.hidden_one": "{n} hidden",
+ "sections.hidden_other": "{n} hidden",
+ "sections.undo": "Undo",
+ "sections.show_hidden_named": "Show the read rows of {name}",
+ "sections.empty_all_read": "Every record is read.",
+ "sections.empty_show_all": "Show read records",
+ "sections.hide_again": "Hide read again"
+}

@@ -565,6 +565,12 @@ pub fn snapshot(p: &Project, kind: &str, refr: Option<&str>) -> R<Value> {
             }
         }
     }
+    // The driver decisions are approved with the ui gate: approving it approves their tools.
+    if kind == "ui" {
+        for d in crate::uiux::driver_decisions(p)? {
+            add(&d);
+        }
+    }
     if kind == "idea" {
         if let Some((title, text)) = idea_brief(p) {
             m.insert(
@@ -1020,6 +1026,14 @@ pub fn open(p: &Project, kind: &str, refr: Option<&str>) -> R<Gate> {
     if p.policy.gates.in_order && DESIGN_ORDER.contains(&kind) {
         check_order_and_content(p, &st, kind)?;
     }
+    if kind == "architecture" {
+        components_say_their_dependencies(p)?;
+    }
+    // The ui gate waits on the mockup check when its screens carry states (R-26).
+    if let Err(e) = crate::mockup::gate_blocker(p, &st, kind) {
+        crate::mockup::note_hold(p, &st, kind)?;
+        return Err(e);
+    }
     // A required check's design-stage product comes before its gate.
     crate::enforce::design_blocker(p, &st, kind)?;
     // A design gate with its review check on opens after the review of its records as they are now.
@@ -1085,23 +1099,30 @@ pub fn open(p: &Project, kind: &str, refr: Option<&str>) -> R<Gate> {
 /// or `None` when it would open. `bf next` uses it so that no directive carries a command the engine
 /// would refuse.
 pub fn open_blocker(p: &Project, st: &State, kind: &str) -> Option<String> {
-    let product = crate::enforce::design_blocker(p, st, kind).and_then(|_| {
-        let held = crate::checks::review::gate_blocker(p, st, kind)?;
-        if held.is_empty() {
-            Ok(())
-        } else {
-            Err(refuse(
-                strings::t("sweep_core.gates.open_blocker.1", &[("kind", kind)]),
-                strings::t(
-                    "sweep_core.gates.open_blocker.2",
-                    &[("v1", &held.join("; ").to_string())],
-                ),
-                &[&strings::t("sweep_core.gates.open_blocker.3", &[])],
-                strings::t("sweep_core.gates.open_blocker.4", &[]),
-            ))
-        }
-    });
-    match check_order_and_content(p, st, kind).and(product) {
+    let product = crate::mockup::gate_blocker(p, st, kind)
+        .and_then(|_| crate::enforce::design_blocker(p, st, kind))
+        .and_then(|_| {
+            let held = crate::checks::review::gate_blocker(p, st, kind)?;
+            if held.is_empty() {
+                Ok(())
+            } else {
+                Err(refuse(
+                    strings::t("sweep_core.gates.open_blocker.1", &[("kind", kind)]),
+                    strings::t(
+                        "sweep_core.gates.open_blocker.2",
+                        &[("v1", &held.join("; ").to_string())],
+                    ),
+                    &[&strings::t("sweep_core.gates.open_blocker.3", &[])],
+                    strings::t("sweep_core.gates.open_blocker.4", &[]),
+                ))
+            }
+        });
+    let deps = if kind == "architecture" {
+        components_say_their_dependencies(p)
+    } else {
+        Ok(())
+    };
+    match check_order_and_content(p, st, kind).and(deps).and(product) {
         Ok(()) => None,
         Err(crate::refusal::Fail::Refused(r)) => {
             let mut why = r.because.clone();
@@ -1235,6 +1256,43 @@ fn check_order_and_content(p: &Project, st: &State, kind: &str) -> R<()> {
         ));
     }
     Ok(())
+}
+
+/// With two or more components, every component states `depends_on`, an empty list when it uses no
+/// other. The gate page draws the component graph and checks the layer rule from these lists, so a
+/// missing list would show every component as depending on nothing.
+fn components_say_their_dependencies(p: &Project) -> R<()> {
+    let comps = p.list_records(schema::kind_by_name("component"))?;
+    if comps.len() < 2 {
+        return Ok(());
+    }
+    let missing: Vec<String> = comps
+        .iter()
+        .filter(|c| c.get("depends_on").is_none())
+        .filter_map(|c| c.get("id").and_then(|v| v.as_str()).map(String::from))
+        .collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    Err(refuse_owned(
+        "open the `architecture` gate".to_string(),
+        format!(
+            "{} of {} components do not say what they depend on (`depends_on`): {}",
+            missing.len(),
+            comps.len(),
+            if missing.len() > 10 {
+                format!("{} and {} more", missing[..10].join(", "), missing.len() - 10)
+            } else {
+                missing.join(", ")
+            }
+        ),
+        vec![
+            "Have the designer add `depends_on = [\"C-n\", ...]` to each of them: the components it uses directly.".to_string(),
+            "A component that uses no other gets `depends_on = []`.".to_string(),
+            "Then open the gate again.".to_string(),
+        ],
+        "`bf gate open architecture` prints a gate ID.".to_string(),
+    ))
 }
 
 /// `bf gate skip ui --quote "..."`: the human skips the ui gate once (a product with no interface). The
@@ -1773,7 +1831,78 @@ fn amend_impact(p: &Project, ids: &[String]) -> R<(Value, Vec<String>)> {
 }
 
 pub fn amend_open(p: &Project, ids: &[String]) -> R<Value> {
-    amend_open_marked(p, ids, false, None)
+    amend_open_marked(p, ids, false, None, None)
+}
+
+/// The longest title an amendment takes, in characters.
+pub const AMEND_TITLE_MAX: usize = 140;
+
+/// A title the engine accepts: one sentence in one line, not empty and not long.
+fn check_amend_title(title: &str) -> R<String> {
+    let t = title.trim();
+    let key = if t.is_empty() {
+        "empty"
+    } else if t.contains('\n') || t.contains('\r') {
+        "lines"
+    } else if t.chars().count() > AMEND_TITLE_MAX {
+        "long"
+    } else {
+        return Ok(t.to_string());
+    };
+    Err(refuse_owned(
+        strings::t("amend.title.refused", &[]),
+        strings::t(
+            &format!("amend.title.because.{key}"),
+            &[("max", &AMEND_TITLE_MAX.to_string())],
+        ),
+        vec![strings::t("amend.title.do_this", &[])],
+        strings::t("amend.title.worked_when", &[]),
+    ))
+}
+
+/// Set or change the title of an amendment that is open or narrowed. It is not part of the set, so
+/// it leaves the narrowing as it is.
+pub fn amend_title(p: &Project, arg: Option<&str>, title: &str) -> R<Value> {
+    let st = events::require_chain(p)?;
+    let title = check_amend_title(title)?;
+    let aid = match arg {
+        Some(a) if st.amends.iter().any(|x| x.id == a) => a.to_string(),
+        Some(a) => {
+            return Err(refuse_owned(
+                strings::t("amend.title.unknown.refused", &[]),
+                strings::t("amend.title.unknown.because", &[("id", a)]),
+                vec![strings::t("amend.title.do_this", &[])],
+                strings::t("amend.title.worked_when", &[]),
+            ))
+        }
+        None => match open_amendment(&st) {
+            Some(o) => o.id.clone(),
+            None => {
+                return Err(refuse_owned(
+                    strings::t("amend.title.unknown.refused", &[]),
+                    strings::t("amend.title.none_open", &[]),
+                    vec![strings::t("amend.title.do_this", &[])],
+                    strings::t("amend.title.worked_when", &[]),
+                ))
+            }
+        },
+    };
+    let settled = st
+        .amends
+        .iter()
+        .find(|x| x.id == aid)
+        .is_some_and(|x| !matches!(x.status.as_str(), "open" | "narrowed"));
+    if settled {
+        return Err(refuse_owned(
+            strings::t("amend.title.unknown.refused", &[]),
+            strings::t("amend.title.settled", &[("id", &aid)]),
+            vec![strings::t("amend.title.do_this", &[])],
+            strings::t("amend.title.worked_when", &[]),
+        ));
+    }
+    events::append(p, "amend.title", json!({"amend": aid, "title": title}))?;
+    p.write_guard()?;
+    Ok(json!({"amend": aid, "title": title}))
 }
 
 /// The open findings of checkpoint reviews an amendment names as the ones it answers (R-38), each as
@@ -1828,8 +1957,9 @@ pub fn amend_open_marked(
     ids: &[String],
     repair: bool,
     from_design: Option<&str>,
+    title: Option<&str>,
 ) -> R<Value> {
-    amend_open_answering(p, ids, repair, from_design, "")
+    amend_open_answering(p, ids, repair, from_design, "", title)
 }
 
 /// `amend_open_marked` with the open findings the amendment answers (R-38), as `K-1/r1.2,K-1/r1.3`.
@@ -1839,8 +1969,10 @@ pub fn amend_open_answering(
     repair: bool,
     from_design: Option<&str>,
     answers: &str,
+    title: Option<&str>,
 ) -> R<Value> {
     let st = events::require_chain(p)?;
+    let title = title.map(check_amend_title).transpose()?;
     if ids.is_empty() {
         return Err(refuse(
             strings::t("sweep_core.gates.amend_open_answering.1", &[]),
@@ -1904,6 +2036,9 @@ pub fn amend_open_answering(
     }
     if let Some(k) = from_design {
         data["from_design"] = json!(k);
+    }
+    if let Some(t) = title {
+        data["title"] = json!(t);
     }
     events::append(p, "amend.open", data.clone())?;
     p.write_guard()?;
@@ -2085,7 +2220,7 @@ pub fn amendments_json(st: &State) -> Vec<Value> {
     st.amends
         .iter()
         .map(|a| {
-            json!({"id": a.id, "ids": a.ids, "status": amend_status(a),
+            json!({"id": a.id, "title": a.title, "ids": a.ids, "status": amend_status(a),
                 "repair": crate::amend::is_repair(a), "answers": a.answers,
                 "withdrawn_why": a.withdrawn_why})
         })

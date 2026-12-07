@@ -529,7 +529,7 @@ pub fn is_amendment(subject: &str) -> bool {
 }
 
 /// The open amendment `id` when it is not a plan repair; a repair needs no designer.
-fn open_non_repair_amendment(p: &Project, id: &str) -> R<crate::events::Amend> {
+pub(crate) fn open_non_repair_amendment(p: &Project, id: &str) -> R<crate::events::Amend> {
     let st = crate::events::require_chain(p)?;
     let what = strings::t(
         "sweep_core.roles.open_non_repair_amendment.6",
@@ -924,6 +924,9 @@ pub fn brief(p: &Project, unit: &str, role: &str) -> R<std::path::PathBuf> {
     if r.stage == "built" && !r.writes_list().is_empty() {
         md.push_str(&strings::t("sweep_core.roles.brief.16", &[]));
     }
+    if role == "uiux-verifier" && r.stage == "built" {
+        md.push_str(&crate::uiux::drivers_brief(p, &crate::events::replay(p)?)?);
+    }
     let path = p.briefs_dir().join(format!("{unit}-{role}.md"));
     util::atomic_write(&path, md.as_bytes())?;
     Ok(path)
@@ -957,6 +960,9 @@ pub fn run_with(p: &Project, sub: &str, rest: &[String], quote: Option<&str>) ->
             let role = rest.get(1).map(|x| x.as_str()).unwrap_or("");
             // The repair judge (R-69) is not one of the new roles: its token is one for an amendment's
             // narrowing, issued only under the limits of `judge::token`.
+            if role == crate::judge::release::ROLE {
+                return crate::judge::release::token(p, unit);
+            }
             if role == crate::judge::ROLE {
                 if crate::judge::findings::is_findings_subject(unit) {
                     return crate::judge::findings::token(p, unit);
@@ -976,7 +982,7 @@ pub fn run_with(p: &Project, sub: &str, rest: &[String], quote: Option<&str>) ->
     }
 }
 
-fn unknown(name: &str) -> Fail {
+pub(crate) fn unknown(name: &str) -> Fail {
     refuse(
         strings::t("sweep_core.roles.unknown.1", &[("name", name)]),
         strings::t("sweep_core.roles.unknown.2", &[]),

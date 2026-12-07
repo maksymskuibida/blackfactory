@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 //! Shared helpers for the integration tests: a temporary git project and the real `bf` binary.
 
+pub mod browser;
 pub mod fixfx;
 pub mod schema;
 

@@ -138,6 +138,9 @@ fn listed_reads() -> Vec<Vec<String>> {
         if k == "checkpoint" {
             v.push("K-1".into());
         }
+        if k == "questions" {
+            v.push("requirements".into());
+        }
         v.push("--json".into());
         out.push(v);
     }

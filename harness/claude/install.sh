@@ -103,8 +103,8 @@ refuse_link() {
 
 # Never write through a symbolic link: it could lead outside the project.
 for p in "$project/.claude" "$project/.claude/skills" "$project/.claude/skills/factory" \
-         "$project/.claude/skills/factory-panel" "$project/.claude/agents" "$project/.claude/commands" \
-         "$project/.claude/commands/factory" "$project/.claude/settings.json"; do
+         "$project/.claude/skills/factory-panel" "$project/.claude/hooks" "$project/.claude/agents" "$project/.claude/commands" \
+         "$project/.claude/commands/factory" "$project/.claude/ux" "$project/.claude/ux/drivers" "$project/.claude/settings.json"; do
   if [ -L "$p" ]; then
     refuse_link "$p" install.refuse.link.folder
   fi
@@ -378,6 +378,39 @@ for c in "$here"/commands/*.md; do
   command_names="$command_names /$(basename "$c" .md)"
 done
 
+# The hook scripts the settings fragment wires (the Stop hook that asks for a stale unit map).
+for h in "$here"/hooks/*.sh; do
+  [ -f "$h" ] || break
+  install_file "$h" "$project/.claude/hooks/$(basename "$h")"
+done
+
+# The UI/UX contracts, checklist and driver guides the UI/UX roles read: every file of ux/, kept at .claude/ux/.
+ux_src="$here/ux"
+ux_dst="$project/.claude/ux"
+if [ -d "$ux_src" ]; then
+  ux_files="$(cd "$ux_src" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)"
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    install_file "$ux_src/$f" "$ux_dst/$f"
+  done <<EOF_UX
+$ux_files
+EOF_UX
+  # A file the installed folder holds that the harness no longer has is named and left.
+  if [ -d "$ux_dst" ]; then
+    while IFS= read -r g; do
+      [ -n "$g" ] || continue
+      case "$g" in *.bak) continue ;; esac
+      if ! grep -qxF -- "$g" <<<"$ux_files"; then
+        note "left       .claude/ux/$g  (the harness no longer has it; remove it by hand if you do not use it)"
+      fi
+    done <<EOF_UXOLD
+$(cd "$ux_dst" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)
+EOF_UXOLD
+  fi
+else
+  echo "  warning    no ux folder found in harness/claude/ux/; the UI/UX contracts are not installed" >&2
+fi
+
 panel_src="$here/panel"
 panel_dst="$project/.claude/skills/factory-panel"
 if [ -d "$panel_src" ]; then
@@ -517,6 +550,16 @@ for rule in wanted_deny:
     if rule not in deny:
         deny.append(rule)
         added.append(s("install.added.deny_rule", rule=rule))
+
+# Permission allow rules for routine factory commands: add the missing ones, keep everything else.
+allow = perms.setdefault("allow", [])
+if not isinstance(allow, list):
+    print("refused: 'permissions.allow' in %s is not a list." % rel, file=sys.stderr)
+    sys.exit(2)
+for rule in frag.get("permissions", {}).get("allow", []):
+    if rule not in allow:
+        allow.append(rule)
+        added.append("allow rule: " + rule)
 
 # The status line: set only when the project has none; an existing one is kept and named (R-47).
 status_notes = []

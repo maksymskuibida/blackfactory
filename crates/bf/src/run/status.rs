@@ -62,7 +62,13 @@ pub fn page_set(p: &Project, name: &str, url: &str) -> R<Value> {
             strings::t("sweep_core.run_status.page_set.4", &[]),
         ));
     }
-    events::append(p, "page.published", json!({"name": name, "url": url}))?;
+    // A map page is recorded with the revision of the live map page this engine draws: it is what lets
+    // `bf map stale` say a data push is enough (`events::MAP_LIVE_REV`).
+    let mut ev = json!({"name": name, "url": url});
+    if name == "map" {
+        ev["live_rev"] = json!(events::MAP_LIVE_REV);
+    }
+    events::append(p, "page.published", ev)?;
     Ok(json!({"name": name, "url": url}))
 }
 

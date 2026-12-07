@@ -50,9 +50,36 @@ fn holds_command(text: &str) -> bool {
     DATA.absent_commands.iter().any(|c| text.contains(c))
 }
 
-/// Whether the whole text is the release word, in any case, with one final `.` or `!`.
+/// Whether the whole text is a release word (`I'm here`, `I am here`, `im here`), in any case, with the
+/// typographic apostrophe and the final punctuation ignored.
 fn is_release_word(text: &str) -> bool {
-    let word = raw("absent.release_word").unwrap_or("");
+    let norm = |s: &str| -> String {
+        let s = s.replace(['\u{2019}', '\u{2018}'], "'");
+        let s = s
+            .trim()
+            .trim_end_matches(['.', '!', '?', ',', ';', ':', '\u{2026}', ' ']);
+        s.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    };
+    let text = norm(text);
+    [
+        "absent.release_word",
+        "absent.release_word.am",
+        "absent.release_word.im",
+    ]
+    .iter()
+    .filter_map(|k| raw(k))
+    .map(norm)
+    .any(|w| !w.is_empty() && w == text)
+}
+
+/// Whether the text released the flag under the rule of an older engine: the whole text `yes`, in any case,
+/// with one final `.` or `!`. Read only when a recorded release is replayed, so a run's history keeps its
+/// meaning; a new `yes` never releases.
+fn was_release_word(text: &str) -> bool {
+    let word = raw("absent.answer_yes").unwrap_or("");
     let t = text.trim();
     let t = t.strip_suffix(['.', '!']).unwrap_or(t).trim_end();
     !word.is_empty() && t.to_lowercase() == word.to_lowercase()
@@ -121,6 +148,7 @@ pub fn replay(st: &mut State, ix: &HashMap<u64, usize>, ev: &Value, seq: u64, at
             }
             st.turns[ix[&tseq]].used = true;
             crate::judge::findings::close_open_turns(st);
+            crate::judge::release::close_open_turns(st);
             st.absent.on = true;
             st.absent.since = at.to_string();
             st.absent.since_seq = seq;
@@ -163,7 +191,9 @@ pub fn replay(st: &mut State, ix: &HashMap<u64, usize>, ev: &Value, seq: u64, at
                 && match by.as_str() {
                     "message" => turn_of(st, ix, tseq, &session, seq)
                         .filter(|&i| {
-                            is_release_word(&st.turns[i].text) && since.is_some_and(|s| s < tseq)
+                            let w = &st.turns[i].text;
+                            (is_release_word(w) || was_release_word(w))
+                                && since.is_some_and(|s| s < tseq)
                         })
                         .is_some(),
                     "ask" => true,
@@ -178,6 +208,7 @@ pub fn replay(st: &mut State, ix: &HashMap<u64, usize>, ev: &Value, seq: u64, at
                 st.turns[ix[&tseq]].used = true;
             }
             crate::judge::findings::close_open_turns(st);
+            crate::judge::release::close_open_turns(st);
             st.absent.on = false;
             st.absent.returning.clear();
             st.absent.last_release = Some(Act {
@@ -213,8 +244,13 @@ pub(crate) fn is_subagent(payload: &Value) -> bool {
 }
 
 pub(crate) fn release_question() -> String {
+    t("absent.release_question", &[])
+}
+
+/// The question that older runs asked: an answer to it still counts, it is never shown.
+pub(crate) fn legacy_question() -> String {
     t(
-        "absent.release_question",
+        "absent.release_question.legacy",
         &[
             ("yes", &t("absent.answer_yes", &[])),
             ("stay", &t("absent.answer_stay", &[])),
@@ -226,19 +262,12 @@ fn asked(say: &mut Say) {
     say.human.push(release_question());
     say.conductor.push(t(
         "absent.ask.conductor",
-        &[
-            ("yes", &t("absent.answer_yes", &[])),
-            ("stay", &t("absent.answer_stay", &[])),
-            ("question", &release_question()),
-        ],
+        &[("question", &release_question())],
     ));
 }
 
 fn set_say(p: &Project, st: &State, payload: &Value, say: &mut Say) {
-    say.human.push(t(
-        "absent.set.human",
-        &[("yes", &t("absent.answer_yes", &[]))],
-    ));
+    say.human.push(t("absent.set.human", &[]));
     if let Some(mode) = payload.get("permission_mode").and_then(|v| v.as_str()) {
         if DATA.ask_modes.contains(&mode) {
             say.human.push(t("absent.set.mode", &[("mode", mode)]));

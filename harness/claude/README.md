@@ -60,6 +60,14 @@ Edit(~/.local/state/blackfactory/**)
 
 `install.sh` also adds the same two rules for the folder it finds from `$BF_STATE_HOME` or `$XDG_STATE_HOME` when you set either. Confirmed in the official permissions documentation (`https://code.claude.com/docs/en/permissions`, "Read and Edit"): `~/` means your home folder and `//` an absolute path; an `Edit` rule covers `Write`, `MultiEdit` and `NotebookEdit`; a `Read` deny rule applies, best effort, to `Grep` and `Glob`, and also blocks `Edit` and `Write` on the same path; the deny lists of project and user settings merge.
 
+`settings.fragment.json` also adds allow rules to `permissions.allow`, so routine factory commands run without a permission prompt and without a stop by the auto-mode classifier:
+
+- the engine's own commands for agents and the conductor (`bf status`, `bf report`, `bf evidence run`, `bf unit land` and the like), each named by its subcommand;
+- read-only git (`git status`, `git diff`, `git log`, `git show` and the like);
+- the Rust build, test and lint commands (`cargo build`, `cargo test`, `cargo nextest run`, `cargo fmt --check`, `cargo clippy`).
+
+The guard hook still runs before every one of them, and the engine still refuses what it refuses. The human's decisions (`bf gate approve`, `bf amend approve`, `bf unit release`, `bf policy accept`, `bf head accept`, `bf test-mode grant` and the other forms that take the human's words) are not on the list, nor is any shell, interpreter, network tool, delete, push or commit. `crates/bf/tests/harness_allowlist.rs` checks this.
+
 ## What this does and does not do
 
 The hooks and rules keep the factory's own records safe: the log, receipts, gates, policy, the state folder and other units' files. They are not meant to keep an agent in a box. Claude Code's own permission checks stay on (the guard abstains on what it does not deny) and are the layer against deceptive behaviour.

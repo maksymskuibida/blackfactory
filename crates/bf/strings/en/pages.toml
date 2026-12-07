@@ -231,3 +231,12 @@
 "page.rules.closed.retired_on" = "Retired on {day}: \"{quote}\""
 "page.rules.closed.message" = "The whole message"
 "page.rules.answer" = "Proposals are accepted, declined and retired by id, in your own words in the chat. One message may name several, and a broad word settles only the ids the engine shows back."
+
+# The unit map (published by hand, D-62).
+"pages.map_behind.note" = "The unit map is behind the log: render it with `bf render map --template .claude/skills/factory/page.html --out .bf/pages/map.html`, republish the same page, then run `bf page set map <url>`."
+"pages.publish_map.render" = "bf render map --template .claude/skills/factory/page.html --out .bf/pages/map.html"
+"pages.publish_map.record" = "bf page set map {url}"
+"pages.publish_map.note" = "The unit map is behind the log: render it, republish it to the same page, record the publish, then show the map link in chat."
+"pages.publish_map.first_note" = "The plan has units and no unit map is published yet: render it, publish it as a new private artifact, record it with `bf page set map <url>`, then show the map link in chat."
+"pages.publish_map.line" = "    render: {render}\n    republish to: {url}\n    then: {record}"
+"pages.publish_map.first_line" = "    render: {render}\n    publish to: a new private artifact\n    then: {record}"

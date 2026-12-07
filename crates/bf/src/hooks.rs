@@ -17,6 +17,8 @@ use std::io::Write;
 
 /// How many heads of the log a stop remembers.
 const KEEP_HEADS: usize = 50;
+/// How many stops at one head of the log are turned back while a judged step waits (R-75).
+const JUDGED_STOPS: usize = 3;
 
 fn marks_path(p: &Project) -> std::path::PathBuf {
     p.intent_state_file("hooks.json")
@@ -233,7 +235,8 @@ fn session_in_this_intent(p: &Project, session: &str) -> bool {
 }
 
 /// The end of the conductor's turn: turned back once for each head of the log while `bf next` has a
-/// step of any role but the human's (findings F-231, F-236).
+/// step of any role but the human's (findings F-231, F-236), and up to `JUDGED_STOPS` times while one of them
+/// is a judged step, which is never the human's to take (R-75).
 fn stop(
     p: &Project,
     ev: &HookEvent,
@@ -253,11 +256,19 @@ fn stop(
         return Ok(None);
     }
     let next = crate::run::next(p)?;
-    let steps: Vec<String> = next["directives"]
+    let mine: Vec<&Value> = next["directives"]
         .as_array()
         .into_iter()
         .flatten()
         .filter(|d| d["role"] != "human")
+        .collect();
+    let judged = mine.iter().any(|d| {
+        d["action"]
+            .as_str()
+            .is_some_and(|a| a.starts_with("judge-"))
+    });
+    let steps: Vec<String> = mine
+        .iter()
         .map(|d| {
             let target = d["unit"]
                 .as_str()
@@ -280,10 +291,22 @@ fn stop(
     if steps.is_empty() {
         return Ok(None);
     }
-    // `bf next` may write to the log itself: both heads count as seen.
+    // `bf next` may write to the log itself: both heads count as seen. A judged step marks a stop of its
+    // own for each turn-back, and the head only after the last one.
     let after = head_key(p);
     update_marks(p, |m| {
-        for h in [before, after] {
+        let mut seen = vec![before.clone(), after.clone()];
+        if judged {
+            let n = (0..JUDGED_STOPS)
+                .take_while(|i| m.heads.contains(&format!("{before}+judged{i}")))
+                .count();
+            seen = if n + 1 < JUDGED_STOPS {
+                vec![format!("{before}+judged{n}")]
+            } else {
+                vec![before.clone(), after.clone()]
+            };
+        }
+        for h in seen {
             if !m.heads.contains(&h) {
                 m.heads.push(h);
             }
@@ -291,11 +314,12 @@ fn stop(
         let over = m.heads.len().saturating_sub(KEEP_HEADS);
         m.heads.drain(..over);
     })?;
-    Ok(answer(
-        ev,
-        &t("hooks.stop.reason", &[("steps", &steps.join("; "))]),
-        "",
-    ))
+    let key = if judged {
+        "hooks.stop.reason_judged"
+    } else {
+        "hooks.stop.reason"
+    };
+    Ok(answer(ev, &t(key, &[("steps", &steps.join("; "))]), ""))
 }
 
 /// The answers the ask menu's reply carries for a question, lowercased.
@@ -345,7 +369,7 @@ fn ask_answer(
         return Ok(None);
     };
     let question = q["question"].as_str().unwrap_or("").trim().to_string();
-    if question != absent::release_question() {
+    if question != absent::legacy_question() {
         return Ok(None);
     }
     let got = replies(

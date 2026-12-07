@@ -1,0 +1,12 @@
+id = "D-12"
+kind = "decision"
+title = "Old bookings are kept for seven years."
+text = "- The harbour keeps fee records for that long. [assumption]\n"
+label = "low"
+links = [
+    "C-13",
+]
+chosen = "The harbour keeps fee records for that long."
+rejected = "Deleting bookings after the season."
+maker = "agent"
+stage = "architecture"

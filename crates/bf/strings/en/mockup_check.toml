@@ -1,0 +1,89 @@
+# Strings of the group `mockup_check`: the refusals of the mockup snapshot store and the words of the gap finder
+# (C-29, D-66). Keys are quoted and flat.
+
+"mockup_check.too_large.refused" = "keep the snapshot"
+"mockup_check.too_large.because" = "the snapshot holds {size} bytes, more than the {max} bytes the engine reads; it was refused before it was parsed"
+"mockup_check.too_large.do_this.1" = "Hand the engine a snapshot of `project/canvas.json` that is no larger than {max} bytes."
+"mockup_check.too_large.worked_when" = "`bf mockup attach` keeps the snapshot and prints its hash."
+
+"mockup_check.not_json.refused" = "keep the snapshot"
+"mockup_check.not_json.because" = "the file is not JSON: {error}"
+"mockup_check.not_json.do_this.1" = "Hand the engine the JSON of `project/canvas.json` exactly as the Artifact tool read it."
+"mockup_check.not_json.worked_when" = "`bf mockup attach` keeps the snapshot and prints its hash."
+
+"mockup_check.too_deep.refused" = "keep the snapshot"
+"mockup_check.too_deep.because" = "the JSON nests deeper than {max} levels, so the engine did not parse it"
+"mockup_check.too_deep.do_this.1" = "Hand the engine the real `project/canvas.json`, which nests far less than {max} levels."
+"mockup_check.too_deep.worked_when" = "`bf mockup attach` keeps the snapshot and prints its hash."
+
+"mockup_check.no_boards.refused" = "keep the snapshot"
+"mockup_check.no_boards.because" = "the JSON holds no `boards` object at its top level; the canvas keeps its artboards there, keyed by file path"
+"mockup_check.no_boards.do_this.1" = "Hand the engine the whole of `project/canvas.json`, not a part of it."
+"mockup_check.no_boards.worked_when" = "`bf mockup attach` keeps the snapshot and prints its hash."
+
+"mockup_check.bad_link.refused" = "keep the snapshot"
+"mockup_check.bad_link.because" = "the canvas link `{link}` does not start with `https://claude.ai/`"
+"mockup_check.bad_link.do_this.1" = "Pass the link of the canvas in Claude Design, which starts with `https://claude.ai/`, as `--canvas <link>`."
+"mockup_check.bad_link.worked_when" = "`bf mockup attach` keeps the snapshot and prints its hash."
+
+"mockup_check.edited.refused" = "read the stored snapshot"
+"mockup_check.edited.because" = "the stored file no longer matches its hash: its name and the run log say {named}, its bytes hash to {actual}"
+"mockup_check.edited.do_this.1" = "Do not edit files in the snapshot folder; ask the conductor to read the canvas again and attach it with `bf mockup attach <file> --canvas <link>`."
+"mockup_check.edited.worked_when" = "the stored file hashes to {named} again, or a fresh snapshot is attached and current."
+
+"mockup_check.missing.refused" = "read the stored snapshot"
+"mockup_check.missing.because" = "the run log says the snapshot {named} is current, but its file is not in the snapshot folder"
+"mockup_check.missing.do_this.1" = "Ask the conductor to read the canvas again and attach it with `bf mockup attach <file> --canvas <link>`."
+"mockup_check.missing.worked_when" = "the current snapshot's file is in the snapshot folder and hashes to its name."
+
+"mockup_check.not_read" = "the canvas was not read: no snapshot is attached"
+"mockup_check.gap.no_artboard" = "screen {screen}, state {state}: the state names no artboard"
+"mockup_check.gap.no_states" = "screen {screen}: the screen has no states while other screens have them"
+"mockup_check.gap.missing_board" = "screen {screen}, state {state}: the artboard {artboard} is not in the snapshot"
+
+"mockup_check.bad_hash.refused" = "keep the snapshot"
+"mockup_check.bad_hash.because" = "the hash the engine computed, {hash}, is not a hex name for a file in the snapshot folder"
+"mockup_check.bad_hash.do_this.1" = "Report this to the human: the engine's own hash failed, so the snapshot was not written."
+"mockup_check.bad_hash.worked_when" = "`bf mockup attach` keeps the snapshot and prints its hash."
+
+"mockup_check.result.clean" = "no gap: every state names an artboard that the snapshot {hash} holds"
+
+"mockup_check.hold_no_snapshot.refused" = "open the `{kind}` gate"
+"mockup_check.hold_no_snapshot.because" = "screens carry states and no canvas snapshot is attached, so the canvas was not read"
+"mockup_check.hold_no_snapshot.do_this.1" = "Read the canvas with the Artifact tool and attach it: `bf mockup attach <file> --canvas <link>`."
+"mockup_check.hold_no_snapshot.do_this.2" = "Know that only the human can settle an unreadable canvas: if it cannot be read, ask the human to say so in chat, in their own words, and record those words with `bf mockup settle --quote \"<their words>\"`, run from the project folder (a working copy cannot run it)."
+"mockup_check.hold_no_snapshot.worked_when" = "`bf gate open {kind}` prints a gate ID."
+
+"mockup_check.hold_no_record.refused" = "open the `{kind}` gate"
+"mockup_check.hold_no_record.because" = "screens carry states, and no check record has the command `bf mockup check`, so the mockup check has no result"
+"mockup_check.hold_no_record.do_this.1" = "Put a check record with how = \"command\", named = \"mockup-check\" and the command `bf mockup check`."
+"mockup_check.hold_no_record.do_this.2" = "Run it with `bf evidence run <check> -- bf mockup check`, then open the gate again."
+"mockup_check.hold_no_record.worked_when" = "`bf gate open {kind}` prints a gate ID."
+
+"mockup_check.hold_not_run.refused" = "open the `{kind}` gate"
+"mockup_check.hold_not_run.because" = "screens carry states and the mockup check {check} has not run"
+"mockup_check.hold_not_run.do_this.1" = "Run the mockup check: `bf evidence run {check} -- bf mockup check`."
+"mockup_check.hold_not_run.do_this.2" = "Open the gate again."
+"mockup_check.hold_not_run.worked_when" = "`bf gate open {kind}` prints a gate ID."
+
+"mockup_check.hold_stale.refused" = "open the `{kind}` gate"
+"mockup_check.hold_stale.because" = "the mockup check result is stale: it ran on snapshot {ran_snapshot} and states {ran_states}, and now the snapshot is {now_snapshot} and the states are {now_states}"
+"mockup_check.hold_stale.do_this.1" = "Run the mockup check again: `bf evidence run {check} -- bf mockup check`."
+"mockup_check.hold_stale.do_this.2" = "Open the gate again."
+"mockup_check.hold_stale.worked_when" = "`bf gate open {kind}` prints a gate ID."
+
+"mockup_check.hold_gaps.refused" = "open the `{kind}` gate"
+"mockup_check.hold_gaps.because" = "the mockup check found gaps between the screen states and the snapshot: {gaps}"
+"mockup_check.hold_gaps.do_this.1" = "Close each gap: name the artboard of the state in the screen record, or have the canvas hold it and attach a new snapshot with `bf mockup attach <file> --canvas <link>`."
+"mockup_check.hold_gaps.do_this.2" = "Run the mockup check again with `bf evidence run` and open the gate again."
+"mockup_check.hold_gaps.worked_when" = "`bf gate open {kind}` prints a gate ID."
+
+"mockup_check.settle_read.refused" = "settle the canvas as unreadable"
+"mockup_check.settle_read.because" = "a snapshot, {hash}, is attached, so the canvas was read"
+"mockup_check.settle_read.do_this.1" = "Run the mockup check on the snapshot and close its gaps instead."
+"mockup_check.settle_read.worked_when" = "the check shows its result on the current snapshot."
+
+"mockup_check.settle_no_hold.refused" = "settle the canvas as unreadable"
+"mockup_check.settle_no_hold.because" = "the ui gate has not been refused for a missing snapshot since the last attach, so there is no hold for the human's words to settle"
+"mockup_check.settle_no_hold.do_this.1" = "Run `bf gate open ui` so the engine records the hold, then have the human say in chat that the canvas is unreadable, and record their words with a quote from that new message."
+"mockup_check.settle_no_hold.worked_when" = "`bf gate open ui` is refused for the missing snapshot, and the settling then names a human turn after that refusal."

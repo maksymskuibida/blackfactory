@@ -32,7 +32,7 @@ pub const STAGES: [&str; 6] = [
 ];
 
 /// The roles that draft a stage, and the one reviewer that is a stage agent of the UI/UX stage.
-fn stage_roles(stage: &str) -> &'static [&'static str] {
+pub(crate) fn stage_roles(stage: &str) -> &'static [&'static str] {
     match stage {
         "requirements" | "architecture" | "plan" => &["designer"],
         "ui" => &["uiux-designer", "uiux-verifier"],
@@ -43,7 +43,7 @@ fn stage_roles(stage: &str) -> &'static [&'static str] {
 }
 
 /// Whether the role judges a stage instead of drafting it.
-fn is_reviewing_role(role: &str) -> bool {
+pub(crate) fn is_reviewing_role(role: &str) -> bool {
     role == "uiux-verifier"
 }
 
@@ -181,7 +181,7 @@ pub fn issue_kind_token(p: &Project, kind: &str, subject: Option<&str>) -> R<Val
 }
 
 /// The splits the log holds: amendment -> stage -> IDs.
-fn splits(p: &Project, amend: &str) -> R<BTreeMap<String, Vec<String>>> {
+pub(crate) fn splits(p: &Project, amend: &str) -> R<BTreeMap<String, Vec<String>>> {
     let log = events::load_log(p)?;
     let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for ev in &log.events {

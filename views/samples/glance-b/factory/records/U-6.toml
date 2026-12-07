@@ -1,0 +1,13 @@
+id = "U-6"
+kind = "unit"
+title = "Build the card payment client."
+files = [
+    "src/pay/card/mod.rs",
+    "src/pay/card/tests.rs",
+]
+delivers = [
+    "C-2",
+    "R-10",
+]
+checkpoint = "K-1"
+repo = "sample"

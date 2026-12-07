@@ -1,0 +1,337 @@
+<style>
+.tx { display: flex; flex-direction: column; gap: 8px; min-width: 0; overflow-wrap: anywhere; line-height: 1.5; }
+.tx > :first-child { margin-top: 0; } .tx > :last-child { margin-bottom: 0; }
+.tx p, .tx ul, .tx ol, .tx pre, .tx h3, .tx h4, .tx h5, .tx h6 { margin: 0; }
+.tx h3, .tx h4, .tx h5, .tx h6 { font-weight: 600; line-height: 1.3; color: var(--fg); }
+.tx h3 { font-size: var(--fs-lg); } .tx h4 { font-size: var(--fs-md); } .tx h5, .tx h6 { font-size: var(--fs-sm); }
+.tx ul, .tx ol { padding-left: 22px; display: flex; flex-direction: column; gap: 2px; }
+.tx ul ul, .tx ul ol, .tx ol ul, .tx ol ol { margin-top: 2px; }
+.tx code { font: var(--fs-sm) var(--mono); padding: 1px 5px; border-radius: var(--r-tag); background: var(--low-bg); color: var(--fg); }
+.tx pre { padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-box); background: var(--low-bg); overflow-x: auto; max-width: 100%; }
+.tx pre code { padding: 0; background: transparent; white-space: pre; }
+.tx .tx-tbl { max-width: 100%; overflow-x: auto; }
+.tx table { border-collapse: collapse; font-size: var(--fs-md); }
+.tx th, .tx td { padding: 4px 10px; border: 1px solid var(--line); text-align: left; vertical-align: top; }
+.tx th { background: var(--low-bg); font-weight: 600; }
+.tx a { color: var(--accent); text-decoration: underline; }
+/* one colour per revision, the same on every page: revision 2 to 9 each its own, then again from 2; a first version has none */
+.tx-r1 { --tx-bg: var(--low-bg); --tx-fg: var(--low-fg); --tx-line: var(--control); }
+.tx-r2 { --tx-bg: var(--r2-tint); --tx-fg: var(--r2-fg); --tx-line: var(--r2-bg); }
+.tx-r3 { --tx-bg: var(--r3-tint); --tx-fg: var(--r3-fg); --tx-line: var(--r3-bg); }
+.tx-r4 { --tx-bg: var(--r4-tint); --tx-fg: var(--r4-fg); --tx-line: var(--r4-bg); }
+.tx-r5 { --tx-bg: var(--r5-tint); --tx-fg: var(--r5-fg); --tx-line: var(--r5-bg); }
+.tx-r6 { --tx-bg: var(--r6-tint); --tx-fg: var(--r6-fg); --tx-line: var(--r6-bg); }
+.tx-r7 { --tx-bg: var(--r7-tint); --tx-fg: var(--r7-fg); --tx-line: var(--r7-bg); }
+.tx-r8 { --tx-bg: var(--r8-tint); --tx-fg: var(--r8-fg); --tx-line: var(--r8-bg); }
+.tx-r9 { --tx-bg: var(--r9-tint); --tx-fg: var(--r9-fg); --tx-line: var(--r9-bg); }
+.tx mark.tx-w, .tx del.tx-rm, .tx .tx-only { background: var(--tx-bg); color: var(--tx-fg); box-shadow: inset 0 -2px var(--tx-line); border-radius: 2px; }
+.tx del.tx-rm { text-decoration: line-through; }
+.tx sup.tx-n { margin-left: 2px; font: 600 var(--fs-xs) var(--body); }
+.tx .tx-only { align-self: flex-start; padding: 1px 8px; border-radius: var(--r-tag); font: 600 var(--fs-xs) var(--body); }
+.tx .tx-pin { background: var(--warn-bg); color: var(--warn-fg); box-shadow: inset 0 -2px var(--warn-dot); border-radius: 2px; text-decoration: none; }
+.tx.tx-line { display: inline; gap: 0; }
+.tx.tx-line .tx-only { margin-left: 6px; }
+.tx-left { display: flex; flex-direction: column; gap: 4px; }
+.tx .tx-notes { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-sm); color: var(--muted); }
+.tx .tx-notes a { color: var(--accent); }
+</style>
+<script>
+window.BF.part('common-text', function (C) {
+  'use strict';
+  var el = C.el, L = C.L, SB = C.SB;
+
+  /* ---------------------------------------------------------- safe markdown: elements made of text nodes only (TH-1) */
+  /* A link is drawn only for https:, http: or #; any other address leaves the link text as plain text. */
+  function okHref(h) {
+    h = String(h == null ? '' : h).trim();
+    if (/[\u0000-\u001f\u007f\s]/.test(h)) return null;
+    return /^(https?:|#)/i.test(h) ? h : null;
+  }
+  var INLINE_SRC = /`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))*)\)/g;
+  /* inline(s, noLinks): the nodes of one line of text */
+  function inline(s, noLinks) {
+    s = s == null ? '' : String(s);
+    var out = [], last = 0, m, INLINE = new RegExp(INLINE_SRC.source, 'g');
+    while ((m = INLINE.exec(s))) {
+      if (m.index > last) out.push(s.slice(last, m.index));
+      if (m[1] !== undefined) out.push(el('code', null, m[1]));
+      else if (m[2] !== undefined) out.push(el('strong', null, inline(m[2], noLinks)));
+      else {
+        var href = noLinks ? null : okHref(m[4]);
+        if (href) out.push(el('a', null, inline(m[3], true), { href: href, target: '_blank', rel: 'noopener noreferrer' }));
+        else out.push.apply(out, inline(m[3], true));
+      }
+      last = m.index + m[0].length;
+    }
+    if (last < s.length) out.push(s.slice(last));
+    return out;
+  }
+
+  var RE_FENCE = /^\s*```/, RE_HEAD = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/, RE_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
+  var RE_SEP = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+  function cells(line) {
+    var t = line.trim();
+    if (t.charAt(0) === '|') t = t.slice(1);
+    if (t.charAt(t.length - 1) === '|') t = t.slice(0, -1);
+    return t.split('|').map(function (c) { return c.trim(); });
+  }
+  function startsBlock(line, next) {
+    return RE_FENCE.test(line) || RE_HEAD.test(line) || RE_ITEM.test(line) || (line.indexOf('|') >= 0 && next !== undefined && RE_SEP.test(next));
+  }
+  function indentOf(s) { return s.replace(/\t/g, '    ').length; }
+
+  function listOf(items) {
+    var root = null, stack = [];
+    items.forEach(function (it) {
+      var ordered = /\d/.test(it.mark), li = el('li', null, inline(it.text));
+      while (stack.length > 1 && it.indent < stack[stack.length - 1].indent) stack.pop();
+      var top = stack[stack.length - 1];
+      if (!top) { root = el(ordered ? 'ol' : 'ul'); top = { indent: it.indent, list: root, last: null }; stack.push(top); }
+      else if (it.indent > top.indent && top.last) {
+        var nl = el(ordered ? 'ol' : 'ul'); top.last.appendChild(nl);
+        top = { indent: it.indent, list: nl, last: null }; stack.push(top);
+      }
+      top.list.appendChild(li); top.last = li;
+    });
+    return root;
+  }
+
+  /* markdown(src): the elements of a markdown subset: headings, lists, bold, code, tables and links */
+  function markdown(src) {
+    var lines = String(src == null ? '' : src).replace(/\r\n?/g, '\n').split('\n'), out = [], i = 0;
+    while (i < lines.length) {
+      var line = lines[i], m;
+      if (!line.trim()) { i++; continue; }
+      if (RE_FENCE.test(line)) {
+        var code = []; i++;
+        while (i < lines.length && !RE_FENCE.test(lines[i])) { code.push(lines[i]); i++; }
+        i++;
+        out.push(el('pre', null, el('code', null, code.join('\n'))));
+        continue;
+      }
+      if ((m = RE_HEAD.exec(line))) { out.push(el('h' + Math.min(6, m[1].length + 2), null, inline(m[2]))); i++; continue; }
+      if (line.indexOf('|') >= 0 && i + 1 < lines.length && RE_SEP.test(lines[i + 1])) {
+        var head = cells(line), rows = []; i += 2;
+        while (i < lines.length && lines[i].trim() && lines[i].indexOf('|') >= 0) { rows.push(cells(lines[i])); i++; }
+        out.push(el('div', 'tx-tbl', el('table', null, [
+          el('thead', null, el('tr', null, head.map(function (h) { return el('th', null, inline(h)); }))),
+          el('tbody', null, rows.map(function (r) { return el('tr', null, r.map(function (c) { return el('td', null, inline(c)); })); }))
+        ])));
+        continue;
+      }
+      if (RE_ITEM.test(line)) {
+        var items = [];
+        while (i < lines.length && lines[i].trim()) {
+          var im = RE_ITEM.exec(lines[i]);
+          if (im) items.push({ indent: indentOf(im[1]), mark: im[2], text: im[3] });
+          else if (/^\s+\S/.test(lines[i]) && items.length && !RE_FENCE.test(lines[i])) items[items.length - 1].text += ' ' + lines[i].trim();
+          else break;
+          i++;
+        }
+        out.push(listOf(items));
+        continue;
+      }
+      var para = [];
+      while (i < lines.length && lines[i].trim() && (!para.length || !startsBlock(lines[i], lines[i + 1]))) { para.push(lines[i].trim()); i++; }
+      out.push(el('p', null, inline(para.join(' '))));
+    }
+    return out;
+  }
+
+  /* ---------------------------------------------------------- the engine's words and phrases over the rendered text (TH-3) */
+  function isEl(n) { return n && n.nodeType === 1; }
+  /* textNodes(root, skip): the text nodes in order; skip leaves out the number and removed-word elements */
+  function textNodes(root, skipMarks) {
+    var out = [];
+    (function walk(n) {
+      (n.childNodes || []).forEach(function (c) {
+        if (c.nodeType === 3) out.push(c);
+        else if (isEl(c)) { if (skipMarks && /\btx-(n|rm|only|notes)\b/.test(c.className || '')) return; walk(c); }
+      });
+    })(root);
+    return out;
+  }
+  var CORE = /^([^\p{L}\p{N}]*)(.*?)([^\p{L}\p{N}]*)$/su;
+  function tokens(nodes) {
+    var all = [], n = 0;
+    nodes.forEach(function (node) {
+      var re = /\S+/g, m, list = [], s = node.data || '';
+      while ((m = re.exec(s))) {
+        var c = CORE.exec(m[0]);
+        list.push({ idx: n++, start: m.index, end: m.index + m[0].length, pre: c[1], core: c[2], post: c[3] });
+      }
+      all.push({ node: node, text: s, toks: list });
+    });
+    return { nodes: all, count: n };
+  }
+  /* rcls(n): the colour class of revision n: revision 2 to 9 each its own, then again from 2; revision 1 is the first version */
+  function rcls(n) { var v = parseInt(n, 10); return v >= 2 ? 'tx-r' + (((v - 2) % 8) + 2) : 'tx-r1'; }
+
+  function wordsOf(change) { return Array.isArray(change && change.words) ? change.words : []; }
+  /* markWords(root, changes): returns, per revision, {rev, marked, only}. A revision whose word differs at its place marks
+     nothing and shows the field as changed only. */
+  function markWords(root, changes) {
+    var tk = tokens(textNodes(root, false)), flat = [], mark = {}, fieldAt = {}, before = {}, report = [];
+    tk.nodes.forEach(function (e) { e.toks.forEach(function (t) { flat[t.idx] = t; }); });
+    (changes || []).forEach(function (ch) {
+      if (!ch || typeof ch !== 'object') return;
+      var rev = ch.rev != null ? ch.rev : ch.n, fld = ch.field == null ? '' : String(ch.field), ws = wordsOf(ch), ok = ws.length > 0;
+      ws.forEach(function (w) {
+        if (!w || typeof w !== 'object') { ok = false; return; }
+        var at = typeof w.at === 'number' ? w.at : -1;
+        if (w.removed || w.kind === 'removed') { if (at < 0 || at > tk.count || !w.word) ok = false; return; }
+        var t = flat[at];
+        if (!t || !w.word || (t.core !== w.word && t.pre + t.core + t.post !== w.word)) ok = false;
+      });
+      if (!ok) { report.push({ rev: rev, field: fld, marked: 0, only: true }); return; }
+      ws.forEach(function (w) {
+        if (w.removed || w.kind === 'removed') (before[w.at] = before[w.at] || []).push({ rev: rev, word: w.word, field: fld });
+        else { mark[w.at] = rev; fieldAt[w.at] = fld; }
+      });
+      report.push({ rev: rev, field: fld, marked: ws.length, only: false });
+    });
+    /* Changed words next to each other in one revision are one mark with one number, not a number on every word. */
+    function markEl(text, rev, fld) {
+      return el('mark', 'tx-w ' + rcls(rev), [text, el('sup', 'tx-n', String(rev), { title: L('text.changed_in', { n: rev }) })], { 'data-rev': String(rev), 'data-field': fld || '' });
+    }
+    function delEl(w) { return el('del', 'tx-rm ' + rcls(w.rev), [w.word, el('sup', 'tx-n', String(w.rev), { title: L('text.removed_in', { n: w.rev }) })], { 'data-rev': String(w.rev), 'data-field': w.field || '' }); }
+    /* Removed words at one place in one revision are one struck run. */
+    function delRuns(list) {
+      var out = [];
+      (list || []).forEach(function (w) { var last = out[out.length - 1]; if (last && last.rev === w.rev) last.word += ' ' + w.word; else out.push({ rev: w.rev, word: w.word, field: w.field }); });
+      return out;
+    }
+    tk.nodes.forEach(function (e, ni) {
+      var lastNode = ni === tk.nodes.length - 1, touched = lastNode && before[tk.count];
+      e.toks.forEach(function (t) { if (mark[t.idx] !== undefined || before[t.idx]) touched = true; });
+      if (!touched || !e.node.parentNode) return;
+      var kids = [], at = 0, open = null;
+      function close() { if (!open) return; kids.push(markEl(open.text, open.rev, open.field)); kids.push(open.tail); open = null; }
+      e.toks.forEach(function (t) {
+        var gap = e.text.slice(at, t.start), rev = mark[t.idx], dels = delRuns(before[t.idx]);
+        if (rev !== undefined && open && open.rev === rev && !dels.length) { open.text += open.tail + gap + t.pre + t.core; open.tail = t.post; at = t.end; return; }
+        close();
+        kids.push(gap);
+        dels.forEach(function (w) { kids.push(delEl(w)); kids.push(' '); });
+        if (rev !== undefined) { kids.push(t.pre); open = { rev: rev, field: fieldAt[t.idx], text: t.core, tail: t.post }; }
+        else kids.push(e.text.slice(t.start, t.end));
+        at = t.end;
+      });
+      close();
+      kids.push(e.text.slice(at));
+      if (lastNode) delRuns(before[tk.count]).forEach(function (w) { kids.push(' '); kids.push(delEl(w)); });
+      var run = el('span', 'tx-run', kids.filter(function (k) { return k !== ''; }));
+      e.node.parentNode.replaceChild(run, e.node);
+    });
+    return report;
+  }
+
+  function inLink(n) { for (var x = n.parentNode; x && isEl(x); x = x.parentNode) if (x.tagName === 'A') return true; return false; }
+  /* markPhrase(root, pin): a plain substring search over the field's rendered text, the first place marked; returns
+     {found, more}. No regular expression is built from the phrase. */
+  function markPhrase(root, pin) {
+    var phrase = pin && typeof pin.phrase === 'string' ? pin.phrase : '';
+    var nodes = textNodes(root, true), full = '', starts = [], prev = null;
+    var INLINE = { A: 1, STRONG: 1, EM: 1, CODE: 1, SPAN: 1, B: 1, I: 1, DEL: 1, S: 1, MARK: 1 };
+    function block(n) { var x = n.parentNode; while (x && x !== root && INLINE[x.tagName]) x = x.parentNode; return x; }
+    nodes.forEach(function (n) {
+      var b = block(n);
+      if (prev !== null && b !== prev) full += '\n';
+      prev = b; starts.push(full.length); full += n.data;
+    });
+    var first = phrase ? full.indexOf(phrase) : -1;
+    if (first < 0) return { found: false, more: 0 };
+    var count = 0, from = 0, at;
+    while ((at = full.indexOf(phrase, from)) >= 0) { count++; from = at + phrase.length; }
+    var end = first + phrase.length, id = pin.finding == null ? '' : String(pin.finding);
+    nodes.forEach(function (node, i) {
+      var off = starts[i], len = node.data.length, s = Math.max(first, off) - off, e = Math.min(end, off + len) - off;
+      if (s >= e || !node.parentNode) return;
+      var inner = node.data.slice(s, e), link = !inLink(node) && id;
+      var wrap = link
+        ? el('a', 'tx-pin', inner, { href: '#' + encodeURIComponent(id), 'aria-label': L('text.pin_link', { id: id }), 'data-finding': id })
+        : el('span', 'tx-pin', inner, { 'data-finding': id });
+      node.parentNode.replaceChild(el('span', 'tx-run', [node.data.slice(0, s), wrap, node.data.slice(e)].filter(function (k) { return k !== ''; })), node);
+    });
+    return { found: true, more: count - 1 };
+  }
+
+  /* render(source, opts): a field's markdown as elements. opts = {field, changes: [{rev, words: [{at, word, removed}]}],
+     pins: [{phrase, finding, field}]}. The element's `info` holds what was marked, for the page to read. */
+  /* The engine lists a record's changes one word at a time ({field, kind, revision, index, word}); the marker reads one
+     entry per field and revision ({field, rev, words}). Entries already in that form pass through, so every page can hand
+     over the engine's list as it is. */
+  function grouped(list) {
+    var by = {}, out = [];
+    (Array.isArray(list) ? list : []).forEach(function (c) {
+      if (!c || typeof c !== 'object') return;
+      if (Array.isArray(c.words)) { out.push(c); return; }
+      var rev = c.revision != null ? c.revision : (c.rev != null ? c.rev : c.n), field = c.field == null ? '' : String(c.field), k = field + '\u0000' + rev, g = by[k];
+      if (!g) { g = by[k] = { rev: rev, field: field, words: [] }; out.push(g); }
+      if (c.kind === 'added' || c.kind === 'removed') g.words.push({ at: c.index, word: c.word, removed: c.kind === 'removed' });
+    });
+    return out;
+  }
+  function render(source, opts) {
+    opts = opts || {};
+    var root = el('div', 'tx', markdown(source)), info = { changes: [], pins: [] }, notes = [];
+    var changes = grouped(opts.changes).filter(function (c) { return c && typeof c === 'object' && (!c.field || !opts.field || c.field === opts.field); });
+    if (changes.length) {
+      info.changes = markWords(root, changes);
+      info.changes.forEach(function (r) { if (r.only) root.appendChild(onlyEl(r.rev, r.field)); });
+    }
+    (opts.pins || []).forEach(function (pin) {
+      if (!pin || typeof pin !== 'object' || (pin.field && opts.field && pin.field !== opts.field)) return;
+      var r = markPhrase(root, pin), id = pin.finding == null ? '' : String(pin.finding);
+      info.pins.push({ finding: id, found: r.found, more: r.more });
+      var back = id ? el('a', null, L('text.pin_link', { id: id }), { href: '#' + encodeURIComponent(id) }) : null;
+      if (!r.found) notes.push(el('span', null, [L('text.pin_missing'), ' ', back]));
+      else if (r.more > 0) notes.push(el('span', null, [L('text.pin_more' + (r.more === 1 ? '_one' : '_other'), { n: r.more }), ' ', back]));
+    });
+    if (notes.length) root.appendChild(el('div', 'tx-notes', notes));
+    root.info = info;
+    return root;
+  }
+
+  /* onlyEl(rev, field, named): the mark of a change the page shows as the field changed only; named puts the field's
+     name in it, for a note that stands apart from the field. */
+  function fieldName(f) { return f ? (L('records.field_' + f) || L('records.' + f) || L('text.field_' + f)) : ''; }
+  function onlyEl(rev, field, named) {
+    var name = named ? fieldName(field) : '';
+    var words = name ? L('text.field_changed_only', { field: name, n: rev }) : L('text.changed_only', { n: rev });
+    return el('span', 'tx-only ' + rcls(rev), words, { 'data-rev': String(rev), 'data-field': field == null ? '' : String(field) });
+  }
+  /* line(source, opts): one line of text, a record's title, with the changes of its own field marked in place, as an
+     inline element. opts = {field, changes}. Only the changes of exactly that field are read. */
+  function line(source, opts) {
+    opts = opts || {};
+    var root = el('span', 'tx tx-line', inline(source, true)), info = { changes: [] };
+    var changes = grouped(opts.changes).filter(function (c) { return c && typeof c === 'object' && opts.field && c.field === opts.field; });
+    if (changes.length) {
+      info.changes = markWords(root, changes);
+      info.changes.forEach(function (r) { if (r.only) root.appendChild(onlyEl(r.rev, r.field)); });
+    }
+    root.info = info;
+    return root;
+  }
+  /* leftOut(root, changes): one note for each field and revision of the change list that nothing inside root shows, so a
+     record marked changed never looks unchanged. Returns null when every change shows. */
+  function leftOut(root, changes) {
+    var seen = {}, notes = [];
+    grouped(changes).forEach(function (g) {
+      if (!g || typeof g !== 'object') return;
+      var f = g.field == null ? '' : String(g.field), k = f + '\u0000' + g.rev;
+      if (seen[k]) return;
+      seen[k] = true;
+      var shown = root && [].some.call(root.querySelectorAll('[data-rev]'), function (n) {
+        return n.getAttribute('data-rev') === String(g.rev) && (n.getAttribute('data-field') || '') === f;
+      });
+      if (!shown) notes.push(onlyEl(g.rev, f, true));
+    });
+    return notes.length ? el('div', 'tx tx-left', notes, { 'data-left-out': '' }) : null;
+  }
+
+  SB.text = { render: render, line: line, leftOut: leftOut, revClass: rcls, markdown: markdown, inline: inline, okHref: okHref, markWords: markWords, markPhrase: markPhrase };
+  return null;
+});
+</script>

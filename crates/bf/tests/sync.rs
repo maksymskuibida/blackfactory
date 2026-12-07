@@ -314,7 +314,7 @@ fn resolve_file(wt: &Path) {
 
 fn directive(fx: &Fx, action: &str) -> Value {
     let n = fx.must(&["next", "--json"]).json();
-    let ds = n["directives"].as_array().unwrap();
+    let ds = n["directives"].as_array().unwrap().iter().filter(|d| d["action"] != "publish-map").cloned().collect::<Vec<_>>();
     assert_eq!(ds.len(), 1, "one directive while a sync is open: {n}");
     assert_eq!(ds[0]["action"], action, "{n}");
     ds[0].clone()

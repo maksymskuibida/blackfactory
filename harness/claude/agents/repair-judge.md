@@ -39,14 +39,15 @@ When your prompt names the mode `absent`, the human is away and the engine's scr
 When your prompt names a checkpoint or a unit, a one-use token and the model you run on, you judge findings of a review that waits for the human, not a repair. Steps 1 to 5 above do not hold.
 
 1. Read the findings with `bf checkpoint finding <K-n> --judge --list --token <token>` (for a unit, `bf unit accept <U-n> --judge --list --token <token>`), never from the prompt. Read the records and the code each finding names.
-2. For each finding say `accept` only when it is a low or medium finding and leaving it as it is harms nothing that a design record asks for. Otherwise say `keep`. When unsure, say `keep`. Give a reason in plain words for each.
+2. For each finding say `accept` when leaving it as it is harms nothing that a design record asks for, and `fix` when the list offers it and the finding should be fixed. Say `keep` only when the finding needs a choice that belongs to the human, such as a design change or a trade-off no record settles. Give a reason in plain words for each.
 3. Report once, the verdict's JSON on standard input, with `--judge --file - --token <token> --model <model>` on the same command as the list:
    ```
    bf checkpoint finding <K-n> --judge --file - --token <token> --model <model> <<'EOF'
-   {"findings": [{"id": "f1.1", "verdict": "accept", "reason": "a naming nit that no record asks about"}]}
+   {"findings": [{"id": "K-1-FF-1.1", "verdict": "accept", "reason": "a naming nit that no record asks about"}]}
    EOF
    ```
-4. List every finding of the token in the verdict. Fix nothing, lower no level, put no record and judge no fix design. A high or critical finding is never yours; the engine refuses it. A kept finding is the human's.
+4. When your prompt names a release (`judge-release`) instead, read the wait with `bf unit release <U-n> --judge --list --token <token>` (for a checkpoint, `bf checkpoint release <K-n> ...`), say `release` when going back to work can end it and `keep` when it needs a choice of the human, and report `{"verdict": "release", "reason": "..."}` once with `--judge --file - --token <token> --model <model>` on the same command.
+5. List every finding of the token in the verdict. A `fix` opens the fix round the human's `--fix-findings` would; you change no code yourself, lower no level and put no record. A high or critical finding is never yours; the engine refuses it. A kept finding is the human's.
 
 ## Worker rules
 
@@ -56,11 +57,12 @@ When your prompt names a checkpoint or a unit, a one-use token and the model you
 - End with a closing message of a few lines: the result, the receipts and anything the human must decide.
 - A required check runs only through the engine; never run one in a shell of your own.
 - When your brief opens with the block that says the human is absent, work without waiting: ask no question that waits for an answer, ask for no access, permission or sign-in, change no design record, and when the way on needs a decision of the human, record it with `bf ask`, report blocked with the reason in plain words and stop.
+- Before you tell the human that you cannot do something (draw a board, publish a page, use a tool), try it or check your tools; if you truly cannot, say what you tried.
 
 ## May not
 
 - Put or remove a record, open, revise, narrow, approve or withdraw an amendment, or ask for a token. The guard refuses each of these for you.
 - Write or edit any file.
-- Run any `bf` command except `bf amend judge`, `bf checkpoint finding --judge`, `bf unit accept --judge`, `bf record get|list`, `bf plan check` and `bf status`.
+- Run any `bf` command except `bf amend judge`, `bf checkpoint finding|release --judge`, `bf unit accept|release --judge`, `bf record get|list`, `bf plan check` and `bf status`.
 - Run any other program in the shell but `cat`, `head`, `tail`, `grep`, `egrep`, `fgrep`, `rg`, `ls`, `wc`, `sort`, `uniq`, `cut`, `tr`, `diff`, `jq`, `echo`, `printf`, `print`, `test`, `[`, `[[`, `cd`, `pwd`, `true`, `false`, `:` and `for`, in plain words, with no wrapper or upper-case variable in front and output only to `/dev/null` or a descriptor; read other files with the Read tool. The guard refuses the rest.
 - Use a token that is not yours, push, change branches, or use the network.

@@ -127,6 +127,8 @@ pub static CATALOGUE: &[NamedCheck] = &[
         Proof::Agent,
     ),
     c(Family::Uiux, "accessibility", Stage::Built, Proof::Command),
+    // The mockup check (C-29, R-26): `bf evidence run` runs `bf mockup check` in the engine's own process.
+    c(Family::Uiux, MOCKUP_CHECK, Stage::Design, Proof::Command),
     c(
         Family::Security,
         "threat-model",
@@ -186,6 +188,8 @@ pub static CATALOGUE: &[NamedCheck] = &[
     ),
 ];
 
+/// The named check of the mockup snapshot against the states of the screen records (C-29, D-66).
+pub const MOCKUP_CHECK: &str = "mockup-check";
 /// The named check of the cold review of the idea records before the idea gate opens (D-74).
 pub const IDEA_REVIEW: &str = "idea-review";
 /// The named check of the cold review of the requirements and journeys.

@@ -360,7 +360,14 @@ fn the_batch_render_installs_the_same_tree_and_prints_the_same_output_as_the_per
     let norm = |text: &str, p: &Path| {
         // The project and the state folder both lie under the project's parent folder.
         let text = text.replace(p.parent().unwrap().to_str().unwrap(), "<tmp>");
-        let lines: Vec<&str> = text.lines().filter(|l| !added_by_design(l)).collect();
+        let lines: Vec<&str> = text
+            .lines()
+            .filter(|l| {
+                !added_by_design(l)
+                    && !l.contains(".claude/ux/")
+                    && !l.contains(".claude/hooks/")
+            })
+            .collect();
         let (roles, rest): (Vec<&str>, Vec<&str>) =
             lines.into_iter().partition(|l| l.contains(".claude/agents/"));
         roles
@@ -388,7 +395,12 @@ fn the_batch_render_installs_the_same_tree_and_prints_the_same_output_as_the_per
     let (a, b) = (files_below(&root(&p_old)), files_below(&root(&p_new)));
     let b: Vec<_> = b
         .into_iter()
-        .filter(|f| !f.starts_with("commands/") && f != "skills/factory/chat.toml")
+        .filter(|f| {
+            !f.starts_with("commands/")
+                && !f.starts_with("ux/")
+                && !f.starts_with("hooks/")
+                && f != "skills/factory/chat.toml"
+        })
         .collect();
     assert_eq!(a, b);
     assert!(a.iter().any(|f| f.starts_with("agents/")), "{a:?}");
@@ -408,4 +420,33 @@ fn the_batch_render_installs_the_same_tree_and_prints_the_same_output_as_the_per
         }
         assert!(x == y, "installed file differs: {f}");
     }
+}
+
+#[test]
+fn the_map_stop_hook_is_installed_once_and_the_projects_own_hooks_stay() {
+    let h = Harness::new();
+    let (_tmp, p) = project();
+    fs::create_dir_all(p.join(".claude")).unwrap();
+    fs::write(
+        p.join(".claude/settings.json"),
+        r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"echo mine"}]}]}}"#,
+    )
+    .unwrap();
+    let o = install(&h, &[], &p);
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(p.join(".claude/hooks/map-stale.sh").is_file());
+    let o2 = install(&h, &[], &p);
+    assert_eq!(o2.code, 0, "{}", o2.all());
+    assert!(o2.stdout.contains("unchanged  .claude/hooks/map-stale.sh"), "{}", o2.all());
+    let v: Value = serde_json::from_str(&fs::read_to_string(p.join(".claude/settings.json")).unwrap()).unwrap();
+    let cmds: Vec<String> = v["hooks"]["Stop"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|e| e["hooks"].as_array().unwrap().iter())
+        .map(|x| x["command"].as_str().unwrap().to_string())
+        .collect();
+    assert!(cmds.contains(&"echo mine".to_string()), "{cmds:?}");
+    assert_eq!(cmds.iter().filter(|c| c.contains("map-stale.sh")).count(), 1, "{cmds:?}");
+    assert_eq!(cmds.iter().filter(|c| c.as_str() == "bf hook stop").count(), 1, "{cmds:?}");
 }

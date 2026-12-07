@@ -4,11 +4,14 @@ Every page the factory shows a person comes from one template and one JSON contr
 
 ```
 views/
-  templates/page.html   the one template: inline CSS and JS, renders every kind
+  templates/page.html   the one template: inline CSS and JS, renders every kind. Joined by dev/build.py: never edit it
+  templates/shell.html  the frame every page shares, with the part registry
+  templates/parts/      one part per page kind (and the shared parts), joined at the shell's parts marker
+  templates/page-parts.json  which parts each page kind uses: a published page holds only those
   tokens/tokens.json    colours, type, spacing, radii for both themes: the only place values live
-  contract/             view.schema.json and README.md: what the data means
+  contract/             view.schema.json and README.md: what the data means; strings/ holds one words file per part, joined into strings.json; a part uses only its own file and the shared common-* files
   samples/              one invented sample per kind
-  dev/build.py          writes the tokens into the template
+  dev/build.py          joins the shell, the parts, the tokens and the strings into page.html and strings.json (--check, --out DIR)
   dev/preview.py        renders the samples (and any JSON) for looking and testing
 ```
 
@@ -17,6 +20,8 @@ views/
 ```bash
 bf render <kind> [id] --template views/templates/page.html --out page.html
 ```
+
+`bf render` leaves out the parts the page's kind does not use, as `templates/page-parts.json` says. A new part must be listed there for each kind that draws with it (`build.py` refuses a part no kind uses, and a name that is not a part), and the part's own tests then draw it from the cut page like any other. A part a kind uses only for some data goes under that kind's `when`, keyed by the page data field that calls for it. The part that draws a section block goes under `blocks`, keyed by the block type, because the contract lets any page carry any block. A page with a kind the plan does not list renders with every part.
 
 `bf render` puts the output of `bf view <kind> [id] --json` at the marker `/*BF_DATA*/` inside the `bf-data` script of the template and writes one self-contained HTML file. The file needs no server and no other file. It loads only the IBM Plex fonts from Google Fonts and falls back to system fonts without them.
 
@@ -64,5 +69,5 @@ python3 views/dev/preview.py --one some-view.json --out some-view.html
 The contract has a JSON Schema. With the `jsonschema` Python package installed:
 
 ```bash
-python3 -c "import json,sys,jsonschema; s=json.load(open('views/contract/view.schema.json')); [jsonschema.validate(json.load(open(f)), s) for f in sys.argv[1:]]" views/samples/*.json
+python3 -c "import json,sys,glob,jsonschema; from referencing import Registry, Resource; s=json.load(open('views/contract/view.schema.json')); r=Registry().with_resources((d['\$id'], Resource.from_contents(d)) for d in (json.load(open(f)) for f in glob.glob('views/contract/kinds/*.schema.json'))); v=jsonschema.Draft202012Validator(s, registry=r); [v.validate(json.load(open(f))) for f in sys.argv[1:]]" views/samples/*.json
 ```

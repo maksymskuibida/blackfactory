@@ -1,0 +1,13 @@
+id = "U-3"
+kind = "unit"
+title = "Build the loan service."
+files = [
+    "src/app/loan/mod.rs",
+    "src/app/loan/tests.rs",
+]
+delivers = [
+    "C-1",
+    "R-3",
+]
+checkpoint = "K-1"
+repo = "sample"

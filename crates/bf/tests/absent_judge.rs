@@ -24,7 +24,7 @@ fn set_flag(fx: &Fx) {
 
 fn release(fx: &Fx) {
     say(fx, "c1", "hello again");
-    say(fx, "c1", "yes");
+    say(fx, "c1", "I'm here");
 }
 
 /// A unit record with a title of its own.

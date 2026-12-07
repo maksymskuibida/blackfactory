@@ -1,0 +1,13 @@
+id = "U-4"
+kind = "unit"
+title = "Build the fee model."
+files = [
+    "src/domain/fee/mod.rs",
+    "src/domain/fee_extra.rs",
+]
+delivers = [
+    "C-12",
+    "R-7",
+]
+checkpoint = "K-1"
+repo = "sample"

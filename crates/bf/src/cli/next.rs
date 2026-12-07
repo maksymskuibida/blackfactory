@@ -6,7 +6,7 @@ use crate::run;
 
 pub(crate) fn cmd_next(args: &Args) -> R<()> {
     let p = project(args)?;
-    let mut v = run::next(&p)?;
+    let mut v = run::next_ending_leftovers(&p)?;
     // Other intents that wait are one information line, read from their summaries (R-14, T-3).
     v["others_wait"] = serde_json::json!(crate::waits::others_waiting(&p));
     out(args, &v, || {
@@ -84,6 +84,23 @@ pub(crate) fn cmd_next(args: &Args) -> R<()> {
                         crate::strings::t("cli.next.human_step", &[("step", step)])
                     ));
                 }
+            }
+            if d["action"] == "publish-map" {
+                t.push_str(&format!(
+                    "{}\n",
+                    crate::strings::t(
+                        if d["page_url"].as_str().unwrap_or("").is_empty() {
+                            "pages.publish_map.first_line"
+                        } else {
+                            "pages.publish_map.line"
+                        },
+                        &[
+                            ("render", d["render_command"].as_str().unwrap_or("")),
+                            ("url", d["page_url"].as_str().unwrap_or("")),
+                            ("record", d["record_command"].as_str().unwrap_or("")),
+                        ]
+                    )
+                ));
             }
         }
         if let Some(n) = v["others_wait"].as_u64().filter(|n| *n > 0) {

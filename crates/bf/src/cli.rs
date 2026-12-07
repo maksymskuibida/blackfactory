@@ -23,6 +23,8 @@ mod id;
 mod init;
 mod ledger;
 mod log;
+mod map;
+mod mockup;
 mod next;
 mod page;
 mod plan;
@@ -67,6 +69,8 @@ const VALUE_FLAGS: &[&str] = &[
     "cost",
     "ref",
     "template",
+    "covers",
+    "canvas",
     "out",
     "checkpoint",
     "tail",
@@ -221,6 +225,37 @@ pub(crate) fn judge_findings(
     crate::judge::findings::verdict(p, command_kind, subject, source, token, model)
 }
 
+/// The judge's forms of `bf unit release <U-n>` and `bf checkpoint release <K-n>` (R-75): `--judge --list
+/// --token T`, or the verdict with `--judge --file - --token T --model M`.
+pub(crate) fn judge_release(
+    p: &Project,
+    args: &Args,
+    command_kind: &str,
+    subject: &str,
+) -> R<Value> {
+    if !args.has("judge") {
+        return Err(refuse(
+            format!("run `bf {command_kind} {subject}`"),
+            "only the judge's form exists here",
+            &["Release a parked review or fix in the human's words with `bf checkpoint review <K> --release --quote \"<their words>\"` or `bf checkpoint fix <K> --release --quote \"<their words>\"`."],
+            "The command prints its result.",
+        ));
+    }
+    let token = args.flag("token");
+    if args.has("list") {
+        return crate::judge::release::list(p, subject, token);
+    }
+    let source = args.need(
+        "file",
+        &crate::strings::t("judge_findings.cli.need_file", &[]),
+    )?;
+    let model = args.need(
+        "model",
+        &crate::strings::t("judge_findings.cli.need_model", &[]),
+    )?;
+    crate::judge::release::verdict(p, command_kind, subject, source, token, model)
+}
+
 pub(crate) fn read_stdin() -> String {
     let mut s = String::new();
     let _ = std::io::stdin().read_to_string(&mut s);
@@ -327,7 +362,7 @@ fn dispatch_stamped(args: &Args) -> R<()> {
     let cmd = args.pos.first().map(|x| x.as_str()).unwrap_or("");
     if matches!(
         cmd,
-        "" | "guard" | "human-turn" | "init" | "help" | "version"
+        "" | "guard" | "human-turn" | "init" | "help" | "version" | "map"
     ) {
         return dispatch(args);
     }
@@ -351,6 +386,15 @@ fn dispatch_stamped(args: &Args) -> R<()> {
     let dir = p.briefs_dir();
     let before = brief_snapshot(&dir);
     let r = dispatch(args);
+    // A command that changed what the map shows says so when the map is behind. `bf next` carries
+    // the same note in its own answer.
+    if events::take_map_touched() && cmd != "next" {
+        if let Ok(st) = events::replay(&p) {
+            if st.map_behind().is_some() {
+                eprintln!("{}", crate::strings::t("pages.map_behind.note", &[]));
+            }
+        }
+    }
     let after = brief_snapshot(&dir);
     let wrote: Vec<PathBuf> = after
         .iter()
@@ -1429,6 +1473,7 @@ fn dispatch(args: &Args) -> R<()> {
         "checkpoint" => checkpoint::cmd_checkpoint(args),
         "gate" => gate::cmd_gate(args),
         "test-mode" => test_mode::cmd_test_mode(args),
+        "mockup" => mockup::cmd_mockup(args),
         "view" => view::cmd_view(args),
         "render" => view::cmd_render(args),
         "ask" => ask::cmd_ask(args),
@@ -1438,6 +1483,7 @@ fn dispatch(args: &Args) -> R<()> {
         "cost" => cost::cmd_cost(args),
         "repo" => repo::cmd_repo(args),
         "page" => page::cmd_page(args),
+        "map" => map::cmd_map(args),
         "stuck" => stuck::cmd_stuck(args),
         "policy" => policy::cmd_policy(args),
         "head" => head::cmd_head(args),

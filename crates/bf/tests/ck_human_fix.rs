@@ -308,7 +308,7 @@ fn open_fix(fx: &Fx) {
     assert_eq!(phase(fx), "fix");
 }
 
-/// A fix waiting on two low findings of its own review (f1.1 and f1.2).
+/// A fix waiting on two low findings of its own review (K-1-FF-1.1 and K-1-FF-1.2).
 fn waiting_on_low(fx: &Fx) {
     project(fx);
     open_fix(fx);

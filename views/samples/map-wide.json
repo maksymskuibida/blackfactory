@@ -1,0 +1,242 @@
+{
+ "contract": 1,
+ "kind": "map",
+ "id": "map",
+ "project": "example-app",
+ "built_at": "2026-01-15T10:00:00Z",
+ "page": {
+  "crumbs": [
+   "All pages",
+   "Example app",
+   "Unit map"
+  ],
+  "status": {
+   "text": "Building",
+   "tone": "info"
+  },
+  "title": "Unit map",
+  "facts": []
+ },
+ "sections": [],
+ "checkpoints": [
+  {
+   "id": "K-1",
+   "title": "A checkpoint with a very long title that does not fit on one line at any phone width and so wraps onto its own lines under the checkpoint line",
+   "state": "building",
+   "stops": true,
+   "wave_count": 1,
+   "unit_count": 6,
+   "landed": 1,
+   "unit_states": {
+    "landed": 1,
+    "running": 1,
+    "ready": 1,
+    "planned": 3
+   },
+   "waves": [
+    {
+     "n": 1,
+     "units": [
+      "U-1",
+      "U-2",
+      "U-3",
+      "U-4",
+      "U-5",
+      "U-6"
+     ]
+    }
+   ],
+   "units": [
+    "U-1",
+    "U-2",
+    "U-3",
+    "U-4",
+    "U-5",
+    "U-6"
+   ],
+   "edges_in": [
+    "U-1",
+    "U-2",
+    "U-3",
+    "U-4",
+    "U-5",
+    "U-6"
+   ],
+   "follows_all": true,
+   "checks": [],
+   "next": "K-2",
+   "last": false
+  },
+  {
+   "id": "K-2",
+   "title": "Next",
+   "state": "planned",
+   "stops": false,
+   "wave_count": 1,
+   "unit_count": 1,
+   "landed": 0,
+   "unit_states": {
+    "planned": 1
+   },
+   "waves": [
+    {
+     "n": 1,
+     "units": [
+      "U-7"
+     ]
+    }
+   ],
+   "units": [
+    "U-7"
+   ],
+   "edges_in": [
+    "U-7"
+   ],
+   "follows_all": true,
+   "checks": [],
+   "next": null,
+   "last": true
+  }
+ ],
+ "units": [
+  {
+   "id": "U-1",
+   "checkpoint": "K-1",
+   "wave": 1,
+   "title": "Wide wave unit 1 with a title that is long enough to be cut to three lines on its card in the map",
+   "state": "landed",
+   "file_count": 1,
+   "files": [
+    "src/part1.rs"
+   ],
+   "needs": [],
+   "waits": []
+  },
+  {
+   "id": "U-2",
+   "checkpoint": "K-1",
+   "wave": 1,
+   "title": "Wide wave unit 2 with a title that is long enough to be cut to three lines on its card in the map",
+   "state": "running",
+   "file_count": 1,
+   "files": [
+    "src/part2.rs"
+   ],
+   "needs": [],
+   "waits": []
+  },
+  {
+   "id": "U-3",
+   "checkpoint": "K-1",
+   "wave": 1,
+   "title": "Wide wave unit 3 with a title that is long enough to be cut to three lines on its card in the map",
+   "state": "ready",
+   "file_count": 1,
+   "files": [
+    "src/part3.rs"
+   ],
+   "needs": [],
+   "waits": []
+  },
+  {
+   "id": "U-4",
+   "checkpoint": "K-1",
+   "wave": 1,
+   "title": "Wide wave unit 4 with a title that is long enough to be cut to three lines on its card in the map",
+   "state": "planned",
+   "file_count": 1,
+   "files": [
+    "src/part4.rs"
+   ],
+   "needs": [],
+   "waits": []
+  },
+  {
+   "id": "U-5",
+   "checkpoint": "K-1",
+   "wave": 1,
+   "title": "Wide wave unit 5 with a title that is long enough to be cut to three lines on its card in the map",
+   "state": "planned",
+   "file_count": 1,
+   "files": [
+    "src/part5.rs"
+   ],
+   "needs": [],
+   "waits": []
+  },
+  {
+   "id": "U-6",
+   "checkpoint": "K-1",
+   "wave": 1,
+   "title": "Wide wave unit 6 with a title that is long enough to be cut to three lines on its card in the map",
+   "state": "planned",
+   "file_count": 1,
+   "files": [
+    "src/part6.rs"
+   ],
+   "needs": [],
+   "waits": []
+  },
+  {
+   "id": "U-7",
+   "checkpoint": "K-2",
+   "wave": 1,
+   "title": "Next checkpoint unit",
+   "state": "planned",
+   "file_count": 1,
+   "files": [
+    "src/part7.rs"
+   ],
+   "needs": [
+    {
+     "id": "K-1",
+     "kind": "checkpoint"
+    }
+   ],
+   "waits": []
+  }
+ ],
+ "edges": [
+  {
+   "from": "K-1",
+   "to": "U-7",
+   "kind": "from_checkpoint"
+  },
+  {
+   "from": "U-1",
+   "to": "K-1",
+   "kind": "to_checkpoint"
+  },
+  {
+   "from": "U-2",
+   "to": "K-1",
+   "kind": "to_checkpoint"
+  },
+  {
+   "from": "U-3",
+   "to": "K-1",
+   "kind": "to_checkpoint"
+  },
+  {
+   "from": "U-4",
+   "to": "K-1",
+   "kind": "to_checkpoint"
+  },
+  {
+   "from": "U-5",
+   "to": "K-1",
+   "kind": "to_checkpoint"
+  },
+  {
+   "from": "U-6",
+   "to": "K-1",
+   "kind": "to_checkpoint"
+  },
+  {
+   "from": "U-7",
+   "to": "K-2",
+   "kind": "to_checkpoint"
+  }
+ ],
+ "current": "K-1"
+}

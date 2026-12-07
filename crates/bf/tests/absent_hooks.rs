@@ -37,6 +37,7 @@ fn on(fx: &Fx) -> bool {
     status(fx)["on"] == true
 }
 
+/// The question older runs asked: its answers still count.
 fn question() -> String {
     "You wrote to the run while the human-absent flag is on. Are you back? Answer `yes` to end the flag, or `stay absent` to keep it on."
         .to_string()
@@ -113,6 +114,17 @@ fn a_stop_after_a_stay_is_turned_back_again() {
     assert!(o.stdout.contains("fully on again"), "{}", o.all());
     assert!(on(&fx));
     assert_eq!(hook(&fx, "stop", "s1", json!({})).json()["decision"], "block");
+}
+
+#[test]
+fn the_old_questions_stay_absent_still_clears_the_returning_marks() {
+    let fx = Fx::tiny_run();
+    say(&fx, "s1", CMD);
+    say(&fx, "s1", "hello");
+    assert!(!status(&fx)["returning"].as_array().unwrap().is_empty());
+    hook(&fx, "ask-answer", "s1", ask_payload("stay absent"));
+    assert!(on(&fx));
+    assert!(status(&fx)["returning"].as_array().unwrap().is_empty());
 }
 
 #[test]
@@ -231,7 +243,7 @@ fn built_not_landed(fx: &Fx, id: &str, file: &str, check: &str) {
 
 fn only_step(fx: &Fx, role: &str, action: &str) {
     let n = fx.must(&["next", "--json"]).json();
-    let ds = n["directives"].as_array().unwrap();
+    let ds: Vec<_> = n["directives"].as_array().unwrap().iter().filter(|d| d["action"] != "publish-map").collect();
     assert_eq!(ds.len(), 1, "{n}");
     assert_eq!(ds[0]["role"], role, "{n}");
     assert_eq!(ds[0]["action"], action, "{n}");

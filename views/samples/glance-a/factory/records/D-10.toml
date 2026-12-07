@@ -1,0 +1,12 @@
+id = "D-10"
+kind = "decision"
+title = "Berth names are fixed codes such as N12."
+text = "- Codes are what the harbour master already says aloud. [assumption]\n"
+label = "high"
+links = [
+    "C-9",
+]
+chosen = "Codes are what the harbour master already says aloud."
+rejected = "Free text names."
+maker = "agent"
+stage = "architecture"

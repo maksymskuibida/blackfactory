@@ -1,0 +1,13 @@
+id = "C-9"
+kind = "component"
+title = "The berth model serves its part of the harbour berth booking."
+text = "- Layer: domain. [assumption]\n"
+label = "minor"
+links = [
+    "R-5",
+]
+depends_on = []
+layer = "domain"
+files = [
+    "src/domain/berth",
+]

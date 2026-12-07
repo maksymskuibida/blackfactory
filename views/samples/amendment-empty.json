@@ -1,0 +1,129 @@
+{
+  "contract": 1,
+  "kind": "amendment",
+  "id": "amendment-A-1",
+  "project": "example-app",
+  "page": {
+    "crumbs": [
+      "All pages",
+      "Example app",
+      "A-1"
+    ],
+    "status": {
+      "text": "narrowed",
+      "tone": "wait"
+    },
+    "title": "The wording of the unit notes changed, and no record needed a new version",
+    "lede": "The wording of the unit notes changed, and no record needed a new version.",
+    "facts": [
+      {
+        "label": "Changed records",
+        "value": "0",
+        "sub": "Each with its old and its new version"
+      },
+      {
+        "label": "Unchanged records",
+        "value": "3",
+        "sub": "In the set, as they stand"
+      }
+    ]
+  },
+  "amendment": {
+    "id": "A-1",
+    "title": "The wording of the unit notes changed, and no record needed a new version",
+    "status": "narrowed",
+    "reason": "The wording of the unit notes changed, and no record needed a new version.",
+    "changed": [],
+    "unchanged": [
+      {
+        "id": "U-1",
+        "title": "Read the sales table",
+        "fields": [
+          {
+            "field": "text",
+            "value": "Reads the rows of the sales table."
+          },
+          {
+            "field": "title",
+            "value": "Read the sales table"
+          }
+        ]
+      },
+      {
+        "id": "U-2",
+        "title": "Show the totals",
+        "fields": [
+          {
+            "field": "text",
+            "value": "Shows the total of each month."
+          },
+          {
+            "field": "title",
+            "value": "Show the totals"
+          }
+        ]
+      },
+      {
+        "id": "U-3",
+        "title": "Draw the chart",
+        "fields": [
+          {
+            "field": "text",
+            "value": "Draws one bar for each month."
+          },
+          {
+            "field": "title",
+            "value": "Draw the chart"
+          }
+        ]
+      }
+    ]
+  },
+  "back": {
+    "text": "All pages",
+    "href": "index.html"
+  },
+  "sections": [
+    {
+      "id": "changed",
+      "title": "Changed records",
+      "hint": "Old and new, field by field, changed words marked",
+      "open": true,
+      "blocks": [],
+      "rows": []
+    },
+    {
+      "id": "unchanged",
+      "title": "Unchanged records",
+      "hint": "The rest of the set, as written",
+      "open": false,
+      "blocks": [],
+      "rows": [
+        {
+          "id": "U-1",
+          "title": "Read the sales table",
+          "handled": {
+            "tone": "accepted",
+            "text": "unchanged"
+          }
+        },
+        {
+          "id": "U-2",
+          "title": "Show the totals",
+          "handled": {
+            "tone": "accepted",
+            "text": "unchanged"
+          }
+        },
+        {
+          "id": "U-3",
+          "title": "Draw the chart",
+          "handled": {
+            "tone": "accepted",
+            "text": "unchanged"
+          }
+        }
+      ]
+    }
+  ]
+}

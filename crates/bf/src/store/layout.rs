@@ -3,6 +3,7 @@
 //! copy are named. Every other part asks for a path here and never joins one itself; a test reads
 //! the engine's code for joins of the factory folder and of `.bf` outside this component.
 
+use super::Project;
 use crate::refusal::{from_key, R};
 use std::fs;
 use std::io;
@@ -637,4 +638,21 @@ pub fn refuse_foreign_branch(repo: &Path, branch: &str, ours: bool) -> R<()> {
         return Err(from_key("layout.branch.foreign", &[("branch", branch)]));
     }
     Ok(())
+}
+
+// ---- canvas snapshots (C-31, D-66) ----
+
+/// The folder of snapshot files.
+pub fn snapshots_dir(p: &Project) -> PathBuf {
+    p.factory().join("mockups")
+}
+
+/// The file of the snapshot with this hash, or `None` unless the hash is 64 lower-case hex digits, so no
+/// other text can ever name a path (TH-6).
+pub fn snapshot_path(p: &Project, hash: &str) -> Option<PathBuf> {
+    let ok = hash.len() == 64
+        && hash
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    ok.then(|| snapshots_dir(p).join(format!("{hash}.json")))
 }

@@ -1,0 +1,5 @@
+# A made-up sample workspace.
+project = "glance-b"
+project_id = "5b2e0000b2b2b2b2"
+main_branch = "main"
+branch_prefix = "bf/"

@@ -561,6 +561,38 @@ fn open_locked_with(
     opened_by: Option<&str>,
     follow: Option<(&str, Value)>,
 ) -> R<bool> {
+    open_locked_judged(
+        p,
+        pl,
+        k,
+        source,
+        failed,
+        (findings, finding_ids),
+        content,
+        strict,
+        wave,
+        human,
+        opened_by,
+        None,
+    )
+}
+
+/// `open_locked_by`, with the log position of the judge's verdict when the judge's `fix` opens it.
+#[allow(clippy::too_many_arguments)]
+fn open_locked_judged(
+    p: &Project,
+    pl: &Plan,
+    k: &str,
+    source: &str,
+    failed: Vec<Value>,
+    (findings, finding_ids): (Vec<Value>, Vec<(u32, u32)>),
+    content: &str,
+    strict: bool,
+    wave: Option<(u32, &[String])>,
+    human: Option<(u64, &str, Option<u64>)>,
+    opened_by: Option<&str>,
+    judge_seq: Option<u64>,
+) -> R<bool> {
     // Every opening of review findings also takes the human findings that wait for a fix (R-81).
     let (mut findings, mut finding_ids) = (findings, finding_ids);
     if source != "check"
@@ -623,6 +655,10 @@ fn open_locked_with(
                "wave": wave.map(|(w, _)| w).unwrap_or(0), "from_saved": from_saved});
     if let Some(how) = opened_by {
         ev["opened_by"] = json!(how);
+    }
+    if let Some(js) = judge_seq {
+        ev["by"] = json!(crate::judge::findings::BY);
+        ev["judge_seq"] = json!(js);
     }
     // R-78: the findings of this fix are answered when it ends, and confirmed by the next round of their source.
     ev["confirm"] = json!(true);
@@ -694,6 +730,69 @@ pub(crate) fn open_chosen(
         human,
         Some(opened_by),
         follow,
+    )?;
+    Ok(())
+}
+
+/// The judge's `release` of a parked checkpoint fix while the human is absent (R-75): the fix goes back to
+/// work as the human's release sends it, with the verdict's log position instead of a turn. The caller holds
+/// the engine lock.
+pub(crate) fn release_judged(p: &Project, k: &str, judge_seq: u64) -> R<Value> {
+    let st = events::require_chain(p)?;
+    let Some(f) = st
+        .ck_fix
+        .clone()
+        .filter(|f| f.checkpoint == k && f.phase == "parked")
+    else {
+        return Err(refuse_owned(
+            crate::strings::t("accept.fix.release.what", &[("k", k)]),
+            crate::strings::t("accept.fix.release.because", &[("phase", "not parked")]),
+            vec![crate::strings::t("accept.fix.step_next", &[])],
+            crate::strings::t("accept.fix.release.check", &[]),
+        ));
+    };
+    run::observe_holds(p)?;
+    let st = events::require_chain(p)?;
+    if let Err(h) = events::release_bound(&st, k, f.park_seq, u64::MAX) {
+        return Err(crate::ckreview::hold_refusal(
+            &crate::strings::t("accept.fix.release.hold_what", &[]),
+            k,
+            &h,
+        ));
+    }
+    events::append(
+        p,
+        "checkpoint.fix.release",
+        json!({"checkpoint": k, "by": crate::judge::findings::BY, "judge_seq": judge_seq}),
+    )?;
+    write_overlay(p)?;
+    p.write_guard()?;
+    Ok(json!({"checkpoint": k, "released": true}))
+}
+
+/// Open a fix of `k` for findings the judge sent to a fix while the human is absent (R-75).
+pub(crate) fn open_judged(
+    p: &Project,
+    pl: &Plan,
+    k: &str,
+    findings: Vec<Value>,
+    ids: Vec<(u32, u32)>,
+    content: &str,
+    judge_seq: u64,
+) -> R<()> {
+    open_locked_judged(
+        p,
+        pl,
+        k,
+        "review",
+        vec![],
+        (findings, ids),
+        content,
+        true,
+        None,
+        None,
+        Some("judge"),
+        Some(judge_seq),
     )?;
     Ok(())
 }
@@ -1217,7 +1316,96 @@ pub(crate) fn take_in(o: &mut CkFixOpen, items: Vec<(String, Value)>) {
     }
 }
 
-/// The open findings of the fix's latest review round with their ids `f<round>.<number>`: those no accept covers.
+/// The id of the `n`th finding (from 1) of a fix review round of checkpoint `k`, as its history entry holds
+/// it: `<K>-FF-<round>.<n>`, where the round counts the fix review rounds of the checkpoint over all its
+/// fixes, so the id never repeats in the project.
+pub(crate) fn finding_id(k: &str, h: &Value, n: usize) -> String {
+    format!("{k}-FF-{}.{n}", h["ck_round"].as_u64().unwrap_or(0))
+}
+
+/// The checkpoint (empty for the short form `FF-<round>.<number>`), round and number a fix review id names.
+fn ff(id: &str) -> Option<(&str, u64, u32)> {
+    let (k, rest) = match id.strip_prefix("FF-") {
+        Some(rest) => ("", rest),
+        None => {
+            let (k, rest) = id.split_once("-FF-")?;
+            crate::schema::parse_id(k).filter(|x| x.0 == "K")?;
+            (k, rest)
+        }
+    };
+    let (r, i) = rest.split_once('.')?;
+    Some((k, r.parse().ok()?, i.parse().ok()?))
+}
+
+/// The round a fix review id shows: the checkpoint's count of fix review rounds, over all its fixes.
+pub(crate) fn id_round(id: &str) -> u32 {
+    ff(id).map(|x| x.1 as u32).unwrap_or(0)
+}
+
+/// Whether `w` has the form of a fix review finding's id: `<K>-FF-<round>.<number>`, or `FF-<round>.<number>`
+/// inside a command that names its checkpoint.
+pub(crate) fn is_fix_id(w: &str) -> bool {
+    ff(w).is_some()
+}
+
+/// The full id a word given for checkpoint `k` stands for: the short form `FF-<round>.<number>` gets the
+/// checkpoint in front; every other word is kept.
+pub(crate) fn full_id(k: &str, w: &str) -> String {
+    match ff(w) {
+        Some(("", _, _)) => format!("{k}-{w}"),
+        _ => w.to_string(),
+    }
+}
+
+/// The round of the fix and the number inside it that a fix review id names in the open fix `f`: the form
+/// `<K>-FF-<round>.<number>`, or the form `f<round>.<number>` that events written before it carry, where the
+/// round is the fix's own (the fix open when the event was written). None when no round of `f` has it.
+pub(crate) fn resolve(f: &CkFixOpen, id: &str) -> Option<(u32, u32)> {
+    let entry = if let Some((k, ck, i)) = ff(id) {
+        if !k.is_empty() && k != f.checkpoint {
+            return None;
+        }
+        f.history
+            .iter()
+            .find(|h| h["round"].as_u64().unwrap_or(0) >= 1 && h["ck_round"].as_u64() == Some(ck))
+            .map(|h| (h, i))
+    } else {
+        let (r, i) = id.strip_prefix('f')?.split_once('.')?;
+        let (r, i): (u64, u32) = (r.parse().ok()?, i.parse().ok()?);
+        f.history
+            .iter()
+            .rev()
+            .find(|h| r >= 1 && h["round"].as_u64() == Some(r))
+            .map(|h| (h, i))
+    }?;
+    let (h, i) = entry;
+    let len = h["findings"].as_array().map(|l| l.len()).unwrap_or(0);
+    (i >= 1 && i as usize <= len).then(|| (h["round"].as_u64().unwrap_or(0) as u32, i))
+}
+
+/// The id `<K>-FF-<round>.<number>` of the finding `index` of the fix's own review round `round`.
+pub(crate) fn id_of(f: &CkFixOpen, round: u32, index: u32) -> Option<String> {
+    f.history
+        .iter()
+        .rev()
+        .find(|h| round >= 1 && h["round"].as_u64() == Some(round as u64))
+        .map(|h| finding_id(&f.checkpoint, h, index as usize))
+}
+
+/// The id a logged fix review id stands for now: an id of the old form `f<round>.<number>` becomes the
+/// `<K>-FF-<round>.<number>` of the same finding of the fix of `subject` open at the event; every other id is
+/// kept as it is.
+pub(crate) fn canon(fix: Option<&CkFixOpen>, subject: &str, id: &str) -> String {
+    if is_fix_id(id) || !id.starts_with('f') {
+        return id.to_string();
+    }
+    fix.filter(|f| f.checkpoint == subject)
+        .and_then(|f| resolve(f, id).and_then(|(r, i)| id_of(f, r, i)))
+        .unwrap_or_else(|| id.to_string())
+}
+
+/// The open findings of the fix's latest review round with their ids `<K>-FF-<round>.<number>`: those no
+/// accept covers.
 pub(crate) fn open_ids(f: &CkFixOpen) -> Vec<(String, Value)> {
     let Some(h) = f
         .history
@@ -1237,7 +1425,7 @@ pub(crate) fn open_ids(f: &CkFixOpen) -> Vec<(String, Value)> {
                 .iter()
                 .any(|a| a.round == round && a.index as usize == n + 1)
         })
-        .map(|(n, x)| (format!("f{round}.{}", n + 1), x.clone()))
+        .map(|(n, x)| (finding_id(&f.checkpoint, h, n + 1), x.clone()))
         .collect()
 }
 
@@ -2741,7 +2929,7 @@ pub fn command(
         }
         run::observe_holds(p)?;
         let st = events::require_chain(p)?;
-        let bound = match events::decision_bound(&st, k, f.park_seq, u64::MAX) {
+        let bound = match events::release_bound(&st, k, f.park_seq, u64::MAX) {
             Ok(b) => b,
             Err(h) => {
                 return Err(crate::ckreview::hold_refusal(
@@ -3338,17 +3526,26 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
         if !f.history.is_empty() {
             md.push_str(&strings::t("sweep_core.ckfix.brief.13", &[]));
             for h in &f.history {
-                for x in h["findings"].as_array().into_iter().flatten() {
-                    md.push_str(&strings::t_raw(
+                for (n, x) in h["findings"].as_array().into_iter().flatten().enumerate() {
+                    let (id, round) = if h["round"].as_u64().unwrap_or(0) >= 1 {
+                        (
+                            format!("{} ", finding_id(&f.checkpoint, h, n + 1)),
+                            h["ck_round"].to_string(),
+                        )
+                    } else {
+                        (String::new(), h["round"].to_string())
+                    };
+                    let line = strings::t_raw(
                         "sweep_core.ckfix.brief.14",
                         &[
-                            ("v1", &h["round"].to_string()),
+                            ("v1", &round),
                             ("v2", x["severity"].as_str().unwrap_or("")),
                             ("v3", x["title"].as_str().unwrap_or("")),
                             ("v4", x["where"].as_str().unwrap_or("")),
                             ("v5", x["action"].as_str().unwrap_or("")),
                         ],
-                    ));
+                    );
+                    md.push_str(&format!("- {id}{}", line.trim_start_matches("- ")));
                 }
             }
             md.push('\n');

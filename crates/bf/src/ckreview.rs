@@ -2522,7 +2522,7 @@ pub fn status_json(p: &Project, st: &State, pl: &Plan) -> Value {
 }
 
 /// The findings a human names: `low` for every low finding of the latest review that is still open, ids
-/// such as `r1.2,r1.3`, or ids of the open fix's review such as `f1.1`. Each must exist and still be open.
+/// such as `r1.2,r1.3`, or ids of the open fix's review such as `K-1-FF-1.1`. Each must exist and still be open.
 /// Returns the checkpoint review's findings (round, number inside the round, finding) and the fix review's
 /// (id, finding).
 type Picks = (Vec<(u32, usize, Value)>, Vec<(String, Value)>);
@@ -2564,11 +2564,12 @@ fn pick_all(p: &Project, st: &State, k: &str, spec: &str) -> R<Picks> {
                 .and_then(|x| x.split_once('.'))
                 .and_then(|(a, b)| Some((a.parse::<u32>().ok()?, b.parse::<usize>().ok()?)))
         };
-        if split('f').is_some() {
+        if crate::ckfix::is_fix_id(word) {
+            let full = crate::ckfix::full_id(k, word);
             let found = open_fix.and_then(|f| {
                 crate::ckfix::open_ids(f)
                     .into_iter()
-                    .find(|(id, _)| id == word)
+                    .find(|(id, _)| *id == full)
             });
             let Some(found) = found else {
                 return Err(bad(crate::strings::t(
@@ -2744,36 +2745,32 @@ pub(crate) fn hold_refusal(what: &str, k: &str, h: &events::Hold) -> crate::refu
     )
 }
 
-/// The ids of a fix's review findings a spec names: `f<round>.<number>` separated by commas, or `low` while the
-/// fix waits in phase `low`. None when the spec names findings of the checkpoint's own review. A spec that
+/// The ids of a fix's review findings a spec names: `<K>-FF-<round>.<number>` separated by commas, or `low` while
+/// the fix waits in phase `low`. None when the spec names findings of the checkpoint's own review. A spec that
 /// mixes the two kinds is a refusal.
-fn fix_ids(st: &State, k: &str, spec: &str) -> Option<R<Vec<(u32, u32)>>> {
+fn fix_ids(st: &State, k: &str, spec: &str) -> Option<R<Vec<String>>> {
     let words: Vec<&str> = spec
         .split(',')
         .map(|w| w.trim())
         .filter(|w| !w.is_empty())
         .collect();
-    let fix_word = |w: &str| {
-        w.strip_prefix('f')
-            .and_then(|x| x.split_once('.'))
-            .and_then(|(a, b)| Some((a.parse::<u32>().ok()?, b.parse::<u32>().ok()?)))
-    };
+    let fix_word = |w: &str| crate::ckfix::is_fix_id(w);
     let waiting = st
         .ck_fix
         .as_ref()
         .filter(|f| f.checkpoint == k && f.phase == "low");
-    let any_fix = words.iter().any(|w| fix_word(w).is_some());
+    let any_fix = words.iter().any(|w| fix_word(w));
     if let (Some(f), true) = (waiting, words == ["low"]) {
-        let ids: Vec<(u32, u32)> = crate::ckfix::open_ids(f)
-            .iter()
-            .filter_map(|(id, _)| fix_word(id))
+        let ids: Vec<String> = crate::ckfix::open_ids(f)
+            .into_iter()
+            .map(|(id, _)| id)
             .collect();
         return Some(Ok(ids));
     }
     if !any_fix {
         return None;
     }
-    if words.iter().any(|w| fix_word(w).is_none()) {
+    if words.iter().any(|w| !fix_word(w)) {
         return Some(Err(refuse_owned(
             crate::strings::t("accept.fix.what", &[("k", k)]),
             crate::strings::t("accept.fix.mixed", &[]),
@@ -2781,7 +2778,10 @@ fn fix_ids(st: &State, k: &str, spec: &str) -> Option<R<Vec<(u32, u32)>>> {
             crate::strings::t("accept.fix.check", &[("k", k)]),
         )));
     }
-    Some(Ok(words.iter().filter_map(|w| fix_word(w)).collect()))
+    Some(Ok(words
+        .iter()
+        .map(|w| crate::ckfix::full_id(k, w))
+        .collect()))
 }
 
 /// `bf checkpoint finding <K> --accept <ids> --quote ...` or `--decline <ids> --reason ... --quote ...`: the
@@ -2805,7 +2805,7 @@ pub fn settle(
             strings::t("sweep_core.ckreview.settle.4", &[]),
         ));
     }
-    // The findings of a fix's review have ids of their own, `f<round>.<number>` (R-71).
+    // The findings of a fix's review have ids of their own, `<K>-FF-<round>.<number>` (R-71).
     if let Some(ids) = fix_ids(&st, k, spec) {
         if fate_name != "accepted" {
             return Err(refuse_owned(
@@ -2964,15 +2964,22 @@ fn earlier_words(st: &State, k: &str, pairs: &[(u32, u32)]) -> Option<(u64, Stri
     events::reusable_pick(st, k, pairs).map(|(seq, c)| (c.1, c.2.clone(), Some(seq)))
 }
 
-/// Findings the human sends to the open fix of `k` while it waits for them (phase `low` or parked): they
-/// join the fix, which goes back to work with its rounds and attempts kept (R-79).
+/// Who sends findings to a fix: the human with their words, or the judge with the log position of its
+/// verdict while the human is absent.
+enum Sender<'a> {
+    Human(&'a str),
+    Judge(u64),
+}
+
+/// Findings the human (or the judge's `fix`) sends to the open fix of `k` while it waits for them (phase
+/// `low` or parked): they join the fix, which goes back to work with its rounds and attempts kept (R-79).
 fn add_to_fix(
     p: &Project,
     k: &str,
     f: crate::events::CkFixOpen,
     rp: Vec<(u32, usize, Value)>,
     fp: Vec<(String, Value)>,
-    quote: &str,
+    by: Sender,
 ) -> R<Value> {
     for (r, i, _) in &rp {
         if f.origin_ids.contains(&(*r, *i as u32))
@@ -2990,11 +2997,7 @@ fn add_to_fix(
     let st = events::require_chain(p)?;
     let mut base = events::put_to_human_seq(&st, k, &pairs);
     for (id, _) in &fp {
-        let round = id
-            .strip_prefix('f')
-            .and_then(|x| x.split_once('.'))
-            .and_then(|(a, _)| a.parse::<u32>().ok())
-            .unwrap_or(0);
+        let round = crate::ckfix::resolve(&f, id).map(|x| x.0).unwrap_or(0);
         for (r, q) in &f.round_seqs {
             if *r == round {
                 base = base.max(*q);
@@ -3013,27 +3016,32 @@ fn add_to_fix(
             ))
         }
     };
-    let (turn, _) = crate::decisions::decide_turn(
-        p,
-        &st,
-        bound,
-        events::Decide::Approve,
-        crate::decisions::Kind::Fix,
-        quote,
-    )?;
+    let who = match by {
+        Sender::Human(quote) => {
+            let (turn, _) = crate::decisions::decide_turn(
+                p,
+                &st,
+                bound,
+                events::Decide::Approve,
+                crate::decisions::Kind::Fix,
+                quote,
+            )?;
+            json!({"turn": turn, "quote": quote.trim()})
+        }
+        Sender::Judge(seq) => json!({"by": crate::judge::findings::BY, "judge_seq": seq}),
+    };
     let names: Vec<String> = rp
         .iter()
         .map(|x| format!("r{}.{}", x.0, x.1))
         .chain(fp.iter().map(|x| x.0.clone()))
         .collect();
-    events::append(
-        p,
-        "checkpoint.fix.add",
-        json!({"checkpoint": k, "ids": names,
+    let mut ev = json!({"checkpoint": k, "ids": names,
                "finding_ids": pairs.iter().map(|(r, i)| json!({"round": r, "index": i})).collect::<Vec<_>>(),
-               "fix_findings": fp.iter().map(|(id, v)| json!({"id": id, "finding": v})).collect::<Vec<_>>(),
-               "turn": turn, "quote": quote.trim()}),
-    )?;
+               "fix_findings": fp.iter().map(|(id, v)| json!({"id": id, "finding": v})).collect::<Vec<_>>()});
+    for (key, v) in who.as_object().into_iter().flatten() {
+        ev[key] = v.clone();
+    }
+    events::append(p, "checkpoint.fix.add", ev)?;
     crate::ckfix::write_overlay(p)?;
     p.write_guard()?;
     Ok(
@@ -3075,7 +3083,7 @@ pub fn fix_chosen(p: &Project, k: &str, spec: &str, quote: &str) -> R<Value> {
             ));
         }
         let (rp, fp) = pick_all(p, &st, k, spec)?;
-        return add_to_fix(p, k, f.clone(), rp, fp, quote);
+        return add_to_fix(p, k, f.clone(), rp, fp, Sender::Human(quote));
     }
     let picked = pick_findings(p, &st, k, spec)?;
     let human: Option<(u64, String, Option<u64>)> = if picked.iter().any(|x| blocking(&x.2)) {
@@ -3165,6 +3173,57 @@ pub fn fix_chosen(p: &Project, k: &str, spec: &str, quote: &str) -> R<Value> {
     Ok(json!({"checkpoint": k, "phase": "fix", "fix_opened": true, "findings": named}))
 }
 
+/// The judge's `fix` while the human is absent (R-75): the findings it picked join the open fix of `k` when
+/// that waits for them, or open a fix as the human's `--fix-findings` would, with no human turn. The caller
+/// holds the engine lock and has written the verdict at `judge_seq`.
+pub fn fix_judged(p: &Project, k: &str, ids: &[String], judge_seq: u64) -> R<Value> {
+    let st = events::require_chain(p)?;
+    run::need_run(&st)?;
+    let spec = ids.join(",");
+    let what = crate::strings::t("judge_findings.fix.what", &[("subject", k)]);
+    if let Some(f) = st.ck_fix.as_ref().filter(|f| f.checkpoint == k) {
+        if !matches!(f.phase.as_str(), "low" | "parked") {
+            return Err(refuse_owned(
+                what,
+                crate::strings::t("fix_add.work.because", &[("k", k), ("phase", &f.phase)]),
+                vec![crate::strings::t("fix_add.work.step", &[("k", k)])],
+                crate::strings::t("fix_add.work.check", &[]),
+            ));
+        }
+        let (rp, fp) = pick_all(p, &st, k, &spec)?;
+        return add_to_fix(p, k, f.clone(), rp, fp, Sender::Judge(judge_seq));
+    }
+    let picked = pick_findings(p, &st, k, &spec)?;
+    let pairs: Vec<(u32, u32)> = picked.iter().map(|x| (x.0, x.1 as u32)).collect();
+    let base = events::put_to_human_seq(&st, k, &pairs);
+    run::observe_holds(p)?;
+    let st = events::require_chain(p)?;
+    if let Err(h) = events::decision_bound(&st, k, base, u64::MAX) {
+        return Err(hold_refusal(&what, k, &h));
+    }
+    if st.ck_fix.is_some() || st.sync_open.is_some() {
+        return Err(refuse(
+            what,
+            "a fix or a sync is open already",
+            &["`bf next` shows what it waits for."],
+            "`bf status` shows the fix.",
+        ));
+    }
+    let pl = plan::load(p)?;
+    let content = cp_content(p, k)?;
+    let named: Vec<String> = pairs.iter().map(|(r, i)| format!("r{r}.{i}")).collect();
+    crate::ckfix::open_judged(
+        p,
+        &pl,
+        k,
+        picked.into_iter().map(|x| x.2).collect(),
+        pairs,
+        &content,
+        judge_seq,
+    )?;
+    Ok(json!({"checkpoint": k, "phase": "fix", "fix_opened": true, "findings": named}))
+}
+
 /// `bf checkpoint review <K> --release --quote ...`: only the human releases a parked checkpoint, in their
 /// own words. The reviews had so far stop counting, and the open high and medium findings go to a fix.
 pub fn release(p: &Project, k: &str, quote: &str) -> R<Value> {
@@ -3233,6 +3292,60 @@ pub fn release(p: &Project, k: &str, quote: &str) -> R<Value> {
             json!({"checkpoint": k, "after_round": last.round, "turn": turn, "quote": quote.trim()}),
         )),
     )?;
+    // The fix counts only once this release follows its opening, so its files go to the guard now: the
+    // overlay written while the fix opened saw no fix yet and was removed.
+    crate::ckfix::write_overlay(p)?;
+    p.write_guard()?;
+    Ok(json!({"checkpoint": k, "released": true, "fix_opened": true}))
+}
+
+/// The judge's `release` of a parked checkpoint review while the human is absent (R-75): as the human's
+/// release, with the verdict's log position instead of a turn. The caller holds the engine lock.
+pub fn release_judged(p: &Project, k: &str, judge_seq: u64) -> R<Value> {
+    let st = events::require_chain(p)?;
+    run::need_run(&st)?;
+    let what = format!("release the review of {k}");
+    if !parked(p, &st, k)? {
+        return Err(refuse(
+            what,
+            "the checkpoint is not parked",
+            &["`bf next` shows what the checkpoint waits for."],
+            "`bf status` shows the review.",
+        ));
+    }
+    let rs = rounds(p, k)?;
+    let Some(last) = rs
+        .iter()
+        .rev()
+        .find(|r| r.source.is_empty() && reported(r))
+        .cloned()
+    else {
+        return Err(refuse(
+            what,
+            "no review report",
+            &["`bf status` shows the review."],
+            "`bf status` shows the review.",
+        ));
+    };
+    let base = events::round_report_seq(&st, k, last.round);
+    run::observe_holds(p)?;
+    let st = events::require_chain(p)?;
+    if let Err(h) = events::decision_bound(&st, k, base, u64::MAX) {
+        return Err(hold_refusal("release the review", k, &h));
+    }
+    let pl = plan::load(p)?;
+    let held = open_blocking_only(&st, k, &rs);
+    let ids: Vec<(u32, u32)> = held.iter().map(|x| (x.0, x.1 as u32)).collect();
+    let open: Vec<Value> = held.into_iter().map(|x| x.2).collect();
+    let content = cp_content(p, k)?;
+    crate::ckfix::open_chosen(p, &pl, k, open, ids, &content, None, "release")?;
+    events::append(
+        p,
+        "checkpoint.review.release",
+        json!({"checkpoint": k, "after_round": last.round, "by": crate::judge::findings::BY,
+               "judge_seq": judge_seq}),
+    )?;
+    crate::ckfix::write_overlay(p)?;
     p.write_guard()?;
     Ok(json!({"checkpoint": k, "released": true, "fix_opened": true}))
 }

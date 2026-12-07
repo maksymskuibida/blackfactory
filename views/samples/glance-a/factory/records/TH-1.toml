@@ -1,0 +1,10 @@
+id = "TH-1"
+kind = "threat"
+title = "A stranger reads another skipper's booking."
+label = "critical"
+links = [
+    "C-4",
+]
+protects = "The booking details"
+attack = "Guessing the booking address."
+mitigation = "Booking addresses carry a long random token."

@@ -47,13 +47,25 @@ Extra fields by kind:
 | requirement | `acceptance` | list of strings | What must be true when it is done |
 | target | `measure` | string | The number or limit it is held to |
 | threat | `protects` | string | **Required.** What is protected |
-| threat | `attack` | string | **Required.** How it is attacked |
-| threat | `mitigation` | string | **Required.** How the design answers it. The ledger refuses to close while a threat has no check that proves its answer |
+| threat | `attack` | string or list of strings | **Required.** How it is attacked. A string, or a non-empty list of strings so each point is its own item |
+| threat | `mitigation` | string or list of strings | **Required.** How the design answers it, a string or a non-empty list of strings. The ledger refuses to close while a threat has no check that proves its answer |
+| threat | `rejected` | string or list of strings | Optional. What was rejected and why |
+| threat | `not_covered` | string or list of strings | Optional. What the threat does not cover; written by the security expert, never computed |
+| threat | `severity` | `critical`, `high`, `medium` or `low` | Optional. How serious the threat is, on the scale of a legal finding. The architecture gate page shows it on the threat's card; a threat without one shows none |
+| component | `depends_on` | list of `C-` IDs | The components it uses directly, `[]` when none. The architecture gate refuses to open while any of two or more components lacks it |
+| component | `layer` | string | Optional. One name of the project's layer list: the `layers` of the one decision that holds it, or else the preset `interface`, `application`, `domain`, `infrastructure`. Checked only when the component is put, so a later revision of the list leaves it valid |
+| component | `files` | list of strings | Optional. Paths in the code repository |
+| component | `entities` | list of tables | Optional. Each a `name` (required) and a list of strings `fields` |
+| decision | `layers` | list of strings | Optional. The project's own layers, in order; at most one decision holds it |
+| screen | `states` | list of tables | Optional. Each a `name` (required, unique in the screen), an optional `artboard` path and an optional `steps` list of strings, the interaction plan |
 | decision | `chosen` | string | What was chosen |
 | decision | `rejected` | string | What was rejected and why |
 | decision | `maker` | `human` or `agent` | Who made the call. A call the agent makes by itself is a decision with `maker = "agent"`, not a new kind |
 | decision | `stage` | `idea`, `requirements`, `ui`, `architecture`, `plan` or `build` | The stage it was made in. A decision with `maker = "agent"` and a `stage` of `requirements`, `ui`, `architecture` or `plan`, named in an amendment's set, is the **not-affected decision**: one sentence that says the stage is not affected by the amendment, and it covers that stage as records would |
+| decision | `driver` | `web`, `mobile`, `desktop`, `terminal`, `voice` or `api` | Optional. Makes it a **driver decision**: the screen kind with no driver guide that it proposes tools for. A kind with a guide (`web`, `terminal`, `mobile`) is refused. It needs `tools` and, in `chosen`, the steps that drive the kind on the built result. The ui gate approves it |
+| decision | `tools` | list of strings | Optional. Only with `driver`: the command-line tools the UI/UX verifier may use on that kind once the ui gate approves the decision |
 | screen | `interface` | `web`, `mobile`, `desktop`, `terminal`, `voice` or `api` | The kind of interface the screen is |
+| screen | `platform` | string | Optional. The system the screen runs on, for a kind whose driver guide depends on it: a `desktop` screen with `platform = "macos"` is driven by `.claude/ux/drivers/macos.md` (the source is `harness/claude/ux/drivers/macos.md` in this repository; `install.sh` installs it); on any other platform, or with none, it needs a driver decision |
 | journey | `steps` | list of strings | The steps of the journey, in order |
 
 ```toml
@@ -85,7 +97,7 @@ A slice of work that one builder does in its own working copy.
 | `files` | list of strings | yes | File scope: paths or folders (`src/a.rs`, `src/ui/`, `src/*.rs`) the unit may change, relative to its repository |
 | `repo` | string | one repository: no; several: yes | The repository (a name in `factory/workspace.toml`) the unit changes |
 | `checkpoint` | `K-` ID | yes | The checkpoint the unit lands on |
-| `depends_on` | list of `U-` IDs | no | Units that must land first |
+| `depends_on` | list of `U-` or `K-` IDs | no | Units that must land first; a `K-` ID is the checkpoint just before the unit's own |
 | `estimate` | integer | no | Story points |
 | `tier` | `cheap`, `standard` or `strong` | no | Model tier for the builder, overriding the policy |
 
@@ -153,6 +165,11 @@ A problem a reviewer found. Findings are created by `bf report ... --result find
 | `where` | string | no | File and line |
 | `action` | string | no | What must be done |
 | `outcome` | `open`, `fixed` or `accepted` | no | Starts as `open`. `bf report --result fixed` sets `fixed` |
+| `pin` | table | no | A place on the mockup or the record: `screen`, `state` and `element`, or `record`, `field` and `phrase`. Every part of the one shape is required; the shapes are not mixed |
+
+### Who writes states and pins
+
+The mockup check and the pins work only when someone takes each step, and each step has an owner. The UI/UX designer writes the `states` of each screen record, each state with the `artboard` path that draws it. The verifiers of the ui and design reviews write a `pin` on each finding that is about a place on the mockup or a phrase in a record. The conductor attaches the canvas snapshot with `bf mockup attach` before the ui gate opens (see [engine](engine.md)). The UI/UX designer also draws each state's board as the file `boards/<artboard>.dc.html`, and the conductor publishes those files to the canvas before it attaches the snapshot; the role files of the designer and the conductor name these steps. If the designer writes no states, the ui gate holds nothing for the mockup check, and if the verifiers write no pins, the pages show no pin.
 
 ### Who made a design record
 
@@ -199,7 +216,7 @@ Asked before a stage's gate.
 | `answer_kind` | `single`, `multi` or `text` | yes | (`kind` in the file given to `bf ask`) |
 | `options` | list of tables | no | Each with `key`, `text`, `proposed` (boolean) and `why` |
 | `stage` | string | one of `stage` and `unit` | The gate kind it must be answered before |
-| `other` | boolean | no | `false` switches off the Other answer of a `single` or `multi` question (default on; text questions have none) |
+| `other` | boolean | no | Not set by a caller. Every choice question takes an Other answer (`single` or `multi`), and `bf ask` refuses a question that holds `other` set to `false`; text questions have none. A record from an earlier build that holds `false` is read as taking Other |
 | `unit` | string | one of `stage` and `unit` | The unit (or checkpoint) that asked: only it waits for the answer. Set by `bf ask` from a working copy or with `--unit` |
 | `answer` | any | set by `bf answer` | The answer as given. For a choice question: `{"choice": "A"}` or `{"choices": ["A", "B"]}`, optionally with `note`; **Other** is `{"choice": "other", "other": "<the human's own answer>"}` (multi: `{"choices": ["A", "other"], "other": "<text>"}`), the text kept in `other`. `other` is a reserved key. Records from earlier builds have no `other` and read as before |
 | `answered_at` | string | set by `bf answer` | |
@@ -291,7 +308,9 @@ A receipt counts only if its seal is valid, its exit code is 0 (for a run), and 
 
 ### `factory/log/events.jsonl`
 
-One event per line, each with `seq`, `at`, `kind`, `prev` and `h` (an HMAC under the key in the state folder). Event kinds: `project.init`, `head.accept`, `policy.accept`, `human.turn`, `human.turn.rejected`, `gate.open`, `gate.approve`, `gate.reject`, `testmode.grant`, `run.start`, `run.stop`, `unit.start`, `unit.report`, `unit.land`, `unit.park`, `unit.release`, `gate.skip`, `page.published`, `evidence.run`, `evidence.attach`, `evidence.outcome`, `unit.role-report`, `tokens.reset`, `checkpoint.sync`, `checkpoint.sync.open`, `checkpoint.sync.built`, `checkpoint.sync.reviewed`, `checkpoint.sync.block`, `checkpoint.sync.unblock`, `checkpoint.sync.park`, `checkpoint.sync.release`, `checkpoint.sync.abort`, `checkpoint.close`, `branch.tip`, `question.asked`, `question.answered`, `amend.open`, `amend.narrow`, `amend.revise`, `amend.withdraw`, `amend.approve`, `checks.propose`, `checks.set`, `legal.accept`. This version adds to an intent's log `checks.inherited` (written at most once, when the intent is created, and only if the space's default switches a named check off; it holds the checks that are off, so an intent with no such event starts with every named check on, and the intent's own `checks.set` events, replayed after it, can still switch a check off later; a later change of the space's default changes none of an intent that exists), `link.checked` (written to the log of the linking intent) and, for an intent's own work, `cost.recorded` (the cost of its sessions and of every piece of work done for the intent, except the work of a space, which goes to the workspace log), `message.used` and `session.switched`. The list gives the main kinds and not every one; the events that belong to no intent are in the workspace log, whose kinds engine.md lists. The same form (`seq`, `at`, `kind`, `prev`, `h`) holds for the log of every intent, `factory/spaces/<space>/intents/<intent>/log/events.jsonl`.
+One event per line, each with `seq`, `at`, `kind`, `prev` and `h` (an HMAC under the key in the state folder). Event kinds: `project.init`, `head.accept`, `policy.accept`, `human.turn`, `human.turn.rejected`, `gate.open`, `gate.approve`, `gate.reject`, `testmode.grant`, `run.start`, `run.stop`, `unit.start`, `unit.report`, `unit.land`, `unit.park`, `unit.release`, `gate.skip`, `page.published`, `map.pushed`, `evidence.run`, `evidence.attach`, `evidence.outcome`, `unit.role-report`, `tokens.reset`, `checkpoint.sync`, `checkpoint.sync.open`, `checkpoint.sync.built`, `checkpoint.sync.reviewed`, `checkpoint.sync.block`, `checkpoint.sync.unblock`, `checkpoint.sync.park`, `checkpoint.sync.release`, `checkpoint.sync.abort`, `checkpoint.close`, `branch.tip`, `question.asked`, `question.answered`, `amend.open`, `amend.narrow`, `amend.revise`, `amend.withdraw`, `amend.approve`, `checks.propose`, `checks.set`, `legal.accept`. This version adds to an intent's log `checks.inherited` (written at most once, when the intent is created, and only if the space's default switches a named check off; it holds the checks that are off, so an intent with no such event starts with every named check on, and the intent's own `checks.set` events, replayed after it, can still switch a check off later; a later change of the space's default changes none of an intent that exists), `link.checked` (written to the log of the linking intent) and, for an intent's own work, `cost.recorded` (the cost of its sessions and of every piece of work done for the intent, except the work of a space, which goes to the workspace log), `message.used` and `session.switched`. The list gives the main kinds and not every one; the events that belong to no intent are in the workspace log, whose kinds engine.md lists. The same form (`seq`, `at`, `kind`, `prev`, `h`) holds for the log of every intent, `factory/spaces/<space>/intents/<intent>/log/events.jsonl`.
+
+A finding of a checkpoint fix review is named `<K>-FF-<round>.<number>`, the round counted over all the fixes of the checkpoint. The id is worked out on replay and not stored with the finding; an older judge or fix event that names `f<round>.<number>` means round `<round>` of the fix open when it was written, and is read as that finding's new id.
 
 The `checkpoint.close` event records the run, the checks that were off and the IDs they left unproven. The ledger and a later run stop judge that checkpoint by this record and name the run, while a close from before these fields existed is judged by the settings of the latest run.
 

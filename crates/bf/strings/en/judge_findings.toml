@@ -30,7 +30,7 @@
 "judge_findings.because.had_turn" = "the judge's turn on {subject} is over: its findings are the human's and no second turn is given"
 "judge_findings.because.failed" = "the turn ended with no verdict and the findings are the human's: {reason}"
 
-"judge_findings.list.head" = "Findings of {subject} that wait for your verdict, accept or keep, each with a reason:"
+"judge_findings.list.head" = "Findings of {subject} that wait for your verdict, one of {verdicts}, each with a reason:"
 "judge_findings.list.item" = "- {id} ({level}, round {round}): {title}\n  where: {where}\n  action: {action}\n  text: {text}"
 
 "judge_findings.failed.no_pass" = "no fresh unused pass of the guard for `bf {command} {subject} --judge`: only the judge's own agent type, running the verdict form in the shell, gets one"
@@ -43,12 +43,19 @@
 "judge_findings.failed.high" = "{id} is a {level} finding: the judge never accepts a high or critical one"
 "judge_findings.failed.outside" = "{id} is not a finding of the token"
 "judge_findings.failed.twice" = "{id} is named twice in the verdict"
-"judge_findings.failed.verdict" = "{id} has the verdict `{verdict}`: it must be `accept` or `keep`"
+"judge_findings.failed.verdict" = "{id} has the verdict `{verdict}`: it must be `accept`, `fix` or `keep`"
+"judge_findings.failed.fix_not_here" = "{id} has the verdict `fix`, and the list said only `accept` or `keep` here: the review is parked, a fix is at work, or a finding of the unit is the human's"
+"judge_findings.failed.fix_off" = "{id} has the verdict `fix`, and the policy's `judge_fix` in the [absent] section is off: it must be `accept` or `keep`"
 "judge_findings.failed.no_reason" = "{id} has no reason"
 "judge_findings.failed.not_open" = "{id} is no longer open"
 "judge_findings.failed.left_out" = "{id} is a finding of the token and the verdict leaves it out"
 
-"judge_findings.verdict.line" = "{subject}: accepted {accepted}; kept for the human {kept}"
+"judge_findings.verdict.line" = "{subject}: accepted {accepted}; sent to a fix {fixed}; kept for the human {kept}"
+"judge_findings.fix.unit_kept" = "{subject} still has a finding that is the human's (kept, high or critical), so the unit is not sent back to work: its findings to fix wait with that one"
+"judge_findings.fix.what" = "send the findings of {subject} that the judge picked to a fix"
+"judge_findings.fix.none" = "no finding the judge picked to fix is still open on {subject}"
+"judge_findings.ignored.fix" = "event {seq}: a fix opened or joined by the judge is not backed by its verdict, its token and a low or medium level, with the flag on"
+"judge_findings.ignored.unit_release" = "event {seq}: a unit sent back to work by the judge is not backed by its verdict, its token, a parked review and a verdict that kept nothing"
 
 "judge_findings.seen.refused" = "mark the judge's accepts of {subject} as seen"
 "judge_findings.seen.because.no_subject" = "it needs a checkpoint or a unit, or --all"

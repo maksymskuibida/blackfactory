@@ -1,0 +1,8 @@
+id = "T-2"
+kind = "target"
+title = "A reservation is confirmed within one second of the request."
+label = "medium"
+links = [
+    "C-4",
+]
+measure = "One second at the 95th percentile"

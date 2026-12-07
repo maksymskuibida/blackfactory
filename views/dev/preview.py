@@ -330,14 +330,21 @@ def check(out: Path) -> int:
     bad = 0
     try:
         import jsonschema
-        schema = json.loads((VIEWS / "contract" / "view.schema.json").read_text())
+        from referencing import Registry, Resource
+        contract = VIEWS / "contract"
+        schema = json.loads((contract / "view.schema.json").read_text())
+        # every kind file is found by its own $id, which the shared file's references resolve to
+        registry = Registry().with_resources(
+            (d["$id"], Resource.from_contents(d))
+            for d in (json.loads(f.read_text()) for f in sorted((contract / "kinds").glob("*.schema.json")))
+        )
     except ImportError:
         jsonschema, schema = None, None
         print("jsonschema is not installed: schema check skipped")
     for f in sorted(SAMPLES.glob("*.json")):
         data = json.loads(f.read_text())
         if jsonschema:
-            errs = list(jsonschema.Draft202012Validator(schema).iter_errors(data))
+            errs = list(jsonschema.Draft202012Validator(schema, registry=registry).iter_errors(data))
             if errs:
                 bad += 1
                 print("SCHEMA", f.name, errs[0].message[:120])

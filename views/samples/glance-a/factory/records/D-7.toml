@@ -1,0 +1,12 @@
+id = "D-7"
+kind = "decision"
+title = "Times are stored in UTC and shown in harbour time."
+text = "- One clock avoids summer time errors. [assumption]\n"
+label = "high"
+links = [
+    "C-10",
+]
+chosen = "One clock avoids summer time errors."
+rejected = "Local time in storage."
+maker = "agent"
+stage = "architecture"

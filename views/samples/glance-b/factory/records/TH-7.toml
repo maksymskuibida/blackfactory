@@ -1,0 +1,10 @@
+id = "TH-7"
+kind = "threat"
+title = "A damaged tool goes back on the shelf."
+label = "medium"
+links = [
+    "C-3",
+]
+protects = "Member safety"
+attack = "Skipping the condition check."
+mitigation = "A return needs a condition entry before the tool shows as free."

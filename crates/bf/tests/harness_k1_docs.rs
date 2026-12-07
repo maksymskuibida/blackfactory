@@ -137,8 +137,8 @@ fn the_records_document_matches_the_schema() {
         &[
             "| `named` |",
             "| threat | `protects` | string | **Required.**",
-            "| threat | `attack` | string | **Required.**",
-            "| threat | `mitigation` | string | **Required.**",
+            "| threat | `attack` | string or list of strings | **Required.**",
+            "| threat | `mitigation` | string or list of strings | **Required.**",
             "`unit.role-report`",
             "`tokens.reset`",
             "`checkpoint.sync.open`",

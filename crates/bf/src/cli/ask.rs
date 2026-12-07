@@ -87,8 +87,12 @@ pub(crate) fn cmd_ask(args: &Args) -> R<()> {
                 ));
             }
         }
-        if let Some(b) = f.get("other").and_then(|v| v.as_bool()) {
-            rec["other"] = json!(b);
+        if f.get("other").and_then(|v| v.as_bool()) == Some(false) {
+            let title = f
+                .get("title")
+                .and_then(|t| t.as_str())
+                .unwrap_or("a question");
+            return Err(crate::refusal::from_key("ask_other", &[("title", title)]));
         }
         if rec.get("stage").is_none() {
             if let Some(st) = args.flag("stage") {

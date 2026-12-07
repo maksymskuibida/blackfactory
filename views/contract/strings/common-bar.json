@@ -1,0 +1,18 @@
+{
+ "bar.label": "Progress and filter",
+ "bar.gate": "Gate",
+ "bar.round": "Round {n}",
+ "bar.read_of": "{n} of {total} read",
+ "bar.hidden": "{n} hidden",
+ "bar.show": "Show",
+ "key.label": "Key to the marks",
+ "key.unread": "Not read yet",
+ "key.read": "Read, and not changed since",
+ "key.changed": "Read before, changed since",
+ "rev.list_title": "Revisions",
+ "rev.first": "First version",
+ "rev.items_one": "{n} item changed",
+ "rev.items_other": "{n} items changed",
+ "rev.pick": "Light the items revision {n} changed",
+ "rev.note": "Answers: {note}"
+}

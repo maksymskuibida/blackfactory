@@ -798,6 +798,50 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
     Ok(json!({"run": run, "directives": directives, "waiting": waiting}))
 }
 
+/// `next` as the command gives it: first the processes this session left behind are ended (the
+/// hooks call `next` alone).
+pub fn next_ending_leftovers(p: &Project) -> R<Value> {
+    // An agent that finished may have left a process behind; the conductor reads `bf next` after
+    // every agent, so the leftovers of this session are ended here, before any new work is handed out.
+    let leftovers = super::leftovers::sweep(p);
+    for l in &leftovers {
+        let key = if l.ended {
+            "leftovers.note.ended"
+        } else {
+            "leftovers.note.kept"
+        };
+        let pids = l
+            .pids
+            .iter()
+            .map(|x| x.to_string())
+            .collect::<Vec<_>>()
+            .join(" ");
+        eprintln!(
+            "note: {}",
+            crate::strings::t(
+                key,
+                &[
+                    ("pid", &l.pid.to_string()),
+                    ("age", &l.age.to_string()),
+                    ("command", &l.command),
+                    ("why", &l.why),
+                    ("pids", &pids),
+                ],
+            )
+        );
+    }
+    let v = next(p)?;
+    Ok(with_leftovers(v, &leftovers))
+}
+
+/// The answer of `bf next` with the leftover processes it ended, when there were any.
+fn with_leftovers(mut v: Value, leftovers: &[super::leftovers::Leftover]) -> Value {
+    if !leftovers.is_empty() {
+        v["leftovers"] = json!(leftovers.iter().map(|l| l.to_json()).collect::<Vec<_>>());
+    }
+    v
+}
+
 /// The next directives, plus a plain statement of whether anything can start and, if not, why.
 pub fn next(p: &Project) -> R<Value> {
     // The cost of the work reported so far, and of every session, is read first (C-9, D-58).
@@ -811,6 +855,9 @@ pub fn next(p: &Project) -> R<Value> {
         crate::ckfix::maybe_open(p)?;
         // A wave check that failed gets a fix too, held to the units that landed since the last pass.
         crate::wavecheck::maybe_open(p)?;
+        // The guard's file set of an open checkpoint fix follows the log, so an overlay that a command
+        // left out of date (or removed) is put right before a builder is sent to the fix.
+        crate::ckfix::write_overlay(p)?;
     }
     let st0 = events::require_chain(p)?;
     let design_only = st0.active_run().is_none() && !st0.gate_passed("plan", None);
@@ -827,6 +874,8 @@ pub fn next(p: &Project) -> R<Value> {
         let mut ds = Vec::new();
         let mut ws = Vec::new();
         crate::judge::findings::directives(p, &st0, &pl0, &mut ds, &mut ws)?;
+        // And release what waits for the human's release (R-75, D-22).
+        crate::judge::release::directives(p, &st0, &pl0, &mut ds, &mut ws)?;
         if let Some(a) = v["directives"].as_array_mut() {
             a.extend(ds);
         }
@@ -1044,6 +1093,13 @@ pub fn next(p: &Project) -> R<Value> {
             strings::t("sweep_core.run_next.next.1", &[("n", &n.to_string())])
         );
     }
+    // The unit map is behind the log: one more step for the conductor, after the rest, that neither
+    // blocks nor reorders other work and leaves `can_start` as it was.
+    if let Some(d) = publish_map_directive(p, &st, &pl) {
+        if let Some(ds) = v["directives"].as_array_mut() {
+            ds.push(d);
+        }
+    }
     v["can_start"] = json!(can_start);
     v["human_needed"] = json!(human_needed);
     v["idle_reason"] = match v["human_absent_waits_at"].as_str() {
@@ -1054,6 +1110,36 @@ pub fn next(p: &Project) -> R<Value> {
         _ => reason,
     };
     Ok(v)
+}
+
+/// The `publish-map` directive: when a map page is recorded and an event that changes the map came
+/// after its publish (`since` is the log position it was published at), or when the plan holds units
+/// and no map page is recorded yet and the plan gate is open or approved, the first publish (`since` is 0 and `page_url` is empty).
+fn publish_map_directive(p: &Project, st: &State, pl: &crate::plan::Plan) -> Option<Value> {
+    let plan_gate_open_or_passed = st
+        .latest_gate("plan", None)
+        .is_some_and(|g| g.status == "open" || g.status == "approved");
+    let first = !st.pages.contains_key("map") && plan_gate_open_or_passed && !pl.units.is_empty();
+    let since = match st.map_behind() {
+        Some(s) => s,
+        None if first => 0,
+        None => return None,
+    };
+    let url = st.pages.get("map").map(|(u, _)| u.as_str()).unwrap_or("");
+    let mut d = json!({
+        "role": "conductor",
+        "action": "publish-map",
+        "since": since,
+        "render_command": crate::strings::t("pages.publish_map.render", &[]),
+        "page_url": url,
+        "record_command": crate::strings::t(
+            "pages.publish_map.record",
+            &[("url", if first { "<url>" } else { url })]
+        ),
+        "note": crate::strings::t(if first { "pages.publish_map.first_note" } else { "pages.publish_map.note" }, &[]),
+    });
+    add_work(p, &mut d);
+    Some(d)
 }
 
 /// The open amendment, neither approved nor withdrawn, that holds a unit not yet started: it adds the

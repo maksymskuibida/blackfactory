@@ -17,6 +17,7 @@ const data = fs.readFileSync(samplePath, 'utf8');
 const byId = {};
 class Node_ {
   constructor() { this.childNodes = []; this.parentNode = null; }
+  get firstChild() { return this.childNodes[0] || null; }
   get lastChild() { return this.childNodes[this.childNodes.length - 1] || null; }
 }
 class Text extends Node_ {
@@ -63,6 +64,7 @@ class Elem extends Node_ {
   focus() { doc.activeElement = this; }
   blur() {}
   scrollIntoView() {}
+  getBoundingClientRect() { return { top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0 }; }
   select() {}
   closest(sel) { for (let x = this; x && x.nodeType === 1; x = x.parentNode) if (x.matches(sel)) return x; return null; }
   matches(sel) { return sel.split(',').some(s => matchCompound(this, s.trim())); }
@@ -103,6 +105,7 @@ doc.getElementById = id => byId[id] || null;
 doc.querySelectorAll = s => doc.body.querySelectorAll(s);
 doc.querySelector = s => doc.body.querySelector(s);
 doc.body = new Elem('body');
+doc.documentElement = new Elem('html');
 doc.appendChild(doc.body);
 
 const app = new Elem('div'); app.setAttribute('id', 'app'); doc.body.appendChild(app);
@@ -112,6 +115,11 @@ const bfdata = new Elem('script'); bfdata.setAttribute('id', 'bf-data');
 // the same replacement `bf render` makes: the data at the marker, with a closing script tag made harmless
 bfdata.childNodes = [Object.assign(new Text(data.replace(/<\//g, '<\\/')), { parentNode: bfdata })];
 byId['bf-data'] = bfdata;
+// the page's strings block, as the browser would hold it: the text between its script tags in the template
+const bfstrings = new Elem('script'); bfstrings.setAttribute('id', 'bf-strings');
+const sm = tpl.match(/<script type="application\/json" id="bf-strings">([\s\S]*?)<\/script>/);
+bfstrings.childNodes = [Object.assign(new Text(sm ? sm[1] : '{}'), { parentNode: bfstrings })];
+byId['bf-strings'] = bfstrings;
 
 const store = {};
 const win = {

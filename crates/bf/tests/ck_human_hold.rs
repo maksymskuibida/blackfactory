@@ -131,7 +131,7 @@ fn actions(fx: &Fx) -> Vec<String> {
         .as_array()
         .unwrap()
         .iter()
-        .map(|d| d["action"].as_str().unwrap_or("").to_string())
+        .filter(|d| d["action"] != "publish-map").map(|d| d["action"].as_str().unwrap_or("").to_string())
         .collect()
 }
 

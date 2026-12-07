@@ -1,0 +1,16 @@
+id = "C-11"
+kind = "component"
+title = "The reservation rules serves its part of the harbour berth booking."
+text = "- Layer: domain. [assumption]\n"
+label = "main"
+links = [
+    "R-6",
+]
+depends_on = [
+    "C-9",
+    "C-10",
+]
+layer = "domain"
+files = [
+    "src/domain/rules",
+]

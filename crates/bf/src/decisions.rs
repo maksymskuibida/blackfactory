@@ -583,6 +583,9 @@ pub(crate) fn replays(kind: &str) -> bool {
             | "finding.judge"
             | "finding.judge.failed"
             | "finding.judge.seen"
+            | "release.judge.token"
+            | "release.judge"
+            | "release.judge.failed"
     )
 }
 
@@ -857,6 +860,9 @@ pub(crate) fn replay(
         "finding.judge" => crate::judge::findings::replay_verdict(st, ev, seq),
         "finding.judge.failed" => crate::judge::findings::replay_failed(st, ev, seq),
         "finding.judge.seen" => crate::judge::findings::replay_seen(st, turn_ix, ev, seq),
+        "release.judge.token" => crate::judge::release::replay_token(st, ev, seq),
+        "release.judge" => crate::judge::release::replay_verdict(st, ev, seq),
+        "release.judge.failed" => crate::judge::release::replay_failed(st, ev, seq),
         _ => {}
     }
     Flow::Done

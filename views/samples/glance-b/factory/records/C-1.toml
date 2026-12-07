@@ -1,0 +1,20 @@
+id = "C-1"
+kind = "component"
+title = "The loan service serves its part of the neighbourhood tool lending."
+text = "- Layer: application. [assumption]\n"
+label = "core"
+links = [
+    "R-3",
+]
+depends_on = [
+    "C-8",
+    "C-13",
+]
+layer = "application"
+files = [
+    "src/app/loan",
+]
+
+[[entities]]
+name = "Condition"
+fields = ["id", "name", "state"]

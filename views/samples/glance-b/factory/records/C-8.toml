@@ -1,0 +1,13 @@
+id = "C-8"
+kind = "component"
+title = "The tool model serves its part of the neighbourhood tool lending."
+text = "- Layer: domain. [assumption]\n"
+label = "minor"
+links = [
+    "R-6",
+]
+depends_on = []
+layer = "domain"
+files = [
+    "src/domain/tool",
+]

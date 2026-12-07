@@ -39,7 +39,7 @@ fn big(fx: &Fx) {
     for i in 1..=200 {
         w(
             &format!("C-{i}"),
-            format!("id=\"C-{i}\"\nkind=\"component\"\ntitle=\"Component {i}\"\n"),
+            format!("id=\"C-{i}\"\nkind=\"component\"\ntitle=\"Component {i}\"\ndepends_on=[]\n"),
         );
     }
     for i in 1..=100 {
@@ -680,4 +680,33 @@ fn timing_guard_twenty_intents() {
             assert!(p99 < 400.0, "{name}: guard p99 {p99:.1} ms with 20 intents");
         }
     }
+}
+
+#[test]
+fn t14_map_stale_on_a_long_log_takes_a_few_milliseconds() {
+    let fx = Fx::tiny_project();
+    fx.start_test_run();
+    long_log(&fx, 20_000);
+    // The first call after the filler may rebuild the cache; the calls after it read nothing but the tail.
+    let first = fx.bf(&["map", "stale"]);
+    assert_eq!(first.code, 1, "{}", first.all());
+    fx.must(&["page", "set", "map", "https://pages.example/map"]);
+    assert_eq!(fx.bf(&["map", "stale"]).code, 0);
+    let mut v = Vec::new();
+    for _ in 0..15 {
+        let t = Instant::now();
+        let o = fx.bf(&["map", "stale"]);
+        v.push(t.elapsed().as_secs_f64() * 1000.0);
+        assert_eq!(o.code, 0, "{}", o.all());
+    }
+    let (med, p99) = stats(&mut v);
+    println!("map stale on a 20,000-event log: median {med:.0} ms, p99 {p99:.0} ms");
+    assert!(med < 100.0, "map stale took {med:.0} ms");
+    // A few events after the cache: still only the tail is read.
+    fx.must(&["unit", "start", "U-1"]);
+    let t = Instant::now();
+    assert_eq!(fx.bf(&["map", "stale"]).code, 1);
+    let ms = t.elapsed().as_secs_f64() * 1000.0;
+    println!("map stale after an append: {ms:.0} ms");
+    assert!(ms < 150.0, "map stale after an append took {ms:.0} ms");
 }

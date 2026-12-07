@@ -1,0 +1,13 @@
+id = "C-5"
+kind = "component"
+title = "The condition model serves its part of the neighbourhood tool lending."
+text = "- Layer: domain. [assumption]\n"
+label = "minor"
+links = [
+    "R-8",
+]
+depends_on = []
+layer = "domain"
+files = [
+    "src/domain/condition",
+]

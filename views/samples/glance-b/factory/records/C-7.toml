@@ -1,0 +1,17 @@
+id = "C-7"
+kind = "component"
+title = "The message sender serves its part of the neighbourhood tool lending."
+text = "- Layer: infrastructure. [assumption]\n"
+label = "core"
+links = [
+    "R-11",
+]
+depends_on = []
+layer = "infrastructure"
+files = [
+    "src/message/sender",
+]
+
+[[entities]]
+name = "Condition"
+fields = ["id", "name", "state"]

@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
-"""Write the design tokens into the page template, so each value lives in one place.
+"""Join the page shell, the parts, the design tokens and the strings into the one page template.
 
-    python3 views/dev/build.py            rewrite the token block in views/templates/page.html and write
+    python3 views/dev/build.py            write views/templates/page.html and views/contract/strings.json, and
                                           harness/claude/panel/src/tokens.ts for the desktop panel
-    python3 views/dev/build.py --check    exit 1 if the template or the panel's tokens are out of date (for CI)
+    python3 views/dev/build.py --check    exit 1 if the page, the strings or the panel's tokens are out of date (for CI)
+    python3 views/dev/build.py --out DIR  write the joined page.html and strings.json into DIR and touch nothing else
     python3 views/dev/build.py --css FILE write tokens + component styles as one stylesheet other tools can import
 
-Source of values: views/tokens/tokens.json. Standard library only.
+Sources: views/templates/shell.html, views/templates/parts/*.html (shared parts named common-* first, then the rest by
+name), views/templates/page-parts.json (which parts each page kind uses), views/contract/strings/*.json (joined in the same
+order) and views/tokens/tokens.json. Standard library only.
+
+Each part goes into the page between two comments, and the page plan goes in front of the first part. `bf render` reads the
+plan and leaves out the parts the page's kind does not use, so a published page holds only what it draws with.
 """
 import json
 import re
@@ -16,6 +22,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TOKENS = ROOT / "tokens" / "tokens.json"
 TEMPLATE = ROOT / "templates" / "page.html"
+SHELL = ROOT / "templates" / "shell.html"
+PLAN = ROOT / "templates" / "page-parts.json"
+PARTS_DIR = ROOT / "templates" / "parts"
+STRINGS_DIR = ROOT / "contract" / "strings"
+STRINGS = ROOT / "contract" / "strings.json"
+# the first two stand once in the shell; the last two belong to the page plan and the part comments, so nothing else holds them
+MARKERS = ("/*BF_DATA*/", "/*PARTS*/", "<!--bf:", "<!--/bf:")
 
 BEGIN, END = "/*TOKENS:BEGIN*/", "/*TOKENS:END*/"
 C_BEGIN, C_END = "/*COMPONENTS:BEGIN*/", "/*COMPONENTS:END*/"
@@ -101,47 +114,218 @@ def between(text, a, b):
 
 
 def components_css(text):
-    return between(text, C_BEGIN, C_END).strip("\n")
+    css = between(text, C_BEGIN, C_END).strip("\n")
+    # the styles of the parts follow the shell's, in the page's order
+    after = text[text.index(C_END):]
+    for m in re.finditer(r"<style>\n(.*?)</style>", after, re.S):
+        css += "\n" + m.group(1).strip("\n")
+    return css
+
+
+def order(paths):
+    """Shared files (common-*) first, then the rest, each group by name."""
+    return sorted(paths, key=lambda p: (not p.stem.startswith("common-"), p.stem))
+
+
+def refuse(msg):
+    print("refused: " + msg, file=sys.stderr)
+    raise SystemExit(1)
+
+
+def read_parts():
+    """The parts as (name, text), the shared ones first."""
+    out = []
+    for p in order(PARTS_DIR.glob("*.html")):
+        text = p.read_text(encoding="utf-8")
+        for m in MARKERS:
+            if m in text:
+                refuse(f"{p.name} holds the marker {m}; a part never holds a marker (TH-2)")
+        if text and not text.endswith("\n"):
+            refuse(f"{p.name} does not end with a new line")
+        out.append((p.stem, text))
+    return out
+
+
+NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+
+
+def read_plan(names):
+    """The page plan: which parts each page kind uses, which a field of the data adds (`when`) and which a section block type adds
+    (`blocks`). Every name must be a part, and every part must be used by some kind or call."""
+    try:
+        plan = json.loads(PLAN.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        refuse(f"views/templates/page-parts.json cannot be read ({e})")
+
+    def listed(where, v):
+        if not isinstance(v, list) or not v or not all(isinstance(x, str) for x in v):
+            refuse(f"{where} in views/templates/page-parts.json must be a non-empty list of part names")
+        for x in v:
+            if not NAME.match(x) or x not in names:
+                refuse(f"{where} in views/templates/page-parts.json names {x!r}, which is not a part of views/templates/parts")
+        return v
+
+    def whens(where, w, what="data fields"):
+        if not isinstance(w, dict):
+            refuse(f"{where} in views/templates/page-parts.json must be an object of {what} and part lists")
+        return {f: listed(f"{where}.{f}", v) for f, v in w.items()}
+
+    if not isinstance(plan, dict) or set(plan) - {"kinds", "when", "blocks"} or not isinstance(plan.get("kinds"), dict) or not plan["kinds"]:
+        refuse("views/templates/page-parts.json must be an object with `kinds` and, optionally, `when` and `blocks`")
+    out = {
+        "kinds": {},
+        "when": whens("when", plan.get("when", {})),
+        "blocks": whens("blocks", plan.get("blocks", {}), "section block types"),
+    }
+    used = {x for v in out["when"].values() for x in v} | {x for v in out["blocks"].values() for x in v}
+    for kind, entry in plan["kinds"].items():
+        if not isinstance(entry, dict) or set(entry) - {"parts", "when"}:
+            refuse(f"kind {kind!r} in views/templates/page-parts.json must be an object with `parts` and, optionally, `when`")
+        e = {"parts": listed(f"kinds.{kind}.parts", entry.get("parts"))}
+        if "when" in entry:
+            e["when"] = whens(f"kinds.{kind}.when", entry["when"])
+            used |= {x for v in e["when"].values() for x in v}
+        used |= set(e["parts"])
+        out["kinds"][kind] = e
+    for n in names:
+        if n not in used:
+            refuse(f"the part {n!r} is used by no page kind in views/templates/page-parts.json, so no page would carry it")
+    return out
+
+
+def read_strings():
+    joined, owner = {}, {}
+    for p in order(STRINGS_DIR.glob("*.json")):
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+        except ValueError as e:
+            refuse(f"{p.name} is not valid JSON ({e})")
+        if not isinstance(data, dict) or not all(isinstance(v, str) for v in data.values()):
+            refuse(f"{p.name} must be one object of keys and text values")
+        for k, v in data.items():
+            if k in owner:
+                refuse(f"the key {k!r} is held by both {owner[k]} and {p.name}; a key lives in one strings file (D-59)")
+            for m in MARKERS:
+                if m in k or m in v:
+                    refuse(f"{p.name} holds the marker {m} in the key {k!r}; a string never holds a marker (TH-2)")
+            owner[k] = p.name
+            joined[k] = v
+    check_owners(owner)
+    return joined
+
+
+USES = re.compile(r"\bL\(\s*'([A-Za-z0-9_]+\.[A-Za-z0-9_.]+)'\s*[,)]")
+
+
+def check_owners(owner):
+    """A part names only keys of its own strings file or of a shared common-* file, so each part's copy lives with it."""
+    for p in [SHELL] + list(PARTS_DIR.glob("*.html")):
+        own = p.stem + ".json"
+        for k in sorted(set(USES.findall(p.read_text(encoding="utf-8")))):
+            held = owner.get(k)
+            if held and held != own and not held.startswith("common-"):
+                refuse(f"{p.name} uses the key {k!r} of {held}; move it to {own} or to a common-* file if parts share it")
+
+
+def strings_file(strings):
+    return json.dumps(strings, indent=1, ensure_ascii=False) + "\n"
+
+
+def strings_block(strings):
+    """The strings as JSON that cannot end its script block: the closing-tag opener, the HTML comment opener
+    (its exclamation mark as backslash-u-0021, which keeps the JSON valid), U+2028 and U+2029 are escaped."""
+    j = json.dumps(strings, ensure_ascii=False, separators=(",", ":"))
+    return (
+        j.replace("</", "<\\/")
+        .replace("<!--", "<\\u0021--")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
+
+
+STRINGS_RE = re.compile(r'(<script type="application/json" id="bf-strings">).*?(</script>)', re.S)
 
 
 def build():
+    """The tokens, the strings and the parts joined into the shell: (tokens, joined page, joined strings)."""
     t = json.loads(TOKENS.read_text(encoding="utf-8"))
-    text = TEMPLATE.read_text(encoding="utf-8")
-    new = re.sub(
+    shell = SHELL.read_text(encoding="utf-8")
+    for m in MARKERS[:2]:
+        if shell.count(m) != 1:
+            refuse(f"views/templates/shell.html must hold the marker {m} exactly once")
+    for m in MARKERS[2:]:
+        if m in shell:
+            refuse(f"views/templates/shell.html holds the marker {m}; only the parts and the page plan carry it")
+    strings = read_strings()
+    parts = read_parts()
+    plan = read_plan([n for n, _ in parts])
+    page = re.sub(
         re.escape(BEGIN) + r".*?" + re.escape(END),
         lambda m: BEGIN + "\n" + tokens_css(t) + "\n" + END,
-        text,
+        shell,
         flags=re.S,
     )
-    return t, text, new
+    block = strings_block(strings)
+    if not STRINGS_RE.search(page):
+        refuse("views/templates/shell.html has no bf-strings script block")
+    page = STRINGS_RE.sub(lambda m: m.group(1) + block + m.group(2), page, count=1)
+    if "/*PARTS*/\n" not in page:
+        refuse("the /*PARTS*/ marker of views/templates/shell.html must be followed by a new line")
+    # the plan goes in front of the parts, and each part between two comments the engine cuts at
+    wrapped = "".join(f"<!--bf:part {n}-->\n{t}<!--/bf:part-->\n" for n, t in parts)
+    page = page.replace("/*PARTS*/\n", f"<!--bf:pages {json.dumps(plan, separators=(',', ':'), sort_keys=True)}-->\n" + wrapped, 1)
+    return t, page, strings_file(strings)
+
+
+def read_or_empty(p):
+    return p.read_text(encoding="utf-8") if p.exists() else ""
 
 
 def main(argv):
-    t, text, new = build()
+    if "--out" in argv:
+        i = argv.index("--out")
+        if i + 1 >= len(argv) or argv[i + 1].startswith("--"):
+            refuse("--out needs a folder after it: python3 views/dev/build.py --out DIR")
+    if "--css" in argv:
+        i = argv.index("--css")
+        if i + 1 >= len(argv) or argv[i + 1].startswith("--"):
+            refuse("--css needs a file after it: python3 views/dev/build.py --css FILE")
+    t, page, strings = build()
+    if "--out" in argv:
+        dest = Path(argv[argv.index("--out") + 1])
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest / "page.html").write_text(page, encoding="utf-8")
+        (dest / "strings.json").write_text(strings, encoding="utf-8")
+        print(f"wrote {dest / 'page.html'} and {dest / 'strings.json'}")
+        return 0
     panel_new = panel_tokens(t)
-    panel_old = PANEL_TOKENS.read_text(encoding="utf-8") if PANEL_TOKENS.exists() else ""
+    panel_old = read_or_empty(PANEL_TOKENS)
     if "--check" in argv:
         bad = False
-        if new != text:
+        if page != read_or_empty(TEMPLATE):
             print("views/templates/page.html is out of date: run python3 views/dev/build.py")
+            bad = True
+        if strings != read_or_empty(STRINGS):
+            print("views/contract/strings.json is out of date: run python3 views/dev/build.py")
             bad = True
         if panel_new != panel_old:
             print("harness/claude/panel/src/tokens.ts is out of date: run python3 views/dev/build.py")
             bad = True
         if bad:
             return 1
-        print("template and panel tokens are up to date")
+        print("template, strings and panel tokens are up to date")
         return 0
     if "--css" in argv:
         dest = Path(argv[argv.index("--css") + 1])
-        dest.write_text(tokens_css(t) + "\n\n" + components_css(new) + "\n", encoding="utf-8")
+        dest.write_text(tokens_css(t) + "\n\n" + components_css(page) + "\n", encoding="utf-8")
         print(f"wrote {dest}")
         return 0
-    if new != text:
-        TEMPLATE.write_text(new, encoding="utf-8")
-        print("updated", TEMPLATE.relative_to(ROOT.parent))
-    else:
-        print("template already up to date")
+    for name, path, new in (("template", TEMPLATE, page), ("strings", STRINGS, strings)):
+        if new != read_or_empty(path):
+            path.write_text(new, encoding="utf-8")
+            print("updated", path.relative_to(ROOT.parent))
+        else:
+            print(name, "already up to date")
     if panel_new != panel_old:
         PANEL_TOKENS.parent.mkdir(parents=True, exist_ok=True)
         PANEL_TOKENS.write_text(panel_new, encoding="utf-8")

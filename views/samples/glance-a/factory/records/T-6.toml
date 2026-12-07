@@ -1,0 +1,8 @@
+id = "T-6"
+kind = "target"
+title = "The daily tide fetch finishes in under ten seconds."
+label = "medium"
+links = [
+    "C-8",
+]
+measure = "Ten seconds"

@@ -45,7 +45,7 @@ fn land_unit(fx: &Fx) {
 
 fn directive(fx: &Fx) -> Value {
     let n = fx.must(&["next", "--json"]).json();
-    let ds = n["directives"].as_array().unwrap();
+    let ds = n["directives"].as_array().unwrap().iter().filter(|d| d["action"] != "publish-map").cloned().collect::<Vec<_>>();
     assert_eq!(ds.len(), 1, "one directive while a fix is open: {n}");
     ds[0].clone()
 }
@@ -106,8 +106,8 @@ fn accept_findings_a_fix_review_that_files_only_lows_ends_in_decide_low_findings
     let d = directive(&fx);
     assert_eq!(d["action"], "decide-low-findings", "{d}");
     assert_eq!(d["role"], "human", "{d}");
-    assert_eq!(d["findings"][0]["id"], "f1.1", "{d}");
-    assert_eq!(d["findings"][1]["id"], "f1.2", "{d}");
+    assert_eq!(d["findings"][0]["id"], "K-1-FF-1.1", "{d}");
+    assert_eq!(d["findings"][1]["id"], "K-1-FF-1.2", "{d}");
     // The builder's and the reviewer's reports wait for the human.
     let o = fx.bf_in(&k, &["report", "K-1", "--role", "builder", "--result", "built"]);
     assert_ne!(o.code, 0, "{}", o.all());
@@ -162,25 +162,25 @@ fn accept_findings_a_medium_finding_of_a_parked_fix_review_is_accepted_in_the_hu
     let d = directive(&fx);
     assert_eq!(d["action"], "decide-checkpoint-fix", "{d}");
     // No words, no accept.
-    let o = fx.bf(&["checkpoint", "finding", "K-1", "--accept", "f2.1"]);
+    let o = fx.bf(&["checkpoint", "finding", "K-1", "--accept", "K-1-FF-2.1"]);
     assert_eq!(o.code, 2, "{}", o.all());
     assert!(o.stderr.contains("--quote"), "{}", o.stderr);
     // A finding the review never filed is refused.
     fx.human("It is a known edge, accept it.");
-    let o = fx.bf(&["checkpoint", "finding", "K-1", "--accept", "f2.9", "--quote", "accept it"]);
+    let o = fx.bf(&["checkpoint", "finding", "K-1", "--accept", "K-1-FF-2.9", "--quote", "accept it"]);
     assert_eq!(o.code, 2, "{}", o.all());
-    assert!(o.stderr.contains("f2.9"), "{}", o.stderr);
+    assert!(o.stderr.contains("K-1-FF-2.9"), "{}", o.stderr);
     // A fix's finding cannot be named together with the checkpoint review's.
-    let o = fx.bf(&["checkpoint", "finding", "K-1", "--accept", "f2.1,r1.1", "--quote", "accept it"]);
+    let o = fx.bf(&["checkpoint", "finding", "K-1", "--accept", "K-1-FF-2.1,r1.1", "--quote", "accept it"]);
     assert_eq!(o.code, 2, "{}", o.all());
     let v = fx
-        .must(&["checkpoint", "finding", "K-1", "--accept", "f2.1", "--quote", "accept it", "--json"])
+        .must(&["checkpoint", "finding", "K-1", "--accept", "K-1-FF-2.1", "--quote", "accept it", "--json"])
         .json();
     assert_eq!(v["fix"]["phase"], "done", "{v}");
     let log = events(&fx, "checkpoint.fix.finding.settle");
     assert_eq!(log.last().unwrap()["quote"], "accept it");
     // A fix's finding is accepted, never declined.
-    let o = fx.bf(&["checkpoint", "finding", "K-1", "--decline", "f2.1", "--reason", "no", "--quote", "accept it"]);
+    let o = fx.bf(&["checkpoint", "finding", "K-1", "--decline", "K-1-FF-2.1", "--reason", "no", "--quote", "accept it"]);
     assert_eq!(o.code, 2, "{}", o.all());
 }
 
@@ -207,7 +207,7 @@ fn accept_findings_the_human_releases_a_low_fix_and_the_builder_gets_the_remaini
     assert_eq!(directive(&fx)["action"], "decide-low-findings");
     fx.human("Accept the name one, fix the other.");
     fx.must(&[
-        "checkpoint", "finding", "K-1", "--accept", "f1.1", "--quote", "Accept the name one",
+        "checkpoint", "finding", "K-1", "--accept", "K-1-FF-1.1", "--quote", "Accept the name one",
     ]);
     // One low is still open: the fix still waits for the human.
     let d = directive(&fx);

@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/black-factory/kinds/gate-ui.schema.json",
+  "title": "UI gate data, contract version 1",
+  "description": "The `ui` object of a gate page of kind ui (C-20). Each screen with its states and their artboard links (the canvas link, `#artboard-`, then the artboard path percent-encoded with only `/` kept), the mockup check result with its hashes, stale mark and gaps, and the open pinned findings. A gap and an open pin also sit in the `problems` of the row of their screen or record, as objects with kind `gap` or `finding`. While the result is stale or the canvas was not read, no gap shows and `gap_count` is null, never zero. Every addition is optional.",
+  "type": "object",
+  "properties": {
+    "canvas": {
+      "type": "object",
+      "properties": {
+        "link": { "type": ["string", "null"], "description": "The canvas link of the current snapshot, or of the last attach; null when none was ever attached." },
+        "hash": { "type": ["string", "null"], "description": "The current snapshot's hash." },
+        "at": { "type": ["string", "null"], "description": "When the current snapshot was attached." },
+        "boards": { "type": ["integer", "null"], "description": "The artboard count of the current snapshot." }
+      }
+    },
+    "check": {
+      "type": "object",
+      "properties": {
+        "state": { "enum": ["clean", "gaps", "stale", "not_read", "not_checked"] },
+        "receipt": { "type": ["string", "null"] },
+        "passed": { "type": "boolean" },
+        "gap_count": { "type": ["integer", "null"] },
+        "gaps": { "type": "array", "items": { "$ref": "#/$defs/gap" } },
+        "stale": { "type": "boolean" },
+        "canvas_not_read": { "type": "boolean" },
+        "ran_snapshot": { "type": "string" },
+        "now_snapshot": { "type": "string" },
+        "ran_states": { "type": "string" },
+        "now_states": { "type": "string" },
+        "checked_hash": { "type": ["string", "null"], "description": "Set only while stale: the hash the result ran on." },
+        "checked_at": { "type": ["string", "null"] },
+        "new_hash": { "type": ["string", "null"], "description": "Set only while stale: the hash attached now." },
+        "new_at": { "type": ["string", "null"] },
+        "settled_by": { "type": ["string", "null"], "description": "The human's words that settled an unreadable canvas." },
+        "settled_at": { "type": ["string", "null"], "description": "When those words were recorded." }
+      }
+    },
+    "screens": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "state_count": { "type": "integer" },
+          "gap_count": { "type": ["integer", "null"] },
+          "states": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": { "type": "string" },
+                "artboard": { "type": ["string", "null"] },
+                "link": { "type": ["string", "null"], "description": "Null when the state names no artboard or no canvas link is known." },
+                "steps": { "type": "array", "items": { "type": "string" } },
+                "gap": { "oneOf": [{ "$ref": "#/$defs/gap" }, { "type": "null" }] },
+                "pins": { "type": "array", "items": { "type": "object" } }
+              }
+            }
+          }
+        }
+      }
+    },
+    "pins": {
+      "type": "array",
+      "description": "Every open pinned finding. `kind` is mockup (screen, state, element) or record (record, field, phrase); `found` is false when its state or phrase is not found, and then nothing is highlighted.",
+      "items": {
+        "type": "object",
+        "properties": {
+          "finding": { "type": "string" },
+          "title": { "type": "string" },
+          "level": { "type": "string" },
+          "kind": { "enum": ["mockup", "record"] },
+          "found": { "type": "boolean" },
+          "link": { "type": ["string", "null"] }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "gap": {
+      "type": "object",
+      "properties": {
+        "kind": { "enum": ["no_artboard", "no_states", "not_in_snapshot"] },
+        "screen": { "type": "string" },
+        "state": { "type": ["string", "null"] },
+        "artboard": { "type": ["string", "null"] },
+        "text": { "type": "string" }
+      }
+    }
+  }
+}

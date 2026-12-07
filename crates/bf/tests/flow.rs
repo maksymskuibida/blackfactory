@@ -286,7 +286,7 @@ fn an_approved_amendment_reopens_what_it_touches_and_nothing_else() {
     // The ledger reads open until the new evidence exists, and `bf next` offers exactly the re-opened work.
     assert_eq!(fx.bf(&["ledger", "check"]).code, 2);
     let n = fx.must(&["next", "--json"]).json();
-    let ds = n["directives"].as_array().unwrap();
+    let ds = n["directives"].as_array().unwrap().iter().filter(|d| d["action"] != "publish-map").cloned().collect::<Vec<_>>();
     assert_eq!(ds.len(), 1, "{n}");
     assert_eq!(ds[0]["unit"], "U-2");
     assert_eq!(ds[0]["amendment"], "A-1");
@@ -689,7 +689,7 @@ fn walk_the_gates(fx: &Fx, skip_ui: bool) {
             break;
         }
         let n = fx.must(&["next", "--json"]).json();
-        let ds = n["directives"].as_array().unwrap();
+        let ds = n["directives"].as_array().unwrap().iter().filter(|d| d["action"] != "publish-map").cloned().collect::<Vec<_>>();
         assert_eq!(ds.len(), 1, "one directive at a time: {n}");
         let d = &ds[0];
         let kind = d["gate_kind"].as_str().unwrap_or("").to_string();
@@ -806,6 +806,17 @@ fn answer_file(fx: &Fx, body: serde_json::Value) -> PathBuf {
     ask_file(fx, "answer.json", body)
 }
 
+/// Stores a single question the way an old engine wrote it, with `other = false`; `bf ask` refuses that now.
+fn put_old_closed(fx: &Fx, id: &str, title: &str, stage: &str) {
+    let o = fx.put(
+        "question",
+        &format!(
+            "id = \"{id}\"\nkind = \"question\"\ntitle = \"{title}\"\nanswer_kind = \"single\"\nstage = \"{stage}\"\nother = false\n\n[[options]]\nkey = \"A\"\ntext = \"Yes\"\n"
+        ),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+}
+
 #[test]
 fn every_choice_question_takes_an_other_answer_in_the_humans_words() {
     let fx = Fx::new();
@@ -815,17 +826,23 @@ fn every_choice_question_takes_an_other_answer_in_the_humans_words() {
         serde_json::json!([
             {"title": "Which store?", "kind": "single", "stage": "architecture", "options": [{"key": "A", "text": "Files"}, {"key": "B", "text": "A database"}]},
             {"title": "Which extras?", "kind": "multi", "stage": "architecture", "options": [{"key": "A", "text": "Cache"}, {"key": "B", "text": "Search"}]},
-            {"title": "Closed list", "kind": "single", "other": false, "stage": "architecture", "options": [{"key": "A", "text": "Yes"}]},
-            {"title": "Say it", "kind": "text", "stage": "architecture"}
         ]),
     );
     fx.must(&["ask", "--file", q.to_str().unwrap()]);
-    // The view says which questions take Other: choice questions by default, not text, not when switched off.
-    let v = fx.must(&["view", "questions"]).json();
+    // An old record with `other = false` (`bf ask` refuses that now, so it is put straight into the store), then a text question.
+    put_old_closed(&fx, "Q-3", "Closed list", "architecture");
+    let t = ask_file(
+        &fx,
+        "text.json",
+        serde_json::json!([{"title": "Say it", "kind": "text", "stage": "architecture"}]),
+    );
+    fx.must(&["ask", "--file", t.to_str().unwrap()]);
+    // The view says which questions take Other: choice questions by default, not text, and an old `other = false` record too.
+    let v = fx.must(&["view", "questions", "architecture"]).json();
     let qs = v["questions"].as_array().unwrap();
     assert_eq!(qs[0]["other"], true);
     assert_eq!(qs[1]["other"], true);
-    assert_eq!(qs[2]["other"], false);
+    assert_eq!(qs[2]["other"], true);
     assert!(qs[3].get("other").is_none(), "{}", qs[3]);
     // `other` is reserved: a question whose own option uses it is refused.
     let bad = ask_file(
@@ -883,17 +900,17 @@ fn every_choice_question_takes_an_other_answer_in_the_humans_words() {
         .as_str()
         .unwrap()
         .to_string();
+    let id = id.as_str();
     fx.human("And this one too.");
     let a = answer_file(&fx, serde_json::json!({"choice": "other", "other": "x"}));
-    let o = fx.refused(&["answer", &id, "--file", a.to_str().unwrap()]);
-    assert!(o.stderr.contains("does not take an Other"), "{}", o.stderr);
+    fx.must(&["answer", id, "--file", a.to_str().unwrap()]);
     // The human's text is what every view and listing shows, never the bare word.
     let listing = fx.must(&["questions"]).stdout;
     assert!(
         listing.contains("Plain text on a USB stick") && !listing.contains("answered: other"),
         "{listing}"
     );
-    let v = fx.must(&["view", "questions"]).json();
+    let v = fx.must(&["view", "questions", "architecture"]).json();
     assert_eq!(
         v["questions"][0]["answer"]["other"],
         "Plain text on a USB stick"

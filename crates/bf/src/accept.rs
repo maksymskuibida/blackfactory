@@ -13,10 +13,10 @@ fn ignore(st: &mut State, key: &str, seq: u64) {
 }
 
 /// Settle findings of the open fix's review in the human's own words (`bf checkpoint finding <K> --accept
-/// f1.2 --quote ...`). The accept counts only with a valid human turn after that review. When no open
+/// K-1-FF-1.2 --quote ...`). The accept counts only with a valid human turn after that review. When no open
 /// finding is left, the review is settled and the fix goes on to its checks and its end, with no further
 /// round (R-71). The engine lock is held by the caller.
-pub fn settle_fix(p: &Project, k: &str, ids: &[(u32, u32)], quote: &str) -> R<Value> {
+pub fn settle_fix(p: &Project, k: &str, names_given: &[String], quote: &str) -> R<Value> {
     let st = events::require_chain(p)?;
     crate::run::need_run(&st)?;
     let what = crate::strings::t("accept.fix.what", &[("k", k)]);
@@ -49,16 +49,22 @@ pub fn settle_fix(p: &Project, k: &str, ids: &[(u32, u32)], quote: &str) -> R<Va
     let open = crate::ckfix::open_ids(&f);
     let names: Vec<String> = open.iter().map(|x| x.0.clone()).collect();
     let mut levels = Vec::new();
-    for (r, i) in ids {
-        let id = format!("f{r}.{i}");
-        let Some((_, x)) = open.iter().find(|x| x.0 == id) else {
+    let mut pairs: Vec<(u32, u32)> = Vec::new();
+    for id in names_given {
+        let found = open.iter().find(|x| x.0 == *id);
+        let pair = crate::ckfix::resolve(&f, id);
+        let (Some((_, x)), Some(pair)) = (found, pair) else {
             return Err(bad(
-                crate::strings::t("accept.fix.unknown", &[("id", &id)]),
+                crate::strings::t("accept.fix.unknown", &[("id", id)]),
                 crate::strings::t("accept.fix.step_open", &[("open", &names.join(", "))]),
             ));
         };
-        levels.push(x["severity"].as_str().unwrap_or("").to_string());
+        if !pairs.contains(&pair) {
+            pairs.push(pair);
+            levels.push(x["severity"].as_str().unwrap_or("").to_string());
+        }
     }
+    let ids = pairs.as_slice();
     if ids.is_empty() {
         return Err(bad(
             crate::strings::t("accept.fix.none_named", &[]),
@@ -322,7 +328,14 @@ pub(crate) fn replay_fix(st: &mut State, ix: &HashMap<u64, usize>, ev: &Value, s
         let named: Vec<(String, String)> = ids
             .iter()
             .zip(levels.iter())
-            .map(|((r, i), l)| (format!("f{r}.{i}"), l.clone()))
+            .map(|((r, i), l)| {
+                let id = st
+                    .ck_fix
+                    .as_ref()
+                    .and_then(|o| crate::ckfix::id_of(o, *r, *i))
+                    .unwrap_or_default();
+                (id, l.clone())
+            })
             .collect();
         if !matches!(phase.as_str(), "low" | "parked")
             || !crate::judge::findings::counts(st, ev, seq, &ck, &named)

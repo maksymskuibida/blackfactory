@@ -9,7 +9,7 @@
 
 "cli.amend.unknown.refused" = "run `bf amend`"
 "cli.amend.unknown.because" = "unknown subcommand"
-"cli.amend.unknown.do_this" = "Use `bf amend open [--repair [--from-design <K-n>]] <ID>...`, `revise <ID>...`, `checkpoint before|after|split <K-n> <U-n>...`, `narrow --file <f>`, `approve`, `judge <A-n> --file <f|-> --token <t> --model <m>` or `withdraw <A-n>`."
+"cli.amend.unknown.do_this" = "Use `bf amend open [--repair [--from-design <K-n>]] [--title \"<sentence>\"] <ID>...`, `revise <ID>...`, `title [<A-n>] \"<sentence>\"`, `checkpoint before|after|split <K-n> <U-n>...`, `narrow --file <f>`, `approve`, `judge <A-n> --file <f|-> --token <t> --model <m>` or `withdraw <A-n>`."
 "cli.amend.unknown.worked_when" = "The command prints the amendment."
 "cli.judge.need_file" = "the verdict file, or `-` for standard input"
 "cli.judge.need_model" = "the model you run on"
@@ -70,3 +70,14 @@
 "judge.limit.plan_problem" = "the approval adds the plan problem: {problem}"
 "judge.limit.scope" = "the scope of {checkpoint} changes by {percent} percent, over the limit of {limit}"
 "judge.limit.chain" = "{checkpoint} would have a run of {run} one-unit waves, over the limit of {limit} and longer than the {before} before"
+
+"amend.title.refused" = "give an amendment a title"
+"amend.title.because.empty" = "the title is empty; it is the one sentence the pages show to say what the amendment is"
+"amend.title.because.lines" = "the title runs over more than one line; it is one sentence on one line"
+"amend.title.because.long" = "the title is longer than {max} characters; it is one short sentence"
+"amend.title.do_this" = "Run `bf amend open <ID>... --title \"<one sentence in plain words, from the human's request>\"`, or `bf amend title <A-n> \"<one sentence>\"` for an amendment that is open or narrowed."
+"amend.title.worked_when" = "`bf view amendment <A-n> --json` shows the title in `amendment.title`."
+"amend.title.unknown.refused" = "change the title of an amendment"
+"amend.title.unknown.because" = "{id} is not an amendment"
+"amend.title.none_open" = "no amendment is open, and no amendment ID was given"
+"amend.title.settled" = "{id} is approved or withdrawn, and its title no longer changes"

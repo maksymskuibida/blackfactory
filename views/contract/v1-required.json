@@ -1,0 +1,150 @@
+{
+ "contract": 1,
+ "note": "The required lists of views/contract/view.schema.json before run 2, by JSON pointer. A list may not grow and no list may be added.",
+ "required": {
+  "#": [
+   "contract",
+   "kind",
+   "id",
+   "page",
+   "sections"
+  ],
+  "#/$defs/page": [
+   "title"
+  ],
+  "#/$defs/page/properties/status": [
+   "text"
+  ],
+  "#/$defs/page/properties/context/items": [
+   "label",
+   "value"
+  ],
+  "#/$defs/page/properties/facts/items": [
+   "label",
+   "value"
+  ],
+  "#/$defs/page/properties/round": [
+   "n"
+  ],
+  "#/$defs/section": [
+   "id",
+   "title"
+  ],
+  "#/$defs/row": [
+   "title"
+  ],
+  "#/$defs/row/properties/tags/items": [
+   "text"
+  ],
+  "#/$defs/row/properties/handled": [
+   "text"
+  ],
+  "#/$defs/row/properties/refs/items": [
+   "label"
+  ],
+  "#/$defs/row/properties/picks/items": [
+   "key",
+   "text"
+  ],
+  "#/$defs/bodyBlock/oneOf/0": [
+   "type",
+   "text"
+  ],
+  "#/$defs/bodyBlock/oneOf/1": [
+   "type",
+   "items"
+  ],
+  "#/$defs/bodyBlock/oneOf/2": [
+   "type",
+   "text"
+  ],
+  "#/$defs/bodyBlock/oneOf/3": [
+   "type",
+   "rows"
+  ],
+  "#/$defs/bodyBlock/oneOf/4": [
+   "type",
+   "text"
+  ],
+  "#/$defs/bodyBlock/oneOf/5": [
+   "type",
+   "text"
+  ],
+  "#/$defs/bodyBlock/oneOf/6": [
+   "type"
+  ],
+  "#/$defs/bodyBlock/oneOf/7": [
+   "type",
+   "path"
+  ],
+  "#/$defs/sectionBlock/oneOf/0": [
+   "type",
+   "groups"
+  ],
+  "#/$defs/sectionBlock/oneOf/0/properties/groups/items": [
+   "name",
+   "items"
+  ],
+  "#/$defs/sectionBlock/oneOf/0/properties/groups/items/properties/items/items": [
+   "text",
+   "verdict"
+  ],
+  "#/$defs/sectionBlock/oneOf/1": [
+   "type",
+   "layers"
+  ],
+  "#/$defs/sectionBlock/oneOf/1/properties/layers/items": [
+   "title"
+  ],
+  "#/$defs/sectionBlock/oneOf/1/properties/layers/items/properties/boxes/items": [
+   "title"
+  ],
+  "#/$defs/sectionBlock/oneOf/2": [
+   "type",
+   "steps"
+  ],
+  "#/$defs/sectionBlock/oneOf/2/properties/steps/items": [
+   "title"
+  ],
+  "#/$defs/sectionBlock/oneOf/3": [
+   "type",
+   "waves"
+  ],
+  "#/$defs/sectionBlock/oneOf/3/properties/waves/items": [
+   "n",
+   "units"
+  ],
+  "#/$defs/sectionBlock/oneOf/3/properties/waves/items/properties/units/items": [
+   "id",
+   "title"
+  ],
+  "#/$defs/sectionBlock/oneOf/4": [
+   "type",
+   "rows"
+  ],
+  "#/$defs/sectionBlock/oneOf/4/properties/rows/items": [
+   "id",
+   "title",
+   "state"
+  ],
+  "#/$defs/sectionBlock/oneOf/5": [
+   "type",
+   "label",
+   "value",
+   "max"
+  ],
+  "#/$defs/record": [
+   "title",
+   "text"
+  ],
+  "#/$defs/question": [
+   "id",
+   "title",
+   "kind"
+  ],
+  "#/$defs/question/properties/options/items": [
+   "key",
+   "text"
+  ]
+ }
+}

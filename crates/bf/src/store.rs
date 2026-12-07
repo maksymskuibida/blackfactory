@@ -92,10 +92,11 @@ pub fn git_dir_of(top: &Path) -> Option<PathBuf> {
 /// The readable records, and the files that could not be read (file name, reason).
 pub type Scanned = (Vec<Value>, Vec<(String, String)>);
 
-/// Whether a choice question takes an \"Other\" answer: on unless the record says `other = false`. A
-/// text question has no choices, so no Other.
+/// Whether a choice question takes an \"Other\" answer: every single and multi question does, whatever
+/// the record holds (a record with `other = false` reads as taking Other). A text question has no
+/// choices, so no Other.
 pub fn question_takes_other(q: &Value) -> bool {
-    s(q, "answer_kind") != "text" && q.get("other").and_then(|v| v.as_bool()) != Some(false)
+    s(q, "answer_kind") != "text"
 }
 
 /// An answer in the human's words: the text of an \"Other\" answer instead of the bare key, the choices

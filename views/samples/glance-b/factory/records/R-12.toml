@@ -1,0 +1,7 @@
+id = "R-12"
+kind = "requirement"
+title = "The desk can export a month of loans as a table."
+label = "main"
+acceptance = [
+    "A test shows it for the neighbourhood tool lending sample.",
+]

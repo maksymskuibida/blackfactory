@@ -128,6 +128,47 @@ fn the_ui_gate_needs_the_design_stage_verification_of_the_ui() {
 }
 
 #[test]
+fn a_design_stage_verification_of_desktop_screens_is_met_and_never_unreachable() {
+    let fx = Fx::with_checks();
+    design_records(&fx);
+    revise(
+        &fx,
+        "screen",
+        "id=\"S-1\"\nkind=\"screen\"\ntitle=\"The menu bar item\"\ninterface=\"desktop\"\n",
+    );
+    let o = fx.put("journey", "id=\"J-1\"\nkind=\"journey\"\ntitle=\"Open the menu\"\nsteps=[\"click the item\"]\n");
+    assert_eq!(o.code, 0, "{}", o.all());
+    let o = fx.put("check", "id=\"X-1\"\nkind=\"check\"\ntitle=\"The screens were judged\"\nhow=\"agent\"\nproves=[\"S-1\"]\nscope=\"checkpoint\"\nnamed=\"design-uiux-verification\"\n");
+    assert_eq!(o.code, 0, "{}", o.all());
+    let f = fx.root.join("notes.txt");
+    fs::write(&f, "the records and the mockup snapshot\n").unwrap();
+    let file = f.to_str().unwrap();
+    let attach = |outcome: &str, says: &str| {
+        fx.bf(&["evidence", "attach", "X-1", file, "--outcome", outcome, "--says", says])
+    };
+    // Nothing is driven at the design stage, so the desktop kind never makes a step unreachable.
+    let o = attach("unreachable", "J-1 step 1: no driver for desktop");
+    assert_ne!(o.code, 0, "{}", o.all());
+    assert!(o.stderr.contains("drives nothing"), "{}", o.stderr);
+    let o = fx.bf(&["evidence", "unreachable", "X-1", "--reason", "no driver for desktop"]);
+    assert_ne!(o.code, 0, "{}", o.all());
+    assert!(o.stderr.contains("drives nothing"), "{}", o.stderr);
+    for says in [
+        "J-1 step 1: the journey names the item and the menu it opens",
+        "S-1 state default: the item and its menu are on the mockup",
+        "accessibility: every menu item has a name in the records",
+        "I judged the records and the mockup snapshot",
+    ] {
+        let o = attach("met", says);
+        assert_eq!(o.code, 0, "{}", o.all());
+    }
+    // The built result will need tools to drive a desktop screen; that is a separate rule.
+    let o = fx.put("decision", "id=\"D-2\"\nkind=\"decision\"\ntitle=\"Driver for desktop\"\ndriver=\"desktop\"\ntools=[\"osascript\"]\nchosen=\"Click the item with osascript.\"\n");
+    assert_eq!(o.code, 0, "{}", o.all());
+    fx.must(&["gate", "open", "ui"]);
+}
+
+#[test]
 fn the_ui_gate_does_not_ask_for_a_check_the_human_switched_off() {
     let fx = Fx::with_checks();
     design_records(&fx);
@@ -283,7 +324,9 @@ fn the_plan_check_names_each_required_check_that_has_no_check_record() {
     for c in bf::checks::all() {
         // The threat model and the markets statement are proven by their records.
         // The design reviews are proven by the review of their gate, not by a check record either.
+        // The mockup check is held only by the ui gate and only when screens carry states.
         let proven_by_record = c.name == "threat-model"
+            || c.name == "mockup-check"
             || c.name == "markets-statement"
             || c.name.ends_with("-review") && c.name != "checkpoint-review";
         assert_eq!(
@@ -363,7 +406,7 @@ fn a_checkpoint_closes_only_with_a_passing_receipt_for_each_required_check_it_li
     fx.must_in(&wc, &["evidence", "run", "X-5", "--", "true"]);
     let c = fx.must(&["checkpoint", "close", "K-1", "--json"]).json();
     assert_eq!(c["closed"], true);
-    assert_eq!(c["checks_off"].as_array().unwrap().len(), 13, "{c}");
+    assert_eq!(c["checks_off"].as_array().unwrap().len(), 14, "{c}");
 }
 
 #[test]
@@ -707,4 +750,26 @@ fn a_legal_records_acceptance_is_reserved_for_the_human() {
         "--quote",
         "I accept the licence gap",
     ]);
+}
+
+/// With two or more components the architecture gate needs `depends_on` on each, an empty list when a
+/// component uses no other: the gate page draws the component graph and checks the layers from them.
+#[test]
+fn the_architecture_gate_needs_every_component_to_say_what_it_depends_on() {
+    let fx = Fx::with_checks();
+    design_records(&fx);
+    only_on(&fx, &[]);
+    let o = fx.put("component", "id=\"C-2\"\nkind=\"component\"\ntitle=\"Store\"\n");
+    assert_eq!(o.code, 0, "{}", o.all());
+    let o = fx.refused(&["gate", "open", "architecture"]);
+    assert!(o.stderr.contains("2 of 2 components do not say what they depend on"), "{}", o.stderr);
+    assert!(o.stderr.contains("C-1, C-2"), "{}", o.stderr);
+    assert!(o.stderr.contains("depends_on = []"), "{}", o.stderr);
+    revise(&fx, "component", "id=\"C-2\"\nkind=\"component\"\ntitle=\"Store\"\ndepends_on=[]\n");
+    let o = fx.refused(&["gate", "open", "architecture"]);
+    assert!(o.stderr.contains("1 of 2 components") && o.stderr.contains("C-1"), "{}", o.stderr);
+    let c1 = fx.must(&["record", "get", "C-1", "--json"]).json();
+    let title = c1["title"].as_str().unwrap().to_string();
+    revise(&fx, "component", &format!("id=\"C-1\"\nkind=\"component\"\ntitle=\"{title}\"\ndepends_on=[\"C-2\"]\n"));
+    fx.must(&["gate", "open", "architecture"]);
 }

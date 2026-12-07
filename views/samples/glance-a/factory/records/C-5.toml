@@ -1,0 +1,15 @@
+id = "C-5"
+kind = "component"
+title = "The move service serves its part of the harbour berth booking."
+text = "- Layer: application. [assumption]\n"
+label = "main"
+links = [
+    "R-3",
+]
+depends_on = [
+    "C-9",
+]
+layer = "application"
+files = [
+    "src/app/move",
+]

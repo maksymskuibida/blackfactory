@@ -27,7 +27,13 @@ fn project(fx: &Fx, extra: &[(&str, &str)]) {
     ];
     for (id, named) in extra {
         ids.push(format!("\"{id}\""));
-        recs.push(("check", format!("id=\"{id}\"\nkind=\"check\"\ntitle=\"{named}\"\nhow=\"agent\"\nproves=[\"R-1\",\"J-1\"]\nscope=\"checkpoint\"\nnamed=\"{named}\"\n")));
+        // An empty name is an agent check with no named check.
+        let (title, named_line) = if named.is_empty() {
+            (format!("agent check {id}"), String::new())
+        } else {
+            (named.to_string(), format!("named=\"{named}\"\n"))
+        };
+        recs.push(("check", format!("id=\"{id}\"\nkind=\"check\"\ntitle=\"{title}\"\nhow=\"agent\"\nproves=[\"R-1\",\"J-1\"]\nscope=\"checkpoint\"\n{named_line}")));
     }
     recs.push(("checkpoint", format!("id=\"K-1\"\nkind=\"checkpoint\"\nstop_why=\"Test fixture.\"\ntitle=\"k\"\nafter=[\"U-1\"]\nproves=[\"R-1\",\"J-1\"]\nchecks=[{}]\n", ids.join(","))));
     for (k, t) in recs {
@@ -549,4 +555,96 @@ fn the_uiux_auditor_attaches_a_step_with_the_token_of_its_audit_directive() {
         }
     }
     assert_eq!(step_receipts, 1, "a step receipt for X-6: {}", o.all());
+}
+
+#[test]
+fn the_uiux_audit_brief_lists_each_kind_with_no_driver_guide_and_its_approved_tools() {
+    let fx = Fx::new();
+    project(&fx, &[("X-6", "built-uiux-verification")]);
+    pass_review(&fx);
+    let o = fx.put(
+        "screen",
+        "id=\"S-1\"\nkind=\"screen\"\ntitle=\"The voice prompt\"\ninterface=\"voice\"\n",
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    let o = audit_brief(&fx, "uiux-verifier", "X-6");
+    assert_eq!(o.code, 0, "{}", o.all());
+    let path = o.json()["path"].as_str().map(str::to_string).unwrap_or_else(|| panic!("{}", o.stdout));
+    let md = fs::read_to_string(&path).unwrap();
+    assert!(md.contains("## Approved drivers"), "{md}");
+    assert!(md.contains("drivers/default.md"), "{md}");
+    // The ui gate approved no driver decision here, so the kind has no tools.
+    assert!(md.contains("`voice`: no approved tools"), "{md}");
+}
+
+/// What the guard says to a Bash command run from `cwd`, as the verifier's session.
+fn guard_says(fx: &Fx, cwd: &std::path::Path, cmd: &str) -> String {
+    let payload = json!({"tool_name": "Bash", "tool_input": {"command": cmd},
+        "cwd": cwd.to_string_lossy(), "session_id": "s", "agent_type": "verifier", "agent_id": "agent-1"});
+    let o = fx.bf_stdin(cwd, &["guard"], &payload.to_string());
+    assert_eq!(o.code, 0, "{}", o.all());
+    match o.stdout.trim() {
+        "" | "{}" => "abstain".into(),
+        t => serde_json::from_str::<Value>(t).unwrap()["hookSpecificOutput"]["permissionDecision"]
+            .as_str()
+            .unwrap_or("abstain")
+            .to_string(),
+    }
+}
+
+#[test]
+fn the_guard_passes_the_report_an_audit_directive_names_for_the_verifier() {
+    let fx = Fx::new();
+    // X-6 is an agent check with no named check: its auditor is the verifier.
+    project(&fx, &[("X-6", "")]);
+    pass_review(&fx);
+    let n = next(&fx);
+    let d = dirs(&n, "audit-checkpoint")
+        .into_iter()
+        .find(|d| d["check"] == "X-6")
+        .unwrap_or_else(|| panic!("{n}"));
+    assert_eq!(d["role"], "verifier", "{d}");
+    let report = d["report_command"].as_str().unwrap().to_string();
+    assert_eq!(
+        report,
+        "bf report K-1 --role verifier --check X-6 --token <token> --result findings --findings -"
+    );
+    // The brief names the same command.
+    let brief = audit_brief(&fx, "verifier", "X-6");
+    assert_eq!(brief.code, 0, "{}", brief.all());
+    let wc = PathBuf::from(d["working_copy"].as_str().unwrap());
+    assert!(wc.ends_with("K-1"), "{d}");
+    let cmd = report.replace("<token>", "tok123");
+    assert_ne!(guard_says(&fx, &wc, &cmd), "deny", "{cmd}");
+    // Narrow: no token, no check, another check, another role or another checkpoint is still refused there.
+    for bad in [
+        "bf report K-1 --role verifier --check X-6 --result findings --findings -",
+        "bf report K-1 --role verifier --token tok123 --result findings --findings -",
+        "bf report K-1 --role verifier --result built",
+        "bf report K-1 --role verifier --check X-2 --token tok123 --result findings --findings -",
+        "bf report K-1 --role builder --check X-6 --token tok123 --result findings --findings -",
+        "bf report K-2 --role verifier --check X-6 --token tok123 --result findings --findings -",
+    ] {
+        assert_eq!(guard_says(&fx, &wc, bad), "deny", "{bad}");
+    }
+    // The engine takes the report from the working copy.
+    let o = fx.bf_stdin(
+        &wc,
+        &[
+            "report",
+            "K-1",
+            "--role",
+            "verifier",
+            "--check",
+            "X-6",
+            "--token",
+            "tok123",
+            "--result",
+            "findings",
+            "--findings",
+            "-",
+        ],
+        &json!({"areas": areas(), "findings": []}).to_string(),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
 }

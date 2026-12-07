@@ -228,6 +228,7 @@ fn status_text(v: &Value) -> String {
                         ("subject", &f("subject")),
                         ("finding", &f("finding")),
                         ("level", &f("level")),
+                        ("verdict", &f("verdict")),
                         ("reason", &f("reason")),
                     ],
                 )

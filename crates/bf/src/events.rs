@@ -299,6 +299,88 @@ pub const NEW_KINDS: &[&str] = &[
     "link.checked",
 ];
 
+/// The event kinds that change what the unit map shows: a unit's state, a checkpoint's state or the
+/// plan. A record put changes the plan without an event of its own before the plan is approved, and
+/// afterwards only through an amendment, so the amendment's events stand for it.
+pub const MAP_EVENTS: &[&str] = &[
+    "run.start",
+    "run.stop",
+    "wave.set",
+    "unitchecks.set",
+    "unit.start",
+    "unit.report",
+    "unit.role-report",
+    "unit.land",
+    "unit.park",
+    "unit.release",
+    "unit.unblock",
+    "unit.pause",
+    "unit.resume",
+    "unit.sync",
+    "unit.order",
+    "unit.finding.accept",
+    "checkpoint.close",
+    "checkpoint.hold",
+    "checkpoint.sync",
+    "checkpoint.sync.open",
+    "checkpoint.sync.built",
+    "checkpoint.sync.reviewed",
+    "checkpoint.sync.park",
+    "checkpoint.sync.block",
+    "checkpoint.sync.unblock",
+    "checkpoint.sync.release",
+    "checkpoint.sync.abort",
+    "checkpoint.check.accept",
+    "checkpoint.fix.open",
+    "checkpoint.fix.built",
+    "checkpoint.fix.blocked",
+    "checkpoint.fix.park",
+    "checkpoint.fix.release",
+    "checkpoint.fix.abort",
+    "checkpoint.fix.done",
+    "checkpoint.review.open",
+    "checkpoint.review.done",
+    "checkpoint.review.release",
+    "amend.approve",
+    "amend.withdraw",
+];
+
+/// Whether an event of this kind changes what the unit map shows.
+pub fn changes_map(kind: &str) -> bool {
+    MAP_EVENTS.contains(&kind)
+}
+
+/// The revision of the live map page: a page published with this revision redraws itself from the data
+/// rows a push writes into its database. A page recorded with an older revision (or none) is republished
+/// whole instead. It equals `MAP_LIVE_REV` in `views/templates/parts/map.html`; a test holds the two together.
+pub const MAP_LIVE_REV: u64 = 1;
+
+/// The log position an event brings the unit map up to, when it is a "map updated" event. This is the one
+/// place that says which events count: a publish of the `map` page (it covers its own position) and a
+/// data push (`map.pushed`, it covers the position its data was built at). The map is behind when a
+/// `MAP_EVENTS` event comes after the highest such position. To add another way of updating the map,
+/// add its kind here.
+pub fn map_updated_at(ev: &Value, seq: u64) -> Option<u64> {
+    match ev["kind"].as_str()? {
+        "page.published"
+            if ev["name"].as_str() == Some("map")
+                && !ev["url"].as_str().unwrap_or("").is_empty() =>
+        {
+            Some(seq)
+        }
+        "map.pushed" => Some(ev["covers"].as_u64().unwrap_or(0).min(seq)),
+        _ => None,
+    }
+}
+
+/// Set when this process appended an event that changes the map.
+static MAP_TOUCHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether this process appended an event that changes the map since the last call.
+pub fn take_map_touched() -> bool {
+    MAP_TOUCHED.swap(false, std::sync::atomic::Ordering::SeqCst)
+}
+
 /// Where an event is appended: to the log of an intent, or to the workspace log.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Scope {
@@ -519,6 +601,9 @@ pub fn append_many_at_known(
     }
     let h = prev;
     let kinds: Vec<String> = items.iter().map(|x| x.0.clone()).collect();
+    if kinds.iter().any(|k| changes_map(k)) {
+        MAP_TOUCHED.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
     let mut f = fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -781,6 +866,8 @@ pub struct UnitSt {
     /// The commit of the checkpoint branch the unit's branch was cut from.
     pub base_commit: String,
     pub notes: Vec<String>,
+    /// The note of the report that last blocked the unit; empty when that report had none.
+    pub blocked_note: String,
     /// Every review round: number, the content it judged, its commit and what it covered.
     pub review_rounds: Vec<Value>,
     /// Paused by the human (`unit.pause`), until `unit.resume`.
@@ -850,7 +937,7 @@ pub struct SyncRepo {
 }
 
 /// A sync of the main branch into a checkpoint that stopped at a conflict, while agents resolve it.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct SyncOpen {
     pub checkpoint: String,
     pub repos: Vec<SyncRepo>,
@@ -958,7 +1045,7 @@ pub struct CkFixOpen {
     /// Opened under the engine that leaves its findings answered when it ends (R-78, D-160).
     pub confirm: bool,
     /// The findings the human sent to this fix while it waited, with their ids (`r<round>.<number>` or
-    /// `f<round>.<number>`) and values (R-79).
+    /// `<K>-FF-<round>.<number>`) and values (R-79).
     pub added: Vec<(String, Value)>,
     /// The ids of the findings the human filed that joined this fix while it was open: outside the stored
     /// design of the fix (R-81, D-170).
@@ -1296,6 +1383,8 @@ pub struct CkConfirm {
 #[derive(Clone, Debug, Default)]
 pub struct Amend {
     pub id: String,
+    /// One sentence in plain words that says what the amendment is; empty when none was given (older logs).
+    pub title: String,
     pub ids: Vec<String>,
     pub impact: Value,
     pub keep: Vec<String>,
@@ -1364,8 +1453,25 @@ pub struct Closed {
 /// A counted fix opening by the human's words: (checkpoint, turn, quote, the findings as (round, number)).
 pub type CkPick = (String, u64, String, Vec<(u32, u32)>);
 
+/// One `mockup.attached` event: the snapshot's hash, the canvas link and the time (C-31, D-66).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MockupAttach {
+    pub seq: u64,
+    pub hash: String,
+    pub canvas: String,
+    pub at: String,
+}
+
 #[derive(Default)]
 pub struct State {
+    /// Every snapshot attach, in log order; the last one is the current snapshot.
+    pub mockups: Vec<MockupAttach>,
+    /// The human's words that settled an unreadable canvas: (the words, seq). Each used up one human
+    /// message (R-26, TH-5). One counts only while no snapshot was attached after it.
+    pub mockup_unreadable: Vec<(String, u64, String)>,
+    /// The seq of each `mockup.hold`: the engine's note that the ui gate was refused for a missing
+    /// snapshot. A settling needs a human turn after the latest one (F-157).
+    pub mockup_holds: Vec<u64>,
     pub chain_ok: bool,
     pub chain_error: Option<String>,
     pub head_error: Option<String>,
@@ -1406,6 +1512,12 @@ pub struct State {
     pub human_events: usize,
     /// Where each page was published: name -> (url, when). The latest event for a name wins.
     pub pages: BTreeMap<String, (String, String)>,
+    /// The log position at which the page named `map` was last published, if it ever was.
+    pub map_published_seq: Option<u64>,
+    /// The position of the latest event that changes what the unit map shows (`MAP_EVENTS`).
+    pub map_changed_seq: u64,
+    /// The `MAP_LIVE_REV` the latest publish of the `map` page was recorded with (0: none or older).
+    pub map_live_rev: u64,
     /// Events from a conductor at work: anything but the project's start, the human's messages and
     /// the acceptance of the policy or the log.
     pub work_events: usize,
@@ -1428,6 +1540,8 @@ pub struct State {
     pub ck_answers: Vec<CkFixDone>,
     /// The approved amendments that name findings they answer and wait for their units to land (R-38).
     pub amend_pending: Vec<AmendPending>,
+    /// Checkpoint -> the fix review rounds it had, over all its fixes: the round of a `<K>-FF-<round>.<number>`.
+    pub ck_fix_rounds: BTreeMap<String, u32>,
     /// `<checkpoint>@<content>` of fixes the human turned down: no fix opens for that content again.
     pub ck_declined: Vec<String>,
     /// The seq of the latest event that ended, aborted or parked a checkpoint fix, of any checkpoint; 0 when none.
@@ -1471,6 +1585,10 @@ pub struct State {
     /// Checkpoint ->the review round the human released it at: reviews before it no longer count towards
     /// the number of reviews a checkpoint may have.
     pub ck_review_floor: BTreeMap<String, u32>,
+    /// Checkpoint -> the review round that is open now (opened, not yet reported).
+    pub ck_review_open: BTreeMap<String, u32>,
+    /// Checkpoints whose latest review round reported parked and that the human has not released.
+    pub ck_review_parked: std::collections::BTreeSet<String>,
     /// Checkpoint -> the reviews of a parked checkpoint the human asked for in their own words (D-26).
     pub ck_asks: BTreeMap<String, u32>,
     /// Events that were well-formed but not valid, e.g. a simulated approval outside a test run.
@@ -1511,12 +1629,44 @@ pub struct State {
     pub judged_absent: std::collections::BTreeSet<String>,
     /// The judge's tokens, verdicts and accepts of findings, with the accepts the human has not seen (R-75).
     pub judged_findings: crate::judge::findings::Judged,
+    pub judged_releases: crate::judge::release::Judged,
     /// The level of each finding of a checkpoint review round, as its report event filed it: (checkpoint,
     /// round) -> the severities in the order of the findings. They never change.
     pub ck_levels: HashMap<(String, u32), Vec<String>>,
 }
 
 impl State {
+    /// The snapshot attached last: it is the current one.
+    pub fn current_mockup(&self) -> Option<&MockupAttach> {
+        self.mockups.last()
+    }
+    /// The seq of the latest hold noted since the last snapshot attach, if any.
+    pub fn mockup_hold_seq(&self) -> Option<u64> {
+        let last_attach = self.mockups.last().map(|a| a.seq).unwrap_or(0);
+        self.mockup_holds
+            .iter()
+            .rev()
+            .copied()
+            .find(|q| *q > last_attach)
+    }
+    /// The human's words that settled the canvas as unreadable, while no snapshot was attached after them.
+    pub fn mockup_unreadable_words(&self) -> Option<&str> {
+        let last_attach = self.mockups.last().map(|a| a.seq).unwrap_or(0);
+        self.mockup_unreadable
+            .iter()
+            .rev()
+            .find(|(_, q, _)| *q > last_attach)
+            .map(|(w, _, _)| w.as_str())
+    }
+    /// The time the words of `mockup_unreadable_words` were recorded.
+    pub fn mockup_unreadable_at(&self) -> Option<&str> {
+        let last_attach = self.mockups.last().map(|a| a.seq).unwrap_or(0);
+        self.mockup_unreadable
+            .iter()
+            .rev()
+            .find(|(_, q, _)| *q > last_attach)
+            .map(|(_, _, at)| at.as_str())
+    }
     pub fn active_run(&self) -> Option<&Run> {
         self.runs.iter().rev().find(|r| !r.ended)
     }
@@ -1551,6 +1701,13 @@ impl State {
             .map(|g| g.status == "approved")
             .unwrap_or(false)
     }
+    /// The log position the map was published at, when a map page is recorded and an event that changes
+    /// the map came after it. A project that never recorded a map is never behind.
+    pub fn map_behind(&self) -> Option<u64> {
+        self.map_published_seq
+            .filter(|published| self.map_changed_seq > *published)
+    }
+
     pub fn unit_state(&self, id: &str) -> &str {
         self.units.get(id).map(|u| u.state.as_str()).unwrap_or("")
     }
@@ -1743,6 +1900,33 @@ fn decision_bound_in(
     }
 }
 
+/// The bound of the release of a parked fix of `k`: `decision_bound`, except that the marks the fix exists to
+/// repair do not hold it. A fix opened for failed checks parks while those checks are still marked; the
+/// release sends it back to repair them and decides no finding, so those same marks cannot be what stops it.
+/// A mark of a check the fix was not opened for still holds the release. One rule for the command and the
+/// replay.
+pub fn release_bound(st: &State, k: &str, base: u64, opened_before: u64) -> Result<u64, Hold> {
+    match decision_bound(st, k, base, opened_before) {
+        Err(Hold::Marked { checks, .. }) if !checks.is_empty() && fix_repairs(st, k, &checks) => {
+            Ok(base.max(st.ck_end_seq))
+        }
+        r => r,
+    }
+}
+
+/// Whether the open fix of `k` was opened for, or now works on, every one of `checks`.
+fn fix_repairs(st: &State, k: &str, checks: &[String]) -> bool {
+    let Some(f) = st.ck_fix.as_ref().filter(|f| f.checkpoint == k) else {
+        return false;
+    };
+    checks.iter().all(|c| {
+        f.origin_failed
+            .iter()
+            .chain(f.failed.iter())
+            .any(|x| x["check"].as_str() == Some(c.as_str()))
+    })
+}
+
 /// The one predicate for "the human is not being asked about the findings of checkpoint `k`": a sync of main
 /// into any checkpoint is open (every phase); any checkpoint fix opened before `opened_before` is at work
 /// (open and not parked, the gap phase included); or the engine logged a hold of `k` (a check marked, a
@@ -1866,6 +2050,21 @@ fn open_blocking_checkpoints(
     out
 }
 
+/// Whether the checkpoint has a critical, high or medium finding in the rounds the replay keeps that no one
+/// has settled or fixed. Human rounds are not counted, as in `ckreview::parked`.
+fn has_open_blocking(st: &State, rounds: &HashMap<(String, u32), Vec<Value>>, k: &str) -> bool {
+    rounds.iter().any(|((c, round), findings)| {
+        c == k
+            && !st
+                .ck_round_source
+                .get(&(k.to_string(), *round))
+                .is_some_and(|src| crate::ckreview::is_human(src))
+            && findings.iter().enumerate().any(|(i, f)| {
+                crate::ckreview::blocking(f) && crate::ckreview::fate(st, k, *round, i, f).is_none()
+            })
+    })
+}
+
 /// The one bound of the words that release a parked sync (`release`: the later of its park and the latest
 /// end of a hold) or record a sync resolved by hand (the later of its opening and the latest end). Words
 /// written before it cannot decide. The commands and the replay both use it.
@@ -1937,6 +2136,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
     let mut marked_seen = false;
     let mut parked_rounds: std::collections::HashSet<(String, u32)> =
         std::collections::HashSet::new();
+    // Checkpoints whose latest review round reported parked and that no release has freed: while one still
+    // holds an open blocking finding and no fix is at work, it is parked again (the engine's own park).
+    let mut park_held: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut was_gap: Option<String> = None;
     // One message of the human that settles several findings (R-30): the events of one command carry
     // the same `batch`, the log position of that message, and may each cite it. A turn the batch used
@@ -1995,6 +2197,12 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             _ => st.work_events += 1,
         }
         let kind = ev["kind"].as_str().unwrap_or("");
+        if changes_map(kind) {
+            st.map_changed_seq = seq;
+        }
+        if let Some(upto) = map_updated_at(ev, seq) {
+            st.map_published_seq = Some(st.map_published_seq.unwrap_or(0).max(upto));
+        }
         match kind {
             "human.turn" => {
                 turn_ix.insert(seq, st.turns.len());
@@ -2496,6 +2704,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 u.cost += c;
                 st.cost += c;
                 let note = sv("note");
+                if to == "blocked" {
+                    u.blocked_note = note.clone();
+                }
                 if !note.is_empty() {
                     u.notes.push(note);
                 }
@@ -2578,6 +2789,8 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     u.prev_state = u.state.clone();
                 }
                 u.state = "blocked".into();
+                // The refusal replaces any older note; it carries its own note or none.
+                u.blocked_note = sv("note");
                 if hard {
                     u.attempts += 1;
                     let c = ev["cost"].as_f64().unwrap_or(0.0);
@@ -2651,6 +2864,43 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 if ev["counts_unknown"] == true {
                     st.unknown_costs += 1;
                 }
+            }
+            "mockup.attached" => {
+                st.mockups.push(MockupAttach {
+                    seq,
+                    hash: sv("hash"),
+                    canvas: sv("canvas"),
+                    at: at.clone(),
+                });
+            }
+            "mockup.hold" => {
+                st.mockup_holds.push(seq);
+            }
+            "mockup.unreadable" => {
+                let tseq = ev["turn"].as_u64().unwrap_or(0);
+                let Some(hold) = st.mockup_hold_seq() else {
+                    st.ignored.push(format!(
+                        "event {seq}: a canvas settled as unreadable with no hold noted by the engine"
+                    ));
+                    continue;
+                };
+                if !decision_turn_ok(
+                    kind,
+                    &st,
+                    &turn_ix,
+                    tseq,
+                    hold,
+                    seq,
+                    &sv("quote"),
+                    Decide::Approve,
+                ) {
+                    st.ignored.push(format!(
+                        "event {seq}: a canvas settled as unreadable cites no valid human turn and quote"
+                    ));
+                    continue;
+                }
+                st.turns[turn_ix[&tseq]].used = true;
+                st.mockup_unreadable.push((sv("quote"), seq, at.clone()));
             }
             "unit.land" => {
                 if !sv("repo").is_empty() && !sv("checkpoint").is_empty() && !sv("tip").is_empty() {
@@ -2956,15 +3206,11 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         r["main"].as_str().unwrap_or("").to_string(),
                     ));
                 }
-                // The checkpoint's own content changed: its checks' earlier receipts no longer count.
-                let floor = ev["receipt_floor"].as_u64().unwrap_or(0);
-                for c in crate::store::str_list(ev, "reopen_checks") {
-                    let e = st.reopen_floor.entry(c.clone()).or_insert(0);
-                    if floor >= *e {
-                        st.reopen_by.remove(&c);
-                    }
-                    *e = (*e).max(floor);
-                }
+                // No receipt floor is raised here. A receipt names the content it ran at, so a sync that
+                // changes the content already puts the old receipts out of count by that hash. A sync that
+                // leaves the content as it was must not: the audit and the checkpoint review still count
+                // their round at that content as done, so nothing could produce a new receipt. The event
+                // still carries `reopen_checks` and `receipt_floor`; replay ignores them here.
             }
             "checkpoint.fix.open" => {
                 let ck = sv("checkpoint");
@@ -3056,6 +3302,13 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                                             &ck,
                                             n["after_round"].as_u64().unwrap_or(0) as u32,
                                         );
+                                        let nseq = n["seq"].as_u64().unwrap_or(0);
+                                        if n["by"].as_str() == Some(crate::judge::findings::BY) {
+                                            return decision_bound(&st, &ck, base, seq).is_ok()
+                                                && crate::judge::release::backs(
+                                                    &st, n, nseq, &ck, "review",
+                                                );
+                                        }
                                         match decision_bound(&st, &ck, base, seq) {
                                             Ok(b) => decision_turn_ok(
                                                 kind,
@@ -3227,6 +3480,53 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                                     continue;
                                 }
                             }
+                            "judge" => {
+                                // The judge's `fix` while the human is absent (R-75): each finding it names is a
+                                // finding of its round as recorded, and the verdict backs every one.
+                                let same = !ids_named.is_empty()
+                                    && ids_named.len() == findings_named.len()
+                                    && ids_named.iter().zip(findings_named.iter()).all(
+                                        |((r, i), f)| {
+                                            *i >= 1
+                                                && ck_rounds
+                                                    .get(&(ck.clone(), *r))
+                                                    .and_then(|l| l.get(*i as usize - 1))
+                                                    == Some(f)
+                                        },
+                                    );
+                                let base = put_to_human_seq(&st, &ck, &ids_named);
+                                let free = decision_bound(&st, &ck, base, seq).is_ok()
+                                    && st.ck_fix.is_none()
+                                    && st.sync_open.is_none();
+                                let named: Vec<(String, String)> = ids_named
+                                    .iter()
+                                    .map(|(r, i)| {
+                                        let level = st
+                                            .ck_levels
+                                            .get(&(ck.clone(), *r))
+                                            .and_then(|l| l.get((*i as usize).wrapping_sub(1)))
+                                            .cloned()
+                                            .unwrap_or_default();
+                                        (format!("r{r}.{i}"), level)
+                                    })
+                                    .collect();
+                                if same
+                                    && free
+                                    && ev["human"].is_null()
+                                    && crate::judge::findings::fix_counts(
+                                        &mut st, ev, seq, &ck, &named, false,
+                                    )
+                                {
+                                    None
+                                } else {
+                                    marked_seen = true;
+                                    st.ignored.push(crate::strings::t(
+                                        "judge_findings.ignored.fix",
+                                        &[("seq", &seq.to_string())],
+                                    ));
+                                    continue;
+                                }
+                            }
                             _ => Some(&strings::t("sweep_core.events.replay_log_with.26", &[])),
                         },
                     }
@@ -3316,6 +3616,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     st.ck_picks
                         .insert(seq, (sv("checkpoint"), t, q, ids_named.clone()));
                 }
+                // A fix at work is not a parked review: the human's pick or reopen, or the fix a release
+                // opens, ends the review's park until that fix ends.
+                st.ck_review_parked.remove(&sv("checkpoint"));
                 st.ck_fix = Some(CkFixOpen {
                     checkpoint: sv("checkpoint"),
                     source: sv("source"),
@@ -3408,8 +3711,15 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             "checkpoint.fix.reviewed" => {
                 if let Some(o) = st.ck_fix.as_mut() {
                     o.work_seq = seq;
+                    // The fix review rounds of a checkpoint count on across all its fixes, aborted ones
+                    // included, so the id `<K>-FF-<round>.<number>` of a finding never repeats in the checkpoint.
+                    let ck_round = {
+                        let n = st.ck_fix_rounds.entry(o.checkpoint.clone()).or_insert(0);
+                        *n += 1;
+                        *n
+                    };
                     o.rounds_log.push(json!({
-                        "round": ev["round"], "content": ev["content"], "heads": ev["heads"],
+                        "round": ev["round"], "ck_round": ck_round, "content": ev["content"], "heads": ev["heads"],
                         "covered": ev["covered"], "result": ev["result"],
                     }));
                     o.round_seqs
@@ -3425,7 +3735,8 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         o.reason = sv("reason");
                         o.findings = ev["findings"].as_array().cloned().unwrap_or_default();
                         o.history
-                            .push(json!({"round": ev["round"], "findings": o.findings}));
+                            .push(json!({"round": ev["round"], "ck_round": ck_round,
+                            "findings": o.findings}));
                     }
                 }
             }
@@ -3469,7 +3780,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     ));
                     continue;
                 };
-                let bound = match decision_bound(&st, &sv("checkpoint"), parked_at, seq) {
+                let bound = match release_bound(&st, &sv("checkpoint"), parked_at, seq) {
                     Ok(b) => b,
                     Err(h) => {
                         st.ignored.push(strings::t(
@@ -3482,7 +3793,18 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         continue;
                     }
                 };
-                if !decision_turn_ok(
+                if sv("by") == crate::judge::findings::BY {
+                    // The judge's `release` of a parked fix while the human is absent (R-75).
+                    let ck = sv("checkpoint");
+                    let parked = st.ck_fix.as_ref().is_some_and(|f| f.phase == "parked");
+                    if !parked || !crate::judge::release::counts(&mut st, ev, seq, &ck, "fix") {
+                        st.ignored.push(crate::strings::t(
+                            "judge_release.ignored.act",
+                            &[("seq", &seq.to_string())],
+                        ));
+                        continue;
+                    }
+                } else if !decision_turn_ok(
                     kind,
                     &st,
                     &turn_ix,
@@ -3497,8 +3819,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         &[("seq", &seq.to_string())],
                     ));
                     continue;
+                } else {
+                    st.turns[turn_ix[&tseq]].used = true;
                 }
-                st.turns[turn_ix[&tseq]].used = true;
                 if let Some(o) = st.ck_fix.as_mut() {
                     // From the low findings, every open finding of the fix's review goes into the fix (R-79).
                     if o.phase == "low" {
@@ -3554,8 +3877,20 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     }
                 }
                 let open = crate::ckfix::open_ids(&fx);
-                for x in ev["fix_findings"].as_array().into_iter().flatten() {
-                    let id = x["id"].as_str().unwrap_or("").to_string();
+                // An id of the old form `f<round>.<number>` names the same finding of this fix (R-79).
+                let fix_ids: Vec<String> = ev["fix_findings"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|x| crate::ckfix::canon(Some(&fx), &ck, x["id"].as_str().unwrap_or("")))
+                    .collect();
+                for (x, id) in ev["fix_findings"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .zip(&fix_ids)
+                {
+                    let id = id.clone();
                     match open.iter().find(|o| o.0 == id) {
                         Some((_, v)) if *v == x["finding"] => items.push((id, v.clone())),
                         _ => bad = Some(id),
@@ -3576,13 +3911,8 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     continue;
                 }
                 let mut base = put_to_human_seq(&st, &ck, &pairs);
-                for x in ev["fix_findings"].as_array().into_iter().flatten() {
-                    let round = x["id"]
-                        .as_str()
-                        .and_then(|s| s.strip_prefix('f'))
-                        .and_then(|s| s.split_once('.'))
-                        .and_then(|(a, _)| a.parse::<u32>().ok())
-                        .unwrap_or(0);
+                for id in &fix_ids {
+                    let round = crate::ckfix::resolve(&fx, id).map(|x| x.0).unwrap_or(0);
                     for (r, q) in &fx.round_seqs {
                         if *r == round {
                             base = base.max(*q);
@@ -3602,7 +3932,34 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         continue;
                     }
                 };
-                if !decision_turn_ok(
+                let _ = bound;
+                if sv("by") == crate::judge::findings::BY {
+                    // The judge's `fix` while the human is absent (R-75): no human turn is used.
+                    let named: Vec<(String, String)> = items
+                        .iter()
+                        .map(|(id, v)| {
+                            let level = match id.strip_prefix('r').and_then(|x| x.split_once('.')) {
+                                Some((r, i)) => st
+                                    .ck_levels
+                                    .get(&(ck.clone(), r.parse().unwrap_or(0)))
+                                    .and_then(|l| {
+                                        l.get(i.parse::<usize>().unwrap_or(0).wrapping_sub(1))
+                                    })
+                                    .cloned()
+                                    .unwrap_or_default(),
+                                None => v["severity"].as_str().unwrap_or("").to_string(),
+                            };
+                            (id.clone(), level)
+                        })
+                        .collect();
+                    if !crate::judge::findings::fix_counts(&mut st, ev, seq, &ck, &named, false) {
+                        st.ignored.push(crate::strings::t(
+                            "judge_findings.ignored.fix",
+                            &[("seq", &seq.to_string())],
+                        ));
+                        continue;
+                    }
+                } else if !decision_turn_ok(
                     kind,
                     &st,
                     &turn_ix,
@@ -3617,8 +3974,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         &[("seq", &seq.to_string())],
                     ));
                     continue;
+                } else {
+                    st.turns[turn_ix[&tseq]].used = true;
                 }
-                st.turns[turn_ix[&tseq]].used = true;
                 if let Some(o) = st.ck_fix.as_mut() {
                     crate::ckfix::take_in(o, items);
                     o.phase = "fix".into();
@@ -3729,6 +4087,10 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         crate::ckfix::decide_in(o, &ids, &fate, had, seq);
                     }
                 }
+                // The park ends when no blocking finding is left open.
+                if !has_open_blocking(&st, &ck_rounds, &sv("checkpoint")) {
+                    st.ck_review_parked.remove(&sv("checkpoint"));
+                }
             }
             "checkpoint.review.release" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);
@@ -3752,7 +4114,17 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         continue;
                     }
                 };
-                if !decision_turn_ok(
+                if sv("by") == crate::judge::findings::BY {
+                    // The judge's `release` while the human is absent (R-75): no human turn is used.
+                    let ck = sv("checkpoint");
+                    if !crate::judge::release::counts(&mut st, ev, seq, &ck, "review") {
+                        st.ignored.push(crate::strings::t(
+                            "judge_release.ignored.act",
+                            &[("seq", &seq.to_string())],
+                        ));
+                        continue;
+                    }
+                } else if !decision_turn_ok(
                     kind,
                     &st,
                     &turn_ix,
@@ -3767,8 +4139,11 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         &[("seq", &seq.to_string())],
                     ));
                     continue;
+                } else {
+                    st.turns[turn_ix[&tseq]].used = true;
                 }
-                st.turns[turn_ix[&tseq]].used = true;
+                st.ck_review_parked.remove(&sv("checkpoint"));
+                park_held.remove(&sv("checkpoint"));
                 st.ck_review_floor.insert(
                     sv("checkpoint"),
                     ev["after_round"].as_u64().unwrap_or(0) as u32,
@@ -3814,6 +4189,8 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 *st.ck_asks.entry(sv("checkpoint")).or_insert(0) += 1;
             }
             "checkpoint.review.open" => {
+                st.ck_review_open
+                    .insert(sv("checkpoint"), ev["round"].as_u64().unwrap_or(0) as u32);
                 st.ck_round_source.insert(
                     (sv("checkpoint"), ev["round"].as_u64().unwrap_or(0) as u32),
                     sv("source"),
@@ -3848,6 +4225,14 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 );
             }
             "checkpoint.review.done" => {
+                st.ck_review_open.remove(&sv("checkpoint"));
+                if ev["parked"].as_bool().unwrap_or(false) {
+                    st.ck_review_parked.insert(sv("checkpoint"));
+                    park_held.insert(sv("checkpoint"));
+                } else {
+                    st.ck_review_parked.remove(&sv("checkpoint"));
+                    park_held.remove(&sv("checkpoint"));
+                }
                 if matches!(sv("result").as_str(), "clean" | "findings") {
                     let n = ev["round"].as_u64().unwrap_or(0) as u32;
                     let source = st
@@ -3968,6 +4353,12 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     st.turns[turn_ix[&tseq]].used = true;
                 }
                 if let Some(o) = st.ck_fix.take() {
+                    // A fix that ends without fixing leaves a held park standing.
+                    if park_held.contains(&o.checkpoint)
+                        && has_open_blocking(&st, &ck_rounds, &o.checkpoint)
+                    {
+                        st.ck_review_parked.insert(o.checkpoint.clone());
+                    }
                     st.ck_end_seq = seq;
                     // The human findings the fix held or was to take are open again, with no wait (R-81).
                     st.ck_human_wait.remove(&o.checkpoint);
@@ -4056,11 +4447,19 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         st.ck_declined
                             .push(format!("{}@{}", o.checkpoint, o.content));
                     }
+                    if park_held.contains(&o.checkpoint)
+                        && has_open_blocking(&st, &ck_rounds, &o.checkpoint)
+                    {
+                        st.ck_review_parked.insert(o.checkpoint.clone());
+                    }
                 }
             }
             "page.published" => {
                 if !sv("name").is_empty() && !sv("url").is_empty() {
                     st.pages.insert(sv("name"), (sv("url"), at.clone()));
+                    if sv("name") == "map" {
+                        st.map_live_rev = ev["live_rev"].as_u64().unwrap_or(0);
+                    }
                 }
             }
             "gate.skip" => {
@@ -4172,6 +4571,81 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 st.turns[turn_ix[&tseq]].used = true;
                 st.answers.insert(seq);
             }
+            "unit.release"
+                if sv("by") == crate::judge::findings::BY
+                    && ev["release"].as_bool() == Some(true) =>
+            {
+                // The judge's `release` of a parked or blocked unit while the human is absent (R-75).
+                let unit = sv("unit");
+                let waits = st
+                    .units
+                    .get(&unit)
+                    .is_some_and(|u| matches!(u.state.as_str(), "parked" | "blocked"));
+                if !waits
+                    || !matches!(sv("to").as_str(), "fixing" | "review" | "running")
+                    || !crate::judge::release::counts(&mut st, ev, seq, &unit, "unit")
+                {
+                    st.ignored.push(crate::strings::t(
+                        "judge_release.ignored.act",
+                        &[("seq", &seq.to_string())],
+                    ));
+                    continue;
+                }
+                if let Some(u) = st.units.get_mut(&unit) {
+                    u.state = sv("to");
+                    u.rounds = 0;
+                    u.attempts = 0;
+                    u.parked_reason.clear();
+                    u.last_seq = seq;
+                    u.last_at = at.clone();
+                }
+            }
+            "unit.release" if sv("by") == crate::judge::findings::BY => {
+                // The judge's `fix` on a unit parked in review (R-75): every finding it names is open on the
+                // unit, the verdict sends each to a fix and keeps none for the human.
+                let unit = sv("unit");
+                let ok_state = st
+                    .units
+                    .get(&unit)
+                    .is_some_and(|u| u.state == "parked" && u.parked_in_review);
+                let named: Vec<(String, String)> = crate::store::str_list(ev, "findings")
+                    .into_iter()
+                    .map(|id| {
+                        let level = st
+                            .units
+                            .get(&unit)
+                            .and_then(|u| u.finding_levels.get(&id))
+                            .cloned()
+                            .unwrap_or_default();
+                        (id, level)
+                    })
+                    .collect();
+                let all_open = st.units.get(&unit).is_some_and(|u| {
+                    named.iter().all(|(id, _)| u.open_findings.contains(id))
+                        && u.open_findings
+                            .iter()
+                            .all(|id| named.iter().any(|(n, _)| n == id))
+                });
+                if !ok_state
+                    || !all_open
+                    || sv("to") != "fixing"
+                    || !crate::judge::findings::fix_counts(&mut st, ev, seq, &unit, &named, true)
+                {
+                    st.ignored.push(crate::strings::t(
+                        "judge_findings.ignored.unit_release",
+                        &[("seq", &seq.to_string())],
+                    ));
+                    continue;
+                }
+                if let Some(u) = st.units.get_mut(&unit) {
+                    u.state = "fixing".into();
+                    u.rounds = 0;
+                    u.attempts = 0;
+                    u.parked_reason.clear();
+                    u.last_seq = seq;
+                    u.last_at = at.clone();
+                }
+            }
             "unit.release" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);
                 if !decision_turn_ok(
@@ -4274,6 +4748,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             }
             "amend.open" => st.amends.push(Amend {
                 id: sv("amend"),
+                title: sv("title"),
                 ids: crate::store::str_list(ev, "ids"),
                 impact: ev.get("impact").cloned().unwrap_or(Value::Null),
                 keep: crate::store::str_list(ev, "impact_ids"),
@@ -4308,6 +4783,16 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     a.touched = crate::store::str_list(ev, "touched");
                     a.status = "open".into();
                     a.changed_seq = seq;
+                }
+            }
+            "amend.title" => {
+                let id = sv("amend");
+                if let Some(a) = st
+                    .amends
+                    .iter_mut()
+                    .find(|a| a.id == id && matches!(a.status.as_str(), "open" | "narrowed"))
+                {
+                    a.title = sv("title");
                 }
             }
             "amend.withdraw" => {
@@ -4635,6 +5120,57 @@ fn unit_start_checkpoint(ev: &Value) -> String {
 mod tests {
     use super::*;
 
+    /// A parked fix of K-1 opened for `opened_for`, with `marked` marked failed.
+    fn parked_with_marks(opened_for: &[&str], marked: &str) -> State {
+        let mut st = State {
+            ck_fix: Some(CkFixOpen {
+                checkpoint: "K-1".into(),
+                source: "check".into(),
+                phase: "parked".into(),
+                park_seq: 5,
+                origin_failed: opened_for.iter().map(|c| json!({"check": c})).collect(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        st.ck_holds.insert(
+            "K-1".into(),
+            CkHold {
+                cause: "marked".into(),
+                detail: marked.into(),
+                seq: 3,
+                unreachable_only: false,
+                no_fix: false,
+            },
+        );
+        st
+    }
+
+    #[test]
+    fn the_marks_a_parked_fix_repairs_do_not_hold_its_release() {
+        let st = parked_with_marks(&["X-2"], "X-2");
+        assert_eq!(release_bound(&st, "K-1", 5, u64::MAX), Ok(5));
+        // Every other decision on the findings is still held by the mark.
+        assert!(matches!(
+            decision_bound(&st, "K-1", 5, u64::MAX),
+            Err(Hold::Marked { .. })
+        ));
+    }
+
+    #[test]
+    fn a_mark_the_fix_was_not_opened_for_still_holds_its_release() {
+        let st = parked_with_marks(&["X-2"], "X-2,X-3");
+        assert!(matches!(
+            release_bound(&st, "K-1", 5, u64::MAX),
+            Err(Hold::Marked { .. })
+        ));
+        let st = parked_with_marks(&[], "X-2");
+        assert!(matches!(
+            release_bound(&st, "K-1", 5, u64::MAX),
+            Err(Hold::Marked { .. })
+        ));
+    }
+
     #[test]
     fn a_unit_start_without_a_checkpoint_field_still_gives_the_floor_of_the_human_words() {
         let log = log_of(&[
@@ -4675,6 +5211,24 @@ mod tests {
             valid_len: 0,
             file_len: 0,
         }
+    }
+
+    #[test]
+    fn scope_refusal_replaces_an_older_blocked_note() {
+        let log = log_of(&[
+            (
+                "unit.report",
+                json!({"unit":"U-1","from":"running","to":"blocked","result":"blocked","note":"old note"}),
+            ),
+            (
+                "unit.scope.refused",
+                json!({"unit":"U-1","refusal":"hard","files":["a"]}),
+            ),
+        ]);
+        let st = replay_log(&log);
+        let u = &st.units["U-1"];
+        assert_eq!(u.state, "blocked");
+        assert_eq!(u.blocked_note, "");
     }
 
     #[test]

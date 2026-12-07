@@ -44,7 +44,7 @@ fn questions_come_before_their_gate() {
         0
     );
     fx.must(&["gate", "open", "architecture"]);
-    let v = fx.must(&["view", "questions"]).json();
+    let v = fx.must(&["view", "questions", "architecture"]).json();
     assert_eq!(v["questions"][0]["answer"]["keys"][0], "A");
 }
 

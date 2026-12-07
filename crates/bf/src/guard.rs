@@ -194,6 +194,8 @@ struct Zone<'a> {
     files: Vec<String>,
     /// A sync of the main branch into this checkpoint is waiting for its resolver or reviewer.
     sync: bool,
+    /// The audits of this checkpoint, `(check, role)`, as the audit directive names them.
+    audits: Vec<(String, String)>,
     /// The working copy is in the signed table: a unit running or fixing, or a checkpoint's copy.
     at_work: bool,
     /// The space and the intent the working copy belongs to; empty for the main checkout and for a copy
@@ -263,6 +265,20 @@ fn zone_of<'a>(table: &'a Value, abs: &'a str) -> Zone<'a> {
                 })
                 .unwrap_or_default(),
             sync: w["sync"].as_bool().unwrap_or(false),
+            audits: w["audits"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .map(|x| {
+                            (
+                                x["check"].as_str().unwrap_or("").to_string(),
+                                x["role"].as_str().unwrap_or("").to_string(),
+                            )
+                        })
+                        .filter(|(c, r)| !c.is_empty() && !r.is_empty())
+                        .collect()
+                })
+                .unwrap_or_default(),
             at_work: true,
             // A row of a table in today's form names no intent: it is the first intent's.
             space: w["space"]
@@ -312,6 +328,7 @@ fn zone_of<'a>(table: &'a Value, abs: &'a str) -> Zone<'a> {
                                 base: base_of(name),
                                 files: vec![],
                                 sync: false,
+                                audits: vec![],
                                 at_work: false,
                                 space,
                                 intent,
@@ -325,6 +342,7 @@ fn zone_of<'a>(table: &'a Value, abs: &'a str) -> Zone<'a> {
                                 base: base_of(name),
                                 files: vec![],
                                 sync: false,
+                                audits: vec![],
                                 at_work: false,
                                 space,
                                 intent,
@@ -340,6 +358,7 @@ fn zone_of<'a>(table: &'a Value, abs: &'a str) -> Zone<'a> {
                 base: table["root"].as_str().unwrap_or("").to_string(),
                 files: vec![],
                 sync: false,
+                audits: vec![],
                 at_work: false,
                 space: String::new(),
                 intent: String::new(),
@@ -6566,6 +6585,7 @@ const BF_KNOWN: &[&str] = &[
     "policy",
     "repo",
     "page",
+    "map",
     "version",
     "help",
     "human-turn",
@@ -6580,6 +6600,7 @@ const BF_KNOWN: &[&str] = &[
     "intent",
     "space",
     "knowledge",
+    "mockup",
 ];
 
 /// What a working copy may run: (subcommand, the second words allowed; empty = any). A unit's
@@ -6602,6 +6623,30 @@ const UNIT_BF: &[(&str, &[&str])] = &[
 /// The record kinds a working copy may put: a finding (builders' reviewers and the security and legal
 /// auditors), a threat (the security expert) and a legal record (the lawyer and the legal auditor).
 const PUT_KINDS: &[&str] = &["finding", "threat", "legal"];
+/// Whether `w` (from `report` on) is `report <K> ... --role <R> --check <X> ... --token <T>` for this
+/// checkpoint's working copy and one of its audits `(X, R)`. The engine still checks the token and the role.
+fn audit_report(here: &Zone, w: &[String]) -> bool {
+    let flag = |name: &str| {
+        let found: Vec<&str> = w
+            .windows(2)
+            .filter(|x| x[0] == name)
+            .map(|x| x[1].as_str())
+            .collect();
+        // A flag given twice is not the directive's command.
+        match found.as_slice() {
+            [one] if !one.is_empty() && !one.starts_with('-') => Some(*one),
+            _ => None,
+        }
+    };
+    let (Some(role), Some(check), Some(_token)) =
+        (flag("--role"), flag("--check"), flag("--token"))
+    else {
+        return false;
+    };
+    w.get(1).map(|k| k.as_str()) == Some(here.id)
+        && here.audits.iter().any(|(c, r)| c == check && r == role)
+}
+
 const CP_BF: &[(&str, &[&str])] = &[
     ("ask", &[]),
     ("status", &[]),
@@ -7553,7 +7598,14 @@ fn judge_role_denial(tool: &str, cmd: &str) -> Option<Decision> {
             "record" => matches!(second, "put" | "remove"),
             "amend" => matches!(
                 second,
-                "open" | "revise" | "narrow" | "checkpoint" | "approve" | "withdraw" | "seen"
+                "open"
+                    | "revise"
+                    | "title"
+                    | "narrow"
+                    | "checkpoint"
+                    | "approve"
+                    | "withdraw"
+                    | "seen"
             ),
             "roles" => true,
             // The human's forms of an accept are never the judge's: only its own `--judge` form runs.
@@ -7561,8 +7613,13 @@ fn judge_role_denial(tool: &str, cmd: &str) -> Option<Decision> {
             // The judge runs no check; a check's command would run with words the guard reads only
             // for calls of the engine.
             "evidence" => true,
-            // The human's accept of a blocked check is their own act, never the judge's (D-110).
-            "checkpoint" => second == "check",
+            // The human's accept of a blocked check is their own act, never the judge's (D-110), and so is
+            // the human's release, which the judge only takes through its own `--judge` form (R-75).
+            "checkpoint" => {
+                second == "check"
+                    || (matches!(second, "review" | "fix") && plain_args.has("release"))
+            }
+            "unit" => second == "release" && !plain_args.has("judge"),
             _ => false,
         };
         if barred {
@@ -7836,6 +7893,8 @@ fn judge_findings_call(cmd: &str) -> Option<(&'static str, String)> {
         ) {
             (Some("checkpoint"), Some("finding")) => crate::judge::findings::CMD_CHECKPOINT,
             (Some("unit"), Some("accept")) => crate::judge::findings::CMD_UNIT,
+            (Some("checkpoint"), Some("release")) => crate::judge::release::CMD_CHECKPOINT,
+            (Some("unit"), Some("release")) => crate::judge::release::CMD_UNIT,
             _ => return None,
         };
         args.pos.get(2).map(|x| (kind, x.clone()))
@@ -8191,6 +8250,9 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
                         && sub == "report"
                         && w.windows(2)
                             .any(|x| x[0] == "--role" && crate::roles::is_new_role(&x[1])))
+                    // The report an audit directive names, for its role and check, with a token: the
+                    // verifier audits an agent check with no role of its own (`ckaudit::role_of`).
+                    || (in_cp && sub == "report" && audit_report(&here, &w[i..]))
                     || list.iter().any(|(c, subs)| *c == sub && (subs.is_empty() || subs.contains(&second)))
                     // Of `record put`, only a finding.
                     && !(sub == "record"

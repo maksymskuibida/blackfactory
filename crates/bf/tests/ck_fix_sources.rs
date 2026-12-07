@@ -321,7 +321,7 @@ fn a_fix_review_files_its_own_finding_for_an_audit_finding_not_answered_and_the_
     assert!(
         listed
             .iter()
-            .any(|x| x["id"] == "f1.1" && x["title"].as_str().unwrap().contains("still leaks")),
+            .any(|x| x["id"] == "K-1-FF-1.1" && x["title"].as_str().unwrap().contains("still leaks")),
         "{d}"
     );
     let md = fix_brief(&fx, "builder");

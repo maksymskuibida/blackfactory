@@ -1,0 +1,12 @@
+id = "D-9"
+kind = "decision"
+title = "Every write goes through the loan service."
+text = "- One door keeps the history complete. [assumption]\n"
+label = "low"
+links = [
+    "C-1",
+]
+chosen = "One door keeps the history complete."
+rejected = "Pages writing to the stores directly."
+maker = "agent"
+stage = "architecture"

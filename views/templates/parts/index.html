@@ -1,0 +1,21 @@
+<style>
+.lrow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 10px 16px; border-top: 1px solid var(--line-soft); color: var(--fg); text-decoration: none; min-height: 48px; }
+.lrow:hover { background: var(--hover); color: var(--fg); }
+.lrow .lt { display: flex; flex-direction: column; min-width: 0; flex: 1 1 260px; }
+.lrow b { font-weight: 500; overflow-wrap: anywhere; } .lrow small { color: var(--muted); overflow-wrap: anywhere; }
+.lrow .end { margin-left: auto; display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--muted); font-size: var(--fs-sm); }
+</style>
+<script>
+window.BF.part('index', function (C) {
+  'use strict';
+  var el = C.el, SB = C.SB, safeHref = C.safeHref;
+  function inline(s, noLinks) { return SB.text.inline(s, noLinks); }
+  function buildIndexRow(r) {
+    var sub = (r.body || []).filter(function (b) { return b.type === 'text'; })[0];
+    var kids = [el('span', 'lt', [el('b', null, inline(r.title, true)), sub ? el('small', null, inline(sub.text, true)) : null]),
+      el('span', 'end', [r.round ? el('span', 'tag rt-' + r.round, r.round) : null, r.handled ? el('span', 'handled ' + (r.handled.tone || 'open'), r.handled.text) : null, r.label ? el('span', 'lab l-' + r.label, r.label) : null, r.meta ? el('span', null, r.meta) : null])];
+    return safeHref(r.href) ? el('a', 'lrow', kids, { href: safeHref(r.href) }) : el('div', 'lrow', kids);
+  }
+  return { bar: false, simpleBar: true, row: buildIndexRow };
+});
+</script>

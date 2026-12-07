@@ -46,6 +46,7 @@ pub(crate) fn cmd_amend(args: &Args) -> R<()> {
                 args.has("repair"),
                 from.as_deref(),
                 args.flag("answers").unwrap_or(""),
+                args.flag("title"),
             )?
         }
         Some("judge") => crate::judge::judge(
@@ -62,6 +63,19 @@ pub(crate) fn cmd_amend(args: &Args) -> R<()> {
             args.flag("quote").unwrap_or(""),
         )?,
         Some("checkpoint") => gates::amend_checkpoint(&p, &args.pos[2..], args.flag("title"))?,
+        Some("title") => {
+            // `title <A-n> "<sentence>"`, or `title "<sentence>"` for the open amendment.
+            let first = args.pos.get(2).map(|x| x.as_str());
+            let is_id = first.is_some_and(|f| {
+                f.strip_prefix("A-")
+                    .is_some_and(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()))
+            });
+            if args.pos.len() >= 4 || is_id {
+                gates::amend_title(&p, first, args.pos.get(3).map(|x| x.as_str()).unwrap_or(""))?
+            } else {
+                gates::amend_title(&p, None, first.unwrap_or(""))?
+            }
+        }
         Some("revise") => gates::amend_revise_answering(&p, &args.pos[2..], args.flag("answers"))?,
         Some("narrow") => gates::amend_narrow(
             &p,

@@ -1,0 +1,308 @@
+{
+  "contract": 1,
+  "kind": "gate",
+  "id": "ui-r2",
+  "project": "example-app",
+  "built_at": "2026-01-15T10:00:00Z",
+  "page": {
+    "crumbs": [
+      "All pages",
+      "Example app",
+      "Gates",
+      "ui"
+    ],
+    "status": {
+      "text": "ui gate · Open · answer in chat",
+      "tone": "wait"
+    },
+    "title": "Approve the ui",
+    "lede": "Round 2. Say approve or ask for changes in chat; the page only helps you read.",
+    "facts": [
+      {
+        "label": "Round",
+        "value": "2",
+        "sub": "after your changes"
+      },
+      {
+        "label": "Records",
+        "value": "4",
+        "sub": "shown on this page"
+      }
+    ],
+    "round": {
+      "n": 2,
+      "prev": 1,
+      "changed": 0,
+      "new": 0,
+      "removed": 0
+    }
+  },
+  "sections": [
+    {
+      "id": "screen",
+      "title": "Screens",
+      "hint": "screens in this gate",
+      "open": true,
+      "blocks": [],
+      "rows": [
+        {
+          "id": "S-1",
+          "title": "Report form",
+          "needs_you": true,
+          "body": [
+            {
+              "type": "text",
+              "text": "The form where a person files the condition of a place."
+            },
+            {
+              "type": "list",
+              "items": [
+                "The form names the place.",
+                "A report needs a condition."
+              ]
+            }
+          ],
+          "changes": [],
+          "problems": [
+            {
+              "kind": "gap",
+              "gap": "no_artboard",
+              "screen": "S-1",
+              "state": "empty",
+              "artboard": null,
+              "text": "S-1 state empty names no artboard"
+            }
+          ]
+        },
+        {
+          "id": "S-2",
+          "title": "Place view",
+          "needs_you": true,
+          "body": [
+            {
+              "type": "text",
+              "text": "Shows the latest report for a place."
+            },
+            {
+              "type": "list",
+              "items": [
+                "The latest report shows first."
+              ]
+            }
+          ],
+          "changes": [],
+          "problems": [
+            {
+              "kind": "gap",
+              "gap": "not_in_snapshot",
+              "screen": "S-2",
+              "state": "loaded",
+              "artboard": "mockups/s-2-loaded.html",
+              "text": "S-2 state loaded names mockups/s-2-loaded.html, which is not in the snapshot"
+            }
+          ]
+        },
+        {
+          "id": "S-3",
+          "title": "Settings",
+          "needs_you": true,
+          "body": [
+            {
+              "type": "text",
+              "text": "Where a person picks the language."
+            }
+          ],
+          "changes": [],
+          "problems": [
+            {
+              "kind": "gap",
+              "gap": "no_states",
+              "screen": "S-3",
+              "state": null,
+              "artboard": null,
+              "text": "S-3 has no states"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "journey",
+      "title": "Journeys",
+      "hint": "journeys in this gate",
+      "open": true,
+      "blocks": [],
+      "rows": [
+        {
+          "id": "J-1",
+          "title": "File a report",
+          "needs_you": true,
+          "body": [
+            {
+              "type": "text",
+              "text": "A person opens S-1, fills it and then sees S-2."
+            }
+          ],
+          "changes": []
+        }
+      ]
+    }
+  ],
+  "ui": {
+    "canvas": {
+      "link": "https://claude.ai/design/example/canvas",
+      "hash": "a1b2c3d4e5f6",
+      "at": "2026-01-14T09:30:00Z",
+      "boards": 6
+    },
+    "check": {
+      "state": "gaps",
+      "receipt": "rc-00042",
+      "passed": false,
+      "gap_count": 3,
+      "gaps": [
+        {
+          "kind": "no_artboard",
+          "screen": "S-1",
+          "state": "empty",
+          "artboard": null,
+          "text": "S-1 state empty names no artboard"
+        },
+        {
+          "kind": "not_in_snapshot",
+          "screen": "S-2",
+          "state": "loaded",
+          "artboard": "mockups/s-2-loaded.html",
+          "text": "S-2 state loaded names mockups/s-2-loaded.html, which is not in the snapshot"
+        },
+        {
+          "kind": "no_states",
+          "screen": "S-3",
+          "state": null,
+          "artboard": null,
+          "text": "S-3 has no states"
+        }
+      ],
+      "stale": false,
+      "canvas_not_read": false,
+      "ran_snapshot": "a1b2c3d4e5f6",
+      "now_snapshot": "a1b2c3d4e5f6",
+      "ran_states": "s1",
+      "now_states": "s1",
+      "checked_hash": null,
+      "checked_at": null,
+      "new_hash": null,
+      "new_at": null,
+      "settled_by": null,
+      "settled_at": null
+    },
+    "screens": [
+      {
+        "id": "S-1",
+        "title": "Report form",
+        "state_count": 3,
+        "gap_count": 1,
+        "states": [
+          {
+            "name": "filled",
+            "artboard": "mockups/s-1-filled.html",
+            "link": "https://claude.ai/design/example/canvas#artboard-mockups/s-1-filled.html",
+            "steps": [
+              "Open the artboard from its state.",
+              "Read the plan.",
+              "Press Read beside the state."
+            ],
+            "gap": null,
+            "pins": []
+          },
+          {
+            "name": "empty",
+            "artboard": null,
+            "link": null,
+            "steps": [],
+            "gap": {
+              "kind": "no_artboard",
+              "screen": "S-1",
+              "state": "empty",
+              "artboard": null,
+              "text": "S-1 state empty names no artboard"
+            },
+            "pins": []
+          },
+          {
+            "name": "error",
+            "artboard": "mockups/s-1-error.html",
+            "link": "https://claude.ai/design/example/canvas#artboard-mockups/s-1-error.html",
+            "steps": [
+              "Look at the error line under the field."
+            ],
+            "gap": null,
+            "pins": []
+          }
+        ]
+      },
+      {
+        "id": "S-2",
+        "title": "Place view",
+        "state_count": 3,
+        "gap_count": 1,
+        "states": [
+          {
+            "name": "loaded",
+            "artboard": "mockups/s-2-loaded.html",
+            "link": "https://claude.ai/design/example/canvas#artboard-mockups/s-2-loaded.html",
+            "steps": [
+              "Look at the latest report.",
+              "Press the retry button."
+            ],
+            "gap": {
+              "kind": "not_in_snapshot",
+              "screen": "S-2",
+              "state": "loaded",
+              "artboard": "mockups/s-2-loaded.html",
+              "text": "S-2 state loaded names mockups/s-2-loaded.html, which is not in the snapshot"
+            },
+            "pins": []
+          },
+          {
+            "name": "loading",
+            "artboard": "mockups/s-2-loading.html",
+            "link": "https://claude.ai/design/example/canvas#artboard-mockups/s-2-loading.html",
+            "steps": [],
+            "gap": null,
+            "pins": []
+          },
+          {
+            "name": "offline",
+            "artboard": "mockups/s-2-offline.html",
+            "link": "https://claude.ai/design/example/canvas#artboard-mockups/s-2-offline.html",
+            "steps": [
+              "Check the offline banner."
+            ],
+            "gap": null,
+            "pins": []
+          }
+        ]
+      },
+      {
+        "id": "S-3",
+        "title": "Settings",
+        "state_count": 0,
+        "gap_count": 1,
+        "states": []
+      }
+    ],
+    "pins": []
+  },
+  "records": [
+    {
+      "title": "S-1.toml",
+      "format": "toml",
+      "text": "id = \"S-1\"\nkind = \"screen\"\ntitle = \"Report form\"\n"
+    }
+  ],
+  "answer": {
+    "how": "chat",
+    "prompt": "Approve in chat in your own words, or ask for changes. Nothing on this page records a decision."
+  }
+}

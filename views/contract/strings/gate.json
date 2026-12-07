@@ -1,0 +1,18 @@
+{
+ "section.decisions": "Decisions",
+ "pick.accept": "Accept",
+ "pick.reject": "Reject",
+ "gate.verdict_holds": "Holds",
+ "gate.verdict_fails": "Fails",
+ "gate.verdict_partly": "Partly",
+ "gate.verdict_na": "Not applicable",
+ "gate.key_revision": "Each change carries the number and the colour of its revision.",
+ "gate.open_findings": "Open findings",
+ "review.parked": "The review stopped with a finding still open",
+ "review.rounds_used": "{n} of {max} review rounds used",
+ "review.round_used": "Round {n} used",
+ "review.round_unused": "Round {n} not used",
+ "review.still_open": "Still open: {title}",
+ "review.accept_in_words": "Accept it in your own words, in chat.",
+ "review.ask_fix": "Or ask for another fix, in chat."
+}
