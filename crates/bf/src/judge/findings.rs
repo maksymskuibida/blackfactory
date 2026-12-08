@@ -534,13 +534,36 @@ pub fn write_pass(
     subject: &str,
     command: &str,
 ) -> std::io::Result<()> {
+    write_pass_in(
+        state_dir,
+        state_dir,
+        session,
+        agent,
+        command_kind,
+        subject,
+        command,
+    )
+}
+
+/// `write_pass`, into `dir`, the state folder of the intent the judge acts on; the key is the project's,
+/// in `state_dir`.
+pub fn write_pass_in(
+    state_dir: &std::path::Path,
+    dir: &std::path::Path,
+    session: &str,
+    agent: &str,
+    command_kind: &str,
+    subject: &str,
+    command: &str,
+) -> std::io::Result<()> {
     let key = std::fs::read_to_string(state_dir.join("key"))?;
     let mut body = json!({"v": 1, "for": "findings", "command_kind": command_kind,
         "subject": subject, "session": session, "agent": agent, "agent_type": AGENT_TYPE,
         "at": util::now_secs(), "command": command});
     let sig = super::pass_sig(&key, &body);
     body["sig"] = Value::String(sig);
-    std::fs::write(state_dir.join(PASS_FILE), body.to_string())
+    std::fs::create_dir_all(dir)?;
+    std::fs::write(dir.join(PASS_FILE), body.to_string())
 }
 
 /// Take the one-use pass for the verdict form of `command_kind` on `subject`. The reason is the text of a
@@ -553,7 +576,7 @@ pub(super) fn take_pass(
 ) -> Result<Pass, String> {
     let vals = [("subject", subject), ("command", command_kind)];
     let none = || t("judge_findings.failed.no_pass", &vals);
-    let path = p.state_dir().join(PASS_FILE);
+    let path = p.intent_state_file(PASS_FILE);
     let text = std::fs::read_to_string(&path).map_err(|_| none())?;
     let mut v: Value = serde_json::from_str(&text).map_err(|_| none())?;
     let sig = v

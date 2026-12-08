@@ -327,15 +327,24 @@ pub fn engine_calls(cmd: &str) -> Vec<Call> {
 }
 
 /// Does a command name a variable by a run-time word: `export $N=..`, `declare $N`, `typeset $N`,
-/// `read $N`, `printf -v $N ..`?
-fn sets_run_time_name(words: &[String]) -> bool {
+/// `readonly $N`, `local $N`, `read $N`, `printf -v $N ..`, or `env "$N=.." cmd`?
+pub fn sets_run_time_name(words: &[String]) -> bool {
+    let run_time = |w: &str| w.contains(['$', '`']);
     let Some(i) = program_index(words) else {
+        // `env "$N=.."` with no command after it prints the environment and sets nothing.
         return false;
     };
-    let run_time = |w: &str| w.contains(['$', '`']);
+    // A word with `=` before the program is an assignment only when `env` gives it: the shell's own
+    // assignments have a literal name.
+    if words[..i]
+        .iter()
+        .any(|w| w.split_once('=').is_some_and(|(n, _)| run_time(n)))
+    {
+        return true;
+    }
     let args = &words[i + 1..];
     match basename(&words[i]) {
-        "export" | "declare" | "typeset" | "read" => args
+        "export" | "declare" | "typeset" | "readonly" | "local" | "read" => args
             .iter()
             .filter(|a| !a.starts_with('-'))
             .any(|a| run_time(a.split('=').next().unwrap_or(a))),
@@ -491,9 +500,13 @@ pub fn cargo_alias_args(words: &[String]) -> Option<Vec<String>> {
     if basename(&words[i]) != "cargo" {
         return None;
     }
-    let assigned = words[..i]
-        .iter()
-        .any(|w| w.to_ascii_uppercase().starts_with("CARGO_ALIAS_"));
+    // `CARGO_ALIAS_X=.. cargo`, `env CARGO_ALIAS_X=.. cargo`, and `env "$N=.." cargo`, whose name is
+    // read at run time and may be an alias.
+    let assigned = words[..i].iter().any(|w| {
+        w.to_ascii_uppercase().starts_with("CARGO_ALIAS_")
+            || w.split_once('=')
+                .is_some_and(|(n, _)| n.contains(['$', '`']))
+    });
     let mut configured = false;
     let mut k = i + 1;
     while k < words.len() && (words[k].starts_with('-') || words[k].starts_with('+')) {
@@ -1267,7 +1280,11 @@ fn resolve(words: &[String]) -> Option<(usize, Option<String>)> {
             let o = &words[i];
             if with_arg.contains(&o.as_str()) {
                 i += 2;
-            } else if (o.starts_with('-') && o.len() > 1) || (kind == "env" && is_assignment(o)) {
+            } else if (o.starts_with('-') && o.len() > 1)
+                // `env` takes every word with `=` before the command as an assignment, a name read at
+                // run time (`env "$N=x" cmd`) too.
+                || (kind == "env" && o.contains('='))
+            {
                 i += 1;
             } else {
                 break;

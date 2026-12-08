@@ -3,29 +3,35 @@
 //! runs a check with `bf evidence run`, or copies a repository of the workspace or a folder of
 //! `.bf/work`. Reading stays free.
 //!
+//! The line is read once. Each simple command comes with the program a shell would run (after
+//! assignments and wrappers such as `env`, `sudo`, `xargs` and `rustup run`), the folder it runs in (the
+//! session's folder, followed across `cd`, `pushd` and `popd` and moved by `env -C`), and its options
+//! read by the program's own table, so a long option, a shortened long option and `--name=value` mean
+//! what the short letter means. Every rule below judges that one reading.
+//!
 //! Stated limit, as for the repair judge: the agent type is the one the harness puts in the hook
 //! payload, and a designer started under another type is not caught.
 
-use super::{basename, bf_rest, deny, resolve, under, Decision};
+use super::{
+    assigned_vars, basename, bf_rest, deny, mktemp_names, subst_vars, target_abs, under, Decision,
+};
+use crate::shellparse::Parsed;
 use crate::strings::t;
 use serde_json::Value;
+use std::collections::HashMap;
 
 /// The agent types the rule binds.
 const ROLES: &[&str] = &["designer", "design-reviewer", "uiux-designer"];
 
-/// The cargo subcommands a design role may not run: the guard's own list of the ones named most, kept for
-/// the `cargo-<sub>` program form.
-const CARGO_BARRED: &[&str] = &[
-    "build", "check", "clippy", "test", "nextest", "run", "bench",
-];
-
 /// The only cargo subcommands a design role may run: short and read-only. Any other (`install`, `miri`,
-/// `llvm-cov`, a subcommand read from stdin by `xargs`) is refused.
+/// `llvm-cov`, a subcommand read from stdin by `xargs`) is refused, and so is the program form
+/// `cargo-<sub>` of any subcommand not on this list.
 const CARGO_ALLOWED: &[&str] = &[
     "version",
     "--version",
     "-V",
     "--list",
+    "--explain",
     "metadata",
     "tree",
     "search",
@@ -48,18 +54,411 @@ fn refuse(key: &str, values: &[(&str, &str)]) -> Decision {
     )
 }
 
-/// The cargo subcommand of a call: cargo's own options and a `+toolchain` may come first.
-fn cargo_sub(w: &[String]) -> Option<&str> {
-    let mut i = 1;
-    while i < w.len() {
-        let a = w[i].as_str();
-        match a {
-            "-C" | "--manifest-path" | "--config" | "-Z" | "--color" | "--target-dir" => i += 2,
-            _ if a.starts_with('-') || a.starts_with('+') => i += 1,
-            _ => return Some(a),
+// ---------------------------------------------------------------- options, by each program's table
+
+/// How a program reads its options, as far as this rule needs: the short letters that take a value,
+/// and each long name with the letter it stands for and whether it takes a value. A long name may be
+/// shortened while it stays unambiguous in the table, as GNU tools and git accept.
+struct Opts {
+    short_value: &'static str,
+    long: &'static [(&'static str, char, bool)],
+}
+
+/// One item of a command's arguments, in order.
+enum Item {
+    /// An option, by its letter, with its value when it takes one.
+    Opt(char, Option<String>),
+    /// A word that is not an option.
+    Word(String),
+}
+
+/// The letter a long option name that is not in the table stands for: none.
+const UNKNOWN: char = '\0';
+
+fn read_opts(args: &[String], o: &Opts) -> Vec<Item> {
+    let mut out = Vec::new();
+    let mut k = 0;
+    while k < args.len() {
+        let a = args[k].as_str();
+        k += 1;
+        if a == "--" {
+            out.extend(args[k..].iter().map(|w| Item::Word(w.clone())));
+            break;
+        }
+        if let Some(long) = a.strip_prefix("--") {
+            let (name, inline) = match long.split_once('=') {
+                Some((n, v)) => (n, Some(v.to_string())),
+                None => (long, None),
+            };
+            let exact = o.long.iter().find(|(n, ..)| *n == name);
+            let found = exact.or_else(|| {
+                let mut hits = o
+                    .long
+                    .iter()
+                    .filter(|(n, ..)| name.len() >= 3 && n.starts_with(name));
+                match (hits.next(), hits.next()) {
+                    (Some(h), None) => Some(h),
+                    _ => None,
+                }
+            });
+            match found {
+                Some((_, c, true)) => {
+                    let v = inline.or_else(|| {
+                        k += 1;
+                        args.get(k - 1).cloned()
+                    });
+                    out.push(Item::Opt(*c, v));
+                }
+                Some((_, c, false)) => out.push(Item::Opt(*c, None)),
+                None => out.push(Item::Opt(UNKNOWN, inline)),
+            }
+            continue;
+        }
+        if a.len() > 1 && a.starts_with('-') {
+            let cs: Vec<char> = a[1..].chars().collect();
+            for (n, c) in cs.iter().enumerate() {
+                if o.short_value.contains(*c) {
+                    let rest: String = cs[n + 1..].iter().collect();
+                    let v = if rest.is_empty() {
+                        k += 1;
+                        args.get(k - 1).cloned()
+                    } else {
+                        Some(rest)
+                    };
+                    out.push(Item::Opt(*c, v));
+                    break;
+                }
+                out.push(Item::Opt(*c, None));
+            }
+            continue;
+        }
+        out.push(Item::Word(a.to_string()));
+    }
+    out
+}
+
+fn has(items: &[Item], letters: &str) -> bool {
+    items
+        .iter()
+        .any(|i| matches!(i, Item::Opt(c, _) if letters.contains(*c)))
+}
+
+fn value_of(items: &[Item], letter: char) -> Option<&str> {
+    items.iter().rev().find_map(|i| match i {
+        Item::Opt(c, v) if *c == letter => v.as_deref(),
+        _ => None,
+    })
+}
+
+fn words(items: &[Item]) -> Vec<&str> {
+    items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Word(w) => Some(w.as_str()),
+            _ => None,
+        })
+        .collect()
+}
+
+const CP: Opts = Opts {
+    short_value: "tS",
+    long: &[
+        ("recursive", 'r', false),
+        ("archive", 'a', false),
+        ("target-directory", 't', true),
+        ("suffix", 'S', true),
+    ],
+};
+
+const ZIP: Opts = Opts {
+    short_value: "bntPZsO",
+    long: &[
+        ("recurse-paths", 'r', false),
+        ("recurse-patterns", 'R', false),
+        ("temp-path", 'b', true),
+        ("suffixes", 'n', true),
+        ("output-file", 'O', true),
+        ("password", 'P', true),
+        ("compression-method", 'Z', true),
+        ("split-size", 's', true),
+    ],
+};
+
+const RSYNC: Opts = Opts {
+    short_value: "efBTM",
+    long: &[
+        ("rsh", 'e', true),
+        ("filter", 'f', true),
+        ("exclude", UNKNOWN, true),
+        ("include", UNKNOWN, true),
+        ("exclude-from", UNKNOWN, true),
+        ("include-from", UNKNOWN, true),
+        ("files-from", UNKNOWN, true),
+        ("temp-dir", 'T', true),
+        ("link-dest", UNKNOWN, true),
+        ("compare-dest", UNKNOWN, true),
+        ("copy-dest", UNKNOWN, true),
+        ("partial-dir", UNKNOWN, true),
+        ("backup-dir", UNKNOWN, true),
+        ("suffix", UNKNOWN, true),
+        ("chmod", UNKNOWN, true),
+        ("chown", UNKNOWN, true),
+        ("log-file", UNKNOWN, true),
+        ("password-file", UNKNOWN, true),
+        ("rsync-path", UNKNOWN, true),
+    ],
+};
+
+const DITTO: Opts = Opts {
+    short_value: "",
+    long: &[("arch", UNKNOWN, true), ("bom", UNKNOWN, true)],
+};
+
+const TAR: Opts = Opts {
+    short_value: "fCbTXHKNgLVIs",
+    long: &[
+        ("create", 'c', false),
+        ("append", 'r', false),
+        ("update", 'u', false),
+        ("catenate", 'A', false),
+        ("concatenate", 'A', false),
+        ("extract", 'x', false),
+        ("get", 'x', false),
+        ("list", 't', false),
+        ("diff", 'd', false),
+        ("compare", 'd', false),
+        ("delete", 'D', false),
+        ("file", 'f', true),
+        ("directory", 'C', true),
+        ("files-from", 'T', true),
+        ("exclude-from", 'X', true),
+        ("exclude", UNKNOWN, true),
+        ("format", 'H', true),
+        ("blocking-factor", 'b', true),
+        ("use-compress-program", 'I', true),
+        ("transform", UNKNOWN, true),
+        ("newer", 'N', true),
+        ("listed-incremental", 'g', true),
+        ("label", 'V', true),
+    ],
+};
+
+const GIT_CLONE: Opts = Opts {
+    short_value: "bojuc",
+    long: &[
+        ("branch", 'b', true),
+        ("origin", 'o', true),
+        ("jobs", 'j', true),
+        ("upload-pack", 'u', true),
+        ("config", 'c', true),
+        ("depth", UNKNOWN, true),
+        ("reference", UNKNOWN, true),
+        ("reference-if-able", UNKNOWN, true),
+        ("separate-git-dir", UNKNOWN, true),
+        ("filter", UNKNOWN, true),
+        ("template", UNKNOWN, true),
+        ("shallow-since", UNKNOWN, true),
+        ("shallow-exclude", UNKNOWN, true),
+        ("server-option", UNKNOWN, true),
+        ("bundle-uri", UNKNOWN, true),
+        ("ref-format", UNKNOWN, true),
+        ("revision", UNKNOWN, true),
+    ],
+};
+
+const GIT_ARCHIVE: Opts = Opts {
+    short_value: "o",
+    long: &[
+        ("remote", 'R', true),
+        ("output", 'o', true),
+        ("prefix", UNKNOWN, true),
+        ("format", UNKNOWN, true),
+        ("exec", UNKNOWN, true),
+        ("add-file", UNKNOWN, true),
+    ],
+};
+
+// ---------------------------------------------------------------- the reading of the line
+
+/// One simple command as the rule reads it.
+struct Step {
+    /// The program's name, without its folder.
+    prog: String,
+    /// The words after the program.
+    args: Vec<String>,
+    /// The assignments and wrapper words before the program.
+    lead: Vec<String>,
+    /// The folder the command runs in, `None` when the line does not show it.
+    dir: Option<String>,
+}
+
+/// The folders a line moves through: per shell, the last folder for `cd -`, and the stack of `pushd`.
+struct Folders {
+    cwd: String,
+    dirs: HashMap<usize, Option<String>>,
+    prev: Option<String>,
+    stack: Vec<Option<String>>,
+}
+
+impl Folders {
+    fn start(&self, p: &Parsed) -> Option<String> {
+        match self.dirs.get(&p.scope) {
+            Some(d) => d.clone(),
+            None => self
+                .dirs
+                .get(&p.parent)
+                .cloned()
+                .unwrap_or_else(|| Some(self.cwd.clone())),
         }
     }
-    None
+
+    /// Follow `cd`, `pushd` or `popd` with its words after the program.
+    fn moves(&mut self, p: &Parsed, prog: &str, args: &[String], vars: &HashMap<String, String>) {
+        let here = self.start(p);
+        let given = args
+            .iter()
+            .find(|a| !(a.starts_with('-') && a.len() > 1))
+            .map(|s| subst_vars(s, vars));
+        let target = given.unwrap_or_else(|| {
+            if prog == "cd" {
+                "~".into()
+            } else {
+                String::new()
+            }
+        });
+        let stack_move = prog == "popd"
+            || (prog == "cd" && target == "-")
+            || (prog == "pushd" && (target.is_empty() || target.starts_with(['+', '-'])));
+        let after = if stack_move {
+            match prog {
+                "popd" if target.is_empty() => self.stack.pop().flatten(),
+                "cd" => self.prev.clone(),
+                _ => None,
+            }
+        } else if target.contains(['*', '?', '[', '{']) {
+            None
+        } else {
+            target_abs(&target, &here)
+        };
+        if prog == "pushd" && !stack_move {
+            self.stack.push(here.clone());
+        }
+        self.prev = here;
+        self.dirs.insert(p.scope, after);
+    }
+}
+
+/// The folder `env -C <dir>` (`--chdir`) runs its program in, from the words before the program.
+fn env_chdir(lead: &[String], here: &Option<String>) -> Option<Option<String>> {
+    let mut in_env = false;
+    let mut out = None;
+    let mut k = 0;
+    while k < lead.len() {
+        let w = lead[k].as_str();
+        if basename(w) == "env" {
+            in_env = true;
+        } else if in_env && (w == "-C" || w == "--chdir") {
+            out = lead.get(k + 1).map(|d| target_abs(d, here));
+            k += 1;
+        } else if let Some(d) = w.strip_prefix("--chdir=").filter(|_| in_env) {
+            out = Some(target_abs(d, here));
+        } else if in_env && !w.starts_with('-') && !w.contains('=') {
+            in_env = false;
+        }
+        k += 1;
+    }
+    out
+}
+
+/// The simple commands of the line, each with its program and its folder.
+fn steps(parsed: &[Parsed], cmd: &str, cwd: &str) -> Vec<Step> {
+    let mut vars: HashMap<String, String> = assigned_vars(parsed)
+        .into_iter()
+        .filter_map(|(k, v)| v.last().map(|x| (k, x.clone())))
+        .collect();
+    // A folder made by `mktemp` is a temporary one, outside every repository.
+    for name in mktemp_names(cmd) {
+        vars.insert(name, "/tmp/bf-mktemp".into());
+    }
+    let mut f = Folders {
+        cwd: cwd.to_string(),
+        dirs: HashMap::from([(0, Some(cwd.to_string()))]),
+        prev: None,
+        stack: Vec::new(),
+    };
+    let mut out = Vec::new();
+    for p in parsed {
+        let Some(i) = crate::shellparse::program_index(&p.words) else {
+            continue;
+        };
+        let prog = basename(&p.words[i]).to_string();
+        let args: Vec<String> = p.words[i + 1..]
+            .iter()
+            .map(|w| subst_vars(w, &vars))
+            .collect();
+        let lead: Vec<String> = p.words[..i].iter().map(|w| subst_vars(w, &vars)).collect();
+        let here = f.start(p);
+        let dir = env_chdir(&lead, &here).unwrap_or(here);
+        if matches!(prog.as_str(), "cd" | "pushd" | "popd") {
+            f.moves(p, &prog, &args, &vars);
+        }
+        out.push(Step {
+            prog,
+            args,
+            lead,
+            dir,
+        });
+    }
+    out
+}
+
+// ---------------------------------------------------------------- what a command copies
+
+/// Does a command copy a checkout: yes, no, or the guard cannot tell (a relative path in a folder the
+/// line does not show)?
+#[derive(PartialEq, Clone, Copy)]
+enum Hit {
+    No,
+    Yes,
+    Unknown,
+}
+
+fn any(hits: impl IntoIterator<Item = Hit>) -> Hit {
+    let mut out = Hit::No;
+    for h in hits {
+        match h {
+            Hit::Yes => return Hit::Yes,
+            Hit::Unknown => out = Hit::Unknown,
+            Hit::No => {}
+        }
+    }
+    out
+}
+
+/// Is a path, as a command gives it, a checkout? A remote place (`host:path`, `https://...`) is not, a
+/// word built at run time is not judged, and a relative path in an unknown folder is unknown.
+fn place(table: &Value, p: &str, dir: &Option<String>) -> Hit {
+    let p = p.strip_prefix("file://").unwrap_or(p);
+    let remote = p.contains("://")
+        || p.split_once(':')
+            .is_some_and(|(host, _)| !host.is_empty() && !host.contains('/'));
+    if remote || p.is_empty() || p.contains('`') || (p.contains('$') && !p.starts_with("$HOME")) {
+        return Hit::No;
+    }
+    match target_abs(p, dir) {
+        Some(abs) if is_checkout(table, &abs) => Hit::Yes,
+        Some(_) => Hit::No,
+        None => Hit::Unknown,
+    }
+}
+
+/// Is the folder a command runs in a checkout?
+fn folder(table: &Value, dir: &Option<String>) -> Hit {
+    match dir {
+        Some(d) if is_checkout(table, d) => Hit::Yes,
+        Some(_) => Hit::No,
+        None => Hit::Unknown,
+    }
 }
 
 /// Is the path a repository of the workspace (or one that holds it), or a folder of `.bf/work`?
@@ -85,152 +484,195 @@ fn is_checkout(table: &Value, abs: &str) -> bool {
         })
 }
 
-/// Does the command copy a source that is a checkout? The words are those after the program.
-fn copies_checkout(prog: &str, w: &[String], cwd: &str, table: &Value) -> bool {
-    let args = &w[1..];
-    let flag = |a: &String| a.starts_with('-') && a.len() > 1;
-    let hit = |p: &str, base: &str| is_checkout(table, &resolve(p, base));
-    match prog {
+fn copies(table: &Value, s: &Step) -> Hit {
+    let dir = &s.dir;
+    let at = |p: &str| place(table, p, dir);
+    match s.prog.as_str() {
         "cp" => {
-            let recursive = args.iter().any(|a| {
-                a == "--recursive"
-                    || a == "--archive"
-                    || (a.starts_with('-')
-                        && !a.starts_with("--")
-                        && a.chars().any(|c| matches!(c, 'R' | 'r' | 'a')))
-            });
-            let pos: Vec<&String> = args.iter().filter(|a| !flag(a)).collect();
-            recursive && pos.len() >= 2 && pos[..pos.len() - 1].iter().any(|p| hit(p, cwd))
+            let items = read_opts(&s.args, &CP);
+            if !has(&items, "rRa") {
+                return Hit::No;
+            }
+            let pos = words(&items);
+            let sources: &[&str] = if value_of(&items, 't').is_some() {
+                &pos
+            } else if pos.len() >= 2 {
+                &pos[..pos.len() - 1]
+            } else {
+                &[]
+            };
+            any(sources.iter().map(|p| at(p)))
         }
-        // `zip -r <archive> <source>...`: a recursive zip of a checkout copies it whole.
+        // `zip -r <archive> <source>...` copies a checkout whole; `zip -R` recurses by pattern from the
+        // folder it runs in.
         "zip" => {
-            let recursive = args.iter().any(|a| {
-                a == "--recurse-paths"
-                    || (a.starts_with('-') && !a.starts_with("--") && a.contains('r'))
-            });
-            // `-R` recurses by pattern from the current folder.
-            let by_pattern = args
-                .iter()
-                .any(|a| a.starts_with('-') && !a.starts_with("--") && a.contains('R'));
-            let pos: Vec<&String> = args.iter().filter(|a| !flag(a)).collect();
-            (recursive && pos.len() >= 2 && pos[1..].iter().any(|p| hit(p, cwd)))
-                || (by_pattern && is_checkout(table, cwd))
+            let items = read_opts(&s.args, &ZIP);
+            let pos = words(&items);
+            let by_path = if has(&items, "r") && pos.len() >= 2 {
+                any(pos[1..].iter().map(|p| at(p)))
+            } else {
+                Hit::No
+            };
+            let by_pattern = if has(&items, "R") {
+                folder(table, dir)
+            } else {
+                Hit::No
+            };
+            any([by_path, by_pattern])
         }
         "rsync" | "ditto" => {
-            let pos: Vec<&String> = args.iter().filter(|a| !flag(a)).collect();
-            pos.len() >= 2 && pos[..pos.len() - 1].iter().any(|p| hit(p, cwd))
+            let items = read_opts(&s.args, if s.prog == "rsync" { &RSYNC } else { &DITTO });
+            let pos = words(&items);
+            if pos.len() < 2 {
+                return Hit::No;
+            }
+            any(pos[..pos.len() - 1].iter().map(|p| at(p)))
         }
         "tar" => {
-            let mut base = cwd.to_string();
+            // The old form gives the letters as the first word without a dash (`tar cf a.tar src`).
+            let mut args = s.args.clone();
+            if let Some(first) = args.first_mut().filter(|a| !a.starts_with('-')) {
+                *first = format!("-{first}");
+            }
+            let items = read_opts(&args, &TAR);
+            // Only a mode that writes an archive from files copies them; reading one (`t`, `x`, `d`)
+            // does not. A line with no mode the table knows is read as one that writes.
+            let reads = has(&items, "txdD") && !has(&items, "cruA");
+            if reads {
+                return Hit::No;
+            }
+            // `-C` moves the folder for the words after it.
+            let mut base = dir.clone();
             let mut based = false;
-            let mut i = 0;
-            let mut words: Vec<&String> = Vec::new();
-            while i < args.len() {
-                let a = &args[i];
-                if a == "-C" || a == "--directory" {
-                    if let Some(d) = args.get(i + 1) {
-                        base = resolve(d, cwd);
+            let mut hits = Vec::new();
+            for i in &items {
+                match i {
+                    Item::Opt('C', Some(d)) => {
+                        base = target_abs(d, &base);
                         based = true;
                     }
-                    i += 2;
-                    continue;
+                    Item::Word(w) => hits.push(place(table, w, &base)),
+                    _ => {}
                 }
-                if !flag(a) {
-                    words.push(a);
-                }
-                i += 1;
             }
-            let base = base.as_str();
-            words.iter().any(|p| hit(p, base)) || (based && is_checkout(table, base))
+            if based {
+                hits.push(folder(table, &base));
+            }
+            any(hits)
         }
-        "git" => {
-            let mut base = cwd.to_string();
-            let mut i = 0;
-            while i < args.len() {
-                match args[i].as_str() {
-                    "-C" => {
-                        if let Some(d) = args.get(i + 1) {
-                            base = resolve(d, &base);
-                        }
-                        i += 2;
-                    }
-                    "-c" | "--git-dir" | "--work-tree" | "--namespace" => i += 2,
-                    x if x.starts_with('-') => i += 1,
-                    _ => break,
-                }
-            }
-            let rest: Vec<&String> = args[i.min(args.len())..].iter().collect();
-            match rest.first().map(|s| s.as_str()) {
-                Some("clone") => {
-                    // Options that take a value: the value is not the source.
-                    const WITH_VALUE: &[&str] = &[
-                        "-b",
-                        "--branch",
-                        "--depth",
-                        "-o",
-                        "--origin",
-                        "-c",
-                        "--config",
-                        "--reference",
-                        "--reference-if-able",
-                        "--separate-git-dir",
-                        "-u",
-                        "--upload-pack",
-                        "-j",
-                        "--jobs",
-                        "--filter",
-                        "--template",
-                        "--shallow-since",
-                        "--shallow-exclude",
-                        "--server-option",
-                        "--bundle-uri",
-                        "--ref-format",
-                        "--revision",
-                    ];
-                    let mut j = 1;
-                    let mut src = None;
-                    while j < rest.len() {
-                        let a = rest[j].as_str();
-                        if WITH_VALUE.contains(&a) {
-                            j += 2;
-                        } else if flag(rest[j]) {
-                            j += 1;
-                        } else {
-                            src = Some(a);
-                            break;
-                        }
-                    }
-                    src.is_some_and(|p| hit(p.strip_prefix("file://").unwrap_or(p), &base))
-                }
-                // `bundle` and `archive` write the whole history or tree of the checkout they run in.
-                Some("bundle") => is_checkout(table, &base),
-                // `git archive --remote <path>` reads the checkout the path names.
-                Some("archive") => {
-                    let mut remote = false;
-                    let mut k = 1;
-                    while k < rest.len() {
-                        let a = rest[k].as_str();
-                        if let Some(v) = a.strip_prefix("--remote=") {
-                            remote |= hit(v.strip_prefix("file://").unwrap_or(v), &base);
-                        } else if a == "--remote" {
-                            if let Some(v) = rest.get(k + 1) {
-                                let v = v.as_str();
-                                remote |= hit(v.strip_prefix("file://").unwrap_or(v), &base);
-                            }
-                            k += 1;
-                        }
-                        k += 1;
-                    }
-                    remote || is_checkout(table, &base)
-                }
-                Some("worktree") => {
-                    rest.get(1).map(|s| s.as_str()) == Some("add") && is_checkout(table, &base)
-                }
-                _ => false,
-            }
-        }
-        _ => false,
+        "git" => git_copies(table, s),
+        _ => Hit::No,
     }
+}
+
+fn git_copies(table: &Value, s: &Step) -> Hit {
+    // The folder (`-C`, in order) and the repository (`--git-dir`, `GIT_DIR=`) git runs on. Git takes
+    // its own options before the subcommand by their full names only.
+    let mut base = s.dir.clone();
+    let mut git_dir: Option<Option<String>> = s
+        .lead
+        .iter()
+        .find_map(|w| w.strip_prefix("GIT_DIR="))
+        .map(|d| target_abs(d, &base));
+    let a = &s.args;
+    let mut i = 0;
+    while i < a.len() {
+        let w = a[i].as_str();
+        if let Some(d) = w.strip_prefix("--git-dir=") {
+            git_dir = Some(target_abs(d, &base));
+            i += 1;
+        } else if w == "--git-dir" || w == "-C" {
+            if let Some(d) = a.get(i + 1) {
+                if w == "-C" {
+                    base = target_abs(d, &base);
+                } else {
+                    git_dir = Some(target_abs(d, &base));
+                }
+            }
+            i += 2;
+        } else if matches!(
+            w,
+            "-c" | "--work-tree"
+                | "--namespace"
+                | "--config-env"
+                | "--super-prefix"
+                | "--list-cmds"
+        ) {
+            i += 2;
+        } else if w.starts_with('-') {
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    let rest = &a[i..];
+    let repo = git_dir.unwrap_or_else(|| base.clone());
+    let Some(sub) = rest.first().map(|x| x.as_str()) else {
+        return Hit::No;
+    };
+    match sub {
+        "clone" => {
+            let items = read_opts(&rest[1..], &GIT_CLONE);
+            words(&items)
+                .first()
+                .map_or(Hit::No, |src| place(table, src, &base))
+        }
+        // `bundle` writes the whole history of the repository it runs on.
+        "bundle" => folder(table, &repo),
+        // `git archive` writes the tree of its repository, or of the one `--remote` names.
+        "archive" => {
+            let items = read_opts(&rest[1..], &GIT_ARCHIVE);
+            match value_of(&items, 'R') {
+                Some(r) => any([place(table, r, &base), folder(table, &repo)]),
+                None => folder(table, &repo),
+            }
+        }
+        "worktree" if rest.get(1).map(|x| x.as_str()) == Some("add") => folder(table, &repo),
+        _ => Hit::No,
+    }
+}
+
+// ---------------------------------------------------------------- cargo
+
+/// The cargo subcommand a command runs, from either form: `cargo <sub>` (cargo's own options and a
+/// `+toolchain` may come first) or the program `cargo-<sub>`. `Some("")` for `cargo` with no subcommand.
+fn cargo_sub(s: &Step) -> Option<String> {
+    if let Some(sub) = s.prog.strip_prefix("cargo-") {
+        return Some(sub.to_string());
+    }
+    if s.prog != "cargo" {
+        return None;
+    }
+    let w = &s.args;
+    let mut i = 0;
+    while i < w.len() {
+        let a = w[i].as_str();
+        match a {
+            "-C" | "--manifest-path" | "--config" | "-Z" | "--color" | "--target-dir"
+            | "--explain" => i += 2,
+            _ if a.starts_with('-') || a.starts_with('+') => i += 1,
+            // Cargo's built-in short forms name the same subcommands.
+            "b" => return Some("build".into()),
+            "c" => return Some("check".into()),
+            "t" => return Some("test".into()),
+            "r" => return Some("run".into()),
+            _ => return Some(a.to_string()),
+        }
+    }
+    Some(String::new())
+}
+
+/// The refusal of a cargo call, or `None` when it may run.
+fn cargo_denial(s: &Step) -> Option<Decision> {
+    let sub = cargo_sub(s)?;
+    if CARGO_ALLOWED.contains(&sub.as_str()) {
+        return None;
+    }
+    // The options of a call with no subcommand (`cargo --version`, `cargo --list`) are read here.
+    if sub.is_empty() && s.args.iter().any(|a| CARGO_ALLOWED.contains(&a.as_str())) {
+        return None;
+    }
+    Some(refuse("cargo", &[("sub", &sub)]))
 }
 
 /// The refusal for a shell command of a design role, or `None` when it may run.
@@ -261,39 +703,20 @@ pub fn shell_denial(cmd: &str, cwd: &str, table: &Value) -> Option<Decision> {
             return Some(refuse("cargo", &[("sub", "alias")]));
         }
     }
-    for p in parsed {
-        let Some(i) = crate::shellparse::program_index(&p.words) else {
-            continue;
-        };
-        let w = &p.words[i..];
-        let prog = basename(&w[0]);
-        // A tool called by its own program name (`cargo-nextest`, `cargo-clippy`) is the same call.
-        let direct = prog
-            .strip_prefix("cargo-")
-            .filter(|s| CARGO_BARRED.contains(s));
-        if let Some(sub) = direct {
-            return Some(refuse("cargo", &[("sub", sub)]));
+    for s in steps(&parsed, cmd, cwd) {
+        if let Some(d) = cargo_denial(&s) {
+            return Some(d);
         }
-        if prog == "cargo" {
-            // Cargo's built-in short forms name the same subcommands.
-            let sub = cargo_sub(w).map(|s| match s {
-                "b" => "build",
-                "c" => "check",
-                "t" => "test",
-                "r" => "run",
-                x => x,
-            });
-            // The options of a call with no subcommand (`cargo --version`, `cargo --list`) are read here.
-            let only_flags = w[1..].iter().any(|a| CARGO_ALLOWED.contains(&a.as_str()));
-            match sub {
-                Some(s) if CARGO_ALLOWED.contains(&s) => {}
-                None if only_flags => {}
-                Some(s) => return Some(refuse("cargo", &[("sub", s)])),
-                None => return Some(refuse("cargo", &[("sub", "")])),
-            }
-        } else if copies_checkout(prog, w, cwd, table) {
-            let shown = w.join(" ");
-            return Some(refuse("copy", &[("command", &shown)]));
+        let shown = || {
+            std::iter::once(s.prog.as_str())
+                .chain(s.args.iter().map(|a| a.as_str()))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        match copies(table, &s) {
+            Hit::Yes => return Some(refuse("copy", &[("command", &shown())])),
+            Hit::Unknown => return Some(refuse("copy_unknown", &[("command", &shown())])),
+            Hit::No => {}
         }
     }
     None
