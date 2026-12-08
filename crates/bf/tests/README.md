@@ -30,10 +30,11 @@ browser tests (`--profile ci`), the browser tests (`--profile pages`), the timin
 and, in a job of their own, `cargo test --doc` (nextest does not run documentation tests).
 
 The browser tests run on a pull request or a push only when a path that can change a page changed: `views/`,
-`crates/bf/src/view/`, `crates/bf/strings/`, the browser tests and `tests/common/`, the test setup and
-`.github/workflows/ci.yml` (the exact list is in the `changes` job of that file). They also run every
-night and on a manual run. A change elsewhere in the engine that alters a page is therefore caught by the
-nightly run, not by its own pull request; run the `pages` profile yourself when you change code a page uses.
+all of `crates/bf/src/` and `crates/bf/strings/` (the engine builds every page), `docs/engine.md`, `docs/records.md`
+and the skill file `asking.md` (a browser test reads them), the browser tests and `tests/common/`, the test
+setup and `.github/workflows/ci.yml` (the exact list is in the `changes` job of that file). They also run every
+night and on a manual run. A change anywhere else (other documents, the harness, the tools) is caught by the
+nightly run, not by its own pull request; run the `pages` profile yourself when you change something a page uses.
 
 ## Two suites: default and extended
 

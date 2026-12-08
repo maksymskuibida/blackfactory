@@ -56,7 +56,8 @@ jobs:
         with:
           name: test-program
           path: nextest.tar.zst
-          retention-days: 3
+          retention-days: 7
+          overwrite: true
           if-no-files-found: error
 
   build-release:
@@ -76,12 +77,14 @@ jobs:
         with:
           name: release-artifact
           path: release-bf.tar
-          retention-days: 3
+          retention-days: 7
+          overwrite: true
           if-no-files-found: error
 
   # Which parts of the repository this run changed. The browser tests need to run only when a page
-  # could look different: the page templates and samples, the engine's page code and strings, the
-  # browser tests and their helpers, the test setup and this file. A push to main compares with the
+  # could look different: the page templates and samples, the engine (it builds every page and one
+  # browser test runs the binary), the two documents a browser test reads, the browser tests and
+  # their helpers, the test setup and this file. A push to main compares with the
   # commit before it, a pull request with its base; the nightly and manual runs always run them.
   changes:
     runs-on: ubuntu-latest
@@ -99,10 +102,10 @@ jobs:
         run: |
           browser=true
           if [ "$EVENT" = pull_request ] || [ "$EVENT" = push ]; then
-            if git cat-file -e "$BASE^{commit}" 2>/dev/null && changed=$(git diff --name-only "$BASE" HEAD) && [ -n "$changed" ]; then
+            if git cat-file -e "$BASE^{commit}" 2>/dev/null && changed=$(git -c core.quotePath=false diff --no-renames --name-only "$BASE" HEAD) && [ -n "$changed" ]; then
               echo "$changed"
-              pages='^(views/|crates/bf/src/view/|crates/bf/strings/|harness/claude/skills/factory/asking\.md|crates/bf/tests/page_|crates/bf/tests/common/|crates/bf/tests/test_profiles\.rs|crates/bf/build\.rs|crates/bf/Cargo\.toml|Cargo\.(toml|lock)$|rust-toolchain|\.config/nextest\.toml|tools/nextest_profiles\.py|\.github/workflows/ci\.yml)'
-              if ! echo "$changed" | grep -Eq "$pages"; then
+              pages='^(views/|crates/bf/src/|crates/bf/strings/|docs/(engine|records)\.md|harness/claude/skills/factory/asking\.md|crates/bf/tests/page_|crates/bf/tests/common/|crates/bf/tests/test_profiles\.rs|crates/bf/build\.rs|crates/bf/Cargo\.toml|Cargo\.(toml|lock)$|rust-toolchain|\.config/nextest\.toml|tools/nextest_profiles\.py|\.github/workflows/ci\.yml)'
+              if ! grep -Eq "$pages" <<<"$changed"; then
                 browser=false
               fi
             fi
@@ -120,7 +123,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install the Rust toolchain
         run: |
-          rustup toolchain install stable --profile minimal
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
           rustup default stable
       - name: Configure git for the tests
         run: |
@@ -160,7 +163,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install the Rust toolchain
         run: |
-          rustup toolchain install stable --profile minimal
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
           rustup default stable
       - name: Configure git for the tests
         run: |
@@ -204,7 +207,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install the Rust toolchain
         run: |
-          rustup toolchain install stable --profile minimal
+          rustup toolchain install stable --profile minimal --component rustfmt,clippy
           rustup default stable
       - name: Configure git for the tests
         run: |
@@ -242,6 +245,7 @@ jobs:
             ${{ runner.temp }}/vmstat.log
             ${{ runner.temp }}/pressure.log
           retention-days: 7
+          overwrite: true
           if-no-files-found: ignore
 
   panel:
