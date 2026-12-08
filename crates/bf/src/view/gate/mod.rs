@@ -175,16 +175,16 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
                 // Under the record: the records of other intents it links to and the knowledge
                 // documents it rests on (S-6, R-21, R-28).
                 intent::linked_list(p, &mut row, r);
-                if let Some((blocks, missing)) = intent::rests_on(p, r) {
-                    if let Some(b) = row["body"].as_array_mut() {
-                        b.extend(blocks);
-                    }
-                    if missing {
-                        row["doc_missing"] = json!(true);
-                    }
-                }
                 row
             };
+            if let Some((blocks, missing)) = intent::rests_on(p, r) {
+                if let Some(b) = row["body"].as_array_mut() {
+                    b.extend(blocks);
+                }
+                if missing {
+                    row["doc_missing"] = json!(true);
+                }
+            }
             if *k == "plan_settings" {
                 let line = match pl.heavy_limit() {
                     Some(n) => {

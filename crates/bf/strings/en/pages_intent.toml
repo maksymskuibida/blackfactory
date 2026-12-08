@@ -119,7 +119,7 @@
 "page.gate.rests_on.label" = "Rests on these documents"
 "page.gate.document.read" = "read"
 "page.gate.document.missing" = "missing from the folder"
-"page.gate.document.not_read" = "not read, of a kind the engine does not read"
+"page.gate.document.not_read" = "not read, {reason}"
 
 "page.checkpoint.status.open" = "Open"
 "page.checkpoint.status.designing" = "A designer designs the fix"

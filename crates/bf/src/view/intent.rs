@@ -562,13 +562,20 @@ pub fn rests_on(p: &Project, rec: &Value) -> Option<(Vec<Value>, bool)> {
     for (path, gone) in &named {
         let tag = if *gone {
             missing = true;
-            "page.gate.document.missing"
-        } else if docs.iter().any(|d| &d.path == path && d.not_read.is_some()) {
-            "page.gate.document.not_read"
+            t("page.gate.document.missing", &[])
+        } else if let Some(reason) = docs
+            .iter()
+            .find(|d| &d.path == path)
+            .and_then(|d| d.not_read)
+        {
+            t(
+                "page.gate.document.not_read",
+                &[("reason", &t(reason, &[]))],
+            )
         } else {
-            "page.gate.document.read"
+            t("page.gate.document.read", &[])
         };
-        items.push(format!("{path} ({})", t(tag, &[])));
+        items.push(format!("{path} ({tag})"));
     }
     Some((
         vec![

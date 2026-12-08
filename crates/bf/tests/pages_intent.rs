@@ -286,6 +286,93 @@ fn a_gate_page_lists_the_documents_a_record_rests_on_and_marks_a_missing_one() {
         .contains(fx.project().intent()));
 }
 
+fn put_document(fx: &Fx, path: &str, bytes: &[u8]) {
+    let p = fx.project();
+    let lock = bf::lock::workspace(&p, "test").unwrap();
+    bf::spacefiles::write(
+        &p,
+        &lock,
+        "default",
+        &[bf::spacefiles::Change::put(path, bytes.to_vec())],
+        "space.edit.accepted",
+        json!({"change": "t"}),
+    )
+    .unwrap();
+}
+
+fn plan_row_of(fx: &Fx, id: &str) -> Value {
+    let page = fx.must(&["view", "gate", "plan", "--json"]).json();
+    section(&page, "unit")["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == id)
+        .unwrap()
+        .clone()
+}
+
+#[test]
+fn a_unit_row_of_the_plan_gate_lists_the_documents_it_names_and_a_missing_one_needs_the_human() {
+    let fx = Fx::new();
+    plan_project(&fx, &[]);
+    put_document(&fx, "documents/standard.md", b"A standard.\n");
+    recs(
+        &fx,
+        &[(
+            "unit",
+            "id=\"U-3\"\nkind=\"unit\"\ntitle=\"Part C follows documents/standard.md and documents/absent.md\"\ndelivers=[\"R-1\"]\nfiles=[\"src/c.rs\"]\nfull_suite=\"x\"\ncheckpoint=\"K-1\"\nestimate=1\n",
+        )],
+    );
+    fx.commit_all("unit");
+    let row = plan_row_of(&fx, "U-3");
+    let all = text_of(&row["body"]);
+    assert!(all.contains("Rests on these documents"), "{row}");
+    assert!(all.contains("standard.md (read)"), "{row}");
+    assert!(all.contains("absent.md (missing from the folder)"), "{row}");
+    assert_eq!(row["needs_you"], true);
+}
+
+#[test]
+fn a_pdf_space_document_is_tagged_not_read_with_the_reason_of_its_kind() {
+    let fx = Fx::new();
+    plan_project(&fx, &[]);
+    put_document(&fx, "documents/spec.pdf", b"%PDF-1.4 binary");
+    recs(
+        &fx,
+        &[(
+            "unit",
+            "id=\"U-3\"\nkind=\"unit\"\ntitle=\"Part C follows documents/spec.pdf\"\ndelivers=[\"R-1\"]\nfiles=[\"src/c.rs\"]\nfull_suite=\"x\"\ncheckpoint=\"K-1\"\nestimate=1\n",
+        )],
+    );
+    fx.commit_all("unit");
+    let all = text_of(&plan_row_of(&fx, "U-3")["body"]);
+    assert!(
+        all.contains("spec.pdf (not read, it is not a plain text or Markdown file"),
+        "{all}"
+    );
+}
+
+#[test]
+fn a_markdown_space_document_that_is_not_plain_text_is_tagged_with_its_own_reason() {
+    let fx = Fx::new();
+    plan_project(&fx, &[]);
+    put_document(&fx, "documents/bad.md", &[0x41, 0x00, 0xff, 0xfe, 0x42]);
+    recs(
+        &fx,
+        &[(
+            "unit",
+            "id=\"U-3\"\nkind=\"unit\"\ntitle=\"Part C follows documents/bad.md\"\ndelivers=[\"R-1\"]\nfiles=[\"src/c.rs\"]\nfull_suite=\"x\"\ncheckpoint=\"K-1\"\nestimate=1\n",
+        )],
+    );
+    fx.commit_all("unit");
+    let all = text_of(&plan_row_of(&fx, "U-3")["body"]);
+    assert!(
+        all.contains("bad.md (not read, its text is not plain text)"),
+        "{all}"
+    );
+    assert!(!all.contains("of a kind"), "{all}");
+}
+
 #[test]
 fn a_gate_page_never_opened_with_no_record_says_what_is_missing() {
     let fx = Fx::new();
