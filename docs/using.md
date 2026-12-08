@@ -250,7 +250,7 @@ The full table is in [engine.md](engine.md), section "What the engine does not s
 
 ## 16. Spaces and intents
 
-Work is grouped in **spaces**, and each piece of work is an **intent** inside one. A new workspace has the space `default`. Every project, new or old, starts with one intent, `first`, in `default`; a session is tied to it only on your words (`bf intent use first --quote ...`), and `bf intent new` makes a further intent beside it. A project from before spaces works as it did.
+Work is grouped in **spaces**, and each piece of work is an **intent** inside one. A new workspace has the space `default`. Every project, new or old, starts with one intent, `first`, in `default`; a session is tied to it only on your words (`bf intent use first --quote ...`). A first message such as `use intent first` or `work on first` ties the session at once; a message that only mentions an intent while it describes work makes the agent ask which intent you mean. `bf intent new` makes a further intent beside it. A project from before spaces works as it did.
 
 ```bash
 bf space new docs --quote "<your words>"      # a new space
