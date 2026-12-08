@@ -4,7 +4,7 @@
 //! `/usr/bin/sandbox-exec` with a profile that allows everything except: reading or writing the
 //! project's state folder (the key), writing under `factory/` and under the main checkout's `.bf/`
 //! outside the working copy in use, and the network (a check may still use Unix sockets in its working
-//! copy, its temp folder and `/tmp`). Where `sandbox-exec` is missing or refuses to
+//! copy and in `/tmp/bf-*` folders). Where `sandbox-exec` is missing or refuses to
 //! run, the child runs without it and the receipt says so.
 
 pub mod compile_cache;
@@ -61,28 +61,29 @@ fn q(p: &str) -> String {
     format!("\"{}\"", p.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// The folders where a check with no network may use a Unix socket: its working copy, its temp
-/// folder (`$TMPDIR`) and the system's `/tmp`, each by the given path and by its real path, because the sandbox matches real ones.
+/// The folders where a check with no network may use a Unix socket: its working copy, by the given path
+/// and by its real path, because the sandbox matches real ones.
 fn socket_dirs(wc: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    let tmp = std::env::var("TMPDIR").unwrap_or_default();
-    for d in [wc, tmp.as_str(), "/tmp"] {
-        if d.is_empty() || d == "/" {
-            continue;
-        }
-        let d = d.trim_end_matches('/').to_string();
-        if let Ok(c) = Path::new(&d).canonicalize() {
-            let c = c.to_string_lossy().to_string();
-            if !out.contains(&c) {
-                out.push(c);
-            }
-        }
-        if !out.contains(&d) {
-            out.push(d);
-        }
+    let d = wc.trim_end_matches('/').to_string();
+    if d.is_empty() {
+        return out;
+    }
+    if let Ok(c) = Path::new(&d).canonicalize() {
+        out.push(c.to_string_lossy().to_string());
+    }
+    if !out.contains(&d) {
+        out.push(d);
     }
     out
 }
+
+/// The system temp folder is shared with other programs, so only a folder directly under it whose name
+/// starts with `bf-` is open to a check's sockets (by `/tmp` and by its real path `/private/tmp`).
+const BF_TMP_SOCKETS: &str = concat!(
+    "(allow network-bind network-inbound (local unix-socket (regex #\"^/(private/)?tmp/bf-[^/]+/\")))\n",
+    "(allow network-outbound (remote unix-socket (regex #\"^/(private/)?tmp/bf-[^/]+/\")))\n"
+);
 
 /// Allow bind, accept and connect on Unix sockets under `dirs` and nothing else of the network.
 pub fn unix_socket_rules(dirs: &[String]) -> String {
@@ -118,6 +119,7 @@ pub fn check_profile(
         p.push_str("(deny network*)\n");
         // Only Unix sockets in the check's own folders; every later denial below still wins.
         p.push_str(&unix_socket_rules(&socket_dirs(wc)));
+        p.push_str(BF_TMP_SOCKETS);
     }
     p.push_str(&format!(
         "(deny file-read* file-write* (subpath {}))\n",
@@ -344,10 +346,29 @@ IO::Socket::INET->new(PeerAddr => "127.0.0.1:" . $l->sockport, Timeout => 3) or 
         let (wc, state) = (dir("wc"), dir("state"));
         let p = profile(&state, &wc);
         assert_eq!(run(&p, UNIX, &format!("{wc}/a.sock")).unwrap_or(0), 0);
-        let tmp = std::env::temp_dir().canonicalize().unwrap();
-        let sock = format!("{}/bf-sock-tmp-{}", tmp.display(), std::process::id());
-        assert_eq!(run(&p, UNIX, &sock).unwrap_or(0), 0);
-        let _ = std::fs::remove_file(sock);
+    }
+
+    #[test]
+    fn only_tmp_folders_named_bf_hold_a_socket_a_check_may_use() {
+        let (wc, state) = (dir("wc4"), dir("state4"));
+        let p = profile(&state, &wc);
+        let id = std::process::id();
+        let ok = format!("/tmp/bf-x-{id}");
+        let other = format!("/tmp/other-{id}");
+        for d in [&ok, &other] {
+            std::fs::create_dir_all(d).unwrap();
+        }
+        assert_eq!(run(&p, UNIX, &format!("{ok}/s")).unwrap_or(0), 0);
+        assert_eq!(run(&p, UNIX, &format!("{other}/s")).unwrap_or(3), 3);
+        // The user's own temp folder is not open either.
+        let own = std::env::temp_dir().canonicalize().unwrap();
+        assert_eq!(
+            run(&p, UNIX, &format!("{}/bf-sock-{id}", own.display())).unwrap_or(3),
+            3
+        );
+        for d in [&ok, &other] {
+            let _ = std::fs::remove_dir_all(d);
+        }
     }
 
     #[test]
