@@ -1,0 +1,377 @@
+//! The human asks for a check of an open checkpoint to run again (`bf checkpoint check <K> --rerun <X-ids>
+//! --person-asked --quote "..."`), and findings the human accepted give the checkpoint review its receipt. A
+//! checkpoint whose required check no one can settle gets one human directive that names the ways out.
+
+mod common;
+use common::*;
+use serde_json::{json, Value};
+use std::fs;
+use std::path::PathBuf;
+
+/// One unit, one checkpoint listing a command check (X-2), the review (X-3) and the `extra` agent checks
+/// `(id, named)`. The unit lands; nothing of the checkpoint has run yet.
+fn project(fx: &Fx, extra: &[(&str, &str)]) {
+    let mut ids = vec!["\"X-2\"".to_string(), "\"X-3\"".to_string()];
+    let mut recs: Vec<(&str, String)> = vec![
+        ("requirement", "id=\"R-1\"\nkind=\"requirement\"\ntitle=\"A file exists\"\nacceptance=[\"src/a.txt exists\"]\n".to_string()),
+        ("journey", "id=\"J-1\"\nkind=\"journey\"\ntitle=\"Say hello\"\nsteps=[\"open\"]\n".to_string()),
+        ("unit", "id=\"U-1\"\nkind=\"unit\"\ntitle=\"u\"\ndelivers=[\"R-1\",\"J-1\"]\nfiles=[\"src/a.txt\", \"tests/a_test.txt\"]\ncheckpoint=\"K-1\"\n".to_string()),
+        ("check", "id=\"X-1\"\nkind=\"check\"\ntitle=\"c\"\nhow=\"command\"\ncommand=\"test -f src/a.txt\"\nproves=[\"R-1\",\"J-1\"]\nscope=\"unit\"\nunit=\"U-1\"\n".to_string()),
+        ("check", "id=\"X-2\"\nkind=\"check\"\ntitle=\"c2\"\nhow=\"command\"\ncommand=\"test -f src/a.txt\"\nproves=[\"R-1\",\"J-1\"]\nscope=\"checkpoint\"\n".to_string()),
+        ("check", "id=\"X-3\"\nkind=\"check\"\ntitle=\"review\"\nhow=\"agent\"\nproves=[\"R-1\",\"J-1\"]\nscope=\"checkpoint\"\nnamed=\"checkpoint-review\"\n".to_string()),
+    ];
+    for (id, named) in extra {
+        ids.push(format!("\"{id}\""));
+        // `human` stands for a check that only the human's gate settles.
+        if *named == "human" {
+            recs.push(("check", format!("id=\"{id}\"\nkind=\"check\"\ntitle=\"look\"\nhow=\"human\"\nproves=[\"R-1\"]\nscope=\"checkpoint\"\n")));
+            continue;
+        }
+        recs.push(("check", format!("id=\"{id}\"\nkind=\"check\"\ntitle=\"{named}\"\nhow=\"agent\"\nproves=[\"R-1\",\"J-1\"]\nscope=\"checkpoint\"\nnamed=\"{named}\"\n")));
+    }
+    recs.push(("checkpoint", format!("id=\"K-1\"\nkind=\"checkpoint\"\nstop_why=\"Test fixture.\"\ntitle=\"k\"\nafter=[\"U-1\"]\nproves=[\"R-1\",\"J-1\"]\nchecks=[{}]\n", ids.join(","))));
+    for (k, t) in recs {
+        let r = fx.put(k, &t);
+        assert_eq!(r.code, 0, "{k}: {}{}", r.stdout, r.stderr);
+    }
+    fx.commit_all("records");
+    let mut propose = vec![
+        "checks",
+        "propose",
+        "checkpoint-review=on",
+        "idea-review=off:the test does not exercise it",
+        "requirements-review=off:the test does not exercise it",
+        "architecture-review=off:the test does not exercise it",
+        "plan-review=off:the test does not exercise it",
+    ];
+    // The audits the test does not list are off, so the close asks only for what the checkpoint lists.
+    for (name, on, off) in [
+        ("security-audit", "security-audit=on", "security-audit=off:the test does not exercise it"),
+        ("legal-audit", "legal-audit=on", "legal-audit=off:the test does not exercise it"),
+        (
+            "built-uiux-verification",
+            "built-uiux-verification=on",
+            "built-uiux-verification=off:the test does not exercise it",
+        ),
+    ] {
+        propose.push(if extra.iter().any(|(_, n)| *n == name) { on } else { off });
+    }
+    propose.extend(["--scope", "default"]);
+    fx.must(&propose);
+    fx.human("Yes, the checkpoint review is on.");
+    fx.must(&["checks", "set", "--quote", "the checkpoint review is on"]);
+    fx.must(&["gate", "open", "plan"]);
+    fx.human("I approve the plan.");
+    fx.must(&["gate", "approve", "plan", "--quote", "I approve the plan."]);
+    fx.must(&["run", "start"]);
+    fx.answer_plan_questions();
+    let wc = PathBuf::from(
+        fx.must(&["unit", "start", "U-1", "--json"]).json()["working_copy"]
+            .as_str()
+            .unwrap(),
+    );
+    fs::create_dir_all(wc.join("src")).unwrap();
+    fs::write(wc.join("src/a.txt"), "from the unit\n").unwrap();
+    fx.must_in(&wc, &["evidence", "run", "X-1", "--unit", "U-1", "--", "test", "-f", "src/a.txt"]);
+    fx.must(&["report", "U-1", "--result", "built"]);
+    fx.must(&["report", "U-1", "--result", "built", "--role", "reviewer"]);
+    fx.must(&["unit", "land", "U-1"]);
+}
+
+fn areas() -> Value {
+    json!([{"area": "the close rule", "how": "read"}])
+}
+
+fn finding(title: &str, severity: &str) -> Value {
+    json!({"title": title, "severity": severity, "where": "src/a.txt:1", "action": "change it"})
+}
+
+/// Opens a review round, runs the command check in the reviewer's copy and reports `findings`.
+fn review(fx: &Fx, findings: Value) -> Out {
+    fx.must(&["brief", "K-1", "--role", "reviewer"]);
+    let copy = fx.work("K-1-review");
+    // The reviewer runs the command check once per content; a repeat is stated.
+    let first = fx.bf_in(&copy, &["evidence", "run", "X-2", "--", "test", "-f", "src/a.txt"]);
+    if first.code != 0 {
+        assert!(first.all().contains("--attempt"), "{}", first.all());
+    }
+    fx.bf_stdin(
+        &fx.root,
+        &["report", "K-1", "--role", "reviewer", "--result", "findings", "--findings", "-"],
+        &json!({"areas": areas(), "findings": findings}).to_string(),
+    )
+}
+
+fn audit(fx: &Fx, role: &str, check: &str, findings: Value) -> Out {
+    fx.must(&["brief", "K-1", "--role", role, "--check", check]);
+    fx.bf_stdin(
+        &fx.root,
+        &["report", "K-1", "--role", role, "--check", check, "--result", "findings", "--findings", "-", "--json"],
+        &json!({"areas": areas(), "findings": findings}).to_string(),
+    )
+}
+
+fn next(fx: &Fx) -> Value {
+    fx.must(&["next", "--json"]).json()
+}
+
+fn directive(fx: &Fx, action: &str) -> Option<Value> {
+    next(fx)["directives"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["action"] == action)
+        .cloned()
+}
+
+fn status(fx: &Fx) -> Value {
+    fx.must(&["status", "--json"]).json()
+}
+
+fn reviews(fx: &Fx) -> u64 {
+    status(fx)["checkpoint_reviews"][0]["reviews"].as_u64().unwrap()
+}
+
+/// The engine's receipts for a check (`attach`), in file order.
+fn receipts_of(fx: &Fx, check: &str) -> Vec<Value> {
+    let mut paths: Vec<PathBuf> = fs::read_dir(fx.root.join("factory/receipts"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().and_then(|x| x.to_str()) == Some("toml"))
+        .collect();
+    paths.sort();
+    paths
+        .iter()
+        .filter_map(|p| toml::from_str::<Value>(&fs::read_to_string(p).unwrap_or_default()).ok())
+        .filter(|v| v["check"] == check && v["type"] == "attach")
+        .collect()
+}
+
+/// The human asks in a new message, and the conductor passes their words on.
+fn rerun(fx: &Fx, ids: &str, words: &str) -> Out {
+    fx.human(words);
+    fx.bf(&["checkpoint", "check", "K-1", "--rerun", ids, "--person-asked", "--quote", words])
+}
+
+#[test]
+fn an_accepted_medium_review_finding_gives_the_review_its_receipt_and_the_close_passes() {
+    let fx = Fx::new();
+    fx.set_policy("checkpoint_reviews = 3", "checkpoint_reviews = 1");
+    project(&fx, &[]);
+    let o = review(&fx, json!([finding("a gap", "medium")]));
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(receipts_of(&fx, "X-3").is_empty());
+    fx.human("I accept r1.1, it is fine as it is.");
+    fx.must(&["checkpoint", "finding", "K-1", "--accept", "r1.1", "--quote", "I accept r1.1"]);
+    let r = receipts_of(&fx, "X-3");
+    assert_eq!(r.len(), 1, "{r:?}");
+    let says = r[0]["reason"].as_str().unwrap();
+    assert!(says.contains("ended") && says.contains("r1.1"), "{says}");
+    assert_eq!(
+        directive(&fx, "close-checkpoint").map(|d| d["checkpoint"].clone()),
+        Some(json!("K-1"))
+    );
+    fx.must(&["checkpoint", "close", "K-1"]);
+}
+
+#[test]
+fn a_log_of_an_older_engine_with_no_review_receipt_heals_at_close() {
+    let fx = Fx::new();
+    fx.set_policy("checkpoint_reviews = 3", "checkpoint_reviews = 1");
+    project(&fx, &[]);
+    assert_eq!(review(&fx, json!([finding("a gap", "medium")])).code, 0);
+    // The accept as an older engine logged it: the settle event, and no receipt after it.
+    fx.human("I accept r1.1 as it is.");
+    let p = fx.project();
+    let st = bf::events::replay(&p).unwrap();
+    let turn = st.turns.last().unwrap().seq;
+    bf::events::append(
+        &p,
+        "checkpoint.finding.settle",
+        json!({"checkpoint": "K-1", "ids": [{"round": 1, "index": 1}], "fate": "accepted", "reason": "",
+               "turn": turn, "quote": "I accept r1.1 as it is."}),
+    )
+    .unwrap();
+    assert!(receipts_of(&fx, "X-3").is_empty());
+    fx.must(&["checkpoint", "close", "K-1"]);
+    assert_eq!(receipts_of(&fx, "X-3").len(), 1);
+}
+
+#[test]
+fn a_person_asked_review_runs_again_after_it_passed_and_does_not_count() {
+    let fx = Fx::new();
+    project(&fx, &[]);
+    assert_eq!(review(&fx, json!([])).code, 0);
+    assert_eq!(reviews(&fx), 1);
+    assert!(directive(&fx, "close-checkpoint").is_some());
+    let o = rerun(&fx, "X-3", "Please run the review again.");
+    assert_eq!(o.code, 0, "{}", o.all());
+    // The earlier round and its receipt no longer settle the review: the close refuses and names the review.
+    let d = directive(&fx, "review-checkpoint").expect("the review is offered again");
+    assert_eq!(d["review_kind"], "person_asked", "{d}");
+    assert_eq!(d["person_asked"]["quote"], "Please run the review again.", "{d}");
+    let c = fx.refused(&["checkpoint", "close", "K-1"]);
+    assert!(c.stderr.contains("checkpoint review"), "{}", c.stderr);
+    let st = status(&fx);
+    assert_eq!(st["check_reruns"][0]["state"], "waiting", "{st}");
+    assert!(fx.must(&["status"]).stdout.contains("Please run the review again."));
+    assert_eq!(review(&fx, json!([])).code, 0);
+    assert_eq!(reviews(&fx), 1, "the asked round does not count against the limit");
+    assert_eq!(status(&fx)["check_reruns"][0]["state"], "ran");
+    assert_eq!(receipts_of(&fx, "X-3").len(), 2);
+    let closed = fx.must(&["checkpoint", "close", "K-1"]);
+    assert!(closed.stdout.contains("Please run the review again."), "{}", closed.stdout);
+}
+
+#[test]
+fn a_person_asked_review_at_the_limit_is_given_and_never_parks() {
+    let fx = Fx::new();
+    fx.set_policy("checkpoint_reviews = 3", "checkpoint_reviews = 1");
+    project(&fx, &[]);
+    assert_eq!(review(&fx, json!([])).code, 0);
+    assert_eq!(reviews(&fx), 1);
+    assert_eq!(rerun(&fx, "X-3", "Run the review once more.").code, 0);
+    assert!(directive(&fx, "review-checkpoint").is_some());
+    let o = review(&fx, json!([finding("a new gap", "medium")]));
+    assert_eq!(o.code, 0, "{}", o.all());
+    let st = status(&fx);
+    assert_eq!(st["checkpoint_reviews"][0]["parked"], false, "{st}");
+    assert_eq!(st["checkpoint_reviews"][0]["reviews"], 1, "{st}");
+    // Its finding is handled as any other: a fix opens for it.
+    assert!(st["checkpoint_fix"].is_object(), "{st}");
+}
+
+#[test]
+fn a_person_asked_review_of_a_parked_checkpoint_is_given() {
+    let fx = Fx::new();
+    fx.set_policy("checkpoint_reviews = 3", "checkpoint_reviews = 1");
+    project(&fx, &[]);
+    assert_eq!(review(&fx, json!([finding("a gap", "medium")])).code, 0);
+    assert!(directive(&fx, "decide-checkpoint-review").is_some());
+    assert_eq!(rerun(&fx, "X-3", "Review it again, please.").code, 0);
+    assert!(directive(&fx, "decide-checkpoint-review").is_none());
+    let d = directive(&fx, "review-checkpoint").expect("the asked review is offered while parked");
+    assert_eq!(d["review_kind"], "person_asked", "{d}");
+    assert_eq!(review(&fx, json!([])).code, 0);
+    assert_eq!(reviews(&fx), 1);
+    // The finding of the first round is still open and still the human's: findings are handled as before.
+    assert!(directive(&fx, "decide-checkpoint-review").is_some());
+    fx.human("I accept r1.1.");
+    fx.must(&["checkpoint", "finding", "K-1", "--accept", "r1.1", "--quote", "I accept r1.1."]);
+    fx.must(&["checkpoint", "close", "K-1"]);
+}
+
+#[test]
+fn a_person_asked_audit_runs_again_after_it_reported() {
+    let fx = Fx::new();
+    project(&fx, &[("X-4", "security-audit")]);
+    assert_eq!(review(&fx, json!([])).code, 0);
+    let o = audit(&fx, "security-auditor", "X-4", json!([]));
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert_eq!(receipts_of(&fx, "X-4").len(), 1);
+    assert!(directive(&fx, "audit-checkpoint").is_none());
+    assert_eq!(rerun(&fx, "X-4", "Audit the security again.").code, 0);
+    let d = directive(&fx, "audit-checkpoint").expect("the audit is offered again");
+    assert_eq!(d["check"], "X-4");
+    assert_eq!(d["person_asked"]["quote"], "Audit the security again.", "{d}");
+    assert!(fx.refused(&["checkpoint", "close", "K-1"]).code != 0);
+    let o = audit(&fx, "security-auditor", "X-4", json!([]));
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert_eq!(receipts_of(&fx, "X-4").len(), 2);
+    fx.must(&["checkpoint", "close", "K-1"]);
+}
+
+#[test]
+fn a_uiux_check_with_missing_coverage_is_a_dead_end_that_a_person_asked_round_ends() {
+    let fx = Fx::new();
+    project(&fx, &[("X-6", "built-uiux-verification")]);
+    assert_eq!(review(&fx, json!([])).code, 0);
+    // The audit reports clean while the journey's step has no outcome: no receipt, and no round is due.
+    let o = audit(&fx, "uiux-verifier", "X-6", json!([]));
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(receipts_of(&fx, "X-6").is_empty());
+    let n = next(&fx);
+    for d in n["directives"].as_array().unwrap() {
+        if d["action"] == "run-checkpoint-checks" {
+            let names: Vec<&str> = d["checks"].as_array().unwrap().iter().filter_map(|c| c.as_str()).collect();
+            assert!(!names.contains(&"X-6") && !names.contains(&"X-3"), "{d}");
+        }
+    }
+    let d = directive(&fx, "decide-check").expect("one human directive names the dead end");
+    assert_eq!(d["role"], "human", "{d}");
+    assert!(d["rerun_command"].as_str().unwrap().contains("--rerun X-6 --person-asked"), "{d}");
+    let steps: Vec<&str> = d["steps"].as_array().unwrap().iter().filter_map(|x| x.as_str()).collect();
+    assert!(steps[0].contains("--person-asked"), "{steps:?}");
+    assert!(steps.iter().any(|x| x.contains("built-uiux-verification=off")), "{steps:?}");
+    // The close names the person-asked run again as its first step.
+    let c = fx.refused(&["checkpoint", "close", "K-1"]);
+    let first = c.stderr.lines().find(|l| l.contains("--person-asked")).unwrap_or("");
+    assert!(!first.is_empty(), "{}", c.stderr);
+    // The human asks; the verifier records the step; the new round completes the coverage.
+    assert_eq!(rerun(&fx, "X-6", "Verify the UI again.").code, 0);
+    let d = directive(&fx, "audit-checkpoint").expect("the UI/UX audit is offered again");
+    assert_eq!(d["check"], "X-6");
+    let tmp = tempfile::tempdir().unwrap();
+    let f = tmp.path().join("seen.txt");
+    fs::write(&f, "what was seen\n").unwrap();
+    fx.must_in(
+        &fx.work("K-1"),
+        &["evidence", "attach", "X-6", f.to_str().unwrap(), "--outcome", "met", "--says", "J-1 step 1: the page opens"],
+    );
+    let o = audit(&fx, "uiux-verifier", "X-6", json!([]));
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert_eq!(receipts_of(&fx, "X-6").len(), 1);
+    fx.must(&["checkpoint", "close", "K-1"]);
+}
+
+#[test]
+fn a_person_asked_command_check_runs_again_after_it_passed() {
+    let fx = Fx::new();
+    project(&fx, &[]);
+    assert_eq!(review(&fx, json!([])).code, 0);
+    assert!(directive(&fx, "close-checkpoint").is_some());
+    assert_eq!(rerun(&fx, "X-2", "Run the file check again.").code, 0);
+    let d = directive(&fx, "run-checkpoint-checks").expect("the verifier runs it again");
+    assert_eq!(d["checks"], json!(["X-2"]), "{d}");
+    assert_eq!(d["person_asked"][0]["quote"], "Run the file check again.", "{d}");
+    assert!(fx.refused(&["checkpoint", "close", "K-1"]).code != 0);
+    fx.must_in(
+        &fx.work("K-1"),
+        &["evidence", "run", "X-2", "--attempt", "2", "--reason", "the human asked for it to run again", "--", "test", "-f", "src/a.txt"],
+    );
+    assert!(directive(&fx, "run-checkpoint-checks").is_none());
+    fx.must(&["checkpoint", "close", "K-1"]);
+}
+
+#[test]
+fn the_words_are_taken_once_and_the_request_needs_a_human_message_and_the_flag() {
+    let fx = Fx::new();
+    project(&fx, &[]);
+    assert_eq!(review(&fx, json!([])).code, 0);
+    // No message of the human holds the words.
+    let o = fx.refused(&["checkpoint", "check", "K-1", "--rerun", "X-3", "--person-asked", "--quote", "Run it again."]);
+    assert_ne!(o.code, 0);
+    // Without the flag the engine does not take it.
+    fx.human("Run it again.");
+    let o = fx.refused(&["checkpoint", "check", "K-1", "--rerun", "X-3", "--quote", "Run it again."]);
+    assert!(o.stderr.contains("--person-asked"), "{}", o.stderr);
+    fx.must(&["checkpoint", "check", "K-1", "--rerun", "X-3", "--person-asked", "--quote", "Run it again."]);
+    // The same message asks once.
+    let o = fx.refused(&["checkpoint", "check", "K-1", "--rerun", "X-3", "--person-asked", "--quote", "Run it again."]);
+    assert_ne!(o.code, 0);
+    // A new message asks again, with no limit, even before the first request ran.
+    assert_eq!(rerun(&fx, "X-3", "And once more after that.").code, 0);
+    assert_eq!(status(&fx)["check_reruns"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn a_check_only_the_human_gate_settles_has_nothing_to_run() {
+    let fx = Fx::new();
+    project(&fx, &[("X-8", "human")]);
+    let o = rerun(&fx, "X-8", "Run X-8 again.");
+    assert_ne!(o.code, 0);
+    assert!(o.stderr.contains("checkpoint-step gate"), "{}", o.stderr);
+    let o = rerun(&fx, "X-9", "Run X-9 again.");
+    assert!(o.stderr.contains("X-9 is not a check that K-1 lists"), "{}", o.stderr);
+}

@@ -601,7 +601,7 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
                     }
                     let checks: Vec<String> = checks
                         .into_iter()
-                        .filter(|c| !crate::ckaudit::is_source(&pl, kid, c))
+                        .filter(|c| crate::rerun::verifier_settles(&pl, kid, c))
                         .collect();
                     if !checks.is_empty() {
                         directives.push(json!({"role": "verifier", "action": "run-checkpoint-checks", "checkpoint": kid, "checks": checks,
@@ -649,14 +649,9 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
                 })
                 .filter(|c| evidence::satisfied_at(&receipts, c, &content).is_none())
                 .filter(|c| evidence::accepted_at(&st, kid, c, &content).is_none())
-                // The checkpoint review is settled by its reviewer, never by the verifier.
-                .filter(|c| {
-                    !pl.checks.iter().any(|r| {
-                        s(r, "id") == c && s(r, "named") == crate::checks::CHECKPOINT_REVIEW
-                    })
-                })
-                // An audit is offered to its auditor, never to the verifier (R-77).
-                .filter(|c| !crate::ckaudit::is_source(&pl, kid, c))
+                // Only a check the verifier settles is offered to it: the review goes to its reviewer, an
+                // audit to its auditor (R-77), a human check to the human's gate.
+                .filter(|c| crate::rerun::verifier_settles(&pl, kid, c))
                 .collect();
             // A review held only by its open ask is not run again: the audit of the ask comes first (D-117).
             let review_needed = crate::ckreview::needed(p, &st, kid, &content)?
@@ -666,13 +661,37 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
                 crate::enforce::stops(k) && !st.gate_passed("checkpoint-step", Some(kid));
             // The review reports before the verifier starts (R-36).
             let awaits = crate::ckreview::awaits_report(p, &st, kid, &content)?;
+            // The required checks no one settles now: no receipt, no accept, and nothing running for them.
+            let stuck = if missing.is_empty() && audits.is_empty() && !review_needed {
+                crate::rerun::stuck(p, &pl, &st, &receipts, k, &content)?
+            } else {
+                vec![]
+            };
             if !missing.is_empty() && !awaits {
-                directives.push(json!({"role": "verifier", "action": "run-checkpoint-checks", "checkpoint": kid, "checks": missing,
+                let mut d = json!({"role": "verifier", "action": "run-checkpoint-checks", "checkpoint": kid, "checks": missing,
                     "tier": p.policy.tiers.verifier, "working_copy": wc,
                     "brief": p.briefs_dir().join(format!("{kid}-verifier.md")).to_string_lossy(),
                     "limits": {"max_rounds": p.policy.limits.max_rounds, "idle_minutes": p.policy.limits.idle_minutes,
                                "budget_left": if p.policy.budget.cap > 0.0 { json!(p.policy.budget.cap - st.cost) } else { Value::Null }},
-                    "commands": [format!("bf brief {kid} --role verifier")]}));
+                    "commands": [format!("bf brief {kid} --role verifier")]});
+                let asked: Vec<Value> = missing
+                    .iter()
+                    .filter_map(|c| {
+                        events::rerun_of(&st, kid, c, &content).map(
+                            |q| json!({"check": c, "quote": q.quote, "turn": q.turn, "seq": q.seq}),
+                        )
+                    })
+                    .collect();
+                if !asked.is_empty() {
+                    let names: Vec<&str> =
+                        asked.iter().filter_map(|a| a["check"].as_str()).collect();
+                    d["note"] = json!(crate::strings::t(
+                        "rerun.checks.note",
+                        &[("k", kid), ("checks", &names.join(", "))]
+                    ));
+                    d["person_asked"] = json!(asked);
+                }
+                directives.push(d);
                 if review_needed {
                     directives.push(crate::ckreview::directive(p, &st, kid)?);
                 }
@@ -680,6 +699,11 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
                 directives.push(crate::ckreview::directive(p, &st, kid)?);
             } else if !audits.is_empty() {
                 // The close waits for every audit (R-77).
+            } else if !stuck.is_empty() {
+                // A dead end: the human decides, before any gate is put to them.
+                directives.push(crate::rerun::stuck_directive(
+                    p, &pl, &st, &receipts, k, &content, &stuck,
+                )?);
             } else if human_needed {
                 let open = st
                     .latest_gate("checkpoint-step", Some(kid))
@@ -777,7 +801,7 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
                     directives.push(json!({"role": "engine", "action": "close-checkpoint", "checkpoint": kid, "command": format!("bf checkpoint close {kid}")}));
                 } else {
                     directives.push(json!({"role": "conductor", "action": "fix-checkpoint-gaps", "checkpoint": kid, "gaps": gaps,
-                        "steps": crate::enforce::way_out_steps(&st, &unproven),
+                        "steps": crate::rerun::way_out(&st, &pl, &receipts, kid, &content, &unproven),
                         "note": strings::t("sweep_core.run_next.next_body.15", &[("kid", kid), ("v2", &gaps.join("; ").to_string())])}));
                 }
             }
@@ -842,6 +866,32 @@ fn with_leftovers(mut v: Value, leftovers: &[super::leftovers::Leftover]) -> Val
     v
 }
 
+/// The receipts the human's decisions on findings owe (an older engine did not write the review's): written
+/// for each open checkpoint whose units have landed, with no fix and no sync open, under the engine's lock.
+fn heal_decision_receipts(p: &Project) -> R<()> {
+    let st = events::require_chain(p)?;
+    if st.ck_fix.is_some() || st.sync_open.is_some() {
+        return Ok(());
+    }
+    let pl = crate::plan::load(p)?;
+    for k in &pl.checkpoints {
+        let kid = s(k, "id");
+        let after = str_list(k, "after");
+        if st.closed.contains_key(kid)
+            || after.is_empty()
+            || !after.iter().all(|u| st.unit_state(u) == "landed")
+        {
+            continue;
+        }
+        if crate::ckaudit::receipts_due_on_decisions(p, kid)? {
+            let _lock =
+                crate::lock::engine(p, &crate::strings::t("rerun.heal.lock", &[("k", kid)]))?;
+            crate::ckaudit::receipt_on_decisions(p, kid)?;
+        }
+    }
+    Ok(())
+}
+
 /// The next directives, plus a plain statement of whether anything can start and, if not, why.
 pub fn next(p: &Project) -> R<Value> {
     // The cost of the work reported so far, and of every session, is read first (C-9, D-58).
@@ -858,6 +908,8 @@ pub fn next(p: &Project) -> R<Value> {
         // The guard's file set of an open checkpoint fix follows the log, so an overlay that a command
         // left out of date (or removed) is put right before a builder is sent to the fix.
         crate::ckfix::write_overlay(p)?;
+        // A checkpoint whose findings the human ended under an older engine gets the receipt it is owed.
+        heal_decision_receipts(p)?;
     }
     let st0 = events::require_chain(p)?;
     let design_only = st0.active_run().is_none() && !st0.gate_passed("plan", None);

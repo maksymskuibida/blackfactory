@@ -964,7 +964,30 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
             &[("v1", &flaky.join(", ").to_string())],
         )
     }));
-    rows.push(json!({"id": format!("{kid}-review"), "title": &strings::t("sweep_core.view.checkpoint_view.14", &[]), "needs_you": false, "body": rbody}));
+    // The human's requests that checks of this checkpoint run again, with their words.
+    let reruns = crate::rerun::of_checkpoint(p, st, &pl, &rc, &kid);
+    for r in &reruns {
+        let state = t(
+            &format!(
+                "rerun.page.state.{}",
+                r["state"].as_str().unwrap_or("waiting")
+            ),
+            &[],
+        );
+        let checks: Vec<&str> = r["checks"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|c| c.as_str())
+            .collect();
+        rbody.push(json!({"type": "note", "label": t("rerun.page.note", &[]),
+            "text": t("rerun.page.line", &[("checks", &checks.join(", ")), ("quote", r["quote"].as_str().unwrap_or("")), ("state", &state)])}));
+    }
+    let mut review_row = json!({"id": format!("{kid}-review"), "title": &strings::t("sweep_core.view.checkpoint_view.14", &[]), "needs_you": false, "body": rbody});
+    if reruns.iter().any(|r| r["state"] == "waiting") {
+        review_row["tags"] = json!([{"text": t("rerun.page.note", &[]), "tone": "wait"}]);
+    }
+    rows.push(review_row);
     let unit_rows: Vec<Value> = pl
         .units
         .iter()

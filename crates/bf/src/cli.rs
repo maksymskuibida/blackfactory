@@ -94,6 +94,7 @@ const VALUE_FLAGS: &[&str] = &[
     "attempt",
     "judge",
     "accept",
+    "rerun",
     "decline",
     "fix-findings",
     "answers",

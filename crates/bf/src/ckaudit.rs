@@ -278,12 +278,14 @@ pub fn brief(p: &Project, k: &str, role: &str, check: &str) -> R<PathBuf> {
                     &[("round", &e.round.to_string())],
                 ),
             };
-            events::append(
-                p,
-                "checkpoint.review.open",
-                json!({"checkpoint": k, "source": check, "round": n, "content": content,
-                       "heads": ckreview::heads_json(&ckreview::heads(p, &pl, k)?), "covered": covered}),
-            )?;
+            let mut open = json!({"checkpoint": k, "source": check, "round": n, "content": content,
+                       "heads": ckreview::heads_json(&ckreview::heads(p, &pl, k)?), "covered": covered});
+            // A round the human asked for to run again carries their words and never parks for the limit.
+            if let Some(q) = ckreview::rerun_pending(&st, k, &rs, check, &content) {
+                open["review_kind"] = json!(ckreview::PERSON_ASKED);
+                open["reason"] = json!(t("rerun.reason", &[("quote", &q.quote)]));
+            }
+            events::append(p, "checkpoint.review.open", open)?;
             n
         }
     };
@@ -356,6 +358,13 @@ pub fn brief(p: &Project, k: &str, role: &str, check: &str) -> R<PathBuf> {
         t("ck_audit.brief.checkpoint", &[("title", s(&kr, "title"))]),
         intro
     );
+    if let Some(r) = rs
+        .iter()
+        .find(|r| r.round == n)
+        .filter(|r| r.kind == ckreview::PERSON_ASKED)
+    {
+        md.push_str(&t("rerun.brief", &[("reason", &r.reason)]));
+    }
     md.push_str(&t(
         "ck_audit.brief.diff",
         &[
@@ -712,10 +721,13 @@ pub fn report(
         "confirmed": confirmed, "still_open": still_open});
     let mut receipt = false;
     if held_back {
-        if ckreview::reviews(&st, k, &rs) >= p.policy.limits.checkpoint_reviews {
+        // A round the human asked for to run again never parks the checkpoint for the limit.
+        if round.kind != ckreview::PERSON_ASKED
+            && ckreview::reviews(&st, k, &rs) >= p.policy.limits.checkpoint_reviews
+        {
             done["parked"] = json!(true);
         }
-    } else if covered_ok && !ask {
+    } else if covered_ok && !ask && !ckreview::before_rerun(&st, k, &round) {
         // An ask has no check, so its round writes no receipt.
         receipt = true;
     }
@@ -816,11 +828,21 @@ fn ended_by_human(st: &State, k: &str, rs: &[Round], r: &Round) -> bool {
 /// When the human has ended each blocking finding of an audit round on the content it judged, the engine
 /// writes the check's receipt naming them (R-37 for audits). Called after the human's words are logged.
 pub fn receipt_on_decisions(p: &Project, k: &str) -> R<()> {
-    ckreview::receipt_on_decisions(p, k)?;
+    decisions_receipts(p, k, true).map(|_| ())
+}
+
+/// Whether `receipt_on_decisions` would write a receipt for `k` now: `bf next` heals a checkpoint left without
+/// one by an older engine, and takes the engine's lock only then.
+pub fn receipts_due_on_decisions(p: &Project, k: &str) -> R<bool> {
+    decisions_receipts(p, k, false)
+}
+
+fn decisions_receipts(p: &Project, k: &str, write: bool) -> R<bool> {
     let pl = plan::load(p)?;
+    let mut due = ckreview::decided_receipt(p, k, write)?;
     let srcs = sources(&pl, k);
     if srcs.is_empty() {
-        return Ok(());
+        return Ok(due);
     }
     let st = events::require_chain(p)?;
     let rs = ckreview::rounds(p, k)?;
@@ -832,7 +854,7 @@ pub fn receipt_on_decisions(p: &Project, k: &str) -> R<()> {
         else {
             continue;
         };
-        if !ended_by_human(&st, k, &rs, r) {
+        if ckreview::before_rerun(&st, k, r) || !ended_by_human(&st, k, &rs, r) {
             continue;
         }
         let receipts = evidence::load_receipts(p)?;
@@ -867,9 +889,12 @@ pub fn receipt_on_decisions(p: &Project, k: &str) -> R<()> {
                 ("ids", &ids.join(", ")),
             ],
         );
-        evidence::review_receipt(p, &check, &r.content, &says)?;
+        due = true;
+        if write {
+            evidence::review_receipt(p, &check, &r.content, &says)?;
+        }
     }
-    Ok(())
+    Ok(due)
 }
 
 /// Whether `check` is an audit source of some checkpoint of the plan (the refusals of a mark by a worker).
@@ -909,8 +934,12 @@ pub fn due(
             .filter(|c| evidence::satisfied_at(receipts, c, content).is_none())
             .filter(|c| evidence::accepted_at(st, k, c, content).is_none())
             .filter(|c| {
-                !rs.iter()
-                    .any(|r| &r.source == c && r.content == content && ckreview::reported(r))
+                !rs.iter().any(|r| {
+                    &r.source == c
+                        && r.content == content
+                        && ckreview::reported(r)
+                        && !ckreview::before_rerun(st, k, r)
+                })
             })
             .collect()
     };
@@ -963,14 +992,27 @@ pub fn directive(p: &Project, st: &State, pl: &Plan, k: &str, check: &str) -> Va
     } else {
         String::new()
     };
-    json!({"role": role, "action": "audit-checkpoint", "checkpoint": k, "check": check, "ask": ask,
+    let content = ckreview::cp_content(p, k).unwrap_or_default();
+    let person_asked = ckreview::rounds(p, k)
+        .ok()
+        .and_then(|rs| {
+            ckreview::rerun_pending(st, k, &rs, check, &content)
+                .map(|q| json!({"quote": q.quote, "turn": q.turn, "seq": q.seq}))
+        })
+        .unwrap_or(Value::Null);
+    let mut d = json!({"role": role, "action": "audit-checkpoint", "checkpoint": k, "check": check, "ask": ask,
         "tier": p.policy.tiers.get(kind),
         "working_copy": p.work_dir().join(k).to_string_lossy(),
         "brief": p.briefs_dir().join(format!("{k}-audit-{check}.md")).to_string_lossy(),
         "limits": {"max_rounds": p.policy.limits.max_rounds, "idle_minutes": p.policy.limits.idle_minutes,
                    "budget_left": if p.policy.budget.cap > 0.0 { json!(p.policy.budget.cap - st.cost) } else { Value::Null }},
         "commands": [format!("bf brief {k} --role {role} --check {check}")],
-        "report_command": report_command(k, role, check)})
+        "report_command": report_command(k, role, check)});
+    if !person_asked.is_null() {
+        d["person_asked"] = person_asked;
+        d["note"] = json!(t("rerun.audit.note", &[("k", k), ("check", check)]));
+    }
+    d
 }
 
 /// The blocking findings and their (round, number) ids.

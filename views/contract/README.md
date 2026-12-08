@@ -99,7 +99,7 @@ The template draws every value from the data as text, never as markup (TH-16): a
 
 ## The new sections (D-42)
 
-The fix design and the recovery review on a checkpoint page, the cost on a run page, the tests and the heavy limit on a plan page, the links to other intents on a gate page, the decisions and the questions rows are made of the parts above: rows with `tags`, a `table` for the items of a design, a `meter` for a spend against a cap, `refs` for links, `picks` for a lean and a `note` for the reason of an ask. Every label is the text of a key in `views/contract/strings.json`, carried in the data; an empty text hides its element. The samples `workspace`, `space`, `rules`, `checkpoint-fix`, `run-cost`, `plan-tests` and `gate-links` show each.
+The fix design, the recovery review and the human's requests that checks run again (a `note` in the checkpoint review row, with a `wait` tag while one waits for a new result) on a checkpoint page, the cost on a run page, the tests and the heavy limit on a plan page, the links to other intents on a gate page, the decisions and the questions rows are made of the parts above: rows with `tags`, a `table` for the items of a design, a `meter` for a spend against a cap, `refs` for links, `picks` for a lean and a `note` for the reason of an ask. Every label is the text of a key in `views/contract/strings.json`, carried in the data; an empty text hides its element. The samples `workspace`, `space`, `rules`, `checkpoint-fix`, `run-cost`, `plan-tests` and `gate-links` show each.
 
 ## The live map
 
