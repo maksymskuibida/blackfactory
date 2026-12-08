@@ -1,6 +1,7 @@
 //! The checkpoint fix part (C-17). When a checkpoint's check fails, or the checkpoint review files a
-//! finding, a builder gets a fix to make in the checkpoint's own working copy. The fix may change only the
-//! files of the checkpoint's units and add new test files in the test folders those units use. A reviewer
+//! finding, a builder gets a fix to make in the checkpoint's own working copy. The files of the checkpoint's
+//! units and the test folders those units use are a recommendation; the builder may change any file that
+//! is not protected, and the reviewer judges what lies outside the lists (D-115). A reviewer
 //! judges it, rounds and parking work as for a unit, and the engine then runs the checkpoint's checks
 //! again on the new content. The engine records which units' files each fix touched.
 
@@ -84,8 +85,9 @@ pub fn file_set(p: &Project, pl: &Plan, k: &str) -> FileSet {
     file_set_of(p, pl, k, None)
 }
 
-/// The same, held to some of the checkpoint's units (`only`): a wave fix may change only the files of the
-/// units that landed since the last wave check passed, and new test files beside them.
+/// The same, held to some of the checkpoint's units (`only`): a wave fix is recommended the files of the
+/// units that landed since the last wave check passed, and new test files beside them; a file outside is
+/// the reviewer's to judge.
 pub fn file_set_of(p: &Project, pl: &Plan, k: &str, only: Option<&[String]>) -> FileSet {
     let st = events::replay(p).unwrap_or_default();
     let mut set = FileSet {
@@ -468,7 +470,7 @@ pub fn maybe_open(p: &Project) -> R<()> {
     Ok(())
 }
 
-/// Open a fix of a failed wave check of `k`: held to `units`, the ones that landed since the last wave
+/// Open a fix of a failed wave check of `k`, aimed at `units`, the ones that landed since the last wave
 /// check passed. The caller holds the engine lock.
 pub(crate) fn open_wave(
     p: &Project,
