@@ -639,3 +639,20 @@ fn a_checkpoint_closes_when_the_check_asked_for_is_switched_off() {
     assert!(directive(&fx, "close-checkpoint").is_some());
     fx.must(&["checkpoint", "close", "K-1"]);
 }
+
+#[test]
+fn a_design_stage_review_the_close_does_not_need_is_not_offered_to_the_verifier() {
+    let fx = Fx::new();
+    // The checkpoint lists a design-stage review that is on and has no receipt at the checkpoint's content.
+    project(&fx, &[("X-7", "plan-review")]);
+    switch(&fx, "plan-review", true, "Switch the plan review on.");
+    assert_eq!(review(&fx, json!([])).code, 0);
+    assert!(receipts_of(&fx, "X-7").is_empty());
+    let n = next(&fx);
+    assert!(
+        !n["directives"].as_array().unwrap().iter().any(|d| d["action"] == "run-checkpoint-checks"),
+        "{n}"
+    );
+    assert!(directive(&fx, "close-checkpoint").is_some(), "{n}");
+    fx.must(&["checkpoint", "close", "K-1"]);
+}

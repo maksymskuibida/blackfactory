@@ -639,6 +639,7 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
         if landed {
             let wc = p.work_dir().join(kid).to_string_lossy().to_string();
             let content = p.content_hash(&p.work_dir().join(kid)).unwrap_or_default();
+            let needed = crate::enforce::close_needed_checks(p, &pl, &st, &receipts, k, &content)?;
             // A check the human switched off is not asked for.
             let missing: Vec<String> = str_list(k, "checks")
                 .into_iter()
@@ -652,6 +653,16 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
                 // Only a check the verifier settles is offered to it: the review goes to its reviewer, an
                 // audit to its auditor (R-77), a human check to the human's gate.
                 .filter(|c| crate::rerun::verifier_settles(&pl, kid, c))
+                // A command check runs at every checkpoint content, as it always did. An agent check is offered
+                // only when the close would name it as a gap at this content (the close's own rule): the
+                // verifier never judges a design-stage review the close does not need, so it would stay forever.
+                .filter(|c| {
+                    needed.iter().any(|x| x == c)
+                        || pl
+                            .checks
+                            .iter()
+                            .any(|r| s(r, "id") == c && s(r, "how") == "command")
+                })
                 .collect();
             // A review held only by its open ask is not run again: the audit of the ask comes first (D-117).
             let review_needed = crate::ckreview::needed(p, &st, kid, &content)?

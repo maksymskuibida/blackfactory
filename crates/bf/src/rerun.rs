@@ -301,18 +301,33 @@ pub fn close_gaps(
     k: &str,
     content: &str,
 ) -> R<Vec<String>> {
+    Ok(close_pending_ids(p, st, pl, receipts, k, content)?
+        .iter()
+        .filter_map(|c| {
+            events::rerun_of(st, k, c, content)
+                .map(|q| t("rerun.close.pending", &[("id", c), ("quote", &q.quote)]))
+        })
+        .collect())
+}
+
+/// The checks of `k` that `close_gaps` names: a request the verifier settles, with no result since, for a
+/// check that is not switched off.
+pub fn close_pending_ids(
+    p: &Project,
+    st: &State,
+    pl: &Plan,
+    receipts: &[evidence::Receipt],
+    k: &str,
+    content: &str,
+) -> R<Vec<String>> {
     let Some(kr) = pl.checkpoint(k) else {
         return Ok(vec![]);
     };
     let rs = ckreview::rounds(p, k)?;
     Ok(str_list(kr, "checks")
-        .iter()
+        .into_iter()
         .filter(|c| settled_by(pl, k, c) == SettledBy::Verifier)
         .filter(|c| pending(st, pl, receipts, &rs, k, c, content))
-        .filter_map(|c| {
-            events::rerun_of(st, k, c, content)
-                .map(|q| t("rerun.close.pending", &[("id", c), ("quote", &q.quote)]))
-        })
         .collect())
 }
 
