@@ -69,6 +69,11 @@ pub(crate) fn cmd_doctor(args: &Args) -> R<()> {
         });
     } else {
         let mut v = doctor::doctor(&p)?;
+        // Named, never a problem: it does not change `ok`.
+        let notes = crate::policy::space::notes(&p);
+        if !notes.is_empty() {
+            v["policy_notes"] = crate::policy::space::notes_json(&notes);
+        }
         if !open.is_empty() {
             v["state"] = serde_json::json!("none-chosen-no-id");
             v["intents"] = serde_json::json!(open
@@ -111,6 +116,7 @@ pub(crate) fn cmd_doctor(args: &Args) -> R<()> {
                 }
                 lines.push(tt("cli.status.no_intent_chosen.no_id.way", &[]));
             }
+            lines.extend(crate::policy::space::notes_lines(&notes));
             lines.extend(
                 v["heavy_waits"]
                     .as_array()

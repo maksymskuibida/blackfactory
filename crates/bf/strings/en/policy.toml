@@ -85,3 +85,19 @@
 "policy.space.listed_stale.worked_when" = "`bf policy accept` takes the file the new diff showed."
 
 "policy.space.diff.copy_gone" = "The policy file and the accepted copy of the space {space} are both gone, though the log records an accepted policy; the space is held until the file is put back or the human accepts a new one."
+
+"policy.check.unknown.head" = "Keys the engine does not know; they change nothing:"
+"policy.check.retired" = "{key} is no longer used and changes nothing."
+"policy.check.range.head" = "Values outside their range:"
+"policy.check.range.item" = "  {key} is {value}; its range is {range}"
+"policy.check.range.at_least" = "{min} or more"
+"policy.check.range.between" = "{min} to {max}"
+"policy.check.range.not_negative" = "0 or more"
+"policy.check.range.one_of" = "one of {list}"
+"policy.check.notes.space" = "Policy file of the space {space}:"
+
+"policy.space.range.refused" = "accept the policy of the space {space}"
+"policy.space.range.because" = "the file {file} sets a value outside its range:\n{items}"
+"policy.space.range.do_this.1" = "Set each value inside its range in the file, or put the accepted file back."
+"policy.space.range.do_this.2" = "Run `bf policy diff --space {space}` again and show the human what it lists."
+"policy.space.range.worked_when" = "`bf policy diff --space {space}` lists no value outside its range."

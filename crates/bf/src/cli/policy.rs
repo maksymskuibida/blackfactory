@@ -128,7 +128,12 @@ fn unknown_hold_line(p: &Project, space: &str) -> Option<(String, serde_json::Va
 /// directive and no token; this is where the conductor reads its entry.
 fn cmd_work(args: &Args, p: &Project) -> R<()> {
     let w = crate::run::work_policy(p);
-    out(args, &json!({"work": w}), || {
+    let notes = space::notes(p);
+    let mut data = json!({"work": w});
+    if !notes.is_empty() {
+        data["policy_notes"] = space::notes_json(&notes);
+    }
+    out(args, &data, || {
         let mut t = String::new();
         for k in crate::store::WORK_KINDS {
             let e = &w[k];
@@ -148,6 +153,10 @@ fn cmd_work(args: &Args, p: &Project) -> R<()> {
                     ));
                 }
             }
+            t.push('\n');
+        }
+        for l in space::notes_lines(&notes) {
+            t.push_str(&l);
             t.push('\n');
         }
         t
