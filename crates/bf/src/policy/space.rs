@@ -279,6 +279,8 @@ pub struct Report {
     pub building: Vec<String>,
     /// The intents of other spaces that build now, as `space/intent`.
     pub others_building: Vec<String>,
+    /// Unknown and retired keys and out-of-range values of the file on disk: named, never a change.
+    pub findings: super::check::Findings,
 }
 
 impl Report {
@@ -333,6 +335,10 @@ pub fn report(p: &Project, space: &str) -> R<Report> {
     r.hash = disk
         .as_ref()
         .map(|b| util::sha256_hex(b))
+        .unwrap_or_default();
+    r.findings = disk
+        .as_deref()
+        .map(super::check::examine_bytes)
         .unwrap_or_default();
     let acc = fs::read(accepted_of(p, space)).ok();
     let (old, new) = (
@@ -396,6 +402,7 @@ pub fn report_text(r: &Report, hold: Option<&str>) -> String {
     if !r.changed() {
         lines.push(t("cli.policy.diff.none", &[]));
     }
+    lines.extend(r.findings.lines());
     lines.push(t(
         "cli.policy.diff.building.heading",
         &[("space", &r.space)],
@@ -443,6 +450,9 @@ pub fn report_json(r: &Report) -> Value {
         "foreign": r.foreign,
         "building": r.building,
         "others_building": r.others_building,
+        "unknown_keys": r.findings.unknown,
+        "retired_keys": r.findings.retired,
+        "out_of_range": r.findings.json()["out_of_range"],
     })
 }
 
@@ -542,6 +552,21 @@ fn before_accept(p: &Project, space: &str) -> R<Vec<u8>> {
         return Err(from_key(
             "policy.space.invalid",
             &[("space", space), ("file", &shown), ("error", "")],
+        ));
+    }
+    // A value outside its range is refused when it is new; one the accepted copy already holds is
+    // only named (`bf doctor`, `bf policy diff`), so a project that runs is never stopped by it.
+    let fresh =
+        super::check::new_out_of_range(&disk, fs::read(accepted_of(p, space)).ok().as_deref());
+    if !fresh.is_empty() {
+        let items: Vec<String> = fresh.iter().map(super::check::item).collect();
+        return Err(from_key(
+            "policy.space.range",
+            &[
+                ("space", space),
+                ("file", &shown),
+                ("items", &items.join("\n")),
+            ],
         ));
     }
     if space != DEFAULT_SPACE {
@@ -699,4 +724,64 @@ pub fn give_checks_default(p: &Project, space: &str, intent: &str) -> R<()> {
         Event::new("checks.inherited", json!({"space": space, "off": off})),
     )?;
     Ok(())
+}
+
+/// What the policy files of the workspace say that is not taken as written, by space: the file on
+/// disk and the accepted copy together, each key once. Spaces with nothing to say are left out.
+pub fn notes(p: &Project) -> Vec<(String, super::check::Findings)> {
+    let mut spaces = vec![DEFAULT_SPACE.to_string()];
+    if let Ok(reg) = Registry::load(p) {
+        spaces.extend(reg.spaces.keys().filter(|s| *s != DEFAULT_SPACE).cloned());
+    }
+    let mut out = Vec::new();
+    for s in spaces {
+        let mut f = super::check::Findings::default();
+        for path in [file_of(p, &s), accepted_of(p, &s)] {
+            let Ok(b) = fs::read(path) else { continue };
+            let g = super::check::examine_bytes(&b);
+            for k in g.unknown {
+                if !f.unknown.contains(&k) {
+                    f.unknown.push(k);
+                }
+            }
+            for k in g.retired {
+                if !f.retired.contains(&k) {
+                    f.retired.push(k);
+                }
+            }
+            for o in g.out_of_range {
+                if !f.out_of_range.contains(&o) {
+                    f.out_of_range.push(o);
+                }
+            }
+        }
+        if !f.is_empty() {
+            out.push((s, f));
+        }
+    }
+    out
+}
+
+/// The lines of `notes` for a person.
+pub fn notes_lines(notes: &[(String, super::check::Findings)]) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (s, f) in notes {
+        lines.push(t("policy.check.notes.space", &[("space", s)]));
+        lines.extend(f.lines());
+    }
+    lines
+}
+
+/// The notes as data.
+pub fn notes_json(notes: &[(String, super::check::Findings)]) -> Value {
+    Value::Array(
+        notes
+            .iter()
+            .map(|(s, f)| {
+                let mut v = f.json();
+                v["space"] = json!(s);
+                v
+            })
+            .collect(),
+    )
 }

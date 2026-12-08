@@ -1,8 +1,9 @@
 //! The space policy and settings: the policy types and the default policy file (component: the space policy and settings). Moved out of `store.rs` with no change of behaviour (C-1).
 
 use crate::strings;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
+pub mod check;
 pub mod space;
 
 /// The defaults of D-57: what a key that an accepted policy or an old record lacks reads. They live
@@ -89,10 +90,6 @@ unit = "USD"
 
 [review]
 required = true       # a unit needs a clean review before it can land
-# A builder that needs a file beyond its unit's list asks for it, and a cold reviewer says whether the
-# unit's original scope needs it. true: a needed file is granted at once, with no step of the human.
-# false: every request goes to the human as a plan repair, as before.
-scope_review = true
 # A plan repair with no design part is judged by a strong model: a straightforward one inside the limits
 # below is approved with no human, any other one asks the human. false: every plan repair goes to the
 # human as before.
@@ -171,7 +168,7 @@ protected_extra = []  # more paths agents may not write
     )
 }
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct Limits {
     pub max_rounds: u32,
@@ -191,7 +188,7 @@ impl Default for Limits {
     }
 }
 /// How full a conductor's session may let its context get, and how old a saved share may be.
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct ContextPol {
     /// Percent of the context window; above it the hook adds a note for the conductor.
@@ -208,7 +205,7 @@ impl Default for ContextPol {
     }
 }
 /// The disk a run holds (D-109): two levels at which the engine warns. It never refuses for the disk.
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct DiskPol {
     /// Gigabytes `.bf/work` may hold before the engine warns.
@@ -237,7 +234,7 @@ pub const WORK_KINDS: [&str; 8] = [
     "verifier",
 ];
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct Tiers {
     pub conductor: String,
@@ -287,7 +284,7 @@ impl Tiers {
     }
 }
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct Efforts {
     pub conductor: String,
@@ -336,7 +333,7 @@ impl Efforts {
         }
     }
 }
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct Budget {
     pub cap: f64,
@@ -360,7 +357,7 @@ impl Default for Budget {
 }
 
 /// The `[rules]` section of a space (D-56).
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct RulesPol {
     pub note_bytes: usize,
@@ -372,12 +369,10 @@ impl Default for RulesPol {
         }
     }
 }
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct Review {
     pub required: bool,
-    /// Whether a cold reviewer judges a builder's request for files beyond its unit's list.
-    pub scope_review: bool,
     /// Whether a plan repair with no design part is judged by the repair judge (R-69, D-90). Off: every
     /// plan repair goes to the human.
     pub repair_judge: bool,
@@ -393,7 +388,6 @@ impl Default for Review {
     fn default() -> Self {
         Review {
             required: true,
-            scope_review: true,
             repair_judge: true,
             judge_scope_percent: 30,
             judge_chain_waves: 3,
@@ -402,20 +396,20 @@ impl Default for Review {
     }
 }
 /// One check every unit must pass: a name and the exact command.
-#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct UnitCheckDef {
     pub name: String,
     pub command: String,
 }
 
 /// The checks every unit must pass (R-76). Empty as shipped; only the human edits it.
-#[derive(Deserialize, Clone, Debug, Default)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(default)]
 pub struct UnitChecksPol {
     pub list: Vec<UnitCheckDef>,
 }
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct LedgerPol {
     pub kinds: Vec<String>,
@@ -438,7 +432,7 @@ impl Default for LedgerPol {
         }
     }
 }
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct EvidencePol {
     pub tail_bytes: usize,
@@ -452,7 +446,7 @@ impl Default for EvidencePol {
         }
     }
 }
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct GuardPol {
     pub allow: String,
@@ -474,7 +468,7 @@ impl Default for GuardPol {
 }
 
 /// The `[absent]` section: the human-absent flag (R-72, D-93).
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct AbsentPol {
     /// false: the command sets nothing and says so.
@@ -512,7 +506,7 @@ impl Default for AbsentPol {
     }
 }
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct HumanPol {
     /// Session ids that count as the human's. Empty means any session.
@@ -635,7 +629,7 @@ pub const DEFAULT_REFUSAL: &[&str] = &[
     "incorrecto",
 ];
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct GatesPol {
     /// Design gates open in order and never empty (see `bf gate open`).
@@ -647,7 +641,7 @@ impl Default for GatesPol {
     }
 }
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct RolesPol {
     pub tokens: bool,
@@ -658,7 +652,7 @@ impl Default for RolesPol {
     }
 }
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct ExecPol {
     pub path: String,
@@ -685,7 +679,7 @@ impl Default for ExecPol {
     }
 }
 
-#[derive(Deserialize, Clone, Debug, Default)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
 #[serde(default)]
 pub struct Policy {
     pub gates: GatesPol,
@@ -709,7 +703,7 @@ pub struct Policy {
     pub rules: RulesPol,
 }
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct Config {
     pub project: String,
