@@ -6601,6 +6601,12 @@ const BF_KNOWN: &[&str] = &[
     "space",
     "knowledge",
     "mockup",
+    "rules",
+    "waiting",
+    "audit",
+    "absent",
+    "clean",
+    "hook",
 ];
 
 /// What a working copy may run: (subcommand, the second words allowed; empty = any). A unit's
