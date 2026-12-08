@@ -247,12 +247,25 @@ fn a_gate_page_lists_the_documents_a_record_rests_on_and_marks_a_missing_one() {
         &fx,
         &[(
             "decision",
-            "id=\"D-1\"\nkind=\"decision\"\ntitle=\"Pick\"\nstage=\"architecture\"\nchosen=\"One\"\nrejected=\"Two\"\ntext=\"It follows knowledge/standard.md and knowledge/absent.md.\"\n",
+            "id=\"D-1\"\nkind=\"decision\"\ntitle=\"Pick\"\nstage=\"architecture\"\nchosen=\"One\"\nrejected=\"Two\"\ntext=\"It follows documents/standard.md and documents/absent.md.\"\n",
         )],
     );
-    let space_git = fx.project().layout.space_git();
-    fs::create_dir_all(space_git.join("knowledge")).unwrap();
-    fs::write(space_git.join("knowledge/standard.md"), "A standard.\n").unwrap();
+    {
+        let p = fx.project();
+        let lock = bf::lock::workspace(&p, "test").unwrap();
+        bf::spacefiles::write(
+            &p,
+            &lock,
+            "default",
+            &[bf::spacefiles::Change::put(
+                "documents/standard.md",
+                b"A standard.\n".to_vec(),
+            )],
+            "space.edit.accepted",
+            json!({"change": "t"}),
+        )
+        .unwrap();
+    }
     let page = fx.must(&["view", "gate", "architecture", "--json"]).json();
     assert_contract("gate", &page);
     let row = section(&page, "decision")["rows"]
@@ -937,7 +950,9 @@ fn the_design(pg: &Value) -> Value {
         .into_iter()
         .find(|r| {
             r["id"].as_str().is_some_and(|i| {
-                i.starts_with("design-") && i != "design-designing" && !i.starts_with("design-outside")
+                i.starts_with("design-")
+                    && i != "design-designing"
+                    && !i.starts_with("design-outside")
             })
         })
         .unwrap_or_else(|| panic!("no design row: {pg}"))
@@ -956,7 +971,10 @@ fn an_ask_design_waits_with_its_picks_until_the_yes_and_then_reads_as_started() 
     let row = the_design(&pg);
     assert_eq!(row["needs_you"], true, "{row}");
     assert_eq!(row["picks"].as_array().unwrap().len(), 2, "{row}");
-    assert!(body_of(&row).contains(&key("page.fix.builder.held")), "{row}");
+    assert!(
+        body_of(&row).contains(&key("page.fix.builder.held")),
+        "{row}"
+    );
     assert!(tag_texts(&row).contains(&key("page.fix.word.ask")), "{row}");
     // The human's yes: the stored word stays ask, but nothing waits and the builder is at work.
     fx.human("Yes, build it like that.");
@@ -1023,7 +1041,8 @@ fn a_design_the_human_turned_down_is_folded_with_their_words_under_the_designing
 }
 
 #[test]
-fn a_finding_names_the_design_item_that_answers_it_and_a_human_finding_taken_in_the_design_stands_beside_it() {
+fn a_finding_names_the_design_item_that_answers_it_and_a_human_finding_taken_in_the_design_stands_beside_it(
+) {
     let fx = design_fx();
     review_with(&fx, vec![finding("the big problem", "high")]);
     fx.human("The footer is wrong. Please fix it.");
@@ -1055,7 +1074,11 @@ fn a_finding_names_the_design_item_that_answers_it_and_a_human_finding_taken_in_
     assert!(body_of(&row).contains(&line), "{row}");
     let outside = rows_of(&pg, "design")
         .into_iter()
-        .find(|r| r["id"].as_str().is_some_and(|i| i.starts_with("design-outside-")))
+        .find(|r| {
+            r["id"]
+                .as_str()
+                .is_some_and(|i| i.starts_with("design-outside-"))
+        })
         .unwrap_or_else(|| panic!("no human finding beside the design: {pg}"));
     let id = outside["id"]
         .as_str()
@@ -1088,7 +1111,10 @@ fn the_run_page_of_an_intent_in_design_names_its_open_gate_and_holds_one_line_in
     assert_eq!(rows_of(&run, "cost").len(), 1, "{run}");
     assert_eq!(rows_of(&run, "events").len(), 1, "{run}");
     let units = rows_of(&run, "units");
-    let gate = units.iter().find(|r| r["id"] == "none-gate").unwrap_or_else(|| panic!("{run}"));
+    let gate = units
+        .iter()
+        .find(|r| r["id"] == "none-gate")
+        .unwrap_or_else(|| panic!("{run}"));
     assert!(gate["title"].as_str().unwrap().contains("plan"), "{gate}");
     assert_eq!(gate["needs_you"], false);
     // Nothing on the page says to start a run.
@@ -1120,7 +1146,11 @@ fn the_findings_an_approved_amendment_answers_no_longer_need_the_human() {
     review_with(&fx, vec![finding("the big problem", "high")]);
     fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
     // The stages the amendment does not touch are named by the agent's sentences (a non-repair amendment).
-    for (id, stage) in [("D-91", "requirements"), ("D-92", "ui"), ("D-93", "architecture")] {
+    for (id, stage) in [
+        ("D-91", "requirements"),
+        ("D-92", "ui"),
+        ("D-93", "architecture"),
+    ] {
         let f = fx.root.join(format!("{id}.toml"));
         fs::write(
             &f,
@@ -1154,7 +1184,11 @@ fn the_findings_an_approved_amendment_answers_no_longer_need_the_human() {
         .map(|x| x.as_str().unwrap().to_string())
         .collect();
     let n = fx.root.join("narrow.json");
-    fs::write(&n, json!({"amend": "A-1", "keep": keep, "waive": []}).to_string()).unwrap();
+    fs::write(
+        &n,
+        json!({"amend": "A-1", "keep": keep, "waive": []}).to_string(),
+    )
+    .unwrap();
     fx.must(&["amend", "narrow", "--file", n.to_str().unwrap()]);
     let run = fx.must(&["view", "run", "--json"]).json();
     let rows = rows_of(&run, "A-1-answers");
@@ -1175,7 +1209,13 @@ fn the_findings_an_approved_amendment_answers_no_longer_need_the_human() {
         "switch the amendment review off for this test",
     ]);
     fx.human("Yes, approve the amendment.");
-    fx.must(&["amend", "approve", "A-1", "--quote", "approve the amendment"]);
+    fx.must(&[
+        "amend",
+        "approve",
+        "A-1",
+        "--quote",
+        "approve the amendment",
+    ]);
     let run = fx.must(&["view", "run", "--json"]).json();
     assert_contract("run", &run);
     let rows = rows_of(&run, "A-1-answers");
@@ -1215,7 +1255,11 @@ fn a_parked_sync_of_the_main_branch_is_a_row_of_the_run_page_with_its_tag_and_it
     let units = rows_of(&run, "units");
     let row = units
         .iter()
-        .find(|r| r["id"].as_str().is_some_and(|i| i.starts_with("sync_parked:")))
+        .find(|r| {
+            r["id"]
+                .as_str()
+                .is_some_and(|i| i.starts_with("sync_parked:"))
+        })
         .unwrap_or_else(|| panic!("no parked-sync row: {run}"));
     assert_eq!(row["needs_you"], true, "{row}");
     assert!(

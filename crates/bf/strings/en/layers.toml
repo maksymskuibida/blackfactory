@@ -25,8 +25,6 @@
 "spacefiles.documents.reason.kind" = "it is not a plain text or Markdown file, so only its name and size are taken"
 "spacefiles.documents.reason.text" = "its text is not plain text"
 
-"spacefiles.documents.named" = "Rests on the knowledge document {path}"
-"spacefiles.documents.named_missing" = "Names the file {path}, which is not in the documents folder"
 
 "spacefiles.show.title" = "Space {space}"
 "spacefiles.show.layers" = "Rule layers"

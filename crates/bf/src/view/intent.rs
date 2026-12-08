@@ -16,7 +16,6 @@ use crate::strings::t;
 use crate::util;
 use crate::waits::{self, Entry, Kind};
 use serde_json::{json, Value};
-use std::path::PathBuf;
 
 /// The file a page is at: the address it was published at, or the file name the pages follow.
 pub fn page_file(st: &State, name: &str) -> String {
@@ -549,79 +548,27 @@ pub fn index_page(p: &Project, st: &State, sources: &[Source]) -> R<Value> {
 
 // ---- the lists a gate page shows under a record (S-6) ----
 
-/// The folder of the knowledge documents of the space.
-fn knowledge_dir(p: &Project) -> PathBuf {
-    p.layout.space_git().join("knowledge")
-}
-
-/// The file names under `knowledge/` that the text of a record names.
-fn named_documents(rec: &Value) -> Vec<String> {
-    let mut texts: Vec<String> = Vec::new();
-    if let Some(o) = rec.as_object() {
-        for (k, v) in o {
-            if matches!(k.as_str(), "id" | "kind" | "links") {
-                continue;
-            }
-            match v {
-                Value::String(x) => texts.push(x.clone()),
-                Value::Array(a) => {
-                    texts.extend(a.iter().filter_map(|x| x.as_str().map(String::from)))
-                }
-                _ => {}
-            }
-        }
-    }
-    let mut out: Vec<String> = Vec::new();
-    for tx in texts {
-        let mut rest = tx.as_str();
-        while let Some(at) = rest.find("knowledge/") {
-            let after = &rest[at + "knowledge/".len()..];
-            let name: String = after
-                .chars()
-                .take_while(|c| {
-                    !c.is_whitespace() && !matches!(c, '"' | '\'' | ',' | ';' | ')' | '(' | '`')
-                })
-                .collect();
-            let used = name.len();
-            let name = name.trim_end_matches('.').to_string();
-            if !name.is_empty() && name.contains('.') && !out.contains(&name) {
-                out.push(name);
-            }
-            rest = &after[used.min(after.len())..];
-        }
-    }
-    out
-}
-
-/// A document is read when it is a plain text or Markdown file (R-21).
-fn is_read_kind(name: &str) -> bool {
-    let low = name.to_lowercase();
-    [".md", ".markdown", ".txt"]
-        .iter()
-        .any(|e| low.ends_with(e))
-}
-
-/// The list of the knowledge documents a record rests on, or none (R-21). The second value says whether a
-/// named file is missing from the folder, which makes the row part of the filter of what needs the human.
+/// The list of the documents of the space a record rests on, or none (R-21): one list under the record, each
+/// document with its tag, read, not read or missing. The second value says whether a named file is missing
+/// from the folder, which makes the row part of the filter of what needs the human.
 pub fn rests_on(p: &Project, rec: &Value) -> Option<(Vec<Value>, bool)> {
-    let names = named_documents(rec);
-    if names.is_empty() {
+    let named = crate::spacefiles::layers::named_documents(p, p.space(), rec);
+    if named.is_empty() {
         return None;
     }
-    let dir = knowledge_dir(p);
+    let docs = crate::spacefiles::layers::documents(p, p.space());
     let mut items = Vec::new();
     let mut missing = false;
-    for n in &names {
-        let present = dir.join(n).is_file();
-        let tag = if !present {
+    for (path, gone) in &named {
+        let tag = if *gone {
             missing = true;
             "page.gate.document.missing"
-        } else if is_read_kind(n) {
-            "page.gate.document.read"
-        } else {
+        } else if docs.iter().any(|d| &d.path == path && d.not_read.is_some()) {
             "page.gate.document.not_read"
+        } else {
+            "page.gate.document.read"
         };
-        items.push(format!("{n} ({})", t(tag, &[])));
+        items.push(format!("{path} ({})", t(tag, &[])));
     }
     Some((
         vec![

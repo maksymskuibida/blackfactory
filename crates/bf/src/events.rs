@@ -225,22 +225,8 @@ fn parse_lines(lines: &[&str], key: Option<&str>) -> Vec<Option<(Map<String, Val
                         .and_then(|v| v.as_str())
                         .unwrap_or("")
                         .to_string();
-                    // A line written by the engine ends with its own hash: the text before it is the
-                    // text the hash was made over, so it is hashed as it lies and the event is not
-                    // written out again. A line this does not hold for takes the full way.
-                    let tail = format!(",\"h\":\"{h}\"}}");
-                    let text = line.trim_end();
-                    if !h.is_empty() && text.ends_with(&tail) {
-                        let cut = text.len() - tail.len();
-                        let mut msg = String::with_capacity(prev.len() + 2 + cut);
-                        msg.push_str(&prev);
-                        msg.push('\n');
-                        msg.push_str(&text[..cut]);
-                        msg.push('}');
-                        if k.hex(msg.as_bytes()) == h {
-                            return true;
-                        }
-                    }
+                    // One way only: the event is written out again without its hash, as it was
+                    // when it was sealed, so a changed line fails here.
                     event_hash_of(k, &prev, &mut m) == h
                 });
                 Some((m, ok))

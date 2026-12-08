@@ -431,3 +431,29 @@ fn intent_logs_the_place_of_a_place_is_named_in_its_seal_name() {
     let flat = Project::discover(&ps[0].root).unwrap();
     assert!(Place::Intent.seal_name(&flat).is_none());
 }
+
+#[test]
+fn intent_logs_a_line_changed_after_it_was_sealed_breaks_the_chain() {
+    let (_fx, ps) = with_intents(&["alpha"]);
+    say(&ps[0], "alpha", 1);
+    say(&ps[0], "alpha", 2);
+    assert!(events::load_log(&ps[0]).unwrap().chain_ok);
+    let text = fs::read_to_string(ps[0].log_path()).unwrap();
+    let first = text.lines().next().unwrap();
+    assert!(first.contains("\"n\":1"), "{first}");
+    // A field changed, the hash left as it was.
+    fs::write(ps[0].log_path(), text.replacen("\"n\":1", "\"n\":9", 1)).unwrap();
+    assert!(!events::load_log(&ps[0]).unwrap().chain_ok);
+    // The hash changed, the rest left as it was.
+    let h = first
+        .split("\"h\":\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+    let flipped = if h.starts_with('0') { "1" } else { "0" };
+    let bad = text.replacen(h, &format!("{flipped}{}", &h[1..]), 1);
+    fs::write(ps[0].log_path(), bad).unwrap();
+    assert!(!events::load_log(&ps[0]).unwrap().chain_ok);
+}

@@ -457,21 +457,6 @@ pub fn named_documents(p: &Project, space: &str, rec: &serde_json::Value) -> Vec
     out
 }
 
-/// The lines a gate view puts under a record that names documents of the space.
-pub fn named_document_lines(p: &Project, space: &str, rec: &serde_json::Value) -> Vec<String> {
-    named_documents(p, space, rec)
-        .into_iter()
-        .map(|(path, missing)| {
-            let key = if missing {
-                "spacefiles.documents.named_missing"
-            } else {
-                "spacefiles.documents.named"
-            };
-            t(key, &[("path", &path)])
-        })
-        .collect()
-}
-
 fn documents_section(p: &Project, key: &str) -> String {
     if !find(key).is_some_and(|r| r.documents) {
         return String::new();

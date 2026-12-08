@@ -887,15 +887,15 @@ mod space_layers {
             let r = rows.iter().find(|r| r["id"] == id).unwrap();
             serde_json::to_string(&r["body"]).unwrap()
         };
-        let named = bf::strings::t(
-            "spacefiles.documents.named",
-            &[("path", "documents/notes.md")],
+        let read = format!(
+            "documents/notes.md ({})",
+            bf::strings::t("page.gate.document.read", &[])
         );
-        let missing = bf::strings::t(
-            "spacefiles.documents.named_missing",
-            &[("path", "documents/gone.md")],
+        let missing = format!(
+            "documents/gone.md ({})",
+            bf::strings::t("page.gate.document.missing", &[])
         );
-        assert!(row_text("R-1").contains(&named), "{v}");
+        assert!(row_text("R-1").contains(&read), "{v}");
         assert!(row_text("R-2").contains(&missing), "{v}");
         assert!(!row_text("R-3").contains("documents/"));
     }
