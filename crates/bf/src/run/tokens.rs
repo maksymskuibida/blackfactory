@@ -1,6 +1,7 @@
 //! The one-use tokens that say which role is speaking.
 
 use super::*;
+use crate::strings;
 
 /// Whether `token` is the current token for `key` (`<unit or checkpoint>:<role>`), as shown by `bf next`.
 pub fn holds_token(p: &Project, key: &str, token: Option<&str>) -> bool {
@@ -191,6 +192,11 @@ impl OpenWork {
             "builder" => {
                 matches!(fix_phase, Some("fix" | "scope")) || sync_phase == Some("resolve")
             }
+            "fix-designer" => self
+                .st
+                .ck_fix
+                .as_ref()
+                .is_some_and(|f| f.checkpoint == k && f.design_step == "work"),
             "reviewer" => {
                 fix_phase == Some("review")
                     || sync_phase == Some("review")
@@ -214,6 +220,10 @@ impl OpenWork {
         };
         // While a fix of the checkpoint is open, the verifier waits for it and gets a new token after.
         if self.st.ck_fix.as_ref().is_some_and(|f| f.checkpoint == k) {
+            return false;
+        }
+        // The review reports before the verifier starts (R-36).
+        if crate::ckreview::round_is_open(p, k) {
             return false;
         }
         if matches!(
@@ -252,13 +262,19 @@ pub(crate) fn check_token(p: &Project, unit: &str, role: &str, token: Option<&st
         }
     }
     Err(refuse(
-        format!("report on {unit} as {role}"),
-        format!("a report needs the token of the {role}'s directive for {unit}; none, or the wrong one, was given"),
+        strings::t(
+            "sweep_core.run_tokens.check_token.1",
+            &[("unit", unit), ("role", role)],
+        ),
+        strings::t(
+            "sweep_core.run_tokens.check_token.2",
+            &[("role", role), ("unit", unit)],
+        ),
         &[
-            "The conductor runs `bf next --json`; each builder and reviewer directive carries its `token`.",
-            "The worker reports with `--token <token>`. A builder cannot report as the reviewer: the reviewer's directive exists only while the unit is in review.",
+            &strings::t("sweep_core.run_tokens.check_token.3", &[]),
+            &strings::t("sweep_core.run_tokens.check_token.4", &[]),
         ],
-        "`bf status` shows the unit in its new state.",
+        strings::t("sweep_core.run_tokens.check_token.5", &[]),
     ))
 }
 

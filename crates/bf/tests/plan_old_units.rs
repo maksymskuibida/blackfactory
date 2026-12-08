@@ -40,8 +40,23 @@ impl Old {
     }
 
     fn run(&self, args: &[&str], stdin: &str) -> (i32, String) {
+        // STAND-IN (U-146, D-51): the human's words made the first intent the workspace's current one,
+        // as before the engine stopped making any intent current on its own.
+        if let Some(id) = std::fs::read_to_string(self.root.join("factory/config.toml"))
+            .ok()
+            .and_then(|t| toml::from_str::<toml::Table>(&t).ok())
+            .and_then(|t| {
+                t.get("project_id")
+                    .and_then(|v| v.as_str().map(str::to_string))
+            })
+        {
+            let f = self.base.join("state").join(id).join("current.json");
+            if f.parent().is_some_and(|d| d.is_dir()) && !f.exists() {
+                let _ = std::fs::write(&f, "{\"space\":\"default\",\"intent\":\"first\"}");
+            }
+        }
         use std::io::Write;
-        let mut c = Command::new(bin())
+        let mut c = hermetic(Command::new(bin()))
             .env("BF_STATE_HOME", self.base.join("state"))
             .args(args)
             .current_dir(&self.root)
@@ -69,7 +84,8 @@ impl Old {
     }
 
     fn human(&self, text: &str) {
-        let payload = json!({"session_id": "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab",
+        // The harness of an old project gives no session id: the message lies in the current intent's log (D-51).
+        let payload = json!({
             "cwd": self.root.to_string_lossy(), "permission_mode": "default",
             "hook_event_name": "UserPromptSubmit", "prompt": text});
         let (c, out) = self.run(&["human-turn"], &payload.to_string());
@@ -123,7 +139,7 @@ impl Old {
         .unwrap();
         self.must(&["amend", "narrow", "--file", f.to_str().unwrap()]);
         fs::remove_file(f).unwrap();
-        self.human("Yes, approve the change.");
+        self.human("Yes, approve the change for first.");
         self.must(&["amend", "approve", &aid, "--quote", "approve the change"]);
     }
 
@@ -186,7 +202,7 @@ impl Old {
 
     /// The human says yes and approves `aid`: the exit code and the output.
     fn try_approve(&self, aid: &str) -> (i32, String) {
-        self.human("Yes, approve the change.");
+        self.human("Yes, approve the change for first.");
         self.run(
             &["amend", "approve", aid, "--quote", "approve the change"],
             "",
@@ -349,7 +365,7 @@ fn plan_old_units_a_change_by_an_approval_without_the_marker_leaves_the_unit_old
             assert_ne!(c, 0, "{out}");
             assert!(faulted(&out, "U-1"), "{out}");
         } else {
-            p.human("Yes, approve the change.");
+            p.human("Yes, approve the change for first.");
         }
         p.seal_approval(&aid, marker);
         let out = p.check();

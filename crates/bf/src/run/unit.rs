@@ -1,59 +1,90 @@
 //! A unit's working copy: start, release and parking a unit that keeps failing.
 
 use super::*;
+use crate::strings;
 
 pub fn unit_start(p: &Project, unit: &str) -> R<Value> {
-    let _lock = crate::lock::engine(p, &format!("start {unit}"))?;
+    // The sessions are read before the cap is checked, so their spend counts (D-58).
+    crate::cost::take(p);
+    let _lock = crate::lock::engine(
+        p,
+        &strings::t("sweep_core.run_unit.unit_start.22", &[("unit", unit)]),
+    )?;
     let st = events::require_chain(p)?;
     need_run(&st)?;
     budget_check(p, &st)?;
     let pl = plan::load(p)?;
     let Some(u) = pl.unit(unit) else {
         return Err(refuse(
-            format!("start {unit}"),
-            "no such unit",
-            &["Use a unit ID from `bf status`."],
-            "The command prints a working copy path.",
+            strings::t("sweep_core.run_unit.unit_start.1", &[("unit", unit)]),
+            strings::t("sweep_core.run_unit.unit_start.2", &[]),
+            &[&strings::t("sweep_core.run_unit.unit_start.3", &[])],
+            strings::t("sweep_core.run_unit.unit_start.4", &[]),
         ));
     };
     if !st.gate_passed("plan", None) {
         return Err(refuse(
-            format!("start {unit}"),
-            "the plan gate has not been approved",
+            strings::t("sweep_core.run_unit.unit_start.1", &[("unit", unit)]),
+            strings::t("sweep_core.run_unit.unit_start.5", &[]),
             &[
-                "Open the gate with `bf gate open plan` and show the plan page.",
-                "The human approves in chat; then run `bf gate approve plan`.",
+                &strings::t("sweep_core.run_unit.unit_start.6", &[]),
+                &strings::t("sweep_core.run_unit.unit_start.7", &[]),
             ],
-            "`bf gate status` shows the plan gate approved.",
+            strings::t("sweep_core.run_unit.unit_start.8", &[]),
         ));
     }
-    gates::refuse_if_drift(p, &st, &format!("start {unit}"))?;
+    gates::refuse_if_drift(
+        p,
+        &st,
+        &strings::t("sweep_core.run_unit.unit_start.22", &[("unit", unit)]),
+    )?;
     if st.unit_state(unit).is_empty() {
         if let Some((_, command, what)) = unanswered_questions(&st).first() {
             return Err(refuse(
-                format!("start {unit}"),
-                format!("the run has not answered the question {what}: no unit starts until both plan questions are answered"),
-                &[&format!("Run `{command}`, ask the human, then `propose` and `set --quote \"<their words>\"`; `bf next` lists both questions."), "Then start the unit again."],
-                "`bf status` shows both plan questions answered.",
+                strings::t("sweep_core.run_unit.unit_start.1", &[("unit", unit)]),
+                strings::t(
+                    "sweep_core.run_unit.unit_start.9",
+                    &[("what", &what.to_string())],
+                ),
+                &[
+                    &strings::t("sweep_core.run_unit.unit_start.10", &[("command", command)]),
+                    &strings::t("sweep_core.run_unit.unit_start.11", &[]),
+                ],
+                strings::t("sweep_core.run_unit.unit_start.12", &[]),
             ));
         }
     }
     if let Some(so) = &st.sync_open {
         return Err(refuse(
-            format!("start {unit}"),
-            format!("a sync of the main branch into {} is open ({}): no unit starts until it is settled", so.checkpoint, so.phase),
-            &["`bf next` gives the directive that settles it.", &format!("To go back to how it was: `bf checkpoint sync {} --abort`.", so.checkpoint)],
-            "`bf status` shows no open sync.",
+            strings::t("sweep_core.run_unit.unit_start.1", &[("unit", unit)]),
+            strings::t(
+                "sweep_core.run_unit.unit_start.13",
+                &[
+                    ("checkpoint", &so.checkpoint.to_string()),
+                    ("phase", &so.phase.to_string()),
+                ],
+            ),
+            &[
+                &strings::t("sweep_core.run_unit.unit_start.14", &[]),
+                &strings::t(
+                    "sweep_core.run_unit.unit_start.15",
+                    &[("checkpoint", &so.checkpoint.to_string())],
+                ),
+            ],
+            strings::t("sweep_core.run_unit.unit_start.16", &[]),
         ));
     }
     let cur = st.unit_state(unit).to_string();
     // Starting a unit that is already in flight only makes sure its working copy exists.
     if !cur.is_empty() && !matches!(cur.as_str(), "running" | "review" | "fixing" | "reviewed") {
         return Err(refuse(
-            format!("start {unit}"),
-            format!("it is already `{cur}`"),
-            &["Use `bf next` to see what is waiting."],
-            "`bf status` shows the unit in its state.",
+            strings::t("sweep_core.run_unit.unit_start.1", &[("unit", unit)]),
+            strings::t(
+                "sweep_core.run_unit.unit_start.17",
+                &[("cur", &cur.to_string())],
+            ),
+            &[&strings::t("sweep_core.run_unit.unit_start.18", &[])],
+            strings::t("sweep_core.run_unit.unit_start.19", &[]),
         ));
     }
     if cur.is_empty() {
@@ -69,10 +100,10 @@ pub fn unit_start(p: &Project, unit: &str) -> R<Value> {
         let receipts = evidence::load_receipts(p)?;
         if let Some(why) = plan::not_ready(p, &pl, &st, unit, &receipts) {
             return Err(refuse(
-                format!("start {unit}"),
+                strings::t("sweep_core.run_unit.unit_start.1", &[("unit", unit)]),
                 why,
-                &["Land the units it waits for first (`bf next` lists them)."],
-                "`bf next` lists the unit as ready.",
+                &[&strings::t("sweep_core.run_unit.unit_start.20", &[])],
+                strings::t("sweep_core.run_unit.unit_start.21", &[]),
             ));
         }
     }
@@ -115,20 +146,31 @@ pub fn unit_start(p: &Project, unit: &str) -> R<Value> {
         behind = cleanup::ensure_unit_copy(p, unit)?;
     } else {
         if !path.join(".git").exists() {
-            gitx::must(
-                &repo.path,
-                &["worktree", "add", "-b", &ub, &path.to_string_lossy(), &cpb],
-            )?;
+            // The working copy and its branch are made under the repository's lock (D-50).
+            under_repo(p, &repo.name, || {
+                gitx::must(
+                    &repo.path,
+                    &["worktree", "add", "-b", &ub, &path.to_string_lossy(), &cpb],
+                )
+            })?;
+            if !cur.is_empty() {
+                record_remade(p, &repo, unit, &ub)?;
+            }
         }
         crash_point("unit-start-after-git");
     }
     if cur.is_empty() {
         let base_commit = gitx::must(&repo.path, &["rev-parse", &ub])?;
-        events::append(
-            p,
-            "unit.start",
-            json!({"unit": unit, "checkpoint": k, "repo": repo.name, "branch": ub, "path": path.to_string_lossy(), "base": cpb, "base_commit": base_commit}),
-        )?;
+        let checkpoint_commit = gitx::must(&repo.path, &["rev-parse", &cpb])?;
+        let mut ev = json!({"unit": unit, "checkpoint": k, "repo": repo.name, "branch": ub, "path": path.to_string_lossy(), "base": cpb, "base_commit": base_commit, "checkpoint_commit": checkpoint_commit});
+        // The commit of the main branch the intent started from, kept once for each repository (D-55).
+        if !st.base.contains_key(&repo.name) {
+            let main = format!("refs/heads/{}", repo.branch);
+            if let Ok(b) = gitx::must(&repo.path, &["merge-base", &cpb, &main]) {
+                ev["main_base"] = json!(b);
+            }
+        }
+        events::append(p, "unit.start", ev)?;
     }
     p.write_guard()?;
     let note = brief::write_brief(p, unit, "builder");
@@ -152,25 +194,32 @@ pub fn unit_release(p: &Project, unit: &str, quote: &str) -> R<Value> {
     need_run(&st)?;
     let Some(u) = st.units.get(unit) else {
         return Err(refuse(
-            format!("release {unit}"),
-            "that unit has not been started",
-            &["Use a unit ID from `bf status`."],
-            "`bf status` shows the unit back at work.",
+            strings::t("sweep_core.run_unit.unit_release.1", &[("unit", unit)]),
+            strings::t("sweep_core.run_unit.unit_release.2", &[]),
+            &[&strings::t("sweep_core.run_unit.unit_release.3", &[])],
+            strings::t("sweep_core.run_unit.unit_release.4", &[]),
         ));
     };
     if !matches!(u.state.as_str(), "parked" | "blocked") {
         return Err(refuse(
-            format!("release {unit}"),
-            format!(
-                "it is `{}`; only a parked or blocked unit is released",
-                u.state
+            strings::t("sweep_core.run_unit.unit_release.1", &[("unit", unit)]),
+            strings::t(
+                "sweep_core.run_unit.unit_release.5",
+                &[("state", &u.state.to_string())],
             ),
-            &["`bf next` shows what each unit is waiting for."],
-            "`bf status` shows the unit back at work.",
+            &[&strings::t("sweep_core.run_unit.unit_release.6", &[])],
+            strings::t("sweep_core.run_unit.unit_release.4", &[]),
         ));
     }
     let to = release_to(u);
-    let (seq, _) = events::pick_turn(&st, 0, events::Decide::Approve, quote)?;
+    let (seq, _) = crate::decisions::decide_turn(
+        p,
+        &st,
+        0,
+        events::Decide::Approve,
+        crate::decisions::Kind::Release,
+        quote,
+    )?;
     events::append(
         p,
         "unit.release",
@@ -253,10 +302,10 @@ pub fn unit_release_judged_wait(p: &Project, unit: &str, judge_seq: u64) -> R<Va
         .filter(|u| matches!(u.state.as_str(), "parked" | "blocked"))
     else {
         return Err(refuse(
-            format!("release {unit}"),
-            "only a parked or blocked unit is released",
-            &["`bf next` shows what each unit is waiting for."],
-            "`bf status` shows the unit back at work.",
+            crate::strings::t("sweep_core.join.release_unit.1", &[("unit", unit)]),
+            crate::strings::t("sweep_core.join.release_unit.2", &[]),
+            &[&crate::strings::t("sweep_core.join.release_unit.3", &[])],
+            crate::strings::t("sweep_core.join.release_unit.4", &[]),
         ));
     };
     let to = release_to(u);
@@ -288,7 +337,7 @@ pub fn park_if_looping(p: &Project, unit: &str) -> R<()> {
         events::append(
             p,
             "unit.park",
-            json!({"unit": unit, "reason": format!("{} failing check runs or blocked reports in a row", u.attempts)}),
+            json!({"unit": unit, "reason": strings::t("sweep_core.run_unit.park_if_looping.1", &[("attempts", &u.attempts.to_string())])}),
         )?;
         p.write_guard()?;
     }

@@ -162,7 +162,9 @@ pub(super) fn judge(input: &Value, table: &Value) -> Option<Decision> {
     if tool.is_empty() || tool == "Bash" {
         return None;
     }
-    let entry = &table["absent"];
+    // The entry of the intent the payload's session is tied to; a table in today's form holds one entry
+    // for the whole run (R-74, D-53).
+    let entry = &super::absent_entry(table, input);
     if entry["on"].as_bool() == Some(true) {
         let session = input["session_id"].as_str().unwrap_or("");
         if let Some(e) = adapter_entry(DATA.question_tools, tool) {

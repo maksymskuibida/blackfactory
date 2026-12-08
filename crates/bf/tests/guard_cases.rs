@@ -530,6 +530,18 @@ fn table() -> Vec<Case> {
         // A redirect after a subshell is the subshell's, judged where it lands.
         c(145, Root, Refused, "(echo x) > factory/policy.toml"),
         c(146, Root, Passed, "(echo x) > /tmp/out.txt"),
+        // U-14: a working copy of one intent is fenced from the branches and the stash of the others, and
+        // nobody names the engine's lock files (TH-8, TH-11).
+        c(147, Wc, Refused, "git stash"),
+        c(148, Wc, Refused, "git stash list"),
+        c(149, Wc, Refused, "git branch -D bf/default/beta/U-1"),
+        c(150, Wc, Refused, "git checkout -b bf/default/beta/U-1"),
+        c(151, Wc, Refused, "git switch -c other"),
+        c(152, Root, Refused, "cat .bf/locks/workspace.lock"),
+        c(153, Root, Refused, "flock .bf/engine.lock true"),
+        c(154, Root, Refused, "rm -f .bf/intents/default/beta/log.lock"),
+        c(155, Wc, Passed, "cat Cargo.lock"),
+        c(156, Wc, Passed, "git branch --show-current"),
     ]
 }
 
@@ -557,7 +569,10 @@ fn payload(cwd: &Path, cmd: &str) -> String {
 }
 
 /// The guard's answer to a command, judged by the library function the `bf guard` process calls.
-fn decision(_fx: &Fx, cwd: &Path, cmd: &str) -> (String, String) {
+fn decision(fx: &Fx, cwd: &Path, cmd: &str) -> (String, String) {
+    // The hook finds the state folder by the resolver at the call (T-2): the process is given the
+    // fixture's state folder as a call from the harness would be.
+    std::env::set_var("BF_STATE_HOME", &fx.state_base);
     read_decision(&bf::guard::run_hook(&payload(cwd, cmd), cwd, None))
 }
 
@@ -992,15 +1007,11 @@ fn honest_cleaning_and_unstaging_from_the_main_checkout_pass() {
         &fx,
         &fx.root,
         &strings(&[
-            "find . -name '.DS_Store' -delete",
-            "find . -name '*.pyc' -delete",
-            "find . -name '*.orig' -exec rm {} +",
-            "find . -type d -name __pycache__ -prune -exec rm -rf {} +",
             "git restore --staged .",
             "git restore --staged -- .",
             "git rm -r --cached .",
             "chmod -R go-w .",
-            "find . -name '*.json' -exec python3 -m json.tool {} \\;",
+            "find src -name '*.json' -exec python3 -m json.tool {} \\;",
             "find . -name '*.toml' -exec grep -l title {} \\;",
         ]),
         "passed",
@@ -1009,6 +1020,11 @@ fn honest_cleaning_and_unstaging_from_the_main_checkout_pass() {
         &fx,
         &fx.root,
         &strings(&[
+            // A cleaning `find` from the project folder walks into every intent's copy (F-891).
+            "find . -name '.DS_Store' -delete",
+            "find . -name '*.pyc' -delete",
+            "find . -name '*.orig' -exec rm {} +",
+            "find . -type d -name __pycache__ -prune -exec rm -rf {} +",
             "find . -name '*.toml' -delete",
             "find . -name '*.toml' -exec rm {} +",
             "find . -iname 'POLICY.TOML' -delete",
@@ -1139,8 +1155,9 @@ fn a_filtered_find_that_hands_matches_to_writing_code_is_judged_as_a_delete() {
         &fx,
         &fx.root,
         &strings(&[
-            "find . -name '*.json' -exec python3 -m json.tool {} \\;",
-            "find . -name '*.py' -exec python3 -m py_compile {} \\;",
+            // Started inside a folder, not above the copies: an unknown program there is judged by what it names.
+            "find src -name '*.json' -exec python3 -m json.tool {} \\;",
+            "find src -name '*.py' -exec python3 -m py_compile {} \\;",
         ]),
         "passed",
     );

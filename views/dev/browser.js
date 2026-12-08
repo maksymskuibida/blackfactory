@@ -619,7 +619,7 @@ async function serve(D) {
       if (buf.trim()) handle(sock, buf); else sock.end();
     });
   });
-  server.on('error', e => { process.stderr.write('the broker socket failed: ' + e.message + '\n'); shutdown(2); });
+  server.on('error', e => { failed = true; process.stderr.write('the broker socket failed: ' + e.message + '\n'); shutdown(2); });
   server.listen(f('sock'), () => {
     try { fs.chmodSync(f('sock'), 0o600); } catch (e) { /* folder is 0700 anyway */ }
     log('serving ' + f('sock'));

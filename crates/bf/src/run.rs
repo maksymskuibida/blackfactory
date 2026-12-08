@@ -9,12 +9,14 @@ use crate::plan::{self, Plan};
 use crate::refusal::{refuse, refuse_owned, R};
 use crate::schema;
 use crate::store::{s, str_list, Project, Repo};
+use crate::strings;
 use crate::util;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+mod branches;
 mod brief;
 mod checkpoint;
 pub mod cleanup;
@@ -33,6 +35,7 @@ pub mod unblock;
 mod unit;
 pub(crate) mod unit_sync;
 
+pub use branches::*;
 pub use brief::*;
 pub use checkpoint::*;
 pub use land::*;
@@ -62,21 +65,21 @@ pub fn is_open(f: &Value) -> bool {
 
 /// The plan questions the active run has not answered (R-89): the directive action, the command that
 /// asks it and what it asks. Empty when no run is active.
-pub(crate) fn unanswered_questions(st: &State) -> Vec<(&'static str, &'static str, &'static str)> {
+pub(crate) fn unanswered_questions(st: &State) -> Vec<(&'static str, &'static str, String)> {
     let mut out = vec![];
     if let Some(r) = st.active_run() {
         if r.wave.is_none() {
             out.push((
                 "answer-wave-checks",
                 "bf checks wave question",
-                "which wave checks this run uses",
+                strings::t("sweep_core.run.unanswered_questions.1", &[]),
             ));
         }
         if r.unit_checks.is_none() {
             out.push((
                 "answer-unit-checks",
                 "bf checks unit question",
-                "which checks every unit of this run must pass",
+                strings::t("sweep_core.run.unanswered_questions.2", &[]),
             ));
         }
     }
@@ -86,10 +89,10 @@ pub(crate) fn unanswered_questions(st: &State) -> Vec<(&'static str, &'static st
 pub(crate) fn need_run(st: &State) -> R<String> {
     st.active_run().map(|r| r.id.clone()).ok_or_else(|| {
         refuse(
-            "continue without a run",
-            "no run is active",
-            &["Run `bf run start`."],
-            "`bf status` shows an active run.",
+            strings::t("sweep_core.run.need_run.1", &[]),
+            strings::t("sweep_core.run.need_run.2", &[]),
+            &[&strings::t("sweep_core.run.need_run.3", &[])],
+            strings::t("sweep_core.run.need_run.4", &[]),
         )
     })
 }
@@ -98,10 +101,20 @@ pub fn run_start(p: &Project) -> R<Value> {
     let st = events::require_chain(p)?;
     if let Some(r) = st.active_run() {
         return Err(refuse(
-            "start a run",
-            format!("run {} is already active", r.id),
-            &["Continue it with `bf next`, or end it with `bf run stop`."],
-            "`bf status` shows one active run.",
+            strings::t("sweep_core.run.run_start.1", &[]),
+            strings::t("sweep_core.run.run_start.2", &[("id", &r.id.to_string())]),
+            &[&strings::t("sweep_core.run.run_start.3", &[])],
+            strings::t("sweep_core.run.run_start.4", &[]),
+        ));
+    }
+    // A complete intent takes no run: a new piece of work is a new intent (R-5, D-2, D-18).
+    if st.gate_passed("plan", None)
+        && crate::intents::derive(p, p.space(), p.intent())
+            .is_ok_and(|d| d.state == crate::intents::State::Complete)
+    {
+        return Err(crate::refusal::from_key(
+            "cli.intents.run_complete",
+            &[("name", p.intent())],
         ));
     }
     let pl = plan::load(p)?;
@@ -119,10 +132,17 @@ pub fn run_start(p: &Project) -> R<Value> {
 }
 
 pub fn run_stop(p: &Project) -> R<Value> {
+    // The cost of the work so far is read before the summary of the run is made (R-66).
+    crate::cost::take(p);
     let st = events::require_chain(p)?;
     let id = need_run(&st)?;
     let pl = plan::load(p)?;
-    let off = crate::enforce::refuse_if_unproven_for(p, &pl, "stop the run", "bf run stop")?;
+    let off = crate::enforce::refuse_if_unproven_for(
+        p,
+        &pl,
+        &strings::t("sweep_core.run.run_stop.1", &[]),
+        "bf run stop",
+    )?;
     let unproven = crate::enforce::off_unproven_summary(&pl, &st);
     events::append(
         p,
@@ -131,7 +151,11 @@ pub fn run_stop(p: &Project) -> R<Value> {
     )?;
     drop_role_tokens(p)?;
     p.write_guard()?;
-    Ok(json!({"run": id, "stopped": true, "unproven_off": unproven}))
+    // The summary at the end of the run gives the recorded cost of the intent, unknown parts named.
+    let after = events::replay(p)?;
+    let cost_summary =
+        crate::cost::run_summary_line(after.cost, &p.policy.budget.unit, after.unknown_costs);
+    Ok(json!({"run": id, "stopped": true, "unproven_off": unproven, "cost_summary": cost_summary}))
 }
 
 /// Log the holds the engine can see on each checkpoint whose units have all landed and that is not closed: a
@@ -263,7 +287,7 @@ pub fn stuck_at(p: &Project, dry: bool, now: u64) -> R<Value> {
             let asked = u.state == "review" && expert::asked(p, &st, id)?.is_some();
             if idle > expert::park_limit(limit, asked) {
                 parked
-                    .push(json!({"unit": id, "reason": format!("idle for {} minutes", idle / 60)}));
+                    .push(json!({"unit": id, "reason": strings::t("sweep_core.run.stuck_at.1", &[("v1", &(idle / 60).to_string())])}));
             }
         }
     }
@@ -283,12 +307,5 @@ pub fn stuck_at(p: &Project, dry: bool, now: u64) -> R<Value> {
 }
 
 pub fn cost_status(p: &Project) -> R<Value> {
-    let st = events::replay(p)?;
-    let cap = p.policy.budget.cap;
-    Ok(json!({
-        "spent": st.cost, "cap": cap, "unit": p.policy.budget.unit,
-        "left": if cap > 0.0 { json!(cap - st.cost) } else { Value::Null },
-        "tiers": {"builder": p.policy.tiers.builder, "reviewer": p.policy.tiers.reviewer, "verifier": p.policy.tiers.verifier},
-        "per_unit": st.units.iter().map(|(k, v)| json!({"unit": k, "cost": v.cost, "rounds": v.rounds})).collect::<Vec<_>>(),
-    }))
+    crate::cost::status(p)
 }

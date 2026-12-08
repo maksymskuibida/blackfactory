@@ -14,6 +14,7 @@
 //! that does not say DRAFT or ENTWURF. `fill` prints the file it used.
 
 use crate::refusal::{err, refuse, R};
+use crate::strings;
 use crate::util;
 use serde_json::{json, Value};
 use std::collections::btree_map::Entry;
@@ -107,12 +108,15 @@ fn placeholders(body: &str) -> Vec<String> {
 }
 
 fn load(path: &Path) -> Result<Preset, String> {
-    let text = fs::read_to_string(path).map_err(|e| format!("cannot read: {e}"))?;
-    let v: toml::Table = text.parse().map_err(|e| format!("not valid TOML: {e}"))?;
+    let text = fs::read_to_string(path)
+        .map_err(|e| strings::t("sweep_core.preset.load.1", &[("e", &e.to_string())]))?;
+    let v: toml::Table = text
+        .parse::<toml::Table>()
+        .map_err(|e| strings::t("sweep_core.preset.load.2", &[("e", &e.to_string())]))?;
     let get = |k: &str| -> Result<String, String> {
         match v.get(k).and_then(|x| x.as_str()).map(|x| x.trim()) {
             Some(x) if !x.is_empty() => Ok(x.to_string()),
-            _ => Err(format!("`{k}` is missing or empty")),
+            _ => Err(strings::t("sweep_core.preset.load.3", &[("k", k)])),
         }
     };
     let kind = get("kind")?;
@@ -120,18 +124,21 @@ fn load(path: &Path) -> Result<Preset, String> {
     let expected = format!("{kind}.{language}");
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("");
     if stem != expected {
-        return Err(format!(
-            "the file is named `{stem}.toml` but holds kind `{kind}` and language `{language}`; name it `{expected}.toml`"
+        return Err(strings::t(
+            "sweep_core.preset.load.4",
+            &[
+                ("stem", stem),
+                ("kind", &kind.to_string()),
+                ("language", &language.to_string()),
+                ("expected", &expected.to_string()),
+            ],
         ));
     }
     let title = get("title")?;
     let draft_mark = get("draft_mark")?;
     let upper = draft_mark.to_uppercase();
     if !(upper.contains("DRAFT") || upper.contains("ENTWURF")) {
-        return Err(
-            "`draft_mark` must say DRAFT or ENTWURF, so a document made from it is plainly a draft"
-                .into(),
-        );
+        return Err(strings::t("sweep_core.preset.load.5", &[]));
     }
     let body = get("body")?;
     let mut blanks = vec![];
@@ -139,9 +146,7 @@ fn load(path: &Path) -> Result<Preset, String> {
         for b in arr {
             let name = b.get("name").and_then(|x| x.as_str()).unwrap_or("").trim();
             if !is_blank_name(name) {
-                return Err(format!(
-                    "blank name `{name}` must be UPPER_SNAKE (letters A-Z, digits, underscore)"
-                ));
+                return Err(strings::t("sweep_core.preset.load.6", &[("name", name)]));
             }
             let hint = b.get("hint").and_then(|x| x.as_str()).unwrap_or("").trim();
             blanks.push((name.to_string(), hint.to_string()));
@@ -149,12 +154,13 @@ fn load(path: &Path) -> Result<Preset, String> {
     }
     let declared: BTreeSet<&str> = blanks.iter().map(|b| b.0.as_str()).collect();
     if declared.len() != blanks.len() {
-        return Err("a blank is declared twice".into());
+        return Err(strings::t("sweep_core.preset.load.7", &[]));
     }
     for p in placeholders(&format!("{title}\n{body}")) {
         if !declared.contains(p.as_str()) {
-            return Err(format!(
-                "the body uses `{{{{{p}}}}}` but it is not declared in blanks"
+            return Err(strings::t(
+                "sweep_core.preset.load.8",
+                &[("p", &p.to_string())],
             ));
         }
     }
@@ -193,10 +199,7 @@ fn scan() -> (Vec<Preset>, Vec<Value>) {
                         Entry::Occupied(e) if e.get().file == p.file => {}
                         Entry::Occupied(e) => bad.push(json!({
                             "file": f.display().to_string(),
-                            "problem": format!(
-                                "it shadows the preset `{} {}` in {}; a preset file cannot replace another, so rename its kind or language, or remove it",
-                                p.kind, p.language, e.get().file.display()
-                            )
+                            "problem": strings::t("sweep_core.preset.scan.1", &[("kind", &p.kind.to_string()), ("language", &p.language.to_string()), ("v3", &e.get().file.display().to_string())])
                         })),
                     }
                 }
@@ -223,18 +226,32 @@ fn list() -> R<Value> {
 }
 
 fn read_values(path: &str) -> R<BTreeMap<String, String>> {
-    let text = fs::read_to_string(path).map_err(|e| err(format!("cannot read {path}: {e}")))?;
+    let text = fs::read_to_string(path).map_err(|e| {
+        err(strings::t(
+            "sweep_core.preset.read_values.1",
+            &[("path", path), ("e", &e.to_string())],
+        ))
+    })?;
     let v: Value = if path.ends_with(".toml") {
-        let t: toml::Table = text
-            .parse()
-            .map_err(|e| err(format!("{path} is not valid TOML: {e}")))?;
+        let t: toml::Table = text.parse::<toml::Table>().map_err(|e| {
+            err(strings::t(
+                "sweep_core.preset.read_values.2",
+                &[("path", path), ("e", &e.to_string())],
+            ))
+        })?;
         serde_json::to_value(t)?
     } else {
-        serde_json::from_str(&text).map_err(|e| err(format!("{path} is not valid JSON: {e}")))?
+        serde_json::from_str(&text).map_err(|e| {
+            err(strings::t(
+                "sweep_core.preset.read_values.3",
+                &[("path", path), ("e", &e.to_string())],
+            ))
+        })?
     };
     let Some(o) = v.as_object() else {
-        return Err(err(format!(
-            "{path} must hold one object of blank names and values"
+        return Err(err(strings::t(
+            "sweep_core.preset.read_values.4",
+            &[("path", path)],
         )));
     };
     let mut m = BTreeMap::new();
@@ -242,7 +259,12 @@ fn read_values(path: &str) -> R<BTreeMap<String, String>> {
         let s = match x {
             Value::String(s) => s.clone(),
             Value::Number(_) | Value::Bool(_) => x.to_string(),
-            _ => return Err(err(format!("the value of {k} in {path} must be text"))),
+            _ => {
+                return Err(err(strings::t(
+                    "sweep_core.preset.read_values.5",
+                    &[("k", &k.to_string()), ("path", path)],
+                )))
+            }
         };
         m.insert(k.clone(), s);
     }
@@ -272,34 +294,40 @@ fn fill_body(body: &str, vals: &BTreeMap<String, String>) -> String {
     out
 }
 
-fn fill(rest: &[String]) -> R<Value> {
+fn fill(project: &crate::store::Project, rest: &[String]) -> R<Value> {
     let need = |i: usize, what: &str| -> R<&str> {
         rest.get(i).map(|x| x.as_str()).ok_or_else(|| {
             refuse(
-                "run `bf preset fill` with a missing argument",
-                format!("it needs {what}"),
-                &["Run `bf preset fill <kind> <language> <values-file> [<out-file>]`; `bf preset list` shows the kinds and languages."],
-                "The command prints the draft, or writes it to the out file inside `.bf/drafts/`.",
+                strings::t("sweep_core.preset.fill.1", &[]),
+                strings::t("sweep_core.preset.fill.2", &[("what", what)]),
+                &[&strings::t("sweep_core.preset.fill.3", &[])],
+                strings::t("sweep_core.preset.fill.4", &[]),
             )
         })
     };
-    let kind = need(0, "the kind of document")?;
-    let lang = need(1, "the language")?;
-    let values = need(2, "a file of values (JSON or TOML) for the blanks")?;
+    let kind = need(0, &strings::t("sweep_core.preset.fill.11", &[]))?;
+    let lang = need(1, &strings::t("sweep_core.preset.fill.12", &[]))?;
+    let values = need(2, &strings::t("sweep_core.preset.fill.13", &[]))?;
     let (ps, bad) = scan();
     let Some(p) = ps.iter().find(|p| p.kind == kind && p.language == lang) else {
-        let mut why = format!("there is no preset for `{kind}` in `{lang}`");
+        let mut why = strings::t(
+            "sweep_core.preset.fill.14",
+            &[("kind", kind), ("lang", lang)],
+        );
         if !bad.is_empty() {
-            why.push_str(&format!(
-                " (and {} preset file(s) are invalid; `bf preset list` shows them)",
-                bad.len()
+            why.push_str(&strings::t(
+                "sweep_core.preset.fill.15",
+                &[("len", &bad.len().to_string())],
             ));
         }
         return Err(refuse(
-            format!("fill the preset {kind} {lang}"),
+            strings::t(
+                "sweep_core.preset.fill.5",
+                &[("kind", kind), ("lang", lang)],
+            ),
             why,
-            &["Run `bf preset list` and use a kind and language it shows, or add a preset file."],
-            "`bf preset fill` writes a draft.",
+            &[&strings::t("sweep_core.preset.fill.6", &[])],
+            strings::t("sweep_core.preset.fill.7", &[]),
         ));
     };
     let vals = read_values(values)?;
@@ -311,10 +339,16 @@ fn fill(rest: &[String]) -> R<Value> {
         .collect();
     if !missing.is_empty() {
         return Err(refuse(
-            format!("fill the preset {kind} {lang}"),
-            format!("these blanks have no value: {}", missing.join(", ")),
-            &["Add every missing blank to the values file, with the project's facts, and run the command again."],
-            "`bf preset fill` writes a draft with no blank left.",
+            strings::t(
+                "sweep_core.preset.fill.5",
+                &[("kind", kind), ("lang", lang)],
+            ),
+            strings::t(
+                "sweep_core.preset.fill.8",
+                &[("v1", &missing.join(", ").to_string())],
+            ),
+            &[&strings::t("sweep_core.preset.fill.9", &[])],
+            strings::t("sweep_core.preset.fill.10", &[]),
         ));
     }
     let text = format!(
@@ -328,7 +362,7 @@ fn fill(rest: &[String]) -> R<Value> {
         "source": p.file.display().to_string(), "shipped": p.shipped,
     });
     if let Some(o) = rest.get(3) {
-        let target = draft_path(o)?;
+        let target = draft_path(&project.drafts_dir(), o)?;
         util::atomic_write(&target, text.as_bytes())?;
         out["written"] = json!(o);
         out["path"] = json!(target.display().to_string());
@@ -338,31 +372,18 @@ fn fill(rest: &[String]) -> R<Value> {
     Ok(out)
 }
 
-/// The folder a draft may be written to: `.bf/drafts/` in the project folder. No record, hook
-/// setting or other protected file lives there.
-fn drafts_dir() -> R<PathBuf> {
-    let raw: Vec<String> = std::env::args().collect();
-    let start = match raw.iter().position(|a| a == "-C") {
-        Some(i) if i + 1 < raw.len() => PathBuf::from(&raw[i + 1]),
-        _ => std::env::current_dir()?,
-    };
-    let p = crate::store::Project::discover(&start)?;
-    Ok(p.drafts_dir())
-}
-
 /// Where the out file of `bf preset fill` goes: inside `.bf/drafts/` of the project, never anywhere
 /// else. A bare file name is placed there; a path must resolve (links followed) to a place inside
 /// it.
-fn draft_path(out: &str) -> R<PathBuf> {
+fn draft_path(dir: &Path, out: &str) -> R<PathBuf> {
     let refused = |why: String| {
         refuse(
-            format!("write the draft to `{out}`"),
+            strings::t("sweep_core.preset.draft_path.1", &[("out", out)]),
             why,
-            &["Give a file name, or a path inside `.bf/drafts/` of the project folder, as the out file, or leave the out file off to print the draft."],
-            "The command writes the draft inside `.bf/drafts/`, or prints it.",
+            &[&strings::t("sweep_core.preset.draft_path.2", &[])],
+            strings::t("sweep_core.preset.draft_path.3", &[]),
         )
     };
-    let dir = drafts_dir()?;
     let given = Path::new(out);
     let cand = if given.components().count() == 1 {
         dir.join(given)
@@ -375,10 +396,10 @@ fn draft_path(out: &str) -> R<PathBuf> {
         .components()
         .any(|c| matches!(c, std::path::Component::ParentDir))
     {
-        return Err(refused("a draft is written only inside `.bf/drafts/` of the project, and this path leaves it with `..`".into()));
+        return Err(refused(strings::t("sweep_core.preset.draft_path.4", &[])));
     }
-    fs::create_dir_all(&dir)?;
-    let real_dir = fs::canonicalize(&dir)?;
+    fs::create_dir_all(dir)?;
+    let real_dir = fs::canonicalize(dir)?;
     // Resolve the deepest part of the path that exists, then put the rest back.
     let mut existing = cand.clone();
     let mut tail: Vec<std::ffi::OsString> = Vec::new();
@@ -399,21 +420,32 @@ fn draft_path(out: &str) -> R<PathBuf> {
         real.push(n);
     }
     if real == real_dir || !real.starts_with(&real_dir) {
-        return Err(refused("a draft is written only inside `.bf/drafts/` of the project, never over a record, the hook settings or any other file".into()));
+        return Err(refused(strings::t("sweep_core.preset.draft_path.5", &[])));
     }
     Ok(real)
 }
 
-/// Entry point of `bf preset <sub> ...`.
+/// Entry point of `bf preset <sub> ...` from the folder alone.
 pub fn run(sub: &str, rest: &[String]) -> R<Value> {
+    let raw: Vec<String> = std::env::args().collect();
+    let start = match raw.iter().position(|a| a == "-C") {
+        Some(i) if i + 1 < raw.len() => PathBuf::from(&raw[i + 1]),
+        _ => std::env::current_dir()?,
+    };
+    run_in(&crate::store::Project::discover(&start)?, sub, rest)
+}
+
+/// The same on the project the command opened, so the flags that name the
+/// intent are honoured and a draft lands in that intent's `.bf/drafts/`.
+pub fn run_in(p: &crate::store::Project, sub: &str, rest: &[String]) -> R<Value> {
     match sub {
         "list" | "" => list(),
-        "fill" => fill(rest),
+        "fill" => fill(p, rest),
         _ => Err(refuse(
-            format!("run `bf preset {sub}`"),
-            "this command group has `list` and `fill` only",
-            &["Run `bf preset list`, or `bf preset fill <kind> <language> <values-file> [<out-file>]`."],
-            "The command prints its result.",
+            strings::t("sweep_core.preset.run_in.1", &[("sub", sub)]),
+            strings::t("sweep_core.preset.run_in.2", &[]),
+            &[&strings::t("sweep_core.preset.run_in.3", &[])],
+            strings::t("sweep_core.preset.run_in.4", &[]),
         )),
     }
 }

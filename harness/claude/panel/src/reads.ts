@@ -5,6 +5,7 @@ export const READS = {
   status: ['status', '--json'],
   progress: ['progress', '--json'],
   records: ['record', 'list', '--json'],
+  waiting: ['waiting', '--json'],
 } as const
 
 // The page kinds `bf view` builds. A view is read by kind and an optional record ID.

@@ -173,7 +173,22 @@ impl Old {
     }
 
     fn run(&self, args: &[&str]) -> (i32, String) {
-        let o = Command::new(bin())
+        // STAND-IN (U-146, D-51): the human's words made the first intent the workspace's current one,
+        // as before the engine stopped making any intent current on its own.
+        if let Some(id) = std::fs::read_to_string(self.root.join("factory/config.toml"))
+            .ok()
+            .and_then(|t| toml::from_str::<toml::Table>(&t).ok())
+            .and_then(|t| {
+                t.get("project_id")
+                    .and_then(|v| v.as_str().map(str::to_string))
+            })
+        {
+            let f = self.base.join("state").join(id).join("current.json");
+            if f.parent().is_some_and(|d| d.is_dir()) && !f.exists() {
+                let _ = std::fs::write(&f, "{\"space\":\"default\",\"intent\":\"first\"}");
+            }
+        }
+        let o = hermetic(Command::new(bin()))
             .env("BF_STATE_HOME", self.base.join("state"))
             .args(args)
             .current_dir(&self.root)
@@ -215,10 +230,11 @@ impl Old {
 
     fn say(&self, text: &str) {
         use std::io::Write;
-        let payload = json!({"session_id": "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab",
+        // The harness of an old project gives no session id: the message lies in the current intent's log (D-51).
+        let payload = json!({
             "cwd": self.root.to_string_lossy(), "permission_mode": "default",
             "hook_event_name": "UserPromptSubmit", "prompt": text});
-        let mut c = Command::new(bin())
+        let mut c = hermetic(Command::new(bin()))
             .env("BF_STATE_HOME", self.base.join("state"))
             .arg("human-turn")
             .current_dir(&self.root)
@@ -259,7 +275,7 @@ impl Old {
         .unwrap();
         self.must(&["amend", "narrow", "--file", f.to_str().unwrap()]);
         fs::remove_file(f).unwrap();
-        self.say("Yes, approve the change.");
+        self.say("Yes, approve the change for first.");
         self.run(&["amend", "approve", &aid, "--quote", "approve the change"])
     }
 }

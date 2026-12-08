@@ -3,6 +3,7 @@
 
 use crate::refusal::{err, R};
 use crate::store::{s, str_list, Project};
+use crate::strings;
 use crate::{events, evidence, plan, run, util};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -11,24 +12,24 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 /// The sign and the words for a state. `None` for states that are not work in progress (planned, ready).
-pub fn sign(state: &str) -> Option<(&'static str, &'static str)> {
+pub fn sign(state: &str) -> Option<(&'static str, String)> {
     Some(match state {
-        "running" => ("▶", "building"),
-        "review" => ("◐", "in review"),
-        "fixing" => ("↻", "fixing"),
-        "reviewed" => ("●", "reviewed, ready to land"),
-        "landed" => ("✔", "landed"),
-        "blocked" => ("⚠", "blocked"),
-        "parked" => ("⚠", "parked"),
-        "verifying" => ("◎", "checkpoint being verified"),
-        "fix-review" => ("◐", "checkpoint fix in review"),
-        "fix-fixing" => ("↻", "checkpoint being fixed"),
-        "closed" => ("■", "checkpoint closed"),
-        "wave-running" => ("◌", "wave check running"),
-        "wave-passed" => ("✓", "wave check passed"),
-        "wave-failed" => ("✗", "wave check failed"),
-        "wave-fix-fixing" => ("↻", "wave check being fixed"),
-        "wave-fix-review" => ("◐", "wave check fix in review"),
+        "running" => ("▶", strings::t("sweep_core.statusline.sign.101", &[])),
+        "review" => ("◐", strings::t("sweep_core.statusline.sign.1", &[])),
+        "fixing" => ("↻", strings::t("sweep_core.statusline.sign.102", &[])),
+        "reviewed" => ("●", strings::t("sweep_core.statusline.sign.2", &[])),
+        "landed" => ("✔", strings::t("sweep_core.statusline.sign.103", &[])),
+        "blocked" => ("⚠", strings::t("sweep_core.statusline.sign.104", &[])),
+        "parked" => ("⚠", strings::t("sweep_core.statusline.sign.105", &[])),
+        "verifying" => ("◎", strings::t("sweep_core.statusline.sign.3", &[])),
+        "fix-review" => ("◐", strings::t("sweep_core.statusline.sign.4", &[])),
+        "fix-fixing" => ("↻", strings::t("sweep_core.statusline.sign.5", &[])),
+        "closed" => ("■", strings::t("sweep_core.statusline.sign.6", &[])),
+        "wave-running" => ("◌", strings::t("sweep_core.statusline.sign.7", &[])),
+        "wave-passed" => ("✓", strings::t("sweep_core.statusline.sign.8", &[])),
+        "wave-failed" => ("✗", strings::t("sweep_core.statusline.sign.9", &[])),
+        "wave-fix-fixing" => ("↻", strings::t("sweep_core.statusline.sign.10", &[])),
+        "wave-fix-review" => ("◐", strings::t("sweep_core.statusline.sign.11", &[])),
         _ => return None,
     })
 }
@@ -89,7 +90,10 @@ pub fn render(items: &[Item]) -> String {
             .iter()
             .map(|(id, r)| {
                 if !same && *r > 0 {
-                    format!("{id} (round {r})")
+                    strings::t(
+                        "sweep_core.statusline.render.1",
+                        &[("id", id), ("r", &r.to_string())],
+                    )
                 } else {
                     id.to_string()
                 }
@@ -97,12 +101,15 @@ pub fn render(items: &[Item]) -> String {
             .collect();
         let mut t = format!("{sg} {} {words}", ids.join(", "));
         if same && units[0].1 > 0 {
-            t.push_str(&format!(", round {}", units[0].1));
+            t.push_str(&strings::t(
+                "sweep_core.statusline.render.3",
+                &[("v1", &(units[0].1).to_string())],
+            ));
         }
         parts.push(t);
     }
     if parts.is_empty() {
-        "no unit has started".to_string()
+        strings::t("sweep_core.statusline.render.2", &[]).to_string()
     } else {
         parts.join(" · ")
     }
@@ -150,7 +157,14 @@ pub fn items(p: &Project) -> R<Vec<Item>> {
                     _ => "",
                 };
                 if !state.is_empty() {
-                    out.push((format!("{kid} wave {w}"), state.into(), 0));
+                    out.push((
+                        strings::t(
+                            "sweep_core.statusline.items.1",
+                            &[("kid", &kid.to_string()), ("w", &w.to_string())],
+                        ),
+                        state.into(),
+                        0,
+                    ));
                 }
             }
         }
@@ -161,7 +175,10 @@ pub fn items(p: &Project) -> R<Vec<Item>> {
             // under review), or waiting for the human like a parked unit. A wave fix says so.
             let judged = f.rounds_log.len() as u32;
             let label = if f.source == "wave" {
-                format!("{kid} wave {}", f.wave)
+                strings::t(
+                    "sweep_core.statusline.items.2",
+                    &[("kid", &kid.to_string()), ("wave", &f.wave.to_string())],
+                )
             } else {
                 kid.clone()
             };
@@ -182,14 +199,92 @@ pub fn items(p: &Project) -> R<Vec<Item>> {
 }
 
 pub fn line(p: &Project) -> R<String> {
+    line_for(p, None)
+}
+
+/// The words of the session's space and intent, in the short form of two names with one separator, or
+/// the word for no space, or the space and the word for no intent (S-23).
+pub fn names(place: Option<(&str, Option<&str>)>) -> String {
+    use crate::strings::t;
+    match place {
+        None => t("cli.progress.no_space", &[]),
+        Some((space, Some(intent))) => t(
+            "cli.progress.names",
+            &[("space", space), ("intent", intent)],
+        ),
+        Some((space, None)) => t(
+            "cli.progress.names",
+            &[
+                ("space", space),
+                ("intent", &t("cli.progress.no_intent", &[])),
+            ],
+        ),
+    }
+}
+
+/// The line of the status line command: the names of the session's space and intent, then a separator
+/// and the progress of that intent. The session is the one the harness names in its input, so a switch
+/// made in another session does not change this line (S-23, R-4). A session tied to no space shows the
+/// word for that and nothing more; an engine that cannot read its state shows the names and the word
+/// for unreadable.
+pub fn line_for(p: &Project, ctx: Option<&crate::session::Ctx>) -> R<String> {
+    let mut payload_id: Option<String> = None;
     // The harness hands its status line command a JSON object on stdin. Saving it must never spoil
     // the line, and a caller with no input (a terminal, an open pipe nobody writes to) must not hang.
-    if let Some(text) = stdin_within(Duration::from_millis(300)) {
+    if let Some(text) = payload_text() {
         if let Ok(v) = serde_json::from_str::<Value>(&text) {
+            payload_id = v
+                .get("session_id")
+                .and_then(|x| x.as_str())
+                .filter(|x| crate::session::id::valid_id(x))
+                .map(str::to_string);
             let _ = save(p, &v);
         }
     }
-    Ok(render(&items(p)?))
+    let Some(ctx) = ctx else {
+        return Ok(render(&items(p)?));
+    };
+    // The session's own file names its place; with none, the context of the command does.
+    let from_file = payload_id
+        .as_deref()
+        .or(ctx.session_id.as_deref())
+        .and_then(|id| crate::session::files::read(p, id).ok().flatten());
+    let (space, intent, none) = match &from_file {
+        Some(f) => match &f.space {
+            Some(sp) => (sp.clone(), f.intent.clone(), false),
+            None => (String::new(), None, true),
+        },
+        None => (ctx.space.clone(), ctx.intent.clone(), ctx.no_space),
+    };
+    if none {
+        return Ok(names(None));
+    }
+    let head = names(Some((&space, intent.as_deref())));
+    let sep = crate::strings::t("cli.progress.separator", &[]);
+    // The progress is that of the intent the session works on.
+    let progress = if intent.is_none() {
+        return Ok(head);
+    } else if from_file.is_some() && intent.as_deref() != p.layout.intent.as_deref() {
+        let q = match intent.as_deref() {
+            Some(i) => Project::discover_in(&p.root, &space, i).ok(),
+            None => None,
+        };
+        match q {
+            Some(q) => items(&q).map(|i| render(&i)),
+            None => Err(err("unreadable")),
+        }
+    } else if intent.is_some() {
+        items(p).map(|i| render(&i))
+    } else {
+        return Ok(head);
+    };
+    Ok(match progress {
+        Ok(t) => format!("{head}{sep}{t}"),
+        Err(_) => format!(
+            "{head}{sep}{}",
+            crate::strings::t("cli.progress.unreadable", &[])
+        ),
+    })
 }
 
 // What the harness gives the status line command, and what it cannot do (checked against the Claude
@@ -236,6 +331,24 @@ pub struct SessionState {
     pub model_name: String,
     pub effort: String,
     pub saved_at: u64,
+}
+
+static PAYLOAD: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+
+/// The harness's input on the standard input, read once for the command.
+fn payload_text() -> Option<String> {
+    PAYLOAD
+        .get_or_init(|| stdin_within(Duration::from_millis(300)))
+        .clone()
+}
+
+/// The session id the harness names in its input, when it is a sound name.
+pub fn payload_session() -> Option<String> {
+    let v: Value = serde_json::from_str(&payload_text()?).ok()?;
+    v.get("session_id")
+        .and_then(|x| x.as_str())
+        .filter(|x| crate::session::id::valid_id(x))
+        .map(str::to_string)
 }
 
 fn stdin_within(limit: Duration) -> Option<String> {
@@ -298,7 +411,12 @@ pub fn save(p: &Project, input: &Value) -> R<()> {
             .unwrap_or_default()
             .as_bytes(),
     )
-    .map_err(|e| err(format!("cannot save the session state: {e}")))
+    .map_err(|e| {
+        err(strings::t(
+            "sweep_core.statusline.save.1",
+            &[("e", &e.to_string())],
+        ))
+    })
 }
 
 /// What was saved for a session, if anything.

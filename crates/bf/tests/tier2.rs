@@ -14,11 +14,11 @@ fn questions_come_before_their_gate() {
         "options": [{"key": "A", "text": "In the repository", "proposed": true, "why": "Versioned with code."}]}).to_string()).unwrap();
     let o = fx
         .must(&["ask", "--file", q.to_str().unwrap(), "--json"])
-        .json();
+        .items();
     assert_eq!(o[0]["id"], "Q-1");
     assert_eq!(
         fx.must(&["questions", "--open", "--json"])
-            .json()
+            .items()
             .as_array()
             .unwrap()
             .len(),
@@ -37,7 +37,7 @@ fn questions_come_before_their_gate() {
     fx.must(&["answer", "Q-1", "--file", a.to_str().unwrap()]);
     assert_eq!(
         fx.must(&["questions", "--open", "--json"])
-            .json()
+            .items()
             .as_array()
             .unwrap()
             .len(),
@@ -108,7 +108,7 @@ fn review_rounds_end_in_parking_and_stuck_lists_it() {
     // The findings are records with stable IDs.
     let l = fx
         .must(&["record", "list", "--kind", "finding", "--json"])
-        .json();
+        .items();
     assert_eq!(l.as_array().unwrap().len(), 4);
     assert_eq!(l[0]["id"], "F-1");
     // A way back: only the human releases a parked unit, in their words.
@@ -130,7 +130,7 @@ fn review_rounds_end_in_parking_and_stuck_lists_it() {
     assert_eq!(n["directives"][0]["action"], "fix");
     assert_eq!(n["directives"][0]["limits"]["round"], 0);
     // The history stays in the log, and the same words cannot release it twice.
-    let log = fx.must(&["log", "--json"]).json().to_string();
+    let log = fx.must(&["log", "--json"]).items().to_string();
     assert!(log.contains("unit.release") && log.contains("unit.park"));
     fx.refused(&["unit", "release", "U-1", "--quote", "Yes, release it"]);
     // A unit that is not parked or blocked is not released.

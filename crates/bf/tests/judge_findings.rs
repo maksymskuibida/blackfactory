@@ -414,6 +414,7 @@ fn judge_findings_no_token_while_the_policy_switch_is_off() {
         "the fixture policy has an [absent] section now"
     );
     fs::write(&pol, format!("{t}\n[absent]\njudge_findings = false\n")).unwrap();
+    fx.must(&["policy", "diff"]);
     fx.human("Yes, I accept the new policy.");
     fx.must(&[
         "policy",
@@ -503,7 +504,8 @@ fn judge_findings_the_medium_of_a_parked_fix_review_is_accepted() {
         .json();
     assert_eq!(t["findings"], json!(["K-1-FF-2.1"]), "{t}");
     let tok = t["token"].as_str().unwrap();
-    let body = json!({"findings": [{"id": "K-1-FF-2.1", "verdict": "accept", "reason": "a known edge"}]});
+    let body =
+        json!({"findings": [{"id": "K-1-FF-2.1", "verdict": "accept", "reason": "a known edge"}]});
     let o = verdict(&fx, Some(AGENT), CK, "K-1", tok, &body);
     assert_eq!(o.code, 0, "{}", o.all());
     let settles = events(&fx, "checkpoint.fix.finding.settle");
@@ -899,7 +901,16 @@ fn judge_fix_the_lows_of_a_fix_review_go_back_to_the_fix_with_no_human_turn() {
     set_flag(&fx);
     let tok = token(&fx, "K-1");
     let l = fx
-        .must(&["checkpoint", "finding", "K-1", "--judge", "--list", "--token", &tok, "--json"])
+        .must(&[
+            "checkpoint",
+            "finding",
+            "K-1",
+            "--judge",
+            "--list",
+            "--token",
+            &tok,
+            "--json",
+        ])
         .json();
     assert_eq!(l["verdicts"], json!(["accept", "fix", "keep"]), "{l}");
     let body = json!({"findings": [
@@ -942,7 +953,13 @@ fn judge_fix_is_refused_by_name_with_the_policy_switch_off() {
     let t = fs::read_to_string(&pol).unwrap();
     fs::write(&pol, format!("{t}\n[absent]\njudge_fix = false\n")).unwrap();
     fx.human("Yes, I accept the new policy.");
-    fx.must(&["policy", "accept", "--quote", "Yes, I accept the new policy."]);
+    fx.must(&["policy", "diff"]);
+    fx.must(&[
+        "policy",
+        "accept",
+        "--quote",
+        "Yes, I accept the new policy.",
+    ]);
     set_flag(&fx);
     let tok = token(&fx, "K-1");
     let body = json!({"findings": [{"id": "K-1-FF-1.1", "verdict": "fix", "reason": "r"}]});
@@ -1037,7 +1054,9 @@ fn judge_fix_is_not_offered_for_a_unit_while_a_high_finding_is_open() {
     set_flag(&fx);
     let tok = token(&fx, "U-1");
     let l = fx
-        .must(&["unit", "accept", "U-1", "--judge", "--list", "--token", &tok, "--json"])
+        .must(&[
+            "unit", "accept", "U-1", "--judge", "--list", "--token", &tok, "--json",
+        ])
         .json();
     assert_eq!(l["verdicts"], json!(["accept", "keep"]), "{l}");
     let body = json!({"findings": [{"id": "F-2", "verdict": "fix", "reason": "r"}]});
@@ -1113,10 +1132,15 @@ fn judge_release_a_parked_unit_goes_back_to_work_and_is_listed_unseen() {
     assert_eq!(d[0]["role"], "conductor");
     let tok = release_token(&fx, "U-1");
     let l = fx
-        .must(&["unit", "release", "U-1", "--judge", "--list", "--token", &tok, "--json"])
+        .must(&[
+            "unit", "release", "U-1", "--judge", "--list", "--token", &tok, "--json",
+        ])
         .json();
     assert_eq!(l["kind"], "unit", "{l}");
-    assert!(l["reason"].as_str().unwrap().contains("failing check runs"), "{l}");
+    assert!(
+        l["reason"].as_str().unwrap().contains("failing check runs"),
+        "{l}"
+    );
     let body = json!({"verdict": "release", "reason": "the checks failed on a flaky fixture that is fixed now"});
     let o = verdict(&fx, Some(AGENT), UREL, "U-1", &tok, &body);
     assert_eq!(o.code, 0, "{}", o.all());
@@ -1131,8 +1155,19 @@ fn judge_release_a_parked_unit_goes_back_to_work_and_is_listed_unseen() {
     assert_eq!(st.judged_findings.unseen[0].verdict, "release");
     // The human's words clear it like an accept of the judge.
     fx.human("I saw what the judge released.");
-    fx.must(&["unit", "accept", "U-1", "--seen-judged", "--quote", "I saw what the judge released."]);
-    assert!(bf::events::replay(&fx.project()).unwrap().judged_findings.unseen.is_empty());
+    fx.must(&[
+        "unit",
+        "accept",
+        "U-1",
+        "--seen-judged",
+        "--quote",
+        "I saw what the judge released.",
+    ]);
+    assert!(bf::events::replay(&fx.project())
+        .unwrap()
+        .judged_findings
+        .unseen
+        .is_empty());
 }
 
 #[test]
@@ -1196,9 +1231,19 @@ fn judge_release_of_units_is_withheld_with_the_policy_switch_off() {
     let fx = parked_by_attempts();
     let pol = fx.root.join("factory/policy.toml");
     let t = fs::read_to_string(&pol).unwrap();
-    fs::write(&pol, format!("{t}\n[absent]\njudge_release_units = false\n")).unwrap();
+    fs::write(
+        &pol,
+        format!("{t}\n[absent]\njudge_release_units = false\n"),
+    )
+    .unwrap();
     fx.human("Yes, I accept the new policy.");
-    fx.must(&["policy", "accept", "--quote", "Yes, I accept the new policy."]);
+    fx.must(&["policy", "diff"]);
+    fx.must(&[
+        "policy",
+        "accept",
+        "--quote",
+        "Yes, I accept the new policy.",
+    ]);
     set_flag(&fx);
     assert!(release_directives(&fx).is_empty());
     let o = fx.refused(&["roles", "token", "U-1", "judge-release"]);
@@ -1239,15 +1284,37 @@ fn judge_release_a_parked_fix_review_with_a_high_finding_goes_back_to_work() {
     plan(&fx);
     land_unit(&fx);
     let k = fx.work("K-1");
-    fx.bf_in(&k, &["evidence", "run", "X-2", "--", "grep", "-q", "fixed", "src/a.txt"]);
+    fx.bf_in(
+        &k,
+        &[
+            "evidence",
+            "run",
+            "X-2",
+            "--",
+            "grep",
+            "-q",
+            "fixed",
+            "src/a.txt",
+        ],
+    );
     fx.must(&["next", "--json"]);
     fx.set_policy("max_rounds = 3", "max_rounds = 1");
-    let high = json!([{"title": "wrong", "severity": "high", "where": "src/a.txt", "action": "redo"}]);
+    let high =
+        json!([{"title": "wrong", "severity": "high", "where": "src/a.txt", "action": "redo"}]);
     for (round, text) in [(1, "fixed\n"), (2, "fixed again\n")] {
         build(&fx, &k, text);
         let o = fx.bf_stdin(
             &k,
-            &["report", "K-1", "--role", "reviewer", "--result", "findings", "--findings", "-"],
+            &[
+                "report",
+                "K-1",
+                "--role",
+                "reviewer",
+                "--result",
+                "findings",
+                "--findings",
+                "-",
+            ],
             &high.to_string(),
         );
         assert_eq!(o.code, 0, "round {round}: {}", o.all());
@@ -1263,7 +1330,8 @@ fn judge_release_a_parked_fix_review_with_a_high_finding_goes_back_to_work() {
     assert_eq!(d.len(), 1, "{d:?}");
     assert_eq!(d[0]["kind"], "fix");
     let tok = release_token(&fx, "K-1");
-    let body = json!({"verdict": "release", "reason": "the finding has a clear fix the builder can make"});
+    let body =
+        json!({"verdict": "release", "reason": "the finding has a clear fix the builder can make"});
     let o = verdict(&fx, Some(AGENT), KREL, "K-1", &tok, &body);
     assert_eq!(o.code, 0, "{}", o.all());
     let rel = events(&fx, "checkpoint.fix.release");
@@ -1286,7 +1354,10 @@ fn judge_release_a_stop_while_judge_release_is_given_is_turned_back() {
     assert_eq!(o.code, 0, "{}", o.all());
     let v = o.json();
     assert_eq!(v["decision"], "block", "{v}");
-    assert!(v["reason"].as_str().unwrap().contains("judge-release"), "{v}");
+    assert!(
+        v["reason"].as_str().unwrap().contains("judge-release"),
+        "{v}"
+    );
 }
 
 /// The reviewer of the open fix of K-1 files `findings` after the builder's work.
@@ -1311,7 +1382,19 @@ fn fix_review(fx: &Fx, k: &Path, findings: Value) {
 
 /// Abort the open fix of K-1 and let `bf next` open a new one for the check that still fails.
 fn second_fix(fx: &Fx) {
-    fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
+    // A fix with a built round is aborted only in the human's words written after the list of what the
+    // abort loses (R-40): the refusal shows the list, then the words follow.
+    let o = fx.bf(&["checkpoint", "fix", "K-1", "--abort"]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    fx.human("Yes, abort the fix of K-1, I saw what is lost.");
+    fx.must(&[
+        "checkpoint",
+        "fix",
+        "K-1",
+        "--abort",
+        "--quote",
+        "abort the fix of K-1, I saw what is lost",
+    ]);
     fx.must(&["next", "--json"]);
     let st = bf::events::replay(&fx.project()).unwrap();
     assert!(st.ck_fix.is_some(), "no second fix opened");
@@ -1321,18 +1404,36 @@ fn second_fix(fx: &Fx) {
 fn fix_review_ids_two_fixes_get_distinct_ids_and_the_judge_takes_the_second_fixs_finding() {
     let (fx, k) = ready(json!([low("name")]));
     set_flag(&fx);
-    let t = fx.must(&["roles", "token", "K-1", "judge", "--json"]).json();
+    let t = fx
+        .must(&["roles", "token", "K-1", "judge", "--json"])
+        .json();
     assert_eq!(t["findings"], json!(["K-1-FF-1.1"]), "{t}");
     let body = json!({"findings": [{"id": "K-1-FF-1.1", "verdict": "keep", "reason": "unsure"}]});
-    let o = verdict(&fx, Some(AGENT), CK, "K-1", t["token"].as_str().unwrap(), &body);
+    let o = verdict(
+        &fx,
+        Some(AGENT),
+        CK,
+        "K-1",
+        t["token"].as_str().unwrap(),
+        &body,
+    );
     assert_eq!(o.code, 0, "{}", o.all());
     second_fix(&fx);
     fix_review(&fx, &k, json!([low("another name")]));
     // The second fix's first review round is the checkpoint's second: its finding has an id of its own.
-    let t = fx.must(&["roles", "token", "K-1", "judge", "--json"]).json();
+    let t = fx
+        .must(&["roles", "token", "K-1", "judge", "--json"])
+        .json();
     assert_eq!(t["findings"], json!(["K-1-FF-2.1"]), "{t}");
     let body = json!({"findings": [{"id": "K-1-FF-2.1", "verdict": "accept", "reason": "a nit"}]});
-    let o = verdict(&fx, Some(AGENT), CK, "K-1", t["token"].as_str().unwrap(), &body);
+    let o = verdict(
+        &fx,
+        Some(AGENT),
+        CK,
+        "K-1",
+        t["token"].as_str().unwrap(),
+        &body,
+    );
     assert_eq!(o.code, 0, "{}", o.all());
     let settles = events(&fx, "checkpoint.fix.finding.settle");
     assert_eq!(settles.len(), 1, "{settles:?}");
@@ -1353,7 +1454,13 @@ fn fix_review_ids_a_finding_a_judge_turn_named_gets_no_second_turn() {
     // The short form inside the checkpoint's own command names the same finding.
     fx.human("Accept that one.");
     fx.must(&[
-        "checkpoint", "finding", "K-1", "--accept", "FF-1.1", "--quote", "Accept that one.",
+        "checkpoint",
+        "finding",
+        "K-1",
+        "--accept",
+        "FF-1.1",
+        "--quote",
+        "Accept that one.",
     ]);
 }
 
@@ -1396,9 +1503,18 @@ fn fix_review_ids_an_old_log_with_f1_1_used_by_two_fixes_replays_and_the_judge_t
         st.ignored
     );
     // The finding that was `f1.1` a second time is `K-1-FF-2.1` now, and the judge can take it.
-    let t = fx.must(&["roles", "token", "K-1", "judge", "--json"]).json();
+    let t = fx
+        .must(&["roles", "token", "K-1", "judge", "--json"])
+        .json();
     assert_eq!(t["findings"], json!(["K-1-FF-2.1"]), "{t}");
     let body = json!({"findings": [{"id": "K-1-FF-2.1", "verdict": "accept", "reason": "a nit"}]});
-    let o = verdict(&fx, Some(AGENT), CK, "K-1", t["token"].as_str().unwrap(), &body);
+    let o = verdict(
+        &fx,
+        Some(AGENT),
+        CK,
+        "K-1",
+        t["token"].as_str().unwrap(),
+        &body,
+    );
     assert_eq!(o.code, 0, "{}", o.all());
 }

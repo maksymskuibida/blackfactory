@@ -1,6 +1,7 @@
 //! The state of every unit, the pages' links and `bf status`.
 
 use super::*;
+use crate::strings;
 
 /// Computed state of every unit: planned, ready, or the logged state.
 pub fn unit_states(
@@ -46,19 +47,19 @@ pub fn page_set(p: &Project, name: &str, url: &str) -> R<Value> {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
     {
         return Err(refuse(
-            "record a page link",
-            "the page name must be letters, digits, `-`, `_` or `.` (for example `questions`, `gate-architecture-r1`, `plan`)",
-            &["Use the page's name without `.html`."],
-            "`bf page list` shows it.",
+            strings::t("sweep_core.run_status.page_set.1", &[]),
+            strings::t("sweep_core.run_status.page_set.2", &[]),
+            &[&strings::t("sweep_core.run_status.page_set.3", &[])],
+            strings::t("sweep_core.run_status.page_set.4", &[]),
         ));
     }
     let scheme = format!("{}{}", "https", ":/\u{2f}");
     if !url.starts_with(&scheme) || url.len() < 12 || url.contains(char::is_whitespace) {
         return Err(refuse(
-            "record a page link",
-            "the link must be a secure web address (https) without spaces",
-            &["Pass the address the page was published at, the way the browser shows it."],
-            "`bf page list` shows it.",
+            strings::t("sweep_core.run_status.page_set.1", &[]),
+            strings::t("sweep_core.run_status.page_set.5", &[]),
+            &[&strings::t("sweep_core.run_status.page_set.6", &[])],
+            strings::t("sweep_core.run_status.page_set.4", &[]),
         ));
     }
     // A map page is recorded with the revision of the live map page this engine draws: it is what lets
@@ -112,7 +113,7 @@ pub fn status(p: &Project) -> R<Value> {
         "events": st.event_count,
         "units": states.iter().map(|(i, s_, why)| json!({"id": i, "state": s_,
             "waiting_for": match crate::scope::open_request(&st, i) {
-                Some(r) => json!(format!("a scope review of {} requested file(s)", r.files.len())),
+                Some(r) => json!(strings::t("sweep_core.run_status.status.1", &[("len", &r.files.len().to_string())])),
                 None => json!(why),
             },
             "sync_conflicts": super::unit_sync::unmerged(&p.work_dir().join(i)),
@@ -145,7 +146,7 @@ pub fn status(p: &Project) -> R<Value> {
         "sync_open": st.sync_open.as_ref().map(|o| json!({
             "checkpoint": o.checkpoint, "phase": o.phase, "rounds": o.rounds, "reason": o.reason,
             "files": sync_files(o),
-            "next": "bf next gives the directive",
+            "next": crate::strings::t("sweep_core.run_status.status_json.next", &[]),
         })),
         "pages": pages_json(&st),
         "absent": crate::absent::status_json(&st),

@@ -421,7 +421,7 @@ pub fn settle_unreadable(p: &Project, quote: &str) -> R<Value> {
     let Some(hold) = st.mockup_hold_seq() else {
         return Err(from_key("mockup_check.settle_no_hold", &[]));
     };
-    let (seq, _) = events::pick_turn(&st, hold, events::Decide::Approve, quote)?;
+    let (seq, _) = crate::decisions::pick_turn(&st, hold, events::Decide::Approve, quote)?;
     events::append(
         p,
         "mockup.unreadable",

@@ -18,7 +18,7 @@ mod questions {
             let root = fx.root.clone();
             let sb = fx.state_base.clone();
             handles.push(std::thread::spawn(move || {
-                Command::new(bin())
+                hermetic(Command::new(bin()))
                     .current_dir(&root)
                     .args([
                         "ask",
@@ -44,7 +44,7 @@ mod questions {
         }
         let q = fx
             .bf(&["record", "list", "--kind", "question", "--json"])
-            .json();
+            .items();
         let list = q.as_array().unwrap();
         assert_eq!(list.len(), 8, "{q}");
         let mut titles: Vec<String> = list

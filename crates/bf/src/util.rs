@@ -8,14 +8,20 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Current UTC time as RFC 3339 with second precision.
 pub fn now() -> String {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    rfc3339(secs)
+    rfc3339(now_secs())
 }
 
 pub fn now_secs() -> u64 {
+    // A test build may be told the time (C-3): a fixture made long ago is read at the minute it was
+    // made, so a unit in flight is not idle for the limit of its policy. A release build has no such
+    // variable.
+    #[cfg(feature = "test_seam")]
+    if let Some(t) = std::env::var("BF_TEST_NOW")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+    {
+        return t;
+    }
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -70,6 +76,52 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     hex(&Sha256::digest(bytes))
 }
 
+/// An HMAC-SHA256 key made ready once, for many messages under the same key.
+#[derive(Clone)]
+pub struct HmacKey {
+    inner: Sha256,
+    outer: Sha256,
+}
+
+impl HmacKey {
+    pub fn new(key: &[u8]) -> HmacKey {
+        const B: usize = 64;
+        let mut k = if key.len() > B {
+            Sha256::digest(key).to_vec()
+        } else {
+            key.to_vec()
+        };
+        k.resize(B, 0);
+        let ipad: Vec<u8> = k.iter().map(|b| b ^ 0x36).collect();
+        let opad: Vec<u8> = k.iter().map(|b| b ^ 0x5c).collect();
+        let mut inner = Sha256::new();
+        inner.update(ipad);
+        let mut outer = Sha256::new();
+        outer.update(opad);
+        HmacKey { inner, outer }
+    }
+
+    /// The tag of the parts of a message one after the other, as `hex` gives it for them joined.
+    pub fn hex_parts(&self, parts: &[&[u8]]) -> String {
+        let mut inner = self.inner.clone();
+        for part in parts {
+            inner.update(part);
+        }
+        let mut outer = self.outer.clone();
+        outer.update(inner.finalize());
+        hex(&outer.finalize())
+    }
+
+    /// The tag of a message, as hex; the same as `hmac_sha256_hex` with the key this was made from.
+    pub fn hex(&self, msg: &[u8]) -> String {
+        let mut inner = self.inner.clone();
+        inner.update(msg);
+        let mut outer = self.outer.clone();
+        outer.update(inner.finalize());
+        hex(&outer.finalize())
+    }
+}
+
 /// HMAC-SHA256, as hex.
 pub fn hmac_sha256_hex(key: &[u8], msg: &[u8]) -> String {
     const B: usize = 64;
@@ -89,9 +141,11 @@ pub fn hmac_sha256_hex(key: &[u8], msg: &[u8]) -> String {
 }
 
 pub fn hex(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut s = String::with_capacity(bytes.len() * 2);
     for b in bytes {
-        s.push_str(&format!("{b:02x}"));
+        s.push(DIGITS[(b >> 4) as usize] as char);
+        s.push(DIGITS[(b & 15) as usize] as char);
     }
     s
 }

@@ -5,6 +5,7 @@
 use crate::events;
 use crate::refusal::{refuse_owned, R};
 use crate::store::{s, Project};
+use crate::strings;
 use crate::{plan, run, scope, util};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -15,7 +16,7 @@ fn no(what: String, because: String, steps: Vec<String>) -> crate::refusal::Fail
         what,
         because,
         steps,
-        "`git status` in the working copy shows the file as the base has it.",
+        strings::t("sweep_core.scope_restore.no.1", &[]),
     )
 }
 
@@ -41,7 +42,7 @@ type Held = Option<(String, String, Vec<u8>)>;
 
 fn held(g: &str, repo: &Path, base: &str, path: &str) -> Result<Held, String> {
     let Some(t) = git(g, repo, &["ls-tree", base, "--", path]) else {
-        return Err("the base cannot be read".into());
+        return Err(strings::t("sweep_core.scope_restore.held.1", &[]));
     };
     let t = String::from_utf8_lossy(&t).to_string();
     let Some(line) = t.lines().next() else {
@@ -50,42 +51,52 @@ fn held(g: &str, repo: &Path, base: &str, path: &str) -> Result<Held, String> {
     let (meta, name) = line.split_once('\t').unwrap_or((line, ""));
     let m: Vec<&str> = meta.split(' ').collect();
     if name != path || m.len() < 3 {
-        return Err("the base holds a folder under that name".into());
+        return Err(strings::t("sweep_core.scope_restore.held.2", &[]));
     }
     if m[1] != "blob" || m[0] == "120000" {
-        return Err("the base holds a link or a submodule under that name".into());
+        return Err(strings::t("sweep_core.scope_restore.held.3", &[]));
     }
     let Some(bytes) = git(g, repo, &["cat-file", "blob", m[2]]) else {
-        return Err("the base's content cannot be read".into());
+        return Err(strings::t("sweep_core.scope_restore.held.4", &[]));
     };
     Ok(Some((m[0].to_string(), m[2].to_string(), bytes)))
 }
 
 fn write_fail(path: &str, e: std::io::Error) -> crate::refusal::Fail {
     no(
-        format!("put {path} back to the base"),
-        format!("it could not be written: {e}"),
-        vec!["Check the working copy with `git status`, then run the command again.".into()],
+        strings::t("sweep_core.scope_restore.write_fail.1", &[("path", path)]),
+        strings::t(
+            "sweep_core.scope_restore.write_fail.2",
+            &[("e", &e.to_string())],
+        ),
+        vec![strings::t("sweep_core.scope_restore.write_fail.3", &[])],
     )
 }
 
 pub fn restore(p: &Project, unit: &str, paths: &[String], token: Option<&str>) -> R<Value> {
-    let what = format!("put files of {unit} back to the base");
+    let what = strings::t("sweep_core.scope_restore.restore.1", &[("unit", unit)]);
     let st = events::require_chain(p)?;
     run::need_run(&st)?;
     let pl = plan::load(p)?;
     let Some(u) = pl.unit(unit) else {
         return Err(no(
             what,
-            "no such unit".into(),
-            vec!["Use a unit ID from `bf status`.".into()],
+            strings::t("sweep_core.scope_restore.restore.2", &[]),
+            vec![strings::t("sweep_core.scope_restore.restore.3", &[])],
         ));
     };
     let cur = st.unit_state(unit).to_string();
     let again = cur == "blocked" && scope::reconsider::request_from(&st, unit);
     if !(matches!(cur.as_str(), "running" | "fixing") || again) || paths.is_empty() {
-        let why = format!("{unit} is `{cur}`, or no file is named; the command takes a builder at work (running or fixing, or asked to look again after its block) and the files");
-        return Err(no(what, why, vec!["Run `bf unit restore <U> <path>... --token <token>` from the working copy while the unit is running or fixing.".into()]));
+        let why = strings::t(
+            "sweep_core.scope_restore.restore.4",
+            &[("unit", unit), ("cur", &cur.to_string())],
+        );
+        return Err(no(
+            what,
+            why,
+            vec![strings::t("sweep_core.scope_restore.restore.5", &[])],
+        ));
     }
     if p.policy.roles.tokens {
         // Checked, not spent: the builder goes on in the same turn.
@@ -105,34 +116,40 @@ pub fn restore(p: &Project, unit: &str, paths: &[String], token: Option<&str>) -
         .ok_or_else(|| {
             no(
                 what.clone(),
-                "the merge base of the unit's branch and its checkpoint branch is not found".into(),
-                vec!["Ask the conductor to run `bf unit start` again.".into()],
+                strings::t("sweep_core.scope_restore.restore.6", &[]),
+                vec![strings::t("sweep_core.scope_restore.restore.7", &[])],
             )
         })?;
     let files = scope::unit_files(&st, u);
     let (mut todo, mut bad): (Vec<(String, Held)>, Vec<String>) = (vec![], vec![]);
     for raw in paths {
         let Some(path) = scope::normalize_path(raw) else {
-            bad.push(format!("{raw}: not a path inside the repository"));
+            bad.push(strings::t(
+                "sweep_core.scope_restore.restore.8",
+                &[("raw", &raw.to_string())],
+            ));
             continue;
         };
         let lower = path.to_lowercase();
         let side = scope::holder_beside(p, &pl, &st, unit, &path);
         // A restore only narrows the change: the rule about a unit beside is not asked.
         let hard = scope::hard_rule(p, &pl, &st, unit, raw).filter(|r| {
-            !side
-                .as_ref()
-                .is_some_and(|v| r.starts_with(&format!("{v} holds it")))
+            !side.as_ref().is_some_and(|v| {
+                r.starts_with(&strings::t(
+                    "sweep_core.scope_restore.restore.9",
+                    &[("v", &v.to_string())],
+                ))
+            })
         });
         let r: Result<Held, String> = if files
             .iter()
             .any(|f| util::path_matches(&f.to_lowercase(), &lower))
         {
-            Err("it is inside the unit's files: edit it yourself".into())
+            Err(strings::t("sweep_core.scope_restore.restore.10", &[]))
         } else if let Some(h) = hard {
             Err(h)
         } else if wc.join(&path).is_dir() {
-            Err("it is a folder: name each file".into())
+            Err(strings::t("sweep_core.scope_restore.restore.11", &[]))
         } else {
             held(&g, &repo.path, &base, &path)
         };
@@ -144,10 +161,13 @@ pub fn restore(p: &Project, unit: &str, paths: &[String], token: Option<&str>) -
     if !bad.is_empty() {
         return Err(no(
             what,
-            format!("{}; no file was written", bad.join("; ")),
+            strings::t(
+                "sweep_core.scope_restore.restore.12",
+                &[("v1", &bad.join("; ").to_string())],
+            ),
             vec![
-                "Name only files outside the unit's files and grants, each a single file inside the repository.".into(),
-                "For a file the unit needs, ask for it with a scope request.".into(),
+                strings::t("sweep_core.scope_restore.restore.13", &[]),
+                strings::t("sweep_core.scope_restore.restore.14", &[]),
             ],
         ));
     }
@@ -185,10 +205,16 @@ pub fn restore(p: &Project, unit: &str, paths: &[String], token: Option<&str>) -
     }
     let mut parts: Vec<String> = vec![];
     if !put.is_empty() {
-        parts.push(format!("{} back to the base", put.join(", ")));
+        parts.push(strings::t(
+            "sweep_core.scope_restore.restore.15",
+            &[("v1", &put.join(", ").to_string())],
+        ));
     }
     if !gone.is_empty() {
-        parts.push(format!("{} removed (the base has none)", gone.join(", ")));
+        parts.push(strings::t(
+            "sweep_core.scope_restore.restore.16",
+            &[("v1", &gone.join(", ").to_string())],
+        ));
     }
     Ok(
         json!({"unit": unit, "base": base, "restored": put, "removed": gone, "files": done,

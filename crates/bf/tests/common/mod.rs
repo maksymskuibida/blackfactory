@@ -26,6 +26,17 @@ impl Out {
             )
         })
     }
+    /// The data form of a list: the list under `items` of the object with the two context fields
+    /// (D-38, R-4). An output that is not so wrapped fails the test.
+    pub fn items(&self) -> serde_json::Value {
+        let v = self.json();
+        assert!(
+            v.get("space").is_some() && v.get("intent").is_some() && v["items"].is_array(),
+            "not a wrapped list: {}",
+            self.stdout
+        );
+        v["items"].clone()
+    }
     pub fn all(&self) -> String {
         format!("{}\n{}", self.stdout, self.stderr)
     }
@@ -42,8 +53,28 @@ pub struct Fx {
     tr: Option<TempDir>,
 }
 
+/// An environment value that `Fx::bf_env` reads as "remove this variable from the call".
+pub const UNSET_VARIABLE: &str = "\u{0}unset";
+
 pub fn bin() -> &'static str {
     env!("CARGO_BIN_EXE_bf")
+}
+
+/// A command of the engine's binary that does not depend on whether the test runs inside a live harness
+/// session: the session's id is neither read from the harness's files (the account's home is an empty
+/// fixture folder, by the one seam of C-3) nor from the variables, as `Fx::bf_env` does. A test that wants
+/// a session sets its variable after this call.
+pub fn hermetic(mut c: Command) -> Command {
+    let empty = std::env::temp_dir().join("bf-test-empty-account-home");
+    let moved = std::env::temp_dir().join("bf-test-moved-home");
+    fs::create_dir_all(&empty).unwrap();
+    fs::create_dir_all(&moved).unwrap();
+    c.env("BF_TEST_ACCOUNT_HOME", &empty)
+        .env("HOME", &moved)
+        .env("CLAUDE_CONFIG_DIR", &moved)
+        .env_remove("CLAUDE_CODE_SESSION_ID")
+        .env_remove("BF_SESSION");
+    c
 }
 
 pub fn git(dir: &Path, args: &[&str]) -> String {
@@ -197,7 +228,7 @@ pub fn receipt_sandbox(fx: &Fx) -> String {
 fn receipt_sandbox_in_copy(fx: &Fx) -> String {
     let checks = fx
         .must(&["record", "list", "--kind", "check", "--json"])
-        .json();
+        .items();
     let checks = checks.as_array().cloned().unwrap_or_default();
     let words = |c: &serde_json::Value| -> Vec<String> {
         c["command"]
@@ -238,7 +269,7 @@ fn receipt_sandbox_in_copy(fx: &Fx) -> String {
     }
     let cps = fx
         .must(&["record", "list", "--kind", "checkpoint", "--json"])
-        .json();
+        .items();
     for k in cps.as_array().cloned().unwrap_or_default() {
         let kid = k["id"].as_str().unwrap_or("");
         if !fx.work(kid).is_dir() {
@@ -1069,6 +1100,9 @@ fn fixture_policy(tokens_off: bool, sandbox: bool, tr_root: &str) -> String {
                 "in_order = true"
             },
         )
+        // The tests of the fix's other parts start the builder at once; the tests of the design turn the
+        // switch on (`fix_design = true`).
+        .replace("fix_design = true", "fix_design = false")
         .replace(
             "sandbox = true",
             if sandbox {
@@ -1297,7 +1331,7 @@ impl Fx {
         // Each is listed by the last checkpoint, where a built-stage check counts.
         let list = self
             .bf(&["record", "list", "--kind", "checkpoint", "--json"])
-            .json();
+            .items();
         let last = list.as_array().unwrap().last().unwrap().clone();
         let mut k = self
             .bf(&["record", "get", last["id"].as_str().unwrap(), "--json"])
@@ -1394,16 +1428,108 @@ impl Fx {
         self.bf_env(dir, args, stdin, &[])
     }
 
+    /// STAND-IN for a tie on the human's words (D-51). A session that speaks through the hook with no
+    /// file is tied to the intent in hand before its message, so the tests that judge words in that
+    /// intent's log keep doing so. The engine ties nothing with no words, so this writes the session's
+    /// file and renews the guard table's row directly, the way a tie on words leaves them, with no
+    /// `session.switched` event (the words of the tie are not in a log here). A test that needs the
+    /// real untied path (the notice, the workspace log, the answer, the tie by
+    /// `bf intent use --quote`) passes `BF_TEST_UNTIED`.
+    fn tie_speaker(&self, stdin: &str) {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(stdin) else {
+            return;
+        };
+        let Some(id) = v["session_id"].as_str().filter(|s| !s.trim().is_empty()) else {
+            return;
+        };
+        // The fixture's own state folder, never the account's real one (`Project::discover` alone would
+        // look in the real state folder).
+        let Ok(mut p) = bf::store::Project::discover(&self.root) else {
+            return;
+        };
+        p.state_base = Some(self.state_base.clone());
+        let Some(intent) = p.layout.intent.clone() else {
+            return;
+        };
+        if bf::session::files::read(&p, id).ok().flatten().is_some() {
+            return;
+        }
+        let f = bf::session::files::SessionFile {
+            space: Some(p.space().to_string()),
+            intent: Some(intent),
+            ..Default::default()
+        };
+        let _ = bf::session::files::write(&p, id, &f);
+        let _ = p.write_guard();
+    }
+
+    /// STAND-IN for the human's words that made the flat first intent the workspace's current one
+    /// (D-51): the engine makes no intent current on its own, and no project made by today's engine has
+    /// one, so a fixture of these tests that acts with no session id on its flat first intent is given
+    /// the record such words leave, once, before its first command. A test of the old project itself, or
+    /// of a workspace with none current, passes `BF_TEST_NO_CURRENT` to leave it out.
+    fn stand_in_current(&self, args: &[&str], env: &[(&str, &str)]) {
+        if args.first() == Some(&"init") || env.iter().any(|(k, _)| *k == "BF_TEST_NO_CURRENT") {
+            return;
+        }
+        let Ok(text) = fs::read_to_string(self.root.join("factory/config.toml")) else {
+            return;
+        };
+        let Some(id) = toml::from_str::<toml::Table>(&text).ok().and_then(|t| {
+            t.get("project_id")
+                .and_then(|v| v.as_str().map(str::to_string))
+        }) else {
+            return;
+        };
+        let dir = self.state_base.join(id);
+        let file = dir.join("current.json");
+        if dir.is_dir() && !file.exists() && bf::store::layout::detect_flat(&self.root) {
+            let _ = fs::write(&file, "{\"space\":\"default\",\"intent\":\"first\"}");
+        }
+    }
+
     pub fn bf_env(&self, dir: &Path, args: &[&str], stdin: &str, env: &[(&str, &str)]) -> Out {
+        self.stand_in_current(args, env);
+        // The hook records the message of a session tied to nothing in the workspace log and ties
+        // nothing itself (D-51). A session of these tests that speaks through the hook is, unless the
+        // test says `BF_TEST_UNTIED`, one the human's words tied to the intent in hand before the
+        // message, so the rest of the suite keeps judging words in that intent's log. The tests of the
+        // notice and of the untied session ask for the session as the engine leaves it.
+        if args.first() == Some(&"human-turn") && !env.iter().any(|(k, _)| *k == "BF_TEST_UNTIED") {
+            self.tie_speaker(stdin);
+        }
         let mut c = Command::new(bin());
         c.env("BF_STATE_HOME", &self.state_base);
+        // The commands of these tests run as a child of the real harness when a developer runs them in
+        // one: the session's id is neither read from the harness's files nor from its variables, unless
+        // a test says so (C-3). The one seam of the resolver does it: the account's home is an empty
+        // fixture folder, so the walk runs and finds no file of a live process.
+        // A test that set the seam itself, for its own home, keeps it. The guard never walks the
+        // process ancestry, and its tests judge writes into the real account's folders, so it keeps
+        // the real answer of the account lookup.
+        if std::env::var_os("BF_TEST_ACCOUNT_HOME").is_none() && args.first() != Some(&"guard") {
+            let empty_home = self.state_base.parent().unwrap().join("account-home");
+            let moved = self.state_base.parent().unwrap().join("moved-home");
+            fs::create_dir_all(&empty_home).unwrap();
+            fs::create_dir_all(&moved).unwrap();
+            c.env("BF_TEST_ACCOUNT_HOME", &empty_home)
+                .env("HOME", &moved)
+                .env("CLAUDE_CONFIG_DIR", &moved);
+        }
+        c.env_remove("CLAUDE_CODE_SESSION_ID")
+            .env_remove("BF_SESSION");
         c.args(args)
             .current_dir(dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         for (k, v) in env {
-            c.env(k, v);
+            // The value `UNSET_VARIABLE` takes the variable out of the call's environment.
+            if *v == UNSET_VARIABLE {
+                c.env_remove(k);
+            } else {
+                c.env(k, v);
+            }
         }
         let mut child = c.spawn().unwrap();
         child.stdin.take().unwrap().write_all(stdin.as_bytes()).ok();
@@ -1460,6 +1586,7 @@ impl Fx {
         let t = fs::read_to_string(&pol).unwrap();
         assert!(t.contains(from), "policy has no `{from}`");
         fs::write(&pol, t.replace(from, to)).unwrap();
+        self.must(&["policy", "diff"]);
         self.human("Yes, I accept the new policy.");
         self.must(&[
             "policy",
@@ -1746,6 +1873,41 @@ fn copy_intent_tree(from: &Path, to: &Path) {
     }
 }
 
+/// Seal the log copied into `default/<intent>` again with the intent's name inside every line, and
+/// move that intent's head to the end of the new chain.
+fn reseal_for_intent(fx: &Fx, root: &Path, state: &Path, intent: &str) {
+    let key = fx.project().read_key().unwrap();
+    let log = root
+        .join("factory/spaces/default/intents")
+        .join(intent)
+        .join("log/events.jsonl");
+    let Ok(text) = fs::read_to_string(&log) else {
+        return;
+    };
+    let mut prev = String::new();
+    let mut out = String::new();
+    let mut n = 0u64;
+    for line in text.lines().filter(|l| !l.trim().is_empty()) {
+        let mut m: serde_json::Map<String, serde_json::Value> = serde_json::from_str(line).unwrap();
+        m.insert("_in".into(), format!("default/{intent}").into());
+        m.insert("prev".into(), prev.clone().into());
+        let h = bf::events::event_hash(&key, &prev, &m);
+        m.insert("h".into(), h.clone().into());
+        prev = h;
+        n += 1;
+        out.push_str(&serde_json::to_string(&m).unwrap());
+        out.push('\n');
+    }
+    fs::write(&log, out).unwrap();
+    let head = state.join("intents/default").join(intent).join("head.json");
+    if let Ok(t) = fs::read_to_string(&head) {
+        let mut v: serde_json::Value = serde_json::from_str(&t).unwrap();
+        v["count"] = n.into();
+        v["last_hash"] = prev.into();
+        fs::write(&head, v.to_string()).unwrap();
+    }
+}
+
 impl TwoIntents {
     pub fn new() -> TwoIntents {
         let fx = Fx::tiny_run();
@@ -1764,6 +1926,11 @@ impl TwoIntents {
                     fs::copy(state.join(f), sd.join(f)).unwrap();
                 }
             }
+        }
+        // The copied log of each intent is sealed again with its own name (TH-9): an unnamed line
+        // verifies only in the flat place, which is gone.
+        for i in ["alpha", "beta"] {
+            reseal_for_intent(&fx, &root, &state, i);
         }
         let checks = root.join("factory/checks.json");
         if checks.is_file() {
@@ -1789,6 +1956,26 @@ impl TwoIntents {
     /// Run the `bf` binary in the workspace with extra environment variables.
     pub fn bf_env(&self, args: &[&str], env: &[(&str, &str)]) -> Out {
         self._fx.bf_env(&self.root, args, "", env)
+    }
+
+    /// Run the `bf` binary in the workspace with a text on its standard input.
+    pub fn bf_stdin(&self, args: &[&str], stdin: &str) -> Out {
+        self._fx.bf_env(&self.root, args, stdin, &[])
+    }
+
+    /// Run the `bf` binary from another folder of the workspace (a working copy, say).
+    pub fn bf_in(&self, dir: &Path, args: &[&str]) -> Out {
+        self._fx.bf_env(dir, args, "", &[])
+    }
+
+    /// A text on the standard input and extra environment variables.
+    pub fn bf_env_stdin(&self, args: &[&str], stdin: &str, env: &[(&str, &str)]) -> Out {
+        self._fx.bf_env(&self.root, args, stdin, env)
+    }
+
+    /// The same with extra environment variables.
+    pub fn bf_env_in(&self, dir: &Path, args: &[&str], env: &[(&str, &str)]) -> Out {
+        self._fx.bf_env(dir, args, "", env)
     }
 
     /// The project with the intent `space`/`intent` in hand.

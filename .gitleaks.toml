@@ -1,0 +1,7 @@
+# The scanner's default rules, with the cargo build output folder left out: the compiled files hold
+# random bytes that look like keys. Source, tests, docs and the history stay in the scan.
+[extend]
+useDefault = true
+
+[allowlist]
+paths = ['''^target/''']

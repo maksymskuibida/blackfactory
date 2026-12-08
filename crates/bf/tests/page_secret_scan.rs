@@ -65,7 +65,11 @@ fn path_leaks(text: &str, extra: &[String]) -> Vec<String> {
 }
 
 fn files_under(dir: &Path, out: &mut Vec<PathBuf>) {
-    let mut es: Vec<PathBuf> = fs::read_dir(dir).unwrap().flatten().map(|e| e.path()).collect();
+    let mut es: Vec<PathBuf> = fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .collect();
     es.sort();
     for p in es {
         if p.is_dir() {
@@ -87,9 +91,11 @@ fn real_links(text: &str) -> Vec<String> {
             .take_while(|c| !c.is_whitespace() && !matches!(c, '"' | '\'' | ')' | '>' | '<' | '\\'))
             .collect();
         let head = &rest[..i];
-        let scheme_ok = head.ends_with("https://") || head.ends_with("http://") || head.ends_with("//");
+        let scheme_ok =
+            head.ends_with("https://") || head.ends_with("http://") || head.ends_with("//");
         let allowed = scheme_ok
-            && (link == "claude.ai/design/example" || link.starts_with("claude.ai/design/example/"));
+            && (link == "claude.ai/design/example"
+                || link.starts_with("claude.ai/design/example/"));
         if !allowed {
             out.push(link);
         }
@@ -110,7 +116,11 @@ fn home_values() -> Vec<String> {
 fn no_sample_holds_a_token_shape_a_state_folder_path_or_a_home_path() {
     let mut bad = Vec::new();
     let mut n = 0;
-    for p in fs::read_dir(samples_dir()).unwrap().flatten().map(|e| e.path()) {
+    for p in fs::read_dir(samples_dir())
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+    {
         if p.extension().and_then(|x| x.to_str()) != Some("json") {
             continue;
         }
@@ -136,7 +146,10 @@ fn no_committed_sample_links_to_a_real_claude_page() {
     for p in files {
         if let Ok(t) = fs::read_to_string(&p) {
             for l in real_links(&t) {
-                bad.push(format!("{}: {l}", p.strip_prefix(samples_dir()).unwrap().display()));
+                bad.push(format!(
+                    "{}: {l}",
+                    p.strip_prefix(samples_dir()).unwrap().display()
+                ));
             }
         }
     }
@@ -145,14 +158,23 @@ fn no_committed_sample_links_to_a_real_claude_page() {
 
 #[test]
 fn the_scans_find_what_they_look_for() {
-    assert_eq!(token_shapes("a 0123456789abcdef01234567 b"), vec!["0123456789abcdef01234567"]);
+    assert_eq!(
+        token_shapes("a 0123456789abcdef01234567 b"),
+        vec!["0123456789abcdef01234567"]
+    );
     assert!(token_shapes("0123456789abcdef012345678").is_empty());
     assert!(token_shapes("x0123456789abcdef01234567").is_empty());
     assert!(!path_leaks("see /Users/someone/x", &[]).is_empty());
     assert!(!path_leaks("at /tmp/state/abc", &["/tmp/state".to_string()]).is_empty());
     assert!(real_links("https://claude.ai/design/example/one").is_empty());
-    assert_eq!(real_links("https://claude.ai/design/p/abc"), vec!["claude.ai/design/p/abc"]);
-    assert_eq!(real_links("https://claude.ai/design/examples"), vec!["claude.ai/design/examples"]);
+    assert_eq!(
+        real_links("https://claude.ai/design/p/abc"),
+        vec!["claude.ai/design/p/abc"]
+    );
+    assert_eq!(
+        real_links("https://claude.ai/design/examples"),
+        vec!["claude.ai/design/examples"]
+    );
 }
 
 /// Every page kind with the arguments that name something on the fixture.
@@ -174,7 +196,7 @@ const KINDS: &[(&str, &[&str])] = &[
 
 /// Kinds whose module still refuses to build, skipped by name until their unit lands.
 /// When one starts to build, the test fails until it is removed from this list.
-const WAITING: &[&str] = &["workspace", "space", "rules"];
+const WAITING: &[&str] = &[];
 
 #[test]
 fn no_page_data_of_a_started_run_holds_a_token_or_a_state_or_home_path() {
@@ -196,7 +218,10 @@ fn no_page_data_of_a_started_run_holds_a_token_or_a_state_or_home_path() {
             }
         }
     }
-    assert!(!live.is_empty(), "the fixture holds live role tokens: {next}");
+    assert!(
+        !live.is_empty(),
+        "the fixture holds live role tokens: {next}"
+    );
     let mut extra = home_values();
     extra.push(fx.state_base.to_string_lossy().to_string());
     extra.push(fx.state_dir().to_string_lossy().to_string());
@@ -218,7 +243,10 @@ fn no_page_data_of_a_started_run_holds_a_token_or_a_state_or_home_path() {
             }
             panic!("bf view {kind} failed: {all}");
         }
-        assert!(!waiting, "{kind} now builds: remove it from WAITING so it is scanned");
+        assert!(
+            !waiting,
+            "{kind} now builds: remove it from WAITING so it is scanned"
+        );
         scanned += 1;
         for t in &live {
             if o.stdout.contains(t.as_str()) {
@@ -233,6 +261,10 @@ fn no_page_data_of_a_started_run_holds_a_token_or_a_state_or_home_path() {
         }
     }
     eprintln!("page kinds scanned: {scanned}; skipped until their unit lands: {skipped:?}");
-    assert_eq!(scanned, KINDS.len() - WAITING.len(), "every kind not waiting is scanned");
+    assert_eq!(
+        scanned,
+        KINDS.len() - WAITING.len(),
+        "every kind not waiting is scanned"
+    );
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

@@ -1,2 +1,20 @@
 # Strings of the group `guard_harness`: keys are quoted and flat, `"cli.guard_harness.some.key" = "text"`.
 # Filled by the unit that owns this group (D-62).
+
+# A call that names the harness's own session folder or transcript folder (C-6, D-51, TH-5, TH-12).
+"guard_harness.folder.refused" = "name the harness's session folder or transcript folder"
+"guard_harness.folder.because" = "the harness's session files tell the engine which session runs a command, and its transcripts tell the human's words from an agent's; a file written there, or a path to it, could stand in for either"
+"guard_harness.folder.step" = "Do not write there or name those folders in a command; use the engine's own commands."
+"guard_harness.folder.worked" = "The path or the command line names no folder of the harness."
+
+# A `bf` call that assigns, exports or unsets a session variable (TH-5, D-51).
+"guard_harness.variable.refused" = "set, export or unset a session variable on a `bf` call"
+"guard_harness.variable.because" = "the session variables only name a session when the harness's own file is missing; a call that sets one chooses the session by the shell's word and acts as another session"
+"guard_harness.variable.step" = "Run the command as it is, with no session variable on its line; ask the human if the session is wrong."
+"guard_harness.variable.worked" = "The command line holds no assignment, export or unset of a session variable."
+
+# `bf intent use` and `bf space use` from a working copy or by a subagent (TH-5, D-51).
+"guard_harness.move.refused" = "run `bf {sub} use` from a working copy or as a subagent"
+"guard_harness.move.because" = "a session moves to another intent or space on its own human's words; no builder, reviewer or verifier of a build moves a session"
+"guard_harness.move.step" = "Ask the conductor or the human to switch the session."
+"guard_harness.move.worked" = "The call comes from the session's own main checkout, with no agent type."

@@ -283,3 +283,4 @@ fn a_gradle_run_with_no_report_file_is_a_refusal_naming_the_tool() {
     assert!(o.stderr.contains("gradle"), "{}", o.stderr);
     assert!(o.stderr.contains("not checked"), "{}", o.stderr);
 }
+

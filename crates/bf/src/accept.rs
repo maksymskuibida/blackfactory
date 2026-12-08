@@ -93,13 +93,23 @@ pub fn settle_fix(p: &Project, k: &str, names_given: &[String], quote: &str) -> 
             ))
         }
     };
-    let (turn, _) = events::pick_turn(&st, bound, Decide::Approve, quote)?;
+    let read_as: Vec<String> = ids.iter().map(|(r, i)| format!("f{r}.{i}")).collect();
+    let (turn, _) = crate::decisions::decide_turn_in(
+        p,
+        &st,
+        bound,
+        Decide::Approve,
+        crate::decisions::Kind::Finding,
+        quote,
+        crate::decisions::Judging::for_ids(&read_as, names.iter().cloned()),
+    )?;
     events::append(
         p,
         "checkpoint.fix.finding.settle",
         json!({"checkpoint": k, "fate": "accepted",
                "ids": ids.iter().map(|(r, i)| json!({"round": r, "index": i})).collect::<Vec<_>>(),
-               "levels": levels, "turn": turn, "quote": quote.trim()}),
+               "levels": levels, "turn": turn, "quote": quote.trim(),
+               "read_as": crate::decisions::read_as_stored(&read_as)}),
     )?;
     crate::ckfix::write_overlay(p)?;
     p.write_guard()?;
@@ -121,6 +131,73 @@ pub fn settle_fix(p: &Project, k: &str, names_given: &[String], quote: &str) -> 
         v["fix"] = end;
     }
     Ok(v)
+}
+
+/// What one message that names several findings (R-30) needs of findings of the open fix's review of `k`:
+/// the log position its words must come after and each finding's id with its weight. The refusals are those
+/// of `settle_fix`; nothing is settled.
+pub(crate) fn message_check_fix(
+    p: &Project,
+    k: &str,
+    ids: &[(u32, u32)],
+) -> R<(u64, Vec<(String, String)>)> {
+    let st = events::require_chain(p)?;
+    crate::run::need_run(&st)?;
+    let what = crate::strings::t("accept.fix.what", &[("k", k)]);
+    let bad = |because: String, step: String| {
+        refuse_owned(
+            what.clone(),
+            because,
+            vec![step],
+            crate::strings::t("accept.fix.check", &[("k", k)]),
+        )
+    };
+    let Some(f) = st.ck_fix.clone().filter(|f| f.checkpoint == k) else {
+        return Err(bad(
+            crate::strings::t("accept.fix.none_open", &[]),
+            crate::strings::t("accept.fix.step_status", &[]),
+        ));
+    };
+    if !matches!(f.phase.as_str(), "low" | "parked") || !f.parked_in_review {
+        return Err(bad(
+            crate::strings::t("accept.fix.not_waiting", &[("phase", &f.phase)]),
+            crate::strings::t("accept.fix.step_next", &[]),
+        ));
+    }
+    let open = crate::ckfix::open_ids(&f);
+    let names: Vec<String> = open.iter().map(|x| x.0.clone()).collect();
+    let mut named = Vec::new();
+    for (r, i) in ids {
+        let id = format!("f{r}.{i}");
+        let name = crate::ckfix::id_of(&f, *r, *i).unwrap_or_else(|| id.clone());
+        let Some((_, x)) = open.iter().find(|x| x.0 == name) else {
+            return Err(bad(
+                crate::strings::t("accept.fix.unknown", &[("id", &name)]),
+                crate::strings::t("accept.fix.step_open", &[("open", &names.join(", "))]),
+            ));
+        };
+        named.push((id, x["severity"].as_str().unwrap_or("").to_string()));
+    }
+    let base = ids
+        .iter()
+        .flat_map(|(r, _)| {
+            f.round_seqs
+                .iter()
+                .filter(move |(round, _)| round == r)
+                .map(|(_, q)| *q)
+        })
+        .max()
+        .unwrap_or(0);
+    crate::run::observe_holds(p)?;
+    let st = events::require_chain(p)?;
+    match decision_bound(&st, k, base, u64::MAX) {
+        Ok(b) => Ok((b, named)),
+        Err(h) => Err(crate::ckreview::hold_refusal(
+            &crate::strings::t("accept.fix.hold_what", &[]),
+            k,
+            &h,
+        )),
+    }
 }
 
 /// The judge's accept of findings of the open fix's review (R-75, D-98): the path of `settle_fix` with no
@@ -269,7 +346,16 @@ pub(crate) fn replay_fix(st: &mut State, ix: &HashMap<u64, usize>, ev: &Value, s
         tseq = 0;
         quote = sv("reason");
     } else {
-        if !decision_turn_ok(st, ix, tseq, bound, seq, &sv("quote"), Decide::Approve) {
+        if !decision_turn_ok(
+            ev["kind"].as_str().unwrap_or(""),
+            st,
+            ix,
+            tseq,
+            bound,
+            seq,
+            &sv("quote"),
+            Decide::Approve,
+        ) {
             return ignore(st, "events.k2.ignored.fix_settle_turn", seq);
         }
         st.turns[ix[&tseq]].used = true;
@@ -414,7 +500,16 @@ pub(crate) fn replay_unit(st: &mut State, ix: &HashMap<u64, usize>, ev: &Value, 
         tseq = 0;
         quote = sv("reason");
     } else {
-        if !decision_turn_ok(st, ix, tseq, after, seq, &sv("quote"), Decide::Approve) {
+        if !decision_turn_ok(
+            ev["kind"].as_str().unwrap_or(""),
+            st,
+            ix,
+            tseq,
+            after,
+            seq,
+            &sv("quote"),
+            Decide::Approve,
+        ) {
             return ignore(st, "events.k2.ignored.unit_accept_turn", seq);
         }
         st.turns[ix[&tseq]].used = true;

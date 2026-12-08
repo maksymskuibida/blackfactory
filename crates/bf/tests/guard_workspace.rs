@@ -97,7 +97,7 @@ fn everyday_commands_on_a_code_repository_still_pass_from_the_workspace_root() {
         format!("cp {a}/README.md /tmp/README.copy"),
         format!("echo x > {a}/notes.txt"),
         format!("cd {a} && git log -1"),
-        "find . -name '.DS_Store' -delete".to_string(),
+        "find app -name '.DS_Store' -delete".to_string(),
         "mkdir -p .bf/drafts && cp /tmp/n.md .bf/drafts/".to_string(),
     ] {
         passes(&fx, &fx.root, &cmd);
@@ -125,6 +125,21 @@ fn a_builder_in_a_workspace_cannot_reach_a_code_repositorys_git_folder() {
     let a = fx.repo_dir("app").display().to_string();
     refused(&fx, &wc, &format!("echo x > {a}/.git/hooks/post-merge"));
     refused(&fx, &wc, &format!("cp /tmp/c {a}/.git/config"));
+}
+
+#[test]
+fn a_working_copy_of_a_workspace_cannot_stash_and_nobody_names_the_engines_lock_files() {
+    let fx = Fx::workspace(&["app"]);
+    records(&fx, "\"src/**\"");
+    let wc = working_copy(&fx);
+    let r = fx.root.display().to_string();
+    refused(&fx, &wc, "git stash");
+    refused(&fx, &wc, "git stash list");
+    refused(&fx, &wc, "git branch -D bf/default/other/U-1");
+    refused(&fx, &fx.root, &format!("flock {r}/.bf/locks/workspace.lock true"));
+    refused(&fx, &wc, &format!("rm {r}/.bf/engine.lock"));
+    passes(&fx, &wc, "git status --short");
+    passes(&fx, &wc, "cat Cargo.lock");
 }
 
 #[test]

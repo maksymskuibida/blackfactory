@@ -85,6 +85,23 @@ fn run_args<'a>(check: &'a str, cmd: &'a [&'a str]) -> Vec<&'a str> {
     v
 }
 
+/// The receipt id an evidence run names: the first word after the context line, which opens every
+/// output that prints data (D-38).
+fn receipt_id_of(stdout: &str) -> String {
+    assert_eq!(
+        stdout.lines().next(),
+        Some("space: default  intent: first"),
+        "{stdout}"
+    );
+    stdout
+        .lines()
+        .skip(1)
+        .flat_map(|l| l.split_whitespace())
+        .next()
+        .unwrap()
+        .to_string()
+}
+
 fn log_count(fx: &Fx, kind: &str) -> usize {
     fs::read_to_string(fx.root.join("factory/log/events.jsonl"))
         .unwrap()
@@ -102,11 +119,11 @@ fn receipt(fx: &Fx, id: &str) -> toml::Value {
 fn runner_one_run_counts_one_receipt_for_two_checks_that_hold_one_command() {
     let s = setup("", &[], &format!("{{ name = \"lint\", command = \"{A}\" }}"));
     let o = s.fx.must_in(&s.wc, &run_args("X-1", &["test", "-f", "src/a.txt"]));
-    let first = o.stdout.split_whitespace().next().unwrap().to_string();
+    let first = receipt_id_of(&o.stdout);
     let o = s
         .fx
         .must_in(&s.wc, &run_args("attached:lint", &["test", "-f", "src/a.txt"]));
-    let second = o.stdout.split_whitespace().next().unwrap().to_string();
+    let second = receipt_id_of(&o.stdout);
     assert_ne!(first, second);
     // One run in the log, one counted; both checks hold a receipt that passes.
     assert_eq!(log_count(&s.fx, "evidence.run"), 1);
@@ -206,7 +223,7 @@ fn runner_one_run_a_failing_run_keeps_its_output_and_counts_for_the_other_check_
     assert!(o.stderr.contains("mod_b::second_fails"), "{}", o.stderr);
     assert!(o.stderr.contains("assertion one broke"), "{}", o.stderr);
     assert!(o.stderr.contains("output-"), "{}", o.stderr);
-    let id = o.stdout.split_whitespace().next().unwrap().to_string();
+    let id = receipt_id_of(&o.stdout);
     let r = receipt(&s.fx, &id);
     let names: Vec<&str> = r["failing_tests"]
         .as_array()
@@ -401,7 +418,7 @@ fn runner_one_run_two_heavy_checks_at_a_limit_of_one_do_not_overlap_and_the_seco
     fs::write(s.wc.join("h1.sh"), &poll).unwrap();
     fs::write(s.wc.join("h2.sh"), &poll).unwrap();
     let spawn = |check: &str, script: &str| {
-        Command::new(bin())
+        hermetic(Command::new(bin()))
             .env("BF_STATE_HOME", &s.fx.state_base)
             .args(["evidence", "run", check, "--unit", "U-1", "--", "sh", script])
             .current_dir(&s.wc)
@@ -523,7 +540,10 @@ fn runner_one_run_a_later_check_with_no_needs_is_a_plan_note() {
     // `bf plan check` prints the note once, as the string gives it, and the JSON holds it in `notes`.
     let o = fx.bf(&["plan", "check"]);
     assert_eq!(o.code, 0, "{}", o.all());
-    let lines: Vec<&str> = o.stdout.lines().collect();
+    // The first line is the context line (D-38); the plan's line and its note follow.
+    let all: Vec<&str> = o.stdout.lines().collect();
+    assert_eq!(all[0], "space: default  intent: first", "{}", o.stdout);
+    let lines = &all[1..];
     assert!(lines[0].starts_with("plan ok"), "{}", o.stdout);
     assert_eq!(lines.len(), 2, "{}", o.stdout);
     assert_eq!(lines[1], pl.notes[0]);
@@ -554,7 +574,7 @@ fn timing_runner_one_run_a_heavy_check_over_its_limit_is_stopped_and_frees_its_p
     );
     assert_eq!(o.code, 1, "{}", o.all());
     assert!(began.elapsed().as_secs() < 60);
-    let id = o.stdout.split_whitespace().next().unwrap().to_string();
+    let id = receipt_id_of(&o.stdout);
     let r = receipt(&s.fx, &id);
     assert_eq!(r["exit"].as_integer(), Some(124));
     assert!(r["output_tail"].as_str().unwrap().contains("longer than its limit"));

@@ -884,21 +884,16 @@ fn judge_guard_the_role_file_names_every_program_the_guard_allows_the_judge() {
 fn judge_guard_a_repair_that_names_a_marked_record_gets_no_judge_token() {
     let fx = Fx::new();
     let aid = ready(&fx);
-    bf::ckfix::design::set_stub_answer(vec!["U-2".to_string()]);
     let p = fx.project();
-    let r = bf::judge::token(&p, &aid);
-    bf::ckfix::design::set_stub_answer(vec![]);
-    match r {
-        Err(bf::refusal::Fail::Refused(r)) => {
-            assert!(
-                r.because.contains("U-2") && r.because.contains("marked"),
-                "{}",
-                r.because
-            )
-        }
-        other => panic!("expected a refusal, got {:?}", other.is_ok()),
-    }
-    // With the stub empty the token is issued.
+    // A stored fix design whose marked item names U-2 (U-25 fills the records from the log's designs).
+    let mut st = bf::events::replay(&p).unwrap();
+    let a = st.amends.iter().find(|a| a.id == aid).unwrap().clone();
+    assert!(bf::judge::refused_records(&st, &a).is_empty());
+    st.ck_designs
+        .push(json!({"checkpoint": "K-1", "word": "ask", "marked": ["U-2"], "seq": 1}));
+    let why = bf::judge::token_blocked(&p, &st, &a).expect("a marked record blocks the token");
+    assert!(why.contains("U-2") && why.contains("marked"), "{why}");
+    // With no design stored the token is issued.
     token(&fx, &aid);
 }
 

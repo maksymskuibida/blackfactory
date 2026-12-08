@@ -17,15 +17,17 @@ pub(crate) fn cmd_group(args: &Args, group: &str) -> R<()> {
     let p = project(args)?;
     let v = match group {
         "checks" => crate::checks::run_in(&p, sub, &rest, args.flag("scope"), args.flag("quote"))?,
-        "scan" => crate::scan::run(sub, &rest)?,
-        "legal" => crate::legal::run(sub, &rest)?,
-        "preset" => crate::preset::run(sub, &rest)?,
-        "uiux" => crate::uiux::run(sub, &rest)?,
+        "scan" => crate::scan::run_in(&p, sub, &rest)?,
+        "legal" => crate::legal::run_in(&p, sub, &rest)?,
+        "preset" => crate::preset::run_in(&p, sub, &rest)?,
+        "uiux" => crate::uiux::run_in(&p, sub, &rest)?,
         _ => crate::roles::run_with(&p, sub, &rest, args.flag("quote"))?,
     };
     out(args, &v, || {
         if group == "checks" {
             crate::checks::text(&v)
+        } else if group == "roles" && sub == "show" {
+            crate::roles::show_text(&v)
         } else {
             pretty(&v)
         }

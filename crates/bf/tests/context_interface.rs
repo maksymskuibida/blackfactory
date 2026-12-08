@@ -2,20 +2,24 @@
 //! from the two flags, the append to a scope, the workspace count and the one judge of the human's words.
 
 mod common;
-use bf::decisions::{judge, Decide};
+use bf::decisions::{judge_words as judge, Decide};
 use bf::events::{self, Event, Scope, NEW_KINDS};
 use bf::session::{Ctx, SessionSource};
 use common::*;
 use serde_json::json;
 
 #[test]
-fn context_without_flags_is_the_flat_first_intent() {
+fn context_without_flags_is_no_intent_until_the_human_names_one() {
+    // U-146 (D-51): the flat first intent of an old project is never the current intent by itself, so
+    // the context of a command with no flag and no session id names none (was: the flat first intent).
     let fx = Fx::new();
     let c = Ctx::resolve(Some(&fx.root), None, None).unwrap();
     assert_eq!(c.space, "default");
-    assert_eq!(c.intent.as_deref(), Some("first"));
+    assert_eq!(c.intent, None);
     assert_eq!(c.source, SessionSource::None);
-    assert!(!c.first_tie && !c.conductor && !c.from_flags());
+    assert!(!c.conductor && !c.from_flags());
+    let c = Ctx::resolve(Some(&fx.root), None, Some("first")).unwrap();
+    assert_eq!(c.intent.as_deref(), Some("first"));
 }
 
 #[test]
@@ -48,22 +52,30 @@ fn the_flag_naming_the_first_intent_acts_on_it() {
 }
 
 #[test]
-fn append_to_takes_only_the_new_kinds_and_writes_today_s_log() {
+fn append_to_takes_only_the_new_kinds_and_routes_to_the_workspace_or_the_intent_log() {
     let fx = Fx::new();
     let p = fx.project();
     let before = events::workspace_count(&p).unwrap();
+    let intent_before = events::load_log(&p).unwrap().events.len();
     for k in NEW_KINDS {
         events::append_to(&p, &Scope::Workspace, Event::new(k, json!({"n": 1}))).unwrap();
     }
-    let ctx = Ctx::resolve(Some(&fx.root), None, None).unwrap();
+    // The intent in hand is named by its flag: no intent is current by itself (U-146).
+    let ctx = Ctx::resolve(Some(&fx.root), None, Some("first")).unwrap();
     events::append_to(&p, &Scope::of(&ctx), Event::new("cost.recorded", json!({}))).unwrap();
+    // The workspace events lie in the workspace log; the event of the intent in hand lies in its own.
     assert_eq!(
         events::workspace_count(&p).unwrap(),
-        before + NEW_KINDS.len() as u64 + 1
+        before + NEW_KINDS.len() as u64
+    );
+    assert_eq!(
+        events::load_log(&p).unwrap().events.len(),
+        intent_before + 1
     );
     assert!(events::append_to(&p, &Scope::Workspace, Event::new("gate.open", json!({}))).is_err());
     let st = events::require_chain(&p).unwrap();
     assert!(st.chain_ok);
+    assert!(events::load_workspace_log(&p).unwrap().chain_ok);
 }
 
 #[test]

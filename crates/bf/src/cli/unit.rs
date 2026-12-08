@@ -1,7 +1,7 @@
 //! `bf unit start|land|release|unblock|scope|pause|resume|accept|restore|format|sync`.
 
 use super::{out, project, Args};
-use crate::refusal::{refuse, R};
+use crate::refusal::R;
 use crate::run;
 use crate::strings::t;
 
@@ -18,7 +18,21 @@ pub(crate) fn cmd_unit(args: &Args) -> R<()> {
         out(args, &v, || v["line"].as_str().unwrap_or("").to_string());
         return Ok(());
     }
-    let unit = args.pos_at(2, "a unit ID")?;
+    if sub == "owns" {
+        // From a working copy the unit is the copy's own; from anywhere it can be named first.
+        let (subject, path) = if args.pos.len() >= 4 {
+            (
+                Some(args.pos_at(2, &super::what("unit_id"))?),
+                args.pos_at(3, &super::what("path"))?,
+            )
+        } else {
+            (None, args.pos_at(2, &super::what("path"))?)
+        };
+        let v = crate::scope::owns::owns(&p, subject, path)?;
+        out(args, &v, || v["line"].as_str().unwrap_or("").to_string());
+        return Ok(());
+    }
+    let unit = args.pos_at(2, &super::what("unit_id"))?;
     let paths: Vec<String> = args.pos.iter().skip(3).cloned().collect();
     let v = match sub {
         "start" => run::unit_start(&p, unit)?,
@@ -29,17 +43,10 @@ pub(crate) fn cmd_unit(args: &Args) -> R<()> {
         "release" => run::unit_release(&p, unit, args.flag("quote").unwrap_or(""))?,
         "scope" => {
             let n = args
-                .need("revert", "the number of the grant to withdraw")?
+                .need("revert", &super::what("unit_revert"))?
                 .trim()
                 .parse::<u32>()
-                .map_err(|_| {
-                    refuse(
-                        "withdraw a grant",
-                        "`--revert` takes the number of a grant",
-                        &["`bf status --json` lists each unit's scope_grants with their numbers."],
-                        "The command prints the withdrawal.",
-                    )
-                })?;
+                .map_err(|_| crate::refusal::from_key("cli.unit.bad_revert", &[]))?;
             crate::scope::revert(&p, unit, n, args.flag("quote").unwrap_or(""))?
         }
         "unblock" => {
@@ -62,20 +69,16 @@ pub(crate) fn cmd_unit(args: &Args) -> R<()> {
         "restore" => crate::scope::restore::restore(&p, unit, &paths, args.flag("token"))?,
         "format" => crate::scope::fmtproof::format(&p, unit, &paths)?,
         "sync" => run::unit_sync::unit_sync(&p, unit)?,
-        _ => {
-            return Err(refuse(
-                "run `bf unit`",
-                "unknown subcommand",
-                &[&t("cli.unit_accept.usage", &[])],
-                "The command prints the result.",
-            ))
-        }
+        _ => return Err(crate::refusal::from_key("cli.unit.usage", &[])),
     };
     out(args, &v, || match sub {
         "start" => {
-            let mut line = format!(
-                "{unit} working copy: {}",
-                v["working_copy"].as_str().unwrap_or("")
+            let mut line = t(
+                "cli.unit.working_copy",
+                &[
+                    ("unit", unit),
+                    ("path", v["working_copy"].as_str().unwrap_or("")),
+                ],
             );
             if let Some(w) = v["disk_warning"].as_str() {
                 line.push('\n');
@@ -84,24 +87,27 @@ pub(crate) fn cmd_unit(args: &Args) -> R<()> {
             line
         }
         "release" if v["line"].is_string() => v["line"].as_str().unwrap_or("").to_string(),
-        "release" => format!(
-            "{unit} is back at work ({})",
-            v["state"].as_str().unwrap_or("")
+        "release" => t(
+            "cli.unit.released",
+            &[("unit", unit), ("state", v["state"].as_str().unwrap_or(""))],
         ),
         "unblock" | "pause" | "resume" | "accept" | "restore" | "format" | "sync" => {
             v["line"].as_str().unwrap_or("").to_string()
         }
-        "scope" => format!(
-            "grant {} of {unit} is withdrawn ({})",
-            v["withdrawn"],
-            v["state"].as_str().unwrap_or("")
+        "scope" => t(
+            "cli.unit.withdrawn",
+            &[
+                ("grant", &v["withdrawn"].to_string()),
+                ("unit", unit),
+                ("state", v["state"].as_str().unwrap_or("")),
+            ],
         ),
         _ => match v["line"].as_str() {
             Some(line) => line.to_string(),
-            None => format!(
-                "{unit} landed on {}",
-                v["branch"].as_str().unwrap_or("its checkpoint branch")
-            ),
+            None => match v["branch"].as_str() {
+                Some(branch) => t("cli.unit.landed", &[("unit", unit), ("branch", branch)]),
+                None => t("cli.unit.landed_no_branch", &[("unit", unit)]),
+            },
         },
     });
     Ok(())

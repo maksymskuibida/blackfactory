@@ -5,6 +5,7 @@ use crate::events::{self, State};
 use crate::refusal::{refuse, R};
 use crate::schema;
 use crate::store::{s, Project};
+use crate::strings;
 use serde_json::{json, Value};
 
 /// Replay of `unit.pause` and `unit.resume`.
@@ -67,16 +68,16 @@ pub(crate) fn waiting_line(st: &State, id: &str) -> Option<String> {
     st.units
         .get(id)
         .filter(|u| u.paused)
-        .map(|_| format!("{id}: paused; `bf unit resume {id}` puts it back to work"))
+        .map(|_| strings::t("sweep_core.run_pause.waiting_line.1", &[("id", id)]))
 }
 
 fn known<'a>(st: &'a State, cmd: &str, unit: &str) -> R<&'a events::UnitSt> {
     st.units.get(unit).ok_or_else(|| {
         refuse(
             format!("{cmd} {unit}"),
-            "that unit has not been started",
-            &["Use a unit ID from `bf status`."],
-            "`bf status` lists the unit.",
+            strings::t("sweep_core.run_pause.known.1", &[]),
+            &[&strings::t("sweep_core.run_pause.known.2", &[])],
+            strings::t("sweep_core.run_pause.known.3", &[]),
         )
     })
 }
@@ -85,39 +86,39 @@ pub(crate) fn unit_pause(p: &Project, unit: &str) -> R<Value> {
     let st = events::require_chain(p)?;
     crate::run::need_run(&st)?;
     let u = known(&st, "pause", unit)?;
-    let what = format!("pause {unit}");
-    let hint = "`bf next` shows what each unit is waiting for.";
+    let what = strings::t("sweep_core.run_pause.unit_pause.7", &[("unit", unit)]);
+    let hint = &strings::t("sweep_core.run_pause.unit_pause.8", &[]);
     if u.paused {
         return Err(refuse(
             what,
-            "it is paused already",
-            &["`bf unit resume <U>` puts it back to work."],
+            strings::t("sweep_core.run_pause.unit_pause.1", &[]),
+            &[&strings::t("sweep_core.run_pause.unit_pause.2", &[])],
             hint,
         ));
     }
     if !matches!(u.state.as_str(), "running" | "review" | "fixing") {
         return Err(refuse(
             what,
-            format!(
-                "it is `{}`; only a running, review or fixing unit is paused",
-                u.state
+            strings::t(
+                "sweep_core.run_pause.unit_pause.3",
+                &[("state", &u.state.to_string())],
             ),
             &[hint],
-            "`bf status` shows the unit paused.",
+            strings::t("sweep_core.run_pause.unit_pause.4", &[]),
         ));
     }
     if st.scope.get(unit).is_some_and(|x| x.open.is_some()) {
         return Err(refuse(
             what,
-            "it has an open request for files",
-            &["Wait for the answer to the request; `bf next` shows it."],
-            "`bf status` shows the unit paused.",
+            strings::t("sweep_core.run_pause.unit_pause.5", &[]),
+            &[&strings::t("sweep_core.run_pause.unit_pause.6", &[])],
+            strings::t("sweep_core.run_pause.unit_pause.4", &[]),
         ));
     }
     events::append(p, "unit.pause", json!({"unit": unit, "from": u.state}))?;
     p.write_guard()?;
     Ok(json!({"unit": unit, "paused": true, "state": u.state,
-        "line": format!("{unit} is paused; `bf unit resume {unit}` puts it back to work")}))
+        "line": strings::t("sweep_core.run_pause.unit_pause.9", &[("unit", unit)])}))
 }
 
 pub(crate) fn unit_resume(p: &Project, unit: &str) -> R<Value> {
@@ -126,14 +127,14 @@ pub(crate) fn unit_resume(p: &Project, unit: &str) -> R<Value> {
     let u = known(&st, "resume", unit)?;
     if !u.paused {
         return Err(refuse(
-            format!("resume {unit}"),
-            "it is not paused",
-            &["`bf next` shows what each unit is waiting for."],
-            "`bf status` shows the unit at work.",
+            strings::t("sweep_core.run_pause.unit_resume.1", &[("unit", unit)]),
+            strings::t("sweep_core.run_pause.unit_resume.2", &[]),
+            &[&strings::t("sweep_core.run_pause.unit_resume.3", &[])],
+            strings::t("sweep_core.run_pause.unit_resume.4", &[]),
         ));
     }
     events::append(p, "unit.resume", json!({"unit": unit, "state": u.state}))?;
     p.write_guard()?;
     Ok(json!({"unit": unit, "paused": false, "state": u.state,
-        "line": format!("{unit} is back at work ({})", u.state)}))
+        "line": strings::t("sweep_core.run_pause.unit_resume.5", &[("unit", unit), ("state", &u.state.to_string())])}))
 }

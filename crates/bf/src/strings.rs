@@ -17,9 +17,17 @@ pub fn keys() -> impl Iterator<Item = &'static str> {
     TABLE.iter().map(|(k, _)| *k)
 }
 
-/// A value as text for a sentence of the terminal: control characters are stripped (TH-16).
+/// A value as text for a sentence of the terminal: a line break or a tab becomes one space, so
+/// that the words stay apart, and every other control character is stripped (TH-16).
 pub fn clean(value: &str) -> String {
-    value.chars().filter(|c| !c.is_control()).collect()
+    value
+        .chars()
+        .filter_map(|c| match c {
+            '\n' | '\r' | '\t' => Some(' '),
+            c if c.is_control() => None,
+            c => Some(c),
+        })
+        .collect()
 }
 
 /// The filled text of a key. A key with no text gives an empty text, never other words; a place
@@ -31,8 +39,22 @@ pub fn t(key: &str, values: &[(&str, &str)]) -> String {
     }
 }
 
+/// The filled text of a key whose values are blocks of lines (a diff, an output tail, a diff stat):
+/// the values are put in as they are, line breaks included. For briefs written to files, never for
+/// a sentence of the terminal.
+pub fn t_raw(key: &str, values: &[(&str, &str)]) -> String {
+    match raw(key) {
+        Some(text) => fill_with(text, values, false),
+        None => String::new(),
+    }
+}
+
 /// A text with its named places filled; `{{` and `}}` write a literal brace.
 pub fn fill(text: &str, values: &[(&str, &str)]) -> String {
+    fill_with(text, values, true)
+}
+
+fn fill_with(text: &str, values: &[(&str, &str)], clean_values: bool) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
@@ -54,7 +76,11 @@ pub fn fill(text: &str, values: &[(&str, &str)]) -> String {
                     name.push(n);
                 }
                 if let Some((_, v)) = values.iter().find(|(n, _)| *n == name) {
-                    out.push_str(&clean(v));
+                    if clean_values {
+                        out.push_str(&clean(v));
+                    } else {
+                        out.push_str(v);
+                    }
                 }
             }
             _ => out.push(c),

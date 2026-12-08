@@ -71,7 +71,8 @@ fn the_dispatch_names_every_kind_and_refuses_an_unknown_one() {
 
 #[test]
 fn the_index_lists_the_catalogue_pages_it_builds() {
-    let fx = Fx::tiny_project();
+    // An intent with a run lists the pages of its state; an empty intent lists none (S-2).
+    let fx = Fx::tiny_run();
     let v = fx.must(&["view", "index", "--json"]).json();
     let ids: Vec<&str> = v["sections"]
         .as_array()

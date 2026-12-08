@@ -13,6 +13,7 @@ mod exec;
 mod git;
 mod prove;
 
+use crate::strings;
 use exec::locate_rustfmt;
 use git::{at, blob_id, merge_base};
 use prove::{prove, Ctx};
@@ -24,27 +25,34 @@ fn no(what: String, because: String, steps: Vec<String>) -> crate::refusal::Fail
         what,
         because,
         steps,
-        "`bf status` shows the files in the unit's scope and landing accepts them.",
+        strings::t("sweep_core.scope_fmtproof.no.1", &[]),
     )
 }
 
 /// `bf unit format <U> <path>...`: run by the conductor, with no token and no quote.
 pub fn format(p: &Project, unit: &str, paths: &[String]) -> R<Value> {
-    let what = format!("accept files of {unit} as format only");
+    let what = strings::t("sweep_core.scope_fmtproof.format.1", &[("unit", unit)]);
     let st = events::require_chain(p)?;
     run::need_run(&st)?;
     let pl = plan::load(p)?;
     let Some(u) = pl.unit(unit) else {
         return Err(no(
             what,
-            "no such unit".into(),
-            vec!["Use a unit ID from `bf status`.".into()],
+            strings::t("sweep_core.scope_fmtproof.format.2", &[]),
+            vec![strings::t("sweep_core.scope_fmtproof.format.3", &[])],
         ));
     };
     let cur = st.unit_state(unit).to_string();
     if !matches!(cur.as_str(), "running" | "fixing" | "review") || paths.is_empty() {
-        let why = format!("{unit} is `{cur}`, or no file is named; the command takes a unit at work or in review and the files");
-        return Err(no(what, why, vec!["Run `bf unit format <U> <path>...` while the unit is running, fixing or in review.".into()]));
+        let why = strings::t(
+            "sweep_core.scope_fmtproof.format.4",
+            &[("unit", unit), ("cur", &cur.to_string())],
+        );
+        return Err(no(
+            what,
+            why,
+            vec![strings::t("sweep_core.scope_fmtproof.format.5", &[])],
+        ));
     }
     let norm: Vec<String> = paths
         .iter()
@@ -70,8 +78,8 @@ pub fn format(p: &Project, unit: &str, paths: &[String]) -> R<Value> {
     .ok_or_else(|| {
         no(
             what.clone(),
-            "the merge base of the unit's branch and its checkpoint branch is not found".into(),
-            vec!["Run `bf unit start` to recreate the working copy.".into()],
+            strings::t("sweep_core.scope_fmtproof.format.6", &[]),
+            vec![strings::t("sweep_core.scope_fmtproof.format.7", &[])],
         )
     })?;
     let fmt = norm
@@ -90,7 +98,7 @@ pub fn format(p: &Project, unit: &str, paths: &[String]) -> R<Value> {
     let (mut ok, mut bad): (Vec<Value>, Vec<String>) = (vec![], vec![]);
     for path in &norm {
         let r = if files.iter().any(|f| crate::util::path_matches(f, path)) {
-            Err("inside the unit's files".to_string())
+            Err(strings::t("sweep_core.scope_fmtproof.format.8", &[]).to_string())
         } else if let Some(h) = scope::hard_rule(p, &pl, &st, unit, path) {
             Err(h)
         } else {
@@ -102,10 +110,14 @@ pub fn format(p: &Project, unit: &str, paths: &[String]) -> R<Value> {
         }
     }
     if !bad.is_empty() {
-        return Err(no(what, bad.join("; "), vec![
-            format!("Put each named file back to its base with `bf unit restore {unit} <path>... --token <token>`, run by the builder."),
-            format!("Run `bf unit format {unit} <path>...` again with the files that are formatting only."),
-        ]));
+        return Err(no(
+            what,
+            bad.join("; "),
+            vec![
+                strings::t("sweep_core.scope_fmtproof.format.9", &[("unit", unit)]),
+                strings::t("sweep_core.scope_fmtproof.format.10", &[("unit", unit)]),
+            ],
+        ));
     }
     let n = st.scope.get(unit).map_or(0, |sc| sc.grants.len()) + 1;
     let marks: Vec<Value> = ok
@@ -119,7 +131,7 @@ pub fn format(p: &Project, unit: &str, paths: &[String]) -> R<Value> {
     )?;
     p.write_guard()?;
     let names: Vec<&str> = ok.iter().map(|f| s(f, "path")).collect();
-    let mut out = json!({"unit": unit, "grant": n, "files": names, "line": format!("{unit}: {} accepted as format only", names.join(", "))});
+    let mut out = json!({"unit": unit, "grant": n, "files": names, "line": strings::t("sweep_core.scope_fmtproof.format.11", &[("unit", unit), ("v2", &names.join(", ").to_string())])});
     if cur == "review" {
         if let Some(note) = run::write_brief(p, unit, "reviewer") {
             out["brief_note"] = json!(note);
@@ -164,25 +176,31 @@ pub fn landing(_st: &State, unit: &str, repo: &Path, range: &str, file: &Value) 
     let blob = |rev: &str| blob_id(g, repo, rev, path).unwrap_or_default();
     let (a, b) = range.split_once("...").unwrap_or((range, "HEAD"));
     let why = match merge_base(g, repo, a, b) {
-        None => Some("the merge base of the branch is not found"),
+        None => Some(strings::t("sweep_core.scope_fmtproof.landing.1", &[])),
         Some(mb) if blob(&mb) != s(f, "base_blob") => {
-            Some("its content at the base changed since it was accepted as format only")
+            Some(strings::t("sweep_core.scope_fmtproof.landing.2", &[]))
         }
         _ if at(g, repo, b, path)
             .map(|x| util::sha256_hex(&x))
             .as_deref()
             != Some(s(f, "result_sha256")) =>
         {
-            Some("its content differs from the content accepted as format only")
+            Some(strings::t("sweep_core.scope_fmtproof.landing.3", &[]))
         }
         _ => None,
     }?;
     Some(Err(no(
-        format!("land {unit}"),
-        format!("{path}, accepted as format only: {why}"),
+        strings::t("sweep_core.scope_fmtproof.landing.4", &[("unit", unit)]),
+        strings::t(
+            "sweep_core.scope_fmtproof.landing.5",
+            &[("path", path), ("why", &why.to_string())],
+        ),
         vec![
-            format!("Put the file back with `bf unit restore {unit} {path} --token <token>`, or have the conductor run `bf unit format {unit} {path}` again."),
-            "Commit and run the checks again.".into(),
+            strings::t(
+                "sweep_core.scope_fmtproof.landing.6",
+                &[("unit", unit), ("path", path)],
+            ),
+            strings::t("sweep_core.scope_fmtproof.landing.7", &[]),
         ],
     )))
 }

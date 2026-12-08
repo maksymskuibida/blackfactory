@@ -11,6 +11,7 @@ use crate::refusal::{refuse, Fail, R};
 use crate::run;
 use crate::schema;
 use crate::store::{s, str_list, Project};
+use crate::strings;
 use crate::util;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -46,15 +47,15 @@ pub(crate) fn is_reviewing_role(role: &str) -> bool {
     role == "uiux-verifier"
 }
 
-fn what_to_draft(stage: &str) -> &'static str {
+fn what_to_draft(stage: &str) -> String {
     match stage {
-        "requirements" => "Draft the requirements and journeys of the change, each with acceptance that can be tested. Keep them consistent with the screens, the components and the plan; link each requirement to another design part.",
-        "ui" => "Draft the screens and journeys of the change. Keep them consistent with the requirements they serve and the components that supply their data.",
-        "architecture" => "Draft the components, decisions and targets of the change. Every decision names the options it rejected. Keep them consistent with the requirements they serve and with the threats.",
-        "threats" => "Draft the threats of the architecture stage: what is protected, the attack, the mitigation. Keep them consistent with the components and decisions they cover.",
-        "legal" => "Draft the legal records and the markets record the change needs, each with a source. Keep them consistent with the markets the product serves.",
-        "plan" => "Draft the units, handoffs, checks and checkpoints of the change. Every requirement is delivered by a unit and proved by a check; units are at most 8 points and ordered.",
-        _ => "",
+        "requirements" => strings::t("sweep_core.roles_design.what_to_draft.1", &[]),
+        "ui" => strings::t("sweep_core.roles_design.what_to_draft.2", &[]),
+        "architecture" => strings::t("sweep_core.roles_design.what_to_draft.3", &[]),
+        "threats" => strings::t("sweep_core.roles_design.what_to_draft.4", &[]),
+        "legal" => strings::t("sweep_core.roles_design.what_to_draft.5", &[]),
+        "plan" => strings::t("sweep_core.roles_design.what_to_draft.6", &[]),
+        _ => String::new(),
     }
 }
 
@@ -63,33 +64,36 @@ fn bad_amend(what: &str, because: String, step: &str) -> Fail {
         what.to_string(),
         because,
         &[step],
-        "The command prints its result.",
+        strings::t("sweep_core.roles_design.bad_amend.1", &[]),
     )
 }
 
 /// The amendment `id`, when it is open (not approved, not withdrawn) and not a plan repair.
 fn open_amend(p: &Project, id: &str) -> R<Amend> {
     let st = events::require_chain(p)?;
-    let what = format!("issue a token on {id}");
+    let what = strings::t("sweep_core.roles_design.open_amend.1", &[("id", id)]);
     let Some(a) = st.amends.iter().find(|a| a.id == id) else {
         return Err(bad_amend(
             &what,
-            "there is no such amendment".into(),
-            "Use the ID of the open amendment from `bf status`.",
+            strings::t("sweep_core.roles_design.open_amend.2", &[]),
+            &strings::t("sweep_core.roles_design.open_amend.3", &[]),
         ));
     };
     if !matches!(a.status.as_str(), "open" | "narrowed") {
         return Err(bad_amend(
             &what,
-            format!("{id} is {}, and no amendment is open", a.status),
-            "A token on an amendment is issued while it is open; open one with `bf amend open <ID>...`.",
+            strings::t(
+                "sweep_core.roles_design.open_amend.4",
+                &[("id", id), ("status", &a.status.to_string())],
+            ),
+            &strings::t("sweep_core.roles_design.open_amend.5", &[]),
         ));
     }
     if crate::amend::is_repair(a) {
         return Err(bad_amend(
             &what,
-            format!("{id} is a plan repair, which needs no designer and no review"),
-            "A plan repair is judged by the human alone.",
+            strings::t("sweep_core.roles_design.open_amend.6", &[("id", id)]),
+            &strings::t("sweep_core.roles_design.open_amend.7", &[]),
         ));
     }
     Ok(a.clone())
@@ -99,9 +103,12 @@ fn subject_id(subject: &str) -> R<()> {
     match schema::parse_id(subject) {
         Some(("A", _)) => Ok(()),
         _ => Err(bad_amend(
-            &format!("use the subject `{subject}`"),
-            "a subject is an amendment ID like A-1".into(),
-            "Give `--subject A-n`, or leave it out for a review of a design stage.",
+            &strings::t(
+                "sweep_core.roles_design.subject_id.1",
+                &[("subject", subject)],
+            ),
+            strings::t("sweep_core.roles_design.subject_id.2", &[]),
+            &strings::t("sweep_core.roles_design.subject_id.3", &[]),
         )),
     }
 }
@@ -129,17 +136,27 @@ fn review_kind(kind: &str, amend: bool) -> R<&'static str> {
             r.kinds.to_vec()
         };
         bad_amend(
-            &format!("use the review kind `{kind}`"),
-            format!(
-                "the design reviewer judges {} of {}",
-                list.join(", "),
-                if amend { "an amendment" } else { "a design stage" }
+            &strings::t("sweep_core.roles_design.review_kind.1", &[("kind", kind)]),
+            strings::t(
+                "sweep_core.roles_design.review_kind.2",
+                &[
+                    ("v1", &list.join(", ").to_string()),
+                    (
+                        "v2",
+                        &(if amend {
+                            strings::t("sweep_core.roles_design.review_kind.3", &[])
+                        } else {
+                            strings::t("sweep_core.roles_design.review_kind.4", &[])
+                        })
+                        .to_string(),
+                    ),
+                ],
             ),
-            if amend {
-                "Use one of the kinds of an amendment with `--subject A-n`."
+            &(if amend {
+                strings::t("sweep_core.roles_design.review_kind.5", &[])
             } else {
-                "Use one of the kinds of a design stage; a kind of an amendment needs `--subject A-n`."
-            },
+                strings::t("sweep_core.roles_design.review_kind.6", &[])
+            }),
         )
     })
 }
@@ -196,19 +213,36 @@ pub fn issue_stage_token(p: &Project, amend: &str, stage: &str, role: &str) -> R
     subject_id(amend)?;
     if !STAGES.contains(&stage) {
         return Err(bad_amend(
-            &format!("issue a token for the stage `{stage}`"),
-            format!("a stage is one of {}", STAGES.join(", ")),
-            "Use `--stage` with one of them.",
+            &strings::t(
+                "sweep_core.roles_design.issue_stage_token.1",
+                &[("stage", stage)],
+            ),
+            strings::t(
+                "sweep_core.roles_design.issue_stage_token.2",
+                &[("v1", &STAGES.join(", ").to_string())],
+            ),
+            &strings::t("sweep_core.roles_design.issue_stage_token.3", &[]),
         ));
     }
     if !stage_roles(stage).contains(&role) {
         return Err(bad_amend(
-            &format!("issue a token for `{role}` at the stage `{stage}`"),
-            format!(
-                "the stage `{stage}` is worked by {}",
-                stage_roles(stage).join(" or ")
+            &strings::t(
+                "sweep_core.roles_design.issue_stage_token.4",
+                &[("role", role), ("stage", stage)],
             ),
-            "Use `--role` with the role of the stage.",
+            strings::t(
+                "sweep_core.roles_design.issue_stage_token.5",
+                &[
+                    ("stage", stage),
+                    (
+                        "v2",
+                        &stage_roles(stage)
+                            .join(&strings::t("sweep_core.joiner.or", &[]))
+                            .to_string(),
+                    ),
+                ],
+            ),
+            &strings::t("sweep_core.roles_design.issue_stage_token.6", &[]),
         ));
     }
     open_amend(p, amend)?;
@@ -216,13 +250,19 @@ pub fn issue_stage_token(p: &Project, amend: &str, stage: &str, role: &str) -> R
         let split = splits(p, amend)?;
         if !split.contains_key(stage) {
             return Err(bad_amend(
-                &format!("issue a token for {role} at the stage `{stage}` of {amend}"),
+                &strings::t(
+                    "sweep_core.roles_design.issue_stage_token.7",
+                    &[("role", role), ("stage", stage), ("amend", amend)],
+                ),
                 if split.is_empty() {
-                    "the general designer has not split the amendment; no stage designer exists before the split names its stage".to_string()
+                    strings::t("sweep_core.roles_design.issue_stage_token.8", &[]).to_string()
                 } else {
-                    format!("the split of {amend} did not name the stage `{stage}`")
+                    strings::t(
+                        "sweep_core.roles_design.issue_stage_token.9",
+                        &[("amend", amend), ("stage", stage)],
+                    )
                 },
-                "The general designer splits with `bf review split <A-n> --stage <stage>=<ID,ID> --token <token>`.",
+                &strings::t("sweep_core.roles_design.issue_stage_token.10", &[]),
             ));
         }
         let log = events::load_log(p)?;
@@ -230,9 +270,12 @@ pub fn issue_stage_token(p: &Project, amend: &str, stage: &str, role: &str) -> R
             e["kind"] == "review.stage-token" && e["amend"] == amend && e["stage"] == stage
         }) {
             return Err(bad_amend(
-                &format!("issue a second token for the stage `{stage}` of {amend}"),
-                "a stage has at most one designer for each amendment, and its token was issued already".into(),
-                "Use the token that was handed out; a stage designer cannot ask for another agent.",
+                &strings::t(
+                    "sweep_core.roles_design.issue_stage_token.11",
+                    &[("stage", stage), ("amend", amend)],
+                ),
+                strings::t("sweep_core.roles_design.issue_stage_token.12", &[]),
+                &strings::t("sweep_core.roles_design.issue_stage_token.13", &[]),
             ));
         }
         events::append(
@@ -252,45 +295,48 @@ pub fn split(p: &Project, amend: &str, stages: &[String], token: Option<&str>) -
     let a = open_amend(p, amend)?;
     if !run::holds_token(p, &format!("{amend}:designer"), token) {
         return Err(bad_amend(
-            &format!("split {amend}"),
-            "only the general designer of the amendment splits it, with its own token; none, or another token, was given (a stage designer cannot split)".into(),
-            "Give `--token` with the token of the general designer.",
+            &strings::t("sweep_core.roles_design.split.1", &[("amend", amend)]),
+            strings::t("sweep_core.roles_design.split.2", &[]),
+            &strings::t("sweep_core.roles_design.split.3", &[]),
         ));
     }
     if stages.is_empty() {
         return Err(bad_amend(
-            &format!("split {amend}"),
-            "no stage was named".into(),
-            "Give `--stage <stage>=<ID,ID>` once for each stage handed out.",
+            &strings::t("sweep_core.roles_design.split.1", &[("amend", amend)]),
+            strings::t("sweep_core.roles_design.split.4", &[]),
+            &strings::t("sweep_core.roles_design.split.5", &[]),
         ));
     }
     let have = splits(p, amend)?;
     let mut new: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut given: Vec<String> = have.values().flatten().cloned().collect();
     for spec in stages {
-        let what = format!("split {amend} by `{spec}`");
+        let what = strings::t(
+            "sweep_core.roles_design.split.6",
+            &[("amend", amend), ("spec", &spec.to_string())],
+        );
         let Some((stage, ids)) = spec.split_once('=') else {
             return Err(bad_amend(
                 &what,
-                "a stage is given as `<stage>=<ID,ID>`".into(),
-                "Write `--stage requirements=R-3,R-4`.",
+                strings::t("sweep_core.roles_design.split.7", &[]),
+                &strings::t("sweep_core.roles_design.split.8", &[]),
             ));
         };
         if !STAGES.contains(&stage) {
             return Err(bad_amend(
                 &what,
-                format!(
-                    "`{stage}` is not a stage; the stages are {}",
-                    STAGES.join(", ")
+                strings::t(
+                    "sweep_core.roles_design.split.9",
+                    &[("stage", stage), ("v2", &STAGES.join(", ").to_string())],
                 ),
-                "Use one of the stages.",
+                &strings::t("sweep_core.roles_design.split.10", &[]),
             ));
         }
         if have.contains_key(stage) || new.contains_key(stage) {
             return Err(bad_amend(
                 &what,
-                format!("the stage `{stage}` is named already"),
-                "Name each stage once.",
+                strings::t("sweep_core.roles_design.split.11", &[("stage", stage)]),
+                &strings::t("sweep_core.roles_design.split.12", &[]),
             ));
         }
         let ids: Vec<String> = ids
@@ -301,23 +347,33 @@ pub fn split(p: &Project, amend: &str, stages: &[String], token: Option<&str>) -
         if ids.is_empty() {
             return Err(bad_amend(
                 &what,
-                "the stage got no record ID".into(),
-                "Name the IDs of the amendment's set the stage drafts.",
+                strings::t("sweep_core.roles_design.split.13", &[]),
+                &strings::t("sweep_core.roles_design.split.14", &[]),
             ));
         }
         for id in &ids {
             if !a.ids.contains(id) {
                 return Err(bad_amend(
                     &what,
-                    format!("{id} is not in the set of {amend} ({})", a.ids.join(", ")),
-                    "A stage may be given only IDs of the amendment's set.",
+                    strings::t(
+                        "sweep_core.roles_design.split.15",
+                        &[
+                            ("id", &id.to_string()),
+                            ("amend", amend),
+                            ("v3", &a.ids.join(", ").to_string()),
+                        ],
+                    ),
+                    &strings::t("sweep_core.roles_design.split.16", &[]),
                 ));
             }
             if given.contains(id) {
                 return Err(bad_amend(
                     &what,
-                    format!("{id} is given to another stage already"),
-                    "Each ID goes to one stage.",
+                    strings::t(
+                        "sweep_core.roles_design.split.17",
+                        &[("id", &id.to_string())],
+                    ),
+                    &strings::t("sweep_core.roles_design.split.18", &[]),
                 ));
             }
             given.push(id.clone());
@@ -380,9 +436,14 @@ fn asking_rule() -> String {
 }
 
 fn limits_and_tier(p: &Project) -> String {
-    format!(
-        "## Tier and effort\n\nTier: {}. Effort: {} (the policy's entry for a design stage).\n\n## Limits\n\n- Review rounds: up to {}.\n- Idle limit: {} minutes.\n",
-        p.policy.tiers.designer, p.policy.efforts.designer, p.policy.limits.max_rounds, p.policy.limits.idle_minutes
+    strings::t(
+        "sweep_core.roles_design.limits_and_tier.1",
+        &[
+            ("designer", &p.policy.tiers.designer.to_string()),
+            ("designer_2", &p.policy.efforts.designer.to_string()),
+            ("max_rounds", &p.policy.limits.max_rounds.to_string()),
+            ("idle_minutes", &p.policy.limits.idle_minutes.to_string()),
+        ],
     )
 }
 
@@ -435,14 +496,20 @@ pub fn brief_kind(p: &Project, kind: &str, subject: Option<&str>) -> R<PathBuf> 
     let recs = kind_records(p, rk, set.as_deref())?;
     let names: Vec<&str> = recs.iter().map(|(n, _)| n.as_str()).collect();
     let r = super::get("design-reviewer").expect("the design reviewer is in the table");
-    let mut md = format!("# Brief: {subj} as design reviewer, {kind}\n\n");
-    md.push_str(&format!(
-        "## Your role\n\n{} Kind: {kind}. Stage: design.\n\n",
-        r.summary
+    let mut md = strings::t(
+        "sweep_core.roles_design.brief_kind.1",
+        &[("subj", subj), ("kind", kind)],
+    );
+    md.push_str(&strings::t(
+        "sweep_core.roles_design.brief_kind.2",
+        &[
+            ("summary_text", &r.summary_text().to_string()),
+            ("kind", kind),
+        ],
     ));
-    md.push_str("## The records you judge\n\n");
+    md.push_str(&strings::t("sweep_core.roles_design.brief_kind.3", &[]));
     if recs.is_empty() {
-        md.push_str("None yet.\n\n");
+        md.push_str(&strings::t("sweep_core.roles_design.brief_kind.4", &[]));
     }
     for (name, content) in &recs {
         md.push_str(&format!(
@@ -451,45 +518,70 @@ pub fn brief_kind(p: &Project, kind: &str, subject: Option<&str>) -> R<PathBuf> 
         ));
     }
     if let (Some(a), Some(set)) = (&amend, &set) {
-        md.push_str(&format!(
-            "## The amendment {}\n\nIts set: {}\n\n",
-            a.id,
-            set.join(", ")
+        md.push_str(&strings::t(
+            "sweep_core.roles_design.brief_kind.5",
+            &[
+                ("id", &a.id.to_string()),
+                ("v2", &set.join(", ").to_string()),
+            ],
         ));
-        md.push_str("### Each changed record, before and after\n\n");
+        md.push_str(&strings::t("sweep_core.roles_design.brief_kind.6", &[]));
         for id in set {
             let (before, now) = before_after(p, id);
             match (&before, &now) {
-                (Some(b), Some(n)) if b == n => {
-                    md.push_str(&format!("- {id}: unchanged since the last commit\n"))
-                }
+                (Some(b), Some(n)) if b == n => md.push_str(&strings::t(
+                    "sweep_core.roles_design.brief_kind.7",
+                    &[("id", &id.to_string())],
+                )),
                 (b, n) => {
-                    md.push_str(&format!(
-                        "#### {id}\n\nBefore:\n\n```\n{}\n```\n\nAfter:\n\n```\n{}\n```\n\n",
-                        b.as_deref().unwrap_or("(a new record)").trim_end(),
-                        n.as_deref().unwrap_or("(no record yet)").trim_end()
+                    md.push_str(&strings::t_raw(
+                        "sweep_core.roles_design.brief_kind.before_after",
+                        &[
+                            ("id", &id.to_string()),
+                            (
+                                "before",
+                                b.as_deref()
+                                    .unwrap_or(&strings::t(
+                                        "sweep_core.roles_design.brief_kind.8",
+                                        &[],
+                                    ))
+                                    .trim_end(),
+                            ),
+                            (
+                                "after",
+                                n.as_deref()
+                                    .unwrap_or(&strings::t(
+                                        "sweep_core.roles_design.brief_kind.9",
+                                        &[],
+                                    ))
+                                    .trim_end(),
+                            ),
+                        ],
                     ));
                 }
             }
         }
-        md.push_str("\n### The stage decisions\n\n");
+        md.push_str(&strings::t("sweep_core.roles_design.brief_kind.10", &[]));
         let mut any = false;
         for (name, content) in &recs {
             if let Ok(v) = serde_json::from_str::<Value>(content) {
                 if v["kind"] == "decision" && v.get("stage").is_some() {
-                    md.push_str(&format!(
-                        "- {name} (stage {}): {}\n",
-                        s(&v, "stage"),
-                        s(&v, "title")
+                    md.push_str(&strings::t(
+                        "sweep_core.roles_design.brief_kind.24",
+                        &[
+                            ("name", &name.to_string()),
+                            ("v2", s(&v, "stage")),
+                            ("v3", s(&v, "title")),
+                        ],
                     ));
                     any = true;
                 }
             }
         }
         if !any {
-            md.push_str("- none\n");
+            md.push_str(&strings::t("sweep_core.brief.none_line", &[]));
         }
-        md.push_str("\n### The impact lines of the ledger\n\n");
+        md.push_str(&strings::t("sweep_core.roles_design.brief_kind.11", &[]));
         let mut lines = 0;
         if let Some(o) = a.impact.as_object() {
             for (k, v) in o {
@@ -501,12 +593,12 @@ pub fn brief_kind(p: &Project, kind: &str, subject: Option<&str>) -> R<PathBuf> 
             }
         }
         if lines == 0 {
-            md.push_str("- none\n");
+            md.push_str(&strings::t("sweep_core.brief.none_line", &[]));
         }
-        md.push_str("\n### The split\n\n");
+        md.push_str(&strings::t("sweep_core.roles_design.brief_kind.12", &[]));
         let sp = splits(p, &a.id)?;
         if sp.is_empty() {
-            md.push_str("Not split: one designer drafted the amendment.\n");
+            md.push_str(&strings::t("sweep_core.roles_design.brief_kind.13", &[]));
         }
         for (st, ids) in &sp {
             md.push_str(&format!("- {st}: {}\n", ids.join(", ")));
@@ -514,7 +606,7 @@ pub fn brief_kind(p: &Project, kind: &str, subject: Option<&str>) -> R<PathBuf> 
         md.push('\n');
     }
     // The records they link to that the review does not judge.
-    md.push_str("## The approved records of earlier stages they link to\n\n");
+    md.push_str(&strings::t("sweep_core.roles_design.brief_kind.14", &[]));
     let mut linked: Vec<String> = Vec::new();
     for (_, content) in &recs {
         if let Ok(v) = serde_json::from_str::<Value>(content) {
@@ -528,7 +620,13 @@ pub fn brief_kind(p: &Project, kind: &str, subject: Option<&str>) -> R<PathBuf> 
     linked.sort();
     let mut any = false;
     for id in &linked {
-        if let Some(rec) = p.get_record(id)? {
+        if crate::intent_links::parse(id).is_some() {
+            // A record of another intent of the space, read and never written.
+            if let Some(block) = crate::intent_links::brief_block(p, id) {
+                any = true;
+                md.push_str(&block);
+            }
+        } else if let Some(rec) = p.get_record(id)? {
             any = true;
             md.push_str(&format!(
                 "### {id}\n\n```\n{}\n```\n\n",
@@ -537,9 +635,9 @@ pub fn brief_kind(p: &Project, kind: &str, subject: Option<&str>) -> R<PathBuf> 
         }
     }
     if !any {
-        md.push_str("None.\n\n");
+        md.push_str(&strings::t("sweep_core.brief.none_dot_blank", &[]));
     }
-    md.push_str("## The questions of the stage with the human's answers\n\n");
+    md.push_str(&strings::t("sweep_core.roles_design.brief_kind.15", &[]));
     let stages = stages_of_kind(kind);
     let mut any = false;
     for q in p.list_records(schema::kind_by_name("question"))? {
@@ -548,13 +646,13 @@ pub fn brief_kind(p: &Project, kind: &str, subject: Option<&str>) -> R<PathBuf> 
             let ans = if q.get("answer").is_some() {
                 crate::store::answer_text(&q)
             } else {
-                "(not answered)".to_string()
+                strings::t("sweep_core.roles_design.brief_kind.16", &[]).to_string()
             };
             md.push_str(&format!("- {} {}: {}\n", s(&q, "id"), s(&q, "title"), ans));
         }
     }
     if !any {
-        md.push_str("None.\n");
+        md.push_str(&strings::t("sweep_core.brief.none_dot", &[]));
     }
     // The open and the earlier findings of the kind.
     let mine = |f: &Value| -> bool {
@@ -573,7 +671,16 @@ pub fn brief_kind(p: &Project, kind: &str, subject: Option<&str>) -> R<PathBuf> 
         .into_iter()
         .filter(mine)
         .collect();
-    for (title, open) in [("The open findings", true), ("The earlier findings", false)] {
+    for (title, open) in [
+        (
+            &strings::t("sweep_core.roles_design.brief_kind.17", &[]),
+            true,
+        ),
+        (
+            &strings::t("sweep_core.roles_design.brief_kind.18", &[]),
+            false,
+        ),
+    ] {
         md.push_str(&format!("\n## {title}\n\n"));
         let mut any = false;
         for f in findings.iter().filter(|f| is_open_finding(f) == open) {
@@ -591,36 +698,58 @@ pub fn brief_kind(p: &Project, kind: &str, subject: Option<&str>) -> R<PathBuf> 
             ));
         }
         if !any {
-            md.push_str("None.\n");
+            md.push_str(&strings::t("sweep_core.brief.none_dot", &[]));
         }
     }
-    md.push_str("\n## You may\n\nRead only what this brief names or links to.\n\nWrite:\n");
-    for x in r.writes {
+    md.push_str(&strings::t("sweep_core.roles_design.brief_kind.19", &[]));
+    for x in r.writes_list() {
         md.push_str(&format!("- {x}\n"));
     }
-    md.push_str("\nRun:\n");
-    for x in r.runs {
+    md.push_str(&strings::t("sweep_core.brief.run_head", &[]));
+    for x in r.runs_list() {
         md.push_str(&format!("- `{x}`\n"));
     }
-    md.push_str("\n## Your rules\n\n");
+    md.push_str(&strings::t("sweep_core.roles_design.brief_kind.20", &[]));
     md.push_str(&kind_rule(kind));
     if subject.is_some() {
         if kind == "amendment" {
-            md.push_str(&format!("\nAsking for a stage review: {}\n", asking_rule()));
+            md.push_str(&strings::t(
+                "sweep_core.roles_design.brief_kind.21",
+                &[("asking_rule", &asking_rule().to_string())],
+            ));
         } else {
-            md.push_str("\nYou are a stage reviewer: you cannot request further reviews.\n");
+            md.push_str(&strings::t("sweep_core.roles_design.brief_kind.22", &[]));
         }
     }
     md.push_str(&design_only_section(true));
     md.push('\n');
+    let rkey = format!("design-reviewer:{kind}");
+    let facts = match &amend {
+        Some(a) => {
+            md.push_str(&crate::spacefiles::layers::brief_sections_amend(
+                p, &rkey, a,
+            ));
+            crate::spacefiles::layers::brief_facts_amend(p, &rkey, a)
+        }
+        None => {
+            md.push_str(&crate::spacefiles::brief_sections(p, &rkey));
+            crate::spacefiles::layers::brief_facts(p, &rkey)
+        }
+    };
+    md.push_str(&crate::knowledge::brief_section(p, "design-reviewer"));
     md.push_str(&limits_and_tier(p));
-    md.push_str(
-        "\n## Rules\n\n- File your findings with `bf record put finding`.\n- You decide nothing for the human and approve nothing; the human accepts a finding only in their own words.\n- Never edit anything under the factory or engine folders, except your own findings.\n- Never run `bf gate`, `bf human-turn`, `git push` or `git merge`.\n- If you cannot go on without the human's decision, ask: `bf ask --title \"<the question>\"`.\n"
-    );
+    md.push_str(&strings::t("sweep_core.roles_design.brief_kind.23", &[]));
     let path = p
         .briefs_dir()
         .join(format!("{subj}-design-reviewer-{kind}.md"));
     util::atomic_write(&path, md.as_bytes())?;
+    crate::spacefiles::layers::record_brief_rules(
+        p,
+        subj,
+        "design-reviewer",
+        &format!("{subj}-design-reviewer-{kind}.md"),
+        facts,
+    )?;
     Ok(path)
 }
 
@@ -632,12 +761,12 @@ pub fn brief_stage(p: &Project, stage: &str, amend: &str, role: Option<&str>) ->
         Some(r) if stage_roles(stage).contains(&r) => r,
         _ => {
             return Err(bad_amend(
-                &format!("brief the stage `{stage}`"),
-                format!(
-                    "the stage is one of {}, worked by its own role",
-                    STAGES.join(", ")
+                &strings::t("sweep_core.roles_design.brief_stage.1", &[("stage", stage)]),
+                strings::t(
+                    "sweep_core.roles_design.brief_stage.2",
+                    &[("v1", &STAGES.join(", ").to_string())],
                 ),
-                "Give `--role` with the role of the stage.",
+                &strings::t("sweep_core.roles_design.brief_stage.3", &[]),
             ))
         }
     };
@@ -650,29 +779,42 @@ pub fn brief_stage(p: &Project, stage: &str, amend: &str, role: Option<&str>) ->
             Some(ids) => ids.clone(),
             None => {
                 return Err(bad_amend(
-                    &format!("brief {role} for the stage `{stage}` of {amend}"),
-                    "the split of the amendment did not name that stage".into(),
-                    "The general designer splits first: `bf review split <A-n> --stage <stage>=<ID,ID> --token <token>`.",
+                    &strings::t(
+                        "sweep_core.roles_design.brief_stage.4",
+                        &[("role", role), ("stage", stage), ("amend", amend)],
+                    ),
+                    strings::t("sweep_core.roles_design.brief_stage.5", &[]),
+                    &strings::t("sweep_core.roles_design.brief_stage.6", &[]),
                 ))
             }
         }
     };
-    let mut md = format!("# Brief: {amend} as {role}, stage {stage}\n\n");
-    md.push_str(&format!(
-        "## Your role\n\n{} Stage: {stage}. You work on one stage of the amendment {amend} and no other.\n\n",
-        r.summary
+    let mut md = strings::t(
+        "sweep_core.roles_design.brief_stage.7",
+        &[("amend", amend), ("role", role), ("stage", stage)],
+    );
+    md.push_str(&strings::t(
+        "sweep_core.roles_design.brief_stage.8",
+        &[
+            ("summary_text", &r.summary_text().to_string()),
+            ("stage", stage),
+            ("amend", amend),
+        ],
     ));
-    md.push_str(&format!("## What to do\n\n{}\n\n", what_to_draft(stage)));
-    md.push_str("## The records you may write\n\n");
+    md.push_str(&strings::t(
+        "sweep_core.roles_design.brief_stage.9",
+        &[("v1", &what_to_draft(stage).to_string())],
+    ));
+    md.push_str(&strings::t("sweep_core.roles_design.brief_stage.10", &[]));
     if ids.is_empty() {
-        md.push_str("- none: you judge the stage and write no record\n");
+        md.push_str(&strings::t("sweep_core.roles_design.brief_stage.11", &[]));
     }
     for id in &ids {
         md.push_str(&format!("- {id}\n"));
     }
-    md.push_str(&format!(
-        "\nYou may put only these IDs; the engine refuses any other. The amendment's set is: {}.\n\n## The records now\n\n",
-        a.ids.join(", ")
+    md.push_str(&strings::t(
+        "sweep_core.roles_design.brief_stage.12",
+        &[("v1", &a.ids.join(", ").to_string())],
     ));
     for id in ids.iter().chain(if ids.is_empty() {
         a.ids.iter()
@@ -684,33 +826,57 @@ pub fn brief_stage(p: &Project, stage: &str, amend: &str, role: Option<&str>) ->
                 "### {id}\n\n```\n{}\n```\n\n",
                 serde_json::to_string_pretty(&rec).unwrap_or_default()
             )),
-            None => md.push_str(&format!("### {id}\n\nNot written yet.\n\n")),
+            None => md.push_str(&strings::t(
+                "sweep_core.roles_design.brief_stage.13",
+                &[("id", &id.to_string())],
+            )),
         }
     }
-    md.push_str("## You may\n\nRead:\n");
-    for x in r.reads {
+    // The approved records of other intents that these records link to.
+    let mut mine: Vec<Value> = Vec::new();
+    for id in ids.iter().chain(a.ids.iter()) {
+        if let Some(rec) = p.get_record(id)? {
+            mine.push(rec);
+        }
+    }
+    md.push_str(&crate::intent_links::brief_section(p, &mine));
+    md.push_str(&strings::t("sweep_core.roles_design.brief_stage.14", &[]));
+    for x in r.reads_list() {
         md.push_str(&format!("- {x}\n"));
     }
-    md.push_str("\nWrite:\n");
-    if r.writes.is_empty() || is_reviewing_role(role) {
-        md.push_str("- nothing\n");
+    md.push_str(&strings::t("sweep_core.brief.write_head", &[]));
+    if r.writes_list().is_empty() || is_reviewing_role(role) {
+        md.push_str(&strings::t("sweep_core.brief.nothing_line", &[]));
     } else {
-        for x in r.writes {
+        for x in r.writes_list() {
             md.push_str(&format!("- {x}\n"));
         }
     }
-    md.push_str("\nRun:\n");
-    for x in r.runs {
+    md.push_str(&strings::t("sweep_core.brief.run_head", &[]));
+    for x in r.runs_list() {
         md.push_str(&format!("- `{x}`\n"));
     }
     md.push_str(&design_only_section(is_reviewing_role(role)));
     md.push('\n');
+    let key = match role {
+        "designer" => format!("designer:{stage}"),
+        "uiux-verifier" => "uiux-verifier:design".to_string(),
+        r => r.to_string(),
+    };
+    md.push_str(&crate::spacefiles::brief_sections(p, &key));
+    let facts = crate::spacefiles::layers::brief_facts(p, &key);
+    md.push_str(&crate::knowledge::brief_section(p, role));
     md.push_str(&limits_and_tier(p));
-    md.push_str(
-        "\n## Rules\n\n- Write your records with `bf record put`.\n- You cannot split the amendment or ask for further agents or reviews.\n- Write no record outside the IDs above.\n- Never edit anything under the factory or engine folders.\n- Never run `bf gate`, `bf human-turn`, `git push` or `git merge`.\n- If you cannot go on without the human's decision, ask: `bf ask --title \"<the question>\"`.\n"
-    );
+    md.push_str(&strings::t("sweep_core.roles_design.brief_stage.15", &[]));
     let path = p.briefs_dir().join(format!("{amend}-{role}-{stage}.md"));
     util::atomic_write(&path, md.as_bytes())?;
+    crate::spacefiles::layers::record_brief_rules(
+        p,
+        amend,
+        role,
+        &format!("{amend}-{role}-{stage}.md"),
+        facts,
+    )?;
     Ok(path)
 }
 
@@ -731,4 +897,142 @@ pub fn design_only_section(reviewer: bool) -> String {
 /// Whether `name` is a stage of a split that no kind of design review carries (`ui`, `threats`).
 pub fn stage_only(name: &str) -> bool {
     STAGES.contains(&name) && review_kind(name, true).is_err()
+}
+
+/// The brief of the designer of a checkpoint fix (H-10, R-64): the checkpoint, where its code is, the
+/// review's report, the findings filed, the records the checkpoint proves and the rule layers it is
+/// given. It names no note of code knowledge: the fix is designed from the findings and the code.
+pub fn fix_designer_brief(
+    p: &Project,
+    checkpoint: &str,
+    report: &str,
+    layers: &[(String, String)],
+) -> R<PathBuf> {
+    use crate::strings::t;
+    let role = "fix-designer";
+    let r = crate::roles::get(role).expect("the fix designer is a role");
+    let pl = crate::plan::load(p)?;
+    let Some(kr) = pl.checkpoint(checkpoint) else {
+        return Err(crate::refusal::refuse_owned(
+            t(
+                "briefs_roles.fixdesigner.no_checkpoint.what",
+                &[("k", checkpoint)],
+            ),
+            t("briefs_roles.fixdesigner.no_checkpoint.because", &[]),
+            vec![t("briefs_roles.fixdesigner.no_checkpoint.step", &[])],
+            t("briefs_roles.fixdesigner.no_checkpoint.worked", &[]),
+        ));
+    };
+    let mut md = format!(
+        "{}\n\n",
+        t(
+            "briefs_roles.fixdesigner.title",
+            &[("k", checkpoint), ("role", role)]
+        )
+    );
+    md.push_str(&format!(
+        "{}\n\n{}\n\n",
+        t(
+            "briefs_roles.fixdesigner.checkpoint",
+            &[("title", s(kr, "title"))]
+        ),
+        r.summary_text(),
+    ));
+    // Where the checkpoint's code is: its branch, its working copy and the base its diff is read against.
+    let base = crate::run::previous_checkpoint(&pl, checkpoint)
+        .map(|c| p.checkpoint_branch(&c))
+        .or_else(|| p.repos.first().map(|r| r.branch.clone()))
+        .unwrap_or_default();
+    md.push_str(&format!(
+        "## {}\n\n{}\n\n",
+        t("briefs_roles.fixdesigner.code_title", &[]),
+        t(
+            "briefs_roles.fixdesigner.code",
+            &[
+                ("branch", &p.checkpoint_branch(checkpoint)),
+                ("wc", &p.work_dir().join(checkpoint).display().to_string()),
+                ("base", &base),
+            ]
+        )
+    ));
+    md.push_str(&format!(
+        "## {}\n\n",
+        t("briefs_roles.fixdesigner.proves", &[])
+    ));
+    for id in str_list(kr, "proves") {
+        if let Some(rec) = p.get_record(&id)? {
+            md.push_str(&format!("- {} {}\n", id, s(&rec, "title")));
+            // The acceptance of each record the checkpoint proves (R-64, D-22).
+            for a in str_list(&rec, "acceptance") {
+                md.push_str(&format!(
+                    "{}\n",
+                    t("briefs_roles.fixdesigner.acceptance", &[("line", &a)])
+                ));
+            }
+        }
+    }
+    md.push_str(&format!(
+        "\n## {}\n\n",
+        t("briefs_roles.fixdesigner.report", &[])
+    ));
+    if report.trim().is_empty() {
+        md.push_str(&format!(
+            "{}\n\n",
+            t("briefs_roles.fixdesigner.report_none", &[])
+        ));
+    } else {
+        md.push_str(&format!("{}\n\n", report.trim()));
+    }
+    md.push_str(&run::findings_filed_md(p, &str_list(kr, "after"))?);
+    let set = crate::ckfix::file_set_of(p, &pl, checkpoint, None);
+    let mut content = set.allowed;
+    content.extend(set.test_dirs);
+    md.push_str(&run::later_checks_md(&pl, checkpoint, &content));
+    if !layers.is_empty() {
+        md.push_str(&format!(
+            "## {}\n\n",
+            t("briefs_roles.fixdesigner.layers", &[])
+        ));
+        for (name, text) in layers {
+            md.push_str(&format!("### {name}\n\n{}\n\n", text.trim()));
+        }
+    }
+    md.push_str(&crate::spacefiles::brief_sections(p, role));
+    md.push_str(&format!(
+        "## {}\n\n{}\n",
+        t("briefs_roles.fixdesigner.may", &[]),
+        t("briefs_roles.fixdesigner.read", &[])
+    ));
+    for x in r.reads_list() {
+        md.push_str(&format!("- {x}\n"));
+    }
+    md.push_str(&format!(
+        "\n{}\n{}\n\n{}\n",
+        t("briefs_roles.fixdesigner.write", &[]),
+        t("briefs_roles.fixdesigner.nothing", &[]),
+        t("briefs_roles.fixdesigner.run", &[])
+    ));
+    for x in r.runs_list() {
+        md.push_str(&format!("- `{x}`\n"));
+    }
+    md.push_str(&format!(
+        "\n## {}\n\n{}\n",
+        t("briefs_roles.fixdesigner.limits", &[]),
+        t(
+            "briefs_roles.fixdesigner.limits_body",
+            &[
+                ("rounds", &p.policy.limits.max_rounds.to_string()),
+                ("minutes", &p.policy.limits.idle_minutes.to_string()),
+            ]
+        )
+    ));
+    md.push_str(&format!(
+        "\n## {}\n\n{}\n",
+        t("briefs_roles.fixdesigner.rules_title", &[]),
+        t("briefs_roles.fixdesigner.rules", &[("k", checkpoint)])
+    ));
+    let path = p.briefs_dir().join(format!("{checkpoint}-{role}.md"));
+    util::atomic_write(&path, md.as_bytes())?;
+    run::stamp_place(p, &path)?;
+    Ok(path)
 }

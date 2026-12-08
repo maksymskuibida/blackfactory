@@ -96,7 +96,10 @@ fn the_plan_gate_page_titles_the_plan_settings_section_from_its_keys() {
     let fx = Fx::new();
     project(
         &fx,
-        &[("plan_settings", "id=\"PL-1\"\nkind=\"plan_settings\"\ntitle=\"Limits\"\nheavy_limit=2\n")],
+        &[(
+            "plan_settings",
+            "id=\"PL-1\"\nkind=\"plan_settings\"\ntitle=\"Limits\"\nheavy_limit=2\n",
+        )],
     );
     let page = fx.must(&["view", "gate", "plan", "--json"]).json();
     assert_contract("gate", &page);
@@ -348,10 +351,33 @@ impl Old {
     }
 
     fn run(&self, args: &[&str], stdin: &str) -> (i32, String, String) {
+        // STAND-IN (U-146, D-51): the human's words made the first intent the workspace's current one,
+        // as before the engine stopped making any intent current on its own.
+        if let Some(id) = std::fs::read_to_string(self.root.join("factory/config.toml"))
+            .ok()
+            .and_then(|t| toml::from_str::<toml::Table>(&t).ok())
+            .and_then(|t| {
+                t.get("project_id")
+                    .and_then(|v| v.as_str().map(str::to_string))
+            })
+        {
+            let f = self.base.join("state").join(id).join("current.json");
+            if f.parent().is_some_and(|d| d.is_dir()) && !f.exists() {
+                let _ = std::fs::write(&f, "{\"space\":\"default\",\"intent\":\"first\"}");
+            }
+        }
         use std::io::Write;
         use std::process::{Command, Stdio};
+        // The session's id is neither read from the harness's files nor from its variables: a command run
+        // as a child of a real harness session would be that session, tied to nothing since the engine
+        // ties nothing on its own (D-51). The seam gives the account an empty home with no session file.
+        let home = self.base.join("account-home");
+        fs::create_dir_all(&home).unwrap();
         let mut c = Command::new(bin())
             .env("BF_STATE_HOME", self.base.join("state"))
+            .env("BF_TEST_ACCOUNT_HOME", &home)
+            .env_remove("CLAUDE_CODE_SESSION_ID")
+            .env_remove("BF_SESSION")
             .args(args)
             .current_dir(&self.root)
             .stdin(Stdio::piped())

@@ -467,7 +467,7 @@ fn the_wave_check_step_needs_no_token_and_a_worker_cannot_run_it() {
 
 /// Run the step in the background with a command that takes a while, and wait until it has started.
 fn start_slow_step(fx: &Fx) -> std::process::Child {
-    let mut child = Command::new(bin())
+    let mut child = hermetic(Command::new(bin()))
         .env("BF_STATE_HOME", &fx.state_base)
         .args(["checkpoint", "wave-check", "K-1", "--wave", "1"])
         .current_dir(&fx.root)

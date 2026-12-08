@@ -335,6 +335,180 @@ fn the_readme_names_no_person_home_path_or_private_link() {
 }
 
 #[test]
+fn the_panel_reads_what_waits_and_draws_it_from_keys_of_its_strings_file() {
+    let reads = listed_reads();
+    assert!(
+        reads.iter().any(|r| r == &["waiting", "--json"]),
+        "reads.ts lists bf waiting --json: {reads:?}"
+    );
+    let en = read(&format!("{PANEL}/src/strings/en.ts"));
+    for key in [
+        "contextSpace",
+        "contextIntent",
+        "contextNoIntent",
+        "intentStateDesign",
+        "intentStateBuilding",
+        "intentStateComplete",
+        "intentStateArchived",
+        "waitingIntents",
+        "waitingNone",
+        "waitingThisSession",
+        "waitingRules",
+        "waitingSpaceChange",
+        "waitWorkerQuestion",
+        "waitPlanQuestions",
+        "waitCheckFailed",
+        "waitCheckUnreachable",
+        "waitSyncParked",
+        "waitFixParked",
+        "waitReviewParked",
+        "waitFindings",
+        "waitFixDesign",
+        "waitPolicy",
+        "waitBudgetCap",
+        "waitGateMerge",
+    ] {
+        assert!(en.contains(&format!("  {key}:")), "{key} is missing from en.ts");
+    }
+    // The card holds no list of kinds of its own: the tag's key is `wait` and the kind's name.
+    let card = read(&format!("{PANEL}/src/render/waiting.tsx"));
+    assert!(card.contains("`wait${cap("), "the tag key is built from the kind's name");
+    assert!(!card.contains("'worker_question'") && !card.contains("'plan_questions'"));
+}
+
+#[test]
+fn the_frames_run_reads_captures_only_and_prints_the_states() {
+    let sh = read(&format!("{PANEL}/frames/run.sh"));
+    assert!(sh.contains("claude plugin test"));
+    assert!(sh.contains("mktemp -d"), "the run works on a scratch copy");
+    assert!(sh.contains("exit 3"), "a missing program is unreachable");
+    for banned in ["bf ", "git ", "curl", "rm -rf /", "sudo"] {
+        let code: String = sh
+            .lines()
+            .filter(|l| !l.trim_start().starts_with('#') && !l.contains("echo"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(!code.contains(banned), "run.sh runs `{banned}`");
+    }
+    assert!(repo(&format!("{PANEL}/frames/captures.ts")).is_file());
+    let test = read(&format!("{PANEL}/tests/frames.test.tsx"));
+    for needed in ["40, 64, 120", "== frame", "contrast", "link ->"] {
+        assert!(test.contains(needed), "frames.test.tsx should hold `{needed}`");
+    }
+}
+
+// The captures of one state for the frames run: the output of each read command the panel runs.
+fn write_capture(root: &Path, state: &str, waiting: &str, omit_waiting: bool) {
+    let dir = root.join(state);
+    fs::create_dir_all(&dir).unwrap();
+    let status = r#"{"project":"p","space":"default","intent":"first","intent_state":"design","run":null,"events":1,"units":[],"gates":[],"amendments":[],"checkpoints_closed":[],"pages":[],"unit_counts":{}}"#;
+    fs::write(dir.join("status.json"), status).unwrap();
+    fs::write(dir.join("progress.json"), r#"{"line":""}"#).unwrap();
+    fs::write(dir.join("records.json"), r#"{"items":[]}"#).unwrap();
+    fs::write(dir.join("index.json"), "{}").unwrap();
+    if !omit_waiting {
+        fs::write(dir.join("waiting.json"), waiting).unwrap();
+    }
+}
+
+const WAITING_THREE: &str = r#"{"entries":[
+ {"space":"default","intent":"first","kind":"gate","variant":"","sentence":"Decide the ui gate","link":"https://example.invalid/a","fields":{}},
+ {"space":"default","intent":"second","kind":"worker_question","variant":"","sentence":"Answer U-3","link":"https://example.invalid/b","fields":{}},
+ {"space":"shop","intent":"orders","kind":"gate","variant":"","sentence":"Decide the plan gate","link":"https://example.invalid/c","fields":{}}],
+ "holds":[],"proposals":[],"space_changes":[],"count":{"entries":3,"intents":3},"nothing_waits":false}"#;
+
+const WAITING_NONE: &str = r#"{"entries":[],"holds":[],"proposals":[],"space_changes":[],"count":{"entries":0,"intents":0},"nothing_waits":true}"#;
+
+fn run_frames(dir: &Path) -> (Option<i32>, String) {
+    let sh = repo(&format!("{PANEL}/frames/run.sh"));
+    let out = Command::new("sh").arg(sh).arg(dir).output().unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (out.status.code(), text)
+}
+
+fn three_and_empty(root: &Path) {
+    write_capture(root, "three-intents", WAITING_THREE, false);
+    write_capture(root, "empty", WAITING_NONE, false);
+}
+
+fn assert_frames_of_both_states(out: &str) {
+    for needed in [
+        "== frame three-intents width 40",
+        "== frame three-intents width 120",
+        "== frame empty width 64",
+        "card rows 3",
+        "card rows 0",
+        "row 1:",
+        "link -> https://example.invalid/b",
+        "band [",
+    ] {
+        assert!(out.contains(needed), "the frames run prints `{needed}`:\n{out}");
+    }
+}
+
+#[test]
+fn the_frames_run_turns_captures_into_frames_and_refuses_what_it_cannot_read() {
+    let root = tempfile::tempdir().unwrap();
+    three_and_empty(root.path());
+    let (code, out) = run_frames(root.path());
+    if code == Some(3) {
+        // The one skip: run.sh itself says the claude command is not on this machine.
+        assert!(out.contains("unreachable"), "{out}");
+        eprintln!("the frames run is unreachable here: {out}");
+        return;
+    }
+    assert_eq!(code, Some(0), "{out}");
+    assert_frames_of_both_states(&out);
+
+    // A capture that is not JSON is refused, never pasted in as code.
+    let notjson = tempfile::tempdir().unwrap();
+    write_capture(notjson.path(), "empty", WAITING_NONE, false);
+    fs::write(notjson.path().join("empty/waiting.json"), "{}; process.exit(0)").unwrap();
+    let (code, out) = run_frames(notjson.path());
+    assert_eq!(code, Some(2), "{out}");
+    assert!(out.contains("refused") && out.contains("not JSON"), "{out}");
+
+    // A state name with a character outside letters, digits and . _ - is refused.
+    let bad = tempfile::tempdir().unwrap();
+    write_capture(bad.path(), "bad name", WAITING_NONE, false);
+    let (code, out) = run_frames(bad.path());
+    assert_eq!(code, Some(2), "{out}");
+    assert!(out.contains("refused"), "{out}");
+
+    // A state with no waiting.json is refused too.
+    let missing = tempfile::tempdir().unwrap();
+    write_capture(missing.path(), "empty", WAITING_NONE, true);
+    let (code, out) = run_frames(missing.path());
+    assert_eq!(code, Some(2), "{out}");
+    assert!(out.contains("waiting.json is missing"), "{out}");
+}
+
+// A timing test (T-12): the run of the frames script on small captures holds a time limit.
+#[test]
+fn timing_the_frames_run_on_small_captures_ends_within_the_time_limit() {
+    let root = tempfile::tempdir().unwrap();
+    three_and_empty(root.path());
+    let start = std::time::Instant::now();
+    let (code, out) = run_frames(root.path());
+    let took = start.elapsed();
+    if code == Some(3) {
+        assert!(out.contains("unreachable"), "{out}");
+        eprintln!("the frames run is unreachable here: {out}");
+        return;
+    }
+    assert_eq!(code, Some(0), "{out}");
+    assert_frames_of_both_states(&out);
+    assert!(
+        took < std::time::Duration::from_secs(30),
+        "the frames run took {took:?}"
+    );
+}
+
+#[test]
 fn every_word_the_panel_writes_is_in_the_strings_file() {
     let en = read(&format!("{PANEL}/src/strings/en.ts"));
     assert!(en.contains("refresh: 'Refresh'"));

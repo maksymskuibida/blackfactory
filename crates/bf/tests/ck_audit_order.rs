@@ -279,18 +279,53 @@ fn the_audits_are_offered_after_the_review_passed_and_not_before() {
 fn the_verifiers_directive_names_no_audit_source() {
     let fx = Fx::new();
     project(&fx, &[]);
+    // The review reports before the verifier starts (R-36).
+    let before = next(&fx);
+    assert!(
+        dirs(&before, "run-checkpoint-checks").is_empty(),
+        "{before}"
+    );
+    assert!(dirs(&before, "audit-checkpoint").is_empty(), "{before}");
+    assert_eq!(dirs(&before, "review-checkpoint").len(), 1, "{before}");
+    pass_review(&fx);
+    // The reviewer ran X-2 itself, so the verifier has nothing left to run and the audits are the audits' own.
     let n = next(&fx);
-    let v = dirs(&n, "run-checkpoint-checks");
-    assert_eq!(v.len(), 1, "{n}");
-    let checks: Vec<String> = v[0]["checks"]
-        .as_array()
-        .unwrap()
+    assert!(dirs(&n, "run-checkpoint-checks").is_empty(), "{n}");
+    assert_eq!(dirs(&n, "audit-checkpoint").len(), 2, "{n}");
+}
+
+#[test]
+fn the_verifiers_list_after_a_findings_report_holds_no_audit_source_and_no_review_check() {
+    let fx = Fx::new();
+    project(&fx, &[]);
+    fx.must(&["brief", "K-1", "--role", "reviewer"]);
+    let o = fx.bf_stdin(
+        &fx.root,
+        &[
+            "report",
+            "K-1",
+            "--role",
+            "reviewer",
+            "--result",
+            "findings",
+            "--findings",
+            "-",
+        ],
+        &json!({"areas": areas(), "confirmed": [], "findings": [
+            {"title": "no edge case", "severity": "high", "where": "src/a.txt:1", "action": "handle it"}]})
+        .to_string(),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
+    let n = next(&fx);
+    let checks: Vec<String> = dirs(&n, "run-checkpoint-checks")
         .iter()
+        .flat_map(|d| d["checks"].as_array().cloned().unwrap_or_default())
         .map(|c| c.as_str().unwrap().to_string())
         .collect();
-    assert!(checks.contains(&"X-2".to_string()), "{checks:?}");
-    for audit in ["X-4", "X-5"] {
-        assert!(!checks.contains(&audit.to_string()), "{checks:?}");
+    assert!(checks.contains(&"X-2".to_string()), "{n}");
+    for other in ["X-3", "X-4", "X-5"] {
+        assert!(!checks.contains(&other.to_string()), "{checks:?}");
     }
 }
 

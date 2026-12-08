@@ -323,6 +323,14 @@ fn the_installed_copy_of_the_page_is_the_joined_page() {
         .arg(copy.join("harness/claude/install.sh"))
         .arg(&project)
         .env("BF_STATE_HOME", base.join("state-home"))
+        .env("BF_INSTALL_BUILD_COMMAND", "true")
+        .env(
+            "BF_INSTALL_BIN",
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/standin_bf_release.sh"
+            ),
+        )
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", text(&o));
@@ -408,10 +416,19 @@ fn every_page_carries_the_one_bar_with_the_theme_switch() {
             .code(),
         Some(0)
     );
-    for sample in ["rules.json", "index.json", "map-empty.json", "questions.json", "amendment-filled.json"] {
+    for sample in [
+        "rules.json",
+        "index.json",
+        "map-empty.json",
+        "questions.json",
+        "amendment-filled.json",
+    ] {
         let drawn = draw(&page, sample);
         assert!(drawn.contains("sb-bar"), "{sample} has the one bar");
-        assert!(drawn.contains("themebtn") && drawn.contains("Dark mode"), "{sample} has the theme switch");
+        assert!(
+            drawn.contains("themebtn") && drawn.contains("Dark mode"),
+            "{sample} has the theme switch"
+        );
     }
 }
 
@@ -443,12 +460,19 @@ fn a_part_no_page_kind_uses_and_a_plan_that_names_no_part_are_refused() {
     fs::write(&lonely, "<!-- lonely -->\n").unwrap();
     let o = run(&root);
     assert_eq!(o.status.code(), Some(1), "{}", text(&o));
-    assert!(text(&o).contains("zz-lonely") && text(&o).contains("no page kind"), "{}", text(&o));
+    assert!(
+        text(&o).contains("zz-lonely") && text(&o).contains("no page kind"),
+        "{}",
+        text(&o)
+    );
     fs::remove_file(&lonely).unwrap();
 
     // a name that is no part
     let mut ghost = live.clone();
-    ghost["kinds"]["ledger"]["parts"].as_array_mut().unwrap().push("ghost".into());
+    ghost["kinds"]["ledger"]["parts"]
+        .as_array_mut()
+        .unwrap()
+        .push("ghost".into());
     put(&ghost);
     let o = run(&root);
     assert_eq!(o.status.code(), Some(1), "{}", text(&o));
@@ -460,7 +484,11 @@ fn a_part_no_page_kind_uses_and_a_plan_that_names_no_part_are_refused() {
     put(&block);
     let o = run(&root);
     assert_eq!(o.status.code(), Some(1), "{}", text(&o));
-    assert!(text(&o).contains("blocks.meter") && text(&o).contains("ghost"), "{}", text(&o));
+    assert!(
+        text(&o).contains("blocks.meter") && text(&o).contains("ghost"),
+        "{}",
+        text(&o)
+    );
     block["blocks"]["meter"] = serde_json::json!([]);
     put(&block);
     assert_eq!(run(&root).status.code(), Some(1));

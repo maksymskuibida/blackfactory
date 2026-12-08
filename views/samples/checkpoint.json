@@ -3,13 +3,37 @@
  "kind": "checkpoint",
  "id": "K-1",
  "project": "example-app",
+ "space": "Field apps",
+ "intent": "Place reports",
  "built_at": "2026-01-15T10:00:00Z",
  "page": {
   "crumbs": [
-   "All pages",
-   "Example app",
-   "Checkpoints",
-   "K-1"
+   "Workspace",
+   "Field apps",
+   "Place reports",
+   "Checkpoint K-1"
+  ],
+  "crumb_hrefs": [
+   "workspace.html",
+   "space-Field apps.html",
+   "index.html",
+   null
+  ],
+  "context_label": "Where this page sits",
+  "context": [
+   {
+    "label": "Space",
+    "value": "Field apps"
+   },
+   {
+    "label": "Intent",
+    "value": "Place reports"
+   },
+   {
+    "label": "State",
+    "value": "Building",
+    "tone": "info"
+   }
   ],
   "status": {
    "text": "Checkpoint K-1 · your step",

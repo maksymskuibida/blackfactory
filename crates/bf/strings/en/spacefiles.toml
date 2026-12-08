@@ -1,2 +1,51 @@
-# Strings of the group `spacefiles`: keys are quoted and flat, `"cli.spacefiles.some.key" = "text"`.
-# Filled by the unit that owns this group (D-62).
+# Strings of the space folders (C-13, D-64, D-65, D-62).
+
+# The fixed lines of a rule section in a brief.
+"spacefiles.rules.size_note" = "This rule section is {size} bytes long and holds in full, from the layers {layers}. Read all of it; nothing was cut."
+"spacefiles.rules.judges" = "A rule tells how the work is done here and never removes a finding or lowers its weight."
+
+# The name of the line `bf doctor` prints for the look at a space's files.
+"spacefiles.doctor.name" = "space files"
+
+# The limit on the files in force of a space.
+"spacefiles.limit.refused" = "write files into the space"
+"spacefiles.limit.because" = "the files in force would hold {files} files and {bytes} bytes, over the limit of {max_files} files and {max_bytes} bytes"
+"spacefiles.limit.do_this.1" = "Remove a file or shorten one, then try again."
+"spacefiles.limit.worked_when" = "The change keeps the files in force within the limit and nothing was written."
+
+# A path the engine may not write.
+"spacefiles.bad_path.refused" = "write the file `{path}`"
+"spacefiles.bad_path.because" = "the path is not inside the rules, templates, documents or code folder of a space"
+"spacefiles.bad_path.do_this.1" = "Use a path that starts with rules, templates, documents or code and holds no dot parts."
+"spacefiles.bad_path.worked_when" = "The path is accepted and nothing was written before."
+
+"spacefiles.not_a_folder.refused" = "write the file `{path}`"
+"spacefiles.not_a_folder.because" = "a folder on the way to it is a link or not a folder"
+"spacefiles.not_a_folder.do_this.1" = "Run `bf space show`; the next look puts the folder back."
+"spacefiles.not_a_folder.worked_when" = "The folders on the way are real folders."
+
+# The marked block of a rule.
+"spacefiles.rules.broken_block.refused" = "change the block of the rule {id}"
+"spacefiles.rules.broken_block.because" = "its opening line has no closing line"
+"spacefiles.rules.broken_block.do_this.1" = "Run `bf space show` and let the next look put the layer file back."
+"spacefiles.rules.broken_block.worked_when" = "The layer file holds the block whole."
+
+"spacefiles.rules.bad_id.refused" = "write the block of the rule `{id}`"
+"spacefiles.rules.bad_id.because" = "a rule's id is letters, digits, dots, dashes and underscores"
+"spacefiles.rules.bad_id.do_this.1" = "Use the id the ledger gave the rule."
+"spacefiles.rules.bad_id.worked_when" = "The block is written."
+
+"spacefiles.rules.marker_in_body.refused" = "write the block of the rule {id}"
+"spacefiles.rules.marker_in_body.because" = "the text of the rule holds a line that marks the start or the end of a block"
+"spacefiles.rules.marker_in_body.do_this.1" = "Take the marker line out of the rule's text."
+"spacefiles.rules.marker_in_body.worked_when" = "The rule's text holds no marker line."
+
+"spacefiles.rules.no_block.refused" = "remove the block of the rule {id}"
+"spacefiles.rules.no_block.because" = "the layer file holds no block of that rule"
+"spacefiles.rules.no_block.do_this.1" = "Check the rule's id and its layer."
+"spacefiles.rules.no_block.worked_when" = "The layer holds the block before it is removed."
+
+"spacefiles.rules.bad_layer.refused" = "use the layer `{layer}`"
+"spacefiles.rules.bad_layer.because" = "it is not a layer of the rules"
+"spacefiles.rules.bad_layer.do_this.1" = "Use organisation, team, project, idea, requirements, ui, architecture, plan or build."
+"spacefiles.rules.bad_layer.worked_when" = "The layer is one of those named."

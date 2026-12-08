@@ -3,6 +3,7 @@
 use super::exec::exec;
 use super::git::{at, blob_id, edition, nearest};
 use crate::store::{s, Project};
+use crate::strings;
 use crate::util;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -22,19 +23,20 @@ pub(super) fn prove(c: &Ctx, path: &str) -> Result<Value, String> {
     let (old, now) = (at(g, repo, base, path), std::fs::read(c.wc.join(path)).ok());
     let (old, now) = match (old, now) {
         (Some(o), Some(n)) => (o, n),
-        (None, Some(_)) => return Err("new: it does not exist at the base".into()),
-        (Some(_), None) => return Err("deleted: it is missing from the working copy".into()),
-        _ => return Err("it exists neither at the base nor in the working copy".into()),
+        (None, Some(_)) => return Err(strings::t("sweep_core.scope_fmtproof_prove.prove.1", &[])),
+        (Some(_), None) => return Err(strings::t("sweep_core.scope_fmtproof_prove.prove.2", &[])),
+        _ => return Err(strings::t("sweep_core.scope_fmtproof_prove.prove.3", &[])),
     };
     if old == now {
-        return Err("unchanged: it equals its content at the base".into());
+        return Err(strings::t("sweep_core.scope_fmtproof_prove.prove.4", &[]));
     }
     if !path.ends_with(".rs") {
-        return Err(
-            "no formatter for this kind of file (this version knows rustfmt for .rs files)".into(),
-        );
+        return Err(strings::t("sweep_core.scope_fmtproof_prove.prove.5", &[]));
     }
-    let fmt = c.fmt.clone().unwrap_or(Err("formatter not found".into()))?;
+    let fmt = c.fmt.clone().unwrap_or(Err(strings::t(
+        "sweep_core.scope_fmtproof_prove.prove.6",
+        &[],
+    )))?;
     let ed = edition(g, repo, base, path);
     let cfg = nearest(g, repo, base, path, &[".rustfmt.toml", "rustfmt.toml"]);
     let dir = std::env::temp_dir().join(format!(
@@ -56,14 +58,18 @@ pub(super) fn prove(c: &Ctx, path: &str) -> Result<Value, String> {
         exec(s(&fmt, "run"), &c.p.policy.exec.path, &a, c.wc, &old)
     });
     let _ = std::fs::remove_dir_all(&dir);
-    if out.map_err(|e| format!("formatter failed: {e}"))? != now {
-        return Err(
-            "more than formatting: rustfmt on the base content does not give this file".into(),
-        );
+    if out.map_err(|e| {
+        strings::t(
+            "sweep_core.scope_fmtproof_prove.prove.7",
+            &[("e", &e.to_string())],
+        )
+    })? != now
+    {
+        return Err(strings::t("sweep_core.scope_fmtproof_prove.prove.8", &[]));
     }
     let blob = |x: &str| blob_id(g, repo, base, x).unwrap_or_default();
     Ok(
-        json!({"path": path, "why": "format only", "new": false, "patch": "", "format": {
+        json!({"path": path, "why": &strings::t("sweep_core.scope_fmtproof_prove.prove.9", &[]), "new": false, "patch": "", "format": {
         "base": base, "base_blob": blob(path), "result_sha256": util::sha256_hex(&now),
         "formatter": fmt, "edition": ed, "config_blob": cfg.map(|c| blob(&c.0)).unwrap_or_default()}}),
     )

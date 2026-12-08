@@ -140,7 +140,7 @@ pub struct Layout {
 /// has not yet written either).
 pub fn detect_flat(root: &Path) -> bool {
     let f = root.join(FACTORY);
-    if f.join("log/events.jsonl").is_file() {
+    if f.join("log/events.jsonl").is_file() || f.join("log").is_dir() {
         return true;
     }
     if has_entries(&f.join("records")) {
@@ -242,9 +242,71 @@ pub fn work_root(root: &Path) -> PathBuf {
 pub fn workspace_bf_file(root: &Path, name: &str) -> PathBuf {
     root.join(DOT_BF).join(name)
 }
-/// The lock file of a code repository: `.bf/repos/<repo>.lock`.
+/// The lock file of a code repository: `.bf/locks/repo-<repo>.lock`, the name made of letters,
+/// digits, dashes and underscores.
 pub fn repo_lock(root: &Path, repo: &str) -> PathBuf {
-    root.join(DOT_BF).join("repos").join(format!("{repo}.lock"))
+    let stem: String = repo
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    root.join(DOT_BF)
+        .join("locks")
+        .join(format!("repo-{stem}.lock"))
+}
+/// How a path under `.bf/work` splits (D-54): the folder of the working copy it lies in, and the
+/// intent and the id of that copy. This is the one place that reads the rule, for the opening of a
+/// project and for the fence of a working copy alike.
+pub struct WorkSplit {
+    /// The folder of the copy, or of the first part when the path names no copy.
+    pub folder: PathBuf,
+    /// The intent that owns the copy: `None` for a copy of the flat first intent.
+    pub owner: Option<(String, String)>,
+    /// The id of the copy; `None` when the path is a space's or an intent's own folder.
+    pub id: Option<String>,
+}
+
+/// Split `path` by the rule: the flat first intent's copies lie in `.bf/work/<id>`, every other
+/// intent's in `.bf/work/<space>/<intent>/<id>`. A first part that is a name of a space and a second
+/// that is a name of an intent hold no copy themselves (a copy's id never follows the name rule).
+/// `None` when the path is not under `.bf/work` or is that folder itself.
+pub fn split_work_path(root: &Path, path: &Path) -> Option<WorkSplit> {
+    let work = work_root(root);
+    let rel = path.strip_prefix(&work).ok()?;
+    let parts: Vec<String> = rel
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().to_string())
+        .collect();
+    let first = parts.first()?;
+    if parts.len() >= 3 && name_rule_ok(first) && name_rule_ok(&parts[1]) {
+        return Some(WorkSplit {
+            folder: work.join(first).join(&parts[1]).join(&parts[2]),
+            owner: Some((first.clone(), parts[1].clone())),
+            id: Some(parts[2].clone()),
+        });
+    }
+    Some(WorkSplit {
+        folder: work.join(first),
+        owner: None,
+        id: (!name_rule_ok(first)).then(|| first.clone()),
+    })
+}
+
+/// The working copy a directory lies in, from the path alone: the id of the copy and the intent that
+/// owns it. A flag or a session file never moves it.
+pub fn copy_of(root: &Path, cwd: &Path) -> Option<(Option<(String, String)>, String)> {
+    let s = split_work_path(root, cwd)?;
+    Some((s.owner, s.id?))
+}
+/// The note of where each repository's main branch stands: one file for the workspace in the state
+/// folder, so every intent reads and writes the same note (D-55).
+pub fn main_note(state_dir: &Path) -> PathBuf {
+    state_dir.join("main-note.json")
 }
 /// The files of the workspace in the state folder.
 pub fn workspace_head(state_dir: &Path) -> PathBuf {
@@ -491,7 +553,7 @@ pub fn state_base() -> Option<(PathBuf, &'static str)> {
         return Some((p.join("blackfactory"), "XDG_STATE_HOME"));
     }
     crate::session::home::account_home()
-        .map(|h| (h.join(".local/state/blackfactory"), "account home"))
+        .map(|h| (h.join(".local/state/blackfactory"), "account_home"))
 }
 
 // ---- missing is empty ----

@@ -270,13 +270,14 @@ Only the human edits it. The guard keeps agents away from it.
 | Section | Keys | Meaning |
 |---|---|---|
 | `[limits]` | `max_rounds`, `idle_minutes`, `max_attempts`, `checkpoint_reviews` | Review rounds before parking (3); idle time before a running unit counts as stuck (60); failing check runs and blocked reports in a row before parking (10); reviews a checkpoint may have before it parks with a high or medium finding still open (3) |
-| `[tiers]`, `[efforts]` | `conductor`, `designer`, `amender`, `advisor`, `builder`, `reviewer`, `checkpoint_reviewer`, `verifier` | The tier (`cheap`, `standard`, `strong`) and the effort (`low`, `medium`, `high`) of each kind of work; a model may also be named outright for a harness in a `[models.<kind>]` table |
+| `[tiers]`, `[efforts]` | `conductor`, `designer`, `amender`, `advisor`, `builder`, `reviewer`, `checkpoint_reviewer`, `verifier`, `fix_designer`, `knowledge_writer`, `rule_proposer` | The tier (`cheap`, `standard`, `strong`) and the effort (`low`, `medium`, `high`) of each kind of work; a model may also be named outright for a harness in a `[models.<kind>]` table |
+| `[rules]` | `note_bytes` | The size in bytes above which a rule section carries a fixed line with its size and layers (8000) |
 | `[context]` | `max_share`, `max_age_seconds` | The share of the context window a conductor's session may fill before the hook adds a note (40 percent), and how old a saved share may be before it is ignored (900 seconds) |
-| `[budget]` | `cap`, `unit` | Spending cap (0 = none) and its unit |
+| `[budget]` | `cap`, `unit`, `unknown_limit` | Spending cap (0 = none), its unit, and how many unknown costs a space with a cap may count before it is held (5; it holds nothing in a space with no cap) |
 | `[review]` | `required` | A unit needs a clean review before landing |
 | `[ledger]` | `kinds` | Which record kinds the ledger holds to account |
 | `[evidence]` | `tail_bytes`, `max_attach_bytes` | Output kept in a receipt; attachment size limit |
-| `[human]` | `sessions`, `approval_words`, `refusal_words`, `transcript_root`, `transcript_match` | Session ids that count as the human's own (empty means any); two word lists that only add a caution beside a decision (English, German, French and Spanish by default), never a refusal; where the harness keeps transcripts (`~/.claude/projects`); `soft` (default: the transcript is noted beside each turn) or `strict` (refuse a turn unless the transcript already ends with the prompt) |
+| `[human]` | `sessions`, `approval_words`, `refusal_words`, `transcript_root`, `transcript_match`, `name_same_wait` | Session ids that count as the human's own (empty means any); two word lists that only add a caution beside a decision (English, German, French and Spanish by default), never a refusal; where the harness keeps transcripts (`~/.claude/projects`); `soft` (default: the transcript is noted beside each turn) or `strict` (refuse a turn unless the transcript already ends with the prompt); `name_same_wait` (off by default; on, a decision on a gate of the same kind (the merge's go-ahead is one), a checkpoint sync, or a finding of a parked unit's review with the same id, that waits in more than one intent needs the intent's name in the message; the other finding and release paths do not count yet) |
 | `[gates]` | `in_order` | Design gates open in order (idea, requirements, ui, architecture, plan) and only with records behind them (default true) |
 | `[roles]` | `tokens` | `bf report` needs the one-use token `bf next` handed out (default true) |
 | `[exec]` | `path`, `git`, `sandbox`, `network`, `env` | The `PATH` checks run with and the `git` program, captured at `bf init`; whether checks and git run under the system's sandbox where there is one; whether checks may use the network under it (default no); more environment variable names a check may see. Only the human edits them, and a change takes effect when the human accepts it |
@@ -307,12 +308,56 @@ A receipt counts only if its seal is valid, its exit code is 0 (for a run), and 
 
 ### `factory/log/events.jsonl`
 
-One event per line, each with `seq`, `at`, `kind`, `prev` and `h` (an HMAC under the key in the state folder). Event kinds: `project.init`, `head.accept`, `policy.accept`, `human.turn`, `human.turn.rejected`, `gate.open`, `gate.approve`, `gate.reject`, `testmode.grant`, `run.start`, `run.stop`, `unit.start`, `unit.report`, `unit.land`, `unit.park`, `unit.release`, `gate.skip`, `page.published`, `map.pushed`, `evidence.run`, `evidence.attach`, `evidence.outcome`, `unit.role-report`, `tokens.reset`, `checkpoint.sync`, `checkpoint.sync.open`, `checkpoint.sync.built`, `checkpoint.sync.reviewed`, `checkpoint.sync.block`, `checkpoint.sync.unblock`, `checkpoint.sync.park`, `checkpoint.sync.release`, `checkpoint.sync.abort`, `checkpoint.close`, `question.asked`, `question.answered`, `amend.open`, `amend.narrow`, `amend.revise`, `amend.withdraw`, `amend.approve`, `checks.propose`, `checks.set`, `legal.accept`.
+One event per line, each with `seq`, `at`, `kind`, `prev` and `h` (an HMAC under the key in the state folder). Event kinds: `project.init`, `head.accept`, `policy.accept`, `human.turn`, `human.turn.rejected`, `gate.open`, `gate.approve`, `gate.reject`, `testmode.grant`, `run.start`, `run.stop`, `unit.start`, `unit.report`, `unit.land`, `unit.park`, `unit.release`, `gate.skip`, `page.published`, `map.pushed`, `evidence.run`, `evidence.attach`, `evidence.outcome`, `unit.role-report`, `tokens.reset`, `checkpoint.sync`, `checkpoint.sync.open`, `checkpoint.sync.built`, `checkpoint.sync.reviewed`, `checkpoint.sync.block`, `checkpoint.sync.unblock`, `checkpoint.sync.park`, `checkpoint.sync.release`, `checkpoint.sync.abort`, `checkpoint.close`, `branch.tip`, `question.asked`, `question.answered`, `amend.open`, `amend.narrow`, `amend.revise`, `amend.withdraw`, `amend.approve`, `checks.propose`, `checks.set`, `legal.accept`. This version adds to an intent's log `checks.inherited` (written at most once, when the intent is created, and only if the space's default switches a named check off; it holds the checks that are off, so an intent with no such event starts with every named check on, and the intent's own `checks.set` events, replayed after it, can still switch a check off later; a later change of the space's default changes none of an intent that exists), `link.checked` (written to the log of the linking intent) and, for an intent's own work, `cost.recorded` (the cost of its sessions and of every piece of work done for the intent, except the work of a space, which goes to the workspace log), `message.used` and `session.switched`. The list gives the main kinds and not every one; the events that belong to no intent are in the workspace log, whose kinds engine.md lists. The same form (`seq`, `at`, `kind`, `prev`, `h`) holds for the log of every intent, `factory/spaces/<space>/intents/<intent>/log/events.jsonl`.
 
 A finding of a checkpoint fix review is named `<K>-FF-<round>.<number>`, the round counted over all the fixes of the checkpoint. The id is worked out on replay and not stored with the finding; an older judge or fix event that names `f<round>.<number>` means round `<round>` of the fix open when it was written, and is read as that finding's new id.
 
 The `checkpoint.close` event records the run, the checks that were off and the IDs they left unproven. The ledger and a later run stop judge that checkpoint by this record and name the run, while a close from before these fields existed is judged by the settings of the latest run.
 
+Five events carry the commits the engine leaves branches at, so landing, closing and merging can refuse a branch that was moved outside the engine (TH-8). `unit.start` holds `checkpoint_commit` (the checkpoint branch's commit when the unit started) and, for the first unit of an intent in each repository, `main_base` (the commit of the main branch the intent started from). `unit.land` holds `tip`, the full commit of the checkpoint branch after the merge. `checkpoint.sync` holds `tip` for each repository entry. `checkpoint.close` holds `tips`, a list of `{repo, commit}`. `branch.tip` (`repo`, `id`, `branch`, `commit`) is written only when a branch is made again for a unit or checkpoint that already had a recorded commit. Older events without these fields are not judged.
+
+The note of where each repository's main branch stands is one file for the workspace, `main-note.json` in the state folder (`{"repos": {<repo>: {branch, commit, by}}}`), written under its own lock; `by` names the intent whose merge or sync put the commit there. A note that was never written is read from the intent's head file as before. It is a file of its own, not part of the head file, because an intent's head is rewritten at each append of its log and would write an old note back.
+
 An amendment approval counts only with a human turn recorded after the amendment's latest narrowing or revision; an earlier approval is ignored on replay.
 
 Gates, approvals, test-mode grants and amendments live here, not in record files, so nothing can change them after the fact: a decision is valid only when the replayed log accepts it. A `gate.approve` counts only if it cites a human turn recorded after the gate opened and not used before, with a quote that is in that turn's text (the turn is not only a question), or is simulated inside a run that holds a test-mode grant (or, for a design gate, a grant waiting for its run).
+
+## Fields, kinds and forms added with spaces and intents
+
+**The plan settings kind.** `plan_settings` has the prefix `PL`, is not a designed part, and its one record is `PL-1`. Its fields are the common `id`, `kind`, `title` and `text`, and `heavy_limit` (integer, at least 1, required when the plan marks a check heavy): the number of heavy checks that may run at once. The ten-minute information line of a long wait is a fixed threshold and not this field.
+
+**New fields of today's kinds.**
+
+| Kind | Field | Type | Meaning |
+|---|---|---|---|
+| unit | `own_checks`, `own_checks_reason` | list of tables, string | Checks the unit passes in place of the ones every unit must pass (an empty list means none), with the reason. Each entry has a `name` and a `command` |
+| unit | `tests` | string | The command that runs the tests the unit's files can affect, in the suite's place |
+| unit | `full_suite` | string | The sentence that says why the unit runs the whole suite. A unit holds `tests` or `full_suite`, never both |
+| checkpoint | `unit_checks`, `unit_checks_reason` | list of tables, string | The checks for the units of the checkpoint, replacing the run's and the project's, with the reason |
+| check | `heavy` | boolean | The check starts devices, containers or a build of the whole product, so it waits for one of the places of the heavy checks |
+| check | `needs` | list of strings | The checks that must have passed on the same content before this one runs |
+
+**The link form.** An entry of `links` is an ID of the intent's own records, or `<intent>:<ID>`, which names a designed part of another intent of the same space. Following a link only reads the other intent, and only an approved part can be linked. The engine keeps the hash of the target the link was last checked at in the linking intent's log (`link.checked`) and says when a later read finds another hash. An entry with nothing before the colon or no ID after it is refused when the record is put.
+
+**The id forms.** Record IDs keep the form prefix, dash, number. A space or intent name may not begin with one or two letters, a dash and a digit. A session id is letters, digits and dashes, at most 64 characters. A repository name is letters, digits, dashes and underscores, at most 64 characters and never starts with a dot.
+
+**Context in data.** Every `--json` output that prints data carries the fields `space` and `intent`. Events of the workspace log that concern a space or an intent (the creations, archivings and unarchivings, the acceptances, the rule decisions and `cost.recorded`) carry `space` and, where they concern one, `intent`. Four kinds are the exceptions: `human.turn.rejected` holds only the reason and the text and carries no `space` (and `human.turn` carries `space` and `intent` empty for a session in no space or a message with no session id); `message.used` holds only the turn, the decision, the thing and the hash; `session.switched` holds the session, the places it moved from and to, and the log and number of the message, and no top-level `space`; and `intent.current.set` carries `space` and `intent` as null when it sets no current intent.
+
+## Old projects
+
+A project made before spaces and intents keeps working with no migration. Nothing is rewritten: a key or a file an old project lacks reads the default below, and the test `docs_run2::the_old_project_section_lists_every_default_of_the_code` reads this section and compares each row of the table with the constants of `bf::policy::defaults` in the code.
+
+- **The flat first intent.** Records, receipts, evidence and the log directly under `factory/` are the intent `first` of the space `default`. The workspace log, `factory/spaces/log/events.jsonl`, is made when the first event of the workspace is written.
+- **Defaults (D-57).** A key the accepted policy lacks reads:
+
+| Key | Default |
+|---|---|
+| `[tiers] fix_designer` and `[efforts] fix_designer` | `strong`, `high` |
+| `[tiers] knowledge_writer` and `[efforts] knowledge_writer` | `standard`, `medium` |
+| `[tiers] rule_proposer` and `[efforts] rule_proposer` | `strong`, `medium` |
+| `[rules] note_bytes` | 8000 |
+| `[budget] unknown_limit` | 5 (holds nothing in a space with no cap) |
+| `[budget] unit` | `USD` |
+| `[human] name_same_wait` | false |
+
+- **Fields added to today's data forms.** `space` and `intent` in `--json` output and in events; the unit fields `own_checks`, `own_checks_reason`, `tests` and `full_suite`; the checkpoint fields `unit_checks` and `unit_checks_reason`; the check fields `heavy` and `needs`; the record kind `plan_settings`; the link form `<intent>:<ID>`; and the policy keys in the table above. An old record without them is valid as it stands.

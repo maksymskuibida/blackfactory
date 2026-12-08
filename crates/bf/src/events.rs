@@ -3,18 +3,25 @@
 //! One JSON object per line in `factory/log/events.jsonl`. Every event carries a
 //! sequence number, the hash of the previous event, and its own hash, so any
 //! edit or deletion of a past line breaks the chain and is reported.
-//! State is never stored: it is always replayed from the log.
+//! State is never stored: it is always replayed from the log. The one replay remembered, of the
+//! workspace log, is used only while the log still begins with the very bytes it was made from (`memo`).
 
 pub mod head;
+mod memo;
 pub mod workspace;
 
-pub use workspace::workspace_count;
+pub use head::{
+    create_head, ensure_head, read_head, read_head_at, read_note, set_commits, update_head,
+    write_head, write_head_at, write_note, write_note_accepted, Head, Place, RepoHead,
+};
+pub use workspace::{replay_workspace, workspace_count, WorkspaceState};
 
 pub(crate) use crate::decisions::decision_turn_ok;
-pub use crate::decisions::{caution, check_decision, judge, pick_turn, Decide, Words};
+pub use crate::decisions::{caution, check_decision, Decide, Words};
 
-use crate::refusal::{err, refuse, R};
+use crate::refusal::{refuse, R};
 use crate::store::Project;
+use crate::strings;
 use crate::util;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -24,6 +31,7 @@ use std::io::Write;
 /// The gates of the design phase: a test-mode grant may satisfy these before a run starts.
 pub const DESIGN_GATES: &[&str] = &["idea", "requirements", "ui", "architecture", "plan"];
 
+#[derive(Clone)]
 pub struct Log {
     pub events: Vec<Value>,
     pub chain_ok: bool,
@@ -40,149 +48,67 @@ pub struct Log {
 /// event's own fields. Without the key (it lives outside the project) no line can be made to verify.
 pub fn event_hash(key: &str, prev: &str, ev: &Map<String, Value>) -> String {
     let mut m = ev.clone();
-    m.remove("h");
-    let body = serde_json::to_string(&Value::Object(m)).unwrap_or_default();
-    util::hmac_sha256_hex(key.as_bytes(), format!("{prev}\n{body}").as_bytes())
+    event_hash_of(&util::HmacKey::new(key.as_bytes()), prev, &mut m)
 }
 
-/// The log's head, kept outside the project: how many events there are and the hash of the last.
-/// A log that is shorter than the head, or whose event at that place differs, was rolled back.
-#[derive(Clone, Debug, Default)]
-pub struct Head {
-    pub count: u64,
-    pub last_hash: String,
-    /// Per code repository: the main branch watched and the commit the engine last put there or the
-    /// human accepted. (A project with one repository at `.` has one entry.)
-    pub repos: std::collections::BTreeMap<String, RepoHead>,
-    /// SHA-256 of the policy the human accepted, and when (seconds since the epoch).
-    pub policy_hash: Option<String>,
-    pub policy_at: Option<u64>,
-}
-
-#[derive(Clone, Debug, Default)]
-pub struct RepoHead {
-    /// The branch watched. It is kept here, outside the project, so an edit of `factory/config.toml` or
-    /// `factory/workspace.toml` cannot move the watch; `bf head accept` takes the file's value.
-    pub branch: Option<String>,
-    pub commit: Option<String>,
-}
-
-impl Head {
-    pub fn commit_of(&self, repo: &str) -> Option<String> {
-        self.repos.get(repo).and_then(|r| r.commit.clone())
+/// The same for an event the caller owns: its `h` is taken out for the hash and put back, so the event
+/// is not copied.
+fn event_hash_of(key: &util::HmacKey, prev: &str, m: &mut Map<String, Value>) -> String {
+    let h = m.remove("h");
+    let body = serde_json::to_string(&*m).unwrap_or_default();
+    if let Some(h) = h {
+        m.insert("h".into(), h);
     }
-    pub fn set_commit(&mut self, repo: &str, commit: Option<String>) {
-        self.repos.entry(repo.to_string()).or_default().commit = commit;
-    }
+    let mut msg = String::with_capacity(prev.len() + 1 + body.len());
+    msg.push_str(prev);
+    msg.push('\n');
+    msg.push_str(&body);
+    key.hex(msg.as_bytes())
 }
 
-pub fn read_head(p: &Project) -> Option<Head> {
-    let v: Value = serde_json::from_str(&fs::read_to_string(p.head_path()).ok()?).ok()?;
-    Some(Head {
-        count: v["count"].as_u64()?,
-        last_hash: v["last_hash"].as_str()?.to_string(),
-        repos: {
-            let mut m = std::collections::BTreeMap::new();
-            if let Some(o) = v["repos"].as_object() {
-                for (k, r) in o {
-                    m.insert(
-                        k.clone(),
-                        RepoHead {
-                            branch: r["branch"].as_str().map(|s| s.to_string()),
-                            commit: r["commit"].as_str().map(|s| s.to_string()),
-                        },
-                    );
-                }
-            } else if v["main_commit"].is_string() || v["main_branch"].is_string() {
-                // The older shape: one repository.
-                m.insert(
-                    crate::store::CLASSIC_REPO.to_string(),
-                    RepoHead {
-                        branch: v["main_branch"].as_str().map(|s| s.to_string()),
-                        commit: v["main_commit"].as_str().map(|s| s.to_string()),
-                    },
-                );
-            }
-            m
-        },
-        policy_hash: v["policy_hash"].as_str().map(|s| s.to_string()),
-        policy_at: v["policy_at"].as_u64(),
-    })
-}
-
-pub fn write_head(p: &Project, h: &Head) -> R<()> {
-    let repos: serde_json::Map<String, Value> = h
-        .repos
-        .iter()
-        .map(|(k, r)| (k.clone(), json!({"branch": r.branch, "commit": r.commit})))
-        .collect();
-    let v = json!({"count": h.count, "last_hash": h.last_hash, "repos": repos,
-        "policy_hash": h.policy_hash, "policy_at": h.policy_at});
-    util::atomic_write(&p.head_path(), serde_json::to_string(&v)?.as_bytes())?;
-    Ok(())
-}
-
-/// Record where repositories' main branches stand in the head, under the log's lock, so an append
-/// at the same moment cannot write an old value back. Each pair is a repository name and a commit.
-pub fn set_commits(p: &Project, commits: &[(String, String)]) -> R<()> {
-    update_head(p, |h| {
-        for (repo, commit) in commits {
-            h.set_commit(repo, Some(commit.clone()));
-        }
-        true
-    })
-}
-
-/// Change the head under the log's lock: read it, let `f` change it, and write it back when `f`
-/// answers true. Any head change that is not an append goes through here, so an append at the same
-/// moment cannot put an old value back.
-pub fn update_head(p: &Project, f: impl FnOnce(&mut Head) -> bool) -> R<()> {
-    fs::create_dir_all(p.dot_bf())?;
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(p.dot_bf().join("log.lock"))?;
-    lock.lock()
-        .map_err(|e| err(format!("cannot lock the log: {e}")))?;
-    let mut h = read_head(p).unwrap_or_default();
-    let r = if f(&mut h) { write_head(p, &h) } else { Ok(()) };
-    let _ = lock.unlock();
-    r
-}
-
-/// Read the log and compare it with the head. A shared hold on the log lock keeps an append from
-/// finishing between the two reads, so a reader never sees a head one event ahead of the log it read.
+/// Read the log of the intent in hand and compare it with its head. A shared hold on the log lock
+/// keeps an append from finishing between the two reads, so a reader never sees a head one event
+/// ahead of the log it read.
 pub fn load_log(p: &Project) -> R<Log> {
-    let guard = fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(p.dot_bf().join("log.lock"))
-        .ok();
-    if let Some(g) = &guard {
-        let _ = g.lock_shared();
-    }
-    let r = load_log_unlocked(p);
-    if let Some(g) = &guard {
-        let _ = g.unlock();
-    }
+    load_log_at(p, Place::Intent)
+}
+
+/// Read the workspace log and compare it with its head.
+pub fn load_workspace_log(p: &Project) -> R<Log> {
+    load_log_at(p, Place::Workspace)
+}
+
+/// Read the log of a place and compare it with its head.
+pub fn load_log_at(p: &Project, place: Place) -> R<Log> {
+    let guard = place.lock_shared(p).ok();
+    let r = load_log_unlocked(p, place);
+    drop(guard);
     r
 }
 
-fn load_log_unlocked(p: &Project) -> R<Log> {
-    let text = match fs::read(p.log_path()) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(e) => return Err(e.into()),
-    };
+fn load_log_unlocked(p: &Project, place: Place) -> R<Log> {
+    let text = read_log_bytes(p, place)?;
+    Ok(log_from_bytes(p, place, &text))
+}
+
+/// The bytes of a place's log, none when it has no file yet.
+pub(crate) fn read_log_bytes(p: &Project, place: Place) -> R<Vec<u8>> {
+    match fs::read(place.log_path(p)) {
+        Ok(t) => Ok(t),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// The log that `text` holds, every line checked, and compared with the head of the place.
+pub(crate) fn log_from_bytes(p: &Project, place: Place, text: &[u8]) -> Log {
     let file_len = text.len();
     let valid_len = text
         .iter()
         .rposition(|b| *b == b'\n')
         .map(|i| i + 1)
         .unwrap_or(0);
-    let body = String::from_utf8_lossy(&text[..valid_len]).to_string();
+    let body = String::from_utf8_lossy(&text[..valid_len]);
     let mut events = Vec::new();
     let mut prev = String::new();
     let key = p.read_key();
@@ -190,15 +116,17 @@ fn load_log_unlocked(p: &Project) -> R<Log> {
     let mut chain_error = None;
     if key.is_none() && !body.trim().is_empty() {
         chain_ok = false;
-        chain_error = Some("the state key is missing, so no line can be checked".to_string());
+        chain_error = Some(strings::t("sweep_core.events.load_log_unlocked.1", &[]).to_string());
     }
-    let key_s = key.clone().unwrap_or_default();
-    for (i, line) in body.lines().enumerate() {
+    let want_name = place.seal_name(p);
+    let lines: Vec<&str> = body.lines().collect();
+    let mut parsed = parse_lines(&lines, key.as_deref()).into_iter();
+    for (i, line) in lines.iter().enumerate() {
         if line.trim().is_empty() {
             continue;
         }
-        match serde_json::from_str::<Value>(line) {
-            Ok(Value::Object(m)) => {
+        match parsed.next().flatten() {
+            Some((m, self_ok)) => {
                 let want_seq = events.len() as u64 + 1;
                 let ok_seq = m.get("seq").and_then(|v| v.as_u64()) == Some(want_seq);
                 let ok_prev = m.get("prev").and_then(|v| v.as_str()) == Some(prev.as_str());
@@ -207,48 +135,75 @@ fn load_log_unlocked(p: &Project) -> R<Log> {
                     .and_then(|v| v.as_str())
                     .unwrap_or("")
                     .to_string();
-                let ok_hash = key.is_some() && event_hash(&key_s, &prev, &m) == h;
+                // The line's own hash was checked against the `prev` it names; that is this chain's
+                // when the `prev` agrees with the line before.
+                let ok_hash = key.is_some() && ok_prev && self_ok;
                 if chain_ok && !(ok_seq && ok_prev && ok_hash) {
                     chain_ok = false;
-                    chain_error = Some(format!("line {} breaks the hash chain", i + 1));
+                    chain_error = Some(strings::t(
+                        "sweep_core.events.load_log_unlocked.2",
+                        &[("v1", &(i + 1).to_string())],
+                    ));
+                }
+                // The name inside the seal: a line whose name is not the place it lies in is
+                // refused; a line with no name verifies only in the flat place (TH-9).
+                if chain_ok {
+                    let named = m.get(head::PLACE_KEY).and_then(|v| v.as_str());
+                    if named != want_name.as_deref() {
+                        chain_ok = false;
+                        chain_error = Some(crate::strings::t(
+                            "events.place.mismatch",
+                            &[
+                                ("line", &(i + 1).to_string()),
+                                ("place", &place.show(p)),
+                                ("named", named.unwrap_or("")),
+                            ],
+                        ));
+                    }
                 }
                 prev = h;
                 events.push(Value::Object(m));
             }
-            _ => {
+            None => {
                 if chain_ok {
                     chain_ok = false;
-                    chain_error = Some(format!("line {} is not a JSON object", i + 1));
+                    chain_error = Some(strings::t(
+                        "sweep_core.events.load_log_unlocked.3",
+                        &[("v1", &(i + 1).to_string())],
+                    ));
                 }
             }
         }
     }
     // Compare with the head kept outside the project.
     let mut head_error = None;
-    match read_head(p) {
+    match read_head_at(p, place) {
         Some(h) => {
             if (events.len() as u64) < h.count {
-                head_error = Some(format!(
-                    "the log is shorter than it was: it has {} events and the state head says {}",
-                    events.len(),
-                    h.count
+                head_error = Some(strings::t(
+                    "sweep_core.events.load_log_unlocked.4",
+                    &[
+                        ("len", &events.len().to_string()),
+                        ("count", &h.count.to_string()),
+                    ],
                 ));
             } else if h.count > 0
                 && events[h.count as usize - 1]["h"].as_str() != Some(h.last_hash.as_str())
             {
-                head_error = Some(format!(
-                    "the log diverges from the state head at event {}: another history has been put in its place",
-                    h.count
+                head_error = Some(strings::t(
+                    "sweep_core.events.load_log_unlocked.5",
+                    &[("count", &h.count.to_string())],
                 ));
             }
         }
         None => {
             if !events.is_empty() {
-                head_error = Some("the state head is missing, so this log has not been seen by this machine's state folder".to_string());
+                head_error =
+                    Some(strings::t("sweep_core.events.load_log_unlocked.6", &[]).to_string());
             }
         }
     }
-    Ok(Log {
+    Log {
         events,
         chain_ok,
         chain_error,
@@ -256,27 +211,89 @@ fn load_log_unlocked(p: &Project) -> R<Log> {
         last_hash: prev,
         valid_len,
         file_len,
-    })
+    }
 }
 
-/// Upgrade path for `bf init` on an existing project: write the head if the state folder has none yet
-/// and the log verifies under the current key.
-pub fn ensure_head(p: &Project) -> R<()> {
-    if read_head(p).is_some() {
-        return Ok(());
+/// The lines of a log after a part already checked, each checked as `log_from_bytes` checks it: sealed
+/// with the key over its own `prev`, numbered on from `count`, chained on from `prev` and naming the
+/// place. The events and the last hash, or none when any line is not so (the caller then checks the
+/// whole log, which says what is wrong).
+pub(crate) fn check_tail(
+    p: &Project,
+    place: Place,
+    tail: &str,
+    key: &str,
+    count: u64,
+    prev: &str,
+) -> Option<(Vec<Value>, String)> {
+    let want_name = place.seal_name(p);
+    let lines: Vec<&str> = tail.lines().collect();
+    let mut prev = prev.to_string();
+    let mut out = Vec::new();
+    for slot in parse_lines(&lines, Some(key)) {
+        let (m, self_ok) = slot?;
+        let seq_ok = m.get("seq").and_then(|v| v.as_u64()) == Some(count + out.len() as u64 + 1);
+        let prev_ok = m.get("prev").and_then(|v| v.as_str()) == Some(prev.as_str());
+        let named = m.get(head::PLACE_KEY).and_then(|v| v.as_str());
+        if !(self_ok && seq_ok && prev_ok && named == want_name.as_deref()) {
+            return None;
+        }
+        prev = m.get("h").and_then(|v| v.as_str())?.to_string();
+        out.push(Value::Object(m));
     }
-    let log = load_log(p)?;
-    if log.chain_ok {
-        write_head(
-            p,
-            &Head {
-                count: log.events.len() as u64,
-                last_hash: log.last_hash,
-                ..Default::default()
-            },
-        )?;
+    Some((out, prev))
+}
+
+/// One slot for each line that is not blank: the object the line holds and whether its hash is the one
+/// its own `prev` gives (checked on several threads for a long log), or none for a line that is no object.
+fn parse_lines(lines: &[&str], key: Option<&str>) -> Vec<Option<(Map<String, Value>, bool)>> {
+    let work: Vec<&str> = lines
+        .iter()
+        .copied()
+        .filter(|l| !l.trim().is_empty())
+        .collect();
+    let mac = key.map(|k| util::HmacKey::new(k.as_bytes()));
+    let one = |line: &&str| -> Option<(Map<String, Value>, bool)> {
+        match serde_json::from_str::<Value>(line) {
+            Ok(Value::Object(mut m)) => {
+                let ok = mac.as_ref().is_some_and(|k| {
+                    let prev = m
+                        .get("prev")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let h = m
+                        .get("h")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    // One way only: the event is written out again without its hash, as it was
+                    // when it was sealed, so a changed line fails here.
+                    event_hash_of(k, &prev, &mut m) == h
+                });
+                Some((m, ok))
+            }
+            _ => None,
+        }
+    };
+    let threads = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .min(8);
+    if work.len() < 256 || threads < 2 {
+        return work.iter().map(one).collect();
     }
-    Ok(())
+    let per = work.len().div_ceil(threads);
+    std::thread::scope(|s| {
+        let handles: Vec<_> = work
+            .chunks(per)
+            .map(|chunk| s.spawn(|| chunk.iter().map(one).collect::<Vec<_>>()))
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
+    })
 }
 
 /// Every event kind this version adds to the list (C-4): spaces, intents, sessions, rules, the
@@ -293,14 +310,21 @@ pub const NEW_KINDS: &[&str] = &[
     "intent.archived",
     "intent.unarchived",
     "session.switched",
+    "intent.current.set",
+    "message.used",
     "rule.proposed",
     "rule.accepted",
     "rule.declined",
     "rule.retired",
+    "knowledge.asked",
     "knowledge.refreshed",
     "knowledge.put",
     "cost.recorded",
     "fix.designed",
+    "policy.listed",
+    "policy.accepted",
+    "checks.inherited",
+    "link.checked",
 ];
 
 /// The event kinds that change what the unit map shows: a unit's state, a checkpoint's state or the
@@ -421,8 +445,8 @@ impl Event {
     }
 }
 
-/// Append an event to a scope. Until the logs of the intents and of the workspace are routed, every
-/// scope writes to today's log. Only a kind of the list of this version is taken here.
+/// Append an event to a scope: to the log of an intent or to the workspace log, chained and sealed
+/// with the workspace's key. Only a kind of the list of this version is taken here.
 pub fn append_to(p: &Project, scope: &Scope, event: Event) -> R<Value> {
     if !NEW_KINDS.contains(&event.kind.as_str()) {
         return Err(crate::refusal::from_key(
@@ -430,8 +454,14 @@ pub fn append_to(p: &Project, scope: &Scope, event: Event) -> R<Value> {
             &[("kind", &event.kind)],
         ));
     }
-    let _ = scope;
-    append(p, &event.kind, event.data)
+    let mut out = match scope {
+        Scope::Workspace => append_many_at(p, Place::Workspace, vec![(event.kind, event.data)])?,
+        Scope::Intent { space, intent } => {
+            let q = p.clone().with_intent(space, intent)?;
+            append_many_at(&q, Place::Intent, vec![(event.kind, event.data)])?
+        }
+    };
+    Ok(out.remove(0))
 }
 
 /// Append one event. Takes a file lock so two processes never share a sequence number.
@@ -441,31 +471,130 @@ pub fn append(p: &Project, kind: &str, data: Value) -> R<Value> {
     Ok(out.remove(0))
 }
 
-/// Append several events in one write, so a process cut off leaves none of them or all of them (R-34).
+/// Append several events in one write to the log of the intent in hand, so a process cut off leaves
+/// none of them or all of them (R-34).
 pub fn append_many(p: &Project, items: Vec<(String, Value)>) -> R<Vec<Value>> {
-    fs::create_dir_all(p.dot_bf())?;
-    fs::create_dir_all(p.log_path().parent().unwrap())?;
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(p.dot_bf().join("log.lock"))?;
-    lock.lock()
-        .map_err(|e| err(format!("cannot lock the log: {e}")))?;
+    append_many_at(p, Place::Intent, items)
+}
+
+/// The recheck of a decision's message under the log's lock, just before the decision's event is
+/// written: a decision of the log judged the message free before it took the lock, and a `message.used`
+/// mark of a registry decision (a creation, a switch) may have been written since, which would leave
+/// the event ignored on replay while the command prints it done (D-50, D-52, K-11 finding r4.2). The events
+/// of the registry's own decisions name their log and are exempt: their mark and their event are one
+/// step under the lock they hold.
+fn refuse_used_message(log: &Log, items: &[(String, Value)]) -> R<()> {
+    let mut replayed: Option<State> = None;
+    for (kind, data) in items {
+        if kind == "message.used"
+            || !crate::decisions::judges_event(kind, data)
+            || data.get("log").is_some()
+            || data.get("simulated").and_then(|s| s.as_bool()) == Some(true)
+        {
+            continue;
+        }
+        // Every field the replay passes to `decision_turn_ok`: the event's own `turn`, and the `human.turn`
+        // of a fix opened by a pick (K-11 finding f1.1).
+        let cited = [
+            data.get("turn"),
+            data.get("human").and_then(|h| h.get("turn")),
+        ];
+        for turn in cited.into_iter().flatten().filter_map(|t| t.as_u64()) {
+            let marked = log
+                .events
+                .iter()
+                .any(|e| e["kind"] == "message.used" && e["turn"].as_u64() == Some(turn));
+            // A decision of this log that already used the turn is found by the replay of the log as
+            // loaded under the lock (K-11 finding r6.2): the check and the append are one step.
+            // The message a batch of one command settles several findings with is free to that batch's
+            // own events; any other event of the log that cites it has used it.
+            let own = crate::decisions::batch_turn() == Some(turn);
+            let used = if own {
+                marked
+                    || log.events.iter().any(|e| {
+                        e["batch"].as_u64() != Some(turn)
+                            && [e.get("turn"), e.get("human").and_then(|h| h.get("turn"))]
+                                .into_iter()
+                                .flatten()
+                                .any(|t| t.as_u64() == Some(turn))
+                            && crate::decisions::judges_event(e["kind"].as_str().unwrap_or(""), e)
+                    })
+            } else {
+                marked || {
+                    let st = replayed.get_or_insert_with(|| replay_log(log));
+                    st.turns.iter().any(|t| t.seq == turn && t.used)
+                }
+            };
+            if used {
+                return Err(crate::refusal::from_key("decisions.quote_used", &[]));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Append several events in one write to the log of a place, under that log's lock.
+pub fn append_many_at(p: &Project, place: Place, items: Vec<(String, Value)>) -> R<Vec<Value>> {
+    append_many_at_known(p, place, items, None)
+}
+
+/// The same, for a caller that read the log of the place a moment ago: when the file still has the
+/// length it was read at, once the lock is held, that log serves and the file is not read again.
+pub fn append_many_at_known(
+    p: &Project,
+    place: Place,
+    items: Vec<(String, Value)>,
+    known: Option<&Log>,
+) -> R<Vec<Value>> {
+    let log_path = place.log_path(p);
+    if let Some(dir) = log_path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let lock = place.lock(p)?;
     let key = p.read_key().ok_or_else(|| {
         refuse(
-            "write to the run log",
-            "the state key is missing; it lives in the project's state folder, outside the project",
-            &["Run `bf init` in the project: it creates a key if none exists.", "Then the human runs `bf head accept` to take the log under the new key (old receipts must be re-run)."],
-            "`bf doctor` reports `key: ok`.",
+            strings::t("sweep_core.events.append_many_at.1", &[]),
+            strings::t("sweep_core.events.append_many_at.2", &[]),
+            &[
+                &strings::t("sweep_core.events.append_many_at.3", &[]),
+                &strings::t("sweep_core.events.append_many_at.4", &[]),
+            ],
+            strings::t("sweep_core.events.append_many_at.5", &[]),
         )
     })?;
-    let log = load_log_unlocked(p)?;
+    let log = match known {
+        Some(k)
+            if k.chain_ok
+                && k.head_error.is_none()
+                && fs::metadata(&log_path).is_ok_and(|m| m.len() as usize == k.file_len) =>
+        {
+            k.clone()
+        }
+        _ => load_log_unlocked(p, place)?,
+    };
+    refuse_used_message(&log, &items)?;
+    let mut items = items;
+    if let Some(b) = crate::decisions::batch_turn() {
+        for (_, data) in items.iter_mut() {
+            let cites = [
+                data.get("turn"),
+                data.get("human").and_then(|h| h.get("turn")),
+            ]
+            .into_iter()
+            .flatten()
+            .any(|t| t.as_u64() == Some(b));
+            if cites {
+                data["batch"] = json!(b);
+            }
+        }
+    }
+    let items = items;
     // Heal a torn last line left by a killed process.
     if log.file_len != log.valid_len {
-        let f = fs::OpenOptions::new().write(true).open(p.log_path())?;
+        let f = fs::OpenOptions::new().write(true).open(&log_path)?;
         f.set_len(log.valid_len as u64)?;
     }
+    let name = place.seal_name(p);
     let mut line = String::new();
     let mut stored: Vec<Map<String, Value>> = Vec::new();
     let mut prev = log.last_hash.clone();
@@ -474,10 +603,23 @@ pub fn append_many(p: &Project, items: Vec<(String, Value)>) -> R<Vec<Value>> {
             Value::Object(m) => m,
             _ => Map::new(),
         };
+        if name.is_none() {
+            // The flat place's lines hold no name: a caller's own `_in` would fail its name check.
+            m.remove(head::PLACE_KEY);
+        }
+        // The event that begins a wait holds the hash of what the human is shown (C-10, TH-6).
+        if place == Place::Intent {
+            if let Some(h) = crate::waits::begin_hash(kind, data) {
+                m.insert("shown_hash".into(), json!(h));
+            }
+        }
         m.insert("seq".into(), json!(log.events.len() as u64 + 1 + n as u64));
         m.insert("at".into(), json!(util::now()));
         m.insert("kind".into(), json!(kind));
         m.insert("prev".into(), json!(prev));
+        if let Some(nm) = &name {
+            m.insert(head::PLACE_KEY.into(), json!(nm));
+        }
         let h = event_hash(&key, &prev, &m);
         m.insert("h".into(), json!(h));
         prev = h;
@@ -493,15 +635,16 @@ pub fn append_many(p: &Project, items: Vec<(String, Value)>) -> R<Vec<Value>> {
     let mut f = fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(p.log_path())?;
+        .open(&log_path)?;
     f.write_all(line.as_bytes())?;
     f.flush()?;
     // The head moves with the log, but only while the two agree: a log that has been rolled back
     // must not be able to drag the head along with it.
     if log.chain_ok && log.head_error.is_none() {
-        let old = read_head(p).unwrap_or_default();
-        write_head(
+        let old = read_head_at(p, place).unwrap_or_default();
+        write_head_at(
             p,
+            place,
             &Head {
                 count: log.events.len() as u64 + stored.len() as u64,
                 last_hash: h,
@@ -510,11 +653,20 @@ pub fn append_many(p: &Project, items: Vec<(String, Value)>) -> R<Vec<Value>> {
                 policy_at: old.policy_at,
             },
         )?;
+        if place == Place::Intent {
+            // The log already read, with the new lines: no second read of the file (D-63).
+            let mut full = log;
+            full.events
+                .extend(stored.iter().cloned().map(Value::Object));
+            crate::summary::write_after_append(p, &full);
+        }
     }
-    let _ = lock.unlock();
     drop(lock);
+    // The conductor mark is set once the log's lock is let go, so the renewal of the guard table, which
+    // takes the workspace lock that ranks before it, is not refused (D-51, D-53).
+    crate::session::note_event_kinds(p, &kinds);
     // After an event that can start or end a hold, the engine logs the change (never after a hold event).
-    if kinds.iter().any(|k| can_change_hold(k)) {
+    if place == Place::Intent && kinds.iter().any(|k| can_change_hold(k)) {
         let _ = crate::run::observe_holds(p);
     }
     Ok(stored.into_iter().map(Value::Object).collect())
@@ -531,6 +683,27 @@ pub struct Turn {
     pub transcript: String,
     /// The session the hook saw the message in; empty for an older record.
     pub session: String,
+    /// The space and the intent the session worked on when the message was written; empty for an
+    /// older record or a session tied to nothing (D-52).
+    pub space: String,
+    pub intent: String,
+    /// The count of the workspace log when the message was recorded; zero for an older record.
+    pub count: u64,
+    /// The session was tied with no words since its message before (D-52). Only a log a build of the
+    /// unclosed checkpoint K-11 wrote holds it: no build since amendment A-54 writes it.
+    pub mark: bool,
+    /// The hook gave the notice with this message: its session works on no intent (D-51). Read as
+    /// false when absent.
+    pub notice: bool,
+    /// An earlier turn of the same session id in the same log has `notice` set; for a turn with no
+    /// session id, an earlier turn with no session id in that log (D-51). Read as false when absent.
+    pub after_notice: bool,
+    /// The message was recorded by the hook with no session id of the payload, by an engine that
+    /// stores the notice's fields: a message with no session id, as opposed to an older record that
+    /// carries no session id because that engine stored none (D-51, D-52).
+    pub no_id: bool,
+    /// The session carried the conductor mark when the message was recorded (D-51).
+    pub conductor: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -905,6 +1078,29 @@ pub struct CkFixOpen {
     /// The ids of the findings the human filed that joined this fix while it was open: outside the stored
     /// design of the fix (R-81, D-170).
     pub outside_design: Vec<String>,
+    /// How many times the builder reported the fix built (R-40): a fix with one is a built fix, whose abort
+    /// needs the human's words.
+    pub built: u32,
+    /// The seq of the latest report of the builder or the reviewer of this fix.
+    pub work_seq: u64,
+    /// The seq of the latest listing of what an abort would lose; the words of an abort come after it (R-40).
+    pub abort_listed: u64,
+    /// The findings the human accepted or declined while the fix was open and that the fix had taken (R-57,
+    /// D-27): `{id, fate, finding, had_commits, seq}` each.
+    pub decided: Vec<Value>,
+    /// The step of the fix's design (R-64): `work` while the fix designer works, `ask` while a design with
+    /// the word `ask` waits for the human's yes, empty when there is none (a fix with no design step, or
+    /// one whose design said `go` or was approved).
+    pub design_step: String,
+    /// The latest design stored for the fix: `{word, why, items, marked, seq}`; Null before one is reported.
+    pub design: Value,
+    /// How many designs were reported for this fix.
+    pub designs: u32,
+    /// The seq of the latest design event, or of the event that sent the design back: the human's words
+    /// that approve or turn down a design come after it.
+    pub design_seq: u64,
+    /// The words that turned a design down and sent it back to the fix designer, with the log position.
+    pub design_words: Vec<(u64, String)>,
 }
 
 /// A hold the engine logged for a checkpoint: `marked`, `question` or `wave`, what it names, and the seq
@@ -1005,56 +1201,88 @@ impl Hold {
     /// The hold in words, for a refusal ("because ...").
     pub fn because(&self) -> String {
         match self {
-            Hold::Sync { checkpoint } => {
-                format!("a sync of main into {checkpoint} is open")
-            }
-            Hold::Fix { checkpoint } => {
-                format!("a checkpoint fix is at work on {checkpoint}")
-            }
-            Hold::Marked { checkpoint, checks } => format!(
-                "a check of {checkpoint} is marked failed or unreachable ({})",
-                checks.join(", ")
+            Hold::Sync { checkpoint } => strings::t(
+                "sweep_core.events.because.1",
+                &[("checkpoint", &checkpoint.to_string())],
             ),
-            Hold::Question { checkpoint, id } => {
-                format!("a worker's question on {checkpoint} ({id}) is unanswered")
-            }
-            Hold::Wave { checkpoint, reason } => {
-                format!("a wave check holds the close of {checkpoint} ({reason})")
-            }
+            Hold::Fix { checkpoint } => strings::t(
+                "sweep_core.events.because.2",
+                &[("checkpoint", &checkpoint.to_string())],
+            ),
+            Hold::Marked { checkpoint, checks } => strings::t(
+                "sweep_core.events.because.3",
+                &[
+                    ("checkpoint", &checkpoint.to_string()),
+                    ("v2", &checks.join(", ").to_string()),
+                ],
+            ),
+            Hold::Question { checkpoint, id } => strings::t(
+                "sweep_core.events.because.4",
+                &[
+                    ("checkpoint", &checkpoint.to_string()),
+                    ("id", &id.to_string()),
+                ],
+            ),
+            Hold::Wave { checkpoint, reason } => strings::t(
+                "sweep_core.events.because.5",
+                &[
+                    ("checkpoint", &checkpoint.to_string()),
+                    ("reason", &reason.to_string()),
+                ],
+            ),
             Hold::Run { gate, .. } => match gate {
-                RunHold::Open { gate } => {
-                    format!("the plan gate of the run is open again ({gate}) and waits for the human's decision")
-                }
+                RunHold::Open { gate } => strings::t(
+                    "sweep_core.events.because.6",
+                    &[("gate", &gate.to_string())],
+                ),
                 RunHold::NotOpen { rejected: true } => {
-                    "the plan gate of the run is rejected and not approved".to_string()
+                    strings::t("sweep_core.events.because.7", &[]).to_string()
                 }
                 RunHold::NotOpen { rejected: false } => {
-                    "the plan gate of the run is not open and not approved".to_string()
+                    strings::t("sweep_core.events.because.8", &[]).to_string()
                 }
             },
-            Hold::Budget { .. } => "the budget cap is reached".to_string(),
+            Hold::Budget { .. } => strings::t("sweep_core.events.because.9", &[]).to_string(),
         }
     }
     /// The hold in words of the past, for the note of an ignored event.
     pub fn during(&self) -> String {
         match self {
-            Hold::Sync { checkpoint } => format!("a sync of main into {checkpoint} was open"),
-            Hold::Fix { .. } => "a checkpoint fix was at work".to_string(),
-            Hold::Marked { checkpoint, checks } => format!(
-                "a check of {checkpoint} was marked failed or unreachable ({})",
-                checks.join(", ")
+            Hold::Sync { checkpoint } => strings::t(
+                "sweep_core.events.during.1",
+                &[("checkpoint", &checkpoint.to_string())],
             ),
-            Hold::Question { checkpoint, id } => {
-                format!("a worker's question on {checkpoint} ({id}) was unanswered")
-            }
-            Hold::Wave { checkpoint, reason } => {
-                format!("a wave check held the close of {checkpoint} ({reason})")
-            }
+            Hold::Fix { .. } => strings::t("sweep_core.events.during.2", &[]).to_string(),
+            Hold::Marked { checkpoint, checks } => strings::t(
+                "sweep_core.events.during.3",
+                &[
+                    ("checkpoint", &checkpoint.to_string()),
+                    ("v2", &checks.join(", ").to_string()),
+                ],
+            ),
+            Hold::Question { checkpoint, id } => strings::t(
+                "sweep_core.events.during.4",
+                &[
+                    ("checkpoint", &checkpoint.to_string()),
+                    ("id", &id.to_string()),
+                ],
+            ),
+            Hold::Wave { checkpoint, reason } => strings::t(
+                "sweep_core.events.during.5",
+                &[
+                    ("checkpoint", &checkpoint.to_string()),
+                    ("reason", &reason.to_string()),
+                ],
+            ),
             Hold::Run { gate, .. } => match gate {
-                RunHold::Open { gate } => format!("the plan gate was open ({gate})"),
-                RunHold::NotOpen { .. } => "the plan gate was not approved".to_string(),
+                RunHold::Open { gate } => {
+                    strings::t("sweep_core.events.during.6", &[("gate", &gate.to_string())])
+                }
+                RunHold::NotOpen { .. } => {
+                    strings::t("sweep_core.events.during.7", &[]).to_string()
+                }
             },
-            Hold::Budget { .. } => "the budget cap was reached".to_string(),
+            Hold::Budget { .. } => strings::t("sweep_core.events.during.8", &[]).to_string(),
         }
     }
 }
@@ -1071,6 +1299,66 @@ pub struct CkSettled {
     pub reason: String,
     /// `judge` when the judge accepted it (R-75); empty for the human's own act.
     pub by: String,
+}
+
+/// An approved amendment that answers findings of checkpoint reviews (R-38): when the units it re-opened
+/// or added have landed, the next review of each checkpoint judges those findings on the new content.
+#[derive(Clone, Debug, Default)]
+pub struct AmendPending {
+    pub amend: String,
+    /// The findings it answers, `K-1/r1.2`.
+    pub answers: Vec<String>,
+    /// The units it re-opened or added.
+    pub units: Vec<String>,
+    pub done: bool,
+}
+
+/// The replay of R-38 after each event: an amendment whose units have all landed again leaves the findings
+/// it answers as answered by a finished fix would be, for the next review of the checkpoint to confirm.
+fn amend_ready(st: &mut State, seq: u64) {
+    if st.amend_pending.iter().all(|a| a.done) {
+        return;
+    }
+    let landed: Vec<usize> = st
+        .amend_pending
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| {
+            !a.done
+                && a.units
+                    .iter()
+                    .all(|u| st.units.get(u).is_some_and(|x| x.state == "landed"))
+        })
+        .map(|(i, _)| i)
+        .collect();
+    for i in landed {
+        st.amend_pending[i].done = true;
+        let a = st.amend_pending[i].clone();
+        let mut by_k: BTreeMap<String, Vec<(u32, u32)>> = BTreeMap::new();
+        for id in &a.answers {
+            let Some((k, rest)) = id.split_once('/') else {
+                continue;
+            };
+            let pair = rest
+                .strip_prefix('r')
+                .and_then(|x| x.split_once('.'))
+                .and_then(|(r, n)| Some((r.parse::<u32>().ok()?, n.parse::<u32>().ok()?)));
+            if let Some(pair) = pair {
+                by_k.entry(k.to_string()).or_default().push(pair);
+            }
+        }
+        for (k, ids) in by_k {
+            st.ck_answers.push(CkFixDone {
+                id: a.amend.clone(),
+                checkpoint: k,
+                units: a.units.clone(),
+                ids,
+                seq,
+                confirm: true,
+                ..Default::default()
+            });
+        }
+    }
 }
 
 /// A checkpoint fix that was reviewed clean and whose checks passed again.
@@ -1103,6 +1391,8 @@ pub struct CkFixDone {
     /// Where each repository's checkpoint branch stood when the fix opened and when it ended.
     pub before: Vec<(String, String)>,
     pub after: Vec<(String, String)>,
+    /// The findings the human decided while the fix was open (R-57, D-27).
+    pub decided: Vec<Value>,
 }
 
 /// What one round of a source said of the answered findings, as the replay keeps it (R-78).
@@ -1165,6 +1455,8 @@ pub struct Amend {
     pub judged: bool,
     /// The human said they saw the judge's approval or `ask`.
     pub seen: bool,
+    /// The open findings of checkpoint reviews it answers, `K-1/r1.2` (R-38).
+    pub answers: Vec<String>,
 }
 
 /// A closed checkpoint: where it closed in the log, the content it closed on, and whether it was merged.
@@ -1182,6 +1474,8 @@ pub struct Closed {
     pub off: Vec<String>,
     /// The IDs left unproven at the close because every check that proves them was off, with those names.
     pub waived: BTreeMap<String, Vec<String>>,
+    /// Repository -> the commit the checkpoint branch stood at when the close was recorded (TH-8).
+    pub tips: BTreeMap<String, String>,
 }
 
 /// A counted fix opening by the human's words: (checkpoint, turn, quote, the findings as (round, number)).
@@ -1229,7 +1523,15 @@ pub struct State {
     pub review_parks: BTreeMap<String, u64>,
     pub pending_grants: Vec<u64>,
     pub closed: BTreeMap<String, Closed>,
+    /// (repository, unit or checkpoint ID) -> the commit the engine last left that branch at: the base
+    /// at a unit's start, the result of each landing and of each sync, the head at a close (TH-8, D-54).
+    pub tips: BTreeMap<(String, String), String>,
+    /// Repository -> the commit of its main branch the intent started from, set at its first working
+    /// copy and never changed (D-55).
+    pub base: BTreeMap<String, String>,
     pub cost: f64,
+    /// How many reports of work carried no cost (D-58): the spends of unknown cost.
+    pub unknown_costs: u64,
     /// Check ID -> highest receipt number that no longer counts (an amendment re-opened the work).
     pub reopen_floor: BTreeMap<String, u64>,
     /// Check ID -> the amendment whose approval set its floor (the latest to raise it).
@@ -1259,6 +1561,13 @@ pub struct State {
     pub ck_fix: Option<CkFixOpen>,
     /// Every checkpoint fix that was finished, in log order.
     pub ck_fixes: Vec<CkFixDone>,
+    /// Every fix design stored, in log order: `{checkpoint, word, marked, seq}` (R-64, H-27).
+    pub ck_designs: Vec<Value>,
+    /// The answers of approved amendments to findings (R-38), kept apart from the fixes: an answer is no
+    /// fix, and no fix is numbered or listed for it.
+    pub ck_answers: Vec<CkFixDone>,
+    /// The approved amendments that name findings they answer and wait for their units to land (R-38).
+    pub amend_pending: Vec<AmendPending>,
     /// Checkpoint -> the fix review rounds it had, over all its fixes: the round of a `<K>-FF-<round>.<number>`.
     pub ck_fix_rounds: BTreeMap<String, u32>,
     /// `<checkpoint>@<content>` of fixes the human turned down: no fix opens for that content again.
@@ -1282,6 +1591,8 @@ pub struct State {
     pub ck_human_filed: std::collections::HashSet<u64>,
     /// The seqs of the filings the replay counted.
     pub ck_human_seqs: std::collections::HashSet<u64>,
+    /// The seqs of the aborting `checkpoint.review.done` events the replay ignored (K-11 finding f1.1).
+    pub ck_abort_ignored: std::collections::HashSet<u64>,
     /// Checkpoint -> the (round, number) of the human findings filed with a fix that no fix holds yet (R-81).
     pub ck_human_wait: BTreeMap<String, Vec<(u32, u32)>>,
     /// Checkpoint -> the seq of the first `unit.start` of a unit of it: the floor of the words a finding of the
@@ -1310,6 +1621,10 @@ pub struct State {
     pub ck_asks: BTreeMap<String, u32>,
     /// Events that were well-formed but not valid, e.g. a simulated approval outside a test run.
     pub ignored: Vec<String>,
+    /// The messages a `message.used` mark took while nothing else had used them: the message's number
+    /// and the mark's kind of decision, thing and hash. A resend of that same decision may complete it
+    /// (D-52).
+    pub marked_first: BTreeMap<u64, (String, String, String)>,
     pub last_at: String,
     /// The project default: checks switched off, with the reason for each.
     pub checks_default: BTreeMap<String, String>,
@@ -1398,7 +1713,7 @@ impl State {
     /// been recorded or rejected since the project started: the hook that records them is not loaded.
     pub fn human_turns_note(&self) -> Option<String> {
         if self.work_events > 0 && self.human_events == 0 {
-            Some("no message of the human has been recorded since the project started, although the factory is at work: the hook that records them is not loaded. Start Claude Code in the folder that holds factory/ and .claude/settings.json (for a workspace, the workspace folder itself), then type a message.".to_string())
+            Some(strings::t("sweep_core.events.human_turns_note.1", &[]).to_string())
         } else {
             None
         }
@@ -1457,7 +1772,13 @@ fn mark_unconfirming(p: &Project, st: &mut State) {
     }
     // Only a log with a fix that waits for an audit needs the plan; loading it replays the log again, which
     // must not mark again.
-    if !st.ck_fixes.iter().any(|d| d.confirm) || BUSY.with(|b| b.get()) {
+    if !st
+        .ck_fixes
+        .iter()
+        .chain(st.ck_answers.iter())
+        .any(|d| d.confirm)
+        || BUSY.with(|b| b.get())
+    {
         return;
     }
     BUSY.with(|b| b.set(true));
@@ -1571,7 +1892,34 @@ pub fn put_to_human_seq(st: &State, k: &str, ids: &[(u32, u32)]) -> u64 {
 /// latest end, abort or park of a checkpoint fix. Commands pass `u64::MAX` as `opened_before`; the replay
 /// passes the seq of the event it judges. One rule for the command and for the replay.
 pub fn decision_bound(st: &State, k: &str, base: u64, opened_before: u64) -> Result<u64, Hold> {
-    match hold(st, k, opened_before) {
+    decision_bound_in(st, k, base, opened_before, false)
+}
+
+/// `decision_bound` for the human's accept or decline of one finding while a fix of `k` is at work (R-57):
+/// the fix is no hold then, every other hold stays, and the words must come after the fix opened.
+pub fn decision_bound_mid_fix(
+    st: &State,
+    k: &str,
+    base: u64,
+    opened_before: u64,
+) -> Result<u64, Hold> {
+    let opened = st
+        .ck_fix
+        .as_ref()
+        .filter(|f| f.checkpoint == k)
+        .map(|f| f.open_seq)
+        .unwrap_or(0);
+    decision_bound_in(st, k, base.max(opened), opened_before, true)
+}
+
+fn decision_bound_in(
+    st: &State,
+    k: &str,
+    base: u64,
+    opened_before: u64,
+    skip_fix: bool,
+) -> Result<u64, Hold> {
+    match hold_in(st, k, opened_before, skip_fix) {
         Some(Hold::Marked { .. }) if st.ck_holds.get(k).is_some_and(|h| h.unreachable_only) => {
             Ok(base.max(st.ck_end_seq))
         }
@@ -1614,6 +1962,10 @@ fn fix_repairs(st: &State, k: &str, checks: &[String]) -> bool {
 /// gate of the run is not approved (`run_hold`, where `bf next` returns before its checkpoints). `bf next` and
 /// the five decisions share it.
 pub fn hold(st: &State, k: &str, opened_before: u64) -> Option<Hold> {
+    hold_in(st, k, opened_before, false)
+}
+
+fn hold_in(st: &State, k: &str, opened_before: u64, skip_fix: bool) -> Option<Hold> {
     if let Some(gate) = run_hold(st) {
         return Some(Hold::Run {
             checkpoint: k.to_string(),
@@ -1625,7 +1977,7 @@ pub fn hold(st: &State, k: &str, opened_before: u64) -> Option<Hold> {
             checkpoint: so.checkpoint.clone(),
         });
     }
-    if let Some(f) = st.ck_fix.as_ref() {
+    if let Some(f) = st.ck_fix.as_ref().filter(|_| !skip_fix) {
         if f.open_seq < opened_before && !matches!(f.phase.as_str(), "parked" | "low") {
             return Some(Hold::Fix {
                 checkpoint: f.checkpoint.clone(),
@@ -1816,7 +2168,31 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
     // holds an open blocking finding and no fix is at work, it is parked again (the engine's own park).
     let mut park_held: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut was_gap: Option<String> = None;
+    // One message of the human that settles several findings (R-30): the events of one command carry
+    // the same `batch`, the log position of that message, and may each cite it. A turn the batch used
+    // is free again for the next event of the same batch only, and is marked used again after it.
+    let mut batch_seen: std::collections::HashSet<u64> = std::collections::HashSet::new();
+    let mut batch_restore: Vec<usize> = Vec::new();
     for (ix, ev) in log.events.iter().enumerate() {
+        for i in batch_restore.drain(..) {
+            st.turns[i].used = true;
+        }
+        if let Some(b) = ev["batch"].as_u64() {
+            let cited = [ev.get("turn"), ev.get("human").and_then(|h| h.get("turn"))];
+            for t in cited.into_iter().flatten().filter_map(|t| t.as_u64()) {
+                if t != b {
+                    continue;
+                }
+                if let Some(&i) = turn_ix.get(&t) {
+                    if st.turns[i].used && batch_seen.contains(&b) {
+                        st.turns[i].used = false;
+                        batch_restore.push(i);
+                    } else if !st.turns[i].used {
+                        batch_seen.insert(b);
+                    }
+                }
+            }
+        }
         let seq = ev["seq"].as_u64().unwrap_or(0);
         // A fix that the last event took out of `gap` is marked, so the replay can tell the moment (R-81).
         if let Some(o) = st.ck_fix.as_mut() {
@@ -1843,7 +2219,8 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
         }
         match ev["kind"].as_str().unwrap_or("") {
             "human.turn" | "human.turn.rejected" => st.human_events += 1,
-            "project.init" | "head.accept" | "policy.accept" => {}
+            "project.init" | "head.accept" | "policy.accept" | "policy.listed"
+            | "checks.inherited" => {}
             k if k.starts_with("absent.") => {}
             _ => st.work_events += 1,
         }
@@ -1867,6 +2244,15 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     used: machine,
                     transcript: sv("transcript"),
                     session: sv("session"),
+                    space: sv("space"),
+                    intent: sv("intent"),
+                    count: ev["count"].as_u64().unwrap_or(0),
+                    mark: ev["mark"].as_bool().unwrap_or(false),
+                    notice: ev["notice"].as_bool().unwrap_or(false),
+                    after_notice: ev["after_notice"].as_bool().unwrap_or(false),
+                    no_id: sv("session").is_empty()
+                        && ev.get("notice").is_some_and(|n| n.is_boolean()),
+                    conductor: ev["conductor"].as_bool().unwrap_or(false),
                 });
                 crate::absent::replay_turn(&mut st, seq);
             }
@@ -1905,12 +2291,17 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 let gid = sv("gate");
                 let simulated = ev["simulated"].as_bool().unwrap_or(false);
                 let Some(gi) = st.gates.iter().position(|g| g.id == gid) else {
-                    st.ignored.push(format!("event {seq}: unknown gate {gid}"));
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.1",
+                        &[("seq", &seq.to_string()), ("gid", &gid.to_string())],
+                    ));
                     continue;
                 };
                 if st.gates[gi].status != "open" {
-                    st.ignored
-                        .push(format!("event {seq}: gate {gid} was already decided"));
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.2",
+                        &[("seq", &seq.to_string()), ("gid", &gid.to_string())],
+                    ));
                     continue;
                 }
                 // A run hold that stood just before the approval of the plan gate ends with it.
@@ -1932,8 +2323,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                             .map(|g| st.pending_grants.contains(&g))
                             .unwrap_or(false);
                     if !(approve && (by_run || by_grant)) {
-                        st.ignored.push(format!(
-                            "event {seq}: simulated approval of {gid} outside a granted test run"
+                        st.ignored.push(strings::t(
+                            "sweep_core.events.replay_log_with.3",
+                            &[("seq", &seq.to_string()), ("gid", &gid.to_string())],
                         ));
                         continue;
                     }
@@ -1948,6 +2340,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     let tseq = ev["turn"].as_u64().unwrap_or(0);
                     let open_seq = st.gates[gi].open_seq;
                     if !decision_turn_ok(
+                        kind,
                         &st,
                         &turn_ix,
                         tseq,
@@ -1960,8 +2353,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                             Decide::Reject
                         },
                     ) {
-                        st.ignored.push(format!(
-                            "event {seq}: {gid} decision cites no valid human turn and quote"
+                        st.ignored.push(strings::t(
+                            "sweep_core.events.replay_log_with.4",
+                            &[("seq", &seq.to_string()), ("gid", &gid.to_string())],
                         ));
                         continue;
                     }
@@ -2001,11 +2395,31 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     st.ck_end_seq = seq;
                 }
             }
+            // A decision of the registry, a tie or a move marked the message used in its own log (D-52).
+            "message.used" => {
+                if let Some(&i) = ev["turn"].as_u64().and_then(|t| turn_ix.get(&t)) {
+                    if !st.turns[i].used {
+                        st.marked_first
+                            .insert(st.turns[i].seq, (sv("decision"), sv("thing"), sv("hash")));
+                    }
+                    st.turns[i].used = true;
+                }
+            }
             "testmode.grant" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);
-                if !decision_turn_ok(&st, &turn_ix, tseq, 0, seq, &sv("quote"), Decide::Grant) {
-                    st.ignored.push(format!(
-                        "event {seq}: test-mode grant cites no valid human turn"
+                if !decision_turn_ok(
+                    kind,
+                    &st,
+                    &turn_ix,
+                    tseq,
+                    0,
+                    seq,
+                    &sv("quote"),
+                    Decide::Grant,
+                ) {
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.5",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 }
@@ -2091,6 +2505,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     })
                     .unwrap_or(false)
                     && decision_turn_ok(
+                        kind,
                         &st,
                         &turn_ix,
                         tseq,
@@ -2100,8 +2515,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         Decide::Approve,
                     );
                 if !ok {
-                    st.ignored.push(format!(
-                        "event {seq}: a {topic} setting cites no matching proposal or no valid human turn and quote after it"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.6",
+                        &[("seq", &seq.to_string()), ("topic", topic)],
                     ));
                     continue;
                 }
@@ -2169,6 +2585,16 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     used: false,
                 });
             }
+            // The check settings a new intent started from, copied from its space's default when the
+            // intent was created (R-18). Written by the engine; it holds no decision of its own.
+            "checks.inherited" => {
+                if let Some(off) = ev["off"].as_object() {
+                    for (n, r) in off {
+                        st.checks_default
+                            .insert(n.clone(), r.as_str().unwrap_or("").to_string());
+                    }
+                }
+            }
             "checks.set" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);
                 let pseq = ev["proposal"].as_u64().unwrap_or(0);
@@ -2184,9 +2610,12 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         match review_off_bound(&st, &open, pseq, seq) {
                             Ok(b) => bound = b,
                             Err((_, h)) => {
-                                st.ignored.push(format!(
-                                    "event {seq}: the checkpoint review was switched off while {}",
-                                    h.during()
+                                st.ignored.push(strings::t(
+                                    "sweep_core.events.replay_log_with.7",
+                                    &[
+                                        ("seq", &seq.to_string()),
+                                        ("during", &h.during().to_string()),
+                                    ],
                                 ));
                                 continue;
                             }
@@ -2214,6 +2643,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     })
                     .unwrap_or(false)
                     && decision_turn_ok(
+                        kind,
                         &st,
                         &turn_ix,
                         tseq,
@@ -2223,8 +2653,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         Decide::Approve,
                     );
                 if !ok {
-                    st.ignored.push(format!(
-                        "event {seq}: a check setting cites no matching proposal or no valid human turn and quote after it"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.8",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 }
@@ -2251,7 +2682,17 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             "unit.start" => {
                 let ck = unit_start_checkpoint(ev);
                 if !ck.is_empty() {
-                    st.ck_first_start.entry(ck).or_insert(seq);
+                    st.ck_first_start.entry(ck.clone()).or_insert(seq);
+                }
+                if !sv("repo").is_empty() && !sv("base_commit").is_empty() {
+                    st.tips.insert((sv("repo"), sv("unit")), sv("base_commit"));
+                }
+                if !sv("repo").is_empty() && !ck.is_empty() && !sv("checkpoint_commit").is_empty() {
+                    st.tips
+                        .insert((sv("repo"), ck.clone()), sv("checkpoint_commit"));
+                }
+                if !sv("repo").is_empty() && !sv("main_base").is_empty() {
+                    st.base.entry(sv("repo")).or_insert_with(|| sv("main_base"));
                 }
                 let u = st.units.entry(sv("unit")).or_default();
                 u.state = "running".into();
@@ -2259,6 +2700,11 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 u.started_at = at.clone();
                 u.last_seq = seq;
                 u.last_at = at.clone();
+            }
+            "branch.tip" => {
+                if !sv("repo").is_empty() && !sv("id").is_empty() && !sv("commit").is_empty() {
+                    st.tips.insert((sv("repo"), sv("id")), sv("commit"));
+                }
             }
             "unit.report" => {
                 let u = st.units.entry(sv("unit")).or_default();
@@ -2280,6 +2726,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     u.attempts = 0;
                 }
                 let c = ev["cost"].as_f64().unwrap_or(0.0);
+                if ev["cost"].as_f64().is_none() {
+                    st.unknown_costs += 1;
+                }
                 u.cost += c;
                 st.cost += c;
                 let note = sv("note");
@@ -2381,9 +2830,19 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             }
             "unit.scope.revert" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);
-                if !decision_turn_ok(&st, &turn_ix, tseq, 0, seq, &sv("quote"), Decide::Approve) {
-                    st.ignored.push(format!(
-                        "event {seq}: a withdrawal of a grant cites no valid human turn and quote"
+                if !decision_turn_ok(
+                    kind,
+                    &st,
+                    &turn_ix,
+                    tseq,
+                    0,
+                    seq,
+                    &sv("quote"),
+                    Decide::Approve,
+                ) {
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.9",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 }
@@ -2411,9 +2870,27 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             "unit.role-report" => {
                 // The cost a role reports counts in the total, and for a unit also in the unit's.
                 let c = ev["cost"].as_f64().unwrap_or(0.0);
+                if ev["cost"].as_f64().is_none() {
+                    st.unknown_costs += 1;
+                }
                 st.cost += c;
                 if let Some(u) = st.units.get_mut(&sv("unit")) {
                     u.cost += c;
+                }
+            }
+            "cost.recorded" => {
+                // The engine's own reading of a cost (C-9): a new reading adds what it found over the
+                // one before it, replaces a cost passed by hand once, and ends the unknown it settles.
+                let c = ev["delta"].as_f64().unwrap_or(0.0) - ev["hand"].as_f64().unwrap_or(0.0);
+                st.cost += c;
+                if let Some(u) = st.units.get_mut(&sv("unit")) {
+                    u.cost += c;
+                }
+                if ev["was_unknown"] == true {
+                    st.unknown_costs = st.unknown_costs.saturating_sub(1);
+                }
+                if ev["counts_unknown"] == true {
+                    st.unknown_costs += 1;
                 }
             }
             "mockup.attached" => {
@@ -2430,12 +2907,14 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             "mockup.unreadable" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);
                 let Some(hold) = st.mockup_hold_seq() else {
-                    st.ignored.push(format!(
-                        "event {seq}: a canvas settled as unreadable with no hold noted by the engine"
+                    st.ignored.push(crate::strings::t(
+                        "sweep_core.join.canvas_no_hold",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 };
                 if !decision_turn_ok(
+                    kind,
                     &st,
                     &turn_ix,
                     tseq,
@@ -2444,8 +2923,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     &sv("quote"),
                     Decide::Approve,
                 ) {
-                    st.ignored.push(format!(
-                        "event {seq}: a canvas settled as unreadable cites no valid human turn and quote"
+                    st.ignored.push(crate::strings::t(
+                        "sweep_core.join.canvas_no_turn",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 }
@@ -2453,6 +2933,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 st.mockup_unreadable.push((sv("quote"), seq, at.clone()));
             }
             "unit.land" => {
+                if !sv("repo").is_empty() && !sv("checkpoint").is_empty() && !sv("tip").is_empty() {
+                    st.tips.insert((sv("repo"), sv("checkpoint")), sv("tip"));
+                }
                 let u = st.units.entry(sv("unit")).or_default();
                 u.state = "landed".into();
                 u.landed_hash = sv("hash");
@@ -2471,9 +2954,19 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             }
             "checkpoint.sync.open" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);
-                if !decision_turn_ok(&st, &turn_ix, tseq, 0, seq, &sv("quote"), Decide::Approve) {
-                    st.ignored.push(format!(
-                        "event {seq}: a checkpoint sync cites no valid human turn and quote"
+                if !decision_turn_ok(
+                    kind,
+                    &st,
+                    &turn_ix,
+                    tseq,
+                    0,
+                    seq,
+                    &sv("quote"),
+                    Decide::Approve,
+                ) {
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.10",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 }
@@ -2557,6 +3050,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     .map(|o| sync_bound(&st, o, true))
                     .unwrap_or(0);
                 if !decision_turn_ok(
+                    kind,
                     &st,
                     &turn_ix,
                     tseq,
@@ -2565,8 +3059,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     &sv("quote"),
                     Decide::Approve,
                 ) {
-                    st.ignored.push(format!(
-                        "event {seq}: a sync release cites no valid human turn and quote, or words written before the park"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.11",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 }
@@ -2648,6 +3143,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     continue;
                 };
                 if !decision_turn_ok(
+                    kind,
                     &st,
                     &turn_ix,
                     tseq,
@@ -2698,6 +3194,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         .map(|o| sync_bound(&st, o, false))
                         .unwrap_or(0);
                     if !decision_turn_ok(
+                        kind,
                         &st,
                         &turn_ix,
                         tseq,
@@ -2706,8 +3203,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         &sv("quote"),
                         Decide::Approve,
                     ) {
-                        st.ignored.push(format!(
-                            "event {seq}: a checkpoint sync cites no valid human turn and quote, or words written before the sync opened"
+                        st.ignored.push(strings::t(
+                            "sweep_core.events.replay_log_with.12",
+                            &[("seq", &seq.to_string())],
                         ));
                         continue;
                     }
@@ -2723,6 +3221,15 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     st.ck_end_seq = seq;
                 }
                 for r in ev["repos"].as_array().into_iter().flatten() {
+                    if let Some(t) = r["tip"].as_str().filter(|t| !t.is_empty()) {
+                        st.tips.insert(
+                            (
+                                r["repo"].as_str().unwrap_or("").to_string(),
+                                sv("checkpoint"),
+                            ),
+                            t.to_string(),
+                        );
+                    }
                     st.synced.push((
                         sv("checkpoint"),
                         r["repo"].as_str().unwrap_or("").to_string(),
@@ -2767,7 +3274,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 let mut report_round: Option<(String, u32)> = None;
                 let why: Option<&str> = if source == "check" || source == "wave" {
                     if !findings_named.is_empty() || !ids_named.is_empty() {
-                        Some("a fix of a failed check names review findings")
+                        Some(&strings::t("sweep_core.events.replay_log_with.13", &[]))
                     } else {
                         None
                     }
@@ -2777,7 +3284,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     match ev.get("opened_by") {
                         None => {
                             if marked_seen {
-                                Some("a fix of review findings records no way it was opened, after the log recorded one")
+                                Some(&strings::t("sweep_core.events.replay_log_with.14", &[]))
                             } else {
                                 None
                             }
@@ -2787,7 +3294,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                                 if ev["human"]["turn"].as_u64().is_some() {
                                     None
                                 } else {
-                                    Some("a fix opened by a pick cites no human turn")
+                                    Some(&strings::t("sweep_core.events.replay_log_with.15", &[]))
                                 }
                             }
                             "low" => {
@@ -2809,7 +3316,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                                 {
                                     None
                                 } else {
-                                    Some("a fix opened as low names a finding that is not low")
+                                    Some(&strings::t("sweep_core.events.replay_log_with.16", &[]))
                                 }
                             }
                             "release" => {
@@ -2834,6 +3341,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                                         }
                                         match decision_bound(&st, &ck, base, seq) {
                                             Ok(b) => decision_turn_ok(
+                                                kind,
                                                 &st,
                                                 &turn_ix,
                                                 n["turn"].as_u64().unwrap_or(0),
@@ -2849,13 +3357,16 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                                 if ok {
                                     None
                                 } else {
-                                    Some("a fix opened as a release is not followed by the human's release of the checkpoint with a valid turn")
+                                    Some(&strings::t("sweep_core.events.replay_log_with.17", &[]))
                                 }
                             }
                             "report" => {
                                 if ids_named.is_empty() {
                                     if crate::ckreview::required(&st) {
-                                        Some("a fix opened by a report names no review round, and the run requires the checkpoint review")
+                                        Some(&strings::t(
+                                            "sweep_core.events.replay_log_with.18",
+                                            &[],
+                                        ))
                                     } else {
                                         None
                                     }
@@ -2863,18 +3374,33 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                                     let round = ids_named[0].0;
                                     let key = (ck.clone(), round);
                                     if ids_named.iter().any(|i| i.0 != round) {
-                                        Some("a fix opened by a report names findings of more than one round")
+                                        Some(&strings::t(
+                                            "sweep_core.events.replay_log_with.19",
+                                            &[],
+                                        ))
                                     } else {
                                         match ck_rounds.get(&key) {
-                                            None => Some("a fix opened by a report names a round with no findings"),
+                                            None => Some(&strings::t(
+                                                "sweep_core.events.replay_log_with.20",
+                                                &[],
+                                            )),
                                             Some(list) if *list != findings_named => {
-                                                Some("a fix opened by a report names findings that differ from its round's")
+                                                Some(&strings::t(
+                                                    "sweep_core.events.replay_log_with.21",
+                                                    &[],
+                                                ))
                                             }
                                             Some(_) if report_used.contains(&key) => {
-                                                Some("a report already opened a fix for this round")
+                                                Some(&strings::t(
+                                                    "sweep_core.events.replay_log_with.22",
+                                                    &[],
+                                                ))
                                             }
                                             Some(_) if parked_rounds.contains(&key) => {
-                                                Some("a fix opened by a report names a round that parked the checkpoint")
+                                                Some(&strings::t(
+                                                    "sweep_core.events.replay_log_with.23",
+                                                    &[],
+                                                ))
                                             }
                                             Some(_)
                                                 if !ix
@@ -2890,7 +3416,10 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                                                     })
                                                     .unwrap_or(false) =>
                                             {
-                                                Some("a fix opened by a report does not follow its round's report at once")
+                                                Some(&strings::t(
+                                                    "sweep_core.events.replay_log_with.24",
+                                                    &[],
+                                                ))
                                             }
                                             Some(_) => {
                                                 report_round = Some(key);
@@ -2921,7 +3450,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                                 if ok {
                                     None
                                 } else {
-                                    Some("a fix opened after the audits names findings that differ from their rounds' or are not blocking")
+                                    Some(&strings::t("sweep_core.events.replay_log_with.25", &[]))
                                 }
                             }
                             "human" => {
@@ -3028,9 +3557,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                                     continue;
                                 }
                             }
-                            _ => {
-                                Some("a fix of review findings names an unknown way it was opened")
-                            }
+                            _ => Some(&strings::t("sweep_core.events.replay_log_with.26", &[])),
                         },
                     }
                 };
@@ -3047,23 +3574,39 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     let bound = match decision_bound(&st, &sv("checkpoint"), base, seq) {
                         Ok(b) => b,
                         Err(h) => {
-                            st.ignored.push(format!(
-                                "event {seq}: a fix was picked for findings while {}",
-                                h.during()
+                            st.ignored.push(strings::t(
+                                "sweep_core.events.replay_log_with.27",
+                                &[
+                                    ("seq", &seq.to_string()),
+                                    ("during", &h.during().to_string()),
+                                ],
                             ));
                             continue;
                         }
                     };
-                    if !decision_turn_ok(&st, &turn_ix, tseq, bound, seq, &quote, Decide::Approve) {
-                        st.ignored.push(format!(
-                            "event {seq}: a fix opened for findings cites no valid human turn and quote, or words written before the bound"
+                    if !decision_turn_ok(
+                        kind,
+                        &st,
+                        &turn_ix,
+                        tseq,
+                        bound,
+                        seq,
+                        &quote,
+                        Decide::Approve,
+                    ) {
+                        st.ignored.push(strings::t(
+                            "sweep_core.events.replay_log_with.28",
+                            &[("seq", &seq.to_string())],
                         ));
                         continue;
                     }
                     cited = Some(tseq);
                 }
                 if let Some(w) = why {
-                    st.ignored.push(format!("event {seq}: {w}"));
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.29",
+                        &[("seq", &seq.to_string()), ("w", w)],
+                    ));
                     continue;
                 }
                 if let Some(tseq) = cited {
@@ -3140,6 +3683,12 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     own_turn: ev["human"]["turn"].as_u64().is_some(),
                     from_saved: sv("from_saved"),
                     confirm: ev["confirm"].as_bool().unwrap_or(false),
+                    design_step: if ev["design"].as_bool() == Some(true) {
+                        "work".into()
+                    } else {
+                        String::new()
+                    },
+                    design: Value::Null,
                     // The human's earlier words on the same findings of this checkpoint stay with the
                     // fix reopened after an abort (R-71).
                     inherited: st
@@ -3154,8 +3703,18 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     ..Default::default()
                 });
             }
+            "checkpoint.fix.design"
+            | "checkpoint.fix.design.approve"
+            | "checkpoint.fix.design.redo" => {
+                if let Err(cause) = crate::ckfix::design::replay(&mut st, &turn_ix, kind, ev, seq) {
+                    st.ignored.push(cause);
+                    continue;
+                }
+            }
             "checkpoint.fix.built" => {
                 if let Some(o) = st.ck_fix.as_mut() {
+                    o.built += 1;
+                    o.work_seq = seq;
                     // New work ends a settled review: the next review round judges it.
                     if let Some(last) = o.rounds_log.last_mut() {
                         last["accepted"] = json!(false);
@@ -3181,6 +3740,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             }
             "checkpoint.fix.reviewed" => {
                 if let Some(o) = st.ck_fix.as_mut() {
+                    o.work_seq = seq;
                     // The fix review rounds of a checkpoint count on across all its fixes, aborted ones
                     // included, so the id `<K>-FF-<round>.<number>` of a finding never repeats in the checkpoint.
                     let ck_round = {
@@ -3244,17 +3804,21 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     .filter(|f| matches!(f.phase.as_str(), "parked" | "low"))
                     .map(|f| f.park_seq)
                 else {
-                    st.ignored.push(format!(
-                        "event {seq}: a checkpoint fix release of a fix that was not parked"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.30",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 };
                 let bound = match release_bound(&st, &sv("checkpoint"), parked_at, seq) {
                     Ok(b) => b,
                     Err(h) => {
-                        st.ignored.push(format!(
-                            "event {seq}: a checkpoint fix release was written while {}",
-                            h.during()
+                        st.ignored.push(strings::t(
+                            "sweep_core.events.replay_log_with.31",
+                            &[
+                                ("seq", &seq.to_string()),
+                                ("during", &h.during().to_string()),
+                            ],
                         ));
                         continue;
                     }
@@ -3271,6 +3835,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         continue;
                     }
                 } else if !decision_turn_ok(
+                    kind,
                     &st,
                     &turn_ix,
                     tseq,
@@ -3279,8 +3844,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     &sv("quote"),
                     Decide::Approve,
                 ) {
-                    st.ignored.push(format!(
-                        "event {seq}: a checkpoint fix release cites no valid human turn and quote, or words written before the park"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.32",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 } else {
@@ -3315,8 +3881,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     .clone()
                     .filter(|f| f.checkpoint == ck && matches!(f.phase.as_str(), "low" | "parked"))
                 else {
-                    st.ignored.push(format!(
-                        "event {seq}: findings were sent to a fix of {ck} that was not waiting for them (it was at work or none was open)"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.33",
+                        &[("seq", &seq.to_string()), ("ck", &ck.to_string())],
                     ));
                     continue;
                 };
@@ -3360,14 +3927,16 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     }
                 }
                 if let Some(id) = bad {
-                    st.ignored.push(format!(
-                        "event {seq}: a checkpoint fix add names `{id}`, which is not an open finding the fix can take"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.34",
+                        &[("seq", &seq.to_string()), ("id", &id.to_string())],
                     ));
                     continue;
                 }
                 if items.is_empty() {
-                    st.ignored.push(format!(
-                        "event {seq}: a checkpoint fix add names no finding"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.35",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 }
@@ -3383,9 +3952,12 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 let bound = match decision_bound(&st, &ck, base, seq) {
                     Ok(b) => b,
                     Err(h) => {
-                        st.ignored.push(format!(
-                            "event {seq}: a checkpoint fix add was written while {}",
-                            h.during()
+                        st.ignored.push(strings::t(
+                            "sweep_core.events.replay_log_with.36",
+                            &[
+                                ("seq", &seq.to_string()),
+                                ("during", &h.during().to_string()),
+                            ],
                         ));
                         continue;
                     }
@@ -3418,6 +3990,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         continue;
                     }
                 } else if !decision_turn_ok(
+                    kind,
                     &st,
                     &turn_ix,
                     tseq,
@@ -3426,8 +3999,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     &sv("quote"),
                     Decide::Approve,
                 ) {
-                    st.ignored.push(format!(
-                        "event {seq}: a checkpoint fix add cites no valid human turn and quote, or words written before the findings were put to the human"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.37",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 } else {
@@ -3444,19 +4018,35 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 let fate = sv("fate");
                 let ids = id_pairs(&ev["ids"]);
                 let base = put_to_human_seq(&st, &sv("checkpoint"), &ids);
-                let bound = match decision_bound(&st, &sv("checkpoint"), base, seq) {
+                // A finding decided while a fix of the checkpoint is at work (R-57): no hold, and the words
+                // come after the fix opened.
+                let mid = ev["mid_fix"].as_bool() == Some(true)
+                    && st
+                        .ck_fix
+                        .as_ref()
+                        .is_some_and(|o| o.checkpoint == sv("checkpoint"));
+                let bound = match if mid {
+                    decision_bound_mid_fix(&st, &sv("checkpoint"), base, seq)
+                } else {
+                    decision_bound(&st, &sv("checkpoint"), base, seq)
+                } {
                     Ok(b) => b,
                     Err(h) => {
-                        st.ignored.push(format!(
-                            "event {seq}: a finding settled while {}",
-                            h.during()
+                        st.ignored.push(strings::t(
+                            "sweep_core.events.replay_log_with.38",
+                            &[
+                                ("seq", &seq.to_string()),
+                                ("during", &h.during().to_string()),
+                            ],
                         ));
                         continue;
                     }
                 };
                 if fate == "declined" && sv("reason").trim().is_empty() {
-                    st.ignored
-                        .push(format!("event {seq}: a finding declined with no reason"));
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.39",
+                        &[("seq", &seq.to_string())],
+                    ));
                     continue;
                 }
                 let by_judge = sv("by") == crate::judge::findings::BY;
@@ -3486,6 +4076,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         continue;
                     }
                 } else if !decision_turn_ok(
+                    kind,
                     &st,
                     &turn_ix,
                     tseq,
@@ -3495,8 +4086,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     Decide::Approve,
                 ) || !matches!(fate.as_str(), "accepted" | "declined")
                 {
-                    st.ignored.push(format!(
-                        "event {seq}: a finding settled with no valid human turn and quote, or words written before the bound"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.40",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 } else {
@@ -3519,6 +4111,12 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         by: if by_judge { sv("by") } else { String::new() },
                     });
                 }
+                if mid {
+                    let had = ev["had_commits"].as_bool().unwrap_or(false);
+                    if let Some(o) = st.ck_fix.as_mut() {
+                        crate::ckfix::decide_in(o, &ids, &fate, had, seq);
+                    }
+                }
                 // The park ends when no blocking finding is left open.
                 if !has_open_blocking(&st, &ck_rounds, &sv("checkpoint")) {
                     st.ck_review_parked.remove(&sv("checkpoint"));
@@ -3536,9 +4134,12 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 let bound = match decision_bound(&st, &sv("checkpoint"), base, before) {
                     Ok(b) => b,
                     Err(h) => {
-                        st.ignored.push(format!(
-                            "event {seq}: a checkpoint review release was written while {}",
-                            h.during()
+                        st.ignored.push(strings::t(
+                            "sweep_core.events.replay_log_with.41",
+                            &[
+                                ("seq", &seq.to_string()),
+                                ("during", &h.during().to_string()),
+                            ],
                         ));
                         continue;
                     }
@@ -3554,6 +4155,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         continue;
                     }
                 } else if !decision_turn_ok(
+                    kind,
                     &st,
                     &turn_ix,
                     tseq,
@@ -3562,8 +4164,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     &sv("quote"),
                     Decide::Approve,
                 ) {
-                    st.ignored.push(format!(
-                        "event {seq}: a checkpoint review release cites no valid human turn and quote, or words written before the bound"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.42",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 } else {
@@ -3586,14 +4189,18 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 let bound = match decision_bound(&st, &sv("checkpoint"), base, seq) {
                     Ok(b) => b,
                     Err(h) => {
-                        st.ignored.push(format!(
-                            "event {seq}: another review was asked for while {}",
-                            h.during()
+                        st.ignored.push(strings::t(
+                            "sweep_core.events.replay_log_with.43",
+                            &[
+                                ("seq", &seq.to_string()),
+                                ("during", &h.during().to_string()),
+                            ],
                         ));
                         continue;
                     }
                 };
                 if !decision_turn_ok(
+                    kind,
                     &st,
                     &turn_ix,
                     tseq,
@@ -3602,8 +4209,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     &sv("quote"),
                     Decide::Approve,
                 ) {
-                    st.ignored.push(format!(
-                        "event {seq}: another review was asked for with no valid human turn and quote, or words written before the bound"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.44",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 }
@@ -3681,10 +4289,28 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     ck_rounds.retain(|(c, r), _| !(*c == k && *r < n));
                 }
                 // A round the human ended in their own words uses those words up.
+                // The words are judged as the abort judged them (K-11 finding r6.1): an abort that cites
+                // a used turn or words that are not an approval is ignored.
                 if ev["aborted_by_human"].as_bool().unwrap_or(false) {
-                    if let Some(i) = turn_ix.get(&ev["turn"].as_u64().unwrap_or(0)) {
-                        st.turns[*i].used = true;
+                    let tseq = ev["turn"].as_u64().unwrap_or(0);
+                    if !decision_turn_ok(
+                        kind,
+                        &st,
+                        &turn_ix,
+                        tseq,
+                        st.ck_end_seq,
+                        seq,
+                        &sv("quote"),
+                        Decide::Approve,
+                    ) {
+                        st.ignored.push(strings::t(
+                            "sweep_core.events.replay_log_with.45",
+                            &[("seq", &seq.to_string())],
+                        ));
+                        st.ck_abort_ignored.insert(seq);
+                        continue;
                     }
+                    st.turns[turn_ix[&tseq]].used = true;
                 }
                 let key = (sv("checkpoint"), ev["round"].as_u64().unwrap_or(0) as u32);
                 if sv("result") == "findings" {
@@ -3714,7 +4340,48 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     seq,
                 ));
             }
+            "checkpoint.fix.abort.listed" => {
+                if let Some(o) = st
+                    .ck_fix
+                    .as_mut()
+                    .filter(|o| o.checkpoint == sv("checkpoint"))
+                {
+                    o.abort_listed = seq;
+                }
+            }
             "checkpoint.fix.abort" => {
+                // A fix with a built round is aborted only in the human's words, written after the list of
+                // what the abort loses was shown (R-40).
+                // An abort written before the engine logged the list (no listing, no turn) is a plain abort,
+                // so that an older log replays as it was written.
+                if let Some(o) = st
+                    .ck_fix
+                    .as_ref()
+                    .filter(|o| o.built > 0 && (o.abort_listed != 0 || ev.get("turn").is_some()))
+                {
+                    let bound = o.work_seq.max(o.abort_listed);
+                    let tseq = ev["turn"].as_u64().unwrap_or(0);
+                    if o.abort_listed == 0
+                        || o.work_seq > o.abort_listed
+                        || !decision_turn_ok(
+                            kind,
+                            &st,
+                            &turn_ix,
+                            tseq,
+                            bound,
+                            seq,
+                            &sv("quote"),
+                            Decide::Approve,
+                        )
+                    {
+                        st.ignored.push(crate::strings::t(
+                            "ck_fix_rounds.ignored.abort",
+                            &[("seq", &seq.to_string())],
+                        ));
+                        continue;
+                    }
+                    st.turns[turn_ix[&tseq]].used = true;
+                }
                 if let Some(o) = st.ck_fix.take() {
                     // A fix that ends without fixing leaves a held park standing.
                     if park_held.contains(&o.checkpoint)
@@ -3787,6 +4454,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         seq,
                         confirm: o.confirm,
                         before: o.before.clone(),
+                        decided: o.decided.clone(),
                         after: ev["after"]
                             .as_array()
                             .into_iter()
@@ -3799,6 +4467,16 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                             })
                             .collect(),
                     });
+                    // A fix whose every item is marked for a change of the plan answers no finding: they
+                    // stay open for an amendment or the human, and no fix opens for this content again.
+                    if ev["design_marked"].as_bool() == Some(true) {
+                        if let Some(last) = st.ck_fixes.last_mut() {
+                            last.ids.clear();
+                            last.origin_findings.clear();
+                        }
+                        st.ck_declined
+                            .push(format!("{}@{}", o.checkpoint, o.content));
+                    }
                     if park_held.contains(&o.checkpoint)
                         && has_open_blocking(&st, &ck_rounds, &o.checkpoint)
                     {
@@ -3816,11 +4494,20 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             }
             "gate.skip" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);
-                if !decision_turn_ok(&st, &turn_ix, tseq, 0, seq, &sv("quote"), Decide::Approve)
-                    || sv("gate_kind") != "ui"
+                if !decision_turn_ok(
+                    kind,
+                    &st,
+                    &turn_ix,
+                    tseq,
+                    0,
+                    seq,
+                    &sv("quote"),
+                    Decide::Approve,
+                ) || sv("gate_kind") != "ui"
                 {
-                    st.ignored.push(format!(
-                        "event {seq}: a gate skip cites no valid human turn and quote"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.46",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 }
@@ -3829,11 +4516,20 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             }
             "legal.accept" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);
-                if !decision_turn_ok(&st, &turn_ix, tseq, 0, seq, &sv("quote"), Decide::Approve)
-                    || sv("record").is_empty()
+                if !decision_turn_ok(
+                    kind,
+                    &st,
+                    &turn_ix,
+                    tseq,
+                    0,
+                    seq,
+                    &sv("quote"),
+                    Decide::Approve,
+                ) || sv("record").is_empty()
                 {
-                    st.ignored.push(format!(
-                        "event {seq}: a legal acceptance cites no valid human turn and quote"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.47",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 }
@@ -3887,6 +4583,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     _ => 0,
                 };
                 if !decision_turn_ok(
+                    kind,
                     &st,
                     &turn_ix,
                     tseq,
@@ -3895,8 +4592,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     &sv("quote"),
                     Decide::Approve,
                 ) {
-                    st.ignored.push(format!(
-                        "event {seq}: {kind} cites no valid human turn and quote"
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.48",
+                        &[("seq", &seq.to_string()), ("kind", kind)],
                     ));
                     continue;
                 }
@@ -3980,9 +4678,19 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             }
             "unit.release" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);
-                if !decision_turn_ok(&st, &turn_ix, tseq, 0, seq, &sv("quote"), Decide::Approve) {
-                    st.ignored.push(format!(
-                        "event {seq}: unit release cites no valid human turn and quote"
+                if !decision_turn_ok(
+                    kind,
+                    &st,
+                    &turn_ix,
+                    tseq,
+                    0,
+                    seq,
+                    &sv("quote"),
+                    Decide::Approve,
+                ) {
+                    st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.49",
+                        &[("seq", &seq.to_string())],
                     ));
                     continue;
                 }
@@ -4034,6 +4742,16 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 let k = sv("checkpoint");
                 st.ck_human_wait.remove(&k);
                 let merged = ev["merged"].as_bool().unwrap_or(false);
+                for t in ev["tips"].as_array().into_iter().flatten() {
+                    let (r, c) = (
+                        t["repo"].as_str().unwrap_or("").to_string(),
+                        t["commit"].as_str().unwrap_or("").to_string(),
+                    );
+                    if !r.is_empty() && !c.is_empty() {
+                        st.tips.insert((r.clone(), k.clone()), c.clone());
+                        st.closed.entry(k.clone()).or_default().tips.insert(r, c);
+                    }
+                }
                 let e = st.closed.entry(k).or_default();
                 if e.seq == 0 {
                     e.seq = seq;
@@ -4071,6 +4789,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 changed_seq: seq,
                 opened_seq: seq,
                 repair: ev["repair"].as_bool().unwrap_or(false),
+                answers: crate::store::str_list(ev, "answers"),
                 ops: vec![],
                 touched: vec![],
                 approved: None,
@@ -4125,6 +4844,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     .find(|a| a.id == id && matches!(a.status.as_str(), "open" | "narrowed"))
                 {
                     a.ids = crate::store::str_list(ev, "ids");
+                    if ev.get("answers").is_some() {
+                        a.answers = crate::store::str_list(ev, "answers");
+                    }
                     a.impact = ev.get("impact").cloned().unwrap_or(Value::Null);
                     a.keep = crate::store::str_list(ev, "impact_ids");
                     a.waive = vec![];
@@ -4221,19 +4943,46 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             "unit.sync" => crate::run::unit_sync::replay(&mut st, ev, seq, &at),
             "tokens.reset" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);
-                if decision_turn_ok(&st, &turn_ix, tseq, 0, seq, &sv("quote"), Decide::Approve) {
+                if decision_turn_ok(
+                    kind,
+                    &st,
+                    &turn_ix,
+                    tseq,
+                    0,
+                    seq,
+                    &sv("quote"),
+                    Decide::Approve,
+                ) {
                     st.turns[turn_ix[&tseq]].used = true;
                 }
             }
             "policy.accept" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);
-                if decision_turn_ok(&st, &turn_ix, tseq, 0, seq, &sv("quote"), Decide::Approve) {
+                if decision_turn_ok(
+                    kind,
+                    &st,
+                    &turn_ix,
+                    tseq,
+                    0,
+                    seq,
+                    &sv("quote"),
+                    Decide::Approve,
+                ) {
                     st.turns[turn_ix[&tseq]].used = true;
                 }
             }
             "head.accept" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);
-                if decision_turn_ok(&st, &turn_ix, tseq, 0, seq, &sv("quote"), Decide::Approve) {
+                if decision_turn_ok(
+                    kind,
+                    &st,
+                    &turn_ix,
+                    tseq,
+                    0,
+                    seq,
+                    &sv("quote"),
+                    Decide::Approve,
+                ) {
                     st.turns[turn_ix[&tseq]].used = true;
                 }
             }
@@ -4241,6 +4990,10 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
         }
         crate::run::pause::after_event(&mut st, kind, ev);
         crate::scope::reconsider::after_event(&mut st, kind, ev, seq, &at);
+        amend_ready(&mut st, seq);
+    }
+    for i in batch_restore.drain(..) {
+        st.turns[i].used = true;
     }
     st
 }
@@ -4269,29 +5022,35 @@ pub fn require_chain(p: &Project) -> R<State> {
     let st = replay(p)?;
     if !st.chain_ok {
         return Err(refuse(
-            "continue with a damaged run log",
-            format!(
-                "the hash chain of factory/log/events.jsonl is broken ({})",
-                st.chain_error.clone().unwrap_or_default()
+            strings::t("sweep_core.events.require_chain.1", &[]),
+            strings::t(
+                "sweep_core.events.require_chain.2",
+                &[(
+                    "v1",
+                    &st.chain_error.clone().unwrap_or_default().to_string(),
+                )],
             ),
             &[
-                "Do not edit, restore, stash or reset the log: that drops events. Copy the file aside first so nothing is lost.",
-                "Tell the human what you saw. Only they decide what to do with a log that does not verify.",
-                "If they say in chat to accept the log as it is, run `bf head accept --quote \"<their words>\"`; it takes the whole log under the current key.",
+                &strings::t("sweep_core.events.require_chain.3", &[]),
+                &strings::t("sweep_core.events.require_chain.4", &[]),
+                &strings::t("sweep_core.events.require_chain.5", &[]),
             ],
-            "`bf log --verify` prints `chain ok`.",
+            strings::t("sweep_core.events.require_chain.6", &[]),
         ));
     }
     if let Some(e) = &st.head_error {
         return Err(refuse(
-            "continue with a log that does not match the state head",
-            format!("{e}. A rollback (a stash, a checkout, an older copy put back) would undo gates, findings and parked units."),
+            strings::t("sweep_core.events.require_chain.7", &[]),
+            strings::t(
+                "sweep_core.events.require_chain.8",
+                &[("e", &e.to_string())],
+            ),
             &[
-                "Do not edit, restore, stash or reset the log. Copy `factory/log/events.jsonl` aside so nothing is lost.",
-                "Tell the human what happened. If the older log is what they want, they say so in chat and you run `bf head accept --quote \"<their words>\"`.",
-                "If it was not on purpose, the human puts the newer copy of the file back; the head then matches again.",
+                &strings::t("sweep_core.events.require_chain.9", &[]),
+                &strings::t("sweep_core.events.require_chain.10", &[]),
+                &strings::t("sweep_core.events.require_chain.11", &[]),
             ],
-            "`bf status` prints the project and the log has the events it had before.",
+            strings::t("sweep_core.events.require_chain.12", &[]),
         ));
     }
     Ok(st)
@@ -4302,25 +5061,31 @@ pub fn require_chain(p: &Project) -> R<State> {
 pub fn accept_head(p: &Project, quote: &str) -> R<Value> {
     let log = load_log(p)?;
     let st = replay_log(&log);
-    let t = pick_turn(&st, 0, Decide::Approve, quote)?;
+    let t = crate::decisions::decide_turn(
+        p,
+        &st,
+        0,
+        Decide::Approve,
+        crate::decisions::Kind::Release,
+        quote,
+    )?;
     let key = p.read_key().ok_or_else(|| {
         refuse(
-            "accept the log",
-            "the state key is missing",
+            strings::t("sweep_core.events.accept_head.1", &[]),
+            strings::t("sweep_core.events.accept_head.2", &[]),
             &[
-                "Run `bf init`: it creates a key if none exists.",
-                "Then run `bf head accept` again.",
+                &strings::t("sweep_core.events.accept_head.3", &[]),
+                &strings::t("sweep_core.events.accept_head.4", &[]),
             ],
-            "`bf log --verify` prints `chain ok`.",
+            strings::t("sweep_core.events.accept_head.5", &[]),
         )
     })?;
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(p.dot_bf().join("log.lock"))?;
-    lock.lock()
-        .map_err(|e| err(format!("cannot lock the log: {e}")))?;
+    let _repo_locks = if crate::lock::repo_held() {
+        Vec::new()
+    } else {
+        crate::run::lock_repos(p, &p.repos, "lock.step.note_main_branch")?
+    };
+    let lock = Place::Intent.lock(p)?;
     let mut prev = String::new();
     let mut out = String::new();
     for (i, e) in log.events.iter().enumerate() {
@@ -4347,6 +5112,7 @@ pub fn accept_head(p: &Project, quote: &str) -> R<Value> {
             }
         }
     }
+    write_note_accepted(p, &old.repos, &repos)?;
     write_head(
         p,
         &Head {
@@ -4357,7 +5123,7 @@ pub fn accept_head(p: &Project, quote: &str) -> R<Value> {
             policy_at: old.policy_at,
         },
     )?;
-    let _ = lock.unlock();
+    drop(lock);
     let ev = append(
         p,
         "head.accept",

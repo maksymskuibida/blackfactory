@@ -6,6 +6,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// The stand-in for the release binary that the installer asks for `--version --json` (C-24).
+const STAND_IN_BF: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/standin_bf_release.sh"
+);
+
 fn repo(rel: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
@@ -226,6 +232,8 @@ fn the_installer_writes_each_worker_rules_section_from_the_data_in_both_directio
             .arg(&script)
             .arg(&target)
             .env("BF_STATE_HOME", tmp.path().join("state-home"))
+            .env("BF_INSTALL_BUILD_COMMAND", "true")
+            .env("BF_INSTALL_BIN", STAND_IN_BF)
             .output()
             .unwrap();
         assert!(
@@ -599,6 +607,8 @@ fn the_installer_installs_every_role_file_and_names_each_file_it_wrote() {
         .arg(repo("harness/claude/install.sh"))
         .arg(&proj)
         .env("BF_STATE_HOME", tmp.path().join("state-home"))
+        .env("BF_INSTALL_BUILD_COMMAND", "true")
+        .env("BF_INSTALL_BIN", STAND_IN_BF)
         .output()
         .unwrap();
     let out = String::from_utf8_lossy(&o.stdout).to_string();
@@ -644,6 +654,8 @@ fn the_installer_installs_every_role_file_and_names_each_file_it_wrote() {
         .arg(repo("harness/claude/install.sh"))
         .arg(&proj)
         .env("BF_STATE_HOME", tmp.path().join("state-home"))
+        .env("BF_INSTALL_BUILD_COMMAND", "true")
+        .env("BF_INSTALL_BIN", STAND_IN_BF)
         .output()
         .unwrap();
     let out2 = String::from_utf8_lossy(&o2.stdout).to_string();
@@ -671,6 +683,8 @@ fn the_installer_names_an_old_role_file_it_leaves() {
         .arg(repo("harness/claude/install.sh"))
         .arg(&proj)
         .env("BF_STATE_HOME", tmp.path().join("state-home"))
+        .env("BF_INSTALL_BUILD_COMMAND", "true")
+        .env("BF_INSTALL_BIN", STAND_IN_BF)
         .output()
         .unwrap();
     let out = String::from_utf8_lossy(&o.stdout).to_string();

@@ -91,11 +91,28 @@ fn make_page() -> (tempfile::TempDir, PathBuf) {
     run(&ws, &state, &["init", "--name", "glance-b"]);
     let template = root().join("views/templates/page.html");
     let out = ws.join("out/architecture.html");
-    run(&ws, &state, &["view", "gate", "architecture", "--json"]);
     run(
         &ws,
         &state,
         &[
+            "--space",
+            "default",
+            "--intent",
+            "first",
+            "view",
+            "gate",
+            "architecture",
+            "--json",
+        ],
+    );
+    run(
+        &ws,
+        &state,
+        &[
+            "--space",
+            "default",
+            "--intent",
+            "first",
             "render",
             "gate",
             "architecture",

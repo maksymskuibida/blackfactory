@@ -63,6 +63,7 @@ fn a_model_named_outright_is_printed_and_changes_only_when_the_human_accepts() {
     .unwrap();
     let w = fx.must(&["policy", "--json"]).json()["work"].clone();
     assert!(w["advisor"]["model"].is_null(), "not accepted yet: {w}");
+    fx.must(&["policy", "diff"]);
     fx.human("Yes, I accept the new policy.");
     fx.must(&["policy", "accept", "--quote", "I accept the new policy"]);
     let w = fx.must(&["policy", "--json"]).json()["work"].clone();
@@ -105,7 +106,11 @@ fn project(fx: &Fx) {
     fx.must(&[
         "checks",
         "propose",
-        "checkpoint-review=on", "idea-review=off:the test does not exercise it", "requirements-review=off:the test does not exercise it", "architecture-review=off:the test does not exercise it", "plan-review=off:the test does not exercise it",
+        "checkpoint-review=on",
+        "idea-review=off:the test does not exercise it",
+        "requirements-review=off:the test does not exercise it",
+        "architecture-review=off:the test does not exercise it",
+        "plan-review=off:the test does not exercise it",
         "--scope",
         "default",
     ]);
@@ -147,6 +152,29 @@ fn project(fx: &Fx) {
     fx.must(&["unit", "land", "U-1"]);
 }
 
+/// The checkpoint review reports a finding and the fix is aborted: the verifier follows the report (R-36).
+fn review_reported(fx: &Fx) {
+    fx.must(&["brief", "K-1", "--role", "reviewer"]);
+    let body = json!({"areas": [{"area": "the file", "how": "read"}], "confirmed": [], "findings": [
+        {"title": "no edge case", "severity": "high", "where": "src/a.txt:1", "action": "handle it"}]});
+    let o = fx.bf_stdin(
+        &fx.root,
+        &[
+            "report",
+            "K-1",
+            "--role",
+            "reviewer",
+            "--result",
+            "findings",
+            "--findings",
+            "-",
+        ],
+        &body.to_string(),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
+}
+
 #[test]
 fn a_reviewer_and_a_verifier_directive_carry_their_tier_and_effort() {
     let fx = Fx::new();
@@ -154,6 +182,8 @@ fn a_reviewer_and_a_verifier_directive_carry_their_tier_and_effort() {
     let r = find(&fx, "review-checkpoint").expect("a checkpoint review directive");
     assert_eq!(r["tier"], "strong", "{r}");
     assert_eq!(r["effort"], "high", "{r}");
+    assert!(find(&fx, "run-checkpoint-checks").is_none());
+    review_reported(&fx);
     let v = find(&fx, "run-checkpoint-checks").expect("a verifier directive");
     assert_eq!(v["tier"], "standard", "{v}");
     assert_eq!(v["effort"], "low", "{v}");
@@ -166,6 +196,7 @@ fn a_changed_policy_changes_the_directive() {
     fx.set_policy("verifier = \"standard\"", "verifier = \"cheap\"");
     fx.set_policy("verifier = \"low\"", "verifier = \"medium\"");
     project(&fx);
+    review_reported(&fx);
     let v = find(&fx, "run-checkpoint-checks").expect("a verifier directive");
     assert_eq!(v["tier"], "cheap", "{v}");
     assert_eq!(v["effort"], "medium", "{v}");

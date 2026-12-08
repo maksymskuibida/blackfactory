@@ -5,7 +5,44 @@
 #   (a folder made with `bf init --workspace`, which holds only the factory).
 #   Everything goes into <dir>/.claude. A code repository that a workspace points at is never touched:
 #   pass the workspace, not the repository. With --workspace the script refuses a folder that is not one.
+#
+# Before it copies anything, the script builds the engine by the release's own build command and runs the
+# built binary's `bf --version --json`. It installs only when that run exits with 0 and prints one object whose
+# field `test_seam` is the boolean false (C-24, S-22). Two variables name the build for a test with a stand-in
+# binary: BF_INSTALL_BUILD_COMMAND (default `cargo build --release --locked -p bf`, as CI builds the release, run in the repository's root) and
+# BF_INSTALL_BIN (default `target/release/bf` of the repository). The script asks nothing.
+#
+# Every line it prints is a key of strings/install.toml, which it reads.
 set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(cd "$here/../.." && pwd)"
+STR="$here/strings/install.toml"
+
+# S <key> [name=value ...]: the text of a key of the strings file with its {name} filled, then a newline.
+S() {
+  python3 - "$STR" "$@" <<'PYS'
+import sys, json
+path, key = sys.argv[1], sys.argv[2]
+text = None
+for raw in open(path).read().split("\n"):
+    line = raw.strip()
+    if not line or line.startswith("#"):
+        continue
+    k, _, v = line.partition("=")
+    if json.loads(k.strip()) == key:
+        text = json.loads(v.strip())
+        break
+if text is None:
+    sys.exit("install.sh: the strings file has no key " + key)
+for a in sys.argv[3:]:
+    n, _, v = a.partition("=")
+    text = text.replace("{" + n + "}", v)
+print(text)
+PYS
+}
+say() { S "$@"; }
+sayerr() { S "$@" >&2; }
 
 workspace_flag=0
 if [ "${1:-}" = "--workspace" ]; then
@@ -13,13 +50,11 @@ if [ "${1:-}" = "--workspace" ]; then
   shift
 fi
 if [ $# -ne 1 ] || [ ! -d "$1" ]; then
-  echo "usage: install.sh [--workspace] <dir>" >&2
-  echo "  <dir> must be an existing git repository (a project) or a workspace made with 'bf init --workspace'." >&2
+  sayerr install.usage
+  sayerr install.usage.detail
   exit 1
 fi
 
-here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-repo_root="$(cd "$here/../.." && pwd)"
 project="$(cd "$1" && pwd -P)"
 
 mode="project"
@@ -27,9 +62,9 @@ if [ -f "$project/factory/workspace.toml" ]; then
   mode="workspace"
 fi
 if [ "$workspace_flag" = 1 ] && [ "$mode" != "workspace" ]; then
-  echo "refused: $project is not a workspace (no factory/workspace.toml in it)." >&2
-  echo "  1. Make the workspace first: mkdir <name> && cd <name> && bf init --workspace --name <name>" >&2
-  echo "  2. Run this script again with that folder." >&2
+  sayerr install.refuse.not_workspace path="$project"
+  sayerr install.refuse.not_workspace.step1
+  sayerr install.refuse.again
   exit 2
 fi
 
@@ -38,9 +73,9 @@ if [ "$mode" = "project" ]; then
   d="$(dirname "$project")"
   while [ "$d" != "/" ] && [ -n "$d" ]; do
     if [ -f "$d/factory/workspace.toml" ]; then
-      echo "refused: $project is inside the workspace $d; its own files must stay free of the factory's." >&2
-      echo "  1. Run this script with the workspace instead: install.sh --workspace $d" >&2
-      echo "  2. Start Claude Code in the workspace folder." >&2
+      sayerr install.refuse.in_workspace path="$project" workspace="$d"
+      sayerr install.refuse.in_workspace.step1 workspace="$d"
+      sayerr install.refuse.in_workspace.step2
       exit 2
     fi
     d="$(dirname "$d")"
@@ -48,25 +83,30 @@ if [ "$mode" = "project" ]; then
 fi
 
 if [ ! -e "$project/.git" ]; then
-  echo "refused: $project is not a git repository (no .git inside it)." >&2
+  sayerr install.refuse.no_git path="$project"
   if [ "$workspace_flag" = 1 ]; then
-    echo "  1. Run: bf init --workspace --name <name>   inside the workspace folder (it makes the folder a git repository)." >&2
+    sayerr install.refuse.no_git.workspace
   else
-    echo "  1. Run: git init   inside the project, or pick the project's root folder. For a workspace run bf init --workspace first." >&2
+    sayerr install.refuse.no_git.project
   fi
-  echo "  2. Run this script again." >&2
+  sayerr install.refuse.again
   exit 2
 fi
+
+# refuse_link <path> <step key>: a symbolic link could lead outside the project.
+refuse_link() {
+  sayerr install.refuse.link path="$1"
+  sayerr "$2"
+  sayerr install.refuse.again
+  exit 2
+}
 
 # Never write through a symbolic link: it could lead outside the project.
 for p in "$project/.claude" "$project/.claude/skills" "$project/.claude/skills/factory" \
          "$project/.claude/skills/factory-panel" "$project/.claude/hooks" "$project/.claude/agents" "$project/.claude/commands" \
          "$project/.claude/commands/factory" "$project/.claude/ux" "$project/.claude/ux/drivers" "$project/.claude/settings.json"; do
   if [ -L "$p" ]; then
-    echo "refused: $p is a symbolic link; it could point outside the project." >&2
-    echo "  1. Replace it with a real folder or file." >&2
-    echo "  2. Run this script again." >&2
-    exit 2
+    refuse_link "$p" install.refuse.link.folder
   fi
 done
 
@@ -79,24 +119,72 @@ if [ -d "$panel_check_src" ]; then
     d="$panel_check_dst/$(dirname "$f")"
     while [ "$d" != "$panel_check_dst" ] && [ "$d" != "." ] && [ "$d" != "/" ]; do
       if [ -L "$d" ]; then
-        echo "refused: $d is a symbolic link; it could point outside the project." >&2
-        echo "  1. Replace it with a real folder." >&2
-        echo "  2. Run this script again." >&2
-        exit 2
+        refuse_link "$d" install.refuse.link.folder
       fi
       d="$(dirname "$d")"
     done
     for p in "$panel_check_dst/$f" "$panel_check_dst/$f.bak"; do
       if [ -L "$p" ]; then
-        echo "refused: $p is a symbolic link; it could point outside the project." >&2
-        echo "  1. Replace it with a real file or remove it." >&2
-        echo "  2. Run this script again." >&2
-        exit 2
+        refuse_link "$p" install.refuse.link.file
       fi
     done
   done <<EOF_CHECK
 $(cd "$panel_check_src" && find . -type f -not -path './tests/*' -not -path './fixtures/*' | sed 's|^\./||' | LC_ALL=C sort)
 EOF_CHECK
+fi
+
+say install.folder folder="$project" mode="$mode"
+
+if [ ! -w "$project" ]; then
+  sayerr install.error what="$(say install.error.not_writable path="$project")"
+  exit 1
+fi
+
+# The engine's build: by the release's own command, which turns on no feature the release does not. The built
+# binary is asked for its `--version --json` before anything is copied (C-24, TH-5). Neither refusal prints a
+# value of a variable or a home.
+release_cmd="$(say install.release_build_command)"
+build_cmd="${BF_INSTALL_BUILD_COMMAND:-$release_cmd}"
+bin="${BF_INSTALL_BIN:-$repo_root/target/release/bf}"
+build_rc=0
+(cd "$repo_root" && eval "$build_cmd") >/dev/null 2>&1 </dev/null || build_rc=$?
+if [ "$build_rc" -ne 0 ]; then
+  sayerr install.error what="$(say install.error.build build="$release_cmd" exit="$build_rc")"
+  exit 1
+fi
+if [ ! -f "$bin" ] || [ ! -x "$bin" ]; then
+  sayerr install.error what="$(say install.error.no_binary)"
+  exit 1
+fi
+
+# read_seam <program>: run `<program> --version --json`; sets ver_rc and seam (true, false or bad). It reads
+# only that run's exit code and the field `test_seam`, never the plain `--version`.
+read_seam() {
+  ver_rc=0
+  local out
+  out="$("$1" --version --json 2>/dev/null </dev/null)" || ver_rc=$?
+  seam="bad"
+  if [ "$ver_rc" -eq 0 ]; then
+    seam="$(printf '%s' "$out" | python3 -c '
+import sys, json
+try:
+    v = json.loads(sys.stdin.read())
+except Exception:
+    print("bad")
+    sys.exit(0)
+t = v.get("test_seam") if isinstance(v, dict) else None
+print("true" if t is True else "false" if t is False else "bad")
+')"
+  fi
+}
+read_seam "$bin"
+if [ "$seam" = "true" ]; then
+  sayerr install.refuse_test_seam_build build="$release_cmd"
+  exit 2
+fi
+if [ "$seam" != "false" ]; then
+  sayerr install.refuse_version_unreadable build="$release_cmd" exit="$ver_rc"
+  exit 2
 fi
 
 changed=0
@@ -106,37 +194,31 @@ note() { echo "  $1"; }
 
 # install_file <source> <destination>: copy when missing or different; keep a .bak of a replaced file.
 install_file() {
-  local src="$1" dst="$2"
+  local src="$1" dst="$2" rel="${2#$project/}"
   if [ -L "$dst" ]; then
-    echo "refused: $dst is a symbolic link; it could point outside the project." >&2
-    echo "  1. Replace it with a real file or remove it." >&2
-    echo "  2. Run this script again." >&2
-    exit 2
+    refuse_link "$dst" install.refuse.link.file
   fi
   mkdir -p "$(dirname "$dst")"
   if [ -f "$dst" ]; then
     if cmp -s "$src" "$dst"; then
-      note "unchanged  ${dst#$project/}"
+      note "$(say install.row.unchanged path="$rel")"
       return
     fi
     if [ -L "$dst.bak" ]; then
-      echo "refused: $dst.bak is a symbolic link; it could point outside the project." >&2
-      echo "  1. Remove it." >&2
-      echo "  2. Run this script again." >&2
-      exit 2
+      refuse_link "$dst.bak" install.refuse.link.bak
     fi
     if cp "$dst" "$dst.bak" && cp "$src" "$dst"; then
-      note "updated    ${dst#$project/}  (old copy: ${dst#$project/}.bak)"
+      note "$(say install.row.updated path="$rel")"
     else
-      echo "  not installed  ${dst#$project/}  (the copy failed)" >&2
+      sayerr install.row.not_installed path="$rel" why="$(say install.row.not_installed.copy)"
       not_installed=$((not_installed + 1))
       return
     fi
   else
     if cp "$src" "$dst"; then
-      note "created    ${dst#$project/}"
+      note "$(say install.row.created path="$rel")"
     else
-      echo "  not installed  ${dst#$project/}  (the copy failed)" >&2
+      sayerr install.row.not_installed path="$rel" why="$(say install.row.not_installed.copy)"
       not_installed=$((not_installed + 1))
       return
     fi
@@ -216,7 +298,6 @@ PYR
 rendered="$(mktemp -d)"
 trap 'rm -rf "$rendered"' EXIT
 
-echo "Installing into $project ($mode)"
 # Render every file that carries worker rules (the skill and the role files) in one python3 call.
 render_args=()
 [ -f "$here/skills/factory/SKILL.md" ] && render_args+=("skills/factory/SKILL.md" "$here/skills/factory/SKILL.md")
@@ -225,10 +306,39 @@ for a in "$here"/agents/*.md; do
   render_args+=("agents/$(basename "$a")" "$a")
 done
 render_all "$rendered" ${render_args[@]+"${render_args[@]}"}
-# The conductor's skill and the reference files beside it: every .md file of skills/factory/.
+
+# Group one: every role file of the harness folder, then the count.
+say install.roles.heading
+agent_names=""
+agent_count=0
+for a in "$here"/agents/*.md; do
+  if [ ! -f "$a" ]; then
+    sayerr install.row.not_installed path="agents/*.md" why="$(say install.row.not_installed.agent)"
+    not_installed=$((not_installed + 1))
+    break
+  fi
+  agent_names="$agent_names$(basename "$a")
+"
+  agent_count=$((agent_count + 1))
+  install_file "$rendered/agents__$(basename "$a")" "$project/.claude/agents/$(basename "$a")"
+done
+# A role file the project holds that the harness no longer has (for example one that was renamed) is named and left.
+if [ -d "$project/.claude/agents" ]; then
+  for g in "$project"/.claude/agents/*.md; do
+    [ -f "$g" ] || continue
+    if ! grep -qxF -- "$(basename "$g")" <<<"$agent_names"; then
+      note "$(say install.row.left path=".claude/agents/$(basename "$g")" why="$(say install.row.left.agent)")"
+    fi
+  done
+fi
+say install.roles.count count="$agent_count"
+
+# Group two: the conductor's skill and the reference files beside it (every .md file of skills/factory/), the
+# chat strings it reads, and the page template the skill renders pages with.
+say install.skill.heading
 for s in "$here"/skills/factory/*.md; do
   if [ ! -f "$s" ]; then
-    echo "  not installed  skills/factory/*.md  (no skill file found in the harness folder)" >&2
+    sayerr install.row.not_installed path="skills/factory/*.md" why="$(say install.row.not_installed.skill)"
     not_installed=$((not_installed + 1))
     break
   fi
@@ -238,31 +348,24 @@ for s in "$here"/skills/factory/*.md; do
     install_file "$s" "$project/.claude/skills/factory/$(basename "$s")"
   fi
 done
-# Every role file of the harness folder.
-agent_names=""
-for a in "$here"/agents/*.md; do
-  if [ ! -f "$a" ]; then
-    echo "  not installed  agents/*.md  (no role file found in the harness folder)" >&2
-    not_installed=$((not_installed + 1))
-    break
-  fi
-  agent_names="$agent_names$(basename "$a")
-"
-  install_file "$rendered/agents__$(basename "$a")" "$project/.claude/agents/$(basename "$a")"
-done
-# A role file the project holds that the harness no longer has (for example one that was renamed) is named and left.
-if [ -d "$project/.claude/agents" ]; then
-  for g in "$project"/.claude/agents/*.md; do
-    [ -f "$g" ] || continue
-    if ! grep -qxF -- "$(basename "$g")" <<<"$agent_names"; then
-      note "left       .claude/agents/$(basename "$g")  (the harness no longer has it; remove it by hand if you do not use it)"
-    fi
-  done
+if [ -f "$here/strings/chat.toml" ]; then
+  install_file "$here/strings/chat.toml" "$project/.claude/skills/factory/chat.toml"
 fi
 
-# The command of the human-absent flag (R-72), in both forms: the file in a `factory` folder of the commands, and the
-# file beside the other commands. The file is marked so that the model cannot start it; the engine sets the flag
-# from the typed text alone. The names are the ones the adapter lists in `absent_commands`.
+# The page template is the joined page that views/dev/build.py writes from the shell and the parts, never the
+# shell or a part.
+tpl="$repo_root/views/templates/page.html"
+if [ ! -f "$tpl" ]; then tpl=""; fi
+if [ -n "$tpl" ]; then
+  install_file "$tpl" "$project/.claude/skills/factory/page.html"
+else
+  sayerr install.warning.no_template
+fi
+
+# The commands of the human-absent flag (R-72), in both forms: the file in a `factory` folder of the commands, and
+# the file beside the other commands. The names are the ones the adapter lists in `absent_commands`; the panel for
+# the Claude desktop app is every file of panel/ but tests/ and fixtures/.
+say install.panel.heading
 for c in "$here"/commands/factory/*.md; do
   [ -f "$c" ] || break
   install_file "$c" "$project/.claude/commands/factory/$(basename "$c")"
@@ -279,16 +382,6 @@ for h in "$here"/hooks/*.sh; do
   [ -f "$h" ] || break
   install_file "$h" "$project/.claude/hooks/$(basename "$h")"
 done
-
-# The page template the skill renders pages with.
-# It is the joined page that views/dev/build.py writes from the shell and the parts, never the shell or a part.
-tpl="$repo_root/views/templates/page.html"
-if [ ! -f "$tpl" ]; then tpl=""; fi
-if [ -n "$tpl" ]; then
-  install_file "$tpl" "$project/.claude/skills/factory/page.html"
-else
-  echo "  warning    no page template found in views/templates/; pages cannot be rendered until .claude/skills/factory/page.html exists" >&2
-fi
 
 # The UI/UX contracts, checklist and driver guides the UI/UX roles read: every file of ux/, kept at .claude/ux/.
 ux_src="$here/ux"
@@ -307,17 +400,16 @@ EOF_UX
       [ -n "$g" ] || continue
       case "$g" in *.bak) continue ;; esac
       if ! grep -qxF -- "$g" <<<"$ux_files"; then
-        note "left       .claude/ux/$g  (the harness no longer has it; remove it by hand if you do not use it)"
+        note "$(say install.row.left path=".claude/ux/$g" why="$(say install.row.left.agent)")"
       fi
     done <<EOF_UXOLD
 $(cd "$ux_dst" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)
 EOF_UXOLD
   fi
 else
-  echo "  warning    no ux folder found in harness/claude/ux/; the UI/UX contracts are not installed" >&2
+  sayerr install.warning.no_ux
 fi
 
-# The panel for the Claude desktop app: every file of panel/ but tests/ and fixtures/.
 panel_src="$here/panel"
 panel_dst="$project/.claude/skills/factory-panel"
 if [ -d "$panel_src" ]; then
@@ -334,22 +426,42 @@ EOF_PANEL
       [ -n "$g" ] || continue
       case "$g" in *.bak) continue ;; esac
       if ! grep -qxF -- "$g" <<<"$panel_files"; then
-        note "left       .claude/skills/factory-panel/$g  (the panel no longer has it)"
+        note "$(say install.row.left path=".claude/skills/factory-panel/$g" why="$(say install.row.left.panel)")"
       fi
     done <<EOF_OLD
 $(cd "$panel_dst" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)
 EOF_OLD
   fi
 else
-  echo "  warning    no panel found in harness/claude/panel/; the panel is not installed" >&2
+  sayerr install.warning.no_panel
 fi
 
-# Merge the hook and permission fragment into settings.json without removing anything.
-python3 - "$here/settings.fragment.json" "$project/.claude/settings.json" "$project" <<'PY'
+# Group three: merge the hook and permission fragment into settings.json without removing anything.
+say install.settings.heading
+python3 - "$here/settings.fragment.json" "$project/.claude/settings.json" "$project" "$STR" <<'PY'
 import json, os, shutil, sys
 
-frag_path, settings_path, project = sys.argv[1:4]
+frag_path, settings_path, project, strings_path = sys.argv[1:5]
 rel = os.path.relpath(settings_path, project)
+
+def s(key, **kw):
+    text = None
+    for raw in open(strings_path).read().split("\n"):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        k, _, v = line.partition("=")
+        if json.loads(k.strip()) == key:
+            text = json.loads(v.strip())
+            break
+    if text is None:
+        sys.exit("install.sh: the strings file has no key " + key)
+    for n, v in kw.items():
+        text = text.replace("{" + n + "}", str(v))
+    return text
+
+def err(key, **kw):
+    print(s(key, **kw), file=sys.stderr)
 
 with open(frag_path) as f:
     frag = json.load(f)
@@ -362,7 +474,7 @@ if not state:
     state = os.path.join(xdg, "blackfactory") if xdg else os.path.join(home, ".local", "state", "blackfactory")
 state = os.path.abspath(state)
 if state == home or state == "/":
-    print("refused: the state folder resolves to %s; set BF_STATE_HOME to a folder of its own." % state, file=sys.stderr)
+    err("install.refuse.state_folder", path=state)
     sys.exit(2)
 if state.startswith(home + os.sep):
     pat = "~/" + os.path.relpath(state, home) + "/**"
@@ -414,12 +526,12 @@ if existed:
         try:
             settings = json.loads(text)
         except ValueError as e:
-            print("refused: %s is not valid JSON (%s)." % (rel, e), file=sys.stderr)
-            print("  1. Fix or move that file.", file=sys.stderr)
-            print("  2. Run this script again.", file=sys.stderr)
+            err("install.refuse.bad_json", path=rel, why=e)
+            err("install.refuse.bad_json.fix")
+            err("install.refuse.again")
             sys.exit(2)
     if not isinstance(settings, dict):
-        print("refused: %s is not a JSON object." % rel, file=sys.stderr)
+        err("install.refuse.not_object", path=rel)
         sys.exit(2)
 
 added = []
@@ -427,41 +539,42 @@ added = []
 # Permission deny rules: add the missing ones, keep everything else.
 perms = settings.setdefault("permissions", {})
 if not isinstance(perms, dict):
-    print("refused: 'permissions' in %s is not an object." % rel, file=sys.stderr)
+    err("install.refuse.not_object.permissions", path=rel)
     sys.exit(2)
 deny = perms.setdefault("deny", [])
 if not isinstance(deny, list):
-    print("refused: 'permissions.deny' in %s is not a list." % rel, file=sys.stderr)
+    err("install.refuse.not_list.deny", path=rel)
     sys.exit(2)
 for rule in wanted_deny:
     if rule not in deny:
         deny.append(rule)
-        added.append("deny rule: " + rule)
+        added.append(s("install.added.deny_rule", rule=rule))
 
 # Permission allow rules for routine factory commands: add the missing ones, keep everything else.
 allow = perms.setdefault("allow", [])
 if not isinstance(allow, list):
-    print("refused: 'permissions.allow' in %s is not a list." % rel, file=sys.stderr)
+    err("install.refuse.not_list.allow", path=rel)
     sys.exit(2)
 for rule in frag.get("permissions", {}).get("allow", []):
     if rule not in allow:
         allow.append(rule)
-        added.append("allow rule: " + rule)
+        added.append(s("install.added.allow_rule", rule=rule))
 
 # The status line: set only when the project has none; an existing one is kept and named (R-47).
-status_note = ""
+status_notes = []
 want_status = frag.get("statusLine")
 if want_status:
+    cmd = want_status.get("command", "")
     if settings.get("statusLine"):
-        status_note = "kept      status line already in %s (not changed)" % rel
+        status_notes = [s("install.status_line.kept", path=rel), s("install.status_line.kept.note", path=rel, command=cmd)]
     else:
         settings["statusLine"] = want_status
-        added.append("statusLine: " + want_status.get("command", ""))
-        status_note = "set       status line of %s to %s" % (rel, want_status.get("command", ""))
+        added.append(s("install.added.status_line", command=cmd))
+        status_notes = [s("install.status_line.set", path=rel, command=cmd)]
 
 hooks = settings.setdefault("hooks", {})
 if not isinstance(hooks, dict):
-    print("refused: 'hooks' in %s is not an object." % rel, file=sys.stderr)
+    err("install.refuse.not_object.hooks", path=rel)
     sys.exit(2)
 
 def key(cmd):
@@ -482,20 +595,20 @@ for event, entries in frag.get("hooks", {}).items():
             for c in holders:
                 if "matcher" in entry and c.get("matcher") != entry["matcher"]:
                     c["matcher"] = entry["matcher"]
-                    added.append("%s: matcher of %s now %s" % (event, ", ".join(want), entry["matcher"]))
+                    added.append(s("install.added.matcher", event=event, hooks=", ".join(want), matcher=entry["matcher"]))
                 for h in c.get("hooks", []):
                     for w in entry.get("hooks", []):
                         if key(h.get("command")) == key(w.get("command")) and h.get("command") != w.get("command"):
                             h["command"] = w["command"]
-                            added.append("%s: command now %s" % (event, w["command"]))
+                            added.append(s("install.added.command", event=event, command=w["command"]))
             continue
         current.append(entry)
-        added.append("%s: %s" % (event, ", ".join(want)))
+        added.append(s("install.added.hook", event=event, hooks=", ".join(want)))
 
 if not added:
-    print("  unchanged  %s  (hooks and permission rules already present)" % rel)
-    if status_note:
-        print("  " + status_note)
+    print(s("install.settings.unchanged", path=rel))
+    for n in status_notes:
+        print(n)
     sys.exit(0)
 
 os.makedirs(os.path.dirname(settings_path), exist_ok=True)
@@ -506,33 +619,46 @@ if existed:
         n += 1
         bak = "%s.bak.%d" % (settings_path, n)
     shutil.copy2(settings_path, bak)
-    print("  backup     %s" % os.path.relpath(bak, project))
+    print(s("install.backup", path=os.path.relpath(bak, project)))
 with open(settings_path, "w") as f:
     json.dump(settings, f, indent=2)
     f.write("\n")
-print("  %s %s" % ("updated   " if existed else "created   ", rel))
+print(s("install.settings.updated" if existed else "install.settings.created", path=rel))
 for a in added:
-    print("    added  " + a)
-if status_note:
-    print("  " + status_note)
+    print(s("install.settings.added", what=a))
+for n in status_notes:
+    print(n)
 PY
 
 echo
 if [ "$not_installed" -gt 0 ]; then
-  echo "warning: $not_installed file(s) could not be installed; each is named above as 'not installed'." >&2
+  sayerr install.warning.not_installed count="$not_installed"
 fi
 if [ -n "$command_names" ]; then
-  echo "Commands installed:$command_names (type one alone in a message to tell the engine that you are absent; see docs/using.md)."
+  say install.commands names="$command_names"
 fi
-if command -v bf >/dev/null 2>&1; then
-  echo "bf found at $(command -v bf)."
+path_bf="$(command -v bf 2>/dev/null || true)"
+if [ -n "$path_bf" ] && [ -x "$path_bf" ]; then
+  say install.bf_found path="$path_bf"
+  # The hooks run whatever `bf` is on the PATH, so that program is read the same way as the built one.
+  if ! cmp -s "$path_bf" "$bin"; then
+    read_seam "$path_bf"
+    if [ "$seam" = "true" ]; then
+      sayerr install.warning.path_bf_test_build path="$path_bf"
+    elif [ "$seam" != "false" ]; then
+      sayerr install.warning.path_bf_unreadable path="$path_bf" exit="$ver_rc"
+    fi
+  fi
 else
-  echo "warning: 'bf' is not on your PATH. The hooks call it by name. Build it with 'cargo build --release' and put target/release/bf on your PATH." >&2
+  sayerr install.warning.no_bf path="$bin"
+fi
+if [ -d "$project/factory" ]; then
+  say install.records_untouched
 fi
 if [ "$mode" = "workspace" ]; then
-  echo "Next: commit the new files in the workspace, start Claude Code in the workspace folder (not in a code repository) and type /factory, then say what you want built."
+  say install.next
 else
-  echo "Next: cd into the project, run 'bf init --name <project>', commit the new files, start Claude Code there, type /factory, then say what you want built."
+  say install.next.project
 fi
 if [ "$not_installed" -gt 0 ]; then
   exit 1

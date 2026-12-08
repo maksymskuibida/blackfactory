@@ -312,13 +312,9 @@ mod tests {
     use super::*;
 
     /// Binds a Unix socket at `$1`, connects to it and exchanges a byte. Exit 0 when all of it works.
-    const UNIX: &str = r#"use IO::Socket::UNIX; unlink $ARGV[0];
-my $s = IO::Socket::UNIX->new(Local => $ARGV[0], Listen => 1) or exit 3;
-my $c = IO::Socket::UNIX->new(Peer => $ARGV[0]) or exit 4;
-my $a = $s->accept or exit 5; print $c "x\n"; $c->flush; my $l = <$a>; exit($l eq "x\n" ? 0 : 6);"#;
-    const TCP: &str = r#"use IO::Socket::INET;
-my $l = IO::Socket::INET->new(LocalAddr => "127.0.0.1", Listen => 1) or exit 7;
-IO::Socket::INET->new(PeerAddr => "127.0.0.1:" . $l->sockport, Timeout => 3) or exit 8; exit 0;"#;
+    const UNIX: &str = include_str!("../tests/fixtures/sandbox/unix.pl");
+    /// Listens on a TCP port of 127.0.0.1 and connects to it. Exit 0 when both work.
+    const TCP: &str = include_str!("../tests/fixtures/sandbox/tcp.pl");
 
     fn dir(name: &str) -> String {
         let d = std::env::temp_dir().join(format!("bf-sock-{name}-{}", std::process::id()));

@@ -1,0 +1,28 @@
+at = "2026-11-29T19:29:12Z"
+bytes = 26
+check = "X-3"
+check_hash = "317797c88cd4a0b68d784c9d821ec6a47f8a5557314c9c6c77d18c409cbee986"
+command = "ls src/hello.txt src/bye.txt"
+compile_cache_note = ""
+content_hash = "010cc60e7c16531543e5f669e8cbd252811cb19f"
+cores = 12
+exit = 0
+failing_tests = []
+folder = ".bf/work/K-1-review"
+id = "rc-00003"
+load = 9.09
+output_file = ""
+output_hash = "788574b7808c9f8b65cc417c6a237d943d150f5c1e00274b8ffd7e72efc0bbda"
+output_tail = """
+src/bye.txt
+src/hello.txt
+"""
+program = "/bin/sh"
+program_note = ""
+reason = ""
+repos = "."
+sandbox = "none"
+seal = "b0a404e5cd7c444033584394070b514d24b34a28ea4ff9d70060cf96053970a3"
+seconds = 0.067178291
+type = "run"
+working_copy = ".bf/work/K-1-review"

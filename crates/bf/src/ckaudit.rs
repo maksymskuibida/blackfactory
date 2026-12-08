@@ -485,9 +485,17 @@ pub fn brief(p: &Project, k: &str, role: &str, check: &str) -> R<PathBuf> {
     md.push_str("\n\n");
     md.push_str(&t("ck_audit.brief.rules", &[]));
     md.push('\n');
+    md.push_str(&crate::spacefiles::brief_sections(p, role));
     let path = p.briefs_dir().join(format!("{k}-audit-{check}.md"));
     util::atomic_write(&path, md.as_bytes())?;
     p.write_guard()?;
+    crate::spacefiles::layers::record_brief_rules(
+        p,
+        k,
+        role,
+        &format!("{k}-audit-{check}.md"),
+        crate::spacefiles::layers::brief_facts(p, role),
+    )?;
     Ok(path)
 }
 
@@ -808,6 +816,7 @@ fn ended_by_human(st: &State, k: &str, rs: &[Round], r: &Round) -> bool {
 /// When the human has ended each blocking finding of an audit round on the content it judged, the engine
 /// writes the check's receipt naming them (R-37 for audits). Called after the human's words are logged.
 pub fn receipt_on_decisions(p: &Project, k: &str) -> R<()> {
+    ckreview::receipt_on_decisions(p, k)?;
     let pl = plan::load(p)?;
     let srcs = sources(&pl, k);
     if srcs.is_empty() {

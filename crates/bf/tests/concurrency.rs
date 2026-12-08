@@ -52,7 +52,7 @@ fn two_landings_at_the_same_moment_leave_nothing_half_done() {
             let root = fx.root.clone();
             let sb = fx.state_base.clone();
             hs.push(std::thread::spawn(move || {
-                let o = Command::new(bin())
+                let o = hermetic(Command::new(bin()))
                     .current_dir(&root)
                     .args(["unit", "land", u])
                     .env("BF_STATE_HOME", &sb)
@@ -96,7 +96,7 @@ fn spawn_bf(fx: &Fx, args: Vec<String>, stdin: String) -> std::thread::JoinHandl
     let sb = fx.state_base.clone();
     std::thread::spawn(move || {
         use std::io::Write;
-        let mut ch = Command::new(bin())
+        let mut ch = hermetic(Command::new(bin()))
             .current_dir(&root)
             .args(&args)
             .env("BF_STATE_HOME", &sb)
@@ -235,7 +235,7 @@ fn findings_filed_at_the_same_moment_each_keep_their_own_number() {
         }
         let l = fx
             .must(&["record", "list", "--kind", "finding", "--json"])
-            .json();
+            .items();
         assert_eq!(l.as_array().unwrap().len(), 2, "{l}");
     }
 }
@@ -293,4 +293,122 @@ fn the_doctor_reports_a_checkpoint_working_copy_with_changes() {
     let d = fx.bf(&["doctor"]);
     assert!(d.stdout.contains("PROBLEM"), "{}", d.all());
     assert!(d.all().contains("K-1"), "{}", d.all());
+}
+
+// ---- U-9 (T-13, R-10): the commands of two intents never stop each other and never break a log ----
+
+fn two_intent_workspace() -> Fx {
+    let fx = Fx::new();
+    for n in ["alpha", "beta"] {
+        fs::create_dir_all(
+            fx.root
+                .join("factory/spaces/default/intents")
+                .join(n)
+                .join("records"),
+        )
+        .unwrap();
+        let mut p = bf::store::Project::discover_in(&fx.root, "default", n).unwrap();
+        p.state_base = Some(fx.state_base.clone());
+        bf::events::create_head(&p).unwrap();
+    }
+    fx
+}
+
+fn ask_args(intent: &str, n: usize) -> Vec<String> {
+    args(&[
+        "ask",
+        "--title",
+        &format!("question {n}"),
+        "--stage",
+        "idea",
+        "--space",
+        "default",
+        "--intent",
+        intent,
+    ])
+}
+
+fn verify(fx: &Fx, intent: &str) -> (i32, String) {
+    let o = fx.bf(&["log", "--verify", "--space", "default", "--intent", intent]);
+    (o.code, o.all())
+}
+
+#[test]
+fn two_intents_commands_at_the_same_moment_both_complete_and_both_logs_verify() {
+    let fx = two_intent_workspace();
+    for round in 0..3 {
+        let a = spawn_bf(&fx, ask_args("alpha", round), String::new());
+        let b = spawn_bf(&fx, ask_args("beta", round), String::new());
+        for h in [a, b] {
+            let (code, err) = h.join().unwrap();
+            assert_eq!(code, 0, "{err}");
+        }
+    }
+    for i in ["alpha", "beta"] {
+        let (code, all) = verify(&fx, i);
+        assert_eq!(code, 0, "{all}");
+        assert!(all.contains("chain ok"), "{all}");
+    }
+    // The events of each hold nothing of the other.
+    for (i, other) in [("alpha", "beta"), ("beta", "alpha")] {
+        let mut p = bf::store::Project::discover_in(&fx.root, "default", i).unwrap();
+        p.state_base = Some(fx.state_base.clone());
+        let log = bf::events::load_log(&p).unwrap();
+        assert!(log.events.len() >= 3);
+        assert!(log.events.iter().all(|e| e["_in"] == format!("default/{i}")));
+        assert!(!log.events.iter().any(|e| e["_in"] == format!("default/{other}")));
+    }
+}
+
+#[test]
+fn two_intents_of_two_sessions_in_turn_are_both_accepted() {
+    let fx = two_intent_workspace();
+    for sid in ["sess-1", "sess-2"] {
+        let o = fx.bf_env(
+            &fx.root,
+            &["ask", "--title", "q", "--stage", "idea", "--space", "default", "--intent", "alpha"],
+            "",
+            &[("BF_SESSION", sid)],
+        );
+        assert_eq!(o.code, 0, "{}", o.all());
+    }
+    assert_eq!(verify(&fx, "alpha").0, 0);
+}
+
+#[test]
+fn timing_two_intents_commands_in_a_loop_leave_both_logs_verified() {
+    let fx = two_intent_workspace();
+    let start = std::time::Instant::now();
+    let mut hs = Vec::new();
+    for intent in ["alpha", "beta"] {
+        let root = fx.root.clone();
+        let sb = fx.state_base.clone();
+        hs.push(std::thread::spawn(move || {
+            let mut n = 0;
+            let mut refused = 0;
+            while start.elapsed().as_secs() < 6 {
+                let o = hermetic(Command::new(bin()))
+                    .current_dir(&root)
+                    .args(ask_args(intent, n))
+                    .env("BF_STATE_HOME", &sb)
+                    .output()
+                    .unwrap();
+                if !o.status.success() {
+                    refused += 1;
+                }
+                n += 1;
+            }
+            (n, refused)
+        }));
+    }
+    for h in hs {
+        let (n, refused) = h.join().unwrap();
+        assert!(n > 0);
+        assert_eq!(refused, 0, "a command of one intent was refused");
+    }
+    assert!(start.elapsed().as_secs() < 120);
+    for i in ["alpha", "beta"] {
+        let (code, all) = verify(&fx, i);
+        assert_eq!(code, 0, "{all}");
+    }
 }

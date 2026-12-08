@@ -1,9 +1,53 @@
 //! The space policy and settings: the policy types and the default policy file (component: the space policy and settings). Moved out of `store.rs` with no change of behaviour (C-1).
 
+use crate::strings;
 use serde::Deserialize;
+
+pub mod space;
+
+/// The defaults of D-57: what a key that an accepted policy or an old record lacks reads. They live
+/// here and nowhere else in code; no accepted copy, record or log is rewritten to add them.
+pub mod defaults {
+    pub const FIX_DESIGNER_TIER: &str = "strong";
+    pub const FIX_DESIGNER_EFFORT: &str = "high";
+    pub const KNOWLEDGE_WRITER_TIER: &str = "standard";
+    pub const KNOWLEDGE_WRITER_EFFORT: &str = "medium";
+    pub const RULE_PROPOSER_TIER: &str = "strong";
+    pub const RULE_PROPOSER_EFFORT: &str = "medium";
+    /// `[rules] note_bytes`.
+    pub const RULES_NOTE_BYTES: usize = 8000;
+    /// `[budget] unknown_limit`: it holds nothing in a space with no cap.
+    pub const UNKNOWN_LIMIT: u32 = 5;
+    /// `[human] name_same_wait`.
+    pub const NAME_SAME_WAIT: bool = false;
+    /// `[budget] unit` when an accepted copy names none.
+    pub const BUDGET_UNIT: &str = "USD";
+}
+
+/// The sections that describe the machine, the human and the guard: one for the workspace, held in
+/// the default space's file (D-56). `absent` and `disk` describe the machine and the human's flag, so
+/// they stay with them.
+pub const WORKSPACE_SECTIONS: [&str; 8] = [
+    "exec", "guard", "human", "roles", "context", "evidence", "absent", "disk",
+];
+/// The sections that steer the work: each space's own (D-56).
+pub const SPACE_SECTIONS: [&str; 10] = [
+    "gates",
+    "limits",
+    "tiers",
+    "efforts",
+    "models",
+    "budget",
+    "review",
+    "unit_checks",
+    "ledger",
+    "rules",
+];
 
 /// The default policy file. `exec_path` and `git` are captured from the human's shell at `bf init`.
 pub fn default_policy_text(exec_path: &str, git: &str) -> String {
+    // A config template the engine parses back: kept in code, not in a key (the parser and the
+    // writer must agree on it).
     format!(
         r#"# Black Factory policy. Only the human edits this file.
 [limits]
@@ -58,6 +102,10 @@ repair_judge = true
 # run of waves in a row that hold one unit of a checkpoint each that a repair may make or lengthen.
 judge_scope_percent = 30
 judge_chain_waves = 3
+# A fix for a critical, high or medium finding of a checkpoint review is designed as a whole by a strong
+# designer before a builder starts, and the designer says itself whether the fix waits for the human's
+# yes (R-64). false: the builder starts at once, as before.
+fix_design = true
 
 [unit_checks]
 # Checks every unit must pass, each with its exact command, for example the lint step and the whole
@@ -107,7 +155,7 @@ protected_extra = []  # more paths agents may not write
 "#,
         path = toml::Value::String(exec_path.to_string()),
         git = toml::Value::String(git.to_string()),
-        cc_comment = crate::strings::t("cli.policy.compile_cache.comment", &[]),
+        cc_comment = strings::t("cli.policy.compile_cache.comment", &[]),
         approve = toml::Value::Array(
             DEFAULT_APPROVAL
                 .iter()
@@ -200,6 +248,9 @@ pub struct Tiers {
     pub reviewer: String,
     pub checkpoint_reviewer: String,
     pub verifier: String,
+    pub fix_designer: String,
+    pub knowledge_writer: String,
+    pub rule_proposer: String,
 }
 impl Default for Tiers {
     fn default() -> Self {
@@ -212,6 +263,9 @@ impl Default for Tiers {
             reviewer: "strong".into(),
             checkpoint_reviewer: "strong".into(),
             verifier: "standard".into(),
+            fix_designer: defaults::FIX_DESIGNER_TIER.into(),
+            knowledge_writer: defaults::KNOWLEDGE_WRITER_TIER.into(),
+            rule_proposer: defaults::RULE_PROPOSER_TIER.into(),
         }
     }
 }
@@ -225,6 +279,9 @@ impl Tiers {
             "reviewer" => &self.reviewer,
             "checkpoint_reviewer" => &self.checkpoint_reviewer,
             "verifier" => &self.verifier,
+            "fix_designer" => &self.fix_designer,
+            "knowledge_writer" => &self.knowledge_writer,
+            "rule_proposer" => &self.rule_proposer,
             _ => &self.builder,
         }
     }
@@ -241,6 +298,9 @@ pub struct Efforts {
     pub reviewer: String,
     pub checkpoint_reviewer: String,
     pub verifier: String,
+    pub fix_designer: String,
+    pub knowledge_writer: String,
+    pub rule_proposer: String,
 }
 impl Default for Efforts {
     fn default() -> Self {
@@ -253,6 +313,9 @@ impl Default for Efforts {
             reviewer: "high".into(),
             checkpoint_reviewer: "high".into(),
             verifier: "low".into(),
+            fix_designer: defaults::FIX_DESIGNER_EFFORT.into(),
+            knowledge_writer: defaults::KNOWLEDGE_WRITER_EFFORT.into(),
+            rule_proposer: defaults::RULE_PROPOSER_EFFORT.into(),
         }
     }
 }
@@ -266,6 +329,9 @@ impl Efforts {
             "reviewer" => &self.reviewer,
             "checkpoint_reviewer" => &self.checkpoint_reviewer,
             "verifier" => &self.verifier,
+            "fix_designer" => &self.fix_designer,
+            "knowledge_writer" => &self.knowledge_writer,
+            "rule_proposer" => &self.rule_proposer,
             _ => &self.builder,
         }
     }
@@ -275,12 +341,34 @@ impl Efforts {
 pub struct Budget {
     pub cap: f64,
     pub unit: String,
+    /// How many spends of unknown cost the work may add before it stops (D-58). It holds nothing in a
+    /// space with no cap.
+    pub unknown_limit: u32,
+    /// The price table by model, then by kind of token; the cost unit reads it (H-14). With none, a
+    /// cost in money is unknown and the tokens are still recorded.
+    pub prices: std::collections::BTreeMap<String, std::collections::BTreeMap<String, f64>>,
 }
 impl Default for Budget {
     fn default() -> Self {
         Budget {
             cap: 0.0,
-            unit: "USD".into(),
+            unit: defaults::BUDGET_UNIT.into(),
+            unknown_limit: defaults::UNKNOWN_LIMIT,
+            prices: Default::default(),
+        }
+    }
+}
+
+/// The `[rules]` section of a space (D-56).
+#[derive(Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct RulesPol {
+    pub note_bytes: usize,
+}
+impl Default for RulesPol {
+    fn default() -> Self {
+        RulesPol {
+            note_bytes: defaults::RULES_NOTE_BYTES,
         }
     }
 }
@@ -297,6 +385,9 @@ pub struct Review {
     pub judge_scope_percent: u32,
     /// The longest run of one-unit waves of a checkpoint that a judged go may make or lengthen (D-88).
     pub judge_chain_waves: u32,
+    /// Whether a fix opened for a critical, high or medium finding is designed before a builder starts
+    /// (R-64). A fix open before this switch existed has no design step either way (R-9).
+    pub fix_design: bool,
 }
 impl Default for Review {
     fn default() -> Self {
@@ -306,6 +397,7 @@ impl Default for Review {
             repair_judge: true,
             judge_scope_percent: 30,
             judge_chain_waves: 3,
+            fix_design: true,
         }
     }
 }
@@ -434,6 +526,9 @@ pub struct HumanPol {
     /// `soft` (the default): the turn is recorded from the payload, and what the transcript says is a
     /// note only. `strict`: the transcript's last human message must already be the prompt.
     pub transcript_match: String,
+    /// `[human] name_same_wait`: ask for the intent's name whenever the same step waits in more than
+    /// one intent (D-57). Off by default.
+    pub name_same_wait: bool,
 }
 fn words(l: &[&str]) -> Vec<String> {
     l.iter().map(|s| s.to_string()).collect()
@@ -446,6 +541,7 @@ impl Default for HumanPol {
             refusal_words: words(DEFAULT_REFUSAL),
             transcript_root: "~/.claude/projects".into(),
             transcript_match: "soft".into(),
+            name_same_wait: defaults::NAME_SAME_WAIT,
         }
     }
 }
@@ -610,6 +706,7 @@ pub struct Policy {
     pub guard: GuardPol,
     pub absent: AbsentPol,
     pub unit_checks: UnitChecksPol,
+    pub rules: RulesPol,
 }
 
 #[derive(Deserialize, Clone, Debug)]

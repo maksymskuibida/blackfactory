@@ -498,7 +498,11 @@ fn via_page(req: &Value, tmp: &Path) -> Value {
         .args(["--scheme", &s("scheme")])
         .args(["--hash", &s("hash")])
         .args(["--motion", &s("motion")])
-        .args(if req["touch"] == true { &["--touch"][..] } else { &[][..] })
+        .args(if req["touch"] == true {
+            &["--touch"][..]
+        } else {
+            &[][..]
+        })
         .arg("--script")
         .arg(&script_file)
         .arg("--init")
@@ -581,7 +585,16 @@ const VIEWPORT: &str = "<!doctype html>\n<meta charset=\"utf-8\">\n<meta name=\"
 /// As `run_sample` at phone size, with the page emulated as a touch phone and opened as the publish skeleton opens it.
 /// The script may swipe one finger through the compositor with `await window.bfSwipe(x1, y1, x2, y2)`.
 pub fn run_sample_touch(sample: &Path, script: &str) -> PageRun {
-    run_core(sample, Size::Phone, Scheme::Light, "", false, "", true, script)
+    run_core(
+        sample,
+        Size::Phone,
+        Scheme::Light,
+        "",
+        false,
+        "",
+        true,
+        script,
+    )
 }
 
 /// As `run_sample`, with the page drawn from every part of the template, the way a page was drawn before it was cut down to
@@ -601,7 +614,9 @@ fn run_core(
     touch: bool,
     script: &str,
 ) -> PageRun {
-    run_core_with(false, sample, size, scheme, hash, reduce, init, touch, script)
+    run_core_with(
+        false, sample, size, scheme, hash, reduce, init, touch, script,
+    )
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -631,7 +646,15 @@ fn run_core_with(
     .unwrap_or_else(|e| panic!("{} did not render: {e:?}", sample.display()));
     let tmp = tempfile::TempDir::new().unwrap();
     let page = tmp.path().join("sample.html");
-    fs::write(&page, if touch { format!("{VIEWPORT}{html}") } else { html }).unwrap();
+    fs::write(
+        &page,
+        if touch {
+            format!("{VIEWPORT}{html}")
+        } else {
+            html
+        },
+    )
+    .unwrap();
     let (w, h) = size.px();
     let req = serde_json::json!({
         "page": page.to_string_lossy(),

@@ -186,7 +186,7 @@ fn plain_approvals_are_accepted_and_odd_ones_carry_a_visible_caution() {
     fx.must(&["gate", "open", "idea"]);
     fx.human("Looks good, but wait for the tests tomorrow.");
     fx.must(&["gate", "approve", "idea", "--quote", "Looks good"]);
-    let st = fx.must(&["gate", "status", "--json"]).json();
+    let st = fx.must(&["gate", "status", "--json"]).items();
     let g = &st.as_array().unwrap()[0];
     assert_eq!(g["status"], "approved");
     assert_eq!(g["quote"], "Looks good");
@@ -255,11 +255,11 @@ fn the_hook_payload_must_be_complete_and_the_transcript_is_noted() {
     };
     // Only `prompt`: not a hook payload.
     assert_eq!(send(base(json!({}))).json()["recorded"], false);
-    // Hook name but no session or transcript.
-    assert_eq!(
-        send(base(json!({"hook_event_name": "UserPromptSubmit"}))).json()["recorded"],
-        false
-    );
+    // Hook name but no session or transcript: a payload with no session id is the human's message with
+    // no session id (D-51), recorded in the log of the current intent.
+    let r = send(base(json!({"hook_event_name": "UserPromptSubmit"}))).json();
+    assert_eq!(r["recorded"], true);
+    assert_eq!(r["event"]["session"], "");
     // A transcript that does not exist (yet) is only noted: the harness may write it after the hook.
     let p = base(
         json!({"hook_event_name": "UserPromptSubmit", "session_id": "s", "transcript_path": "/nonexistent/t.jsonl"}),
@@ -415,7 +415,7 @@ fn the_human_can_accept_a_rollback_on_purpose_and_it_is_logged() {
         "Yes, I restored the older log on purpose",
     ]);
     fx.must(&["status"]);
-    let l = fx.must(&["log", "--json"]).json();
+    let l = fx.must(&["log", "--json"]).items();
     assert!(l
         .as_array()
         .unwrap()
@@ -1147,7 +1147,7 @@ fn parallel_puts_never_lose_a_record() {
     });
     let l = fx
         .must(&["record", "list", "--kind", "requirement", "--json"])
-        .json();
+        .items();
     assert_eq!(l.as_array().unwrap().len(), 20, "records were lost");
     let mut titles: Vec<String> = l
         .as_array()
@@ -1275,19 +1275,21 @@ fn merging_onto_main_needs_the_humans_go_ahead_after_the_closure() {
 }
 
 #[test]
-fn with_a_budget_cap_every_report_must_carry_its_cost() {
+fn with_a_budget_cap_a_report_with_no_cost_is_unknown_and_a_bad_cost_is_refused() {
     let fx = Fx::sandboxed();
     fx.tiny();
     fx.set_policy("cap = 0.0", "cap = 5.0");
     fx.start_test_run();
     fx.must(&["unit", "start", "U-1"]);
-    let o = fx.refused(&["report", "U-1", "--result", "built"]);
-    assert!(o.stderr.contains("cost"), "{}", o.stderr);
     let o = fx.refused(&["report", "U-1", "--result", "built", "--cost", "lots"]);
     assert!(o.stderr.contains("not a number"), "{}", o.stderr);
     fx.refused(&["report", "U-1", "--result", "built", "--cost", "-3"]);
-    fx.must(&["report", "U-1", "--result", "built", "--cost", "1.25"]);
-    assert_eq!(fx.must(&["cost", "status", "--json"]).json()["spent"], 1.25);
+    // The engine reads the cost itself (R-66): a report with none is taken, and its cost is unknown
+    // and never zero.
+    fx.must(&["report", "U-1", "--result", "built"]);
+    let c = fx.must(&["cost", "status", "--json"]).json();
+    assert_eq!(c["unknown"], 1, "{c}");
+    assert_eq!(c["spent"], 0.0, "{c}");
 }
 
 #[test]
@@ -1522,7 +1524,9 @@ fn a_policy_that_differs_only_in_comments_and_spacing_is_still_the_accepted_one(
     assert_eq!(fx.bf(&["status"]).code, 0);
     // A real change still stops everything.
     fs::write(&pol, t.replace("tokens = false", "tokens = true")).unwrap();
-    assert_eq!(fx.bf(&["status"]).code, 2);
+    // `bf status` prints the hold of the policy that waits and is not refused (S-11); `bf next` is.
+    assert_eq!(fx.bf(&["status"]).code, 0);
+    assert_eq!(fx.bf(&["next"]).code, 2);
 }
 
 #[test]

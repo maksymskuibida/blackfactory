@@ -10,7 +10,10 @@ This folder holds everything Black Factory needs inside Claude Code. The engine 
 | `worker-rules.toml` | The numbered worker rules that hold for any project, each with the files that carry it. A test reads it against the role files and the skill. |
 | `settings.fragment.json` | The hooks and permission rules a project needs. |
 | `panel/` | The panel for the Claude desktop app, installed as `.claude/skills/factory-panel/`. |
-| `install.sh` | Copies the above into a project's `.claude/` and merges the settings. |
+| `strings/install.toml`, `strings/chat.toml` | The installer's lines, and the copy of the question the conductor asks when the hook's notice is in front of it. The installer copies `chat.toml` beside the skill. |
+| `install.sh` | Builds the engine by `cargo build --release --locked -p bf`, refuses a test build, copies the above into a project's `.claude/` and merges the settings. |
+
+Before it copies anything, the installer runs the built binary's `bf --version --json` and installs only when it exits 0 and `test_seam` is `false`. It refuses a test build, or a binary it cannot read, with nothing installed. `BF_INSTALL_BUILD_COMMAND` and `BF_INSTALL_BIN` name another build command and binary, for tests with a stand-in.
 
 The skill expects the page template at `.claude/skills/factory/page.html`. The installer copies it there from `views/templates/page.html` in this repository.
 

@@ -45,7 +45,7 @@ A fresh session knows nothing about the earlier one; the engine knows everything
 4. **Open questions already asked.** If `pages` has a `questions-<stage>` link (an old `questions` link still counts), read that page again and check that it still matches `bf questions --open` (see `asking.md`).
 5. Record files left uncommitted by a dead session are normal: commit them (`git add -A && git commit`, in the project folder or the workspace, never in a code repository of a workspace) and go on. `main.note` is information only (a person committed on the main branch). If `main.ok` is false, work from a unit that never landed, or from a test run, reached the main branch: tell the human; the fix is to move the branch back with git, then `bf head accept` if the position changed. If a command refuses because the policy file changed, tell the human to read `bf policy diff`; do not edit the file back yourself.
 6. **Layouts.** In a **project folder** the code and the factory share one repository. In a **workspace** (`workspace: true`) the factory lives in a folder of its own, normally with each code repository inside it (`./app`, ignored locally by the workspace's git) or beside it; you run every `bf` command from the workspace folder, never write into a code repository, and workers work in git worktrees under `.bf/work/`. If the code repositories are not added yet, ask for their names and paths and run `bf repo add <name> <path>`.
-7. **Spaces and intents.** Read `spaces-intents.md` when the engine names a space or an intent.
+7. **Spaces and intents.** Open the session with the first lines of `chat-lines.md`: the space, the intent and its state as `bf status` gives them, then the next step from `bf next`. Read `spaces-intents.md` when the engine names a space or an intent: a session is tied only on the human's own words, and a hook's notice is answered with its one question.
 
 ## The loop
 
@@ -63,6 +63,8 @@ A fresh session knows nothing about the earlier one; the engine knows everything
 | `build-loop.md` | The build loop, directives, starting a worker, human directives |
 | `checkpoint.md` | Checkpoint actions, fixes, syncs, the end of a run, test mode |
 | `spaces-intents.md` | Spaces, intents, rules and notes of code knowledge |
+| `chat-lines.md` | What the conductor says in chat: the named lines, the engine's lines shown unchanged |
+| `space-session.md` | A session outside any intent, where a space's files change |
 | `asking.md` | Asking the human, pages, how a report is written |
 | `absent.md` | Working while the human is absent, the flag, the release question |
 | `repair.md` | The repair judge, the circle of held files, the plan's tests rule |

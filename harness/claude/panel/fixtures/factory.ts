@@ -7,6 +7,8 @@ export type Scenario = {
   progress: string
   records: Record<string, unknown>[]
   index: Record<string, unknown>
+  // What `bf waiting --json` prints; an empty list when a scenario names none.
+  waiting?: Record<string, unknown>
 }
 
 type Rec = Record<string, unknown>
@@ -108,6 +110,9 @@ function base(): Scenario {
   return {
     status: {
       project: 'tinylist',
+      space: 'default',
+      intent: 'first',
+      intent_state: 'design',
       run: null,
       events: 40,
       units: [],
@@ -300,6 +305,94 @@ export function large(): Scenario {
   return s
 }
 
+// One entry of `bf waiting --json`, as the engine prints it.
+export function waitEntry(
+  space: string,
+  intent: string,
+  kind: string,
+  sentence: string,
+  more: { variant?: string; link?: string; fields?: Rec } = {},
+): Rec {
+  return {
+    space,
+    intent,
+    kind,
+    variant: more.variant ?? '',
+    word_key: `cli.waits.kind.${kind}`,
+    word: kind,
+    sentence,
+    thing: sentence,
+    since: '2026-01-02T10:00:00Z',
+    command: '',
+    link: more.link ?? '',
+    fields: more.fields ?? {},
+    shown_hash: 'h',
+  }
+}
+
+// The data of `bf waiting --json` for a list of entries and the lines apart.
+export function waitingOf(entries: Rec[], more: { proposals?: Rec[]; space_changes?: Rec[] } = {}): Rec {
+  const intents = new Set(entries.map(e => `${e.space}/${e.intent}`))
+  const proposals = more.proposals ?? []
+  const changes = more.space_changes ?? []
+  return {
+    workspace: 'tinylist',
+    entries,
+    holds: [],
+    proposals,
+    space_changes: changes,
+    heavy_waits: [],
+    count: { entries: entries.length, intents: intents.size },
+    nothing_waits: entries.length + proposals.length + changes.length === 0,
+  }
+}
+
+// The states of S-25 the frames run reaches, each as a scenario with the list of what waits.
+export function frameStates(): Record<string, Scenario> {
+  const link = (n: string) => `https://example.invalid/${n}`
+  const named = (w: Rec, over: Rec = {}): Scenario => {
+    const s = designStage()
+    s.waiting = w
+    s.status = { ...s.status, ...over }
+    return s
+  }
+  const quiet = { gates: ['idea', 'requirements', 'ui'].map(k => gate(k, 1, 'approved')) }
+  const three = [
+    waitEntry('default', 'first', 'gate', 'Decide the ui gate, round 1', { link: link('gate-ui-r1') }),
+    waitEntry('default', 'second', 'worker_question', 'Answer the question of U-3', { link: link('questions-U-3') }),
+    waitEntry('shop', 'orders', 'unit', 'Release the parked unit U-9', { variant: 'parked' }),
+  ]
+  const hold = ['first', 'second', 'third'].map(i =>
+    waitEntry('default', i, 'budget_cap', 'The space reached its cap', { variant: 'reached' }),
+  )
+  return {
+    // A scenario with no open gate, so the Now card and the list agree that nothing waits.
+    empty: named(waitingOf([]), quiet),
+    'space-change': named(
+      waitingOf([], { space_changes: [{ space: 'default', files: 2, since: 's', link: link('space-default') }] }),
+      quiet,
+    ),
+    filled: named(waitingOf(three, { proposals: [{ space: 'default', count: 2, link: link('rules-default') }] })),
+    'three-intents': named(waitingOf(three)),
+    'amendment-waits': named(waitingOf([waitEntry('default', 'first', 'amendment', 'Decide amendment A-2')])),
+    hold: named(waitingOf(hold)),
+    'unknown-kind': named(waitingOf([waitEntry('default', 'first', 'brand_new_kind', 'Do the new thing')])),
+    'merge-gate': named(
+      waitingOf([waitEntry('default', 'first', 'gate', 'Decide the merge', { fields: { decides_merge: true } })]),
+    ),
+    'no-intent': named(waitingOf(three), { intent: undefined, intent_state: undefined }),
+    'many-rows': named(
+      waitingOf(Array.from({ length: 7 }, (_, i) => waitEntry('default', `i${i}`, 'gate', `Decide gate ${i}`))),
+    ),
+    'session-last-in-engine-order': named(
+      waitingOf([
+        waitEntry('default', 'aaa', 'gate', 'Decide the gate of aaa'),
+        waitEntry('default', 'first', 'gate', 'Decide the gate of first'),
+      ]),
+    ),
+  }
+}
+
 // What `bf view plan --json` prints for a scenario: five units to a wave, each depending on the one
 // before it in its wave, and the section titles of the plan page.
 export function planView(s: Scenario): Record<string, unknown> {
@@ -369,7 +462,8 @@ export function answer(s: Scenario, argv: readonly string[]): Answer {
   const ok = (v: unknown): Answer => ({ exitCode: 0, stdout: JSON.stringify(v), stderr: '' })
   if (args === 'status --json') return ok(s.status)
   if (args === 'progress --json') return ok({ line: s.progress })
-  if (args === 'record list --json') return ok(s.records)
+  if (args === 'record list --json') return ok({ space: 'default', intent: 'first', items: s.records })
+  if (args === 'waiting --json') return ok(s.waiting ?? waitingOf([]))
   if (args === 'view index --json') return ok(s.index)
   if (args === 'view plan --json') return ok(planView(s))
   if (args === 'view run --json') return ok(runView(s))

@@ -7,8 +7,8 @@ use serde_json::json;
 
 pub(crate) fn cmd_brief(args: &Args) -> R<()> {
     let p = project(args)?;
-    let unit = args.pos_at(1, "a unit ID")?;
-    let role = args.need("role", "a role: builder, reviewer or verifier")?;
+    let unit = args.pos_at(1, &super::what("unit_id"))?;
+    let role = args.need("role", &super::what("brief_role"))?;
     let path = run::brief_checked(&p, unit, role, args.flag("check"))?;
     out(args, &json!({"path": path.to_string_lossy()}), || {
         path.to_string_lossy().to_string()

@@ -143,8 +143,19 @@ fn a_checkpoint_does_not_close_before_its_review_ran_on_the_content() {
     let d = directive(&fx, "review-checkpoint").expect("a reviewer directive");
     assert_eq!(d["role"], "reviewer", "{d}");
     assert_eq!(d["tier"], "strong", "{d}");
-    // The verifier never settles the review's check.
-    let v = directive(&fx, "run-checkpoint-checks").unwrap();
+    // The review reports before the verifier starts (R-36), and the verifier never settles the review's check.
+    assert!(directive(&fx, "run-checkpoint-checks").is_none());
+    // Once the review has reported (here with a finding), the verifier is asked for the command check and
+    // never for the review's own check X-3.
+    brief_text(&fx);
+    let o = findings(
+        &fx,
+        json!([{"title": "no edge case", "severity": "high", "where": "src/a.txt:1", "action": "handle it"}]),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
+    let v =
+        directive(&fx, "run-checkpoint-checks").expect("the verifier is asked after the report");
     assert_eq!(v["checks"], json!(["X-2"]), "{v}");
 }
 
@@ -683,6 +694,35 @@ fn checkpoint_review_settles_when_every_open_finding_is_accepted_and_asks_for_no
 }
 
 #[test]
+fn checkpoint_review_words_that_name_another_finding_do_not_accept_this_one() {
+    let fx = Fx::new();
+    project(&fx, "test -f src/a.txt");
+    brief_text(&fx);
+    let o = findings(
+        &fx,
+        json!([
+            {"title": "no edge case", "severity": "medium", "where": "src/a.txt:1", "action": "handle it"},
+            {"title": "a name", "severity": "low", "where": "src/a.txt:1", "action": "rename it"}
+        ]),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
+    fx.human("The name one is fine, accept r1.2.");
+    let o = fx.bf(&["checkpoint", "finding", "K-1", "--accept", "r1.1", "--quote", "accept r1.2"]);
+    assert_ne!(o.code, 0, "{}", o.all());
+    assert!(o.stderr.contains("r1.2"), "{}", o.stderr);
+    fx.human("The edge case never happens here, accept r1.1.");
+    fx.must(&["checkpoint", "finding", "K-1", "--accept", "r1.1", "--quote", "accept r1.1"]);
+    let log = fs::read_to_string(fx.root.join("factory/log/events.jsonl")).unwrap();
+    let ev: Vec<Value> = log
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .filter(|e: &Value| e["kind"] == "checkpoint.finding.settle")
+        .collect();
+    assert_eq!(ev.last().unwrap()["read_as"], json!(["r1.1"]));
+}
+
+#[test]
 fn checkpoint_review_the_judge_accepts_a_medium_and_a_low_while_no_fix_is_open_and_the_engine_goes_on(
 ) {
     let fx = Fx::new();
@@ -904,13 +944,13 @@ fn checkpoint_review_a_reopen_citing_earlier_words_that_are_no_aborted_opening_i
     );
     // An opening that is in the log but that the replay ignored (it cites a turn already used) is no earlier
     // words either, even when a later fix of the same findings is aborted.
-    // A pick that cites a turn already used is in the log but the replay ignores it.
-    bf::events::append(
-        &p,
-        "checkpoint.fix.open",
-        fake("pick", open["human"].clone()),
-    )
-    .unwrap();
+    // A pick that cites words that do not hold the quote is in the log but the replay ignores it (the
+    // recheck under the log's lock refuses a turn already used, so the pick cites a free turn).
+    fx.human("Unrelated words about something else.");
+    let free = bf::events::replay(&p).unwrap().turns.last().unwrap().seq;
+    let mut human = open["human"].clone();
+    human["turn"] = json!(free);
+    bf::events::append(&p, "checkpoint.fix.open", fake("pick", human)).unwrap();
     let ignored_seq = bf::events::load_log(&p).unwrap().events.last().unwrap()["seq"]
         .as_u64()
         .unwrap();

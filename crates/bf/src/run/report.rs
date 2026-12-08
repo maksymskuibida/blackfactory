@@ -1,6 +1,7 @@
 //! `bf report`: what a worker says about its unit.
 
 use super::*;
+use crate::strings;
 
 /// `bf report <K> --role <role> --check <X>` is an audit's report; without `--check` nothing changes.
 #[allow(clippy::too_many_arguments)]
@@ -15,12 +16,56 @@ pub fn report_checked(
     cost: f64,
     token: Option<&str>,
 ) -> R<Value> {
-    match (check, role) {
+    // The tokens handed out are noted before a report spends one, so the work is found by its token.
+    crate::cost::note_tokens(p);
+    // Every session of the space is read before the report, so a cap check after it sees their spend (D-58).
+    crate::cost::take_for_sessions(p);
+    let mut r = match (check, role) {
         (Some(c), Some(r)) if unit.starts_with("K-") => {
             crate::ckaudit::report(p, unit, r, c, result, note, findings, token)
         }
         _ => report(p, unit, result, role, note, findings, cost, token),
+    };
+    if let Ok(v) = &mut r {
+        // A report of a unit or of a role makes a cost event; the others of a checkpoint make none.
+        let makes_event = !unit.starts_with("K-") && v["taken"] != true;
+        crate::cost::mark_reported(p, token, makes_event, (cost >= 0.0).then_some(cost));
+        if token.is_some() && v.is_object() {
+            // The cost of this work is taken at the next step, when the worker's agent has ended.
+            v["cost_note"] = json!(crate::strings::t("cli.cost.report_note", &[("unit", unit)]));
+        }
     }
+    r
+}
+
+/// The report of the fix designer, through the same cost path as every other report: its token is noted,
+/// the sessions are read, and its work is marked reported so its transcript is read (R-64, R-66).
+#[allow(clippy::too_many_arguments)]
+pub fn design_checked(
+    p: &Project,
+    unit: &str,
+    result: &str,
+    word: Option<&str>,
+    why: &str,
+    findings: Option<&Value>,
+    note: &str,
+    cost: f64,
+    token: Option<&str>,
+) -> R<Value> {
+    crate::cost::note_tokens(p);
+    crate::cost::take_for_sessions(p);
+    let r = crate::ckfix::design::report(p, unit, result, word, why, findings, note, cost, token);
+    if let Ok(v) = &r {
+        // The design report makes its own cost event (a role report), unknown when no cost was passed.
+        crate::cost::mark_reported(p, token, true, (cost >= 0.0).then_some(cost));
+        if token.is_some() && v.is_object() {
+            // The cost of this work is taken at the next step, when the worker's agent has ended.
+            let mut v = v.clone();
+            v["cost_note"] = json!(crate::strings::t("cli.cost.report_note", &[("unit", unit)]));
+            return Ok(v);
+        }
+    }
+    r
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -35,6 +80,8 @@ pub fn report(
     token: Option<&str>,
 ) -> R<Value> {
     if let Some(r) = role.filter(|r| crate::roles::is_new_role(r)) {
+        // A design role's report is a look at the files in force (H-11, T-15).
+        crate::spacefiles::look_quiet(p);
         return role_report(p, unit, result, r, note, cost, token);
     }
     if result == "scope" && !unit.starts_with("K-") {
@@ -61,18 +108,18 @@ pub fn report(
     let pl = plan::load(p)?;
     if pl.unit(unit).is_none() {
         return Err(refuse(
-            format!("report on {unit}"),
-            "no such unit",
-            &["Use a unit ID from `bf status`."],
-            "`bf status` lists the unit.",
+            strings::t("sweep_core.run_report.report.1", &[("unit", unit)]),
+            strings::t("sweep_core.run_report.report.2", &[]),
+            &[&strings::t("sweep_core.run_report.report.3", &[])],
+            strings::t("sweep_core.run_report.report.4", &[]),
         ));
     }
     if !["built", "findings", "fixed", "blocked"].contains(&result) {
         return Err(refuse(
-            format!("report `{result}`"),
-            "that is not a result the engine knows",
-            &["Use one of: built, findings, fixed, blocked."],
-            "The command prints the unit's new state.",
+            strings::t("sweep_core.run_report.report.5", &[("result", result)]),
+            strings::t("sweep_core.run_report.report.6", &[]),
+            &[&strings::t("sweep_core.run_report.report.7", &[])],
+            strings::t("sweep_core.run_report.report.8", &[]),
         ));
     }
     let cur = st.unit_state(unit).to_string();
@@ -85,10 +132,13 @@ pub fn report(
     };
     if crate::scope::open_request(&st, unit).is_some() {
         return Err(refuse(
-            format!("report {result} on {unit}"),
-            "a request of this unit for files is with the scope reviewer; the unit goes on when the verdict is in",
-            &["`bf next` shows the review-scope directive; its reviewer reports the verdict."],
-            "`bf status` shows the unit without an open request.",
+            strings::t(
+                "sweep_core.run_report.report.9",
+                &[("result", result), ("unit", unit)],
+            ),
+            strings::t("sweep_core.run_report.report.10", &[]),
+            &[&strings::t("sweep_core.run_report.report.11", &[])],
+            strings::t("sweep_core.run_report.report.12", &[]),
         ));
     }
     // Findings given in a file, and findings already filed with `bf record put finding`.
@@ -118,10 +168,16 @@ pub fn report(
     // must never read as a clean review.
     if cur == "review" && role != Some("reviewer") {
         return Err(refuse(
-            format!("report {result} on {unit}"),
-            format!("{unit} is waiting for its reviewer; reports on it need `--role reviewer`"),
-            &["The cold reviewer reports with `bf report <unit> --result findings|built --role reviewer`.", "A builder waits until the unit comes back as `fixing`."],
-            "`bf status` shows the unit in its new state.",
+            strings::t(
+                "sweep_core.run_report.report.9",
+                &[("result", result), ("unit", unit)],
+            ),
+            strings::t("sweep_core.run_report.report.13", &[("unit", unit)]),
+            &[
+                &strings::t("sweep_core.run_report.report.14", &[]),
+                &strings::t("sweep_core.run_report.report.15", &[]),
+            ],
+            strings::t("sweep_core.run_report.report.16", &[]),
         ));
     }
     // The audit of an open ask runs first: only it closes the asking finding, never a fixing round.
@@ -143,10 +199,17 @@ pub fn report(
     if let Some(r) = role {
         if r != expected_role && !cur.is_empty() {
             return Err(refuse(
-                format!("report as {r}"),
-                format!("{unit} is `{cur}`, so the next report comes from the {expected_role}"),
-                &["Report with the role the unit is waiting for."],
-                "The command prints the unit's new state.",
+                strings::t("sweep_core.run_report.report.17", &[("r", r)]),
+                strings::t(
+                    "sweep_core.run_report.report.18",
+                    &[
+                        ("unit", unit),
+                        ("cur", &cur.to_string()),
+                        ("expected_role", expected_role),
+                    ],
+                ),
+                &[&strings::t("sweep_core.run_report.report.19", &[])],
+                strings::t("sweep_core.run_report.report.8", &[]),
             ));
         }
     }
@@ -191,16 +254,28 @@ pub fn report(
         ("review", "built") => "reviewed".into(),
         (c, r) => {
             let why = match c {
-                "" => format!("{unit} has not been started"),
-                "reviewed" | "landed" => format!("{unit} is already `{c}`"),
-                "blocked" | "parked" => format!("{unit} is `{c}` and waits for the human"),
-                _ => format!("a `{r}` report does not fit a unit that is `{c}`"),
+                "" => strings::t("sweep_core.run_report.report.28", &[("unit", unit)]),
+                "reviewed" | "landed" => strings::t(
+                    "sweep_core.run_report.report.29",
+                    &[("unit", unit), ("c", c)],
+                ),
+                "blocked" | "parked" => strings::t(
+                    "sweep_core.run_report.report.30",
+                    &[("unit", unit), ("c", c)],
+                ),
+                _ => strings::t("sweep_core.run_report.report.31", &[("r", r), ("c", c)]),
             };
             return Err(refuse(
-                format!("report {r} on {unit}"),
+                strings::t(
+                    "sweep_core.run_report.report.20",
+                    &[("r", r), ("unit", unit)],
+                ),
                 why,
-                &["Check the state with `bf status`.", "Builders report built, fixed or blocked; reviewers report findings or built (clean)."],
-                "`bf status` shows the unit in its new state.",
+                &[
+                    &strings::t("sweep_core.run_report.report.21", &[]),
+                    &strings::t("sweep_core.run_report.report.22", &[]),
+                ],
+                strings::t("sweep_core.run_report.report.16", &[]),
             ));
         }
     };
@@ -244,17 +319,21 @@ pub fn report(
             .collect();
         if !open.is_empty() {
             return Err(refuse(
-                format!("report {unit} clean"),
-                format!("findings are still open: {}", open.join(", ")),
+                strings::t("sweep_core.run_report.report.23", &[("unit", unit)]),
+                strings::t(
+                    "sweep_core.run_report.report.24",
+                    &[("v1", &open.join(", ").to_string())],
+                ),
                 &[
-                    "Have the builder fix them and report `fixed`.",
-                    "Or have the human accept them (outcome accepted).",
+                    &strings::t("sweep_core.run_report.report.25", &[]),
+                    &strings::t("sweep_core.run_report.report.26", &[]),
                 ],
-                "`bf report` is accepted and the unit is `reviewed`.",
+                strings::t("sweep_core.run_report.report.27", &[]),
             ));
         }
     }
-    let cost_total = cost.max(0.0);
+    // A cost below zero says the report passed none: it is recorded as unknown and never as 0.0 (T-10).
+    let cost_total = if cost < 0.0 { Value::Null } else { json!(cost) };
     let ev_kind = "unit.report";
     let _ = event_kind;
     let mut ev = json!({"unit": unit, "result": result, "role": expected_role, "from": cur, "to": to, "note": note, "cost": cost_total, "findings": finding_ids});
@@ -285,9 +364,9 @@ pub fn report(
             .map(|u| u.review_rounds.is_empty())
             .unwrap_or(true)
         {
-            "everything in its scope".to_string()
+            strings::t("sweep_core.run_report.report.32", &[]).to_string()
         } else {
-            "the earlier findings and what changed since the round before".to_string()
+            strings::t("sweep_core.run_report.report.33", &[]).to_string()
         });
     }
     // The level each new finding was filed with, kept in the event: the judge's rule counts it (D-98).
@@ -311,7 +390,7 @@ pub fn report(
     if to == "parked" {
         evs.push((
             "unit.park".to_string(),
-            json!({"unit": unit, "reason": format!("more than {} review rounds", p.policy.limits.max_rounds)}),
+            json!({"unit": unit, "reason": strings::t("sweep_core.run_report.report.34", &[("max_rounds", &p.policy.limits.max_rounds.to_string())])}),
         ));
     }
     events::append_many(p, evs)?;
@@ -441,6 +520,13 @@ fn complete_taken(p: &Project, unit: &str, ev: &Value, token: Option<&str>) -> R
         }
     }
     let state = st.unit_state(unit).to_string();
+    // A cut after the report's cost event but before the work was marked reported: the repeat records the
+    // hand that first event counted (its cost, or none), never its own --cost (R-66, TH-12). A piece
+    // already recorded keeps its first hand.
+    if !unit.starts_with("K-") {
+        let first = ev["cost"].as_f64();
+        crate::cost::mark_reported(p, token, true, first);
+    }
     Ok(
         json!({"unit": unit, "result": s(ev, "result"), "state": state,
         "findings": ev["findings"].clone(), "taken": true,

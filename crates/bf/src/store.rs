@@ -5,6 +5,7 @@ pub mod layout;
 pub use crate::policy::*;
 use crate::refusal::{err, refuse, R};
 use crate::schema::{self, Kind};
+use crate::strings;
 use crate::util;
 use serde_json::{json, Value};
 use std::fs;
@@ -173,40 +174,64 @@ impl Project {
         Project::discover_with(start, Some((space, intent)))
     }
 
+    /// The project found from `start` for a command of the registry of spaces and intents: it acts on
+    /// the workspace and needs no intent in hand, so a workspace with no intent, or with every intent
+    /// archived, still opens (C-2, R-15). With the flat first intent of an old project, that intent is
+    /// in hand, as everywhere else.
+    pub fn discover_workspace(start: &Path) -> R<Project> {
+        Project::discover_with_need(start, None, false)
+    }
+
     fn discover_with(start: &Path, chosen: Option<(&str, &str)>) -> R<Project> {
-        let start = fs::canonicalize(start)
-            .map_err(|e| err(format!("cannot open {}: {e}", start.display())))?;
+        Project::discover_with_need(start, chosen, true)
+    }
+
+    fn discover_with_need(
+        start: &Path,
+        chosen: Option<(&str, &str)>,
+        need_intent: bool,
+    ) -> R<Project> {
+        let start = fs::canonicalize(start).map_err(|e| {
+            err(strings::t(
+                "sweep_core.store.discover_with_need.5",
+                &[
+                    ("display", &start.display().to_string()),
+                    ("e", &e.to_string()),
+                ],
+            ))
+        })?;
         if let Some((root, top)) = layout::find_roots(&start) {
-            return Project::open(root, top, &start, chosen);
+            return Project::open(root, top, &start, chosen, need_intent);
         }
         Err(refuse(
-            "use a Black Factory project here",
-            format!(
-                "no `factory/config.toml` was found in {} or any folder above it",
-                start.display()
+            strings::t("sweep_core.store.discover_with_need.1", &[]),
+            strings::t(
+                "sweep_core.store.discover_with_need.2",
+                &[("display", &start.display().to_string())],
             ),
-            &["Change into the project folder, or run `bf init` in the root of a git repository."],
-            "`bf status` prints the project name.",
+            &[&strings::t("sweep_core.store.discover_with_need.3", &[])],
+            strings::t("sweep_core.store.discover_with_need.4", &[]),
         ))
     }
 
-    fn open(root: PathBuf, top: PathBuf, start: &Path, chosen: Option<(&str, &str)>) -> R<Project> {
+    fn open(
+        root: PathBuf,
+        top: PathBuf,
+        start: &Path,
+        chosen: Option<(&str, &str)>,
+        need_intent: bool,
+    ) -> R<Project> {
         // Inside `.bf/work/<name>` the working copy is that folder, whatever git repository it belongs
         // to (a checkpoint over several repositories is a plain folder of working copies).
-        let top = match start.strip_prefix(layout::work_root(&root)) {
-            Ok(rel) => match rel.components().next() {
-                Some(c) => layout::work_root(&root).join(c),
-                None => top,
-            },
-            Err(_) => top,
-        };
-        let p = Project::open_inner(root, top, chosen)?;
+        // The rule of where the copies of each intent lie is `layout::split_work_path`'s alone (D-54).
+        let top = layout::split_work_path(&root, start).map_or(top, |s| s.folder);
+        let p = Project::open_inner(root, top, chosen, need_intent)?;
         if p.config.project_id.is_empty() {
             return Err(refuse(
-                "use this project",
-                "its config has no project id, so there is no state folder for the key and the log head",
-                &["Run `bf init` once: it adds the id and creates the state folder."],
-                "`bf status` prints the project name.",
+                strings::t("sweep_core.store.open.1", &[]),
+                strings::t("sweep_core.store.open.2", &[]),
+                &[&strings::t("sweep_core.store.open.3", &[])],
+                strings::t("sweep_core.store.open.4", &[]),
             ));
         }
         Ok(p)
@@ -215,7 +240,13 @@ impl Project {
     /// Load the policy from the accepted copy in the state folder, never from the file on disk, and
     /// note whether the file on disk still equals it. (`state_base` may be set after `open`.)
     pub fn reload_policy(&mut self) -> R<()> {
-        let head = crate::events::read_head(self);
+        // With no intent in hand there is no intent head to read: the repositories keep the branch
+        // their file names and the policy's hash is not known here (a command of the workspace).
+        let head = if self.layout.has_intent() {
+            crate::events::read_head(self)
+        } else {
+            None
+        };
         for r in self.repos.iter_mut() {
             r.branch = head
                 .as_ref()
@@ -224,11 +255,30 @@ impl Project {
                 .unwrap_or_else(|| r.configured.clone());
         }
         let disk = fs::read(layout::policy_file(&self.root)).unwrap_or_default();
+        // Another space has its own accepted copy of the space sections; the workspace sections are
+        // the default space's (D-56).
+        if self.layout.has_intent() && self.layout.space != layout::DEFAULT_SPACE {
+            let (pol, state) = crate::policy::space::load_space(self)?;
+            self.policy = pol;
+            self.policy_state = state;
+            crate::gitx::configure(
+                &self.policy.exec.git,
+                &self.policy.exec.path,
+                self.policy.exec.sandbox,
+                &self.state_dir_resolved(),
+                &self.root.to_string_lossy(),
+            );
+            return Ok(());
+        }
         match fs::read(self.accepted_policy_path()) {
             Ok(acc) => {
                 let acc_hash = util::sha256_hex(&acc);
-                let head_hash = crate::events::read_head(self).and_then(|h| h.policy_hash);
-                self.policy_state = if head_hash.as_deref() != Some(acc_hash.as_str()) {
+                let head_hash = head.as_ref().and_then(|h| h.policy_hash.clone());
+                // With no intent in hand there is no head to ask (a command of the workspace, or a
+                // session of the default space with no intent): the copy is judged by its file alone.
+                let head_known = self.layout.has_intent();
+                self.policy_state = if head_known && head_hash.as_deref() != Some(acc_hash.as_str())
+                {
                     PolicyState::CopyDamaged
                 } else if util::sha256_hex(&disk) != acc_hash && !same_policy(&disk, &acc) {
                     PolicyState::Changed
@@ -266,13 +316,30 @@ impl Project {
     /// hash and the time in the head. Called by `bf init` the first time and by `bf policy accept`.
     pub fn store_accepted_policy(&self) -> R<()> {
         let disk = fs::read(layout::policy_file(&self.root))?;
-        util::atomic_write(&self.accepted_policy_path(), &disk)?;
+        self.store_accepted_policy_bytes(&disk)
+    }
+
+    /// Store the given bytes, which were checked, as the accepted policy.
+    pub fn store_accepted_policy_bytes(&self, disk: &[u8]) -> R<()> {
+        crate::policy::space::store_accepted(self, layout::DEFAULT_SPACE, disk)?;
         crate::events::ensure_head(self)?;
-        crate::events::update_head(self, |h| {
-            h.policy_hash = Some(util::sha256_hex(&disk));
+        let mark = |h: &mut crate::events::Head| {
+            h.policy_hash = Some(util::sha256_hex(disk));
             h.policy_at = Some(util::now_secs());
             true
-        })
+        };
+        crate::events::update_head(self, mark)?;
+        // The accepted copy is the workspace's: the flat first intent's head holds its hash for every
+        // space, whichever intent the human accepted it from.
+        if self.layout.flat_exists && !self.layout.is_flat() {
+            if let Ok(flat) = self
+                .clone()
+                .with_intent(layout::DEFAULT_SPACE, layout::FIRST_INTENT)
+            {
+                crate::events::update_head(&flat, mark)?;
+            }
+        }
+        Ok(())
     }
 
     /// The harness's transcript root from the accepted policy, as an absolute path.
@@ -294,18 +361,24 @@ impl Project {
     pub fn safe_input(&self, path: &Path) -> R<PathBuf> {
         let canon = fs::canonicalize(path).map_err(|e| {
             refuse(
-                format!("read {}", path.display()),
-                format!("the file cannot be read: {e}"),
-                &["Give the path of an existing file."],
-                "The command prints its result.",
+                strings::t(
+                    "sweep_core.store.safe_input.1",
+                    &[("display", &path.display().to_string())],
+                ),
+                strings::t("sweep_core.store.safe_input.2", &[("e", &e.to_string())]),
+                &[&strings::t("sweep_core.store.safe_input.3", &[])],
+                strings::t("sweep_core.store.safe_input.4", &[]),
             )
         })?;
         if canon.starts_with(self.state_dir_resolved()) {
             return Err(refuse(
-                format!("read {}", path.display()),
-                "that path leads into the project's state folder (it may be a link): the engine does not read from there for a caller",
-                &["Copy the file you mean into the project and give that path."],
-                "The command reads the file.",
+                strings::t(
+                    "sweep_core.store.safe_input.1",
+                    &[("display", &path.display().to_string())],
+                ),
+                strings::t("sweep_core.store.safe_input.5", &[]),
+                &[&strings::t("sweep_core.store.safe_input.6", &[])],
+                strings::t("sweep_core.store.safe_input.7", &[]),
             ));
         }
         Ok(canon)
@@ -333,14 +406,17 @@ impl Project {
         let root = &self.root;
         let bad = |why: &str| {
             refuse(
-                format!("write {}", path.display()),
-                format!("that path leads into {why}"),
-                &["Write the page somewhere else, for example under .bf/pages/."],
-                "The command writes the file.",
+                strings::t(
+                    "sweep_core.store.safe_output.1",
+                    &[("display", &path.display().to_string())],
+                ),
+                strings::t("sweep_core.store.safe_output.2", &[("why", why)]),
+                &[&strings::t("sweep_core.store.safe_output.3", &[])],
+                strings::t("sweep_core.store.safe_output.4", &[]),
             )
         };
         if target.starts_with(self.state_dir_resolved()) {
-            return Err(bad("the state folder"));
+            return Err(bad(&strings::t("sweep_core.store.safe_output.5", &[])));
         }
         if target.starts_with(layout::workspace_git(root)) {
             return Err(bad("factory/"));
@@ -350,12 +426,12 @@ impl Project {
         }
         let tr = self.transcript_root();
         if !tr.is_empty() && target.starts_with(&tr) {
-            return Err(bad("the harness's transcripts"));
+            return Err(bad(&strings::t("sweep_core.store.safe_output.6", &[])));
         }
         if let Ok(rel) = target.strip_prefix(layout::workspace_bf(root)) {
             let r = rel.to_string_lossy();
             if !(r.starts_with("pages/") || r.starts_with("drafts/") || r.starts_with("work/")) {
-                return Err(bad("the private part of .bf/"));
+                return Err(bad(&strings::t("sweep_core.store.safe_output.7", &[])));
             }
         }
         Ok(target)
@@ -365,7 +441,12 @@ impl Project {
         self.state_dir().join("policy.accepted.toml")
     }
 
-    fn open_inner(root: PathBuf, top: PathBuf, chosen: Option<(&str, &str)>) -> R<Project> {
+    fn open_inner(
+        root: PathBuf,
+        top: PathBuf,
+        chosen: Option<(&str, &str)>,
+        need_intent: bool,
+    ) -> R<Project> {
         let config: Config = toml::from_str(&fs::read_to_string(layout::config_file(&root))?)?;
         let policy: Policy = match fs::read_to_string(layout::policy_file(&root)) {
             Ok(s) => toml::from_str(&s)?,
@@ -386,7 +467,7 @@ impl Project {
         if let Some((space, intent)) = chosen {
             p.layout = p.layout.with_intent(space, intent)?;
         }
-        if !p.layout.has_intent() {
+        if need_intent && !p.layout.has_intent() {
             return Err(crate::refusal::from_key("layout.intent.unset", &[]));
         }
         p.load_repos()?;
@@ -512,10 +593,10 @@ impl Project {
     pub fn repo(&self, name: &str) -> R<&Repo> {
         self.repos.iter().find(|r| r.name == name).ok_or_else(|| {
             refuse(
-                format!("use the repository `{name}`"),
-                "the workspace lists no such repository",
-                &["`bf repo list` shows the repositories; `bf repo add <name> <path>` adds one."],
-                "`bf repo list` shows it.",
+                strings::t("sweep_core.store.repo.1", &[("name", name)]),
+                strings::t("sweep_core.store.repo.2", &[]),
+                &[&strings::t("sweep_core.store.repo.3", &[])],
+                strings::t("sweep_core.store.repo.4", &[]),
             )
         })
     }
@@ -527,16 +608,19 @@ impl Project {
             match self.repos.as_slice() {
                 [only] => Ok(only),
                 [] => Err(refuse(
-                    "find the unit's repository",
-                    "the workspace lists no repository",
-                    &["`bf repo add <name> <path>` adds one."],
-                    "`bf repo list` shows it.",
+                    strings::t("sweep_core.store.repo_of_unit.1", &[]),
+                    strings::t("sweep_core.store.repo_of_unit.2", &[]),
+                    &[&strings::t("sweep_core.store.repo_of_unit.3", &[])],
+                    strings::t("sweep_core.store.repo_of_unit.4", &[]),
                 )),
                 _ => Err(refuse(
-                    format!("find the repository of {}", s(unit, "id")),
-                    "the workspace lists several repositories and the unit names none",
-                    &["Add `repo = \"<name>\"` to the unit (the plan problem says which)."],
-                    "`bf plan check` passes.",
+                    strings::t(
+                        "sweep_core.store.repo_of_unit.5",
+                        &[("v1", (s(unit, "id")))],
+                    ),
+                    strings::t("sweep_core.store.repo_of_unit.7", &[]),
+                    &[&strings::t("sweep_core.store.repo_of_unit.8", &[])],
+                    strings::t("sweep_core.store.repo_of_unit.9", &[]),
                 )),
             }
         } else {
@@ -604,6 +688,16 @@ impl Project {
     pub fn intent_lock_path(&self, name: &str) -> PathBuf {
         self.layout.lock_file(name)
     }
+    /// A lock file of the intent in hand, or of the workspace's private folder when no intent is in
+    /// hand. The flat first intent of an old project keeps its two locks at `.bf/engine.lock` and
+    /// `.bf/log.lock`, so an engine of the old kind and of the new kind never write its log at once.
+    pub fn engine_lock_file(&self, name: &str) -> PathBuf {
+        if self.layout.has_intent() {
+            self.layout.lock_file(name)
+        } else {
+            layout::workspace_bf_file(&self.root, name)
+        }
+    }
     /// A lock of the workspace.
     pub fn workspace_lock_path(&self, name: &str) -> PathBuf {
         layout::workspace_bf_file(&self.root, name)
@@ -611,6 +705,10 @@ impl Project {
     /// The lock of a code repository.
     pub fn repo_lock_path(&self, repo: &str) -> PathBuf {
         layout::repo_lock(&self.root, repo)
+    }
+    /// The note of where each repository's main branch stands, one for the workspace (D-55).
+    pub fn main_note_path(&self) -> PathBuf {
+        layout::main_note(&self.state_dir())
     }
     pub fn workspace_head_path(&self) -> PathBuf {
         layout::workspace_head(&self.state_dir())
@@ -629,6 +727,16 @@ impl Project {
             .unwrap_or_else(|| PathBuf::from("/nonexistent-state"));
         base.join(&self.config.project_id)
     }
+    /// The state folder of the project at `root`, read from its config alone, so a workspace with
+    /// several intents and none chosen still finds the session files (R-4).
+    pub fn state_dir_of_root(root: &Path) -> Option<PathBuf> {
+        let config: Config =
+            toml::from_str(&fs::read_to_string(layout::config_file(root)).ok()?).ok()?;
+        if config.project_id.is_empty() {
+            return None;
+        }
+        Some(layout::state_base()?.0.join(&config.project_id))
+    }
     pub fn key_path(&self) -> PathBuf {
         self.state_dir().join("key")
     }
@@ -637,6 +745,11 @@ impl Project {
     }
     pub fn tokens_path(&self) -> PathBuf {
         self.layout.tokens_file(&self.state_dir())
+    }
+    /// A file of the intent in hand in the state folder: the flat first intent keeps it in the folder
+    /// itself, every other intent in its own folder below it (D-48), so two intents never share one.
+    pub fn intent_state_file(&self, name: &str) -> PathBuf {
+        self.layout.intent_state(&self.state_dir()).join(name)
     }
     pub fn programs_path(&self) -> PathBuf {
         self.layout.programs_file(&self.state_dir())
@@ -704,10 +817,10 @@ impl Project {
     pub fn record_path(&self, id: &str) -> R<PathBuf> {
         if schema::parse_id(id).is_none() || schema::kind_of_id(id).is_none() {
             return Err(refuse(
-                format!("use the ID `{id}`"),
-                "it is not a valid record ID",
-                &["Use an ID made of a kind prefix, a dash and a number, for example R-1 or TH-2."],
-                "`bf record list` shows the IDs that exist.",
+                strings::t("sweep_core.store.record_path.1", &[("id", id)]),
+                strings::t("sweep_core.store.record_path.2", &[]),
+                &[&strings::t("sweep_core.store.record_path.3", &[])],
+                strings::t("sweep_core.store.record_path.4", &[]),
             ));
         }
         Ok(self.records_dir().join(format!("{id}.toml")))
@@ -718,16 +831,19 @@ impl Project {
         match fs::read_to_string(&p) {
             Ok(s) => toml::from_str::<Value>(&s).map(Some).map_err(|e| {
                 refuse(
-                    format!("read record {id}"),
-                    format!(
-                        "the file factory/records/{id}.toml cannot be read as a record: {}",
-                        e.to_string().replace('\n', " ")
+                    strings::t("sweep_core.store.get_record.1", &[("id", id)]),
+                    strings::t(
+                        "sweep_core.store.get_record.2",
+                        &[
+                            ("id", id),
+                            ("v2", &e.to_string().replace('\n', " ").to_string()),
+                        ],
                     ),
                     &[
-                        "Fix the file, or restore it from git history (the human's step).",
-                        "`bf status` lists every record file that cannot be read.",
+                        &strings::t("sweep_core.store.get_record.3", &[]),
+                        &strings::t("sweep_core.store.get_record.4", &[]),
                     ],
-                    format!("`bf record get {id}` prints the record."),
+                    strings::t("sweep_core.store.get_record.5", &[("id", id)]),
                 )
             }),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -738,10 +854,10 @@ impl Project {
     pub fn require_record(&self, id: &str) -> R<Value> {
         self.get_record(id)?.ok_or_else(|| {
             refuse(
-                format!("read record {id}"),
-                "no record with that ID exists",
-                &["Run `bf record list` to see the IDs, or `bf record put` to add it."],
-                format!("`bf record get {id}` prints the record."),
+                strings::t("sweep_core.store.require_record.1", &[("id", id)]),
+                strings::t("sweep_core.store.require_record.2", &[]),
+                &[&strings::t("sweep_core.store.require_record.3", &[])],
+                strings::t("sweep_core.store.require_record.4", &[("id", id)]),
             )
         })
     }
@@ -750,7 +866,7 @@ impl Project {
         let id = rec
             .get("id")
             .and_then(|v| v.as_str())
-            .ok_or_else(|| err("record without id"))?;
+            .ok_or_else(|| err(strings::t("sweep_core.store.write_record.1", &[])))?;
         let path = self.record_path(id)?;
         let clean = strip_nulls(rec.clone());
         let text = toml::to_string_pretty(&clean)?;
@@ -764,7 +880,7 @@ impl Project {
         let id = rec
             .get("id")
             .and_then(|v| v.as_str())
-            .ok_or_else(|| err("record without id"))?;
+            .ok_or_else(|| err(strings::t("sweep_core.store.write_record_new.1", &[])))?;
         let path = self.record_path(id)?;
         let text = toml::to_string_pretty(&strip_nulls(rec.clone()))?;
         let tmp = path.with_extension(format!("new{}", std::process::id()));
@@ -847,7 +963,7 @@ impl Project {
                 return Ok(id);
             }
         }
-        Err(err("cannot find a free record number"))
+        Err(err(strings::t("sweep_core.store.write_numbered.1", &[])))
     }
 
     /// The highest number handed out by `bf id new` for this kind (derived, in `.bf/reserved.json`).

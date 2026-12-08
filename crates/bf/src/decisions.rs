@@ -1,12 +1,23 @@
 //! The choosing of the human's turn that decides something (component: human turns and decisions).
 //!
-//! `judge` is the one judge of the human's words: it says whether a message, with the quote taken from
-//! it, is a decision of a kind. `pick_turn` chooses the turn of a log by it, and the replay of a
-//! decision in `events.rs` asks `decision_turn_ok`, which asks it too. `events.rs` re-exports what was
-//! always called from there, so no caller changes. The behaviour is today's.
+//! `judge_words` checks the words of a message, with the quote taken from it, for a kind of decision;
+//! `judge` (in `turns`) is the one judge of a thing, a kind and a quote. Every command that decides on
+//! the human's words asks `decide_turn`, which chooses the turn as `pick_turn` always did and then
+//! asks `judge`. The replay of a decision in `events.rs` asks `decision_turn_ok`, which keeps to the
+//! position and the words: the intent registry and the per-intent logs the other checks need are not
+//! there at replay (a later unit).
+
+pub mod audit;
+mod names;
+mod turns;
+
+pub use names::{holds_name, holds_space, names_space_loosely};
+pub use turns::{judge, switch_turn, switch_turn_for, Kind, Named, Thing};
+// (Judging is defined below.)
 
 use crate::events::{State, Turn};
 use crate::refusal::{refuse_owned, R};
+use crate::store::Project;
 use crate::strings::{raw, t};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
@@ -73,7 +84,7 @@ fn sentences(text: &str) -> Vec<String> {
 }
 
 /// A message that is only questions asks; it does not decide.
-fn only_questions(text: &str) -> bool {
+pub(crate) fn only_questions(text: &str) -> bool {
     let ss = sentences(text);
     !ss.is_empty() && ss.iter().all(|s| s.trim_end().ends_with('?'))
 }
@@ -99,7 +110,7 @@ pub fn caution(text: &str, kind: Decide, w: &Words) -> String {
 /// conductor took as the decision. The engine checks only what it can check: the quote is in the
 /// message, an approval is not a question, and a test-mode grant speaks of a test run. It does not
 /// decide what the human meant; the quote and the message are stored and shown (see `caution`).
-pub fn judge(thing: &str, kind: Decide, quote: &str) -> Result<(), String> {
+pub fn judge_words(thing: &str, kind: Decide, quote: &str) -> Result<(), String> {
     let q = quote.trim();
     if q.is_empty() || !thing.contains(q) {
         return Err(t("decisions.judge.not_in_message", &[]));
@@ -127,12 +138,14 @@ pub fn judge(thing: &str, kind: Decide, quote: &str) -> Result<(), String> {
 /// Is this message, with this quote, a decision of the given kind? Today's entry of the judge, kept
 /// for the callers that pass the word lists (the lists change nothing in the judging).
 pub fn check_decision(text: &str, quote: &str, kind: Decide, _w: &Words) -> Result<(), String> {
-    judge(text, kind, quote)
+    judge_words(text, kind, quote)
 }
 
 /// A decision is valid only if its turn exists, is unused, comes in the right place, and the quote
 /// and the message pass the decision rules.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn decision_turn_ok(
+    event_kind: &str,
     st: &State,
     ix: &HashMap<u64, usize>,
     tseq: u64,
@@ -141,11 +154,17 @@ pub(crate) fn decision_turn_ok(
     quote: &str,
     kind: Decide,
 ) -> bool {
+    // The one tie of the list: a replay path that judges a turn for a kind outside `judges_turn` stops
+    // here, so the recheck under the log's lock never skips it (K-11 findings r5.1, f1.1, f1.2).
+    assert!(
+        judges_turn(event_kind),
+        "the replay judges a turn for `{event_kind}`, which is not in TURN_JUDGED_KINDS"
+    );
     let Some(&i) = ix.get(&tseq) else {
         return false;
     };
     let t: &Turn = &st.turns[i];
-    !t.used && t.seq > after && t.seq < before && judge(&t.text, kind, quote).is_ok()
+    !t.used && t.seq > after && t.seq < before && judge_words(&t.text, kind, quote).is_ok()
 }
 
 /// The text of a key with its `{message}` place filled by the human's words as they are (the
@@ -160,6 +179,48 @@ fn steps_of(stem: &str, n: usize) -> Vec<String> {
         .collect()
 }
 
+/// One message of the human that settles several findings at once (R-30, D-13, D-25): while a command
+/// holds it, the message it names may be used by each decision of that command, and the judge reads the
+/// ids of the whole message as what the words are read as.
+#[derive(Clone, Debug, Default)]
+pub struct Batch {
+    pub turn: u64,
+    /// The ids the words are read as, as an event stores them.
+    pub read_as: Vec<String>,
+    /// The same ids as the judge checks them in the words.
+    pub read_named: Vec<Named>,
+    pub others: Vec<Named>,
+}
+
+thread_local! {
+    static BATCH: std::cell::RefCell<Option<Batch>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The log position of the message the command in hand settles several findings with, if any.
+pub fn batch_turn() -> Option<u64> {
+    BATCH.with(|b| b.borrow().as_ref().map(|x| x.turn))
+}
+
+fn batch_get() -> Option<Batch> {
+    BATCH.with(|b| b.borrow().clone())
+}
+
+/// The ids the words are read as, as an event stores them: those of the whole message, each naming its
+/// review (`K-1/r1.2`), while a command settles several findings with one message; else the command's own.
+pub fn read_as_stored(own: &[String]) -> Vec<String> {
+    batch_get()
+        .map(|b| b.read_as)
+        .unwrap_or_else(|| own.to_vec())
+}
+
+/// Run `f` with the message of `batch` open to every decision it takes.
+pub fn with_batch<T>(batch: Batch, f: impl FnOnce() -> T) -> T {
+    BATCH.with(|b| *b.borrow_mut() = Some(batch));
+    let r = f();
+    BATCH.with(|b| *b.borrow_mut() = None);
+    r
+}
+
 /// Choose the human turn that decides something. It must come after `after_seq`, be unused and hold
 /// the quote; the decision rules above apply. Returns (seq, text).
 pub fn pick_turn(st: &State, after_seq: u64, kind: Decide, quote: &str) -> R<(u64, String)> {
@@ -172,18 +233,20 @@ pub fn pick_turn(st: &State, after_seq: u64, kind: Decide, quote: &str) -> R<(u6
             t("decisions.quote_missing.worked_when", &[]),
         ));
     }
+    let open_batch = batch_turn();
     let mut candidates = st
         .turns
         .iter()
         .rev()
-        .filter(|t| t.seq > after_seq && !t.used)
+        .filter(|t| t.seq > after_seq && (!t.used || open_batch == Some(t.seq)))
         .peekable();
     if !candidates.clone().any(|t| t.text.contains(q)) {
-        if st
-            .turns
-            .iter()
-            .any(|t| t.used && t.text.contains(q) && !crate::gates::recorded_text_is_host(&t.text))
-        {
+        if st.turns.iter().any(|t| {
+            t.used
+                && open_batch != Some(t.seq)
+                && t.text.contains(q)
+                && !crate::gates::recorded_text_is_host(&t.text)
+        }) {
             return Err(refuse_owned(
                 t("decisions.quote_used.refused", &[]),
                 t("decisions.quote_used.because", &[]),
@@ -244,7 +307,7 @@ pub fn pick_turn(st: &State, after_seq: u64, kind: Decide, quote: &str) -> R<(u6
             t("decisions.quote_absent.worked_when", &[]),
         ));
     };
-    if let Err(why) = judge(&t_.text, kind, q) {
+    if let Err(why) = judge_words(&t_.text, kind, q) {
         let shown: String = t_.text.chars().take(300).collect();
         let because = raw("decisions.check_failed.because")
             .unwrap_or("")
@@ -260,12 +323,247 @@ pub fn pick_turn(st: &State, after_seq: u64, kind: Decide, quote: &str) -> R<(u6
     Ok((t_.seq, t_.text.clone()))
 }
 
+/// How many intents wait with the same open gate kind as this one, this intent counted (D-57).
+pub fn same_gate_waiting(p: &Project, gate_kind: &str) -> usize {
+    same_waiting(p, |st| {
+        st.gates
+            .iter()
+            .any(|g| g.kind == gate_kind && g.status == "open")
+    })
+}
+
+/// How many intents hold a merge waiting for the human (a checkpoint sync that is open or parked),
+/// this intent counted.
+pub fn same_merge_waiting(p: &Project) -> usize {
+    same_waiting(p, |st| st.sync_open.is_some())
+}
+
+/// How many intents hold any of these findings open in a parked unit, this intent counted.
+pub fn same_finding_waiting(p: &Project, ids: &[String]) -> usize {
+    same_waiting(p, |st| {
+        st.units
+            .values()
+            .any(|u| u.open_findings.iter().any(|f| ids.contains(f)))
+    })
+}
+
+/// This intent counted, plus every other intent whose own state satisfies `waits`.
+fn same_waiting(p: &Project, waits: impl Fn(&State) -> bool) -> usize {
+    let mut n = 1;
+    for (space, intent) in crate::store::layout::intents_of(&p.root) {
+        if space == p.space() && intent == p.intent() {
+            continue;
+        }
+        let Ok(other) = p.clone().with_intent(&space, &intent) else {
+            continue;
+        };
+        if let Ok(st) = crate::events::replay(&other) {
+            if waits(&st) {
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
+/// What a caller knows of the thing it decides, for the judge: the intents it waits in, the hash its
+/// listing stored with the hash of its content now, and the ids it settles with the others that exist.
+pub struct Judging {
+    pub same_wait: usize,
+    pub hashes: Option<(String, String)>,
+    pub read_as: Vec<Named>,
+    pub others: Vec<Named>,
+}
+
+impl Default for Judging {
+    fn default() -> Judging {
+        Judging {
+            same_wait: 1,
+            hashes: None,
+            read_as: vec![],
+            others: vec![],
+        }
+    }
+}
+
+impl Judging {
+    /// The ids a command settles, as what the words are read as, and every other id that exists, as
+    /// the ones the message may not name instead (D-52, TH-6).
+    pub fn for_ids<I: IntoIterator<Item = String>>(settles: &[String], all: I) -> Judging {
+        let others: std::collections::BTreeSet<String> = all
+            .into_iter()
+            .filter(|id| !id.is_empty() && !settles.contains(id))
+            .collect();
+        Judging {
+            read_as: settles.iter().map(|s| Named::id(s)).collect(),
+            others: others.iter().map(|s| Named::id(s)).collect(),
+            ..Judging::default()
+        }
+    }
+}
+
+/// The intent whose log holds a message with these words, when this intent's log does not (R-8): the
+/// refusal then names the intent the message belongs to.
+fn intent_of_message(p: &Project, quote: &str) -> Option<(String, String)> {
+    let q = quote.trim();
+    if q.is_empty() {
+        return None;
+    }
+    for (space, intent) in crate::store::layout::intents_of(&p.root) {
+        if space == p.space() && intent == p.intent() {
+            continue;
+        }
+        let Ok(other) = p.clone().with_intent(&space, &intent) else {
+            continue;
+        };
+        if let Ok(st) = crate::events::replay(&other) {
+            if st.turns.iter().any(|t| t.text.contains(q)) {
+                return Some((space, intent));
+            }
+        }
+    }
+    None
+}
+
+/// The one entry every command takes to choose the turn that decides a thing: today's choosing of
+/// `pick_turn` (its refusals keep their texts), then the one judge over a thing built from the
+/// project: the message is of this intent, free, after the engine asked, past the marks of a tie with
+/// no words and `[human] name_same_wait`. Returns (seq, text).
+pub fn decide_turn(
+    p: &Project,
+    st: &State,
+    after_seq: u64,
+    decide: Decide,
+    kind: Kind,
+    quote: &str,
+) -> R<(u64, String)> {
+    decide_turn_in(p, st, after_seq, decide, kind, quote, Judging::default())
+}
+
+/// `decide_turn` for a step that waits in `same_wait` intents at once (this one counted).
+pub fn decide_turn_with(
+    p: &Project,
+    st: &State,
+    after_seq: u64,
+    decide: Decide,
+    kind: Kind,
+    quote: &str,
+    same_wait: usize,
+) -> R<(u64, String)> {
+    let j = Judging {
+        same_wait,
+        ..Judging::default()
+    };
+    decide_turn_in(p, st, after_seq, decide, kind, quote, j)
+}
+
+/// `decide_turn` with all the command knows of the thing.
+pub fn decide_turn_in(
+    p: &Project,
+    st: &State,
+    after_seq: u64,
+    decide: Decide,
+    kind: Kind,
+    quote: &str,
+    mut j: Judging,
+) -> R<(u64, String)> {
+    if let Some(b) = batch_get() {
+        j.read_as = b.read_named;
+        j.others = b.others;
+    }
+    if let Err(e) = pick_turn(st, after_seq, decide, quote) {
+        // Words recorded for another intent decide nothing here, and the refusal names that intent.
+        let here = st.turns.iter().any(|t| t.text.contains(quote.trim()));
+        if let Some((space, intent)) = intent_of_message(p, quote).filter(|_| !here) {
+            return Err(crate::refusal::from_key(
+                "decisions.turn.other_intent",
+                &[("intent", &intent), ("space", &space)],
+            ));
+        }
+        return Err(e);
+    }
+    let intent = (!p.intent().is_empty()).then(|| p.intent().to_string());
+    let mut thing = Thing::new(st, quote.trim(), p.space(), intent.as_deref());
+    thing.decide = decide;
+    thing.listed_seq = after_seq;
+    // The count a marked message reads leaves archived intents out (K-11 finding r2.1).
+    thing.intents_open = intents_open(p);
+    thing.same_wait = j.same_wait;
+    thing.name_same_wait = p.policy.human.name_same_wait;
+    if let Some((listed, now)) = j.hashes {
+        thing.listed_hash = Some(listed);
+        thing.current_hash = Some(now);
+    }
+    thing.read_as = j.read_as;
+    thing.others = j.others;
+    let turn = judge(&thing, kind, quote)?;
+    Ok((turn.seq, turn.text))
+}
+
 /// What the replay of a decision event leaves for the loop of `replay_log_with`.
 pub(crate) enum Flow {
     /// The event is taken in.
     Done,
     /// The event is ignored: the loop goes to the next one.
     Skip,
+}
+
+/// The kinds whose event the replay judges against the human's turn with `decision_turn_ok` (events.rs).
+/// The one list: the recheck under the log's lock (`events::refuse_used_message`) reads it through
+/// `judges_turn`, and `decision_turn_ok` asserts that its caller's kind is in it (K-11 finding r5.1, R-42).
+pub(crate) const TURN_JUDGED_KINDS: &[&str] = &[
+    "gate.approve",
+    "gate.reject",
+    "testmode.grant",
+    "wave.set",
+    "unitchecks.set",
+    "checks.set",
+    "unit.scope.revert",
+    "checkpoint.sync.open",
+    "checkpoint.sync.release",
+    "checkpoint.check.accept",
+    "checkpoint.sync",
+    "checkpoint.fix.open",
+    "checkpoint.fix.release",
+    "checkpoint.fix.design.approve",
+    "checkpoint.fix.design.redo",
+    "checkpoint.fix.abort",
+    "checkpoint.fix.add",
+    "checkpoint.finding.settle",
+    "checkpoint.fix.finding.settle",
+    "unit.finding.accept",
+    "checkpoint.review.release",
+    "checkpoint.review.ask",
+    "gate.skip",
+    "legal.accept",
+    "designer.lift",
+    "review.finding.accept",
+    "design-review.release",
+    "unit.release",
+    "tokens.reset",
+    "policy.accept",
+    "head.accept",
+    "checkpoint.review.done",
+    "mockup.unreadable",
+];
+
+/// Does the replay judge the human's turn this event cites? True for the kinds of `TURN_JUDGED_KINDS`
+/// and for the kinds `replays` takes.
+pub(crate) fn judges_turn(kind: &str) -> bool {
+    TURN_JUDGED_KINDS.contains(&kind) || replays(kind)
+}
+
+/// Does the replay judge the human's turn this one event cites? The kinds of `judges_turn`, except that a
+/// review round's end judges a turn only when the human aborted it (K-11 finding r6.1).
+pub(crate) fn judges_event(kind: &str, data: &Value) -> bool {
+    if kind == "checkpoint.review.done" {
+        return data["aborted_by_human"].as_bool().unwrap_or(false);
+    }
+    // The abort of a fix with no built round cites no turn (R-40).
+    if kind == "checkpoint.fix.abort" {
+        return data.get("turn").is_some();
+    }
+    judges_turn(kind)
 }
 
 /// The kinds `replay` takes: the events of absence (U-67), the judge's events on amendments and on
@@ -411,7 +709,16 @@ pub(crate) fn replay(
                 ));
                 return Flow::Skip;
             };
-            if !decision_turn_ok(st, turn_ix, tseq, after, seq, &sv("quote"), Decide::Approve) {
+            if !decision_turn_ok(
+                ev["kind"].as_str().unwrap_or(""),
+                st,
+                turn_ix,
+                tseq,
+                after,
+                seq,
+                &sv("quote"),
+                Decide::Approve,
+            ) {
                 st.ignored.push(crate::strings::t(
                     "events.k2.ignored.judge_seen_turn",
                     &[("seq", &seq.to_string())],
@@ -447,6 +754,7 @@ pub(crate) fn replay(
                     return Flow::Skip;
                 }
             } else if !decision_turn_ok(
+                ev["kind"].as_str().unwrap_or(""),
                 st,
                 turn_ix,
                 tseq,
@@ -485,6 +793,40 @@ pub(crate) fn replay(
                 }
                 if !by_judge {
                     st.turns[turn_ix[&tseq]].used = true;
+                }
+                // The findings it answers wait for the units it re-opens or adds to land again (R-38).
+                let answers = st
+                    .amends
+                    .iter()
+                    .find(|x| x.id == id)
+                    .map(|x| x.answers.clone())
+                    .unwrap_or_default();
+                if !answers.is_empty() {
+                    let mut units = crate::store::str_list(ev, "reopen_units");
+                    // A unit the amendment names or lists among its changes that has not landed is one it adds.
+                    if let Some(a) = st.amends.iter().find(|x| x.id == id) {
+                        let named = a.ids.iter().cloned().chain(
+                            a.changes
+                                .iter()
+                                .filter_map(|c| c["id"].as_str().map(String::from)),
+                        );
+                        for u in named.filter(|u| u.starts_with("U-")) {
+                            let landed = st.units.get(&u).is_some_and(|x| {
+                                matches!(x.state.as_str(), "landed" | "reviewed" | "review")
+                            });
+                            if !landed {
+                                units.push(u);
+                            }
+                        }
+                    }
+                    units.sort();
+                    units.dedup();
+                    st.amend_pending.push(crate::events::AmendPending {
+                        amend: id.clone(),
+                        answers,
+                        units,
+                        done: false,
+                    });
                 }
                 // The approved amendment re-opens what it touches: the units go back to work (what
                 // they landed stays in the log), the checkpoints open again, and the receipts for
@@ -525,4 +867,54 @@ pub(crate) fn replay(
         _ => {}
     }
     Flow::Done
+}
+
+/// The intents not archived: the count a message that carries a mark reads (K-11 finding r2.1).
+pub fn intents_open(p: &Project) -> usize {
+    crate::intents::Registry::load(p)
+        .map(|r| r.intents.values().filter(|i| !i.archived).count())
+        .unwrap_or_else(|_| crate::store::layout::intents_of(&p.root).len())
+        .max(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The tie of the list (K-11 finding f1.2): a replay path that judges a turn for a kind outside the
+    /// list stops at `decision_turn_ok`; a listed kind does not.
+    #[test]
+    #[should_panic(expected = "TURN_JUDGED_KINDS")]
+    fn judging_a_turn_for_a_kind_outside_the_list_stops() {
+        let st = State::default();
+        decision_turn_ok(
+            "no.such.kind",
+            &st,
+            &HashMap::new(),
+            1,
+            0,
+            9,
+            "q",
+            Decide::Approve,
+        );
+    }
+
+    #[test]
+    fn the_two_kinds_of_finding_f1_1_are_in_the_list_and_a_listed_kind_is_judged() {
+        let st = State::default();
+        for k in TURN_JUDGED_KINDS {
+            assert!(!decision_turn_ok(
+                k,
+                &st,
+                &HashMap::new(),
+                1,
+                0,
+                9,
+                "q",
+                Decide::Approve
+            ));
+        }
+        assert!(judges_turn("checkpoint.fix.finding.settle"));
+        assert!(judges_turn("unit.finding.accept"));
+    }
 }

@@ -21,7 +21,7 @@ fn other_false_is_refused_naming_the_field_and_nothing_is_written() {
     let o = fx.refused(&["ask", "--file", f.to_str().unwrap()]);
     assert!(o.stderr.contains("`other`") && o.stderr.contains("Closed"), "{}", o.stderr);
     let qs = fx.must(&["questions", "--json"]).json();
-    assert!(qs.as_array().unwrap().is_empty(), "{qs}");
+    assert!(qs["items"].as_array().unwrap().is_empty(), "{qs}");
 }
 
 #[test]

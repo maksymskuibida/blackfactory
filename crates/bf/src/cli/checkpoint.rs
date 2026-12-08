@@ -1,7 +1,7 @@
 //! `bf checkpoint close|sync|fix|wave-check|finding|review`.
 
 use super::{out, project, Args};
-use crate::refusal::{refuse, refuse_owned, R};
+use crate::refusal::{refuse_owned, R};
 use crate::store::s;
 use crate::{enforce, run};
 use serde_json::Value;
@@ -29,7 +29,7 @@ pub(crate) fn cmd_checkpoint(args: &Args) -> R<()> {
         run::land::hold_point("checkpoint-command", k);
     }
     if args.pos.get(1).map(|x| x.as_str()) == Some("sync") {
-        let k = args.pos_at(2, "a checkpoint ID")?;
+        let k = args.pos_at(2, &super::what("checkpoint_id"))?;
         if args.has("unblock") {
             let v = run::sync_unblock(
                 &p,
@@ -52,39 +52,49 @@ pub(crate) fn cmd_checkpoint(args: &Args) -> R<()> {
             },
         )?;
         out(args, &v, || {
+            let t = crate::strings::t;
             if v["synced"] == true {
-                format!("{k} took in the main branch")
+                t("cli.checkpoint.sync.took", &[("k", k)])
             } else if v["sync_open"] == true {
-                format!(
-                    "the main branch conflicts in: {}; the merge is open in the checkpoint's working copy and `bf next` gives the directive that resolves it",
-                    v["conflicted"]
-                        .as_array()
-                        .map(|a| a
-                            .iter()
+                let files = v["conflicted"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
                             .filter_map(|x| x.as_str())
                             .collect::<Vec<_>>()
-                            .join(", "))
-                        .unwrap_or_default()
-                )
+                            .join(", ")
+                    })
+                    .unwrap_or_default();
+                t("cli.checkpoint.sync.conflict", &[("files", &files)])
             } else if v["aborted"] == true {
-                format!("{k} is as it was before the sync")
+                t("cli.checkpoint.sync.aborted", &[("k", k)])
             } else if v["released"] == true {
-                format!("the sync of {k} is back with its builder")
+                t("cli.checkpoint.sync.released", &[("k", k)])
             } else {
-                "nothing to take in".to_string()
+                t("cli.checkpoint.sync.nothing", &[])
             }
         });
         return Ok(());
     }
     if args.pos.get(1).map(|x| x.as_str()) == Some("release") {
         // Only the judge's form exists: the human releases with `bf checkpoint review|fix <K> --release`.
-        let k = args.pos_at(2, "a checkpoint ID")?;
+        let k = args.pos_at(2, &crate::strings::t("sweep_cli.join.a_checkpoint_id", &[]))?;
         let v = super::judge_release(&p, args, crate::judge::release::CMD_CHECKPOINT, k)?;
         out(args, &v, || v["line"].as_str().unwrap_or("").to_string());
         return Ok(());
     }
     if args.pos.get(1).map(|x| x.as_str()) == Some("fix") {
-        let k = args.pos_at(2, "a checkpoint ID")?;
+        let k = args.pos_at(2, &super::what("checkpoint_id"))?;
+        if args.has("design-yes") || args.has("design-redo") {
+            let v = crate::ckfix::design::decide(
+                &p,
+                k,
+                args.flag("quote").unwrap_or(""),
+                args.has("design-yes"),
+            )?;
+            out(args, &v, || v["message"].as_str().unwrap_or("").to_string());
+            return Ok(());
+        }
         let v = crate::ckfix::command(
             &p,
             k,
@@ -122,7 +132,7 @@ pub(crate) fn cmd_checkpoint(args: &Args) -> R<()> {
         return Ok(());
     }
     if args.pos.get(1).map(|x| x.as_str()) == Some("scope") {
-        let k = args.pos_at(2, "a checkpoint ID")?;
+        let k = args.pos_at(2, &super::what("checkpoint_id"))?;
         let list = match args.flag("verdict") {
             Some("-") => serde_json::from_str::<Value>(&super::read_stdin()).map_err(|e| {
                 refuse_owned(
@@ -201,11 +211,18 @@ pub(crate) fn cmd_checkpoint(args: &Args) -> R<()> {
         return Ok(());
     }
     if args.pos.get(1).map(|x| x.as_str()) == Some("wave-check") {
-        let k = args.pos_at(2, "a checkpoint ID")?;
+        let k = args.pos_at(2, &super::what("checkpoint_id"))?;
         let wave = crate::wavecheck::parse_wave(args.flag("wave"))?;
         let v = crate::wavecheck::run_step(&p, k, wave)?;
         out(args, &v, || {
-            format!("wave {wave} of {k}: wave check {}", s(&v, "state"))
+            crate::strings::t(
+                "cli.checkpoint.wave_check",
+                &[
+                    ("wave", &wave.to_string()),
+                    ("k", k),
+                    ("state", s(&v, "state")),
+                ],
+            )
         });
         return Ok(());
     }
@@ -219,8 +236,21 @@ pub(crate) fn cmd_checkpoint(args: &Args) -> R<()> {
         out(args, &v, || v["line"].as_str().unwrap_or("").to_string());
         return Ok(());
     }
+    // One message that settles several named findings of any reviews of this intent (R-30).
+    if args.pos.get(1).map(|x| x.as_str()) == Some("finding") && args.has("message") {
+        let v = crate::findings_message::settle(
+            &p,
+            args.flag("accept").unwrap_or(""),
+            args.flag("decline").unwrap_or(""),
+            args.flag("reason").unwrap_or(""),
+            args.flag("fix-findings").unwrap_or(""),
+            args.flag("quote").unwrap_or(""),
+        )?;
+        out(args, &v, || crate::findings_message::text(&v));
+        return Ok(());
+    }
     if args.pos.get(1).map(|x| x.as_str()) == Some("finding") {
-        let k = args.pos_at(2, "a checkpoint ID")?;
+        let k = args.pos_at(2, &super::what("checkpoint_id"))?;
         if args.has("judge") {
             let v = super::judge_findings(&p, args, crate::judge::findings::CMD_CHECKPOINT, k)?;
             out(args, &v, || v["line"].as_str().unwrap_or("").to_string());
@@ -247,13 +277,9 @@ pub(crate) fn cmd_checkpoint(args: &Args) -> R<()> {
         } else if let Some(ids) = args.flag("decline") {
             crate::ckreview::settle(&p, k, ids, "declined", reason, quote)?
         } else {
-            return Err(refuse(
-                "run `bf checkpoint finding`",
-                "it needs --accept, --decline or --fix-findings, with the findings named",
-                &[
-                    "Run `bf checkpoint finding <K> --accept low --quote \"<the human's words>\"`, `--decline r1.2 --reason \"<why>\" --quote \"<the human's words>\"` or `--fix-findings r1.2,r1.3 --quote \"<the human's words>\"`. The words are needed for a critical, high or medium finding.",
-                ],
-                "The command prints the result.",
+            return Err(crate::refusal::from_key(
+                "cli.checkpoint.finding_usage",
+                &[],
             ));
         };
         out(args, &v, || {
@@ -264,15 +290,18 @@ pub(crate) fn cmd_checkpoint(args: &Args) -> R<()> {
                     .flatten()
                     .filter_map(|x| x.as_str())
                     .collect();
-                format!("{k}: a fix opened for {}", named.join(", "))
+                crate::strings::t(
+                    "cli.checkpoint.finding.fix_opened",
+                    &[("k", k), ("findings", &named.join(", "))],
+                )
             } else {
-                format!("{k}: findings settled")
+                crate::strings::t("cli.checkpoint.finding.settled", &[("k", k)])
             }
         });
         return Ok(());
     }
     if args.pos.get(1).map(|x| x.as_str()) == Some("check") {
-        let k = args.pos_at(2, "a checkpoint ID")?;
+        let k = args.pos_at(2, &super::what("checkpoint_id"))?;
         let ids = args.flag("accept").unwrap_or("");
         let v = run::checkpoint_check_accept(
             &p,
@@ -290,7 +319,7 @@ pub(crate) fn cmd_checkpoint(args: &Args) -> R<()> {
         return Ok(());
     }
     if args.pos.get(1).map(|x| x.as_str()) == Some("review") {
-        let k = args.pos_at(2, "a checkpoint ID")?;
+        let k = args.pos_at(2, &super::what("checkpoint_id"))?;
         if args.has("ask") && !args.has("release") && !args.has("abort") {
             let v = crate::ckreview::ask(&p, k, args.flag("quote").unwrap_or(""))?;
             out(args, &v, || {
@@ -306,16 +335,11 @@ pub(crate) fn cmd_checkpoint(args: &Args) -> R<()> {
             return Ok(());
         }
         if !args.has("release") {
-            return Err(refuse(
-                "run `bf checkpoint review`",
-                "it needs --release or --abort",
-                &["Run `bf checkpoint review <K> --release --quote \"<the human's words>\"` or `bf checkpoint review <K> --abort --quote \"<the human's words>\"`."],
-                "The command prints the result.",
-            ));
+            return Err(crate::refusal::from_key("cli.checkpoint.review_usage", &[]));
         }
         let v = crate::ckreview::release(&p, k, args.flag("quote").unwrap_or(""))?;
         out(args, &v, || {
-            format!("{k} is released; its findings go to a fix")
+            crate::strings::t("cli.checkpoint.review.released", &[("k", k)])
         });
         return Ok(());
     }
@@ -327,22 +351,23 @@ pub(crate) fn cmd_checkpoint(args: &Args) -> R<()> {
             crate::strings::t("check_accept.usage.worked", &[]),
         ));
     }
-    let k = args.pos_at(2, "a checkpoint ID")?;
+    let k = args.pos_at(2, &super::what("checkpoint_id"))?;
     let v = run::checkpoint_close(&p, k, args.has("merge"))?;
     out(args, &v, || {
-        let mut t = format!(
-            "{k} closed{}",
+        let mut t = crate::strings::t(
             if v["merged"] == true {
-                " and merged onto the main branch"
+                "cli.checkpoint.close.line_merged"
             } else {
-                ""
-            }
+                "cli.checkpoint.close.line"
+            },
+            &[("k", k)],
         );
         let un: Vec<Value> = v["unproven_off"].as_array().cloned().unwrap_or_default();
         if !un.is_empty() {
-            t.push_str(&format!(
-                "\nnot proven, their checks are off: {}",
-                enforce::unproven_text(&un)
+            t.push('\n');
+            t.push_str(&crate::strings::t(
+                "cli.checkpoint.close.unproven",
+                &[("checks", &enforce::unproven_text(&un))],
             ));
         }
         for a in v["accepted_checks"].as_array().into_iter().flatten() {

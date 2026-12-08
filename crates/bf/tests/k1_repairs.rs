@@ -106,7 +106,7 @@ fn replay_ignores_an_approval_cited_before_the_latest_narrowing() {
     let turn = log
         .lines()
         .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
-        .find(|e| e["kind"] == "human.turn")
+        .rfind(|e| e["kind"] == "human.turn")
         .and_then(|e| e["seq"].as_u64())
         .expect("a human turn in the log");
     let ev = bf::events::append(

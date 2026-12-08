@@ -46,7 +46,8 @@ fn every_view_kind_validates_against_the_contract() {
     }
     assert_contract(
         "questions",
-        &fx.must(&["view", "questions", "requirements", "--json"]).json(),
+        &fx.must(&["view", "questions", "requirements", "--json"])
+            .json(),
     );
     fx.tiny();
     fs::write(
@@ -183,7 +184,8 @@ fn render_with_the_real_template_keeps_valid_json_and_sets_the_title() {
     let end = html[start..].find("</script>").unwrap();
     let data: serde_json::Value = serde_json::from_str(&html[start..start + end]).unwrap();
     let template = fs::read_to_string(&tpl).unwrap();
-    let cut = bf::view::trim::trim(&template, &data).unwrap_or_else(|e| panic!("did not cut: {e:?}"));
+    let cut =
+        bf::view::trim::trim(&template, &data).unwrap_or_else(|e| panic!("did not cut: {e:?}"));
     assert_eq!(
         html.matches("</script>").count(),
         cut.matches("</script>").count(),
@@ -197,6 +199,39 @@ fn sample(name: &str) -> serde_json::Value {
         .join(format!("{name}.json"));
     serde_json::from_str(&fs::read_to_string(p).unwrap_or_else(|_| panic!("sample {name}")))
         .unwrap()
+}
+
+/// A page as an earlier engine built it: the sample with the new fields of the intent's pages taken away
+/// (the space, the intent, the context strip, the crumb links, the tags of a row and the marked notes of a
+/// body), and everything else kept.
+fn old_shape(v: &serde_json::Value) -> serde_json::Value {
+    fn strip(x: &mut serde_json::Value) {
+        match x {
+            serde_json::Value::Object(o) => {
+                o.remove("tags");
+                if let Some(serde_json::Value::Array(b)) = o.get_mut("body") {
+                    b.retain(|blk| blk["type"] != "note");
+                }
+                for (_, c) in o.iter_mut() {
+                    strip(c);
+                }
+            }
+            serde_json::Value::Array(a) => a.iter_mut().for_each(strip),
+            _ => {}
+        }
+    }
+    let mut old = v.clone();
+    if let Some(o) = old.as_object_mut() {
+        o.remove("space");
+        o.remove("intent");
+    }
+    if let Some(pg) = old["page"].as_object_mut() {
+        for k in ["context", "context_label", "crumb_hrefs"] {
+            pg.remove(k);
+        }
+    }
+    strip(&mut old);
+    old
 }
 
 #[test]
@@ -273,23 +308,39 @@ fn the_contract_grows_by_additions_only_and_an_old_page_validates_unchanged() {
         assert!(row.get(f).is_some(), "row field {f} was removed");
     }
     // a page of an old project: none of the new fields, still valid
-    for n in [
-        "index",
-        "gate",
-        "questions",
-        "ledger",
-        "plan",
-        "run",
-        "checkpoint",
-        "coverage",
-        "gate-plan",
-    ] {
+    for n in ["questions", "ledger", "coverage", "gate-plan"] {
         let v = sample(n);
         assert!(
             v.get("space").is_none() && v["page"].get("context").is_none(),
             "{n} is an old page"
         );
         assert_contract(n, &v);
+    }
+    // U-33: the samples of the intent's pages carry the new data (the space, the intent, the context strip
+    // and the crumb links), so the old shape of those five kinds is kept here as a page built without it.
+    for n in ["index", "gate", "plan", "run", "checkpoint"] {
+        let v = sample(n);
+        assert!(
+            v["space"].is_string() && v["intent"].is_string() && v["page"]["context"].is_array(),
+            "{n} carries the heading of an intent's page"
+        );
+        assert!(
+            v["page"]["crumb_hrefs"].is_array(),
+            "{n} carries a link for each crumb"
+        );
+        assert_contract(n, &v);
+        // The same full page with only the new fields taken away: its sections, rows, blocks, handled marks,
+        // refs, records and answer stay as they were, and it validates unchanged.
+        let old = old_shape(&v);
+        assert!(old.get("space").is_none() && old.get("intent").is_none());
+        assert!(old["page"].get("context").is_none() && old["page"].get("crumb_hrefs").is_none());
+        assert_eq!(
+            old["sections"].as_array().unwrap().len(),
+            v["sections"].as_array().unwrap().len(),
+            "{n} keeps all its sections"
+        );
+        assert!(old.get("answer").is_some() == v.get("answer").is_some());
+        assert_contract(&format!("old {n}"), &old);
     }
     // a page of a new kind built without the new fields is valid too
     let bare = serde_json::json!({"contract": 1, "kind": "rules", "id": "r", "page": {"title": "t"}, "sections": []});
@@ -405,7 +456,10 @@ fn required_lists(n: &serde_json::Value, p: &str, out: &mut Vec<(String, Vec<Str
             for (k, v) in o {
                 if k == "required" {
                     if let Some(a) = v.as_array() {
-                        let l = a.iter().filter_map(|x| x.as_str().map(String::from)).collect();
+                        let l = a
+                            .iter()
+                            .filter_map(|x| x.as_str().map(String::from))
+                            .collect();
                         out.push((p.to_string(), l));
                         continue;
                     }
@@ -447,8 +501,7 @@ fn the_split_schema_keeps_version_1_and_no_required_list_grows() {
         let name = format!("kinds/{k}.schema.json");
         assert!(refs.contains(&name.as_str()), "{name} is not referred to");
         let kf: serde_json::Value =
-            serde_json::from_str(&fs::read_to_string(contract_dir().join(&name)).unwrap())
-                .unwrap();
+            serde_json::from_str(&fs::read_to_string(contract_dir().join(&name)).unwrap()).unwrap();
         let mut l = Vec::new();
         required_lists(&kf, "#", &mut l);
         assert!(l.is_empty(), "{name} holds a required list");
@@ -456,10 +509,9 @@ fn the_split_schema_keeps_version_1_and_no_required_list_grows() {
     let row = &schema["$defs"]["row"]["properties"];
     assert!(row.get("problems").is_some() && row.get("changes").is_some());
 
-    let v1: serde_json::Value = serde_json::from_str(
-        &fs::read_to_string(contract_dir().join("v1-required.json")).unwrap(),
-    )
-    .unwrap();
+    let v1: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(contract_dir().join("v1-required.json")).unwrap())
+            .unwrap();
     let old = v1["required"].as_object().unwrap();
     let mut now = Vec::new();
     required_lists(&schema, "#", &mut now);

@@ -111,7 +111,7 @@ fn walk(fx: &Fx, code: &Path, repo_name: &str) {
     assert_eq!(o.code, 2, "a reviewed unit is not landed: {}", o.all());
     fx.must(&["unit", "land", "U-1"]);
     // Nothing on main yet: nothing to take in, nothing changes.
-    let events = fx.must(&["log", "--json"]).json().as_array().unwrap().len();
+    let events = fx.must(&["log", "--json"]).items().as_array().unwrap().len();
     let o = fx
         .must(&[
             "checkpoint",
@@ -125,7 +125,7 @@ fn walk(fx: &Fx, code: &Path, repo_name: &str) {
         .json();
     assert_eq!(o["nothing_to_take_in"], true, "{o}");
     assert_eq!(
-        fx.must(&["log", "--json"]).json().as_array().unwrap().len(),
+        fx.must(&["log", "--json"]).items().as_array().unwrap().len(),
         events
     );
     // The human works on main: status says the stack lacks it and what to run; `bf next` carries it too.
@@ -1131,4 +1131,59 @@ fn a_checkpoint_whose_units_share_no_command_is_synced_with_its_own_checks() {
     println!("the checks the sync ran: {ran:?}");
     assert!(ran.contains(&"X-3".to_string()), "{ran:?}");
     assert!(!ran.iter().any(|c| c.starts_with("sync:")), "{ran:?}");
+}
+
+/// A sync records the commit it left the checkpoint branch at, and the merge onto the main branch
+/// records where the branch stands, writes the one note of the workspace and names who moved it (TH-8,
+/// D-55).
+#[test]
+fn a_sync_and_a_merge_record_the_commits_they_leave_and_the_workspace_note() {
+    let fx = Fx::new();
+    plan(&fx, "");
+    real_run(&fx);
+    land_unit(&fx);
+    let root = fx.root.clone();
+    human_commit(&root, "docs/extra.txt", "written on main\n");
+    fx.human("Yes, take main into the first checkpoint.");
+    let o = fx
+        .must(&[
+            "checkpoint",
+            "sync",
+            "K-1",
+            "--local",
+            "--quote",
+            "take main into the first checkpoint",
+            "--json",
+        ])
+        .json();
+    assert_eq!(o["synced"], true, "{o}");
+    let events = bf::events::load_log(&fx.project()).unwrap().events;
+    let sync = events
+        .iter()
+        .find(|e| e["kind"] == "checkpoint.sync")
+        .unwrap();
+    assert_eq!(sync["repos"][0]["tip"], tip(&root, "bf/K-1"), "{sync}");
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert!(st.tips.values().any(|c| *c == tip(&root, "bf/K-1")));
+    fx.must_in(
+        &fx.work("K-1"),
+        &["evidence", "run", "X-2", "--", "test", "-f", "src/a.txt"],
+    );
+    let out = fx.merge_checkpoint("K-1");
+    assert_eq!(out.code, 0, "{}", out.all());
+    let events = bf::events::load_log(&fx.project()).unwrap().events;
+    let close = events
+        .iter()
+        .rev()
+        .find(|e| e["kind"] == "checkpoint.close")
+        .unwrap();
+    assert_eq!(close["merged"], true);
+    assert_eq!(close["tips"][0]["commit"], tip(&root, "bf/K-1"), "{close}");
+    // One note for the workspace: it holds the branch and the commit the merge put there.
+    let note: Value =
+        serde_json::from_str(&fs::read_to_string(fx.project().main_note_path()).unwrap()).unwrap();
+    let main = tip(&root, "main");
+    let entry = note["repos"].as_object().unwrap().values().next().unwrap();
+    assert_eq!(entry["commit"], main.as_str(), "{note}");
+    assert_eq!(entry["by"], "default/first", "{note}");
 }

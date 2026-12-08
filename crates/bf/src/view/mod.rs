@@ -8,6 +8,7 @@ pub mod checkpoint;
 pub mod coverage;
 pub mod gate;
 pub mod index;
+pub mod intent;
 pub mod ledger;
 pub mod map;
 pub mod plan;
@@ -20,6 +21,7 @@ pub mod workspace;
 use crate::events;
 use crate::refusal::{refuse, R};
 use crate::store::Project;
+use crate::strings;
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
@@ -48,8 +50,8 @@ const INDEX_SOURCES: &[index::Source] = &[
 
 pub fn build(p: &Project, kind: &str, arg: Option<&str>) -> R<Value> {
     let st = events::replay(p)?;
-    match kind {
-        "index" => index::build(p, &st, INDEX_SOURCES),
+    let built = match kind {
+        "index" => intent::index_page(p, &st, INDEX_SOURCES),
         "gate" => gate::build(p, &st, arg),
         "questions" => questions::build(p, arg),
         "ledger" => ledger::build(p),
@@ -60,12 +62,16 @@ pub fn build(p: &Project, kind: &str, arg: Option<&str>) -> R<Value> {
         "amendment" => amendment::build(p, &st, arg),
         "map" => map::build(p, &st),
         _ => Err(refuse(
-            format!("build a `{kind}` page"),
-            "that is not a page kind",
-            &["Use one of: index, gate, questions, ledger, plan, run, checkpoint, coverage, amendment, map."],
-            "`bf view <kind> --json` prints the page data.",
+            strings::t("sweep_core.view.build.1", &[("kind", kind)]),
+            strings::t("sweep_core.view.build.2", &[]),
+            &[&strings::t("sweep_core.view.build.3", &[])],
+            strings::t("sweep_core.view.build.4", &[]),
         )),
-    }
+    };
+    let mut v = built?;
+    // Every page of an intent carries its space and its intent in the heading (S-2).
+    intent::decorate(p, &st, kind, &mut v);
+    Ok(v)
 }
 
 /// JSON safe to put inside an HTML script element.
@@ -94,10 +100,10 @@ pub fn render_whole(data: &Value, template: &Path) -> R<String> {
 fn read_template(template: &Path) -> R<String> {
     fs::read_to_string(template).map_err(|e| {
         refuse(
-            "render a page",
-            format!("the template cannot be read: {e}"),
-            &["Give the path of an HTML template with `--template`."],
-            "The command writes the HTML file.",
+            strings::t("sweep_core.view.render.1", &[]),
+            strings::t("sweep_core.view.render.2", &[("e", &e.to_string())]),
+            &[&strings::t("sweep_core.view.render.3", &[])],
+            strings::t("sweep_core.view.render.4", &[]),
         )
     })
 }
@@ -105,10 +111,13 @@ fn read_template(template: &Path) -> R<String> {
 fn splice(data: &Value, t: &str) -> R<String> {
     if !t.contains(MARKER) {
         return Err(refuse(
-            "render a page",
-            format!("the template has no `{MARKER}` marker"),
-            &[&format!("Put {MARKER} where the page data should go, for example `const BF_DATA = {MARKER} null;`.")],
-            "The command writes the HTML file.",
+            strings::t("sweep_core.view.render.1", &[]),
+            strings::t("sweep_core.view.render.5", &[("marker", MARKER)]),
+            &[&strings::t(
+                "sweep_core.view.render.6",
+                &[("marker", MARKER)],
+            )],
+            strings::t("sweep_core.view.render.4", &[]),
         ));
     }
     let json = script_safe(&serde_json::to_string(data)?);
@@ -143,7 +152,7 @@ fn splice(data: &Value, t: &str) -> R<String> {
     Ok(if title.is_empty() {
         html
     } else {
-        let titled = format!("<title>{esc} \u{b7} Black Factory</title>");
+        let titled = strings::t("sweep_core.view.render.7", &[("esc", &esc.to_string())]);
         if html.contains("<title>Black Factory</title>") {
             html.replacen("<title>Black Factory</title>", &titled, 1)
         } else {

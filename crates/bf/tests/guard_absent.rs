@@ -388,6 +388,14 @@ fn a_policy_entry_reaches_the_installed_matcher_of_the_tool_hook() {
         .arg(script)
         .arg(&proj)
         .env("BF_STATE_HOME", tmp.path().join("state-home"))
+        .env("BF_INSTALL_BUILD_COMMAND", "true")
+        .env(
+            "BF_INSTALL_BIN",
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/standin_bf_release.sh"
+            ),
+        )
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
@@ -420,12 +428,14 @@ fn accepting_a_policy_that_changes_the_tool_lists_says_to_run_the_installer_agai
         format!("{text}\n[absent]\ndeny_tools = [\"WebFetch\"]\n"),
     )
     .unwrap();
+    fx.must(&["policy", "diff"]);
     fx.human("Yes, I accept the new policy.");
     let o = fx.must(&["policy", "accept", "--quote", "I accept the new policy"]);
     assert!(o.all().contains("install.sh"), "{}", o.all());
     // A change that leaves the lists alone says nothing about it.
     let text = std::fs::read_to_string(&pol).unwrap();
     std::fs::write(&pol, format!("{text}\n# a comment\n")).unwrap();
+    fx.must(&["policy", "diff"]);
     fx.human("Yes, I accept the new policy.");
     let o = fx.must(&["policy", "accept", "--quote", "I accept the new policy"]);
     assert!(!o.all().contains("install.sh"), "{}", o.all());

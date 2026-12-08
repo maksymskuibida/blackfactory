@@ -112,7 +112,7 @@ fn gate_open_prints_the_id_and_a_rejected_round_is_followed_by_the_next() {
         "--quote",
         "no, change the storage decision",
     ]);
-    let g = fx.must(&["gate", "status", "--json"]).json();
+    let g = fx.must(&["gate", "status", "--json"]).items();
     assert_eq!(g[0]["status"], "rejected");
     let o = fx.must(&["gate", "open", "architecture"]);
     assert_eq!(o.stdout.trim(), "architecture-r2");
@@ -137,7 +137,7 @@ fn questions_are_asked_as_a_list_and_answered_one_by_one() {
             "requirements",
             "--json",
         ])
-        .json();
+        .items();
     let ids: Vec<&str> = o
         .as_array()
         .unwrap()
@@ -153,7 +153,7 @@ fn questions_are_asked_as_a_list_and_answered_one_by_one() {
     fx.refused(&["gate", "open", "requirements"]);
     assert_eq!(
         fx.must(&["questions", "--open", "--json"])
-            .json()
+            .items()
             .as_array()
             .unwrap()
             .len(),
@@ -169,7 +169,7 @@ fn questions_are_asked_as_a_list_and_answered_one_by_one() {
     fx.refused(&["ask", "--file", bad.to_str().unwrap()]);
     assert_eq!(
         fx.must(&["questions", "--json"])
-            .json()
+            .items()
             .as_array()
             .unwrap()
             .len(),

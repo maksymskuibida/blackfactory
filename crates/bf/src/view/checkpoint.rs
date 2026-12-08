@@ -1,12 +1,15 @@
 //! The checkpoint page.
 
+use super::intent;
 use super::shared::*;
 use crate::events::{self, State};
-use crate::evidence;
+use crate::evidence::{self, Receipt};
 use crate::plan::{self, Plan};
 use crate::refusal::{refuse, R};
 use crate::store::{s, str_list, Project};
+use crate::strings;
 use crate::strings::t;
+use crate::waits::Kind;
 use serde_json::{json, Value};
 
 /// A section of the accepted findings, each with its level and the human's words (H-25, F-213).
@@ -76,26 +79,68 @@ pub(crate) fn failed_line(x: &Value) -> String {
         .lines()
         .last()
         .unwrap_or("");
-    format!(
-        "failed check {} (`{}`), exit {}, output ends: {}",
-        x["check"].as_str().unwrap_or(""),
-        x["command"].as_str().unwrap_or(""),
-        if x["exit"].is_null() {
-            "none".to_string()
-        } else {
-            x["exit"].to_string()
-        },
-        tail
+    let exit = if x["exit"].is_null() {
+        t("page.fix.exit_none", &[])
+    } else {
+        x["exit"].to_string()
+    };
+    t(
+        "page.fix.failed_line",
+        &[
+            ("check", x["check"].as_str().unwrap_or("")),
+            ("command", x["command"].as_str().unwrap_or("")),
+            ("exit", &exit),
+            ("tail", tail),
+        ],
     )
 }
 
 pub(crate) fn finding_line(x: &Value) -> String {
-    format!(
-        "[{}] {} at {}",
-        x["severity"].as_str().unwrap_or(""),
-        x["title"].as_str().unwrap_or(""),
-        x["where"].as_str().unwrap_or("")
+    t(
+        "page.fix.finding_line",
+        &[
+            ("severity", x["severity"].as_str().unwrap_or("")),
+            ("title", x["title"].as_str().unwrap_or("")),
+            ("at", x["where"].as_str().unwrap_or("")),
+        ],
     )
+}
+
+/// One line for each review round of a fix: the round named as round N of the same fix, its review called a
+/// fix review, the content it judged, what it covered and its result (R-36, R-40).
+fn fix_round_lines(rounds: &[Value]) -> Vec<Value> {
+    rounds
+        .iter()
+        .map(|r| {
+            let content = r["content"].as_str().unwrap_or("");
+            let content = &content[..content.len().min(12)];
+            let n = r["round"].as_u64().unwrap_or(0).to_string();
+            let name = t("page.fix.round.name", &[("n", &n)]);
+            let review = t("page.fix.review.name", &[]);
+            if r["accepted"] == true {
+                return text(&t(
+                    "page.fix.round.accepted",
+                    &[("name", &name), ("review", &review), ("content", content)],
+                ));
+            }
+            let result = r["result"].as_str().unwrap_or("");
+            let tail = if result.is_empty() {
+                String::new()
+            } else {
+                t("page.fix.round.result", &[("result", result)])
+            };
+            text(&t(
+                "page.fix.round.line",
+                &[
+                    ("name", &name),
+                    ("review", &review),
+                    ("content", content),
+                    ("covered", r["covered"].as_str().unwrap_or("")),
+                    ("result", &tail),
+                ],
+            ))
+        })
+        .collect()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -111,36 +156,40 @@ pub(crate) fn fix_row(
     units: &[String],
     by_file: &Value,
     rounds: &[Value],
+    decided: &[Value],
 ) -> Value {
-    let mut body = vec![text(&format!(
-        "Set off by: {}.",
+    let mut body = vec![text(&t(
         if source == "check" {
-            "a failed checkpoint check"
+            "page.fix.set_off.check"
         } else {
-            "findings of the checkpoint review"
-        }
+            "page.fix.set_off.review"
+        },
+        &[],
     ))];
     for x in failed {
-        body.push(text(&format!("- {}", failed_line(x))));
+        body.push(text(&t("page.fix.item", &[("line", &failed_line(x))])));
     }
     for x in findings {
-        body.push(text(&format!("- finding {}", finding_line(x))));
+        body.push(text(&t(
+            "page.fix.item_finding",
+            &[("line", &finding_line(x))],
+        )));
     }
-    body.push(text(&format!(
-        "Phase: {phase}.{}",
+    body.push(text(&t(
         if note.is_empty() {
-            String::new()
+            "page.fix.phase"
         } else {
-            format!(" {note}")
-        }
+            "page.fix.phase_note"
+        },
+        &[("phase", phase), ("note", note)],
     )));
     body.push(text(&match files {
-        Some(f) if !f.is_empty() => format!("Files changed: {}.", f.join(", ")),
-        Some(_) => "Files changed: none.".to_string(),
-        None => "Files changed: recorded when the fix finishes.".to_string(),
+        Some(f) if !f.is_empty() => t("page.fix.files.some", &[("files", &f.join(", "))]),
+        Some(_) => t("page.fix.files.none", &[]),
+        None => t("page.fix.files.later", &[]),
     }));
     if units.is_empty() {
-        body.push(text("Units: none attributed yet."));
+        body.push(text(&t("page.fix.units.none", &[])));
     } else {
         let per: Vec<String> = by_file
             .as_object()
@@ -153,29 +202,56 @@ pub(crate) fn fix_row(
                             .flatten()
                             .filter_map(|u| u.as_str())
                             .collect();
-                        format!("{f} -> {}", us.join(", "))
+                        t(
+                            "page.fix.units.file",
+                            &[("file", f), ("units", &us.join(", "))],
+                        )
                     })
                     .collect()
             })
             .unwrap_or_default();
-        body.push(text(&format!(
-            "Units: {}.{}",
-            units.join(", "),
-            if per.is_empty() {
-                String::new()
-            } else {
-                format!(" By file: {}.", per.join("; "))
-            }
-        )));
+        body.push(text(&if per.is_empty() {
+            t("page.fix.units.some", &[("units", &units.join(", "))])
+        } else {
+            t(
+                "page.fix.units.by_file",
+                &[("units", &units.join(", ")), ("per", &per.join("; "))],
+            )
+        }));
     }
     if rounds.is_empty() {
-        body.push(text("Review rounds: none yet."));
+        body.push(text(&t("page.fix.rounds.none", &[])));
     }
-    body.extend(round_lines(rounds));
-    json!({"id": id, "title": format!("Fix of {checkpoint} ({})", if source == "check" { "check failed" } else { "review findings" }),
+    body.extend(fix_round_lines(rounds));
+    // A fix that had commits when the human decided one of its findings says so (R-57).
+    if decided
+        .iter()
+        .any(|d| d["had_commits"].as_bool() == Some(true))
+    {
+        body.push(text(&t("page.fix.had_commits", &[])));
+    }
+    let mut row = json!({"id": id,
+        "title": t(
+            if source == "check" { "page.fix.row.title_check" } else { "page.fix.row.title_review" },
+            &[("k", checkpoint)],
+        ),
         "needs_you": matches!(phase, "parked" | "gap"),
         "handled": {"tone": if phase == "done" { "ok" } else { "open" }, "text": phase},
-        "body": body})
+        "body": body});
+    // A parked fix carries the tag of its kind and says it waits for the human's release (S-7).
+    if matches!(phase, "parked" | "gap") {
+        row["tags"] = json!([{"text": t(&Kind::FixParked.page_word_key(), &[]), "tone": "wait"}]);
+        let variant = if phase == "gap" { "gap" } else { "" };
+        let step = crate::waits::sentence(
+            Kind::FixParked,
+            variant,
+            checkpoint,
+            "",
+            &json!({"checkpoint": checkpoint}),
+        );
+        row["body"].as_array_mut().unwrap().push(text(&step));
+    }
+    row
 }
 
 /// A `checkpoint.fix.add` of human findings the log holds: its position, the step it was written at and the
@@ -264,6 +340,7 @@ pub(crate) fn fix_rows(st: &State, kid: &str, adds: &[HumanAdd]) -> Vec<Value> {
                 &d.units,
                 &d.by_file,
                 &d.rounds_log,
+                &d.decided,
             );
             let took: Vec<&HumanAdd> = adds
                 .iter()
@@ -277,13 +354,19 @@ pub(crate) fn fix_rows(st: &State, kid: &str, adds: &[HumanAdd]) -> Vec<Value> {
         let n = rows.len() + 1;
         let mut note = String::new();
         if !f.reason.is_empty() {
-            note.push_str(&format!("Reason: {}.", f.reason.trim_end_matches('.')));
+            note.push_str(&t(
+                "page.fix.reason",
+                &[("reason", f.reason.trim_end_matches('.'))],
+            ));
         }
         if !f.missing.is_empty() {
             if !note.is_empty() {
                 note.push(' ');
             }
-            note.push_str(&format!("Missing: {}.", f.missing.join("; ")));
+            note.push_str(&t(
+                "page.fix.missing",
+                &[("missing", &f.missing.join("; "))],
+            ));
         }
         let mut row = fix_row(
             &format!("{kid}-fix-{n}"),
@@ -297,15 +380,84 @@ pub(crate) fn fix_rows(st: &State, kid: &str, adds: &[HumanAdd]) -> Vec<Value> {
             &[],
             &Value::Null,
             &f.rounds_log,
+            &f.decided,
         );
         let took: Vec<&HumanAdd> = adds
             .iter()
             .filter(|a| a.seq > f.open_seq && a.ids.iter().any(|i| f.outside_design.contains(i)))
             .collect();
         human_lines(&mut row, &took, f.phase == "parked");
+        if !f.design.is_null() {
+            // The stored design in plain words beside the findings it answers, with its word and, for an
+            // `ask`, its reason (R-64); the human findings outside it are the lines above.
+            if let Some(body) = row["body"].as_array_mut() {
+                body.push(text(&t("fix_design.page.title", &[])));
+                for line in crate::ckfix::design::text(f).lines() {
+                    body.push(text(line));
+                }
+            }
+            if f.design_step == "ask" {
+                row["needs_you"] = json!(true);
+            }
+        }
         rows.push(row);
     }
     rows
+}
+
+/// The findings the human decided when the engine wrote a review's receipt from those decisions: each
+/// critical, high and medium finding of the round, accepted or declined, named as the receipt names them.
+/// None when the round's receipt is a review's own (R-37, D-35).
+fn decided_findings(
+    st: &State,
+    pl: &Plan,
+    rc: &[Receipt],
+    k: &str,
+    r: &crate::ckreview::Round,
+) -> Option<Vec<String>> {
+    if !r.source.is_empty() || !crate::ckreview::reported(r) {
+        return None;
+    }
+    let mut named = Vec::new();
+    for (i, f) in r.findings.iter().enumerate() {
+        if !crate::ckreview::blocking(f) {
+            continue;
+        }
+        let id = format!("r{}.{}", r.round, i + 1);
+        let key = match crate::ckreview::fate(st, k, r.round, i, f)
+            .map(|x| x.0)
+            .as_deref()
+        {
+            Some("accepted") => "report.review.receipt_decided.accepted",
+            Some("declined") => "report.review.receipt_decided.declined",
+            _ => return None,
+        };
+        named.push(t(key, &[("id", &id)]));
+    }
+    if named.is_empty() {
+        return None;
+    }
+    // The receipt the engine wrote carries exactly this sentence as its reason.
+    let says = t(
+        "report.review.receipt_decided",
+        &[
+            ("k", k),
+            ("round", &r.round.to_string()),
+            ("ids", &named.join(", ")),
+        ],
+    );
+    let wrote = pl
+        .checks
+        .iter()
+        .filter(|c| s(c, "named") == crate::checks::CHECKPOINT_REVIEW)
+        .any(|c| {
+            rc.iter().any(|x| {
+                x.check() == s(c, "id")
+                    && x.content() == r.content
+                    && s(&x.v, "reason") == says.as_str()
+            })
+        });
+    wrote.then_some(named)
 }
 
 /// One row for each finding of the checkpoint's reviews and audits: its id, its source, its weight and what
@@ -392,6 +544,56 @@ fn checkpoint_finding_rows(
                         json!({"text": t("page.finding.weight.not_given", &[]), "tone": "none"}),
                     );
                 }
+            }
+            // R-57, D-27: what the fix at work makes of this finding, and what the human decided while a fix
+            // was open.
+            let fid = format!("r{}.{}", r.round, i + 1);
+            // The item of the stored design that answers this finding (D-34, both ways linked).
+            if let Some(it) = st
+                .ck_fix
+                .as_ref()
+                .filter(|x| x.checkpoint == k)
+                .and_then(|x| x.design["items"].as_array())
+                .and_then(|its| its.iter().find(|it| s(it, "id") == fid))
+            {
+                let what = if it["marked"].as_bool() == Some(true) {
+                    t("page.fix.item.plan_change", &[])
+                } else {
+                    s(it, "what").to_string()
+                };
+                body.push(text(&t(
+                    "page.finding.design_item",
+                    &[("id", &fid), ("what", &what)],
+                )));
+            }
+            if let Some(of) = st.ck_fix.as_ref().filter(|x| x.checkpoint == k) {
+                if state == "open" {
+                    let taken = of.origin_ids.contains(&(r.round, i as u32 + 1))
+                        || of.added.iter().any(|a| a.0 == fid);
+                    let key = if taken {
+                        "ck_fix_rounds.page.open_taken"
+                    } else {
+                        "ck_fix_rounds.page.open_not_taken"
+                    };
+                    body.push(text(&t(key, &[])));
+                }
+            }
+            let decided_mid = st
+                .ck_fix
+                .iter()
+                .filter(|x| x.checkpoint == k)
+                .flat_map(|x| x.decided.iter())
+                .chain(
+                    st.ck_fixes
+                        .iter()
+                        .filter(|x| x.checkpoint == k)
+                        .flat_map(|x| x.decided.iter()),
+                )
+                .find(|d| d["id"] == json!(fid));
+            // A finding the human decided while a fix was open left that fix; the changes already made for
+            // it stay and are reviewed (R-57).
+            if decided_mid.is_some() {
+                body.push(text(&t("page.finding.left_fix", &[])));
             }
             let waits_key = if wants_fix { waits } else { None };
             if let Some(w) = waits_key {
@@ -545,13 +747,58 @@ fn checkpoint_finding_rows(
 }
 
 /// One row for each review round, an audit round as a row of its own that does not count against the limit.
-fn checkpoint_review_rows(pl: &Plan, rounds: &[crate::ckreview::Round]) -> Vec<Value> {
+fn checkpoint_review_rows(
+    st: &State,
+    pl: &Plan,
+    rc: &[Receipt],
+    k: &str,
+    rounds: &[crate::ckreview::Round],
+) -> Vec<Value> {
     rounds
         .iter()
         .filter(|r| !crate::ckreview::is_human(&r.source))
         .map(|r| {
             let audit = crate::ckreview::is_audit(&r.source);
             let mut body = vec![];
+            let mut kind_tags: Vec<Value> = Vec::new();
+            // A receipt the engine wrote from the human's decisions is no clean review: it says so and lists
+            // each finding accepted or declined (R-37, D-35).
+            if let Some(ids) = decided_findings(st, pl, rc, k, r) {
+                kind_tags.push(
+                    json!({"text": t("page.review.receipt.by_decisions", &[]), "tone": "info"}),
+                );
+                body.push(text(&t(
+                    "page.review.receipt.line",
+                    &[("ids", &ids.join(", "))],
+                )));
+            }
+            // A recovery review is a row of its own kind: its stored reason first, and the note that it
+            // does not count against the limit (D-35). A review the human asked for has its own tag.
+            if r.kind == "recovery" {
+                kind_tags
+                    .push(json!({"text": t("page.review.kind.recovery", &[]), "tone": "info"}));
+                body.push(text(&t(
+                    "page.review.recovery.reason",
+                    &[("reason", &r.reason)],
+                )));
+                body.push(text(&t("page.review.recovery.not_counted", &[])));
+                if r.result.is_some() {
+                    let blocking = r.findings.iter().any(crate::ckreview::blocking);
+                    body.push(text(&t(
+                        if blocking {
+                            "page.review.end.parked"
+                        } else {
+                            "page.review.end.goes_on"
+                        },
+                        &[],
+                    )));
+                }
+            } else if r.kind == "asked" {
+                kind_tags.push(json!({"text": t("page.review.kind.asked", &[]), "tone": "info"}));
+                if !r.reason.is_empty() {
+                    body.push(text(&r.reason));
+                }
+            }
             if audit {
                 body.push(text(&t("page.review.audit.check", &[("check", &r.source)])));
                 body.push(text(&t("page.review.audit.not_counted", &[])));
@@ -568,7 +815,10 @@ fn checkpoint_review_rows(pl: &Plan, rounds: &[crate::ckreview::Round]) -> Vec<V
                 "body": body,
             });
             if audit {
-                row["tags"] = json!([{"text": t("page.review.kind.audit", &[]), "tone": "info"}]);
+                kind_tags.push(json!({"text": t("page.review.kind.audit", &[]), "tone": "info"}));
+            }
+            if !kind_tags.is_empty() {
+                row["tags"] = json!(kind_tags);
             }
             row
         })
@@ -585,19 +835,22 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
             .map(|k| s(k, "id").to_string())
             .ok_or_else(|| {
                 refuse(
-                    "build a checkpoint page",
-                    "the plan has no checkpoint",
-                    &["Add a checkpoint record."],
-                    "`bf view checkpoint K-1 --json` prints the page data.",
+                    strings::t("sweep_core.view.checkpoint_view.1", &[]),
+                    strings::t("sweep_core.view.checkpoint_view.2", &[]),
+                    &[&strings::t("sweep_core.view.checkpoint_view.3", &[])],
+                    strings::t("sweep_core.view.checkpoint_view.4", &[]),
                 )
             })?,
     };
     let k = pl.checkpoint(&kid).ok_or_else(|| {
         refuse(
-            "build a checkpoint page",
-            format!("no checkpoint {kid}"),
-            &["Use an ID from `bf record list --kind checkpoint`."],
-            "The page data prints.",
+            strings::t("sweep_core.view.checkpoint_view.1", &[]),
+            strings::t(
+                "sweep_core.view.checkpoint_view.5",
+                &[("kid", &kid.to_string())],
+            ),
+            &[&strings::t("sweep_core.view.checkpoint_view.6", &[])],
+            strings::t("sweep_core.view.checkpoint_view.7", &[]),
         )
     })?;
     let rc = evidence::load_receipts(p)?;
@@ -609,29 +862,36 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
     };
     let rows: Vec<Value> = str_list(k, "proves")
         .iter()
-        .map(|id| proof_row(p, &pl, &rc, id, content.as_deref()))
+        .map(|id| proof_row(p, st, &pl, &rc, &kid, id, content.as_deref()))
         .collect();
     let closed = st.closed.contains_key(&kid);
+    let (status_text, status_tone) = intent::checkpoint_status(p, st, &kid, closed);
     let proven = rows.iter().filter(|r| r["handled"]["tone"] == "ok").count();
     let mut v = base(
         p,
         "checkpoint",
         &kid,
-        vec![
-            "All pages".into(),
-            p.config.project.clone(),
-            "Checkpoints".into(),
-            kid.clone(),
-        ],
-        (
-            if closed { "Closed" } else { "Open" },
-            if closed { "ok" } else { "wait" },
+        vec![],
+        (&status_text, status_tone),
+        &t(
+            "page.checkpoint.title",
+            &[("id", &kid), ("title", s(k, "title"))],
         ),
-        &format!("Checkpoint {kid}: {}", s(k, "title")),
-        "Each ID this checkpoint names needs a receipt at the content it ships.",
+        &t("page.checkpoint.lede", &[]),
         vec![
-            fact("Proven", format!("{proven} of {}", rows.len()), "IDs"),
-            fact("Units", str_list(k, "after").len(), "before it"),
+            fact(
+                &t("page.checkpoint.fact.proven", &[]),
+                t(
+                    "page.fact.of",
+                    &[("n", &proven.to_string()), ("m", &rows.len().to_string())],
+                ),
+                &t("page.checkpoint.fact.proven_sub", &[]),
+            ),
+            fact(
+                &t("page.checkpoint.fact.units", &[]),
+                str_list(k, "after").len(),
+                &t("page.checkpoint.fact.units_sub", &[]),
+            ),
         ],
     );
     let adds = human_adds(p, &kid);
@@ -643,37 +903,49 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
         .iter()
         .all(|r| crate::ckreview::is_human(&r.source))
     {
-        rbody.push(text("Review rounds: none yet."));
+        rbody.push(text(&strings::t("sweep_core.view.checkpoint_view.8", &[])));
     }
     for r in review_rounds
         .iter()
         .filter(|r| !crate::ckreview::is_human(&r.source))
     {
-        rbody.push(text(&format!(
-            "Review round {} judged content {}; covered: {}.{}",
-            r.round,
-            &r.content[..r.content.len().min(12)],
-            r.covered,
-            match r.result.as_deref() {
-                Some(x) if !x.is_empty() => format!(" Result: {x}."),
-                _ => String::new(),
-            }
+        rbody.push(text(&strings::t(
+            "sweep_core.view.checkpoint_view.9",
+            &[
+                ("round", &r.round.to_string()),
+                ("v2", &r.content[..r.content.len().min(12)]),
+                ("covered", &r.covered.to_string()),
+                (
+                    "v4",
+                    &(match r.result.as_deref() {
+                        Some(x) if !x.is_empty() => {
+                            strings::t("sweep_core.view.checkpoint_view.10", &[("x", x)])
+                        }
+                        _ => String::new(),
+                    })
+                    .to_string(),
+                ),
+            ],
         )));
         for a in &r.areas {
-            rbody.push(text(&format!(
-                "Round {} probed: {} ({}).",
-                r.round,
-                a["area"].as_str().unwrap_or(""),
-                a["how"].as_str().unwrap_or("")
+            rbody.push(text(&strings::t(
+                "sweep_core.view.checkpoint_view.17",
+                &[
+                    ("round", &r.round.to_string()),
+                    ("v2", a["area"].as_str().unwrap_or("")),
+                    ("v3", a["how"].as_str().unwrap_or("")),
+                ],
             )));
         }
         for x in &r.probes {
-            rbody.push(text(&format!(
-                "Round {} probe {}: meant to show {}; showed {}.",
-                r.round,
-                x["name"].as_str().unwrap_or(""),
-                x["meant"].as_str().unwrap_or(""),
-                x["showed"].as_str().unwrap_or("")
+            rbody.push(text(&strings::t(
+                "sweep_core.view.checkpoint_view.11",
+                &[
+                    ("round", &r.round.to_string()),
+                    ("v2", x["name"].as_str().unwrap_or("")),
+                    ("v3", x["meant"].as_str().unwrap_or("")),
+                    ("v4", x["showed"].as_str().unwrap_or("")),
+                ],
             )));
         }
     }
@@ -685,14 +957,14 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
         .map(|r| r.check().to_string())
         .collect();
     rbody.push(text(&if flaky.is_empty() {
-        "Flaky: none flagged.".to_string()
+        strings::t("sweep_core.view.checkpoint_view.12", &[]).to_string()
     } else {
-        format!(
-            "Flaky: {} passed on a repeat and was judged acceptable flakiness.",
-            flaky.join(", ")
+        strings::t(
+            "sweep_core.view.checkpoint_view.13",
+            &[("v1", &flaky.join(", ").to_string())],
         )
     }));
-    rows.push(json!({"id": format!("{kid}-review"), "title": "Checkpoint review", "needs_you": false, "body": rbody}));
+    rows.push(json!({"id": format!("{kid}-review"), "title": &strings::t("sweep_core.view.checkpoint_view.14", &[]), "needs_you": false, "body": rbody}));
     let unit_rows: Vec<Value> = pl
         .units
         .iter()
@@ -701,9 +973,12 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
             let id = s(u, "id");
             let fx = crate::ckfix::fixes_of_unit(st, id);
             let mut body = vec![text(&if fx.is_empty() {
-                "Fixes attributed: none.".to_string()
+                strings::t("sweep_core.view.checkpoint_view.15", &[]).to_string()
             } else {
-                format!("Fixes attributed: {}.", fx.join(", "))
+                strings::t(
+                    "sweep_core.view.checkpoint_view.16",
+                    &[("v1", &fx.join(", ").to_string())],
+                )
             })];
             if let Some(l) = grants_line(st, id) {
                 body.push(text(&l));
@@ -719,24 +994,155 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
         .collect();
     let waiting = crate::ckhuman::waiting(st, &kid);
     let waits = crate::ckhuman::waits_for(p, st, &pl, &kid).ok().flatten();
-    let finding_rows = checkpoint_finding_rows(st, &pl, &kid, &review_rounds, &waiting, waits);
-    let review_rows = checkpoint_review_rows(&pl, &review_rounds);
+    let mut finding_rows = checkpoint_finding_rows(st, &pl, &kid, &review_rounds, &waiting, waits);
+    let mut review_rows = checkpoint_review_rows(st, &pl, &rc, &kid, &review_rounds);
+    // The facts of the findings by weight, the numbered reviews against the limit and the recovery
+    // reviews beside them as not counted (S-7, D-35).
+    let open_by = |w: &str| -> usize {
+        finding_rows
+            .iter()
+            .filter(|r| {
+                r["severity"] == w
+                    && matches!(
+                        r["state"].as_str(),
+                        Some("open") | Some("answered") | Some("wants_fix") | Some("in_fix")
+                    )
+            })
+            .count()
+    };
+    let numbered = crate::ckreview::reviews(st, &kid, &crate::ckreview::rounds(p, &kid)?);
+    let recovery = review_rounds
+        .iter()
+        .filter(|r| r.kind == "recovery")
+        .count();
+    let (c, h, m, l) = (
+        open_by("critical"),
+        open_by("high"),
+        open_by("medium"),
+        open_by("low"),
+    );
+    {
+        let facts = v["page"]["facts"].as_array_mut().unwrap();
+        facts.push(fact(
+            &t("page.checkpoint.fact.findings", &[]),
+            c + h + m + l,
+            &t(
+                "page.checkpoint.fact.findings_sub",
+                &[
+                    ("critical", &c.to_string()),
+                    ("high", &h.to_string()),
+                    ("medium", &m.to_string()),
+                    ("low", &l.to_string()),
+                ],
+            ),
+        ));
+        facts.push(fact(
+            &t("page.checkpoint.fact.reviews", &[]),
+            numbered,
+            &t(
+                "page.checkpoint.fact.reviews_sub",
+                &[("limit", &p.policy.limits.checkpoint_reviews.to_string())],
+            ),
+        ));
+        facts.push(fact(
+            &t("page.checkpoint.fact.recovery", &[]),
+            recovery,
+            &t("page.checkpoint.fact.recovery_sub", &[]),
+        ));
+    }
+    // While the engine is not asking, one line says why and the rows carry no lean buttons (R-42).
+    let hold = intent::findings_hold(p, st, &pl, &kid);
+    if hold.is_none() {
+        for r in finding_rows.iter_mut().filter(|r| r["needs_you"] == true) {
+            r["picks"] = json!([
+                {"key": "accept", "text": t("page.finding.pick.accept", &[])},
+                {"key": "decline", "text": t("page.finding.pick.decline", &[])},
+                {"key": "fix", "text": t("page.finding.pick.fix", &[])}
+            ]);
+        }
+    }
     let mut sections = vec![];
+    // A question a worker put on the checkpoint is one row above the findings, with the question as the
+    // worker wrote it and the tag of its kind (S-7, D-32).
+    if let Some(h) = st.ck_holds.get(&kid).filter(|h| h.cause == "question") {
+        let q = p
+            .get_record(&h.detail)
+            .ok()
+            .flatten()
+            .unwrap_or(Value::Null);
+        let mut body = Vec::new();
+        if !s(&q, "context").is_empty() {
+            body.push(text(s(&q, "context")));
+        }
+        let asked = if s(&q, "title").is_empty() {
+            h.detail.as_str()
+        } else {
+            s(&q, "title")
+        };
+        sections.push(json!({"id": "question", "title": t("page.checkpoint.question.title", &[]), "open": true, "blocks": [],
+            "rows": [{"id": h.detail, "needs_you": true,
+                "title": asked,
+                "tags": [{"text": t(&Kind::WorkerQuestion.page_word_key(), &[]), "tone": "wait"}],
+                "body": body}]}));
+    }
     if !finding_rows.is_empty() {
+        if let Some((why, ends)) = hold {
+            finding_rows.insert(
+                0,
+                json!({"id": "findings-hold", "needs_you": false, "body": [],
+                    "title": t("page.checkpoint.findings.hold", &[("hold", &t(why, &[])), ("ends", &t(ends, &[]))])}),
+            );
+        }
         sections.push(json!({"id": "findings", "title": t("page.checkpoint.findings.title", &[]), "hint": t("page.checkpoint.findings.hint", &[]), "open": !finding_rows.is_empty(), "blocks": [], "rows": finding_rows}));
     }
-    sections.push(json!({"id": "fixes", "title": "Fixes", "hint": "What set each fix off, its files, units and review rounds", "open": !fixes.is_empty(), "blocks": [], "rows": fixes}));
-    if !review_rows.is_empty() {
-        sections.push(json!({"id": "reviews", "title": t("page.checkpoint.reviews.title", &[]), "hint": t("page.checkpoint.reviews.hint", &[]), "open": !review_rows.is_empty(), "blocks": [], "rows": review_rows}));
+    // The human findings that joined while the design was drawn or waited for the yes (R-81).
+    let outside: Vec<(String, String)> = st
+        .ck_fix
+        .as_ref()
+        .filter(|f| f.checkpoint == kid)
+        .map(|f| {
+            adds.iter()
+                .filter(|a| a.step == "design")
+                .flat_map(|a| a.ids.iter())
+                .filter(|id| f.outside_design.contains(id))
+                .map(|id| {
+                    let title = f
+                        .added
+                        .iter()
+                        .find(|a| &a.0 == id)
+                        .map(|a| s(&a.1, "title").to_string())
+                        .unwrap_or_default();
+                    (id.clone(), title)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Some(d) = intent::design_section(st, &kid, &outside) {
+        sections.push(d);
     }
+    if !fixes.is_empty() || !review_rows.is_empty() {
+        sections.push(json!({"id": "fixes", "title": t("page.checkpoint.fixes.title", &[]), "hint": t("page.checkpoint.fixes.hint", &[]), "open": !fixes.is_empty(), "blocks": [], "rows": fixes}));
+    }
+    if crate::ckreview::parked(p, st, &kid).unwrap_or(false) {
+        review_rows.insert(
+            0,
+            json!({"id": "review-parked", "needs_you": true, "body": [],
+                "title": t("page.checkpoint.reviews.further_needs_words", &[]),
+                "tags": [{"text": t("page.waits.kind.review_parked", &[]), "tone": "wait"}]}),
+        );
+    }
+    if review_rows.is_empty() {
+        review_rows.push(json!({"id": "reviews-none", "needs_you": false, "title": t("page.checkpoint.reviews.none", &[]), "body": []}));
+    }
+    sections.push(json!({"id": "reviews", "title": t("page.checkpoint.reviews.title", &[]), "hint": t("page.checkpoint.reviews.hint", &[]), "open": true, "blocks": [], "rows": review_rows}));
     sections.extend([
-        json!({"id": "proofs", "title": "Proofs", "hint": "One row per ID", "open": true, "blocks": [], "rows": rows}),
+        json!({"id": "proofs", "title": t("page.checkpoint.proofs.title", &[]), "hint": t("page.checkpoint.proofs.hint", &[]), "open": true, "blocks": [], "rows": rows}),
         fix_grants_section(st, &kid),
         accepted_section(&st.accepted.iter().filter(|a| (a.scope == "fix" && a.subject == kid) || (a.scope == "unit" && unit_ids.contains(&a.subject))).collect::<Vec<_>>()),
         crate::scope::section(st, &pl, Some(&unit_ids)),
-        json!({"id": "units", "title": "Units", "hint": "The fixes attributed to each unit", "open": false, "blocks": [], "rows": unit_rows}),
+        json!({"id": "units", "title": t("page.checkpoint.units.title", &[]), "hint": t("page.checkpoint.units.hint", &[]), "open": false, "blocks": [], "rows": unit_rows}),
     ]);
     v["sections"] = json!(sections);
-    v["answer"] = json!({"how": "chat", "prompt": "Close with `bf checkpoint close` once every row is proven."});
+    v["answer"] = json!({"how": "chat", "prompt": t("page.checkpoint.answer", &[])});
     Ok(v)
 }

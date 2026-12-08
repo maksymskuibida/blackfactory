@@ -14,6 +14,7 @@ use crate::plan::{self, Plan};
 use crate::refusal::{refuse_owned, R};
 use crate::schema;
 use crate::store::{s, str_list, Project};
+use crate::strings;
 use serde_json::{json, Value};
 
 /// The check records of the plan that name this named check.
@@ -66,9 +67,7 @@ fn listed_by_last(pl: &Plan, record: &Value) -> bool {
 /// The way out that every refusal for a missing proof names: the human may switch the check off for
 /// this run.
 pub fn switch_off_step(name: &str) -> String {
-    format!(
-        "Or ask the human to switch `{name}` off for the run: `bf checks propose --scope run {name}=off:<why>`, show them the result, then `bf checks set --quote \"<their words>\"`."
-    )
+    strings::t("sweep_core.enforce.switch_off_step.1", &[("name", name)])
 }
 
 /// The steps every refusal at a checkpoint close adds for a required check without proof.
@@ -89,7 +88,7 @@ fn undecided_step(st: &State) -> Option<String> {
     if decided(st) {
         return None;
     }
-    Some("No check settings are decided yet (a run begun before the engine knew the checks counts as undecided): ask the human to switch off, for the run, each check that does not apply (`bf checks propose --scope run <check>=off:<why>`, then `bf checks set --quote \"<their words>\"`), or to decide the project default (`--scope default`).".into())
+    Some(strings::t("sweep_core.enforce.undecided_step.1", &[]))
 }
 
 /// A check record counts for a named check only when it is proven the way the catalogue says: a scan
@@ -200,11 +199,19 @@ pub fn unproven_text(list: &[Value]) -> String {
                 .map(|a| a.iter().filter_map(|x| x.as_str()).collect())
                 .unwrap_or_default();
             let run = o["run"].as_str().filter(|r| !r.is_empty());
-            format!(
-                "{} (not proven: {} off{})",
-                o["id"].as_str().unwrap_or(""),
-                names.join(", "),
-                run.map(|r| format!(" in {r}")).unwrap_or_default()
+            strings::t(
+                "sweep_core.enforce.unproven_text.1",
+                &[
+                    ("v1", o["id"].as_str().unwrap_or("")),
+                    ("v2", &names.join(", ").to_string()),
+                    (
+                        "v3",
+                        &(run
+                            .map(|r| strings::t("sweep_core.enforce.unproven_text.2", &[("r", r)]))
+                            .unwrap_or_default())
+                        .to_string(),
+                    ),
+                ],
             )
         })
         .collect::<Vec<_>>()
@@ -222,10 +229,12 @@ pub fn off_summary(st: &State) -> Vec<Value> {
 pub fn off_text(off: &[Value]) -> String {
     off.iter()
         .map(|o| {
-            format!(
-                "{} was off ({})",
-                o["name"].as_str().unwrap_or(""),
-                o["reason"].as_str().unwrap_or("")
+            strings::t(
+                "sweep_core.enforce.off_text.1",
+                &[
+                    ("v1", o["name"].as_str().unwrap_or("")),
+                    ("v2", o["reason"].as_str().unwrap_or("")),
+                ],
             )
         })
         .collect::<Vec<_>>()
@@ -238,9 +247,9 @@ pub fn plan_problems(pl: &Plan, st: &State, decided: bool) -> Vec<String> {
         return vec![];
     }
     if !decided {
-        let mut m = "no check settings are decided yet: run `bf checks propose` (with `--scope default`, naming each check to switch off and why), show the human the result, and record their answer with `bf checks set --quote \"<their words>\"`, before the plan check".to_string();
+        let mut m = strings::t("sweep_core.enforce.plan_problems.1", &[]).to_string();
         if st.active_run().is_some() {
-            m.push_str(". A run is active that began before the engine knew the checks: ask the human to switch off, for the run, each check that does not apply (`bf checks propose --scope run <check>=off:<why>`, then `bf checks set --quote \"<their words>\"`)");
+            m.push_str(&strings::t("sweep_core.enforce.plan_problems.2", &[]));
         }
         return vec![m];
     }
@@ -260,9 +269,9 @@ pub fn plan_problems(pl: &Plan, st: &State, decided: bool) -> Vec<String> {
             .iter()
             .any(|k| str_list(k, "checks").iter().any(|x| x == s(c, "id")));
         if !in_unit && !listed {
-            out.push(format!(
-                "the check record {} names `{named}` but belongs to no unit and is listed by no checkpoint, so nothing runs it",
-                s(c, "id")
+            out.push(strings::t(
+                "sweep_core.enforce.plan_problems.3",
+                &[("v1", s(c, "id")), ("named", named)],
             ));
         }
     }
@@ -284,14 +293,16 @@ pub fn plan_problems_for(pl: &Plan, st: &State, req: &[&'static NamedCheck]) -> 
         for r in &all_recs {
             if !proven_as_catalogued(c, r) {
                 wrong = true;
-                out.push(format!(
-                    "the check record {} names `{}`, which is proven by {} (`how = \"{}\"`), but its `how` is `{}`: a human step or an agent's word cannot settle it (change the record, or ask the human to switch the check off for the run with `bf checks propose --scope run {}=off:<why>`)",
-                    s(r, "id"),
-                    c.name,
-                    c.proof.name(),
-                    c.proof.name(),
-                    s(r, "how"),
-                    c.name
+                out.push(strings::t(
+                    "sweep_core.enforce.plan_problems_for.1",
+                    &[
+                        ("v1", s(r, "id")),
+                        ("name", c.name),
+                        ("name_2", c.proof.name()),
+                        ("name_3", c.proof.name()),
+                        ("v5", s(r, "how")),
+                        ("name_4", c.name),
+                    ],
                 ));
             }
         }
@@ -303,27 +314,37 @@ pub fn plan_problems_for(pl: &Plan, st: &State, req: &[&'static NamedCheck]) -> 
             Stage::Design if c.name != "design-uiux-verification" => {}
             Stage::Design => {
                 if recs.is_empty() && !wrong {
-                    out.push(format!(
-                        "the required check `{}` has no check record that names it (add a check record with `named = \"{}\"`, or ask the human to switch the check off for the run with `bf checks propose --scope run {}=off:<why>`)",
-                        c.name, c.name, c.name
+                    out.push(strings::t(
+                        "sweep_core.enforce.plan_problems_for.2",
+                        &[("name", c.name), ("name_2", c.name), ("name_3", c.name)],
                     ));
                 }
             }
             Stage::Built => {
                 if recs.is_empty() {
                     if !wrong {
-                        out.push(format!(
-                            "the required check `{}` has no check record that names it (add a check record with `named = \"{}\"`, or ask the human to switch the check off for the run with `bf checks propose --scope run {}=off:<why>`)",
-                            c.name, c.name, c.name
+                        out.push(strings::t(
+                            "sweep_core.enforce.plan_problems_for.2",
+                            &[("name", c.name), ("name_2", c.name), ("name_3", c.name)],
                         ));
                     }
                 } else if let Some(k) = last_checkpoint(pl) {
                     if !recs.iter().any(|r| listed_by_last(pl, r)) {
-                        out.push(format!(
-                            "the required check `{}` is not listed by the last checkpoint {}: a built-stage check counts only at the content of the last checkpoint (add one of {} to its `checks`)",
-                            c.name,
-                            s(k, "id"),
-                            recs.iter().map(|r| s(r, "id")).collect::<Vec<_>>().join(" or ")
+                        out.push(strings::t(
+                            "sweep_core.enforce.plan_problems_for.3",
+                            &[
+                                ("name", c.name),
+                                ("v2", s(k, "id")),
+                                (
+                                    "v3",
+                                    &(recs
+                                        .iter()
+                                        .map(|r| s(r, "id"))
+                                        .collect::<Vec<_>>()
+                                        .join(&strings::t("sweep_core.joiner.or", &[])))
+                                    .to_string(),
+                                ),
+                            ],
                         ));
                     }
                 }
@@ -411,9 +432,9 @@ pub fn design_product_gaps(p: &Project, st: &State, on: &[&'static NamedCheck]) 
             _ => continue,
         };
         if missing && st.gate_passed(gate, None) {
-            out.push(format!(
-                "the design product of `{}` is missing and the `{gate}` gate is already approved",
-                c.name
+            out.push(strings::t(
+                "sweep_core.enforce.design_product_gaps.1",
+                &[("name", c.name), ("gate", gate)],
             ));
         }
     }
@@ -430,20 +451,20 @@ pub fn design_blocker(p: &Project, st: &State, kind: &str) -> R<()> {
             let pl = plan::load(p)?;
             let receipts = evidence::load_receipts(p)?;
             if !design_receipt(p, &pl, &receipts, "design-uiux-verification")? {
-                gaps.push("the design-stage UI/UX verification has no receipt: put a check record with `named = \"design-uiux-verification\"` and `how = \"agent\"`, have the screens judged, and attach the result with `bf evidence attach <X> <file> --outcome met --says \"<what was looked at>\"`".into());
+                gaps.push(strings::t("sweep_core.enforce.design_blocker.4", &[]));
             }
         }
         "architecture" => {
             if on("threat-model") && count(p, "threat")? == 0 {
-                gaps.push("no threat is recorded and the threat model check is on: put threat records (`bf record put threat`), each naming what is protected, how it is attacked and how the design answers it".into());
+                gaps.push(strings::t("sweep_core.enforce.design_blocker.5", &[]));
             } else if on("threat-model") && !threat_model_proven(p)? {
-                gaps.push("the security expert has not reported on the threat model since the last change to a threat record: the expert reads the threats and reports `bf report design --result built --role security-expert --token <token>`".into());
+                gaps.push(strings::t("sweep_core.enforce.design_blocker.6", &[]));
             }
             let legal_on = checks::in_family(checks::Family::Legal)
                 .iter()
                 .any(|c| on(c.name));
             if legal_on && count(p, "markets")? == 0 {
-                gaps.push("the project has no markets statement and the legal checks are on: put a markets record (`bf record put markets`); a statement of no market is a markets record with an empty list".into());
+                gaps.push(strings::t("sweep_core.enforce.design_blocker.7", &[]));
             }
         }
         _ => {}
@@ -459,15 +480,18 @@ pub fn design_blocker(p: &Project, st: &State, kind: &str) -> R<()> {
         return Ok(());
     }
     let mut steps = gaps.clone();
-    steps.push(format!("Open the `{kind}` gate again."));
+    steps.push(strings::t(
+        "sweep_core.enforce.design_blocker.8",
+        &[("kind", kind)],
+    ));
     Err(refuse_owned(
-        format!("open the `{kind}` gate"),
-        format!(
-            "{} required check(s) have no design-stage product",
-            gaps.len()
+        strings::t("sweep_core.enforce.design_blocker.1", &[("kind", kind)]),
+        strings::t(
+            "sweep_core.enforce.design_blocker.2",
+            &[("len", &gaps.len().to_string())],
         ),
         steps,
-        format!("`bf gate open {kind}` prints a gate ID."),
+        strings::t("sweep_core.enforce.design_blocker.3", &[("kind", kind)]),
     ))
 }
 
@@ -500,26 +524,42 @@ fn no_record_or_proof(pl: &Plan, name: &str) -> String {
     let recs = records_naming(pl, name);
     let last = last_checkpoint(pl).map(|k| s(k, "id").to_string());
     if recs.is_empty() {
-        format!("{name}: no check record names it")
+        strings::t("sweep_core.enforce.no_record_or_proof.1", &[("name", name)])
     } else if !recs.iter().any(|c| listed_by_last(pl, c)) {
-        format!(
-            "{name}: no check record that names it is listed by the last checkpoint {}",
-            last.unwrap_or_default()
+        strings::t(
+            "sweep_core.enforce.no_record_or_proof.2",
+            &[
+                ("name", name),
+                ("unwrap_or_default", &last.unwrap_or_default().to_string()),
+            ],
         )
     } else {
-        format!(
-            "{name}: no passing receipt at the content being closed from {}",
-            recs.iter()
-                .map(|c| s(c, "id"))
-                .collect::<Vec<_>>()
-                .join(" or ")
+        strings::t(
+            "sweep_core.enforce.no_record_or_proof.3",
+            &[
+                ("name", name),
+                (
+                    "v2",
+                    &(recs
+                        .iter()
+                        .map(|c| s(c, "id"))
+                        .collect::<Vec<_>>()
+                        .join(&strings::t("sweep_core.joiner.or", &[])))
+                    .to_string(),
+                ),
+            ],
         )
     }
 }
 
 /// R-4 at the end of the run: every required check has a passing proof. Returns what was off.
 pub fn refuse_if_unproven(p: &Project, pl: &Plan) -> R<Value> {
-    refuse_if_unproven_for(p, pl, "close the run", "bf ledger check")
+    refuse_if_unproven_for(
+        p,
+        pl,
+        &strings::t("sweep_core.enforce.refuse_if_unproven.1", &[]),
+        "bf ledger check",
+    )
 }
 
 /// The same, naming the act that was refused and the command to run again.
@@ -541,25 +581,48 @@ pub fn refuse_if_unproven_for(p: &Project, pl: &Plan, act: &str, retry: &str) ->
         if !ok {
             unproven.push(c.name);
             gaps.push(match c.stage {
-                Stage::Design => format!("{}: its design-stage product is missing", c.name),
+                Stage::Design => strings::t(
+                    "sweep_core.enforce.refuse_if_unproven_for.3",
+                    &[("name", c.name)],
+                ),
                 Stage::Built => no_record_or_proof(pl, c.name),
             });
         }
     }
     let marked = crate::legal::unacknowledged(p)?;
     for m in &marked {
-        gaps.push(format!("{m}: a marked legal finding is not acknowledged"));
+        gaps.push(strings::t(
+            "sweep_core.enforce.refuse_if_unproven_for.4",
+            &[("m", &m.to_string())],
+        ));
     }
     if !gaps.is_empty() {
-        let mut steps: Vec<String> = gaps.iter().map(|g| format!("Fix: {g}.")).collect();
+        let mut steps: Vec<String> = gaps
+            .iter()
+            .map(|g| {
+                strings::t(
+                    "sweep_core.enforce.refuse_if_unproven_for.5",
+                    &[("g", &g.to_string())],
+                )
+            })
+            .collect();
         steps.extend(undecided_step(&st));
         steps.extend(unproven.iter().map(|n| switch_off_step(n)));
-        steps.push(format!("Run `{retry}` again."));
+        steps.push(strings::t(
+            "sweep_core.enforce.refuse_if_unproven_for.6",
+            &[("retry", retry)],
+        ));
         return Err(refuse_owned(
             act.to_string(),
-            format!("{} required check(s) have no proof", gaps.len()),
+            strings::t(
+                "sweep_core.enforce.refuse_if_unproven_for.1",
+                &[("len", &gaps.len().to_string())],
+            ),
             steps,
-            format!("`{retry}` no longer refuses for a missing proof."),
+            strings::t(
+                "sweep_core.enforce.refuse_if_unproven_for.2",
+                &[("retry", retry)],
+            ),
         ));
     }
     Ok(json!(off_summary(&st)))
@@ -597,9 +660,9 @@ pub fn checkpoint_gaps(
         if recs.is_empty() {
             if is_last {
                 unproven.push(c.name.to_string());
-                gaps.push(format!(
-                    "the required check `{}` is not listed by this last checkpoint: a built-stage check counts only at its content",
-                    c.name
+                gaps.push(strings::t(
+                    "sweep_core.enforce.checkpoint_gaps.1",
+                    &[("name", c.name)],
                 ));
             }
             continue;
@@ -617,23 +680,37 @@ pub fn checkpoint_gaps(
             let waits = recs
                 .iter()
                 .any(|r| evidence::awaits_judgement(receipts, s(r, "id"), content));
-            gaps.push(format!(
-                "the required check `{}` has no passing receipt at this content from {}{}",
-                c.name,
-                recs.iter()
-                    .map(|r| s(r, "id"))
-                    .collect::<Vec<_>>()
-                    .join(" or "),
-                if waits {
-                    " (it passed after a failure at this content: the checkpoint reviewer judges that first)"
-                } else {
-                    ""
-                }
+            gaps.push(strings::t(
+                "sweep_core.enforce.checkpoint_gaps.2",
+                &[
+                    ("name", c.name),
+                    (
+                        "v2",
+                        &(recs
+                            .iter()
+                            .map(|r| s(r, "id"))
+                            .collect::<Vec<_>>()
+                            .join(&strings::t("sweep_core.joiner.or", &[])))
+                        .to_string(),
+                    ),
+                    (
+                        "v3",
+                        &(if waits {
+                            strings::t("sweep_core.enforce.checkpoint_gaps.3", &[])
+                        } else {
+                            String::new()
+                        })
+                        .to_string(),
+                    ),
+                ],
             ));
         }
     }
     for m in crate::legal::unacknowledged(p)? {
-        gaps.push(format!("{m}: a marked legal finding is not acknowledged"));
+        gaps.push(strings::t(
+            "sweep_core.enforce.checkpoint_gaps.4",
+            &[("m", &m.to_string())],
+        ));
     }
     Ok((gaps, unproven))
 }

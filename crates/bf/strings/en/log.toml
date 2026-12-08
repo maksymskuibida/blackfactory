@@ -6,3 +6,34 @@
 "events.append_to.unknown_kind.because" = "the kind is not on the list of the new event kinds this version appends to an intent or to the workspace"
 "events.append_to.unknown_kind.do_this.1" = "Use a kind of the list: space, intent, session, rule, knowledge, cost or fix design events."
 "events.append_to.unknown_kind.worked_when" = "The event is in the log."
+
+# A line of a log whose name inside the seal is not the place it lies in (TH-9).
+"events.place.mismatch" = "line {line} belongs to \"{named}\" and not to {place}: a sealed line of another place put in this log is refused"
+
+# A lock taken against the one order (D-50).
+"lock.order.refused" = "take the {taken} lock while the {held} lock is held"
+"lock.order.because" = "the locks are taken in one order: the intent's engine lock, the repository locks by name, the workspace lock, the intent's log lock"
+"lock.order.do_this.1" = "Let go of the lock that ranks after the one you need, then take them in the order."
+"lock.order.worked_when" = "The command takes its locks in the order and runs."
+
+# One line of `bf log --verify --all`: a log's place and its result.
+"cli.log.verify.place" = "{place}: {result}"
+
+# The steps a refusal after a lock wait names (S-20).
+"lock.step.write_run_log" = "write the run log"
+"lock.step.write_workspace_log" = "write the workspace log"
+"lock.step.read_run_log" = "read the run log"
+"lock.step.read_workspace_log" = "read the workspace log"
+"lock.step.note_main_branch" = "note the main branch"
+
+# The refusal after a lock wait: today's text, with no line for the holder (S-20).
+"lock.wait.because" = "another engine command is running and did not finish in time"
+"lock.wait.do_this.1" = "Wait for it to finish, then run this command again."
+"lock.wait.worked_when" = "The command runs on its own."
+"lock.wait.error" = "cannot lock the engine: {e}"
+
+# A lock asked for exclusively while the same thread holds it shared (D-50).
+"lock.upgrade.refused" = "take the {taken} lock exclusively while it is held shared"
+"lock.upgrade.because" = "a shared hold of a lock cannot be raised to an exclusive one by taking it again"
+"lock.upgrade.do_this.1" = "Let go of the shared hold, then take the lock exclusively."
+"lock.upgrade.worked_when" = "The command takes the lock and runs."

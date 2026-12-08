@@ -1,23 +1,27 @@
 //! `bf evidence run|attach|verify|fail|unreachable`.
 
-use super::{out, pretty, project, Args};
+use super::{out, project, Args};
 use crate::evidence;
-use crate::refusal::{refuse, R};
+use crate::refusal::R;
 use crate::store::s;
 use serde_json::json;
 use std::path::Path;
 
 pub(crate) fn cmd_evidence(args: &Args) -> R<()> {
     let p = project(args)?;
-    match args.pos_at(1, "`run`, `attach` or `verify`")? {
+    let t = crate::strings::t;
+    match args.pos_at(1, &super::what("evidence_sub"))? {
         "run" => {
-            let check = args.pos_at(2, "a check ID")?;
+            let check = args.pos_at(2, &super::what("check_id"))?;
             // The checkpoint reviewer's two other acts go through the same command, which every
             // working copy may run: a probe run, and the judgement of a check that failed, then passed.
             if args.has("probe") {
                 let v = crate::ckreview::probe(&p, check, &args.rest)?;
                 out(args, &v, || {
-                    format!("{} probe: exit {}", s(&v, "id"), v["exit"])
+                    t(
+                        "cli.evidence.probe",
+                        &[("id", s(&v, "id")), ("exit", &v["exit"].to_string())],
+                    )
                 });
                 return Ok(());
             }
@@ -29,18 +33,18 @@ pub(crate) fn cmd_evidence(args: &Args) -> R<()> {
                     args.flag("reason").unwrap_or(""),
                     args.flag("token"),
                 )?;
-                out(args, &v, || format!("{} judged {check}: {j}", s(&v, "id")));
+                out(args, &v, || {
+                    t(
+                        "cli.evidence.judged",
+                        &[("id", s(&v, "id")), ("check", check), ("judgment", j)],
+                    )
+                });
                 return Ok(());
             }
             let repeat = match args.flag("attempt") {
                 Some(a) => Some((
                     a.trim().parse::<u64>().map_err(|_| {
-                        refuse(
-                            "repeat a run",
-                            format!("`{a}` is not a number of attempt"),
-                            &["Give the number of the attempt: one more than the runs already recorded."],
-                            "The command prints a receipt.",
-                        )
+                        crate::refusal::from_key("cli.evidence.bad_attempt", &[("attempt", a)])
                     })?,
                     args.flag("reason").unwrap_or(""),
                 )),
@@ -56,12 +60,17 @@ pub(crate) fn cmd_evidence(args: &Args) -> R<()> {
             )?;
             let ok = v["exit"].as_i64() == Some(0);
             out(args, &v, || {
-                let mut line = format!(
-                    "{} {}: exit {}, content {}",
-                    s(&v, "id"),
-                    check,
-                    v["exit"],
-                    &s(&v, "content_hash")[..12.min(s(&v, "content_hash").len())]
+                let mut line = t(
+                    "cli.evidence.run_line",
+                    &[
+                        ("id", s(&v, "id")),
+                        ("check", check),
+                        ("exit", &v["exit"].to_string()),
+                        (
+                            "content",
+                            &s(&v, "content_hash")[..12.min(s(&v, "content_hash").len())],
+                        ),
+                    ],
                 );
                 let load = evidence::load_line(&v);
                 if !load.is_empty() {
@@ -74,8 +83,8 @@ pub(crate) fn cmd_evidence(args: &Args) -> R<()> {
             }
         }
         "attach" => {
-            let check = args.pos_at(2, "a check ID")?;
-            let file = args.pos_at(3, "a file")?;
+            let check = args.pos_at(2, &super::what("check_id"))?;
+            let file = args.pos_at(3, &super::what("file"))?;
             let v = evidence::attach(
                 &p,
                 check,
@@ -90,15 +99,26 @@ pub(crate) fn cmd_evidence(args: &Args) -> R<()> {
                 },
             )?;
             out(args, &v, || {
-                format!("{} attached {} to {}", s(&v, "id"), file, check)
+                t(
+                    "cli.evidence.attached",
+                    &[("id", s(&v, "id")), ("file", file), ("check", check)],
+                )
             });
         }
         kind @ ("fail" | "unreachable") => {
-            let check = args.pos_at(2, "a check ID")?;
+            let check = args.pos_at(2, &super::what("check_id"))?;
             let reason = args.flag("reason").unwrap_or("");
             let v = evidence::outcome(&p, check, kind, reason, args.flag("unit"))?;
             out(args, &v, || {
-                let mut line = format!("{} recorded: {check} is {kind} ({reason})", s(&v, "id"));
+                let mut line = t(
+                    "cli.evidence.recorded",
+                    &[
+                        ("id", s(&v, "id")),
+                        ("check", check),
+                        ("kind", kind),
+                        ("reason", reason),
+                    ],
+                );
                 if kind == "unreachable" {
                     line.push('\n');
                     line.push_str(&crate::strings::t(
@@ -127,21 +147,38 @@ pub(crate) fn cmd_evidence(args: &Args) -> R<()> {
                     .collect::<Vec<_>>());
             }
             if args.has("json") {
-                println!("{}", pretty(&j));
+                println!("{}", super::data_pretty(args, &j));
             } else {
+                super::print_context_line(args);
                 for r in rows {
                     if !r.load.is_empty() {
                         println!("{}", r.load);
                     }
+                    let mark = |k: &str| t(&format!("cli.evidence.mark.{k}"), &[]);
                     println!(
-                        "{} {} seal={} content={} exit={}",
-                        r.receipt,
-                        r.check,
-                        if r.seal_ok { "ok" } else { "BAD" },
-                        r.content_ok
-                            .map(|c| if c { "ok" } else { "OTHER" })
-                            .unwrap_or("-"),
-                        r.exit.map(|e| e.to_string()).unwrap_or("-".into())
+                        "{}",
+                        t(
+                            "cli.evidence.verify_row",
+                            &[
+                                ("receipt", &r.receipt),
+                                ("check", &r.check),
+                                ("seal", &mark(if r.seal_ok { "ok" } else { "bad" })),
+                                (
+                                    "content",
+                                    &mark(match r.content_ok {
+                                        Some(true) => "ok",
+                                        Some(false) => "other",
+                                        None => "none",
+                                    })
+                                ),
+                                (
+                                    "exit",
+                                    &r.exit
+                                        .map(|e| e.to_string())
+                                        .unwrap_or_else(|| mark("none"))
+                                ),
+                            ]
+                        )
                     );
                     if let Some(by) = &r.put_out {
                         let key = if by.is_empty() {
@@ -157,27 +194,40 @@ pub(crate) fn cmd_evidence(args: &Args) -> R<()> {
                 }
                 for m in &v.pass_after_failure {
                     println!(
-                        "PASS-AFTER-FAIL {} failing {} passing {}",
-                        m.check, m.failing, m.passing
+                        "{}",
+                        t(
+                            "cli.evidence.pass_after_fail",
+                            &[
+                                ("check", &m.check),
+                                ("failing", &m.failing.to_string()),
+                                ("passing", &m.passing.to_string()),
+                            ]
+                        )
                     );
                 }
                 for (c, l) in &v.unmet {
-                    println!("NOT MET {c}: {l}");
+                    println!(
+                        "{}",
+                        t("cli.evidence.not_met", &[("check", c), ("line", l)])
+                    );
                 }
-                println!("{}", if ok { "evidence ok" } else { "evidence NOT ok" });
+                println!(
+                    "{}",
+                    t(
+                        if ok {
+                            "cli.evidence.ok"
+                        } else {
+                            "cli.evidence.not_ok"
+                        },
+                        &[]
+                    )
+                );
             }
             if !ok {
                 std::process::exit(2);
             }
         }
-        _ => {
-            return Err(refuse(
-                "run `bf evidence`",
-                "unknown subcommand",
-                &["Use `run`, `attach` or `verify`."],
-                "The command prints its result.",
-            ))
-        }
+        _ => return Err(crate::refusal::from_key("cli.evidence.usage", &[])),
     }
     Ok(())
 }

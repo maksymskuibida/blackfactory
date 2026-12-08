@@ -8,6 +8,8 @@ use crate::plan::{self, Plan};
 use crate::refusal::R;
 use crate::run;
 use crate::store::{s, str_list, Project};
+use crate::strings;
+use crate::waits::Kind;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 
@@ -77,16 +79,19 @@ pub(crate) fn mark_made(rows: &mut [Value], made: &std::collections::BTreeMap<St
         let lifted = m["lifted"].as_str().unwrap_or("");
         let (by, line) = if lifted.is_empty() {
             (
-                "designer agent",
-                format!(
-                    "Made by the designer agent ({}) on the model it reported: {model}.",
-                    m["role"].as_str().unwrap_or("designer")
+                strings::t("sweep_core.view.mark_made.1", &[]),
+                strings::t(
+                    "sweep_core.view.mark_made.2",
+                    &[
+                        ("v1", m["role"].as_str().unwrap_or("designer")),
+                        ("model", model),
+                    ],
                 ),
             )
         } else {
             (
-                "conductor",
-                format!("Made without a designer: the human lifted the rule in their words: \"{lifted}\"."),
+                "conductor".to_string(),
+                strings::t("sweep_core.view.mark_made.3", &[("lifted", lifted)]),
             )
         };
         row["made_by"] = json!({"by": by, "role": m["role"], "model": model, "subject": m["subject"], "lifted": lifted});
@@ -112,13 +117,13 @@ pub(crate) fn policy_section(p: &Project) -> Value {
                         .join(", ")
                 })
                 .unwrap_or_default();
-            json!({"id": k, "title": format!("{}: tier {}, effort {}", k.replace('_', " "), e["tier"].as_str().unwrap_or(""), e["effort"].as_str().unwrap_or("")),
+            json!({"id": k, "title": strings::t("sweep_core.view.policy_section.4", &[("v1", &k.replace('_', " ").to_string()), ("v2", e["tier"].as_str().unwrap_or("")), ("v3", e["effort"].as_str().unwrap_or(""))]),
                 "tier": e["tier"], "effort": e["effort"], "model": e.get("model").cloned().unwrap_or(Value::Null),
-                "handled": {"tone": "accepted", "text": if model.is_empty() { "tier of the harness".to_string() } else { model }},
+                "handled": {"tone": "accepted", "text": if model.is_empty() { strings::t("sweep_core.view.policy_section.1", &[]).to_string() } else { model }},
                 "body": []})
         })
         .collect();
-    json!({"id": "policy", "title": "Policy in force", "hint": "The tier and effort for each kind of work; only the human changes it", "open": false, "blocks": [], "rows": rows})
+    json!({"id": "policy", "title": &strings::t("sweep_core.view.policy_section.2", &[]), "hint": &strings::t("sweep_core.view.policy_section.3", &[]), "open": false, "blocks": [], "rows": rows})
 }
 
 pub fn design_row(rec: &Value, round: Option<(&str, String, Option<String>)>) -> Value {
@@ -131,12 +136,15 @@ pub fn design_row(rec: &Value, round: Option<(&str, String, Option<String>)>) ->
         body.push(json!({"type": "list", "items": acc}));
     }
     for (k, label) in [
-        ("chosen", "Chosen"),
-        ("rejected", "Rejected"),
-        ("protects", "Protects"),
-        ("attack", "Attacked by"),
-        ("mitigation", "Answered by"),
-        ("measure", "Measure"),
+        ("chosen", &strings::t("sweep_core.view.label.4", &[])),
+        ("rejected", &strings::t("sweep_core.view.label.5", &[])),
+        ("protects", &strings::t("sweep_core.view.label.6", &[])),
+        ("attack", &strings::t("sweep_core.view.design_row.1", &[])),
+        (
+            "mitigation",
+            &strings::t("sweep_core.view.design_row.2", &[]),
+        ),
+        ("measure", &strings::t("sweep_core.view.label.7", &[])),
     ] {
         let line = match rec.get(k).and_then(|v| v.as_array()) {
             Some(_) => str_list(rec, k).join("; "),
@@ -173,16 +181,18 @@ pub(crate) fn proved_table(pl: &Plan, ids: &[String]) -> Value {
             return s(d, "title").to_string();
         }
         if let Some(h) = pl.handoffs.iter().find(|h| s(h, "id") == id) {
-            return format!(
-                "Handoff: {} from {} to {}",
-                s(h, "thing"),
-                s(h, "from"),
-                s(h, "to")
+            return strings::t(
+                "sweep_core.view.proved_table.2",
+                &[
+                    ("v1", s(h, "thing")),
+                    ("v2", s(h, "from")),
+                    ("v3", s(h, "to")),
+                ],
             );
         }
         String::new()
     };
-    json!({"type": "table", "head": ["Proves", "What it is"],
+    json!({"type": "table", "head": [strings::t("sweep_core.view.label.11", &[]), &strings::t("sweep_core.view.proved_table.1", &[])],
         "rows": ids.iter().map(|i| vec![i.clone(), title_of(i)]).collect::<Vec<_>>()})
 }
 
@@ -223,32 +233,44 @@ pub(crate) fn plan_row(p: &Project, r: &Value, pl: &Plan) -> Value {
     let mut body = Vec::new();
     match s(r, "kind") {
         "unit" => {
-            body.push(text(&format!(
-                "Delivers {}. Checkpoint {}.",
-                str_list(r, "delivers").join(", "),
-                s(r, "checkpoint")
+            body.push(text(&strings::t(
+                "sweep_core.view.plan_row.7",
+                &[
+                    ("v1", &str_list(r, "delivers").join(", ").to_string()),
+                    ("v2", s(r, "checkpoint")),
+                ],
             )));
             // Where a row names a file, it says which repository the file is in (in a workspace).
             let repo = if p.workspace {
                 p.repo_of_unit(r)
-                    .map(|x| format!(" in {}", x.name))
+                    .map(|x| {
+                        strings::t(
+                            "sweep_core.view.plan_row.8",
+                            &[("name", &x.name.to_string())],
+                        )
+                    })
                     .unwrap_or_default()
             } else {
                 String::new()
             };
-            body.push(json!({"type": "list", "items": str_list(r, "files").iter().map(|f| format!("May touch {f}{repo}")).collect::<Vec<_>>()}));
+            body.push(json!({"type": "list", "items": str_list(r, "files").iter().map(|f| strings::t("sweep_core.view.plan_row.1", &[("f", &f.to_string()), ("repo", &repo.to_string())])).collect::<Vec<_>>()}));
             let deps = str_list(r, "depends_on");
             if !deps.is_empty() {
-                body.push(text(&format!("Waits for {}.", deps.join(", "))));
+                body.push(text(&strings::t(
+                    "sweep_core.view.plan_row.2",
+                    &[("v1", &deps.join(", ").to_string())],
+                )));
             }
             body.push(text(&unit_tests_line(pl, r)));
         }
         "handoff" => {
-            body.push(text(&format!(
-                "{} hands {} to {}.",
-                s(r, "from"),
-                s(r, "thing"),
-                s(r, "to")
+            body.push(text(&strings::t(
+                "sweep_core.view.plan_row.9",
+                &[
+                    ("v1", s(r, "from")),
+                    ("v2", s(r, "thing")),
+                    ("v3", s(r, "to")),
+                ],
             )));
             if !s(r, "contract").is_empty() {
                 body.push(text(s(r, "contract")));
@@ -256,18 +278,21 @@ pub(crate) fn plan_row(p: &Project, r: &Value, pl: &Plan) -> Value {
         }
         "checkpoint" => {
             body.push(proved_table(pl, &str_list(r, "proves")));
-            body.push(text(&format!(
-                "Its checks: {}.",
-                str_list(r, "checks").join(", ")
+            body.push(text(&strings::t(
+                "sweep_core.view.plan_row.3",
+                &[("v1", &str_list(r, "checks").join(", ").to_string())],
             )));
             if !s(r, "human_step").is_empty() {
-                body.push(text(&format!("Human step: {}", s(r, "human_step"))));
+                body.push(text(&strings::t(
+                    "sweep_core.view.plan_row.4",
+                    &[("v1", s(r, "human_step"))],
+                )));
             }
             // Every checkpoint either stops for the human or has no stop; the page says which is
             // proposed, and why when a reason is given.
             let stop = crate::enforce::stops(r);
             body.push(json!({"type": "text", "text": format!("{}{}",
-                if stop { "Proposed: stops and waits for you." } else { "Proposed: no stop." },
+                if stop { strings::t("sweep_core.view.plan_row.5", &[]) } else { strings::t("sweep_core.view.plan_row.6", &[]) },
                 if s(r, "stop_why").is_empty() { String::new() } else { format!(" {}", s(r, "stop_why")) })}));
         }
         _ => {
@@ -278,7 +303,10 @@ pub(crate) fn plan_row(p: &Project, r: &Value, pl: &Plan) -> Value {
         }
     }
     let title = if s(r, "title").is_empty() {
-        format!("{} {} to {}", id, s(r, "from"), s(r, "to"))
+        strings::t(
+            "sweep_core.view.plan_row.10",
+            &[("id", id), ("v2", s(r, "from")), ("v3", s(r, "to"))],
+        )
     } else {
         s(r, "title").to_string()
     };
@@ -292,8 +320,10 @@ pub(crate) fn plan_row(p: &Project, r: &Value, pl: &Plan) -> Value {
 
 pub(crate) fn proof_row(
     p: &Project,
+    st: &State,
     pl: &Plan,
     rc: &[Receipt],
+    kid: &str,
     id: &str,
     content: Option<&str>,
 ) -> Value {
@@ -320,30 +350,58 @@ pub(crate) fn proof_row(
     }
     // A verifier's standing outcome (failed or unreachable) means the human has to decide.
     let mut marked: Vec<String> = Vec::new();
+    // A check marked failed or unreachable waits for the human's decision: the tag of its kind and the
+    // step of its mark (S-7, D-32).
+    let mut wait_steps: Vec<String> = Vec::new();
     if let Some(h) = content {
         for c in &checks {
             if let Some(r) = evidence::standing_outcome(rc, s(c, "id"), h) {
-                marked.push(format!(
-                    "{} is {}: {}",
-                    s(c, "id"),
-                    r.outcome().unwrap_or(""),
-                    s(&r.v, "reason")
+                marked.push(strings::t(
+                    "sweep_core.view.proof_row.1",
+                    &[
+                        ("v1", s(c, "id")),
+                        ("v2", r.outcome().unwrap_or("")),
+                        ("v3", s(&r.v, "reason")),
+                    ],
                 ));
+                // The human has not accepted the mark for this content: it waits for the decision.
+                if evidence::standing_unaccepted(st, rc, kid, s(c, "id"), h).is_some() {
+                    wait_steps.push(crate::waits::sentence(
+                        Kind::Check,
+                        if r.outcome() == Some("unreachable") {
+                            "unreachable"
+                        } else {
+                            "failed"
+                        },
+                        s(c, "id"),
+                        "",
+                        &json!({}),
+                    ));
+                }
             }
         }
     }
     for m in &marked {
         body.push(text(m));
     }
+    let waits = !wait_steps.is_empty();
+    for step in &wait_steps {
+        body.push(text(step));
+    }
     if body.is_empty() {
-        body.push(text("No receipt yet."));
+        body.push(text(&crate::strings::t("page.proof.no_receipt", &[])));
     }
     let title = if rec.is_null() {
         id.to_string()
     } else {
         s(&rec, "title").to_string()
     };
-    json!({"id": id, "title": title, "needs_you": !proven && !marked.is_empty(), "handled": {"tone": if proven { "ok" } else { "open" }, "text": if proven { "Proven".to_string() } else if marked.is_empty() { "No proof at this content".to_string() } else { "A check failed or is unreachable".to_string() }}, "body": body})
+    let tags = if waits {
+        json!([{"text": crate::strings::t(&Kind::Check.page_word_key(), &[]), "tone": "wait"}])
+    } else {
+        json!([])
+    };
+    json!({"id": id, "title": title, "needs_you": waits, "tags": tags, "handled": {"tone": if proven { "ok" } else { "open" }, "text": crate::strings::t(if proven { "page.proof.proven" } else if marked.is_empty() { "page.proof.none" } else { "page.proof.check_waits" }, &[])}, "body": body})
 }
 
 pub(crate) fn ledger_rows_view(p: &Project, with_evidence: bool) -> R<(Plan, Vec<ledger::Row>)> {
@@ -371,9 +429,12 @@ pub fn evidence_row(r: &evidence::Receipt) -> Value {
     if let Some(a) = r.v["attempt"].as_u64() {
         let why = s(&r.v, "reason").trim();
         row["reason"] = json!(if why.is_empty() {
-            format!("attempt {a}")
+            strings::t("sweep_core.view.evidence_row.1", &[("a", &a.to_string())])
         } else {
-            format!("attempt {a}, {why}")
+            strings::t(
+                "sweep_core.view.evidence_row.2",
+                &[("a", &a.to_string()), ("why", why)],
+            )
         });
     }
     row
@@ -386,7 +447,7 @@ pub(crate) fn judgment_text(r: &evidence::Receipt) -> Option<String> {
         "attach" => "met",
         "fail" if !s(&r.v, "file_hash").is_empty() => "failed",
         "unreachable" if !s(&r.v, "file_hash").is_empty() => "unreachable",
-        "support" => "supporting file only (settles nothing)",
+        "support" => &strings::t("sweep_core.view.judgment_text.1", &[]),
         _ => return None,
     };
     let file = format!(
@@ -395,9 +456,24 @@ pub(crate) fn judgment_text(r: &evidence::Receipt) -> Option<String> {
         &s(&r.v, "file_hash")[..s(&r.v, "file_hash").len().min(12)]
     );
     Some(if s(&r.v, "reason").is_empty() {
-        format!("{}: {kind}. File: {file}.", r.check())
+        strings::t(
+            "sweep_core.view.judgment_text.2",
+            &[
+                ("check", r.check()),
+                ("kind", kind),
+                ("file", &file.to_string()),
+            ],
+        )
     } else {
-        format!("{}: {kind}. {} File: {file}.", r.check(), s(&r.v, "reason"))
+        strings::t(
+            "sweep_core.view.judgment_text.3",
+            &[
+                ("check", r.check()),
+                ("kind", kind),
+                ("v3", s(&r.v, "reason")),
+                ("file", &file.to_string()),
+            ],
+        )
     })
 }
 
@@ -410,26 +486,37 @@ pub(crate) fn coverage_block(rows: &[ledger::Row]) -> Value {
 /// A unit's row names its grants: number, files and whether it was withdrawn.
 pub(crate) fn grants_line(st: &State, unit: &str) -> Option<String> {
     let sc = st.scope.get(unit).filter(|sc| !sc.grants.is_empty())?;
-    Some(format!(
-        "Files granted beyond the list: {}.",
-        sc.grants
-            .iter()
-            .map(|g| format!(
-                "grant {}{} ({})",
-                g.n,
-                if g.withdrawn.is_some() {
-                    ", withdrawn"
-                } else {
-                    ""
-                },
-                g.files
-                    .iter()
-                    .map(|f| s(f, "path"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ))
-            .collect::<Vec<_>>()
-            .join("; ")
+    Some(strings::t(
+        "sweep_core.view.grants_line.1",
+        &[(
+            "v1",
+            &(sc.grants
+                .iter()
+                .map(|g| {
+                    strings::t(
+                        if g.withdrawn.is_some() {
+                            "sweep_core.view.grants_line.2w"
+                        } else {
+                            "sweep_core.view.grants_line.2"
+                        },
+                        &[
+                            ("n", &g.n.to_string()),
+                            (
+                                "v3",
+                                &(g.files
+                                    .iter()
+                                    .map(|f| s(f, "path"))
+                                    .collect::<Vec<_>>()
+                                    .join(", "))
+                                .to_string(),
+                            ),
+                        ],
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("; "))
+            .to_string(),
+        )],
     ))
 }
 
@@ -446,16 +533,22 @@ pub(crate) fn round_lines(rounds: &[Value]) -> Vec<Value> {
                     &[("content", &content[..content.len().min(12)])],
                 ));
             }
-            text(&format!(
-                "Review round {} judged content {}; covered: {}.{}",
-                r["round"],
-                &content[..content.len().min(12)],
-                r["covered"].as_str().unwrap_or(""),
-                if result.is_empty() {
-                    String::new()
-                } else {
-                    format!(" Result: {result}.")
-                }
+            text(&strings::t(
+                "sweep_core.view.round_lines.1",
+                &[
+                    ("v1", &r["round"].to_string()),
+                    ("v2", &content[..content.len().min(12)]),
+                    ("v3", r["covered"].as_str().unwrap_or("")),
+                    (
+                        "v4",
+                        &(if result.is_empty() {
+                            String::new()
+                        } else {
+                            strings::t("sweep_core.view.round_lines.2", &[("result", result)])
+                        })
+                        .to_string(),
+                    ),
+                ],
             ))
         })
         .collect()

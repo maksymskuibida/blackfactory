@@ -152,8 +152,8 @@ test('presses choose the tab and fold sections, and nothing else', async () => {
   expect(r.choices.folds['pages']).toBe(false)
   const before = r.log.runs.length
   await r.panel.press('refresh')
-  // the four reads of a refresh, and the plan and run views the open Plan tab draws from
-  expect(r.log.runs.length).toBe(before + 6)
+  // the five reads of a refresh, and the plan and run views the open Plan tab draws from
+  expect(r.log.runs.length).toBe(before + 7)
   const plans = r.log.runs.filter(x => x === 'view plan --json').length
   await r.panel.press('open-panel')
   expect(r.log.opens).toBe(1)
@@ -169,9 +169,10 @@ test('the interval reads only while the pane is placed or the status line is dra
   expect(r.log.runs.length).toBe(base)
   r.log.band = true
   await r.panel.tick()
-  expect(r.log.runs.slice(base)).toEqual(['status --json'])
+  // A poll reads the status and the list of what waits, and nothing else.
+  expect(r.log.runs.slice(base)).toEqual(['status --json', 'waiting --json'])
   r.log.band = false
   r.log.pane = true
   await r.panel.tick()
-  expect(r.log.runs.length).toBe(base + 2)
+  expect(r.log.runs.length).toBe(base + 4)
 })

@@ -74,7 +74,24 @@ fn parse_etime(s: &str) -> Option<u64> {
 
 /// Every process the user can see, from `ps`. Empty when `ps` cannot be run.
 pub fn snapshot() -> Vec<Proc> {
-    let Ok(o) = Command::new("ps")
+    snapshot_with("ps")
+}
+
+/// `snapshot` with the name of the listing program given, so a test can name one that is not there.
+fn snapshot_with(ps: &str) -> Vec<Proc> {
+    let listed = ps_snapshot(ps);
+    #[cfg(target_os = "macos")]
+    if listed.is_empty() {
+        // Why this fallback exists: inside the engine's macOS sandbox `ps` is not allowed to run and
+        // lists nothing, which would hide every leftover; the kernel is asked directly instead.
+        return mac_snapshot();
+    }
+    listed
+}
+
+/// The processes `ps` lists.
+fn ps_snapshot(ps: &str) -> Vec<Proc> {
+    let Ok(o) = Command::new(ps)
         .args(["-A", "-ww", "-o", "pid=,ppid=,pgid=,etime=,args="])
         .env("LC_ALL", "C")
         .output()
@@ -99,6 +116,114 @@ pub fn snapshot() -> Vec<Proc> {
             })
         })
         .collect()
+}
+
+/// The command line of `pid`, read from the kernel (`KERN_PROCARGS2`).
+#[cfg(target_os = "macos")]
+fn mac_args(pid: i32) -> Option<String> {
+    let mut mib = [libc::CTL_KERN, libc::KERN_PROCARGS2, pid];
+    let mut size: libc::size_t = 0;
+    let ok = unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            3,
+            std::ptr::null_mut(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if ok != 0 || size < 4 {
+        return None;
+    }
+    let mut buf = vec![0u8; size];
+    let ok = unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            3,
+            buf.as_mut_ptr() as *mut libc::c_void,
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if ok != 0 || size < 4 {
+        return None;
+    }
+    buf.truncate(size);
+    let argc = i32::from_ne_bytes([buf[0], buf[1], buf[2], buf[3]]).max(0) as usize;
+    let rest = &buf[4..];
+    // The program's path, then the padding, then `argc` arguments.
+    let start = rest.iter().position(|b| *b == 0)?;
+    let rest = &rest[start..];
+    let start = rest.iter().position(|b| *b != 0).unwrap_or(rest.len());
+    let args: Vec<String> = rest[start..]
+        .split(|b| *b == 0)
+        .take(argc)
+        .map(|a| String::from_utf8_lossy(a).to_string())
+        .collect();
+    Some(args.join(" "))
+}
+
+/// Every process the user can see, read from the kernel on macOS.
+#[cfg(target_os = "macos")]
+fn mac_snapshot() -> Vec<Proc> {
+    let count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
+    if count <= 0 {
+        return Vec::new();
+    }
+    let mut pids = vec![0 as libc::pid_t; count as usize + 64];
+    let got = unsafe {
+        libc::proc_listallpids(
+            pids.as_mut_ptr() as *mut libc::c_void,
+            (pids.len() * std::mem::size_of::<libc::pid_t>()) as libc::c_int,
+        )
+    };
+    if got <= 0 {
+        return Vec::new();
+    }
+    pids.truncate(got as usize);
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let mut out = Vec::new();
+    for pid in pids {
+        if pid <= 0 {
+            continue;
+        }
+        let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+        let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+        let r = unsafe {
+            libc::proc_pidinfo(
+                pid,
+                libc::PROC_PIDTBSDINFO,
+                0,
+                &mut info as *mut _ as *mut libc::c_void,
+                size,
+            )
+        };
+        if r < size {
+            continue;
+        }
+        let args = mac_args(pid).filter(|a| !a.is_empty()).unwrap_or_else(|| {
+            let comm: Vec<u8> = info
+                .pbi_comm
+                .iter()
+                .take_while(|c| **c != 0)
+                .map(|c| *c as u8)
+                .collect();
+            String::from_utf8_lossy(&comm).to_string()
+        });
+        out.push(Proc {
+            pid,
+            ppid: info.pbi_ppid as i32,
+            pgid: info.pbi_pgid as i32,
+            age: now.saturating_sub(info.pbi_start_tvsec),
+            args,
+        });
+    }
+    out
 }
 
 /// The file name of a command line's program.
@@ -130,6 +255,37 @@ pub fn session_root(procs: &[Proc], me: i32) -> Option<i32> {
         .find(|pid| by_pid.get(pid).map(|p| program(&p.args)) == Some("claude"))
 }
 
+/// The working folder of `pid`, read from the kernel.
+#[cfg(target_os = "macos")]
+fn mac_cwd(pid: i32) -> Option<PathBuf> {
+    use std::os::unix::ffi::OsStrExt;
+    let mut info: libc::proc_vnodepathinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_vnodepathinfo>() as libc::c_int;
+    let got = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDVNODEPATHINFO,
+            0,
+            &mut info as *mut _ as *mut libc::c_void,
+            size,
+        )
+    };
+    if got < size {
+        return None;
+    }
+    let raw: &[u8] = unsafe {
+        std::slice::from_raw_parts(
+            info.pvi_cdir.vip_path.as_ptr() as *const u8,
+            std::mem::size_of_val(&info.pvi_cdir.vip_path),
+        )
+    };
+    let end = raw.iter().position(|b| *b == 0)?;
+    if end == 0 {
+        return None;
+    }
+    Some(PathBuf::from(std::ffi::OsStr::from_bytes(&raw[..end])))
+}
+
 /// The working folders of `pids`. A process whose folder cannot be read is left out.
 fn cwds(pids: &[i32]) -> HashMap<i32, PathBuf> {
     let mut out = HashMap::new();
@@ -142,6 +298,22 @@ fn cwds(pids: &[i32]) -> HashMap<i32, PathBuf> {
                 out.insert(*pid, d);
             }
         }
+        return out;
+    }
+    // On macOS the kernel is asked directly, so no helper program is needed and a sandbox that stops
+    // `lsof` does not hide a working folder; what it cannot answer is asked of `lsof` below.
+    #[cfg(target_os = "macos")]
+    for pid in pids {
+        if let Some(d) = mac_cwd(*pid) {
+            out.insert(*pid, d);
+        }
+    }
+    let pids: Vec<i32> = pids
+        .iter()
+        .copied()
+        .filter(|p| !out.contains_key(p))
+        .collect();
+    if pids.is_empty() {
         return out;
     }
     let list = pids
@@ -418,19 +590,50 @@ pub fn find(p: &Project, procs: &[Proc], root: i32, me: i32, min_age: u64) -> Ve
     out
 }
 
+/// Whether `pid` exists and is not a zombie, by the kernel's own answer.
+#[cfg(target_os = "macos")]
+fn mac_alive(pid: i32) -> bool {
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as libc::c_int;
+    let r = unsafe {
+        libc::proc_pidinfo(
+            pid,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            &mut info as *mut _ as *mut libc::c_void,
+            size,
+        )
+    };
+    // SZOMB is 5.
+    r >= size && info.pbi_status != 5
+}
+
 /// Which of `pids` still run. A zombie (ended, not yet collected by its parent) does not run.
 fn running(pids: &[i32]) -> HashSet<i32> {
+    running_with("ps", pids)
+}
+
+/// `running` with the name of the listing program given, so a test can name one that is not there.
+fn running_with(ps: &str, pids: &[i32]) -> HashSet<i32> {
     let list = pids
         .iter()
         .map(|p| p.to_string())
         .collect::<Vec<_>>()
         .join(",");
-    let Ok(o) = Command::new("ps")
+    let asked = Command::new(ps)
         .args(["-o", "pid=,stat=", "-p", &list])
         .env("LC_ALL", "C")
-        .output()
-    else {
-        return pids.iter().copied().collect();
+        .output();
+    let o = match asked {
+        Ok(o) if !o.stdout.is_empty() || o.status.code() == Some(1) => o,
+        _ => {
+            // Why this fallback exists: `ps` may not run inside the engine's sandbox, and an empty answer
+            // would read as "nothing runs"; on macOS the kernel is asked directly.
+            #[cfg(target_os = "macos")]
+            return pids.iter().copied().filter(|p| mac_alive(*p)).collect();
+            #[cfg(not(target_os = "macos"))]
+            return pids.iter().copied().collect();
+        }
     };
     String::from_utf8_lossy(&o.stdout)
         .lines()
@@ -549,6 +752,58 @@ mod tests {
         assert!(awaited_files("rm -f x; until true; do sleep 1; done", Path::new("/w")).is_empty());
         assert!(awaited_files("while [ -e lock ]; do sleep 1; done", Path::new("/w")).is_empty());
         assert!(awaited_files("until [ ! -e lock ]; do sleep 1; done", Path::new("/w")).is_empty());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_kernel_reads_this_process_and_a_child() {
+        let me = std::process::id() as i32;
+        let here = std::env::current_dir().unwrap();
+        assert_eq!(
+            mac_cwd(me).map(|p| p.canonicalize().unwrap()),
+            Some(here.canonicalize().unwrap())
+        );
+        assert!(mac_alive(me));
+        let exe = std::env::current_exe().unwrap();
+        let args = mac_args(me).expect("own args");
+        assert_eq!(
+            args.split_whitespace()
+                .next()
+                .map(|a| program(a).to_string()),
+            exe.file_name().map(|n| n.to_string_lossy().to_string())
+        );
+
+        let tmp = std::env::temp_dir().canonicalize().unwrap();
+        let mut child = Command::new("sleep")
+            .arg("30")
+            .current_dir(&tmp)
+            .spawn()
+            .unwrap();
+        let pid = child.id() as i32;
+        assert!(mac_alive(pid));
+        assert_eq!(mac_cwd(pid).map(|p| p.canonicalize().unwrap()), Some(tmp));
+        let args = mac_args(pid).expect("child args");
+        assert!(args.ends_with("sleep 30"), "{args}");
+        let snap = mac_snapshot();
+        let mine = snap.iter().find(|p| p.pid == pid).expect("child listed");
+        assert_eq!(mine.ppid, me);
+        assert!(mine.args.ends_with("sleep 30"));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(!mac_alive(pid));
+        assert!(mac_cwd(pid).is_none());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_missing_ps_falls_back_to_the_kernel() {
+        let me = std::process::id() as i32;
+        let snap = snapshot_with("/nonexistent/ps-for-test");
+        assert!(snap.iter().any(|p| p.pid == me));
+        let live = running_with("/nonexistent/ps-for-test", &[me]);
+        assert!(live.contains(&me));
+        let map = cwds(&[me]);
+        assert!(map.contains_key(&me));
     }
 
     #[test]

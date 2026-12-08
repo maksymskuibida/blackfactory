@@ -11,6 +11,9 @@ import type {
   FactoryPanelStepId,
   FactoryPanelTrace,
   FactoryPanelUnit,
+  FactoryPanelWaitEntry,
+  FactoryPanelWaitGroup,
+  FactoryPanelWaitList,
   FactoryPanelWaiting,
 } from '../types'
 
@@ -19,7 +22,53 @@ export type RawReads = {
   status: unknown
   progress: unknown
   records: unknown
+  waiting?: unknown
   index?: unknown
+}
+
+// The kinds whose rows are one hold of a space shown once for each intent it stops.
+const HOLD_KINDS = ['policy', 'budget_cap']
+
+export function buildList(raw: unknown, space: string, intent: string): FactoryPanelWaitList {
+  const o = obj(raw)
+  const entries: FactoryPanelWaitEntry[] = arr(o.entries).map(item => {
+    const e = obj(item)
+    const fields = obj(e.fields)
+    return {
+      space: str(e.space),
+      intent: str(e.intent),
+      kind: str(e.kind),
+      variant: str(e.variant) || str(fields.state) || str(fields.result),
+      sentence: str(e.sentence),
+      link: str(e.link),
+      decidesMerge: fields.decides_merge === true,
+      own: intent !== '' && str(e.space) === space && str(e.intent) === intent,
+    }
+  })
+  // The session's intent first; the rows of one hold follow each other.
+  const sorted = [...entries.filter(e => e.own), ...entries.filter(e => !e.own)]
+  const ordered: FactoryPanelWaitEntry[] = []
+  const placed = new Set<FactoryPanelWaitEntry>()
+  for (const e of sorted) {
+    if (placed.has(e)) continue
+    placed.add(e)
+    ordered.push(e)
+    if (HOLD_KINDS.includes(e.kind)) {
+      for (const f of sorted) {
+        if (!placed.has(f) && f.kind === e.kind && f.variant === e.variant && f.space === e.space) {
+          placed.add(f)
+          ordered.push(f)
+        }
+      }
+    }
+  }
+  const group = (v: unknown, count: string): FactoryPanelWaitGroup[] =>
+    arr(v).map(g => ({ space: str(obj(g).space), count: num(obj(g)[count]), link: str(obj(g).link) }))
+  return {
+    entries: ordered,
+    proposals: group(o.proposals, 'count'),
+    spaceChanges: group(o.space_changes, 'files'),
+  }
 }
 
 type Obj = Record<string, unknown>
@@ -99,7 +148,9 @@ function outgoing(fields: Obj): string[] {
 function buildRecords(raw: unknown): { records: Record<string, FactoryPanelRecord>; order: string[] } {
   const records: Record<string, FactoryPanelRecord> = {}
   const order: string[] = []
-  for (const item of arr(raw)) {
+  // The engine gives a list as an object with the list under `items`, beside `space` and `intent`.
+  const list = Array.isArray(raw) ? raw : obj(raw).items
+  for (const item of arr(list)) {
     const f = obj(item)
     const id = str(f.id)
     if (!id) continue
@@ -387,6 +438,10 @@ export function buildModel(raw: RawReads): FactoryPanelModel {
 
   return {
     project: str(status.project),
+    space: str(status.space),
+    intent: str(status.intent),
+    intentState: str(status.intent_state),
+    list: buildList(raw.waiting, str(status.space), str(status.intent)),
     run,
     standing,
     events: num(status.events),

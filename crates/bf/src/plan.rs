@@ -10,6 +10,7 @@ use crate::util;
 pub mod map;
 pub mod targets;
 
+use crate::strings;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -346,10 +347,10 @@ fn question_problems(pl: &Plan, st: &State) -> Vec<String> {
     }
     let mut out = vec![];
     if run.wave.is_none() {
-        out.push("the human has not answered the wave-check question for this run: run `bf checks wave question`, ask the human, then `bf checks wave propose` and `bf checks wave set --quote \"<their words>\"`".to_string());
+        out.push(strings::t("sweep_core.plan.question_problems.1", &[]).to_string());
     }
     if run.unit_checks.is_none() {
-        out.push("the human has not answered the question about the checks every unit must pass for this run: run `bf checks unit question`, ask the human, then `bf checks unit propose` and `bf checks unit set --quote \"<their words>\"`".to_string());
+        out.push(strings::t("sweep_core.plan.question_problems.2", &[]).to_string());
     }
     out
 }
@@ -369,31 +370,41 @@ fn analyse(p: &Project, pl: &mut Plan, ids: &HashSet<String>, landed: &HashSet<S
         let id = s(u, "id");
         for d in str_list(u, "delivers") {
             if !ids.contains(&d) {
-                bad.push(format!("{id} delivers {d}, which has no record"));
+                bad.push(strings::t(
+                    "sweep_core.plan.analyse.1",
+                    &[("id", id), ("d", &d.to_string())],
+                ));
             }
         }
         for d in str_list(u, "depends_on") {
             if cp_ids.contains(&d) {
                 // D-62: only the checkpoint just before the unit's own, which raises no wave.
                 if map::previous(pl, s(u, "checkpoint")).as_deref() != Some(d.as_str()) {
-                    bad.push(format!(
-                        "{id} lists checkpoint {d} in `depends_on`, which is not the checkpoint just before its own ({}): `depends_on` takes only that one",
-                        s(u, "checkpoint")
+                    bad.push(crate::strings::t(
+                        "sweep_core.join.plan_prev_checkpoint",
+                        &[
+                            ("id", id),
+                            ("d", &d.to_string()),
+                            ("own", s(u, "checkpoint")),
+                        ],
                     ));
                 }
                 continue;
             }
             if !unit_ids.contains(&d) {
-                bad.push(format!("{id} depends on {d}, which is not a unit"));
+                bad.push(strings::t(
+                    "sweep_core.plan.analyse.2",
+                    &[("id", id), ("d", &d.to_string())],
+                ));
             }
             if d == id {
-                bad.push(format!("{id} depends on itself"));
+                bad.push(strings::t("sweep_core.plan.analyse.3", &[("id", id)]));
             }
         }
         if !cp_ids.contains(s(u, "checkpoint")) {
-            bad.push(format!(
-                "{id} names checkpoint {}, which has no record",
-                s(u, "checkpoint")
+            bad.push(strings::t(
+                "sweep_core.plan.analyse.4",
+                &[("id", id), ("v2", s(u, "checkpoint"))],
             ));
         }
     }
@@ -426,9 +437,9 @@ fn analyse(p: &Project, pl: &mut Plan, ids: &HashSet<String>, landed: &HashSet<S
         }
     }
     if !remaining.is_empty() {
-        bad.push(format!(
-            "the unit graph has a cycle through {}",
-            remaining.join(", ")
+        bad.push(strings::t(
+            "sweep_core.plan.analyse.5",
+            &[("v1", &remaining.join(", ").to_string())],
         ));
     }
     pl.wave = wave;
@@ -438,22 +449,29 @@ fn analyse(p: &Project, pl: &mut Plan, ids: &HashSet<String>, landed: &HashSet<S
         let id = s(h, "id");
         let (from, to) = (s(h, "from"), s(h, "to"));
         if !unit_ids.contains(from) {
-            bad.push(format!("{id} has no sender: {from} is not a unit"));
+            bad.push(strings::t(
+                "sweep_core.plan.analyse.6",
+                &[("id", id), ("from", from)],
+            ));
         }
         if !unit_ids.contains(to) {
-            bad.push(format!("{id} has no receiver: {to} is not a unit"));
+            bad.push(strings::t(
+                "sweep_core.plan.analyse.7",
+                &[("id", id), ("to", to)],
+            ));
         }
         if s(h, "thing").trim().is_empty() {
-            bad.push(format!("{id} does not name the thing handed over"));
+            bad.push(strings::t("sweep_core.plan.analyse.8", &[("id", id)]));
         }
         if from == to {
-            bad.push(format!("{id} hands over from a unit to itself"));
+            bad.push(strings::t("sweep_core.plan.analyse.9", &[("id", id)]));
         } else if unit_ids.contains(from)
             && unit_ids.contains(to)
             && !depends_transitively(&deps, to, from)
         {
-            bad.push(format!(
-                "{id}: {to} receives from {from} but does not depend on it"
+            bad.push(strings::t(
+                "sweep_core.plan.analyse.10",
+                &[("id", id), ("to", to), ("from", from)],
             ));
         }
     }
@@ -465,9 +483,7 @@ fn analyse(p: &Project, pl: &mut Plan, ids: &HashSet<String>, landed: &HashSet<S
             .iter()
             .any(|c| str_list(c, "proves").iter().any(|x| x == hid))
         {
-            bad.push(format!(
-                "handoff {hid} is proved by no check (add it to the `proves` of a check)"
-            ));
+            bad.push(strings::t("sweep_core.plan.analyse.11", &[("hid", hid)]));
         } else if !pl.checks.iter().any(|c| {
             str_list(c, "proves").iter().any(|x| x == hid)
                 && (unit_ids.contains(s(c, "unit"))
@@ -476,9 +492,7 @@ fn analyse(p: &Project, pl: &mut Plan, ids: &HashSet<String>, landed: &HashSet<S
                         .iter()
                         .any(|k| str_list(k, "checks").iter().any(|x| x == s(c, "id"))))
         }) {
-            bad.push(format!(
-                "handoff {hid} is proved only by checks that nothing runs: none belongs to a unit (`unit = \"<id>\"`) or is listed by a checkpoint (`checks`)"
-            ));
+            bad.push(strings::t("sweep_core.plan.analyse.12", &[("hid", hid)]));
         }
     }
     // Checks.
@@ -486,12 +500,18 @@ fn analyse(p: &Project, pl: &mut Plan, ids: &HashSet<String>, landed: &HashSet<S
         let id = s(c, "id");
         for t in str_list(c, "proves") {
             if !ids.contains(&t) {
-                bad.push(format!("{id} proves {t}, which has no record"));
+                bad.push(strings::t(
+                    "sweep_core.plan.analyse.13",
+                    &[("id", id), ("t", &t.to_string())],
+                ));
             }
         }
         let u = s(c, "unit");
         if !u.is_empty() && !unit_ids.contains(u) {
-            bad.push(format!("{id} belongs to {u}, which is not a unit"));
+            bad.push(strings::t(
+                "sweep_core.plan.analyse.14",
+                &[("id", id), ("u", u)],
+            ));
         }
         if s(c, "how") == "command" {
             if let Some(w) = crate::evidence::record_operator_word(c) {
@@ -516,11 +536,14 @@ fn analyse(p: &Project, pl: &mut Plan, ids: &HashSet<String>, landed: &HashSet<S
         let proves = str_list(k, "proves");
         let cp_checks = str_list(k, "checks");
         if proves.is_empty() {
-            bad.push(format!("{id} names no IDs it proves"));
+            bad.push(strings::t("sweep_core.plan.analyse.15", &[("id", id)]));
         }
         for t in &proves {
             if !ids.contains(t) {
-                bad.push(format!("{id} proves {t}, which has no record"));
+                bad.push(strings::t(
+                    "sweep_core.plan.analyse.13",
+                    &[("id", id), ("t", &t.to_string())],
+                ));
             }
             proved_by_cp.insert(t.clone());
             let covered = cp_checks.iter().any(|cid| {
@@ -530,20 +553,33 @@ fn analyse(p: &Project, pl: &mut Plan, ids: &HashSet<String>, landed: &HashSet<S
                     .unwrap_or(false)
             });
             if !covered {
-                bad.push(format!("{id} proves {t} but none of its checks proves {t}"));
+                bad.push(strings::t(
+                    "sweep_core.plan.analyse.16",
+                    &[("id", id), ("t", &t.to_string())],
+                ));
             }
         }
         for cid in str_list(k, "checks") {
             if !check_ids.contains(&cid) {
-                bad.push(format!("{id} lists check {cid}, which has no record"));
+                bad.push(strings::t(
+                    "sweep_core.plan.analyse.17",
+                    &[("id", id), ("cid", &cid.to_string())],
+                ));
             }
         }
         for u in str_list(k, "after") {
             match pl.units.iter().find(|x| s(x, "id") == u) {
-                None => bad.push(format!("{id} comes after {u}, which is not a unit")),
-                Some(unit) if s(unit, "checkpoint") != id => bad.push(format!(
-                    "{id} lists {u}, but {u} belongs to {}",
-                    s(unit, "checkpoint")
+                None => bad.push(strings::t(
+                    "sweep_core.plan.analyse.18",
+                    &[("id", id), ("u", &u.to_string())],
+                )),
+                Some(unit) if s(unit, "checkpoint") != id => bad.push(strings::t(
+                    "sweep_core.plan.analyse.19",
+                    &[
+                        ("id", id),
+                        ("u", &u.to_string()),
+                        ("v3", s(unit, "checkpoint")),
+                    ],
                 )),
                 _ => {}
             }
@@ -558,13 +594,14 @@ fn analyse(p: &Project, pl: &mut Plan, ids: &HashSet<String>, landed: &HashSet<S
             .find(|k| s(k, "id") == s(u, "checkpoint"))
         {
             if !str_list(k, "after").iter().any(|x| x == id) {
-                bad.push(format!("{} does not list {id} in `after`", s(k, "id")));
+                bad.push(strings::t(
+                    "sweep_core.plan.analyse.20",
+                    &[("v1", s(k, "id")), ("id", id)],
+                ));
             }
         }
         if pl.unit_checks(id).is_empty() {
-            bad.push(format!(
-                "{id} has no check (a check with `unit = \"{id}\"`), so it could not land"
-            ));
+            bad.push(strings::t("sweep_core.plan.analyse.21", &[("id", id)]));
         }
     }
     let mut notes: Vec<String> = Vec::new();
@@ -593,30 +630,40 @@ fn analyse(p: &Project, pl: &mut Plan, ids: &HashSet<String>, landed: &HashSet<S
     for d in &pl.designed {
         let id = s(d, "id");
         if !delivered.contains(id) {
-            bad.push(format!("{id} belongs to no unit"));
+            bad.push(strings::t("sweep_core.plan.analyse.22", &[("id", id)]));
         }
         if !proved_by_cp.contains(id) {
-            bad.push(format!("{id} belongs to no checkpoint"));
+            bad.push(strings::t("sweep_core.plan.analyse.23", &[("id", id)]));
         }
     }
     // Each unit changes one repository: the one it names, or the only one the workspace has.
     for u in &pl.units {
         let named = s(u, "repo");
         if named.is_empty() && p.repos.len() > 1 {
-            bad.push(format!(
-                "{} names no repository, and the workspace lists several ({}): add `repo = \"<name>\"`",
-                s(u, "id"),
-                p.repos.iter().map(|r| r.name.as_str()).collect::<Vec<_>>().join(", ")
+            bad.push(strings::t(
+                "sweep_core.plan.analyse.24",
+                &[
+                    ("v1", s(u, "id")),
+                    (
+                        "v2",
+                        &(p.repos
+                            .iter()
+                            .map(|r| r.name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(", "))
+                        .to_string(),
+                    ),
+                ],
             ));
         } else if !named.is_empty() && !p.repos.iter().any(|r| r.name == named) {
-            bad.push(format!(
-                "{} names the repository `{named}`, which the workspace does not list (`bf repo list`)",
-                s(u, "id")
+            bad.push(strings::t(
+                "sweep_core.plan.analyse.25",
+                &[("v1", s(u, "id")), ("named", named)],
             ));
         } else if p.repos.is_empty() {
-            bad.push(format!(
-                "{} has no repository: the workspace lists none (`bf repo add <name> <path>`)",
-                s(u, "id")
+            bad.push(strings::t(
+                "sweep_core.plan.analyse.26",
+                &[("v1", s(u, "id"))],
             ));
         }
     }
@@ -687,10 +734,13 @@ fn analyse(p: &Project, pl: &mut Plan, ids: &HashSet<String>, landed: &HashSet<S
         }
     }
     for (name, e) in &pl.bad {
-        bad.push(format!(
-            "record file {name} cannot be read ({e}), so what it holds is not in the plan"
+        bad.push(strings::t(
+            "sweep_core.plan.analyse.27",
+            &[("name", &name.to_string()), ("e", &e.to_string())],
         ));
     }
+    // Links to records of other intents: each target exists and is approved in its own intent.
+    bad.extend(crate::intent_links::problems(p, &pl.designed));
     pl.problems = bad;
 }
 
@@ -720,20 +770,28 @@ pub fn check_or_refuse(pl: &Plan) -> R<()> {
         .problems
         .iter()
         .take(40)
-        .map(|x| format!("Fix: {x}."))
+        .map(|x| {
+            strings::t(
+                "sweep_core.plan.check_or_refuse.4",
+                &[("x", &x.to_string())],
+            )
+        })
         .collect();
     if pl.problems.len() > 40 {
-        steps.push(format!(
-            "...and {} more; run `bf plan check --json` for all of them.",
-            pl.problems.len() - 40
+        steps.push(strings::t(
+            "sweep_core.plan.check_or_refuse.5",
+            &[("v1", &(pl.problems.len() - 40).to_string())],
         ));
     }
-    steps.push("Run `bf plan check` again.".into());
+    steps.push(strings::t("sweep_core.plan.check_or_refuse.6", &[]));
     Err(refuse_owned(
-        "accept the delivery plan",
-        format!("the plan has {} problem(s)", pl.problems.len()),
+        strings::t("sweep_core.plan.check_or_refuse.1", &[]),
+        strings::t(
+            "sweep_core.plan.check_or_refuse.2",
+            &[("len", &pl.problems.len().to_string())],
+        ),
         steps,
-        "`bf plan check` prints `plan ok` and exits 0.",
+        strings::t("sweep_core.plan.check_or_refuse.3", &[]),
     ))
 }
 
@@ -750,12 +808,18 @@ pub fn not_ready(
         // A checkpoint in `depends_on` is met once it is closed (D-62).
         if pl.checkpoint(&d).is_some() {
             if !st.closed.contains_key(&d) {
-                return Some(format!("it depends on {d}, which is not closed yet"));
+                return Some(crate::strings::t(
+                    "sweep_core.join.not_closed_yet",
+                    &[("d", &d.to_string())],
+                ));
             }
             continue;
         }
         if st.unit_state(&d) != "landed" {
-            return Some(format!("it depends on {d}, which has not landed"));
+            return Some(strings::t(
+                "sweep_core.plan.not_ready.1",
+                &[("d", &d.to_string())],
+            ));
         }
     }
     // An order of the run log (A-73) holds a unit back like a dependency: the asker lands first.
@@ -763,10 +827,13 @@ pub fn not_ready(
         let asker = s(o, "after");
         // `order::after` leaves out an order the records overrule, so no cycle can hold a unit back.
         if st.unit_state(asker) != "landed" && crate::scope::order::after(pl, st, unit, asker) {
-            return Some(format!(
-                "it comes after {asker}, which has not landed: {asker} asked for {} and the engine put it after (event {})",
-                s(o, "path"),
-                o["seq"].as_u64().unwrap_or(0)
+            return Some(strings::t(
+                "sweep_core.plan.not_ready.2",
+                &[
+                    ("asker", asker),
+                    ("v2", s(o, "path")),
+                    ("v3", &o["seq"].as_u64().unwrap_or(0).to_string()),
+                ],
             ));
         }
     }
@@ -776,9 +843,9 @@ pub fn not_ready(
         }
         let hid = s(h, "id");
         if st.unit_state(s(h, "from")) != "landed" {
-            return Some(format!(
-                "handoff {hid} comes from {}, which has not landed",
-                s(h, "from")
+            return Some(strings::t(
+                "sweep_core.plan.not_ready.3",
+                &[("hid", hid), ("v2", s(h, "from"))],
             ));
         }
         // The sender's own checks that prove the handoff need a sealed passing receipt before the
@@ -792,9 +859,9 @@ pub fn not_ready(
                 .iter()
                 .any(|r| r.check() == s(c, "id") && r.passes())
             {
-                return Some(format!(
-                    "handoff {hid} has no receipt for check {}",
-                    s(c, "id")
+                return Some(strings::t(
+                    "sweep_core.plan.not_ready.4",
+                    &[("hid", hid), ("v2", s(c, "id"))],
                 ));
             }
         }
@@ -809,8 +876,9 @@ pub fn not_ready(
                     .map(|r| !gitx::branch_exists(&r.path, &p.checkpoint_branch(k)))
                     .unwrap_or(false)
             {
-                return Some(format!(
-                    "its checkpoint {k} builds on {prev}, which is not closed yet"
+                return Some(strings::t(
+                    "sweep_core.plan.not_ready.5",
+                    &[("k", k), ("prev", &prev.to_string())],
                 ));
             }
         }
@@ -839,10 +907,47 @@ fn heavy_problems(pl: &Plan, bad: &mut Vec<String>, notes: &mut Vec<String>) {
             continue;
         }
         for c in pl.unit_checks(id).into_iter().skip(1) {
-            if str_list(c, "needs").is_empty() {
+            if crate::checks::check_needs(c).is_empty() {
                 notes.push(crate::strings::t(
                     "cli.evidence.plan.later_without_needs",
                     &[("check", s(c, "id")), ("unit", id)],
+                ));
+            }
+        }
+    }
+    // D-59/D-60: an entry of `needs` shaped like a check ID must name a check of the plan.
+    for c in &pl.checks {
+        for e in crate::checks::check_needs(c) {
+            if !pl.checks.iter().any(|x| s(x, "id") == e) {
+                bad.push(crate::strings::t(
+                    "briefs_roles.plan.needs_unknown",
+                    &[("check", s(c, "id")), ("entry", &e)],
+                ));
+            }
+        }
+    }
+    // D-60: a check of a later checkpoint that names no path in `needs` is listed in no review's or
+    // fix's brief of an earlier checkpoint. Told, not refused.
+    for k in pl.checkpoints.iter().skip(1) {
+        // The checkpoint's own checks and the checks of its units, as the briefs list them.
+        let mut ids = str_list(k, "checks");
+        for u in pl.units.iter().filter(|u| s(u, "checkpoint") == s(k, "id")) {
+            ids.extend(
+                pl.unit_checks(s(u, "id"))
+                    .iter()
+                    .map(|c| s(c, "id").to_string()),
+            );
+        }
+        ids.sort();
+        ids.dedup();
+        for cid in ids {
+            let Some(c) = pl.checks.iter().find(|c| s(c, "id") == cid) else {
+                continue;
+            };
+            if crate::checks::path_needs(c).is_empty() {
+                notes.push(crate::strings::t(
+                    "briefs_roles.plan.later_without_paths",
+                    &[("check", &cid), ("checkpoint", s(k, "id"))],
                 ));
             }
         }
@@ -860,6 +965,12 @@ fn heavy_problems(pl: &Plan, bad: &mut Vec<String>, notes: &mut Vec<String>) {
             }
         }
     }
+    bad.extend(heavy_limit_problem(pl));
+}
+
+/// The problem of a plan that marks a check heavy and states no limit, in its words (R-63): the same text
+/// whoever asks, so a page can tell that the plan already holds it without reading its wording.
+pub fn heavy_limit_problem(pl: &Plan) -> Option<String> {
     let heavy_entry = |v: &Value, list: &str| {
         v.get(list)
             .and_then(|a| a.as_array())
@@ -885,11 +996,12 @@ fn heavy_problems(pl: &Plan, bad: &mut Vec<String>, notes: &mut Vec<String>) {
             .map(|k| s(k, "id").to_string()),
     );
     if !heavy.is_empty() && pl.heavy_limit().is_none() {
-        bad.push(crate::strings::t(
+        return Some(crate::strings::t(
             "cli.evidence.plan.heavy_without_limit",
             &[("checks", &heavy.join(", "))],
         ));
     }
+    None
 }
 
 pub fn designed_kinds() -> Vec<&'static str> {

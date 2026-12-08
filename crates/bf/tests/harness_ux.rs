@@ -17,7 +17,8 @@ fn has(file: &str, needles: &[&str]) {
 }
 
 const ROLE: &str = "harness/claude/agents/uiux-verifier.md";
-const DRIVERS: [(&str, &[&str]); 5] = [
+const DRIVERS: [(&str, &[&str]); 6] = [
+    ("desktop", &["claude", "frames/run.sh", "bf waiting --json"]),
     ("web", &["playwright", "node", "curl"]),
     ("ios", &["xcrun", "simctl", "xcodebuild"]),
     ("android", &["adb", "emulator", "uiautomator"]),
@@ -84,6 +85,20 @@ fn each_driver_tells_start_act_capture_and_tools() {
         assert!(t.contains("bf evidence unreachable"), "{f}: a missing tool is unreachable");
         assert!(t.lines().count() <= 200, "{f} is over 200 lines");
     }
+}
+
+#[test]
+fn the_desktop_guide_says_what_the_frames_prove_and_the_role_names_it() {
+    has(
+        "harness/claude/ux/drivers/desktop.md",
+        &["pixels are not seen", "unreachable", "waiting.json", "status.json", "frames.txt"],
+    );
+    has(ROLE, &["`desktop` uses `drivers/desktop.md`"]);
+    let role = read(ROLE);
+    assert!(
+        !role.contains("(desktop, voice, api)"),
+        "a desktop screen has a driver now"
+    );
 }
 
 #[test]
@@ -207,6 +222,14 @@ fn the_installer_puts_the_ux_files_where_the_role_files_say() {
         .arg(script)
         .arg(&proj)
         .env("BF_STATE_HOME", tmp.path().join("state-home"))
+        .env("BF_INSTALL_BUILD_COMMAND", "true")
+        .env(
+            "BF_INSTALL_BIN",
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/standin_bf_release.sh"
+            ),
+        )
         .output()
         .unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));

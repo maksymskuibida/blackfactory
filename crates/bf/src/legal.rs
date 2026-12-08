@@ -15,6 +15,7 @@ use crate::events;
 use crate::refusal::{err, refuse, R};
 use crate::schema;
 use crate::store::{s, Project};
+use crate::strings;
 use crate::util;
 use serde_json::{json, Value};
 use std::fs;
@@ -60,14 +61,14 @@ fn text_of(v: &Value, k: &str) -> String {
 
 fn bad(because: impl Into<String>) -> crate::refusal::Fail {
     refuse(
-        "file this legal finding",
+        strings::t("sweep_core.legal.bad.1", &[]),
         because,
         &[
-            "Give the markets and the kind of risk in your own words; say whether research was done (`researched = true` or `false`).",
-            "With research, list at least one source: `url`, `title`, `read_on` (YYYY-MM-DD), `grade` (official, reliable, uncertain or unreliable) and `why` (one sentence).",
-            "Run `bf legal finding <file>` again.",
+            &strings::t("sweep_core.legal.bad.2", &[]),
+            &strings::t("sweep_core.legal.bad.3", &[]),
+            &strings::t("sweep_core.legal.bad.4", &[]),
         ],
-        "The command prints the finding's ID.",
+        strings::t("sweep_core.legal.bad.5", &[]),
     )
 }
 
@@ -93,26 +94,37 @@ fn source_problems(sources: &[Value]) -> Vec<String> {
             matches!(scheme, "http" | "https") && rest.starts_with("//") && rest.len() > 2
         });
         if !linked || url.contains(' ') {
-            out.push(format!("source {n}: `url` must be a link (http or https)"));
+            out.push(strings::t(
+                "sweep_core.legal.source_problems.1",
+                &[("n", &n.to_string())],
+            ));
         }
         if text_of(src, "title").is_empty() {
-            out.push(format!("source {n}: `title` is empty"));
+            out.push(strings::t(
+                "sweep_core.legal.source_problems.2",
+                &[("n", &n.to_string())],
+            ));
         }
         if !valid_date(&text_of(src, "read_on")) {
-            out.push(format!(
-                "source {n}: `read_on` must be the date it was read, YYYY-MM-DD"
+            out.push(strings::t(
+                "sweep_core.legal.source_problems.3",
+                &[("n", &n.to_string())],
             ));
         }
         let g = text_of(src, "grade");
         if !GRADES.contains(&g.as_str()) {
-            out.push(format!(
-                "source {n}: `grade` must be one of {}",
-                GRADES.join(", ")
+            out.push(strings::t(
+                "sweep_core.legal.source_problems.4",
+                &[
+                    ("n", &n.to_string()),
+                    ("v2", &GRADES.join(", ").to_string()),
+                ],
             ));
         }
         if text_of(src, "why").is_empty() {
-            out.push(format!(
-                "source {n}: `why` is empty: say in one sentence why it got that grade"
+            out.push(strings::t(
+                "sweep_core.legal.source_problems.5",
+                &[("n", &n.to_string())],
             ));
         }
     }
@@ -124,63 +136,57 @@ fn source_problems(sources: &[Value]) -> Vec<String> {
 pub fn validate_finding(f: &Value) -> Vec<String> {
     let mut out = Vec::new();
     if text_of(f, "title").is_empty() {
-        out.push("`title` is empty".into());
+        out.push(strings::t("sweep_core.legal.validate_finding.1", &[]));
     }
     match f.get("markets").and_then(|m| m.as_array()) {
         Some(a)
             if !a.is_empty()
                 && a.iter()
                     .all(|x| x.as_str().is_some_and(|t| !t.trim().is_empty())) => {}
-        _ => out.push(
-            "`markets` must list at least one market by name (any country, region or word)".into(),
-        ),
+        _ => out.push(strings::t("sweep_core.legal.validate_finding.2", &[])),
     }
     if text_of(f, "risk").is_empty() {
-        out.push("`risk` is empty: name the kind of risk in free words".into());
+        out.push(strings::t("sweep_core.legal.validate_finding.3", &[]));
     }
     if f.get("lawyer_check").and_then(|v| v.as_bool()).is_none() {
-        out.push("`lawyer_check` must be true or false: the mark that says whether a lawyer must check it".into());
+        out.push(strings::t("sweep_core.legal.validate_finding.4", &[]));
     }
     let sources: Vec<Value> = match f.get("sources") {
         None => vec![],
         Some(Value::Array(a)) => a.clone(),
         Some(_) => {
-            out.push("`sources` must be a list of tables".into());
+            out.push(strings::t("sweep_core.legal.validate_finding.5", &[]));
             vec![]
         }
     };
     match f.get("researched").and_then(|v| v.as_bool()) {
-        None => out.push(
-            "`researched` must be true or false: a finding made without research says so".into(),
-        ),
+        None => out.push(strings::t("sweep_core.legal.validate_finding.6", &[])),
         Some(true) => {
             if sources.is_empty() {
-                out.push("the finding claims research and lists no source".into());
+                out.push(strings::t("sweep_core.legal.validate_finding.7", &[]));
             }
         }
         Some(false) => {
             if !sources.is_empty() {
-                out.push(
-                    "the finding says it was made without research but lists sources: set `researched = true`, or drop the sources".into(),
-                );
+                out.push(strings::t("sweep_core.legal.validate_finding.8", &[]));
             }
         }
     }
     out.extend(source_problems(&sources));
     if matches!(text_of(f, "outcome").as_str(), "accepted") {
-        out.push("`outcome = \"accepted\"` is the human's alone".into());
+        out.push(strings::t("sweep_core.legal.validate_finding.9", &[]));
     }
     if !matches!(
         text_of(f, "outcome").as_str(),
         "" | "open" | "fixed" | "accepted"
     ) {
-        out.push("`outcome` must be open or fixed".into());
+        out.push(strings::t("sweep_core.legal.validate_finding.10", &[]));
     }
     if !matches!(
         text_of(f, "severity").as_str(),
         "" | "critical" | "high" | "medium" | "low"
     ) {
-        out.push("`severity` must be critical, high, medium or low".into());
+        out.push(strings::t("sweep_core.legal.validate_finding.11", &[]));
     }
     out
 }
@@ -278,14 +284,16 @@ pub fn unacknowledged(p: &Project) -> R<Vec<String>> {
         let title = s(f, "title");
         let qid = text_of(&d, "question");
         if qid.is_empty() {
-            out.push(format!(
-                "{id} \"{title}\" (no closing question yet: run `bf legal questions`)"
+            out.push(strings::t(
+                "sweep_core.legal.unacknowledged.1",
+                &[("id", &id.to_string()), ("title", title)],
             ));
             continue;
         }
         if text_of(&d, "asked_hash") != content_hash(f, &d) {
-            out.push(format!(
-                "{id} \"{title}\" (changed since its question was asked: run `bf legal questions`)"
+            out.push(strings::t(
+                "sweep_core.legal.unacknowledged.2",
+                &[("id", &id.to_string()), ("title", title)],
             ));
             continue;
         }
@@ -294,8 +302,13 @@ pub fn unacknowledged(p: &Project) -> R<Vec<String>> {
         }
         let (log, st) = ctx.as_ref().unwrap();
         if !question_acknowledges(p, log, st, &qid)? {
-            out.push(format!(
-                "{id} \"{title}\" (question {qid} is not answered with an acknowledgement)"
+            out.push(strings::t(
+                "sweep_core.legal.unacknowledged.3",
+                &[
+                    ("id", &id.to_string()),
+                    ("title", title),
+                    ("qid", &qid.to_string()),
+                ],
             ));
         }
     }
@@ -306,10 +319,10 @@ fn read_file(p: &Project, path: &str) -> R<Value> {
     let safe = p.safe_input(std::path::Path::new(path))?;
     let text = fs::read_to_string(&safe).map_err(|e| {
         refuse(
-            format!("read {path}"),
-            format!("the file cannot be read: {e}"),
-            &["Give the path of an existing finding file (TOML or JSON)."],
-            "The command prints its result.",
+            strings::t("sweep_core.legal.read_file.1", &[("path", path)]),
+            strings::t("sweep_core.legal.read_file.2", &[("e", &e.to_string())]),
+            &[&strings::t("sweep_core.legal.read_file.3", &[])],
+            strings::t("sweep_core.legal.read_file.4", &[]),
         )
     })?;
     let parsed: Result<Value, String> = if path.ends_with(".json") {
@@ -319,10 +332,13 @@ fn read_file(p: &Project, path: &str) -> R<Value> {
     };
     parsed.map_err(|e| {
         refuse(
-            format!("read {path}"),
-            format!("it is not valid: {}", e.replace('\n', " ")),
-            &["Fix the syntax of the file."],
-            "The command prints its result.",
+            strings::t("sweep_core.legal.read_file.1", &[("path", path)]),
+            strings::t(
+                "sweep_core.legal.read_file.5",
+                &[("v1", &e.replace('\n', " ").to_string())],
+            ),
+            &[&strings::t("sweep_core.legal.read_file.6", &[])],
+            strings::t("sweep_core.legal.read_file.4", &[]),
         )
     })
 }
@@ -334,7 +350,8 @@ pub fn file_finding(p: &Project, f: &Value) -> R<Value> {
     if !problems.is_empty() {
         return Err(bad(problems.join("; ")));
     }
-    let kind = schema::kind_by_name("legal").ok_or_else(|| err("no legal record kind"))?;
+    let kind = schema::kind_by_name("legal")
+        .ok_or_else(|| err(strings::t("sweep_core.legal.file_finding.1", &[])))?;
     let markets: Vec<String> = f["markets"]
         .as_array()
         .map(|a| {
@@ -368,20 +385,27 @@ pub fn file_finding(p: &Project, f: &Value) -> R<Value> {
     } else {
         match schema::parse_id(&given) {
             Some((pre, _)) if pre == kind.prefix => {}
-            _ => return Err(bad(format!("`id` {given} is not an L-<number> ID"))),
+            _ => {
+                return Err(bad(strings::t(
+                    "sweep_core.legal.file_finding.2",
+                    &[("given", &given.to_string())],
+                )))
+            }
         }
         if let Some(old) = p.get_record(&given)? {
             if s(&old, "outcome") == "accepted" {
-                return Err(bad(format!(
-                    "{given} was accepted by the human; file a new finding instead"
+                return Err(bad(strings::t(
+                    "sweep_core.legal.file_finding.3",
+                    &[("given", &given.to_string())],
                 )));
             }
         }
         if f.get("lawyer_check").and_then(|v| v.as_bool()) == Some(false)
             && read_detail(p, &given).is_some_and(|d| is_marked(&d))
         {
-            return Err(bad(format!(
-                "{given} carries the lawyer mark; only the human removes it, so the mark cannot be cleared by filing it again"
+            return Err(bad(strings::t(
+                "sweep_core.legal.file_finding.4",
+                &[("given", &given.to_string())],
             )));
         }
         rec["id"] = json!(given);
@@ -417,10 +441,14 @@ fn question_for(p: &Project, f: &Value, d: &Value) -> Value {
                 .join(", ")
         })
         .unwrap_or_default();
-    let mut ctx = format!(
-        "Legal finding {id}: {}\nMarkets: {markets}\nKind of risk: {}\n",
-        s(f, "title"),
-        text_of(d, "risk")
+    let mut ctx = strings::t(
+        "sweep_core.legal.question_for.1",
+        &[
+            ("id", id),
+            ("v2", s(f, "title")),
+            ("markets", &markets.to_string()),
+            ("v4", &text_of(d, "risk").to_string()),
+        ],
     );
     let _ = p;
     for k in ["severity", "text", "action", "where"] {
@@ -429,32 +457,34 @@ fn question_for(p: &Project, f: &Value, d: &Value) -> Value {
         }
     }
     if d["researched"] == json!(true) {
-        ctx.push_str("Sources:\n");
+        ctx.push_str(&strings::t("sweep_core.legal.question_for.sources", &[]));
         if let Some(a) = d["sources"].as_array() {
             for src in a {
-                ctx.push_str(&format!(
-                    "- {} ({}), read {}, graded {}: {}\n",
-                    text_of(src, "title"),
-                    text_of(src, "url"),
-                    text_of(src, "read_on"),
-                    text_of(src, "grade"),
-                    text_of(src, "why")
+                ctx.push_str(&strings::t(
+                    "sweep_core.legal.question_for.8",
+                    &[
+                        ("v1", &text_of(src, "title").to_string()),
+                        ("v2", &text_of(src, "url").to_string()),
+                        ("v3", &text_of(src, "read_on").to_string()),
+                        ("v4", &text_of(src, "grade").to_string()),
+                        ("v5", &text_of(src, "why").to_string()),
+                    ],
                 ));
             }
         }
     } else {
-        ctx.push_str("This finding was made without research.\n");
+        ctx.push_str(&strings::t("sweep_core.legal.question_for.2", &[]));
     }
     json!({
         "kind": "question",
-        "title": format!("Do you acknowledge the legal finding {id} and its lawyer mark?"),
+        "title": strings::t("sweep_core.legal.question_for.3", &[("id", id)]),
         "context": ctx,
         "answer_kind": "single",
         "stage": CLOSE_STAGE,
         "other": false,
         "options": [
-            {"key": ACK_KEY, "text": "I have read it and I acknowledge it: a lawyer should check it", "proposed": false, "why": "The run can close once every marked finding is acknowledged."},
-            {"key": "B", "text": "Not yet", "proposed": false, "why": "The run stays open."}
+            {"key": ACK_KEY, "text": &strings::t("sweep_core.legal.question_for.4", &[]), "proposed": false, "why": &strings::t("sweep_core.legal.question_for.5", &[])},
+            {"key": "B", "text": &strings::t("sweep_core.legal.question_for.6", &[]), "proposed": false, "why": &strings::t("sweep_core.legal.question_for.7", &[])}
         ],
     })
 }
@@ -462,7 +492,8 @@ fn question_for(p: &Project, f: &Value, d: &Value) -> Value {
 /// Ask the closing question of each marked finding that has none that is current. Returns the new
 /// question IDs by finding.
 pub fn ask_questions(p: &Project) -> R<Value> {
-    let qkind = schema::kind_by_name("question").ok_or_else(|| err("no question kind"))?;
+    let qkind = schema::kind_by_name("question")
+        .ok_or_else(|| err(strings::t("sweep_core.legal.ask_questions.1", &[])))?;
     let findings = p.list_records(schema::kind_by_name("legal"))?;
     let mut made = Vec::new();
     let mut ctx: Option<(events::Log, events::State)> = None;
@@ -552,27 +583,30 @@ fn refuse_from_checkpoint(p: &Project, k: &str) -> crate::refusal::Fail {
 
 /// Entry point of `bf legal <sub> ...`: `finding <file>`, `questions`, `list`.
 pub fn run(sub: &str, rest: &[String]) -> R<Value> {
+    run_in(&project_here()?, sub, rest)
+}
+
+/// The same on the project the command opened, so the flags that name the intent are honoured.
+pub fn run_in(p: &Project, sub: &str, rest: &[String]) -> R<Value> {
     match sub {
         "finding" => {
-            let p = project_here()?;
             let Some(path) = rest.first() else {
-                return Err(bad("no finding file was given"));
+                return Err(bad(strings::t("sweep_core.legal.run_in.5", &[])));
             };
-            if let Some((_, zone_id)) =
-                crate::cli::real_zone(&p).filter(|(z, _)| *z == "checkpoint")
+            if let Some((_, zone_id)) = crate::cli::real_zone(p).filter(|(z, _)| *z == "checkpoint")
             {
-                return Err(refuse_from_checkpoint(&p, &zone_id));
+                return Err(refuse_from_checkpoint(p, &zone_id));
             }
-            let f = read_file(&p, path)?;
-            file_finding(&p, &f)
+            let f = read_file(p, path)?;
+            file_finding(p, &f)
         }
-        "questions" => ask_questions(&project_here()?),
-        "list" => list(&project_here()?),
+        "questions" => ask_questions(p),
+        "list" => list(p),
         _ => Err(refuse(
-            format!("run `bf legal {sub}`"),
-            "that is not a legal command",
-            &["Use `bf legal finding <file>`, `bf legal questions` or `bf legal list`."],
-            "The command prints its result.",
+            strings::t("sweep_core.legal.run_in.1", &[("sub", sub)]),
+            strings::t("sweep_core.legal.run_in.2", &[]),
+            &[&strings::t("sweep_core.legal.run_in.3", &[])],
+            strings::t("sweep_core.legal.run_in.4", &[]),
         )),
     }
 }

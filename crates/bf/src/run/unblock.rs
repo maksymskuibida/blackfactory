@@ -8,6 +8,7 @@
 
 use super::*;
 use crate::scope::NextEntry;
+use crate::strings;
 use crate::strings::t;
 
 /// How many times the conductor may release one unit, counted since the human's own latest act on it.
@@ -371,7 +372,10 @@ fn why_not(p: &Project, events: &[Value], st: &State, unit: &str) -> (String, St
 
 /// `bf unit unblock <U> --why "..." [--wait|--human]`.
 pub fn unit_unblock(p: &Project, unit: &str, why: &str, wait: bool, human: bool) -> R<Value> {
-    let _lock = crate::lock::engine(p, &format!("unblock {unit}"))?;
+    let _lock = crate::lock::engine(
+        p,
+        &strings::t("sweep_core.run_unblock.unit_unblock.1", &[("unit", unit)]),
+    )?;
     let st = events::require_chain(p)?;
     need_run(&st)?;
     let v = [("unit", unit)];

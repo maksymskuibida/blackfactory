@@ -1,6 +1,5 @@
 //! Tests of the strings table, the lookup, the refusal built from a key and the terminal form (U-1, C-12).
 
-mod common;
 use bf::refusal::{from_key, Fail};
 use bf::strings;
 
@@ -22,7 +21,7 @@ fn missing_key_gives_empty_text() {
 #[test]
 fn places_are_filled_and_control_characters_stripped() {
     let t = strings::t("cli.not_built.refused", &[("command", "sp\x1b[31mace\n")]);
-    assert_eq!(t, "run `bf sp[31mace`");
+    assert_eq!(t, "run `bf sp[31mace `");
     assert_eq!(strings::t("cli.state", &[("sign", "x")]), "x ");
 }
 
@@ -57,35 +56,9 @@ fn terminal_form() {
 }
 
 #[test]
-fn new_commands_answer_not_built() {
-    let dir = std::env::temp_dir().join(format!("bf-strings-keys-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    for c in ["intent", "space", "waiting", "knowledge", "rules", "audit"] {
-        let o = std::process::Command::new(common::bin())
-            .args([c, "--json"])
-            .current_dir(&dir)
-            .output()
-            .unwrap();
-        assert_eq!(o.status.code(), Some(2), "{c}");
-        let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
-        assert_eq!(
-            v["because"],
-            strings::t("cli.not_built.because", &[]),
-            "{c}"
-        );
-        assert_eq!(
-            v["refused"],
-            strings::t("cli.not_built.refused", &[("command", c)]),
-            "{c}"
-        );
-    }
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
 fn literal_braces_are_written_doubled() {
     assert_eq!(
         strings::fill("{{a, b}} {{{{NAME}}}} {name}", &[("name", "x\n")]),
-        "{a, b} {{NAME}} x"
+        "{a, b} {{NAME}} x "
     );
 }

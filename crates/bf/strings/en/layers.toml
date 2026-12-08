@@ -1,0 +1,41 @@
+# Strings of the reading of a space's layers, templates and documents (C-13, R-21, R-22, R-23, D-62).
+
+"spacefiles.layers.title" = "Rules of the space"
+"spacefiles.layers.guidance" = "These rules are read together. None overrides another, every rule is guidance, and none switches off a check or a refusal of the engine."
+"spacefiles.layers.heading.organisation" = "Organisation layer"
+"spacefiles.layers.heading.team" = "Team layer"
+"spacefiles.layers.heading.project" = "Project layer"
+"spacefiles.layers.heading.idea" = "Idea layer"
+"spacefiles.layers.heading.requirements" = "Requirements layer"
+"spacefiles.layers.heading.ui" = "UI layer"
+"spacefiles.layers.heading.architecture" = "Architecture layer"
+"spacefiles.layers.heading.plan" = "Plan layer"
+"spacefiles.layers.heading.build" = "Build layer"
+
+"spacefiles.templates.title" = "Output templates"
+"spacefiles.templates.intro" = "A template says how the text of one kind of output is laid out. It is guidance: the engine checks no output against it."
+"spacefiles.templates.item" = "Template for {kind} ({path})"
+"spacefiles.templates.not_used" = "{path}: not used, {kind} is not a kind that has a template"
+"spacefiles.templates.used" = "{path}: {size} bytes"
+
+"spacefiles.documents.title" = "Knowledge documents of the space"
+"spacefiles.documents.intro" = "These files lie in the space's documents folder. Read the ones listed as read; the others are named only."
+"spacefiles.documents.read" = "- {path} ({size} bytes): read"
+"spacefiles.documents.not_read" = "- {path} ({size} bytes): not read, {reason}"
+"spacefiles.documents.reason.kind" = "it is not a plain text or Markdown file, so only its name and size are taken"
+"spacefiles.documents.reason.text" = "its text is not plain text"
+
+
+"spacefiles.show.title" = "Space {space}"
+"spacefiles.show.layers" = "Rule layers"
+"spacefiles.show.layer_row" = "{layer}: {state}"
+"spacefiles.show.layer_empty" = "empty"
+"spacefiles.show.layer_full" = "{size} bytes"
+"spacefiles.show.templates" = "Templates"
+"spacefiles.show.documents" = "Documents"
+"spacefiles.show.notes" = "Code knowledge"
+"spacefiles.show.waits" = "Changes that wait"
+"spacefiles.show.none" = "none"
+
+"spacefiles.roles.layers" = "Layers of rules in this role's brief, in order: {layers}"
+"spacefiles.roles.guidance" = "Every rule is guidance and switches off no check."

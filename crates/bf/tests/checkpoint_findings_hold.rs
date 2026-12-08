@@ -8,11 +8,17 @@ use std::fs;
 use std::path::PathBuf;
 
 fn plan(fx: &Fx) {
+    plan_with(fx, "depends_on=[\"U-1\"]\n");
+}
+
+/// The plan, with `u2_tail` the last line of U-2 (it waits for U-1, or for nothing).
+fn plan_with(fx: &Fx, u2_tail: &str) {
+    let u2 = format!("id=\"U-2\"\nkind=\"unit\"\ntitle=\"u2\"\ndelivers=[\"R-2\"]\nfiles=[\"src/b.txt\"]\ncheckpoint=\"K-2\"\n{u2_tail}");
     for (k, t) in [
         ("requirement", "id=\"R-1\"\nkind=\"requirement\"\ntitle=\"A\"\nacceptance=[\"src/a.txt exists\"]\n"),
         ("requirement", "id=\"R-2\"\nkind=\"requirement\"\ntitle=\"B\"\nacceptance=[\"src/b.txt exists\"]\n"),
         ("unit", "id=\"U-1\"\nkind=\"unit\"\ntitle=\"u\"\ndelivers=[\"R-1\"]\nfiles=[\"src/a.txt\"]\ncheckpoint=\"K-1\"\n"),
-        ("unit", "id=\"U-2\"\nkind=\"unit\"\ntitle=\"u2\"\ndelivers=[\"R-2\"]\nfiles=[\"src/b.txt\"]\ncheckpoint=\"K-2\"\ndepends_on=[\"U-1\"]\n"),
+        ("unit", u2.as_str()),
         ("check", "id=\"X-1\"\nkind=\"check\"\ntitle=\"c\"\nhow=\"command\"\ncommand=\"test -f src/a.txt\"\nproves=[\"R-1\"]\nscope=\"unit\"\nunit=\"U-1\"\n"),
         ("check", "id=\"X-2\"\nkind=\"check\"\ntitle=\"c2\"\nhow=\"command\"\ncommand=\"test -f src/a.txt\"\nproves=[\"R-1\"]\nscope=\"checkpoint\"\n"),
         ("check", "id=\"X-4\"\nkind=\"check\"\ntitle=\"c4\"\nhow=\"command\"\ncommand=\"test -f src/b.txt\"\nproves=[\"R-2\"]\nscope=\"checkpoint\"\n"),
@@ -714,29 +720,17 @@ fn settle_args<'a>(how: &'a str, quote: &'a str) -> Vec<&'a str> {
     v
 }
 
+// R-57: words written while the fix runs, after it opened, accept or decline its finding; no abort is needed.
 #[test]
-fn words_written_while_the_fix_runs_neither_accept_nor_decline_its_finding() {
+fn words_written_while_the_fix_runs_accept_or_decline_its_finding() {
     for how in ["accept", "decline"] {
         let fx = fix_at_work();
         fx.human(DURING);
         let o = fx.bf(&settle_args(how, DURING));
         eprintln!("{how} while the fix runs: {}", o.stderr);
-        assert_eq!(o.code, 2, "{how}: {}", o.all());
-        assert!(o.stderr.contains("bf checkpoint fix K-1 --abort"), "{how}: {}", o.stderr);
-        assert!(o.stderr.contains("bf next"), "{how}: {}", o.stderr);
-        assert_eq!(fates(&fx, 1), vec!["open".to_string()]);
-        // The abort needs no words; the words written during the fix still decide nothing after it.
-        fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
-        let o = fx.bf(&settle_args(how, DURING));
-        eprintln!("{how} on the same words after the abort: {}", o.stderr);
-        assert_eq!(o.code, 2, "{how}: {}", o.all());
-        assert!(o.stderr.contains("written before"), "{how}: {}", o.stderr);
-        // A message written after the abort decides.
-        fx.human("Yes, that is my decision on it.");
-        let o = fx.bf(&settle_args(how, "that is my decision on it"));
-        println!("{how} after the abort: {}", o.stdout.trim());
         assert_eq!(o.code, 0, "{how}: {}", o.all());
         assert!(fates(&fx, 1)[0].starts_with(if how == "accept" { "accepted" } else { "declined" }));
+        assert!(!directives(&fx).contains(&"fix-checkpoint".to_string()), "{how}: the fix is over");
     }
 }
 
@@ -928,4 +922,804 @@ fn a_repeat_review_brief_gives_the_outcome_open_for_a_low_finding_left_open() {
     let line = text.lines().find(|l| l.contains("a small thing")).unwrap_or("");
     eprintln!("brief line: {line}");
     assert!(line.contains("Outcome: open"), "{text}");
+}
+
+// R-30, D-13, D-25, S-18: one message of the human settles several named findings at once.
+fn med(title: &str, line: u32) -> Value {
+    json!({"title": title, "severity": "high", "where": format!("src/a.txt:{line}"), "action": "make it right"})
+}
+
+fn log_events(fx: &Fx, kind: &str) -> Vec<Value> {
+    fs::read_to_string(fx.root.join("factory/log/events.jsonl"))
+        .unwrap()
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(|e| e["kind"] == kind)
+        .collect()
+}
+
+/// Round 1 files three high findings and the fix opened for them is aborted: the human decides each.
+fn three_findings_state(fx: &Fx) {
+    plan(fx);
+    start(fx);
+    brief(fx);
+    let o = report(
+        fx,
+        json!({"areas": areas(), "findings": [med("one", 1), med("two", 2), med("three", 3)]}),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
+    // The reviewer's brief names the review's working copy, which a copy of the state does not keep.
+    fs::remove_file(fx.project().briefs_dir().join("K-1-reviewer.md")).unwrap();
+}
+
+fn three_findings() -> Fx {
+    Fx::state_copy("checkpoint_findings_hold::three", three_findings_state)
+}
+
+fn message_args(quote: &str) -> Vec<&str> {
+    vec![
+        "checkpoint",
+        "finding",
+        "--message",
+        "--accept",
+        "K-1/r1.1",
+        "--decline",
+        "K-1/r1.2",
+        "--reason",
+        "it is how it is meant to be",
+        "--fix-findings",
+        "K-1/r1.3",
+        "--quote",
+        quote,
+    ]
+}
+
+const MESSAGE: &str = "Accept r1.1, decline r1.2 and fix r1.3 please.";
+
+#[test]
+fn one_message_accepts_declines_and_sends_to_a_fix_three_findings_and_is_used_once() {
+    let fx = three_findings();
+    fx.human(MESSAGE);
+    let o = fx.bf(&message_args("Accept r1.1, decline r1.2 and fix r1.3 please"));
+    assert_eq!(o.code, 0, "{}", o.all());
+    for want in [
+        "K-1/r1.1",
+        "K-1/r1.2",
+        "K-1/r1.3",
+        "accepted",
+        "declined: it is how it is meant to be",
+        "sent to a fix",
+        "Accept r1.1, decline r1.2 and fix r1.3 please",
+    ] {
+        assert!(o.stdout.contains(want), "{want}: {}", o.stdout);
+    }
+    let f = fates(&fx, 1);
+    assert!(f[0].starts_with("accepted"), "{f:?}");
+    assert!(f[1].starts_with("declined"), "{f:?}");
+    assert_eq!(f[2], "open", "{f:?}");
+    assert!(directives(&fx).contains(&"fix-checkpoint".to_string()));
+    // The replay took every event of the one message.
+    let s = fx.must(&["status", "--json"]).json();
+    assert_eq!(s["ignored_events"].as_array().unwrap().len(), 0, "{s}");
+    fx.must(&["log", "--verify"]);
+    // The message is used once: not for a finding it settled, a gate, a release or a single decision.
+    let again = fx.bf(&[
+        "checkpoint", "finding", "--message", "--accept", "K-1/r1.1", "--quote", "Accept r1.1",
+    ]);
+    assert_eq!(again.code, 2, "{}", again.all());
+    for args in [
+        vec!["checkpoint", "finding", "K-1", "--accept", "r1.3", "--quote", "fix r1.3 please"],
+        vec!["checkpoint", "review", "K-1", "--release", "--quote", "fix r1.3 please"],
+        vec!["gate", "approve", "plan", "--quote", "fix r1.3 please"],
+    ] {
+        let o = fx.bf(&args);
+        assert_ne!(o.code, 0, "{args:?}: {}", o.all());
+    }
+    // The audit view shows each finding with what became of it and the quoted words.
+    let a = fx.must(&["audit"]);
+    for want in ["K-1/r1.1", "K-1/r1.2", "K-1/r1.3", "declined", "sent to a fix", "Accept r1.1, decline r1.2"] {
+        assert!(a.stdout.contains(want), "{want}: {}", a.stdout);
+    }
+    // A findings row lists the findings alone, and the ids the words were read as say their review.
+    assert!(!a.stdout.contains(", K-1\n") && !a.stdout.contains(", K-1:"), "{}", a.stdout);
+    let read: Vec<&str> = a.stdout.lines().filter(|l| l.contains("read as:")).collect();
+    assert!(!read.is_empty() && read.iter().all(|l| l.contains("K-1/r1.")), "{}", a.stdout);
+}
+
+#[test]
+fn a_command_that_names_a_finding_it_may_not_settle_settles_none_of_them() {
+    let fx = three_findings();
+    fx.human(MESSAGE);
+    let q = "Accept r1.1, decline r1.2 and fix r1.3 please";
+    // A finding the review never filed, one of another intent, one named twice and a decline with no reason.
+    for (extra, args) in [
+        ("unknown", vec!["--accept", "K-1/r1.1,K-1/r1.9"]),
+        ("another intent", vec!["--accept", "K-1/r1.1,other-intent:K-1/r1.2"]),
+        ("twice", vec!["--accept", "K-1/r1.1", "--decline", "K-1/r1.1", "--reason", "x"]),
+        ("no reason", vec!["--accept", "K-1/r1.1", "--decline", "K-1/r1.2"]),
+        ("no such checkpoint", vec!["--accept", "K-1/r1.1,K-9/r1.1"]),
+    ] {
+        let mut v = vec!["checkpoint", "finding", "--message"];
+        v.extend(args);
+        v.extend(["--quote", q]);
+        let o = fx.bf(&v);
+        assert_eq!(o.code, 2, "{extra}: {}", o.all());
+        assert_eq!(fates(&fx, 1), vec!["open", "open", "open"], "{extra}");
+    }
+    // Words written before the engine asked about the findings settle none.
+    let o = fx.bf(&message_args("Carry on with the build, thanks"));
+    assert_ne!(o.code, 0, "{}", o.all());
+    assert_eq!(fates(&fx, 1), vec!["open", "open", "open"]);
+    // A finding settled already is refused whole, with its sibling left open.
+    fx.must(&["checkpoint", "finding", "K-1", "--accept", "r1.1", "--quote", "Accept r1.1"]);
+    fx.human("Now decline r1.2 and accept r1.1 again.");
+    let o = fx.bf(&[
+        "checkpoint", "finding", "--message", "--accept", "K-1/r1.1", "--decline", "K-1/r1.2",
+        "--reason", "no", "--quote", "decline r1.2 and accept r1.1 again",
+    ]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(fates(&fx, 1)[1] == "open", "{:?}", fates(&fx, 1));
+}
+
+#[test]
+fn words_that_name_no_ids_keep_the_ids_the_command_read_them_as() {
+    let fx = three_findings();
+    fx.human("Accept the first one and the last one.");
+    let o = fx.bf(&[
+        "checkpoint", "finding", "--message", "--accept", "K-1/r1.1,K-1/r1.3", "--quote",
+        "Accept the first one and the last one",
+    ]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(o.stdout.contains("The words were read as: K-1/r1.1, K-1/r1.3"), "{}", o.stdout);
+    let e = log_events(&fx, "checkpoint.finding.settle");
+    // Each id the words are read as says its review (D-25), so another checkpoint's finding of the same
+    // number is never confused with it.
+    assert_eq!(e[0]["read_as"], json!(["K-1/r1.1", "K-1/r1.3"]), "{e:?}");
+    // Words that name another finding than the command settles are refused.
+    fx.human("Accept r1.2 only.");
+    let o = fx.bf(&[
+        "checkpoint", "finding", "--message", "--accept", "K-1/r1.2", "--decline", "K-1/r1.1", "--reason", "x",
+        "--quote", "Accept r1.2 only",
+    ]);
+    assert_eq!(o.code, 2, "{}", o.all());
+}
+
+#[test]
+fn while_a_fix_is_open_one_message_accepts_one_finding_and_declines_another_and_sends_none_to_a_fix() {
+    let fx = started();
+    brief(&fx);
+    let o = report(
+        &fx,
+        json!({"areas": areas(), "findings": [med("one", 1), med("two", 2), med("three", 3)]}),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(directives(&fx).contains(&"fix-checkpoint".to_string()));
+    fx.human(MESSAGE);
+    // Sending a further finding to a fix is refused while the fix of the checkpoint is open.
+    let o = fx.bf(&message_args("Accept r1.1, decline r1.2 and fix r1.3 please"));
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert_eq!(fates(&fx, 1), vec!["open", "open", "open"]);
+    let o = fx.bf(&[
+        "checkpoint", "finding", "--message", "--accept", "K-1/r1.1", "--decline", "K-1/r1.2", "--reason",
+        "it is how it is meant to be", "--quote", "Accept r1.1, decline r1.2",
+    ]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(o.stdout.contains("left the fix of K-1"), "{}", o.stdout);
+    // Each finding that left the fix is named once, and the checkpoint's line is printed once.
+    assert_eq!(o.stdout.matches("left the fix of K-1").count(), 1, "{}", o.stdout);
+    assert_eq!(o.stdout.matches("K-1/r1.1, K-1/r1.2 left").count(), 1, "{}", o.stdout);
+    let f = fates(&fx, 1);
+    assert!(f[0].starts_with("accepted") && f[1].starts_with("declined") && f[2] == "open", "{f:?}");
+    assert!(directives(&fx).contains(&"fix-checkpoint".to_string()), "the fix goes on with r1.3");
+    let s = fx.must(&["status", "--json"]).json();
+    assert_eq!(s["ignored_events"].as_array().unwrap().len(), 0, "{s}");
+}
+
+// The findings of a design review and of an amendment's review, settled by one message (R-30).
+mod design {
+    use super::*;
+    use bf::checks::review;
+    use bf::events;
+
+    const CHECKS: [(&str, &str); 5] = [
+        ("X-11", "idea-review"),
+        ("X-12", "requirements-review"),
+        ("X-13", "architecture-review"),
+        ("X-14", "plan-review"),
+        ("X-15", "amendment-review"),
+    ];
+
+    fn put_ok(fx: &Fx, kind: &str, text: &str) {
+        let o = fx.put(kind, text);
+        assert_eq!(o.code, 0, "{}", o.all());
+    }
+
+    pub fn setup() -> Fx {
+        let fx = Fx::with_checks();
+        fx.tiny();
+        for (id, name) in CHECKS {
+            put_ok(
+                &fx,
+                "check",
+                &format!(
+                    "id=\"{id}\"\nkind=\"check\"\ntitle=\"{name}\"\nhow=\"agent\"\nproves=[\"R-1\"]\nscope=\"checkpoint\"\nnamed=\"{name}\"\n"
+                ),
+            );
+        }
+        fx
+    }
+
+    /// What the hooks do for an outcome on a review check: the rules, the sealed receipt and the event.
+    pub fn attach(fx: &Fx, check: &str, amendment: Option<&str>, kind: Option<&str>) {
+        let p = fx.project();
+        let st = events::replay(&p).unwrap();
+        let rec = p.get_record(check).unwrap().unwrap();
+        let a = review::on_attach(&p, &st, &rec, "failed", None, amendment, kind)
+            .unwrap()
+            .expect("a design review check");
+        let mut v = json!({
+            "type": "fail", "check": check, "reason": "I read every record of the stage",
+            "file_hash": "ab12", "file_name": "review.md", "content_hash": "c0",
+            "at": "2026-01-01T00:00:00Z", "check_hash": bf::evidence::record_hash(&rec),
+        });
+        for (k, x) in a.fields().as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        let n = fs::read_dir(p.receipts_dir()).map(|d| d.count()).unwrap_or(0) + 1;
+        let id = format!("rc-{n:05}");
+        v["id"] = json!(id);
+        let key = bf::evidence::read_key(&p).unwrap();
+        v["seal"] = json!(bf::evidence::seal(&key, &v));
+        fs::create_dir_all(p.receipts_dir()).unwrap();
+        fs::write(
+            p.receipts_dir().join(format!("{id}.toml")),
+            toml::to_string_pretty(&bf::store::strip_nulls(v)).unwrap(),
+        )
+        .unwrap();
+        events::append(&p, "evidence.attach", json!({"receipt": id, "check": check})).unwrap();
+    }
+
+    pub fn finding(id: &str, gate_or_amend: &str, sev: &str) -> String {
+        let which = if gate_or_amend.starts_with("A-") {
+            format!("amendment=\"{gate_or_amend}\"")
+        } else {
+            format!("gate=\"{gate_or_amend}\"")
+        };
+        format!("id=\"{id}\"\nkind=\"finding\"\ntitle=\"Title of {id}\"\n{which}\nseverity=\"{sev}\"\naction=\"Change it\"\n")
+    }
+
+    pub fn put_finding(fx: &Fx, id: &str, subject: &str, sev: &str) {
+        put_ok(fx, "finding", &finding(id, subject, sev));
+    }
+
+    fn outcome(fx: &Fx, id: &str) -> String {
+        fx.must(&["record", "get", id, "--json"]).json()["outcome"]
+            .as_str()
+            .unwrap_or("")
+            .to_string()
+    }
+
+    #[test]
+    fn one_message_accepts_findings_of_a_design_review_and_a_message_used_for_a_gate_settles_none() {
+        let fx = setup();
+        put_finding(&fx, "F-1", "idea", "high");
+        put_finding(&fx, "F-2", "idea", "medium");
+        put_finding(&fx, "F-3", "idea", "low");
+        attach(&fx, "X-11", None, None);
+        fx.human("I accept F-1 and F-2 of the idea review.");
+        // A decline of a design review's finding is not offered: nothing is settled.
+        let o = fx.bf(&[
+            "checkpoint", "finding", "--message", "--accept", "F-1", "--decline", "F-2", "--reason", "no",
+            "--quote", "accept F-1 and F-2",
+        ]);
+        assert_eq!(o.code, 2, "{}", o.all());
+        assert_ne!(outcome(&fx, "F-1"), "accepted");
+        let o = fx.bf(&[
+            "checkpoint", "finding", "--message", "--accept", "F-1,F-2", "--quote", "accept F-1 and F-2", "--json",
+        ]);
+        assert_eq!(o.code, 0, "{}", o.all());
+        assert_eq!(outcome(&fx, "F-1"), "accepted");
+        assert_eq!(outcome(&fx, "F-2"), "accepted");
+        assert_ne!(outcome(&fx, "F-3"), "accepted");
+        let log = events::load_log(&fx.project()).unwrap().events;
+        let e = log.iter().find(|e| e["kind"] == review::ACCEPT_EVENT).expect("the accept event");
+        assert_eq!(e["ids"], json!(["F-1", "F-2"]), "{e}");
+        assert_eq!(e["quote"], "accept F-1 and F-2");
+        let st = events::replay(&fx.project()).unwrap();
+        assert!(st.ignored.is_empty(), "{:?}", st.ignored);
+        // The message is not used again, for the third finding or for a gate.
+        let o = fx.bf(&[
+            "checkpoint", "finding", "--message", "--accept", "F-3", "--quote", "accept F-1 and F-2",
+        ]);
+        assert_eq!(o.code, 2, "{}", o.all());
+        let o = fx.bf(&["gate", "approve", "idea", "--quote", "accept F-1 and F-2"]);
+        assert_ne!(o.code, 0, "{}", o.all());
+        assert_ne!(outcome(&fx, "F-3"), "accepted");
+        let a = fx.must(&["audit"]);
+        assert!(a.stdout.contains("accepted"), "{}", a.stdout);
+        assert!(a.stdout.contains("accept F-1 and F-2"), "{}", a.stdout);
+    }
+
+    #[test]
+    fn one_message_accepts_findings_of_an_amendments_review_and_of_a_design_review_together() {
+        let fx = setup();
+        put_ok(
+            &fx,
+            "component",
+            "id=\"C-9\"\nkind=\"component\"\ntitle=\"Farewell wording\"\nlinks=[\"R-2\"]\n",
+        );
+        for (id, stage) in [("D-91", "ui"), ("D-92", "plan")] {
+            put_ok(
+                &fx,
+                "decision",
+                &format!("id=\"{id}\"\nkind=\"decision\"\ntitle=\"The {stage} stage is not affected\"\nmaker=\"agent\"\nstage=\"{stage}\"\n"),
+            );
+        }
+        let opened = fx.must(&["amend", "open", "R-2", "C-9", "D-91", "D-92", "--json"]).json();
+        let keep: Vec<String> = opened["impact_ids"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x.as_str().unwrap().to_string())
+            .collect();
+        let f = fx.root.join("narrow.json");
+        fs::write(&f, json!({"amend": "A-1", "keep": keep, "waive": []}).to_string()).unwrap();
+        fx.must(&["amend", "narrow", "--file", f.to_str().unwrap()]);
+        put_finding(&fx, "F-1", "A-1", "high");
+        put_finding(&fx, "F-2", "A-1", "low");
+        put_finding(&fx, "F-3", "idea", "high");
+        attach(&fx, "X-15", Some("A-1"), Some("amendment"));
+        attach(&fx, "X-11", None, None);
+        fx.human("I accept F-1, F-2 and F-3.");
+        let o = fx.bf(&[
+            "checkpoint", "finding", "--message", "--accept", "F-1,F-2,F-3", "--quote", "accept F-1, F-2 and F-3",
+        ]);
+        assert_eq!(o.code, 0, "{}", o.all());
+        for id in ["F-1", "F-2", "F-3"] {
+            assert_eq!(outcome(&fx, id), "accepted", "{id}");
+        }
+        let st = events::replay(&fx.project()).unwrap();
+        assert!(st.ignored.is_empty(), "{:?}", st.ignored);
+        fx.must(&["log", "--verify"]);
+    }
+}
+
+// R-38: an amendment names the findings it answers, and a review judges them on the new content.
+fn narrow_all(fx: &Fx, opened: &Value) {
+    let keep: Vec<String> = opened["impact_ids"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x.as_str().unwrap().to_string())
+        .collect();
+    let f = fx.root.join("narrow.json");
+    fs::write(&f, json!({"amend": "A-1", "keep": keep, "waive": []}).to_string()).unwrap();
+    fx.must(&["amend", "narrow", "--file", f.to_str().unwrap()]);
+}
+
+/// Round 1 files a high finding, two fixes opened for it are aborted, and an amendment that answers it is
+/// approved: the case of the other run.
+fn amended_state(fx: &Fx) -> Value {
+    brief(fx);
+    let o = report(fx, json!({"areas": areas(), "findings": [high()]}));
+    assert_eq!(o.code, 0, "{}", o.all());
+    fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
+    fx.human("Yes, open the fix for it.");
+    fx.must(&pick_args("fix", "open the fix for it"));
+    fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
+    // A finding that is not open is refused by name, and nothing is opened.
+    let o = fx.bf(&["amend", "open", "--repair", "X-1", "--answers", "K-1/r1.9"]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(o.stderr.contains("K-1/r1.9"), "{}", o.stderr);
+    let opened = fx
+        .must(&["amend", "open", "--repair", "X-1", "--answers", "K-1/r1.1", "--json"])
+        .json();
+    assert_eq!(opened["answers"], json!(["K-1/r1.1"]), "{opened}");
+    let f = fx.root.join("x1.toml");
+    fs::write(
+        &f,
+        "id=\"X-1\"\nkind=\"check\"\ntitle=\"c\"\nhow=\"command\"\ncommand=\"test -s src/a.txt\"\nproves=[\"R-1\"]\nscope=\"unit\"\nunit=\"U-1\"\n",
+    )
+    .unwrap();
+    fx.must(&["record", "put", "check", "--file", f.to_str().unwrap(), "--replace"]);
+    narrow_all(fx, &opened);
+    fx.human("Yes, approve the new command.");
+    fx.must(&["amend", "approve", "A-1", "--quote", "approve the new command"]);
+    opened
+}
+
+#[test]
+fn an_amendment_that_answers_a_finding_closes_it_on_the_next_review_with_no_message_after_its_approval() {
+    let fx = started();
+    amended_state(&fx);
+    // The amendment page shows the finding it answers, and the finding waits for the review to judge it.
+    let st = fx.must(&["status", "--json"]).json();
+    assert_eq!(st["amendments"][0]["answers"], json!(["K-1/r1.1"]), "{st}");
+    let page = fx.must(&["view", "run", "--json"]);
+    assert!(page.stdout.contains("Answers the findings: K-1/r1.1"), "{}", page.stdout);
+    assert!(fates(&fx, 1)[0].starts_with("answered by A-1"), "{:?}", fates(&fx, 1));
+    let close = fx.bf(&["checkpoint", "close", "K-1"]);
+    assert_eq!(close.code, 2, "the close waits for the review: {}", close.all());
+    // The review judges it on the content now.
+    let o = brief(&fx);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let text = fs::read_to_string(fx.project().briefs_dir().join("K-1-reviewer.md")).unwrap();
+    assert!(text.contains("r1.1"), "{text}");
+    fx.must_in(
+        &fx.work("K-1-review"),
+        &["evidence", "run", "X-2", "--", "test", "-f", "src/a.txt"],
+    );
+    let o = report(&fx, json!({"areas": areas(), "findings": [], "confirmed": ["r1.1"]}));
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(fates(&fx, 1)[0].starts_with("fixed"), "{:?}", fates(&fx, 1));
+    // No message of the human was written after the approval of the amendment.
+    let log = fs::read_to_string(fx.root.join("factory/log/events.jsonl")).unwrap();
+    let evs: Vec<Value> = log.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+    let approve = evs.iter().position(|e| e["kind"] == "amend.approve").unwrap();
+    assert!(evs[approve..].iter().all(|e| e["kind"] != "human.turn"));
+    let o = fx.bf(&["checkpoint", "close", "K-1"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+}
+
+#[test]
+fn a_finding_the_review_judges_not_answered_stays_open_and_goes_the_way_of_any_open_finding() {
+    let fx = started();
+    amended_state(&fx);
+    brief(&fx);
+    fx.must_in(
+        &fx.work("K-1-review"),
+        &["evidence", "run", "X-2", "--", "test", "-f", "src/a.txt"],
+    );
+    let o = report(
+        &fx,
+        json!({"areas": areas(), "findings": [],
+               "still_open": [{"id": "r1.1", "why": "the wrong answer is still there"}]}),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert_eq!(fates(&fx, 1), vec!["open".to_string()]);
+    let close = fx.bf(&["checkpoint", "close", "K-1"]);
+    assert_eq!(close.code, 2, "{}", close.all());
+}
+
+#[test]
+fn the_findings_an_amendment_answers_wait_until_the_units_it_re_opened_have_landed() {
+    let fx = started();
+    brief(&fx);
+    let o = report(&fx, json!({"areas": areas(), "findings": [high()]}));
+    assert_eq!(o.code, 0, "{}", o.all());
+    fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
+    let opened = fx
+        .must(&["amend", "open", "--repair", "U-1", "--answers", "K-1/r1.1", "--json"])
+        .json();
+    let f = fx.root.join("u1.toml");
+    fs::write(
+        &f,
+        "id=\"U-1\"\nkind=\"unit\"\ntitle=\"u changed\"\ndelivers=[\"R-1\"]\nfiles=[\"src/a.txt\", \"src/c.txt\"]\ncheckpoint=\"K-1\"\nfull_suite=\"the fixture has one test\"\n",
+    )
+    .unwrap();
+    fx.must(&["record", "put", "unit", "--file", f.to_str().unwrap(), "--replace"]);
+    narrow_all(&fx, &opened);
+    fx.human("Yes, approve the new files.");
+    fx.must(&["amend", "approve", "A-1", "--quote", "approve the new files"]);
+    let st = fx.must(&["status", "--json"]).json();
+    let unit = st["units"][0]["state"].as_str().unwrap().to_string();
+    eprintln!("U-1 after the approval: {unit}");
+    assert_ne!(unit, "landed", "{st}");
+    // The finding is not answered while U-1 has not landed again.
+    assert_eq!(fates(&fx, 1), vec!["open".to_string()]);
+    let wc = PathBuf::from(
+        fx.must(&["unit", "start", "U-1", "--json"]).json()["working_copy"]
+            .as_str()
+            .unwrap(),
+    );
+    fs::write(wc.join("src/c.txt"), "more\n").unwrap();
+    fx.must_in(
+        &wc,
+        &["evidence", "run", "X-1", "--unit", "U-1", "--", "test", "-f", "src/a.txt"],
+    );
+    fx.must(&["report", "U-1", "--result", "built"]);
+    fx.must(&["report", "U-1", "--result", "built", "--role", "reviewer"]);
+    assert_eq!(fates(&fx, 1), vec!["open".to_string()]);
+    fx.must(&["unit", "land", "U-1"]);
+    let f = fates(&fx, 1);
+    assert!(f[0].starts_with("answered by U-1 (A-1)"), "{f:?}");
+}
+
+#[test]
+fn one_message_accepts_several_findings_of_a_fixs_review() {
+    let fx = started();
+    brief(&fx);
+    let o = report(
+        &fx,
+        json!({"areas": areas(), "findings": [med("one", 1), med("two", 2)]}),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    // The fix is built and its review files two low findings: they wait for the human as f1.1 and f1.2.
+    let k = fx.work("K-1");
+    fs::write(k.join("src/a.txt"), "fixed\n").unwrap();
+    git(&k, &["add", "-A"]);
+    git(&k, &["commit", "-q", "-m", "the fix"]);
+    fx.must_in(&k, &["evidence", "run", "X-2", "--", "test", "-f", "src/a.txt"]);
+    fx.must_in(&k, &["report", "K-1", "--role", "builder", "--result", "built"]);
+    let lows = json!([
+        {"title": "name", "severity": "low", "where": "src/a.txt", "action": "tidy"},
+        {"title": "comment", "severity": "low", "where": "src/a.txt", "action": "tidy"}
+    ]);
+    let o = fx.bf_stdin(
+        &k,
+        &["report", "K-1", "--role", "reviewer", "--result", "findings", "--findings", "-"],
+        &lows.to_string(),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(directives(&fx).contains(&"decide-low-findings".to_string()), "{:?}", directives(&fx));
+    fx.human("Accept f1.1 and f1.2, they are fine.");
+    // A fix's finding is accepted, never declined, and a finding of its checkpoint is not named with it
+    // while the fix is open: nothing is settled by a refused command.
+    let o = fx.bf(&[
+        "checkpoint", "finding", "--message", "--accept", "K-1/f1.1", "--decline", "K-1/f1.2", "--reason", "no",
+        "--quote", "Accept f1.1 and f1.2",
+    ]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    let o = fx.bf(&[
+        "checkpoint", "finding", "--message", "--accept", "K-1/f1.1,K-1/f1.2", "--quote", "Accept f1.1 and f1.2",
+    ]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(o.stdout.contains("K-1/f1.1") && o.stdout.contains("K-1/f1.2"), "{}", o.stdout);
+    let e = log_events(&fx, "checkpoint.fix.finding.settle");
+    assert_eq!(e.len(), 1, "{e:?}");
+    assert_eq!(e[0]["quote"], "Accept f1.1 and f1.2");
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert!(st.ignored.is_empty(), "{:?}", st.ignored);
+}
+
+// Findings of two checkpoints with the same numbers: each id says its review (R-30, D-25).
+fn report_k(fx: &Fx, k: &str, body: Value) -> Out {
+    fx.bf_stdin(
+        &fx.root,
+        &["report", k, "--role", "reviewer", "--result", "findings", "--findings", "-"],
+        &body.to_string(),
+    )
+}
+
+fn fates_of(fx: &Fx, k: &str) -> Vec<String> {
+    let st = fx.must(&["status", "--json"]).json();
+    let c = st["checkpoint_reviews"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["checkpoint"] == k)
+        .unwrap_or_else(|| panic!("no review of {k}: {st}"))
+        .clone();
+    c["rounds"].as_array().unwrap().iter().find(|r| r["round"].as_u64() == Some(1)).unwrap()["outcomes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|o| o["fate"].as_str().unwrap().to_string())
+        .collect()
+}
+
+/// K-1 files two low findings and closes; K-2 gets one medium finding, and only the fix of K-2 is aborted.
+fn two_checkpoints_state(fx: &Fx) {
+    plan_with(fx, "");
+    start(fx);
+    // K-1 files two low findings, which hold no close: it closes, and K-2 builds on it.
+    brief(fx);
+    fx.must_in(&fx.work("K-1-review"), &["evidence", "run", "X-2", "--", "test", "-f", "src/a.txt"]);
+    let lows = json!([
+        {"title": "one", "severity": "low", "where": "src/a.txt:1", "action": "tidy"},
+        {"title": "two", "severity": "low", "where": "src/a.txt:2", "action": "tidy"}
+    ]);
+    let o = report(fx, json!({"areas": areas(), "findings": lows}));
+    assert_eq!(o.code, 0, "{}", o.all());
+    fx.must(&["checkpoint", "close", "K-1"]);
+    let wc = PathBuf::from(
+        fx.must(&["unit", "start", "U-2", "--json"]).json()["working_copy"].as_str().unwrap(),
+    );
+    fs::create_dir_all(wc.join("src")).unwrap();
+    fs::write(wc.join("src/b.txt"), "from the second unit\n").unwrap();
+    fx.must_in(&wc, &["evidence", "run", "X-5", "--unit", "U-2", "--", "test", "-f", "src/b.txt"]);
+    fx.must(&["report", "U-2", "--result", "built"]);
+    fx.must(&["report", "U-2", "--result", "built", "--role", "reviewer"]);
+    fx.must(&["unit", "land", "U-2"]);
+    let o = fx.bf(&["brief", "K-2", "--role", "reviewer", "--json"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    fx.must_in(&fx.work("K-2-review"), &["evidence", "run", "X-4", "--", "test", "-f", "src/b.txt"]);
+    let o = report_k(fx, "K-2", json!({"areas": areas(), "findings": [med("uno", 1)]}));
+    assert_eq!(o.code, 0, "{}", o.all());
+    fx.must(&["checkpoint", "fix", "K-2", "--abort"]);
+    for k in ["K-1", "K-2"] {
+        let _ = fs::remove_file(fx.project().briefs_dir().join(format!("{k}-reviewer.md")));
+    }
+}
+
+fn two_checkpoints() -> Fx {
+    Fx::state_copy("checkpoint_findings_hold::two", two_checkpoints_state)
+}
+
+#[test]
+fn one_message_settles_three_findings_of_two_checkpoints() {
+    let fx = two_checkpoints();
+    fx.human("Accept K-1/r1.1, decline K-1/r1.2 and accept K-2/r1.1.");
+    let o = fx.bf(&[
+        "checkpoint", "finding", "--message", "--accept", "K-1/r1.1,K-2/r1.1", "--decline", "K-1/r1.2",
+        "--reason", "it is meant so", "--quote", "Accept K-1/r1.1, decline K-1/r1.2 and accept K-2/r1.1",
+    ]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    for want in ["K-1/r1.1", "K-1/r1.2", "K-2/r1.1", "declined: it is meant so"] {
+        assert!(o.stdout.contains(want), "{want}: {}", o.stdout);
+    }
+    let f = fates_of(&fx, "K-1");
+    assert!(f[0].starts_with("accepted") && f[1].starts_with("declined"), "{f:?}");
+    assert!(fates_of(&fx, "K-2")[0].starts_with("accepted"));
+    let s = fx.must(&["status", "--json"]).json();
+    assert_eq!(s["ignored_events"].as_array().unwrap().len(), 0, "{s}");
+    fx.must(&["log", "--verify"]);
+    // The message is used once.
+    let again = fx.bf(&["checkpoint", "finding", "--message", "--accept", "K-2/r1.1", "--quote", "accept K-2/r1.1"]);
+    assert_eq!(again.code, 2, "{}", again.all());
+}
+
+#[test]
+fn words_that_name_a_finding_of_another_checkpoint_with_the_same_number_settle_nothing() {
+    let fx = two_checkpoints();
+    fx.human("Accept K-2 r1.1 only.");
+    let o = fx.bf(&[
+        "checkpoint", "finding", "--message", "--accept", "K-1/r1.1", "--quote", "Accept K-2 r1.1 only",
+    ]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert_eq!(fates_of(&fx, "K-1"), vec!["open", "open"]);
+    assert_eq!(fates_of(&fx, "K-2"), vec!["open"]);
+    // The same words settle the finding they name, and the event stores the id that says its review.
+    let o = fx.bf(&[
+        "checkpoint", "finding", "--message", "--accept", "K-2/r1.1", "--quote", "Accept K-2 r1.1 only",
+    ]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(fates_of(&fx, "K-2")[0].starts_with("accepted"));
+    assert_eq!(fates_of(&fx, "K-1"), vec!["open", "open"]);
+    let e = log_events(&fx, "checkpoint.finding.settle");
+    assert_eq!(e[0]["read_as"], json!(["K-2/r1.1"]), "{e:?}");
+}
+
+#[test]
+fn a_refusal_of_the_last_step_leaves_every_finding_of_the_message_open() {
+    let fx = three_findings();
+    fx.human(MESSAGE);
+    // The pick to a fix is the last step, and it refuses on a working copy with changes: nothing settles.
+    fs::write(fx.work("K-1").join("src/dirty.txt"), "not committed\n").unwrap();
+    let o = fx.bf(&message_args("Accept r1.1, decline r1.2 and fix r1.3 please"));
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert_eq!(fates(&fx, 1), vec!["open", "open", "open"]);
+    assert!(log_events(&fx, "checkpoint.finding.settle").is_empty());
+    fx.must(&["log", "--verify"]);
+}
+
+#[test]
+fn one_message_settles_a_finding_of_a_checkpoint_review_and_one_of_an_amendments_review() {
+    let fx = Fx::state_copy("checkpoint_findings_hold::amend_review", |fx| {
+        plan(fx);
+        let o = fx.put(
+            "check",
+            "id=\"X-15\"\nkind=\"check\"\ntitle=\"amendment-review\"\nhow=\"agent\"\nproves=[\"R-1\"]\nscope=\"checkpoint\"\nnamed=\"amendment-review\"\n",
+        );
+        assert_eq!(o.code, 0, "{}", o.all());
+        fx.commit_all("amendment review");
+        start(fx);
+        brief(fx);
+        let o = report(fx, json!({"areas": areas(), "findings": [med("one", 1), med("two", 2)]}));
+        assert_eq!(o.code, 0, "{}", o.all());
+        fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
+        let opened = fx.must(&["amend", "open", "--repair", "X-1", "--json"]).json();
+        narrow_all(fx, &opened);
+        design::put_finding(fx, "F-1", "A-1", "high");
+        design::attach(fx, "X-15", Some("A-1"), Some("amendment"));
+        let _ = fs::remove_file(fx.project().briefs_dir().join("K-1-reviewer.md"));
+    });
+    fx.human("Accept K-1/r1.1 and F-1, and decline K-1/r1.2.");
+    let o = fx.bf(&[
+        "checkpoint", "finding", "--message", "--accept", "K-1/r1.1,F-1", "--decline", "K-1/r1.2", "--reason", "meant so",
+        "--quote", "Accept K-1/r1.1 and F-1, and decline K-1/r1.2",
+    ]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    for want in ["K-1/r1.1", "F-1", "K-1/r1.2"] {
+        assert!(o.stdout.contains(want), "{want}: {}", o.stdout);
+    }
+    let f = fates(&fx, 1);
+    assert!(f[0].starts_with("accepted") && f[1].starts_with("declined"), "{f:?}");
+    let rec = fx.must(&["record", "get", "F-1", "--json"]).json();
+    assert_eq!(rec["outcome"], "accepted", "{rec}");
+    let s = fx.must(&["status", "--json"]).json();
+    assert_eq!(s["ignored_events"].as_array().unwrap().len(), 0, "{s}");
+    // A command that names a finding of another intent is refused.
+    let o = fx.bf(&[
+        "checkpoint", "finding", "--message", "--accept", "other-intent:F-1", "--quote", "Accept F-1",
+    ]);
+    assert_eq!(o.code, 2, "{}", o.all());
+}
+
+#[test]
+fn two_aborted_fixes_an_approved_amendment_and_re_landed_units_close_the_checkpoint_with_no_message() {
+    let fx = started();
+    brief(&fx);
+    let o = report(&fx, json!({"areas": areas(), "findings": [high()]}));
+    assert_eq!(o.code, 0, "{}", o.all());
+    fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
+    fx.human("Yes, open the fix for it.");
+    fx.must(&pick_args("fix", "open the fix for it"));
+    fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
+    let opened = fx
+        .must(&["amend", "open", "--repair", "U-1", "--answers", "K-1/r1.1", "--json"])
+        .json();
+    let f = fx.root.join("u1.toml");
+    fs::write(
+        &f,
+        "id=\"U-1\"\nkind=\"unit\"\ntitle=\"u changed\"\ndelivers=[\"R-1\"]\nfiles=[\"src/a.txt\", \"src/c.txt\"]\ncheckpoint=\"K-1\"\nfull_suite=\"the fixture has one test\"\n",
+    )
+    .unwrap();
+    fx.must(&["record", "put", "unit", "--file", f.to_str().unwrap(), "--replace"]);
+    narrow_all(&fx, &opened);
+    fx.human("Yes, approve the new files.");
+    fx.must(&["amend", "approve", "A-1", "--quote", "approve the new files"]);
+    // The unit is built again and lands again.
+    let wc = PathBuf::from(
+        fx.must(&["unit", "start", "U-1", "--json"]).json()["working_copy"].as_str().unwrap(),
+    );
+    fs::write(wc.join("src/c.txt"), "more\n").unwrap();
+    fx.must_in(&wc, &["evidence", "run", "X-1", "--unit", "U-1", "--", "test", "-f", "src/a.txt"]);
+    fx.must(&["report", "U-1", "--result", "built"]);
+    fx.must(&["report", "U-1", "--result", "built", "--role", "reviewer"]);
+    fx.must(&["unit", "land", "U-1"]);
+    assert!(fates(&fx, 1)[0].starts_with("answered by U-1 (A-1)"), "{:?}", fates(&fx, 1));
+    // The next review judges it, and the checkpoint closes.
+    let o = brief(&fx);
+    assert_eq!(o.code, 0, "{}", o.all());
+    fx.must_in(&fx.work("K-1-review"), &["evidence", "run", "X-2", "--", "test", "-f", "src/a.txt"]);
+    let o = report(&fx, json!({"areas": areas(), "findings": [], "confirmed": ["r1.1"]}));
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(fates(&fx, 1)[0].starts_with("fixed"), "{:?}", fates(&fx, 1));
+    let o = fx.bf(&["checkpoint", "close", "K-1"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let log = fs::read_to_string(fx.root.join("factory/log/events.jsonl")).unwrap();
+    let evs: Vec<Value> = log.lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+    let approve = evs.iter().position(|e| e["kind"] == "amend.approve").unwrap();
+    assert!(evs[approve..].iter().all(|e| e["kind"] != "human.turn"));
+    // The answer of the amendment is no fix of the checkpoint.
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert!(st.ck_fixes.iter().all(|d| d.id != "A-1"), "{}", st.ck_fixes.len());
+    assert!(st.ck_answers.iter().any(|d| d.id == "A-1"));
+}
+
+#[test]
+fn one_message_accepts_a_finding_of_a_fixs_review_and_sends_another_to_the_waiting_fix() {
+    let fx = started();
+    brief(&fx);
+    let o = report(&fx, json!({"areas": areas(), "findings": [med("one", 1), med("two", 2)]}));
+    assert_eq!(o.code, 0, "{}", o.all());
+    let k = fx.work("K-1");
+    fs::write(k.join("src/a.txt"), "fixed\n").unwrap();
+    git(&k, &["add", "-A"]);
+    git(&k, &["commit", "-q", "-m", "the fix"]);
+    fx.must_in(&k, &["evidence", "run", "X-2", "--", "test", "-f", "src/a.txt"]);
+    fx.must_in(&k, &["report", "K-1", "--role", "builder", "--result", "built"]);
+    let lows = json!([
+        {"title": "name", "severity": "low", "where": "src/a.txt", "action": "tidy"},
+        {"title": "comment", "severity": "low", "where": "src/a.txt", "action": "tidy"}
+    ]);
+    let o = fx.bf_stdin(
+        &k,
+        &["report", "K-1", "--role", "reviewer", "--result", "findings", "--findings", "-"],
+        &lows.to_string(),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    fx.human("Accept f1.1 and send f1.2 to the fix.");
+    let o = fx.bf(&[
+        "checkpoint", "finding", "--message", "--accept", "K-1/f1.1", "--fix-findings", "K-1/f1.2", "--quote",
+        "Accept f1.1 and send f1.2 to the fix",
+    ]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(o.stdout.contains("K-1/f1.1") && o.stdout.contains("K-1/f1.2"), "{}", o.stdout);
+    assert!(o.stdout.contains("sent to a fix"), "{}", o.stdout);
+    let st = bf::events::replay(&fx.project()).unwrap();
+    assert!(st.ignored.is_empty(), "{:?}", st.ignored);
+    fx.must(&["log", "--verify"]);
 }

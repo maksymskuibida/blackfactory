@@ -14,6 +14,7 @@ use crate::plan::{self, Plan};
 use crate::refusal::{refuse, refuse_owned, R};
 use crate::run;
 use crate::store::{s, str_list, Project};
+use crate::strings;
 use crate::util;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -136,16 +137,59 @@ pub fn live(p: &Project, pl: &Plan, st: &State, f: &CkFixOpen) -> Live {
             set.allowed.push(path);
         }
     }
+    for path in probe_files(f) {
+        if !set.allowed.contains(&path) {
+            set.allowed.push(path);
+        }
+    }
     Live {
         allowed: set.allowed,
         test_dirs: set.test_dirs,
     }
 }
 
-/// The list the fix was opened with, for when the records cannot be read.
+/// Whether the human decided this finding while the fix was open: its probe need not become a test (R-57).
+fn is_decided(f: &CkFixOpen, x: &Value) -> bool {
+    f.decided.iter().any(|d| &d["finding"] == x)
+}
+
+/// The files that hold the probes the fix's own review asked for: the path the engine stored with each
+/// finding that a probe exposed, never a path the builder names (R-41, D-72).
+pub fn probe_files(f: &CkFixOpen) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    // The findings now to fix, which each review round of the fix replaces, and the findings the fix was
+    // opened for: `probe_tests_missing` asks for the files of both.
+    for x in f
+        .findings
+        .iter()
+        .chain(f.origin_findings.iter())
+        .filter(|x| !is_decided(f, x))
+    {
+        let file = s(x, "probe_file");
+        if !s(x, "probe").is_empty()
+            && !s(x, "probe_stored").is_empty()
+            && !file.is_empty()
+            && !file.starts_with('/')
+            && !file.split('/').any(|p| p == "..")
+            && !out.iter().any(|o| o == file)
+        {
+            out.push(file.to_string());
+        }
+    }
+    out
+}
+
+/// The list the fix was opened with, for when the records cannot be read (the stored design or none): the
+/// probe files of its own review are named all the same.
 fn frozen(f: &CkFixOpen) -> Live {
+    let mut allowed = f.allowed.clone();
+    for path in probe_files(f) {
+        if !allowed.contains(&path) {
+            allowed.push(path);
+        }
+    }
     Live {
-        allowed: f.allowed.clone(),
+        allowed,
         test_dirs: f.test_dirs.clone(),
     }
 }
@@ -254,9 +298,9 @@ pub(crate) fn opens_fix(failed: &[Value], unreachable: bool) -> bool {
 }
 
 /// Whether the fix is in a step of its design, where a human finding joins it at once outside the design
-/// (R-81). The design steps come with U-25; until then no fix is in one.
-pub(crate) fn in_design(_f: &CkFixOpen) -> bool {
-    false
+/// (R-81): the fix designer works, or a design with the word `ask` waits for the human's yes (R-64).
+pub(crate) fn in_design(f: &CkFixOpen) -> bool {
+    !f.design_step.is_empty()
 }
 
 /// The first pass of `maybe_open` (R-81): a checkpoint with human findings that wait for a fix, no open round
@@ -305,7 +349,10 @@ fn open_for_human(p: &Project, pl: &Plan, st: &State, receipts: &[Receipt]) -> R
             findings.extend(f2);
             ids.extend(i2);
         }
-        let _lock = crate::lock::engine(p, &format!("open a fix of {kid}"))?;
+        let _lock = crate::lock::engine(
+            p,
+            &strings::t("sweep_core.ckfix.open_for_human.1", &[("kid", kid)]),
+        )?;
         let st2 = events::require_chain(p)?;
         if st2.ck_fix.is_some() || st2.sync_open.is_some() {
             return Ok(true);
@@ -339,7 +386,7 @@ pub fn maybe_open(p: &Project) -> R<()> {
     if !st.gate_passed("plan", None) {
         return Ok(());
     }
-    if p.policy.budget.cap > 0.0 && st.cost >= p.policy.budget.cap {
+    if crate::run::budget_reached(p, &st) {
         return Ok(());
     }
     let pl = plan::load(p)?;
@@ -381,7 +428,10 @@ pub fn maybe_open(p: &Project) -> R<()> {
         if unreachable || (failed.is_empty() && findings.is_empty()) {
             continue;
         }
-        let _lock = crate::lock::engine(p, &format!("open a fix of {kid}"))?;
+        let _lock = crate::lock::engine(
+            p,
+            &strings::t("sweep_core.ckfix.maybe_open.1", &[("kid", kid)]),
+        )?;
         let st2 = events::require_chain(p)?;
         if st2.ck_fix.is_some() || st2.sync_open.is_some() {
             return Ok(());
@@ -483,12 +533,35 @@ fn open_locked_by(
     k: &str,
     source: &str,
     failed: Vec<Value>,
+    ids: (Vec<Value>, Vec<(u32, u32)>),
+    content: &str,
+    strict: bool,
+    wave: Option<(u32, &[String])>,
+    human: Option<(u64, &str, Option<u64>)>,
+    opened_by: Option<&str>,
+) -> R<bool> {
+    open_locked_with(
+        p, pl, k, source, failed, ids, content, strict, wave, human, opened_by, None,
+    )
+}
+
+/// The same, with the event of the decision that opens the fix (`follow`: its kind and data), written in one
+/// append with the opening, so the recheck under the log lock takes or refuses both and the saved work of an
+/// aborted fix is applied only after that append (K-11 finding r7.1).
+#[allow(clippy::too_many_arguments)]
+fn open_locked_with(
+    p: &Project,
+    pl: &Plan,
+    k: &str,
+    source: &str,
+    failed: Vec<Value>,
     (findings, finding_ids): (Vec<Value>, Vec<(u32, u32)>),
     content: &str,
     strict: bool,
     wave: Option<(u32, &[String])>,
     human: Option<(u64, &str, Option<u64>)>,
     opened_by: Option<&str>,
+    follow: Option<(&str, Value)>,
 ) -> R<bool> {
     open_locked_judged(
         p,
@@ -503,6 +576,7 @@ fn open_locked_by(
         human,
         opened_by,
         None,
+        follow,
     )
 }
 
@@ -521,6 +595,7 @@ fn open_locked_judged(
     human: Option<(u64, &str, Option<u64>)>,
     opened_by: Option<&str>,
     judge_seq: Option<u64>,
+    follow: Option<(&str, Value)>,
 ) -> R<bool> {
     // Every opening of review findings also takes the human findings that wait for a fix (R-81).
     let (mut findings, mut finding_ids) = (findings, finding_ids);
@@ -542,10 +617,10 @@ fn open_locked_judged(
         if gitx::has_uncommitted(&wt) {
             if strict {
                 return Err(refuse(
-                    format!("open a fix of {k}"),
-                    "the checkpoint's working copy has uncommitted changes",
-                    &["Commit or remove them, then report again."],
-                    "The working copy is clean.",
+                    strings::t("sweep_core.ckfix.open_locked_with.1", &[("k", k)]),
+                    strings::t("sweep_core.ckfix.open_locked_with.2", &[]),
+                    &[&strings::t("sweep_core.ckfix.open_locked_with.3", &[])],
+                    strings::t("sweep_core.ckfix.open_locked_with.4", &[]),
                 ));
             }
             return Ok(false);
@@ -564,16 +639,9 @@ fn open_locked_judged(
     }
     // The work an aborted fix of this checkpoint saved is applied first (R-70); what no longer applies is named.
     let mut from_saved = String::new();
-    let mut applied: Vec<String> = Vec::new();
-    let mut not_applied: Vec<String> = Vec::new();
     {
         let st = events::replay(p)?;
         if let Some(folder) = crate::fixscope::pending_saved(p, &st, k) {
-            let live = Live {
-                allowed: set.allowed.clone(),
-                test_dirs: set.test_dirs.clone(),
-            };
-            (applied, not_applied) = crate::fixscope::apply_saved(p, pl, k, &folder, &live)?;
             from_saved = folder;
         }
     }
@@ -598,13 +666,46 @@ fn open_locked_judged(
     }
     // R-78: the findings of this fix are answered when it ends, and confirmed by the next round of their source.
     ev["confirm"] = json!(true);
-    events::append(p, "checkpoint.fix.open", ev)?;
+    // R-64: a fix for a critical, high or medium finding is designed before a builder starts; a fix for
+    // failed checks alone or for low findings is not.
+    if source != "check"
+        && source != "wave"
+        && p.policy.review.fix_design
+        && design::needs_design(&findings)
+    {
+        ev["design"] = json!(true);
+    }
+    let mut items = vec![("checkpoint.fix.open".to_string(), ev)];
+    if let Some((kind, data)) = follow {
+        items.push((kind.to_string(), data));
+    }
+    events::append_many(p, items)?;
+    // The saved work is applied only once the opening is written, so a refused write leaves it untouched.
     if !from_saved.is_empty() {
+        let live = Live {
+            allowed: set.allowed.clone(),
+            test_dirs: set.test_dirs.clone(),
+        };
+        let (applied, not_applied) = crate::fixscope::apply_saved(p, pl, k, &from_saved, &live)?;
         crate::fixscope::note_reopened(p, &from_saved, &applied, &not_applied)?;
     }
     write_overlay(p)?;
     p.write_guard()?;
     Ok(true)
+}
+
+/// The refusal that opening a fix of `k` for findings the human picked gives when a working copy of the
+/// checkpoint has uncommitted changes, given before anything is written (R-30).
+pub(crate) fn check_clean(p: &Project, pl: &Plan, k: &str) -> R<()> {
+    for (_, wt) in wts(p, pl, k)? {
+        if gitx::has_uncommitted(&wt) {
+            return Err(crate::refusal::from_key(
+                "findings_message.refuse.dirty",
+                &[("k", k)],
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Open a fix of `k` for findings the human picked or released. The checkpoint's working copy must be clean.
@@ -618,8 +719,9 @@ pub(crate) fn open_chosen(
     content: &str,
     human: Option<(u64, &str, Option<u64>)>,
     opened_by: &str,
+    follow: Option<(&str, Value)>,
 ) -> R<()> {
-    open_locked_by(
+    open_locked_with(
         p,
         pl,
         k,
@@ -631,6 +733,7 @@ pub(crate) fn open_chosen(
         None,
         human,
         Some(opened_by),
+        follow,
     )?;
     Ok(())
 }
@@ -647,7 +750,13 @@ pub(crate) fn release_judged(p: &Project, k: &str, judge_seq: u64) -> R<Value> {
     else {
         return Err(refuse_owned(
             crate::strings::t("accept.fix.release.what", &[("k", k)]),
-            crate::strings::t("accept.fix.release.because", &[("phase", "not parked")]),
+            crate::strings::t(
+                "accept.fix.release.because",
+                &[(
+                    "phase",
+                    &crate::strings::t("sweep_core.join.not_parked", &[]),
+                )],
+            ),
             vec![crate::strings::t("accept.fix.step_next", &[])],
             crate::strings::t("accept.fix.release.check", &[]),
         ));
@@ -694,6 +803,7 @@ pub(crate) fn open_judged(
         None,
         Some("judge"),
         Some(judge_seq),
+        None,
     )?;
     Ok(())
 }
@@ -708,7 +818,7 @@ fn probe_tests_missing(p: &Project, pl: &Plan, f: &CkFixOpen) -> R<Vec<String>> 
     for x in f
         .origin_findings
         .iter()
-        .filter(|x| !s(x, "probe").is_empty())
+        .filter(|x| !s(x, "probe").is_empty() && !is_decided(f, x))
     {
         let name = s(x, "probe");
         let file = s(x, "probe_file");
@@ -723,8 +833,9 @@ fn probe_tests_missing(p: &Project, pl: &Plan, f: &CkFixOpen) -> R<Vec<String>> 
             Some((dir.clone(), rel))
         });
         let Some((dir, rel)) = in_repo else {
-            missing.push(format!(
-                "probe `{name}`: its file `{file}` is in no repository of {k}"
+            missing.push(strings::t(
+                "sweep_core.ckfix.probe_tests_missing.1",
+                &[("name", name), ("file", file), ("k", &k.to_string())],
             ));
             continue;
         };
@@ -732,14 +843,16 @@ fn probe_tests_missing(p: &Project, pl: &Plan, f: &CkFixOpen) -> R<Vec<String>> 
         let stored = fs::read_to_string(p.root.join(s(x, "probe_stored"))).unwrap_or_default();
         match committed {
             None => {
-                missing.push(format!(
-                    "probe `{name}`: add `{file}` to the suite and commit it"
+                missing.push(strings::t(
+                    "sweep_core.ckfix.probe_tests_missing.2",
+                    &[("name", name), ("file", file)],
                 ));
                 continue;
             }
             Some(body) if !stored.trim().is_empty() && !body.contains(stored.trim()) => {
-                missing.push(format!(
-                    "probe `{name}`: `{file}` does not hold the probe the reviewer stored"
+                missing.push(strings::t(
+                    "sweep_core.ckfix.probe_tests_missing.3",
+                    &[("name", name), ("file", file)],
                 ));
                 continue;
             }
@@ -756,18 +869,26 @@ fn probe_tests_missing(p: &Project, pl: &Plan, f: &CkFixOpen) -> R<Vec<String>> 
                 .collect(),
         };
         if argv.is_empty() {
-            missing.push(format!("probe `{name}`: it has no command to run"));
+            missing.push(strings::t(
+                "sweep_core.ckfix.probe_tests_missing.4",
+                &[("name", name)],
+            ));
             continue;
         }
         let want = x["probe_expect_exit"].as_i64().unwrap_or(0);
         let (exit, tail, _, _, _) =
             evidence::exec_capture(p, &top, &argv, p.policy.evidence.tail_bytes)?;
         if exit != want {
-            missing.push(format!(
-                "probe `{name}`: `{}` gave exit {exit}, and the expected answer is exit {want} ({}). {}",
-                s(x, "probe_command"),
-                s(x, "probe_expect"),
-                tail.lines().last().unwrap_or("")
+            missing.push(strings::t(
+                "sweep_core.ckfix.probe_tests_missing.5",
+                &[
+                    ("name", name),
+                    ("v2", s(x, "probe_command")),
+                    ("exit", &exit.to_string()),
+                    ("want", &want.to_string()),
+                    ("v5", s(x, "probe_expect")),
+                    ("v6", tail.lines().last().unwrap_or("")),
+                ],
             ));
         }
     }
@@ -810,7 +931,7 @@ fn existing_test_files(p: &Project, f: &CkFixOpen, live: &Live) -> Vec<String> {
 /// engine's state folder that the guard overlays on the checkpoint's working copy.
 pub fn write_overlay(p: &Project) -> R<()> {
     let st = events::replay(p)?;
-    let path = p.state_dir().join("ckfix.json");
+    let path = p.intent_state_file("ckfix.json");
     match st
         .ck_fix
         .as_ref()
@@ -819,7 +940,8 @@ pub fn write_overlay(p: &Project) -> R<()> {
         Some(f) => {
             let mut files: Vec<String> = Vec::new();
             let mut existing: Vec<String> = Vec::new();
-            if matches!(f.phase.as_str(), "fix" | "scope") {
+            // The fix designer is denied every write: no file is open while the design is made (R-64).
+            if matches!(f.phase.as_str(), "fix" | "scope") && f.design_step.is_empty() {
                 // Read live: the records in force now and the grants (R-70).
                 let live = match plan::load(p) {
                     Ok(pl) => live(p, &pl, &st, f),
@@ -844,33 +966,50 @@ pub fn write_overlay(p: &Project) -> R<()> {
     Ok(())
 }
 
-/// The guard's side: put the file set of the open fix on the checkpoint's working copy in `table`. A file
-/// that is missing, unsigned or signed with another key changes nothing.
+/// The guard's side: put the file set of each intent's open fix on that intent's checkpoint working copy in
+/// `table`. A row of a working copy carries the folder of its intent's state (`state`), where that
+/// intent's `ckfix.json` lies (D-53); a row with none reads the workspace's own state folder, as a table
+/// in today's form does. A file that is missing, unsigned or signed with another key changes nothing.
 pub fn overlay(table: &mut Value) {
-    let Some(dir) = table["state_dir"].as_str().map(PathBuf::from) else {
-        return;
-    };
-    let Ok(text) = fs::read_to_string(dir.join("ckfix.json")) else {
-        return;
-    };
-    let Ok(v) = serde_json::from_str::<Value>(&text) else {
-        return;
-    };
-    let Ok(key) = fs::read_to_string(dir.join("key")) else {
-        return;
-    };
-    let body = v["body"].clone();
-    let want = util::hmac_sha256_hex(key.trim().as_bytes(), body.to_string().as_bytes());
-    if v["sig"].as_str() != Some(want.as_str()) {
+    // The state folder is the one the call finds by the resolver, as the key of the table is read there.
+    let base_text = crate::guard::state_dir_at_call(table);
+    if base_text.is_empty() {
         return;
     }
-    let id = body["checkpoint"].as_str().unwrap_or("").to_string();
-    if let Some(ws) = table["worktrees"].as_array_mut() {
-        for w in ws.iter_mut() {
-            if w["kind"] == "checkpoint" && w["id"].as_str() == Some(id.as_str()) {
-                w["files"] = body["files"].clone();
-                w["existing"] = body["existing"].clone();
-                w["sync"] = json!(true);
+    let base = PathBuf::from(&base_text);
+    let Ok(key) = crate::guard::read_counted(&base.join("key")) else {
+        return;
+    };
+    let mut states: Vec<String> = Vec::new();
+    if let Some(ws) = table["worktrees"].as_array() {
+        for w in ws.iter().filter(|w| w["kind"] == "checkpoint") {
+            let st = w["state"].as_str().unwrap_or(&base_text).to_string();
+            if !states.contains(&st) {
+                states.push(st);
+            }
+        }
+    }
+    for state in states {
+        let Ok(text) = crate::guard::read_counted(&PathBuf::from(&state).join("ckfix.json")) else {
+            continue;
+        };
+        let Ok(v) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
+        let body = v["body"].clone();
+        let want = util::hmac_sha256_hex(key.trim().as_bytes(), body.to_string().as_bytes());
+        if v["sig"].as_str() != Some(want.as_str()) {
+            continue;
+        }
+        let id = body["checkpoint"].as_str().unwrap_or("").to_string();
+        if let Some(ws) = table["worktrees"].as_array_mut() {
+            for w in ws.iter_mut() {
+                let own = w["state"].as_str().unwrap_or(&base_text) == state;
+                if own && w["kind"] == "checkpoint" && w["id"].as_str() == Some(id.as_str()) {
+                    w["files"] = body["files"].clone();
+                    w["existing"] = body["existing"].clone();
+                    w["sync"] = json!(true);
+                }
             }
         }
     }
@@ -952,8 +1091,93 @@ fn source_word(source: &str) -> String {
     }
 }
 
-/// The directive for the open fix.
+/// The directive for the open fix, with what R-40 and R-57 add: a later round is round N of the same fix, a
+/// fix with a built round carries no abort command, and the human is shown the findings they may decide.
 pub fn directive(p: &Project, st: &State, f: &CkFixOpen) -> Value {
+    // The design comes first: the designer works, or the human's yes is awaited, and no builder is given a
+    // directive until the design is reported (R-64).
+    if in_design(f) {
+        let mut d = design::directive(p, st, f);
+        // The human may decide a finding while the design is made, so they are shown the open ones (R-57).
+        let open = findings_for_human(p, st, f);
+        if !open.is_empty() {
+            d["info_for_human"] = json!({"findings": open,
+                "note": crate::strings::t("ck_fix_rounds.info.note", &[("k", f.checkpoint.as_str())])});
+        }
+        return d;
+    }
+    let mut d = directive_base(p, st, f);
+    let role = d["role"].as_str().unwrap_or("").to_string();
+    let k = f.checkpoint.as_str();
+    if (role == "builder" || role == "reviewer") && !f.design.is_null() {
+        d["design"] = json!(design::text(f));
+        if s(&f.design, "word") == "go" {
+            d["design_note"] = json!(crate::strings::t("fix_design.go.note", &[("k", k)]));
+            // The page's link goes to the human as information, with no word of theirs asked (R-64).
+            d["design_info"] = json!(crate::strings::t("fix_design.go.info", &[("k", k)]));
+            if let Some((url, _)) = st.pages.get(&format!("checkpoint-{k}")) {
+                d["page_url"] = json!(url);
+            }
+        }
+    }
+    if role == "builder" || role == "reviewer" {
+        let round = f.rounds_log.len() + 1;
+        d["round"] = json!(round);
+        if round > 1 {
+            d["round_note"] = json!(crate::strings::t(
+                "ck_fix_rounds.round.note",
+                &[("k", k), ("n", &round.to_string())]
+            ));
+        }
+        let open = findings_for_human(p, st, f);
+        if !open.is_empty() {
+            d["info_for_human"] = json!({"findings": open,
+                "note": crate::strings::t("ck_fix_rounds.info.note", &[("k", k)])});
+        }
+    }
+    if f.built > 0 {
+        if let Some(m) = d.as_object_mut() {
+            m.remove("abort_command");
+            if m.get("command")
+                .and_then(|c| c.as_str())
+                .is_some_and(|c| c.contains("--abort"))
+            {
+                m.remove("command");
+            }
+        }
+        d["abort_note"] = json!(crate::strings::t(
+            "ck_fix_rounds.abort.directive",
+            &[("k", k)]
+        ));
+    }
+    d
+}
+
+/// The open findings of the checkpoint while its fix is at work, with ids and whether the fix took each: the
+/// human may accept or decline any of them (R-57).
+pub(crate) fn findings_for_human(p: &Project, st: &State, f: &CkFixOpen) -> Vec<Value> {
+    let k = f.checkpoint.as_str();
+    let Ok(rs) = crate::ckreview::rounds(p, k) else {
+        return vec![];
+    };
+    let mut out = Vec::new();
+    for r in &rs {
+        if !crate::ckreview::reported(r) {
+            continue;
+        }
+        for (i, x) in crate::ckreview::open_findings(st, k, r) {
+            let taken = f.origin_ids.contains(&(r.round, i as u32))
+                || f.added.iter().any(|a| a.0 == format!("r{}.{i}", r.round));
+            out.push(
+                json!({"id": format!("r{}.{i}", r.round), "severity": x["severity"],
+                "title": x["title"], "where": x["where"], "taken_by_fix": taken}),
+            );
+        }
+    }
+    out
+}
+
+fn directive_base(p: &Project, st: &State, f: &CkFixOpen) -> Value {
     let k = &f.checkpoint;
     let lv = match plan::load(p) {
         Ok(pl) => live(p, &pl, st, f),
@@ -1000,22 +1224,89 @@ pub fn directive(p: &Project, st: &State, f: &CkFixOpen) -> Value {
         "low" => {
             let open = open_ids(f);
             let ids: Vec<String> = open.iter().map(|x| x.0.clone()).collect();
-            json!({"role": "human", "action": "decide-low-findings", "checkpoint": k,
-            "findings": open.iter().map(|(id, x)| json!({"id": id, "severity": x["severity"], "title": x["title"], "where": x["where"], "what_to_do": x["action"]})).collect::<Vec<_>>(),
-            "note": crate::strings::t("accept.fix.low.note", &[("k", k), ("ids", &ids.join(","))]),
-            "accept_command": crate::strings::t("accept.fix.low.accept_command", &[("k", k), ("ids", &ids.join(","))]),
-            "release_command": crate::strings::t("accept.fix.low.release_command", &[("k", k)]),
-            "abort_command": abort})
+            crate::waits::directive(
+                crate::waits::Kind::Findings,
+                "low",
+                k,
+                "",
+                json!({"action": "decide-low-findings", "checkpoint": k,
+                "findings": open.iter().map(|(id, x)| json!({"id": id, "severity": x["severity"], "title": x["title"], "where": x["where"], "what_to_do": x["action"]})).collect::<Vec<_>>(),
+                "note": crate::strings::t("accept.fix.low.note", &[("k", k), ("ids", &ids.join(","))]),
+                "accept_command": crate::strings::t("accept.fix.low.accept_command", &[("k", k), ("ids", &ids.join(","))]),
+                "release_command": crate::strings::t("accept.fix.low.release_command", &[("k", k)]),
+                "abort_command": abort}),
+            )
         }
-        "gap" => json!({"role": "human", "action": "plan-gap", "checkpoint": k,
-            "missing": f.missing,
-            "note": format!("The fix of {k} needs what the plan never gave it: {}. Decide by amendment: a new unit, or an existing one extended. `{abort}` puts the checkpoint back as it was.", f.missing.join("; ")),
-            "abort_command": abort}),
-        _ => json!({"role": "human", "action": "decide-checkpoint-fix", "checkpoint": k,
-            "note": format!("The fix of {k} is parked ({}). The human says whether to try again (`bf checkpoint fix {k} --release --quote \"<their words>\"`) or to go back (`{abort}`).", f.reason),
-            "release_command": format!("bf checkpoint fix {k} --release --quote \"<the human's words>\""),
-            "abort_command": abort}),
+        "gap" => {
+            let missing = f.missing.join("; ");
+            let note = if f.built > 0 {
+                crate::strings::t(
+                    "ck_fix_rounds.gap.note_built",
+                    &[("k", k), ("missing", &missing)],
+                )
+            } else {
+                crate::strings::t(
+                    "ck_fix_rounds.gap.note",
+                    &[("k", k), ("missing", &missing), ("abort", &abort)],
+                )
+            };
+            crate::waits::directive(
+                crate::waits::Kind::FixParked,
+                "gap",
+                k,
+                if f.built > 0 { "" } else { &abort },
+                json!({"action": "plan-gap", "checkpoint": k,
+                "missing": f.missing, "note": note, "abort_command": abort}),
+            )
+        }
+        _ => {
+            let release = crate::strings::t("ck_fix_rounds.parked.release", &[("k", k)]);
+            let note = if f.built > 0 {
+                crate::strings::t(
+                    "ck_fix_rounds.parked.note_built",
+                    &[("k", k), ("reason", &f.reason), ("release", &release)],
+                )
+            } else {
+                crate::strings::t(
+                    "ck_fix_rounds.parked.note",
+                    &[
+                        ("k", k),
+                        ("reason", &f.reason),
+                        ("abort", &abort),
+                        ("release", &release),
+                    ],
+                )
+            };
+            crate::waits::directive(
+                crate::waits::Kind::FixParked,
+                "",
+                k,
+                &release,
+                json!({"action": "decide-checkpoint-fix", "checkpoint": k, "reason": f.reason,
+                "note": note, "release_command": release, "abort_command": abort}),
+            )
+        }
     }
+}
+
+/// The findings of the checkpoint's reviews that are filed, open and not the work of this fix: the fix's
+/// reviewer is not to file them again (R-40). Each as (`r<round>.<number>`, finding).
+pub(crate) fn waiting_findings(p: &Project, st: &State, f: &CkFixOpen) -> Vec<(String, Value)> {
+    let k = f.checkpoint.as_str();
+    let Ok(rs) = crate::ckreview::rounds(p, k) else {
+        return vec![];
+    };
+    let mut out = Vec::new();
+    for r in rs.iter().filter(|r| crate::ckreview::reported(r)) {
+        for (i, x) in crate::ckreview::open_findings(st, k, r) {
+            let taken = f.origin_ids.contains(&(r.round, i as u32))
+                || f.added.iter().any(|a| a.0 == format!("r{}.{i}", r.round));
+            if !taken {
+                out.push((format!("r{}.{i}", r.round), x.clone()));
+            }
+        }
+    }
+    out
 }
 
 /// Whether the fix's review is settled: every finding of its latest round is accepted and the builder has not
@@ -1222,16 +1513,21 @@ fn fail_lines(failed: &[Value]) -> Vec<String> {
     failed
         .iter()
         .map(|x| {
-            format!(
-                "{} fails ({}): {}",
-                x["check"].as_str().unwrap_or(""),
-                x["command"].as_str().unwrap_or(""),
-                x["tail"]
-                    .as_str()
-                    .unwrap_or("")
-                    .lines()
-                    .last()
-                    .unwrap_or("")
+            strings::t(
+                "sweep_core.ckfix.fail_lines.1",
+                &[
+                    ("v1", x["check"].as_str().unwrap_or("")),
+                    ("v2", x["command"].as_str().unwrap_or("")),
+                    (
+                        "v3",
+                        (x["tail"]
+                            .as_str()
+                            .unwrap_or("")
+                            .lines()
+                            .last()
+                            .unwrap_or("")),
+                    ),
+                ],
             )
         })
         .collect()
@@ -1271,7 +1567,7 @@ pub(crate) fn locate(
 }
 
 fn fmt_path(p: &Project) -> PathBuf {
-    p.state_dir().join("ckfix_fmt.json")
+    p.intent_state_file("ckfix_fmt.json")
 }
 
 /// The files of the open fix of `k` accepted as format only, with the hash of the content accepted.
@@ -1301,7 +1597,7 @@ fn fmt_save(p: &Project, k: &str, open_seq: u64, files: &BTreeMap<String, String
         .filter(|v: &Value| v.is_object())
         .unwrap_or_else(|| json!({}));
     v[k] = json!({"open_seq": open_seq, "files": files});
-    let _ = fs::create_dir_all(p.state_dir());
+    let _ = fs::create_dir_all(p.intent_state_file("x").parent().unwrap());
     fs::write(fmt_path(p), v.to_string()).map_err(|e| {
         crate::refusal::err(crate::strings::t(
             "cli.ckfix.format.save_failed",
@@ -1393,7 +1689,7 @@ fn named_in(
         for l in x["tail"].as_str().unwrap_or("").lines() {
             let t = l.trim_start();
             if let Some(rest) = t.strip_prefix("Diff in ") {
-                let rest = match rest.split_once(" at line ") {
+                let rest = match rest.split_once(&strings::t("sweep_core.ckfix.named_in.1", &[])) {
                     Some((a, _)) => a,
                     None => {
                         let r = rest.trim_end_matches(':');
@@ -1573,7 +1869,7 @@ fn attempt(p: &Project, f: &CkFixOpen, failed: &[Value]) -> R<&'static str> {
         p,
         "checkpoint.fix.attempt",
         json!({"checkpoint": f.checkpoint, "to": to, "failed": failed,
-               "reason": if over { format!("{} failing attempts in a row", f.attempts + 1) } else { String::new() }}),
+               "reason": if over { strings::t("sweep_core.ckfix.attempt.1", &[("v1", &(f.attempts + 1).to_string())]) } else { String::new() }}),
     )?;
     write_overlay(p)?;
     p.write_guard()?;
@@ -1626,7 +1922,10 @@ fn report_inner(
     token: Option<&str>,
     via_round: bool,
 ) -> R<Value> {
-    let _lock = crate::lock::engine(p, &format!("report on the fix of {k}"))?;
+    let _lock = crate::lock::engine(
+        p,
+        &strings::t("sweep_core.ckfix.report_inner.21", &[("k", k)]),
+    )?;
     let _taking = crate::lock::taking(p, k)?;
     let st = events::require_chain(p)?;
     run::need_run(&st)?;
@@ -1656,6 +1955,19 @@ fn report_inner(
                 return complete_taken(p, &pl, k, &f, &ev, token);
             }
         }
+    }
+    // The builder and the reviewer of the fix wait for its design (R-64).
+    if in_design(&f) {
+        return Err(crate::refusal::from_key(
+            "fix_design.report_waits",
+            &[
+                ("k", k),
+                (
+                    "step",
+                    &crate::strings::t(&format!("fix_design.step.{}", f.design_step), &[]),
+                ),
+            ],
+        ));
     }
     // A request for files left open in an old log holds nothing now: the builder goes on.
     if f.phase == "scope" {
@@ -1687,42 +1999,50 @@ fn report_inner(
         }
         "gap" => {
             return Err(refuse(
-                format!("report on the fix of {k}"),
-                "the fix needs what the plan never gave it: the human decides by amendment",
+                strings::t("sweep_core.ckfix.report_inner.1", &[("k", k)]),
+                strings::t("sweep_core.ckfix.report_inner.2", &[]),
                 &[
-                    "`bf next` names what is missing.",
-                    "`bf checkpoint fix <K> --abort` puts the checkpoint back as it was.",
+                    &strings::t("sweep_core.ckfix.report_inner.3", &[]),
+                    &strings::t("sweep_core.ckfix.report_inner.4", &[]),
                 ],
-                "`bf status` shows the fix back at work or gone.",
+                strings::t("sweep_core.ckfix.report_inner.5", &[]),
             ));
         }
         _ => {
             return Err(refuse(
-                format!("report on the fix of {k}"),
-                "the fix is parked: the human decides",
-                &[
-                    "The human releases it (`bf checkpoint fix <K> --release --quote \"...\"`) or the conductor aborts it (`--abort`).",
-                ],
-                "`bf status` shows the fix back at work.",
+                strings::t("sweep_core.ckfix.report_inner.1", &[("k", k)]),
+                strings::t("sweep_core.ckfix.report_inner.6", &[]),
+                &[&strings::t("sweep_core.ckfix.report_inner.7", &[])],
+                strings::t("sweep_core.ckfix.report_inner.8", &[]),
             ));
         }
     };
     if role.map(|r| r != expected).unwrap_or(false) {
         return Err(refuse(
-            format!("report as {}", role.unwrap_or("")),
-            format!("the fix of {k} waits for its {expected}"),
-            &["Report with the role the directive named."],
-            "`bf status` shows the fix in its new phase.",
+            strings::t(
+                "sweep_core.ckfix.report_inner.9",
+                &[("v1", role.unwrap_or(""))],
+            ),
+            strings::t(
+                "sweep_core.ckfix.report_inner.10",
+                &[("k", k), ("expected", expected)],
+            ),
+            &[&strings::t("sweep_core.ckfix.report_inner.11", &[])],
+            strings::t("sweep_core.ckfix.report_inner.12", &[]),
         ));
     }
     if p.policy.roles.tokens && !run::holds_token(p, &format!("{k}:{expected}"), token) {
         return Err(refuse(
-            format!("report on the fix of {k} as {expected}"),
-            format!(
-                "a report needs the token of the {expected}'s directive; none, or the wrong one, was given"
+            strings::t(
+                "sweep_core.ckfix.report_inner.13",
+                &[("k", k), ("expected", expected)],
             ),
-            &["`bf next --json` shows the directive with its `token`; pass it with `--token`."],
-            "`bf status` shows the fix in its new phase.",
+            strings::t(
+                "sweep_core.ckfix.report_inner.14",
+                &[("expected", expected)],
+            ),
+            &[&strings::t("sweep_core.ckfix.report_inner.15", &[])],
+            strings::t("sweep_core.ckfix.report_inner.12", &[]),
         ));
     }
     if expected == "reviewer" && !via_round && !run::written(p, &st, k, "reviewer") {
@@ -1730,16 +2050,19 @@ fn report_inner(
     }
     match (f.phase.as_str(), result) {
         // The attempts limit bounds it: the report that reaches the limit parks the fix as any blocked report does.
-        ("fix", "blocked") if !f.origin_failed.is_empty() && f.attempts + 1 < p.policy.limits.max_attempts && {
-            // D-110: a block over checks that are all marked `unreachable` parks nothing.
-            let receipts = evidence::load_receipts(p)?;
-            let content = p.content_hash(&p.work_dir().join(k)).unwrap_or_default();
-            f.origin_failed.iter().all(|o| {
-                evidence::standing_outcome(&receipts, s(o, "check"), &content)
-                    .and_then(|r| r.outcome())
-                    == Some("unreachable")
-            })
-        } =>
+        ("fix", "blocked")
+            if !f.origin_failed.is_empty()
+                && f.attempts + 1 < p.policy.limits.max_attempts
+                && {
+                    // D-110: a block over checks that are all marked `unreachable` parks nothing.
+                    let receipts = evidence::load_receipts(p)?;
+                    let content = p.content_hash(&p.work_dir().join(k)).unwrap_or_default();
+                    f.origin_failed.iter().all(|o| {
+                        evidence::standing_outcome(&receipts, s(o, "check"), &content)
+                            .and_then(|r| r.outcome())
+                            == Some("unreachable")
+                    })
+                } =>
         {
             let checks: Vec<String> = f
                 .origin_failed
@@ -1756,9 +2079,9 @@ fn report_inner(
         ("fix", "blocked") => {
             let n = f.attempts + 1;
             let reason = if note.is_empty() {
-                "the builder is blocked"
+                strings::t("sweep_core.ckfix.report_inner.22", &[])
             } else {
-                note
+                note.to_string()
             };
             events::append(
                 p,
@@ -1809,7 +2132,7 @@ fn report_inner(
                 p,
                 k,
                 &missing,
-                "the builder reports a need the plan never gave this checkpoint",
+                &strings::t("sweep_core.ckfix.report_inner.29", &[]),
             )
         }
         ("fix", "built" | "fixed") => {
@@ -1819,12 +2142,13 @@ fn report_inner(
                     .unwrap_or(false);
                 if merging || gitx::has_uncommitted(&wt) {
                     return Err(refuse(
-                        format!("report the fix of {k}"),
-                        format!("{name}: the working copy has uncommitted changes"),
-                        &[
-                            "Commit the fix in the checkpoint's working copy (`git add` the files, `git commit`), then report again.",
-                        ],
-                        "`bf status` shows the fix in review.",
+                        strings::t("sweep_core.ckfix.report_inner.16", &[("k", k)]),
+                        strings::t(
+                            "sweep_core.ckfix.report_inner.17",
+                            &[("name", &name.to_string())],
+                        ),
+                        &[&strings::t("sweep_core.ckfix.report_inner.18", &[])],
+                        strings::t("sweep_core.ckfix.report_inner.19", &[]),
                     ));
                 }
             }
@@ -1865,7 +2189,9 @@ fn report_inner(
                         continue;
                     }
                     let rel = crate::scope::normalize_path(&rel).unwrap_or(rel);
-                    if let Ok(v) = crate::scope::fmtproof::prove_in_fix(p, &repo, &wt, &before, &rel) {
+                    if let Ok(v) =
+                        crate::scope::fmtproof::prove_in_fix(p, &repo, &wt, &before, &rel)
+                    {
                         proven.insert(path.clone(), v);
                     }
                 }
@@ -1930,15 +2256,18 @@ fn report_inner(
                 let to = attempt(p, &f, &failed)?;
                 let mut steps = fail_lines(&failed);
                 steps.push(if to == "parked" {
-                    "The fix is parked: the human decides.".into()
+                    strings::t("sweep_core.ckfix.report_inner.30", &[])
                 } else {
                     crate::strings::t("ckfix_recommended.fail.repair", &[])
                 });
                 return Err(refuse_owned(
-                    format!("report the fix of {k}"),
-                    format!("the checkpoint's checks still fail: {}", failed.len()),
+                    strings::t("sweep_core.ckfix.report_inner.16", &[("k", k)]),
+                    strings::t(
+                        "sweep_core.ckfix.report_inner.20",
+                        &[("len", &failed.len().to_string())],
+                    ),
                     steps,
-                    "`bf status` shows the fix in review.",
+                    strings::t("sweep_core.ckfix.report_inner.19", &[]),
                 ));
             }
             let accepted: BTreeMap<String, String> = files
@@ -1984,14 +2313,33 @@ fn report_inner(
         ("review", "findings") => {
             crate::ckconfirm::refuse_fix_review_ends(k, findings)?;
             let listed = finding_list(findings);
+            let waiting = waiting_findings(p, &st, &f);
+            if let Some((id, x)) = listed.iter().find_map(|x| {
+                waiting
+                    .iter()
+                    .find(|(_, w)| crate::ckreview::same_finding(w, x))
+                    .map(|(id, w)| (id.clone(), w.clone()))
+            }) {
+                return Err(refuse_owned(
+                    crate::strings::t("ck_fix_rounds.filed.what", &[("k", k)]),
+                    crate::strings::t(
+                        "ck_fix_rounds.filed.because",
+                        &[
+                            ("id", &id),
+                            ("title", s(&x, "title")),
+                            ("where", s(&x, "where")),
+                        ],
+                    ),
+                    vec![crate::strings::t("ck_fix_rounds.filed.step", &[])],
+                    crate::strings::t("ck_fix_rounds.filed.check", &[]),
+                ));
+            }
             if listed.is_empty() {
                 return Err(refuse(
-                    format!("report findings on the fix of {k}"),
-                    "no finding was given",
-                    &[
-                        "Give the findings (`--findings -` with a JSON list), or report `built` when the fix is right.",
-                    ],
-                    "`bf status` shows the fix in its new phase.",
+                    strings::t("sweep_core.ckfix.report_inner.23", &[("k", k)]),
+                    strings::t("sweep_core.ckfix.report_inner.24", &[]),
+                    &[&strings::t("sweep_core.ckfix.report_inner.25", &[])],
+                    strings::t("sweep_core.ckfix.report_inner.12", &[]),
                 ));
             }
             // R-71: a fix review that files only low findings asks the human to accept or fix them. A low
@@ -2041,7 +2389,16 @@ fn report_inner(
         }
         ("review", "built") => {
             crate::ckconfirm::refuse_fix_review_ends(k, findings)?;
-            record_round(p, &pl, &f, "clean", "done", &[], String::new(), rid.as_deref())?;
+            record_round(
+                p,
+                &pl,
+                &f,
+                "clean",
+                "done",
+                &[],
+                String::new(),
+                rid.as_deref(),
+            )?;
             if rid.is_some() {
                 run::spend_token(p, &format!("{k}:reviewer"))?;
             }
@@ -2053,12 +2410,10 @@ fn report_inner(
             go_on(p, &pl, &f)
         }
         (ph, r) => Err(refuse(
-            format!("report {r} on the fix of {k}"),
-            format!("a `{r}` report does not fit a fix in `{ph}`"),
-            &[
-                "The builder reports built, blocked or gap; the reviewer reports findings or built (clean).",
-            ],
-            "`bf status` shows the fix in its new phase.",
+            strings::t("sweep_core.ckfix.report_inner.26", &[("r", r), ("k", k)]),
+            strings::t("sweep_core.ckfix.report_inner.27", &[("r", r), ("ph", ph)]),
+            &[&strings::t("sweep_core.ckfix.report_inner.28", &[])],
+            strings::t("sweep_core.ckfix.report_inner.12", &[]),
         )),
     }
 }
@@ -2107,13 +2462,13 @@ fn plan_gap(p: &Project, k: &str, missing: &[String], reason: &str) -> R<Value> 
     write_overlay(p)?;
     p.write_guard()?;
     Err(refuse_owned(
-        format!("accept the fix of {k}"),
+        strings::t("sweep_core.ckfix.plan_gap.1", &[("k", k)]),
         format!("{reason}: {}", missing.join("; ")),
         vec![
-            "This is a plan gap, and the human decides it: a new unit, or an existing one extended, through an amendment.".to_string(),
-            format!("`bf checkpoint fix {k} --abort` puts the checkpoint back as it was."),
+            strings::t("sweep_core.ckfix.plan_gap.2", &[]).to_string(),
+            strings::t("sweep_core.ckfix.plan_gap.3", &[("k", k)]),
         ],
-        "`bf next` shows the plan gap for the human.",
+        strings::t("sweep_core.ckfix.plan_gap.4", &[]),
     ))
 }
 
@@ -2132,17 +2487,20 @@ fn open_from_review(
 ) -> R<Value> {
     let bad = |because: &str| {
         refuse(
-            format!("report on {k}"),
+            strings::t("sweep_core.ckfix.open_from_review.1", &[("k", k)]),
             because.to_string(),
             &[
-                "Units are reported on with `bf report <U>`.",
-                "A checkpoint is reported on only by its reviewer (findings), or while a sync or a fix of it is open.",
+                &strings::t("sweep_core.ckfix.open_from_review.2", &[]),
+                &strings::t("sweep_core.ckfix.open_from_review.3", &[]),
             ],
-            "`bf status` shows the new state.",
+            strings::t("sweep_core.ckfix.open_from_review.4", &[]),
         )
     };
     let Some(kr) = pl.checkpoint(k) else {
-        return Err(bad("no such checkpoint"));
+        return Err(bad(&strings::t(
+            "sweep_core.ckfix.open_from_review.15",
+            &[],
+        )));
     };
     let after = str_list(kr, "after");
     if result != "findings"
@@ -2152,41 +2510,40 @@ fn open_from_review(
         || after.is_empty()
         || !after.iter().all(|u| st.unit_state(u) == "landed")
     {
-        return Err(bad(
-            "no fix is open for it, and this is not a review of a checkpoint whose units have landed",
-        ));
+        return Err(bad(&strings::t(
+            "sweep_core.ckfix.open_from_review.16",
+            &[],
+        )));
     }
     // A checkpoint's review report goes through the review round (it needs an open round and the areas
     // probed), and a parked checkpoint is released only by the human. The older path stays only for a
     // checkpoint whose review is switched off for the run.
     if !via_round && (crate::ckreview::required(st) || crate::ckreview::parked(p, st, k)?) {
         return Err(refuse(
-            format!("report findings on {k}"),
-            "the review of a checkpoint reports through its review round, with the areas probed; no round is open, or the checkpoint is parked for the human",
+            strings::t("sweep_core.ckfix.open_from_review.5", &[("k", k)]),
+            strings::t("sweep_core.ckfix.open_from_review.6", &[]),
             &[
-                "Run `bf brief <K> --role reviewer` to open the round, then report with the areas probed.",
-                "A parked checkpoint is released only by the human, in their own words.",
+                &strings::t("sweep_core.ckfix.open_from_review.7", &[]),
+                &strings::t("sweep_core.ckfix.open_from_review.8", &[]),
             ],
-            "`bf next` shows what the checkpoint waits for.",
+            strings::t("sweep_core.ckfix.open_from_review.9", &[]),
         ));
     }
     if p.policy.roles.tokens && !run::holds_token(p, &format!("{k}:reviewer"), token) {
         return Err(refuse(
-            format!("report findings on {k}"),
-            "a report needs the token of the reviewer's directive; none, or the wrong one, was given",
-            &["Pass the token the conductor holds for the checkpoint's reviewer with `--token`."],
-            "`bf status` shows the fix at work.",
+            strings::t("sweep_core.ckfix.open_from_review.5", &[("k", k)]),
+            strings::t("sweep_core.ckfix.open_from_review.10", &[]),
+            &[&strings::t("sweep_core.ckfix.open_from_review.11", &[])],
+            strings::t("sweep_core.ckfix.open_from_review.12", &[]),
         ));
     }
     let listed = finding_list(findings);
     if listed.is_empty() {
         return Err(refuse(
-            format!("report findings on {k}"),
-            "no finding was given",
-            &[
-                "Give the findings (`--findings -` with a JSON list of `{title, severity, where, action}`).",
-            ],
-            "`bf status` shows the fix at work.",
+            strings::t("sweep_core.ckfix.open_from_review.5", &[("k", k)]),
+            strings::t("sweep_core.ckfix.open_from_review.13", &[]),
+            &[&strings::t("sweep_core.ckfix.open_from_review.14", &[])],
+            strings::t("sweep_core.ckfix.open_from_review.12", &[]),
         ));
     }
     let content = p.content_hash(&p.work_dir().join(k)).unwrap_or_default();
@@ -2304,11 +2661,11 @@ fn record_round(
 ) -> R<()> {
     let round = f.rounds_log.len() + 1;
     let covered = if round == 1 {
-        "the whole fix, cold".to_string()
+        strings::t("sweep_core.ckfix.record_round.1", &[]).to_string()
     } else {
-        format!(
-            "the earlier findings, and what changed since round {}",
-            round - 1
+        strings::t(
+            "sweep_core.ckfix.record_round.2",
+            &[("v1", &(round - 1).to_string())],
         )
     };
     let content = p
@@ -2362,6 +2719,124 @@ fn finish(p: &Project, pl: &Plan, f: &CkFixOpen, rerun: Vec<String>) -> R<Value>
     )
 }
 
+/// What aborting the fix loses (R-40): its commits, its review rounds and the findings that open again,
+/// each as one text.
+fn lost_by_abort(p: &Project, pl: &Plan, f: &CkFixOpen) -> (String, String, String) {
+    let mut commits: Vec<String> = Vec::new();
+    for (name, wt) in wts(p, pl, &f.checkpoint).unwrap_or_default() {
+        if let Some((_, before)) = f.before.iter().find(|(r, _)| *r == name) {
+            let log = gitx::must(&wt, &["log", "--oneline", &format!("{before}..HEAD")])
+                .unwrap_or_default();
+            commits.extend(log.lines().take(20).map(|l| l.trim().to_string()));
+        }
+    }
+    let rounds: Vec<String> = f
+        .rounds_log
+        .iter()
+        .map(|r| {
+            crate::strings::t(
+                "ck_fix_rounds.abort.round_item",
+                &[("n", &r["round"].to_string()), ("result", s(r, "result"))],
+            )
+        })
+        .collect();
+    let mut open: Vec<String> = f
+        .origin_ids
+        .iter()
+        .zip(&f.origin_findings)
+        .map(|((r, i), x)| format!("r{r}.{i} {}", s(x, "title")))
+        .collect();
+    open.extend(
+        f.added
+            .iter()
+            .map(|(id, x)| format!("{id} {}", s(x, "title"))),
+    );
+    open.extend(
+        f.origin_failed
+            .iter()
+            .map(|x| crate::strings::t("ck_fix_rounds.abort.check_item", &[("id", s(x, "check"))])),
+    );
+    let none = crate::strings::t("ck_fix_rounds.abort.none", &[]);
+    let join = |v: Vec<String>| {
+        if v.is_empty() {
+            none.clone()
+        } else {
+            v.join("; ")
+        }
+    };
+    (join(commits), join(rounds), join(open))
+}
+
+/// Settle a finding the human accepted or declined while the fix is open (R-57, D-27): the finding leaves the
+/// fix and what the fix did for it stays. Returns true when it was the last finding the fix was opened for:
+/// a fix with commits goes on to its review, one with no commit is ended by the caller.
+pub(crate) fn decide_in(
+    o: &mut CkFixOpen,
+    pairs: &[(u32, u32)],
+    fate: &str,
+    had_commits: bool,
+    seq: u64,
+) -> bool {
+    let was_open = !o.findings.is_empty();
+    let mut any = false;
+    for (r, i) in pairs {
+        let id = format!("r{r}.{i}");
+        let from_origin = (o.origin_ids.len() == o.origin_findings.len())
+            .then(|| o.origin_ids.iter().position(|x| x == &(*r, *i)))
+            .flatten()
+            .map(|n| o.origin_findings[n].clone());
+        let found = from_origin.or_else(|| o.added.iter().find(|a| a.0 == id).map(|a| a.1.clone()));
+        let Some(fv) = found else { continue };
+        if o.decided.iter().any(|d| d["id"] == json!(id)) {
+            continue;
+        }
+        o.findings.retain(|x| *x != fv);
+        o.decided.push(
+            json!({"id": id, "fate": fate, "finding": fv, "had_commits": had_commits, "seq": seq}),
+        );
+        any = true;
+    }
+    let last = any
+        && was_open
+        && o.findings.is_empty()
+        && o.failed.is_empty()
+        && matches!(o.phase.as_str(), "fix" | "scope");
+    if last && had_commits {
+        o.phase = "review".into();
+        o.reason.clear();
+    }
+    last
+}
+
+/// Whether the fix made commits, or leaves changes in the working copy (R-57).
+pub(crate) fn has_commits(p: &Project, f: &CkFixOpen) -> bool {
+    let Ok(pl) = plan::load(p) else {
+        return f.built > 0;
+    };
+    for (name, wt) in wts(p, &pl, &f.checkpoint).unwrap_or_default() {
+        if let Some((_, before)) = f.before.iter().find(|(r, _)| *r == name) {
+            let n = gitx::must(&wt, &["rev-list", "--count", &format!("{before}..HEAD")])
+                .ok()
+                .and_then(|x| x.trim().parse::<u32>().ok())
+                .unwrap_or(0);
+            if n > 0 || gitx::has_uncommitted(&wt) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// The end of a fix that has no commit when the human decided its last finding: it closes with no review
+/// (D-27). The event is written in one append with the decision.
+pub(crate) fn empty_done(p: &Project, pl: &Plan, f: &CkFixOpen) -> R<(String, Value)> {
+    Ok((
+        "checkpoint.fix.done".to_string(),
+        json!({"checkpoint": f.checkpoint, "files": [], "units": [], "by_file": {}, "marks": {},
+               "after": heads(p, pl, &f.checkpoint)?, "no_review": true}),
+    ))
+}
+
 /// `bf checkpoint fix <K> --abort` and `--release --quote "..."`.
 pub fn command(
     p: &Project,
@@ -2371,7 +2846,7 @@ pub fn command(
     release: bool,
     open: bool,
 ) -> R<Value> {
-    let _lock = crate::lock::engine(p, &format!("fix {k}"))?;
+    let _lock = crate::lock::engine(p, &strings::t("sweep_core.ckfix.command.1", &[("k", k)]))?;
     let st = events::require_chain(p)?;
     run::need_run(&st)?;
     if open {
@@ -2389,6 +2864,50 @@ pub fn command(
         ));
     };
     let pl = plan::load(p)?;
+    let mut abort_words: Option<(u64, String)> = None;
+    if abort && f.built > 0 {
+        // R-40: a fix with a built round is aborted only in the human's words, written after the list of
+        // what the abort loses was shown.
+        // New work after the latest list makes that list out of date: list again.
+        if quote.trim().is_empty() || f.abort_listed == 0 || f.work_seq > f.abort_listed {
+            let lost = lost_by_abort(p, &pl, &f);
+            events::append(p, "checkpoint.fix.abort.listed", json!({"checkpoint": k}))?;
+            return Err(refuse_owned(
+                crate::strings::t("ck_fix_rounds.abort.what", &[("k", k)]),
+                crate::strings::t(
+                    "ck_fix_rounds.abort.because",
+                    &[
+                        ("k", k),
+                        ("commits", &lost.0),
+                        ("rounds", &lost.1),
+                        ("findings", &lost.2),
+                    ],
+                ),
+                vec![
+                    crate::strings::t(
+                        "ck_fix_rounds.abort.step_saved",
+                        &[(
+                            "saved",
+                            &crate::fixscope::next_save_dir(p, k).to_string_lossy(),
+                        )],
+                    ),
+                    crate::strings::t("ck_fix_rounds.abort.step_show", &[]),
+                    crate::strings::t("ck_fix_rounds.abort.step_quote", &[("k", k)]),
+                ],
+                crate::strings::t("ck_fix_rounds.abort.check", &[]),
+            ));
+        }
+        let (turn, text) = crate::decisions::decide_turn(
+            p,
+            &st,
+            f.work_seq.max(f.abort_listed),
+            events::Decide::Approve,
+            crate::decisions::Kind::Release,
+            quote,
+        )?;
+        let _ = text;
+        abort_words = Some((turn, quote.trim().to_string()));
+    }
     if abort {
         // The work is saved before anything is reset; a failure to save resets nothing.
         let saved = crate::fixscope::save_work(p, &pl, &f)?;
@@ -2398,11 +2917,12 @@ pub fn command(
                 gitx::must(&wt, &["clean", "-fdq"])?;
             }
         }
-        events::append(
-            p,
-            "checkpoint.fix.abort",
-            json!({"checkpoint": k, "saved": saved}),
-        )?;
+        let mut data = json!({"checkpoint": k, "saved": saved});
+        if let Some((turn, q)) = &abort_words {
+            data["turn"] = json!(turn);
+            data["quote"] = json!(q);
+        }
+        events::append(p, "checkpoint.fix.abort", data)?;
         write_overlay(p)?;
         p.write_guard()?;
         return Ok(
@@ -2430,7 +2950,14 @@ pub fn command(
                 ))
             }
         };
-        let (turn, _) = events::pick_turn(&st, bound, events::Decide::Approve, quote)?;
+        let (turn, _) = crate::decisions::decide_turn(
+            p,
+            &st,
+            bound,
+            events::Decide::Approve,
+            crate::decisions::Kind::Fix,
+            quote,
+        )?;
         let carried: Vec<String> = if f.phase == "low" {
             open_ids(&f).into_iter().map(|x| x.0).collect()
         } else {
@@ -2630,10 +3157,12 @@ pub fn fixes_of_unit(st: &State, unit: &str) -> Vec<String> {
 fn limited(t: String, max: usize) -> String {
     let lines: Vec<&str> = t.lines().collect();
     if lines.len() > max {
-        format!(
-            "{}\n... ({} more lines)\n",
-            lines[..max].join("\n"),
-            lines.len() - max
+        strings::t_raw(
+            "sweep_core.ckfix.limited.1",
+            &[
+                ("v1", &lines[..max].join("\n").to_string()),
+                ("v2", &(lines.len() - max).to_string()),
+            ],
         )
     } else {
         t
@@ -2645,29 +3174,46 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
     let k = &f.checkpoint;
     let pl = plan::load(p)?;
     let wc = p.work_dir().join(k);
-    let mut md = format!("# Brief: the fix of {k} as {role}\n\n");
-    md.push_str(&format!(
-        "Checkpoint {k} {}. The fix is made in the checkpoint's own working copy, `{}`.\n\n",
-        match f.source.as_str() {
-            "check" => "failed a check".to_string(),
-            "wave" => format!(
-                "failed the wave check of wave {}, which ran on a copy of its content after that wave landed. The files of the units that landed since the last wave check passed ({}), and new test files beside them, are a recommendation; the reviewer judges any other file the fix changes",
-                f.wave,
-                f.units.join(", ")
+    let mut md = strings::t(
+        "sweep_core.ckfix.brief.1",
+        &[("k", &k.to_string()), ("role", role)],
+    );
+    md.push_str(&strings::t(
+        "sweep_core.ckfix.brief.2",
+        &[
+            ("k", &k.to_string()),
+            (
+                "v2",
+                &(match f.source.as_str() {
+                    "check" => strings::t("sweep_core.ckfix.brief.2_check", &[]),
+                    "wave" => strings::t(
+                        "sweep_core.ckfix.brief.3",
+                        &[
+                            ("wave", &f.wave.to_string()),
+                            ("v2", &f.units.join(", ").to_string()),
+                        ],
+                    ),
+                    _ => strings::t("sweep_core.ckfix.brief.4", &[]).to_string(),
+                })
+                .to_string(),
             ),
-            _ => "drew findings in its review".to_string(),
-        },
-        wc.display()
+            ("display", &wc.display().to_string()),
+        ],
     ));
     if !f.failed.is_empty() {
-        md.push_str("## The failing checks\n\n");
+        md.push_str(&strings::t("sweep_core.ckfix.brief.5", &[]));
         for x in &f.failed {
-            md.push_str(&format!(
-                "- {} (`{}`), exit {}. Output tail:\n\n```\n{}\n```\n\n",
-                x["check"].as_str().unwrap_or(""),
-                x["command"].as_str().unwrap_or(""),
-                x["exit"],
-                limited(x["tail"].as_str().unwrap_or("").to_string(), 60)
+            md.push_str(&strings::t_raw(
+                "sweep_core.ckfix.brief.6",
+                &[
+                    ("v1", x["check"].as_str().unwrap_or("")),
+                    ("v2", x["command"].as_str().unwrap_or("")),
+                    ("v3", &x["exit"].to_string()),
+                    (
+                        "v4",
+                        &(limited(x["tail"].as_str().unwrap_or("").to_string(), 60)).to_string(),
+                    ),
+                ],
             ));
         }
     }
@@ -2710,28 +3256,112 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
         ));
     }
     if !f.findings.is_empty() {
-        md.push_str("## Findings to fix\n\n");
+        md.push_str(&strings::t("sweep_core.ckfix.brief.7", &[]));
         for x in &f.findings {
-            md.push_str(&format!(
-                "- [{}] {} at {}: {}\n",
-                x["severity"].as_str().unwrap_or(""),
-                x["title"].as_str().unwrap_or(""),
-                x["where"].as_str().unwrap_or(""),
-                x["action"].as_str().unwrap_or("")
+            md.push_str(&strings::t_raw(
+                "sweep_core.ckfix.brief.17",
+                &[
+                    ("v1", x["severity"].as_str().unwrap_or("")),
+                    ("v2", x["title"].as_str().unwrap_or("")),
+                    ("v3", x["where"].as_str().unwrap_or("")),
+                    ("v4", x["action"].as_str().unwrap_or("")),
+                ],
             ));
             if !s(x, "probe").is_empty() {
-                md.push_str(&format!(
-                    "  - A probe exposed it: `{}`, kept in `{}`. Add it to the suite as a permanent test at `{}`, with its expected answer ({}; exit {}), and commit it. Run it with `{}`. The fix does not count until that test is there and passes.\n",
-                    s(x, "probe"),
-                    s(x, "probe_stored"),
-                    s(x, "probe_file"),
-                    s(x, "probe_expect"),
-                    x["probe_expect_exit"],
-                    s(x, "probe_command")
+                md.push_str(&strings::t(
+                    "sweep_core.ckfix.brief.8",
+                    &[
+                        ("v1", s(x, "probe")),
+                        ("v2", s(x, "probe_stored")),
+                        ("v3", s(x, "probe_file")),
+                        ("v4", s(x, "probe_expect")),
+                        ("v5", &x["probe_expect_exit"].to_string()),
+                        ("v6", s(x, "probe_command")),
+                    ],
                 ));
             }
         }
         md.push('\n');
+    }
+    md.push_str(&design::brief_section(f, role));
+    let round_n = f.rounds_log.len() + 1;
+    if round_n > 1 {
+        md.push_str(&format!(
+            "## {}\n\n{}\n\n",
+            crate::strings::t(
+                "ck_fix_rounds.brief.round_title",
+                &[("n", &round_n.to_string())]
+            ),
+            crate::strings::t(
+                "ck_fix_rounds.round.note",
+                &[("k", k), ("n", &round_n.to_string())]
+            )
+        ));
+    }
+    if !f.decided.is_empty() {
+        md.push_str(&format!(
+            "## {}\n\n{}\n\n",
+            crate::strings::t("ck_fix_rounds.brief.decided_title", &[]),
+            crate::strings::t(
+                if role == "builder" {
+                    "ck_fix_rounds.brief.decided_builder"
+                } else {
+                    "ck_fix_rounds.brief.decided_reviewer"
+                },
+                &[]
+            )
+        ));
+        for d in &f.decided {
+            md.push_str(&format!(
+                "- {}\n",
+                crate::strings::t(
+                    "ck_fix_rounds.brief.decided_item",
+                    &[
+                        ("id", s(d, "id")),
+                        ("fate", s(d, "fate")),
+                        ("title", s(&d["finding"], "title")),
+                        (
+                            "commits",
+                            &crate::strings::t(
+                                if d["had_commits"].as_bool() == Some(true) {
+                                    "ck_fix_rounds.brief.had_commits"
+                                } else {
+                                    "ck_fix_rounds.brief.no_commits"
+                                },
+                                &[]
+                            )
+                        ),
+                    ]
+                )
+            ));
+        }
+        md.push('\n');
+    }
+    if role == "reviewer" {
+        let st = events::replay(p)?;
+        let waiting = waiting_findings(p, &st, f);
+        if !waiting.is_empty() {
+            md.push_str(&format!(
+                "## {}\n\n{}\n\n",
+                crate::strings::t("ck_fix_rounds.brief.filed_title", &[]),
+                crate::strings::t("ck_fix_rounds.brief.filed_intro", &[])
+            ));
+            for (id, x) in &waiting {
+                md.push_str(&format!(
+                    "- {}\n",
+                    crate::strings::t(
+                        "ck_fix_rounds.brief.filed_item",
+                        &[
+                            ("id", id),
+                            ("severity", s(x, "severity")),
+                            ("where", s(x, "where")),
+                            ("title", s(x, "title")),
+                        ]
+                    )
+                ));
+            }
+            md.push('\n');
+        }
     }
     if f.confirm && !f.origin_ids.is_empty() && f.origin_ids.len() == f.origin_findings.len() {
         let st = events::replay(p)?;
@@ -2751,7 +3381,7 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
             let source = crate::ckconfirm::source_of(&st, k, *round);
             md.push_str(&format!(
                 "- {}\n",
-                crate::strings::t(
+                crate::strings::t_raw(
                     "fix_sources.item",
                     &[
                         ("id", &format!("r{round}.{number}")),
@@ -2792,7 +3422,7 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
         for (id, x) in outside {
             md.push_str(&format!(
                 "- {}\n",
-                crate::strings::t(
+                crate::strings::t_raw(
                     "human_fix.brief.item",
                     &[
                         ("id", id),
@@ -2818,7 +3448,7 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
             let source = crate::ckconfirm::source_of(&st, k, round);
             md.push_str(&format!(
                 "- {}\n",
-                crate::strings::t(
+                crate::strings::t_raw(
                     "fix_sources.item",
                     &[
                         ("id", id),
@@ -2832,6 +3462,13 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
             ));
         }
         md.push('\n');
+    }
+    {
+        let st = events::replay(p)?;
+        let lv = live(p, &pl, &st, f);
+        let mut content = lv.allowed.clone();
+        content.extend(lv.test_dirs.iter().cloned());
+        md.push_str(&run::later_checks_md(&pl, k, &content));
     }
     let accepted = fmt_load(p, k, f.open_seq);
     if role == "reviewer" && !accepted.is_empty() {
@@ -2855,7 +3492,7 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
             crate::strings::t("ckfix_recommended.brief.list_title", &[]),
             crate::strings::t("ckfix_recommended.brief.list_intro", &[])
         ));
-        for g in lv.allowed.iter().take(80) {
+        for g in lv.allowed.iter() {
             md.push_str(&format!("- `{g}`\n"));
         }
         for g in &lv.test_dirs {
@@ -2864,6 +3501,10 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
                 crate::strings::t("fix.scope.brief.new_tests", &[])
             ));
         }
+        md.push_str(&format!(
+            "\n{}\n",
+            crate::strings::t("briefs_roles.owns.hint", &[("unit", k)])
+        ));
         md.push_str(&builder_extras(p, &st, f));
         md.push('\n');
         md.push_str(&outside_section(p, &pl, f, role)?);
@@ -2883,34 +3524,39 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
         ));
     } else {
         let round = f.rounds_log.len() + 1;
-        md.push_str(&format!("## Review round {round}\n\n"));
+        md.push_str(&strings::t(
+            "sweep_core.ckfix.brief.9",
+            &[("round", &round.to_string())],
+        ));
         if round == 1 {
-            md.push_str("This is the first round and it is cold: no earlier report is given. Read the whole fix and everything it touches.\n\n");
+            md.push_str(&strings::t("sweep_core.ckfix.brief.10", &[]));
         } else {
-            md.push_str("This is a later round. Check that each finding below is fixed, and start from the changes made since the content the round before judged. Do not review the whole scope again when nothing points there; you may file a new finding on what changed or on something a fix broke.\n\n");
+            md.push_str(&strings::t("sweep_core.ckfix.brief.11", &[]));
         }
-        md.push_str("You may read anywhere in the working copy when you need to in order to judge a change: what it touches, calls or could break, and the code it relies on.\n\n");
+        md.push_str(&strings::t("sweep_core.ckfix.brief.12", &[]));
         if !f.history.is_empty() {
-            md.push_str("## Findings of the earlier rounds\n\n");
+            md.push_str(&strings::t("sweep_core.ckfix.brief.13", &[]));
             for h in &f.history {
                 for (n, x) in h["findings"].as_array().into_iter().flatten().enumerate() {
-                    let id = if h["round"].as_u64().unwrap_or(0) >= 1 {
-                        format!("{} ", finding_id(&f.checkpoint, h, n + 1))
+                    let (id, round) = if h["round"].as_u64().unwrap_or(0) >= 1 {
+                        (
+                            format!("{} ", finding_id(&f.checkpoint, h, n + 1)),
+                            h["ck_round"].to_string(),
+                        )
                     } else {
-                        String::new()
+                        (String::new(), h["round"].to_string())
                     };
-                    md.push_str(&format!(
-                        "- {id}round {}: [{}] {} at {}: {} (the builder reports it fixed; check)\n",
-                        if h["round"].as_u64().unwrap_or(0) >= 1 {
-                            h["ck_round"].clone()
-                        } else {
-                            h["round"].clone()
-                        },
-                        x["severity"].as_str().unwrap_or(""),
-                        x["title"].as_str().unwrap_or(""),
-                        x["where"].as_str().unwrap_or(""),
-                        x["action"].as_str().unwrap_or("")
-                    ));
+                    let line = strings::t_raw(
+                        "sweep_core.ckfix.brief.14",
+                        &[
+                            ("v1", &round),
+                            ("v2", x["severity"].as_str().unwrap_or("")),
+                            ("v3", x["title"].as_str().unwrap_or("")),
+                            ("v4", x["where"].as_str().unwrap_or("")),
+                            ("v5", x["action"].as_str().unwrap_or("")),
+                        ],
+                    );
+                    md.push_str(&format!("- {id}{}", line.trim_start_matches("- ")));
                 }
             }
             md.push('\n');
@@ -2936,22 +3582,36 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
                     .unwrap_or("")
                     .to_string();
                 if !judged.is_empty() {
-                    md.push_str(&format!(
-                        "## Changes since round {} (`{name}`)\n\n```diff\n{}\n```\n\n",
-                        l["round"],
-                        limited(
-                            gitx::must(&wt, &["diff", &judged, "HEAD"]).unwrap_or_default(),
-                            400
-                        )
+                    md.push_str(&strings::t_raw(
+                        "sweep_core.ckfix.brief.15",
+                        &[
+                            ("v1", &l["round"].to_string()),
+                            ("name", &name.to_string()),
+                            (
+                                "v3",
+                                &(limited(
+                                    gitx::must(&wt, &["diff", &judged, "HEAD"]).unwrap_or_default(),
+                                    400,
+                                ))
+                                .to_string(),
+                            ),
+                        ],
                     ));
                 }
             }
-            md.push_str(&format!(
-                "## The whole fix (`{name}`)\n\n```diff\n{}\n```\n\n",
-                limited(
-                    gitx::must(&wt, &["diff", &before, "HEAD"]).unwrap_or_default(),
-                    400
-                )
+            md.push_str(&strings::t_raw(
+                "sweep_core.ckfix.brief.16",
+                &[
+                    ("name", &name.to_string()),
+                    (
+                        "v2",
+                        &(limited(
+                            gitx::must(&wt, &["diff", &before, "HEAD"]).unwrap_or_default(),
+                            400,
+                        ))
+                        .to_string(),
+                    ),
+                ],
             ));
         }
         md.push_str(&outside_section(p, &pl, f, role)?);
@@ -2974,6 +3634,7 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
             crate::strings::t("cli.evidence.brief.rule.reviewer_receipts", &[])
         ));
     }
+    md.push_str(&crate::spacefiles::brief_sections(p, role));
     let path = p.briefs_dir().join(format!("{k}-{role}.md"));
     util::atomic_write(&path, md.as_bytes())?;
     Ok(path)
@@ -3145,7 +3806,7 @@ fn claim_section(p: &Project, f: &CkFixOpen) -> String {
 
 /// The file the guard reads, for tests and tools.
 pub fn overlay_path(p: &Project) -> PathBuf {
-    p.state_dir().join("ckfix.json")
+    p.intent_state_file("ckfix.json")
 }
 
 #[cfg(test)]

@@ -218,6 +218,7 @@ mod design_advice {
             .replace("amender = \"strong\"", "amender = \"standard\"")
             .replace("amender = \"high\"", "amender = \"low\"");
         fs::write(&pol, text).unwrap();
+        fx.must(&["policy", "diff"]);
         fx.human("Yes, I accept the new policy.");
         fx.must(&["policy", "accept", "--quote", "I accept the new policy"]);
         let o = fx.put("requirement", REQ); assert_eq!(o.code, 0, "{}", o.all());

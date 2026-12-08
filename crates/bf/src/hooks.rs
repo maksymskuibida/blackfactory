@@ -21,11 +21,11 @@ const KEEP_HEADS: usize = 50;
 const JUDGED_STOPS: usize = 3;
 
 fn marks_path(p: &Project) -> std::path::PathBuf {
-    p.state_dir().join("hooks.json")
+    p.intent_state_file("hooks.json")
 }
 
 fn journal_path(p: &Project) -> std::path::PathBuf {
-    p.state_dir().join("waits.journal")
+    p.intent_state_file("waits.journal")
 }
 
 #[derive(Default)]
@@ -61,7 +61,11 @@ fn read_marks(p: &Project) -> Marks {
 
 /// Changes the marks under a lock of their own, so two hooks at once keep both changes.
 fn update_marks(p: &Project, f: impl FnOnce(&mut Marks)) -> R<()> {
-    let dir = p.state_dir();
+    let dir = p
+        .intent_state_file("hooks.lock")
+        .parent()
+        .unwrap()
+        .to_path_buf();
     std::fs::create_dir_all(&dir)?;
     let lock = std::fs::OpenOptions::new()
         .create(true)
@@ -102,7 +106,7 @@ pub fn journal_tail(p: &Project, n: usize) -> Vec<String> {
 }
 
 fn append_journal(p: &Project, line: &str) -> R<()> {
-    std::fs::create_dir_all(p.state_dir())?;
+    std::fs::create_dir_all(journal_path(p).parent().unwrap())?;
     let mut f = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -168,6 +172,13 @@ pub fn run(p: &Project, event: &str, payload: &Value) -> R<Option<Value>> {
     }
     let session = str_of(payload, "session_id");
     match event {
+        // A session tied to nothing, or to another intent, is given nothing of this intent's flag, no
+        // answer to its permission or elicitation and no line of its idle message in the journal (D-51).
+        "permission" | "elicitation" | "stop" | "start" | "ask-answer" | "idle"
+            if !session_in_this_intent(p, session) =>
+        {
+            Ok(None)
+        }
         "permission" => Ok(answer(ev, &t("hooks.permission.denied", &[]), "")),
         "elicitation" => Ok(answer(ev, "", "")),
         "stop" => stop(p, ev, &st, payload, session),
@@ -209,6 +220,18 @@ pub fn run(p: &Project, event: &str, payload: &Value) -> R<Option<Value>> {
         }
         _ => Ok(None),
     }
+}
+
+/// Whether the session the payload names is tied to the intent of `p`, by its file; a payload with no
+/// session id is the workspace's current intent's, which is the one `p` opens on (D-51).
+fn session_in_this_intent(p: &Project, session: &str) -> bool {
+    if session.is_empty() {
+        return true;
+    }
+    let tied = crate::session::files::read(p, session).ok().flatten();
+    tied.is_some_and(|f| {
+        f.space.as_deref() == Some(p.space()) && f.intent.as_deref() == Some(p.intent())
+    })
 }
 
 /// The end of the conductor's turn: turned back once for each head of the log while `bf next` has a

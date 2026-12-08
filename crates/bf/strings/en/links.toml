@@ -1,2 +1,46 @@
 # Strings of the group `links`: keys are quoted and flat, `"cli.links.some.key" = "text"`.
 # Filled by the unit that owns this group (D-62).
+
+# The heading of the part of a design brief that carries records of other intents.
+"cli.links.brief.heading" = "The approved records of other intents that these records link to"
+
+# One sentence for each link that cannot be followed: the record that links, the link, the reason.
+"cli.links.problem.file_changed" = "{from} links to {link}, but that record's file is no longer the content its intent approved, so it is not taken as the approved record"
+"cli.links.problem.form" = "{from} holds the link `{link}`, which is not written as the intent, a colon and the ID"
+"cli.links.problem.id" = "{from} links to {link}, and `{detail}` is not the ID of a designed part"
+"cli.links.problem.log_broken" = "{from} links to {link}, but the log of the intent {detail} does not verify, so no approval is read from it"
+"cli.links.problem.name" = "{from} links to {link}, and `{detail}` is not a valid intent name"
+"cli.links.problem.no_intent" = "{from} links to {link}, but the space has no intent named {detail}"
+"cli.links.problem.no_record" = "{from} links to {link}, but the intent {detail} has no such record"
+"cli.links.problem.not_approved" = "{from} links to {link}, but that record is not approved in the intent {detail}"
+"cli.links.problem.other_space" = "{from} links to {link}, but links stay inside one space and `{detail}` is not an intent of this space"
+"cli.links.problem.own_intent" = "{from} links to {link}, which names its own intent: write the ID alone for a record of the same intent"
+
+# The refusal that lists the links that cannot be followed.
+"cli.links.refused.because" = "a record leans on a record of another intent that is missing, not approved, changed by hand or outside this space"
+"cli.links.refused.do_this" = "Fix each link above, or have its intent approve the record, then run the check again."
+"cli.links.refused.refused" = "follow the links to other intents"
+"cli.links.refused.worked_when" = "The check lists each link with the title of its record."
+
+# A link in the ledger, the status and the pages.
+"cli.links.show.archived" = "It points into an archived intent."
+"cli.links.show.changed" = "It points at content that changed since it was checked."
+"cli.links.show.line" = "link: {from} leans on {link} ({title})."
+
+# The amendment page: the records of other intents that link to what the amendment changes.
+"cli.links.page.hint" = "These records of other intents lean on a record this amendment changes; the engine holds none of them."
+"cli.links.page.leans" = "leans on {id}"
+"cli.links.page.title" = "{amend}: records of other intents that link to what it changes"
+
+# A registry that cannot be read.
+"cli.links.problem.registry" = "{from} holds a link to another intent, but the list of intents cannot be read, so the link is not taken as checked"
+
+# The amendment of the other intent that changed the target.
+"cli.links.show.changed_by" = "The amendment {amend} of the intent {intent} changed it."
+
+# A link whose target is under a waiting amendment of its intent and whose approval kept no content.
+"cli.links.problem.content_unkept" = "{from} links to {link}, but the intent {detail} has an amendment of that record that waits and its approval kept no content, so the approved record cannot be shown"
+
+# The words for a list of intents that cannot be read, and for the subject of a brief's link line.
+"cli.links.impact.unreadable" = "The list of intents cannot be read, so the records of other intents that link to this change are not named."
+"cli.links.brief.from" = "a record of this brief"

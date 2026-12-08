@@ -232,8 +232,10 @@ fn the_signed_table_carries_the_flag() {
     say(&fx, "s1", "hello");
     let t: Value =
         serde_json::from_str(&std::fs::read_to_string(fx.project().guard_path()).unwrap()).unwrap();
-    assert_eq!(t["absent"]["on"], true);
-    assert_eq!(t["absent"]["returning"], json!(["s1"]));
+    // The entry lies in the section of the run's intent (D-53).
+    let entry = &t["sections"][0]["absent"];
+    assert_eq!(entry["on"], true);
+    assert_eq!(entry["returning"], json!(["s1"]));
     assert!(t["command_tools"].is_array() && t["input_tools"].is_array());
 }
 
