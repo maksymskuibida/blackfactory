@@ -20,10 +20,13 @@
 "rerun.step.none" = "Name the checks: `bf checkpoint check {k} --rerun <X-ids> --person-asked --quote \"<the human's words>\"`."
 "rerun.because.not_listed" = "{id} is not a check that {k} lists"
 "rerun.step.not_listed" = "Use the check IDs that `bf record get {k}` lists under `checks`."
+"rerun.because.design" = "{id} is a review of the design stage that {k} lists: it is settled at its design stage, not at a checkpoint, so nothing here runs it again"
+"rerun.step.design" = "Ask for the checkpoint review or an audit instead, or record {id} at its design stage."
+"rerun.not_yet" = "{k} has no working copy yet, so none of its checks has run: nothing is recorded and the human's words stay unused. Its checks run once its units have landed."
 "rerun.because.human" = "{id} is settled only by the human's approval of the checkpoint-step gate of {k}, so there is nothing to run"
 "rerun.step.human" = "`bf next` offers the gate when {k} is ready; the human approves it in their own words."
 
-"rerun.note.off" = "{id} is switched off for the run; it runs again once the human switches it on."
+"rerun.note.off" = "{id} is switched off for the run, so it does not run and does not hold the close; it runs at the human's request once they switch it on: `bf checks propose --scope run {name}=on`, then `bf checks set --quote \"<their words>\"`."
 "rerun.note.fix" = "a fix of {k} is open; the request applies when the fix ends."
 "rerun.note.sync" = "a sync of {k} is open; the request applies when the sync ends."
 
@@ -37,6 +40,8 @@
 
 "rerun.status.waiting" = "{k}: the human asked for {checks} to run again (\"{quote}\"); waiting for a new result"
 "rerun.status.ran" = "{k}: the human asked for {checks} to run again (\"{quote}\"); each ran again"
+"rerun.status.off" = "{k}: the human asked for {checks} to run again (\"{quote}\"); not run, because it is switched off for the run"
+"rerun.status.replaced" = "{k}: the human asked for {checks} to run again (\"{quote}\"); a later request replaced this one"
 "rerun.status.content_changed" = "{k}: the human asked for {checks} to run again (\"{quote}\"); the content changed since, so each runs on the new content"
 
 "rerun.stuck.note" = "No one can settle these required checks of {k} now: {checks}. The human decides: run them again, accept a marked one, or switch them off for the run."
@@ -47,6 +52,8 @@
 "rerun.page.line" = "The human asked for {checks} to run again: \"{quote}\" ({state})."
 "rerun.page.state.waiting" = "waiting for a new result"
 "rerun.page.state.ran" = "ran again"
+"rerun.page.state.off" = "not run, because it is switched off for the run"
+"rerun.page.state.replaced" = "replaced by a later request"
 "rerun.page.state.content_changed" = "the content changed since"
 "rerun.close.pending" = "the human asked for {id} to run again (\"{quote}\") and no result recorded after that request exists: `bf next` gives the directive that runs it"
 "rerun.close.line" = "run again at the human's request: {checks}, their words: {quote}"

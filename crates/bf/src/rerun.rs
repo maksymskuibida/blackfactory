@@ -30,7 +30,8 @@ pub enum SettledBy {
     Audit,
     /// The verifier: a command check, or an agent check that is neither the review nor an audit.
     Verifier,
-    /// An agent check the verifier does not settle at a checkpoint (a design-stage review).
+    /// An agent check of the design stage's review family (a design-stage review a checkpoint lists): settled
+    /// at its design stage, so no checkpoint directive runs it again. The verifier may still record it.
     Other,
     /// Only the human's approval of the checkpoint-step gate: nothing runs.
     Human,
@@ -53,9 +54,34 @@ pub fn settled_by(pl: &Plan, k: &str, check: &str) -> SettledBy {
     }
 }
 
-/// Whether the verifier settles `check` of `k` (`run-checkpoint-checks` names only these).
+/// Whether the verifier can settle `check` of `k` with a receipt (`run-checkpoint-checks` names only these):
+/// a command check or an agent check that is neither the review nor an audit. A check only the human's gate
+/// settles is not one.
 pub fn verifier_settles(pl: &Plan, k: &str, check: &str) -> bool {
-    settled_by(pl, k, check) == SettledBy::Verifier
+    matches!(
+        settled_by(pl, k, check),
+        SettledBy::Verifier | SettledBy::Other
+    )
+}
+
+/// Whether the human switched `check` off for the run.
+pub fn is_off(st: &State, pl: &Plan, check: &str) -> bool {
+    pl.checks
+        .iter()
+        .any(|c| s(c, "id") == check && crate::enforce::is_off(st, c))
+}
+
+/// The bound the words of a request must come after: the checkpoint's previous request, and the start of
+/// its first unit, as for the human's own findings (`bf checkpoint finding <K> --human`).
+pub fn words_bound(st: &State, k: &str) -> u64 {
+    let prev = st
+        .ck_reruns
+        .iter()
+        .filter(|r| r.checkpoint == k)
+        .map(|r| r.seq)
+        .max()
+        .unwrap_or(0);
+    prev.max(crate::ckhuman::words_floor(st, k).unwrap_or(0))
 }
 
 /// The command the conductor runs for the human's request, with the check ids filled in.
@@ -155,20 +181,31 @@ pub fn request(
                     k,
                 ))
             }
+            SettledBy::Other => {
+                return Err(stop(
+                    &what,
+                    t("rerun.because.design", &[("k", k), ("id", id)]),
+                    t("rerun.step.design", &[("id", id)]),
+                    k,
+                ))
+            }
             SettledBy::Review => sources.push(String::new()),
             SettledBy::Audit => sources.push(id.clone()),
-            _ => {}
+            SettledBy::Verifier => {}
         }
     }
-    let content = ckreview::cp_content(p, k).unwrap_or_default();
+    // A checkpoint with no working copy has run nothing yet: nothing is recorded and the words stay unused.
+    let content = if p.work_dir().join(k).is_dir() {
+        ckreview::cp_content(p, k).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    if content.is_empty() {
+        return Ok(json!({"checkpoint": k, "checks": ids, "recorded": false,
+            "notes": [t("rerun.not_yet", &[("k", k)])]}));
+    }
     // One message asks once: the words come after the checkpoint's previous request.
-    let bound = st
-        .ck_reruns
-        .iter()
-        .filter(|r| r.checkpoint == k)
-        .map(|r| r.seq)
-        .max()
-        .unwrap_or(0);
+    let bound = words_bound(&st, k);
     let (turn, _) = crate::decisions::decide_turn(
         p,
         &st,
@@ -187,7 +224,7 @@ pub fn request(
     let st = events::require_chain(p)?;
     let notes = waits_notes(&st, &pl, k, &ids);
     Ok(
-        json!({"checkpoint": k, "checks": ids, "content": content, "quote": quote.trim(), "notes": notes}),
+        json!({"checkpoint": k, "checks": ids, "recorded": true, "content": content, "quote": quote.trim(), "notes": notes}),
     )
 }
 
@@ -195,12 +232,8 @@ pub fn request(
 fn waits_notes(st: &State, pl: &Plan, k: &str, ids: &[String]) -> Vec<String> {
     let mut out = Vec::new();
     for id in ids {
-        if pl
-            .checks
-            .iter()
-            .any(|c| s(c, "id") == id && crate::enforce::is_off(st, c))
-        {
-            out.push(t("rerun.note.off", &[("id", id)]));
+        if is_off(st, pl, id) {
+            out.push(off_line(pl, id));
         }
     }
     if st.ck_fix.as_ref().is_some_and(|f| f.checkpoint == k) {
@@ -212,7 +245,19 @@ fn waits_notes(st: &State, pl: &Plan, k: &str, ids: &[String]) -> Vec<String> {
     out
 }
 
-/// Whether the request for `check` of `k` at `content` still waits for a result recorded after it.
+/// The sentence for a requested check that is switched off: not run, and how it runs again.
+fn off_line(pl: &Plan, id: &str) -> String {
+    let name = pl
+        .checks
+        .iter()
+        .find(|c| s(c, "id") == id)
+        .map(|c| s(c, "named").to_string())
+        .unwrap_or_default();
+    t("rerun.note.off", &[("id", id), ("name", &name)])
+}
+
+/// Whether the request for `check` of `k` at `content` still waits for a result recorded after it. A check
+/// switched off for the run waits for nothing; the request applies again once it is switched on.
 pub fn pending(
     st: &State,
     pl: &Plan,
@@ -225,6 +270,9 @@ pub fn pending(
     let Some(q) = events::rerun_of(st, k, check, content) else {
         return false;
     };
+    if is_off(st, pl, check) {
+        return false;
+    }
     let ran = |source: &str| {
         rs.iter().any(|r| {
             r.source == source
@@ -259,7 +307,7 @@ pub fn close_gaps(
     let rs = ckreview::rounds(p, k)?;
     Ok(str_list(kr, "checks")
         .iter()
-        .filter(|c| matches!(settled_by(pl, k, c), SettledBy::Verifier | SettledBy::Other))
+        .filter(|c| settled_by(pl, k, c) == SettledBy::Verifier)
         .filter(|c| pending(st, pl, receipts, &rs, k, c, content))
         .filter_map(|c| {
             events::rerun_of(st, k, c, content)
@@ -298,31 +346,46 @@ pub fn of_checkpoint(
         .filter(|r| r.checkpoint == k)
         .map(|r| {
             let here = r.content == content;
-            let waiting: Vec<&String> = r
-                .checks
-                .iter()
-                .filter(|c| {
-                    here && events::rerun_of(st, k, c, &content).is_some_and(|q| q.seq == r.seq)
-                        && pending(st, pl, receipts, &rs, k, c, &content)
-                })
-                .collect();
+            // Each check: replaced by a later request at the same content, switched off, waiting, or ran.
+            let of = |c: &String| -> &str {
+                if events::rerun_of(st, k, c, &content).is_some_and(|q| q.seq != r.seq) {
+                    "replaced"
+                } else if is_off(st, pl, c) {
+                    "off"
+                } else if pending(st, pl, receipts, &rs, k, c, &content) {
+                    "waiting"
+                } else {
+                    "ran"
+                }
+            };
+            let states: Vec<&str> = r.checks.iter().map(of).collect();
             let state = if !here {
                 "content_changed"
-            } else if waiting.is_empty() {
-                "ran"
-            } else {
+            } else if states.contains(&"waiting") {
                 "waiting"
+            } else if states.contains(&"off") {
+                "off"
+            } else if states.iter().all(|x| *x == "replaced") {
+                "replaced"
+            } else {
+                "ran"
             };
+            let off: Vec<String> = r
+                .checks
+                .iter()
+                .filter(|c| here && is_off(st, pl, c))
+                .map(|c| off_line(pl, c))
+                .collect();
             let checks = r.checks.join(", ");
             json!({"checkpoint": k, "checks": r.checks, "quote": r.quote, "turn": r.turn, "seq": r.seq,
-                "at": r.at, "content": r.content, "state": state,
+                "at": r.at, "content": r.content, "state": state, "off": off,
                 "line": t(&format!("rerun.status.{state}"), &[("k", k), ("checks", &checks), ("quote", &r.quote)])})
         })
         .collect()
 }
 
-/// The check records of `k` that a request may name for the required checks `names`: listed by `k`, not
-/// settled by the human's gate, in the order the checkpoint lists them.
+/// The check records of `k` that a request may name for the required checks `names`: listed by `k`, settled
+/// neither by the human's gate nor at the design stage, in the order the checkpoint lists them.
 pub fn ids_for(pl: &Plan, k: &str, names: &[String]) -> Vec<String> {
     let Some(kr) = pl.checkpoint(k) else {
         return vec![];
@@ -333,7 +396,7 @@ pub fn ids_for(pl: &Plan, k: &str, names: &[String]) -> Vec<String> {
             pl.checks.iter().any(|c| {
                 s(c, "id") == id
                     && names.iter().any(|n| n == s(c, "named"))
-                    && settled_by(pl, k, id) != SettledBy::Human
+                    && !matches!(settled_by(pl, k, id), SettledBy::Human | SettledBy::Other)
             })
         })
         .collect()
@@ -370,7 +433,9 @@ pub fn way_out(
 }
 
 /// The required checks of the checkpoint `kr` that no one settles at `content`: (the named check, the record
-/// ids). Empty while an open finding holds the close, since that finding has its own way on.
+/// ids). A check with an id in `covered` (offered to the verifier or an auditor now) is not one, nor a check
+/// the checkpoint-step gate can prove through a human record. Empty while an open finding holds the close,
+/// since that finding has its own way on.
 pub fn stuck(
     p: &Project,
     pl: &Plan,
@@ -378,17 +443,26 @@ pub fn stuck(
     receipts: &[evidence::Receipt],
     kr: &Value,
     content: &str,
+    covered: &[String],
 ) -> R<Vec<(String, Vec<String>)>> {
     let k = s(kr, "id");
     if !ckreview::close_held_by(p, st, k)?.is_empty() {
         return Ok(vec![]);
     }
+    let listed = str_list(kr, "checks");
     let (_, unproven) = crate::enforce::checkpoint_gaps(p, pl, st, receipts, kr, content)?;
     Ok(unproven
         .into_iter()
+        .filter(|n| {
+            !pl.checks.iter().any(|c| {
+                s(c, "named") == n
+                    && listed.iter().any(|x| x == s(c, "id"))
+                    && s(c, "how") == "human"
+            })
+        })
         .filter_map(|n| {
             let ids = ids_for(pl, k, std::slice::from_ref(&n));
-            (!ids.is_empty()).then_some((n, ids))
+            (!ids.is_empty() && !ids.iter().any(|i| covered.contains(i))).then_some((n, ids))
         })
         .collect())
 }

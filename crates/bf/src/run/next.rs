@@ -661,9 +661,11 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
                 crate::enforce::stops(k) && !st.gate_passed("checkpoint-step", Some(kid));
             // The review reports before the verifier starts (R-36).
             let awaits = crate::ckreview::awaits_report(p, &st, kid, &content)?;
-            // The required checks no one settles now: no receipt, no accept, and nothing running for them.
-            let stuck = if missing.is_empty() && audits.is_empty() && !review_needed {
-                crate::rerun::stuck(p, &pl, &st, &receipts, k, &content)?
+            // The required checks no directive covers now: no receipt, no accept, not offered to the verifier
+            // or an auditor, and not one the checkpoint-step gate proves. Looked at once the review has passed.
+            let stuck = if !review_needed && !awaits {
+                let covered: Vec<String> = missing.iter().chain(audits.iter()).cloned().collect();
+                crate::rerun::stuck(p, &pl, &st, &receipts, k, &content, &covered)?
             } else {
                 vec![]
             };
@@ -699,11 +701,6 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
                 directives.push(crate::ckreview::directive(p, &st, kid)?);
             } else if !audits.is_empty() {
                 // The close waits for every audit (R-77).
-            } else if !stuck.is_empty() {
-                // A dead end: the human decides, before any gate is put to them.
-                directives.push(crate::rerun::stuck_directive(
-                    p, &pl, &st, &receipts, k, &content, &stuck,
-                )?);
             } else if human_needed {
                 let open = st
                     .latest_gate("checkpoint-step", Some(kid))
@@ -724,7 +721,7 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
                     "stop_why": s(k, "stop_why"),
                     "note": s(k, "human_step")}),
                 ));
-            } else {
+            } else if stuck.is_empty() {
                 // Offer the close only when the engine would accept it.
                 let waived = gates::waived_ids(&st);
                 let mut gaps: Vec<String> = str_list(k, "proves")
@@ -751,6 +748,10 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
                 let (check_gaps, unproven) =
                     crate::enforce::checkpoint_gaps(p, &pl, &st, &receipts, k, &content)?;
                 gaps.extend(check_gaps);
+                // The checks the human asked to run again hold the close the same way here.
+                gaps.extend(crate::rerun::close_gaps(
+                    p, &st, &pl, &receipts, kid, &content,
+                )?);
                 let held = if gaps.is_empty() {
                     crate::ckreview::close_held_by(p, &st, kid)?
                 } else {
@@ -804,6 +805,12 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
                         "steps": crate::rerun::way_out(&st, &pl, &receipts, kid, &content, &unproven),
                         "note": strings::t("sweep_core.run_next.next_body.15", &[("kid", kid), ("v2", &gaps.join("; ").to_string())])}));
                 }
+            }
+            // A required check no directive covers is never dropped: the human decides, beside what runs.
+            if !stuck.is_empty() {
+                directives.push(crate::rerun::stuck_directive(
+                    p, &pl, &st, &receipts, k, &content, &stuck,
+                )?);
             }
             for c in &audits {
                 directives.push(crate::ckaudit::directive(p, &st, &pl, kid, c));

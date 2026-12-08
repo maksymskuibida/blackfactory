@@ -4181,14 +4181,9 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 let k = sv("checkpoint");
                 let tseq = ev["turn"].as_u64().unwrap_or(0);
                 let checks = crate::store::str_list(ev, "checks");
-                // Each request takes words written after the checkpoint's previous request: one message asks once.
-                let bound = st
-                    .ck_reruns
-                    .iter()
-                    .filter(|r| r.checkpoint == k)
-                    .map(|r| r.seq)
-                    .max()
-                    .unwrap_or(0);
+                // Each request takes words written after the checkpoint's previous request and after its
+                // first unit started: one message asks once.
+                let bound = crate::rerun::words_bound(&st, &k);
                 if checks.is_empty()
                     || st.closed.contains_key(&k)
                     || !decision_turn_ok(
