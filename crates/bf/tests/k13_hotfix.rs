@@ -53,6 +53,19 @@ fn help_names_every_command_the_engine_accepts() {
     assert!(missing.is_empty(), "bf help does not name: {missing:?}");
 }
 
+#[test]
+fn the_guard_knows_every_command_the_engine_accepts() {
+    // A command the guard does not list is refused for every agent, so the list follows the dispatch.
+    let src = include_str!("../src/guard.rs");
+    let start = src.find("const BF_KNOWN").expect("BF_KNOWN");
+    let list = &src[start..start + src[start..].find("];").expect("end of BF_KNOWN")];
+    let missing: Vec<String> = dispatched_commands()
+        .into_iter()
+        .filter(|c| !list.contains(&format!("\"{c}\"")))
+        .collect();
+    assert!(missing.is_empty(), "the guard does not list: {missing:?}");
+}
+
 fn no_intent_session(fx: &Fx, session: &str) {
     files::write(
         &fx.project(),
