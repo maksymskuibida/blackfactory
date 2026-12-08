@@ -3,7 +3,8 @@
 
 "cli.intents.usage.refused" = "run `bf intent` with no subcommand"
 "cli.intents.usage.because" = "the subcommand is missing or unknown"
-"cli.intents.usage.do_this.1" = "Use `bf intent new <name> --quote <words>`, `list`, `use <name>`, `archive <name> --quote <words>` or `unarchive <name> --quote <words>`."
+"cli.intents.usage.do_this.1" = "Use `bf intent new <name> --quote <words>`, `list`, `use <name> --quote <words>`, `archive <name> --quote <words>` or `unarchive <name> --quote <words>`."
+"cli.intents.usage.do_this.2" = "`--quote <words>` is the human's own words that ask for the change; `new`, `archive` and `unarchive` are refused without it, and `use` needs it when the session has no id. `list` takes none."
 "cli.intents.usage.worked_when" = "The command prints its result."
 
 "cli.intents.need_name.refused" = "run this command with no intent name"

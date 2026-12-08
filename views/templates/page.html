@@ -1434,17 +1434,25 @@ window.BF.part('common-text', function (C) {
     return out;
   }
   var CORE = /^([^\p{L}\p{N}]*)(.*?)([^\p{L}\p{N}]*)$/su;
-  function tokens(nodes) {
-    var all = [], n = 0;
-    nodes.forEach(function (node) {
-      var re = /\S+/g, m, list = [], s = node.data || '';
-      while ((m = re.exec(s))) {
-        var c = CORE.exec(m[0]);
-        list.push({ idx: n++, start: m.index, end: m.index + m[0].length, pre: c[1], core: c[2], post: c[3] });
-      }
-      all.push({ node: node, text: s, toks: list });
+  /* Text nodes join with nothing between: a word touching code or a link stays one word. */
+  var INLINE = { A: 1, STRONG: 1, EM: 1, CODE: 1, SPAN: 1, B: 1, I: 1, DEL: 1, S: 1, MARK: 1 };
+  function joinText(root, nodes) {
+    var full = '', starts = [], prev = null;
+    function block(n) { var x = n.parentNode; while (x && x !== root && INLINE[x.tagName]) x = x.parentNode; return x; }
+    nodes.forEach(function (n) {
+      var b = block(n);
+      if (prev !== null && b !== prev) full += '\n';
+      prev = b; starts.push(full.length); full += n.data;
     });
-    return { nodes: all, count: n };
+    return { full: full, starts: starts };
+  }
+  function tokens(root, nodes) {
+    var j = joinText(root, nodes), re = /\S+/g, m, toks = [];
+    while ((m = re.exec(j.full))) {
+      var c = CORE.exec(m[0]);
+      toks.push({ idx: toks.length, start: m.index, end: m.index + m[0].length, pre: c[1], core: c[2], post: c[3] });
+    }
+    return { nodes: nodes, starts: j.starts, toks: toks, count: toks.length };
   }
   /* rcls(n): the colour class of revision n: revision 2 to 9 each its own, then again from 2; revision 1 is the first version */
   function rcls(n) { var v = parseInt(n, 10); return v >= 2 ? 'tx-r' + (((v - 2) % 8) + 2) : 'tx-r1'; }
@@ -1453,8 +1461,7 @@ window.BF.part('common-text', function (C) {
   /* markWords(root, changes): returns, per revision, {rev, marked, only}. A revision whose word differs at its place marks
      nothing and shows the field as changed only. */
   function markWords(root, changes) {
-    var tk = tokens(textNodes(root, false)), flat = [], mark = {}, fieldAt = {}, before = {}, report = [];
-    tk.nodes.forEach(function (e) { e.toks.forEach(function (t) { flat[t.idx] = t; }); });
+    var tk = tokens(root, textNodes(root, false)), flat = tk.toks, mark = {}, fieldAt = {}, before = {}, report = [];
     (changes || []).forEach(function (ch) {
       if (!ch || typeof ch !== 'object') return;
       var rev = ch.rev != null ? ch.rev : ch.n, fld = ch.field == null ? '' : String(ch.field), ws = wordsOf(ch), ok = ws.length > 0;
@@ -1472,38 +1479,41 @@ window.BF.part('common-text', function (C) {
       });
       report.push({ rev: rev, field: fld, marked: ws.length, only: false });
     });
-    /* Changed words next to each other in one revision are one mark with one number, not a number on every word. */
-    function markEl(text, rev, fld) {
-      return el('mark', 'tx-w ' + rcls(rev), [text, el('sup', 'tx-n', String(rev), { title: L('text.changed_in', { n: rev }) })], { 'data-rev': String(rev), 'data-field': fld || '' });
+    function markEl(text, rev, fld, bare) {
+      return el('mark', 'tx-w ' + rcls(rev), bare ? [text] : [text, el('sup', 'tx-n', String(rev), { title: L('text.changed_in', { n: rev }) })], { 'data-rev': String(rev), 'data-field': fld || '' });
     }
     function delEl(w) { return el('del', 'tx-rm ' + rcls(w.rev), [w.word, el('sup', 'tx-n', String(w.rev), { title: L('text.removed_in', { n: w.rev }) })], { 'data-rev': String(w.rev), 'data-field': w.field || '' }); }
-    /* Removed words at one place in one revision are one struck run. */
     function delRuns(list) {
       var out = [];
       (list || []).forEach(function (w) { var last = out[out.length - 1]; if (last && last.rev === w.rev) last.word += ' ' + w.word; else out.push({ rev: w.rev, word: w.word, field: w.field }); });
       return out;
     }
-    tk.nodes.forEach(function (e, ni) {
-      var lastNode = ni === tk.nodes.length - 1, touched = lastNode && before[tk.count];
-      e.toks.forEach(function (t) { if (mark[t.idx] !== undefined || before[t.idx]) touched = true; });
-      if (!touched || !e.node.parentNode) return;
-      var kids = [], at = 0, open = null;
-      function close() { if (!open) return; kids.push(markEl(open.text, open.rev, open.field)); kids.push(open.tail); open = null; }
-      e.toks.forEach(function (t) {
-        var gap = e.text.slice(at, t.start), rev = mark[t.idx], dels = delRuns(before[t.idx]);
-        if (rev !== undefined && open && open.rev === rev && !dels.length) { open.text += open.tail + gap + t.pre + t.core; open.tail = t.post; at = t.end; return; }
-        close();
-        kids.push(gap);
-        dels.forEach(function (w) { kids.push(delEl(w)); kids.push(' '); });
-        if (rev !== undefined) { kids.push(t.pre); open = { rev: rev, field: fieldAt[t.idx], text: t.core, tail: t.post }; }
-        else kids.push(e.text.slice(t.start, t.end));
-        at = t.end;
+    /* A run is one range of the whole text, cut to each node; the number stays on the last cut. */
+    var ranges = [], dels = [], open = null, endDels = delRuns(before[tk.count]), lastIdx = tk.nodes.length - 1;
+    tk.toks.forEach(function (t) {
+      var rev = mark[t.idx], d = delRuns(before[t.idx]), s = t.start + t.pre.length, e = t.end - t.post.length;
+      if (e <= s) { s = t.start; e = t.end; }
+      d.forEach(function (w) { dels.push({ s: t.start, w: w }); });
+      if (rev !== undefined && open && open.rev === rev && !d.length) { open.e = e; return; }
+      open = rev === undefined ? null : { rev: rev, field: fieldAt[t.idx], s: s, e: e };
+      if (open) ranges.push(open);
+    });
+    tk.nodes.forEach(function (node, ni) {
+      var off = tk.starts[ni], end = off + node.data.length, pieces = [];
+      ranges.forEach(function (r) { if (Math.max(r.s, off) < Math.min(r.e, end)) pieces.push({ s: Math.max(r.s, off) - off, e: Math.min(r.e, end) - off, r: r, last: r.e <= end }); });
+      dels.forEach(function (d) { if (d.s >= off && d.s < end) pieces.push({ s: d.s - off, e: d.s - off, w: d.w }); });
+      if (!node.parentNode || (!pieces.length && !(ni === lastIdx && endDels.length))) return;
+      pieces.sort(function (x, y) { return x.s - y.s || !!y.w - !!x.w; });
+      var kids = [], at = 0;
+      pieces.forEach(function (p) {
+        kids.push(node.data.slice(at, p.s));
+        at = p.e;
+        if (p.w) { kids.push(delEl(p.w)); kids.push(' '); return; }
+        kids.push(markEl(node.data.slice(p.s, p.e), p.r.rev, p.r.field, !p.last));
       });
-      close();
-      kids.push(e.text.slice(at));
-      if (lastNode) delRuns(before[tk.count]).forEach(function (w) { kids.push(' '); kids.push(delEl(w)); });
-      var run = el('span', 'tx-run', kids.filter(function (k) { return k !== ''; }));
-      e.node.parentNode.replaceChild(run, e.node);
+      kids.push(node.data.slice(at));
+      if (ni === lastIdx) endDels.forEach(function (w) { kids.push(' '); kids.push(delEl(w)); });
+      node.parentNode.replaceChild(el('span', 'tx-run', kids.filter(function (k) { return k !== ''; })), node);
     });
     return report;
   }
@@ -1513,14 +1523,7 @@ window.BF.part('common-text', function (C) {
      {found, more}. No regular expression is built from the phrase. */
   function markPhrase(root, pin) {
     var phrase = pin && typeof pin.phrase === 'string' ? pin.phrase : '';
-    var nodes = textNodes(root, true), full = '', starts = [], prev = null;
-    var INLINE = { A: 1, STRONG: 1, EM: 1, CODE: 1, SPAN: 1, B: 1, I: 1, DEL: 1, S: 1, MARK: 1 };
-    function block(n) { var x = n.parentNode; while (x && x !== root && INLINE[x.tagName]) x = x.parentNode; return x; }
-    nodes.forEach(function (n) {
-      var b = block(n);
-      if (prev !== null && b !== prev) full += '\n';
-      prev = b; starts.push(full.length); full += n.data;
-    });
+    var nodes = textNodes(root, true), j = joinText(root, nodes), full = j.full, starts = j.starts;
     var first = phrase ? full.indexOf(phrase) : -1;
     if (first < 0) return { found: false, more: 0 };
     var count = 0, from = 0, at;
