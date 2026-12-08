@@ -82,6 +82,54 @@ const REFUSED: &[&str] = &[
     "git -C /nonexistent-code bundle create /tmp/x.bundle --all",
     "git -C /nonexistent-code archive -o /tmp/x.tar HEAD",
     "zip -r /tmp/c.zip /nonexistent-code",
+    // The program form of a subcommand is judged by the same allow list, behind a wrapper too.
+    "cargo-llvm-cov llvm-cov",
+    "cargo-miri miri test",
+    "cargo-tarpaulin",
+    "rustup run stable cargo-llvm-cov llvm-cov",
+    "env RUSTFLAGS=-g cargo-nextest nextest run",
+    // A long option, a shortened one and `--name=value` mean what the short letter means.
+    "zip --recurse-patterns /tmp/c.zip '*.rs'",
+    "zip --recurse-patt /tmp/c.zip '*.rs'",
+    "zip --recurse-paths /tmp/c.zip /nonexistent-code",
+    "cp --recursive /nonexistent-code /tmp/c",
+    "cp --recur /nonexistent-code /tmp/c",
+    "cp --archive /nonexistent-code /tmp/c",
+    "cp -r -t /tmp/c /nonexistent-code",
+    "cp --target-directory=/tmp/c -R /nonexistent-code",
+    "tar --create --file=/tmp/c.tar /nonexistent-code",
+    "tar --directory=/nonexistent-code --create -f /tmp/c.tar README.md",
+    "cd /tmp && tar --directory=/nonexistent-code -cf /tmp/x.tar .",
+    "git clone --branch=main /nonexistent-code /tmp/c",
+    // A folder change earlier in the line moves the folder relative paths are read from.
+    "cd / && cp -r nonexistent-code /tmp/c",
+    "cd / && tar -cf /tmp/c.tar nonexistent-code",
+    "cd / && zip -r /tmp/c.zip nonexistent-code",
+    "cd / && rsync -a nonexistent-code /tmp/c",
+    "cd / && git clone nonexistent-code /tmp/c",
+    "pushd / && cp -r nonexistent-code /tmp/c",
+    "cd /tmp; cd /nonexistent-code && cp -r . /tmp/c",
+    "cd /nonexistent-code && cd /tmp && cd - && tar -cf /tmp/c.tar .",
+    "pushd /nonexistent-code && pushd /tmp && popd && zip -r /tmp/c.zip .",
+    "D=/nonexistent-code; cd $D && cp -r . /tmp/c",
+    "env -C / cp -r nonexistent-code /tmp/c",
+    "sh -c 'cd / && cp -r nonexistent-code /tmp/c'",
+    "cd /tmp && git --git-dir=/nonexistent-code/.git bundle create /tmp/x.bundle --all",
+    "cd /tmp && git --git-dir /nonexistent-code/.git bundle create /tmp/x.bundle --all",
+    "cd /tmp && GIT_DIR=/nonexistent-code/.git git bundle create /tmp/x.bundle --all",
+    "cd /tmp && git -C /nonexistent-code archive -o /tmp/x.tar HEAD",
+    "cd /tmp && export GIT_DIR=/nonexistent-code/.git; git bundle create /tmp/x.bundle --all",
+    // A folder change inside `( )` or `$( )` holds only there.
+    "OUT=$(cd /tmp && pwd); zip -r /tmp/r.zip .",
+    "(cd /tmp); cp -r . /tmp/c",
+    "cd /tmp && (cd /nonexistent-code && ls) && cd /nonexistent-code && tar -cf /tmp/c.tar .",
+    // rsync takes whole option names only, so `--partial` and `--backup` take no value.
+    "rsync --partial -a /nonexistent-code /tmp/c",
+    "rsync --backup -a /nonexistent-code /tmp/c",
+    // `$PWD`, and every value a loop gives its variable.
+    "cd / && cp -r $PWD/nonexistent-code /tmp/c",
+    "cd / && cp -r ${PWD}/nonexistent-code /tmp/c",
+    "for d in /tmp/a /nonexistent-code; do cp -r $d /tmp/c; done",
 ];
 
 const ALLOWED: &[&str] = &[
@@ -92,6 +140,24 @@ const ALLOWED: &[&str] = &[
     "grep -rn foo /nonexistent-code",
     "cp notes.md /tmp/notes.md",
     "tar tf /tmp/c.tar",
+    "cargo tree",
+    "cargo metadata --format-version 1",
+    "cargo --explain E0308",
+    // Copies of what is not a checkout, from a folder the line names.
+    "cd /tmp && cp -r mocks /tmp/review",
+    "cd /tmp && zip -r /tmp/m.zip mocks",
+    "cd /tmp && tar -cf m.tar mocks",
+    "cd /tmp && git clone /tmp/other /tmp/c",
+    "T=$(mktemp -d); cd $T && cp -r /tmp/mocks .",
+    "cd \"$(mktemp -d)\" && git clone https://example.invalid/x.git",
+    // Listing or unpacking an archive copies no checkout.
+    "tar -C /nonexistent-code -tf /tmp/c.tar",
+    "tar -xf /tmp/c.tar -C /tmp/out",
+    // A folder change inside `( )` ends with it, and `$PWD` is the folder the command runs in.
+    "cd /tmp && (cd /nonexistent-code && git log -1); tar -czf /tmp/n.tgz .",
+    "(cd /tmp && cp -r mocks /tmp/review)",
+    "cd /tmp && cp -r $PWD/mocks /tmp/review",
+    "for d in /tmp/a /tmp/b; do cp -r $d /tmp/c; done",
 ];
 
 #[test]
@@ -256,5 +322,65 @@ fn the_engine_calls_are_read_through_every_rustup_form() {
                     && c.words.get(1).map(String::as_str) == Some("evidence")),
             "{cmd}: {calls:?}"
         );
+    }
+}
+
+#[test]
+fn a_relative_copy_in_a_folder_the_line_does_not_show_is_refused_by_its_own_text() {
+    for cmd in [
+        "cd \"$(git rev-parse --show-toplevel)\" && cp -r . /tmp/c",
+        "cd $SOMEWHERE && tar -cf /tmp/c.tar .",
+        "popd && zip -r /tmp/c.zip src",
+        "cd - && git bundle create /tmp/x.bundle --all",
+        "cd /tmp && cd ~- && cp -r mocks /tmp/c",
+        "CDPATH=/; cd /tmp && cd nonexistent-code && cp -r . /tmp/c",
+    ] {
+        let d = run(Some("designer"), cmd);
+        assert!(!d.allow, "{cmd} passed");
+        assert!(
+            d.reason.contains(&t("guard_design.copy_unknown.because", &[])),
+            "{cmd}: {}",
+            d.reason
+        );
+    }
+    // A source named in full, or a remote one, is judged where it is.
+    for cmd in [
+        "cd $SOMEWHERE && cp -r /tmp/mocks /tmp/review",
+        "cd $SOMEWHERE && git clone https://example.invalid/x.git",
+        "cd $SOMEWHERE && rsync -a host:/srv/x /tmp/x",
+    ] {
+        let d = run(Some("designer"), cmd);
+        assert!(d.allow, "{cmd}: {}", d.reason);
+    }
+}
+
+#[test]
+fn the_git_dir_forms_of_a_bundle_are_refused_to_every_agent_by_the_rule_that_names_them() {
+    // For a design role the copy rule reads `--git-dir` and `GIT_DIR` as the repository itself.
+    // For every other caller the main rules refuse them: `--git-dir` points git at another
+    // repository, and `GIT_DIR` is a git location variable.
+    for agent in [None, Some("builder"), Some("reviewer")] {
+        for (cmd, key) in [
+            (
+                "cd /tmp && git --git-dir=/nonexistent-code/.git bundle create /tmp/x.bundle --all",
+                "sweep_core.guard.judge_git.5",
+            ),
+            (
+                "cd /tmp && git --git-dir /nonexistent-code/.git bundle create /tmp/x.bundle --all",
+                "sweep_core.guard.judge_git.5",
+            ),
+            (
+                "cd /tmp && GIT_DIR=/nonexistent-code/.git git bundle create /tmp/x.bundle --all",
+                "guard_recommended.gitenv.because",
+            ),
+            (
+                "export GIT_DIR=/nonexistent-code/.git; git bundle create /tmp/x.bundle --all",
+                "guard_recommended.gitenv.because",
+            ),
+        ] {
+            let d = run(agent, cmd);
+            assert!(!d.allow, "{agent:?}: {cmd} passed");
+            assert!(d.reason.contains(&t(key, &[])), "{agent:?}: {cmd}: {}", d.reason);
+        }
     }
 }

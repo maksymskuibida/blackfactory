@@ -30,7 +30,7 @@
 "guard_recommended.outside_project.worked" = "The path starts with your working copy's folder or a scratch folder."
 "guard_recommended.git.option" = "from a working copy git runs with no `-c`, `--config-env`, other `-C` folder or output option; they change what git reads or writes where the guard does not look"
 "guard_recommended.git.pathspec" = "a path given to git here must be one literal file of the copy: no pathspec magic, glob, folder, root or `..`; git expands those itself and they can reach protected files"
-"guard_recommended.git.sub" = "`git {sub}` from a working copy may rewrite the tree, the index, the config or the refs where the guard does not look; only the read-only forms, `add`, `commit` and `checkout`, `restore` and `reset` on literal paths run here"
+"guard_recommended.git.sub" = "this form of `git {sub}` is not one that runs in a working copy: only the read-only forms (status, diff, log, show, grep and the like), `add`, `commit`, and `checkout`, `restore` and `reset` on literal paths run here, because the guard does not follow what another form changes in the tree, the index, the config or the refs"
 "guard_recommended.git.reset" = "a reset in a working copy may only go to HEAD; any other revision puts files into the tree that the guard cannot judge"
 "guard_recommended.checkout.because_plain" = "in a working copy a checkout is `git checkout [HEAD] -- <literal paths>` only; without `--` git reads a word as a revision whatever file has that name, and a revision moves the whole tree, the protected files with it"
 "guard_recommended.cd.because" = "a session that works outside the working copies would stand where the builder of that copy stands and write as freely; only the builder of a copy works in it"
