@@ -3,7 +3,8 @@
 //! On macOS every process the engine starts (a check command, a git call) runs under
 //! `/usr/bin/sandbox-exec` with a profile that allows everything except: reading or writing the
 //! project's state folder (the key), writing under `factory/` and under the main checkout's `.bf/`
-//! outside the working copy in use, and the network. Where `sandbox-exec` is missing or refuses to
+//! outside the working copy in use, and the network (a check may still use Unix sockets in its working
+//! copy, its temp folder and `/tmp`). Where `sandbox-exec` is missing or refuses to
 //! run, the child runs without it and the receipt says so.
 
 pub mod compile_cache;
@@ -60,6 +61,49 @@ fn q(p: &str) -> String {
     format!("\"{}\"", p.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
+/// The folders where a check with no network may use a Unix socket: its working copy, its temp
+/// folder (`$TMPDIR`) and the system's `/tmp`, each by the given path and by its real path, because the sandbox matches real ones.
+fn socket_dirs(wc: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let tmp = std::env::var("TMPDIR").unwrap_or_default();
+    for d in [wc, tmp.as_str(), "/tmp"] {
+        if d.is_empty() || d == "/" {
+            continue;
+        }
+        let d = d.trim_end_matches('/').to_string();
+        if let Ok(c) = Path::new(&d).canonicalize() {
+            let c = c.to_string_lossy().to_string();
+            if !out.contains(&c) {
+                out.push(c);
+            }
+        }
+        if !out.contains(&d) {
+            out.push(d);
+        }
+    }
+    out
+}
+
+/// Allow bind, accept and connect on Unix sockets under `dirs` and nothing else of the network.
+pub fn unix_socket_rules(dirs: &[String]) -> String {
+    let mut p = String::new();
+    for d in dirs {
+        p.push_str(&format!(
+            "(allow network-bind network-inbound (local unix-socket (subpath {t})))\n(allow network-outbound (remote unix-socket (subpath {t})))\n",
+            t = q(d)
+        ));
+    }
+    p
+}
+
+/// Deny Unix sockets under `dir`, for a folder that must stay out of reach.
+pub fn unix_socket_denial(dir: &str) -> String {
+    format!(
+        "(deny network-bind network-inbound (local unix-socket (subpath {t})))\n(deny network-outbound (remote unix-socket (subpath {t})))\n",
+        t = q(dir)
+    )
+}
+
 /// The profile for a check command run in `wc` (the working copy in use).
 pub fn check_profile(
     state_dir: &str,
@@ -72,11 +116,17 @@ pub fn check_profile(
     let mut p = String::from("(version 1)\n(allow default)\n");
     if !network {
         p.push_str("(deny network*)\n");
+        // Only Unix sockets in the check's own folders; every later denial below still wins.
+        p.push_str(&unix_socket_rules(&socket_dirs(wc)));
     }
     p.push_str(&format!(
         "(deny file-read* file-write* (subpath {}))\n",
         q(state_dir)
     ));
+    if !network {
+        // Unix sockets under the state folder stay out of reach even when it lies inside an allowed folder.
+        p.push_str(&unix_socket_denial(state_dir));
+    }
     p.push_str(&format!(
         "(deny file-write* (subpath {}))\n",
         q(&format!("{root}/factory"))
@@ -188,6 +238,7 @@ pub fn cache_tmp_rules(top: &str, tmp: &str) -> String {
             q(&c.to_string_lossy())
         ));
     }
+    p.push_str(&unix_socket_rules(&[tmp.to_string()]));
     p.push_str(&format!(
         "(allow file-read* file-write* (subpath {t}))\n(deny file-link (subpath {f}))\n(allow file-link (subpath {t}))\n",
         t = q(tmp),
@@ -252,4 +303,74 @@ pub fn command(profile: &str, program: &str) -> Command {
     let mut c = Command::new(SANDBOX_EXEC);
     c.arg("-p").arg(profile).arg(program);
     c
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    /// Binds a Unix socket at `$1`, connects to it and exchanges a byte. Exit 0 when all of it works.
+    const UNIX: &str = r#"use IO::Socket::UNIX; unlink $ARGV[0];
+my $s = IO::Socket::UNIX->new(Local => $ARGV[0], Listen => 1) or exit 3;
+my $c = IO::Socket::UNIX->new(Peer => $ARGV[0]) or exit 4;
+my $a = $s->accept or exit 5; print $c "x\n"; $c->flush; my $l = <$a>; exit($l eq "x\n" ? 0 : 6);"#;
+    const TCP: &str = r#"use IO::Socket::INET;
+my $l = IO::Socket::INET->new(LocalAddr => "127.0.0.1", Listen => 1) or exit 7;
+IO::Socket::INET->new(PeerAddr => "127.0.0.1:" . $l->sockport, Timeout => 3) or exit 8; exit 0;"#;
+
+    fn dir(name: &str) -> String {
+        let d = std::env::temp_dir().join(format!("bf-sock-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        d.canonicalize().unwrap().to_string_lossy().to_string()
+    }
+
+    fn run(profile: &str, script: &str, arg: &str) -> Option<i32> {
+        if !available() {
+            return None;
+        }
+        command(profile, "/usr/bin/perl")
+            .args(["-e", script, arg])
+            .status()
+            .ok()
+            .and_then(|s| s.code())
+    }
+
+    fn profile(state: &str, wc: &str) -> String {
+        check_profile(state, wc, wc, false, "", &[])
+    }
+
+    #[test]
+    fn a_check_with_no_network_can_use_a_unix_socket_in_its_working_copy_and_temp_folder() {
+        let (wc, state) = (dir("wc"), dir("state"));
+        let p = profile(&state, &wc);
+        assert_eq!(run(&p, UNIX, &format!("{wc}/a.sock")).unwrap_or(0), 0);
+        let tmp = std::env::temp_dir().canonicalize().unwrap();
+        let sock = format!("{}/bf-sock-tmp-{}", tmp.display(), std::process::id());
+        assert_eq!(run(&p, UNIX, &sock).unwrap_or(0), 0);
+        let _ = std::fs::remove_file(sock);
+    }
+
+    #[test]
+    fn a_check_with_no_network_still_cannot_use_tcp() {
+        let (wc, state) = (dir("wc2"), dir("state2"));
+        // Control: outside the sandbox the connect works.
+        assert!(available());
+        let open = "(version 1)(allow default)";
+        assert_eq!(run(open, TCP, ""), Some(0));
+        let code = run(&profile(&state, &wc), TCP, "");
+        assert!(
+            matches!(code, Some(7) | Some(8)),
+            "TCP was not denied: {code:?}"
+        );
+    }
+
+    #[test]
+    fn a_unix_socket_under_the_state_folder_is_still_denied() {
+        let wc = dir("wc3");
+        // The state folder lies inside an allowed folder, the case a plain allow rule would open.
+        let state = format!("{wc}/state");
+        std::fs::create_dir_all(&state).unwrap();
+        let p = profile(&state, &wc);
+        assert_eq!(run(&p, UNIX, &format!("{state}/a.sock")).unwrap_or(3), 3);
+    }
 }

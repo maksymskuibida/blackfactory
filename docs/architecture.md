@@ -26,7 +26,7 @@ One Rust binary. One short-lived process per command. No daemon, no network.
 | Ledger | Gives every designed part an ID. Holds links from IDs to units, handoffs, checks and evidence. Answers "what is unlinked" and "what is linked to these IDs". |
 | Plan and scheduler | Units, handoffs, checkpoints. Checks the graph. Says which units are ready and what each needs. |
 | Run | Append-only event log. The state of each unit. Resume after a dead session. Counts attempts and idle time and parks a unit at the limit. |
-| Evidence | Runs a check's command itself and writes the receipt, on macOS inside a sandbox with no state folder and no network. Stores attached files by hash. A receipt is bound to the exact content it was run on. |
+| Evidence | Runs a check's command itself and writes the receipt, on macOS inside a sandbox with no state folder and no network (a Unix socket in the check's working copy, temp folder or `/tmp` is allowed). Stores attached files by hash. A receipt is bound to the exact content it was run on. |
 | Gates and questions | Human gates and their rounds. Approvals with their proof. Questions and answers as data. Test mode. |
 | Cost policy | Layered settings. Stamps each piece of work with its model tier and limits. Keeps the budget count and refuses new work past the cap. |
 | View data | Builds the data behind every page from the records. |

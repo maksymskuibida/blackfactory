@@ -304,8 +304,8 @@ fn the_server_profile_denies_every_write_but_the_listed_ones_and_repeats_the_che
     let sock = at("(allow network-bind network-inbound (local unix-socket (path-literal \"/cache/f/t/ab12cd34/s\")))");
     assert!(rules_at < sock);
     assert!(p.ends_with("\")))\n"));
-    // Only the one socket is opened for the network.
-    assert_eq!(p.matches("unix-socket").count(), 1);
+    // Only the one socket is named by path; the check's own folders' socket rules come from its profile.
+    assert_eq!(p.matches("path-literal").count(), 1);
     assert!(p.contains("(deny network*)"));
 }
 
@@ -345,7 +345,12 @@ fn the_client_rule_adds_only_the_one_connect_and_the_tmp_rules_come_after_the_de
         "{t}"
     );
     assert!(t.rfind("file-read-metadata").unwrap() < a);
-    assert_eq!(t.lines().count(), 8);
+    // The check's own tmp may hold a Unix socket: one bind rule and one connect rule, then the five metadata
+    // rules, the allowance and the two link rules.
+    assert!(t.contains(&format!(
+        "(allow network-outbound (remote unix-socket (subpath \"{tmp}\")))"
+    )));
+    assert_eq!(t.lines().count(), 10);
 }
 
 // ---- through the engine ----
