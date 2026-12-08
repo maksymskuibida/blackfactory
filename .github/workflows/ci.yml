@@ -56,7 +56,7 @@ jobs:
         with:
           name: test-program
           path: nextest.tar.zst
-          retention-days: 1
+          retention-days: 3
           if-no-files-found: error
 
   build-release:
@@ -76,7 +76,7 @@ jobs:
         with:
           name: release-artifact
           path: release-bf.tar
-          retention-days: 1
+          retention-days: 3
           if-no-files-found: error
 
   # Which parts of the repository this run changed. The browser tests need to run only when a page
@@ -111,8 +111,8 @@ jobs:
           echo "the browser tests run: $browser"
 
   # The default suite in two halves that run side by side: every test but the browser tests, and the
-  # browser tests. The first filter holds `default()`, the profile's own default filter, which leaves
-  # the timing tests out; the browser half is the `pages` profile, exactly the browser tests.
+  # browser tests. Nextest intersects a filter given here with the profile's default filter, which
+  # leaves the timing tests out; the browser half is the `pages` profile, exactly the browser tests.
   test-rest:
     needs: [build-tests, build-release]
     runs-on: ubuntu-latest
@@ -225,9 +225,14 @@ jobs:
       - name: Watch the machine while the timing tests run
         run: |
           nohup vmstat 1 > "${{ runner.temp }}/vmstat.log" 2>&1 &
+          echo $! > "${{ runner.temp }}/watch.pids"
           nohup bash -c 'while true; do date +%T; cat /proc/pressure/io /proc/pressure/cpu; grep -E "^(Dirty|Writeback):" /proc/meminfo; sleep 1; done' > "${{ runner.temp }}/pressure.log" 2>&1 &
+          echo $! >> "${{ runner.temp }}/watch.pids"
       - name: Timing tests
         run: "cargo nextest run --archive-file \"${{ runner.temp }}/handed-on/nextest.tar.zst\" --workspace-remap . --profile extended --no-fail-fast -E 'test(/^timing::/) | test(/(^|::)timing_/) | test(=controls::the_sandbox_costs_a_little_and_the_policy_can_switch_it_off)' --no-capture"
+      - name: Stop watching the machine
+        if: ${{ always() }}
+        run: xargs -r kill < "${{ runner.temp }}/watch.pids" || true
       - name: Keep what the machine did
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
