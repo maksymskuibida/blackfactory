@@ -15,11 +15,14 @@ naming each test, unless:
   - B is not empty.
 
 The timing tests are what the default leaves out, so they are in none of the three; this script keeps no copy of the
-timing rule. Standard library only.
+timing rule. It also reads .config/nextest.toml and fails unless retries are only on the timing tests: no profile
+retries at its top, and the only override that sets retries above 0 sits in `extended` and uses the very filter the
+default profile leaves out. Standard library only.
 """
 import json
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -77,12 +80,40 @@ def problems(landing, pages, default, modules):
     return found, b
 
 
+def retry_problems(config):
+    """Failures of the retry rule: retries only on the timing tests, the filter the default leaves out."""
+    found = []
+    default_filter = config["profile"]["default"]["default-filter"]
+    prefix = "not ("
+    if not (default_filter.startswith(prefix) and default_filter.endswith(")")):
+        return ["the default filter is not `not (<timing filter>)`, so the timing filter cannot be read from it"]
+    timing = default_filter[len(prefix):-1]
+    saw_timing_retries = False
+    for name, profile in config["profile"].items():
+        if profile.get("retries", 0) != 0:
+            found.append(f"profile {name} retries every test it runs")
+        for rule in profile.get("overrides", []):
+            if rule.get("retries", 0) != 0:
+                if rule.get("filter") != timing:
+                    found.append(f"profile {name} retries tests other than the timing tests: {rule.get('filter')}")
+                elif name == "extended":
+                    saw_timing_retries = True
+                else:
+                    found.append(f"profile {name} retries timing tests, but only extended runs them")
+    if not saw_timing_retries:
+        found.append("profile extended does not retry the timing tests")
+    return found
+
+
 def main():
+    with open(ROOT / ".config" / "nextest.toml", "rb") as f:
+        retry_found = retry_problems(tomllib.load(f))
     modules = browser_modules()
     landing = selected("landing")
     pages = selected("pages")
     default = selected("default")
     found, b = problems(landing, pages, default, modules)
+    found += retry_found
     print(f"browser test files: {len(modules)}")
     print(f"default: {len(default)} tests; browser tests B: {len(b)}")
     print(f"landing: {len(landing)} tests")
@@ -91,7 +122,7 @@ def main():
         for line in found:
             print(f"FAIL {line}")
         return 1
-    print("ok: pages is exactly B, landing is the default less B, no overlap, union equals the default")
+    print("ok: pages is exactly B, landing is the default less B, no overlap, union equals the default; retries only on timing tests")
     return 0
 
 

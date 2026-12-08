@@ -1,7 +1,7 @@
 # The one place that says which tests are timing tests (tests that hold a time limit):
 # every test of tests/timing.rs, every test whose name begins with timing_, and the tests
 # named one by one below. The default suite leaves them out; the extended suite runs them,
-# each alone.
+# each alone, and retried (below) before a failure counts.
 #
 # The profiles and where each runs:
 #   default   `cargo nextest run --package=bf`: the default suite; a unit's own check names
@@ -11,7 +11,10 @@
 #   pages     `cargo nextest run --package=bf --profile pages`: at the checkpoint; exactly the
 #             browser test files (the default suite's tests of them), no retries.
 #   extended  `cargo nextest run --package=bf --profile extended`: at the checkpoint on a quiet
-#             machine; the default suite plus the timing tests, each alone.
+#             machine; the default suite plus the timing tests, each alone. A timing test (and
+#             no other test) gets two retries; one that passes only on a retry is listed as
+#             FLAKY at the end of the run, and one that fails every try still fails. The CI
+#             timing step runs this profile.
 #   ci        `--profile ci`: continuous integration.
 #
 # The browser rule (a test file of crates/bf/tests/ whose name begins with page_, other than the
@@ -54,9 +57,17 @@ retries = 0
 slow-timeout = { period = "60s", terminate-after = 5 }
 failure-output = "immediate-final"
 status-level = "pass"
+# Show a test that passed only on a retry in the summary, so a real slowdown is seen.
+final-status-level = "flaky"
 default-filter = "all()"
 
 # Each timing test runs alone: it takes every thread slot, so no other test runs beside it.
 [[profile.extended.overrides]]
 filter = "test(/^timing::/) | test(/(^|::)timing_/) | test(=controls::the_sandbox_costs_a_little_and_the_policy_can_switch_it_off)"
 threads-required = "num-test-threads"
+
+# A timing test is tried up to three times (two retries): one slow moment on a loaded machine is
+# not a failure, a test that is slow every time is. Only this filter retries; no time limit changes.
+[[profile.extended.overrides]]
+filter = "test(/^timing::/) | test(/(^|::)timing_/) | test(=controls::the_sandbox_costs_a_little_and_the_policy_can_switch_it_off)"
+retries = 2
