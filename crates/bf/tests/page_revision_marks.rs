@@ -76,3 +76,44 @@ fn the_architecture_gate_marks_a_run_once() {
 fn the_ui_gate_marks_a_run_once() {
     one_mark("ui-filled", "screen", "S-1", &[(1, "form"), (2, "where")], "form where");
 }
+
+/// A word that touches inline code, a link or emphasis is one word, as the engine counts it: the words after
+/// it keep their place and the marks fall on the right characters, across the text nodes the word is made of.
+#[test]
+fn a_word_touching_inline_code_a_link_or_emphasis_is_marked_as_one_word() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut v: Value = serde_json::from_str(&std::fs::read_to_string(sample("gate-revision")).unwrap()).unwrap();
+    let rows = v["sections"].as_array_mut().unwrap().iter_mut().find(|s| s["id"] == "requirements").unwrap()["rows"]
+        .as_array_mut()
+        .unwrap();
+    let r = rows.iter_mut().find(|r| r["id"] == "R-2").unwrap();
+    // Words: 0 Use, 1 the, 2 script, 3 (`..`, 4 then, 5 run), 6 and, 7 links, 8 with, 9 boldword, 10 now.
+    r["fields"]["acceptance"] = json!([
+        "Use the script (`scripts/build-app.sh`, then run) and [link](https://example.org/x)s with **bold**word now."
+    ]);
+    let words: Vec<Value> = [(3, "scripts/build-app.sh"), (7, "links"), (9, "boldword"), (10, "now")]
+        .iter()
+        .map(|(i, w)| json!({ "field": "acceptance", "kind": "added", "revision": REV, "index": i, "word": w }))
+        .collect();
+    r["changes"] = Value::Array(words);
+    let p = dir.path().join("touching.json");
+    std::fs::write(&p, serde_json::to_string(&v).unwrap()).unwrap();
+    let r = run_sample(&p, Size::Desktop, Scheme::Light, OPEN_ALL);
+    assert!(r.errors.is_empty(), "script errors: {:?}", r.errors);
+    let v = &r.result;
+    // One mark per text node a word is made of; the revision number stands once, on the last of them.
+    let mut text = String::new();
+    let mut numbers = 0;
+    for m in v["marks"].as_array().unwrap() {
+        let t = m["text"].as_str().unwrap();
+        if m["sups"] == 1 {
+            numbers += 1;
+            text.push_str(t.strip_suffix(&REV.to_string()).unwrap());
+        } else {
+            text.push_str(t);
+        }
+    }
+    assert_eq!(text, "scripts/build-app.shlinksboldword now", "{v}");
+    assert_eq!(numbers, 3, "{v}");
+    assert!(v["marks"].as_array().unwrap().iter().any(|m| m["text"] == format!("scripts/build-app.sh{REV}")), "{v}");
+}

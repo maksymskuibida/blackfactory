@@ -1099,6 +1099,13 @@ fn reads_workspace_page(args: &Args) -> bool {
         .is_some_and(|k| crate::view::workspace::handles(k))
 }
 
+/// `bf roles list` and `bf roles show` print the catalogue of roles, which belongs to no intent, so
+/// they answer with no intent in hand.
+fn reads_roles_catalogue(args: &Args) -> bool {
+    args.pos.first().map(|x| x.as_str()) == Some("roles")
+        && matches!(args.pos.get(1).map(|x| x.as_str()), Some("list" | "show"))
+}
+
 /// The context of a call that works on no intent: a session with an id and no intent in its file acts
 /// in none, whatever the workspace's current intent and however many intents are open; a command with no
 /// session id acts in none when no intent is current (D-51).
@@ -1124,7 +1131,9 @@ pub(crate) fn refuse_no_intent(args: &Args) -> R<()> {
     let reads_intent_log =
         cmd == "log" && (args.has("whole") || (args.has("verify") && !args.has("all")));
     let policy_accept = cmd == "policy" && args.pos.get(1).map(|x| x.as_str()) == Some("accept");
-    if (READS_WITH_NO_INTENT.contains(&cmd) || reads_workspace_page(args))
+    if (READS_WITH_NO_INTENT.contains(&cmd)
+        || reads_workspace_page(args)
+        || reads_roles_catalogue(args))
         && !reads_intent_log
         && !policy_accept
     {
@@ -1281,7 +1290,10 @@ pub(crate) fn project(args: &Args) -> R<Project> {
     // A project with no intent in hand can build no path of an intent: a command that is no read of
     // the workspace is refused with the steps, never run on it.
     let cmd = args.pos.first().map(|x| x.as_str()).unwrap_or("");
-    if !p.layout.has_intent() && !READS_WITH_NO_INTENT.contains(&cmd) && !reads_workspace_page(args)
+    if !p.layout.has_intent()
+        && !READS_WITH_NO_INTENT.contains(&cmd)
+        && !reads_workspace_page(args)
+        && !reads_roles_catalogue(args)
     {
         return Err(crate::refusal::from_key(
             "cli.refusal.session_no_intent",
