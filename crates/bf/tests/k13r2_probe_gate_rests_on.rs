@@ -32,9 +32,6 @@ fn k13r2_probe_gate_page_rests_on_lists_space_documents() {
     let r = rows.iter().find(|r| r["id"] == "R-1").unwrap();
     let body = serde_json::to_string(&r["body"]).unwrap();
     let label = bf::strings::t("page.gate.rests_on.label", &[]);
-    assert!(
-        body.contains(&label),
-        "no rests-on list for a space document: {body}"
-    );
+    assert!(body.contains(&label), "no rests-on list for a space document: {body}");
     assert_eq!(r["needs_you"], true, "a named document missing from the folder does not put the row in the needs-you filter: {r}");
 }
