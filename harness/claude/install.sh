@@ -352,11 +352,10 @@ if [ -f "$here/strings/chat.toml" ]; then
   install_file "$here/strings/chat.toml" "$project/.claude/skills/factory/chat.toml"
 fi
 
+# The page template is the joined page that views/dev/build.py writes from the shell and the parts, never the
+# shell or a part.
 tpl="$repo_root/views/templates/page.html"
-if [ ! -f "$tpl" ]; then
-  found=("$repo_root"/views/templates/*.html)
-  if [ "${#found[@]}" -eq 1 ] && [ -f "${found[0]}" ]; then tpl="${found[0]}"; else tpl=""; fi
-fi
+if [ ! -f "$tpl" ]; then tpl=""; fi
 if [ -n "$tpl" ]; then
   install_file "$tpl" "$project/.claude/skills/factory/page.html"
 else
