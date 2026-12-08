@@ -101,6 +101,17 @@ impl HmacKey {
         HmacKey { inner, outer }
     }
 
+    /// The tag of the parts of a message one after the other, as `hex` gives it for them joined.
+    pub fn hex_parts(&self, parts: &[&[u8]]) -> String {
+        let mut inner = self.inner.clone();
+        for part in parts {
+            inner.update(part);
+        }
+        let mut outer = self.outer.clone();
+        outer.update(inner.finalize());
+        hex(&outer.finalize())
+    }
+
     /// The tag of a message, as hex; the same as `hmac_sha256_hex` with the key this was made from.
     pub fn hex(&self, msg: &[u8]) -> String {
         let mut inner = self.inner.clone();

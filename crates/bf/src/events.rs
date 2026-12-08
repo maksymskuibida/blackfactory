@@ -3,9 +3,11 @@
 //! One JSON object per line in `factory/log/events.jsonl`. Every event carries a
 //! sequence number, the hash of the previous event, and its own hash, so any
 //! edit or deletion of a past line breaks the chain and is reported.
-//! State is never stored: it is always replayed from the log.
+//! State is never stored: it is always replayed from the log. The one replay remembered, of the
+//! workspace log, is used only while the log still begins with the very bytes it was made from (`memo`).
 
 pub mod head;
+mod memo;
 pub mod workspace;
 
 pub use head::{
@@ -85,11 +87,21 @@ pub fn load_log_at(p: &Project, place: Place) -> R<Log> {
 }
 
 fn load_log_unlocked(p: &Project, place: Place) -> R<Log> {
-    let text = match fs::read(place.log_path(p)) {
-        Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-        Err(e) => return Err(e.into()),
-    };
+    let text = read_log_bytes(p, place)?;
+    Ok(log_from_bytes(p, place, &text))
+}
+
+/// The bytes of a place's log, none when it has no file yet.
+pub(crate) fn read_log_bytes(p: &Project, place: Place) -> R<Vec<u8>> {
+    match fs::read(place.log_path(p)) {
+        Ok(t) => Ok(t),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// The log that `text` holds, every line checked, and compared with the head of the place.
+pub(crate) fn log_from_bytes(p: &Project, place: Place, text: &[u8]) -> Log {
     let file_len = text.len();
     let valid_len = text
         .iter()
@@ -191,7 +203,7 @@ fn load_log_unlocked(p: &Project, place: Place) -> R<Log> {
             }
         }
     }
-    Ok(Log {
+    Log {
         events,
         chain_ok,
         chain_error,
@@ -199,7 +211,37 @@ fn load_log_unlocked(p: &Project, place: Place) -> R<Log> {
         last_hash: prev,
         valid_len,
         file_len,
-    })
+    }
+}
+
+/// The lines of a log after a part already checked, each checked as `log_from_bytes` checks it: sealed
+/// with the key over its own `prev`, numbered on from `count`, chained on from `prev` and naming the
+/// place. The events and the last hash, or none when any line is not so (the caller then checks the
+/// whole log, which says what is wrong).
+pub(crate) fn check_tail(
+    p: &Project,
+    place: Place,
+    tail: &str,
+    key: &str,
+    count: u64,
+    prev: &str,
+) -> Option<(Vec<Value>, String)> {
+    let want_name = place.seal_name(p);
+    let lines: Vec<&str> = tail.lines().collect();
+    let mut prev = prev.to_string();
+    let mut out = Vec::new();
+    for slot in parse_lines(&lines, Some(key)) {
+        let (m, self_ok) = slot?;
+        let seq_ok = m.get("seq").and_then(|v| v.as_u64()) == Some(count + out.len() as u64 + 1);
+        let prev_ok = m.get("prev").and_then(|v| v.as_str()) == Some(prev.as_str());
+        let named = m.get(head::PLACE_KEY).and_then(|v| v.as_str());
+        if !(self_ok && seq_ok && prev_ok && named == want_name.as_deref()) {
+            return None;
+        }
+        prev = m.get("h").and_then(|v| v.as_str())?.to_string();
+        out.push(Value::Object(m));
+    }
+    Some((out, prev))
 }
 
 /// One slot for each line that is not blank: the object the line holds and whether its hash is the one

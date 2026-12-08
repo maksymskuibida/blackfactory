@@ -7,6 +7,7 @@
 
 use crate::refusal::R;
 use crate::store::Project;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 /// The count of events in the workspace log, which a human turn stores to tell what came before it
@@ -16,19 +17,19 @@ pub fn workspace_count(p: &Project) -> R<u64> {
 }
 
 /// One space as the workspace log last left it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpaceSt {
     pub archived: bool,
 }
 
 /// One intent as the workspace log last left it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IntentSt {
     pub archived: bool,
 }
 
 /// A change of a space's files that waits to be accepted or dropped: its number and its paths.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WaitingChange {
     pub change: String,
     pub paths: Vec<String>,
@@ -37,7 +38,7 @@ pub struct WaitingChange {
 }
 
 /// A note of code knowledge as the workspace log last left it, for one space and repository.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NoteSt {
     /// Whether a note was taken.
     pub taken: bool,
@@ -52,7 +53,7 @@ pub struct NoteSt {
 }
 
 /// A write of a note that was asked for and not yet taken.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AskedSt {
     pub intent: String,
     pub commit: String,
@@ -130,9 +131,10 @@ fn paths_in(ev: &serde_json::Value, key: &str) -> Vec<String> {
 }
 
 /// Replay the workspace log into the state of the spaces. It reads the workspace log only.
+/// A replay remembered from an earlier command is used when the log still begins with the very bytes
+/// it was made from: only the lines after them are checked and replayed (T-15).
 pub fn replay_workspace(p: &Project) -> R<WorkspaceState> {
-    let log = super::load_workspace_log(p)?;
-    Ok(replay_log(&log))
+    super::memo::replay_workspace(p)
 }
 
 /// The state of the spaces from a workspace log already loaded, so one read serves several uses.
@@ -145,78 +147,83 @@ pub fn replay_log(log: &super::Log) -> WorkspaceState {
         ..Default::default()
     };
     for ev in &log.events {
-        let kind = ev["kind"].as_str().unwrap_or("");
-        let space = text(ev, "space");
-        let intent = text(ev, "intent");
-        match kind {
-            "space.created" => {
-                st.spaces.entry(space.clone()).or_default();
-                accept_files(&mut st, &space, ev);
-            }
-            // A rule's block written or removed by the engine moves its layer file's accepted hash.
-            "rule.accepted" | "rule.retired" => accept_files(&mut st, &space, ev),
-            "space.archived" => {
-                st.spaces.entry(space).or_default().archived = true;
-            }
-            "space.unarchived" => {
-                st.spaces.entry(space).or_default().archived = false;
-            }
-            "intent.created" => {
-                st.intents.entry((space, intent)).or_default();
-            }
-            "intent.archived" => {
-                st.intents.entry((space, intent)).or_default().archived = true;
-            }
-            "intent.unarchived" => {
-                st.intents.entry((space, intent)).or_default().archived = false;
-            }
-            "space.edit.listed" => {
-                st.waiting.insert(
-                    space,
-                    WaitingChange {
-                        change: text(ev, "change"),
-                        paths: paths_of(ev),
-                        at: text(ev, "at"),
-                    },
-                );
-            }
-            "space.edit.accepted" => {
-                accept_files(&mut st, &space, ev);
-                st.waiting.remove(&space);
-            }
-            "space.edit.dropped" => {
-                st.waiting.remove(&space);
-            }
-            "knowledge.asked" => {
-                let n = st.notes.entry((space, text(ev, "repo"))).or_default();
-                n.asked = Some(AskedSt {
-                    intent,
-                    commit: text(ev, "commit"),
-                    copy: text(ev, "copy"),
-                    at: text(ev, "at"),
-                });
-            }
-            "knowledge.refreshed" => {
-                st.notes
-                    .entry((space, text(ev, "repo")))
-                    .or_default()
-                    .marked = true;
-            }
-            "knowledge.put" => {
-                accept_files(&mut st, &space, ev);
-                let n = st.notes.entry((space, text(ev, "repo"))).or_default();
-                n.taken = true;
-                n.commit = text(ev, "commit");
-                n.hash = text(ev, "hash");
-                n.at = text(ev, "at");
-                n.marked = false;
-                n.asked = None;
-            }
-            "space.edit.put_back" => {
-                st.put_back.push((space, text(ev, "path")));
-            }
-            _ => {}
-        }
+        apply(&mut st, ev);
     }
     st
+}
+
+/// One event of the workspace log replayed onto the state before it.
+pub(crate) fn apply(st: &mut WorkspaceState, ev: &serde_json::Value) {
+    let kind = ev["kind"].as_str().unwrap_or("");
+    let space = text(ev, "space");
+    let intent = text(ev, "intent");
+    match kind {
+        "space.created" => {
+            st.spaces.entry(space.clone()).or_default();
+            accept_files(st, &space, ev);
+        }
+        // A rule's block written or removed by the engine moves its layer file's accepted hash.
+        "rule.accepted" | "rule.retired" => accept_files(st, &space, ev),
+        "space.archived" => {
+            st.spaces.entry(space).or_default().archived = true;
+        }
+        "space.unarchived" => {
+            st.spaces.entry(space).or_default().archived = false;
+        }
+        "intent.created" => {
+            st.intents.entry((space, intent)).or_default();
+        }
+        "intent.archived" => {
+            st.intents.entry((space, intent)).or_default().archived = true;
+        }
+        "intent.unarchived" => {
+            st.intents.entry((space, intent)).or_default().archived = false;
+        }
+        "space.edit.listed" => {
+            st.waiting.insert(
+                space,
+                WaitingChange {
+                    change: text(ev, "change"),
+                    paths: paths_of(ev),
+                    at: text(ev, "at"),
+                },
+            );
+        }
+        "space.edit.accepted" => {
+            accept_files(st, &space, ev);
+            st.waiting.remove(&space);
+        }
+        "space.edit.dropped" => {
+            st.waiting.remove(&space);
+        }
+        "knowledge.asked" => {
+            let n = st.notes.entry((space, text(ev, "repo"))).or_default();
+            n.asked = Some(AskedSt {
+                intent,
+                commit: text(ev, "commit"),
+                copy: text(ev, "copy"),
+                at: text(ev, "at"),
+            });
+        }
+        "knowledge.refreshed" => {
+            st.notes
+                .entry((space, text(ev, "repo")))
+                .or_default()
+                .marked = true;
+        }
+        "knowledge.put" => {
+            accept_files(st, &space, ev);
+            let n = st.notes.entry((space, text(ev, "repo"))).or_default();
+            n.taken = true;
+            n.commit = text(ev, "commit");
+            n.hash = text(ev, "hash");
+            n.at = text(ev, "at");
+            n.marked = false;
+            n.asked = None;
+        }
+        "space.edit.put_back" => {
+            st.put_back.push((space, text(ev, "path")));
+        }
+        _ => {}
+    }
 }
