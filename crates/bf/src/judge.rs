@@ -355,6 +355,19 @@ pub fn write_pass(
     write_pass_in(state_dir, state_dir, session, agent, amend, command)
 }
 
+/// Where the engine reads a one-use pass the guard filed: in the state folder of the command's intent,
+/// or in the state folder itself when that intent has none, because the guard files it there when it
+/// cannot tell the intent (a token names it). The pass still has to fit the session, the agent, the
+/// subject and the command word for word.
+pub fn pass_path(p: &Project, name: &str) -> std::path::PathBuf {
+    let own = p.intent_state_file(name);
+    if own.exists() {
+        own
+    } else {
+        p.state_dir().join(name)
+    }
+}
+
 /// `write_pass`, into `dir`, the state folder of the intent the judge acts on; the key is the project's,
 /// in `state_dir`.
 pub fn write_pass_in(
@@ -395,7 +408,7 @@ fn command_token(command: &str) -> Option<String> {
 /// amendment stays where it is and is not taken.
 fn take_pass(p: &Project, amend: &str, token: Option<&str>) -> Result<Pass, String> {
     let none = || strings::t("judge.failed.no_pass", &[("amend", amend)]);
-    let path = p.intent_state_file(PASS_FILE);
+    let path = pass_path(p, PASS_FILE);
     let text = std::fs::read_to_string(&path).map_err(|_| none())?;
     let mut v: Value = serde_json::from_str(&text).map_err(|_| none())?;
     let sig = v

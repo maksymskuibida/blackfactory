@@ -118,6 +118,18 @@ const REFUSED: &[&str] = &[
     "cd /tmp && git --git-dir /nonexistent-code/.git bundle create /tmp/x.bundle --all",
     "cd /tmp && GIT_DIR=/nonexistent-code/.git git bundle create /tmp/x.bundle --all",
     "cd /tmp && git -C /nonexistent-code archive -o /tmp/x.tar HEAD",
+    "cd /tmp && export GIT_DIR=/nonexistent-code/.git; git bundle create /tmp/x.bundle --all",
+    // A folder change inside `( )` or `$( )` holds only there.
+    "OUT=$(cd /tmp && pwd); zip -r /tmp/r.zip .",
+    "(cd /tmp); cp -r . /tmp/c",
+    "cd /tmp && (cd /nonexistent-code && ls) && cd /nonexistent-code && tar -cf /tmp/c.tar .",
+    // rsync takes whole option names only, so `--partial` and `--backup` take no value.
+    "rsync --partial -a /nonexistent-code /tmp/c",
+    "rsync --backup -a /nonexistent-code /tmp/c",
+    // `$PWD`, and every value a loop gives its variable.
+    "cd / && cp -r $PWD/nonexistent-code /tmp/c",
+    "cd / && cp -r ${PWD}/nonexistent-code /tmp/c",
+    "for d in /tmp/a /nonexistent-code; do cp -r $d /tmp/c; done",
 ];
 
 const ALLOWED: &[&str] = &[
@@ -141,6 +153,11 @@ const ALLOWED: &[&str] = &[
     // Listing or unpacking an archive copies no checkout.
     "tar -C /nonexistent-code -tf /tmp/c.tar",
     "tar -xf /tmp/c.tar -C /tmp/out",
+    // A folder change inside `( )` ends with it, and `$PWD` is the folder the command runs in.
+    "cd /tmp && (cd /nonexistent-code && git log -1); tar -czf /tmp/n.tgz .",
+    "(cd /tmp && cp -r mocks /tmp/review)",
+    "cd /tmp && cp -r $PWD/mocks /tmp/review",
+    "for d in /tmp/a /tmp/b; do cp -r $d /tmp/c; done",
 ];
 
 #[test]
@@ -315,6 +332,8 @@ fn a_relative_copy_in_a_folder_the_line_does_not_show_is_refused_by_its_own_text
         "cd $SOMEWHERE && tar -cf /tmp/c.tar .",
         "popd && zip -r /tmp/c.zip src",
         "cd - && git bundle create /tmp/x.bundle --all",
+        "cd /tmp && cd ~- && cp -r mocks /tmp/c",
+        "CDPATH=/; cd /tmp && cd nonexistent-code && cp -r . /tmp/c",
     ] {
         let d = run(Some("designer"), cmd);
         assert!(!d.allow, "{cmd} passed");

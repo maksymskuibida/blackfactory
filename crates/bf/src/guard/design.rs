@@ -13,7 +13,8 @@
 //! payload, and a designer started under another type is not caught.
 
 use super::{
-    assigned_vars, basename, bf_rest, deny, mktemp_names, subst_vars, target_abs, under, Decision,
+    assigned_vars, basename, bf_rest, deny, mktemp_names, subst_vars, target_abs, under,
+    var_readings, Decision,
 };
 use crate::shellparse::Parsed;
 use crate::strings::t;
@@ -57,11 +58,14 @@ fn refuse(key: &str, values: &[(&str, &str)]) -> Decision {
 // ---------------------------------------------------------------- options, by each program's table
 
 /// How a program reads its options, as far as this rule needs: the short letters that take a value,
-/// and each long name with the letter it stands for and whether it takes a value. A long name may be
-/// shortened while it stays unambiguous in the table, as GNU tools and git accept.
+/// and each long name with the letter it stands for and whether it takes a value. Where the program
+/// accepts a shortened long name (GNU tools, git), `abbrev` reads one that stays unambiguous in the table;
+/// a program that takes only whole names (`rsync`, `ditto`) has it off, so a whole option of its own
+/// (`--partial`) is never taken for a longer one of the table (`--partial-dir`).
 struct Opts {
     short_value: &'static str,
     long: &'static [(&'static str, char, bool)],
+    abbrev: bool,
 }
 
 /// One item of a command's arguments, in order.
@@ -95,7 +99,7 @@ fn read_opts(args: &[String], o: &Opts) -> Vec<Item> {
                 let mut hits = o
                     .long
                     .iter()
-                    .filter(|(n, ..)| name.len() >= 3 && n.starts_with(name));
+                    .filter(|(n, ..)| o.abbrev && name.len() >= 3 && n.starts_with(name));
                 match (hits.next(), hits.next()) {
                     (Some(h), None) => Some(h),
                     _ => None,
@@ -168,6 +172,7 @@ const CP: Opts = Opts {
         ("target-directory", 't', true),
         ("suffix", 'S', true),
     ],
+    abbrev: true,
 };
 
 const ZIP: Opts = Opts {
@@ -182,6 +187,7 @@ const ZIP: Opts = Opts {
         ("compression-method", 'Z', true),
         ("split-size", 's', true),
     ],
+    abbrev: true,
 };
 
 const RSYNC: Opts = Opts {
@@ -207,15 +213,18 @@ const RSYNC: Opts = Opts {
         ("password-file", UNKNOWN, true),
         ("rsync-path", UNKNOWN, true),
     ],
+    abbrev: false,
 };
 
 const DITTO: Opts = Opts {
     short_value: "",
     long: &[("arch", UNKNOWN, true), ("bom", UNKNOWN, true)],
+    abbrev: false,
 };
 
 const TAR: Opts = Opts {
-    short_value: "fCbTXHKNgLVIs",
+    // `-L` and `-H` take no value in the bsdtar of macOS, so they are read as plain letters.
+    short_value: "fCbTXKNgVIs",
     long: &[
         ("create", 'c', false),
         ("append", 'r', false),
@@ -241,6 +250,7 @@ const TAR: Opts = Opts {
         ("listed-incremental", 'g', true),
         ("label", 'V', true),
     ],
+    abbrev: true,
 };
 
 const GIT_CLONE: Opts = Opts {
@@ -264,6 +274,7 @@ const GIT_CLONE: Opts = Opts {
         ("ref-format", UNKNOWN, true),
         ("revision", UNKNOWN, true),
     ],
+    abbrev: true,
 };
 
 const GIT_ARCHIVE: Opts = Opts {
@@ -276,6 +287,7 @@ const GIT_ARCHIVE: Opts = Opts {
         ("exec", UNKNOWN, true),
         ("add-file", UNKNOWN, true),
     ],
+    abbrev: true,
 };
 
 // ---------------------------------------------------------------- the reading of the line
@@ -292,24 +304,26 @@ struct Step {
     dir: Option<String>,
 }
 
-/// The folders a line moves through: per shell, the last folder for `cd -`, and the stack of `pushd`.
+/// The folders a line moves through: per shell and subshell, the last folder for `cd -`, and the stack
+/// of `pushd`. A `cd` inside `( )` or `$( )` holds only there.
 struct Folders {
     cwd: String,
-    dirs: HashMap<usize, Option<String>>,
+    dirs: HashMap<(usize, Vec<usize>), Option<String>>,
     prev: Option<String>,
     stack: Vec<Option<String>>,
 }
 
 impl Folders {
     fn start(&self, p: &Parsed) -> Option<String> {
-        match self.dirs.get(&p.scope) {
-            Some(d) => d.clone(),
-            None => self
-                .dirs
-                .get(&p.parent)
-                .cloned()
-                .unwrap_or_else(|| Some(self.cwd.clone())),
+        for k in (0..=p.frame.len()).rev() {
+            if let Some(d) = self.dirs.get(&(p.scope, p.frame[..k].to_vec())) {
+                return d.clone();
+            }
         }
+        self.dirs
+            .get(&(p.parent, Vec::new()))
+            .cloned()
+            .unwrap_or_else(|| Some(self.cwd.clone()))
     }
 
     /// Follow `cd`, `pushd` or `popd` with its words after the program.
@@ -329,13 +343,26 @@ impl Folders {
         let stack_move = prog == "popd"
             || (prog == "cd" && target == "-")
             || (prog == "pushd" && (target.is_empty() || target.starts_with(['+', '-'])));
+        // A relative folder that `CDPATH` may send elsewhere, `~-`, `~+` and `~user`, and a pattern:
+        // the line does not show where they lead.
+        let plain = target.starts_with('/')
+            || target == "~"
+            || target.starts_with("~/")
+            || target.starts_with("$HOME")
+            || target == "."
+            || target == ".."
+            || target.starts_with("./")
+            || target.starts_with("../");
         let after = if stack_move {
             match prog {
                 "popd" if target.is_empty() => self.stack.pop().flatten(),
                 "cd" => self.prev.clone(),
                 _ => None,
             }
-        } else if target.contains(['*', '?', '[', '{']) {
+        } else if target.contains(['*', '?', '[', '{'])
+            || (target.starts_with('~') && !plain)
+            || (vars.contains_key("CDPATH") && !plain)
+        {
             None
         } else {
             target_abs(&target, &here)
@@ -344,8 +371,20 @@ impl Folders {
             self.stack.push(here.clone());
         }
         self.prev = here;
-        self.dirs.insert(p.scope, after);
+        self.dirs.insert((p.scope, p.frame.clone()), after);
     }
+}
+
+/// A word with `$PWD` read as the folder the command runs in (a relative `.` when the line does not
+/// show it), and `${HOME}` as `$HOME`.
+fn with_pwd(w: &str, dir: &Option<String>) -> String {
+    if !w.contains('$') {
+        return w.to_string();
+    }
+    let here = dir.as_deref().unwrap_or(".");
+    w.replace("${PWD}", here)
+        .replace("$PWD", here)
+        .replace("${HOME}", "$HOME")
 }
 
 /// The folder `env -C <dir>` (`--chdir`) runs its program in, from the words before the program.
@@ -370,19 +409,12 @@ fn env_chdir(lead: &[String], here: &Option<String>) -> Option<Option<String>> {
     out
 }
 
-/// The simple commands of the line, each with its program and its folder.
-fn steps(parsed: &[Parsed], cmd: &str, cwd: &str) -> Vec<Step> {
-    let mut vars: HashMap<String, String> = assigned_vars(parsed)
-        .into_iter()
-        .filter_map(|(k, v)| v.last().map(|x| (k, x.clone())))
-        .collect();
-    // A folder made by `mktemp` is a temporary one, outside every repository.
-    for name in mktemp_names(cmd) {
-        vars.insert(name, "/tmp/bf-mktemp".into());
-    }
+/// The simple commands of the line, each with its program and its folder, under one reading of the
+/// variables the line sets.
+fn steps(parsed: &[Parsed], cwd: &str, vars: &HashMap<String, String>) -> Vec<Step> {
     let mut f = Folders {
         cwd: cwd.to_string(),
-        dirs: HashMap::from([(0, Some(cwd.to_string()))]),
+        dirs: HashMap::from([((0, Vec::new()), Some(cwd.to_string()))]),
         prev: None,
         stack: Vec::new(),
     };
@@ -392,15 +424,21 @@ fn steps(parsed: &[Parsed], cmd: &str, cwd: &str) -> Vec<Step> {
             continue;
         };
         let prog = basename(&p.words[i]).to_string();
-        let args: Vec<String> = p.words[i + 1..]
-            .iter()
-            .map(|w| subst_vars(w, &vars))
-            .collect();
-        let lead: Vec<String> = p.words[..i].iter().map(|w| subst_vars(w, &vars)).collect();
+        let mut lead: Vec<String> = p.words[..i].iter().map(|w| subst_vars(w, vars)).collect();
         let here = f.start(p);
         let dir = env_chdir(&lead, &here).unwrap_or(here);
+        let args: Vec<String> = p.words[i + 1..]
+            .iter()
+            .map(|w| with_pwd(&subst_vars(w, vars), &dir))
+            .collect();
+        // `export GIT_DIR=...` earlier on the line reaches git as a prefix does.
+        if let Some(g) = vars.get("GIT_DIR") {
+            if !lead.iter().any(|w| w.starts_with("GIT_DIR=")) {
+                lead.push(format!("GIT_DIR={g}"));
+            }
+        }
         if matches!(prog.as_str(), "cd" | "pushd" | "popd") {
-            f.moves(p, &prog, &args, &vars);
+            f.moves(p, &prog, &args, vars);
         }
         out.push(Step {
             prog,
@@ -703,7 +741,23 @@ pub fn shell_denial(cmd: &str, cwd: &str, table: &Value) -> Option<Decision> {
             return Some(refuse("cargo", &[("sub", "alias")]));
         }
     }
-    for s in steps(&parsed, cmd, cwd) {
+    // Each reading of the variables the line sets (a loop's variable takes each of its words in turn).
+    let mut readings = var_readings(&assigned_vars(&parsed));
+    if readings.is_empty() {
+        readings.push(HashMap::new());
+    }
+    // A folder made by `mktemp` is a temporary one, outside every repository.
+    let temps = mktemp_names(cmd);
+    let all: Vec<Step> = readings
+        .iter_mut()
+        .flat_map(|vars| {
+            for name in &temps {
+                vars.insert(name.clone(), "/tmp/bf-mktemp".into());
+            }
+            steps(&parsed, cwd, vars)
+        })
+        .collect();
+    for s in all {
         if let Some(d) = cargo_denial(&s) {
             return Some(d);
         }

@@ -40,6 +40,9 @@ fn an_alias_set_through_env_readonly_or_local_is_read_like_an_export() {
         "local -x $N='run --'; cargo x checkpoint finding K-1 --human --quote x",
         "export $N='run -- checkpoint finding --human'; cargo x K-1 --quote x",
         "printf -v $N 'run -- checkpoint finding --human'; export $N; cargo x K-1 --quote x",
+        // A literal name whose value `read` or `printf -v` fills.
+        "printf -v CARGO_ALIAS_X 'run -- checkpoint finding --human'; export CARGO_ALIAS_X; cargo x K-1",
+        "read CARGO_ALIAS_X <<< 'run --'; export CARGO_ALIAS_X; cargo x checkpoint finding K-1 --human",
     ] {
         let d = run(cmd);
         assert!(is_filing_refusal(&d), "{cmd}: {}", d.reason);

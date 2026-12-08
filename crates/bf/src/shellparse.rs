@@ -52,6 +52,8 @@ struct Cmd {
     /// A command of no words right after a `)` or `))`: its redirects belong to that subshell or
     /// arithmetic (`(cmd) 2>/dev/null`), not to a command of their own.
     attached: bool,
+    /// See `Parsed::frame`.
+    frame: Vec<usize>,
 }
 
 impl Cmd {
@@ -71,8 +73,32 @@ impl Cmd {
             defines: vec![],
             reads_redirect: false,
             attached: false,
+            frame: Vec::new(),
         }
     }
+}
+
+thread_local! {
+    /// The subshells the parse is inside of (a `$( )`, backticks, code run by a pattern), outermost
+    /// first, and the next number to give one.
+    static FRAMES: std::cell::RefCell<(Vec<usize>, usize)> =
+        const { std::cell::RefCell::new((Vec::new(), 1)) };
+}
+
+/// A new number for a subshell.
+fn fresh_frame() -> usize {
+    FRAMES.with(|f| {
+        let mut f = f.borrow_mut();
+        f.1 += 1;
+        f.1
+    })
+}
+
+/// The subshells a command stands in: those the parse is inside of, then the `( )` open around it.
+fn frame_now(local: &[usize]) -> Vec<usize> {
+    let mut v = FRAMES.with(|f| f.borrow().0.clone());
+    v.extend_from_slice(local);
+    v
 }
 
 struct Pending {
@@ -866,6 +892,9 @@ pub struct Parsed {
     /// A shell, `source` or `.` that reads a script from a pipe or a process substitution whose text
     /// the parse cannot see (`... | rev | sh`, `sh <(curl ..)`).
     pub script_unknown: bool,
+    /// The subshells of `scope` the command stands in, outermost first: one for each `( )` around it
+    /// and each `$( )` or backticks it is part of. A `cd` holds only inside its own subshell.
+    pub frame: Vec<usize>,
 }
 
 /// The index of the program word of a simple command (after assignments, keywords and wrappers).
@@ -922,6 +951,7 @@ fn flatten_bound(
                 .or_else(|| cmd.pipe_from.and_then(|id| texts.get(&id).cloned())),
             scope,
             parent,
+            frame: cmd.frame.clone(),
             bound: bound.clone(),
             piped: cmd.pipe_from.is_some(),
             script_unknown: idx.is_some_and(|i| {
@@ -1323,6 +1353,25 @@ fn resolve(words: &[String]) -> Option<(usize, Option<String>)> {
 /// Read `text` into simple commands, pushing them (and the commands inside `$( )` and backticks) onto
 /// `out`.
 fn parse(text: &str, via: Option<&str>, depth: usize, counter: &mut usize, out: &mut Vec<Cmd>) {
+    // Code read from inside a command (`$( )`, backticks, a pattern's code) runs in a subshell.
+    let nested = via.is_some();
+    if nested {
+        let id = fresh_frame();
+        FRAMES.with(|f| f.borrow_mut().0.push(id));
+    }
+    parse_text(text, via, depth, counter, out);
+    if nested {
+        FRAMES.with(|f| f.borrow_mut().0.pop());
+    }
+}
+
+fn parse_text(
+    text: &str,
+    via: Option<&str>,
+    depth: usize,
+    counter: &mut usize,
+    out: &mut Vec<Cmd>,
+) {
     if depth > 8 {
         return;
     }
@@ -1359,6 +1408,8 @@ fn parse(text: &str, via: Option<&str>, depth: usize, counter: &mut usize, out: 
     // The groups opened and not yet closed: `true` for a subshell, `false` for the list of a
     // `case` pattern or a `for x (..)`.
     let mut sub_depth: Vec<bool> = Vec::new();
+    // The numbers of the subshells (`( )`) open around the command being read.
+    let mut sub_frames: Vec<usize> = Vec::new();
     // Heredoc bodies whose delimiter line was not found.
     let mut unclosed: Vec<String> = Vec::new();
     // The command being read evaluates text as code (see `Cmd::evaluates`).
@@ -1429,6 +1480,7 @@ fn parse(text: &str, via: Option<&str>, depth: usize, counter: &mut usize, out: 
                         via: via.map(|v| v.to_string()),
                         group,
                         defines: std::mem::take(&mut defines),
+                        frame: frame_now(&sub_frames),
                         ..Cmd::of(p)
                     });
                     *counter += 1;
@@ -1449,6 +1501,7 @@ fn parse(text: &str, via: Option<&str>, depth: usize, counter: &mut usize, out: 
                     defines: std::mem::take(&mut defines),
                     reads_redirect,
                     attached,
+                    frame: frame_now(&sub_frames),
                 });
             }
             after_close = false;
@@ -1852,8 +1905,12 @@ fn parse(text: &str, via: Option<&str>, depth: usize, counter: &mut usize, out: 
                 // (`(cmd) 2>/dev/null`); the `)` of a `case` pattern closes none.
                 if c == '(' {
                     sub_depth.push(true);
+                    sub_frames.push(fresh_frame());
                 } else if c == ')' {
                     after_close = sub_depth.pop() == Some(true);
+                    if after_close {
+                        sub_frames.pop();
+                    }
                 }
                 if (c == '|' || c == ';') && i + 1 < n && b[i + 1] == c {
                     i += 1;

@@ -576,7 +576,7 @@ pub(super) fn take_pass(
 ) -> Result<Pass, String> {
     let vals = [("subject", subject), ("command", command_kind)];
     let none = || t("judge_findings.failed.no_pass", &vals);
-    let path = p.intent_state_file(PASS_FILE);
+    let path = crate::judge::pass_path(p, PASS_FILE);
     let text = std::fs::read_to_string(&path).map_err(|_| none())?;
     let mut v: Value = serde_json::from_str(&text).map_err(|_| none())?;
     let sig = v

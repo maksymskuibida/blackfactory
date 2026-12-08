@@ -7070,9 +7070,19 @@ fn alias_value_hides_filing(cmd: &str) -> bool {
             || (v.contains("checkpoint") && v.contains("finding"))
     };
     let parsed = crate::shellparse::commands(cmd);
+    // `read` and `printf -v` give a variable a value the line does not show as `NAME=value`.
+    let fills_alias = |w: &[String]| {
+        let Some(i) = crate::shellparse::program_index(w) else {
+            return false;
+        };
+        matches!(basename(&w[i]), "read" | "printf" | "mapfile" | "readarray")
+            && w[i + 1..]
+                .iter()
+                .any(|a| a.to_ascii_uppercase().starts_with("CARGO_ALIAS_"))
+    };
     if parsed
         .iter()
-        .any(|p| crate::shellparse::sets_run_time_name(&p.words))
+        .any(|p| crate::shellparse::sets_run_time_name(&p.words) || fills_alias(&p.words))
     {
         let low = cmd.to_ascii_lowercase();
         if low.contains("--human") || (low.contains("checkpoint") && low.contains("finding")) {
@@ -8158,11 +8168,12 @@ fn human_findings_form(second: &str, plain: &[String], judge: bool) -> bool {
             || (plain.first().map(|x| x.as_str()) == Some("unit") && second == "accept"))
 }
 
-/// The folder the judge's pass is filed in: the state folder of the intent the session is tied to, as
-/// the engine finds it for the judge's command (`Layout::intent_state`): the flat first intent keeps the
-/// state folder itself, every other intent has `intents/<space>/<intent>/` below it. A session tied to no
-/// intent files it for the workspace's only intent, or in the state folder as an old project does.
-fn judge_pass_dir(table: &Value, sd: &str) -> PathBuf {
+/// The folder the judge's pass is filed in: the state folder of the intent the call names with
+/// `--intent`, else of the intent the session is tied to (`Layout::intent_state`): the flat first intent
+/// keeps the state folder itself, every other intent has `intents/<space>/<intent>/` below it. Otherwise
+/// it is the workspace's only intent, or the state folder, which the engine reads when its intent has
+/// no pass of its own (a token names an intent the guard does not see).
+fn judge_pass_dir(table: &Value, sd: &str, cmd: &str) -> PathBuf {
     let in_intent = |space: &str, intent: &str| {
         let flat = table["intents"]
             .as_array()
@@ -8182,6 +8193,29 @@ fn judge_pass_dir(table: &Value, sd: &str) -> PathBuf {
             Path::new(sd).join("intents").join(space).join(intent)
         }
     };
+    // An intent the call names comes first, as the engine reads it.
+    let named = crate::shellparse::bf_calls(cmd).into_iter().find_map(|c| {
+        if c.via.is_some() {
+            return None;
+        }
+        let args = crate::cli::Args::parse(bf_rest(&c.words));
+        let intent = args.flag("intent")?.to_string();
+        let space = args.flag("space").map(str::to_string).or_else(|| {
+            let mut spaces = table["intents"].as_array()?.iter().filter_map(|e| {
+                (e["intent"].as_str() == Some(intent.as_str()))
+                    .then(|| e["space"].as_str().map(str::to_string))
+                    .flatten()
+            });
+            match (spaces.next(), spaces.next()) {
+                (Some(s), None) => Some(s),
+                _ => None,
+            }
+        })?;
+        Some((space, intent))
+    });
+    if let Some((space, intent)) = named {
+        return in_intent(&space, &intent);
+    }
     match session_tie(table) {
         Tie::Intent { space, intent, .. } => in_intent(&space, &intent),
         _ => match table["intents"].as_array().map(|a| a.as_slice()) {
@@ -8206,7 +8240,7 @@ fn write_judge_pass(input: &Value, table: &Value) {
     if sd.is_empty() {
         return;
     }
-    let dir = judge_pass_dir(table, sd);
+    let dir = judge_pass_dir(table, sd, cmd);
     if let Some((kind, subject)) = judge_findings_call(cmd) {
         let _ = crate::judge::findings::write_pass_in(
             Path::new(sd),
