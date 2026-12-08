@@ -139,6 +139,57 @@ pub fn id_proven(
     })
 }
 
+/// The check records of the checkpoint `kr` that `bf checkpoint close` would name as a gap at `content`, by
+/// the close's own rules: each listed check that proves an ID no check proves yet (`id_proven`, an ID an
+/// approved amendment waived aside), the listed records of a required check without proof
+/// (`checkpoint_gaps`), and each check the human asked to run again that has no result since. `bf next`
+/// offers the verifier an agent check only when it is one of these, so it never offers what the close does
+/// not need.
+pub fn close_needed_checks(
+    p: &Project,
+    pl: &Plan,
+    st: &State,
+    receipts: &[Receipt],
+    kr: &Value,
+    content: &str,
+) -> R<Vec<String>> {
+    let k = s(kr, "id");
+    let listed = str_list(kr, "checks");
+    let waived = crate::gates::waived_ids(st);
+    let mut out: Vec<String> = Vec::new();
+    let mut add = |id: &str| {
+        if !out.iter().any(|x| x == id) {
+            out.push(id.to_string());
+        }
+    };
+    for id in str_list(kr, "proves") {
+        if waived.contains_key(&id) {
+            continue;
+        }
+        let cs: Vec<&Value> = pl
+            .checks
+            .iter()
+            .filter(|c| {
+                listed.iter().any(|x| x == s(c, "id")) && str_list(c, "proves").contains(&id)
+            })
+            .collect();
+        if !id_proven(st, receipts, &cs, k, content) {
+            cs.iter().for_each(|c| add(s(c, "id")));
+        }
+    }
+    let (_, unproven) = checkpoint_gaps(p, pl, st, receipts, kr, content)?;
+    for name in &unproven {
+        records_naming(pl, name)
+            .into_iter()
+            .filter(|c| listed.iter().any(|x| x == s(c, "id")))
+            .for_each(|c| add(s(c, "id")));
+    }
+    for id in crate::rerun::close_pending_ids(p, st, pl, receipts, k, content)? {
+        add(&id);
+    }
+    Ok(out)
+}
+
 /// The IDs of a checkpoint that went unproven because every check that proves them is switched off,
 /// each with the names of those checks. The close, the run summary and the ledger all use this rule.
 pub fn off_unproven(pl: &Plan, st: &State, k: &Value) -> Vec<(String, Vec<String>)> {

@@ -127,6 +127,7 @@ pub fn status(p: &Project) -> R<Value> {
         "wave_checks": crate::wavecheck::status_json(&st),
         "plan_questions": crate::wavecheck::plan_questions(&st),
         "checkpoint_reviews": crate::ckreview::status_json(p, &st, &pl),
+        "check_reruns": crate::rerun::status_json(p, &st, &pl),
         "unit_counts": counts,
         "gates": st.gates.iter().map(gates::gate_json).collect::<Vec<_>>(),
         "amendments": gates::amendments_json(&st),

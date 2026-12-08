@@ -71,6 +71,7 @@ pub const SENTENCES: &[&str] = &[
     "check",
     "check_failed",
     "check_unreachable",
+    "check_stuck",
     "sync_parked",
     "sync_parked_stalled",
     "fix_parked",

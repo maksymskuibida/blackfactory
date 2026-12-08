@@ -1117,6 +1117,23 @@ pub struct CkHold {
     pub no_fix: bool,
 }
 
+/// The human's request that checks of a checkpoint run again, in their own words (`--person-asked`). From its
+/// seq on, a receipt written up to `receipt_floor` and a round opened before it no longer settle the check at
+/// `content`; a result recorded after it does.
+#[derive(Debug, Clone, Default)]
+pub struct Rerun {
+    pub seq: u64,
+    pub checkpoint: String,
+    pub checks: Vec<String>,
+    /// The round sources the checks map to: empty for the checkpoint review, the check id for an audit.
+    pub sources: Vec<String>,
+    pub content: String,
+    pub receipt_floor: u64,
+    pub turn: u64,
+    pub quote: String,
+    pub at: String,
+}
+
 /// The human's accept of a blocked check of a checkpoint, in their own words (D-110).
 #[derive(Debug, Clone, Default)]
 pub struct CheckAccept {
@@ -1619,6 +1636,8 @@ pub struct State {
     pub ck_review_parked: std::collections::BTreeSet<String>,
     /// Checkpoint -> the reviews of a parked checkpoint the human asked for in their own words (D-26).
     pub ck_asks: BTreeMap<String, u32>,
+    /// The human's requests that checks of a checkpoint run again (`--person-asked`), in log order.
+    pub ck_reruns: Vec<Rerun>,
     /// Events that were well-formed but not valid, e.g. a simulated approval outside a test run.
     pub ignored: Vec<String>,
     /// The messages a `message.used` mark took while nothing else had used them: the message's number
@@ -1833,6 +1852,27 @@ pub(crate) fn id_pairs(v: &Value) -> Vec<(u32, u32)> {
             )
         })
         .collect()
+}
+
+/// The latest request of the human that the check `check` of `k` run again at `content`.
+pub fn rerun_of<'a>(st: &'a State, k: &str, check: &str, content: &str) -> Option<&'a Rerun> {
+    st.ck_reruns
+        .iter()
+        .rev()
+        .find(|r| r.checkpoint == k && r.content == content && r.checks.iter().any(|c| c == check))
+}
+
+/// The latest request of the human that names the round source `source` of `k` (empty for the checkpoint
+/// review, the check id for an audit) at `content`.
+pub fn rerun_of_source<'a>(
+    st: &'a State,
+    k: &str,
+    source: &str,
+    content: &str,
+) -> Option<&'a Rerun> {
+    st.ck_reruns.iter().rev().find(|r| {
+        r.checkpoint == k && r.content == content && r.sources.iter().any(|c| c == source)
+    })
 }
 
 /// The seq of the report of a checkpoint's review round (the latest one, when it reported more than once);
@@ -4178,6 +4218,45 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     sv("checkpoint"),
                     ev["after_round"].as_u64().unwrap_or(0) as u32,
                 );
+            }
+            "checkpoint.check.rerun" => {
+                let k = sv("checkpoint");
+                let tseq = ev["turn"].as_u64().unwrap_or(0);
+                let checks = crate::store::str_list(ev, "checks");
+                // Each request takes words written after the checkpoint's previous request and after its
+                // first unit started: one message asks once.
+                let bound = crate::rerun::words_bound(&st, &k);
+                if checks.is_empty()
+                    || st.closed.contains_key(&k)
+                    || !decision_turn_ok(
+                        "checkpoint.check.rerun",
+                        &st,
+                        &turn_ix,
+                        tseq,
+                        bound,
+                        seq,
+                        &sv("quote"),
+                        Decide::Approve,
+                    )
+                {
+                    st.ignored.push(crate::strings::t(
+                        "rerun.ignored",
+                        &[("seq", &seq.to_string())],
+                    ));
+                    continue;
+                }
+                st.turns[turn_ix[&tseq]].used = true;
+                st.ck_reruns.push(Rerun {
+                    seq,
+                    checkpoint: k,
+                    checks,
+                    sources: crate::store::str_list(ev, "sources"),
+                    content: sv("content"),
+                    receipt_floor: ev["receipt_floor"].as_u64().unwrap_or(0),
+                    turn: tseq,
+                    quote: sv("quote"),
+                    at: sv("at"),
+                });
             }
             "checkpoint.review.ask" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);

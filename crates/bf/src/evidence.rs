@@ -226,9 +226,23 @@ pub fn load_receipts(p: &Project) -> R<Vec<Receipt>> {
     let key = read_key(p);
     // Receipts that an approved amendment put out of count: for a re-opened check, those up to the
     // newest one on file when the amendment was approved.
-    let floors = crate::events::replay(p)
-        .map(|st| st.reopen_floor)
+    let st = crate::events::replay(p).ok();
+    let floors = st
+        .as_ref()
+        .map(|st| st.reopen_floor.clone())
         .unwrap_or_default();
+    // The human's request that a check run again puts its receipts at that content out of count, up to the
+    // newest one on file when the request was made.
+    let mut rerun_floors: std::collections::HashMap<(String, String), u64> =
+        std::collections::HashMap::new();
+    for r in st.iter().flat_map(|st| st.ck_reruns.iter()) {
+        for c in &r.checks {
+            let e = rerun_floors
+                .entry((c.clone(), r.content.clone()))
+                .or_insert(0);
+            *e = (*e).max(r.receipt_floor);
+        }
+    }
     let mut out = Vec::new();
     let rd = match fs::read_dir(p.receipts_dir()) {
         Ok(r) => r,
@@ -270,7 +284,13 @@ pub fn load_receipts(p: &Project) -> R<Vec<Receipt>> {
             || floors
                 .get(&cid)
                 .map(|f| receipt_number(s(&v, "id")).unwrap_or(0) <= *f)
-                .unwrap_or(false);
+                .unwrap_or(false)
+            // A UI/UX step record is the coverage the new round reads, not a result of the check: it stays.
+            || (s(&v, "type") != "step"
+                && rerun_floors
+                    .get(&(cid.clone(), s(&v, "content_hash").to_string()))
+                    .map(|f| receipt_number(s(&v, "id")).unwrap_or(0) <= *f)
+                    .unwrap_or(false));
         out.push(Receipt {
             v,
             seal_ok,
@@ -2352,6 +2372,8 @@ pub fn accepted_at<'a>(
     st.check_accepts
         .get(&(k.to_string(), check_id.to_string()))
         .filter(|a| a.content == content)
+        // The human's later request that the check run again ends the accept.
+        .filter(|a| crate::events::rerun_of(st, k, check_id, content).is_none_or(|r| r.seq < a.seq))
 }
 
 /// The standing mark of a check of checkpoint `k`, unless the human accepted it for this content.

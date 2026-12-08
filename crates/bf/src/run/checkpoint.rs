@@ -497,6 +497,12 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
             strings::t("sweep_core.run_checkpoint.checkpoint_close.20", &[]),
         ));
     }
+    // The receipts the human's decisions on findings owe, written now when an older engine did not (a review
+    // whose blocking findings the human accepted or declined).
+    if !was_closed_already(&st, k) {
+        crate::ckaudit::receipt_on_decisions(p, k)?;
+    }
+    let st = events::require_chain(p)?;
     let held = crate::wavecheck::close_blockers(&pl, &st, k);
     if !held.is_empty() {
         return Err(refuse_owned(
@@ -651,6 +657,15 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
     }
     let (mut check_gaps, mut unproven_names) =
         crate::enforce::checkpoint_gaps(p, &pl, &st, &receipts, kr, &content)?;
+    // The checks with no passing receipt that the human may ask to run again: the first way out the refusal names.
+    let rerun_ids = crate::rerun::ids_for(&pl, k, &unproven_names);
+    // A check the human asked to run again holds the close until a result recorded after the request
+    // exists, even when another check proves the same IDs. The review and the audits hold through their rounds.
+    if !was_closed_already(&st, k) {
+        check_gaps.extend(crate::rerun::close_gaps(
+            p, &st, &pl, &receipts, k, &content,
+        )?);
+    }
     // R-49: no checkpoint closes before its review ran on the content being closed.
     let held_by = crate::ckreview::close_held_by(p, &st, k)?;
     if !was_closed_already(&st, k) && !held_by.is_empty() {
@@ -710,7 +725,17 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
     if !gaps.is_empty() {
         let mut steps = gaps.clone();
         if has_check_gaps {
-            steps.extend(crate::enforce::way_out_steps(&st, &unproven_names));
+            let ways = crate::rerun::way_out(&st, &pl, &receipts, k, &content, &unproven_names);
+            if rerun_ids.is_empty() {
+                steps.extend(ways);
+            } else {
+                // The person-asked run again comes first.
+                let mut ways = ways.into_iter();
+                if let Some(first) = ways.next() {
+                    steps.insert(0, first);
+                }
+                steps.extend(ways);
+            }
         }
         steps.push(strings::t(
             "sweep_core.run_checkpoint.checkpoint_close.50",
@@ -877,6 +902,13 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
                 .map(|a| json!({"check": c, "mark": a.mark, "reason": a.reason, "turn": a.turn, "quote": a.quote}))
         })
         .collect();
+    // The human's requests that checks run again at the content being closed, with their words.
+    let reruns: Vec<Value> = st
+        .ck_reruns
+        .iter()
+        .filter(|r| r.checkpoint == k && r.content == content)
+        .map(|r| json!({"checks": r.checks, "turn": r.turn, "quote": r.quote}))
+        .collect();
     if !was_closed || merged {
         // The waiver is fixed here: the ledger reads it from the log, not from a later run's settings.
         let off_names: Vec<String> = crate::checks::off_closing(&st).keys().cloned().collect();
@@ -893,7 +925,7 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
         events::append(
             p,
             "checkpoint.close",
-            json!({"checkpoint": k, "merged": merged, "hash": content, "unproven_off": unproven_off, "off_names": off_names, "run": crate::enforce::latest_run_id(&st), "accepted_checks": accepted_checks, "tips": tips}),
+            json!({"checkpoint": k, "merged": merged, "hash": content, "unproven_off": unproven_off, "off_names": off_names, "run": crate::enforce::latest_run_id(&st), "accepted_checks": accepted_checks, "tips": tips, "reruns": reruns}),
         )?;
         p.write_guard()?;
         cleanup::remove_checkpoint_copies(p, &pl, k)?;
@@ -902,7 +934,7 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
     drop(merge_locks);
     Ok(
         json!({"checkpoint": k, "closed": true, "already": was_closed && !merged, "merged": merged, "content_hash": content, "amendments": via_amend, "checks_off": crate::enforce::off_summary(&st),
-            "unproven_off": unproven_off, "accepted_checks": accepted_checks}),
+            "unproven_off": unproven_off, "accepted_checks": accepted_checks, "reruns": reruns}),
     )
 }
 

@@ -53,6 +53,34 @@ pub struct Round {
     /// The entries of the reviewer's report that ask for a security audit (D-117): kept on the round, they are
     /// no finding and open no fix.
     pub asks: Vec<Value>,
+    /// The seq of the event that opened the round (0 for a filing of the human).
+    pub open_seq: u64,
+}
+
+/// The kind of a round opened because the human asked for the check to run again (`--person-asked`): it does
+/// not count against the limit of reviews and never parks the checkpoint for the limit.
+pub const PERSON_ASKED: &str = "person_asked";
+
+/// Whether a round was opened before the human's latest request that its check run again at the content it
+/// judged: such a round no longer settles the check.
+pub fn before_rerun(st: &State, k: &str, r: &Round) -> bool {
+    !is_human(&r.source)
+        && events::rerun_of_source(st, k, &r.source, &r.content).is_some_and(|q| q.seq > r.open_seq)
+}
+
+/// The human's request that a round source of `k` (empty for the review) run again at `content` when no round
+/// opened after it has reported yet.
+pub fn rerun_pending<'a>(
+    st: &'a State,
+    k: &str,
+    rs: &[Round],
+    source: &str,
+    content: &str,
+) -> Option<&'a events::Rerun> {
+    let q = events::rerun_of_source(st, k, source, content)?;
+    (!rs.iter()
+        .any(|r| r.source == source && r.content == content && reported(r) && r.open_seq > q.seq))
+    .then_some(q)
 }
 
 /// The value of `asks` that names the security audit.
@@ -102,6 +130,7 @@ pub fn rounds(p: &Project, k: &str) -> R<Vec<Round>> {
                 kind: s(ev, "review_kind").to_string(),
                 reason: s(ev, "reason").to_string(),
                 source: s(ev, "source").to_string(),
+                open_seq: ev["seq"].as_u64().unwrap_or(0),
                 ..Default::default()
             }),
             Some("checkpoint.finding.human") => {
@@ -317,9 +346,10 @@ fn passed_apart_from_ask(p: &Project, st: &State, k: &str, content: &str) -> R<b
         .into_iter()
         .filter(|r| r.source.is_empty())
         .collect();
+    // A round opened before the human asked for the review to run again at this content settles nothing.
     Ok(own
         .iter()
-        .filter(|r| reported(r) && r.content == content)
+        .filter(|r| reported(r) && r.content == content && !before_rerun(st, k, r))
         .any(|r| !held_findings(st, k, r).iter().any(|(_, f)| blocking(f)))
         && open_blocking(st, k, &own).is_empty())
 }
@@ -429,9 +459,10 @@ pub fn needed(p: &Project, st: &State, k: &str, content: &str) -> R<bool> {
 /// medium finding of a review since the human last released it is still open. Only the human releases it.
 pub fn parked(p: &Project, st: &State, k: &str) -> R<bool> {
     let rs = rounds(p, k)?;
+    // A round the human asked for in their own words never parks the checkpoint for the limit.
     let own: Vec<Round> = rs
         .iter()
-        .filter(|r| !is_human(&r.source))
+        .filter(|r| !is_human(&r.source) && r.kind != PERSON_ASKED)
         .cloned()
         .collect();
     Ok(reviews(st, k, &rs) >= p.policy.limits.checkpoint_reviews
@@ -523,6 +554,13 @@ fn extra_mode(
         return Ok(Some(o.clone())
             .filter(|o| !o.kind.is_empty())
             .map(|o| (o.kind, o.reason)));
+    }
+    // The human asked for the review to run again at this content: whatever the limit, a round is given.
+    if let Some(q) = rerun_pending(st, k, rs, "", content) {
+        return Ok(Some((
+            PERSON_ASKED.into(),
+            crate::strings::t("rerun.reason", &[("quote", &q.quote)]),
+        )));
     }
     if !parked(p, st, k)? {
         return Ok(None);
@@ -795,7 +833,14 @@ pub fn directive(p: &Project, st: &State, k: &str) -> R<Value> {
         "limits": {"max_rounds": p.policy.limits.checkpoint_reviews, "round": reviews(st, k, &rs), "idle_minutes": p.policy.limits.idle_minutes,
                    "budget_left": if p.policy.budget.cap > 0.0 { json!(p.policy.budget.cap - st.cost) } else { Value::Null }},
         "commands": [format!("bf brief {k} --role reviewer")]});
-    if let Some((kind, reason)) = mode {
+    if let Some(q) = rerun_pending(st, k, &rs, "", &cp_content(p, k)?) {
+        d["person_asked"] = json!({"quote": q.quote, "turn": q.turn, "seq": q.seq});
+    }
+    if let Some((kind, reason)) = mode.clone().filter(|m| m.0 == PERSON_ASKED) {
+        d["review_kind"] = json!(kind);
+        d["reason"] = json!(reason);
+        d["note"] = json!(crate::strings::t("rerun.directive.note", &[("k", k)]));
+    } else if let Some((kind, reason)) = mode {
         d["review_kind"] = json!(kind);
         d["reason"] = json!(reason);
         d["note"] = json!(crate::strings::t(
@@ -1318,6 +1363,12 @@ pub fn brief(p: &Project, k: &str) -> R<PathBuf> {
     md.push_str(&crate::scope::grants_md_checkpoint(&st, &pl, k));
     md.push_str(&crate::ckfix::marks_md(&st, k));
     if let Some(r) = rs
+        .iter()
+        .find(|r| r.round == n)
+        .filter(|r| r.kind == PERSON_ASKED)
+    {
+        md.push_str(&crate::strings::t("rerun.brief", &[("reason", &r.reason)]));
+    } else if let Some(r) = rs
         .iter()
         .find(|r| r.round == n)
         .filter(|r| !r.kind.is_empty())
@@ -2087,7 +2138,8 @@ pub fn report(
             if !asks.is_empty() {
                 done["asks"] = json!(asks);
             }
-            if !round.kind.is_empty() && !reopened {
+            // A round the human asked for at unchanged content leaves the findings before it as they are.
+            if !round.kind.is_empty() && round.kind != PERSON_ASKED && !reopened {
                 // A recovery review, or one the human asked for, that files nothing that holds the close
                 // judged the changed content: the findings of the reviews before it no longer hold the close.
                 done["supersedes"] = json!(true);
@@ -2103,8 +2155,10 @@ pub fn report(
         // The number of reviews the policy allows is reached with a high or medium finding open: the
         // checkpoint parks and the human is asked. No fix opens, and the round says so, so that no report
         // can be taken to have opened a fix for it.
-        let parks = !round.kind.is_empty()
-            || reviews(&st, k, &rs) + 1 >= p.policy.limits.checkpoint_reviews;
+        // A round the human asked for to run again never parks the checkpoint for the limit.
+        let parks = round.kind != PERSON_ASKED
+            && (!round.kind.is_empty()
+                || reviews(&st, k, &rs) + 1 >= p.policy.limits.checkpoint_reviews);
         let mut done = json!({"checkpoint": k, "round": round.round, "content": content, "result": "findings",
                    "findings": list, "areas": areas, "probes": probes, "note": note,
                    "confirmed": confirmed, "still_open": still_open});
@@ -2214,8 +2268,22 @@ fn finish_review(
         remove_copy(p, pl, k);
         return Ok(None);
     }
-    // The review settles the named check at the content it judged.
+    // The review settles the named check at the content it judged, unless the human asked for it to run
+    // again after the round opened: then only a round opened after the request settles it.
     let content = s(done, "content");
+    let st = events::require_chain(p)?;
+    let stale = rounds(p, k)?
+        .iter()
+        .find(|r| r.source.is_empty() && r.round as u64 == round)
+        .is_some_and(|r| before_rerun(&st, k, r));
+    if stale {
+        end(p)?;
+        return Ok(Some(
+            json!({"checkpoint": k, "round": round, "result": result,
+            "low_findings": list.len(), "goes_on": false,
+            "note": crate::strings::t("rerun.round_before", &[("k", k)])}),
+        ));
+    }
     let says = if list.is_empty() {
         crate::strings::t(
             "report.review.receipt_clean",
@@ -2249,16 +2317,23 @@ fn finish_review(
 /// judged, the engine writes the review's receipt and names those findings (R-37). Written only while that
 /// content is the checkpoint's own and no review round is open.
 pub fn receipt_on_decisions(p: &Project, k: &str) -> R<()> {
+    decided_receipt(p, k, true).map(|_| ())
+}
+
+/// Whether the receipt of `receipt_on_decisions` is owed now, writing it when `write` is set: `bf next` and
+/// `bf checkpoint close` heal a checkpoint left without one by an older engine. A round opened before the
+/// human asked for the review to run again owes nothing.
+pub fn decided_receipt(p: &Project, k: &str, write: bool) -> R<bool> {
     let st = events::require_chain(p)?;
     if !required(&st) {
-        return Ok(());
+        return Ok(false);
     }
     let rs = rounds(p, k)?;
     let Some(r) = rs.iter().rev().find(|r| r.source.is_empty()) else {
-        return Ok(());
+        return Ok(false);
     };
-    if !reported(r) {
-        return Ok(());
+    if !reported(r) || before_rerun(&st, k, r) {
+        return Ok(false);
     }
     let blockers: Vec<(usize, &Value)> = r
         .findings
@@ -2267,7 +2342,7 @@ pub fn receipt_on_decisions(p: &Project, k: &str) -> R<()> {
         .filter(|(_, f)| blocking(f))
         .collect();
     if blockers.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
     let mut named: Vec<String> = Vec::new();
     for (i, f) in &blockers {
@@ -2281,12 +2356,12 @@ pub fn receipt_on_decisions(p: &Project, k: &str) -> R<()> {
                 "report.review.receipt_decided.declined",
                 &[("id", &id)],
             )),
-            _ => return Ok(()),
+            _ => return Ok(false),
         }
     }
     match cp_content(p, k) {
         Ok(now) if now == r.content => {}
-        _ => return Ok(()),
+        _ => return Ok(false),
     }
     let pl = plan::load(p)?;
     let says = crate::strings::t(
@@ -2297,13 +2372,17 @@ pub fn receipt_on_decisions(p: &Project, k: &str) -> R<()> {
             ("ids", &named.join(", ")),
         ],
     );
+    let mut due = false;
     for c in pl.checks.iter().filter(|c| s(c, "named") == CHECK) {
         let receipts = evidence::load_receipts(p)?;
         if evidence::satisfied_at(&receipts, s(c, "id"), &r.content).is_none() {
-            evidence::review_receipt(p, s(c, "id"), &r.content, &says)?;
+            due = true;
+            if write {
+                evidence::review_receipt(p, s(c, "id"), &r.content, &says)?;
+            }
         }
     }
-    Ok(())
+    Ok(due)
 }
 
 /// The findings of a closed round open the checkpoint fix, unless a cut report did it already; then the

@@ -302,6 +302,39 @@ pub(crate) fn cmd_checkpoint(args: &Args) -> R<()> {
     }
     if args.pos.get(1).map(|x| x.as_str()) == Some("check") {
         let k = args.pos_at(2, &super::what("checkpoint_id"))?;
+        if let Some(ids) = args.flag("rerun") {
+            let v = crate::rerun::request(
+                &p,
+                k,
+                ids,
+                args.has("person-asked"),
+                args.flag("quote").unwrap_or(""),
+                super::real_zone(&p).is_some(),
+            )?;
+            out(args, &v, || {
+                let checks: Vec<&str> = v["checks"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|x| x.as_str())
+                    .collect();
+                let mut lines: Vec<String> = Vec::new();
+                if v["recorded"] != false {
+                    lines.push(crate::strings::t(
+                        "rerun.done",
+                        &[("k", k), ("checks", &checks.join(", "))],
+                    ));
+                }
+                for n in v["notes"].as_array().into_iter().flatten() {
+                    lines.push(crate::strings::t(
+                        "rerun.done.note",
+                        &[("note", n.as_str().unwrap_or(""))],
+                    ));
+                }
+                lines.join("\n")
+            });
+            return Ok(());
+        }
         let ids = args.flag("accept").unwrap_or("");
         let v = run::checkpoint_check_accept(
             &p,
@@ -368,6 +401,22 @@ pub(crate) fn cmd_checkpoint(args: &Args) -> R<()> {
             t.push_str(&crate::strings::t(
                 "cli.checkpoint.close.unproven",
                 &[("checks", &enforce::unproven_text(&un))],
+            ));
+        }
+        for r in v["reruns"].as_array().into_iter().flatten() {
+            let checks: Vec<&str> = r["checks"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|c| c.as_str())
+                .collect();
+            t.push('\n');
+            t.push_str(&crate::strings::t(
+                "rerun.close.line",
+                &[
+                    ("checks", &checks.join(", ")),
+                    ("quote", r["quote"].as_str().unwrap_or("")),
+                ],
             ));
         }
         for a in v["accepted_checks"].as_array().into_iter().flatten() {
