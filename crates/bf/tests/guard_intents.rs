@@ -1294,7 +1294,7 @@ fn guard_intents_the_standard_folder_options_of_a_build_are_judged_by_where_they
         "CARGO_TARGET_DIR=/tmp/bf-target cargo build".to_string(),
         "cargo build --manifest-path Cargo.toml".to_string(),
         "git -C . status".to_string(),
-        "tar -C /tmp -xf /tmp/a.tar".to_string(),
+        "tar -C /tmp/bf-x -xf /tmp/a.tar".to_string(),
         "tar -cf /tmp/a.tar -C src .".to_string(),
     ] {
         let (ok, why) = hook(&w, &wa, "sa", Some("builder"), "Bash", json!({"command": cmd}));
