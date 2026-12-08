@@ -4,13 +4,17 @@ on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
 
 env:
   CARGO_TERM_COLOR: always
 
 # Jobs run side by side. The test program and the release binary are built once, each in its own
-# job, and handed on as artifacts: a test job compiles nothing. The last job, `check`, is red when
-# any other job is not green, so one status still says whether the run is good.
+# job, and handed on as artifacts: a test job compiles nothing. The browser tests (more than half of
+# the test time) run when the pages could have changed, and always on the nightly run. The last job,
+# `check`, is red when any other job is not green, so one status still says whether the run is good.
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -75,21 +79,43 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # The default suite in two halves that run side by side: the browser tests, and every other test.
-  # The two filters are the one rule of .config/nextest.toml and tools/nextest_profiles.py, and each
-  # holds `default()`, the profile's own default filter, which leaves the timing tests out.
-  test:
+  # Which parts of the repository this run changed. The browser tests need to run only when a page
+  # could look different: the page templates and samples, the engine's page code and strings, the
+  # browser tests and their helpers, the test setup and this file. A push to main compares with the
+  # commit before it, a pull request with its base; the nightly and manual runs always run them.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      browser: ${{ steps.pick.outputs.browser }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Pick what to run
+        id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          browser=true
+          if [ "$EVENT" = pull_request ] || [ "$EVENT" = push ]; then
+            if git cat-file -e "$BASE^{commit}" 2>/dev/null && changed=$(git diff --name-only "$BASE" HEAD) && [ -n "$changed" ]; then
+              echo "$changed"
+              pages='^(views/|crates/bf/src/view/|crates/bf/strings/|harness/claude/skills/factory/asking\.md|crates/bf/tests/page_|crates/bf/tests/common/|crates/bf/tests/test_profiles\.rs|crates/bf/build\.rs|crates/bf/Cargo\.toml|Cargo\.(toml|lock)$|rust-toolchain|\.config/nextest\.toml|tools/nextest_profiles\.py|\.github/workflows/ci\.yml)'
+              if ! echo "$changed" | grep -Eq "$pages"; then
+                browser=false
+              fi
+            fi
+          fi
+          echo "browser=$browser" >> "$GITHUB_OUTPUT"
+          echo "the browser tests run: $browser"
+
+  # The default suite in two halves that run side by side: every test but the browser tests, and the
+  # browser tests. The first filter holds `default()`, the profile's own default filter, which leaves
+  # the timing tests out; the browser half is the `pages` profile, exactly the browser tests.
+  test-rest:
     needs: [build-tests, build-release]
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - part: browser
-            filter: "default() & test(/^page_/) & not test(/^page_(accessibility|build|copy_scan|outside_scan|secret_scan)::/)"
-          - part: rest
-            filter: "default() & not (test(/^page_/) & not test(/^page_(accessibility|build|copy_scan|outside_scan|secret_scan)::/))"
-    name: test (${{ matrix.part }})
     steps:
       - uses: actions/checkout@v4
       - name: Install the Rust toolchain
@@ -124,8 +150,36 @@ jobs:
       - name: Test
         env:
           BF_RELEASE_ARTIFACT: ${{ github.workspace }}/target/release/bf
-          FILTER: ${{ matrix.filter }}
-        run: cargo nextest run --archive-file "${{ runner.temp }}/handed-on/nextest.tar.zst" --workspace-remap . --profile ci -E "$FILTER"
+        run: cargo nextest run --archive-file "${{ runner.temp }}/handed-on/nextest.tar.zst" --workspace-remap . --profile ci -E 'default() & not (test(/^page_/) & not test(/^page_(accessibility|build|copy_scan|outside_scan|secret_scan)::/))'
+
+  test-browser:
+    needs: [changes, build-tests]
+    if: ${{ needs.changes.outputs.browser == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Configure git for the tests
+        run: |
+          git config --global user.name "ci"
+          git config --global user.email "ci@example.invalid"
+          git config --global init.defaultBranch main
+      - name: Install nextest
+        uses: taiki-e/install-action@nextest
+      - name: Take the test program
+        uses: actions/download-artifact@v4
+        with:
+          name: test-program
+          path: ${{ runner.temp }}/handed-on
+      - name: Unpack it where the build left it
+        run: |
+          tar --zstd -xf "${{ runner.temp }}/handed-on/nextest.tar.zst"
+          test -x target/debug/bf
+      - name: Browser tests
+        run: cargo nextest run --archive-file "${{ runner.temp }}/handed-on/nextest.tar.zst" --workspace-remap . --profile pages
 
   doc-tests:
     runs-on: ubuntu-latest
@@ -202,14 +256,24 @@ jobs:
 
   check:
     if: ${{ always() }}
-    needs: [lint, build-tests, build-release, test, doc-tests, timing, panel]
+    needs: [changes, lint, build-tests, build-release, test-rest, test-browser, doc-tests, timing, panel]
     runs-on: ubuntu-latest
     steps:
       - name: Every job is green
         env:
-          RESULTS: ${{ toJSON(needs.*.result) }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "$RESULTS"
-          if echo "$RESULTS" | grep -Eq 'failure|cancelled|skipped'; then
-            exit 1
-          fi
+          python3 - <<'PY'
+          import json, os
+          needs = json.loads(os.environ["NEEDS"])
+          bad = []
+          for name, job in needs.items():
+              result = job["result"]
+              print(name, result)
+              # Only the browser tests may be skipped, and only when no page could have changed.
+              skipped_ok = name == "test-browser" and result == "skipped" and needs["changes"]["outputs"].get("browser") == "false"
+              if result != "success" and not skipped_ok:
+                  bad.append(name)
+          if bad:
+              raise SystemExit("not green: " + ", ".join(bad))
+          PY
