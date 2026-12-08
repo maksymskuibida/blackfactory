@@ -74,18 +74,24 @@ fn parse_etime(s: &str) -> Option<u64> {
 
 /// Every process the user can see, from `ps`. Empty when `ps` cannot be run.
 pub fn snapshot() -> Vec<Proc> {
-    let listed = ps_snapshot();
+    snapshot_with("ps")
+}
+
+/// `snapshot` with the name of the listing program given, so a test can name one that is not there.
+fn snapshot_with(ps: &str) -> Vec<Proc> {
+    let listed = ps_snapshot(ps);
     #[cfg(target_os = "macos")]
     if listed.is_empty() {
-        // Inside a sandbox `ps` may not be allowed to run: the kernel is asked directly.
+        // Why this fallback exists: inside the engine's macOS sandbox `ps` is not allowed to run and
+        // lists nothing, which would hide every leftover; the kernel is asked directly instead.
         return mac_snapshot();
     }
     listed
 }
 
 /// The processes `ps` lists.
-fn ps_snapshot() -> Vec<Proc> {
-    let Ok(o) = Command::new("ps")
+fn ps_snapshot(ps: &str) -> Vec<Proc> {
+    let Ok(o) = Command::new(ps)
         .args(["-A", "-ww", "-o", "pid=,ppid=,pgid=,etime=,args="])
         .env("LC_ALL", "C")
         .output()
@@ -249,7 +255,7 @@ pub fn session_root(procs: &[Proc], me: i32) -> Option<i32> {
         .find(|pid| by_pid.get(pid).map(|p| program(&p.args)) == Some("claude"))
 }
 
-/// The working folders of `pids`. A process whose folder cannot be read is left out.
+/// The working folder of `pid`, read from the kernel.
 #[cfg(target_os = "macos")]
 fn mac_cwd(pid: i32) -> Option<PathBuf> {
     use std::os::unix::ffi::OsStrExt;
@@ -280,6 +286,7 @@ fn mac_cwd(pid: i32) -> Option<PathBuf> {
     Some(PathBuf::from(std::ffi::OsStr::from_bytes(&raw[..end])))
 }
 
+/// The working folders of `pids`. A process whose folder cannot be read is left out.
 fn cwds(pids: &[i32]) -> HashMap<i32, PathBuf> {
     let mut out = HashMap::new();
     if pids.is_empty() {
@@ -603,19 +610,25 @@ fn mac_alive(pid: i32) -> bool {
 
 /// Which of `pids` still run. A zombie (ended, not yet collected by its parent) does not run.
 fn running(pids: &[i32]) -> HashSet<i32> {
+    running_with("ps", pids)
+}
+
+/// `running` with the name of the listing program given, so a test can name one that is not there.
+fn running_with(ps: &str, pids: &[i32]) -> HashSet<i32> {
     let list = pids
         .iter()
         .map(|p| p.to_string())
         .collect::<Vec<_>>()
         .join(",");
-    let asked = Command::new("ps")
+    let asked = Command::new(ps)
         .args(["-o", "pid=,stat=", "-p", &list])
         .env("LC_ALL", "C")
         .output();
     let o = match asked {
         Ok(o) if !o.stdout.is_empty() || o.status.code() == Some(1) => o,
         _ => {
-            // `ps` may not run inside a sandbox: on macOS the kernel is asked directly.
+            // Why this fallback exists: `ps` may not run inside the engine's sandbox, and an empty answer
+            // would read as "nothing runs"; on macOS the kernel is asked directly.
             #[cfg(target_os = "macos")]
             return pids.iter().copied().filter(|p| mac_alive(*p)).collect();
             #[cfg(not(target_os = "macos"))]
@@ -739,6 +752,58 @@ mod tests {
         assert!(awaited_files("rm -f x; until true; do sleep 1; done", Path::new("/w")).is_empty());
         assert!(awaited_files("while [ -e lock ]; do sleep 1; done", Path::new("/w")).is_empty());
         assert!(awaited_files("until [ ! -e lock ]; do sleep 1; done", Path::new("/w")).is_empty());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_kernel_reads_this_process_and_a_child() {
+        let me = std::process::id() as i32;
+        let here = std::env::current_dir().unwrap();
+        assert_eq!(
+            mac_cwd(me).map(|p| p.canonicalize().unwrap()),
+            Some(here.canonicalize().unwrap())
+        );
+        assert!(mac_alive(me));
+        let exe = std::env::current_exe().unwrap();
+        let args = mac_args(me).expect("own args");
+        assert_eq!(
+            args.split_whitespace()
+                .next()
+                .map(|a| program(a).to_string()),
+            exe.file_name().map(|n| n.to_string_lossy().to_string())
+        );
+
+        let tmp = std::env::temp_dir().canonicalize().unwrap();
+        let mut child = Command::new("sleep")
+            .arg("30")
+            .current_dir(&tmp)
+            .spawn()
+            .unwrap();
+        let pid = child.id() as i32;
+        assert!(mac_alive(pid));
+        assert_eq!(mac_cwd(pid).map(|p| p.canonicalize().unwrap()), Some(tmp));
+        let args = mac_args(pid).expect("child args");
+        assert!(args.ends_with("sleep 30"), "{args}");
+        let snap = mac_snapshot();
+        let mine = snap.iter().find(|p| p.pid == pid).expect("child listed");
+        assert_eq!(mine.ppid, me);
+        assert!(mine.args.ends_with("sleep 30"));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(!mac_alive(pid));
+        assert!(mac_cwd(pid).is_none());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_missing_ps_falls_back_to_the_kernel() {
+        let me = std::process::id() as i32;
+        let snap = snapshot_with("/nonexistent/ps-for-test");
+        assert!(snap.iter().any(|p| p.pid == me));
+        let live = running_with("/nonexistent/ps-for-test", &[me]);
+        assert!(live.contains(&me));
+        let map = cwds(&[me]);
+        assert!(map.contains_key(&me));
     }
 
     #[test]
