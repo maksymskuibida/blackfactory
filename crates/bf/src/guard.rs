@@ -571,9 +571,137 @@ fn transcript_root(table: &Value) -> &str {
     table["transcript_root"].as_str().unwrap_or("")
 }
 
+/// Is a write to this path refused as one into the harness's folders? Every path of the session folder
+/// is, and in the transcript folder a transcript (`*.jsonl` at any depth), a new project or session
+/// folder, and a folder that may hold transcripts. The rest of the transcript folder, Claude Code's
+/// `memory/` folder of a project among it, is open: the engine reads the human's words only from a
+/// transcript the harness names, never from another file there (C-6, D-51).
 fn in_transcripts(table: &Value, abs: &str) -> bool {
+    if in_session_folder(table, abs) {
+        return true;
+    }
     let t = transcript_root(table);
-    (!t.is_empty() && under(abs, t).is_some()) || in_harness(table, abs)
+    let in_folder = (!t.is_empty() && under(abs, t).is_some()) || in_harness(table, abs);
+    in_folder && !transcript_write_ok(table, abs)
+}
+
+/// The table's harness folders of one kind (`session` or `transcript`) as lower-case text: each absolute
+/// folder and its real path from the table, and the real path of each read anew now.
+fn harness_folders_of(table: &Value, kind: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for f in table["harness"]["folders"].as_array().into_iter().flatten() {
+        if f["kind"].as_str() != Some(kind) {
+            continue;
+        }
+        for k in ["abs", "real"] {
+            let Some(p) = f[k].as_str().filter(|p| p.starts_with('/')) else {
+                continue;
+            };
+            out.push(p.trim_end_matches('/').to_lowercase());
+            out.push(resolve(p, "/").trim_end_matches('/').to_lowercase());
+        }
+    }
+    out
+}
+
+/// The parts of the adapter's folder of one kind below the home, lower case (`.claude/sessions`).
+fn harness_part(kind: &str) -> String {
+    let d = if kind == "session" {
+        crate::adapter::DATA.session_dir
+    } else {
+        crate::adapter::DATA.transcript_dir
+    };
+    d.trim_start_matches("~/").trim_matches('/').to_lowercase()
+}
+
+/// Where the parts of `part` stand among the segments of `abs`, as the index just after them.
+fn after_part(abs: &str, part: &str) -> Option<usize> {
+    let low = abs.to_lowercase();
+    let segs: Vec<&str> = low.split('/').filter(|s| !s.is_empty()).collect();
+    let want: Vec<&str> = part.split('/').filter(|s| !s.is_empty()).collect();
+    if want.is_empty() {
+        return None;
+    }
+    segs.windows(want.len())
+        .position(|w| w == want.as_slice())
+        .map(|k| k + want.len())
+}
+
+/// Does an absolute path lie in the harness's session folder, by the table's folders or by its parts?
+fn in_session_folder(table: &Value, abs: &str) -> bool {
+    let low = abs.to_lowercase();
+    harness_folders_of(table, "session")
+        .iter()
+        .any(|f| !f.is_empty() && under(&low, f).is_some())
+        || after_part(abs, &harness_part("session")).is_some()
+}
+
+/// The transcript folder a path lies in, as the path spells it, and the parts below it: by the policy's
+/// transcript root, by the table's transcript folders, or by the folder's parts below any home.
+fn transcript_parts(table: &Value, abs: &str) -> Option<(String, Vec<String>)> {
+    let split = |f_len: usize| {
+        let rest: Vec<String> = abs[f_len..]
+            .split('/')
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+            .collect();
+        (abs[..f_len].trim_end_matches('/').to_string(), rest)
+    };
+    let root = transcript_root(table).trim_end_matches('/').to_string();
+    for f in std::iter::once(root).chain(harness_folders_of(table, "transcript")) {
+        if !f.is_empty() && under(abs, &f).is_some() && abs.is_char_boundary(f.len()) {
+            return Some(split(f.len()));
+        }
+    }
+    let k = after_part(abs, &harness_part("transcript"))?;
+    let segs: Vec<&str> = abs.split('/').filter(|s| !s.is_empty()).collect();
+    let rest: Vec<String> = segs[k..].iter().map(|s| s.to_string()).collect();
+    Some((format!("/{}", segs[..k].join("/")), rest))
+}
+
+/// May a write land on this path of the transcript folder? Only below a project folder that exists, and
+/// never on a transcript (`*.jsonl`, any depth). In the project's `memory/` folder anything else may be
+/// written. Elsewhere only a file inside a session folder that exists: no new session folder, no file
+/// beside the session folders, and no folder that may hold transcripts.
+fn transcript_write_ok(table: &Value, abs: &str) -> bool {
+    if in_session_folder(table, abs) {
+        return false;
+    }
+    let Some((f, rel)) = transcript_parts(table, abs) else {
+        return false;
+    };
+    if rel.len() < 2
+        || rel
+            .iter()
+            .any(|p| p.to_ascii_lowercase().ends_with(".jsonl"))
+    {
+        return false;
+    }
+    let project = format!("{f}/{}", rel[0]);
+    if !Path::new(&project).is_dir() {
+        return false;
+    }
+    if rel[1].eq_ignore_ascii_case("memory") {
+        return true;
+    }
+    rel.len() > 2
+        && Path::new(&format!("{project}/{}", rel[1])).is_dir()
+        && !Path::new(abs).is_dir()
+}
+
+/// Does a word that names a harness folder name only places a write may land on (the memory folder of
+/// a project, say), each by a plain path?
+fn harness_word_open(table: &Value, cwd: &str, w: &str) -> bool {
+    let naming: Vec<String> = tokens(w)
+        .into_iter()
+        .filter(|t| t.contains('/') || t.as_str() == "~")
+        .filter(|t| harness_text(t) || in_harness(table, &resolve(t, cwd)))
+        .collect();
+    !naming.is_empty()
+        && naming.iter().all(|t| {
+            !t.contains(['$', '`', '*', '?', '[', '{'])
+                && transcript_write_ok(table, &resolve(t, cwd))
+        })
 }
 
 // ---------------------------------------------------------------- the harness's own folders (C-6, D-51)
@@ -1424,12 +1552,13 @@ fn across_intents_denial(
 }
 
 fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
-    // The harness's own folders: by the text as written and with `.` and `..` taken out, before any
-    // lookup of the account; then by where the path leads (the real path, read from the path as written).
-    if harness_text(raw) {
+    // The harness's own folders: by the text as written and with `.` and `..` taken out; then by where
+    // the path leads (the real path, read from the path as written). A place of the transcript folder a
+    // write may land on (a project's memory folder) is judged by where it leads.
+    let abs = resolve(raw, cwd);
+    if harness_text(raw) && !transcript_write_ok(table, &abs) {
         return harness_denial();
     }
-    let abs = resolve(raw, cwd);
     if in_state(table, &abs) {
         return state_denial();
     }
@@ -5968,15 +6097,111 @@ const GIT_LONG_OK: &[&str] = &[
 /// Short options, bundled or not, that take no program, file or tree: only these letters may appear.
 const GIT_SHORT_OK: &str = "aAunvqsmplrfkUwbz0123456789";
 
-/// Are the options before `--` all named in full from `GIT_LONG_OK`, and every short bundle made of
-/// letters from `GIT_SHORT_OK`? A word that is not an option is a value or a path, judged elsewhere.
-fn options_are_plain(rest: &[&str]) -> bool {
+/// What a read-only form takes beyond the plain options: short letters, the letters among them whose
+/// value may follow in the same word (`-Sname`, `-C50`), and long names. None of them writes a file or
+/// runs a program.
+struct GitReads {
+    short: &'static str,
+    valued: &'static str,
+    long: &'static [&'static str],
+}
+
+/// The plain options alone.
+const GIT_PLAIN: GitReads = GitReads {
+    short: "",
+    valued: "",
+    long: &[],
+};
+
+/// `git log`, `git diff`, `git show`, `git blame` and their plumbing: searching the history (`-S`, `-G`,
+/// `--grep`) and finding copies and renames (`-C`, `-M`, `-B`).
+const GIT_LOG_READS: GitReads = GitReads {
+    short: "SGCMBiEFPW",
+    valued: "SGCMB",
+    long: &[
+        "--pickaxe-regex",
+        "--pickaxe-all",
+        "--find-renames",
+        "--find-copies",
+        "--find-copies-harder",
+        "--break-rewrites",
+        "--grep",
+        "--all-match",
+        "--invert-grep",
+        "--regexp-ignore-case",
+        "--extended-regexp",
+        "--fixed-strings",
+        "--perl-regexp",
+        "--word-diff",
+        "--color-words",
+        "--ignore-all-space",
+        "--ignore-blank-lines",
+        "--diff-filter",
+        "--function-context",
+        "--text",
+    ],
+};
+
+/// `git grep`: matching and context options. `-O` (`--open-files-in-pager`) runs a program and is not
+/// here, and neither is `--no-index`, which searches outside the repository.
+const GIT_GREP_READS: GitReads = GitReads {
+    short: "iEFPeHhoxIcLWABCm",
+    valued: "eABCm",
+    long: &[
+        "--line-number",
+        "--ignore-case",
+        "--word-regexp",
+        "--invert-match",
+        "--count",
+        "--files-with-matches",
+        "--files-without-match",
+        "--extended-regexp",
+        "--basic-regexp",
+        "--fixed-strings",
+        "--perl-regexp",
+        "--heading",
+        "--break",
+        "--show-function",
+        "--function-context",
+        "--only-matching",
+        "--max-depth",
+        "--max-count",
+        "--context",
+        "--before-context",
+        "--after-context",
+        "--untracked",
+        "--and",
+        "--or",
+        "--not",
+        "--all-match",
+        "--full-name",
+        "--null",
+        "--column",
+        "--text",
+        "--exclude-standard",
+        "--no-exclude-standard",
+    ],
+};
+
+/// Are the options before `--` all named in full from `GIT_LONG_OK` or the form's own list, and every
+/// short bundle made of letters from `GIT_SHORT_OK` or the form's own letters? A word that is not an
+/// option is a value or a path, judged elsewhere.
+fn options_are_plain(rest: &[&str], extra: &GitReads) -> bool {
     rest.iter().take_while(|a| **a != "--").all(|a| {
         if let Some(long) = a.strip_prefix("--") {
-            let name = long.split('=').next().unwrap_or("");
-            GIT_LONG_OK.contains(&format!("--{name}").as_str())
+            let name = format!("--{}", long.split('=').next().unwrap_or(""));
+            GIT_LONG_OK.contains(&name.as_str()) || extra.long.contains(&name.as_str())
         } else if let Some(short) = a.strip_prefix('-') {
-            short.chars().all(|c| GIT_SHORT_OK.contains(c))
+            for c in short.chars() {
+                // The rest of the word is the value of this letter.
+                if extra.valued.contains(c) {
+                    return true;
+                }
+                if !GIT_SHORT_OK.contains(c) && !extra.short.contains(c) {
+                    return false;
+                }
+            }
+            true
         } else {
             true
         }
@@ -6016,11 +6241,18 @@ fn wc_git_gate(dir: &str, w: &[String], i: usize, sub: &str, rest: &[&str]) -> O
         | "describe" | "shortlog" | "cat-file" | "merge-base" | "rev-list" | "diff-tree"
         | "show-ref" | "for-each-ref" | "name-rev" | "diff-files" | "diff-index"
         | "check-ignore" | "version" | "hash-object" | "update-index" | "checkout-index"
-        | "add" | "commit" => {
+        | "add" | "commit" | "grep" => {
             // Index plumbing keeps its own judge below; every other form takes only options named in
             // full from a short list: git accepts abbreviated long options and bundled short ones, so
             // a block-list of the dangerous names (`--output`, `--ext-diff`, `-O`) would miss `--out`.
-            if !matches!(sub, "update-index" | "checkout-index") && !options_are_plain(rest) {
+            let extra = match sub {
+                "diff" | "log" | "show" | "blame" | "shortlog" | "rev-list" | "diff-tree"
+                | "diff-files" | "diff-index" => &GIT_LOG_READS,
+                "grep" => &GIT_GREP_READS,
+                _ => &GIT_PLAIN,
+            };
+            if !matches!(sub, "update-index" | "checkout-index") && !options_are_plain(rest, extra)
+            {
                 return refuse("guard_recommended.git.option");
             }
             None
@@ -6047,7 +6279,7 @@ fn wc_git_gate(dir: &str, w: &[String], i: usize, sub: &str, rest: &[&str]) -> O
             }
         }
         "rm" | "mv" => {
-            if !options_are_plain(rest) || rest.iter().any(|a| a.starts_with(':')) {
+            if !options_are_plain(rest, &GIT_PLAIN) || rest.iter().any(|a| a.starts_with(':')) {
                 refuse("guard_recommended.git.pathspec")
             } else {
                 None
@@ -6055,7 +6287,7 @@ fn wc_git_gate(dir: &str, w: &[String], i: usize, sub: &str, rest: &[&str]) -> O
         }
         "stash" => {
             if matches!(rest.first(), Some(&"list") | Some(&"show"))
-                && options_are_plain(&rest[1..])
+                && options_are_plain(&rest[1..], &GIT_PLAIN)
             {
                 None
             } else {
@@ -6826,7 +7058,9 @@ fn unblock_denial(agent: &str, cmd: &str) -> Option<Decision> {
 }
 
 /// Does a cargo alias that the line sets (`CARGO_ALIAS_X=...`, `export CARGO_ALIAS_X=...`,
-/// `--config alias.x=...`) hold `--human` or `checkpoint finding`, or is its value unreadable?
+/// `env CARGO_ALIAS_X=...`, `readonly -x` and `local -x` too, `--config alias.x=...`) hold `--human` or
+/// `checkpoint finding`, or is its value unreadable? A variable whose name is read at run time
+/// (`export $N=...`, `env "$N=..."`, `printf -v $N ...`) may be an alias too: the line is then read whole.
 fn alias_value_hides_filing(cmd: &str) -> bool {
     let hides = |v: &str| {
         let v = v.to_ascii_lowercase();
@@ -6835,7 +7069,27 @@ fn alias_value_hides_filing(cmd: &str) -> bool {
             || v.contains('`')
             || (v.contains("checkpoint") && v.contains("finding"))
     };
-    crate::shellparse::commands(cmd).iter().any(|p| {
+    let parsed = crate::shellparse::commands(cmd);
+    // `read` and `printf -v` give a variable a value the line does not show as `NAME=value`.
+    let fills_alias = |w: &[String]| {
+        let Some(i) = crate::shellparse::program_index(w) else {
+            return false;
+        };
+        matches!(basename(&w[i]), "read" | "printf" | "mapfile" | "readarray")
+            && w[i + 1..]
+                .iter()
+                .any(|a| a.to_ascii_uppercase().starts_with("CARGO_ALIAS_"))
+    };
+    if parsed
+        .iter()
+        .any(|p| crate::shellparse::sets_run_time_name(&p.words) || fills_alias(&p.words))
+    {
+        let low = cmd.to_ascii_lowercase();
+        if low.contains("--human") || (low.contains("checkpoint") && low.contains("finding")) {
+            return true;
+        }
+    }
+    parsed.iter().any(|p| {
         let mut k = 0;
         while k < p.words.len() {
             let w = p.words[k].as_str();
@@ -7914,6 +8168,66 @@ fn human_findings_form(second: &str, plain: &[String], judge: bool) -> bool {
             || (plain.first().map(|x| x.as_str()) == Some("unit") && second == "accept"))
 }
 
+/// The folder the judge's pass is filed in: the state folder of the intent the call names with
+/// `--intent`, else of the intent the session is tied to (`Layout::intent_state`): the flat first intent
+/// keeps the state folder itself, every other intent has `intents/<space>/<intent>/` below it. Otherwise
+/// it is the workspace's only intent, or the state folder, which the engine reads when its intent has
+/// no pass of its own (a token names an intent the guard does not see).
+fn judge_pass_dir(table: &Value, sd: &str, cmd: &str) -> PathBuf {
+    let in_intent = |space: &str, intent: &str| {
+        let flat = table["intents"]
+            .as_array()
+            .and_then(|a| {
+                a.iter().find(|e| {
+                    e["space"].as_str() == Some(space) && e["intent"].as_str() == Some(intent)
+                })
+            })
+            .and_then(|e| e["flat"].as_bool())
+            .unwrap_or(
+                space == crate::store::layout::DEFAULT_SPACE
+                    && intent == crate::store::layout::FIRST_INTENT,
+            );
+        if flat {
+            PathBuf::from(sd)
+        } else {
+            Path::new(sd).join("intents").join(space).join(intent)
+        }
+    };
+    // An intent the call names comes first, as the engine reads it.
+    let named = crate::shellparse::bf_calls(cmd).into_iter().find_map(|c| {
+        if c.via.is_some() {
+            return None;
+        }
+        let args = crate::cli::Args::parse(bf_rest(&c.words));
+        let intent = args.flag("intent")?.to_string();
+        let space = args.flag("space").map(str::to_string).or_else(|| {
+            let mut spaces = table["intents"].as_array()?.iter().filter_map(|e| {
+                (e["intent"].as_str() == Some(intent.as_str()))
+                    .then(|| e["space"].as_str().map(str::to_string))
+                    .flatten()
+            });
+            match (spaces.next(), spaces.next()) {
+                (Some(s), None) => Some(s),
+                _ => None,
+            }
+        })?;
+        Some((space, intent))
+    });
+    if let Some((space, intent)) = named {
+        return in_intent(&space, &intent);
+    }
+    match session_tie(table) {
+        Tie::Intent { space, intent, .. } => in_intent(&space, &intent),
+        _ => match table["intents"].as_array().map(|a| a.as_slice()) {
+            Some([only]) => in_intent(
+                only["space"].as_str().unwrap_or(""),
+                only["intent"].as_str().unwrap_or(""),
+            ),
+            _ => PathBuf::from(sd),
+        },
+    }
+}
+
 /// Write the signed one-use pass of the judge when an allowed call of `bf amend judge <A-n>` came from a
 /// subagent of type `repair-judge`. Any other agent type, or none, writes no pass (TH-17).
 fn write_judge_pass(input: &Value, table: &Value) {
@@ -7922,29 +8236,29 @@ fn write_judge_pass(input: &Value, table: &Value) {
         return;
     }
     let cmd = input["tool_input"]["command"].as_str().unwrap_or("");
+    let sd = state_dir(table);
+    if sd.is_empty() {
+        return;
+    }
+    let dir = judge_pass_dir(table, sd, cmd);
     if let Some((kind, subject)) = judge_findings_call(cmd) {
-        let sd = state_dir(table);
-        if !sd.is_empty() {
-            let _ = crate::judge::findings::write_pass(
-                Path::new(sd),
-                input["session_id"].as_str().unwrap_or(""),
-                input["agent_id"].as_str().unwrap_or(""),
-                kind,
-                &subject,
-                cmd,
-            );
-        }
+        let _ = crate::judge::findings::write_pass_in(
+            Path::new(sd),
+            &dir,
+            input["session_id"].as_str().unwrap_or(""),
+            input["agent_id"].as_str().unwrap_or(""),
+            kind,
+            &subject,
+            cmd,
+        );
         return;
     }
     let Some(amend) = judge_call_amend(cmd) else {
         return;
     };
-    let sd = state_dir(table);
-    if sd.is_empty() {
-        return;
-    }
-    let _ = crate::judge::write_pass(
+    let _ = crate::judge::write_pass_in(
         Path::new(sd),
+        &dir,
         input["session_id"].as_str().unwrap_or(""),
         input["agent_id"].as_str().unwrap_or(""),
         &amend,
@@ -8198,7 +8512,7 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
             if names_state(table, w) {
                 return state_denial();
             }
-            if names_harness(table, cwd, w) {
+            if names_harness(table, cwd, w) && !harness_word_open(table, cwd, w) {
                 return harness_denial();
             }
         }

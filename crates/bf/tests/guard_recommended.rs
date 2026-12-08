@@ -632,11 +632,13 @@ fn in_a_workspace_copy_the_harness_and_factory_folders_are_closed_too() {
 }
 
 #[test]
-fn git_options_are_taken_by_exact_name_and_git_grep_is_out() {
+fn git_options_are_taken_by_exact_name_and_git_grep_only_reads() {
     let (fx, wc) = unit_place();
     for cmd in [
-        "git grep pattern",
         "git grep -iO'sh -c id' pattern",
+        "git grep -O sh pattern",
+        "git grep -nO sh pattern",
+        "git grep --no-index pattern /",
         "git grep --open='sh -c id' pattern",
         "git grep --open-files-in-pager=cmd p",
         "git diff --out=x",
@@ -684,9 +686,44 @@ fn git_options_are_taken_by_exact_name_and_git_grep_is_out() {
         "git ls-files --cached",
         "git rm -r --cached src/a.rs",
         "git mv src/a.rs src/b.rs",
+        // The read-only forms that search the history and the tree.
+        "git grep pattern",
+        "git grep -n -i pattern -- src",
+        "git grep -e one -e two",
+        "git grep -C2 --line-number pattern",
+        "git log -S needle",
+        "git log -Sneedle --oneline",
+        "git log -G'a.*b' -p",
+        "git log --grep=fix -i",
+        "git log -C --stat",
+        "git log --find-copies-harder --stat",
+        "git diff -C",
+        "git diff -M50% HEAD",
+        "git blame -C -M src/a.rs",
     ] {
         assert_ne!(bash(&fx, &wc, cmd), "deny", "{cmd}");
     }
+}
+
+#[test]
+fn a_git_form_off_the_working_copys_list_is_refused_without_claiming_it_writes() {
+    let (fx, wc) = unit_place();
+    let payload = json!({"tool_name": "Bash", "tool_input": {"command": "git reflog"},
+        "cwd": wc.to_string_lossy()});
+    let o = fx.bf_stdin(&wc, &["guard"], &payload.to_string());
+    let why = serde_json::from_str::<Value>(o.stdout.trim()).unwrap()["hookSpecificOutput"]
+        ["permissionDecisionReason"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        why.contains(&bf::strings::t(
+            "guard_recommended.git.sub",
+            &[("sub", "reflog")]
+        )),
+        "{why}"
+    );
+    assert!(!why.contains("may rewrite"), "{why}");
 }
 
 #[test]

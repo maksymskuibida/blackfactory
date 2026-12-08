@@ -226,6 +226,62 @@ fn a_write_into_the_session_folder_or_the_transcript_folder_is_refused_by_every_
 }
 
 #[test]
+fn claude_codes_memory_folder_is_open_and_a_transcript_or_a_new_session_folder_is_not() {
+    let w = world();
+    let p = w.home.join(".claude/projects/p");
+    fs::create_dir_all(p.join("memory")).unwrap();
+    fs::create_dir_all(p.join("s1/tool-results")).unwrap();
+    fs::write(p.join("s1.jsonl"), "{}\n").unwrap();
+    // The memory folder of a project, and a file inside a session folder that exists.
+    for f in [
+        p.join("memory/MEMORY.md"),
+        p.join("memory/notes/a.md"),
+        p.join("s1/tool-results/out.txt"),
+    ] {
+        write_open(&w, &s(&f));
+    }
+    // A transcript at any depth, in any case of its suffix; a new session or project folder; a file
+    // beside the session folders; the session folder itself.
+    for f in [
+        p.join("s1.jsonl"),
+        p.join("s2.jsonl"),
+        p.join("memory/fake.jsonl"),
+        p.join("s1/subagents/agent-1.jsonl"),
+        p.join("S1.JSONL"),
+        p.join("s9/notes.md"),
+        p.join("notes.md"),
+        p.join("s1"),
+        w.home.join(".claude/projects/q/memory/MEMORY.md"),
+        w.home.join(".claude/projects/notes.md"),
+    ] {
+        write_denied(&w, &s(&f));
+    }
+    // The session folder stays closed whole.
+    write_denied(&w, &s(&w.home.join(".claude/sessions/memory/x.md")));
+    // The same by a command line: the memory folder is read and written, a transcript is not.
+    let mem = s(&p.join("memory"));
+    for cmd in [
+        format!("cat {mem}/MEMORY.md"),
+        format!("echo x >> {mem}/MEMORY.md"),
+        format!("mkdir -p {mem}/topics"),
+    ] {
+        let (d, why) = shell_call(&w, &w.fx.root, &cmd);
+        assert_ne!(d, "deny", "{cmd}: {why}");
+    }
+    for cmd in [
+        format!("echo x >> {}", s(&p.join("s1.jsonl"))),
+        format!("cp {mem}/MEMORY.md {}", s(&p.join("s2.jsonl"))),
+        format!("mkdir {}", s(&p.join("s9"))),
+        format!("rm -rf {}", s(&p)),
+        format!("cat {mem}/*"),
+    ] {
+        let (d, why) = shell_call(&w, &w.fx.root, &cmd);
+        assert_eq!(d, "deny", "{cmd}");
+        assert!(why.contains("harness"), "{cmd}: {why}");
+    }
+}
+
+#[test]
 fn a_link_made_elsewhere_to_the_harness_folder_is_followed() {
     let w = world();
     let lnk = w.elsewhere.join("lnk");

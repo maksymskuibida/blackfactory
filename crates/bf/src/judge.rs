@@ -328,7 +328,9 @@ pub struct Pass {
     pub agent: String,
 }
 
-/// The file of the state folder that holds the pass: one pass at a time, used once.
+/// The file that holds the pass: one pass at a time, used once. It lies in the state folder of the
+/// intent the judge acts on (the flat first intent's is the state folder itself), so two intents never
+/// use or overwrite each other's pass.
 pub const PASS_FILE: &str = "judge-pass.json";
 
 /// How long a pass is fresh, in seconds: the judge runs its command right after the guard saw it.
@@ -350,12 +352,39 @@ pub fn write_pass(
     amend: &str,
     command: &str,
 ) -> std::io::Result<()> {
+    write_pass_in(state_dir, state_dir, session, agent, amend, command)
+}
+
+/// Where the engine reads a one-use pass the guard filed: in the state folder of the command's intent,
+/// or in the state folder itself when that intent has none, because the guard files it there when it
+/// cannot tell the intent (a token names it). The pass still has to fit the session, the agent, the
+/// subject and the command word for word.
+pub fn pass_path(p: &Project, name: &str) -> std::path::PathBuf {
+    let own = p.intent_state_file(name);
+    if own.exists() {
+        own
+    } else {
+        p.state_dir().join(name)
+    }
+}
+
+/// `write_pass`, into `dir`, the state folder of the intent the judge acts on; the key is the project's,
+/// in `state_dir`.
+pub fn write_pass_in(
+    state_dir: &std::path::Path,
+    dir: &std::path::Path,
+    session: &str,
+    agent: &str,
+    amend: &str,
+    command: &str,
+) -> std::io::Result<()> {
     let key = std::fs::read_to_string(state_dir.join("key"))?;
     let mut body = json!({"v": 1, "amend": amend, "session": session, "agent": agent,
         "agent_type": AGENT_TYPE, "at": util::now_secs(), "command": command});
     let sig = pass_sig(&key, &body);
     body["sig"] = Value::String(sig);
-    std::fs::write(state_dir.join(PASS_FILE), body.to_string())
+    std::fs::create_dir_all(dir)?;
+    std::fs::write(dir.join(PASS_FILE), body.to_string())
 }
 
 /// The value of `--token` in the command a pass was written for.
@@ -379,7 +408,7 @@ fn command_token(command: &str) -> Option<String> {
 /// amendment stays where it is and is not taken.
 fn take_pass(p: &Project, amend: &str, token: Option<&str>) -> Result<Pass, String> {
     let none = || strings::t("judge.failed.no_pass", &[("amend", amend)]);
-    let path = p.state_dir().join(PASS_FILE);
+    let path = pass_path(p, PASS_FILE);
     let text = std::fs::read_to_string(&path).map_err(|_| none())?;
     let mut v: Value = serde_json::from_str(&text).map_err(|_| none())?;
     let sig = v

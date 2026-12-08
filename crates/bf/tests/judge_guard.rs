@@ -982,3 +982,77 @@ fn judge_guard_the_repair_judge_runs_no_human_form_of_a_finding_accept_or_filing
         assert!(why.contains("repair judge"), "{why}");
     }
 }
+
+#[test]
+fn judge_guard_the_pass_is_kept_per_intent_where_the_engine_reads_it() {
+    use bf::session::files::{self, SessionFile};
+    let w = TwoIntents::new();
+    let tie = |id: &str, intent: &str| {
+        let p = w.project("default", intent);
+        files::write(
+            &p,
+            id,
+            &SessionFile {
+                space: Some("default".into()),
+                intent: Some(intent.into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        p.write_guard().unwrap();
+    };
+    tie("sa", "alpha");
+    tie("sb", "beta");
+    let call = |session: &str, aid: &str| {
+        let payload = json!({"tool_name": "Bash", "session_id": session, "agent_type": AGENT,
+            "agent_id": "agent-1", "cwd": w.root.to_string_lossy(),
+            "tool_input": {"command": judge_cmd(aid, "tok")}});
+        let o = w.bf_stdin(&["guard"], &payload.to_string());
+        assert_eq!(o.code, 0, "{}", o.all());
+        assert!(!o.stdout.contains("\"deny\""), "{}", o.stdout);
+    };
+    let alpha = w
+        .project("default", "alpha")
+        .intent_state_file(bf::judge::PASS_FILE);
+    let beta = w
+        .project("default", "beta")
+        .intent_state_file(bf::judge::PASS_FILE);
+    let flat = w.project("default", "alpha").state_dir().join(bf::judge::PASS_FILE);
+    assert_ne!(alpha, beta);
+    call("sa", "A-1");
+    let read = |f: &std::path::Path| -> Value {
+        serde_json::from_str(&fs::read_to_string(f).unwrap()).unwrap()
+    };
+    assert_eq!(read(&alpha)["amend"], "A-1");
+    assert!(!beta.exists() && !flat.exists());
+    // The other intent's judge files its own pass and leaves the first one where it is.
+    call("sb", "A-2");
+    assert_eq!(read(&beta)["amend"], "A-2");
+    assert_eq!(read(&alpha)["amend"], "A-1");
+    assert!(!flat.exists());
+    // A session tied to no intent: the intent the call names decides.
+    fs::remove_file(&beta).unwrap();
+    let payload = json!({"tool_name": "Bash", "session_id": "sc", "agent_type": AGENT,
+        "agent_id": "agent-1", "cwd": w.root.to_string_lossy(),
+        "tool_input": {"command": judge_cmd("A-3", "tok").replacen(" --file", " --intent beta --file", 1)}});
+    let o = w.bf_stdin(&["guard"], &payload.to_string());
+    assert!(!o.stdout.contains("\"deny\""), "{}", o.stdout);
+    assert_eq!(read(&beta)["amend"], "A-3");
+    assert!(!flat.exists());
+}
+
+#[test]
+fn judge_guard_the_engine_reads_the_state_folders_pass_when_its_intent_has_none() {
+    // The guard files the pass in the state folder when it cannot tell the intent (a token names it).
+    let w = TwoIntents::new();
+    let beta = w.project("default", "beta");
+    let own = beta.intent_state_file(bf::judge::PASS_FILE);
+    let flat = beta.state_dir().join(bf::judge::PASS_FILE);
+    assert_ne!(own, flat);
+    fs::create_dir_all(flat.parent().unwrap()).unwrap();
+    fs::write(&flat, "{}").unwrap();
+    assert_eq!(bf::judge::pass_path(&beta, bf::judge::PASS_FILE), flat);
+    fs::create_dir_all(own.parent().unwrap()).unwrap();
+    fs::write(&own, "{}").unwrap();
+    assert_eq!(bf::judge::pass_path(&beta, bf::judge::PASS_FILE), own);
+}

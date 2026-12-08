@@ -17,6 +17,11 @@
 "guard_design.copy.step" = "Read the files in place with the read tools. If you need a fact that only a build or a measurement gives, name the gap in your report."
 "guard_design.copy.worked" = "The files are read where they are, and no copy is made."
 
+"guard_design.copy_unknown.refused" = "copy a relative path with `{command}` in a folder the command line does not show"
+"guard_design.copy_unknown.because" = "an earlier `cd`, `pushd` or `popd` on the line moved to a folder the guard cannot know, so the path may be a repository or a working copy"
+"guard_design.copy_unknown.step" = "Name the source by its absolute path, or change to a folder named in full; do not copy a repository or a working copy."
+"guard_design.copy_unknown.worked" = "Every source of the copy is named in full or lies in a folder the line names, and none is a checkout."
+
 "guard_design.brief.title" = "Design and judge only"
 "guard_design.brief.designer" = """
 You design and judge only. You read the records, the code and the receipts that exist, and give each unit its files, its acceptance and its check.

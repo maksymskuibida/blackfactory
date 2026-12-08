@@ -20,10 +20,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install the Rust toolchain
+      - name: Install the Rust toolchain pinned in rust-toolchain.toml
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt,clippy
-          rustup default stable
+          rustup toolchain install
+          # Tests that run cargo in a temporary project, outside this folder, use the default toolchain.
+          rustup default "$(rustc --version | cut -d' ' -f2)"
+          rustc --version
+          cargo clippy --version
       - name: Each harness instruction file stays at most 200 lines
         run: |
           over=$(find harness/claude/skills harness/claude/agents -type f -exec wc -l {} + | awk '$2 != "total" && $1 > 200 {print $1, $2}')
@@ -43,10 +46,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install the Rust toolchain
+      - name: Install the Rust toolchain pinned in rust-toolchain.toml
         run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
+          rustup toolchain install
+          # Tests that run cargo in a temporary project, outside this folder, use the default toolchain.
+          rustup default "$(rustc --version | cut -d' ' -f2)"
+          rustc --version
+          cargo clippy --version
       - name: Install nextest
         uses: taiki-e/install-action@nextest
       - name: Build the test program once and pack it
@@ -64,10 +70,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install the Rust toolchain
+      - name: Install the Rust toolchain pinned in rust-toolchain.toml
         run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
+          rustup toolchain install
+          # Tests that run cargo in a temporary project, outside this folder, use the default toolchain.
+          rustup default "$(rustc --version | cut -d' ' -f2)"
+          rustc --version
+          cargo clippy --version
       - name: Build the release artifact
         run: cargo build --release --locked -p bf
       - name: Pack the release artifact
@@ -121,10 +130,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install the Rust toolchain
+      - name: Install the Rust toolchain pinned in rust-toolchain.toml
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt,clippy
-          rustup default stable
+          rustup toolchain install
+          # Tests that run cargo in a temporary project, outside this folder, use the default toolchain.
+          rustup default "$(rustc --version | cut -d' ' -f2)"
+          rustc --version
+          cargo clippy --version
       - name: Configure git for the tests
         run: |
           git config --global user.name "ci"
@@ -161,10 +173,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install the Rust toolchain
+      - name: Install the Rust toolchain pinned in rust-toolchain.toml
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt,clippy
-          rustup default stable
+          rustup toolchain install
+          # Tests that run cargo in a temporary project, outside this folder, use the default toolchain.
+          rustup default "$(rustc --version | cut -d' ' -f2)"
+          rustc --version
+          cargo clippy --version
       - name: Configure git for the tests
         run: |
           git config --global user.name "ci"
@@ -188,10 +203,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install the Rust toolchain
+      - name: Install the Rust toolchain pinned in rust-toolchain.toml
         run: |
-          rustup toolchain install stable --profile minimal
-          rustup default stable
+          rustup toolchain install
+          # Tests that run cargo in a temporary project, outside this folder, use the default toolchain.
+          rustup default "$(rustc --version | cut -d' ' -f2)"
+          rustc --version
+          cargo clippy --version
       - name: Configure git for the tests
         run: |
           git config --global user.name "ci"
@@ -205,10 +223,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install the Rust toolchain
+      - name: Install the Rust toolchain pinned in rust-toolchain.toml
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt,clippy
-          rustup default stable
+          rustup toolchain install
+          # Tests that run cargo in a temporary project, outside this folder, use the default toolchain.
+          rustup default "$(rustc --version | cut -d' ' -f2)"
+          rustc --version
+          cargo clippy --version
       - name: Configure git for the tests
         run: |
           git config --global user.name "ci"

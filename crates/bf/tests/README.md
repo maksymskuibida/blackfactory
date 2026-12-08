@@ -36,6 +36,13 @@ setup and `.github/workflows/ci.yml` (the exact list is in the `changes` job of 
 night and on a manual run. A change anywhere else (other documents, the harness, the tools) is caught by the
 nightly run, not by its own pull request; run the `pages` profile yourself when you change something a page uses.
 
+## The pinned toolchain
+
+`rust-toolchain.toml` names one exact Rust version with `rustfmt` and `clippy`; rustup and CI both read
+it, so this machine and CI run the same compiler, formatter and linter. `rust-version` in `Cargo.toml`
+stays the lowest supported version. To raise the pin, change the file and fix what the new clippy finds
+in the same pull request.
+
 ## Two suites: default and extended
 
 A timing test is a test that holds a time limit. The default suite leaves timing tests out, so a
@@ -51,6 +58,11 @@ A test becomes a timing test in one of three ways: it lives in `tests/timing.rs`
 with `timing_`, or `.config/nextest.toml` names it (both the default filter and the extended
 override). That file is the one place that says which tests are timing tests. Never run a timing
 test or the extended suite while building a unit.
+
+The `extended` profile (and so the timing step of CI) retries a timing test twice, so one slow moment
+on a loaded machine does not hold a checkpoint. No other test is retried and no time limit changes. A
+test that fails every try still fails. A test that passed only on a retry is listed as `FLAKY` at the
+end of the run: treat that as a sign of a real slowdown and look at it.
 
 ## Three suites: landing, pages and a unit's own
 
