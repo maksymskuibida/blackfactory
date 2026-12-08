@@ -325,6 +325,96 @@ fn a_tie_on_the_first_message_of_a_session_is_refused_until_an_answer_after_the_
 }
 
 #[test]
+fn a_first_message_that_says_to_use_an_intent_ties_the_session_at_once() {
+    let fx = Fx::new();
+    create(&fx, B, "search");
+    create(&fx, B, "billing");
+    // The first message of the session, before any notice: an instruction to use the intent.
+    let words = "use intent search";
+    hook(&fx, Some(A), words);
+    let said = ws_turns(&fx)
+        .into_iter()
+        .rev()
+        .find(|t| t["text"] == words && t["session"] == A)
+        .unwrap();
+    assert_eq!(said["after_notice"], false);
+    let o = bfs(&fx, A, &["intent", "use", "search", "--quote", words]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let f = session_file(&fx, A).unwrap();
+    assert_eq!(
+        (f.space.as_deref(), f.intent.as_deref()),
+        (Some("default"), Some("search"))
+    );
+    // The message decides once: the same words tie nothing a second time.
+    tie_by_file(&fx, A, "default", None);
+    let o = bfs(&fx, A, &["intent", "use", "search", "--quote", words]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(
+        o.stderr.contains(&because("decisions.quote_used", &[])),
+        "{}",
+        o.stderr
+    );
+    // Other forms of the instruction, each the first message of its own session.
+    for (session, words, name) in [
+        (C, "Work on billing, the export is broken.", "billing"),
+        ("sess-d", "OK, switch to the search intent please.", "search"),
+        ("sess-e", "use intent billing intent", "billing"),
+    ] {
+        hook(&fx, Some(session), words);
+        let o = bfs(&fx, session, &["intent", "use", name, "--quote", words]);
+        assert_eq!(o.code, 0, "{words}: {}", o.all());
+        let f = session_file(&fx, session).unwrap();
+        assert_eq!(f.intent.as_deref(), Some(name), "{words}");
+    }
+}
+
+#[test]
+fn a_first_message_that_names_an_intent_inside_work_is_still_refused() {
+    let fx = Fx::new();
+    create(&fx, B, "search");
+    create(&fx, B, "billing");
+    for (session, words, name) in [
+        (A, "the search page should use billing data", "billing"),
+        (C, "we need to work on billing exports", "billing"),
+        ("sess-d", "can you use search?", "search"),
+        ("sess-e", "fix the bug and use search", "search"),
+    ] {
+        hook(&fx, Some(session), words);
+        let o = bfs(&fx, session, &["intent", "use", name, "--quote", words]);
+        assert_eq!(o.code, 2, "{words}: {}", o.all());
+        assert!(
+            o.stderr.contains(&because(
+                "cli.refusal.tie_before_notice",
+                &[("intent", name)]
+            )) || o.stderr.contains(&because("decisions.turn.switch_question", &[])),
+            "{words}: {}",
+            o.stderr
+        );
+        let f = session_file(&fx, session).unwrap();
+        assert_eq!((f.space, f.intent), (None, None), "{words}");
+    }
+}
+
+#[test]
+fn a_first_message_that_says_to_bring_an_intent_back_unarchives_it_at_once() {
+    let fx = Fx::new();
+    let words = "Archive first, it is finished.";
+    tie_by_file(&fx, B, "default", Some("first"));
+    hook(&fx, Some(B), words);
+    let a = bfs(&fx, B, &["intent", "archive", "first", "--quote", words]);
+    assert_eq!(a.code, 0, "{}", a.all());
+    let early = "bring back first.";
+    hook(&fx, Some(C), early);
+    let o = bfs(&fx, C, &["intent", "unarchive", "first", "--quote", early]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let f = session_file(&fx, C).unwrap();
+    assert_eq!(
+        (f.space.as_deref(), f.intent.as_deref()),
+        (Some("default"), Some("first"))
+    );
+}
+
+#[test]
 fn an_unarchiving_from_a_session_tied_to_nothing_needs_an_answer_after_the_notice() {
     let fx = Fx::new();
     // Archive the only open intent.
@@ -333,8 +423,9 @@ fn an_unarchiving_from_a_session_tied_to_nothing_needs_an_answer_after_the_notic
     hook(&fx, Some(B), words);
     let a = bfs(&fx, B, &["intent", "archive", "first", "--quote", words]);
     assert_eq!(a.code, 0, "{}", a.all());
-    // As a first message of a session, bring back billing. names the intent, but no question was asked.
-    let early = "bring back first.";
+    // As a first message of a session, words that name the intent while they describe work: no question
+    // was asked and they say nothing about bringing it back.
+    let early = "the first page should load faster.";
     hook(&fx, Some(C), early);
     let o = bfs(&fx, C, &["intent", "unarchive", "first", "--quote", early]);
     assert_eq!(o.code, 2, "{}", o.all());
