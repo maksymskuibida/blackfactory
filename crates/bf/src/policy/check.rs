@@ -15,7 +15,6 @@ const RETIRED: [(&str, &str); 1] = [("review", "scope_review")];
 const FREE_FORM: [(&str, Option<&str>); 2] = [("models", None), ("budget", Some("prices"))];
 
 const TIERS: [&str; 3] = ["cheap", "standard", "strong"];
-const EFFORTS: [&str; 3] = ["low", "medium", "high"];
 
 /// The extra kinds of work that have a tier and an effort but are no directive's kind.
 const EXTRA_KINDS: [&str; 3] = ["fix_designer", "knowledge_writer", "rule_proposer"];
@@ -32,22 +31,18 @@ enum Rule {
 }
 
 /// The range of every field that has one, with where the range comes from:
-/// - `limits`: a count of rounds, minutes, attempts or reviews. With 0, a unit is parked before its
-///   first round or attempt (`rounds + 1 > max`) and every running unit is stuck at once (the idle
-///   limit is 0 seconds), so 1 is the least that lets work happen.
+/// - `limits`: a count of rounds, attempts or reviews. With 0, a unit is parked before its first round
+///   or attempt (`rounds + 1 > max`), so 1 is the least that lets work happen. `idle_minutes` has no
+///   range: 0 makes every running unit stuck at once, which is a working way to force the idle path.
 /// - `context.max_share`: a percent of the window, which the saved share (0 to 100) is compared with.
 /// - `budget.cap`: 0 means no cap (`cap <= 0` is no cap), so a negative cap would read as none.
-/// - tiers and efforts: the sets the directives, the plan schema and the harness take.
+/// - tiers: the set the plan schema takes. Efforts have no range: the engine only hands the word on, and
+///   the harness has levels beyond low, medium and high.
 /// - `guard.allow` and `human.transcript_match`: the two words each is compared with; any other word
 ///   reads as the default without a sign.
 fn rules() -> Vec<(String, String, Rule)> {
     let mut v: Vec<(String, String, Rule)> = Vec::new();
-    for k in [
-        "max_rounds",
-        "idle_minutes",
-        "max_attempts",
-        "checkpoint_reviews",
-    ] {
+    for k in ["max_rounds", "max_attempts", "checkpoint_reviews"] {
         v.push(("limits".into(), k.into(), Rule::AtLeast(1)));
     }
     v.push((
@@ -68,7 +63,6 @@ fn rules() -> Vec<(String, String, Rule)> {
     ));
     for k in WORK_KINDS.iter().chain(EXTRA_KINDS.iter()) {
         v.push(("tiers".into(), k.to_string(), Rule::OneOf(&TIERS)));
-        v.push(("efforts".into(), k.to_string(), Rule::OneOf(&EFFORTS)));
     }
     v
 }
@@ -304,23 +298,21 @@ mod tests {
     #[test]
     fn each_range_is_judged() {
         let bad = examine_bytes(
-            b"[limits]\nmax_rounds = 0\nidle_minutes = 0\n[context]\nmax_share = 101\n[budget]\ncap = -1.0\n[tiers]\nbuilder = \"huge\"\n[efforts]\nbuilder = \"max\"\n[guard]\nallow = \"yes\"\n[human]\ntranscript_match = \"hard\"\n",
+            b"[limits]\nmax_rounds = 0\n[context]\nmax_share = 101\n[budget]\ncap = -1.0\n[tiers]\nbuilder = \"huge\"\n[guard]\nallow = \"yes\"\n[human]\ntranscript_match = \"hard\"\n",
         );
         let keys: Vec<&str> = bad.out_of_range.iter().map(|o| o.key.as_str()).collect();
         for k in [
             "limits.max_rounds",
-            "limits.idle_minutes",
             "context.max_share",
             "budget.cap",
             "tiers.builder",
-            "efforts.builder",
             "guard.allow",
             "human.transcript_match",
         ] {
             assert!(keys.contains(&k), "{k}: {keys:?}");
         }
         let edge = examine_bytes(
-            b"[limits]\nmax_rounds = 1\n[context]\nmax_share = 0\nmax_age_seconds = 0\n[budget]\ncap = 0\nunknown_limit = 0\n[review]\njudge_scope_percent = 500\njudge_chain_waves = 0\n[absent]\njudge_releases = 0\n",
+            b"[limits]\nmax_rounds = 1\nidle_minutes = 0\n[efforts]\nbuilder = \"xhigh\"\n[context]\nmax_share = 0\nmax_age_seconds = 0\n[budget]\ncap = 0\nunknown_limit = 0\n[review]\njudge_scope_percent = 500\njudge_chain_waves = 0\n[absent]\njudge_releases = 0\n",
         );
         assert!(edge.is_empty(), "{edge:?}");
     }

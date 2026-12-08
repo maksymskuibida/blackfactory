@@ -100,4 +100,4 @@
 "policy.space.range.because" = "the file {file} sets a value outside its range:\n{items}"
 "policy.space.range.do_this.1" = "Set each value inside its range in the file, or put the accepted file back."
 "policy.space.range.do_this.2" = "Run `bf policy diff --space {space}` again and show the human what it lists."
-"policy.space.range.worked_when" = "`bf policy diff --space {space}` lists no value outside its range."
+"policy.space.range.worked_when" = "`bf policy accept` takes the file."
