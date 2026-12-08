@@ -5,7 +5,7 @@
 //! the engine listed the thing, it is free for this use, and the content still has the hash its listing
 //! stored. The marks of D-52 and the names of the command are checked here and nowhere else.
 
-use super::names::{holds_name, holds_space, names_space_loosely};
+use super::names::{holds_name, holds_space, names_space_loosely, says_to_use, Instruction};
 use super::{only_questions, Decide};
 use crate::events::{State, Turn};
 use crate::refusal::{from_key, R};
@@ -342,12 +342,18 @@ pub fn judge(thing: &Thing, kind: Kind, quote: &str) -> R<Turn> {
         }
     }
     // The unarchiving of an intent that takes a session tied to nothing into it is an answer to the
-    // notice, as a tie is (D-51, D-52).
-    if kind == Kind::Unarchive && !thing.about_space && tied_nothing && !turn.after_notice {
-        let intent = thing.intent.as_deref().unwrap_or(&thing.id);
+    // notice, as a tie is, or words written before it that say to bring back or use that intent
+    // (D-51, D-52).
+    let back = thing.intent.as_deref().unwrap_or(&thing.id);
+    if kind == Kind::Unarchive
+        && !thing.about_space
+        && tied_nothing
+        && !turn.after_notice
+        && !says_to_use(&turn.text, back, Instruction::BringBack)
+    {
         return Err(from_key(
             "cli.refusal.tie_before_notice",
-            &[("intent", intent)],
+            &[("intent", back)],
         ));
     }
     // A message with no session id decides a thing only with the name of the thing in its words, whatever
@@ -451,7 +457,8 @@ pub fn switch_turn(
 /// The words of a tie or a switch: a message of the same session (of a message with no session id, for
 /// a command with no session id), in the log the session's messages go to now, that no decision used,
 /// that is not only a question and that holds the target's name; and, when `answer_needed`, one written
-/// after the hook gave the notice with an earlier message (D-51, D-52, TH-4).
+/// after the hook gave the notice with an earlier message, or one that says to use the intent, as in
+/// use intent first (D-51, D-52, TH-4).
 pub fn switch_turn_for(
     st: &State,
     session: &str,
@@ -505,7 +512,10 @@ pub fn switch_turn_for(
             ));
             continue;
         }
-        if answer_needed && !tn.after_notice {
+        if answer_needed
+            && !tn.after_notice
+            && (target.space || !says_to_use(&tn.text, name, Instruction::Use))
+        {
             keep(from_key(
                 "cli.refusal.tie_before_notice",
                 &[("intent", name)],

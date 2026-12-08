@@ -151,3 +151,151 @@ pub fn names_space_loosely(text: &str, name: &str) -> bool {
         holds_name(text, name)
     }
 }
+
+/// What an instruction to use an intent may say: the verbs of a tie, or those and the verbs of an
+/// unarchiving.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Instruction {
+    Use,
+    BringBack,
+}
+
+/// The phrases of one key of the strings, written apart by `|`, each as its words in lower case.
+fn phrases(key: &str) -> Vec<Vec<String>> {
+    crate::strings::t(key, &[])
+        .split('|')
+        .map(|p| {
+            p.split_whitespace()
+                .map(|w| w.to_lowercase())
+                .collect::<Vec<_>>()
+        })
+        .filter(|p| !p.is_empty())
+        .collect()
+}
+
+/// The words of a clause in lower case, with quotes and brackets around each word stripped.
+fn clause_words(clause: &str) -> Vec<String> {
+    clause
+        .split_whitespace()
+        .map(|w| {
+            w.trim_matches(quote_like)
+                .chars()
+                .map(|c| if c == '\u{2019}' { '\'' } else { lower(c) })
+                .collect::<String>()
+        })
+        .filter(|w| !w.is_empty())
+        .collect()
+}
+
+/// Strip one phrase of `list` from the front of `w`, if one stands there.
+fn strip_front(w: &mut Vec<String>, list: &[Vec<String>]) -> bool {
+    for p in list {
+        if w.len() >= p.len() && w[..p.len()] == p[..] {
+            w.drain(..p.len());
+            return true;
+        }
+    }
+    false
+}
+
+fn strip_back(w: &mut Vec<String>, list: &[Vec<String>]) -> bool {
+    for p in list {
+        if w.len() >= p.len() && w[w.len() - p.len()..] == p[..] {
+            w.truncate(w.len() - p.len());
+            return true;
+        }
+    }
+    false
+}
+
+/// Does the message hold an instruction to use the intent `name` (D-51, TH-4)? A clause of a sentence
+/// that is not a question must be the instruction and nothing more: a verb of the instruction at its
+/// start, then the name, with `the` and the word `intent` allowed around the name and a few words of
+/// politeness before and after, as in use intent first, work on first or switch to the first intent.
+/// Words that only mention the name while they describe work hold no instruction.
+pub fn says_to_use(text: &str, name: &str, how: Instruction) -> bool {
+    let name = name.trim().to_lowercase();
+    if name.is_empty() {
+        return false;
+    }
+    let mut verbs = phrases("decisions.tie_words.use");
+    if how == Instruction::BringBack {
+        verbs.extend(phrases("decisions.tie_words.bring_back"));
+    }
+    // The longest verb first, so switch to is taken whole before a shorter one.
+    verbs.sort_by_key(|p| std::cmp::Reverse(p.len()));
+    let lead = phrases("decisions.tie_words.before");
+    let tail = phrases("decisions.tie_words.after");
+    let article = phrases("decisions.tie_words.article");
+    let intent = phrases("decisions.tie_words.intent");
+    let mut sentence = String::new();
+    let mut sentences = Vec::new();
+    for c in text.chars() {
+        sentence.push(c);
+        if matches!(c, '.' | '!' | '?' | '\n') {
+            sentences.push(std::mem::take(&mut sentence));
+        }
+    }
+    sentences.push(sentence);
+    sentences
+        .iter()
+        .filter(|s| !s.trim_end().ends_with('?'))
+        .flat_map(|s| s.split([',', ';', ':', '.', '!', '\n']))
+        .any(|clause| {
+            let mut w = clause_words(clause);
+            while strip_front(&mut w, &lead) {}
+            while strip_back(&mut w, &tail) {}
+            if !strip_front(&mut w, &verbs) {
+                return false;
+            }
+            strip_front(&mut w, &article);
+            strip_front(&mut w, &intent);
+            strip_back(&mut w, &intent);
+            w.len() == 1 && w[0] == name
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{says_to_use, Instruction};
+
+    #[test]
+    fn an_instruction_to_use_an_intent_is_read_as_one() {
+        for text in [
+            "use intent first",
+            "use intent first intent",
+            "Use `first`.",
+            "work on first",
+            "switch to intent first",
+            "OK, switch to the first intent please.",
+            "Let's go on with first. The login page is broken.",
+        ] {
+            assert!(says_to_use(text, "first", Instruction::Use), "{text}");
+        }
+    }
+
+    #[test]
+    fn words_that_only_mention_the_name_are_no_instruction() {
+        for text in [
+            "the first page is slow",
+            "the page should use first data",
+            "we need to work on first exports",
+            "use first?",
+            "fix the bug and use first",
+            "use firstly",
+            "bring back first",
+        ] {
+            assert!(!says_to_use(text, "first", Instruction::Use), "{text}");
+        }
+        assert!(says_to_use(
+            "bring back first.",
+            "first",
+            Instruction::BringBack
+        ));
+        assert!(!says_to_use(
+            "first should come back",
+            "first",
+            Instruction::BringBack
+        ));
+    }
+}

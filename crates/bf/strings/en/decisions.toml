@@ -104,10 +104,20 @@
 
 # Words written before the human was asked which intent to choose (D-51, TH-4).
 "cli.refusal.tie_before_notice.refused" = "tie this session to the intent {intent} with these words"
-"cli.refusal.tie_before_notice.because" = "the words were written before the human was asked which intent to choose, so they may only describe work and are no answer that names {intent}"
+"cli.refusal.tie_before_notice.because" = "the words were written before the human was asked which intent to choose, and they only mention {intent} while they describe work; before the question only a clause that says to use it ties, as in use intent {intent}, work on {intent} or switch to intent {intent}"
 "cli.refusal.tie_before_notice.do_this.1" = "Ask the human which intent to choose, or whether to start a new one."
-"cli.refusal.tie_before_notice.do_this.2" = "Then tie the session on their answer with `bf intent use {intent} --quote <their answer>`, and never on words written before the question."
+"cli.refusal.tie_before_notice.do_this.2" = "Then tie the session on their answer with `bf intent use {intent} --quote <their answer>`."
 "cli.refusal.tie_before_notice.worked_when" = "`bf status` names the intent the session works on."
+
+# Words written before the notice tie a session only as a clause that says to use the intent and holds
+# nothing else (D-51, TH-4). Each key lists phrases apart by `|`: the verbs of a tie, the further verbs of
+# an unarchiving, the words allowed before the verb and after the name, and the words allowed around it.
+"decisions.tie_words.use" = "use|choose|pick|select|switch to|move to|go to|go on with|work on|continue|continue on|continue with|resume"
+"decisions.tie_words.bring_back" = "bring back|unarchive|restore|reopen"
+"decisions.tie_words.before" = "please|ok|okay|yes|now|so|then|just|let's|lets|let us|go ahead and|i want to|we want to"
+"decisions.tie_words.after" = "please|now|for now|for this session|in this session"
+"decisions.tie_words.article" = "the"
+"decisions.tie_words.intent" = "intent"
 
 # A message with no session id decides only with the name of the thing (D-51, D-52, TH-4).
 "cli.refusal.no_id_needs_name.refused" = "decide a thing of the {kind} {name} with a message that carries no session id"

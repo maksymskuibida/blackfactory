@@ -478,16 +478,23 @@ fn the_audit_command_lists_a_decision_with_the_whole_message() {
 
 #[test]
 fn a_session_tied_to_nothing_archives_no_intent_and_unarchives_one_only_by_its_name() {
-    let mut m = turn(2, "bring back billing.", "", "s1");
-    m.space = String::new();
-    // Written before the notice was given with an earlier message: no answer to it (A-54).
-    let st = state(vec![m.clone()]);
+    // Written before the notice was given with an earlier message, and only mentions the intent while
+    // it describes work: no answer to it (A-54).
+    let mut w = turn(2, "the billing export is slow.", "", "s1");
+    w.space = String::new();
+    let st = state(vec![w]);
     let t = Thing::new(&st, "billing", "default", Some("billing"));
-    let e = refused(judge(&t, Kind::Unarchive, "bring back billing."));
+    let e = refused(judge(&t, Kind::Unarchive, "the billing export is slow."));
     assert!(
         e.contains("before the human was asked which intent to choose"),
         "{e}"
     );
+    // Written before the notice, but a clause that only says to bring the intent back: taken at once.
+    let mut m = turn(2, "bring back billing.", "", "s1");
+    m.space = String::new();
+    let st = state(vec![m.clone()]);
+    let t = Thing::new(&st, "billing", "default", Some("billing"));
+    assert!(judge(&t, Kind::Unarchive, "bring back billing.").is_ok());
     m.after_notice = true;
     let st = state(vec![m]);
     let mut t = Thing::new(&st, "billing", "default", Some("billing"));
