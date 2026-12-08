@@ -8,8 +8,11 @@ on:
 env:
   CARGO_TERM_COLOR: always
 
+# Jobs run side by side. The test program and the release binary are built once, each in its own
+# job, and handed on as artifacts: a test job compiles nothing. The last job, `check`, is red when
+# any other job is not green, so one status still says whether the run is good.
 jobs:
-  check:
+  lint:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -17,11 +20,6 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal --component rustfmt,clippy
           rustup default stable
-      - name: Configure git for the tests
-        run: |
-          git config --global user.name "ci"
-          git config --global user.email "ci@example.invalid"
-          git config --global init.defaultBranch main
       - name: Each harness instruction file stays at most 200 lines
         run: |
           over=$(find harness/claude/skills harness/claude/agents -type f -exec wc -l {} + | awk '$2 != "total" && $1 > 200 {print $1, $2}')
@@ -36,18 +34,161 @@ jobs:
         run: cargo clippy --all-targets -- -D warnings
       - name: Build
         run: cargo build --locked
-      - name: Build the release artifact
-        run: cargo build --release --locked -p bf
+
+  build-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
       - name: Install nextest
         uses: taiki-e/install-action@nextest
+      - name: Build the test program once and pack it
+        run: cargo nextest archive --locked --archive-file nextest.tar.zst
+      - name: Hand the test program on
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-program
+          path: nextest.tar.zst
+          retention-days: 1
+          if-no-files-found: error
+
+  build-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Build the release artifact
+        run: cargo build --release --locked -p bf
+      - name: Pack the release artifact
+        run: tar -cf release-bf.tar target/release/bf
+      - name: Hand the release artifact on
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-artifact
+          path: release-bf.tar
+          retention-days: 1
+          if-no-files-found: error
+
+  # The default suite in two halves that run side by side: the browser tests, and every other test.
+  # The two filters are the one rule of .config/nextest.toml and tools/nextest_profiles.py, and each
+  # holds `default()`, the profile's own default filter, which leaves the timing tests out.
+  test:
+    needs: [build-tests, build-release]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: browser
+            filter: "default() & test(/^page_/) & not test(/^page_(accessibility|build|copy_scan|outside_scan|secret_scan)::/)"
+          - part: rest
+            filter: "default() & not (test(/^page_/) & not test(/^page_(accessibility|build|copy_scan|outside_scan|secret_scan)::/))"
+    name: test (${{ matrix.part }})
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Configure git for the tests
+        run: |
+          git config --global user.name "ci"
+          git config --global user.email "ci@example.invalid"
+          git config --global init.defaultBranch main
+      - name: Install nextest
+        uses: taiki-e/install-action@nextest
+      - name: Take the test program
+        uses: actions/download-artifact@v4
+        with:
+          name: test-program
+          path: ${{ runner.temp }}/handed-on
+      - name: Take the release artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: release-artifact
+          path: ${{ runner.temp }}/handed-on
+      - name: Unpack them where the build left them
+        run: |
+          tar --zstd -xf "${{ runner.temp }}/handed-on/nextest.tar.zst"
+          tar -xf "${{ runner.temp }}/handed-on/release-bf.tar"
+          test -x target/debug/bf
+          test -x target/release/bf
+      - name: Fetch the crates the tests build a copy of the crate from
+        run: cargo fetch --locked
       - name: Test
         env:
           BF_RELEASE_ARTIFACT: ${{ github.workspace }}/target/release/bf
-        run: cargo nextest run --locked --profile ci
+          FILTER: ${{ matrix.filter }}
+        run: cargo nextest run --archive-file "${{ runner.temp }}/handed-on/nextest.tar.zst" --workspace-remap . --profile ci -E "$FILTER"
+
+  doc-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Configure git for the tests
+        run: |
+          git config --global user.name "ci"
+          git config --global user.email "ci@example.invalid"
+          git config --global init.defaultBranch main
       - name: Documentation tests
         run: cargo test --locked --doc
+
+  timing:
+    needs: build-tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - name: Configure git for the tests
+        run: |
+          git config --global user.name "ci"
+          git config --global user.email "ci@example.invalid"
+          git config --global init.defaultBranch main
+      - name: Install nextest
+        uses: taiki-e/install-action@nextest
+      - name: Take the test program
+        uses: actions/download-artifact@v4
+        with:
+          name: test-program
+          path: ${{ runner.temp }}/handed-on
+      - name: Unpack it where the build left it
+        run: |
+          tar --zstd -xf "${{ runner.temp }}/handed-on/nextest.tar.zst"
+          test -x target/debug/bf
+      - name: Watch the machine while the timing tests run
+        run: |
+          nohup vmstat 1 > "${{ runner.temp }}/vmstat.log" 2>&1 &
+          nohup bash -c 'while true; do date +%T; cat /proc/pressure/io /proc/pressure/cpu; grep -E "^(Dirty|Writeback):" /proc/meminfo; sleep 1; done' > "${{ runner.temp }}/pressure.log" 2>&1 &
       - name: Timing tests
-        run: "cargo nextest run --locked --profile extended --no-fail-fast -E 'test(/^timing::/) | test(/(^|::)timing_/) | test(=controls::the_sandbox_costs_a_little_and_the_policy_can_switch_it_off)' --no-capture"
+        run: "cargo nextest run --archive-file \"${{ runner.temp }}/handed-on/nextest.tar.zst\" --workspace-remap . --profile extended --no-fail-fast -E 'test(/^timing::/) | test(/(^|::)timing_/) | test(=controls::the_sandbox_costs_a_little_and_the_policy_can_switch_it_off)' --no-capture"
+      - name: Keep what the machine did
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: timing-machine-log
+          path: |
+            ${{ runner.temp }}/vmstat.log
+            ${{ runner.temp }}/pressure.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+  panel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
       - name: Install Node
         uses: actions/setup-node@v4
         with:
@@ -58,3 +199,17 @@ jobs:
           claude plugin validate harness/claude/panel
           claude plugin test harness/claude/panel
           python3 views/dev/build.py --check
+
+  check:
+    if: ${{ always() }}
+    needs: [lint, build-tests, build-release, test, doc-tests, timing, panel]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every job is green
+        env:
+          RESULTS: ${{ toJSON(needs.*.result) }}
+        run: |
+          echo "$RESULTS"
+          if echo "$RESULTS" | grep -Eq 'failure|cancelled|skipped'; then
+            exit 1
+          fi
