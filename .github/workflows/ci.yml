@@ -104,7 +104,7 @@ jobs:
           if [ "$EVENT" = pull_request ] || [ "$EVENT" = push ]; then
             if git cat-file -e "$BASE^{commit}" 2>/dev/null && changed=$(git -c core.quotePath=false diff --no-renames --name-only "$BASE" HEAD) && [ -n "$changed" ]; then
               echo "$changed"
-              pages='^(views/|crates/bf/src/|crates/bf/strings/|docs/(engine|records)\.md|harness/claude/skills/factory/asking\.md|crates/bf/tests/page_|crates/bf/tests/common/|crates/bf/tests/test_profiles\.rs|crates/bf/build\.rs|crates/bf/Cargo\.toml|Cargo\.(toml|lock)$|rust-toolchain|\.config/nextest\.toml|tools/nextest_profiles\.py|\.github/workflows/ci\.yml)'
+              pages='^(views/|crates/bf/src/|crates/bf/strings/|docs/(engine|records)\.md|harness/claude/skills/factory/asking\.md|harness/claude/agents/|crates/bf/tests/(fixtures/|all\.rs)|crates/bf/tests/page_|crates/bf/tests/common/|crates/bf/tests/test_profiles\.rs|crates/bf/build\.rs|crates/bf/Cargo\.toml|Cargo\.(toml|lock)$|rust-toolchain|\.config/nextest\.toml|tools/nextest_profiles\.py|\.github/workflows/ci\.yml)'
               if ! grep -Eq "$pages" <<<"$changed"; then
                 browser=false
               fi
