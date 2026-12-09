@@ -606,13 +606,19 @@ fn spool_ready(args: &Args) -> R<()> {
     let quote = args.flag("quote").is_some()
         || args.flag("fix-quote").is_some()
         || (args.has("human") && args.flag("findings").is_some());
-    let Ok(p) = project_unchecked(args) else {
+    // The spool is found from the workspace folder alone: a command with nothing waiting opens no
+    // project here and reads no session, so the check costs one folder read.
+    let Some(d) = workspace_root(&start_dir(args)).and_then(|r| crate::turn_spool::dir_of_root(&r))
+    else {
         return Ok(());
     };
     if quote {
-        crate::turn_spool::refuse_if_lost(&p, crate::session::current().id.as_deref())?;
+        crate::turn_spool::refuse_if_lost_in(&d, crate::session::current().id.as_deref())?;
     }
-    if crate::turn_spool::waiting(&p) {
+    if crate::turn_spool::waiting_in(&d) {
+        let Ok(p) = project_unchecked(args) else {
+            return Ok(());
+        };
         let drained = crate::turn_spool::drain_all(&p);
         if quote {
             drained?;

@@ -73,6 +73,12 @@ fn dir_of_state(state: &Path) -> PathBuf {
     state.join("turns")
 }
 
+/// The spool of the workspace at `root`, found with no read of its logs or its sessions: what a command
+/// checks before it opens the project, so a command with nothing waiting pays one folder read.
+pub fn dir_of_root(root: &Path) -> Option<PathBuf> {
+    Project::state_dir_of_root(root).map(|s| dir_of_state(&s))
+}
+
 /// A name that sorts in the order of writing: nanoseconds, the process and a random part.
 fn new_id() -> String {
     let nanos = std::time::SystemTime::now()
@@ -227,8 +233,13 @@ pub struct Lost {
 /// session `session` names, or of any session when it names none. A mark with no session (a message
 /// with no session id, or one put aside unread) counts for every session.
 pub fn lost(p: &Project, session: Option<&str>) -> Option<Lost> {
+    lost_in(&dir(p), session)
+}
+
+/// `lost`, for the spool folder `d`.
+pub fn lost_in(d: &Path, session: Option<&str>) -> Option<Lost> {
     let now = util::now_secs();
-    files(&dir(p), "started-")
+    files(d, "started-")
         .into_iter()
         .rev()
         .filter_map(|f| read_json(&f))
@@ -247,7 +258,12 @@ pub fn lost(p: &Project, session: Option<&str>) -> Option<Lost> {
 
 /// The refusal of a command given `--quote` while the human's last message has no record.
 pub fn refuse_if_lost(p: &Project, session: Option<&str>) -> R<()> {
-    match lost(p, session) {
+    refuse_if_lost_in(&dir(p), session)
+}
+
+/// `refuse_if_lost`, for the spool folder `d`.
+pub fn refuse_if_lost_in(d: &Path, session: Option<&str>) -> R<()> {
+    match lost_in(d, session) {
         Some(l) => Err(crate::refusal::from_key(
             "turn_spool.lost",
             &[("at", &l.at), ("session", &l.session)],
@@ -486,7 +502,12 @@ fn spool_ids(log: &events::Log) -> std::collections::BTreeSet<String> {
 
 /// Whether a message waits in the spool, not yet written to its log.
 pub fn waiting(p: &Project) -> bool {
-    !files(&dir(p), "turn-").is_empty()
+    waiting_in(&dir(p))
+}
+
+/// `waiting`, for the spool folder `d`.
+pub fn waiting_in(d: &Path) -> bool {
+    !files(d, "turn-").is_empty()
 }
 
 /// Note the steps after the record for the message `id`, done by `catch_up`.
