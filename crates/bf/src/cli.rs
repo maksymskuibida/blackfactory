@@ -321,10 +321,15 @@ pub fn main_with(raw: Vec<String>) -> i32 {
     code
 }
 
-/// A test build writes the count of calls to the account database and the time of the call to the
+/// A test build writes the count of log loads and of real reads to the file `BF_TEST_LOAD_STATS` names,
+/// and the count of calls to the account database and the time of the call to the
 /// file `BF_TEST_ACCOUNT_STATS` names, for the timing test of T-16.
 #[cfg(feature = "test_seam")]
 fn seam_stats() {
+    if let Some(path) = std::env::var_os("BF_TEST_LOAD_STATS") {
+        let (loads, reads) = crate::events::remembered::counts();
+        let _ = fs::write(path, json!({"loads": loads, "reads": reads}).to_string());
+    }
     use crate::session::home;
     let Some(path) = std::env::var_os("BF_TEST_ACCOUNT_STATS") else {
         return;

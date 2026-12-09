@@ -87,8 +87,128 @@ pub fn load_log_at(p: &Project, place: Place) -> R<Log> {
 }
 
 fn load_log_unlocked(p: &Project, place: Place) -> R<Log> {
+    remembered::note_load();
+    let stamp = remembered::stamp(p, place);
+    if let Some(s) = &stamp {
+        if let Some(log) = remembered::get(s) {
+            return Ok(log);
+        }
+    }
+    remembered::note_read();
     let text = read_log_bytes(p, place)?;
-    Ok(log_from_bytes(p, place, &text))
+    let log = log_from_bytes(p, place, &text);
+    // Only a log that was read as the stamp described it is kept: an append between the stamp and the
+    // read changes the file, and the next load sees a different stamp.
+    if let Some(s) = stamp {
+        if remembered::stamp(p, place).as_ref() == Some(&s) && s.len == text.len() as u64 {
+            remembered::put(s, &log);
+        }
+    }
+    Ok(log)
+}
+
+/// The log of a place remembered for the length of one process (not between commands). Every load
+/// that finds the file as it was when the remembered copy was read, with the same head and key, is
+/// given that copy; any other load reads and checks the file whole, so a check that runs on a read
+/// today still runs on it. A test build counts the loads and the reads that really took place.
+pub(crate) mod remembered {
+    use super::{Log, Place, Project};
+    #[cfg(feature = "test_seam")]
+    use std::cell::Cell;
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    use std::fs;
+    use std::io::{Read, Seek, SeekFrom};
+    use std::path::PathBuf;
+    use std::time::SystemTime;
+
+    /// How many logs one process keeps (the log of the intent in hand and the workspace log, with room
+    /// for a command that looks at a few intents).
+    const KEEP: usize = 6;
+    /// The last bytes of the file that are part of the stamp.
+    const TAIL: u64 = 512;
+
+    /// What the files looked like when a log was read.
+    #[derive(Clone, PartialEq, Eq, Debug)]
+    pub(crate) struct Stamp {
+        path: PathBuf,
+        pub(super) len: u64,
+        modified: Option<SystemTime>,
+        inode: u64,
+        tail: Vec<u8>,
+        head: Option<String>,
+        key: Option<String>,
+        seal: Option<String>,
+    }
+
+    thread_local! {
+        static KEPT: RefCell<HashMap<PathBuf, (Stamp, Log)>> = RefCell::new(HashMap::new());
+        #[cfg(feature = "test_seam")]
+        static LOADS: Cell<u64> = const { Cell::new(0) };
+        #[cfg(feature = "test_seam")]
+        static READS: Cell<u64> = const { Cell::new(0) };
+    }
+
+    /// The stamp of the place now, or none when the log cannot be stamped (no file, no key).
+    pub(super) fn stamp(p: &Project, place: Place) -> Option<Stamp> {
+        let path = place.log_path(p);
+        let mut f = fs::File::open(&path).ok()?;
+        let m = f.metadata().ok()?;
+        let len = m.len();
+        let mut tail = Vec::new();
+        f.seek(SeekFrom::Start(len.saturating_sub(TAIL))).ok()?;
+        f.take(TAIL).read_to_end(&mut tail).ok()?;
+        #[cfg(unix)]
+        let inode = std::os::unix::fs::MetadataExt::ino(&m);
+        #[cfg(not(unix))]
+        let inode = 0;
+        Some(Stamp {
+            path,
+            len,
+            modified: m.modified().ok(),
+            inode,
+            tail,
+            head: fs::read_to_string(place.head_path(p)).ok(),
+            key: p.read_key(),
+            seal: place.seal_name(p),
+        })
+    }
+
+    pub(super) fn get(s: &Stamp) -> Option<Log> {
+        KEPT.with(|k| {
+            k.borrow()
+                .get(&s.path)
+                .filter(|(old, _)| old == s)
+                .map(|(_, log)| log.clone())
+        })
+    }
+
+    pub(super) fn note_load() {
+        #[cfg(feature = "test_seam")]
+        LOADS.with(|c| c.set(c.get() + 1));
+    }
+
+    pub(super) fn note_read() {
+        #[cfg(feature = "test_seam")]
+        READS.with(|c| c.set(c.get() + 1));
+    }
+
+    pub(super) fn put(s: Stamp, log: &Log) {
+        KEPT.with(|k| {
+            let mut k = k.borrow_mut();
+            if k.len() >= KEEP && !k.contains_key(&s.path) {
+                k.clear();
+            }
+            k.insert(s.path.clone(), (s, log.clone()));
+        });
+    }
+
+    /// How many log loads were asked for and how many of them really read and checked a file, in
+    /// this process. A test build writes them out (see `cli::seam_stats`).
+    #[cfg(feature = "test_seam")]
+    pub fn counts() -> (u64, u64) {
+        (LOADS.with(Cell::get), READS.with(Cell::get))
+    }
 }
 
 /// The bytes of a place's log, none when it has no file yet.
