@@ -33,8 +33,13 @@ pub(crate) fn cmd_hook(args: &Args) -> R<()> {
         }
     }
     match (crate::hooks::run(&p, event, &payload), said) {
-        (Ok(Some(mut v)), Some(s)) if v.is_object() && v.get("systemMessage").is_none() => {
-            v["systemMessage"] = serde_json::json!(s);
+        (Ok(Some(mut v)), Some(s)) if v.is_object() => {
+            let before = v["systemMessage"].as_str().unwrap_or("").to_string();
+            v["systemMessage"] = serde_json::json!(if before.is_empty() {
+                s
+            } else {
+                format!("{before}\n\n{s}")
+            });
             println!("{}", pretty(&v));
         }
         (Ok(Some(v)), _) => println!("{}", pretty(&v)),

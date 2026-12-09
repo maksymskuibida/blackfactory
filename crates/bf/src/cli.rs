@@ -580,7 +580,7 @@ fn switch_zone_gate(args: &Args) -> R<()> {
 
 fn run_command(args: &Args, json_mode: bool) -> i32 {
     match state_gate(args)
-        .and_then(|_| quote_ready(args))
+        .and_then(|_| spool_ready(args))
         .and_then(|_| dispatch_stamped(args))
     {
         Ok(()) => 0,
@@ -588,18 +588,36 @@ fn run_command(args: &Args, json_mode: bool) -> i32 {
     }
 }
 
-/// A command given `--quote` reads the human's messages: the ones the prompt hook left in the spool are
-/// written to their logs first, and the command is refused while the human's last message has no record
-/// at all (its hook was stopped before it wrote it). Words are never taken from an older message then.
-fn quote_ready(args: &Args) -> R<()> {
-    if args.flag("quote").is_none() {
+/// The human's messages the prompt hook left in the spool are written to their logs before a command
+/// reads them (`turn_spool`): best effort for any command, and required for a command that takes the
+/// human's words (`--quote`, `--fix-quote`, `--human --findings`),
+/// which is also refused while the human's last message in its session has no record at all (its hook
+/// was stopped before it wrote it). Words are never taken from an older message then.
+fn spool_ready(args: &Args) -> R<()> {
+    let cmd = args.pos.first().map(|x| x.as_str()).unwrap_or("");
+    if matches!(
+        cmd,
+        "" | "help" | "version" | "guard" | "human-turn" | "hook" | "init"
+    ) {
         return Ok(());
     }
+    // Every way a command takes the human's words: `--quote`, and the human's findings of a checkpoint
+    // with their quotes on standard input or a fix quote.
+    let quote = args.flag("quote").is_some()
+        || args.flag("fix-quote").is_some()
+        || (args.has("human") && args.flag("findings").is_some());
     let Ok(p) = project_unchecked(args) else {
         return Ok(());
     };
-    crate::turn_spool::refuse_if_lost(&p)?;
-    crate::turn_spool::drain_all(&p)?;
+    if quote {
+        crate::turn_spool::refuse_if_lost(&p, crate::session::current().id.as_deref())?;
+    }
+    if crate::turn_spool::waiting(&p) {
+        let drained = crate::turn_spool::drain_all(&p);
+        if quote {
+            drained?;
+        }
+    }
     Ok(())
 }
 

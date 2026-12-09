@@ -313,3 +313,75 @@ fn timing_the_hook_on_a_large_workspace_stays_well_under_its_limit() {
     let limit = Duration::from_millis(bf::turn_spool::PROMPT_HOOK_TIMEOUT_S * 1_000 / 2);
     assert!(worst < limit, "the hook took {worst:?}, limit {limit:?}");
 }
+
+#[test]
+fn a_tampered_spooled_message_is_never_written_and_reads_as_lost() {
+    let fx = Fx::new();
+    let p = fx.project();
+    let held = bf::lock::intent_log(&p, "hold the log").unwrap();
+    hook(&fx, "s1", "Words the human typed.", &[]);
+    drop(held);
+    let dir = fx.state_dir().join("turns");
+    let name = spool(&fx, "turn-").pop().unwrap();
+    let path = dir.join(&name);
+    let text = fs::read_to_string(&path).unwrap();
+    fs::write(&path, text.replace("Words the human typed.", "Words nobody typed.")).unwrap();
+    // The drain puts it aside; its follow note no longer holds back later messages.
+    fx.must(&["next"]);
+    assert!(!turns(&fx).iter().any(|t| t.contains("typed.")), "{:?}", turns(&fx));
+    assert!(spool(&fx, "turn-").is_empty());
+    assert!(spool(&fx, "follow-").is_empty());
+    // A command that takes the human's words says the last message has no record.
+    let o = fx.bf(&["policy", "accept", "--quote", "Words nobody typed."]);
+    assert_ne!(o.code, 0, "{}", o.all());
+    assert!(o.all().contains("has no record"), "{}", o.all());
+}
+
+#[test]
+fn a_message_already_in_the_log_is_not_written_twice() {
+    let fx = Fx::new();
+    let p = fx.project();
+    let held = bf::lock::intent_log(&p, "hold the log").unwrap();
+    hook(&fx, "s1", "Only once, please.", &[]);
+    drop(held);
+    let dir = fx.state_dir().join("turns");
+    let name = spool(&fx, "turn-").pop().unwrap();
+    let kept = fs::read(dir.join(&name)).unwrap();
+    fx.must(&["next"]);
+    assert_eq!(turns(&fx).iter().filter(|t| *t == "Only once, please.").count(), 1);
+    // A drain stopped between its write and the removal of the file leaves the file behind.
+    fs::write(dir.join(&name), kept).unwrap();
+    hook(&fx, "s1", "A later message.", &[]);
+    fx.must(&["next"]);
+    assert_eq!(turns(&fx).iter().filter(|t| *t == "Only once, please.").count(), 1);
+    assert!(spool(&fx, "turn-").is_empty());
+    assert_eq!(fx.bf(&["log", "--verify"]).code, 0);
+}
+
+#[test]
+fn a_left_file_does_not_raise_the_workspace_count_of_a_message() {
+    let fx = Fx::new();
+    let untied = [("BF_TEST_UNTIED", "1")];
+    let p = fx.project();
+    // The first message of a session tied to no intent waits in the spool while the workspace log is held.
+    let held = bf::lock::workspace(&p, "hold the workspace log").unwrap();
+    hook(&fx, "s-untied", "First, with no intent.", &untied);
+    drop(held);
+    let dir = fx.state_dir().join("turns");
+    let name = spool(&fx, "turn-").pop().unwrap();
+    let kept = fs::read(dir.join(&name)).unwrap();
+    fx.must(&["next"]);
+    // Its file is put back, as a drain stopped before the removal leaves it.
+    fs::write(dir.join(&name), kept).unwrap();
+    let ws_log = p.workspace_log_path();
+    let before = fs::read_to_string(&ws_log).unwrap().lines().count() as u64;
+    hook(&fx, "s-untied", "Second, with no intent.", &untied);
+    let second = fs::read_to_string(&ws_log)
+        .unwrap()
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .find(|v| v["text"] == "Second, with no intent.")
+        .and_then(|v| v["count"].as_u64())
+        .unwrap();
+    assert_eq!(second, before, "the left file is not counted");
+}

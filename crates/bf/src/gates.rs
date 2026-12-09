@@ -444,8 +444,9 @@ fn earlier_notice(p: &Project, session: &str, has_intent: bool) -> bool {
             && e["session"].as_str().unwrap_or("") == session
     };
     // A message still in the spool counts as it will lie in the log, before this one.
-    log.map(|l| l.events.iter().any(noticed)).unwrap_or(false)
-        || crate::turn_spool::spooled_for(p).iter().any(noticed)
+    log.is_ok_and(|l| {
+        l.events.iter().any(noticed) || crate::turn_spool::spooled_for(p, &l).iter().any(noticed)
+    })
 }
 
 /// Record a human turn from the hook payload. Returns Ok(Some(event)) or Ok(None) when rejected.
@@ -483,11 +484,19 @@ fn turn_fields(p: &Project, session: &str, text: &str, payload: &Value, transcri
         "transcript": transcript,
         "space": space,
         "intent": intent,
-        "count": events::workspace_count(p).unwrap_or(0) + crate::turn_spool::spooled_in_workspace(p),
+        "count": workspace_count_with_spool(p),
         "notice": notice,
         "after_notice": after_notice,
         "conductor": conductor,
     })
+}
+
+/// The count of the workspace log as the message will find it: the events it holds and the messages
+/// still in the spool for it, which lie in it before anything written later (D-52).
+fn workspace_count_with_spool(p: &Project) -> u64 {
+    events::load_workspace_log(p)
+        .map(|l| l.events.len() as u64 + crate::turn_spool::spooled_in_workspace(p, &l))
+        .unwrap_or(0)
 }
 
 /// Record a human turn from the hook payload and write it to its log: whether it was recorded as the

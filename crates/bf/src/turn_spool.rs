@@ -164,6 +164,7 @@ impl Budget {
 pub struct Started {
     path: Option<PathBuf>,
     nanos: String,
+    session: String,
 }
 
 impl Started {
@@ -177,7 +178,11 @@ impl Started {
             let body = json!({"session": session, "at": util::now(), "at_secs": util::now_secs()});
             let _ = durable_write(path, body.to_string().as_bytes());
         }
-        Started { path, nanos }
+        Started {
+            path,
+            nanos,
+            session: session.to_string(),
+        }
     }
 
     /// The message is written (or was meant to be dropped): the mark goes.
@@ -187,9 +192,13 @@ impl Started {
         }
     }
 
-    /// A message of the human is written: every start mark older than this run is overtaken by it.
+    /// A message of the human is written: every older start mark of the same session is overtaken by it.
+    /// A mark of another session stays: its message is that session's to send again.
     pub fn clear_older(&self, p: &Project) {
         for f in files(&dir(p), "started-") {
+            if read_json(&f).is_some_and(|v| v["session"].as_str() != Some(self.session.as_str())) {
+                continue;
+            }
             let name = f.file_name().and_then(|n| n.to_str()).unwrap_or("");
             let nanos = name
                 .trim_start_matches("started-")
@@ -210,17 +219,21 @@ pub struct Lost {
     pub at: String,
 }
 
-/// The newest start mark of a hook that was stopped before its message was written, if any.
-pub fn lost(p: &Project) -> Option<Lost> {
+/// The newest start mark of a hook that was stopped before its message was written, if any: of the
+/// session `session` names, or of any session when it names none. A mark with no session (a message
+/// with no session id, or one put aside unread) counts for every session.
+pub fn lost(p: &Project, session: Option<&str>) -> Option<Lost> {
     let now = util::now_secs();
     files(&dir(p), "started-")
         .into_iter()
         .rev()
         .filter_map(|f| read_json(&f))
         .find(|v| {
+            let of = v["session"].as_str().unwrap_or("");
             v["at_secs"]
                 .as_u64()
                 .is_some_and(|t| now.saturating_sub(t) > PROMPT_HOOK_TIMEOUT_S)
+                && (of.is_empty() || session.is_none_or(|s| s == of))
         })
         .map(|v| Lost {
             session: v["session"].as_str().unwrap_or("").to_string(),
@@ -229,14 +242,33 @@ pub fn lost(p: &Project) -> Option<Lost> {
 }
 
 /// The refusal of a command given `--quote` while the human's last message has no record.
-pub fn refuse_if_lost(p: &Project) -> R<()> {
-    match lost(p) {
+pub fn refuse_if_lost(p: &Project, session: Option<&str>) -> R<()> {
+    match lost(p, session) {
         Some(l) => Err(crate::refusal::from_key(
             "turn_spool.lost",
             &[("at", &l.at), ("session", &l.session)],
         )),
         None => Ok(()),
     }
+}
+
+/// A spooled message that cannot be written (unreadable, or its seal does not hold) is put aside, never
+/// written, and counts as lost: a start mark past the hook's limit makes every `--quote` command say so
+/// until the human's next message of that session is recorded.
+fn put_aside(f: &Path, session: &str) {
+    let _ = fs::rename(f, f.with_extension("unsealed"));
+    let secs = util::now_secs().saturating_sub(PROMPT_HOOK_TIMEOUT_S + 1);
+    let id = format!(
+        "{:020}-{}-{}",
+        u128::from(secs) * 1_000_000_000,
+        std::process::id(),
+        util::random_hex(4).unwrap_or_default()
+    );
+    let body = json!({"session": session, "at": util::now(), "at_secs": secs, "put_aside": true});
+    let _ = durable_write(
+        &f.with_file_name(format!("started-{id}.json")),
+        body.to_string().as_bytes(),
+    );
 }
 
 /// The text the seal of a spooled message covers.
@@ -287,15 +319,14 @@ pub(crate) fn pending_for(
         return (Vec::new(), Vec::new());
     }
     let mac = util::HmacKey::new(key.as_bytes());
-    let written: std::collections::BTreeSet<&str> = log
-        .events
-        .iter()
-        .filter_map(|e| e.get("spool").and_then(|s| s.as_str()))
-        .collect();
+    let mut written = spool_ids(log);
     let mut add = Vec::new();
     let mut done = Vec::new();
     for f in all {
-        let Some(v) = read_json(&f) else { continue };
+        let Some(v) = read_json(&f) else {
+            put_aside(&f, "");
+            continue;
+        };
         let mine = match place {
             Place::Workspace => v["workspace"] == json!(true),
             Place::Intent => {
@@ -307,18 +338,20 @@ pub(crate) fn pending_for(
         if !mine {
             continue;
         }
+        let session = v["data"]["session"].as_str().unwrap_or("");
         if v["mac"].as_str() != Some(mac.hex(sealed_text(&v).as_bytes()).as_str()) {
-            let _ = fs::rename(&f, f.with_extension("unsealed"));
+            put_aside(&f, "");
             continue;
         }
-        let id = v["id"].as_str().unwrap_or("");
-        if written.contains(id) {
+        let id = v["id"].as_str().unwrap_or("").to_string();
+        // A second file with the same id is written once.
+        if !written.insert(id) {
             done.push(f);
             continue;
         }
         let kind = v["kind"].as_str().unwrap_or("").to_string();
         if kind != "human.turn" && kind != "human.turn.rejected" {
-            let _ = fs::rename(&f, f.with_extension("unsealed"));
+            put_aside(&f, session);
             continue;
         }
         let mut data = v["data"].clone();
@@ -328,12 +361,18 @@ pub(crate) fn pending_for(
     (add, done)
 }
 
-/// Write every spooled message of the workspace to its log. Returns the events written.
+/// Write every spooled message of the workspace to its log. Returns the events written. A place that
+/// cannot be written to (its lock is busy, its intent is gone) does not hold back the others; the
+/// first such refusal is returned once every place was tried.
 pub fn drain_all(p: &Project) -> R<Vec<Value>> {
     let mut out = Vec::new();
+    let mut first_err = None;
     let mut seen: Vec<(bool, String, String)> = Vec::new();
     for f in files(&dir(p), "turn-") {
-        let Some(v) = read_json(&f) else { continue };
+        let Some(v) = read_json(&f) else {
+            put_aside(&f, "");
+            continue;
+        };
         let place = (
             v["workspace"] == json!(true),
             v["space"].as_str().unwrap_or("").to_string(),
@@ -346,14 +385,37 @@ pub fn drain_all(p: &Project) -> R<Vec<Value>> {
         let written = if place.0 {
             let mut q = p.clone();
             q.layout.intent = None;
-            events::append_many_at(&q, Place::Workspace, Vec::new())?
+            events::append_many_at(&q, Place::Workspace, Vec::new())
         } else {
-            let q = p.clone().with_intent(&place.1, &place.2)?;
-            events::append_many_at(&q, Place::Intent, Vec::new())?
+            match p.clone().with_intent(&place.1, &place.2) {
+                Ok(q) => events::append_many_at(&q, Place::Intent, Vec::new()),
+                Err(_) => {
+                    // The intent is gone: its messages can be written nowhere and count as lost.
+                    for g in files(&dir(p), "turn-") {
+                        let same = read_json(&g).is_some_and(|w| {
+                            w["workspace"] == json!(false)
+                                && w["space"].as_str() == Some(place.1.as_str())
+                                && w["intent"].as_str() == Some(place.2.as_str())
+                        });
+                        if same {
+                            put_aside(&g, "");
+                        }
+                    }
+                    Ok(Vec::new())
+                }
+            }
         };
-        out.extend(written);
+        match written {
+            Ok(w) => out.extend(w),
+            Err(e) => {
+                first_err.get_or_insert(e);
+            }
+        }
     }
-    Ok(out)
+    match first_err {
+        Some(e) => Err(e),
+        None => Ok(out),
+    }
 }
 
 /// The sealed spooled entries, in order, as (entry, place matches the log of `p`).
@@ -371,12 +433,15 @@ fn sealed_entries(p: &Project) -> Vec<Value> {
 
 /// The messages still in the spool for the log of `p` (the intent's, or the workspace log for a project
 /// with no intent in hand), each as its event will read: the kind and the fields.
-pub fn spooled_for(p: &Project) -> Vec<Value> {
+/// A message the log already holds (a drain stopped before it removed its file) is left out.
+pub fn spooled_for(p: &Project, log: &events::Log) -> Vec<Value> {
     let ws = !p.layout.has_intent();
+    let held = spool_ids(log);
     sealed_entries(p)
         .into_iter()
         .filter(|v| {
-            v["workspace"] == json!(ws)
+            !held.contains(v["id"].as_str().unwrap_or(""))
+                && v["workspace"] == json!(ws)
                 && (ws
                     || (v["space"].as_str() == Some(p.space())
                         && v["intent"].as_str() == Some(p.intent())))
@@ -389,12 +454,23 @@ pub fn spooled_for(p: &Project) -> Vec<Value> {
         .collect()
 }
 
-/// How many messages wait in the spool for the workspace log: they lie in it before anything after.
-pub fn spooled_in_workspace(p: &Project) -> u64 {
+/// How many messages wait in the spool for the workspace log `log` (as just read): they lie in it before
+/// anything after. One the log already holds is not counted twice.
+pub fn spooled_in_workspace(p: &Project, log: &events::Log) -> u64 {
+    let held = spool_ids(log);
     sealed_entries(p)
         .iter()
-        .filter(|v| v["workspace"] == json!(true))
+        .filter(|v| v["workspace"] == json!(true) && !held.contains(v["id"].as_str().unwrap_or("")))
         .count() as u64
+}
+
+/// The spool ids of the messages a log holds.
+fn spool_ids(log: &events::Log) -> std::collections::BTreeSet<String> {
+    log.events
+        .iter()
+        .filter_map(|e| e.get("spool").and_then(|s| s.as_str()))
+        .map(String::from)
+        .collect()
 }
 
 /// Whether a message waits in the spool, not yet written to its log.
@@ -407,7 +483,15 @@ pub fn put_follow(p: &Project, id: &str, payload: &Value, recorded: bool) -> R<(
     let key = p
         .read_key()
         .ok_or_else(|| crate::refusal::from_key("turn_spool.no_key", &[]))?;
-    let mut v = json!({"id": id, "payload": payload, "recorded": recorded});
+    // The note names the log the message goes to, so its steps find it whatever the session does next.
+    let mut v = json!({
+        "id": id,
+        "payload": payload,
+        "recorded": recorded,
+        "workspace": !p.layout.has_intent(),
+        "space": p.space(),
+        "intent": p.intent(),
+    });
     v["mac"] = json!(util::HmacKey::new(key.as_bytes()).hex(sealed_text(&v).as_bytes()));
     durable_write(
         &dir(p).join(format!("follow-{id}.json")),
@@ -426,13 +510,13 @@ fn event_of(q: &Project, place: Place, id: &str, fresh: &[Value]) -> Option<Valu
     log.events.iter().rev().find(hit).cloned()
 }
 
-/// Whether the turn's part of the flag already ran: an event of the flag for the same session after it.
-fn flag_part_ran(q: &Project, session: &str, tseq: u64) -> bool {
+/// Whether the turn's part of the flag already wrote its event: every event it writes for a turn names
+/// that turn (`turn`). A part that wrote nothing changes nothing when it runs again.
+fn flag_part_ran(q: &Project, tseq: u64) -> bool {
     events::load_log(q).is_ok_and(|log| {
         log.events.iter().any(|e| {
-            e["seq"].as_u64().is_some_and(|s| s > tseq)
-                && e["kind"].as_str().is_some_and(|k| k.starts_with("absent."))
-                && e["session"].as_str() == Some(session)
+            e["kind"].as_str().is_some_and(|k| k.starts_with("absent."))
+                && e["turn"].as_u64() == Some(tseq)
         })
     })
 }
@@ -483,22 +567,28 @@ pub fn catch_up(p: &Project, budget: Budget) -> (absent::Say, Vec<Value>) {
         // The message's own place: the turn file is gone once written, so the event is looked for in
         // both logs the message can lie in.
         let session = crate::gates::payload_session(payload).to_string();
-        let mut found = None;
-        if let Some(q) = place_of_session(p, &session) {
-            if let Some(e) = event_of(&q, Place::Intent, id, &fresh) {
-                found = Some((q, e));
-            }
-        }
-        if found.is_none() {
+        let place = if v["workspace"] == json!(true) {
             let mut w = p.clone();
             w.layout.intent = None;
-            if let Some(e) = event_of(&w, Place::Workspace, id, &fresh) {
-                found = Some((w, e));
-            }
-        }
+            Some((w, Place::Workspace))
+        } else {
+            p.clone()
+                .with_intent(
+                    v["space"].as_str().unwrap_or(""),
+                    v["intent"].as_str().unwrap_or(""),
+                )
+                .ok()
+                .map(|q| (q, Place::Intent))
+        };
+        let found = place.and_then(|(q, pl)| event_of(&q, pl, id, &fresh).map(|e| (q, e)));
         let Some((q, ev)) = found else {
-            // Not written yet: it stays due, and so does every later one.
-            break;
+            // Still in the spool: it stays due, and so does every later one. A message that is in no
+            // log and no longer in the spool (put aside, or its intent is gone) has no steps left.
+            if d.join(format!("turn-{id}.json")).exists() {
+                break;
+            }
+            let _ = fs::remove_file(&f);
+            continue;
         };
         // The steps act on the message as the log holds it: a note whose words differ is put aside.
         let words = |k: &str| payload.get(k).and_then(|x| x.as_str());
@@ -520,7 +610,7 @@ pub fn catch_up(p: &Project, budget: Budget) -> (absent::Say, Vec<Value>) {
                 break;
             }
             let tseq = ev["seq"].as_u64().unwrap_or(0);
-            if !flag_part_ran(&q, &session, tseq) {
+            if !flag_part_ran(&q, tseq) {
                 match absent::on_turn(&q, payload, recorded, &ev) {
                     Ok(s) => {
                         say.human.extend(s.human);
@@ -561,19 +651,6 @@ pub fn catch_up(p: &Project, budget: Budget) -> (absent::Say, Vec<Value>) {
         }
     }
     (say, fresh)
-}
-
-/// The project of the intent a session's file ties it to, if any; else the workspace's current intent.
-fn place_of_session(p: &Project, session: &str) -> Option<Project> {
-    if !session.is_empty() {
-        let file = crate::session::files::read_in(&p.state_dir(), session)
-            .ok()
-            .flatten()?;
-        let (s, i) = file.space.as_deref().zip(file.intent.as_deref())?;
-        return p.clone().with_intent(s, i).ok();
-    }
-    let (s, i) = crate::session::current::of_root(&p.root)?;
-    p.clone().with_intent(&s, &i).ok()
 }
 
 use crate::absent;

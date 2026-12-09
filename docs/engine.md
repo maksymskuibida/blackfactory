@@ -417,8 +417,13 @@ The engine cannot tell a person from a program that writes to the hook's input. 
 | Renewal of the guard table, once for each intent a message went to | The same, and every command that changes state; on a large workspace it is usually left to them |
 | Note about the context share | The next message's note |
 
-A skipped step never fails the hook. A start mark older than the hook's limit means the hook was stopped before the message was written: every command given `--quote` is then refused with "the human's last message has no record" and the step to ask for the message again, until a newer message of the human is recorded. A quote is never taken from an older message in its place.
+A skipped step never fails the hook. With `--json` the hook prints the event once it is in the log, and `{"spool": <id>, "written": false}` while it still waits in the spool. `bf hook stop` catches up within 10 s of its own limit, whether the human-absent flag is on or not, and prints what the flag's part of a caught-up message says to the human as `systemMessage`; `bf next` prints it as lines of its own.
 
+<details><summary>When a message has no record</summary>
+
+A start mark older than the hook's limit means the hook was stopped before the message was written. A spooled message that cannot be written (its file is unreadable, its seal does not hold, its intent is gone) is put aside and counts the same. Every command that takes the human's words (`--quote`, `--fix-quote`, `bf checkpoint finding --human --findings`) in that session is then refused with "the human's last message has no record" and the step to ask for the message again, until a newer message of the same session is recorded. A quote is never taken from an older message in its place. A command run with no session id is refused for a mark of any session.
+
+</details>
 
 ### `bf hook <event>`
 

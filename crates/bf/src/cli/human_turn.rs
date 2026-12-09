@@ -77,7 +77,8 @@ pub(crate) fn cmd_human_turn(args: &Args) -> R<()> {
     if recorded {
         mark.clear_older(&p);
     }
-    crate::turn_spool::put_follow(&p, &id, &payload, recorded)?;
+    // The note of the steps after the record is best effort too: the message is safe already.
+    let _ = crate::turn_spool::put_follow(&p, &id, &payload, recorded);
     // Everything after the record is best effort within the budget: the write to the log, the cost note,
     // the flag's part of the turn, the guard table. What is skipped stays due (see `turn_spool`).
     let (say, written) = crate::turn_spool::catch_up(&p, budget);
