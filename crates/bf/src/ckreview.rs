@@ -96,21 +96,34 @@ pub fn is_ask(f: &Value) -> bool {
 /// Every review round of `k`, in log order.
 pub fn rounds(p: &Project, k: &str) -> R<Vec<Round>> {
     let log = events::load_log(p)?;
-    let mut out: Vec<Round> = Vec::new();
     // A filing of the human is a round only when the replay counted it.
     let (counted, ignored_aborts): (
         std::collections::HashSet<u64>,
         std::collections::HashSet<u64>,
-    ) = if log.events.iter().any(|e| {
-        e["kind"].as_str() == Some("checkpoint.finding.human")
-            || (e["kind"].as_str() == Some("checkpoint.review.done")
-                && e["aborted_by_human"].as_bool().unwrap_or(false))
-    }) {
+    ) = if log.events.iter().any(is_human_mark) {
         let st = events::replay(p)?;
         (st.ck_human_seqs, st.ck_abort_ignored)
     } else {
         Default::default()
     };
+    Ok(rounds_in(&log, k, &counted, &ignored_aborts))
+}
+
+/// Whether an event is one the replay must say whether it counted.
+fn is_human_mark(e: &Value) -> bool {
+    e["kind"].as_str() == Some("checkpoint.finding.human")
+        || (e["kind"].as_str() == Some("checkpoint.review.done")
+            && e["aborted_by_human"].as_bool().unwrap_or(false))
+}
+
+/// The rounds of `k` in a log already loaded, given the filings and aborts the replay counted or ignored.
+fn rounds_in(
+    log: &events::Log,
+    k: &str,
+    counted: &std::collections::HashSet<u64>,
+    ignored_aborts: &std::collections::HashSet<u64>,
+) -> Vec<Round> {
+    let mut out: Vec<Round> = Vec::new();
     for ev in &log.events {
         if ev["checkpoint"].as_str() != Some(k) {
             continue;
@@ -166,7 +179,7 @@ pub fn rounds(p: &Project, k: &str) -> R<Vec<Round>> {
             _ => {}
         }
     }
-    Ok(out)
+    out
 }
 
 /// Whether the closing run requires the checkpoint review (the human can switch it off).
@@ -459,14 +472,19 @@ pub fn needed(p: &Project, st: &State, k: &str, content: &str) -> R<bool> {
 /// medium finding of a review since the human last released it is still open. Only the human releases it.
 pub fn parked(p: &Project, st: &State, k: &str) -> R<bool> {
     let rs = rounds(p, k)?;
+    Ok(parked_with(p, st, k, &rs))
+}
+
+/// The same for the rounds of `k` already in hand.
+fn parked_with(p: &Project, st: &State, k: &str, rs: &[Round]) -> bool {
     // A round the human asked for in their own words never parks the checkpoint for the limit.
     let own: Vec<Round> = rs
         .iter()
         .filter(|r| !is_human(&r.source) && r.kind != PERSON_ASKED)
         .cloned()
         .collect();
-    Ok(reviews(st, k, &rs) >= p.policy.limits.checkpoint_reviews
-        && !open_blocking_only(st, k, &own).is_empty())
+    reviews(st, k, rs) >= p.policy.limits.checkpoint_reviews
+        && !open_blocking_only(st, k, &own).is_empty()
 }
 
 /// What changed the checkpoint's content since the latest review, read from the engine's own events: units
@@ -562,7 +580,7 @@ fn extra_mode(
             crate::strings::t("rerun.reason", &[("quote", &q.quote)]),
         )));
     }
-    if !parked(p, st, k)? {
+    if !parked_with(p, st, k, rs) {
         return Ok(None);
     }
     let floor = st.ck_review_floor.get(k).copied().unwrap_or(0);
@@ -689,7 +707,7 @@ pub fn ask(p: &Project, k: &str, quote: &str) -> R<Value> {
 /// review that was no ordinary one, with its reason.
 fn recovery_line(p: &Project, st: &State, k: &str, rs: &[Round]) -> String {
     use crate::strings::t;
-    if open_round(rs, "").is_none() && parked(p, st, k).unwrap_or(false) {
+    if open_round(rs, "").is_none() && parked_with(p, st, k, rs) {
         let content = cp_content(p, k).unwrap_or_default();
         if let Ok(Some((kind, reason))) = extra_mode(p, st, k, rs, &content) {
             return t(
@@ -2563,14 +2581,18 @@ pub fn judge(
 /// The review rounds of every checkpoint, for `bf status`.
 pub fn status_json(p: &Project, st: &State, pl: &Plan) -> Value {
     let mut out = Vec::new();
+    // One read of the log serves every checkpoint, and the replay in hand says which human filings counted.
+    let Ok(log) = events::load_log(p) else {
+        return json!(out);
+    };
     for kr in &pl.checkpoints {
         let k = s(kr, "id");
-        let Ok(rs) = rounds(p, k) else { continue };
+        let rs = rounds_in(&log, k, &st.ck_human_seqs, &st.ck_abort_ignored);
         if rs.is_empty() {
             continue;
         }
         out.push(
-            json!({"checkpoint": k, "parked": parked(p, st, k).unwrap_or(false),
+            json!({"checkpoint": k, "parked": parked_with(p, st, k, &rs),
             "reviews": reviews(st, k, &rs),
             "recovery_line": recovery_line(p, st, k, &rs),
             "findings": rs.iter().filter(|r| reported(r)).flat_map(|r| r.findings.iter().enumerate().map(|(i, f)| {
