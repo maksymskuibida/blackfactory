@@ -405,6 +405,65 @@ const WORKSPACE_PROTECTED: [&str; 2] = [".claude", ".bf"];
 thread_local! {
     /// The session id of the payload judged now, empty when the payload has none.
     static SESSION: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+    /// The copies of the workspace that the linked git worktrees of its repository hold, with the root of
+    /// the table they were read for: git's list of worktrees is read once for a root.
+    static COPIES: std::cell::RefCell<Option<(String, Vec<String>)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// The copies of the table's workspace that linked git worktrees hold (the layout reads git's list of
+/// worktrees). The engine never reads a copy, so a copy's protected places are protected like the main
+/// checkout's, with no place open to any session.
+fn worktree_copies(table: &Value) -> Vec<String> {
+    let root = table["root"].as_str().unwrap_or("");
+    if root.is_empty() {
+        return Vec::new();
+    }
+    COPIES.with(|c| {
+        let mut c = c.borrow_mut();
+        if let Some((r, v)) = c.as_ref() {
+            if r == root {
+                return v.clone();
+            }
+        }
+        let v: Vec<String> = crate::store::layout::worktree_copies(Path::new(root))
+            .into_iter()
+            .map(|p| p.to_string_lossy().trim_end_matches('/').to_string())
+            .collect();
+        *c = Some((root.to_string(), v.clone()));
+        v
+    })
+}
+
+/// The worktree copy of the workspace a path lies in, and the path below that copy.
+fn in_copy<'a>(table: &Value, abs: &'a str) -> Option<(String, &'a str)> {
+    worktree_copies(table)
+        .into_iter()
+        .find_map(|c| under(abs, &c).map(|r| (c, r)))
+}
+
+/// A protected place of a worktree's copy of the workspace: one the main checkout protects, or a name that
+/// only looks like an ASCII one.
+fn protected_in_copy(table: &Value, abs: &str) -> Option<(String, String)> {
+    let (copy, rel) = in_copy(table, abs)?;
+    (is_protected_rel(table, rel) || has_lookalike(rel)).then(|| (copy, rel.to_string()))
+}
+
+/// A write into a protected place of a worktree's copy of the workspace, whatever the session: the
+/// engine reads only the main checkout's file, which the refusal names.
+fn copy_denial(table: &Value, abs: &str, raw: &str) -> Option<Decision> {
+    let (copy, rel) = protected_in_copy(table, abs)?;
+    let root = table["root"].as_str().unwrap_or("").trim_end_matches('/');
+    let main = format!("{root}/{rel}");
+    Some(deny(
+        &strings::t("guard_worktree.copy.refused", &[("raw", raw)]),
+        &strings::t(
+            "guard_worktree.copy.because",
+            &[("copy", &copy), ("root", root)],
+        ),
+        &[&strings::t("guard_worktree.copy.step", &[("main", &main)])],
+        &strings::t("guard_worktree.copy.worked", &[]),
+    ))
 }
 
 /// What the table says of the session judged now (D-53, TH-7).
@@ -1565,6 +1624,9 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
     if in_transcripts(table, &abs) {
         return transcript_denial();
     }
+    if let Some(d) = copy_denial(table, &abs, raw) {
+        return d;
+    }
     let root = table["root"].as_str().unwrap_or("");
     let zone = zone_of(table, &abs);
     let here = zone_of(table, cwd);
@@ -1861,7 +1923,7 @@ fn is_protected_abs(table: &Value, abs: &str) -> bool {
             }
         }
     }
-    false
+    protected_in_copy(table, abs).is_some()
 }
 
 /// The state folder or the folder above it.
@@ -4919,12 +4981,17 @@ fn covers_protected(table: &Value, abs: &str) -> Option<String> {
     }
     let mut places = vec![root.to_string()];
     places.extend(other_repos(table).into_iter().map(|r| format!("{r}/.git")));
+    let copies = worktree_copies(table);
     for e in table["protected"]
         .as_array()?
         .iter()
         .filter_map(|x| x.as_str())
     {
         places.push(format!("{root}/{}", e.trim_end_matches('/')));
+        // A worktree's copy of the workspace holds the same places.
+        for c in &copies {
+            places.push(format!("{c}/{}", e.trim_end_matches('/')));
+        }
     }
     // The same places inside each working copy: a folder that holds one of them takes it along, and a
     // move or a copy onto such a folder replaces it. In a workspace the copy's own protected places are
@@ -5383,6 +5450,11 @@ fn protected_roots(table: &Value) -> Vec<String> {
     if !root.is_empty() {
         for e in &entries {
             out.push(format!("{}/{e}", root.trim_end_matches('/')));
+        }
+    }
+    for c in worktree_copies(table) {
+        for e in &entries {
+            out.push(format!("{c}/{e}"));
         }
     }
     if table["workspace"].as_bool() != Some(true) {
@@ -9599,8 +9671,8 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
     allow()
 }
 
-/// Decide one tool call. Pure apart from resolving symlinks on disk: input JSON and table JSON in,
-/// decision out.
+/// Decide one tool call. Pure apart from resolving symlinks on disk and reading git's list of the
+/// workspace's worktrees: input JSON and table JSON in, decision out.
 pub fn decide(input: &Value, table: &Value) -> Decision {
     let tool = input["tool_name"].as_str().unwrap_or("");
     let ti = &input["tool_input"];
@@ -10109,8 +10181,11 @@ fn run_hook_body(input: Value, process_cwd: &Path, root: Option<&str>) -> String
     let mut any = false;
     let mut tables: Vec<Value> = Vec::new();
     for s in starts {
+        // A place in a worktree's copy of a workspace belongs to the workspace in the main checkout, whose
+        // table judges the call; the copy holds no table of its own (C-1).
+        let s = crate::store::layout::as_in_main(&fs::canonicalize(&s).unwrap_or(s));
         let found = if root.is_some() {
-            find_exact(&fs::canonicalize(&s).unwrap_or(s.clone()))
+            find_exact(&s)
         } else {
             find_project(&s)
         };
