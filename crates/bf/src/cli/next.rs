@@ -6,7 +6,13 @@ use crate::run;
 
 pub(crate) fn cmd_next(args: &Args) -> R<()> {
     let p = project(args)?;
+    // Steps after a human message that its hook had no time for are done first (`turn_spool`).
+    let (said, _) = crate::turn_spool::catch_up(&p, crate::turn_spool::Budget::of_ms(60_000));
     let mut v = run::next_ending_leftovers(&p)?;
+    // What the flag's part of a caught-up message says to the human, which its hook had no time to say.
+    if !said.human.is_empty() {
+        v["absent_said"] = serde_json::json!(said.human);
+    }
     // Other intents that wait are one information line, read from their summaries (R-14, T-3).
     v["others_wait"] = serde_json::json!(crate::waits::others_waiting(&p));
     out(args, &v, || {
@@ -16,6 +22,9 @@ pub(crate) fn cmd_next(args: &Args) -> R<()> {
             }
             _ => String::new(),
         };
+        for line in v["absent_said"].as_array().into_iter().flatten() {
+            t.push_str(&format!("{}\n", line.as_str().unwrap_or("")));
+        }
         if let Some(a) = v["human_absent"].as_object() {
             t.push_str(&format!(
                 "{}\n",

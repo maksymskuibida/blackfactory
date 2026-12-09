@@ -438,14 +438,15 @@ fn earlier_notice(p: &Project, session: &str, has_intent: bool) -> bool {
     } else {
         events::load_workspace_log(p)
     };
-    log.map(|l| {
-        l.events.iter().any(|e| {
-            e["kind"] == "human.turn"
-                && e["notice"].as_bool() == Some(true)
-                && e["session"].as_str().unwrap_or("") == session
-        })
+    let noticed = |e: &Value| {
+        e["kind"] == "human.turn"
+            && e["notice"].as_bool() == Some(true)
+            && e["session"].as_str().unwrap_or("") == session
+    };
+    // A message still in the spool counts as it will lie in the log, before this one.
+    log.is_ok_and(|l| {
+        l.events.iter().any(noticed) || crate::turn_spool::spooled_for(p, &l).iter().any(noticed)
     })
-    .unwrap_or(false)
 }
 
 /// Record a human turn from the hook payload. Returns Ok(Some(event)) or Ok(None) when rejected.
@@ -483,44 +484,68 @@ fn turn_fields(p: &Project, session: &str, text: &str, payload: &Value, transcri
         "transcript": transcript,
         "space": space,
         "intent": intent,
-        "count": events::workspace_count(p).unwrap_or(0),
+        "count": workspace_count_with_spool(p),
         "notice": notice,
         "after_notice": after_notice,
         "conductor": conductor,
     })
 }
 
+/// The count of the workspace log as the message will find it: the events it holds and the messages
+/// still in the spool for it, which lie in it before anything written later (D-52).
+fn workspace_count_with_spool(p: &Project) -> u64 {
+    events::load_workspace_log(p)
+        .map(|l| l.events.len() as u64 + crate::turn_spool::spooled_in_workspace(p, &l))
+        .unwrap_or(0)
+}
+
+/// Record a human turn from the hook payload and write it to its log: whether it was recorded as the
+/// human's, and the event. The prompt hook does the same in two parts (`human_turn_spooled`, then the
+/// drain within its budget); this is the whole of it in one call.
 pub fn human_turn(p: &Project, payload: &Value) -> R<(bool, Value)> {
+    let (recorded, id) = human_turn_spooled(p, payload)?;
+    let written = crate::turn_spool::drain_all(p)?;
+    let place = if p.layout.has_intent() {
+        events::Place::Intent
+    } else {
+        events::Place::Workspace
+    };
+    let ev = written
+        .into_iter()
+        .find(|e| e.get("spool").and_then(|s| s.as_str()) == Some(id.as_str()))
+        .or_else(|| {
+            events::load_log_at(p, place).ok().and_then(|l| {
+                l.events
+                    .into_iter()
+                    .rev()
+                    .find(|e| e.get("spool").and_then(|s| s.as_str()) == Some(id.as_str()))
+            })
+        })
+        .unwrap_or(Value::Null);
+    if recorded && p.layout.has_intent() {
+        p.write_guard()?;
+    }
+    Ok((recorded, ev))
+}
+
+/// The record of the prompt hook, and the one thing it does before anything that can wait: the payload
+/// is judged, and the message (`human.turn`) or the rejection (`human.turn.rejected`) is written to the
+/// spool, durable and sealed, for the log of the session's intent, or the workspace log for a session
+/// tied to no intent. No lock of a log is taken. Returns whether it is the human's, and the spool id.
+pub fn human_turn_spooled(p: &Project, payload: &Value) -> R<(bool, String)> {
     match classify_prompt(payload, &p.root.to_string_lossy(), &p.policy.human) {
         Ok((text, transcript)) => {
             let session = payload_session(payload);
             let fields = turn_fields(p, session, &text, payload, transcript);
-            // A session tied to no intent has no log of an intent: its message lies in the workspace log.
-            if !p.layout.has_intent() {
-                let mut out = events::append_many_at(
-                    p,
-                    events::Place::Workspace,
-                    vec![("human.turn".to_string(), fields)],
-                )?;
-                return Ok((true, out.remove(0)));
-            }
-            let ev = events::append(p, "human.turn", fields)?;
-            p.write_guard()?;
-            Ok((true, ev))
+            Ok((true, crate::turn_spool::put(p, "human.turn", fields)?))
         }
         Err(reason) => {
             let text = payload.get("prompt").and_then(|v| v.as_str()).unwrap_or("");
             let data = json!({"reason": reason, "text": text});
-            if !p.layout.has_intent() {
-                let mut out = events::append_many_at(
-                    p,
-                    events::Place::Workspace,
-                    vec![("human.turn.rejected".to_string(), data)],
-                )?;
-                return Ok((false, out.remove(0)));
-            }
-            let ev = events::append(p, "human.turn.rejected", data)?;
-            Ok((false, ev))
+            Ok((
+                false,
+                crate::turn_spool::put(p, "human.turn.rejected", data)?,
+            ))
         }
     }
 }

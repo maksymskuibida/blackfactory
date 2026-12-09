@@ -308,11 +308,12 @@ fn set_say(p: &Project, st: &State, payload: &Value, say: &mut Say) {
     say.conductor.push(t("absent.set.conductor", &[]));
 }
 
-fn refuse_set(p: &Project, session: &str, reason: &str) -> R<()> {
+/// A refused set names the turn it was refused for, so the turn's part runs once (`turn_spool`).
+fn refuse_set(p: &Project, session: &str, reason: &str, turn: u64) -> R<()> {
     events::append(
         p,
         "absent.refused",
-        json!({"session": session, "reason": reason}),
+        json!({"session": session, "reason": reason, "turn": turn}),
     )?;
     Ok(())
 }
@@ -350,12 +351,12 @@ pub fn on_turn(p: &Project, payload: &Value, recorded: bool, turn_ev: &Value) ->
         if holds_command(prompt) {
             let fallback = t("absent.reason.not_recorded", &[]);
             let why = turn_ev["reason"].as_str().unwrap_or(&fallback);
-            refuse_set(p, &session, why)?;
+            refuse_set(p, &session, why, tseq)?;
             wrote = true;
         }
     } else if nested {
         if holds_command(prompt) {
-            refuse_set(p, &session, &t("absent.reason.nested", &[]))?;
+            refuse_set(p, &session, &t("absent.reason.nested", &[]), tseq)?;
             wrote = true;
         }
         if cmd {
@@ -365,7 +366,7 @@ pub fn on_turn(p: &Project, payload: &Value, recorded: bool, turn_ev: &Value) ->
         }
     } else if cmd {
         if !enabled {
-            refuse_set(p, &session, &t("absent.reason.disabled", &[]))?;
+            refuse_set(p, &session, &t("absent.reason.disabled", &[]), tseq)?;
             wrote = true;
             say.human.push(t("absent.refused.disabled", &[]));
         } else if !is_on(&st) {
@@ -386,7 +387,7 @@ pub fn on_turn(p: &Project, payload: &Value, recorded: bool, turn_ev: &Value) ->
             say.conductor.push(t("absent.stay.conductor", &[]));
         }
     } else if holds_command(prompt) {
-        refuse_set(p, &session, &t("absent.reason.longer", &[]))?;
+        refuse_set(p, &session, &t("absent.reason.longer", &[]), tseq)?;
         wrote = true;
     }
     if recorded && !nested && !cmd && is_on(&st) && !session.is_empty() {

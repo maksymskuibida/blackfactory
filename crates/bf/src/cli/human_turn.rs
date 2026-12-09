@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 
 pub(crate) fn cmd_human_turn(args: &Args) -> R<()> {
+    let budget = crate::turn_spool::Budget::hook(crate::turn_spool::hook_start());
     let payload: Value = serde_json::from_str(&read_stdin()).map_err(|e| {
         err(t(
             "cli.human_turn.payload_not_json",
@@ -29,6 +30,9 @@ pub(crate) fn cmd_human_turn(args: &Args) -> R<()> {
     // no intent id; the hook ties nothing and writes no mark (D-51). A message with no session id goes to
     // the log of the workspace's current intent when one is set, else to the workspace log.
     let root = crate::store::layout::project_root(&dir).unwrap_or_else(|| dir.clone());
+    // The start mark comes first: if the hook is stopped before the message is written, a command given
+    // `--quote` can tell that the human's last message has no record.
+    let mut mark = crate::turn_spool::Started::mark(&root, session);
     let file = (!session.is_empty())
         .then(|| {
             Project::state_dir_of_root(&root)
@@ -61,15 +65,29 @@ pub(crate) fn cmd_human_turn(args: &Args) -> R<()> {
     if let Some(req) = required_line(prompt) {
         let state = statusline::session_state(&p, session);
         if let Some(reason) = check_required(&req, state.as_ref(), prompt) {
+            mark.done();
             let v = json!({"decision": "block", "reason": reason, "recorded": false});
             println!("{}", pretty(&v));
             return Ok(());
         }
     }
-    let (recorded, ev) = gates::human_turn(&p, &payload)?;
-    // The hook records where the session's own transcript lies, so its cost is read (C-9, D-58).
-    crate::cost::note_transcript(&p, session, &payload);
+    // The record: the one step before anything that can wait for a lock or read a whole log.
+    let (recorded, id) = gates::human_turn_spooled(&p, &payload)?;
+    mark.done();
+    if recorded {
+        mark.clear_older(&p);
+    }
+    // The note of the steps after the record is best effort too: the message is safe already.
+    let _ = crate::turn_spool::put_follow(&p, &id, &payload, recorded);
+    // Everything after the record is best effort within the budget: the write to the log, the cost note,
+    // the flag's part of the turn, the guard table. What is skipped stays due (see `turn_spool`).
+    let (say, written) = crate::turn_spool::catch_up(&p, budget);
     if args.has("json") {
+        let ev = written
+            .iter()
+            .find(|e| e.get("spool").and_then(|s| s.as_str()) == Some(id.as_str()))
+            .cloned()
+            .unwrap_or_else(|| json!({"spool": id, "written": false}));
         println!("{}", pretty(&json!({"recorded": recorded, "event": ev})));
     }
     // A message recorded in the workspace log, with no intent id, comes with the notice that asks the agent
@@ -91,11 +109,14 @@ pub(crate) fn cmd_human_turn(args: &Args) -> R<()> {
         }
         return Ok(());
     }
-    // The flag's part of the turn. A failure here never erases the prompt: the hook still exits 0.
-    let say = crate::absent::on_turn(&p, &payload, recorded, &ev).unwrap_or_default();
     // Stdout of this hook is added to the conductor's context: the note is the only thing printed,
-    // unless the flag has something to say, which goes as the harness's JSON form.
-    let note = statusline::context_note(&p, session, util::now_secs());
+    // unless the flag has something to say, which goes as the harness's JSON form. The note is skipped
+    // when the budget is spent; the next message prints it again.
+    let note = if budget.may_start() {
+        statusline::context_note(&p, session, util::now_secs())
+    } else {
+        None
+    };
     if say.is_empty() {
         if let Some(n) = note {
             println!("{n}");

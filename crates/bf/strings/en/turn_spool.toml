@@ -1,0 +1,10 @@
+# Strings of the group `turn_spool`: the record of the human's message by the prompt hook.
+"turn_spool.lost.refused" = "take words from the human's messages"
+"turn_spool.lost.because" = "the human's last message has no record: the hook that records it was stopped at {at} (session {session}) before it wrote the message, so the words cannot be checked against it"
+"turn_spool.lost.do_this.1" = "Ask the human to send their message again; the hook records it and the newer message replaces the lost one."
+"turn_spool.lost.do_this.2" = "Then run the command again with `--quote` set to words from that message."
+"turn_spool.lost.worked_when" = "`bf log --tail 5` shows the message as a `human.turn` and the command takes its words."
+"turn_spool.no_key.refused" = "record the human's message"
+"turn_spool.no_key.because" = "the workspace has no key in its state folder, and the message is sealed with it"
+"turn_spool.no_key.do_this.1" = "Run `bf doctor` and follow what it says about the state folder."
+"turn_spool.no_key.worked_when" = "`bf doctor` reports the key as present."
