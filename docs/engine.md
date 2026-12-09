@@ -407,6 +407,19 @@ A payload is **not** a human turn when: it does not say `hook_event_name: UserPr
 
 The engine cannot tell a person from a program that writes to the hook's input. The hook is the source of human turns, the checks above remove the obvious fakes, and the quote on every decision (below) makes it visible which words were taken. See "What the engine does not stop".
 
+**The record comes first.** The harness ends the hook after `PROMPT_HOOK_TIMEOUT_S` (5 s, in `crates/bf/src/turn_spool.rs`; a test holds `harness/claude/settings.fragment.json` to the same number), and a long reader such as `bf status` on a large log can hold the log's lock for longer. So the hook writes a start mark, then the judged message as one sealed file in the state folder (`turns/`), which needs no lock of a log, and only then does anything that can wait. Its budget is the limit less 1.5 s. A step starts only while enough of it is left: 1 s for the write to the log, 2 s for the flag's part of the turn, 3 s for the guard table. The steps, each skipped when its time is not left:
+
+| Step | When skipped, made up by |
+|---|---|
+| Write the message to its log | The next append to that log, under its lock and before its own events; every command given `--quote`, before it reads; the next hook, `bf hook stop` and `bf next` |
+| Cost note (where the session's transcript lies) | The next `bf human-turn`, `bf hook stop` or `bf next` |
+| The turn's part of the human-absent flag | The same; it runs once for each message, and what it says goes out with that hook |
+| Renewal of the guard table, once for each intent a message went to | The same, and every command that changes state; on a large workspace it is usually left to them |
+| Note about the context share | The next message's note |
+
+A skipped step never fails the hook. A start mark older than the hook's limit means the hook was stopped before the message was written: every command given `--quote` is then refused with "the human's last message has no record" and the step to ask for the message again, until a newer message of the human is recorded. A quote is never taken from an older message in its place.
+
+
 ### `bf hook <event>`
 
 For the harness's other hooks, while the run's human-absent flag is on (R-74, D-96). It reads the event's payload on stdin, answers in the harness's form within the hook's time, and always exits 0 with no output when the flag is off. The events and their forms are adapter data (`hook_events`): `permission` (a permission prompt is answered no, with the reason and the step to take instead; the engine never answers yes), `elicitation` (a tool server's request for input or sign-in is declined), `stop` (the end of the conductor's turn is turned back once for each head of the log while `bf next` has a step of any role but the human's, the engine's own `land`, `close-checkpoint` and `wave-check` included, and up to three times while one of them is a judged step such as `judge-findings`, which is never the human's; a returning session, a subagent and a state with only the human's steps pass), `ask-answer` (the ask menu's answer to the release question: `yes` releases and `stay absent` clears every returning mark, only in a conductor session where the flag is returning), `idle` (a notice that the session waits for input, written to a journal that `bf absent status` shows) and `start` (a session's start, resume or compaction is told the flag and the instruction). Every call marks its event as reached in the state folder; `bf absent status` and the set message name each event the harness has never called.

@@ -302,8 +302,11 @@ pub fn main_with(raw: Vec<String>) -> i32 {
     let json_mode = args.has("json");
     // The harness ends the prompt hook after 5 s: every lock the hook takes, from its first step on,
     // waits within one shared limit.
-    let _cap = (args.pos.first().map(|x| x.as_str()) == Some("human-turn"))
-        .then(|| crate::lock::cap_wait(crate::lock::HOOK_WAIT_MS));
+    let hook = args.pos.first().map(|x| x.as_str()) == Some("human-turn");
+    if hook {
+        crate::turn_spool::note_start();
+    }
+    let _cap = hook.then(|| crate::lock::cap_wait(crate::lock::HOOK_WAIT_MS));
     // Every command asks the account database once, through the resolver, whatever its path (T-16).
     let _ = crate::session::home::account_home();
     let code = match resolve_ctx(&args) {
@@ -576,10 +579,28 @@ fn switch_zone_gate(args: &Args) -> R<()> {
 }
 
 fn run_command(args: &Args, json_mode: bool) -> i32 {
-    match state_gate(args).and_then(|_| dispatch_stamped(args)) {
+    match state_gate(args)
+        .and_then(|_| quote_ready(args))
+        .and_then(|_| dispatch_stamped(args))
+    {
         Ok(()) => 0,
         Err(f) => fail_code(args, json_mode, f),
     }
+}
+
+/// A command given `--quote` reads the human's messages: the ones the prompt hook left in the spool are
+/// written to their logs first, and the command is refused while the human's last message has no record
+/// at all (its hook was stopped before it wrote it). Words are never taken from an older message then.
+fn quote_ready(args: &Args) -> R<()> {
+    if args.flag("quote").is_none() {
+        return Ok(());
+    }
+    let Ok(p) = project_unchecked(args) else {
+        return Ok(());
+    };
+    crate::turn_spool::refuse_if_lost(&p)?;
+    crate::turn_spool::drain_all(&p)?;
+    Ok(())
 }
 
 fn fail_code(args: &Args, json_mode: bool, f: Fail) -> i32 {

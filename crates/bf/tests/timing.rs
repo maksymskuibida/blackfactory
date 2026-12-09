@@ -503,18 +503,18 @@ fn k11_the_prompt_hook_under_a_held_lock_returns_within_its_wait_cap() {
     );
     let took = t.elapsed();
     drop(held);
-    // The lock was waited for, up to the cap and no further, and the refusal says so.
-    assert_ne!(o.code, 0, "{}", o.all());
-    assert!(o.all().contains("did not finish in time"), "{}", o.all());
+    // The message is written before any lock is waited for; the steps after it wait up to the cap and
+    // no further, and what they could not do stays due. The hook never fails for it.
+    assert_eq!(o.code, 0, "{}", o.all());
     let cap = std::time::Duration::from_millis(bf::lock::HOOK_WAIT_MS);
-    assert!(
-        took >= cap - std::time::Duration::from_millis(200),
-        "no wait at all: {took:?}"
-    );
     assert!(
         took < cap + std::time::Duration::from_millis(2500),
         "the hook waited {took:?}"
     );
+    fx.must(&["next"]);
+    let log = fs::read_to_string(p.workspace_log_path()).unwrap_or_default()
+        + &fs::read_to_string(p.log_path()).unwrap_or_default();
+    assert!(log.contains("hello there"), "the message is kept");
 }
 
 /// A table of 20 intents, five of them building, with the harness's folders under `home`, written

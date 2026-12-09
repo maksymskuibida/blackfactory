@@ -6,6 +6,8 @@ use crate::run;
 
 pub(crate) fn cmd_next(args: &Args) -> R<()> {
     let p = project(args)?;
+    // Steps after a human message that its hook had no time for are done first (`turn_spool`).
+    let _ = crate::turn_spool::catch_up(&p, crate::turn_spool::Budget::of_ms(60_000));
     let mut v = run::next_ending_leftovers(&p)?;
     // Other intents that wait are one information line, read from their summaries (R-14, T-3).
     v["others_wait"] = serde_json::json!(crate::waits::others_waiting(&p));

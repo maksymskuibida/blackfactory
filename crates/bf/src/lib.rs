@@ -57,6 +57,7 @@ pub mod statusline;
 pub mod store;
 pub mod strings;
 pub mod summary;
+pub mod turn_spool;
 pub mod uiux;
 pub mod unitaccept;
 pub mod util;

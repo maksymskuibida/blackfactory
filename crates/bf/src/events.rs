@@ -573,7 +573,22 @@ pub fn append_many_at_known(
         _ => load_log_unlocked(p, place)?,
     };
     refuse_used_message(&log, &items)?;
-    let mut items = items;
+    // The human's messages the prompt hook wrote to the spool and not yet to this log go first, under
+    // the same lock: a message keeps its place before anything written after it.
+    let (spooled, spooled_done) = crate::turn_spool::pending_for(p, place, &key, &log);
+    let own = items.len();
+    let mut items: Vec<(String, Value)> = spooled
+        .iter()
+        .map(|(_, k, d)| (k.clone(), d.clone()))
+        .chain(items)
+        .collect();
+    let spooled_n = items.len() - own;
+    if items.is_empty() {
+        for f in &spooled_done {
+            let _ = fs::remove_file(f);
+        }
+        return Ok(Vec::new());
+    }
     if let Some(b) = crate::decisions::batch_turn() {
         for (_, data) in items.iter_mut() {
             let cites = [
@@ -638,6 +653,17 @@ pub fn append_many_at_known(
         .open(&log_path)?;
     f.write_all(line.as_bytes())?;
     f.flush()?;
+    if spooled_n > 0 || !spooled_done.is_empty() {
+        // The spooled messages are in the log now: their files go. A stop before this leaves files
+        // whose `spool` id the log holds, and the next drain only removes them.
+        let _ = f.sync_all();
+        for (path, _, _) in &spooled {
+            let _ = fs::remove_file(path);
+        }
+        for path in &spooled_done {
+            let _ = fs::remove_file(path);
+        }
+    }
     // The head moves with the log, but only while the two agree: a log that has been rolled back
     // must not be able to drag the head along with it.
     if log.chain_ok && log.head_error.is_none() {
@@ -669,7 +695,9 @@ pub fn append_many_at_known(
     if place == Place::Intent && kinds.iter().any(|k| can_change_hold(k)) {
         let _ = crate::run::observe_holds(p);
     }
-    Ok(stored.into_iter().map(Value::Object).collect())
+    // A caller with events of its own gets its own events back; a drain alone gets the messages it wrote.
+    let skip = if own == 0 { 0 } else { spooled_n };
+    Ok(stored.into_iter().skip(skip).map(Value::Object).collect())
 }
 
 #[derive(Clone, Debug)]

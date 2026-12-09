@@ -127,10 +127,10 @@ impl Drop for WaitCap {
     }
 }
 
-/// The wait of a hook for all its locks together, in milliseconds: well under the hook's limit of 5 s, which the
-/// harness sets in its settings, with room for what the hook does: it records the message, gives the
-/// notice and reads the conductor flag from the session's file. It ties nothing and clears no mark.
-pub const HOOK_WAIT_MS: u64 = 1_200;
+/// The wait of a hook for all its locks together, in milliseconds: a part of the prompt hook's limit, which
+/// comes from one place (`turn_spool::PROMPT_HOOK_TIMEOUT_S`). The message is written before any lock is
+/// waited for; the steps after it wait within this.
+pub const HOOK_WAIT_MS: u64 = crate::turn_spool::HOOK_WAIT_MS;
 
 fn take(p: &Project, name: &str, what: &str, ms: u64) -> R<EngineLock> {
     take_at(p.engine_lock_file(name), what, ms)
