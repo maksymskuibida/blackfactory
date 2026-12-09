@@ -13,10 +13,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Install the Rust toolchain
+      - name: Install the Rust toolchain pinned in rust-toolchain.toml
         run: |
-          rustup toolchain install stable --profile minimal --component rustfmt,clippy
-          rustup default stable
+          rustup toolchain install
+          # Tests that run cargo in a temporary project, outside this folder, use the default toolchain.
+          rustup default "$(rustc --version | cut -d' ' -f2)"
+          rustc --version
+          cargo clippy --version
       - name: Configure git for the tests
         run: |
           git config --global user.name "ci"
