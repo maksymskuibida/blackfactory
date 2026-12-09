@@ -192,11 +192,15 @@ impl Started {
         }
     }
 
-    /// A message of the human is written: every older start mark of the same session is overtaken by it.
-    /// A mark of another session stays: its message is that session's to send again.
+    /// A message of the human is written: every older start mark of the same session is overtaken by it,
+    /// and so is every older mark with no session (it counts for every session). A mark of another
+    /// session stays: its message is that session's to send again.
     pub fn clear_older(&self, p: &Project) {
         for f in files(&dir(p), "started-") {
-            if read_json(&f).is_some_and(|v| v["session"].as_str() != Some(self.session.as_str())) {
+            if read_json(&f).is_some_and(|v| {
+                let of = v["session"].as_str().unwrap_or("");
+                !of.is_empty() && of != self.session
+            }) {
                 continue;
             }
             let name = f.file_name().and_then(|n| n.to_str()).unwrap_or("");
@@ -387,9 +391,16 @@ pub fn drain_all(p: &Project) -> R<Vec<Value>> {
             q.layout.intent = None;
             events::append_many_at(&q, Place::Workspace, Vec::new())
         } else {
-            match p.clone().with_intent(&place.1, &place.2) {
-                Ok(q) => events::append_many_at(&q, Place::Intent, Vec::new()),
-                Err(_) => {
+            // An intent exists while its head does: it is written when the intent is created. A message
+            // is never written into a log at the path of an intent that is not there.
+            match p
+                .clone()
+                .with_intent(&place.1, &place.2)
+                .ok()
+                .filter(|q| Place::Intent.head_path(q).exists())
+            {
+                Some(q) => events::append_many_at(&q, Place::Intent, Vec::new()),
+                None => {
                     // The intent is gone: its messages can be written nowhere and count as lost.
                     for g in files(&dir(p), "turn-") {
                         let same = read_json(&g).is_some_and(|w| {
@@ -610,7 +621,9 @@ pub fn catch_up(p: &Project, budget: Budget) -> (absent::Say, Vec<Value>) {
                 break;
             }
             let tseq = ev["seq"].as_u64().unwrap_or(0);
-            if !flag_part_ran(&q, tseq) {
+            // A message this catch-up just wrote has had no flag part yet: no read of the log to ask.
+            let just_written = fresh.iter().any(|e| e.get("spool") == ev.get("spool"));
+            if just_written || !flag_part_ran(&q, tseq) {
                 match absent::on_turn(&q, payload, recorded, &ev) {
                     Ok(s) => {
                         say.human.extend(s.human);
