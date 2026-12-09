@@ -92,7 +92,6 @@ fn loads(fx: &Fx, args: &[&str]) -> (u64, u64) {
     let o = fx.bf_env(&fx.root, args, "", &[("BF_TEST_LOAD_STATS", stats.to_str().unwrap())]);
     assert!(o.code == 0, "{args:?}: {}", o.all());
     let v: Value = serde_json::from_str(&fs::read_to_string(&stats).expect("stats written")).unwrap();
-    eprintln!("{args:?}: {v}");
     (v["loads"].as_u64().unwrap(), v["reads"].as_u64().unwrap())
 }
 
@@ -121,6 +120,8 @@ fn the_rounds_of_every_checkpoint_come_from_one_load() {
     let fx = Fx::new();
     project(&fx, 5);
     let (many, _) = loads(&fx, &["status", "--json"]);
+    // Each planned checkpoint may add a load of its own elsewhere; its rounds add none. Only the first
+    // checkpoint has rounds here, so this bounds the growth rather than proving the pass.
     // Three more checkpoints add no load of the log for their rounds.
     assert!(many <= few + 3, "loads grew with the checkpoints: {few} then {many}");
 }
@@ -141,13 +142,10 @@ fn a_load_sees_an_append_of_the_same_process_and_of_another_process() {
     // Another process's append, between two loads of this one.
     fx.human("A message from the human between two reads.");
     let third = bf::events::load_log(&p).unwrap();
-    let from_disk = {
-        let mut q = fx.project();
-        q.reload_policy().unwrap();
-        bf::events::load_log(&q).unwrap()
-    };
-    assert_eq!(third.events.len(), from_disk.events.len());
-    assert!(third.events.len() >= second.events.len(), "a log never shrinks");
+    assert!(third.events.len() > second.events.len(), "the append of another process went unseen");
+    let lines = fs::read_to_string(p.log_path()).unwrap().lines().count();
+    assert_eq!(third.events.len(), lines);
+    assert!(third.chain_ok && third.head_error.is_none(), "{:?}", third.chain_error);
 }
 
 #[test]
@@ -164,4 +162,21 @@ fn a_log_changed_behind_the_process_is_read_and_refused_again() {
     fs::write(&path, &text[..cut]).unwrap();
     let bad = bf::events::load_log(&p).unwrap();
     assert!(bad.head_error.is_some(), "the roll back went unseen");
+}
+
+#[test]
+fn an_edit_of_the_same_length_is_read_and_refused_again() {
+    let fx = Fx::new();
+    project(&fx, 1);
+    let p = fx.project();
+    assert!(bf::events::load_log(&p).unwrap().chain_ok);
+    // Change one byte near the start and keep the length: the file's modified time moves, so the
+    // load reads and checks the file again and the seal no longer agrees.
+    let path = p.log_path();
+    let mut bytes = fs::read(&path).unwrap();
+    let at = bytes.iter().position(|b| *b == b'a').unwrap();
+    bytes[at] = b'b';
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    fs::write(&path, &bytes).unwrap();
+    assert!(!bf::events::load_log(&p).unwrap().chain_ok, "the edit went unseen");
 }

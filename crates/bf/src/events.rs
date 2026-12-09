@@ -110,7 +110,8 @@ fn load_log_unlocked(p: &Project, place: Place) -> R<Log> {
 /// The log of a place remembered for the length of one process (not between commands). Every load
 /// that finds the file as it was when the remembered copy was read, with the same head and key, is
 /// given that copy; any other load reads and checks the file whole, so a check that runs on a read
-/// today still runs on it. A test build counts the loads and the reads that really took place.
+/// today still runs on it. The stamp trusts the modified time, the change time and the inode: a rewrite of the
+/// same length that keeps all three would be served from the copy, and no command of the engine rewrites a log. A test build counts the loads and the reads that really took place.
 pub(crate) mod remembered {
     use super::{Log, Place, Project};
     #[cfg(feature = "test_seam")]
@@ -135,6 +136,7 @@ pub(crate) mod remembered {
         pub(super) len: u64,
         modified: Option<SystemTime>,
         inode: u64,
+        changed: (i64, i64),
         tail: Vec<u8>,
         head: Option<String>,
         key: Option<String>,
@@ -162,11 +164,21 @@ pub(crate) mod remembered {
         let inode = std::os::unix::fs::MetadataExt::ino(&m);
         #[cfg(not(unix))]
         let inode = 0;
+        // The time of the last change of the file's own record: it moves even when a rewrite puts the
+        // modified time back.
+        #[cfg(unix)]
+        let changed = (
+            std::os::unix::fs::MetadataExt::ctime(&m),
+            std::os::unix::fs::MetadataExt::ctime_nsec(&m),
+        );
+        #[cfg(not(unix))]
+        let changed = (0, 0);
         Some(Stamp {
             path,
             len,
             modified: m.modified().ok(),
             inode,
+            changed,
             tail,
             head: fs::read_to_string(place.head_path(p)).ok(),
             key: p.read_key(),
