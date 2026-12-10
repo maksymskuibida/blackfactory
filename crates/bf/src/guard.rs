@@ -1573,7 +1573,7 @@ fn across_intents_denial(
                 Some(format!("{space}/{intent}"))
             }
             Tie::Intent { .. } => None,
-            // A session tied to no intent (no row, a space only, or no id), with several intents at work,
+            // A session with no session id (the harness never sends one), with several intents at work,
             // writes only in the working copy it runs in: the guard cannot tell which intent it serves.
             // With one intent at work the old rule stands.
             _ if intents_with_copies(table) > 1 && under(cwd, &zone.base).is_none() => {

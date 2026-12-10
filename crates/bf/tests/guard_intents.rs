@@ -1680,8 +1680,19 @@ fn guard_intents_a_free_builder_may_step_into_any_copy_and_a_tied_one_may_not_by
             }
         }
     }
-    // A builder tied to alpha cannot enter beta's copy; it may enter its own.
+    // A builder tied to alpha cannot enter beta's copy by any folder change; it may enter its own.
     tie(&a, "sa", Some("alpha"));
+    let t = wb.display();
+    for cmd in [
+        format!("pushd {t} && rm src/a.txt"),
+        format!("(cd {t} && rm src/a.txt)"),
+        format!("git -C {t} status"),
+        format!("make -C {t} all"),
+        format!("env -C {t} touch src/zzz.txt"),
+    ] {
+        let (ok, why) = hook(&w, &w.root, "sa", Some("builder"), "Bash", json!({"command": cmd}));
+        assert!(!ok, "tied: {cmd}: {why}");
+    }
     let cmd = format!("cd {} && echo x > src/zzz.txt", wb.display());
     let (ok, why) = hook(&w, &w.root, "sa", Some("builder"), "Bash", json!({"command": cmd}));
     assert!(!ok, "{why}");
