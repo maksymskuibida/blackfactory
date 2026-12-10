@@ -1,6 +1,6 @@
-//! U-99 (D-115, D-116, FU-47): one landing turn for each checkpoint. The turn merges the reviewed units
-//! together, runs the run's suite once on the merged content, lands the units in plan order, and sends
-//! back only the unit whose merged content fails twice.
+//! U-99 (D-115, D-116, FU-47): one landing turn for each checkpoint. The turn merges the units the command
+//! named, runs the run's suite once on the merged content, lands them in plan order, and sends back only
+//! the unit whose merged content fails twice. A reviewed unit the command did not name is listed and stays.
 
 mod common;
 use common::*;
@@ -192,9 +192,11 @@ fn land_merge_three_clean_units_land_in_one_turn_with_one_run() {
     let wcs: Vec<PathBuf> = ["U-1", "U-2", "U-3"].iter().map(|u| fx.work(u)).collect();
     // The landing removes the working copies, so their content is read first.
     let before: Vec<String> = wcs.iter().map(|w| fx.project().content_hash(w).unwrap()).collect();
-    let o = fx.must(&["unit", "land", "U-2", "--json"]).json();
+    let o = fx.must(&["unit", "land", "U-2", "U-1", "U-3", "--json"]).json();
     assert_eq!(o["landed"], true, "{o}");
-    assert!(o["line"].as_str().unwrap().contains("landed in the same turn: U-1, U-3"), "{o}");
+    assert!(o["line"].as_str().unwrap().contains("U-1, U-2, U-3 landed together on"), "{o}");
+    assert_eq!(o["landed_units"], json!(["U-1", "U-2", "U-3"]), "{o}");
+    assert_eq!(o["ready_not_landed"], json!([]), "{o}");
     for n in ["1", "2", "3"] {
         assert_eq!(state(&fx, &format!("U-{n}")).state, "landed");
     }
@@ -254,7 +256,7 @@ fn land_merge_a_receipt_that_names_the_compile_cache_is_not_used() {
 fn land_merge_a_land_during_a_turn_waits_and_the_turn_keeps_sync_and_fix_out() {
     let fx = copy("two_built", two_built);
     let mut child = hermetic(Command::new(bin()))
-        .args(["unit", "land", "U-1"])
+        .args(["unit", "land", "U-1", "U-2"])
         .current_dir(&fx.root)
         .env("BF_STATE_HOME", &fx.state_base)
         .env("BF_HOLD_AT", "land-turn")
@@ -304,13 +306,13 @@ fn land_merge_a_land_during_a_turn_waits_and_the_turn_keeps_sync_and_fix_out() {
 }
 
 #[test]
-fn land_merge_the_requested_unit_whose_second_merge_fails_is_refused_not_reported_landed() {
+fn land_merge_a_named_unit_whose_second_merge_fails_is_refused_not_reported_landed() {
     // On a failing suite in the checkpoint's copy the suite leaves U-1's file behind untracked: the three
     // units fail together, the branch goes back, and U-1's second merge stops on that file with no conflict.
     // The suite reads the marker only in the checkpoint's copy, so it is set after the units are built.
     let fx = copy("bad_middle", bad_middle);
     fs::write(out_dir(&fx).join("untrack"), "").unwrap();
-    let o = fx.bf(&["unit", "land", "U-1"]);
+    let o = fx.bf(&["unit", "land", "U-1", "U-2", "U-3"]);
     assert_eq!(o.code, 2, "{}", o.all());
     assert!(!o.all().contains("landed on its checkpoint branch"), "{}", o.all());
     assert!(o.all().contains("could not merge"), "{}", o.all());
@@ -347,22 +349,28 @@ fn land_merge_a_sync_holds_the_turn_lock_so_a_land_waits_behind_it() {
 }
 
 #[test]
-fn land_merge_a_unit_with_an_open_finding_is_left_out() {
+fn land_merge_a_reviewed_unit_with_an_open_finding_is_listed_as_not_ready_and_stays() {
     let fx = copy("three_built", three_built);
     let o = fx.put("finding", "id=\"F-1\"\nkind=\"finding\"\ntitle=\"t\"\nunit=\"U-2\"\nseverity=\"high\"\naction=\"Change it\"\n");
     assert_eq!(o.code, 0, "{}", o.all());
     let o = fx.must(&["unit", "land", "U-1", "--json"]).json();
-    assert!(o["line"].as_str().unwrap().contains("U-2 stays reviewed"), "{o}");
+    let line = o["line"].as_str().unwrap();
+    assert!(line.contains("U-2 stays reviewed"), "{o}");
+    assert!(line.contains("U-3 is ready too") && line.contains("`bf unit land U-3`"), "{o}");
+    assert_eq!(o["ready_not_landed"], json!(["U-3"]), "{o}");
     assert_eq!(state(&fx, "U-1").state, "landed");
-    assert_eq!(state(&fx, "U-3").state, "landed");
+    assert_eq!(state(&fx, "U-3").state, "reviewed");
     assert_eq!(state(&fx, "U-2").state, "reviewed");
 }
 
 #[test]
 fn land_merge_the_unit_whose_merged_content_fails_twice_goes_to_its_builder() {
     let fx = copy("bad_middle", bad_middle);
-    let o = fx.must(&["unit", "land", "U-1", "--json"]).json();
-    assert_eq!(o["landed"], true, "{o}");
+    // The command is refused for U-2 alone, and says that U-1 and U-3 landed in it.
+    let o = fx.bf(&["unit", "land", "U-1", "U-2", "U-3"]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(o.stderr.contains("U-2:") && o.stderr.contains("land_merge::bad"), "{}", o.stderr);
+    assert!(o.stderr.contains("U-1, U-3 landed in this command"), "{}", o.stderr);
     assert_eq!(state(&fx, "U-1").state, "landed");
     assert_eq!(state(&fx, "U-3").state, "landed");
     let u2 = state(&fx, "U-2");
@@ -385,7 +393,7 @@ fn land_merge_the_unit_whose_merged_content_fails_twice_goes_to_its_builder() {
 fn land_merge_a_suite_that_fails_once_lands_the_unit_with_both_receipts_kept() {
     let fx = copy("two_built", two_built);
     fs::write(out_dir(&fx).join("flaky"), "").unwrap();
-    fx.must(&["unit", "land", "U-1"]);
+    fx.must(&["unit", "land", "U-1", "U-2"]);
     assert_eq!(state(&fx, "U-1").state, "landed");
     assert_eq!(state(&fx, "U-2").state, "landed");
     // The combined run failed once; the units were then landed one at a time.
@@ -432,12 +440,12 @@ fn land_merge_after_a_crash_the_next_landing_puts_back_only_the_turns_own_merges
     commit_in(&fx.work("K-1"), "by_hand.txt");
     built(&fx, "2", "src/b.txt", "two\n");
     built(&fx, "3", "src/c.txt", "three\n");
-    let o = fx.bf_env(&fx.root, &["unit", "land", "U-2"], "", &[("BF_CRASH_AT", "land-detached")]);
+    let o = fx.bf_env(&fx.root, &["unit", "land", "U-2", "U-3"], "", &[("BF_CRASH_AT", "land-detached")]);
     assert_eq!(o.code, 137, "{}", o.all());
     assert!(mark(&fx).exists());
     let k = fx.work("K-1");
     assert!(k.join("src/b.txt").exists() && k.join("src/c.txt").exists());
-    fx.must(&["unit", "land", "U-2"]);
+    fx.must(&["unit", "land", "U-2", "U-3"]);
     assert!(!mark(&fx).exists());
     assert_eq!(state(&fx, "U-2").state, "landed");
     assert_eq!(state(&fx, "U-3").state, "landed");
@@ -545,7 +553,7 @@ fn land_merge_the_landing_runs_the_full_suite_when_every_unit_names_its_tests() 
         fx.must(&["report", &u, "--result", "built"]);
         fx.must(&["report", &u, "--result", "built", "--role", "reviewer"]);
     }
-    fx.must(&["unit", "land", "U-1"]);
+    fx.must(&["unit", "land", "U-1", "U-2", "U-3"]);
     for n in ["1", "2", "3"] {
         assert_eq!(state(&fx, &format!("U-{n}")).state, "landed");
     }
@@ -676,7 +684,7 @@ fn land_merge_each_suite_entry_of_the_list_runs_its_own_command_at_landing() {
         fx.must(&["report", &u, "--result", "built"]);
         fx.must(&["report", &u, "--result", "built", "--role", "reviewer"]);
     }
-    fx.must(&["unit", "land", "U-1"]);
+    fx.must(&["unit", "land", "U-1", "U-2", "U-3"]);
     assert_eq!(state(&fx, "U-3").state, "landed");
     assert_eq!(k_runs(&fx), 1, "the first entry's command ran once");
     assert_eq!(other_runs(&fx), 1, "the second entry's own command ran once");
@@ -773,4 +781,145 @@ fn land_merge_a_failed_landing_with_no_readable_name_says_so_and_points_at_the_o
         assert!(text.contains("is receipt rc-"), "{text}");
         assert!(!text.contains("cannot narrow"), "{text}");
     }
+}
+
+// A landing lands only what the command named (owner, 9 December 2026). Several ids land together with one
+// run of the checks; a reviewed unit that is ready and not named is listed with the command that lands it.
+
+#[test]
+fn land_merge_one_id_lands_only_that_unit_and_lists_the_ready_ones_it_left() {
+    let fx = copy("three_built", three_built);
+    let o = fx.must(&["unit", "land", "U-2", "--json"]).json();
+    assert_eq!(o["landed"], true, "{o}");
+    assert_eq!(o["landed_units"], json!(["U-2"]), "{o}");
+    assert_eq!(state(&fx, "U-2").state, "landed");
+    assert_eq!(state(&fx, "U-1").state, "reviewed");
+    assert_eq!(state(&fx, "U-3").state, "reviewed");
+    // The answer names the two units that were ready too and the one command that lands them together.
+    assert_eq!(o["ready_not_landed"], json!(["U-1", "U-3"]), "{o}");
+    assert_eq!(o["land_command"], "bf unit land U-1 U-3", "{o}");
+    let line = o["line"].as_str().unwrap();
+    assert!(line.contains("U-2 landed on"), "{line}");
+    assert!(!line.contains("same turn"), "{line}");
+    assert!(line.contains("U-1, U-3 are ready too and stay reviewed"), "{line}");
+    assert!(line.contains("`bf unit land U-1 U-3` lands them together"), "{line}");
+    // Only the named unit has a landing in the log, and only its merge is on the checkpoint branch.
+    let ls = lands(&fx);
+    assert_eq!(ls.len(), 1, "{ls:?}");
+    assert_eq!(ls[0]["unit"], "U-2");
+    let subjects = git(&fx.work("K-1"), &["log", "--first-parent", "--format=%s"]);
+    assert!(subjects.contains("Land U-2") && !subjects.contains("Land U-1") && !subjects.contains("Land U-3"), "{subjects}");
+    // The command the answer gave lands the other two, as asked.
+    let o = fx.must(&["unit", "land", "U-1", "U-3", "--json"]).json();
+    assert_eq!(o["landed_units"], json!(["U-1", "U-3"]), "{o}");
+    assert_eq!(o["ready_not_landed"], json!([]), "{o}");
+}
+
+#[test]
+fn land_merge_several_ids_land_together_with_one_run_and_the_unnamed_one_stays() {
+    let fx = copy("three_built", three_built);
+    let o = fx.must(&["unit", "land", "U-1", "U-3", "--json"]).json();
+    assert_eq!(o["landed"], true, "{o}");
+    assert_eq!(o["landed_units"], json!(["U-1", "U-3"]), "{o}");
+    assert_eq!(state(&fx, "U-1").state, "landed");
+    assert_eq!(state(&fx, "U-3").state, "landed");
+    assert_eq!(state(&fx, "U-2").state, "reviewed");
+    assert_eq!(k_runs(&fx), 1, "one run of the suite for the two units");
+    let line = o["line"].as_str().unwrap();
+    assert!(line.contains("U-1, U-3 landed together on"), "{line}");
+    assert!(line.contains("U-2 is ready too and stays reviewed") && line.contains("`bf unit land U-2` lands it"), "{line}");
+    let ls = lands(&fx);
+    assert_eq!(ls.len(), 2);
+    assert_eq!(ls[0]["merged_hash"], ls[1]["merged_hash"], "both landed on the content the suite ran on");
+    // Ids may also be given with commas, and one given twice is landed once.
+    let o = fx.must(&["unit", "land", "U-2,U-2", "--json"]).json();
+    assert_eq!(o["landed_units"], json!(["U-2"]), "{o}");
+}
+
+#[test]
+fn land_merge_a_named_unit_that_is_not_ready_refuses_the_whole_landing() {
+    let fx = copy("three_built", three_built);
+    let o = fx.put("finding", "id=\"F-1\"\nkind=\"finding\"\ntitle=\"t\"\nunit=\"U-2\"\nseverity=\"high\"\naction=\"Change it\"\n");
+    assert_eq!(o.code, 0, "{}", o.all());
+    let o = fx.bf(&["unit", "land", "U-1", "U-2"]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(o.stderr.contains("land U-2") && o.stderr.contains("F-1"), "{}", o.stderr);
+    assert!(lands(&fx).is_empty(), "nothing landed: U-1 did not land alone either");
+    assert_eq!(state(&fx, "U-1").state, "reviewed");
+    // An unknown id is refused before anything is merged.
+    let o = fx.bf(&["unit", "land", "U-1", "U-9"]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(lands(&fx).is_empty());
+}
+
+#[test]
+fn land_merge_a_unit_that_landed_already_is_noted_and_the_others_land() {
+    let fx = copy("three_built", three_built);
+    fx.must(&["unit", "land", "U-1"]);
+    let o = fx.must(&["unit", "land", "U-1", "U-2", "--json"]).json();
+    assert_eq!(o["landed_units"], json!(["U-2"]), "{o}");
+    assert!(o["line"].as_str().unwrap().contains("U-1 had landed already"), "{o}");
+    assert_eq!(lands(&fx).len(), 2);
+    // Every named unit landed already: the answer says so and changes nothing.
+    let o = fx.must(&["unit", "land", "U-1", "U-2", "--json"]).json();
+    assert_eq!(o["already"], true, "{o}");
+    assert_eq!(lands(&fx).len(), 2);
+}
+
+#[test]
+fn land_merge_units_of_two_checkpoints_are_refused_with_one_command_for_each() {
+    let ck = |u: &str| if u == "U-5" { "K-2".to_string() } else { "K-1".to_string() };
+    let todo: Vec<String> = ["U-1", "U-5", "U-2"].iter().map(|u| u.to_string()).collect();
+    let bf::refusal::Fail::Refused(r) = bf::run::several_checkpoints(&todo, &ck) else {
+        panic!("a refusal was expected");
+    };
+    assert_eq!(r.refused, "land U-1, U-5, U-2");
+    assert!(r.because.contains("U-1, U-2 in K-1; U-5 in K-2"), "{}", r.because);
+    assert_eq!(r.do_this.len(), 2, "{:?}", r.do_this);
+    assert!(r.do_this[0].contains("`bf unit land U-1 U-2`") && r.do_this[1].contains("`bf unit land U-5`"), "{:?}", r.do_this);
+}
+
+#[test]
+fn land_merge_next_offers_units_ready_together_as_one_landing_with_one_command() {
+    let fx = copy("three_built", three_built);
+    let lands_of = |n: &Value| -> Vec<Value> {
+        n["directives"].as_array().unwrap().iter().filter(|d| d["action"] == "land").cloned().collect()
+    };
+    let n = fx.must(&["next", "--json"]).json();
+    let ds = lands_of(&n);
+    assert_eq!(ds.len(), 1, "one landing for the three units: {n}");
+    assert_eq!(ds[0]["units"], json!(["U-1", "U-2", "U-3"]), "{n}");
+    assert_eq!(ds[0]["unit"], "U-1");
+    assert_eq!(ds[0]["command"], "bf unit land U-1 U-2 U-3", "{n}");
+    let note = ds[0]["note"].as_str().unwrap();
+    assert!(note.contains("land them together") && note.contains("`bf unit land U-1 U-2 U-3`"), "{note}");
+    // The text of `bf next` carries the sentence too.
+    let text = fx.must(&["next"]).stdout;
+    assert!(text.contains("`bf unit land U-1 U-2 U-3`"), "{text}");
+    // A unit the landing rules refuse is not in the command: it keeps a landing of its own, which meets the refusal.
+    let o = fx.put("finding", "id=\"F-1\"\nkind=\"finding\"\ntitle=\"t\"\nunit=\"U-2\"\nseverity=\"high\"\naction=\"Change it\"\n");
+    assert_eq!(o.code, 0, "{}", o.all());
+    let ds = lands_of(&fx.must(&["next", "--json"]).json());
+    let commands: Vec<&str> = ds.iter().map(|d| d["command"].as_str().unwrap()).collect();
+    assert_eq!(commands, ["bf unit land U-1 U-3", "bf unit land U-2"], "{ds:?}");
+}
+
+#[test]
+fn land_merge_next_offers_a_single_ready_unit_as_before() {
+    let fx = copy("one_built", one_built);
+    let n = fx.must(&["next", "--json"]).json();
+    let ds: Vec<&Value> = n["directives"].as_array().unwrap().iter().filter(|d| d["action"] == "land").collect();
+    assert_eq!(ds.len(), 1, "{n}");
+    assert_eq!(ds[0]["command"], "bf unit land U-1");
+    assert_eq!(ds[0]["units"], json!(["U-1"]));
+    assert!(ds[0].get("note").is_none(), "{n}");
+}
+
+#[test]
+fn land_merge_a_command_that_names_no_unit_is_refused() {
+    let fx = copy("one_built", one_built);
+    let o = fx.bf(&["unit", "land", ","]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(o.stderr.contains("names no unit"), "{}", o.stderr);
+    assert_eq!(state(&fx, "U-1").state, "reviewed");
 }

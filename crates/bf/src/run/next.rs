@@ -257,6 +257,58 @@ pub(crate) fn human_directives(p: &Project, st: &State) -> R<Vec<Value>> {
     Ok(ds)
 }
 
+/// Units of one checkpoint that are reviewed and ready together are offered as one landing: one directive
+/// with every id and the one command that lands them, so the suite runs once for them. The directive of
+/// the first of them takes the place of the others'. A unit the landing rules refuse keeps its own
+/// directive, whose command meets the refusal.
+fn group_lands(
+    p: &Project,
+    st: &State,
+    pl: &plan::Plan,
+    receipts: &[evidence::Receipt],
+    lands: &[(String, String, usize)],
+    directives: &mut Vec<Value>,
+) {
+    let mut drop: Vec<usize> = Vec::new();
+    let mut seen: Vec<&str> = Vec::new();
+    for (k, _, _) in lands {
+        if seen.contains(&k.as_str()) {
+            continue;
+        }
+        seen.push(k);
+        let of_k: Vec<&(String, String, usize)> = lands.iter().filter(|l| &l.0 == k).collect();
+        if of_k.len() < 2 {
+            continue;
+        }
+        let together: Vec<&&(String, String, usize)> = of_k
+            .iter()
+            .filter(|l| super::land::passes_landing_rules(p, st, pl, receipts, &l.1))
+            .collect();
+        if together.len() < 2 {
+            continue;
+        }
+        let ids: Vec<String> = together.iter().map(|l| l.1.clone()).collect();
+        let command = super::land::land_command(&ids);
+        let first = together[0].2;
+        directives[first] = json!({
+            "role": "engine", "action": "land", "unit": ids[0], "units": ids, "command": command,
+            "note": crate::strings::t(
+                "land_merge.next.together",
+                &[("units", &ids.join(", ")), ("command", &command)],
+            ),
+        });
+        drop.extend(together.iter().skip(1).map(|l| l.2));
+    }
+    if !drop.is_empty() {
+        let mut i = 0;
+        directives.retain(|_| {
+            let keep = !drop.contains(&i);
+            i += 1;
+            keep
+        });
+    }
+}
+
 // The body keeps the shape it had when it owned its state: its calls borrow `&st` as before.
 #[allow(clippy::needless_borrow)]
 fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
@@ -390,6 +442,9 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
         ));
     }
     judge_flow(p, &st, &mut directives, &mut waiting);
+    // Each `land` offered below: its checkpoint, its unit and where its directive sits. Afterwards the
+    // units of one checkpoint that are ready together become one directive with one command.
+    let mut lands: Vec<(String, String, usize)> = Vec::new();
     for (id, state, why) in unit_states(p, &pl, &st, &receipts) {
         let u = pl.unit(&id).unwrap();
         if held(&id) && matches!(state.as_str(), "ready" | "running" | "fixing" | "review") {
@@ -458,7 +513,8 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
                         crate::strings::t("land_merge.waits.turn", &[("unit", &id), ("checkpoint", k)])
                     ));
                 } else {
-                    directives.push(json!({"role": "engine", "action": "land", "unit": id, "command": format!("bf unit land {id}")}))
+                    lands.push((k.to_string(), id.to_string(), directives.len()));
+                    directives.push(json!({"role": "engine", "action": "land", "unit": id, "units": [id], "command": format!("bf unit land {id}")}))
                 }
             }
             "blocked" | "parked" => {
@@ -518,6 +574,7 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
             _ => {}
         }
     }
+    group_lands(p, &st, &pl, &receipts, &lands, &mut directives);
     // The step after a wave has landed: each wave check runs on a copy of the content, beside the units of
     // the next wave. The engine runs it; it needs no worker's token.
     for (k, w) in crate::wavecheck::due(p, &pl, &st) {

@@ -125,7 +125,7 @@ The questions and gate pages are published as private pages through the Claude a
 
 ## 7. What runs unattended
 
-After you approve the delivery plan, the conductor runs a loop: ask `bf next`, start the workers it names (builder, reviewer, verifier), land finished units, close checkpoints. You can leave. It stops only for:
+After you approve the delivery plan, the conductor runs a loop: ask `bf next`, start the workers it names (builder, reviewer, verifier), land finished units, close checkpoints. When several units are reviewed and ready, `bf next` offers them as one landing with one command, and the conductor lands them together so the suite runs once. A landing never takes in a unit it was not told to land: the engine lists the other ready units and the command that lands them. You can leave. It stops only for:
 
 - a human step the plan marks as stopping the run (you test something by hand, you confirm a result),
 - a parked or blocked unit, or a failed or unreachable check, that needs a decision (only that unit or checkpoint waits; the rest goes on),

@@ -92,12 +92,13 @@ fn land_conflict_goes_to_the_builder_then_one_review_round_then_lands() {
         fx.must(&["report", &u, "--result", "built"]);
         fx.must(&["report", &u, "--result", "built", "--role", "reviewer"]);
     }
-    // U-1's landing turn takes U-2 in too; U-2's merge conflicts and the unit goes back to its builder.
-    let o = fx.must(&["unit", "land", "U-1", "--json"]).json();
-    let sent_back = o["sent_back"].to_string();
-    assert!(sent_back.contains("U-2") && sent_back.contains("src/shared.txt"), "{o}");
-    let line = o["line"].as_str().unwrap();
-    assert!(line.contains("U-2") && line.contains("src/shared.txt") && line.contains("builder"), "{o}");
+    // One landing names both: U-2's merge conflicts, the unit goes back to its builder, and the refusal
+    // names it and says that U-1 landed in the same command.
+    let o = fx.bf(&["unit", "land", "U-1", "U-2"]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(o.stderr.contains("U-2:") && o.stderr.contains("src/shared.txt") && o.stderr.contains("builder"), "{}", o.stderr);
+    assert!(o.stderr.contains("U-1 landed in this command"), "{}", o.stderr);
+    assert_eq!(state(&fx, "U-1").state, "landed");
     let u2 = state(&fx, "U-2");
     assert_eq!(u2.state, "fixing");
     assert_eq!(u2.attempts, 0);

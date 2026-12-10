@@ -462,9 +462,18 @@ fn the_conductor_builder_reviewer_and_verifier_follow_their_instructions_under_a
                     }
                 }
                 ("engine", "land") => {
-                    let u = d["unit"].as_str().unwrap();
-                    assert_eq!(d["command"], format!("bf unit land {u}"));
-                    w.conductor(&["unit", "land", u]);
+                    // Units ready together come as one directive with one command that lands them all.
+                    let ids: Vec<&str> = d["units"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|x| x.as_str().unwrap())
+                        .collect();
+                    assert_eq!(d["unit"], ids[0]);
+                    assert_eq!(d["command"], format!("bf unit land {}", ids.join(" ")));
+                    let mut args = vec!["unit", "land"];
+                    args.extend(ids);
+                    w.conductor(&args);
                 }
                 ("verifier", "run-checkpoint-checks") => {
                     let k = d["checkpoint"].as_str().unwrap();
