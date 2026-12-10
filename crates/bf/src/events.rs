@@ -505,6 +505,7 @@ pub const MAP_EVENTS: &[&str] = &[
     "checkpoint.review.done",
     "checkpoint.review.release",
     "amend.checkpoint",
+    "amend.checkpoint.clear",
     "amend.approve",
     "amend.withdraw",
 ];
