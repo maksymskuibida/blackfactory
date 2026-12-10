@@ -1,13 +1,16 @@
-# Strings of the landing turn (D-115, D-116, FU-47): one turn for each checkpoint merges the reviewed
-# units together, runs the run's checks once on the merged content and lands them in plan order.
+# Strings of the landing turn (D-115, D-116, FU-47): one turn for each checkpoint merges the units the command
+# named, runs the run's checks once on the merged content and lands them in plan order. A reviewed unit the
+# command did not name is listed and stays.
 
 "land_merge.line.landed" = "{unit} landed on {branch}"
-"land_merge.line.same_turn" = "landed in the same turn: {units}"
-"land_merge.line.left" = "{unit} stays reviewed and waits for a later turn: {reason}"
-"land_merge.line.sent_back" = "{unit} went back to its builder: {reason}"
+"land_merge.line.together" = "{units} landed together on {branch}, with one run of the checks"
+"land_merge.line.already" = "{units} had landed already"
+"land_merge.line.ready_stays.one" = "{units} is ready too and stays reviewed, because this command did not name it. `{command}` lands it."
+"land_merge.line.ready_stays.many" = "{units} are ready too and stay reviewed, because this command did not name them. `{command}` lands them together, with one run of the checks."
+"land_merge.line.left" = "{unit} stays reviewed and does not land yet: {reason}"
 
-"land_merge.waits.turn" = "{unit} waits: a landing turn of {checkpoint} is running, and the units wait behind it. `bf next` offers them again when it ends."
-"land_merge.waits.open" = "{unit} waits: {why} of {checkpoint} is open, and no landing turn opens meanwhile. `bf next` offers it again when that ends."
+"land_merge.waits.turn" = "The landing of {unit} waits: a landing turn of {checkpoint} is running, and landings wait behind it. `bf next` offers the landing again when it ends."
+"land_merge.waits.open" = "The landing of {unit} waits: {why} of {checkpoint} is open, and no landing turn opens meanwhile. `bf next` offers it again when that ends."
 "land_merge.waits.why.sync" = "a sync of the main branch"
 "land_merge.waits.why.fix" = "a fix"
 "land_merge.waits.abort_hint" = "The round cannot go on until every unit of {checkpoint} has landed. If the round is dead, the human may end it: `bf checkpoint review {checkpoint} --abort --quote \"<their words>\"`."
@@ -16,7 +19,7 @@
 "land_merge.left.paused" = "it is paused"
 "land_merge.left.merge_failed" = "git could not merge it into {checkpoint}: {why}"
 "land_merge.left.conflict_gone" = "its merge conflicted with a unit that did not land in this turn, and no longer conflicts"
-"land_merge.left.step" = "Run `bf unit land {unit}` again; the unit joins the next turn."
+"land_merge.left.step" = "Run `bf unit land {unit}` again."
 "land_merge.left.worked" = "`bf status` shows the unit landed."
 
 "land_merge.turn.refused.refused" = "run `bf checkpoint {sub} {k}`"
@@ -39,6 +42,16 @@
 "land_merge.mark.step" = "The engine left the branch and the mark as they are. The human looks at the branch (`git log` in {where}) and removes {mark} when the branch is as it should be."
 "land_merge.mark.worked" = "`bf unit land` lands the unit."
 
+"land_merge.several.what" = "land {units}"
+"land_merge.several.because" = "the units belong to more than one checkpoint ({list}), and one landing merges into one checkpoint branch"
+"land_merge.several.in" = "{units} in {checkpoint}"
+"land_merge.several.step" = "Land the units of {checkpoint} with `{command}`."
+"land_merge.several.worked" = "`bf status` shows each named unit landed, or back with its builder."
+"land_merge.several.landed" = "{units} landed in this command."
+"land_merge.several.status_step" = "`bf status` shows where each named unit stands."
+
+"land_merge.next.together" = "{units} are reviewed and ready: land them together, with one run of the checks, with `{command}`."
+
 "land_merge.hold.line" = "the landing turn of {checkpoint} is held open"
 
 "land_merge.left.review_step" = "{unit} goes back to review when its own landing is asked for."
@@ -47,7 +60,7 @@
 
 "land_merge.recheck.what" = "land {unit}"
 "land_merge.recheck.because" = "{unit} changed while the suite ran: {why}"
-"land_merge.recheck.step" = "Nothing landed and the checkpoint branch is as it was. Run `bf unit land {unit}` again."
+"land_merge.recheck.step" = "Nothing landed and the checkpoint branch is as it was. Run `{command}` again."
 "land_merge.recheck.worked" = "`bf status` shows the units landed."
 "land_merge.recheck.state" = "it is no longer reviewed"
 "land_merge.recheck.findings" = "it has open findings: {ids}"

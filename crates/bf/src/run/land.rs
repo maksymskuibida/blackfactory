@@ -1,6 +1,7 @@
-//! `bf unit land`: one landing turn for each checkpoint (D-115, D-116, FU-47). The turn merges every
-//! reviewed unit of the checkpoint that passes the rules of a landing, runs the run's checks once on the
-//! merged content, and writes one `unit.land` event for each unit that passed.
+//! `bf unit land <U>...`: one landing turn for each checkpoint (D-115, D-116, FU-47). The turn merges the
+//! units the command named, runs the run's checks once on the merged content, and writes one `unit.land`
+//! event for each unit that passed. A reviewed unit the command did not name is never merged: the output
+//! lists it, with the command that lands it.
 
 use super::*;
 use crate::checks::Attached;
@@ -48,9 +49,9 @@ fn because(f: &crate::refusal::Fail) -> String {
     }
 }
 
-fn waits_turn(unit: &str, k: &str) -> Value {
-    json!({"unit": unit, "landed": false, "waiting": true, "checkpoint": k,
-        "line": t("land_merge.waits.turn", &[("unit", unit), ("checkpoint", k)])})
+fn waits_turn(units: &[String], k: &str) -> Value {
+    json!({"unit": units[0], "units": units, "landed": false, "waiting": true, "checkpoint": k,
+        "line": t("land_merge.waits.turn", &[("unit", &names(units)), ("checkpoint", k)])})
 }
 
 /// The state of the unit as a landing needs it: landed already (the answer), reviewed (nothing), or refused.
@@ -91,45 +92,133 @@ fn check_state(st: &State, pl: &Plan, unit: &str) -> R<Option<Value>> {
     Ok(None)
 }
 
+/// The units of a landing as one phrase for a refusal or a lock reason: `U-1, U-2`.
+fn names(units: &[String]) -> String {
+    units.join(", ")
+}
+
+/// The command that lands these units together.
+pub fn land_command(units: &[String]) -> String {
+    format!("bf unit land {}", units.join(" "))
+}
+
 pub fn unit_land(p: &Project, unit: &str) -> R<Value> {
+    unit_land_all(p, &[unit.to_string()])
+}
+
+/// Lands the named units together: one turn on their checkpoint, one run of the checks. Only the named
+/// units are merged; a reviewed unit that is ready and not named stays, and the answer lists it.
+pub fn unit_land_all(p: &Project, named: &[String]) -> R<Value> {
     // One memo for this call (U-118): see `gitx::memo` for what it keeps and what clears it.
     let _memo = gitx::memo::begin();
+    let mut units: Vec<String> = Vec::new();
+    for u in named {
+        if !units.contains(u) {
+            units.push(u.clone());
+        }
+    }
+    let who = names(&units);
     let st = events::require_chain(p)?;
     gates::refuse_if_drift(
         p,
         &st,
-        &strings::t("sweep_core.run_land.unit_land.1", &[("unit", unit)]),
+        &strings::t("sweep_core.run_land.unit_land.1", &[("unit", &who)]),
     )?;
     refuse_if_main_moved(p, &st)?;
     need_run(&st)?;
     let pl = plan::load(p)?;
-    if let Some(v) = check_state(&st, &pl, unit)? {
+    let mut todo: Vec<String> = Vec::new();
+    let mut already: Vec<String> = Vec::new();
+    for u in &units {
+        match check_state(&st, &pl, u)? {
+            Some(_) => already.push(u.clone()),
+            None => todo.push(u.clone()),
+        }
+    }
+    if todo.is_empty() {
+        let mut v = json!({"unit": units[0], "landed": true, "already": true});
+        if units.len() > 1 {
+            v["units"] = json!(units);
+            v["line"] = json!(t("land_merge.line.already", &[("units", &who)]));
+        }
         return Ok(v);
     }
-    let k = pl
-        .unit(unit)
-        .map(|u| s(u, "checkpoint").to_string())
-        .unwrap_or_default();
+    let ck = |u: &str| {
+        pl.unit(u)
+            .map(|x| s(x, "checkpoint").to_string())
+            .unwrap_or_default()
+    };
+    let k = ck(&todo[0]);
+    if todo.iter().any(|u| ck(u) != k) {
+        return Err(several_checkpoints(&todo, &ck));
+    }
     // One turn for each checkpoint: a second landing waits behind it and counts as no attempt.
     let Some(_turn) = lock::turn(p, &k)? else {
-        return Ok(waits_turn(unit, &k));
+        return Ok(waits_turn(&todo, &k));
     };
     let mut marked = false;
-    let res = run_turn(p, unit, &k, &mut marked);
+    let res = run_turn(p, &todo, &k, &mut marked);
     if res.is_err() && marked {
         // Whatever stopped the turn, its own merges go back; a refusal about the branch keeps the mark.
         if let (Ok(_g), Ok(st), Ok(pl)) = (
             lock::engine(
                 p,
-                &strings::t("sweep_core.run_land.unit_land.1", &[("unit", unit)]),
+                &strings::t(
+                    "sweep_core.run_land.unit_land.1",
+                    &[("unit", &names(&todo))],
+                ),
             ),
             events::replay(p),
             plan::load(p),
         ) {
-            let _ = recover(p, &st, &pl, &k, unit);
+            let _ = recover(p, &st, &pl, &k, &names(&todo));
         }
     }
-    res
+    let mut res = res?;
+    if !already.is_empty() {
+        res["already"] = json!(already);
+        if let Some(l) = res["line"].as_str().map(str::to_string) {
+            let note = t("land_merge.line.already", &[("units", &names(&already))]);
+            res["line"] = json!(format!("{l}\n{note}"));
+        }
+    }
+    Ok(res)
+}
+
+/// Units of more than one checkpoint named in one landing: one landing merges into one checkpoint branch.
+pub fn several_checkpoints(todo: &[String], ck: &dyn Fn(&str) -> String) -> crate::refusal::Fail {
+    let mut groups: Vec<(String, Vec<String>)> = Vec::new();
+    for u in todo {
+        let k = ck(u);
+        match groups.iter_mut().find(|g| g.0 == k) {
+            Some(g) => g.1.push(u.clone()),
+            None => groups.push((k, vec![u.clone()])),
+        }
+    }
+    let list: Vec<String> = groups
+        .iter()
+        .map(|(k, us)| {
+            t(
+                "land_merge.several.in",
+                &[("units", &names(us)), ("checkpoint", k)],
+            )
+        })
+        .collect();
+    let steps: Vec<String> = groups
+        .iter()
+        .map(|(k, us)| {
+            t(
+                "land_merge.several.step",
+                &[("checkpoint", k), ("command", &land_command(us))],
+            )
+        })
+        .collect();
+    refuse_owned(
+        t("land_merge.several.what", &[("units", &names(todo))]),
+        t("land_merge.several.because", &[("list", &list.join("; "))]),
+        steps,
+        t("land_merge.several.worked", &[]),
+    )
 }
 
 /// Why no turn opens now: a sync of the main branch, a fix or a review round of the checkpoint is open.
@@ -186,11 +275,15 @@ pub(crate) fn hold_point(name: &str, k: &str) {
     }
 }
 
-fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
+fn run_turn(p: &Project, units: &[String], k: &str, marked: &mut bool) -> R<Value> {
+    // The units the command named: only these are merged. `unit` is the first of them and stands in the
+    // answer's `unit` field; `who` names them all in a lock reason or a refusal.
+    let unit = units[0].as_str();
+    let who = names(units);
     hold_point("land-before-lock", k);
     let eng = lock::engine(
         p,
-        &strings::t("sweep_core.run_land.run_turn.1", &[("unit", unit)]),
+        &strings::t("sweep_core.run_land.run_turn.1", &[("unit", &who)]),
     )?;
     // The branches `unit_land` read before the lock may have moved while this landing waited for it:
     // another process writes them too. The branch reads and counts are read again under the lock.
@@ -200,59 +293,61 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
     gates::refuse_if_drift(
         p,
         &st,
-        &strings::t("sweep_core.run_land.run_turn.1", &[("unit", unit)]),
+        &strings::t("sweep_core.run_land.run_turn.1", &[("unit", &who)]),
     )?;
     // Dropped call (U-118): only the `rev-list --count` between the recorded commit and the main tip,
     // two commit ids, comes from the memo, since no write changes it.
     refuse_if_main_moved(p, &st)?;
     let run = need_run(&st)?;
     let pl = plan::load(p)?;
-    if let Some(v) = check_state(&st, &pl, unit)? {
-        return Ok(v);
+    // A named unit that landed while this command waited for the lock needs no landing.
+    let mut named: Vec<String> = Vec::new();
+    for u in units {
+        if check_state(&st, &pl, u)?.is_none() {
+            named.push(u.clone());
+        }
     }
-    // The unit's own rules come first: a refusal about the unit is more to the point than a wait.
-    let mut mine = Some(ready(
-        p,
-        &st,
-        &pl,
-        &evidence::load_receipts(p)?,
-        unit,
-        true,
-    )?);
+    if named.is_empty() {
+        return Ok(json!({"unit": unit, "landed": true, "already": true}));
+    }
+    // The units' own rules come first: a refusal about a named unit is more to the point than a wait.
+    let receipts = evidence::load_receipts(p)?;
+    let mut mine: Vec<Ready> = Vec::new();
+    for u in &named {
+        mine.push(ready(p, &st, &pl, &receipts, u, true)?);
+    }
     if let Some(why) = open_reason(p, &st, k) {
         return Ok(
-            json!({"unit": unit, "landed": false, "waiting": true, "checkpoint": k,
-            "line": wait_line(p, &st, &pl, unit, k, why)}),
+            json!({"unit": unit, "units": units, "landed": false, "waiting": true, "checkpoint": k,
+            "line": wait_line(p, &st, &pl, &who, k, why)}),
         );
     }
-    recover(p, &st, &pl, k, unit)?;
+    recover(p, &st, &pl, k, &who)?;
 
-    // The units of the turn: every reviewed unit of the checkpoint that passes the rules now, in plan order.
-    let receipts = evidence::load_receipts(p)?;
+    // The turn holds the named units, in plan order. A reviewed unit of the checkpoint that the command did
+    // not name is never merged: when it passes the rules of a landing it is listed as ready, and it stays.
     let mut turn: Vec<Ready> = Vec::new();
     let mut left: Vec<(String, String)> = Vec::new();
+    let mut ready_unnamed: Vec<String> = Vec::new();
     for cu in pl.units.iter().filter(|x| s(x, "checkpoint") == k) {
         let id = s(cu, "id");
         if st.unit_state(id) != "reviewed" {
             continue;
         }
-        if st.units.get(id).is_some_and(|x| x.paused) && id != unit {
+        // Dropped calls (U-118): a named unit passed every rule above, under the same engine lock, on the
+        // same log, plan and receipts. Since then the engine committed its copy (which changes no file, so
+        // neither its content hash nor what its review judged) and put back only the checkpoint's copy, so
+        // asking again (its content hash and `git status`) cannot answer otherwise.
+        if let Some(i) = mine.iter().position(|r| r.unit == id) {
+            turn.push(mine.remove(i));
+            continue;
+        }
+        if st.units.get(id).is_some_and(|x| x.paused) {
             left.push((id.to_string(), t("land_merge.left.paused", &[])));
             continue;
         }
-        // Dropped calls (U-118): the unit asked for passed every rule above, under the same engine lock,
-        // on the same log, plan and receipts. Since then the engine committed its copy (which changes no
-        // file, so neither its content hash nor what its review judged) and put back only the
-        // checkpoint's copy, so asking again (its content hash and `git status`) cannot answer otherwise.
-        if id == unit {
-            if let Some(r) = mine.take() {
-                turn.push(r);
-                continue;
-            }
-        }
-        match ready(p, &st, &pl, &receipts, id, id == unit) {
-            Ok(r) => turn.push(r),
-            Err(f) if id == unit => return Err(f),
+        match ready(p, &st, &pl, &receipts, id, false) {
+            Ok(_) => ready_unnamed.push(id.to_string()),
             Err(f) => left.push((id.to_string(), because(&f))),
         }
     }
@@ -320,15 +415,13 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
                     "land_merge.left.merge_failed",
                     &[("checkpoint", &cpb), ("why", &why)],
                 );
-                if r.unit == unit {
-                    return Err(refuse_owned(
-                        t("land_merge.fail.what", &[("unit", unit)]),
-                        why,
-                        vec![t("land_merge.left.step", &[("unit", unit)])],
-                        t("land_merge.left.worked", &[]),
-                    ));
-                }
-                left.push((r.unit.clone(), why));
+                // A named unit that cannot be merged refuses the landing; the turn's merges go back.
+                return Err(refuse_owned(
+                    t("land_merge.fail.what", &[("unit", &r.unit)]),
+                    why,
+                    vec![t("land_merge.left.step", &[("unit", &r.unit)])],
+                    t("land_merge.left.worked", &[]),
+                ));
             }
         }
     }
@@ -358,7 +451,7 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
                 {
                     let _g = lock::engine(
                         p,
-                        &strings::t("sweep_core.run_land.run_turn.1", &[("unit", unit)]),
+                        &strings::t("sweep_core.run_land.run_turn.1", &[("unit", &who)]),
                     )?;
                     under_repo(p, &m.r.repo.name, || {
                         gitx::must(&cpwt_of(&m.r.repo.name), &["reset", "--hard", &m.before])
@@ -373,7 +466,7 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
                 {
                     let _g = lock::engine(
                         p,
-                        &strings::t("sweep_core.run_land.run_turn.1", &[("unit", unit)]),
+                        &strings::t("sweep_core.run_land.run_turn.1", &[("unit", &who)]),
                     )?;
                     put_back(p, &pl, k, &heads)?;
                 }
@@ -382,7 +475,7 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
                     let step = {
                         let _g = lock::engine(
                             p,
-                            &strings::t("sweep_core.run_land.run_turn.1", &[("unit", unit)]),
+                            &strings::t("sweep_core.run_land.run_turn.1", &[("unit", &who)]),
                         )?;
                         under_repo(p, &r.repo.name, || merge_one(&cpwt, &r, None))?
                     };
@@ -393,16 +486,13 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
                                 "land_merge.left.merge_failed",
                                 &[("checkpoint", &cpb), ("why", &why)],
                             );
-                            if r.unit == unit {
-                                // The requested unit neither lands nor waits: it is refused, as at the first merge.
-                                return Err(refuse_owned(
-                                    t("land_merge.fail.what", &[("unit", unit)]),
-                                    why,
-                                    vec![t("land_merge.left.step", &[("unit", unit)])],
-                                    t("land_merge.left.worked", &[]),
-                                ));
-                            }
-                            left.push((r.unit.clone(), why));
+                            // A named unit neither lands nor waits: it is refused, as at the first merge.
+                            return Err(refuse_owned(
+                                t("land_merge.fail.what", &[("unit", &r.unit)]),
+                                why,
+                                vec![t("land_merge.left.step", &[("unit", &r.unit)])],
+                                t("land_merge.left.worked", &[]),
+                            ));
                         }
                         Merge::Done { before, tip } => {
                             let (content, v) = {
@@ -416,7 +506,7 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
                                         p,
                                         &strings::t(
                                             "sweep_core.run_land.run_turn.1",
-                                            &[("unit", unit)],
+                                            &[("unit", &who)],
                                         ),
                                     )?;
                                     under_repo(p, &r.repo.name, || {
@@ -435,7 +525,7 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
     // The outcome: one `unit.land` event for each unit, in order; then the mark goes.
     let _eng = lock::engine(
         p,
-        &strings::t("sweep_core.run_land.run_turn.1", &[("unit", unit)]),
+        &strings::t("sweep_core.run_land.run_turn.1", &[("unit", &who)]),
     )?;
     // The log and the branches are read again: the suite ran for a long time without the engine lock.
     gitx::memo::unlocked(&top);
@@ -443,7 +533,7 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
     gates::refuse_if_drift(
         p,
         &st3,
-        &strings::t("sweep_core.run_land.run_turn.1", &[("unit", unit)]),
+        &strings::t("sweep_core.run_land.run_turn.1", &[("unit", &who)]),
     )?;
     // The branches are read anew here. Dropped call (U-118): only its `rev-list --count` between the
     // recorded commit and the main tip, two commit ids, comes from the memo, since no write changes it.
@@ -454,12 +544,15 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
             let _ = fs::remove_file(lock::turn_mark(p, k));
             *marked = false;
             return Err(refuse_owned(
-                t("land_merge.recheck.what", &[("unit", unit)]),
+                t("land_merge.recheck.what", &[("unit", &who)]),
                 t(
                     "land_merge.recheck.because",
                     &[("unit", &r.unit), ("why", &why)],
                 ),
-                vec![t("land_merge.recheck.step", &[("unit", unit)])],
+                vec![t(
+                    "land_merge.recheck.step",
+                    &[("command", &land_command(units))],
+                )],
                 t("land_merge.recheck.worked", &[]),
             ));
         }
@@ -493,8 +586,8 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
         }
     }
 
-    let mut requested_err: Option<crate::refusal::Fail> = None;
-    let mut sent_back: Vec<(String, String)> = Vec::new();
+    // A named unit that did not land, with what the refusal says about it.
+    let mut failed: Vec<(String, crate::refusal::Fail)> = Vec::new();
     for (r, check, tests) in &blamed {
         let named = if tests.is_empty() {
             t("land_merge.fail.none", &[])
@@ -520,16 +613,15 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
         let _ = unit_sync::take_in_for_land(p, &st2, &r.unit);
         p.write_guard()?;
         brief::write_brief(p, &r.unit, "builder");
-        if r.unit == unit {
-            requested_err = Some(refuse_owned(
-                t("land_merge.fail.what", &[("unit", unit)]),
+        failed.push((
+            r.unit.clone(),
+            refuse_owned(
+                t("land_merge.fail.what", &[("unit", &r.unit)]),
                 t("land_merge.fail.because", &vals),
                 vec![t("land_merge.fail.step", &vals)],
                 t("land_merge.fail.worked", &[]),
-            ));
-        } else {
-            sent_back.push((r.unit.clone(), t("land_merge.fail.note", &vals)));
-        }
+            ),
+        ));
     }
     // A merge that conflicted is tried again against the branch as the turn left it: only a conflict
     // that is still there sends the unit to its builder.
@@ -537,62 +629,57 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
         match conflict_files(&r.repo.path, &cpb, &r.ub) {
             Some(files) => {
                 if let Err(f) = back_to_builder(p, &r.unit, k, &cpb, files) {
-                    if r.unit == unit {
-                        requested_err = Some(f);
-                    } else if events::replay(p)?.unit_state(&r.unit) == "reviewed" {
-                        // A conflict in a protected path is aborted and the unit stays reviewed.
-                        left.push((r.unit.clone(), because(&f)));
-                    } else {
-                        sent_back.push((r.unit.clone(), because(&f)));
-                    }
+                    failed.push((r.unit.clone(), f));
                 }
             }
-            None => {
-                let why = t("land_merge.left.conflict_gone", &[]);
-                if r.unit == unit {
-                    requested_err = Some(refuse_owned(
-                        t("land_merge.fail.what", &[("unit", unit)]),
-                        why,
-                        vec![t("land_merge.left.step", &[("unit", unit)])],
-                        t("land_merge.left.worked", &[]),
-                    ));
-                } else {
-                    left.push((r.unit.clone(), why));
-                }
-            }
+            None => failed.push((
+                r.unit.clone(),
+                refuse_owned(
+                    t("land_merge.fail.what", &[("unit", &r.unit)]),
+                    t("land_merge.left.conflict_gone", &[]),
+                    vec![t("land_merge.left.step", &[("unit", &r.unit)])],
+                    t("land_merge.left.worked", &[]),
+                ),
+            )),
         }
     }
     crate::scope::wait::resume_waiting(p)?;
     p.write_guard()?;
-    if let Some(e) = requested_err {
-        return Err(e);
+    let landed_now: Vec<String> = landed.iter().map(|l| l.0.unit.clone()).collect();
+    if !failed.is_empty() {
+        return Err(combine_failures(units, failed, &landed_now));
     }
-    let Some((me, tip, merged_hash)) = landed.iter().find(|l| l.0.unit == unit) else {
+    let Some((me, tip, merged_hash)) = landed.first() else {
         return Ok(json!({"unit": unit, "landed": false}));
     };
-    let others: Vec<&str> = landed
-        .iter()
-        .filter(|l| l.0.unit != unit)
-        .map(|l| l.0.unit.as_str())
-        .collect();
-    let mut lines = vec![t(
-        "land_merge.line.landed",
-        &[("unit", unit), ("branch", &cpb)],
-    )];
-    if !others.is_empty() {
+    let lead = me.unit.as_str();
+    let mut lines = if landed.len() == 1 {
+        vec![t(
+            "land_merge.line.landed",
+            &[("unit", lead), ("branch", &cpb)],
+        )]
+    } else {
+        vec![t(
+            "land_merge.line.together",
+            &[("units", &names(&landed_now)), ("branch", &cpb)],
+        )]
+    };
+    if !ready_unnamed.is_empty() {
+        let key = if ready_unnamed.len() == 1 {
+            "land_merge.line.ready_stays.one"
+        } else {
+            "land_merge.line.ready_stays.many"
+        };
         lines.push(t(
-            "land_merge.line.same_turn",
-            &[("units", &others.join(", "))],
+            key,
+            &[
+                ("units", &names(&ready_unnamed)),
+                ("command", &land_command(&ready_unnamed)),
+            ],
         ));
     }
     for (u, why) in &left {
         lines.push(t("land_merge.line.left", &[("unit", u), ("reason", why)]));
-    }
-    for (u, why) in &sent_back {
-        lines.push(t(
-            "land_merge.line.sent_back",
-            &[("unit", u), ("reason", why)],
-        ));
     }
     let mut removed = Value::Null;
     let mut kept = Value::Null;
@@ -600,13 +687,13 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
         let line = match x {
             cleanup::Removal::Removed(path) => {
                 let at = path.to_string_lossy();
-                if u == unit {
+                if u == lead {
                     removed = json!(at);
                 }
                 t("cleanup.line.removed", &[("unit", u), ("path", &at)])
             }
             cleanup::Removal::Kept(why) => {
-                if u == unit {
+                if u == lead {
                     kept = json!(why);
                 }
                 t("cleanup.line.kept", &[("unit", u), ("reason", why)])
@@ -616,13 +703,65 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
     }
     Ok(json!({
         "removed": removed, "kept": kept,
-        "unit": unit, "landed": true, "checkpoint": k, "branch": cpb, "merge": &tip[..tip.len().min(7)],
+        "unit": lead, "landed": true, "checkpoint": k, "branch": cpb, "merge": &tip[..tip.len().min(7)],
         "content_hash": me.content, "merged_hash": merged_hash,
-        "landed_units": landed.iter().map(|l| l.0.unit.clone()).collect::<Vec<_>>(),
+        "landed_units": landed_now,
+        "ready_not_landed": ready_unnamed,
+        "land_command": if ready_unnamed.is_empty() { Value::Null } else { json!(land_command(&ready_unnamed)) },
         "left": left.iter().map(|(u, w)| json!({"unit": u, "reason": w})).collect::<Vec<_>>(),
-        "sent_back": sent_back.iter().map(|(u, w)| json!({"unit": u, "reason": w})).collect::<Vec<_>>(),
         "line": lines.join("\n"),
     }))
+}
+
+/// Several named units, some of which did not land: one refusal that names each of them and says which
+/// landed. With one failure and nothing landed it is that failure as it stands.
+fn combine_failures(
+    units: &[String],
+    mut failed: Vec<(String, crate::refusal::Fail)>,
+    landed: &[String],
+) -> crate::refusal::Fail {
+    if failed.len() == 1 && landed.is_empty() {
+        return failed.remove(0).1;
+    }
+    let mut because: Vec<String> = Vec::new();
+    let mut steps: Vec<String> = Vec::new();
+    for (u, f) in failed {
+        match f {
+            crate::refusal::Fail::Refused(r) => {
+                because.push(format!("{u}: {}", r.because));
+                steps.extend(r.do_this);
+            }
+            crate::refusal::Fail::Error(e) => because.push(format!("{u}: {e}")),
+        }
+    }
+    let mut why = because.join("; ");
+    if !landed.is_empty() {
+        why.push(' ');
+        why.push_str(&t(
+            "land_merge.several.landed",
+            &[("units", &names(landed))],
+        ));
+    }
+    if steps.is_empty() {
+        steps.push(t("land_merge.several.status_step", &[]));
+    }
+    refuse_owned(
+        t("land_merge.several.what", &[("units", &names(units))]),
+        why,
+        steps,
+        t("land_merge.several.worked", &[]),
+    )
+}
+
+/// Whether a reviewed unit passes every rule of a landing now. Asking changes nothing.
+pub(crate) fn passes_landing_rules(
+    p: &Project,
+    st: &State,
+    pl: &Plan,
+    receipts: &[Receipt],
+    unit: &str,
+) -> bool {
+    ready(p, st, pl, receipts, unit, false).is_ok()
 }
 
 /// The rules a landing applies to one unit. For the unit asked for a refusal acts (R-95 sends it back to
