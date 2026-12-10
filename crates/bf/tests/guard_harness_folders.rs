@@ -69,6 +69,16 @@ fn world() -> World {
         elsewhere,
         _tmp: tmp,
     };
+    // The session these tests speak as is tied to the intent in hand: a session tied to no intent is
+    // free, and these tests judge a tied one (D-53).
+    let mut p = bf::store::Project::discover(&w.fx.root).unwrap();
+    p.state_base = Some(w.fx.state_base.clone());
+    let f = bf::session::files::SessionFile {
+        space: Some(p.space().to_string()),
+        intent: p.layout.intent.clone(),
+        ..Default::default()
+    };
+    bf::session::files::write(&p, "s-main", &f).unwrap();
     renew(&w);
     w
 }
@@ -112,6 +122,7 @@ fn ask(w: &World, payload: Value) -> (String, String) {
         &[
             ("BF_TEST_ACCOUNT_HOME", w.home.to_str().unwrap()),
             ("HOME", w.moved.to_str().unwrap()),
+            ("BF_TEST_UNTIED", "1"),
         ],
     );
     assert_eq!(o.code, 0, "{}", o.all());
@@ -432,7 +443,7 @@ fn intent_use_and_space_use_are_denied_from_a_working_copy_and_to_a_subagent() {
 // ------------------------------------------------------------------ an edit copy
 
 #[test]
-fn a_spaces_edit_copy_is_writable_only_from_the_main_checkout_by_a_session_tied_to_that_space() {
+fn a_spaces_edit_copy_is_free_to_a_session_tied_to_no_intent_and_closed_to_a_tied_one() {
     let w = world();
     edit_table(&w.fx, |t| {
         t["sessions"] = json!([
@@ -451,10 +462,10 @@ fn a_spaces_edit_copy_is_writable_only_from_the_main_checkout_by_a_session_tied_
         )
         .0
     };
-    assert_ne!(who("tied"), "deny");
-    for id in ["mark", "intent", "other", "unknown"] {
-        assert_eq!(who(id), "deny", "{id}");
+    for id in ["tied", "mark", "other", "unknown"] {
+        assert_ne!(who(id), "deny", "{id}");
     }
+    assert_eq!(who("intent"), "deny");
 }
 
 // ------------------------------------------------------------------ the pass of an acceptance

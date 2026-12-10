@@ -543,6 +543,15 @@ fn session_tie(table: &Value) -> Tie {
     }
 }
 
+/// Is the session judged now one the table names and ties to no intent? It has no row, or a row with a
+/// space and no intent, or a row with neither. A row that names an intent, archived or not, is tied to
+/// it: the table says so, and the rules for a tied session apply.
+fn session_is_free(table: &Value) -> bool {
+    table["sessions"].is_array()
+        && !SESSION.with(|s| s.borrow().is_empty())
+        && matches!(session_tie(table), Tie::Outside | Tie::Space { .. })
+}
+
 /// The human-absent entry the call is judged by: the section of the intent the payload's session is tied
 /// to. A table in today's form holds one entry for the run; a session tied to no intent has none (R-74,
 /// D-53).
@@ -605,25 +614,6 @@ fn is_intent_folder_rel(table: &Value, rel: &str) -> bool {
                     || rel == ".bf/pages")
         }
     }
-}
-
-/// A space's edit copy: `.bf/spaces/<space>/edit/`. Open only to a call from the main checkout whose
-/// session the table names as tied to that space and no intent, and as carrying no conductor mark.
-fn edit_copy_space(rel: &str) -> Option<String> {
-    let low = rel.to_lowercase();
-    let parts: Vec<&str> = low.split('/').collect();
-    if parts.len() >= 4 && parts[0] == ".bf" && parts[1] == "spaces" && parts[3] == "edit" {
-        return Some(parts[2].to_string());
-    }
-    None
-}
-
-fn edit_copy_open(table: &Value, rel: &str, from_main: bool) -> bool {
-    let Some(space) = edit_copy_space(rel) else {
-        return false;
-    };
-    from_main
-        && matches!(session_tie(table), Tie::Space { space: s, conductor: false } if s.to_lowercase() == space)
 }
 
 fn transcript_root(table: &Value) -> &str {
@@ -1583,7 +1573,7 @@ fn across_intents_denial(
                 Some(format!("{space}/{intent}"))
             }
             Tie::Intent { .. } => None,
-            // A session tied to no intent (no row, a space only, or no id), with several intents at work,
+            // A session with no session id (the harness never sends one), with several intents at work,
             // writes only in the working copy it runs in: the guard cannot tell which intent it serves.
             // With one intent at work the old rule stands.
             _ if intents_with_copies(table) > 1 && under(cwd, &zone.base).is_none() => {
@@ -1696,9 +1686,6 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
         }
         let from_main = here.kind == "main";
         if here.kind != "unit" && is_open_rel(table, rel, from_main) {
-            return allow();
-        }
-        if edit_copy_open(table, rel, from_main) {
             return allow();
         }
         if let Some(d) = intent_folder_denial(table, rel, &here) {
@@ -9683,6 +9670,12 @@ pub fn decide(input: &Value, table: &Value) -> Decision {
     };
     SESSION.with(|s| *s.borrow_mut() = input["session_id"].as_str().unwrap_or("").to_string());
     HARNESS_NOW.with(|c| *c.borrow_mut() = None);
+    // A session the table names and ties to no intent runs nothing the guard is there to keep whole: it
+    // is free, whatever the tool (D-53). A table with no sessions, and a payload with no session id, are
+    // judged as before.
+    if session_is_free(table) {
+        return allow();
+    }
     GETS_COPY.with(|g| g.set(COPY_ROLES.contains(&agent_type(input))));
     ROLE.with(|r| {
         r.set(match agent_type(input) {
@@ -10914,9 +10907,11 @@ mod tests {
             let b = "/p/.bf/intents/default/beta/pages/n.html";
             assert!(write_by("sa", a) && !write_by("sa", b));
             assert!(write_by("sb", b) && !write_by("sb", a));
+            // A session tied to no intent, or with no row, is free; an empty id is judged as before.
             for s in ["sp", "unknown"] {
-                assert!(!write_by(s, a) && !write_by(s, b), "{s}");
+                assert!(write_by(s, a) && write_by(s, b), "{s}");
             }
+            assert!(!write_by("", a) && !write_by("", b));
             // Whole segments: a folder that starts like the drafts folder is not it.
             assert!(!write_by("sa", "/p/.bf/intents/default/alpha/draftsx/n.md"));
             assert!(!write_by("sa", "/p/.bf/intents/default/alpha/engine.lock"));
@@ -10927,7 +10922,7 @@ mod tests {
         fn the_idea_file_is_the_one_path_under_factory_a_session_writes() {
             let idea = "/p/factory/spaces/default/intents/alpha/idea.md";
             assert!(write_by("sa", idea));
-            assert!(!write_by("sb", idea) && !write_by("sp", idea));
+            assert!(!write_by("sb", idea) && write_by("sp", idea));
             assert!(!write_by(
                 "sa",
                 "/p/factory/spaces/default/intents/alpha/records/R-1.toml"
@@ -10947,9 +10942,9 @@ mod tests {
             };
             assert!(!ask("sa"), "the first intent's flag is on");
             assert!(ask("sb"), "the second intent's flag is off");
-            // A session tied to no intent, or with no row, is judged by the intent whose flag is on.
-            assert!(!ask("sp"), "tied to the space and no intent");
-            assert!(!ask("unknown"), "no row");
+            // A session tied to no intent, or with no row, is free to ask the human.
+            assert!(ask("sp"), "tied to the space and no intent");
+            assert!(ask("unknown"), "no row");
         }
 
         #[test]

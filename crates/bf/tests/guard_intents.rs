@@ -10,6 +10,9 @@ use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+/// The session id of a call from a session the table has no row for.
+const UNTIED: &str = "<untied>";
+
 fn hook(
     w: &TwoIntents,
     cwd: &Path,
@@ -18,9 +21,17 @@ fn hook(
     tool: &str,
     input: Value,
 ) -> (bool, String) {
+    // A session with no file is free (D-53): these tests judge a tied session, so a session no test tied
+    // is tied to `alpha` here. A test of a free session ties it to no intent, or passes `UNTIED`.
+    if !session.is_empty() && session != UNTIED {
+        let a = w.project("default", "alpha");
+        if files::read(&a, session).ok().flatten().is_none() {
+            tie(&a, session, Some("alpha"));
+        }
+    }
     let mut payload = json!({
         "tool_name": tool, "tool_input": input, "cwd": cwd.to_string_lossy(),
-        "session_id": session,
+        "session_id": if session == UNTIED { "untied" } else { session },
     });
     if let Some(a) = agent {
         payload["agent_type"] = json!(a);
@@ -264,11 +275,12 @@ fn guard_intents_a_session_writes_the_drafts_and_pages_of_its_own_intent_and_no_
         let (ok, _) = write_ok(&w, &w.root, sid, &like);
         assert!(!ok, "{}", like.display());
     }
-    for sid in ["sn", "unknown"] {
+    // A session tied to no intent is free: it writes any intent's drafts, pages and idea file.
+    for sid in ["sn", UNTIED] {
         for p in [&a, &b] {
             for f in [p.drafts_dir().join("n.md"), p.pages_dir().join("p.html"), p.idea_path()] {
-                let (ok, _) = write_ok(&w, &w.root, sid, &f);
-                assert!(!ok, "{sid} must not write {}", f.display());
+                let (ok, why) = write_ok(&w, &w.root, sid, &f);
+                assert!(ok, "{sid} writes {}: {why}", f.display());
             }
         }
     }
@@ -308,7 +320,7 @@ fn guard_intents_the_idea_file_is_written_from_the_main_checkout_by_its_own_inte
 }
 
 #[test]
-fn guard_intents_a_spaces_edit_copy_is_open_only_to_a_session_tied_to_the_space_alone() {
+fn guard_intents_a_spaces_edit_copy_is_open_to_a_session_tied_to_no_intent_and_closed_to_a_tied_one() {
     let w = TwoIntents::new();
     let a = w.project("default", "alpha");
     tie(&a, "sp", None);
@@ -316,18 +328,15 @@ fn guard_intents_a_spaces_edit_copy_is_open_only_to_a_session_tied_to_the_space_
     tie(&a, "sc", None);
     files::mark_conductor(&a, "sc").unwrap();
     let f = w.root.join(".bf/spaces/default/edit/rules.toml");
-    let (ok, why) = write_ok(&w, &w.root, "sp", &f);
-    assert!(ok, "{why}");
-    for sid in ["sa", "sc", "unknown"] {
-        let (ok, _) = write_ok(&w, &w.root, sid, &f);
-        assert!(!ok, "{sid}");
+    for sid in ["sp", "sc", UNTIED] {
+        let (ok, why) = write_ok(&w, &w.root, sid, &f);
+        assert!(ok, "{sid}: {why}");
     }
-    // Another space's edit copy is not this session's.
-    let (ok, _) = write_ok(&w, &w.root, "sp", &w.root.join(".bf/spaces/other/edit/x"));
+    let (ok, _) = write_ok(&w, &w.root, "sa", &f);
     assert!(!ok);
-    // Never from a working copy.
+    // The copy is closed to a session tied to an intent, from a working copy as well.
     let wa = start(&a);
-    let (ok, _) = write_ok(&w, &wa, "sp", &f);
+    let (ok, _) = write_ok(&w, &wa, "sa", &f);
     assert!(!ok);
 }
 
@@ -678,8 +687,54 @@ fn guard_intents_a_table_in_todays_form_is_the_first_intents_until_a_second_has_
 }
 
 #[test]
-fn guard_intents_a_builder_with_no_tie_is_held_to_the_copy_it_runs_in() {
-    // A conductor that works only with `--intent` flags is never tied, so its builders are untied.
+fn guard_intents_a_session_tied_to_no_intent_is_not_guarded_and_a_tied_one_is() {
+    let w = TwoIntents::new();
+    let a = w.project("default", "alpha");
+    let b = w.project("default", "beta");
+    let _ = start(&a);
+    let wb = start(&b);
+    tie(&a, "sa", Some("alpha"));
+    tie(&a, "sp", None);
+    let state = a.state_dir();
+    let calls = |sid: &str| -> Vec<(&'static str, bool)> {
+        let key = state.join("key");
+        vec![
+            ("write into the state folder", write_ok(&w, &w.root, sid, &key).0),
+            (
+                "write into another intent's drafts",
+                write_ok(&w, &w.root, sid, &b.drafts_dir().join("n.md")).0,
+            ),
+            (
+                "shell line into another intent's copy",
+                bash(&w, &w.root, sid, &format!("echo x > {}/src/hello.txt", wb.display())).0,
+            ),
+            (
+                "read of the state folder",
+                hook(
+                    &w,
+                    &w.root,
+                    sid,
+                    None,
+                    "Read",
+                    json!({"file_path": key.to_string_lossy()}),
+                )
+                .0,
+            ),
+        ]
+    };
+    for sid in [UNTIED, "sp"] {
+        for (what, ok) in calls(sid) {
+            assert!(ok, "{sid}: {what} must be allowed");
+        }
+    }
+    for (what, ok) in calls("sa") {
+        assert!(!ok, "a tied session: {what} must be refused");
+    }
+}
+
+#[test]
+fn guard_intents_a_builder_of_a_session_tied_to_no_intent_is_free() {
+    // A conductor that works only with `--intent` flags is never tied: it and its builders are free.
     let w = TwoIntents::new();
     let a = w.project("default", "alpha");
     let b = w.project("default", "beta");
@@ -689,22 +744,17 @@ fn guard_intents_a_builder_with_no_tie_is_held_to_the_copy_it_runs_in() {
         hook(
             &w,
             cwd,
-            "untied",
+            UNTIED,
             Some("builder"),
             "Write",
             json!({"file_path": file.to_string_lossy()}),
         )
         .0
     };
-    // From the workspace root, with two intents at work, it writes in no working copy at all, listed
-    // file or not.
-    assert!(!run(&w.root, &wa.join("src/hello.txt")));
-    assert!(!run(&w.root, &wa.join("src/other.txt")));
-    assert!(!run(&w.root, &wb.join("src/hello.txt")));
-    // From its own copy it writes there, and in no copy of the other intent.
-    assert!(run(&wa, &wa.join("src/hello.txt")));
-    assert!(!run(&wa, &wb.join("src/hello.txt")));
-    assert!(!run(&wb, &wa.join("src/hello.txt")));
+    assert!(run(&w.root, &wa.join("src/hello.txt")));
+    assert!(run(&w.root, &wb.join("src/hello.txt")));
+    assert!(run(&wa, &wb.join("src/hello.txt")));
+    assert!(run(&wb, &wa.join("src/other.txt")));
 }
 
 #[test]
@@ -743,7 +793,7 @@ fn guard_intents_a_bare_lock_name_is_denied_when_the_command_runs_in_the_engines
 }
 
 #[test]
-fn guard_intents_a_session_with_no_row_is_judged_by_an_intent_whose_flag_is_on() {
+fn guard_intents_a_session_with_no_row_is_free_to_ask_while_a_tied_one_is_not_when_the_flag_is_on() {
     let w = TwoIntents::new();
     let a = w.project("default", "alpha");
     tie(&a, "sa", Some("alpha"));
@@ -756,16 +806,16 @@ fn guard_intents_a_session_with_no_row_is_judged_by_an_intent_whose_flag_is_on()
     resign(&a, &mut t);
     let ask = json!({"questions": [{"question": "q", "header": "h", "multiSelect": false,
         "options": [{"label": "a", "description": "d"}, {"label": "b", "description": "d"}]}]});
-    for sid in ["no-row-at-all", "sa"] {
-        let (ok, _) = hook(&w, &w.root, sid, None, "AskUserQuestion", ask.clone());
-        assert!(!ok, "{sid} asks while the flag is on");
-    }
+    let (ok, why) = hook(&w, &w.root, UNTIED, None, "AskUserQuestion", ask.clone());
+    assert!(ok, "a session tied to no intent asks: {why}");
+    let (ok, _) = hook(&w, &w.root, "sa", None, "AskUserQuestion", ask);
+    assert!(!ok, "a tied session asks while the flag is on");
 }
 
 #[test]
-fn guard_intents_the_conductor_mark_reaches_the_table_from_a_command_that_appends() {
+fn guard_intents_the_conductor_mark_reaches_the_table_from_a_command_that_appends_and_changes_no_freedom() {
     // The mark is set by the first event of the session's command; the table is renewed once the log's
-    // lock is let go, so the session loses its claim on a space's edit copy at once.
+    // lock is let go. A session tied to no intent is free with or without the mark.
     let w = TwoIntents::new();
     let a = w.project("default", "alpha");
     tie(&a, "sess-cond", None);
@@ -786,7 +836,7 @@ fn guard_intents_the_conductor_mark_reaches_the_table_from_a_command_that_append
         .unwrap_or_else(|| panic!("{t}"));
     assert_eq!(row["conductor"], true, "{row}");
     let (ok, _) = write_ok(&w, &w.root, "sess-cond", &f);
-    assert!(!ok, "a session with the conductor mark has no edit copy");
+    assert!(ok, "a session tied to no intent stays free with the mark");
 }
 
 #[test]
@@ -844,20 +894,21 @@ fn guard_intents_a_fix_names_the_probe_files_its_review_asked_for_and_no_other_p
 }
 
 #[test]
-fn guard_intents_a_session_outside_every_intent_writes_no_copy_when_two_intents_work() {
+fn guard_intents_a_session_outside_every_intent_is_free_to_write_any_copy_and_an_empty_id_is_not() {
     let w = TwoIntents::new();
     let a = w.project("default", "alpha");
     let b = w.project("default", "beta");
     let wa = start(&a);
     let wb = start(&b);
     tie(&a, "sp", None);
-    // No row, a space only, and an empty session id: none writes the listed files of either copy.
-    for sid in ["no-row", "sp", ""] {
+    // No row and a space only: free. An empty session id, which the harness never sends, is judged as
+    // before: it writes no listed file of either copy.
+    for (sid, free) in [(UNTIED, true), ("sp", true), ("", false)] {
         for f in [wa.join("src/hello.txt"), wb.join("src/hello.txt")] {
             let (ok, why) = write_ok(&w, &w.root, sid, &f);
-            assert!(!ok, "{sid:?} wrote {}: {why}", f.display());
+            assert_eq!(ok, free, "{sid:?} wrote {}: {why}", f.display());
             let (ok, _) = bash(&w, &w.root, sid, &format!("echo x > {}", f.display()));
-            assert!(!ok, "{sid:?} by the shell: {}", f.display());
+            assert_eq!(ok, free, "{sid:?} by the shell: {}", f.display());
         }
     }
 }
@@ -1605,14 +1656,14 @@ fn guard_intents_lines_that_made_the_other_passes_run_long_are_decided() {
 }
 
 #[test]
-fn guard_intents_an_untied_builder_cannot_step_into_another_intents_copy_by_a_folder_change() {
+fn guard_intents_a_free_builder_may_step_into_any_copy_and_a_tied_one_may_not_by_a_folder_change() {
     let w = TwoIntents::new();
     let a = w.project("default", "alpha");
     let b = w.project("default", "beta");
     let wa = start(&a);
     let wb = start(&b);
     tie(&a, "sp", None);
-    for sid in ["untied", "sp", ""] {
+    for (sid, free) in [(UNTIED, true), ("sp", true), ("", false)] {
         for to in [&wb, &wa] {
             let t = to.display();
             for cmd in [
@@ -1625,12 +1676,23 @@ fn guard_intents_an_untied_builder_cannot_step_into_another_intents_copy_by_a_fo
                 format!("env -C {t} touch src/zzz.txt"),
             ] {
                 let (ok, why) = hook(&w, &w.root, sid, Some("builder"), "Bash", json!({"command": cmd}));
-                assert!(!ok, "{sid:?}: {cmd}: {why}");
+                assert_eq!(ok, free, "{sid:?}: {cmd}: {why}");
             }
         }
     }
-    // A builder tied to alpha cannot enter beta's copy; it may enter its own.
+    // A builder tied to alpha cannot enter beta's copy by any folder change; it may enter its own.
     tie(&a, "sa", Some("alpha"));
+    let t = wb.display();
+    for cmd in [
+        format!("pushd {t} && rm src/a.txt"),
+        format!("(cd {t} && rm src/a.txt)"),
+        format!("git -C {t} status"),
+        format!("make -C {t} all"),
+        format!("env -C {t} touch src/zzz.txt"),
+    ] {
+        let (ok, why) = hook(&w, &w.root, "sa", Some("builder"), "Bash", json!({"command": cmd}));
+        assert!(!ok, "tied: {cmd}: {why}");
+    }
     let cmd = format!("cd {} && echo x > src/zzz.txt", wb.display());
     let (ok, why) = hook(&w, &w.root, "sa", Some("builder"), "Bash", json!({"command": cmd}));
     assert!(!ok, "{why}");
@@ -1659,7 +1721,7 @@ fn guard_intents_an_intent_with_only_an_open_checkpoint_fix_counts_as_at_work() 
         "path": copy.to_string_lossy(), "files": ["src/fixed.rs"], "sync": true,
         "branch": "bf/default/beta/K-1"}]);
     resign(&b, &mut t);
-    for sid in ["untied", ""] {
+    for sid in [""] {
         for f in [copy.join("src/fixed.rs"), wa.join("src/hello.txt")] {
             let (ok, why) = hook(
                 &w,
@@ -1672,7 +1734,7 @@ fn guard_intents_an_intent_with_only_an_open_checkpoint_fix_counts_as_at_work() 
             assert!(!ok, "{sid:?} wrote {}: {why}", f.display());
         }
     }
-    let (ok, _) = write_ok(&w, &w.root, "no-agent", &wa.join("src/hello.txt"));
+    let (ok, _) = write_ok(&w, &w.root, "", &wa.join("src/hello.txt"));
     assert!(!ok);
 }
 
