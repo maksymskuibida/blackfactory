@@ -680,27 +680,20 @@ pub const NEW_KINDS: &[&str] = &[
 ];
 
 /// The event kinds that change what the unit map shows: a unit's state, a checkpoint's state or the
-/// plan. A record put changes the plan without an event of its own before the plan is approved, and
+/// plan. A kind that moves only a pause mark, a cost, a base commit, a hold or a setting of the run is
+/// left out: the map draws none of them (a test holds the list to what the map draws).
+/// A record put changes the plan without an event of its own before the plan is approved, and
 /// afterwards only through an amendment, so the amendment's events stand for it.
 pub const MAP_EVENTS: &[&str] = &[
-    "run.start",
-    "run.stop",
-    "wave.set",
-    "unitchecks.set",
     "unit.start",
     "unit.report",
-    "unit.role-report",
     "unit.land",
     "unit.park",
     "unit.release",
     "unit.unblock",
-    "unit.pause",
-    "unit.resume",
-    "unit.sync",
     "unit.order",
     "unit.finding.accept",
     "checkpoint.close",
-    "checkpoint.hold",
     "checkpoint.sync",
     "checkpoint.sync.open",
     "checkpoint.sync.built",
@@ -710,7 +703,6 @@ pub const MAP_EVENTS: &[&str] = &[
     "checkpoint.sync.unblock",
     "checkpoint.sync.release",
     "checkpoint.sync.abort",
-    "checkpoint.check.accept",
     "checkpoint.fix.open",
     "checkpoint.fix.built",
     "checkpoint.fix.blocked",

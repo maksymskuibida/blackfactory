@@ -181,42 +181,102 @@ fn hook(dir: &std::path::Path, stdin: &str, path: &str, state: &std::path::Path)
     )
 }
 
+/// A session file as the guard table reads it: the space and intent it is tied to and the conductor mark.
+fn tie(fx: &Fx, id: &str, space: Option<&str>, intent: Option<&str>, conductor: bool) {
+    let p = fx.project();
+    let f = bf::session::files::SessionFile {
+        space: space.map(str::to_string),
+        intent: intent.map(str::to_string),
+        conductor,
+        ..Default::default()
+    };
+    bf::session::files::write(&p, id, &f).unwrap();
+}
+
+fn stop_map(fx: &Fx, payload: serde_json::Value) -> String {
+    let o = fx.bf_stdin(&fx.root, &["hook", "stop-map"], &payload.to_string());
+    assert_eq!(o.code, 0, "a hook always exits 0: {}", o.all());
+    o.stdout.trim().to_string()
+}
+
 #[test]
-fn the_stop_hook_blocks_once_when_the_map_is_stale_and_otherwise_does_nothing() {
+fn the_stop_map_hook_blocks_only_the_conductor_session_of_the_intent_with_a_stale_map() {
     let fx = Fx::tiny_project();
     fx.start_test_run();
+    assert_eq!(stale(&fx).0, 1, "the workspace's map is behind");
+    let at = |id: &str| serde_json::json!({"session_id": id, "cwd": fx.root.to_string_lossy()});
+    tie(&fx, "conductor", Some("default"), Some("first"), true);
+    tie(&fx, "other", Some("default"), Some("first"), false);
+    tie(&fx, "spaceonly", Some("default"), None, true);
+    tie(&fx, "nowhere", None, None, false);
+    // (a) the conductor of the intent: blocked, with the text from the strings file.
+    let out = stop_map(&fx, at("conductor"));
+    let v: serde_json::Value = serde_json::from_str(&out).expect(&out);
+    assert_eq!(v["decision"], "block");
+    assert!(v["reason"].as_str().unwrap().contains("Refresh the unit map"));
+    // (c) no row, (d) a space only, (e) another session of the same intent, a tied session with no
+    // conductor mark and no intent: all silent while the map is behind.
+    for id in ["nobody", "spaceonly", "other", "nowhere"] {
+        assert_eq!(stop_map(&fx, at(id)), "", "{id}");
+    }
+    // (f) no session id, an empty one, an agent of the conductor session, a stop already blocked once.
+    assert_eq!(stop_map(&fx, serde_json::json!({"cwd": fx.root.to_string_lossy()})), "");
+    assert_eq!(stop_map(&fx, at("")), "");
+    let mut agent = at("conductor");
+    agent["agent_id"] = serde_json::json!("a1");
+    assert_eq!(stop_map(&fx, agent), "");
+    let mut again = at("conductor");
+    again["stop_hook_active"] = serde_json::json!(true);
+    assert_eq!(stop_map(&fx, again), "");
+    // (b) the conductor with a fresh map: silent.
+    fx.must(&["page", "set", "map", URL]);
+    assert_eq!(stop_map(&fx, at("conductor")), "");
+}
+
+#[test]
+fn the_stop_map_hook_answers_for_the_intent_the_session_is_tied_to_not_the_current_one() {
+    let fx = Fx::tiny_project();
+    fx.start_test_run();
+    // A session tied to an intent that does not exist gets nothing, whatever the workspace's own map says.
+    tie(&fx, "ghost", Some("default"), Some("missing"), true);
+    let at = serde_json::json!({"session_id": "ghost", "cwd": fx.root.to_string_lossy()});
+    assert_eq!(stop_map(&fx, at), "");
+}
+
+#[test]
+fn the_stop_hook_script_calls_the_engine_and_otherwise_does_nothing() {
+    let fx = Fx::tiny_project();
+    fx.start_test_run();
+    tie(&fx, "conductor", Some("default"), Some("first"), true);
+    tie(&fx, "other", Some("default"), Some("first"), false);
     let bin_dir = PathBuf::from(env!("CARGO_BIN_EXE_bf"))
         .parent()
         .unwrap()
         .to_path_buf();
     let path = format!("{}:/usr/bin:/bin", bin_dir.display());
     let st = fx.state_base.clone();
-    let (code, out) = hook(&fx.root, r#"{"stop_hook_active":false}"#, &path, &st);
+    let body = |id: &str, active: &str| format!(r#"{{"session_id":"{id}","stop_hook_active":{active}}}"#);
+    let (code, out) = hook(&fx.root, &body("conductor", "false"), &path, &st);
     assert_eq!(code, 0);
     let v: serde_json::Value = serde_json::from_str(out.trim()).expect(&out);
     assert_eq!(v["decision"], "block");
-    assert!(v["reason"]
-        .as_str()
-        .unwrap()
-        .contains("Refresh the unit map"));
+    assert!(v["reason"].as_str().unwrap().contains("Refresh the unit map"));
+    // A session that is not the conductor, and a payload with no session, hear nothing.
+    assert_eq!(hook(&fx.root, &body("other", "false"), &path, &st), (0, String::new()));
+    assert_eq!(hook(&fx.root, "{}", &path, &st), (0, String::new()));
     // Already blocked once this turn: let the turn end.
-    for s in [
-        r#"{"stop_hook_active":true}"#,
-        r#"{"stop_hook_active": true}"#,
-    ] {
-        assert_eq!(hook(&fx.root, s, &path, &st), (0, String::new()));
+    for s in [body("conductor", "true"), r#"{"session_id":"conductor","stop_hook_active": true}"#.to_string()] {
+        assert_eq!(hook(&fx.root, &s, &path, &st), (0, String::new()));
     }
     // No bf on the path.
-    assert_eq!(
-        hook(&fx.root, "{}", "/usr/bin:/bin", &st),
-        (0, String::new())
-    );
+    let (c, o) = hook(&fx.root, &body("conductor", "false"), "/usr/bin:/bin", &st);
+    assert_eq!((c, o.as_str()), (0, ""));
     // Not a factory project.
     let tmp = tempfile::TempDir::new().unwrap();
-    assert_eq!(hook(tmp.path(), "{}", &path, &st), (0, String::new()));
+    assert_eq!(hook(tmp.path(), &body("conductor", "false"), &path, &st), (0, String::new()));
     // A fresh map.
     fx.must(&["page", "set", "map", URL]);
-    assert_eq!(hook(&fx.root, "{}", &path, &st), (0, String::new()));
+    assert_eq!(hook(&fx.root, &body("conductor", "false"), &path, &st), (0, String::new()));
 }
 
 fn data(fx: &Fx) -> serde_json::Value {
@@ -229,16 +289,14 @@ fn a_push_counts_as_a_map_update_up_to_the_position_its_data_was_built_at() {
     let fx = Fx::tiny_project();
     fx.start_test_run();
     fx.must(&["page", "set", "map", URL]);
-    fx.must(&["unit", "start", "U-1"]);
+    // Data built now; an event that lands after it is not covered by the push.
+    let early = data(&fx)["covers"].as_u64().unwrap();
+    fx.must(&["unit", "start", "U-1", "--json"]);
     let (code, v) = stale(&fx);
     assert_eq!((code, &v["push"]), (1, &serde_json::json!(true)), "{v}");
-    let d = data(&fx);
-    let covers = d["covers"].as_u64().unwrap();
-    // An event that lands after the data was built is not covered by the push.
-    fx.must(&["unit", "pause", "U-1"]);
-    let later = fx.bf(&["map", "pushed", "--covers", &covers.to_string()]);
+    let later = fx.bf(&["map", "pushed", "--covers", &early.to_string()]);
     assert_eq!(later.code, 0, "{}", later.all());
-    assert_eq!(stale(&fx).0, 1, "the pause came after the data");
+    assert_eq!(stale(&fx).0, 1, "the start came after the data");
     // A push built after the last change makes the map fresh, with no publish.
     let d2 = data(&fx);
     fx.must(&["map", "pushed", "--covers", &d2["covers"].to_string()]);

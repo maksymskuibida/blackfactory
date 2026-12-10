@@ -202,3 +202,30 @@ pub fn answer(p: &Project) -> R<Value> {
     }
     Ok(v)
 }
+
+/// The answer of the unit map's stop hook (`bf hook stop-map`): the block for the conductor session of
+/// an intent whose map is behind the log, and `None` for everyone else. The session comes from the
+/// payload and its tie from its own file, the same one the guard table is built from; the intent in
+/// hand of the workspace is never asked. A payload with no session, a session with no file, one tied to
+/// no intent, one without the conductor mark, an agent, and a stop already blocked once get nothing.
+pub fn stop_answer(workspace: &Project, payload: &Value) -> Option<Value> {
+    if payload["stop_hook_active"].as_bool() == Some(true) || crate::absent::is_subagent(payload) {
+        return None;
+    }
+    let id = payload["session_id"].as_str()?.trim();
+    if id.is_empty() {
+        return None;
+    }
+    let f = crate::session::files::read_in(&workspace.state_dir(), id)
+        .ok()
+        .flatten()?;
+    if !f.conductor {
+        return None;
+    }
+    let (space, intent) = (f.space?, f.intent?);
+    let p = workspace.clone().with_intent(&space, &intent).ok()?;
+    let stale = answer(&p).ok()?["stale"].as_bool() == Some(true);
+    stale.then(
+        || json!({"decision": "block", "reason": crate::strings::t("hooks.stop_map.reason", &[])}),
+    )
+}
