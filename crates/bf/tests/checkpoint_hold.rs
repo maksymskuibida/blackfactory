@@ -814,7 +814,7 @@ const CLASSES: &[(&str, &str)] = &[
     ("write-code-knowledge", "neither"),
     ("wait-code-knowledge", "neither"),
     ("publish-map", "neither"),
-    // The engine's own sync of a repository's main (J1): the conductor runs it, no finding is asked or held.
+    // The engine's own sync of a repository's main: the conductor runs it, no finding is asked or held.
     ("sync-main", "neither"),
 ];
 
