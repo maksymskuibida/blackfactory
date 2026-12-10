@@ -12,5 +12,7 @@
 # other intents that wait and the checks of this intent that waited long for a place of the heavy
 # checks (C-10, R-14, D-59); `bf next` gives that number. `bf status` lists the human's requests that
 # checks of an open checkpoint run again (`check_reruns`, empty for such a project).
-status = ["check_reruns", "heavy_wait_lines", "heavy_waits", "intent", "intent_state", "others_wait", "space", "waits"]
+# `bf status` also gives each unit whether it is paused and, for a unit at work with no event for the
+# idle limit, the minutes of silence (`units[].paused`, `units[].idle_minutes`, null when not idle).
+status = ["check_reruns", "heavy_wait_lines", "heavy_waits", "intent", "intent_state", "others_wait", "space", "units[].idle_minutes", "units[].paused", "waits"]
 next = ["directives[].info_for_human", "directives[].round", "intent", "others_wait", "space"]
