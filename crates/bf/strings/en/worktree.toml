@@ -1,0 +1,19 @@
+# Strings of a workspace reached from a git worktree of it: the engine acts in the main checkout (C-1).
+
+# The guard: a write into a protected place of a worktree's copy of the workspace.
+"guard_worktree.copy.refused" = "write {raw}"
+"guard_worktree.copy.because" = "{copy} is a git worktree's copy of the workspace {root}, and the engine keeps one factory record, in the main checkout, so it never reads this copy and nobody changes its protected files"
+"guard_worktree.copy.step" = "Use the main checkout's file, {main}; the guard judges a change there as it judges any change of the workspace."
+"guard_worktree.copy.worked" = "The path names the main checkout's file."
+
+# bf doctor: the workspace the engine acts on, and a worktree's installed instructions.
+"worktree.doctor.workspace.name" = "workspace"
+"worktree.doctor.workspace.main" = "the engine acts on the workspace at {root}"
+"worktree.doctor.workspace.copy" = "the engine acts on the workspace at {root}, the main checkout; this folder, {copy}, is a git worktree of it, and its copy of factory/ is never read"
+"worktree.doctor.instructions.name" = "worktree instructions"
+"worktree.doctor.instructions.same" = "the instructions installed in this worktree are the main checkout's"
+"worktree.doctor.instructions.differ" = "{count} installed files under .claude/ differ from the main checkout's ({files}), and a session here runs this worktree's copy; install the harness into this worktree too (`harness/claude/install.sh --workspace {copy}`), or bring the main checkout's committed .claude/ into this branch"
+"worktree.doctor.instructions.more" = "{files} and {more} more"
+
+# A file the engine writes for the caller into a worktree's copy of the workspace's own folders.
+"worktree.safe_output.why" = "a git worktree's copy of the workspace's factory/ or .bf/, which the engine never reads"
