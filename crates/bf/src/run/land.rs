@@ -117,6 +117,14 @@ pub fn unit_land_all(p: &Project, named: &[String]) -> R<Value> {
             units.push(u.clone());
         }
     }
+    if units.is_empty() {
+        return Err(refuse(
+            t("land_merge.none.what", &[]),
+            t("land_merge.none.because", &[]),
+            &[&t("land_merge.none.step", &[])],
+            t("land_merge.none.worked", &[]),
+        ));
+    }
     let who = names(&units);
     let st = events::require_chain(p)?;
     gates::refuse_if_drift(
@@ -130,6 +138,15 @@ pub fn unit_land_all(p: &Project, named: &[String]) -> R<Value> {
     let mut todo: Vec<String> = Vec::new();
     let mut already: Vec<String> = Vec::new();
     for u in &units {
+        // A paused unit does not land: refused before the suite runs, not after it.
+        if st.unit_state(u) == "reviewed" && st.units.get(u).is_some_and(|x| x.paused) {
+            return Err(refuse_owned(
+                t("land_merge.fail.what", &[("unit", u)]),
+                t("land_merge.named_paused.because", &[("unit", u)]),
+                vec![t("land_merge.named_paused.step", &[("unit", u)])],
+                t("land_merge.named_paused.worked", &[]),
+            ));
+        }
         match check_state(&st, &pl, u)? {
             Some(_) => already.push(u.clone()),
             None => todo.push(u.clone()),
@@ -176,7 +193,7 @@ pub fn unit_land_all(p: &Project, named: &[String]) -> R<Value> {
     }
     let mut res = res?;
     if !already.is_empty() {
-        res["already"] = json!(already);
+        res["already_landed"] = json!(already);
         if let Some(l) = res["line"].as_str().map(str::to_string) {
             let note = t("land_merge.line.already", &[("units", &names(&already))]);
             res["line"] = json!(format!("{l}\n{note}"));
@@ -416,12 +433,7 @@ fn run_turn(p: &Project, units: &[String], k: &str, marked: &mut bool) -> R<Valu
                     &[("checkpoint", &cpb), ("why", &why)],
                 );
                 // A named unit that cannot be merged refuses the landing; the turn's merges go back.
-                return Err(refuse_owned(
-                    t("land_merge.fail.what", &[("unit", &r.unit)]),
-                    why,
-                    vec![t("land_merge.left.step", &[("unit", &r.unit)])],
-                    t("land_merge.left.worked", &[]),
-                ));
+                return Err(merge_refused(units, &r.unit, why));
             }
         }
     }
@@ -487,12 +499,7 @@ fn run_turn(p: &Project, units: &[String], k: &str, marked: &mut bool) -> R<Valu
                                 &[("checkpoint", &cpb), ("why", &why)],
                             );
                             // A named unit neither lands nor waits: it is refused, as at the first merge.
-                            return Err(refuse_owned(
-                                t("land_merge.fail.what", &[("unit", &r.unit)]),
-                                why,
-                                vec![t("land_merge.left.step", &[("unit", &r.unit)])],
-                                t("land_merge.left.worked", &[]),
-                            ));
+                            return Err(merge_refused(units, &r.unit, why));
                         }
                         Merge::Done { before, tip } => {
                             let (content, v) = {
@@ -713,6 +720,31 @@ fn run_turn(p: &Project, units: &[String], k: &str, marked: &mut bool) -> R<Valu
     }))
 }
 
+/// A named unit that git cannot merge refuses the landing, and with it every other unit the command
+/// named: none of them landed, and the way on lands the others again.
+fn merge_refused(units: &[String], unit: &str, why: String) -> crate::refusal::Fail {
+    if units.len() == 1 {
+        return refuse_owned(
+            t("land_merge.fail.what", &[("unit", unit)]),
+            why,
+            vec![t("land_merge.left.step", &[("unit", unit)])],
+            t("land_merge.left.worked", &[]),
+        );
+    }
+    refuse_owned(
+        t("land_merge.fail.what", &[("unit", unit)]),
+        format!(
+            "{why} {}",
+            t(
+                "land_merge.several.none_landed",
+                &[("units", &names(units))]
+            )
+        ),
+        vec![t("land_merge.left.step", &[("unit", &units.join(" "))])],
+        t("land_merge.left.worked", &[]),
+    )
+}
+
 /// Several named units, some of which did not land: one refusal that names each of them and says which
 /// landed. With one failure and nothing landed it is that failure as it stands.
 fn combine_failures(
@@ -899,7 +931,8 @@ fn ready(
             strings::t("sweep_core.run_land.ready.19", &[]),
         ));
     }
-    if gitx::has_uncommitted(&wt) {
+    // Only a unit the landing will merge is committed; asking whether another one is ready changes nothing.
+    if requested && gitx::has_uncommitted(&wt) {
         gitx::add_all_without_junk(&wt)?;
         // It moves the unit's branch, the one its copy has out; a commit creates and removes no branch.
         under_repo(p, &repo.name, || {

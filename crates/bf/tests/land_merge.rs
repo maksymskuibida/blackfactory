@@ -853,3 +853,12 @@ fn land_merge_next_offers_a_single_ready_unit_as_before() {
     assert_eq!(ds[0]["units"], json!(["U-1"]));
     assert!(ds[0].get("note").is_none(), "{n}");
 }
+
+#[test]
+fn land_merge_a_command_that_names_no_unit_is_refused() {
+    let fx = copy("one_built", one_built);
+    let o = fx.bf(&["unit", "land", ","]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(o.stderr.contains("names no unit"), "{}", o.stderr);
+    assert_eq!(state(&fx, "U-1").state, "reviewed");
+}
