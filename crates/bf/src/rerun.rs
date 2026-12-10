@@ -31,7 +31,7 @@ pub enum SettledBy {
     /// The verifier: a command check, or an agent check that is neither the review nor an audit.
     Verifier,
     /// An agent check of the design stage's review family (a design-stage review a checkpoint lists): settled
-    /// at its design stage, so no checkpoint directive runs it again. The verifier may still record it.
+    /// at its design stage, so no checkpoint directive runs it and the verifier is never offered it.
     Other,
     /// Only the human's approval of the checkpoint-step gate: nothing runs.
     Human,
@@ -56,12 +56,10 @@ pub fn settled_by(pl: &Plan, k: &str, check: &str) -> SettledBy {
 
 /// Whether the verifier can settle `check` of `k` with a receipt (`run-checkpoint-checks` names only these):
 /// a command check or an agent check that is neither the review nor an audit. A check only the human's gate
-/// settles is not one.
+/// settles is not one, and neither is a design review: it is settled at its design stage, so a receipt at
+/// the checkpoint's content is one nobody can write.
 pub fn verifier_settles(pl: &Plan, k: &str, check: &str) -> bool {
-    matches!(
-        settled_by(pl, k, check),
-        SettledBy::Verifier | SettledBy::Other
-    )
+    settled_by(pl, k, check) == SettledBy::Verifier
 }
 
 /// Whether the human switched `check` off for the run.

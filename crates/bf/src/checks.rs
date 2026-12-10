@@ -233,6 +233,14 @@ pub fn by_name(name: &str) -> Option<&'static NamedCheck> {
     CATALOGUE.iter().find(|x| x.name == name)
 }
 
+/// Whether `name` is a review of a design stage or an amendment (`idea-review`, `requirements-review`,
+/// `architecture-review`, `plan-review`, `amendment-review`). It judges the records at its gate and is settled
+/// there; a checkpoint's built content never gets a receipt from it. The checkpoint review is not one: it
+/// judges what was built.
+pub fn is_design_review(name: &str) -> bool {
+    by_name(name).is_some_and(|n| n.family == Family::Review && n.stage == Stage::Design)
+}
+
 pub fn in_family(family: Family) -> Vec<&'static NamedCheck> {
     CATALOGUE.iter().filter(|x| x.family == family).collect()
 }
