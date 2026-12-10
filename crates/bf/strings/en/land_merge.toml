@@ -26,10 +26,14 @@
 "land_merge.turn.refused.worked_when" = "The command runs once no turn of {k} is open."
 
 "land_merge.rerun.reason" = "the engine runs the check again on the same content before it blames the unit"
-"land_merge.fail.none" = "the output names no failing test"
-"land_merge.fail.note" = "landing {unit} into {checkpoint}: {check} failed twice on the merged content. Failing tests: {tests}"
+"land_merge.fail.none" = "none could be read from the output of the run"
+"land_merge.fail.note" = "landing {unit} into {checkpoint}: {check} failed twice on the merged content. Failing tests: {tests}. {more}"
+"land_merge.fail.receipt" = "The failing run is receipt {receipt}."
+"land_merge.fail.rerun" = "To run only them: `{command}`."
+"land_merge.fail.no_rerun" = "The engine cannot narrow `{command}` to single tests: read the output and run the check again with `bf evidence run`."
+"land_merge.fail.output" = "The whole output is kept in {path}."
 "land_merge.fail.what" = "land {unit}"
-"land_merge.fail.because" = "{check} failed twice on the content of {checkpoint} with {unit} merged. Failing tests: {tests}"
+"land_merge.fail.because" = "{check} failed twice on the content of {checkpoint} with {unit} merged. Failing tests: {tests}. {more}"
 "land_merge.fail.step" = "{unit} went back to its builder; the failing tests are named in its brief. `bf next` gives the builder's directive."
 "land_merge.fail.worked" = "`bf status` shows the unit `fixing`, and landing goes on after a clean review round."
 

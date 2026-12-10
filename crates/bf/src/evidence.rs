@@ -1265,55 +1265,9 @@ fn refuse_out_of_order(
 }
 
 /// The failing tests in the whole output of a run, each with the first lines of its own output. Reads
-/// the lines of `cargo nextest` and of `cargo test`.
+/// the output of `cargo nextest`, `cargo test`, XCTest and Swift Testing (see `failing`).
 pub fn failing_tests(output: &str) -> Vec<(String, String)> {
-    let lines: Vec<&str> = output.lines().collect();
-    let mut names: Vec<String> = Vec::new();
-    for l in &lines {
-        let t = l.trim();
-        let name = if t.starts_with("FAIL [")
-            || t.starts_with("TIMEOUT [")
-            || t.starts_with("SIGABRT [")
-        {
-            t.split_once("] ")
-                .and_then(|(_, rest)| rest.split_whitespace().last())
-                .map(|n| n.to_string())
-        } else if t.starts_with("test ") && t.ends_with("... FAILED") {
-            t.strip_prefix("test ")
-                .and_then(|r| r.strip_suffix("... FAILED"))
-                .map(|n| n.trim().to_string())
-        } else {
-            None
-        };
-        if let Some(n) = name {
-            if !n.is_empty() && !names.contains(&n) {
-                names.push(n);
-            }
-        }
-    }
-    names
-        .into_iter()
-        .map(|n| {
-            let at = lines.iter().position(|l| {
-                let t = l.trim();
-                t.starts_with("---")
-                    && t.contains(&n)
-                    && (t.contains("STDERR") || t.contains("STDOUT") || t.contains("stdout"))
-            });
-            let head = at
-                .map(|i| {
-                    lines[i + 1..]
-                        .iter()
-                        .take_while(|l| !l.trim().starts_with("---") && !l.trim().is_empty())
-                        .take(6)
-                        .copied()
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                })
-                .unwrap_or_default();
-            (n, head)
-        })
-        .collect()
+    crate::failing::failing_tests(output)
 }
 
 /// The time limit of a heavy check: the idle limit of the policy, so a hung run frees its place. The

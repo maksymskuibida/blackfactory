@@ -135,6 +135,8 @@ After you approve the delivery plan, the conductor runs a loop: ask `bf next`, s
 
 A checkpoint either stops and waits for you or has no stop. The plan page shows, for every checkpoint, whether a stop is proposed and one sentence on why; approving the plan approves those stops, and you change one by rejecting the gate with your words (the next round shows the change). If the conductor session ends, open Claude Code in the same folder and say "continue the build" (or "continue the <project> build", or `/factory`): a new session knows nothing, reads the state from the engine, tells you in a few lines where things stand and goes on, including a questions page it had already published. Restarting it is your part for now; a supervisor that does it for you is not built yet. If you set a budget cap in `factory/policy.toml` (`[budget] cap`), the conductor reports the cost of every piece of work and the engine refuses new work at the cap.
 
+When a landing fails, the unit's builder is told which tests failed, which receipt and output file hold the failure and, where the engine can build it, the command that runs only those tests.
+
 ### Take in work that landed on main during a run
 
 When the main branch gets commits the run lacks, the conductor says so in one line and does nothing until you ask.
