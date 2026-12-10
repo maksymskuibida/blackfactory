@@ -65,19 +65,7 @@ pub struct SyncMode {
 
 /// The remote a repository's main branch comes from: `origin`, or the only remote there is.
 fn remote_of(r: &Repo) -> Option<String> {
-    let list = gitx::must(&r.path, &["remote"]).unwrap_or_default();
-    let names: Vec<&str> = list
-        .lines()
-        .map(|l| l.trim())
-        .filter(|l| !l.is_empty())
-        .collect();
-    if names.contains(&"origin") {
-        Some("origin".to_string())
-    } else if names.len() == 1 {
-        Some(names[0].to_string())
-    } else {
-        None
-    }
+    gitx::remote_of(&r.path)
 }
 
 /// The first step of a sync: bring the repository's local main branch in from its remote, by

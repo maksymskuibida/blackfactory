@@ -57,7 +57,8 @@ pub fn run(dir: &Path, args: &[&str], envs: &[(&str, &str)]) -> R<Out> {
     run_with(dir, args, envs, false)
 }
 
-/// A git call that may reach the network. Only the sync's update of the main branch uses it.
+/// A git call that may reach the network. Only the update of a main branch from its remote uses it: the
+/// first step of `bf checkpoint sync` and `bf repo sync`.
 pub fn run_net(dir: &Path, args: &[&str], envs: &[(&str, &str)]) -> R<Out> {
     run_with(dir, args, envs, true)
 }
@@ -446,6 +447,23 @@ pub fn branch_exists(dir: &Path, name: &str) -> bool {
     )
     .map(|o| o.ok)
     .unwrap_or(false)
+}
+
+/// The remote a repository's main branch comes from: `origin`, or the only remote there is.
+pub fn remote_of(dir: &Path) -> Option<String> {
+    let list = must(dir, &["remote"]).unwrap_or_default();
+    let names: Vec<&str> = list
+        .lines()
+        .map(|l| l.trim())
+        .filter(|l| !l.is_empty())
+        .collect();
+    if names.contains(&"origin") {
+        Some("origin".to_string())
+    } else if names.len() == 1 {
+        Some(names[0].to_string())
+    } else {
+        None
+    }
 }
 
 pub fn is_ancestor(dir: &Path, a: &str, b: &str) -> bool {

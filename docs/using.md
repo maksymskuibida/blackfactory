@@ -89,7 +89,7 @@ Run `bf init` from a shell where the tools your project's checks need (`python3`
    harness/claude/install.sh --workspace /path/to/myapp-factory
    git add -A && git commit -m "Add Black Factory"
    ```
-   You may give the workspace a private remote; the engine never touches the network.
+   You may give the workspace a private remote; the engine never touches it. The engine reaches a code repository's own remote only to bring its main branch in (`bf repo sync`), by fast-forward, so you never run `git fetch` and `git merge --ff-only` for it. If you want to be asked once first, set `sync = "ask"` under `[repo]` in the space's policy.
 5. Start Claude Code **in the workspace folder** (the root that holds `factory/` and `.claude/settings.json`, not the folder above it) and type `/factory`. If you open it elsewhere the hooks never load and none of your messages are recorded; the conductor notices and tells you.
 
 Then, in either layout, describe your idea in one message. The conductor takes it from there. In a workspace with several repositories the plan says which repository each unit changes.
@@ -197,6 +197,7 @@ bf gate status       # which gates are open or approved, and the words that deci
 bf log               # the append-only event log
 bf next              # what would start next
 bf repo list         # in a workspace: the code repositories and where each main branch stands
+bf repo sync [name]  # bring a main branch in from its remote by fast-forward (the conductor does this for you; a diverged branch is named and left alone)
 bf ledger check      # every designed part with no unit, check or evidence
 bf ledger impact R-3 # everything linked to R-3
 bf doctor            # checks the key, the log, the guard table and the plan

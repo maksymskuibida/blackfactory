@@ -32,7 +32,7 @@ pub const WORKSPACE_SECTIONS: [&str; 8] = [
     "exec", "guard", "human", "roles", "context", "evidence", "absent", "disk",
 ];
 /// The sections that steer the work: each space's own (D-56).
-pub const SPACE_SECTIONS: [&str; 10] = [
+pub const SPACE_SECTIONS: [&str; 11] = [
     "gates",
     "limits",
     "tiers",
@@ -43,6 +43,7 @@ pub const SPACE_SECTIONS: [&str; 10] = [
     "unit_checks",
     "ledger",
     "rules",
+    "repo",
 ];
 
 /// The default policy file. `exec_path` and `git` are captured from the human's shell at `bf init`.
@@ -103,6 +104,12 @@ judge_chain_waves = 3
 # designer before a builder starts, and the designer says itself whether the fix waits for the human's
 # yes (R-64). false: the builder starts at once, as before.
 fix_design = true
+
+[repo]
+# How a code repository's main branch comes in from its remote when a stage needs the newer commit:
+# "auto" lets the engine do it (`bf repo sync`, a fast-forward that cannot lose work); "ask" takes the
+# human's word once, with --quote, and then goes on as "auto".
+sync = "auto"
 
 [unit_checks]
 # Checks every unit must pass, each with its exact command, for example the lint step and the whole
@@ -395,6 +402,31 @@ impl Default for Review {
         }
     }
 }
+/// The words `[repo] sync` may hold.
+pub const REPO_SYNC_WORDS: [&str; 2] = ["auto", "ask"];
+
+/// The `[repo]` section: how a code repository's main branch is brought in from its remote.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct RepoPol {
+    /// `auto` (the engine brings main in by itself) or `ask` (the human's word is taken once). Any other
+    /// word is read as `ask`: the careful reading; `bf doctor` and `bf policy diff` name it.
+    pub sync: String,
+}
+impl Default for RepoPol {
+    fn default() -> Self {
+        RepoPol {
+            sync: "auto".into(),
+        }
+    }
+}
+impl RepoPol {
+    /// Whether the human's word is needed once before the engine brings main in.
+    pub fn asks(&self) -> bool {
+        self.sync != "auto"
+    }
+}
+
 /// One check every unit must pass: a name and the exact command.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct UnitCheckDef {
@@ -701,6 +733,7 @@ pub struct Policy {
     pub absent: AbsentPol,
     pub unit_checks: UnitChecksPol,
     pub rules: RulesPol,
+    pub repo: RepoPol,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

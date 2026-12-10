@@ -953,8 +953,12 @@ pub fn next(p: &Project) -> R<Value> {
             a.extend(ws.into_iter().map(Value::from));
         }
     }
+    // A code repository's main branch is brought in from its remote before a stage that needs the newer
+    // commit: the design start with its code knowledge note, and the merge of a checkpoint (`bf repo sync`).
+    let sync_held =
+        crate::reposync::before_stage(p, st0.active_run().is_some(), design_only, &mut v)?;
     // The directives of code knowledge and of rule proposals; each is empty until its unit lands (H-12, H-26).
-    if let Some(a) = v["directives"].as_array_mut() {
+    if let Some(a) = v["directives"].as_array_mut().filter(|_| !sync_held) {
         // The writer's directive stands first, before the designer of the idea stage (R-24).
         let writer = crate::knowledge::next_directive(p);
         a.splice(0..0, writer);

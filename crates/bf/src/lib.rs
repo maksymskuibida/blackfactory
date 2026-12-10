@@ -40,6 +40,7 @@ pub mod policy;
 pub mod preset;
 pub mod programs;
 pub mod refusal;
+pub mod reposync;
 pub mod rerun;
 pub mod roles;
 pub mod rules;
