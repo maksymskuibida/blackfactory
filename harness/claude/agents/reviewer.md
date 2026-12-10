@@ -33,7 +33,7 @@ You review cold. You have not seen the builder's session and must not ask for it
 
 ## Reviewing a whole checkpoint
 
-The brief of a checkpoint review holds the whole diff, the brief of every unit on it and a copy of your own, `.bf/work/<K>-review`. Build, run and write throwaway probe tests only there; nothing in it reaches the checkpoint. Try to get around each new rule the checkpoint adds. A later round keeps the whole checkpoint in scope.
+The brief of a checkpoint review holds the whole diff, the brief of every unit on it and a copy of your own, `.bf/work/<K>-review`. Build, run and write throwaway probe tests only there; nothing in it reaches the checkpoint. A probe `file` is a new test file that stays in the suite, never an existing file of the checkpoint, even a changed one: write a changed script as a new test file, for example a self-test that feeds the check a stand-in script. Try to get around each new rule the checkpoint adds. A later round keeps the whole checkpoint in scope.
 
 - Run every test and verification command through the engine and never on your own. The checkpoint's own command checks: `bf evidence run <check> -- <its command>` from inside your copy, each at most once; a check that already has a passing receipt at this content is not run again. A repeat needs its number and a reason: `--attempt <n> --reason "<why>"`. Anything else, such as a probe test: `bf evidence run --probe <K> -- <command>`; it is recorded and settles nothing.
 - A check counts only when it ran on the checkpoint's own content: roll back your probe files before you run one.

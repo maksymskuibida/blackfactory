@@ -38,6 +38,9 @@
 "ck_fix_rounds.parked.note" = "The fix of {k} is parked ({reason}). The human says whether to try again (`{release}`) or to go back (`{abort}`)."
 "ck_fix_rounds.parked.note_built" = "The fix of {k} is parked ({reason}). The human says whether to try again (`{release}`). The fix has a built round: an abort is the human's choice, with their words after the list of what it loses."
 
+"ck_fix_rounds.parked.decide_command" = "bf checkpoint finding {k} --accept {ids} --quote \"<the human's words>\""
+"ck_fix_rounds.parked.probe_note" = "A third way out when a probe cannot become a test ({ids}): the human releases the fix (`{release}`), then, while it is at work, decides the finding in their own words (`{decide}`, or `--decline` with `--reason`); a finding the human decided needs no probe test."
+
 "ck_fix_rounds.abort.round_item" = "round {n}: {result}"
 "ck_fix_rounds.abort.check_item" = "check {id}"
 "ck_fix_rounds.brief.earlier" = "## Earlier rounds\n\nThe scope of this round is the whole checkpoint, not only what changed. Work in this order: first confirm that each finding marked fixed below is fixed; then review the code that changed; then take angles the earlier reviews did not take (the areas below tell you which they took). File only new problems: do not file again a finding the human accepted or declined, or one that is open and listed here. A finding that is listed here as open stays open and holds the close until a fix opened for it passes its review or the human settles it, so it is not filed again; the engine refuses a finding filed again with the same title and place. Anything a fix broke is new.\n\n"
