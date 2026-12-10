@@ -75,7 +75,8 @@ fn a_reader_holds_no_lock_of_the_log_while_it_checks_it() {
             .push((reader, format!("{place:?}"), free(&path)));
     })));
     // Each reader on a thread of its own, so none is answered from a log remembered by another.
-    let readers: Vec<(&str, Box<dyn Fn(&bf::store::Project) + Send + Sync>)> = vec![
+    type Reader = Box<dyn Fn(&bf::store::Project) + Send + Sync>;
+    let readers: Vec<(&str, Reader)> = vec![
         ("load", Box::new(|q| drop(bf::events::load_log(q).unwrap()))),
         ("replay", Box::new(|q| drop(bf::events::replay(q).unwrap()))),
         (
