@@ -1277,14 +1277,40 @@ fn directive_base(p: &Project, st: &State, f: &CkFixOpen) -> Value {
                     ],
                 )
             };
-            crate::waits::directive(
+            // A probe that cannot become a test has a third way out: the human decides the finding (R-57).
+            let probe_ids: Vec<String> = f
+                .origin_ids
+                .iter()
+                .zip(&f.origin_findings)
+                .filter(|(_, x)| !s(x, "probe").is_empty() && !is_decided(f, x))
+                .map(|((r, i), _)| format!("r{r}.{i}"))
+                .collect();
+            let (note, decide) = if probe_ids.is_empty() {
+                (note, String::new())
+            } else {
+                let ids = probe_ids.join(",");
+                let decide = crate::strings::t(
+                    "ck_fix_rounds.parked.decide_command",
+                    &[("k", k), ("ids", &ids)],
+                );
+                let more = crate::strings::t(
+                    "ck_fix_rounds.parked.probe_note",
+                    &[("ids", &ids), ("release", &release), ("decide", &decide)],
+                );
+                (format!("{note} {more}"), decide)
+            };
+            let mut d = crate::waits::directive(
                 crate::waits::Kind::FixParked,
                 "",
                 k,
                 &release,
                 json!({"action": "decide-checkpoint-fix", "checkpoint": k, "reason": f.reason,
                 "note": note, "release_command": release, "abort_command": abort}),
-            )
+            );
+            if !decide.is_empty() {
+                d["decide_command"] = json!(decide);
+            }
+            d
         }
     }
 }

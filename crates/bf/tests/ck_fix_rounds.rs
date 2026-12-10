@@ -616,3 +616,79 @@ fn the_checkpoint_page_shows_the_findings_the_human_may_decide_and_those_decided
         "{page}"
     );
 }
+
+// A probe is a new test file that stays in the suite (R-41, D-72): a path the checkpoint's commit already
+// holds is refused at the review report, whether or not the reviewer changed it.
+fn report_probe_on(fx: &Fx, file: &str, body: Option<&str>) -> Out {
+    fx.must(&["brief", "K-1", "--role", "reviewer", "--json"]);
+    if let Some(b) = body {
+        fs::write(fx.work("K-1-review").join(file), b).unwrap();
+    }
+    let probe = json!({"name": "p1", "meant": "m", "showed": "s", "file": file,
+        "command": "test -f src/a.txt", "expect": "exit 1", "expect_exit": 1});
+    let f = json!({"title": "t", "severity": "high", "where": "src/a.txt:1", "action": "a", "probe": "p1"});
+    fx.bf_stdin(
+        &fx.root,
+        &["report", "K-1", "--role", "reviewer", "--result", "findings", "--findings", "-"],
+        &json!({"areas": [{"area": "the close rule", "how": "read"}], "probes": [probe], "findings": [f]}).to_string(),
+    )
+}
+
+#[test]
+fn a_probe_naming_an_unchanged_existing_file_is_refused_at_the_review() {
+    let fx = Fx::new();
+    plan(&fx);
+    start(&fx);
+    let o = report_probe_on(&fx, "src/a.txt", None);
+    assert_ne!(o.code, 0, "{}", o.all());
+    let all = o.all();
+    assert!(all.contains("nothing was changed"), "{all}");
+    assert!(all.contains("new test file"), "{all}");
+    assert!(all.contains("stand-in script"), "{all}");
+}
+
+#[test]
+fn a_probe_naming_a_changed_existing_file_is_refused_at_the_review() {
+    let fx = Fx::new();
+    plan(&fx);
+    start(&fx);
+    let o = report_probe_on(&fx, "src/a.txt", Some("changed by the reviewer\n"));
+    assert_ne!(o.code, 0, "{}", o.all());
+    let all = o.all();
+    assert!(all.contains("never a changed existing file"), "{all}");
+    assert!(all.contains("stand-in script"), "{all}");
+}
+
+#[test]
+fn a_parked_fix_for_a_probe_names_the_human_deciding_the_finding() {
+    let fx = Fx::new();
+    plan(&fx);
+    start(&fx);
+    fx.must(&["brief", "K-1", "--role", "reviewer", "--json"]);
+    let copy = fx.work("K-1-review");
+    fs::create_dir_all(copy.join("probes")).unwrap();
+    fs::write(copy.join("probes/p1.sh"), "# a probe\n").unwrap();
+    let probe = json!({"name": "p1", "meant": "m", "showed": "s", "file": "probes/p1.sh",
+        "command": "test -f probes/p1.sh", "expect": "the file is there"});
+    let f = json!({"title": "t", "severity": "high", "where": "src/a.txt:1", "action": "a", "probe": "p1"});
+    let o = fx.bf_stdin(
+        &fx.root,
+        &["report", "K-1", "--role", "reviewer", "--result", "findings", "--findings", "-"],
+        &json!({"areas": [{"area": "the close rule", "how": "read"}], "probes": [probe], "findings": [f]}).to_string(),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    let k = fx.work("K-1");
+    let o = fx.bf_in(&k, &["report", "K-1", "--role", "builder", "--result", "blocked", "--note", "the probe cannot be met"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let d = directive(&fx);
+    assert_eq!(d["action"], "decide-checkpoint-fix", "{d}");
+    assert_eq!(
+        d["decide_command"],
+        "bf checkpoint finding K-1 --accept r1.1 --quote \"<the human's words>\"",
+        "{d}"
+    );
+    let note = d["note"].as_str().unwrap();
+    assert!(note.contains("--release"), "{d}");
+    assert!(note.contains("--abort"), "{d}");
+    assert!(note.contains("needs no probe test"), "{d}");
+}

@@ -1739,6 +1739,24 @@ fn store_probes(p: &Project, k: &str, round: u32, raw: &[Value], list: &[Value])
     )
 }
 
+/// The content of `file` in the checkpoint's commit, when the commit holds that path (a probe's path is
+/// inside the repository folder when the checkpoint has several).
+fn committed_probe_file(p: &Project, k: &str, file: &str) -> Option<String> {
+    let pl = plan::load(p).ok()?;
+    let several = crate::ckfix::several_repos(p, &pl, k);
+    crate::ckfix::wts(p, &pl, k)
+        .ok()?
+        .into_iter()
+        .find_map(|(n, dir)| {
+            let rel = if several {
+                file.strip_prefix(&format!("{n}/"))?.to_string()
+            } else {
+                file.to_string()
+            };
+            gitx::must(&dir, &["show", &format!("HEAD:{rel}")]).ok()
+        })
+}
+
 /// The probes of a report, read from `copy` and stored under the evidence folder as `<label>-<round>`.
 pub(crate) fn store_probes_in(
     p: &Project,
@@ -1823,7 +1841,22 @@ pub(crate) fn store_probes_in(
                     strings::t("sweep_core.ckreview.store_probes_in.6", &[]),
                 ));
             }
-            let body = fs::read_to_string(copy.join(rel)).map_err(|_| {
+            let body_read = fs::read_to_string(copy.join(rel));
+            // A probe is a new test file that stays in the suite (R-41, D-72): a path the checkpoint's
+            // commit already holds is refused, changed or not.
+            if let Some(held) = committed_probe_file(p, k, &file) {
+                let key = if body_read.as_deref().ok().map(str::trim_end) == Some(held.trim_end()) {
+                    "sweep_core.ckreview.store_probes_in.9"
+                } else {
+                    "sweep_core.ckreview.store_probes_in.10"
+                };
+                return Err(refuse_probe(
+                    k,
+                    &name,
+                    strings::t(key, &[("file", &file.to_string())]),
+                ));
+            }
+            let body = body_read.map_err(|_| {
                 refuse_probe(
                     k,
                     &name,
