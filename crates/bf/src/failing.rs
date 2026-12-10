@@ -24,7 +24,10 @@ pub fn failing_tests(output: &str) -> Vec<(String, String)> {
                 .map(|n| (n.trim().to_string(), n.trim().to_string()))
         } else if let Some(r) = t.strip_prefix("Test Case '") {
             r.split_once("' failed").and_then(|(id, _)| xctest_name(id))
-        } else if let Some(r) = t.strip_prefix("\u{2718} Test ") {
+        } else if let Some(r) = t
+            .strip_prefix("\u{2718} Test ")
+            .filter(|r| !r.starts_with("run with "))
+        {
             r.split_once(" failed after").map(|(n, _)| {
                 let n = n.trim().trim_matches('"').to_string();
                 (n.clone(), n)
@@ -87,7 +90,7 @@ fn xctest_name(id: &str) -> Option<(String, String)> {
 fn word(w: &str) -> String {
     if !w.is_empty()
         && w.chars()
-            .all(|c| c.is_ascii_alphanumeric() || "_:./=-".contains(c))
+            .all(|c| c.is_ascii_alphanumeric() || "_:./=-+".contains(c))
     {
         w.to_string()
     } else {
@@ -95,22 +98,45 @@ fn word(w: &str) -> String {
     }
 }
 
-/// The command that runs only `names` in the way `command` runs the whole check. It reads `cargo test`,
-/// `cargo nextest run` and `swift test`; None for any other command, for a name the runner cannot be
-/// told by, or for no name at all.
-pub fn rerun_command(command: &str, names: &[String]) -> Option<String> {
+/// A swift filter is a regular expression over `Module.Class/method`: the characters it reads are escaped.
+fn regex_word(w: &str) -> String {
+    let mut o = String::new();
+    for c in w.chars() {
+        if "()[]{}.*+?^$|\\".contains(c) {
+            o.push('\\');
+        }
+        o.push(c);
+    }
+    word(&o)
+}
+
+/// Flags the test program takes a value for, after `--`.
+const PROGRAM_VALUE_FLAGS: &[&str] = &[
+    "--test-threads",
+    "--format",
+    "--color",
+    "--logfile",
+    "--shuffle-seed",
+    "--report-time",
+    "--ensure-time",
+];
+
+/// The command that runs only `names` in the way `command` (its words, as the check ran them) runs the whole
+/// check. It reads `cargo test`, `cargo nextest run` and `swift test`; None for any other command, for a name
+/// the runner cannot be told by, or for no name at all.
+pub fn rerun_command(command: &[String], names: &[String]) -> Option<String> {
     if names.is_empty() {
         return None;
     }
-    let words: Vec<&str> = command.split_whitespace().collect();
+    let words: Vec<&str> = command.iter().map(String::as_str).collect();
     let mut out: Vec<String> = Vec::new();
     let mut i;
     let cargo = words.first() == Some(&"cargo");
     if cargo {
-        out.push(words[0].to_string());
+        out.push(word(words[0]));
         i = 1;
         if words.get(i).is_some_and(|w| w.starts_with('+')) {
-            out.push(words[i].to_string());
+            out.push(word(words[i]));
             i += 1;
         }
         match (words.get(i), words.get(i + 1)) {
@@ -129,8 +155,8 @@ pub fn rerun_command(command: &str, names: &[String]) -> Option<String> {
         out.push("swift".into());
         out.push("test".into());
         i = 2;
-        // A swift filter is a regular expression over `Module.Class/method`: only the XCTest form and the
-        // function form of Swift Testing name a test that way.
+        // A swift filter names a test by `Module.Class/method`: only the XCTest form and the function form
+        // of Swift Testing name a test that way.
         if names.iter().any(|n| !n.contains('/') && !n.ends_with(')')) {
             return None;
         }
@@ -138,21 +164,41 @@ pub fn rerun_command(command: &str, names: &[String]) -> Option<String> {
         return None;
     }
     let drop: &[&str] = if cargo {
-        &["-E", "--filterset"]
+        &["-E", "--filterset", "--filter-expr"]
     } else {
         &["--filter", "--skip"]
     };
+    let mut program: Vec<String> = Vec::new();
     while i < words.len() {
         let w = words[i];
         i += 1;
         if w == "--" {
+            // What the test program was given stays, but for the filters it was given.
+            while i < words.len() {
+                let a = words[i];
+                i += 1;
+                let flag = a.split_once('=').map_or(a, |(f, _)| f);
+                if a == "--skip" || flag == "--skip" || a == "--exact" {
+                    if a == "--skip" {
+                        i += 1;
+                    }
+                } else if a.starts_with('-') {
+                    program.push(word(a));
+                    if PROGRAM_VALUE_FLAGS.contains(&a) {
+                        if let Some(v) = words.get(i) {
+                            program.push(word(v));
+                            i += 1;
+                        }
+                    }
+                }
+            }
             break;
         }
         if w.starts_with('-') {
             let flag = w.split_once('=').map_or(w, |(f, _)| f);
-            let inline = w.contains('=');
-            let takes = drop.contains(&flag) || (cargo && VALUE_FLAGS.contains(&flag));
-            let value = if takes && !inline {
+            let takes = (drop.contains(&flag) || (cargo && VALUE_FLAGS.contains(&flag)))
+                && !w.contains('=');
+            let value = if takes {
                 let v = words.get(i).copied();
                 i += 1;
                 v
@@ -160,24 +206,25 @@ pub fn rerun_command(command: &str, names: &[String]) -> Option<String> {
                 None
             };
             if !drop.contains(&flag) {
-                out.push(w.to_string());
+                out.push(word(w));
                 if let Some(v) = value {
-                    out.push(v.to_string());
+                    out.push(word(v));
                 }
             }
         } else if !cargo {
-            out.push(w.to_string());
+            out.push(word(w));
         }
         // A bare word of `cargo test` is a name filter: it goes.
     }
     if cargo {
-        out.extend(names.iter().map(|n| word(n)));
         out.push("--".into());
+        out.extend(program);
         out.push("--exact".into());
+        out.extend(names.iter().map(|n| word(n)));
     } else {
         for n in names {
             out.push("--filter".into());
-            out.push(word(n));
+            out.push(regex_word(n));
         }
     }
     Some(out.join(" "))

@@ -41,6 +41,7 @@ struct Failed {
     check: String,
     receipt: String,
     command: String,
+    argv: Vec<String>,
     tests: Vec<String>,
     output_file: String,
 }
@@ -510,23 +511,23 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
         } else {
             failed.tests.join(", ")
         };
-        let rerun = crate::failing::rerun_command(&failed.command, &failed.tests);
+        let rerun = crate::failing::rerun_command(&failed.argv, &failed.tests);
         let mut more = vec![t(
             "land_merge.fail.receipt",
             &[("receipt", failed.receipt.as_str())],
         )];
-        more.push(match &rerun {
-            Some(c) => t("land_merge.fail.rerun", &[("command", c.as_str())]),
-            None => t(
+        match &rerun {
+            Some(c) => more.push(t("land_merge.fail.rerun", &[("command", c.as_str())])),
+            None if !failed.tests.is_empty() => more.push(t(
                 "land_merge.fail.no_rerun",
                 &[("command", failed.command.as_str())],
-            ),
-        });
+            )),
+            None => {}
+        }
         if !failed.output_file.is_empty() {
-            let whole = p.root.join(&failed.output_file);
             more.push(t(
                 "land_merge.fail.output",
-                &[("path", &whole.to_string_lossy())],
+                &[("path", failed.output_file.as_str())],
             ));
         }
         let more = more.join(" ");
@@ -1023,6 +1024,7 @@ fn run_checks(
                         check: id,
                         receipt: s(&r, "id").to_string(),
                         command: s(&r, "command").to_string(),
+                        argv: argv.clone(),
                         tests: failing_names(&r),
                         output_file: s(&r, "output_file").to_string(),
                     }),
