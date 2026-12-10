@@ -288,7 +288,7 @@ fn a_drawn_checkpoint_moves_later_and_the_ones_between_take_a_lower_number() {
         .json();
     assert_eq!(o["renamed"], json!([{"from": "K-5", "to": "K-4"}]), "{o}");
     assert_eq!(o["created"], json!(["K-5"]), "{o}");
-    // Moving it back to where it started is a move to the same place.
+    // A checkpoint cannot be put before itself.
     let r = fx.refused(&["amend", "checkpoint", "before", "K-5", "K-5"]);
     assert!(r.stderr.contains("K-5"), "{}", r.stderr);
 }
@@ -344,18 +344,60 @@ fn a_drawn_checkpoint_is_removed_and_the_amendment_stops_naming_it() {
 fn a_removal_is_refused_when_a_record_or_an_operation_names_the_checkpoint_or_it_is_approved() {
     let fx = Fx::new();
     plan4(&fx, false);
+    fx.start_test_run();
     let r = fx.refused(&["record", "remove", "K-4"]);
-    assert!(r.stderr.contains("K-4"), "{}", r.stderr);
+    assert!(r.stderr.contains("no record"), "{}", r.stderr);
     open_ids(&fx, &["K-2", "K-4", "U-5"]);
     draw(&fx, 4, 5, true);
     let r = fx.refused(&["record", "remove", "K-4"]);
-    assert!(r.stderr.contains("U-5"), "{}", r.stderr);
-    let r = fx.refused(&["record", "remove", "K-3"]);
-    assert!(r.stderr.contains("K-3"), "{}", r.stderr);
+    assert!(r.stderr.contains("still name K-4") && r.stderr.contains("U-5"), "{}", r.stderr);
+    let r = fx.refused(&["record", "remove", "K-2"]);
+    assert!(r.stderr.contains("approved plan"), "{}", r.stderr);
+}
+
+#[test]
+fn a_removal_is_refused_while_an_operation_is_held() {
+    let fx = Fx::new();
+    plan4(&fx, false);
+    open_ids(&fx, &["K-2", "K-4"]);
+    draw(&fx, 4, 0, false);
     fx.must(&["amend", "checkpoint", "before", "K-2", "K-4"]);
-    // After the move the drawn checkpoint is held by an operation too; it is the amendment's own.
     let r = fx.refused(&["record", "remove", "K-4"]);
-    assert!(!r.stderr.is_empty());
+    assert!(r.stderr.contains("holds checkpoint operations"), "{}", r.stderr);
+    fx.must(&["amend", "checkpoint", "clear"]);
+    fx.must(&["record", "remove", "K-4"]);
+}
+
+#[test]
+fn a_checkpoint_made_by_an_earlier_operation_moves_and_replace_voids_a_narrowing() {
+    let fx = Fx::new();
+    plan4(&fx, false);
+    let opened = open(&fx, "K-2");
+    fx.must(&["amend", "checkpoint", "before", "K-2", "U-3"]);
+    // K-2 is the new checkpoint; move it after the last one.
+    let o = fx
+        .must(&["amend", "checkpoint", "after", "K-4", "K-2", "--json"])
+        .json();
+    assert_eq!(o["plan_problems"], json!([]), "{o}");
+    assert_eq!(held(&fx), 2);
+    narrow_all(&fx, &opened);
+    assert_eq!(status_of(&fx), "narrowed");
+    fx.must(&["amend", "checkpoint", "before", "K-2", "U-3", "--replace"]);
+    assert_eq!(status_of(&fx), "open");
+    assert_eq!(held(&fx), 1);
+}
+
+#[test]
+fn a_dropped_operation_keeps_its_title_and_a_move_takes_none() {
+    let fx = Fx::new();
+    plan4(&fx, false);
+    open_ids(&fx, &["K-4"]);
+    draw(&fx, 4, 0, false);
+    fx.must(&["amend", "checkpoint", "after", "K-1", "U-3", "--title", "Export"]);
+    let o = fx.must(&["amend", "checkpoint", "clear", "--json"]).json();
+    assert_eq!(o["dropped"], json!(["after K-1 U-3 --title \"Export\""]), "{o}");
+    let r = fx.refused(&["amend", "checkpoint", "before", "K-2", "K-4", "--title", "X"]);
+    assert!(r.stderr.contains("--title"), "{}", r.stderr);
 }
 
 #[test]

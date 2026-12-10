@@ -71,3 +71,8 @@
 "cli.amend_move.blocked.because" = "a checkpoint that would change number has started: {list}"
 "cli.amend_move.blocked.do_this.1" = "Only a checkpoint that has not started can change number: move the checkpoint to a place after the last one that has started."
 "cli.amend_move.blocked.worked_when" = "`bf amend checkpoint` prints the renamed numbers and the plan check on the result."
+
+"cli.amend_move.title.refused" = "move a checkpoint"
+"cli.amend_move.title.because" = "a moved checkpoint keeps the title it was drawn with, so `--title` has nothing to name"
+"cli.amend_move.title.do_this.1" = "Run the move without `--title`, or put the checkpoint again with the title it should have."
+"cli.amend_move.title.worked_when" = "`bf amend checkpoint` prints the renamed numbers and the plan check on the result."

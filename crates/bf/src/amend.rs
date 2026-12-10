@@ -680,9 +680,11 @@ pub fn op_line(op: &Value) -> String {
     } else {
         str_list(op, "units").join(" ")
     };
-    format!("{} {} {}", s(op, "how"), s(op, "at"), rest)
-        .trim_end()
-        .to_string()
+    let line = format!("{} {} {}", s(op, "how"), s(op, "at"), rest);
+    match s(op, "title") {
+        "" => line.trim_end().to_string(),
+        t => format!("{} --title \"{}\"", line.trim_end(), t),
+    }
 }
 
 /// The request of a checkpoint operation, as it is kept in the log.
@@ -702,6 +704,9 @@ pub fn op_from_args(pos: &[String], title: Option<&str>) -> R<Value> {
     let mut op = if how == "merge" {
         json!({"how": how, "at": pos[1], "with": pos[2]})
     } else if moves {
+        if title.is_some_and(|t| !t.trim().is_empty()) {
+            return Err(from_key("cli.amend_move.title", &[]));
+        }
         json!({"how": how, "at": pos[1], "move": pos[2]})
     } else {
         let mut units: Vec<String> = vec![];

@@ -143,7 +143,7 @@ fn cmd_record_remove(args: &Args, p: &Project) -> R<()> {
 fn remove_drawn_checkpoint(args: &Args, p: &Project, st: &crate::events::State, id: &str) -> R<()> {
     let fail = |stem: &str, vals: &[(&str, &str)]| crate::refusal::from_key(stem, vals);
     if p.get_record(id)?.is_none() {
-        return Err(fail("cli.record.remove.no_record", &[("id", id)]));
+        return Err(fail("cli.record.remove.cp_no_record", &[("id", id)]));
     }
     let Some(amend) = gates::named_by_waiting(st, id) else {
         return Err(fail("cli.record.remove.cp_no_amend", &[("id", id)]));
@@ -151,11 +151,9 @@ fn remove_drawn_checkpoint(args: &Args, p: &Project, st: &crate::events::State, 
     if gates::approved_entry(st, "plan", id).is_some_and(|(h, _)| h != "missing") {
         return Err(fail("cli.record.remove.cp_approved", &[("id", id)]));
     }
-    let held = amend
-        .ops
-        .iter()
-        .any(|o| s(o, "at") == id || s(o, "move") == id || s(o, "with") == id);
-    if held {
+    // Held operations name checkpoints by the numbers earlier operations gave them, so any held
+    // operation could stop applying once a record is gone.
+    if !amend.ops.is_empty() {
         return Err(fail(
             "cli.record.remove.cp_held",
             &[("id", id), ("amend", &amend.id)],
@@ -164,7 +162,7 @@ fn remove_drawn_checkpoint(args: &Args, p: &Project, st: &crate::events::State, 
     let named = records_naming(p, id)?;
     if !named.is_empty() {
         return Err(fail(
-            "cli.record.remove.named",
+            "cli.record.remove.cp_named",
             &[("id", id), ("records", &named.join(", "))],
         ));
     }
