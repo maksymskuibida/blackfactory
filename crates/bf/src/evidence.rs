@@ -2373,9 +2373,9 @@ pub fn skip_of<'a>(
         .get(&(k.to_string(), check_id.to_string()))
         .filter(|a| a.skipped)
         .filter(|a| {
-            !st.ck_reruns
-                .iter()
-                .any(|r| r.checkpoint == k && r.seq > a.seq && r.checks.iter().any(|c| c == check_id))
+            !st.ck_reruns.iter().any(|r| {
+                r.checkpoint == k && r.seq > a.seq && r.checks.iter().any(|c| c == check_id)
+            })
         })
 }
 

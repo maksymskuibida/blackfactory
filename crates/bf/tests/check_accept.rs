@@ -453,3 +453,16 @@ fn a_flaky_judgement_needs_a_failure_a_command_check_and_new_words() {
     let o = fx.refused(&["checkpoint", "check", "K-1", "--flaky", "X-2", "--quote", "It is flaky."]);
     assert_ne!(o.code, 0);
 }
+
+#[test]
+fn a_part_proven_only_by_a_skipped_check_closes_and_is_not_missing_in_the_ledger() {
+    let fx = setup(PASS);
+    fx.human("Skip the file check.");
+    let o = fx.bf(&["checkpoint", "check", "K-1", "--skip", "X-2", "--quote", "Skip the file check."]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    fx.must(&["checkpoint", "close", "K-1"]);
+    let l = fx.bf(&["ledger", "check", "--json"]);
+    // R-2 belongs to the checkpoint that is not closed; R-1, proven only by the skipped check, is not a gap.
+    let gaps = l.all();
+    assert!(gaps.contains("R-2") && !gaps.contains("R-1"), "{gaps}");
+}
