@@ -297,6 +297,9 @@ fn finish(p: &Project, plan: &mut Plan, ids: &HashSet<String>, reopened: &[Strin
         plan.problems.extend(q);
         let c = close_suite_problems(p, plan, &st);
         plan.problems.extend(c);
+        // An ID that only a design review proves can never be proven at its checkpoint (FU-141).
+        let r = crate::reviewonly::problems(plan, Some(&st));
+        plan.problems.extend(r);
     }
 }
 

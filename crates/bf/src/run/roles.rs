@@ -249,6 +249,10 @@ pub(crate) fn brief_checkpoint(p: &Project, k: &str, role: &str) -> R<PathBuf> {
     let wc = p.work_dir().join(k);
     for cid in str_list(kr, "checks") {
         if let Some(c) = pl.checks.iter().find(|c| s(c, "id") == cid) {
+            // A design review is settled at its design stage: the verifier has nothing to run or attach.
+            if crate::checks::is_design_review(s(c, "named")) {
+                continue;
+            }
             let cmd = match c.get("command") {
                 Some(Value::String(x)) => x.clone(),
                 Some(Value::Array(a)) => a

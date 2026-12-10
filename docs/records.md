@@ -177,7 +177,7 @@ A record of a design stage, or of an amendment that is not a plan repair, is put
 
 ### The review checks
 
-A design review is a named check (a record with `named = "<name>"` and `how = "agent"`), one for each kind of review. The five names are `idea-review`, `requirements-review`, `architecture-review`, `plan-review` and `amendment-review`. A review's receipt carries `review_kind`, `review_amendment`, `review_round` and `records_hash`, the hash of the records the kind judges, so a change to one of them needs the review again. The findings of a review are findings (`F`) with a `gate` or an `amendment`. See `bf review` in [engine.md](engine.md).
+A design review is a named check (a record with `named = "<name>"` and `how = "agent"`), one for each kind of review. The five names are `idea-review`, `requirements-review`, `architecture-review`, `plan-review` and `amendment-review`. A review's receipt carries `review_kind`, `review_amendment`, `review_round` and `records_hash`, the hash of the records the kind judges, so a change to one of them needs the review again. A design review is settled at its design stage, so a checkpoint that lists one gets no receipt from it: an ID that only design reviews prove is refused by `bf plan check`. The findings of a review are findings (`F`) with a `gate` or an `amendment`. See `bf review` in [engine.md](engine.md).
 
 ## Markets statement (`M`)
 

@@ -617,6 +617,19 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
                     ("v2", &marked.join("; ").to_string()),
                 ],
             ));
+        } else if !ok && !crate::reviewonly::only_proof(&pl, Some(&st), kr, &id).is_empty() {
+            // Only a design review proves it: no receipt at this content can settle it, so the gap names the
+            // repair, not a run (FU-141).
+            let only = crate::reviewonly::only_proof(&pl, Some(&st), kr, &id);
+            gaps.push(strings::t(
+                "review_only.close",
+                &[
+                    ("id", &id),
+                    ("checks", &crate::reviewonly::labels(&pl, &only)),
+                    ("hash", &content[..12.min(content.len())]),
+                    ("checkpoint", k),
+                ],
+            ));
         } else if !ok {
             let names: Vec<&str> = checks.iter().map(|c| s(c, "id")).collect();
             gaps.push(strings::t(
