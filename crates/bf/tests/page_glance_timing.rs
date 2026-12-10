@@ -27,7 +27,11 @@ fn copy_tree(from: &Path, to: &Path) {
 }
 
 fn run(dir: &Path, state: &Path, args: &[&str]) -> String {
+    // A harness session's variables on this machine must not decide the result: run detached from the
+    // harness, `bf` refuses a command that carries them (as `common::hermetic` and `Fx` also scrub).
     let o = Command::new(common::bin())
+        .env_remove("CLAUDE_CODE_SESSION_ID")
+        .env_remove("BF_SESSION")
         .env("BF_STATE_HOME", state)
         .args(args)
         .current_dir(dir)
