@@ -19,6 +19,19 @@ pub(crate) fn cmd_hook(args: &Args) -> R<()> {
         .and_then(|c| c.as_str())
         .map(PathBuf::from)
         .unwrap_or_else(|| start_dir(args));
+    if event == "stop-map" {
+        // The unit map's stop hook speaks to the conductor session of one intent only, so it opens no
+        // project of the workspace's current intent.
+        let found = Project::discover_workspace(&dir)
+            .or_else(|_| Project::discover_workspace(&start_dir(args)));
+        if let Some(v) = found
+            .ok()
+            .and_then(|p| crate::mapstale::stop_answer(&p, &payload))
+        {
+            println!("{}", pretty(&v));
+        }
+        return Ok(());
+    }
     let Ok(p) = Project::discover(&dir).or_else(|_| Project::discover(&start_dir(args))) else {
         return Ok(());
     };
