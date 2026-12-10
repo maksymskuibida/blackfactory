@@ -2133,7 +2133,8 @@ fn decision_bound_in(
     }
 }
 
-/// Whether a fix in `gap` can be released: an amendment was approved after the gap (FU-83).
+/// Whether a fix in `gap` can be released: some amendment was approved after the gap (FU-83). The rule is
+/// that an approval happened since, not which records it changed; the release still needs the human's words.
 pub fn gap_closed(st: &State, f: &CkFixOpen) -> bool {
     f.phase == "gap" && st.amend_approved_seq > f.gap_seq
 }
@@ -2151,13 +2152,16 @@ pub fn release_bound(st: &State, k: &str, base: u64, opened_before: u64) -> Resu
         .as_ref()
         .filter(|f| f.checkpoint == k && f.phase == "gap")
     {
-        return decision_bound_in(
-            st,
-            k,
-            base.max(f.gap_seq).max(st.amend_approved_seq),
-            opened_before,
-            true,
-        );
+        let base = base.max(f.gap_seq).max(st.amend_approved_seq);
+        return match decision_bound_in(st, k, base, opened_before, true) {
+            // The marks the fix was opened to repair do not hold its release, as for a parked fix.
+            Err(Hold::Marked { checks, .. })
+                if !checks.is_empty() && fix_repairs(st, k, &checks) =>
+            {
+                Ok(base.max(st.ck_end_seq))
+            }
+            r => r,
+        };
     }
     match decision_bound(st, k, base, opened_before) {
         Err(Hold::Marked { checks, .. }) if !checks.is_empty() && fix_repairs(st, k, &checks) => {

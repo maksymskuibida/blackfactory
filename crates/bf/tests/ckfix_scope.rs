@@ -243,7 +243,7 @@ fn a_gap_fix_is_released_once_an_amendment_closed_the_gap() {
     assert!(d["release_command"].as_str().unwrap().contains("--release"), "{d}");
     // Words written before the approval do not release it.
     let o = fx.bf(&[
-        "checkpoint", "fix", "K-1", "--release", "--quote", "approve the change",
+        "checkpoint", "fix", "K-1", "--release", "--quote", "send the fix back to work",
     ]);
     assert_eq!(o.code, 2, "{}", o.all());
     let o = release_gap(&fx);
