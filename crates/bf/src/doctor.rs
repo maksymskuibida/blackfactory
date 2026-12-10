@@ -292,6 +292,13 @@ pub fn doctor(p: &Project) -> R<Value> {
                     &[("n", &pl.problems.len().to_string())],
                 ),
             );
+            // A checkpoint whose IDs only a design review proves cannot close: name it and the repair.
+            let (good, note) = crate::reviewonly::doctor(&pl, &st);
+            add(
+                &crate::strings::t("review_only.doctor.name", &[]),
+                good,
+                note,
+            );
         } else {
             add(
                 "plan",

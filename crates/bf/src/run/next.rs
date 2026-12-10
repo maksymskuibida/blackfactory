@@ -735,7 +735,7 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
             } else if stuck.is_empty() {
                 // Offer the close only when the engine would accept it.
                 let waived = gates::waived_ids(&st);
-                let mut gaps: Vec<String> = str_list(k, "proves")
+                let lacking: Vec<String> = str_list(k, "proves")
                     .into_iter()
                     .filter(|id| !waived.contains_key(id))
                     .filter(|id| {
@@ -749,11 +749,22 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
                             .collect();
                         !crate::enforce::id_proven(&st, &receipts, &cs, kid, &content)
                     })
+                    .collect();
+                // An ID only a design review proves gets no receipt at this content: the gap names the
+                // repair instead of a run (FU-141).
+                let mut review_only: Vec<String> = Vec::new();
+                let mut gaps: Vec<String> = lacking
+                    .iter()
                     .map(|id| {
-                        strings::t(
-                            "sweep_core.run_next.next_body.8",
-                            &[("id", &id.to_string())],
-                        )
+                        let only = crate::reviewonly::only_proof(&pl, Some(&st), k, id);
+                        if only.is_empty() {
+                            return strings::t(
+                                "sweep_core.run_next.next_body.8",
+                                &[("id", &id.to_string())],
+                            );
+                        }
+                        review_only.push(id.clone());
+                        crate::reviewonly::gap(&pl, id, &only)
                     })
                     .collect();
                 let (check_gaps, unproven) =
@@ -812,8 +823,13 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
                 } else if gaps.is_empty() {
                     directives.push(json!({"role": "engine", "action": "close-checkpoint", "checkpoint": kid, "command": format!("bf checkpoint close {kid}")}));
                 } else {
+                    let mut steps =
+                        crate::rerun::way_out(&st, &pl, &receipts, kid, &content, &unproven);
+                    if !review_only.is_empty() {
+                        steps.insert(0, crate::reviewonly::step(kid, &review_only));
+                    }
                     directives.push(json!({"role": "conductor", "action": "fix-checkpoint-gaps", "checkpoint": kid, "gaps": gaps,
-                        "steps": crate::rerun::way_out(&st, &pl, &receipts, kid, &content, &unproven),
+                        "steps": steps,
                         "note": strings::t("sweep_core.run_next.next_body.15", &[("kid", kid), ("v2", &gaps.join("; ").to_string())])}));
                 }
             }
