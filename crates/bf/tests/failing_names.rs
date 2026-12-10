@@ -71,7 +71,7 @@ fn rerun_command_a_flag_that_takes_a_value_keeps_it_and_loses_no_name() {
 #[test]
 fn rerun_command_swift_gives_one_escaped_filter_per_test() {
     let got = rerun_command(&words("swift test --disable-sandbox --filter Old"), &list(&["A.B/testC", "checks(x:)"]));
-    assert_eq!(got.as_deref(), Some("swift test --disable-sandbox --filter A.B/testC --filter 'checks\\(x:\\)'"));
+    assert_eq!(got.as_deref(), Some("swift test --disable-sandbox --filter 'A\\.B/testC' --filter 'checks\\(x:\\)'"));
     assert_eq!(rerun_command(&words("swift test"), &list(&["a display name"])), None);
 }
 

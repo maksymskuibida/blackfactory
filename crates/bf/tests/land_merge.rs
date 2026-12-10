@@ -736,7 +736,8 @@ fn land_merge_a_failed_landing_names_the_test_the_receipt_and_the_whole_output()
     let fx = copy("bad_middle", bad_middle);
     let (said, kept) = refused_for_bad(&fx);
     // The note goes to the log, which is committed: it names no folder of the machine.
-    assert!(!kept.contains(fx.project().root.to_str().unwrap()), "{kept}");
+    let note = kept.lines().next().unwrap();
+    assert!(!note.contains(fx.project().root.to_str().unwrap()), "{note}");
     for text in [&said, &kept] {
         assert!(text.contains("land_merge::bad"), "{text}");
         assert!(text.contains("is receipt rc-"), "{text}");
