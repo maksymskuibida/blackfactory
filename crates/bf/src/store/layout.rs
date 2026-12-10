@@ -171,11 +171,234 @@ pub fn workspace_above(start: &Path) -> Option<PathBuf> {
         .find(|d| workspace_file(d).is_file() && config_file(d).is_file())
         .map(|d| d.to_path_buf())
 }
+// ---- git worktrees of a workspace ----
+
+/// A path that lies in a linked git worktree: the top of that worktree and the top of the main
+/// checkout of its repository.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Linked {
+    pub top: PathBuf,
+    pub main: PathBuf,
+}
+
+/// The main checkout of a linked worktree's git folder: the folder whose `.git` is the repository's
+/// common folder. `None` for a git folder that is no linked worktree's (a submodule has no common
+/// folder) and for a common folder that is not the `.git` of a checkout (a bare repository).
+fn main_of_gitdir(gitdir: &Path) -> Option<PathBuf> {
+    let common = fs::read_to_string(gitdir.join("commondir")).ok()?;
+    let common = fs::canonicalize(gitdir.join(common.trim())).ok()?;
+    let main = common.parent()?.to_path_buf();
+    (fs::canonicalize(main.join(".git")).ok()? == common).then_some(main)
+}
+
+/// The linked worktree `path` lies in: the nearest folder above it that holds `.git` decides. A `.git`
+/// folder is a main checkout (no worktree); a `.git` file names the worktree's git folder.
+pub fn linked_worktree(path: &Path) -> Option<Linked> {
+    for d in path.ancestors() {
+        let dot = d.join(".git");
+        if dot.is_dir() {
+            return None;
+        }
+        if dot.is_file() {
+            let main = main_of_gitdir(&super::read_gitdir_file(&dot)?)?;
+            return Some(Linked {
+                top: d.to_path_buf(),
+                main,
+            });
+        }
+    }
+    None
+}
+
+/// Where a start folder lies with respect to the one factory record of its workspace.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Checkout {
+    /// No worktree's copy of a workspace lies above it: it is read as it is.
+    Here,
+    /// It lies in the copy `copy` of a workspace that a linked git worktree holds; the workspace is
+    /// `root` in the main checkout, and `start` is the same folder there.
+    Main {
+        start: PathBuf,
+        copy: PathBuf,
+        root: PathBuf,
+    },
+}
+
+/// The project id a workspace folder's config file names, `None` when it names none.
+fn project_id_of(root: &Path) -> Option<String> {
+    let text = fs::read_to_string(config_file(root)).ok()?;
+    let t: toml::Table = toml::from_str(&text).ok()?;
+    t.get("project_id")?.as_str().map(str::to_string)
+}
+
+/// Whether a workspace folder a linked worktree holds is a copy of the main checkout's workspace
+/// `root`: the main checkout holds a workspace at the same place, and the copy names no project id of
+/// its own (the same one, none on an older branch, or a file that does not read), so the two share one
+/// state folder and one factory record.
+fn is_copy_of(copy: &Path, root: &Path) -> bool {
+    if !(workspace_file(root).is_file() && config_file(root).is_file()) {
+        return false;
+    }
+    match project_id_of(copy) {
+        None => true,
+        id => id == project_id_of(root),
+    }
+}
+
+/// The checkout a start folder belongs to. A workspace that a linked git worktree holds is a copy of
+/// the workspace in the main checkout: one workspace has one factory record, so the engine acts in the
+/// main checkout (its `factory/`, its state folder, its code repositories, its human turns) and never
+/// reads the copy's `factory/`. When the main checkout holds no workspace at the same place, or the
+/// copy names another project id, the worktree's workspace is a workspace of its own and is read as it
+/// is.
+pub fn checkout_of(start: &Path) -> Checkout {
+    let Some(copy) = workspace_above(start) else {
+        return Checkout::Here;
+    };
+    let Some(l) = linked_worktree(&copy) else {
+        return Checkout::Here;
+    };
+    let (Ok(rel), Ok(below)) = (copy.strip_prefix(&l.top), start.strip_prefix(&l.top)) else {
+        return Checkout::Here;
+    };
+    // A join with an empty path would add a separator: the main checkout's top is itself.
+    let at = |rel: &Path| {
+        if rel.as_os_str().is_empty() {
+            l.main.clone()
+        } else {
+            l.main.join(rel)
+        }
+    };
+    let root = at(rel);
+    if is_copy_of(&copy, &root) {
+        Checkout::Main {
+            start: at(below),
+            copy,
+            root,
+        }
+    } else {
+        Checkout::Here
+    }
+}
+
+/// A path as the engine reads it: a path inside a worktree's copy of a workspace is the same place in
+/// the main checkout; every other path is itself.
+pub fn as_in_main(path: &Path) -> PathBuf {
+    match checkout_of(path) {
+        Checkout::Main { start, .. } => start,
+        _ => path.to_path_buf(),
+    }
+}
+
+/// The copies of the workspace `root` (a main checkout) that the linked worktrees of its repository
+/// hold, read from git's own list of worktrees: each worktree's top with the place of the workspace in
+/// the main checkout below it. Copies that do not exist, and workspaces of their own (`checkout_of`),
+/// are left out; a root that is not in a main checkout has none.
+pub fn worktree_copies(root: &Path) -> Vec<PathBuf> {
+    let Some(top) = root.ancestors().find(|d| d.join(".git").exists()) else {
+        return Vec::new();
+    };
+    if !top.join(".git").is_dir() {
+        return Vec::new();
+    }
+    let Ok(rel) = root.strip_prefix(top) else {
+        return Vec::new();
+    };
+    let list = top.join(".git").join("worktrees");
+    let mut out = Vec::new();
+    for name in list_names(&list).unwrap_or_default() {
+        let at = list.join(&name);
+        let Ok(text) = fs::read_to_string(at.join("gitdir")) else {
+            continue;
+        };
+        let dot = PathBuf::from(text.trim());
+        let dot = if dot.is_absolute() { dot } else { at.join(dot) };
+        let Some(wt) = dot.parent().and_then(|w| fs::canonicalize(w).ok()) else {
+            continue;
+        };
+        let copy = if rel.as_os_str().is_empty() {
+            wt
+        } else {
+            wt.join(rel)
+        };
+        if copy.is_dir() && copy != root && is_copy_of(&copy, root) {
+            out.push(copy);
+        }
+    }
+    out
+}
+
+/// The installed instructions of the harness in a workspace folder: the places under `.claude/` that
+/// the installer writes. A worktree's copy is compared with the main checkout's by these.
+pub const INSTALLED: [&str; 7] = [
+    "settings.json",
+    "skills/factory",
+    "skills/factory-panel",
+    "agents",
+    "commands",
+    "hooks",
+    "ux",
+];
+
+/// The files of the installed instructions of a workspace folder, each as a path below `.claude/`
+/// with forward slashes and the hash of its content, sorted. A place that is missing adds nothing.
+pub fn installed_files(root: &Path) -> Vec<(String, String)> {
+    let base = root.join(".claude");
+    let mut out = Vec::new();
+    let mut stack: Vec<PathBuf> = INSTALLED.iter().map(|p| base.join(p)).collect();
+    while let Some(p) = stack.pop() {
+        let Ok(meta) = fs::symlink_metadata(&p) else {
+            continue;
+        };
+        if meta.is_dir() {
+            for n in list_names(&p).unwrap_or_default() {
+                stack.push(p.join(n));
+            }
+        } else if meta.is_file() {
+            let rel = p
+                .strip_prefix(&base)
+                .map(|r| {
+                    r.components()
+                        .map(|c| c.as_os_str().to_string_lossy().to_string())
+                        .collect::<Vec<_>>()
+                        .join("/")
+                })
+                .unwrap_or_default();
+            let hash = fs::read(&p)
+                .map(|b| crate::util::sha256_hex(&b))
+                .unwrap_or_default();
+            out.push((rel, hash));
+        }
+    }
+    out.sort();
+    out
+}
+
+/// The installed instructions that differ between a worktree's copy and the main checkout: each file
+/// below `.claude/` that one holds and the other does not, or holds with other content. Sorted.
+pub fn installed_differences(copy: &Path, root: &Path) -> Vec<String> {
+    let a: std::collections::BTreeMap<String, String> = installed_files(copy).into_iter().collect();
+    let b: std::collections::BTreeMap<String, String> = installed_files(root).into_iter().collect();
+    let mut out: Vec<String> = a
+        .keys()
+        .chain(b.keys())
+        .filter(|k| a.get(*k) != b.get(*k))
+        .cloned()
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
 /// The one root search of Project discovery, with no read of records and no open: the project root
-/// and the top of its repository. A workspace above wins; else the ancestors are walked, a folder
-/// whose git entry is a file (a worktree) is followed to the main repository's root when that root
-/// has the config file, else skipped, and the nearest folder with the config file is taken.
+/// and the top of its repository. A start folder in a worktree's copy of a workspace is read from the
+/// same place in the main checkout (`checkout_of`). A workspace above wins; else the ancestors are
+/// walked, a folder whose git entry is a file (a worktree) is followed to the main repository's root
+/// when that root has the config file, else skipped, and the nearest folder with the config file is
+/// taken.
 pub fn find_roots(start: &Path) -> Option<(PathBuf, PathBuf)> {
+    let start = as_in_main(start);
+    let start = start.as_path();
     if let Some(dir) = workspace_above(start) {
         let t = start
             .ancestors()
