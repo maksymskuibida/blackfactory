@@ -25,7 +25,7 @@ One Rust binary. One short-lived process per command. No daemon. No network, exc
 | Record store | Reads and writes records as files. Validates each against its schema. Keeps an optional derived index that is never the truth. |
 | Ledger | Gives every designed part an ID. Holds links from IDs to units, handoffs, checks and evidence. Answers "what is unlinked" and "what is linked to these IDs". |
 | Plan and scheduler | Units, handoffs, checkpoints. Checks the graph. Says which units are ready and what each needs. |
-| Run | Append-only event log. The state of each unit. Resume after a dead session. Counts attempts and idle time and parks a unit at the limit. |
+| Run | Append-only event log. The state of each unit. Resume after a dead session. Counts attempts and review rounds and parks a unit at the limit. Idle time is reported, never a reason to park. |
 | Evidence | Runs a check's command itself and writes the receipt, on macOS inside a sandbox with no state folder and no network (a Unix socket in the check's working copy or in `/tmp/bf-*` is allowed). Stores attached files by hash. A receipt is bound to the exact content it was run on. |
 | Gates and questions | Human gates and their rounds. Approvals with their proof. Questions and answers as data. Test mode. |
 | Cost policy | Layered settings. Stamps each piece of work with its model tier and limits. Keeps the budget count and refuses new work past the cap. |

@@ -88,6 +88,12 @@ pub fn status(p: &Project) -> R<Value> {
         *c = json!(c.as_u64().unwrap_or(0) + 1);
     }
     let run = st.active_run();
+    // Units at work with no event for the idle limit: reported here, never parked for it (FU-63).
+    let idle = if run.is_some() {
+        super::idle_units(p, &st, crate::util::now_secs())?
+    } else {
+        Vec::new()
+    };
     let report_taken: Vec<Value> = pl
         .units
         .iter()
@@ -114,8 +120,13 @@ pub fn status(p: &Project) -> R<Value> {
         "units": states.iter().map(|(i, s_, why)| json!({"id": i, "state": s_,
             "waiting_for": match crate::scope::open_request(&st, i) {
                 Some(r) => json!(strings::t("sweep_core.run_status.status.1", &[("len", &r.files.len().to_string())])),
-                None => json!(why),
+                None => match pause::waiting_line(&st, i) {
+                    Some(line) => json!(line),
+                    None => json!(why),
+                },
             },
+            "paused": st.units.get(i).is_some_and(|u| u.paused),
+            "idle_minutes": idle.iter().find(|x| x["unit"] == i.as_str()).map(|x| x["minutes"].clone()),
             "sync_conflicts": super::unit_sync::unmerged(&p.work_dir().join(i)),
             "sync_aborted": super::unit_sync::aborted_in(p, &log_events, i),
             "scope_request": crate::scope::request_json(&st, i),

@@ -193,3 +193,73 @@ fn ckfix_scope_an_abort_saves_the_work_and_the_next_fix_starts_from_it() {
         .json();
     assert_eq!(v["saved"], "", "{v}");
 }
+
+fn gap_fix(fx: &Fx) -> PathBuf {
+    let k = open_fix(fx);
+    let o = fx.bf_in(
+        &k,
+        &[
+            "report", "K-1", "--role", "builder", "--result", "gap", "--note",
+            "src/new_module.txt: behaviour no record describes",
+        ],
+    );
+    assert_eq!(o.code, 2, "{}", o.all());
+    one_directive(fx, "plan-gap");
+    k
+}
+
+fn release_gap(fx: &Fx) -> Out {
+    fx.human("Yes, the amendment answers the gap: send the fix back to work.");
+    fx.bf(&[
+        "checkpoint", "fix", "K-1", "--release", "--quote",
+        "send the fix back to work",
+    ])
+}
+
+/// Open an amendment for the checkpoint's check, keep its whole impact and approve it with words.
+fn approve_amendment(fx: &Fx) {
+    let o = fx.must(&["amend", "open", "--repair", "X-2", "--json"]).json();
+    let keep = o["impact_ids"].clone();
+    let f = fx.root.join("narrow.json");
+    fs::write(&f, serde_json::json!({"amend": "A-1", "keep": keep, "waive": []}).to_string()).unwrap();
+    fx.must(&["amend", "narrow", "--file", f.to_str().unwrap()]);
+    fx.human("Yes, approve the change.");
+    fx.must(&["amend", "approve", "A-1", "--quote", "approve the change"]);
+}
+
+#[test]
+fn a_gap_fix_is_released_once_an_amendment_closed_the_gap() {
+    let fx = Fx::new();
+    gap_fix(&fx);
+    // The gap is open: nothing was approved since, so the release is refused with the way on.
+    let o = release_gap(&fx);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(o.stderr.contains("no amendment has been approved"), "{}", o.stderr);
+    assert!(o.stderr.contains("--abort"), "{}", o.stderr);
+    let d = one_directive(&fx, "plan-gap");
+    assert!(d["release_command"].is_null(), "{d}");
+    approve_amendment(&fx);
+    let d = one_directive(&fx, "plan-gap");
+    assert!(d["release_command"].as_str().unwrap().contains("--release"), "{d}");
+    // Words written before the approval do not release it.
+    let o = fx.bf(&[
+        "checkpoint", "fix", "K-1", "--release", "--quote", "send the fix back to work",
+    ]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    let o = release_gap(&fx);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let ds = fx.must(&["next", "--json"]).json();
+    assert!(
+        ds["directives"].as_array().unwrap().iter().any(|d| d["action"] == "fix-checkpoint"),
+        "{ds}"
+    );
+    assert!(bf::events::replay(&fx.project()).unwrap().ignored.is_empty());
+}
+
+#[test]
+fn a_gap_fix_can_still_be_aborted() {
+    let fx = Fx::new();
+    gap_fix(&fx);
+    let o = fx.bf(&["checkpoint", "fix", "K-1", "--abort"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+}

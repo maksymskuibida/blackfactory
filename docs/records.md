@@ -269,7 +269,7 @@ Only the human edits it. The guard keeps agents away from it.
 
 | Section | Keys | Meaning |
 |---|---|---|
-| `[limits]` | `max_rounds`, `idle_minutes`, `max_attempts`, `checkpoint_reviews` | Review rounds before parking (3); idle time before a running unit counts as stuck (60); failing check runs and blocked reports in a row before parking (10); reviews a checkpoint may have before it parks with a high or medium finding still open (3) |
+| `[limits]` | `max_rounds`, `idle_minutes`, `max_attempts`, `checkpoint_reviews` | Review rounds before parking (3); idle time before a running unit is reported idle (60); a unit is never parked for it; failing check runs and blocked reports in a row before parking (10); reviews a checkpoint may have before it parks with a high or medium finding still open (3) |
 | `[tiers]`, `[efforts]` | `conductor`, `designer`, `amender`, `advisor`, `builder`, `reviewer`, `checkpoint_reviewer`, `verifier`, `fix_designer`, `knowledge_writer`, `rule_proposer` | The tier (`cheap`, `standard`, `strong`) and the effort (`low`, `medium`, `high`) of each kind of work; a model may also be named outright for a harness in a `[models.<kind>]` table |
 | `[rules]` | `note_bytes` | The size in bytes above which a rule section carries a fixed line with its size and layers (8000) |
 | `[context]` | `max_share`, `max_age_seconds` | The share of the context window a conductor's session may fill before the hook adds a note (40 percent), and how old a saved share may be before it is ignored (900 seconds) |

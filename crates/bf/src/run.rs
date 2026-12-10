@@ -271,39 +271,39 @@ pub fn stuck(p: &Project, dry: bool) -> R<Value> {
     stuck_at(p, dry, util::now_secs())
 }
 
-/// `stuck` judged at the clock `now` (seconds), so a test can move time without waiting.
+/// `stuck` judged at the clock `now` (seconds), so a test can move time without waiting. It parks
+/// nothing: a unit with no event for `idle_minutes` is only named as idle, because `bf next` offers a
+/// running unit to a worker again, so a dead session costs no human release. A park at the limit of
+/// rounds or attempts is the engine's other rule and stays. `dry` is kept for the old flag.
 pub fn stuck_at(p: &Project, dry: bool, now: u64) -> R<Value> {
     let st = events::require_chain(p)?;
-    let limit = p.policy.limits.idle_minutes * 60;
-    let mut parked = Vec::new();
     let mut listed = Vec::new();
     for (id, u) in &st.units {
         if u.state == "parked" {
             listed.push(json!({"unit": id, "reason": u.parked_reason}));
-        } else if matches!(u.state.as_str(), "running" | "review" | "fixing")
-            && !pause::idle_exempt(p, &st, id)
+        }
+    }
+    Ok(json!({"idle_now": idle_units(p, &st, now)?, "already_parked": listed, "dry_run": dry}))
+}
+
+/// The units at work (running, in review or fixing) with no event for `idle_minutes`, as
+/// `{unit, minutes}`; a paused unit, one with a question for the human and one named by an open
+/// amendment are not idle. A unit in review with an open security ask has twice the limit.
+pub fn idle_units(p: &Project, st: &events::State, now: u64) -> R<Vec<Value>> {
+    let limit = p.policy.limits.idle_minutes * 60;
+    let mut out = Vec::new();
+    for (id, u) in &st.units {
+        if matches!(u.state.as_str(), "running" | "review" | "fixing")
+            && !pause::idle_exempt(p, st, id)
         {
             let idle = now.saturating_sub(util::parse_rfc3339(&u.last_at));
-            let asked = u.state == "review" && expert::asked(p, &st, id)?.is_some();
+            let asked = u.state == "review" && expert::asked(p, st, id)?.is_some();
             if idle > expert::park_limit(limit, asked) {
-                parked
-                    .push(json!({"unit": id, "reason": strings::t("sweep_core.run.stuck_at.1", &[("v1", &(idle / 60).to_string())])}));
+                out.push(json!({"unit": id, "minutes": idle / 60}));
             }
         }
     }
-    if !dry {
-        for x in &parked {
-            events::append(
-                p,
-                "unit.park",
-                json!({"unit": x["unit"], "reason": x["reason"]}),
-            )?;
-        }
-        if !parked.is_empty() {
-            p.write_guard()?;
-        }
-    }
-    Ok(json!({"parked_now": parked, "already_parked": listed, "dry_run": dry}))
+    Ok(out)
 }
 
 pub fn cost_status(p: &Project) -> R<Value> {

@@ -773,3 +773,29 @@ fn the_architecture_gate_needs_every_component_to_say_what_it_depends_on() {
     revise(&fx, "component", &format!("id=\"C-1\"\nkind=\"component\"\ntitle=\"{title}\"\ndepends_on=[\"C-2\"]\n"));
     fx.must(&["gate", "open", "architecture"]);
 }
+
+// A check the human accepted at the close counts for the run's last check as it did for the close, so
+// the merge of the last checkpoint and the ledger do not judge it again (FU-103).
+#[test]
+fn a_check_the_human_accepted_at_the_close_is_proof_for_the_ledger_too() {
+    let fx = Fx::with_checks();
+    built_project(&fx, "");
+    let wc = fx.work("K-1");
+    fx.must_in(&wc, &["evidence", "run", "X-4", "--", "test", "-f", "src/a.txt"]);
+    fx.must_in(&wc, &["evidence", "run", "X-5", "--", "true"]);
+    let o = fx.bf_stdin(
+        &wc,
+        &["evidence", "unreachable", "X-2", "--reason", "the scanner is down"],
+        "",
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    fx.human("Fine, the scanner is down, accept the check, I say.");
+    let o = fx.bf(&[
+        "checkpoint", "check", "K-1", "--accept", "X-2", "--quote", "accept the check",
+    ]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    fx.must(&["checkpoint", "close", "K-1"]);
+    // Nothing passed X-2 and nothing switched it off: only the human's accept proves it.
+    let o = fx.must(&["ledger", "check"]);
+    assert!(o.stdout.contains("ledger closed"), "{}", o.stdout);
+}

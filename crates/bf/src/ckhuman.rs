@@ -458,7 +458,6 @@ pub(crate) fn join_after_review(p: &Project, k: &str, step: &str) -> R<bool> {
 
 /// The fix of `k` has just gone from `gap` back to `fix`: the waiting human findings join it (step `gap`).
 /// The caller holds the engine lock. Whether any joined.
-#[allow(dead_code)]
 pub(crate) fn join_after_gap(p: &Project, k: &str) -> R<bool> {
     join_after_review(p, k, "gap")
 }

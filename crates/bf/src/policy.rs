@@ -54,7 +54,7 @@ pub fn default_policy_text(exec_path: &str, git: &str) -> String {
         r#"# Black Factory policy. Only the human edits this file.
 [limits]
 max_rounds = 3        # review rounds before a unit is parked
-idle_minutes = 60     # a running unit with no event for this long is stuck
+idle_minutes = 60     # a running unit with no event for this long is reported idle (never parked for it)
 max_attempts = 10     # failing check runs and blocked reports in a row before a unit is parked
 checkpoint_reviews = 3 # reviews a checkpoint may have before it parks with a high or medium finding open
 

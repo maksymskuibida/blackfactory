@@ -930,10 +930,6 @@ fn heal_decision_receipts(p: &Project) -> R<()> {
 pub fn next(p: &Project) -> R<Value> {
     // The cost of the work reported so far, and of every session, is read first (C-9, D-58).
     crate::cost::take(p);
-    // The idle check runs here, so nobody has to remember `bf stuck`.
-    if events::replay(p)?.active_run().is_some() {
-        stuck(p, false)?;
-    }
     // A checkpoint whose check failed gets a fix for a builder, not a question to the human.
     if events::replay(p)?.active_run().is_some() {
         crate::ckfix::maybe_open(p)?;
