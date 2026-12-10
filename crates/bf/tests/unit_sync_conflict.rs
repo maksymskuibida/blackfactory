@@ -331,7 +331,10 @@ fn unit_sync_conflict_at_a_landing_is_left_for_the_builder_and_the_unit_lands_af
         fx.must(&["report", &u, "--result", "built"]);
         fx.must(&["report", &u, "--result", "built", "--role", "reviewer"]);
     }
-    fx.must(&["unit", "land", "U-1"]);
+    // Both are named: U-2's merge conflicts with U-1's, so the command is refused for U-2 and U-1 lands.
+    let o = fx.bf(&["unit", "land", "U-1", "U-2"]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert_eq!(state(&fx, "U-1").state, "landed");
     assert_eq!(state(&fx, "U-2").state, "fixing");
     assert_eq!(
         directive(&fx, "U-2")["sync_conflicts"],

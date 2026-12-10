@@ -89,12 +89,15 @@ const VALUE_FLAGS: &[&str] = &[
     "word",
     "scope",
     "quote",
+    "for",
     "token",
     "model",
     "attempt",
     "judge",
     "accept",
     "rerun",
+    "skip",
+    "flaky",
     "decline",
     "fix-findings",
     "answers",
@@ -300,13 +303,17 @@ pub(crate) fn pretty(v: &Value) -> String {
 pub fn main_with(raw: Vec<String>) -> i32 {
     let mut args = Args::parse(&raw);
     let json_mode = args.has("json");
-    // The harness ends the prompt hook after 5 s: every lock the hook takes, from its first step on,
-    // waits within one shared limit.
-    let hook = args.pos.first().map(|x| x.as_str()) == Some("human-turn");
-    if hook {
+    // The harness ends a hook at its limit (5 s for the prompt hook): every lock the hook takes, from its
+    // first step on, waits within one shared part of that limit.
+    let cap = match args.pos.first().map(|x| x.as_str()) {
+        Some("human-turn") => Some(crate::lock::HOOK_WAIT_MS),
+        Some("hook") => crate::hooks::wait_ms(args.pos.get(1).map_or("", |x| x.as_str())),
+        _ => None,
+    };
+    if cap.is_some() {
         crate::turn_spool::note_start();
     }
-    let _cap = hook.then(|| crate::lock::cap_wait(crate::lock::HOOK_WAIT_MS));
+    let _cap = cap.map(crate::lock::cap_wait);
     // Every command asks the account database once, through the resolver, whatever its path (T-16).
     let _ = crate::session::home::account_home();
     let code = match resolve_ctx(&args) {

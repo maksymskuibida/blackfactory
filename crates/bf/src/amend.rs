@@ -4,7 +4,8 @@
 //! A design amendment covers each design stage, in order, with its new or changed records or with one
 //! sentence that says the stage is not affected. The sentence is a decision record made by the agent
 //! (`maker = "agent"`) that names its stage (`stage`) and is named in the amendment's set when the
-//! amendment is opened or revised. Approval is refused while a stage has neither, and while a
+//! amendment is opened or revised. A stage with neither is not affected: the engine writes that sentence
+//! itself (maker `engine`, no record on disk) and the approval records the stages. Approval is refused while a
 //! requirement of the amendment has no link to another design part.
 
 use crate::events::{Amend, State};
@@ -31,6 +32,13 @@ pub struct StageCover {
 impl StageCover {
     pub fn covered(&self) -> bool {
         !self.records.is_empty() || self.sentence.is_some()
+    }
+
+    /// Whether the engine wrote the sentence: the set holds no record of this stage and the agent made none.
+    pub fn engine_sentence(&self) -> bool {
+        self.sentence
+            .as_ref()
+            .is_some_and(|d| s(d, "maker") == "engine")
     }
 }
 
@@ -82,7 +90,29 @@ pub fn coverage(p: &Project, a: &Amend) -> R<Vec<StageCover>> {
             }
         }
     }
+    // A stage with no record in the set and no sentence of the agent is not affected: the engine says so
+    // itself. It is no record on disk, so the plan check asks nothing of it.
+    // A plan repair holds no design part and needs no stage sentence.
+    for c in out.iter_mut().filter(|c| !c.covered() && !is_repair(a)) {
+        c.sentence = Some(json!({
+            "id": format!("{}-{}-not-affected", a.id, c.stage),
+            "kind": "decision",
+            "maker": "engine",
+            "stage": c.stage,
+            "title": strings::t("amend_not_affected.title", &[("stage", c.stage)]),
+            "text": strings::t("amend_not_affected.text", &[("stage", c.stage)]),
+        }));
+    }
     Ok(out)
+}
+
+/// The stages the engine wrote the not affected sentence for, in order (the approval records them).
+pub fn engine_not_affected(p: &Project, a: &Amend) -> R<Vec<&'static str>> {
+    Ok(coverage(p, a)?
+        .iter()
+        .filter(|c| c.engine_sentence())
+        .map(|c| c.stage)
+        .collect())
 }
 
 /// Everything of the amendment's set that differs from the content last approved, and the
@@ -439,33 +469,17 @@ pub fn unlinked_requirements(p: &Project, a: &Amend) -> R<Vec<String>> {
     Ok(bad)
 }
 
-/// Refuse approval while a stage is uncovered or a requirement has no links. The refusal names each.
+/// Refuse approval while the amendment review holds it or a requirement has no links. A stage with no record is
+/// not refused: the engine writes its not affected sentence (`coverage`). The refusal names each.
 pub fn refuse_if_uncovered(p: &Project, a: &Amend) -> R<()> {
     refuse_if_unreviewed(p, a)?;
-    let missing: Vec<&'static str> = coverage(p, a)?
-        .iter()
-        .filter(|c| !c.covered())
-        .map(|c| c.stage)
-        .collect();
     let unlinked = unlinked_requirements(p, a)?;
-    if missing.is_empty() && unlinked.is_empty() {
+    if unlinked.is_empty() {
         return Ok(());
     }
     let aid = &a.id;
     let mut because = Vec::new();
     let mut steps = Vec::new();
-    if !missing.is_empty() {
-        because.push(strings::t(
-            "sweep_core.amend.refuse_if_uncovered.3",
-            &[("v1", &missing.join(", ").to_string())],
-        ));
-        for st in &missing {
-            steps.push(strings::t(
-                "sweep_core.amend.refuse_if_uncovered.4",
-                &[("st", st)],
-            ));
-        }
-    }
     for r in &unlinked {
         because.push(strings::t(
             "sweep_core.amend.refuse_if_uncovered.5",
@@ -628,6 +642,16 @@ impl Edit {
             .collect()
     }
 
+    /// The IDs of the units, checkpoints and checks on disk now, before the operations.
+    pub fn disk_ids(&self) -> impl Iterator<Item = &String> {
+        self.disk.keys()
+    }
+
+    /// The record of this ID as it is on disk now, before the operations.
+    pub fn disk_record(&self, id: &str) -> Option<&Value> {
+        self.disk.get(id)
+    }
+
     pub fn touched(&self) -> Vec<String> {
         self.changed()
             .iter()
@@ -671,6 +695,22 @@ fn reaches(units: &[Value], from: &str, to: &str) -> bool {
     false
 }
 
+/// A held operation as the command words that make it again.
+pub fn op_line(op: &Value) -> String {
+    let rest = if !s(op, "move").is_empty() {
+        s(op, "move").to_string()
+    } else if s(op, "how") == "merge" {
+        s(op, "with").to_string()
+    } else {
+        str_list(op, "units").join(" ")
+    };
+    let line = format!("{} {} {}", s(op, "how"), s(op, "at"), rest);
+    match s(op, "title") {
+        "" => line.trim_end().to_string(),
+        t => format!("{} --title \"{}\"", line.trim_end(), t),
+    }
+}
+
 /// The request of a checkpoint operation, as it is kept in the log.
 pub fn op_from_args(pos: &[String], title: Option<&str>) -> R<Value> {
     let how = pos.first().map(|x| x.as_str()).unwrap_or("");
@@ -682,8 +722,16 @@ pub fn op_from_args(pos: &[String], title: Option<&str>) -> R<Value> {
     if !ok {
         return Err(from_key("cli.amend_merge.usage", &[]));
     }
+    let moves = matches!(how, "before" | "after")
+        && pos.len() == 3
+        && parse_id(&pos[2]).is_some_and(|x| x.0 == "K");
     let mut op = if how == "merge" {
         json!({"how": how, "at": pos[1], "with": pos[2]})
+    } else if moves {
+        if title.is_some_and(|t| !t.trim().is_empty()) {
+            return Err(from_key("cli.amend_move.title", &[]));
+        }
+        json!({"how": how, "at": pos[1], "move": pos[2]})
     } else {
         let mut units: Vec<String> = vec![];
         for u in &pos[2..] {
@@ -892,9 +940,109 @@ fn apply_merge(st: &State, e: &mut Edit, op: &Value) -> R<()> {
     Ok(())
 }
 
+/// Move a checkpoint this amendment drew to run before or after another: it keeps its units and
+/// everything it holds, and the checkpoints between the two places change number by one.
+fn apply_move(st: &State, e: &mut Edit, op: &Value) -> R<()> {
+    let (how, at, ck) = (
+        s(op, "how"),
+        s(op, "at").to_string(),
+        s(op, "move").to_string(),
+    );
+    let vals = [("at", at.as_str()), ("ck", ck.as_str())];
+    let has = |e: &Edit, id: &str| e.cps.iter().any(|k| s(k, "id") == id);
+    if !has(e, &at) || !has(e, &ck) {
+        return Err(from_key("cli.amend_move.unknown", &vals));
+    }
+    if at == ck {
+        return Err(from_key("cli.amend_move.same", &vals));
+    }
+    let in_force = |id: &str| {
+        crate::gates::approved_entry(st, "plan", id).is_some_and(|(h, _)| h != "missing")
+    };
+    let drawn = e.created.contains(&ck) || e.orig_of(&ck).is_some_and(|o| !in_force(&o));
+    if !drawn {
+        return Err(from_key("cli.amend_move.not_drawn", &vals));
+    }
+    let (m, a) = (num(&ck), num(&at));
+    let t = if how == "before" { a } else { a + 1 };
+    if t == m || t == m + 1 {
+        return Err(from_key("cli.amend_move.here", &vals));
+    }
+    let (new_num, lo, hi, up) = if t < m {
+        (t, t, m - 1, true)
+    } else {
+        (t - 1, m + 1, t - 1, false)
+    };
+    let shift = |n: u32| if up { n + 1 } else { n - 1 };
+    let mut map: BTreeMap<String, String> = BTreeMap::new();
+    map.insert(ck.clone(), format!("K-{new_num}"));
+    for k in e.cps.iter().map(|k| s(k, "id")) {
+        if (lo..=hi).contains(&num(k)) {
+            map.insert(k.to_string(), format!("K-{}", shift(num(k))));
+        }
+    }
+    let mut blocked: Vec<String> = vec![];
+    for (id, to) in &map {
+        if e.orig_of(id).is_some_and(|o| st.closed.contains_key(&o)) {
+            blocked.push(strings::t(
+                "sweep_core.amend.apply_op.14",
+                &[("id", id), ("v2", &num(to).to_string())],
+            ));
+        }
+        for u in e.units.iter().filter(|u| s(u, "checkpoint") == id) {
+            if st.units.contains_key(s(u, "id")) {
+                blocked.push(strings::t(
+                    "sweep_core.amend.apply_op.15",
+                    &[("id", id), ("v2", s(u, "id")), ("v3", &num(to).to_string())],
+                ));
+            }
+        }
+    }
+    if !blocked.is_empty() {
+        return Err(from_key(
+            "cli.amend_move.blocked",
+            &[("list", &blocked.join("; "))],
+        ));
+    }
+    let follow = |x: &str| map.get(x).cloned().unwrap_or_else(|| x.to_string());
+    let fresh: Vec<(String, String)> = map
+        .iter()
+        .filter(|(cur, _)| {
+            **cur != ck
+                && !e.created.iter().any(|c| c == *cur)
+                && !e.renames.iter().any(|(_, n)| n == *cur)
+        })
+        .map(|(c, n)| (c.clone(), n.clone()))
+        .collect();
+    let was_created = e.created.contains(&ck);
+    e.renames = e
+        .renames
+        .iter()
+        .map(|(o, n)| (o.clone(), follow(n)))
+        .chain(fresh)
+        .collect();
+    e.created = e.created.iter().map(|c| follow(c)).collect();
+    if !was_created {
+        e.created.push(follow(&ck));
+    }
+    for k in e.cps.iter_mut() {
+        let id = follow(s(k, "id"));
+        k["id"] = json!(id);
+    }
+    for u in e.units.iter_mut() {
+        let id = follow(s(u, "checkpoint"));
+        u["checkpoint"] = json!(id);
+    }
+    e.cps.sort_by_key(|k| num(s(k, "id")));
+    Ok(())
+}
+
 fn apply_op(p: &Project, st: &State, e: &mut Edit, op: &Value) -> R<()> {
     if s(op, "how") == "merge" {
         return apply_merge(st, e, op);
+    }
+    if !s(op, "move").is_empty() {
+        return apply_move(st, e, op);
     }
     let how = s(op, "how").to_string();
     let at = s(op, "at").to_string();

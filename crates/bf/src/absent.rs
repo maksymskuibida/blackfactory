@@ -318,8 +318,26 @@ fn refuse_set(p: &Project, session: &str, reason: &str, turn: u64) -> R<()> {
     Ok(())
 }
 
+/// Whether a recorded human turn changes what the guard table holds: only while the flag is on, when the
+/// turn can mark its session as returning (`replay_turn`), which the guard reads. Otherwise a turn changes
+/// no row of the table (the turns themselves are not in it).
+pub fn turn_changes_guard(st: &State) -> bool {
+    is_on(st)
+}
+
 /// The turn's part of the flag, called by the hook after it recorded or rejected the payload.
 pub fn on_turn(p: &Project, payload: &Value, recorded: bool, turn_ev: &Value) -> R<Say> {
+    on_turn_with(p, payload, recorded, turn_ev).map(|(say, _)| say)
+}
+
+/// `on_turn`, and whether the guard table still has to be renewed for the turn: the turn changed what
+/// the table holds and this part did not renew it itself.
+pub fn on_turn_with(
+    p: &Project,
+    payload: &Value,
+    recorded: bool,
+    turn_ev: &Value,
+) -> R<(Say, bool)> {
     let mut say = Say::default();
     let session = payload
         .get("session_id")
@@ -416,7 +434,7 @@ pub fn on_turn(p: &Project, payload: &Value, recorded: bool, turn_ev: &Value) ->
     if wrote {
         p.write_guard()?;
     }
-    Ok(say)
+    Ok((say, recorded && !wrote && turn_changes_guard(&st)))
 }
 
 /// The engine's instruction for the briefs, as the marked block that goes on top of a brief.

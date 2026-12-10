@@ -91,7 +91,7 @@ Run `bf init` from a shell where the tools your project's checks need (`python3`
    harness/claude/install.sh --workspace /path/to/myapp-factory
    git add -A && git commit -m "Add Black Factory"
    ```
-   You may give the workspace a private remote; the engine never touches the network.
+   You may give the workspace a private remote; the engine never touches it. The engine reaches a code repository's own remote only to bring its main branch in (`bf repo sync`), by fast-forward, so you never run `git fetch` and `git merge --ff-only` for it. If you want to be asked once first, set `sync = "ask"` under `[repo]` in the space's policy.
 5. Start Claude Code **in the workspace folder** (the root that holds `factory/` and `.claude/settings.json`, not the folder above it) and type `/factory`. If you open it elsewhere the hooks never load and none of your messages are recorded; the conductor notices and tells you.
 
 Then, in either layout, describe your idea in one message. The conductor takes it from there. In a workspace with several repositories the plan says which repository each unit changes.
@@ -125,7 +125,7 @@ The questions and gate pages are published as private pages through the Claude a
 
 ## 7. What runs unattended
 
-After you approve the delivery plan, the conductor runs a loop: ask `bf next`, start the workers it names (builder, reviewer, verifier), land finished units, close checkpoints. You can leave. It stops only for:
+After you approve the delivery plan, the conductor runs a loop: ask `bf next`, start the workers it names (builder, reviewer, verifier), land finished units, close checkpoints. When several units are reviewed and ready, `bf next` offers them as one landing with one command, and the conductor lands them together so the suite runs once. A landing never takes in a unit it was not told to land: the engine lists the other ready units and the command that lands them. You can leave. It stops only for:
 
 - a human step the plan marks as stopping the run (you test something by hand, you confirm a result),
 - a parked or blocked unit, or a failed or unreachable check, that needs a decision (only that unit or checkpoint waits; the rest goes on),
@@ -134,6 +134,8 @@ After you approve the delivery plan, the conductor runs a loop: ask `bf next`, s
 - the end of the run, after the last checkpoint closes. Stopping a run needs every required check proven or switched off, so a run that is given up has its checks switched off first (you say so in chat, with a reason for each). Each checkpoint's verifier is the verification of what it proves, and `bf ledger check` is the final test.
 
 A checkpoint either stops and waits for you or has no stop. The plan page shows, for every checkpoint, whether a stop is proposed and one sentence on why; approving the plan approves those stops, and you change one by rejecting the gate with your words (the next round shows the change). If the conductor session ends, open Claude Code in the same folder and say "continue the build" (or "continue the <project> build", or `/factory`): a new session knows nothing, reads the state from the engine, tells you in a few lines where things stand and goes on, including a questions page it had already published. Restarting it is your part for now; a supervisor that does it for you is not built yet. If you set a budget cap in `factory/policy.toml` (`[budget] cap`), the conductor reports the cost of every piece of work and the engine refuses new work at the cap.
+
+When a landing fails, the unit's builder is told which tests failed, which receipt and output file hold the failure and, where the engine can build it, the command that runs only those tests.
 
 ### Take in work that landed on main during a run
 
@@ -152,7 +154,7 @@ Use this when you leave the run for a night or until the next stop that needs yo
 
 1. **Pick the permission mode.** A tool that asks before it runs waits for you. Switch the session to a mode that does not ask; the engine names the mode when it sets the flag.
 2. **Send the command.** In the run's conductor session, type `/factory:human-absent` (or `/human-absent`, whichever the app offers) alone in a message. The conductor cannot send it for you, and a longer message sets nothing. The hook tells you on screen what the flag does and what waits for you. An open amendment waits for you, since no plan repair can open while one is open.
-3. **What goes on.** The conductor follows `bf next`, the engine answers no to every question, plan-mode approval, access request and permission prompt, turns an early stop back, and puts its instruction at the top of every brief. The judge may reshuffle the unit plan inside strict checks, and no design record changes. A conductor may put back to work a unit whose builder's reason for a block it judges fixed, at most twice for each unit.
+3. **What goes on.** The conductor follows `bf next`, the engine answers no to every question, plan-mode approval, access request and permission prompt, turns an early stop back, and puts its instruction at the top of every brief. When the engine needs longer than the stop hook's limit to read the next steps, the stop is turned back once with the plain instruction to run `bf next`. The judge may reshuffle the unit plan inside strict checks, and no design record changes. A conductor may put back to work a unit whose builder's reason for a block it judges fixed, at most twice for each unit.
 4. **What waits.** A gate, a checkpoint's stop, a word to push or to sync, the release of a parked review or fix, a fix design that asks, the say on a finding the judge kept, and the accept of a high or critical finding. When only these are left, the run waits there and `bf next` names the step.
 5. **Come back.** Write any message in a conductor session of the run. The conductor answers it and ends with one line: say `I'm here` to end the flag, or ignore it to stay absent. Then it reports what was done, what waits and every repair judged while you were away. Say that you saw them with `bf amend seen`.
    While you are away the judge decides the low and medium findings of a review that waits for you, with a reason of its own: it accepts them, sends them to a fix, or keeps them for you. It never accepts a high or critical finding, and what it keeps stays yours. The judge may also put back to work a parked or blocked unit, a parked review or a parked fix, at most twice for each in one absence. The conductor must start the judge whenever `bf next` offers it. Read what it accepted on `bf status`, on the run page, on the checkpoint page or in the unit's row, and in the conductor's report after you come back; each stays listed until you say you saw it. An accept stands like your own: to change it, ask for an amendment. The policy's `judge_findings` in `[absent]` turns this off, and `judge_fix` turns off only the sending to a fix.
@@ -199,6 +201,7 @@ bf gate status       # which gates are open or approved, and the words that deci
 bf log               # the append-only event log
 bf next              # what would start next
 bf repo list         # in a workspace: the code repositories and where each main branch stands
+bf repo sync [name]  # bring a main branch in from its remote by fast-forward (the conductor does this for you; a diverged branch is named and left alone)
 bf ledger check      # every designed part with no unit, check or evidence
 bf ledger impact R-3 # everything linked to R-3
 bf doctor            # checks the key, the log, the guard table and the plan
@@ -219,11 +222,13 @@ Every refusal has four parts: what was refused, why, numbered steps, and how to 
 
 ## 13. When a unit is parked
 
-A unit is parked when it passes its limit of review rounds (`max_rounds`) or of failed attempts in a row (`max_attempts`), or sits idle too long; it is blocked when its builder says it cannot go on. The conductor tells you which unit and why, and the rest of the run carries on.
+A unit is parked when it passes its limit of review rounds (`max_rounds`) or of failed attempts in a row (`max_attempts`); it is blocked when its builder says it cannot go on. The conductor tells you which unit and why, and the rest of the run carries on.
 
 1. Read the unit's open findings: `bf record list --kind finding`, and `bf record get F-1` for one.
 2. Decide, then tell the conductor in chat. To let the unit try again, say so in your own words: the conductor runs `bf unit release U-3` with your words as the quote, and rounds and attempts start again.
 3. Or re-plan the unit through an amendment (`bf amend open <ID>`): once you approve it, the engine re-opens the units, checkpoints and checks it touches and nothing else. Or raise `max_rounds` or `max_attempts` in `factory/policy.toml` and accept the change. Or accept a finding by setting its `outcome = "accepted"`.
+
+While an amendment holds a checkpoint insertion, split or merge, the unit map and the amendment page already show the plan as it will read after you approve it, with each new, renumbered or moved checkpoint and unit marked as not approved yet. Nothing is written until you approve.
 
 ## 14. What the factory checks, and what it leaves to Claude Code
 

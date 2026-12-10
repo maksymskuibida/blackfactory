@@ -786,6 +786,53 @@ pub(crate) fn open_round<'a>(rs: &'a [Round], source: &str) -> Option<&'a Round>
         .filter(|r| r.result.is_none())
 }
 
+/// Why the open round of the checkpoint (its review, or an audit of it) is stale (FU-56): it judges content that is no longer
+/// the checkpoint's, or a unit of the checkpoint is no longer landed, so the round can never be reported on.
+/// None when no round is open, when the round is current, or while a sync or a fix of the checkpoint is open.
+pub fn stale_reason(p: &Project, st: &State, pl: &Plan, k: &str) -> R<Option<(Round, String)>> {
+    if st.sync_open.as_ref().is_some_and(|x| x.checkpoint == k)
+        || st.ck_fix.as_ref().is_some_and(|x| x.checkpoint == k)
+    {
+        return Ok(None);
+    }
+    // The last round of any source, as `open_reason` reads it: an audit round left open goes stale too.
+    let rs = rounds(p, k)?;
+    let Some(o) = rs.last().filter(|r| r.result.is_none()).cloned() else {
+        return Ok(None);
+    };
+    let Some(kr) = pl.checkpoint(k) else {
+        return Ok(None);
+    };
+    if let Some(u) = str_list(kr, "after")
+        .into_iter()
+        .find(|u| st.unit_state(u) != "landed")
+    {
+        let why = strings::t("ckreview.stale.unit", &[("k", k), ("unit", &u)]);
+        return Ok(Some((o, why)));
+    }
+    if cp_content(p, k).is_ok_and(|c| c != o.content) {
+        let why = strings::t("ckreview.stale.content", &[("k", k)]);
+        return Ok(Some((o, why)));
+    }
+    Ok(None)
+}
+
+/// Void the stale open round of the checkpoint, with the reason in the log, so it no longer holds landing
+/// back. The caller holds the engine lock. True when a round was voided.
+pub fn void_stale(p: &Project, st: &State, pl: &Plan, k: &str) -> R<bool> {
+    let Some((o, why)) = stale_reason(p, st, pl, k)? else {
+        return Ok(false);
+    };
+    events::append(
+        p,
+        "checkpoint.review.done",
+        json!({"checkpoint": k, "round": o.round, "content": o.content, "result": "void", "findings": [],
+               "voided_by_engine": true, "why": why}),
+    )?;
+    p.write_guard()?;
+    Ok(true)
+}
+
 /// Whether a review round of the checkpoint's own review is open: opened and not yet reported (R-36).
 pub fn round_is_open(p: &Project, k: &str) -> bool {
     rounds(p, k)
@@ -1739,6 +1786,32 @@ fn store_probes(p: &Project, k: &str, round: u32, raw: &[Value], list: &[Value])
     )
 }
 
+/// The content of `file` in the checkpoint's commit, when the commit holds that path (a probe's path is
+/// inside the repository folder when the checkpoint has several).
+fn committed_probe_file(p: &Project, k: &str, file: &str) -> Option<String> {
+    // The path as the copy resolves it: no `.` parts and no doubled slashes.
+    let file = std::path::Path::new(file)
+        .components()
+        .filter(|c| !matches!(c, std::path::Component::CurDir))
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join("/");
+    let file = file.as_str();
+    let pl = plan::load(p).ok()?;
+    let several = crate::ckfix::several_repos(p, &pl, k);
+    crate::ckfix::wts(p, &pl, k)
+        .ok()?
+        .into_iter()
+        .find_map(|(n, dir)| {
+            let rel = if several {
+                file.strip_prefix(&format!("{n}/"))?.to_string()
+            } else {
+                file.to_string()
+            };
+            gitx::must(&dir, &["show", &format!("HEAD:{rel}")]).ok()
+        })
+}
+
 /// The probes of a report, read from `copy` and stored under the evidence folder as `<label>-<round>`.
 pub(crate) fn store_probes_in(
     p: &Project,
@@ -1823,7 +1896,22 @@ pub(crate) fn store_probes_in(
                     strings::t("sweep_core.ckreview.store_probes_in.6", &[]),
                 ));
             }
-            let body = fs::read_to_string(copy.join(rel)).map_err(|_| {
+            let body_read = fs::read_to_string(copy.join(rel));
+            // A probe is a new test file that stays in the suite (R-41, D-72): a path the checkpoint's
+            // commit already holds is refused, changed or not.
+            if let Some(held) = committed_probe_file(p, k, &file) {
+                let key = if body_read.as_deref().ok().map(str::trim) == Some(held.trim()) {
+                    "sweep_core.ckreview.store_probes_in.9"
+                } else {
+                    "sweep_core.ckreview.store_probes_in.10"
+                };
+                return Err(refuse_probe(
+                    k,
+                    &name,
+                    strings::t(key, &[("file", &file.to_string())]),
+                ));
+            }
+            let body = body_read.map_err(|_| {
                 refuse_probe(
                     k,
                     &name,
@@ -2481,6 +2569,7 @@ fn unrun_checks(
             if crate::enforce::is_off(st, c)
                 || s(c, "how") != "command"
                 || evidence::satisfied_at(receipts, &cid, content).is_some()
+                || evidence::accepted_at(st, k, &cid, content).is_some()
             {
                 return None;
             }

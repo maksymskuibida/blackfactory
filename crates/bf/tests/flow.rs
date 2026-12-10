@@ -59,7 +59,7 @@ fn a_later_checkpoint_builds_on_the_earlier_one_and_the_run_flows_through_withou
     fx.refused(&["unit", "start", "U-2"]);
     fx.build_unit("U-1", "src/a.txt", "X-1", &["test", "-f", "src/a.txt"]);
     let n = fx.must(&["next", "--json"]).json();
-    assert_eq!(n["directives"][0]["role"], "verifier", "{n}");
+    assert_eq!(first_step(&n)["role"], "verifier", "{n}");
     fx.must_in(
         &fx.work("K-1"),
         &["evidence", "run", "X-3", "--", "ls", "src/a.txt"],
@@ -68,7 +68,7 @@ fn a_later_checkpoint_builds_on_the_earlier_one_and_the_run_flows_through_withou
     // Nothing was merged to main, and the run goes on to the next checkpoint.
     assert!(!fx.root.join("src/a.txt").exists());
     let n = fx.must(&["next", "--json"]).json();
-    assert_eq!(n["directives"][0]["unit"], "U-2", "{n}");
+    assert_eq!(first_step(&n)["unit"], "U-2", "{n}");
     let wc = fx.must(&["unit", "start", "U-2", "--json"]).json()["working_copy"]
         .as_str()
         .unwrap()
@@ -580,7 +580,7 @@ fn a_check_judged_by_an_agent_needs_a_stated_outcome_from_the_verifier() {
     // An agent check that judges the built result is an audit (R-77): the engine offers it to its auditor,
     // and no worker marks it met or failed.
     let n = fx.must(&["next", "--json"]).json();
-    let d = &n["directives"][0];
+    let d = first_step(&n);
     assert_eq!(d["action"], "audit-checkpoint", "{n}");
     assert_eq!(d["role"], "verifier", "{n}");
     assert_eq!(d["check"], "X-5", "{n}");
@@ -789,7 +789,7 @@ fn bf_next_never_offers_a_later_gate_while_an_earlier_one_waits() {
     fx.must(&["run", "start"]);
     fx.must(&["gate", "open", "idea"]);
     let n = fx.must(&["next", "--json"]).json();
-    let d = &n["directives"][0];
+    let d = first_step(&n);
     assert_eq!(d["action"], "decide-gate", "{n}");
     assert_eq!(d["gate"], "idea-r1");
     assert!(!n.to_string().contains("bf gate open plan"), "{n}");
@@ -1099,8 +1099,8 @@ fn a_new_session_finds_the_pages_an_earlier_one_published() {
     // A directive that waits on the human carries the link.
     fx.must(&["gate", "open", "idea"]);
     let n = fx.must(&["next", "--json"]).json();
-    assert_eq!(n["directives"][0]["action"], "decide-gate", "{n}");
-    assert_eq!(n["directives"][0]["page_url"], "https://example.com/p/g1");
+    assert_eq!(first_step(&n)["action"], "decide-gate", "{n}");
+    assert_eq!(first_step(&n)["page_url"], "https://example.com/p/g1");
     // A link nobody recorded adds nothing.
     fx.human("Idea approved.");
     fx.must(&["gate", "approve", "idea", "--quote", "approved"]);

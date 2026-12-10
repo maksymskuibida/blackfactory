@@ -733,6 +733,13 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
         ));
         unproven_names.push(crate::checks::CHECKPOINT_REVIEW.to_string());
     }
+    // A merge of a checkpoint that closed already judges nothing again: the close judged these checks at
+    // this content and recorded its verdict. The branch, the human's merge gate and the run's last check
+    // are still held below.
+    if merge && was_closed_already(&st, k) {
+        gaps.clear();
+        check_gaps.clear();
+    }
     let has_check_gaps = !check_gaps.is_empty();
     gaps.extend(check_gaps);
     if !gaps.is_empty() {
@@ -915,6 +922,17 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
                 .map(|a| json!({"check": c, "mark": a.mark, "reason": a.reason, "turn": a.turn, "quote": a.quote}))
         })
         .collect();
+    // The failures the human called flaky at this content, with their words.
+    let flaky_checks: Vec<Value> = evidence::load_receipts(p)?
+        .iter()
+        .filter(|r| {
+            r.content() == content
+                && s(&r.v, "type") == "judge"
+                && s(&r.v, "by") == "human"
+                && str_list(kr, "checks").iter().any(|c| c == r.check())
+        })
+        .map(|r| json!({"check": r.check(), "quote": s(&r.v, "quote")}))
+        .collect();
     // The human's requests that checks run again at the content being closed, with their words.
     let reruns: Vec<Value> = st
         .ck_reruns
@@ -938,7 +956,7 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
         events::append(
             p,
             "checkpoint.close",
-            json!({"checkpoint": k, "merged": merged, "hash": content, "unproven_off": unproven_off, "off_names": off_names, "run": crate::enforce::latest_run_id(&st), "accepted_checks": accepted_checks, "tips": tips, "reruns": reruns}),
+            json!({"checkpoint": k, "merged": merged, "hash": content, "unproven_off": unproven_off, "off_names": off_names, "run": crate::enforce::latest_run_id(&st), "accepted_checks": accepted_checks, "flaky_checks": flaky_checks, "tips": tips, "reruns": reruns}),
         )?;
         p.write_guard()?;
         cleanup::remove_checkpoint_copies(p, &pl, k)?;
@@ -947,7 +965,7 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
     drop(merge_locks);
     Ok(
         json!({"checkpoint": k, "closed": true, "already": was_closed && !merged, "merged": merged, "content_hash": content, "amendments": via_amend, "checks_off": crate::enforce::off_summary(&st),
-            "unproven_off": unproven_off, "accepted_checks": accepted_checks, "reruns": reruns}),
+            "unproven_off": unproven_off, "accepted_checks": accepted_checks, "flaky_checks": flaky_checks, "reruns": reruns}),
     )
 }
 

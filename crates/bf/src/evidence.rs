@@ -1265,55 +1265,9 @@ fn refuse_out_of_order(
 }
 
 /// The failing tests in the whole output of a run, each with the first lines of its own output. Reads
-/// the lines of `cargo nextest` and of `cargo test`.
+/// the output of `cargo nextest`, `cargo test`, XCTest and Swift Testing (see `failing`).
 pub fn failing_tests(output: &str) -> Vec<(String, String)> {
-    let lines: Vec<&str> = output.lines().collect();
-    let mut names: Vec<String> = Vec::new();
-    for l in &lines {
-        let t = l.trim();
-        let name = if t.starts_with("FAIL [")
-            || t.starts_with("TIMEOUT [")
-            || t.starts_with("SIGABRT [")
-        {
-            t.split_once("] ")
-                .and_then(|(_, rest)| rest.split_whitespace().last())
-                .map(|n| n.to_string())
-        } else if t.starts_with("test ") && t.ends_with("... FAILED") {
-            t.strip_prefix("test ")
-                .and_then(|r| r.strip_suffix("... FAILED"))
-                .map(|n| n.trim().to_string())
-        } else {
-            None
-        };
-        if let Some(n) = name {
-            if !n.is_empty() && !names.contains(&n) {
-                names.push(n);
-            }
-        }
-    }
-    names
-        .into_iter()
-        .map(|n| {
-            let at = lines.iter().position(|l| {
-                let t = l.trim();
-                t.starts_with("---")
-                    && t.contains(&n)
-                    && (t.contains("STDERR") || t.contains("STDOUT") || t.contains("stdout"))
-            });
-            let head = at
-                .map(|i| {
-                    lines[i + 1..]
-                        .iter()
-                        .take_while(|l| !l.trim().starts_with("---") && !l.trim().is_empty())
-                        .take(6)
-                        .copied()
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                })
-                .unwrap_or_default();
-            (n, head)
-        })
-        .collect()
+    crate::failing::failing_tests(output)
 }
 
 /// The time limit of a heavy check: the idle limit of the policy, so a hung run frees its place. The
@@ -2353,7 +2307,8 @@ pub fn standing_outcome<'a>(
         .iter()
         .filter(|r| r.check() == check_id && r.content() == content)
     {
-        if r.passes() {
+        if r.passes() || (s(&r.v, "flag") == "flaky" && s(&r.v, "by") == "human") {
+            // A pass, or the human's call that the failure was flaky, ends the mark.
             cur = None;
         } else if r.outcome().is_some() {
             cur = Some(r);
@@ -2362,16 +2317,37 @@ pub fn standing_outcome<'a>(
     cur
 }
 
-/// The human's accept of a check of checkpoint `k` for exactly this content, if there is one (D-110).
+/// The human's skip of a check of checkpoint `k`, if one stands: it holds at any content and ends when the human
+/// later asks for the check to run again.
+pub fn skip_of<'a>(
+    st: &'a crate::events::State,
+    k: &str,
+    check_id: &str,
+) -> Option<&'a crate::events::CheckAccept> {
+    st.check_accepts
+        .get(&(k.to_string(), check_id.to_string()))
+        .filter(|a| a.skipped)
+        .filter(|a| {
+            !st.ck_reruns.iter().any(|r| {
+                r.checkpoint == k && r.seq > a.seq && r.checks.iter().any(|c| c == check_id)
+            })
+        })
+}
+
+/// The human's accept of a check of checkpoint `k` for exactly this content, if there is one (D-110), or the
+/// human's skip of it, which holds at any content.
 pub fn accepted_at<'a>(
     st: &'a crate::events::State,
     k: &str,
     check_id: &str,
     content: &str,
 ) -> Option<&'a crate::events::CheckAccept> {
+    if let Some(a) = skip_of(st, k, check_id) {
+        return Some(a);
+    }
     st.check_accepts
         .get(&(k.to_string(), check_id.to_string()))
-        .filter(|a| a.content == content)
+        .filter(|a| !a.skipped && a.content == content)
         // The human's later request that the check run again ends the accept.
         .filter(|a| crate::events::rerun_of(st, k, check_id, content).is_none_or(|r| r.seq < a.seq))
 }

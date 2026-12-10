@@ -126,9 +126,9 @@ fn review_rounds_end_in_parking_and_stuck_lists_it() {
         .json();
     assert_eq!(r["state"], "fixing");
     let n = fx.must(&["next", "--json"]).json();
-    assert_eq!(n["directives"][0]["role"], "builder", "{n}");
-    assert_eq!(n["directives"][0]["action"], "fix");
-    assert_eq!(n["directives"][0]["limits"]["round"], 0);
+    assert_eq!(first_step(&n)["role"], "builder", "{n}");
+    assert_eq!(first_step(&n)["action"], "fix");
+    assert_eq!(first_step(&n)["limits"]["round"], 0);
     // The history stays in the log, and the same words cannot release it twice.
     let log = fx.must(&["log", "--json"]).items().to_string();
     assert!(log.contains("unit.release") && log.contains("unit.park"));
@@ -198,22 +198,38 @@ fn a_builder_that_keeps_failing_its_check_is_parked_and_a_blocked_unit_can_be_re
 }
 
 #[test]
-fn bf_next_parks_an_idle_unit_by_itself() {
+fn bf_next_and_stuck_never_park_an_idle_unit_and_status_reports_it() {
     let fx = Fx::tiny_project();
     fx.set_policy("idle_minutes = 60", "idle_minutes = 0");
     fx.start_test_run();
     fx.must(&["unit", "start", "U-1"]);
     std::thread::sleep(std::time::Duration::from_millis(1100));
-    // Nobody calls `bf stuck`: `bf next` runs the idle check.
     let n = fx.must(&["next", "--json"]).json();
+    // The unit is offered to a builder again; no human is asked to release it.
     assert!(
         n["directives"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["role"] == "builder" && d["unit"] == "U-1"),
+        "{n}"
+    );
+    assert!(
+        !n["directives"]
             .as_array()
             .unwrap()
             .iter()
             .any(|d| d["role"] == "human" && d["unit"] == "U-1"),
         "{n}"
     );
+    let s = fx.must(&["stuck", "--json"]).json();
+    assert_eq!(s["already_parked"].as_array().unwrap().len(), 0, "{s}");
+    assert_eq!(s["idle_now"][0]["unit"], "U-1", "{s}");
+    let st = fx.must(&["status", "--json"]).json();
+    assert_eq!(st["units"][0]["state"], "running", "{st}");
+    assert!(st["units"][0]["idle_minutes"].is_number(), "{st}");
+    let text = fx.must(&["status"]).stdout;
+    assert!(text.contains("no event for"), "{text}");
 }
 
 #[test]

@@ -36,7 +36,17 @@ pub(crate) fn cmd_unit(args: &Args) -> R<()> {
     let paths: Vec<String> = args.pos.iter().skip(3).cloned().collect();
     let v = match sub {
         "start" => run::unit_start(&p, unit)?,
-        "land" => run::unit_land(&p, unit)?,
+        "land" => {
+            // Several units land together: one turn on their checkpoint, one run of the checks.
+            let ids: Vec<String> = args
+                .pos
+                .iter()
+                .skip(2)
+                .flat_map(|x| x.split(',').map(str::to_string).collect::<Vec<_>>())
+                .filter(|x| !x.is_empty())
+                .collect();
+            run::unit_land_all(&p, &ids)?
+        }
         "release" if args.has("judge") => {
             super::judge_release(&p, args, crate::judge::release::CMD_UNIT, unit)?
         }

@@ -366,6 +366,14 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
     if !received.is_empty() {
         md.push_str(&strings::t("sweep_core.run_brief.brief_file.13", &[]));
         for h in received {
+            // A handoff changed by an amendment the human has not approved is a draft: it has no force.
+            if let Some(a) = crate::gates::unapproved_change(&st, h) {
+                md.push_str(&strings::t_raw(
+                    "run_brief.handoff_draft",
+                    &[("line", &crate::gates::draft_line(&st, s(h, "id"), &a))],
+                ));
+                continue;
+            }
             md.push_str(&strings::t_raw(
                 "sweep_core.run_brief.brief_file.32",
                 &[
@@ -386,6 +394,14 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
     if !given.is_empty() {
         md.push_str(&strings::t("sweep_core.run_brief.brief_file.14", &[]));
         for h in given {
+            // A handoff changed by an amendment the human has not approved is a draft: it has no force.
+            if let Some(a) = crate::gates::unapproved_change(&st, h) {
+                md.push_str(&strings::t_raw(
+                    "run_brief.handoff_draft",
+                    &[("line", &crate::gates::draft_line(&st, s(h, "id"), &a))],
+                ));
+                continue;
+            }
             md.push_str(&strings::t_raw(
                 "sweep_core.run_brief.brief_file.33",
                 &[

@@ -83,6 +83,9 @@ fn evidence_for(pl: &Plan, receipts: &[Receipt], st: &State, id: &str) -> Vec<St
                 }
             } else if let Some(r) = evidence::satisfied_at(receipts, s(c, "id"), &closed.hash) {
                 out.push(r.id().to_string());
+            } else if evidence::accepted_at(st, kid, s(c, "id"), &closed.hash).is_some() {
+                // The human's own word stands for the check: an accept at this content, or a skip.
+                out.push(format!("human:{kid}:{}", s(c, "id")));
             }
         }
     }

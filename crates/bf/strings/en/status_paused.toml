@@ -1,0 +1,4 @@
+# A paused unit in `bf status` and in the progress line (FU-81).
+"status.unit.paused" = "paused: no worker is given to it; `bf unit resume {id}` puts it back to work"
+"status.unit.idle" = "no event for {minutes} minutes; it stays at work, and `bf next` offers it to a worker again"
+"statusline.sign.paused" = "paused"

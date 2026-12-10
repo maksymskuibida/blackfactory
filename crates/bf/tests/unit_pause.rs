@@ -29,10 +29,10 @@ fn stuck(fx: &Fx) -> serde_json::Value {
     bf::run::stuck_at(&fx.project(), true, later()).unwrap()
 }
 
-fn parked_now(fx: &Fx) -> usize {
+fn idle_now(fx: &Fx) -> usize {
     let v = stuck(fx);
     println!("stuck: {v}");
-    v["parked_now"].as_array().unwrap().len()
+    v["idle_now"].as_array().unwrap().len()
 }
 
 fn state_of(fx: &Fx, id: &str) -> String {
@@ -47,12 +47,12 @@ fn state_of(fx: &Fx, id: &str) -> String {
 }
 
 #[test]
-fn a_paused_unit_is_not_parked_and_gets_no_directive() {
+fn a_paused_unit_is_not_idle_and_gets_no_directive() {
     let fx = at_work();
     let o = fx.must(&["unit", "pause", "U-1", "--json"]).json();
     assert!(o["line"].as_str().unwrap().contains("bf unit resume U-1"));
     wait_a_while();
-    assert_eq!(parked_now(&fx), 0);
+    assert_eq!(idle_now(&fx), 0);
     let n = fx.must(&["next", "--json"]).json();
     println!("next: {n}");
     let wait: Vec<String> = n["waiting"]
@@ -78,30 +78,31 @@ fn a_paused_unit_is_not_parked_and_gets_no_directive() {
 }
 
 #[test]
-fn after_a_resume_the_unit_is_parked_again() {
+fn after_a_resume_the_unit_is_idle_again_and_still_not_parked() {
     let fx = at_work();
     fx.must(&["unit", "pause", "U-1"]);
-    assert_eq!(parked_now(&fx), 0);
+    assert_eq!(idle_now(&fx), 0);
     let o = fx.must(&["unit", "resume", "U-1", "--json"]).json();
     assert!(o["line"].as_str().unwrap().contains("U-1"));
-    assert_eq!(parked_now(&fx), 1);
+    assert_eq!(idle_now(&fx), 1);
     bf::run::stuck_at(&fx.project(), false, later()).unwrap();
-    assert_eq!(state_of(&fx, "U-1"), "parked");
+    // Idle is reported, never parked: the unit stays at work and `bf next` offers it again.
+    assert_eq!(state_of(&fx, "U-1"), "running");
 }
 
 #[test]
-fn a_unit_with_an_open_question_is_not_parked() {
+fn a_unit_with_an_open_question_is_not_idle() {
     let fx = at_work();
     fx.must(&["ask", "--unit", "U-1", "--title", "Which colour?"]);
-    assert_eq!(parked_now(&fx), 0);
+    assert_eq!(idle_now(&fx), 0);
 }
 
 #[test]
-fn a_unit_named_by_an_open_amendment_is_not_parked() {
+fn a_unit_named_by_an_open_amendment_is_not_idle() {
     let fx = at_work();
-    assert_eq!(parked_now(&fx), 1);
+    assert_eq!(idle_now(&fx), 1);
     fx.must(&["amend", "open", "U-1"]);
-    assert_eq!(parked_now(&fx), 0);
+    assert_eq!(idle_now(&fx), 0);
 }
 
 #[test]
@@ -179,7 +180,7 @@ fn the_answer_to_a_question_restarts_the_clock() {
     let fx = Fx::tiny_run();
     start_long_ago(&fx, "U-1");
     // The idle limit is the policy's 60 minutes and the unit has been silent far longer.
-    assert_eq!(parked_now(&fx), 1);
+    assert_eq!(idle_now(&fx), 1);
     let dir = tempfile::tempdir().unwrap();
     let qf = dir.path().join("q.json");
     fs::write(
@@ -193,7 +194,7 @@ fn the_answer_to_a_question_restarts_the_clock() {
         .must(&["ask", "--unit", "U-1", "--file", qf.to_str().unwrap(), "--json"])
         .items();
     let q = o[0]["id"].as_str().unwrap().to_string();
-    assert_eq!(parked_now(&fx), 0);
+    assert_eq!(idle_now(&fx), 0);
     fx.human("Blue, please.");
     let a = dir.path().join("a.json");
     fs::write(
@@ -203,5 +204,30 @@ fn the_answer_to_a_question_restarts_the_clock() {
     .unwrap();
     fx.must(&["answer", &q, "--file", a.to_str().unwrap()]);
     // The question is answered, and the clock started at the answer: nothing is parked.
-    assert_eq!(parked_now(&fx), 0);
+    assert_eq!(idle_now(&fx), 0);
+}
+
+#[test]
+fn status_and_progress_show_a_paused_unit_and_a_resume_clears_it() {
+    let fx = at_work();
+    let unit = |fx: &Fx| -> serde_json::Value {
+        let st = fx.must(&["status", "--json"]).json();
+        st["units"].as_array().unwrap().iter().find(|u| u["id"] == "U-1").unwrap().clone()
+    };
+    assert_eq!(unit(&fx)["paused"], false);
+    let line = fx.must(&["progress"]).stdout;
+    assert!(line.contains("▶ U-1"), "{line}");
+    fx.must(&["unit", "pause", "U-1"]);
+    let u = unit(&fx);
+    assert_eq!(u["paused"], true, "{u}");
+    assert_eq!(u["state"], "running");
+    assert!(u["waiting_for"].as_str().unwrap().contains("bf unit resume U-1"), "{u}");
+    let text = fx.must(&["status"]).stdout;
+    assert!(text.contains("paused") && text.contains("bf unit resume U-1"), "{text}");
+    let line = fx.must(&["progress"]).stdout;
+    assert!(line.contains("⏸ U-1 paused"), "{line}");
+    assert!(!line.contains("▶"), "{line}");
+    fx.must(&["unit", "resume", "U-1"]);
+    assert_eq!(unit(&fx)["paused"], false);
+    assert!(fx.must(&["progress"]).stdout.contains("▶ U-1"));
 }

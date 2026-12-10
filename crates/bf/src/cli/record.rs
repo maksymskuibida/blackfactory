@@ -66,7 +66,8 @@ fn records_naming(p: &Project, id: &str) -> R<Vec<String>> {
         if rid == id {
             continue;
         }
-        let hit = str_list(&r, "depends_on").iter().any(|x| x == id)
+        let hit = s(&r, "checkpoint") == id
+            || str_list(&r, "depends_on").iter().any(|x| x == id)
             || str_list(&r, "after").iter().any(|x| x == id)
             || ["unit", "from", "to"].iter().any(|k| s(&r, k) == id);
         if hit {
@@ -89,6 +90,9 @@ fn cmd_record_remove(args: &Args, p: &Project) -> R<()> {
         crate::refusal::from_key(stem, vals)
     };
     let is_unit = schema::kind_of_id(&id).is_some_and(|k| k.name == "unit");
+    if schema::kind_of_id(&id).is_some_and(|k| k.name == "checkpoint") {
+        return remove_drawn_checkpoint(args, p, &st, &id);
+    }
     if !is_unit {
         return Err(crate::refusal::from_key(
             "cli.record.remove.not_unit",
@@ -130,6 +134,63 @@ fn cmd_record_remove(args: &Args, p: &Project) -> R<()> {
             &[("id", &id), ("amend", &amend_id)],
         )
     });
+    Ok(())
+}
+
+/// `bf record remove <K-n>` for a checkpoint the open amendment drew: its file goes and the amendment
+/// stops naming it, so the narrowing is void. An approved checkpoint, one a record or a held operation
+/// still names, and the last ID of the amendment are refused.
+fn remove_drawn_checkpoint(args: &Args, p: &Project, st: &crate::events::State, id: &str) -> R<()> {
+    let fail = |stem: &str, vals: &[(&str, &str)]| crate::refusal::from_key(stem, vals);
+    if p.get_record(id)?.is_none() {
+        return Err(fail("cli.record.remove.cp_no_record", &[("id", id)]));
+    }
+    let Some(amend) = gates::named_by_waiting(st, id) else {
+        return Err(fail("cli.record.remove.cp_no_amend", &[("id", id)]));
+    };
+    if gates::approved_entry(st, "plan", id).is_some_and(|(h, _)| h != "missing") {
+        return Err(fail("cli.record.remove.cp_approved", &[("id", id)]));
+    }
+    // Held operations name checkpoints by the numbers earlier operations gave them, so any held
+    // operation could stop applying once a record is gone.
+    if !amend.ops.is_empty() {
+        return Err(fail(
+            "cli.record.remove.cp_held",
+            &[("id", id), ("amend", &amend.id)],
+        ));
+    }
+    let named = records_naming(p, id)?;
+    if !named.is_empty() {
+        return Err(fail(
+            "cli.record.remove.cp_named",
+            &[("id", id), ("records", &named.join(", "))],
+        ));
+    }
+    let rest: Vec<String> = amend.ids.iter().filter(|x| *x != id).cloned().collect();
+    if rest.is_empty() {
+        return Err(fail(
+            "cli.record.remove.cp_last",
+            &[("id", id), ("amend", &amend.id)],
+        ));
+    }
+    let amend_id = amend.id.clone();
+    let path = p.record_path(id)?;
+    let before = fs::read(&path).ok();
+    fs::remove_file(&path)?;
+    if let Err(e) = gates::amend_revise(p, &rest) {
+        crate::amend::undo_writes(&[(path, before)]);
+        return Err(e);
+    }
+    out(
+        args,
+        &json!({"removed": id, "amend": amend_id, "ids": rest}),
+        || {
+            crate::strings::t(
+                "cli.record.remove.cp_done",
+                &[("id", id), ("amend", &amend_id)],
+            )
+        },
+    );
     Ok(())
 }
 

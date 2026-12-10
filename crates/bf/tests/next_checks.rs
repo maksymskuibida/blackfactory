@@ -2,7 +2,7 @@
 //! off, and it offers a close only when the engine would accept it.
 
 mod common;
-use common::Fx;
+use common::{first_step, Fx};
 
 #[allow(clippy::module_inception)]
 mod next_checks {
@@ -23,7 +23,7 @@ mod next_checks {
     }
 
     fn asked(n: &serde_json::Value) -> Vec<String> {
-        n["directives"][0]["checks"]
+        first_step(n)["checks"]
             .as_array()
             .unwrap_or_else(|| panic!("no checks asked for: {n}"))
             .iter()
@@ -60,7 +60,7 @@ mod next_checks {
         two_units_landed(&fx);
         let n = fx.must(&["next", "--json"]).json();
         // Every named check is on, the review included: the review reports before the verifier starts (R-36).
-        assert_eq!(n["directives"][0]["action"], "review-checkpoint", "{n}");
+        assert_eq!(first_step(&n)["action"], "review-checkpoint", "{n}");
         assert!(
             n["directives"]
                 .as_array()
@@ -71,7 +71,7 @@ mod next_checks {
         );
         fx.run_checks_all_off();
         let n = fx.must(&["next", "--json"]).json();
-        assert_eq!(n["directives"][0]["action"], "run-checkpoint-checks", "{n}");
+        assert_eq!(first_step(&n)["action"], "run-checkpoint-checks", "{n}");
         assert_eq!(asked(&n), vec!["X-3".to_string()], "{n}");
     }
 
@@ -115,7 +115,7 @@ mod next_checks {
             ],
         );
         let n = fx.must(&["next", "--json"]).json();
-        assert_eq!(n["directives"][0]["action"], "close-checkpoint", "{n}");
+        assert_eq!(first_step(&n)["action"], "close-checkpoint", "{n}");
         // What was offered is accepted.
         fx.must(&["checkpoint", "close", "K-1"]);
     }

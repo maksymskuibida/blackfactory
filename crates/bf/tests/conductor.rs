@@ -22,7 +22,7 @@ fn next_says_plainly_when_nothing_can_start_and_why() {
     let n = fx.must(&["next", "--json"]).json();
     assert_eq!(n["can_start"], true);
     assert!(n["idle_reason"].is_null());
-    let d = &n["directives"][0];
+    let d = first_step(&n);
     for k in ["role", "unit", "tier", "working_copy", "brief", "limits"] {
         assert!(!d[k].is_null(), "directive lacks {k}: {d}");
     }
@@ -41,7 +41,7 @@ fn next_says_plainly_when_nothing_can_start_and_why() {
     let n = fx.must(&["next", "--json"]).json();
     assert_eq!(n["can_start"], false);
     assert!(n["idle_reason"].as_str().unwrap().contains("U-2"), "{n}");
-    assert_eq!(n["directives"][0]["role"], "human");
+    assert_eq!(first_step(&n)["role"], "human");
 }
 
 #[test]
@@ -55,7 +55,7 @@ fn next_reports_a_finished_run() {
     );
     fx.build_unit("U-2", "src/bye.txt", "X-2", &["test", "-f", "src/bye.txt"]);
     let n = fx.must(&["next", "--json"]).json();
-    assert_eq!(n["directives"][0]["role"], "verifier", "{n}");
+    assert_eq!(first_step(&n)["role"], "verifier", "{n}");
     fx.must_in(
         &fx.work("K-1"),
         &[
@@ -69,8 +69,8 @@ fn next_reports_a_finished_run() {
         ],
     );
     let n = fx.must(&["next", "--json"]).json();
-    assert_eq!(n["directives"][0]["role"], "engine");
-    assert_eq!(n["directives"][0]["action"], "close-checkpoint");
+    assert_eq!(first_step(&n)["role"], "engine");
+    assert_eq!(first_step(&n)["action"], "close-checkpoint");
     fx.must(&["checkpoint", "close", "K-1"]);
     let n = fx.must(&["next", "--json"]).json();
     assert_eq!(n["can_start"], false);

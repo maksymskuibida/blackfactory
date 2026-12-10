@@ -462,9 +462,18 @@ fn the_conductor_builder_reviewer_and_verifier_follow_their_instructions_under_a
                     }
                 }
                 ("engine", "land") => {
-                    let u = d["unit"].as_str().unwrap();
-                    assert_eq!(d["command"], format!("bf unit land {u}"));
-                    w.conductor(&["unit", "land", u]);
+                    // Units ready together come as one directive with one command that lands them all.
+                    let ids: Vec<&str> = d["units"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|x| x.as_str().unwrap())
+                        .collect();
+                    assert_eq!(d["unit"], ids[0]);
+                    assert_eq!(d["command"], format!("bf unit land {}", ids.join(" ")));
+                    let mut args = vec!["unit", "land"];
+                    args.extend(ids);
+                    w.conductor(&args);
                 }
                 ("verifier", "run-checkpoint-checks") => {
                     let k = d["checkpoint"].as_str().unwrap();
@@ -492,7 +501,7 @@ fn the_conductor_builder_reviewer_and_verifier_follow_their_instructions_under_a
                             assert_eq!(wrong.code, 1, "{}", wrong.all()); // the command fails in the main checkout: a failing receipt
                             let n2 = w.conductor(&["next", "--json"]).json();
                             assert_eq!(
-                                n2["directives"][0]["action"], "run-checkpoint-checks",
+                                first_step(&n2)["action"], "run-checkpoint-checks",
                                 "a receipt from the wrong folder must not count: {n2}"
                             );
                         }
@@ -808,7 +817,7 @@ fn the_design_phase_with_real_approvals_rejections_and_rounds() {
     fx.answer_plan_questions();
     let n = w.conductor(&["next", "--json"]).json();
     assert_eq!(n["can_start"], true);
-    assert_eq!(n["directives"][0]["role"], "builder");
+    assert_eq!(first_step(&n)["role"], "builder");
     // A reviewed unit lands; the checkpoint closes; the conductor never passes --merge.
     let wc = PathBuf::from(
         w.conductor(&["unit", "start", &u1, "--json"]).json()["working_copy"]
@@ -855,8 +864,8 @@ fn the_design_phase_with_real_approvals_rejections_and_rounds() {
     let n = w.conductor(&["next", "--json"]).json();
     // The unit's check is also the checkpoint's check and the merged content equals the unit's, so the
     // engine offers the closure itself.
-    assert_eq!(n["directives"][0]["role"], "engine", "{n}");
-    assert_eq!(n["directives"][0]["action"], "close-checkpoint");
+    assert_eq!(first_step(&n)["role"], "engine", "{n}");
+    assert_eq!(first_step(&n)["action"], "close-checkpoint");
     w.conductor(&["checkpoint", "close", &k1]);
     let n = w.conductor(&["next", "--json"]).json();
     assert_eq!(n["can_start"], false);
@@ -936,7 +945,7 @@ fn a_checkpoint_with_a_human_step_follows_the_skill() {
     );
     // Checks met, human step open: `bf next` names it; closing refuses until the step gate is approved.
     let n = w.conductor(&["next", "--json"]).json();
-    let d = &n["directives"][0];
+    let d = first_step(&n);
     assert_eq!(
         (
             d["role"].as_str(),
@@ -956,8 +965,8 @@ fn a_checkpoint_with_a_human_step_follows_the_skill() {
     let v = w.render(&["gate", &gid], &format!("gate-{gid}.html"));
     assert_eq!(v["sections"][0]["rows"][0]["needs_you"], true);
     let n = w.conductor(&["next", "--json"]).json();
-    assert_eq!(n["directives"][0]["action"], "decide-gate");
-    assert_eq!(n["directives"][0]["gate"], gid.as_str());
+    assert_eq!(first_step(&n)["action"], "decide-gate");
+    assert_eq!(first_step(&n)["gate"], gid.as_str());
     fx.human("I read them aloud, both are fine.");
     // In a test run the step gate is approved as a simulation (the run holds the grant).
     w.conductor(&["gate", "approve", &gid, "--simulated"]);

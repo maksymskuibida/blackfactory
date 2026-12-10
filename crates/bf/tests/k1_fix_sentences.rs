@@ -114,7 +114,7 @@ fn a_checkpoint_fix_brief_carries_the_same_sentences_by_role() {
     let k = fx.work("K-1");
     let _ = fx.bf_in(&k, &["evidence", "run", "X-2", "--", "grep", "-q", "fixed", "src/a.txt"]);
     let n = fx.must(&["next", "--json"]).json();
-    assert_eq!(n["directives"][0]["action"], "fix-checkpoint", "{n}");
+    assert_eq!(first_step(&n)["action"], "fix-checkpoint", "{n}");
     let read = |role: &str| {
         let path = fx.must(&["brief", "K-1", "--role", role]).stdout.trim().to_string();
         fs::read_to_string(path).unwrap()

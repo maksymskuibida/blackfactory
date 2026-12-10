@@ -974,6 +974,7 @@ const BLOCK_KEYS: &[(&str, &str, &str)] = &[
     ("run/brief.rs", "sweep_core.run_brief.brief_file.10", "said"),
     ("run/brief.rs", "sweep_core.run_brief.brief_file.32", "v4"),
     ("run/brief.rs", "sweep_core.run_brief.brief_file.33", "v4"),
+    ("run/brief.rs", "run_brief.handoff_draft", "line"),
     ("run/sync.rs", "sweep_core.run_sync.brief_sync.19", "v3"),
     ("ckreview.rs", "sweep_core.ckreview.brief.33", "v6"),
     ("ckfix.rs", "fix_sources.item", "action"),

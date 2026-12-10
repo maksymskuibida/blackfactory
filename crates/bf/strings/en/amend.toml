@@ -75,6 +75,9 @@
 "cli.amend.draft_line.none" = "{id}: a draft of the plan that no amendment covers, so no approval is coming; the draft does not count. Put back the approved content (`bf record get {id}` shows what is there now), or open an amendment that names the record (`bf amend open {id}`)"
 "cli.amend.draft_line.other_open" = "{id}: a draft of the plan that {amend}, which waits for the human, does not name, so no approval of it is coming; the draft does not count. Put back the approved content, or name the record in {amend} with `bf amend revise <the IDs it names now> {id}`"
 
+# FU-5: a handoff that is a draft is named in the brief of the unit it joins, with no contract.
+"run_brief.handoff_draft" = "- {line}\n"
+
 # R-52, S-26: `bf log` and the recent events view leave out record contents of amendment events.
 "cli.log.records" = "records"
 "cli.log.contents_left_out" = "[contents left out]"

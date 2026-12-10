@@ -3,7 +3,7 @@
 //! truth: it is written with the append that changed the intent, trusted only while its seal, the
 //! space and intent named inside it and its head match, and replayed and written again otherwise.
 
-use crate::events::{self, Place};
+use crate::events;
 use crate::intents::{Registry, State};
 use crate::refusal::R;
 use crate::store::Project;
@@ -82,10 +82,32 @@ fn head_of(q: &Project) -> (u64, String) {
 /// project placed at that intent.
 fn build(p: &Project, q: &Project, space: &str, name: &str) -> R<Summary> {
     let _ = p;
+    // The stamps are read before the state they stand on: an append or a record written meanwhile makes
+    // the stamp older than the rows, never newer, so the next read sees it and builds again.
+    let stamps = Stamps::now(q);
     let st = events::replay(q)?;
     let d = crate::intents::derive_from(q, &st)?;
     let entries = crate::waits::summary_entries(q, &st);
-    Ok(build_from(q, space, name, d, entries, false))
+    Ok(build_from(space, name, d, entries, false, stamps))
+}
+
+/// What a summary is stamped with: the head, the main-branch commits it holds and the record files.
+struct Stamps {
+    head: events::Head,
+    base: BTreeMap<String, String>,
+    records: String,
+    plan: String,
+}
+
+impl Stamps {
+    fn now(q: &Project) -> Stamps {
+        Stamps {
+            head: events::read_head(q).unwrap_or_default(),
+            base: base_of(q),
+            records: records_stamp(q),
+            plan: plan_stamp(q, State::Building),
+        }
+    }
 }
 
 /// A stamp of the record files of the intent (names, sizes, times): the entries of what waits read
@@ -158,14 +180,14 @@ fn base_of(q: &Project) -> BTreeMap<String, String> {
 }
 
 fn build_from(
-    q: &Project,
     space: &str,
     name: &str,
     d: crate::intents::Derived,
     entries: Vec<serde_json::Value>,
     partial: bool,
+    stamps: Stamps,
 ) -> Summary {
-    let h = events::read_head(q).unwrap_or_default();
+    let h = stamps.head;
     Summary {
         space: space.to_string(),
         intent: name.to_string(),
@@ -176,9 +198,13 @@ fn build_from(
         spend: Some(d.cost),
         unknown: d.unknown,
         partial,
-        base: base_of(q),
-        plan_stamp: plan_stamp(q, d.state),
-        records_stamp: records_stamp(q),
+        base: stamps.base,
+        plan_stamp: if d.state == State::Design {
+            String::new()
+        } else {
+            stamps.plan
+        },
+        records_stamp: stamps.records,
         head_count: h.count,
         head_hash: h.last_hash,
         seal: String::new(),
@@ -210,6 +236,7 @@ pub fn write_after_append(p: &Project, log: &events::Log) {
         approve: p.policy.human.approval_words.clone(),
         refuse: p.policy.human.refusal_words.clone(),
     };
+    let stamps = Stamps::now(p);
     let st = events::replay_log_with(log, &words);
     if let Ok(d) = crate::intents::derive_from(p, &st) {
         // Only the steps the state alone gives: the append pays nothing of `bf next` (F-982).
@@ -217,7 +244,7 @@ pub fn write_after_append(p: &Project, log: &events::Log) {
             .iter()
             .map(crate::waits::Entry::to_json)
             .collect();
-        let mut s = build_from(p, p.space(), p.intent(), d, entries, true);
+        let mut s = build_from(p.space(), p.intent(), d, entries, true, stamps);
         store(p, &mut s);
     }
 }
@@ -255,8 +282,8 @@ pub fn read_state(p: &Project, space: &str, name: &str) -> R<Summary> {
 
 fn read_with(p: &Project, space: &str, name: &str, whole: bool) -> R<Summary> {
     let q = p.clone().with_intent(space, name)?;
-    // A shared hold keeps an append from finishing between the head and the replay.
-    let _guard = Place::Intent.lock_shared(&q).ok();
+    // No lock is held across the replay: the stamps are read before it (`build`), and every load takes
+    // the log's lock only for its read of the file.
     if let Some(s) = trusted(&q, space, name) {
         if !(whole && s.partial) {
             return Ok(s);

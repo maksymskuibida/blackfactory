@@ -18,14 +18,14 @@ This is the detailed form of the design, for agents and for anyone who wants to 
 
 ### 2.1 Engine core (`bf`)
 
-One Rust binary. One short-lived process per command. No daemon, no network.
+One Rust binary. One short-lived process per command. No daemon. No network, except one `git fetch` of a code repository's own remote, made only by `bf repo sync` and the first step of `bf checkpoint sync` (D-15).
 
 | Part | Responsibility |
 |---|---|
 | Record store | Reads and writes records as files. Validates each against its schema. Keeps an optional derived index that is never the truth. |
 | Ledger | Gives every designed part an ID. Holds links from IDs to units, handoffs, checks and evidence. Answers "what is unlinked" and "what is linked to these IDs". |
 | Plan and scheduler | Units, handoffs, checkpoints. Checks the graph. Says which units are ready and what each needs. |
-| Run | Append-only event log. The state of each unit. Resume after a dead session. Counts attempts and idle time and parks a unit at the limit. |
+| Run | Append-only event log. The state of each unit. Resume after a dead session. Counts attempts and review rounds and parks a unit at the limit. Idle time is reported, never a reason to park. |
 | Evidence | Runs a check's command itself and writes the receipt, on macOS inside a sandbox with no state folder and no network (a Unix socket in the check's working copy or in `/tmp/bf-*` is allowed). Stores attached files by hash. A receipt is bound to the exact content it was run on. |
 | Gates and questions | Human gates and their rounds. Approvals with their proof. Questions and answers as data. Test mode. |
 | Cost policy | Layered settings. Stamps each piece of work with its model tier and limits. Keeps the budget count and refuses new work past the cap. |
@@ -147,7 +147,7 @@ A stage asks its questions first, on a form of its own, only for decisions the a
 | D-12 | Cost | Layered policy (project, developer, checkout); each directive carries tier and limits; the engine refuses past the cap | Leaving model choice to each agent |
 | D-13 | Amendments | Engine computes everything linked to the changed IDs; an agent narrows it with reasons; the human approves one impact page | Re-opening every later stage |
 | D-14 | Team work | Not built; nothing in the record model forbids several people | Claims and merges of shared state |
-| D-15 | Remote git | Local first. No engine command touches the network; the remote is synced only at points the plan names | Checking the remote on every command: built for teams, wasted on one developer |
+| D-15 | Remote git | Local first. The engine reaches the network in one place: a `git fetch` of a code repository's own remote, followed by a fast-forward of its main branch, made only by `bf repo sync` (and the first step of `bf checkpoint sync`), by the engine and not by the conductor's own git, at the points where a stage needs the newer commit (design start, a rewrite of the code knowledge note, before a checkpoint is merged) or when asked. It cannot lose work: a branch that is not a straight line is named and left alone. Nothing is pushed. The policy's `[repo] sync` may ask the human's word once. Every other command, every hook and the guard make no network call | Checking the remote on every command: built for teams, wasted on one developer |
 | D-16 | Where merges and pull requests happen | Units land locally on their checkpoint's branch. Checkpoints are stacked in plan order: each branch is cut from the one before, so a run flows through all of them and the last holds the whole result. Main moves once, at the end, by the human's go-ahead, in every repository involved. Opening pull requests from the plan is not built yet | A pull request per unit: a network round trip and a CI run for every unit |
 | D-17 | How the engine uses git | The engine calls the `git` program, a few times per command that needs git (the content hash, creating a working copy, landing) and never from the guard, the human-turn hook or record queries. Every call runs with a cleaned environment: no `GIT_*` variables from the caller, a fixed `git` program and no user or system git configuration. An in-process git library was considered and left for later | A git subprocess per question; a library now, which adds many dependencies for the few operations needed |
 | D-18 | Skills from other sources | Skills from the harness vendor and other vendors are depended on where installed, behind the role and check-kind interfaces, so another source can stand in later | Copying them |
@@ -170,7 +170,7 @@ Each becomes a checkpoint criterion with its own check.
 | T-5 | A receipt for other content is rejected | Attack test |
 | T-6 | Every refusal has the four parts of P5 | Test over all refusals |
 | T-7 | Each harness instruction file stays at most 200 lines | Checked in CI and by a test |
-| T-8 | Core commands make no network call | Test with the network denied |
+| T-8 | Core commands make no network call; the one fetch of a repository's own remote is `bf repo sync` and the first step of `bf checkpoint sync` | Test with the network denied |
 | T-9 | Outside a granted test run a simulated approval satisfies nothing; inside one the whole run completes with simulated approvals and cannot land on the main branch | Attack test, and a full run in test mode |
 | T-10 | The engine refuses to run with an unapproved plugin set | Attack test |
 | T-11 | Every gate page is built from records in under one second | Timing test |

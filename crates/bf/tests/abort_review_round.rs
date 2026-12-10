@@ -75,18 +75,12 @@ fn land_line(fx: &Fx) -> Value {
 #[test]
 fn abort_review_round_ends_the_round_and_landing_goes_on() {
     let fx = deadlocked();
-    let w = land_line(&fx);
-    assert_eq!(w["waiting"], true, "{w}");
-    let line = w["line"].as_str().unwrap();
-    assert!(line.contains("review round"), "{line}");
-    assert!(line.contains("checkpoint review K-1 --abort"), "the way out is named: {line}");
-
     // No quote, and a quote that is not the human's: refused, the round stays open.
     let o = fx.bf(&["checkpoint", "review", "K-1", "--abort"]);
     assert_eq!(o.code, 2, "{}", o.all());
     let o = fx.bf(&["checkpoint", "review", "K-1", "--abort", "--quote", "go on, end it"]);
     assert_eq!(o.code, 2, "{}", o.all());
-    assert_eq!(land_line(&fx)["waiting"], true);
+    assert!(bf::ckreview::round_is_open(&fx.project(), "K-1"));
 
     fx.human("I end the dead review round of K-1.");
     let o = fx.must(&["checkpoint", "review", "K-1", "--abort", "--quote", "end the dead review round"]);
@@ -114,4 +108,44 @@ fn abort_review_round_refuses_a_checkpoint_with_no_open_round() {
     let o = fx.bf(&["checkpoint", "review", "K-1", "--abort", "--quote", "end any round"]);
     assert_eq!(o.code, 2, "{}", o.all());
     assert!(o.stderr.contains("no open review round"), "{}", o.all());
+}
+
+#[test]
+fn landing_ends_a_round_left_open_with_a_unit_no_longer_landed() {
+    let fx = deadlocked();
+    assert!(bf::ckreview::round_is_open(&fx.project(), "K-1"));
+    // No human word is needed: the engine ends the round itself and the unit lands in the same call.
+    let l = land_line(&fx);
+    assert_ne!(l["waiting"], true, "{l}");
+    assert_eq!(l["landed"], true, "{l}");
+    let log = fs::read_to_string(fx.project().log_path()).unwrap();
+    assert!(log.contains("voided_by_engine"), "{log}");
+    assert!(log.contains("is no longer landed"), "{log}");
+    assert!(!bf::ckreview::round_is_open(&fx.project(), "K-1"));
+}
+
+#[test]
+fn next_ends_the_stale_round_and_offers_the_landing() {
+    let fx = deadlocked();
+    let n = fx.must(&["next", "--json"]).json();
+    let ds = n["directives"].as_array().unwrap();
+    assert!(ds.iter().any(|d| d["action"] == "land" && d["unit"] == "U-1"), "{n}");
+    assert!(!bf::ckreview::round_is_open(&fx.project(), "K-1"));
+    let log = fs::read_to_string(fx.project().log_path()).unwrap();
+    assert!(log.contains("voided_by_engine"), "{log}");
+}
+
+#[test]
+fn a_round_open_on_changed_content_is_stale_and_one_on_current_content_is_not() {
+    let fx = deadlocked();
+    fx.must(&["unit", "land", "U-1"]);
+    fx.must(&["brief", "K-1", "--role", "reviewer", "--json"]);
+    let p = fx.project();
+    let pl = bf::plan::load(&p).unwrap();
+    let st = bf::events::replay(&p).unwrap();
+    assert!(bf::ckreview::stale_reason(&p, &st, &pl, "K-1").unwrap().is_none());
+    fs::write(fx.work("K-1").join("src/a.txt"), "changed after the round opened\n").unwrap();
+    let (round, why) = bf::ckreview::stale_reason(&p, &st, &pl, "K-1").unwrap().expect("stale");
+    assert_eq!(round.round, bf::ckreview::rounds(&p, "K-1").unwrap().last().unwrap().round);
+    assert!(why.contains("content it judged has changed"), "{why}");
 }

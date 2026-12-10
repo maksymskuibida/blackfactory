@@ -1250,14 +1250,27 @@ fn directive_base(p: &Project, st: &State, f: &CkFixOpen) -> Value {
                     &[("k", k), ("missing", &missing), ("abort", &abort)],
                 )
             };
-            crate::waits::directive(
-                crate::waits::Kind::FixParked,
-                "gap",
-                k,
-                if f.built > 0 { "" } else { &abort },
-                json!({"action": "plan-gap", "checkpoint": k,
-                "missing": f.missing, "note": note, "abort_command": abort}),
-            )
+            // Once an amendment was approved after the gap, the human may send the fix back to work.
+            let mut d = json!({"action": "plan-gap", "checkpoint": k,
+                "missing": f.missing, "note": note, "abort_command": abort});
+            if events::gap_closed(st, f) {
+                d["release_command"] = json!(crate::strings::t(
+                    "ck_fix_rounds.parked.release",
+                    &[("k", k)]
+                ));
+                d["note"] = json!(format!(
+                    "{note} {}",
+                    crate::strings::t("accept.fix.release.gap_closed_note", &[("k", k)])
+                ));
+            }
+            let command = if events::gap_closed(st, f) {
+                crate::strings::t("ck_fix_rounds.parked.release", &[("k", k)])
+            } else if f.built > 0 {
+                String::new()
+            } else {
+                abort.clone()
+            };
+            crate::waits::directive(crate::waits::Kind::FixParked, "gap", k, &command, d)
         }
         _ => {
             let release = crate::strings::t("ck_fix_rounds.parked.release", &[("k", k)]);
@@ -1277,14 +1290,52 @@ fn directive_base(p: &Project, st: &State, f: &CkFixOpen) -> Value {
                     ],
                 )
             };
-            crate::waits::directive(
+            // A probe that cannot become a test has a third way out: the human decides the finding (R-57).
+            let needs_test = |x: &Value| {
+                !s(x, "probe").is_empty()
+                    && !s(x, "probe_stored").is_empty()
+                    && !s(x, "probe_file").is_empty()
+                    && !is_decided(f, x)
+            };
+            let mut probe_ids: Vec<String> = Vec::new();
+            if f.origin_ids.len() == f.origin_findings.len() {
+                for ((r, i), x) in f.origin_ids.iter().zip(&f.origin_findings) {
+                    if needs_test(x) {
+                        probe_ids.push(format!("r{r}.{i}"));
+                    }
+                }
+            }
+            for (id, x) in &f.added {
+                if id.starts_with('r') && needs_test(x) && !probe_ids.contains(id) {
+                    probe_ids.push(id.clone());
+                }
+            }
+            let (note, decide) = if probe_ids.is_empty() {
+                (note, String::new())
+            } else {
+                let ids = probe_ids.join(",");
+                let decide = crate::strings::t(
+                    "ck_fix_rounds.parked.decide_command",
+                    &[("k", k), ("ids", &ids)],
+                );
+                let more = crate::strings::t(
+                    "ck_fix_rounds.parked.probe_note",
+                    &[("ids", &ids), ("release", &release), ("decide", &decide)],
+                );
+                (format!("{note} {more}"), decide)
+            };
+            let mut d = crate::waits::directive(
                 crate::waits::Kind::FixParked,
                 "",
                 k,
                 &release,
                 json!({"action": "decide-checkpoint-fix", "checkpoint": k, "reason": f.reason,
                 "note": note, "release_command": release, "abort_command": abort}),
-            )
+            );
+            if !decide.is_empty() {
+                d["decide_command"] = json!(decide);
+            }
+            d
         }
     }
 }
@@ -2930,7 +2981,19 @@ pub fn command(
         );
     }
     if release {
-        if !matches!(f.phase.as_str(), "parked" | "low") {
+        // A fix in `gap` is released only after an amendment was approved since the gap (FU-83).
+        if f.phase == "gap" && !events::gap_closed(&st, &f) {
+            return Err(refuse_owned(
+                crate::strings::t("accept.fix.release.what", &[("k", k)]),
+                crate::strings::t("accept.fix.release.gap_open", &[("k", k)]),
+                vec![
+                    crate::strings::t("accept.fix.release.gap_open_step", &[]),
+                    crate::strings::t("accept.fix.release.gap_open_abort", &[("k", k)]),
+                ],
+                crate::strings::t("accept.fix.release.check", &[]),
+            ));
+        }
+        if !matches!(f.phase.as_str(), "parked" | "low" | "gap") {
             return Err(refuse_owned(
                 crate::strings::t("accept.fix.release.what", &[("k", k)]),
                 crate::strings::t("accept.fix.release.because", &[("phase", &f.phase)]),
@@ -2968,6 +3031,10 @@ pub fn command(
             "checkpoint.fix.release",
             json!({"checkpoint": k, "turn": turn, "quote": quote.trim()}),
         )?;
+        // The human findings that waited while the fix was in `gap` join it as it leaves the gap (R-81).
+        if f.phase == "gap" {
+            crate::ckhuman::join_after_gap(p, k)?;
+        }
         write_overlay(p)?;
         p.write_guard()?;
         let mut v = json!({"checkpoint": k, "released": true});

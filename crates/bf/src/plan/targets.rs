@@ -18,12 +18,22 @@ pub struct Targets {
 }
 
 /// Flags of `cargo test` / `cargo nextest run` that take a value in the next word.
-const VALUE_FLAGS: &[&str] = &[
+pub(crate) const VALUE_FLAGS: &[&str] = &[
     "--package",
     "-p",
     "--profile",
     "-E",
     "--filterset",
+    "--filter-expr",
+    "-P",
+    "-Z",
+    "--status-level",
+    "--final-status-level",
+    "--failure-output",
+    "--success-output",
+    "--max-fail",
+    "--show-progress",
+    "--tool-config-file",
     "--test",
     "--bin",
     "--example",

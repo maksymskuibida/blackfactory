@@ -78,33 +78,73 @@ pub fn load_workspace_log(p: &Project) -> R<Log> {
     load_log_at(p, Place::Workspace)
 }
 
-/// Read the log of a place and compare it with its head.
+/// Read the log of a place and compare it with its head. The shared hold of the log's lock covers only
+/// the read of the file and its head, so an append waits for that read alone (milliseconds), never for
+/// the check of every line, which runs once the lock is let go on the bytes and the head read under it.
 pub fn load_log_at(p: &Project, place: Place) -> R<Log> {
-    let guard = place.lock_shared(p).ok();
-    let r = load_log_unlocked(p, place);
-    drop(guard);
-    r
+    let snap = {
+        let _guard = place.lock_shared(p).ok();
+        snapshot(p, place)?
+    };
+    finish(p, place, snap)
 }
 
+/// The same for a caller that holds the log's lock already (the append, under its exclusive hold).
 fn load_log_unlocked(p: &Project, place: Place) -> R<Log> {
+    let snap = snapshot(p, place)?;
+    finish(p, place, snap)
+}
+
+/// What a load takes from the files while the lock is held: either the stamp of a log this process
+/// remembers, or the bytes with the head as it was read before them.
+enum Snap {
+    Kept(remembered::Stamp),
+    Read {
+        text: Vec<u8>,
+        head: Option<(u64, String)>,
+        keep: Option<remembered::Stamp>,
+    },
+}
+
+/// The part of a load that reads the files. The head is read before the bytes: an append writes its
+/// line before it moves the head, so even a read made with no lock (the wait for it ran out) never
+/// finds a head that is ahead of the bytes it read.
+fn snapshot(p: &Project, place: Place) -> R<Snap> {
     remembered::note_load();
     let stamp = remembered::stamp(p, place);
     if let Some(s) = &stamp {
-        if let Some(log) = remembered::get(s) {
-            return Ok(log);
+        if remembered::holds(s) {
+            return Ok(Snap::Kept(s.clone()));
         }
     }
+    let head = match &stamp {
+        Some(s) => s.head_mark(),
+        None => read_head_at(p, place).map(|h| (h.count, h.last_hash)),
+    };
     remembered::note_read();
     let text = read_log_bytes(p, place)?;
-    let log = log_from_bytes(p, place, &text);
-    // Only a log that was read as the stamp described it is kept: an append between the stamp and the
+    // Only a log that was read as the stamp described it is kept: a write between the stamp and the
     // read changes the file, and the next load sees a different stamp.
-    if let Some(s) = stamp {
-        if remembered::stamp(p, place).as_ref() == Some(&s) && s.len == text.len() as u64 {
-            remembered::put(s, &log);
+    let keep = stamp
+        .filter(|s| s.len == text.len() as u64 && remembered::stamp(p, place).as_ref() == Some(s));
+    Ok(Snap::Read { text, head, keep })
+}
+
+/// The part of a load that checks: every line and the head, with no lock held.
+fn finish(p: &Project, place: Place, snap: Snap) -> R<Log> {
+    match snap {
+        Snap::Kept(s) => match remembered::get(&s) {
+            Some(log) => Ok(log),
+            None => load_log_unlocked(p, place),
+        },
+        Snap::Read { text, head, keep } => {
+            let log = log_from_bytes_with(p, place, &text, head);
+            if let Some(s) = keep {
+                remembered::put(s, &log);
+            }
+            Ok(log)
         }
     }
-    Ok(log)
 }
 
 /// The log of a place remembered for the length of one process (not between commands). Every load
@@ -186,6 +226,30 @@ pub(crate) mod remembered {
         })
     }
 
+    impl Stamp {
+        /// The count and last hash of the head file as this stamp read it.
+        pub(super) fn head_mark(&self) -> Option<(u64, String)> {
+            super::head::mark_of(self.head.as_deref()?)
+        }
+    }
+
+    /// Whether this process remembers the log of this stamp.
+    pub(super) fn holds(s: &Stamp) -> bool {
+        KEPT.with(|k| k.borrow().get(&s.path).is_some_and(|(old, _)| old == s))
+    }
+
+    /// Keep the log an append of this process just wrote, under the append's lock: the stamp is of
+    /// the files as the append left them.
+    pub(super) fn keep_written(p: &Project, place: Place, log: &Log) {
+        if let Some(s) = stamp(p, place) {
+            if s.len == log.file_len as u64
+                && s.head_mark().as_ref() == Some(&(log.events.len() as u64, log.last_hash.clone()))
+            {
+                put(s, log);
+            }
+        }
+    }
+
     pub(super) fn get(s: &Stamp) -> Option<Log> {
         KEPT.with(|k| {
             k.borrow()
@@ -223,6 +287,151 @@ pub(crate) mod remembered {
     }
 }
 
+/// How many log loads this thread asked for and how many really read a file (a test build only).
+#[cfg(feature = "test_seam")]
+pub fn load_counts() -> (u64, u64) {
+    remembered::counts()
+}
+
+/// The appends of a process that is about to end. The stop hook ends its process while `bf next` may
+/// still run on a thread of it; before it does, it closes the appends here: one that is writing finishes,
+/// and one that comes after waits until the process ends, so a log line is never cut by the end.
+pub mod ending {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+    use std::time::{Duration, Instant};
+
+    /// The writes of one process: how many are under way and whether new ones may start.
+    #[derive(Default)]
+    pub struct Gate {
+        writing: AtomicUsize,
+        closed: AtomicBool,
+    }
+
+    /// Held while an append writes.
+    pub struct Writing<'a>(&'a Gate);
+
+    impl Drop for Writing<'_> {
+        fn drop(&mut self) {
+            self.0.writing.fetch_sub(1, SeqCst);
+        }
+    }
+
+    impl Gate {
+        pub const fn new() -> Gate {
+            Gate {
+                writing: AtomicUsize::new(0),
+                closed: AtomicBool::new(false),
+            }
+        }
+
+        /// Start a write, or, once the gate is closed, wait for the end of the process (`limit` at most,
+        /// then refuse: a gate closed in a process that did not end must not hang it).
+        pub fn enter(&self, limit: Duration) -> Option<Writing<'_>> {
+            // Counted first, then the gate looked at: a close that saw no write under way is seen here.
+            self.writing.fetch_add(1, SeqCst);
+            if !self.closed.load(SeqCst) {
+                return Some(Writing(self));
+            }
+            self.writing.fetch_sub(1, SeqCst);
+            let start = Instant::now();
+            while start.elapsed() < limit {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            None
+        }
+
+        /// Close the gate and wait, up to `limit`, until no write is under way. Whether none is.
+        pub fn close(&self, limit: Duration) -> bool {
+            self.closed.store(true, SeqCst);
+            let start = Instant::now();
+            loop {
+                if self.writing.load(SeqCst) == 0 {
+                    return true;
+                }
+                if start.elapsed() >= limit {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+    }
+
+    static GATE: Gate = Gate::new();
+
+    /// How long a write that comes after the close waits for the end of the process before it is refused.
+    const AFTER_CLOSE: Duration = Duration::from_secs(60);
+
+    pub(crate) fn enter() -> super::R<Writing<'static>> {
+        GATE.enter(AFTER_CLOSE)
+            .ok_or_else(|| crate::refusal::from_key("events.ending.closed", &[]))
+    }
+
+    /// Close the appends of this process before it ends; waits up to `limit` for one under way.
+    pub fn close(limit: Duration) -> bool {
+        GATE.close(limit)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_close_waits_for_the_write_under_way_and_no_write_starts_after_it() {
+            let gate = Gate::new();
+            let w = gate.enter(Duration::ZERO).expect("open gate");
+            assert!(
+                !gate.close(Duration::from_millis(30)),
+                "a write under way keeps the close waiting"
+            );
+            drop(w);
+            assert!(gate.close(Duration::from_millis(30)));
+            let t = Instant::now();
+            assert!(gate.enter(Duration::from_millis(60)).is_none());
+            assert!(
+                t.elapsed() >= Duration::from_millis(60),
+                "a late write waits"
+            );
+        }
+
+        #[test]
+        fn a_close_ends_the_wait_of_a_write_on_another_thread() {
+            let gate = std::sync::Arc::new(Gate::new());
+            let g = gate.clone();
+            let (tx, rx) = std::sync::mpsc::channel();
+            let w = std::thread::spawn(move || {
+                let _w = g.enter(Duration::ZERO).unwrap();
+                tx.send(()).unwrap();
+                std::thread::sleep(Duration::from_millis(50));
+            });
+            rx.recv().unwrap();
+            assert!(gate.close(Duration::from_secs(5)));
+            w.join().unwrap();
+        }
+    }
+}
+
+/// A test build's look at the locks while a log is being checked: a test sets a probe, and every check
+/// of a log (a whole one or the lines after a memo) calls it first, on the thread that checks.
+#[cfg(feature = "test_seam")]
+pub mod probe {
+    use super::{Place, Project};
+    use std::sync::Mutex;
+
+    type Probe = Box<dyn Fn(&Project, Place) + Send + Sync>;
+    static PROBE: Mutex<Option<Probe>> = Mutex::new(None);
+
+    /// Set the probe (or none).
+    pub fn set(f: Option<Probe>) {
+        *PROBE.lock().unwrap_or_else(|e| e.into_inner()) = f;
+    }
+
+    pub(crate) fn checking(p: &Project, place: Place) {
+        if let Some(f) = PROBE.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            f(p, place);
+        }
+    }
+}
+
 /// The bytes of a place's log, none when it has no file yet.
 pub(crate) fn read_log_bytes(p: &Project, place: Place) -> R<Vec<u8>> {
     match fs::read(place.log_path(p)) {
@@ -232,8 +441,16 @@ pub(crate) fn read_log_bytes(p: &Project, place: Place) -> R<Vec<u8>> {
     }
 }
 
-/// The log that `text` holds, every line checked, and compared with the head of the place.
-pub(crate) fn log_from_bytes(p: &Project, place: Place, text: &[u8]) -> Log {
+/// The log that `text` holds, every line checked, and compared with a head already read (its count and
+/// last hash): the one read together with the bytes under the log's lock.
+pub(crate) fn log_from_bytes_with(
+    p: &Project,
+    place: Place,
+    text: &[u8],
+    head: Option<(u64, String)>,
+) -> Log {
+    #[cfg(feature = "test_seam")]
+    probe::checking(p, place);
     let file_len = text.len();
     let valid_len = text
         .iter()
@@ -309,22 +526,22 @@ pub(crate) fn log_from_bytes(p: &Project, place: Place, text: &[u8]) -> Log {
     }
     // Compare with the head kept outside the project.
     let mut head_error = None;
-    match read_head_at(p, place) {
-        Some(h) => {
-            if (events.len() as u64) < h.count {
+    match head {
+        Some((count, last_hash)) => {
+            if (events.len() as u64) < count {
                 head_error = Some(strings::t(
                     "sweep_core.events.load_log_unlocked.4",
                     &[
                         ("len", &events.len().to_string()),
-                        ("count", &h.count.to_string()),
+                        ("count", &count.to_string()),
                     ],
                 ));
-            } else if h.count > 0
-                && events[h.count as usize - 1]["h"].as_str() != Some(h.last_hash.as_str())
+            } else if count > 0
+                && events[count as usize - 1]["h"].as_str() != Some(last_hash.as_str())
             {
                 head_error = Some(strings::t(
                     "sweep_core.events.load_log_unlocked.5",
-                    &[("count", &h.count.to_string())],
+                    &[("count", &count.to_string())],
                 ));
             }
         }
@@ -346,7 +563,7 @@ pub(crate) fn log_from_bytes(p: &Project, place: Place, text: &[u8]) -> Log {
     }
 }
 
-/// The lines of a log after a part already checked, each checked as `log_from_bytes` checks it: sealed
+/// The lines of a log after a part already checked, each checked as `log_from_bytes_with` checks it: sealed
 /// with the key over its own `prev`, numbered on from `count`, chained on from `prev` and naming the
 /// place. The events and the last hash, or none when any line is not so (the caller then checks the
 /// whole log, which says what is wrong).
@@ -451,6 +668,9 @@ pub const NEW_KINDS: &[&str] = &[
     "knowledge.asked",
     "knowledge.refreshed",
     "knowledge.put",
+    "repo.synced",
+    "repo.sync.stopped",
+    "repo.sync.allowed",
     "cost.recorded",
     "fix.designed",
     "policy.listed",
@@ -501,6 +721,8 @@ pub const MAP_EVENTS: &[&str] = &[
     "checkpoint.review.open",
     "checkpoint.review.done",
     "checkpoint.review.release",
+    "amend.checkpoint",
+    "amend.checkpoint.clear",
     "amend.approve",
     "amend.withdraw",
 ];
@@ -513,7 +735,7 @@ pub fn changes_map(kind: &str) -> bool {
 /// The revision of the live map page: a page published with this revision redraws itself from the data
 /// rows a push writes into its database. A page recorded with an older revision (or none) is republished
 /// whole instead. It equals `MAP_LIVE_REV` in `views/templates/parts/map.html`; a test holds the two together.
-pub const MAP_LIVE_REV: u64 = 1;
+pub const MAP_LIVE_REV: u64 = 2;
 
 /// The log position an event brings the unit map up to, when it is a "map updated" event. This is the one
 /// place that says which events count: a publish of the `map` page (it covers its own position) and a
@@ -580,20 +802,28 @@ impl Event {
 /// Append an event to a scope: to the log of an intent or to the workspace log, chained and sealed
 /// with the workspace's key. Only a kind of the list of this version is taken here.
 pub fn append_to(p: &Project, scope: &Scope, event: Event) -> R<Value> {
-    if !NEW_KINDS.contains(&event.kind.as_str()) {
-        return Err(crate::refusal::from_key(
-            "events.append_to.unknown_kind",
-            &[("kind", &event.kind)],
-        ));
+    let mut out = append_many_to(p, scope, vec![event])?;
+    Ok(out.remove(0))
+}
+
+/// Append several events to one scope in one write (one load of the log, one lock). Only kinds of the list of this version are taken.
+pub fn append_many_to(p: &Project, scope: &Scope, events: Vec<Event>) -> R<Vec<Value>> {
+    for event in &events {
+        if !NEW_KINDS.contains(&event.kind.as_str()) {
+            return Err(crate::refusal::from_key(
+                "events.append_to.unknown_kind",
+                &[("kind", &event.kind)],
+            ));
+        }
     }
-    let mut out = match scope {
-        Scope::Workspace => append_many_at(p, Place::Workspace, vec![(event.kind, event.data)])?,
+    let items: Vec<(String, Value)> = events.into_iter().map(|e| (e.kind, e.data)).collect();
+    match scope {
+        Scope::Workspace => append_many_at(p, Place::Workspace, items),
         Scope::Intent { space, intent } => {
             let q = p.clone().with_intent(space, intent)?;
-            append_many_at(&q, Place::Intent, vec![(event.kind, event.data)])?
+            append_many_at(&q, Place::Intent, items)
         }
-    };
-    Ok(out.remove(0))
+    }
 }
 
 /// Append one event. Takes a file lock so two processes never share a sequence number.
@@ -736,6 +966,9 @@ pub fn append_many_at_known(
         }
     }
     let items = items;
+    // From here to the head the files change: a process that is ending lets this part finish and
+    // starts no new one (`ending`).
+    let writing = ending::enter()?;
     // Heal a torn last line left by a killed process.
     if log.file_len != log.valid_len {
         let f = fs::OpenOptions::new().write(true).open(&log_path)?;
@@ -811,11 +1044,30 @@ pub fn append_many_at_known(
                 policy_at: old.policy_at,
             },
         )?;
+    }
+    drop(writing);
+    if log.chain_ok && log.head_error.is_none() {
+        // The log already read, with the new lines as a load would read them back: no second read of
+        // the file, by the summary (D-63) or by the next load of this process.
+        let old_count = log.events.len() as u64;
+        let old_last = log.last_hash.clone();
+        let mut full = log;
+        let checked = check_tail(p, place, &line, &key, old_count, &old_last);
+        match &checked {
+            Some((evs, last)) => {
+                full.events.extend(evs.iter().cloned());
+                full.last_hash = last.clone();
+            }
+            None => full
+                .events
+                .extend(stored.iter().cloned().map(Value::Object)),
+        }
+        full.valid_len += line.len();
+        full.file_len = full.valid_len;
+        if checked.is_some() {
+            remembered::keep_written(p, place, &full);
+        }
         if place == Place::Intent {
-            // The log already read, with the new lines: no second read of the file (D-63).
-            let mut full = log;
-            full.events
-                .extend(stored.iter().cloned().map(Value::Object));
             crate::summary::write_after_append(p, &full);
         }
     }
@@ -1195,6 +1447,8 @@ pub struct CkFixOpen {
     pub open_seq: u64,
     /// The seq of the latest event that parked the fix; 0 while it was never parked.
     pub park_seq: u64,
+    /// The seq of the event that put the fix in `gap`; 0 while it is not.
+    pub gap_seq: u64,
     /// The seq of the event right after which the fix went from `gap` back to `fix`; 0 when it never did (R-81).
     pub gap_left: u64,
     /// What set the fix off, as the opening event recorded it: the failed checks, or the findings.
@@ -1303,6 +1557,9 @@ pub struct CheckAccept {
     pub reason: String,
     pub turn: u64,
     pub quote: String,
+    /// The human skipped the check (`bf checkpoint check <K> --skip`): it holds at any content, and `content`
+    /// is empty.
+    pub skipped: bool,
 }
 
 /// Whether a failed mark of checkpoint `k` at `content` can be put to the human: its fix was turned down (the
@@ -1751,6 +2008,9 @@ pub struct State {
     pub ck_declined: Vec<String>,
     /// The seq of the latest event that ended, aborted or parked a checkpoint fix, of any checkpoint; 0 when none.
     pub ck_end_seq: u64,
+    /// The seq of the latest approval of an amendment; 0 when none. A fix in `gap` can be released once
+    /// an amendment was approved after the gap (FU-83).
+    pub amend_approved_seq: u64,
     /// Checkpoint -> the hold the engine logged for it (a marked check, an unanswered question, a wave
     /// check), with the seq it started at. Kept by `checkpoint.hold`.
     pub ck_holds: BTreeMap<String, CkHold>,
@@ -2128,12 +2388,36 @@ fn decision_bound_in(
     }
 }
 
+/// Whether a fix in `gap` can be released: some amendment was approved after the gap (FU-83). The rule is
+/// that an approval happened since, not which records it changed; the release still needs the human's words.
+pub fn gap_closed(st: &State, f: &CkFixOpen) -> bool {
+    f.phase == "gap" && st.amend_approved_seq > f.gap_seq
+}
+
 /// The bound of the release of a parked fix of `k`: `decision_bound`, except that the marks the fix exists to
 /// repair do not hold it. A fix opened for failed checks parks while those checks are still marked; the
 /// release sends it back to repair them and decides no finding, so those same marks cannot be what stops it.
 /// A mark of a check the fix was not opened for still holds the release. One rule for the command and the
 /// replay.
 pub fn release_bound(st: &State, k: &str, base: u64, opened_before: u64) -> Result<u64, Hold> {
+    // A fix in `gap` counts as at work for every other decision; its release is the human's answer to the
+    // gap, so it is no hold of its own, and the words must come after the amendment that closed the gap.
+    if let Some(f) = st
+        .ck_fix
+        .as_ref()
+        .filter(|f| f.checkpoint == k && f.phase == "gap")
+    {
+        let base = base.max(f.gap_seq).max(st.amend_approved_seq);
+        return match decision_bound_in(st, k, base, opened_before, true) {
+            // The marks the fix was opened to repair do not hold its release, as for a parked fix.
+            Err(Hold::Marked { checks, .. })
+                if !checks.is_empty() && fix_repairs(st, k, &checks) =>
+            {
+                Ok(base.max(st.ck_end_seq))
+            }
+            r => r,
+        };
+    }
     match decision_bound(st, k, base, opened_before) {
         Err(Hold::Marked { checks, .. }) if !checks.is_empty() && fix_repairs(st, k, &checks) => {
             Ok(base.max(st.ck_end_seq))
@@ -3376,6 +3660,74 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                                 .to_string(),
                             turn: tseq,
                             quote: sv("quote"),
+                            skipped: false,
+                        },
+                    );
+                }
+            }
+            "checkpoint.check.flaky" => {
+                let k = sv("checkpoint");
+                let tseq = ev["turn"].as_u64().unwrap_or(0);
+                let bound = crate::rerun::words_bound(&st, &k);
+                if crate::store::str_list(ev, "checks").is_empty()
+                    || st.closed.contains_key(&k)
+                    || st.absent.on
+                    || !decision_turn_ok(
+                        "checkpoint.check.flaky",
+                        &st,
+                        &turn_ix,
+                        tseq,
+                        bound,
+                        seq,
+                        &sv("quote"),
+                        Decide::Approve,
+                    )
+                {
+                    st.ignored.push(crate::strings::t(
+                        "ckflaky.ignored",
+                        &[("seq", &seq.to_string())],
+                    ));
+                    continue;
+                }
+                st.turns[turn_ix[&tseq]].used = true;
+            }
+            "checkpoint.check.human_skip" => {
+                let k = sv("checkpoint");
+                let tseq = ev["turn"].as_u64().unwrap_or(0);
+                let checks = crate::store::str_list(ev, "checks");
+                let bound = crate::rerun::words_bound(&st, &k);
+                if checks.is_empty()
+                    || st.closed.contains_key(&k)
+                    || st.absent.on
+                    || !decision_turn_ok(
+                        "checkpoint.check.human_skip",
+                        &st,
+                        &turn_ix,
+                        tseq,
+                        bound,
+                        seq,
+                        &sv("quote"),
+                        Decide::Approve,
+                    )
+                {
+                    st.ignored.push(crate::strings::t(
+                        "ckskip.ignored",
+                        &[("seq", &seq.to_string())],
+                    ));
+                    continue;
+                }
+                st.turns[turn_ix[&tseq]].used = true;
+                for c in &checks {
+                    st.check_accepts.insert(
+                        (k.clone(), c.clone()),
+                        CheckAccept {
+                            seq,
+                            content: String::new(),
+                            mark: "skipped".to_string(),
+                            reason: String::new(),
+                            turn: tseq,
+                            quote: sv("quote"),
+                            skipped: true,
                         },
                     );
                 }
@@ -3992,6 +4344,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             "checkpoint.fix.gap" => {
                 if let Some(o) = st.ck_fix.as_mut() {
                     o.phase = "gap".into();
+                    o.gap_seq = seq;
                     o.reason = sv("reason");
                     o.missing = crate::store::str_list(ev, "missing");
                 }
@@ -4001,8 +4354,14 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 let Some(parked_at) = st
                     .ck_fix
                     .as_ref()
-                    .filter(|f| matches!(f.phase.as_str(), "parked" | "low"))
-                    .map(|f| f.park_seq)
+                    .filter(|f| matches!(f.phase.as_str(), "parked" | "low") || gap_closed(&st, f))
+                    .map(|f| {
+                        if f.phase == "gap" {
+                            f.gap_seq
+                        } else {
+                            f.park_seq
+                        }
+                    })
                 else {
                     st.ignored.push(strings::t(
                         "sweep_core.events.replay_log_with.30",
@@ -5046,10 +5405,26 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     .iter_mut()
                     .find(|a| a.id == id && matches!(a.status.as_str(), "open" | "narrowed"))
                 {
+                    if ev["replace"].as_bool().unwrap_or(false) {
+                        a.ops.clear();
+                    }
                     if let Some(op) = ev.get("op") {
                         a.ops.push(op.clone());
                     }
                     a.touched = crate::store::str_list(ev, "touched");
+                    a.status = "open".into();
+                    a.changed_seq = seq;
+                }
+            }
+            "amend.checkpoint.clear" => {
+                let id = sv("amend");
+                if let Some(a) = st
+                    .amends
+                    .iter_mut()
+                    .find(|a| a.id == id && matches!(a.status.as_str(), "open" | "narrowed"))
+                {
+                    a.ops.clear();
+                    a.touched = vec![];
                     a.status = "open".into();
                     a.changed_seq = seq;
                 }

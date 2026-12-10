@@ -78,6 +78,12 @@ pub(crate) fn cmd_next(args: &Args) -> R<()> {
                 d["tier"].as_str().unwrap_or(""),
                 d["effort"].as_str().unwrap_or("")
             ));
+            // Units that land together: the sentence with the one command that lands them.
+            if d["action"] == "land" {
+                if let Some(note) = d["note"].as_str().filter(|x| !x.is_empty()) {
+                    t.push_str(&format!("    {note}\n"));
+                }
+            }
             if d["waits"] == true {
                 t.pop();
                 t.push_str(&format!(
@@ -93,6 +99,18 @@ pub(crate) fn cmd_next(args: &Args) -> R<()> {
                         crate::strings::t("cli.next.human_step", &[("step", step)])
                     ));
                 }
+            }
+            if d["action"] == crate::reposync::ACTION {
+                t.push_str(&format!(
+                    "    {}\n",
+                    crate::strings::t(
+                        "repo_sync.next.line",
+                        &[
+                            ("repo", d["repo"].as_str().unwrap_or("")),
+                            ("command", d["command"].as_str().unwrap_or("")),
+                        ]
+                    )
+                ));
             }
             if d["action"] == "publish-map" {
                 t.push_str(&format!(

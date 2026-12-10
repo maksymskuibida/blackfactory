@@ -109,7 +109,7 @@
 "cli.what.record_file" = "a record file (TOML or JSON)"
 "cli.what.record_sub" = "`put`, `get` or `list`"
 "cli.what.record_id" = "a record ID"
-"cli.what.repo_sub" = "`add` or `list`"
+"cli.what.repo_sub" = "`add`, `list` or `sync`"
 "cli.what.repo_name" = "a short name"
 "cli.what.repo_path" = "the path of the repository"
 "cli.what.report_result" = "a result built, findings, fixed or blocked"
@@ -332,7 +332,7 @@
 "cli.repo.row" = "{name} {path} {branch} at {tip}"
 "cli.repo.usage.refused" = "run `bf repo`"
 "cli.repo.usage.because" = "unknown subcommand"
-"cli.repo.usage.do_this.1" = "Use `bf repo add <name> <path> [--branch B]` or `bf repo list`."
+"cli.repo.usage.do_this.1" = "Use `bf repo add <name> <path> [--branch B]`, `bf repo list` or `bf repo sync [<name>]`."
 "cli.repo.usage.worked_when" = "@cli.worked_when.prints_the_result"
 
 "cli.report.worked_when.unit_state" = "The command prints the new state of the unit."

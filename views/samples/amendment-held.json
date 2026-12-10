@@ -1,0 +1,395 @@
+{
+ "contract": 1,
+ "kind": "amendment",
+ "id": "amendment-A-1",
+ "project": "example-app",
+ "page": {
+  "crumbs": [
+   "All pages",
+   "Example app",
+   "A-1"
+  ],
+  "status": {
+   "text": "narrowed",
+   "tone": "wait"
+  },
+  "title": "The report must keep one file for each month, so U-6 changes, U-16 is new and U-9 goes",
+  "lede": "The report must keep one file for each month, so U-6 changes, U-16 is new and U-9 goes.",
+  "facts": [
+   {
+    "label": "Changed records",
+    "value": "3",
+    "sub": "Each with its old and its new version"
+   },
+   {
+    "label": "Unchanged records",
+    "value": "3",
+    "sub": "In the set, as they stand"
+   }
+  ]
+ },
+ "amendment": {
+  "id": "A-1",
+  "title": "The report must keep one file for each month, so U-6 changes, U-16 is new and U-9 goes",
+  "status": "narrowed",
+  "reason": "The report must keep one file for each month, so U-6 changes, U-16 is new and U-9 goes.",
+  "reasons": [
+   "The report must keep one file for each month, so U-6 changes, U-16 is new and U-9 goes."
+  ],
+  "changed": [
+   {
+    "id": "U-6",
+    "title": "Export the report",
+    "how": "changed",
+    "kept": false,
+    "fields": [
+     {
+      "field": "acceptance",
+      "old": [
+       "The file opens in a spreadsheet."
+      ],
+      "new": [
+       "The file opens in a spreadsheet.",
+       "The header row names every column."
+      ],
+      "changed": true,
+      "changes": [
+       {
+        "field": "acceptance",
+        "kind": "added",
+        "revision": 2,
+        "index": 6,
+        "word": "The"
+       },
+       {
+        "field": "acceptance",
+        "kind": "added",
+        "revision": 2,
+        "index": 7,
+        "word": "header"
+       },
+       {
+        "field": "acceptance",
+        "kind": "added",
+        "revision": 2,
+        "index": 8,
+        "word": "row"
+       },
+       {
+        "field": "acceptance",
+        "kind": "added",
+        "revision": 2,
+        "index": 9,
+        "word": "names"
+       },
+       {
+        "field": "acceptance",
+        "kind": "added",
+        "revision": 2,
+        "index": 10,
+        "word": "every"
+       },
+       {
+        "field": "acceptance",
+        "kind": "added",
+        "revision": 2,
+        "index": 11,
+        "word": "column."
+       }
+      ]
+     },
+     {
+      "field": "proves",
+      "old": [
+       "R-4"
+      ],
+      "new": [
+       "R-4",
+       "R-9"
+      ],
+      "changed": true,
+      "changes": [
+       {
+        "field": "proves",
+        "kind": "changed",
+        "revision": 2
+       }
+      ]
+     },
+     {
+      "field": "text",
+      "old": "Writes the report to a single file and keeps every column",
+      "new": "Writes the report to one file per month and keeps every column",
+      "changed": true,
+      "changes": [
+       {
+        "field": "text",
+        "kind": "removed",
+        "revision": 2,
+        "index": 4,
+        "word": "a"
+       },
+       {
+        "field": "text",
+        "kind": "removed",
+        "revision": 2,
+        "index": 4,
+        "word": "single"
+       },
+       {
+        "field": "text",
+        "kind": "added",
+        "revision": 2,
+        "index": 4,
+        "word": "one"
+       },
+       {
+        "field": "text",
+        "kind": "added",
+        "revision": 2,
+        "index": 6,
+        "word": "per"
+       },
+       {
+        "field": "text",
+        "kind": "added",
+        "revision": 2,
+        "index": 7,
+        "word": "month"
+       }
+      ]
+     },
+     {
+      "field": "title",
+      "old": "Export the report",
+      "new": "Export the report",
+      "changed": false,
+      "changes": []
+     },
+     {
+      "field": "unit",
+      "old": "U-6",
+      "new": "U-6",
+      "changed": false,
+      "changes": []
+     }
+    ]
+   },
+   {
+    "id": "U-9",
+    "title": "Print the report",
+    "how": "removed",
+    "kept": false,
+    "fields": [
+     {
+      "field": "text",
+      "old": "Prints the report on one page",
+      "new": null,
+      "changed": true,
+      "changes": []
+     },
+     {
+      "field": "title",
+      "old": "Print the report",
+      "new": null,
+      "changed": true,
+      "changes": []
+     }
+    ]
+   },
+   {
+    "id": "U-16",
+    "title": "Send the files by e-mail",
+    "how": "new",
+    "kept": false,
+    "fields": [
+     {
+      "field": "proves",
+      "old": null,
+      "new": [
+       "R-9"
+      ],
+      "changed": true,
+      "changes": []
+     },
+     {
+      "field": "text",
+      "old": null,
+      "new": "Sends the monthly files to the address the person gave",
+      "changed": true,
+      "changes": []
+     },
+     {
+      "field": "title",
+      "old": null,
+      "new": "Send the files by e-mail",
+      "changed": true,
+      "changes": []
+     }
+    ]
+   },
+   {
+    "id": "new-K-3",
+    "title": "Export",
+    "how": "new",
+    "kept": false,
+    "fields": [
+     {
+      "field": "title",
+      "old": null,
+      "new": "Export",
+      "changed": true,
+      "changes": []
+     }
+    ],
+    "mark": {
+     "how": "new",
+     "kind": "checkpoint"
+    }
+   },
+   {
+    "id": "U-12",
+    "title": "Write the month file",
+    "how": "changed",
+    "kept": false,
+    "fields": [
+     {
+      "field": "checkpoint",
+      "old": "K-2",
+      "new": "K-3",
+      "changed": true,
+      "changes": []
+     }
+    ],
+    "mark": {
+     "how": "moved",
+     "from": "K-2",
+     "kind": "unit"
+    }
+   }
+  ],
+  "unchanged": [
+   {
+    "id": "U-1",
+    "title": "Read the sales table",
+    "fields": [
+     {
+      "field": "text",
+      "value": "Reads the rows of the sales table."
+     },
+     {
+      "field": "title",
+      "value": "Read the sales table"
+     }
+    ]
+   },
+   {
+    "id": "U-2",
+    "title": "Show the totals",
+    "fields": [
+     {
+      "field": "text",
+      "value": "Shows the total of each month."
+     },
+     {
+      "field": "title",
+      "value": "Show the totals"
+     }
+    ]
+   },
+   {
+    "id": "U-3",
+    "title": "Draw the chart",
+    "fields": [
+     {
+      "field": "text",
+      "value": "Draws one bar for each month."
+     },
+     {
+      "field": "title",
+      "value": "Draw the chart"
+     }
+    ]
+   }
+  ],
+  "held": {
+   "amendment": "A-1",
+   "status": "narrowed",
+   "ops": 1,
+   "applies": true,
+   "gone": []
+  }
+ },
+ "back": {
+  "text": "All pages",
+  "href": "index.html"
+ },
+ "sections": [
+  {
+   "id": "changed",
+   "title": "Changed records",
+   "hint": "Old and new, field by field, changed words marked",
+   "open": true,
+   "blocks": [],
+   "rows": [
+    {
+     "id": "U-6",
+     "title": "Export the report",
+     "handled": {
+      "tone": "accepted",
+      "text": "changed"
+     }
+    },
+    {
+     "id": "U-9",
+     "title": "Print the report",
+     "handled": {
+      "tone": "accepted",
+      "text": "removed"
+     }
+    },
+    {
+     "id": "U-16",
+     "title": "Send the files by e-mail",
+     "handled": {
+      "tone": "accepted",
+      "text": "new"
+     }
+    }
+   ]
+  },
+  {
+   "id": "unchanged",
+   "title": "Unchanged records",
+   "hint": "The rest of the set, as written",
+   "open": false,
+   "blocks": [],
+   "rows": [
+    {
+     "id": "U-1",
+     "title": "Read the sales table",
+     "handled": {
+      "tone": "accepted",
+      "text": "unchanged"
+     }
+    },
+    {
+     "id": "U-2",
+     "title": "Show the totals",
+     "handled": {
+      "tone": "accepted",
+      "text": "unchanged"
+     }
+    },
+    {
+     "id": "U-3",
+     "title": "Draw the chart",
+     "handled": {
+      "tone": "accepted",
+      "text": "unchanged"
+     }
+    }
+   ]
+  }
+ ]
+}

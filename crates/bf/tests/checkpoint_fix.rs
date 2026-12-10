@@ -267,7 +267,7 @@ fn a_check_that_could_not_run_still_goes_to_the_human() {
         ],
     );
     let n = fx.must(&["next", "--json"]).json();
-    assert_eq!(n["directives"][0]["action"], "decide-check", "{n}");
+    assert_eq!(first_step(&n)["action"], "decide-check", "{n}");
     assert!(fx.must(&["status", "--json"]).json()["checkpoint_fix"]["open"].is_null());
 }
 

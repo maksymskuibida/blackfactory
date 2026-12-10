@@ -79,7 +79,7 @@ text = "Never tell a cold reviewer what to leave out, and add no instruction of 
 key = "WR-13"
 roles = ["conductor"]
 files = ["skills/factory/build-loop.md"]
-text = "Keep the cap of units in flight the human gave by pausing units with `bf unit pause`, and resume a paused unit with `bf unit resume` before the idle limit."
+text = "Keep the cap of units in flight the human gave by pausing units with `bf unit pause`, and resume a paused unit with `bf unit resume`."
 
 [[rule]]
 key = "WR-14"

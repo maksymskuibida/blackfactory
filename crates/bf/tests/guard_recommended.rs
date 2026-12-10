@@ -189,7 +189,7 @@ fn a_checkpoint_fix_may_write_a_file_outside_its_lists_but_not_a_protected_or_fo
     let k = fx.work("K-1");
     fx.bf_in(&k, &["evidence", "run", "X-2", "--", "grep", "-q", "fixed", "src/a.txt"]);
     let n = fx.must(&["next", "--json"]).json();
-    assert_eq!(n["directives"][0]["action"], "fix-checkpoint", "{n}");
+    assert_eq!(first_step(&n)["action"], "fix-checkpoint", "{n}");
     assert_ne!(write_tool(&fx, &k, &k.join("src/a.txt")), "deny");
     assert_ne!(write_tool(&fx, &k, &k.join("src/other.txt")), "deny");
     assert_ne!(write_tool(&fx, &k, &k.join("docs/new.md")), "deny");
@@ -259,7 +259,7 @@ fn a_unit_does_not_write_into_a_checkpoint_copy_and_a_parked_copy_refuses_every_
     let k = fx.work("K-1");
     fx.bf_in(&k, &["evidence", "run", "X-2", "--", "grep", "-q", "fixed", "src/a.txt"]);
     let n = fx.must(&["next", "--json"]).json();
-    assert_eq!(n["directives"][0]["action"], "fix-checkpoint", "{n}");
+    assert_eq!(first_step(&n)["action"], "fix-checkpoint", "{n}");
     // The builder of the fix writes in K-1; a session in another copy or in the main checkout does not.
     assert_ne!(write_tool(&fx, &k, &k.join("src/other.txt")), "deny");
     let other = k.parent().unwrap().join("U-1");

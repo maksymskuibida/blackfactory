@@ -154,6 +154,25 @@ pub fn note_transcript(p: &Project, id: &str, path: &str) -> R<()> {
     Ok(())
 }
 
+/// The transcript path of every session the hook noted one for: the only transcripts the cost count
+/// looks beside (a session's own folder holds its subagents' transcripts).
+pub fn noted_transcripts(p: &Project) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Ok(rd) = fs::read_dir(p.state_dir().join("transcript-paths")) {
+        for e in rd.flatten() {
+            if let Ok(t) = fs::read_to_string(e.path()) {
+                let t = t.trim();
+                if !t.is_empty() {
+                    out.push(t.to_string());
+                }
+            }
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
 /// The transcript path the hook noted for a session that had no file then.
 pub fn pending_transcript(p: &Project, id: &str) -> Option<String> {
     if !valid_id(id) {

@@ -98,10 +98,10 @@ impl Project {
     /// intent, the files each may write, and its human-absent entry (R-12, D-53).
     fn build_section(&self, space: &str, intent: &str) -> R<Value> {
         let q = self.clone().with_intent(space, intent)?;
-        // The count and the hash and the content come from one hold of the intent's log lock, and the
-        // head is read first: the stamp is never newer than the rows, so a rewrite that is cut leaves a
-        // section that the next renewal builds again, never stale rows that read as current (TH-7).
-        let _log = crate::lock::intent_log_shared(&q, &t("guard_intents.table.lock_step", &[]))?;
+        // The head is read first, then the state: an append writes its line before it moves the head, so
+        // the rows are never older than the stamp, and a stamp left behind by an append meanwhile makes
+        // the next renewal build the section again, never stale rows that read as current (TH-7). No lock
+        // of the log is held across the replay: each load takes it only for its read of the file.
         let (count, hash) = q.head_of(space, intent);
         let state = crate::events::replay(&q).ok();
         let mut worktrees: Vec<Value> = Vec::new();
