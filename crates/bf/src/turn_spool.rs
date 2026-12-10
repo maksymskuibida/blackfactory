@@ -644,17 +644,25 @@ pub fn catch_up(p: &Project, budget: Budget) -> (absent::Say, Vec<Value>) {
             let tseq = ev["seq"].as_u64().unwrap_or(0);
             // A message this catch-up just wrote has had no flag part yet: no read of the log to ask.
             let just_written = fresh.iter().any(|e| e.get("spool") == ev.get("spool"));
+            // The table is renewed for a message only when it changed a row of it: while the flag is on
+            // (it may mark the session returning). With the flag off the rows stay as they are, and the
+            // section's stamp is brought up to date by the next renewal of any command (TH-7).
+            let mut renew = false;
             if just_written || !flag_part_ran(&q, tseq) {
-                match absent::on_turn(&q, payload, recorded, &ev) {
-                    Ok(s) => {
+                match absent::on_turn_with(&q, payload, recorded, &ev) {
+                    Ok((s, r)) => {
                         say.human.extend(s.human);
                         say.conductor.extend(s.conductor);
+                        renew = r;
                     }
                     Err(_) => break,
                 }
+            } else if recorded {
+                // The flag's part ran in an earlier catch-up that stopped before the renewal.
+                renew = events::replay(&q).map_or(true, |st| absent::turn_changes_guard(&st));
             }
             // The renewal of the guard table is due for this intent (done below, once).
-            if recorded {
+            if renew {
                 let note = json!({"space": q.space(), "intent": q.intent()});
                 let _ = durable_write(
                     &d.join(format!(

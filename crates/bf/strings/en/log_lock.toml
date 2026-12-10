@@ -1,0 +1,6 @@
+# Strings of the log's lock and of the end of a process that still writes (readers do not starve writers).
+
+"events.ending.closed.refused" = "write to the log"
+"events.ending.closed.because" = "this process is ending (a hook reached its time limit), so it starts no new write and no line is cut"
+"events.ending.closed.do_this.1" = "Run the command again; `bf next` gives the step once more."
+"events.ending.closed.worked_when" = "`bf log --verify` reports the log whole and the command's event is in it."

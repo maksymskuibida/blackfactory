@@ -13,7 +13,7 @@ use super::head::Place;
 use super::workspace::{
     apply, replay_log, IntentSt, NoteSt, SpaceSt, SyncKey, SyncSt, WaitingChange,
 };
-use super::{check_tail, log_from_bytes, read_log_bytes, WorkspaceState};
+use super::{check_tail, log_from_bytes_with, read_log_bytes, WorkspaceState};
 use crate::refusal::R;
 use crate::store::Project;
 use crate::util;
@@ -123,11 +123,18 @@ fn digest(bytes: &[u8]) -> [u8; 32] {
     Sha256::digest(bytes).into()
 }
 
-/// The state of the spaces, as `replay_log` gives it for the whole workspace log.
+/// The state of the spaces, as `replay_log` gives it for the whole workspace log. The shared hold of the
+/// workspace lock covers only the read of the head and the bytes (the head first, as every load reads it);
+/// the memo, the check of the lines and the replay run once it is let go.
 pub fn replay_workspace(p: &Project) -> R<WorkspaceState> {
     let place = Place::Workspace;
-    let guard = place.lock_shared(p).ok();
-    let text = read_log_bytes(p, place)?;
+    let (head, text) = {
+        let _guard = place.lock_shared(p).ok();
+        let head = super::read_head_at(p, place).map(|h| (h.count, h.last_hash));
+        (head, read_log_bytes(p, place)?)
+    };
+    #[cfg(feature = "test_seam")]
+    super::probe::checking(p, place);
     let key = p.read_key();
     let valid_len = text
         .iter()
@@ -136,12 +143,11 @@ pub fn replay_workspace(p: &Project) -> R<WorkspaceState> {
         .unwrap_or(0);
     if let Some(k) = key.as_deref() {
         let mac = util::HmacKey::new(k.as_bytes());
-        if let Some(st) = from_memo(p, &mac, k, &text, valid_len) {
-            drop(guard);
+        if let Some(st) = from_memo(p, &mac, k, &text, valid_len, head.as_ref()) {
             return Ok(st);
         }
     }
-    let log = log_from_bytes(p, place, &text);
+    let log = log_from_bytes_with(p, place, &text, head);
     let st = replay_log(&log);
     if let Some(k) = key.as_deref() {
         if st.chain_ok && st.head_error.is_none() {
@@ -149,7 +155,6 @@ pub fn replay_workspace(p: &Project) -> R<WorkspaceState> {
             remember(p, &mac, &text[..log.valid_len], &st, &log.last_hash);
         }
     }
-    drop(guard);
     Ok(st)
 }
 
@@ -160,6 +165,7 @@ fn from_memo(
     key: &str,
     text: &[u8],
     valid_len: usize,
+    head: Option<&(u64, String)>,
 ) -> Option<WorkspaceState> {
     let memo = fs::read(memo_path(p)).ok()?;
     let cut = memo.iter().position(|b| *b == b'\n')?;
@@ -195,9 +201,9 @@ fn from_memo(
             None
         }
     };
-    match super::read_head_at(p, Place::Workspace) {
-        Some(h) => {
-            if total < h.count || (h.count > 0 && hash_at(h.count)? != h.last_hash) {
+    match head {
+        Some((count, last_hash)) => {
+            if total < *count || (*count > 0 && hash_at(*count)? != *last_hash) {
                 return None;
             }
         }
