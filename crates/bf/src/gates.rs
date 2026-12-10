@@ -2078,7 +2078,12 @@ pub fn amend_open_answering(
 
 /// Inside the open amendment: insert a checkpoint before or after a named one, or split one. The
 /// operation is kept in the amendment and takes effect only when the human approves it (R-64).
-pub fn amend_checkpoint(p: &Project, pos: &[String], title: Option<&str>) -> R<Value> {
+pub fn amend_checkpoint(
+    p: &Project,
+    pos: &[String],
+    title: Option<&str>,
+    replace: bool,
+) -> R<Value> {
     let st = events::require_chain(p)?;
     let Some(open) = open_amendment(&st) else {
         return Err(refuse(
@@ -2089,22 +2094,47 @@ pub fn amend_checkpoint(p: &Project, pos: &[String], title: Option<&str>) -> R<V
         ));
     };
     let aid = open.id.clone();
+    let dropped_lines =
+        |ops: &[Value]| -> Vec<String> { ops.iter().map(crate::amend::op_line).collect() };
+    if pos.first().map(|x| x.as_str()) == Some("clear") {
+        if pos.len() != 1 {
+            return Err(crate::refusal::from_key("cli.amend_merge.usage", &[]));
+        }
+        if open.ops.is_empty() {
+            return Ok(json!({"amend": aid, "cleared": false, "dropped": [],
+                "note": &strings::t("cli.amend_merge.clear.none", &[("amend", &aid)])}));
+        }
+        events::append(
+            p,
+            "amend.checkpoint.clear",
+            json!({"amend": aid, "dropped": open.ops}),
+        )?;
+        p.write_guard()?;
+        return Ok(json!({"amend": aid, "cleared": true,
+            "dropped": dropped_lines(&open.ops),
+            "note": &strings::t("cli.amend_merge.clear.done", &[("amend", &aid)])}));
+    }
     let op = crate::amend::op_from_args(pos, title)?;
-    let mut ops = open.ops.clone();
+    let mut ops = if replace { vec![] } else { open.ops.clone() };
     ops.push(op.clone());
     let edit = crate::amend::edit_of(p, &st, &ops)?;
     let touched = edit.touched();
     let problems = crate::amend::result_problems(p, open, &edit)?;
-    events::append(
-        p,
-        "amend.checkpoint",
-        json!({"amend": aid, "op": op, "touched": touched, "renamed": edit.renames}),
-    )?;
+    let mut data = json!({"amend": aid, "op": op, "touched": touched, "renamed": edit.renames});
+    if replace {
+        data["replace"] = json!(true);
+        data["dropped"] = json!(open.ops);
+    }
+    events::append(p, "amend.checkpoint", data)?;
     p.write_guard()?;
-    Ok(json!({"amend": aid, "op": op,
+    let mut out = json!({"amend": aid, "op": op,
         "renamed": edit.renames.iter().map(|(o, n)| json!({"from": o, "to": n})).collect::<Vec<_>>(),
         "created": edit.created, "touched": touched, "plan_problems": problems,
-        "note": &strings::t("sweep_core.gates.amend_checkpoint.5", &[])}))
+        "note": &strings::t("sweep_core.gates.amend_checkpoint.5", &[])});
+    if replace {
+        out["dropped"] = json!(dropped_lines(&open.ops));
+    }
+    Ok(out)
 }
 
 /// Change the records the open amendment covers. It keeps its ID, goes back to open (the narrowing

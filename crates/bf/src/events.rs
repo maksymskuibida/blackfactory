@@ -5046,10 +5046,26 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     .iter_mut()
                     .find(|a| a.id == id && matches!(a.status.as_str(), "open" | "narrowed"))
                 {
+                    if ev["replace"].as_bool().unwrap_or(false) {
+                        a.ops.clear();
+                    }
                     if let Some(op) = ev.get("op") {
                         a.ops.push(op.clone());
                     }
                     a.touched = crate::store::str_list(ev, "touched");
+                    a.status = "open".into();
+                    a.changed_seq = seq;
+                }
+            }
+            "amend.checkpoint.clear" => {
+                let id = sv("amend");
+                if let Some(a) = st
+                    .amends
+                    .iter_mut()
+                    .find(|a| a.id == id && matches!(a.status.as_str(), "open" | "narrowed"))
+                {
+                    a.ops.clear();
+                    a.touched = vec![];
                     a.status = "open".into();
                     a.changed_seq = seq;
                 }
