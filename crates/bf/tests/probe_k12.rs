@@ -164,7 +164,7 @@ fn probe_k12_fix_designer_cost_is_read_from_its_transcript() {
     fx.set_policy("tokens = false", "tokens = true");
     let d = directive(&fx, "design-checkpoint-fix").expect("the designer's directive");
     let tok = d["token"].as_str().unwrap().to_string();
-    let f = fx.transcript_root().join("agent-designer.jsonl");
+    let f = fx.worker_dir().join("agent-designer.jsonl");
     let mut text = format!(
         "{}\n",
         json!({"type": "user", "message": {"role": "user", "content": format!("You are the fix designer. Your token is {tok}.")}})
@@ -628,7 +628,7 @@ fn probe_k12_fix_designer_cost_is_read_from_its_transcript() {
     fx.set_policy("tokens = false", "tokens = true");
     let d = directive(&fx, "design-checkpoint-fix").expect("the designer's directive");
     let tok = d["token"].as_str().unwrap().to_string();
-    let f = fx.transcript_root().join("agent-designer.jsonl");
+    let f = fx.worker_dir().join("agent-designer.jsonl");
     let mut text = format!(
         "{}\n",
         json!({"type": "user", "message": {"role": "user", "content": format!("You are the fix designer. Your token is {tok}.")}})
