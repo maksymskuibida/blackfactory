@@ -421,6 +421,14 @@ impl Project {
         if target.starts_with(layout::workspace_git(root)) {
             return Err(bad("factory/"));
         }
+        // A git worktree's copy of the workspace's own folders: the engine never reads it (C-1).
+        let in_main = layout::as_in_main(&target);
+        if in_main != target
+            && (in_main.starts_with(layout::workspace_git(root))
+                || in_main.starts_with(layout::workspace_bf(root)))
+        {
+            return Err(bad(&strings::t("worktree.safe_output.why", &[])));
+        }
         if target.starts_with(root.join(".git")) {
             return Err(bad(".git/"));
         }

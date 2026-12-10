@@ -11,6 +11,59 @@ use crate::util;
 use serde_json::{json, Value};
 use std::time::Instant;
 
+/// The workspace the engine acts on, as `bf doctor` names it for a command started in `start`: the main
+/// checkout, also when `start` lies in a git worktree's copy of the workspace, and then the installed
+/// instructions of the copy that differ from the main checkout's. Information and a warning, never a
+/// problem: rows of `(name, note)` and the JSON field.
+pub fn checkout(p: &Project, start: &std::path::Path) -> (Vec<(String, String)>, Value) {
+    use crate::store::layout::{self, Checkout};
+    let start = std::fs::canonicalize(start).unwrap_or_else(|_| start.to_path_buf());
+    let root = p.root.to_string_lossy().to_string();
+    let name = strings::t("worktree.doctor.workspace.name", &[]);
+    let Checkout::Main { copy, .. } = layout::checkout_of(&start) else {
+        let note = strings::t("worktree.doctor.workspace.main", &[("root", &root)]);
+        return (vec![(name, note)], json!({"root": root}));
+    };
+    let copy_text = copy.to_string_lossy().to_string();
+    let mut rows = vec![(
+        name,
+        strings::t(
+            "worktree.doctor.workspace.copy",
+            &[("root", &root), ("copy", &copy_text)],
+        ),
+    )];
+    let differ = layout::installed_differences(&copy, &p.root);
+    let shown: Vec<&str> = differ.iter().take(5).map(String::as_str).collect();
+    let more = differ.len().saturating_sub(shown.len());
+    let files = if more == 0 {
+        shown.join(", ")
+    } else {
+        strings::t(
+            "worktree.doctor.instructions.more",
+            &[("files", &shown.join(", ")), ("more", &more.to_string())],
+        )
+    };
+    rows.push((
+        strings::t("worktree.doctor.instructions.name", &[]),
+        if differ.is_empty() {
+            strings::t("worktree.doctor.instructions.same", &[])
+        } else {
+            strings::t(
+                "worktree.doctor.instructions.differ",
+                &[
+                    ("count", &differ.len().to_string()),
+                    ("files", &files),
+                    ("copy", &copy_text),
+                ],
+            )
+        },
+    ));
+    (
+        rows,
+        json!({"root": root, "worktree": copy_text, "instructions_differ": differ}),
+    )
+}
+
 pub fn doctor(p: &Project) -> R<Value> {
     // A session in a space with no intent has no intent's log to replay: the checks of the workspace
     // and of the space's policy only (D-51, R-15).
