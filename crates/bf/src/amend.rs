@@ -4,7 +4,8 @@
 //! A design amendment covers each design stage, in order, with its new or changed records or with one
 //! sentence that says the stage is not affected. The sentence is a decision record made by the agent
 //! (`maker = "agent"`) that names its stage (`stage`) and is named in the amendment's set when the
-//! amendment is opened or revised. Approval is refused while a stage has neither, and while a
+//! amendment is opened or revised. A stage with neither is not affected: the engine writes that sentence
+//! itself (maker `engine`, no record on disk) and the approval records the stages. Approval is refused while a
 //! requirement of the amendment has no link to another design part.
 
 use crate::events::{Amend, State};
@@ -31,6 +32,13 @@ pub struct StageCover {
 impl StageCover {
     pub fn covered(&self) -> bool {
         !self.records.is_empty() || self.sentence.is_some()
+    }
+
+    /// Whether the engine wrote the sentence: the set holds no record of this stage and the agent made none.
+    pub fn engine_sentence(&self) -> bool {
+        self.sentence
+            .as_ref()
+            .is_some_and(|d| s(d, "maker") == "engine")
     }
 }
 
@@ -82,7 +90,29 @@ pub fn coverage(p: &Project, a: &Amend) -> R<Vec<StageCover>> {
             }
         }
     }
+    // A stage with no record in the set and no sentence of the agent is not affected: the engine says so
+    // itself. It is no record on disk, so the plan check asks nothing of it.
+    // A plan repair holds no design part and needs no stage sentence.
+    for c in out.iter_mut().filter(|c| !c.covered() && !is_repair(a)) {
+        c.sentence = Some(json!({
+            "id": format!("{}-{}-not-affected", a.id, c.stage),
+            "kind": "decision",
+            "maker": "engine",
+            "stage": c.stage,
+            "title": strings::t("amend_not_affected.title", &[("stage", c.stage)]),
+            "text": strings::t("amend_not_affected.text", &[("stage", c.stage)]),
+        }));
+    }
     Ok(out)
+}
+
+/// The stages the engine wrote the not affected sentence for, in order (the approval records them).
+pub fn engine_not_affected(p: &Project, a: &Amend) -> R<Vec<&'static str>> {
+    Ok(coverage(p, a)?
+        .iter()
+        .filter(|c| c.engine_sentence())
+        .map(|c| c.stage)
+        .collect())
 }
 
 /// Everything of the amendment's set that differs from the content last approved, and the
@@ -439,33 +469,17 @@ pub fn unlinked_requirements(p: &Project, a: &Amend) -> R<Vec<String>> {
     Ok(bad)
 }
 
-/// Refuse approval while a stage is uncovered or a requirement has no links. The refusal names each.
+/// Refuse approval while the amendment review holds it or a requirement has no links. A stage with no record is
+/// not refused: the engine writes its not affected sentence (`coverage`). The refusal names each.
 pub fn refuse_if_uncovered(p: &Project, a: &Amend) -> R<()> {
     refuse_if_unreviewed(p, a)?;
-    let missing: Vec<&'static str> = coverage(p, a)?
-        .iter()
-        .filter(|c| !c.covered())
-        .map(|c| c.stage)
-        .collect();
     let unlinked = unlinked_requirements(p, a)?;
-    if missing.is_empty() && unlinked.is_empty() {
+    if unlinked.is_empty() {
         return Ok(());
     }
     let aid = &a.id;
     let mut because = Vec::new();
     let mut steps = Vec::new();
-    if !missing.is_empty() {
-        because.push(strings::t(
-            "sweep_core.amend.refuse_if_uncovered.3",
-            &[("v1", &missing.join(", ").to_string())],
-        ));
-        for st in &missing {
-            steps.push(strings::t(
-                "sweep_core.amend.refuse_if_uncovered.4",
-                &[("st", st)],
-            ));
-        }
-    }
     for r in &unlinked {
         because.push(strings::t(
             "sweep_core.amend.refuse_if_uncovered.5",

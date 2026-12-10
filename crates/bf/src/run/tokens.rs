@@ -245,7 +245,9 @@ impl OpenWork {
             let review = rule
                 .map(|r| s(r, "named") == crate::checks::CHECKPOINT_REVIEW)
                 .unwrap_or(false);
-            !off && !review && evidence::satisfied_at(&self.receipts, &c, &content).is_none()
+            !off && !review
+                && evidence::satisfied_at(&self.receipts, &c, &content).is_none()
+                && evidence::accepted_at(&self.st, k, &c, &content).is_none()
         })
     }
 }

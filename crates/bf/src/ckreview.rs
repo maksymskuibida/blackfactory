@@ -2569,6 +2569,7 @@ fn unrun_checks(
             if crate::enforce::is_off(st, c)
                 || s(c, "how") != "command"
                 || evidence::satisfied_at(receipts, &cid, content).is_some()
+                || evidence::accepted_at(st, k, &cid, content).is_some()
             {
                 return None;
             }

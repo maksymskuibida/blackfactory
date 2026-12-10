@@ -2307,7 +2307,8 @@ pub fn standing_outcome<'a>(
         .iter()
         .filter(|r| r.check() == check_id && r.content() == content)
     {
-        if r.passes() {
+        if r.passes() || (s(&r.v, "flag") == "flaky" && s(&r.v, "by") == "human") {
+            // A pass, or the human's call that the failure was flaky, ends the mark.
             cur = None;
         } else if r.outcome().is_some() {
             cur = Some(r);
@@ -2316,16 +2317,37 @@ pub fn standing_outcome<'a>(
     cur
 }
 
-/// The human's accept of a check of checkpoint `k` for exactly this content, if there is one (D-110).
+/// The human's skip of a check of checkpoint `k`, if one stands: it holds at any content and ends when the human
+/// later asks for the check to run again.
+pub fn skip_of<'a>(
+    st: &'a crate::events::State,
+    k: &str,
+    check_id: &str,
+) -> Option<&'a crate::events::CheckAccept> {
+    st.check_accepts
+        .get(&(k.to_string(), check_id.to_string()))
+        .filter(|a| a.skipped)
+        .filter(|a| {
+            !st.ck_reruns.iter().any(|r| {
+                r.checkpoint == k && r.seq > a.seq && r.checks.iter().any(|c| c == check_id)
+            })
+        })
+}
+
+/// The human's accept of a check of checkpoint `k` for exactly this content, if there is one (D-110), or the
+/// human's skip of it, which holds at any content.
 pub fn accepted_at<'a>(
     st: &'a crate::events::State,
     k: &str,
     check_id: &str,
     content: &str,
 ) -> Option<&'a crate::events::CheckAccept> {
+    if let Some(a) = skip_of(st, k, check_id) {
+        return Some(a);
+    }
     st.check_accepts
         .get(&(k.to_string(), check_id.to_string()))
-        .filter(|a| a.content == content)
+        .filter(|a| !a.skipped && a.content == content)
         // The human's later request that the check run again ends the accept.
         .filter(|a| crate::events::rerun_of(st, k, check_id, content).is_none_or(|r| r.seq < a.seq))
 }

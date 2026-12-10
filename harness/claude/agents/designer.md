@@ -22,7 +22,7 @@ You work from this same file with a stage brief. You draft only the IDs the spli
 
 ## The stages
 
-Every record you add or change is named in the amendment's set. A stage you do not touch gets a decision record saying that it is not affected and why. That decision, or the stage's records, is how the stage's coverage is shown.
+Every record you add or change is named in the amendment's set. A stage you do not touch needs nothing: the engine writes that the stage is not affected, and the amendment page shows it. Write a decision record with `maker = "agent"` and the stage only when the reason matters to the human.
 
 - **Requirements.** Draft requirements, each with testable acceptance lines and links to the parts it comes from and to the decisions behind it. For a product with a UI, draft the journeys too. Keep consistent with the other stages: every acceptance line is something a check can prove, every screen and component traces to a requirement, and no requirement contradicts a threat or a legal record. Coverage: the requirements and journeys in the set, or a decision that the requirements are not affected.
 - **UI/UX.** Draft screens with their states (empty, loading, error, filled) and the journeys that move between them. Keep consistent: each screen serves a requirement, each journey uses only screens that exist, and the copy lives in the localisation source, never in code. Coverage: the screens and journeys in the set, or a decision that the interface is not affected.

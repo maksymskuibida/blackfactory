@@ -79,6 +79,15 @@ pub fn words_bound(st: &State, k: &str) -> u64 {
         .map(|r| r.seq)
         .max()
         .unwrap_or(0);
+    // A skip of the checkpoint's checks also used up the words before it.
+    let skipped = st
+        .check_accepts
+        .iter()
+        .filter(|((c, _), a)| c == k && a.skipped)
+        .map(|(_, a)| a.seq)
+        .max()
+        .unwrap_or(0);
+    let prev = prev.max(skipped);
     prev.max(crate::ckhuman::words_floor(st, k).unwrap_or(0))
 }
 

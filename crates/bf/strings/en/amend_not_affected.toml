@@ -1,0 +1,4 @@
+# Strings of the group `amend_not_affected`: the sentence the engine writes for a stage of a design amendment
+# that holds no record (FU-48).
+"amend_not_affected.title" = "The {stage} stage is not affected"
+"amend_not_affected.text" = "No record of the {stage} stage is in this amendment, so the engine takes the stage as not affected."

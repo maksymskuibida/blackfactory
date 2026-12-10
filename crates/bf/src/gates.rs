@@ -2917,6 +2917,7 @@ pub(crate) fn finish_approval(
                "reopen_units": reopen_units, "reopen_checkpoints": reopen_checkpoints,
                "reopen_checks": reopen_checks, "closed_kept": closed_kept,
                "receipt_floor": receipt_floor,
+               "not_affected": crate::amend::engine_not_affected(p, a).unwrap_or_default(),
                "renamed": edit.as_ref().map(|e| e.renames.clone()).unwrap_or_default()});
     crate::scope::merge_fields(&mut data, who);
     let unblocked = extra.get("unblock_units").cloned().unwrap_or(json!([]));

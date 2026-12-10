@@ -45,7 +45,7 @@ fn the_designer_file_names_every_stage_with_its_drafts_and_coverage() {
             "Coverage: the markets record and legal records in the set, or a decision",
             "Coverage: the units, checks and checkpoints in the set, or a decision",
             "Every record you add or change is named in the amendment's set",
-            "A stage you do not touch gets a decision record saying that it is not affected and why",
+            "A stage you do not touch needs nothing: the engine writes that the stage is not affected",
         ],
     );
 }
