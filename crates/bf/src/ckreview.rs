@@ -786,7 +786,7 @@ pub(crate) fn open_round<'a>(rs: &'a [Round], source: &str) -> Option<&'a Round>
         .filter(|r| r.result.is_none())
 }
 
-/// Why the open round of the checkpoint's own review is stale (FU-56): it judges content that is no longer
+/// Why the open round of the checkpoint (its review, or an audit of it) is stale (FU-56): it judges content that is no longer
 /// the checkpoint's, or a unit of the checkpoint is no longer landed, so the round can never be reported on.
 /// None when no round is open, when the round is current, or while a sync or a fix of the checkpoint is open.
 pub fn stale_reason(p: &Project, st: &State, pl: &Plan, k: &str) -> R<Option<(Round, String)>> {
@@ -795,8 +795,9 @@ pub fn stale_reason(p: &Project, st: &State, pl: &Plan, k: &str) -> R<Option<(Ro
     {
         return Ok(None);
     }
+    // The last round of any source, as `open_reason` reads it: an audit round left open goes stale too.
     let rs = rounds(p, k)?;
-    let Some(o) = open_round(&rs, "").cloned() else {
+    let Some(o) = rs.last().filter(|r| r.result.is_none()).cloned() else {
         return Ok(None);
     };
     let Some(kr) = pl.checkpoint(k) else {
@@ -828,6 +829,7 @@ pub fn void_stale(p: &Project, st: &State, pl: &Plan, k: &str) -> R<bool> {
         json!({"checkpoint": k, "round": o.round, "content": o.content, "result": "void", "findings": [],
                "voided_by_engine": true, "why": why}),
     )?;
+    p.write_guard()?;
     Ok(true)
 }
 

@@ -532,11 +532,11 @@ fn bf_next_shows_the_token_of_every_open_directive_every_time() {
     // Every ask gives the same token for the same open directive: a conductor that resumes, or a new
     // one, always has what it needs. Nothing is shown once, and nothing needs the human to reset it.
     let first = fx.must(&["next", "--json"]).json();
-    let tok = first["directives"][0]["token"]
+    let tok = first_step(&first)["token"]
         .as_str()
         .unwrap()
         .to_string();
-    assert_eq!(first["directives"][0]["role"], "builder");
+    assert_eq!(first_step(&first)["role"], "builder");
     for _ in 0..3 {
         assert_eq!(fx.take_token("U-1", "builder"), tok);
     }

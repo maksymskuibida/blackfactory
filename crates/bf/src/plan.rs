@@ -842,11 +842,6 @@ pub fn not_ready(
             continue;
         }
         let hid = s(h, "id");
-        // A handoff changed by an amendment the human has not approved is a draft and has no force: it
-        // holds no unit back until the human approves it (R-39).
-        if crate::gates::unapproved_change(st, h).is_some() {
-            continue;
-        }
         if st.unit_state(s(h, "from")) != "landed" {
             return Some(strings::t(
                 "sweep_core.plan.not_ready.3",

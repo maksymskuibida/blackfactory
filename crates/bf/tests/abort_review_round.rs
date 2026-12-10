@@ -136,14 +136,16 @@ fn next_ends_the_stale_round_and_offers_the_landing() {
 }
 
 #[test]
-fn a_round_open_on_the_current_content_with_every_unit_landed_stays_open() {
-    // The deadlocked fixture without its amendment: the unit has landed, the round is open and current.
+fn a_round_open_on_changed_content_is_stale_and_one_on_current_content_is_not() {
     let fx = deadlocked();
     fx.must(&["unit", "land", "U-1"]);
     fx.must(&["brief", "K-1", "--role", "reviewer", "--json"]);
     let p = fx.project();
-    let st = bf::events::replay(&p).unwrap();
     let pl = bf::plan::load(&p).unwrap();
-    assert!(bf::ckreview::round_is_open(&p, "K-1"));
+    let st = bf::events::replay(&p).unwrap();
     assert!(bf::ckreview::stale_reason(&p, &st, &pl, "K-1").unwrap().is_none());
+    fs::write(fx.work("K-1").join("src/a.txt"), "changed after the round opened\n").unwrap();
+    let (round, why) = bf::ckreview::stale_reason(&p, &st, &pl, "K-1").unwrap().expect("stale");
+    assert_eq!(round.round, bf::ckreview::rounds(&p, "K-1").unwrap().last().unwrap().round);
+    assert!(why.contains("content it judged has changed"), "{why}");
 }

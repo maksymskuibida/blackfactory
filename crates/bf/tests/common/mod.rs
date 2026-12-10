@@ -1986,3 +1986,13 @@ impl TwoIntents {
         p
     }
 }
+
+/// The first step of a `bf next` answer that is not the unit map's: the map step stands first when it is
+/// due, whatever else waits.
+#[allow(dead_code)]
+pub fn first_step(next: &serde_json::Value) -> &serde_json::Value {
+    next["directives"]
+        .as_array()
+        .and_then(|ds| ds.iter().find(|d| d["action"] != "publish-map"))
+        .unwrap_or(&serde_json::Value::Null)
+}
