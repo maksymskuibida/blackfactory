@@ -62,7 +62,9 @@ pub(crate) fn cmd_amend(args: &Args) -> R<()> {
             args.has("all"),
             args.flag("quote").unwrap_or(""),
         )?,
-        Some("checkpoint") => gates::amend_checkpoint(&p, &args.pos[2..], args.flag("title"))?,
+        Some("checkpoint") => {
+            gates::amend_checkpoint(&p, &args.pos[2..], args.flag("title"), args.has("replace"))?
+        }
         Some("title") => {
             // `title <A-n> "<sentence>"`, or `title "<sentence>"` for the open amendment.
             let first = args.pos.get(2).map(|x| x.as_str());

@@ -2,10 +2,11 @@
 # amendment (D-127), the refusals of the checkpoint operations, and the labels of the plan rows.
 
 "cli.amend_merge.usage.refused" = "run `bf amend checkpoint`"
-"cli.amend_merge.usage.because" = "it needs `before`, `after` or `split`, a checkpoint and the units, or `merge` and two checkpoints"
+"cli.amend_merge.usage.because" = "it needs `before`, `after` or `split`, a checkpoint and the units (or, for `before` and `after`, a checkpoint the amendment drew), or `merge` and two checkpoints, or `clear` alone"
 "cli.amend_merge.usage.do_this.1" = "Run `bf amend checkpoint before K-3 U-7 U-8` or `after K-3 U-7 U-8` to put the units on a new checkpoint."
 "cli.amend_merge.usage.do_this.2" = "Run `bf amend checkpoint split K-3 U-4` to keep U-4 on K-3 and put the rest on a new checkpoint right after it."
 "cli.amend_merge.usage.do_this.3" = "Run `bf amend checkpoint merge K-3 K-4` to merge K-4, which has not started, into the checkpoint K-3 right before it."
+"cli.amend_merge.usage.do_this.4" = "Run `bf amend checkpoint before K-3 K-9` to move K-9, a checkpoint this amendment drew, in front of K-3 with its units. Run `bf amend checkpoint clear` to drop every held operation, or add `--replace` to an operation to hold only that one."
 "cli.amend_merge.usage.worked_when" = "The command prints the renamed numbers."
 
 "cli.amend_merge.unknown.refused" = "merge a checkpoint"
@@ -42,3 +43,36 @@
 "cli.amend_merge.row.new" = "new"
 "cli.amend_merge.row.changed" = "changed"
 "cli.amend_merge.row.gone" = "gone"
+
+"cli.amend_merge.clear.none" = "{amend} holds no checkpoint operation, so nothing was dropped"
+"cli.amend_merge.clear.done" = "dropped every checkpoint operation {amend} held (listed in `dropped`); narrow it again with `bf amend narrow --file <f>` and let the human read it"
+
+"cli.amend_move.unknown.refused" = "move a checkpoint"
+"cli.amend_move.unknown.because" = "{at} or {ck} is not a checkpoint of the plan"
+"cli.amend_move.unknown.do_this.1" = "Name two checkpoints that `bf plan check` lists, or that the amendment drew."
+"cli.amend_move.unknown.worked_when" = "`bf amend checkpoint` prints the renamed numbers and the plan check on the result."
+
+"cli.amend_move.same.refused" = "move {ck}"
+"cli.amend_move.same.because" = "{ck} cannot go before or after itself"
+"cli.amend_move.same.do_this.1" = "Name the checkpoint it should run before or after as the first one."
+"cli.amend_move.same.worked_when" = "`bf amend checkpoint` prints the renamed numbers and the plan check on the result."
+
+"cli.amend_move.not_drawn.refused" = "move {ck}"
+"cli.amend_move.not_drawn.because" = "{ck} is part of the approved plan; only a checkpoint this amendment drew, or made with an earlier operation, can be moved"
+"cli.amend_move.not_drawn.do_this.1" = "Name a checkpoint the amendment drew, or put the units on the checkpoint they run before: `bf amend checkpoint before {at} <the units>`."
+"cli.amend_move.not_drawn.worked_when" = "`bf amend checkpoint` prints the renamed numbers and the plan check on the result."
+
+"cli.amend_move.here.refused" = "move {ck}"
+"cli.amend_move.here.because" = "{ck} already runs where {at} puts it"
+"cli.amend_move.here.do_this.1" = "Name another place, or leave {ck} as it is."
+"cli.amend_move.here.worked_when" = "`bf amend checkpoint` prints the renamed numbers and the plan check on the result."
+
+"cli.amend_move.blocked.refused" = "move a checkpoint"
+"cli.amend_move.blocked.because" = "a checkpoint that would change number has started: {list}"
+"cli.amend_move.blocked.do_this.1" = "Only a checkpoint that has not started can change number: move the checkpoint to a place after the last one that has started."
+"cli.amend_move.blocked.worked_when" = "`bf amend checkpoint` prints the renamed numbers and the plan check on the result."
+
+"cli.amend_move.title.refused" = "move a checkpoint"
+"cli.amend_move.title.because" = "a moved checkpoint keeps the title it was drawn with, so `--title` has nothing to name"
+"cli.amend_move.title.do_this.1" = "Run the move without `--title`, or put the checkpoint again with the title it should have."
+"cli.amend_move.title.worked_when" = "`bf amend checkpoint` prints the renamed numbers and the plan check on the result."

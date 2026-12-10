@@ -671,6 +671,22 @@ fn reaches(units: &[Value], from: &str, to: &str) -> bool {
     false
 }
 
+/// A held operation as the command words that make it again.
+pub fn op_line(op: &Value) -> String {
+    let rest = if !s(op, "move").is_empty() {
+        s(op, "move").to_string()
+    } else if s(op, "how") == "merge" {
+        s(op, "with").to_string()
+    } else {
+        str_list(op, "units").join(" ")
+    };
+    let line = format!("{} {} {}", s(op, "how"), s(op, "at"), rest);
+    match s(op, "title") {
+        "" => line.trim_end().to_string(),
+        t => format!("{} --title \"{}\"", line.trim_end(), t),
+    }
+}
+
 /// The request of a checkpoint operation, as it is kept in the log.
 pub fn op_from_args(pos: &[String], title: Option<&str>) -> R<Value> {
     let how = pos.first().map(|x| x.as_str()).unwrap_or("");
@@ -682,8 +698,16 @@ pub fn op_from_args(pos: &[String], title: Option<&str>) -> R<Value> {
     if !ok {
         return Err(from_key("cli.amend_merge.usage", &[]));
     }
+    let moves = matches!(how, "before" | "after")
+        && pos.len() == 3
+        && parse_id(&pos[2]).is_some_and(|x| x.0 == "K");
     let mut op = if how == "merge" {
         json!({"how": how, "at": pos[1], "with": pos[2]})
+    } else if moves {
+        if title.is_some_and(|t| !t.trim().is_empty()) {
+            return Err(from_key("cli.amend_move.title", &[]));
+        }
+        json!({"how": how, "at": pos[1], "move": pos[2]})
     } else {
         let mut units: Vec<String> = vec![];
         for u in &pos[2..] {
@@ -892,9 +916,109 @@ fn apply_merge(st: &State, e: &mut Edit, op: &Value) -> R<()> {
     Ok(())
 }
 
+/// Move a checkpoint this amendment drew to run before or after another: it keeps its units and
+/// everything it holds, and the checkpoints between the two places change number by one.
+fn apply_move(st: &State, e: &mut Edit, op: &Value) -> R<()> {
+    let (how, at, ck) = (
+        s(op, "how"),
+        s(op, "at").to_string(),
+        s(op, "move").to_string(),
+    );
+    let vals = [("at", at.as_str()), ("ck", ck.as_str())];
+    let has = |e: &Edit, id: &str| e.cps.iter().any(|k| s(k, "id") == id);
+    if !has(e, &at) || !has(e, &ck) {
+        return Err(from_key("cli.amend_move.unknown", &vals));
+    }
+    if at == ck {
+        return Err(from_key("cli.amend_move.same", &vals));
+    }
+    let in_force = |id: &str| {
+        crate::gates::approved_entry(st, "plan", id).is_some_and(|(h, _)| h != "missing")
+    };
+    let drawn = e.created.contains(&ck) || e.orig_of(&ck).is_some_and(|o| !in_force(&o));
+    if !drawn {
+        return Err(from_key("cli.amend_move.not_drawn", &vals));
+    }
+    let (m, a) = (num(&ck), num(&at));
+    let t = if how == "before" { a } else { a + 1 };
+    if t == m || t == m + 1 {
+        return Err(from_key("cli.amend_move.here", &vals));
+    }
+    let (new_num, lo, hi, up) = if t < m {
+        (t, t, m - 1, true)
+    } else {
+        (t - 1, m + 1, t - 1, false)
+    };
+    let shift = |n: u32| if up { n + 1 } else { n - 1 };
+    let mut map: BTreeMap<String, String> = BTreeMap::new();
+    map.insert(ck.clone(), format!("K-{new_num}"));
+    for k in e.cps.iter().map(|k| s(k, "id")) {
+        if (lo..=hi).contains(&num(k)) {
+            map.insert(k.to_string(), format!("K-{}", shift(num(k))));
+        }
+    }
+    let mut blocked: Vec<String> = vec![];
+    for (id, to) in &map {
+        if e.orig_of(id).is_some_and(|o| st.closed.contains_key(&o)) {
+            blocked.push(strings::t(
+                "sweep_core.amend.apply_op.14",
+                &[("id", id), ("v2", &num(to).to_string())],
+            ));
+        }
+        for u in e.units.iter().filter(|u| s(u, "checkpoint") == id) {
+            if st.units.contains_key(s(u, "id")) {
+                blocked.push(strings::t(
+                    "sweep_core.amend.apply_op.15",
+                    &[("id", id), ("v2", s(u, "id")), ("v3", &num(to).to_string())],
+                ));
+            }
+        }
+    }
+    if !blocked.is_empty() {
+        return Err(from_key(
+            "cli.amend_move.blocked",
+            &[("list", &blocked.join("; "))],
+        ));
+    }
+    let follow = |x: &str| map.get(x).cloned().unwrap_or_else(|| x.to_string());
+    let fresh: Vec<(String, String)> = map
+        .iter()
+        .filter(|(cur, _)| {
+            **cur != ck
+                && !e.created.iter().any(|c| c == *cur)
+                && !e.renames.iter().any(|(_, n)| n == *cur)
+        })
+        .map(|(c, n)| (c.clone(), n.clone()))
+        .collect();
+    let was_created = e.created.contains(&ck);
+    e.renames = e
+        .renames
+        .iter()
+        .map(|(o, n)| (o.clone(), follow(n)))
+        .chain(fresh)
+        .collect();
+    e.created = e.created.iter().map(|c| follow(c)).collect();
+    if !was_created {
+        e.created.push(follow(&ck));
+    }
+    for k in e.cps.iter_mut() {
+        let id = follow(s(k, "id"));
+        k["id"] = json!(id);
+    }
+    for u in e.units.iter_mut() {
+        let id = follow(s(u, "checkpoint"));
+        u["checkpoint"] = json!(id);
+    }
+    e.cps.sort_by_key(|k| num(s(k, "id")));
+    Ok(())
+}
+
 fn apply_op(p: &Project, st: &State, e: &mut Edit, op: &Value) -> R<()> {
     if s(op, "how") == "merge" {
         return apply_merge(st, e, op);
+    }
+    if !s(op, "move").is_empty() {
+        return apply_move(st, e, op);
     }
     let how = s(op, "how").to_string();
     let at = s(op, "at").to_string();
