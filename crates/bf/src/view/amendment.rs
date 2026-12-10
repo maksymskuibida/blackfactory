@@ -162,8 +162,11 @@ fn changed_entry(c: &Value) -> (Value, Value) {
         None => show(&was["title"]),
     };
     let (fields, _) = changed_fields(id, was, rec);
-    let entry =
+    let mut entry =
         json!({"id": id, "title": title, "how": how, "kept": c["kept"] == true, "fields": fields});
+    if c["mark"].is_object() {
+        entry["mark"] = c["mark"].clone();
+    }
     // The row carries no body and no change list: the page reads them from `amendment.changed`, which holds
     // each record once.
     let row = json!({"id": id, "title": title,
@@ -193,9 +196,30 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
         changed.push(e);
         changed_rows.push(r);
     }
+    // What the held checkpoint operations leave, as the plan will read after the approval.
+    let held = crate::held::of(p, st)?.filter(|h| h.amend == a.id);
+    let mut leave = held.as_ref().map(|h| h.changes()).unwrap_or_default();
+    // A record the narrowing already lists keeps its approved old version; it takes the record the operations
+    // leave and the mark of what they do.
+    for c in changed.iter_mut() {
+        if let Some(i) = leave.iter().position(|l| l["id"] == c["id"]) {
+            let l = leave.remove(i);
+            let (e, _) = changed_entry(&json!({"id": c["id"], "how": c["how"], "kept": c["kept"],
+                "record": l["record"], "was": a.changes.iter().find(|x| x["id"] == c["id"]).map(|x| x["was"].clone()).unwrap_or(Value::Null),
+                "mark": l["mark"]}));
+            *c = e;
+        }
+    }
+    for c in leave {
+        let (e, r) = changed_entry(&c);
+        changed.push(e);
+        changed_rows.push(r);
+    }
     let (mut unchanged, mut unchanged_rows) = (Vec::new(), Vec::new());
     for id in set {
-        if a.changes.iter().any(|c| c["id"] == id.as_str()) {
+        if a.changes.iter().any(|c| c["id"] == id.as_str())
+            || changed.iter().any(|c| c["id"] == id.as_str())
+        {
             continue;
         }
         let Some(rec) = p.get_record(id)? else {
@@ -249,6 +273,9 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
     }
     v["amendment"] = json!({"id": a.id, "title": title_ids, "status": a.status, "reason": reason,
         "reasons": reasons, "changed": changed, "unchanged": unchanged});
+    if let Some(h) = &held {
+        v["amendment"]["held"] = h.page();
+    }
     v["back"] = json!({"text": t("view.amendment.back", &[]), "href": "index.html"});
     // The findings of the amendment's design review, as a gate page carries them.
     v["review"] = crate::checks::review::page_section(p, st, &a.id)?;

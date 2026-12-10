@@ -79,7 +79,7 @@ fn rows_pushed_into_the_database_redraw_the_map_in_place() {
          return {{ before, after: shows({l}) }};",
         b = json!(BAKED_TITLE),
         l = json!(LIVE_TITLE),
-        rows = rows(&pushed(), json!({"rev": "r1", "live_rev": 1, "parts": 1, "covers": 9})),
+        rows = rows(&pushed(), json!({"rev": "r1", "live_rev": 2, "parts": 1, "covers": 9})),
     ));
     assert_eq!(r["before"], true, "the baked data shows first: {r}");
     assert_eq!(r["after"], true, "{r}");
@@ -100,15 +100,15 @@ fn an_empty_database_or_unusable_rows_leave_the_baked_data_on_screen() {
         ),
         (
             "a part missing",
-            format!("await put({}); await sleep(800);", rows(&pushed(), json!({"rev": "r1", "live_rev": 1, "parts": 2, "covers": 9}))),
+            format!("await put({}); await sleep(800);", rows(&pushed(), json!({"rev": "r1", "live_rev": 2, "parts": 2, "covers": 9}))),
         ),
         (
             "a part of another rev",
-            format!("await put({}); await sleep(800);", rows(&pushed(), json!({"rev": "other", "live_rev": 1, "parts": 1, "covers": 9}))),
+            format!("await put({}); await sleep(800);", rows(&pushed(), json!({"rev": "other", "live_rev": 2, "parts": 1, "covers": 9}))),
         ),
         (
             "not newer than what is shown",
-            format!("await put({}); await sleep(800);", rows(&stale, json!({"rev": "r1", "live_rev": 1, "parts": 1, "covers": 9}))),
+            format!("await put({}); await sleep(800);", rows(&stale, json!({"rev": "r1", "live_rev": 2, "parts": 1, "covers": 9}))),
         ),
     ] {
         let r = run(&format!(

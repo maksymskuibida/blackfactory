@@ -23,6 +23,7 @@ pub mod gates;
 pub mod gitx;
 pub mod guard;
 pub mod guardtable;
+pub mod held;
 pub mod hooks;
 pub mod intent_links;
 pub mod intents;

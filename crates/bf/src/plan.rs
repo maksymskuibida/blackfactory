@@ -40,6 +40,25 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// This plan with other units, checkpoints and checks (what an amendment's operations would leave),
+    /// for pages that draw the plan as it will read. The problems and the waves are not worked out.
+    pub fn edited(&self, units: Vec<Value>, checkpoints: Vec<Value>, checks: Vec<Value>) -> Plan {
+        Plan {
+            units,
+            handoffs: self.handoffs.clone(),
+            checkpoints,
+            checks,
+            settings: self.settings.clone(),
+            approved_before_tests_rule: self.approved_before_tests_rule,
+            new_units: self.new_units.clone(),
+            new_checks: self.new_checks.clone(),
+            designed: vec![],
+            wave: HashMap::new(),
+            problems: vec![],
+            notes: vec![],
+            bad: vec![],
+        }
+    }
     pub fn unit(&self, id: &str) -> Option<&Value> {
         self.units.iter().find(|u| s(u, "id") == id)
     }
