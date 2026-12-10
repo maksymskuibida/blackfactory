@@ -1854,3 +1854,24 @@ fn guard_intents_brace_lists_and_bracket_classes_cannot_name_a_lock() {
     let (ok, why) = bash(&w, &wa, "sa", "ls Cargo.l*");
     assert!(ok, "{why}");
 }
+
+#[test]
+fn guard_intents_a_tied_session_is_sent_from_the_shared_drafts_to_its_own() {
+    // J17 finding 5: a designer of a tied session wrote the workspace's shared `.bf/drafts/` and was told
+    // that factory records are the engine's. The refusal now names the folders it writes.
+    let w = TwoIntents::new();
+    let a = w.project("default", "alpha");
+    tie(&a, "sa", Some("alpha"));
+    for rel in [".bf/drafts/idea-questions.json", ".bf/pages/x.html"] {
+        let (ok, why) = write_ok(&w, &w.root, "sa", &w.root.join(rel));
+        assert!(!ok, "{rel}");
+        assert!(why.contains("bf hand-in"), "{rel}: {why}");
+        assert!(
+            why.contains(&a.layout.root_relative(&a.drafts_dir())),
+            "{rel}: {why}"
+        );
+    }
+    // Its own drafts stay open.
+    let (ok, why) = write_ok(&w, &w.root, "sa", &a.drafts_dir().join("idea-questions.json"));
+    assert!(ok, "{why}");
+}

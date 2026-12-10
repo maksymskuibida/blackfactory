@@ -259,18 +259,26 @@ pub fn judge(thing: &Thing, kind: Kind, quote: &str) -> R<Turn> {
             thing.answer_needed,
         );
     }
+    super::no_own_turn(st)?;
     let holding: Vec<&Turn> = st
         .turns
         .iter()
         .rev()
-        .filter(|x| x.text.contains(q))
+        .filter(|x| super::own_turn(x) && x.text.contains(q))
         .collect();
+    if holding.is_empty() && super::only_others_hold(st, q) {
+        return Err(if kind == Kind::SpaceFiles {
+            refusal("not_this_session", &[])
+        } else {
+            from_key("decisions.other_session", &[])
+        });
+    }
     if holding.is_empty() {
         let last: String = st
             .turns
             .iter()
             .rev()
-            .find(|x| !x.used)
+            .find(|x| super::own_turn(x) && !x.used)
             .map(|x| shown(&x.text))
             .unwrap_or_default();
         if last.is_empty() {

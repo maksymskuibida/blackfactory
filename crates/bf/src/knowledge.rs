@@ -275,8 +275,13 @@ pub fn writer_brief(p: &Project, role: &str) -> String {
     md
 }
 
+/// The writer's draft: in the drafts folder of this session's checkout, which the engine makes before it
+/// names the path (J17).
 fn draft_path(p: &Project, repo: &str) -> PathBuf {
-    p.layout.drafts_dir().join(format!("knowledge-{repo}.md"))
+    let dir = p
+        .hand_in_folder(&p.layout.drafts_dir())
+        .unwrap_or_else(|_| p.hand_in(&p.layout.drafts_dir()));
+    dir.join(format!("knowledge-{repo}.md"))
 }
 
 /// Whether a design is at its start: the intent holds no record yet.

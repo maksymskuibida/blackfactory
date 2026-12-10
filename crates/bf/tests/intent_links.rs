@@ -9,6 +9,8 @@ use std::fs;
 use std::io::Write;
 
 const SESSION: &str = "sess-links";
+/// The session `Fx::human` speaks in.
+const HUMAN_SESSION: &str = "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab";
 
 fn bfs(fx: &Fx, args: &[&str]) -> Out {
     fx.bf_env(&fx.root, args, "", &[("BF_SESSION", SESSION)])
@@ -378,9 +380,13 @@ fn intent_links_an_approved_amendment_of_the_target_shows_changed_in_ledger_and_
     assert_eq!(o.code, 0, "{}", o.all());
     amend_target_waiting(&fx);
     fx.human("Yes, approve the change to the second requirement.");
-    let o = first(
-        &fx,
-        &["amend", "approve", "A-1", "--quote", "approve the change"],
+    // The approval runs in the session the human typed it in, which works on the first intent: words
+    // of another session never decide (J17).
+    let o = fx.bf_env(
+        &fx.root,
+        &["amend", "approve", "A-1", "--quote", "approve the change", "--intent", "first"],
+        "",
+        &[("BF_SESSION", HUMAN_SESSION)],
     );
     assert_eq!(o.code, 0, "{}", o.all());
     let l = ledger_beta(&fx);
@@ -509,9 +515,12 @@ fn intent_links_the_gate_view_of_the_linking_stage_lists_the_linked_record() {
     // The first intent approves its design; the second links to a record of it and opens its gates.
     // U-146: the creation of `beta` made it the current intent, so the first intent is named by its flag.
     fx.human("yes, this is a test run");
-    let g = first(
-        &fx,
-        &["test-mode", "grant", "--quote", "yes, this is a test run"],
+    // The grant runs in the session the human typed it in (J17).
+    let g = fx.bf_env(
+        &fx.root,
+        &["test-mode", "grant", "--quote", "yes, this is a test run", "--intent", "first"],
+        "",
+        &[("BF_SESSION", HUMAN_SESSION)],
     );
     assert_eq!(g.code, 0, "{}", g.all());
     for kind in ["idea", "requirements"] {
@@ -697,9 +706,13 @@ fn intent_links_the_changed_note_stays_through_a_waiting_or_withdrawn_edit_and_c
     assert_eq!(o.code, 0, "{}", o.all());
     amend_target_waiting(&fx);
     fx.human("Yes, approve the change to the second requirement.");
-    let o = first(
-        &fx,
-        &["amend", "approve", "A-1", "--quote", "approve the change"],
+    // The approval runs in the session the human typed it in, which works on the first intent: words
+    // of another session never decide (J17).
+    let o = fx.bf_env(
+        &fx.root,
+        &["amend", "approve", "A-1", "--quote", "approve the change", "--intent", "first"],
+        "",
+        &[("BF_SESSION", HUMAN_SESSION)],
     );
     assert_eq!(o.code, 0, "{}", o.all());
     let l = ledger_beta(&fx);

@@ -16,7 +16,7 @@
 # A write into the drafts, the pages or the idea file of an intent the session is not tied to.
 "guard_intents.folder.refused" = "write {path}, a file of an intent's drafts, pages or idea"
 "guard_intents.folder.because" = "those files belong to the intent {owner}, and only a session tied to it writes them (its idea file only from the main checkout); a session tied to another intent, or to none, does not"
-"guard_intents.folder.step" = "Write the drafts and the pages of the intent this session is tied to, or ask the human to move the session with `bf intent use`."
+"guard_intents.folder.step" = "Write the drafts and the pages of the intent this session is tied to, in the folders `bf hand-in` names, or ask the human to move the session with `bf intent use`."
 "guard_intents.folder.worked" = "The path lies in the drafts or pages folder of the intent this session is tied to."
 
 # A write from one intent into a working copy of another.
@@ -98,3 +98,8 @@
 "guard_intents.fault.because" = "the guard failed inside while it judged this call; a call it cannot judge is refused, never let through"
 "guard_intents.fault.step" = "Run the call again; if it is refused again, tell the human, and run `bf doctor`."
 "guard_intents.fault.worked" = "The guard judges the call without a fault."
+# A write of a session tied to an intent into the workspace's shared drafts or pages folder (J17).
+"guard_intents.shared.refused" = "write {path}, a file of the workspace's shared drafts or pages"
+"guard_intents.shared.because" = "this session is tied to {intent}, whose drafts and pages have folders of their own"
+"guard_intents.shared.step" = "Write drafts in `{drafts}` and pages in `{pages}`, below this session's checkout: `bf hand-in` prints the exact folders and makes them."
+"guard_intents.shared.worked" = "The path lies in the drafts or pages folder that `bf hand-in` names."

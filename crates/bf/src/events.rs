@@ -1964,6 +1964,10 @@ pub struct State {
     pub reopen_by: BTreeMap<String, String>,
     /// Events of the human's messages, recorded or rejected (`human.turn`, `human.turn.rejected`).
     pub human_events: usize,
+    /// Another log of the workspace (its own, or another intent's) holds a message of the human: the hook
+    /// that records them is loaded, though this log holds none (J17). Set by `replay` only when this log
+    /// holds work and no message.
+    pub human_elsewhere: bool,
     /// Where each page was published: name -> (url, when). The latest event for a name wins.
     pub pages: BTreeMap<String, (String, String)>,
     /// The log position at which the page named `map` was last published, if it ever was.
@@ -2143,7 +2147,7 @@ impl State {
     /// One line of information when the factory has been at work and not one message of the human has
     /// been recorded or rejected since the project started: the hook that records them is not loaded.
     pub fn human_turns_note(&self) -> Option<String> {
-        if self.work_events > 0 && self.human_events == 0 {
+        if self.work_events > 0 && self.human_events == 0 && !self.human_elsewhere {
             Some(strings::t("sweep_core.events.human_turns_note.1", &[]).to_string())
         } else {
             None
@@ -2192,7 +2196,45 @@ pub fn replay(p: &Project) -> R<State> {
         },
     );
     mark_unconfirming(p, &mut st);
+    if st.work_events > 0 && st.human_events == 0 {
+        st.human_elsewhere = human_elsewhere(p);
+    }
     Ok(st)
+}
+
+/// Does the workspace's own log hold a message of the human, recorded or rejected, from the one the
+/// creation of the intent in hand used onwards? A session tied to no intent records its messages there,
+/// so an intent made on those words holds none in its own log, and the hook that recorded them is
+/// loaded all the same (J17). Messages from before the intent was made say nothing of the hook now.
+fn human_elsewhere(p: &Project) -> bool {
+    let ws = p.workspace_log_path();
+    if ws == p.log_path() || p.intent().is_empty() {
+        return false;
+    }
+    let Ok(text) = std::fs::read_to_string(&ws) else {
+        return false;
+    };
+    let events: Vec<Value> = text
+        .lines()
+        .filter(|l| l.contains("human.turn") || l.contains("intent.created"))
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .collect();
+    let Some(from) = events.iter().rev().find_map(|ev| {
+        (ev["kind"] == "intent.created"
+            && ev["space"].as_str() == Some(p.space())
+            && ev["intent"].as_str() == Some(p.intent())
+            && ev["log"] == "workspace")
+            .then(|| ev["turn"].as_u64())
+            .flatten()
+    }) else {
+        return false;
+    };
+    events.iter().any(|ev| {
+        matches!(
+            ev["kind"].as_str(),
+            Some("human.turn") | Some("human.turn.rejected")
+        ) && ev["seq"].as_u64().is_some_and(|n| n >= from)
+    })
 }
 
 /// R-78: a source that is switched off now, or whose check the checkpoint no longer lists, confirms nothing, so

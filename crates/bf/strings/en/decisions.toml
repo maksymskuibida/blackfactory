@@ -183,3 +183,15 @@
 "decisions.turn.name_needed.do_this.1" = "Ask the human for words that write the name apart, as in bring back {name}."
 "decisions.turn.name_needed.do_this.2" = "Then send the command again with those words."
 "decisions.turn.name_needed.worked_when" = "The command prints the name it acted on, with the quoted words."
+
+# A command of a session with no recorded message of its own (J17).
+"decisions.no_own_turn.refused" = "record a decision"
+"decisions.no_own_turn.because" = "no message the human typed in this session is recorded, and the messages of other sessions never decide for it; a brief a session was started with is the host's message, not the human's"
+"decisions.no_own_turn.do_this.1" = "Ask the human to type their decision in this session, in their own words."
+"decisions.no_own_turn.do_this.2" = "Then run the command again with `--quote` set to the words that decide it."
+"decisions.no_own_turn.worked_when" = "The command prints what was decided with the quoted words of this session's human."
+"decisions.other_session.refused" = "record a decision with this quote"
+"decisions.other_session.because" = "the words lie only in a message of another session, and the messages of other sessions never decide for this one"
+"decisions.other_session.do_this.1" = "Ask the human to type their decision in this session, in their own words."
+"decisions.other_session.do_this.2" = "Then run the command again with `--quote` set to the words of that new message."
+"decisions.other_session.worked_when" = "The command prints what was decided with the quoted words of this session's human."

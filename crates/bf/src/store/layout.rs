@@ -281,6 +281,39 @@ pub fn checkout_of(start: &Path) -> Checkout {
     }
 }
 
+/// The worktree's copy of the workspace `root` that this process runs in, if it runs in one: the
+/// place where a role of a worktree session writes its hand-ins (drafts, pages, the idea), since the
+/// host refuses a hand-written file of a worktree session in the main checkout (J17).
+pub fn session_copy(root: &Path) -> Option<PathBuf> {
+    let cwd = fs::canonicalize(std::env::current_dir().ok()?).ok()?;
+    match checkout_of(&cwd) {
+        Checkout::Main {
+            copy, root: main, ..
+        } if fs::canonicalize(&main).ok()? == fs::canonicalize(root).ok()? => Some(copy),
+        _ => None,
+    }
+}
+
+/// Is a path below a workspace's `.bf/` folder one of the hand-in folders: the shared drafts and pages,
+/// or the drafts and pages of an intent (`intents/<space>/<intent>/drafts|pages/...`)? A worktree's copy
+/// of these folders takes a worktree session's hand-ins (J17); every other part of `.bf/` stays the
+/// engine's.
+pub fn is_hand_in_rel(rel: &Path) -> bool {
+    let parts: Vec<String> = rel
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().to_string())
+        .collect();
+    let open = |s: &str| s == "drafts" || s == "pages";
+    if parts.iter().any(|p| p == "..") {
+        return false;
+    }
+    match parts.as_slice() {
+        [first, _, ..] if open(first) => true,
+        [i, _, _, f, _, ..] if i == "intents" && open(f) => true,
+        _ => false,
+    }
+}
+
 /// A path as the engine reads it: a path inside a worktree's copy of a workspace is the same place in
 /// the main checkout; every other path is itself.
 pub fn as_in_main(path: &Path) -> PathBuf {
