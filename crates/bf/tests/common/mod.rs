@@ -1495,7 +1495,8 @@ impl Fx {
         // test says `BF_TEST_UNTIED`, one the human's words tied to the intent in hand before the
         // message, so the rest of the suite keeps judging words in that intent's log. The tests of the
         // notice and of the untied session ask for the session as the engine leaves it.
-        if args.first() == Some(&"human-turn") && !env.iter().any(|(k, _)| *k == "BF_TEST_UNTIED") {
+        if matches!(args.first(), Some(&"human-turn") | Some(&"guard"))
+            && !env.iter().any(|(k, _)| *k == "BF_TEST_UNTIED") {
             self.tie_speaker(stdin);
         }
         let mut c = Command::new(bin());
