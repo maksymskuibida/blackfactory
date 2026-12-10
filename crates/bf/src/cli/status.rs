@@ -420,6 +420,21 @@ fn status_text(v: &Value) -> String {
                 ]
             )
         ));
+        if u["paused"] == true {
+            t.push_str(&format!(
+                "    {}\n",
+                crate::strings::t(
+                    "status.unit.paused",
+                    &[("id", u["id"].as_str().unwrap_or("")),]
+                )
+            ));
+        }
+        if let Some(m) = u["idle_minutes"].as_u64() {
+            t.push_str(&format!(
+                "    {}\n",
+                crate::strings::t("status.unit.idle", &[("minutes", &m.to_string())])
+            ));
+        }
         for (field, key) in [
             ("sync_conflicts", "status.unit.sync_conflicts"),
             ("sync_aborted", "status.unit.sync_aborted"),

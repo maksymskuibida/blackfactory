@@ -216,7 +216,7 @@ Every refusal has four parts: what was refused, why, numbered steps, and how to 
 
 ## 13. When a unit is parked
 
-A unit is parked when it passes its limit of review rounds (`max_rounds`) or of failed attempts in a row (`max_attempts`), or sits idle too long; it is blocked when its builder says it cannot go on. The conductor tells you which unit and why, and the rest of the run carries on.
+A unit is parked when it passes its limit of review rounds (`max_rounds`) or of failed attempts in a row (`max_attempts`); it is blocked when its builder says it cannot go on. The conductor tells you which unit and why, and the rest of the run carries on.
 
 1. Read the unit's open findings: `bf record list --kind finding`, and `bf record get F-1` for one.
 2. Decide, then tell the conductor in chat. To let the unit try again, say so in your own words: the conductor runs `bf unit release U-3` with your words as the quote, and rounds and attempts start again.

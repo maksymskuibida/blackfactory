@@ -29,7 +29,7 @@ Do not retell a worker's report in the line. Read every state from the engine (`
 ## Waiting and the cap
 
 - Wait for a worker only through the notice that the worker's agent ended, start no background command that waits in a loop, and stop a background command of your own when its unit is reported, blocked, parked or landed.
-- Keep the cap of units in flight the human gave by pausing units with `bf unit pause`, and resume a paused unit with `bf unit resume` before the idle limit. A paused unit is not stuck: the idle clock never parks it.
+- Keep the cap of units in flight the human gave by pausing units with `bf unit pause`, and resume a paused unit with `bf unit resume`. A paused unit shows as paused in `bf status` and `bf progress`; a unit with no event for the idle limit is reported idle there and never parked for it.
 
 ## Starting a worker
 

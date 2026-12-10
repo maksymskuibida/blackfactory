@@ -776,6 +776,7 @@ pub(crate) fn replay(
                 .find(|a| a.id == id && a.status == "narrowed")
             {
                 a.status = "approved".into();
+                st.amend_approved_seq = seq;
                 if by_judge {
                     a.judged = true;
                     a.seen = false;

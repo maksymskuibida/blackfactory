@@ -720,6 +720,13 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
         ));
         unproven_names.push(crate::checks::CHECKPOINT_REVIEW.to_string());
     }
+    // A merge of a checkpoint that closed already judges nothing again: the close judged these checks at
+    // this content and recorded its verdict. The branch, the human's merge gate and the run's last check
+    // are still held below.
+    if merge && was_closed_already(&st, k) {
+        gaps.clear();
+        check_gaps.clear();
+    }
     let has_check_gaps = !check_gaps.is_empty();
     gaps.extend(check_gaps);
     if !gaps.is_empty() {

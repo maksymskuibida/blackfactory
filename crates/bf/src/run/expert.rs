@@ -33,7 +33,7 @@ pub fn asked(p: &Project, st: &State, unit: &str) -> R<Option<Value>> {
     Ok(open_asks(p, unit)?.into_iter().next())
 }
 
-/// How long a unit may be idle before it is parked: a unit in review with an open ask is allowed one limit
+/// How long a unit may be idle before it is named idle: a unit in review with an open ask is allowed one limit
 /// for the review and one for the audit.
 pub fn park_limit(limit: u64, asked: bool) -> u64 {
     if asked {

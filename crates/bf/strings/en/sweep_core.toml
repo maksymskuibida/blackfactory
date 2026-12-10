@@ -1911,7 +1911,6 @@
 "sweep_core.run.unanswered_questions.1" = "which wave checks this run uses"
 "sweep_core.run.unanswered_questions.2" = "which checks every unit of this run must pass"
 "sweep_core.run.run_stop.1" = "stop the run"
-"sweep_core.run.stuck_at.1" = "idle for {v1} minutes"
 "sweep_core.run_branches.merge_onto_main.1" = "Close {k}: {title}"
 "sweep_core.run_brief.write_brief.2" = "the {role}'s brief of {unit} could not be written; run `bf brief {unit} --role {role}` and read what it says"
 "sweep_core.run_brief.brief_file.9" = " and said: {note}"

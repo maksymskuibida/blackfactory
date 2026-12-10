@@ -1195,6 +1195,8 @@ pub struct CkFixOpen {
     pub open_seq: u64,
     /// The seq of the latest event that parked the fix; 0 while it was never parked.
     pub park_seq: u64,
+    /// The seq of the event that put the fix in `gap`; 0 while it is not.
+    pub gap_seq: u64,
     /// The seq of the event right after which the fix went from `gap` back to `fix`; 0 when it never did (R-81).
     pub gap_left: u64,
     /// What set the fix off, as the opening event recorded it: the failed checks, or the findings.
@@ -1751,6 +1753,9 @@ pub struct State {
     pub ck_declined: Vec<String>,
     /// The seq of the latest event that ended, aborted or parked a checkpoint fix, of any checkpoint; 0 when none.
     pub ck_end_seq: u64,
+    /// The seq of the latest approval of an amendment; 0 when none. A fix in `gap` can be released once
+    /// an amendment was approved after the gap (FU-83).
+    pub amend_approved_seq: u64,
     /// Checkpoint -> the hold the engine logged for it (a marked check, an unanswered question, a wave
     /// check), with the seq it started at. Kept by `checkpoint.hold`.
     pub ck_holds: BTreeMap<String, CkHold>,
@@ -2128,12 +2133,32 @@ fn decision_bound_in(
     }
 }
 
+/// Whether a fix in `gap` can be released: an amendment was approved after the gap (FU-83).
+pub fn gap_closed(st: &State, f: &CkFixOpen) -> bool {
+    f.phase == "gap" && st.amend_approved_seq > f.gap_seq
+}
+
 /// The bound of the release of a parked fix of `k`: `decision_bound`, except that the marks the fix exists to
 /// repair do not hold it. A fix opened for failed checks parks while those checks are still marked; the
 /// release sends it back to repair them and decides no finding, so those same marks cannot be what stops it.
 /// A mark of a check the fix was not opened for still holds the release. One rule for the command and the
 /// replay.
 pub fn release_bound(st: &State, k: &str, base: u64, opened_before: u64) -> Result<u64, Hold> {
+    // A fix in `gap` counts as at work for every other decision; its release is the human's answer to the
+    // gap, so it is no hold of its own, and the words must come after the amendment that closed the gap.
+    if let Some(f) = st
+        .ck_fix
+        .as_ref()
+        .filter(|f| f.checkpoint == k && f.phase == "gap")
+    {
+        return decision_bound_in(
+            st,
+            k,
+            base.max(f.gap_seq).max(st.amend_approved_seq),
+            opened_before,
+            true,
+        );
+    }
     match decision_bound(st, k, base, opened_before) {
         Err(Hold::Marked { checks, .. }) if !checks.is_empty() && fix_repairs(st, k, &checks) => {
             Ok(base.max(st.ck_end_seq))
@@ -3992,6 +4017,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
             "checkpoint.fix.gap" => {
                 if let Some(o) = st.ck_fix.as_mut() {
                     o.phase = "gap".into();
+                    o.gap_seq = seq;
                     o.reason = sv("reason");
                     o.missing = crate::store::str_list(ev, "missing");
                 }
@@ -4001,8 +4027,14 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 let Some(parked_at) = st
                     .ck_fix
                     .as_ref()
-                    .filter(|f| matches!(f.phase.as_str(), "parked" | "low"))
-                    .map(|f| f.park_seq)
+                    .filter(|f| matches!(f.phase.as_str(), "parked" | "low") || gap_closed(&st, f))
+                    .map(|f| {
+                        if f.phase == "gap" {
+                            f.gap_seq
+                        } else {
+                            f.park_seq
+                        }
+                    })
                 else {
                     st.ignored.push(strings::t(
                         "sweep_core.events.replay_log_with.30",

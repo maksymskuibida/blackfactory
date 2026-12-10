@@ -566,7 +566,9 @@ fn built_proof(pl: &Plan, receipts: &[Receipt], st: &State, name: &str) -> bool 
             if s(c, "how") == "human" {
                 st.gate_passed("checkpoint-step", Some(kid))
             } else {
+                // The close counted a check the human accepted at this content; the merge counts it too.
                 evidence::satisfied_at(receipts, s(c, "id"), &cl.hash).is_some()
+                    || evidence::accepted_at(st, kid, s(c, "id"), &cl.hash).is_some()
             }
         })
 }

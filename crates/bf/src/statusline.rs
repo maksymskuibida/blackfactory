@@ -21,6 +21,7 @@ pub fn sign(state: &str) -> Option<(&'static str, String)> {
         "landed" => ("✔", strings::t("sweep_core.statusline.sign.103", &[])),
         "blocked" => ("⚠", strings::t("sweep_core.statusline.sign.104", &[])),
         "parked" => ("⚠", strings::t("sweep_core.statusline.sign.105", &[])),
+        "paused" => ("⏸", strings::t("statusline.sign.paused", &[])),
         "verifying" => ("◎", strings::t("sweep_core.statusline.sign.3", &[])),
         "fix-review" => ("◐", strings::t("sweep_core.statusline.sign.4", &[])),
         "fix-fixing" => ("↻", strings::t("sweep_core.statusline.sign.5", &[])),
@@ -45,6 +46,7 @@ pub fn render(items: &[Item]) -> String {
         "fixing",
         "reviewed",
         "landed",
+        "paused",
         "blocked",
         "fix-review",
         "fix-fixing",
@@ -130,7 +132,14 @@ pub fn items(p: &Project) -> R<Vec<Item>> {
             "fixing" => rounds,
             _ => 0,
         };
-        out.push((id, state, round));
+        // A paused unit is its own segment: it gets no worker, so it is not at work (FU-81).
+        let paused = st.units.get(&id).is_some_and(|u| u.paused)
+            && matches!(state.as_str(), "running" | "review" | "fixing");
+        out.push((
+            id,
+            if paused { "paused".into() } else { state },
+            if paused { 0 } else { round },
+        ));
     }
     for k in &pl.checkpoints {
         let kid = s(k, "id").to_string();

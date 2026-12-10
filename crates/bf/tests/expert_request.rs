@@ -193,7 +193,7 @@ fn a_unit_with_an_open_ask_waits_twice_the_idle_limit() {
     let base = bf::util::now_secs();
     let parked = |now: u64| -> bool {
         let v = bf::run::stuck_at(&p, true, now).unwrap();
-        v["parked_now"].as_array().unwrap().iter().any(|x| x["unit"] == "U-1")
+        v["idle_now"].as_array().unwrap().iter().any(|x| x["unit"] == "U-1")
     };
     // Control: no ask, parked after one limit.
     assert!(!parked(base));
