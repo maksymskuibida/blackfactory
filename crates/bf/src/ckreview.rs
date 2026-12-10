@@ -786,6 +786,51 @@ pub(crate) fn open_round<'a>(rs: &'a [Round], source: &str) -> Option<&'a Round>
         .filter(|r| r.result.is_none())
 }
 
+/// Why the open round of the checkpoint's own review is stale (FU-56): it judges content that is no longer
+/// the checkpoint's, or a unit of the checkpoint is no longer landed, so the round can never be reported on.
+/// None when no round is open, when the round is current, or while a sync or a fix of the checkpoint is open.
+pub fn stale_reason(p: &Project, st: &State, pl: &Plan, k: &str) -> R<Option<(Round, String)>> {
+    if st.sync_open.as_ref().is_some_and(|x| x.checkpoint == k)
+        || st.ck_fix.as_ref().is_some_and(|x| x.checkpoint == k)
+    {
+        return Ok(None);
+    }
+    let rs = rounds(p, k)?;
+    let Some(o) = open_round(&rs, "").cloned() else {
+        return Ok(None);
+    };
+    let Some(kr) = pl.checkpoint(k) else {
+        return Ok(None);
+    };
+    if let Some(u) = str_list(kr, "after")
+        .into_iter()
+        .find(|u| st.unit_state(u) != "landed")
+    {
+        let why = strings::t("ckreview.stale.unit", &[("k", k), ("unit", &u)]);
+        return Ok(Some((o, why)));
+    }
+    if cp_content(p, k).is_ok_and(|c| c != o.content) {
+        let why = strings::t("ckreview.stale.content", &[("k", k)]);
+        return Ok(Some((o, why)));
+    }
+    Ok(None)
+}
+
+/// Void the stale open round of the checkpoint, with the reason in the log, so it no longer holds landing
+/// back. The caller holds the engine lock. True when a round was voided.
+pub fn void_stale(p: &Project, st: &State, pl: &Plan, k: &str) -> R<bool> {
+    let Some((o, why)) = stale_reason(p, st, pl, k)? else {
+        return Ok(false);
+    };
+    events::append(
+        p,
+        "checkpoint.review.done",
+        json!({"checkpoint": k, "round": o.round, "content": o.content, "result": "void", "findings": [],
+               "voided_by_engine": true, "why": why}),
+    )?;
+    Ok(true)
+}
+
 /// Whether a review round of the checkpoint's own review is open: opened and not yet reported (R-36).
 pub fn round_is_open(p: &Project, k: &str) -> bool {
     rounds(p, k)
