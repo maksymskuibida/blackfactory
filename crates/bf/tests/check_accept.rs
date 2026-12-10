@@ -391,7 +391,7 @@ fn flag_setup() -> (Fx, PathBuf) {
     (fx, flag)
 }
 
-fn run_x2(fx: &Fx, flag: &PathBuf, attempt: Option<&str>) -> Out {
+fn run_x2(fx: &Fx, flag: &std::path::Path, attempt: Option<&str>) -> Out {
     let f = flag.to_string_lossy().to_string();
     let mut a = vec!["evidence", "run", "X-2"];
     if let Some(n) = attempt {
