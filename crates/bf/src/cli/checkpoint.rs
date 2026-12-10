@@ -376,10 +376,13 @@ pub(crate) fn cmd_checkpoint(args: &Args) -> R<()> {
                     .flatten()
                     .filter_map(|x| x.as_str())
                     .collect();
-                let mut lines = vec![crate::strings::t(
-                    "ckskip.done",
-                    &[("k", k), ("checks", &checks.join(", "))],
-                )];
+                let mut lines = Vec::new();
+                if v["recorded"] != false {
+                    lines.push(crate::strings::t(
+                        "ckskip.done",
+                        &[("k", k), ("checks", &checks.join(", "))],
+                    ));
+                }
                 for n in v["notes"].as_array().into_iter().flatten() {
                     lines.push(crate::strings::t(
                         "ckskip.done.note",

@@ -92,7 +92,8 @@ pub fn coverage(p: &Project, a: &Amend) -> R<Vec<StageCover>> {
     }
     // A stage with no record in the set and no sentence of the agent is not affected: the engine says so
     // itself. It is no record on disk, so the plan check asks nothing of it.
-    for c in out.iter_mut().filter(|c| !c.covered()) {
+    // A plan repair holds no design part and needs no stage sentence.
+    for c in out.iter_mut().filter(|c| !c.covered() && !is_repair(a)) {
         c.sentence = Some(json!({
             "id": format!("{}-{}-not-affected", a.id, c.stage),
             "kind": "decision",

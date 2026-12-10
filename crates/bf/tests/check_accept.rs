@@ -466,3 +466,14 @@ fn a_part_proven_only_by_a_skipped_check_closes_and_is_not_missing_in_the_ledger
     let gaps = l.all();
     assert!(gaps.contains("R-2") && !gaps.contains("R-1"), "{gaps}");
 }
+
+#[test]
+fn a_failure_marked_by_the_verifier_can_be_called_flaky() {
+    let fx = setup(PASS);
+    mark(&fx, "fail");
+    // The engine's own fix for the mark may be at work; the human's word is still taken and recorded.
+    let o = flaky(&fx, "X-2", "That failure was flaky, try again.");
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(kinds(&fx).contains(&"checkpoint.check.flaky".to_string()));
+    assert!(ignored(&fx).is_empty(), "{:?}", ignored(&fx));
+}

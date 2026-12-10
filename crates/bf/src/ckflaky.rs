@@ -118,9 +118,8 @@ pub fn request(p: &Project, k: &str, spec: &str, quote: &str, in_copy: bool) -> 
         let failed = receipts.iter().any(|r| {
             r.check() == id
                 && r.content() == content
-                && r.is_run()
                 && r.seal_ok
-                && r.v["exit"].as_i64() != Some(0)
+                && ((r.is_run() && r.v["exit"].as_i64() != Some(0)) || r.outcome() == Some("fail"))
         });
         if !failed {
             return Err(stop(

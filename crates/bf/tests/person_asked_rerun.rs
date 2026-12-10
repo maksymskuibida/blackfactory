@@ -732,3 +732,14 @@ fn a_skip_needs_the_words_of_a_new_message_and_a_check_the_checkpoint_lists() {
     let o = skip(&fx, "", "Skip nothing.");
     assert!(o.stderr.contains("no check was named"), "{}", o.stderr);
 }
+
+#[test]
+fn a_skip_before_the_checkpoint_has_a_working_copy_records_nothing_and_keeps_the_words() {
+    let fx = Fx::new();
+    project_with(&fx, &[], false, false);
+    let o = skip(&fx, "X-2", "Skip the file check.");
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(o.stdout.contains("no working copy yet"), "{}", o.stdout);
+    let log = fs::read_to_string(fx.project().log_path()).unwrap();
+    assert!(!log.contains("checkpoint.check.skip"), "nothing is recorded");
+}

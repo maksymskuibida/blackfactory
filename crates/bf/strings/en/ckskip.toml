@@ -24,6 +24,6 @@
 "ckskip.step.design" = "Record {id} at its design stage, or amend the plan."
 "ckskip.because.review" = "{id} is the checkpoint review, which has its own switch for the run"
 "ckskip.step.review" = "Run `bf checks propose --scope run <name>=off`, then `bf checks set --quote \"<the human's words>\"`."
-"ckskip.not_yet" = "note: {k} has no working copy yet, so nothing has run; the skip is recorded and holds from the first run."
+"ckskip.not_yet" = "{k} has no working copy yet, so none of its checks has run: nothing is recorded and the human's words stay unused. Ask again once its units have landed."
 "ckskip.note.rerun" = "a later request to run {id} again ends the skip"
 "ckskip.ignored" = "event {seq}: a skip names no check, names a closed checkpoint, is written while the human-absent flag is on, or cites no valid human turn and quote written after the checkpoint's previous skip or request to run again"

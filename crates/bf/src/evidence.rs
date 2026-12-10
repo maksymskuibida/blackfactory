@@ -2353,7 +2353,8 @@ pub fn standing_outcome<'a>(
         .iter()
         .filter(|r| r.check() == check_id && r.content() == content)
     {
-        if r.passes() {
+        if r.passes() || (s(&r.v, "flag") == "flaky" && s(&r.v, "by") == "human") {
+            // A pass, or the human's call that the failure was flaky, ends the mark.
             cur = None;
         } else if r.outcome().is_some() {
             cur = Some(r);

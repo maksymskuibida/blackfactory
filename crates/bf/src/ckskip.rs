@@ -102,6 +102,11 @@ pub fn request(p: &Project, k: &str, spec: &str, quote: &str, in_copy: bool) -> 
             k,
         ));
     }
+    // A checkpoint with no working copy has run nothing yet: nothing is recorded and the words stay unused.
+    if !p.work_dir().join(k).is_dir() {
+        return Ok(json!({"checkpoint": k, "skipped": ids, "recorded": false,
+            "notes": [t("ckskip.not_yet", &[("k", k)])]}));
+    }
     let bound = crate::rerun::words_bound(&st, k);
     let (turn, _) = crate::decisions::decide_turn(
         p,
@@ -118,9 +123,6 @@ pub fn request(p: &Project, k: &str, spec: &str, quote: &str, in_copy: bool) -> 
     )?;
     p.write_guard()?;
     let mut notes: Vec<String> = Vec::new();
-    if !p.work_dir().join(k).is_dir() {
-        notes.push(t("ckskip.not_yet", &[("k", k)]));
-    }
     for id in &ids {
         notes.push(t("ckskip.note.rerun", &[("id", id)]));
     }

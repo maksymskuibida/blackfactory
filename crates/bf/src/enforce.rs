@@ -567,6 +567,7 @@ fn built_proof(pl: &Plan, receipts: &[Receipt], st: &State, name: &str) -> bool 
                 st.gate_passed("checkpoint-step", Some(kid))
             } else {
                 evidence::satisfied_at(receipts, s(c, "id"), &cl.hash).is_some()
+                    || evidence::accepted_at(st, kid, s(c, "id"), &cl.hash).is_some()
             }
         })
 }
