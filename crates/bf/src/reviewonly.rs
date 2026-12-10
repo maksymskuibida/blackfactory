@@ -15,11 +15,11 @@ use crate::store::{s, str_list};
 use crate::strings::t;
 use serde_json::Value;
 
-/// One open checkpoint that lists design reviews as the only proof of some of its IDs.
+/// One ID of an open checkpoint that only design reviews prove.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReviewOnly {
     pub checkpoint: String,
-    /// The IDs that only design reviews prove, in the order the checkpoint proves them.
+    /// The ID (one, so each problem stands alone when a repair mends only some).
     pub ids: Vec<String>,
     /// The review checks that are their only proof, each as `X-78 (amendment-review)`.
     pub checks: Vec<String>,
@@ -69,11 +69,6 @@ pub fn proofs(pl: &Plan, st: Option<&State>) -> Vec<ReviewOnly> {
         if st.is_some_and(|st| st.closed.contains_key(kid)) {
             continue;
         }
-        let mut found = ReviewOnly {
-            checkpoint: kid.to_string(),
-            ids: vec![],
-            checks: vec![],
-        };
         for id in str_list(k, "proves") {
             if waived.contains_key(&id) {
                 continue;
@@ -82,16 +77,12 @@ pub fn proofs(pl: &Plan, st: Option<&State>) -> Vec<ReviewOnly> {
             if only.is_empty() {
                 continue;
             }
-            found.ids.push(id);
-            for c in only {
-                let l = label(pl, &c);
-                if !found.checks.contains(&l) {
-                    found.checks.push(l);
-                }
-            }
-        }
-        if !found.ids.is_empty() {
-            out.push(found);
+            // One entry for each ID, so a repair that mends some IDs leaves the others' text as it was.
+            out.push(ReviewOnly {
+                checkpoint: kid.to_string(),
+                ids: vec![id],
+                checks: only.iter().map(|c| label(pl, c)).collect(),
+            });
         }
     }
     out
