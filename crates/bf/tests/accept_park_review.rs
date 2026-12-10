@@ -153,7 +153,7 @@ fn accept_park_review_a_fix_parked_by_a_park_cannot_have_the_last_reviews_findin
     fx.bf_in(&k, &["evidence", "run", "X-2", "--", "grep", "-q", "fixed", "src/a.txt"]);
     // `bf next` opens the fix of the failed check.
     let n = fx.must(&["next", "--json"]).json();
-    assert_eq!(n["directives"][0]["action"], "fix-checkpoint", "{n}");
+    assert_eq!(first_step(&n)["action"], "fix-checkpoint", "{n}");
     build(&fx, &k, "fixed\n");
     let low = |t: &str| json!({"title": t, "severity": "low", "where": "src/a.txt", "action": "tidy"});
     let o = fx.bf_stdin(

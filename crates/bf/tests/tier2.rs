@@ -126,9 +126,9 @@ fn review_rounds_end_in_parking_and_stuck_lists_it() {
         .json();
     assert_eq!(r["state"], "fixing");
     let n = fx.must(&["next", "--json"]).json();
-    assert_eq!(n["directives"][0]["role"], "builder", "{n}");
-    assert_eq!(n["directives"][0]["action"], "fix");
-    assert_eq!(n["directives"][0]["limits"]["round"], 0);
+    assert_eq!(first_step(&n)["role"], "builder", "{n}");
+    assert_eq!(first_step(&n)["action"], "fix");
+    assert_eq!(first_step(&n)["limits"]["round"], 0);
     // The history stays in the log, and the same words cannot release it twice.
     let log = fx.must(&["log", "--json"]).items().to_string();
     assert!(log.contains("unit.release") && log.contains("unit.park"));

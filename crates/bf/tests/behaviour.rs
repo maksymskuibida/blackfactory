@@ -320,10 +320,16 @@ fn a_verifier_can_mark_a_check_unreachable_or_failed() {
     let n = fx.must(&["next", "--json"]).json();
     assert_eq!(n["can_start"], true);
     assert_eq!(n["human_needed"], true);
-    assert_eq!(n["directives"][0]["action"], "decide-check");
-    assert_eq!(n["directives"][0]["checks"][0]["outcome"], "unreachable");
-    assert_eq!(n["directives"][1]["action"], "run-checkpoint-checks");
-    assert_eq!(n["directives"][1]["role"], "verifier");
+    assert_eq!(first_step(&n)["action"], "decide-check");
+    assert_eq!(first_step(&n)["checks"][0]["outcome"], "unreachable");
+    let after_map: Vec<&serde_json::Value> = n["directives"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["action"] != "publish-map")
+        .collect();
+    assert_eq!(after_map[1]["action"], "run-checkpoint-checks");
+    assert_eq!(after_map[1]["role"], "verifier");
     // Views show it.
     let v = fx.must(&["view", "checkpoint", "K-1"]).json();
     assert_contract("checkpoint", &v);
@@ -353,7 +359,7 @@ fn a_verifier_can_mark_a_check_unreachable_or_failed() {
         ],
     );
     let n = fx.must(&["next", "--json"]).json();
-    assert_eq!(n["directives"][0]["action"], "close-checkpoint", "{n}");
+    assert_eq!(first_step(&n)["action"], "close-checkpoint", "{n}");
     fx.must(&["checkpoint", "close", "K-1"]);
 }
 

@@ -235,9 +235,9 @@ mod sync_ck {
 
     fn directive(fx: &Fx, action: &str) -> Value {
         let n = fx.must(&["next", "--json"]).json();
-        let ds = n["directives"].as_array().unwrap();
-        assert_eq!(ds[0]["action"], action, "{n}");
-        ds[0].clone()
+        let d = first_step(&n);
+        assert_eq!(d["action"], action, "{n}");
+        d.clone()
     }
 
     fn report(fx: &Fx, k: &Path, role: &str, result: &str, token: &str, body: &str, env: &[(&str, &str)]) -> Out {
