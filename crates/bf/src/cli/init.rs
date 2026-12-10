@@ -9,7 +9,8 @@ use std::fs;
 use std::path::Path;
 
 pub(crate) fn cmd_init(args: &Args) -> R<()> {
-    let dir = fs::canonicalize(start_dir(args))?;
+    // From a git worktree's copy of a workspace, the workspace is the main checkout's (C-1).
+    let dir = crate::store::layout::as_in_main(&fs::canonicalize(start_dir(args))?);
     let workspace = args.has("workspace");
     // A workspace is a folder of its own that holds the factory and points at code repositories; it is
     // normally a private git repository, and gets one here if it is not one yet.

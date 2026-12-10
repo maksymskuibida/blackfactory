@@ -49,6 +49,8 @@ harness/claude/install.sh --workspace /path/to/workspace     # workspace
 
 It copies the conductor skill, the three worker roles and the page template into that folder's `.claude/`, and adds to `.claude/settings.json` two hooks and two permission rules that keep Claude out of the engine's state folder. It keeps a `.bak` copy of anything it changes, touches nothing outside the folder, and is safe to run again. The hooks and rules are explained in `harness/claude/README.md`.
 
+**A session in a git worktree of the workspace.** Claude Code may start a session in a git worktree of the workspace (the desktop app does, under `.claude/worktrees/`). The engine then acts on the main checkout, the same records, log, human turns and code repositories, as if the session ran there. The worktree's own copy of `factory/` is never read, and nobody can change it. The session runs the worktree's own `.claude/` instructions, the committed ones: when you install the harness again, `bf doctor` in the worktree lists the files that differ, and you install into the worktree too (`harness/claude/install.sh --workspace <worktree>`) or commit the new instructions and bring them into its branch.
+
 ## 4. Start
 
 Run `bf init` from a shell where the tools your project's checks need (`python3`, `cargo`, `node`) are on the `PATH`: checks run with the `PATH` captured then, in `[exec] path` of `factory/policy.toml`. `bf doctor` lists folders of that `PATH` inside the project or your home folder, as information.

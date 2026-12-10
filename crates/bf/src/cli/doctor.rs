@@ -69,6 +69,17 @@ pub(crate) fn cmd_doctor(args: &Args) -> R<()> {
         });
     } else {
         let mut v = doctor::doctor(&p)?;
+        // The workspace the engine acts on comes first: information, never a problem.
+        let (rows, checkout) = doctor::checkout(&p, &super::start_dir(args));
+        if let Some(checks) = v["checks"].as_array_mut() {
+            for (i, (name, note)) in rows.into_iter().enumerate() {
+                checks.insert(
+                    i,
+                    serde_json::json!({"check": name, "ok": true, "note": note}),
+                );
+            }
+        }
+        v["checkout"] = checkout;
         // Named, never a problem: it does not change `ok`.
         let notes = crate::policy::space::notes(&p);
         if !notes.is_empty() {
