@@ -349,7 +349,7 @@ fn a_blocked_fix_builder_over_unreachable_marks_leaves_the_fix_open() {
         ],
     );
     let n = fx.must(&["next", "--json"]).json();
-    assert_eq!(n["directives"][0]["action"], "fix-checkpoint", "{n}");
+    assert_eq!(first_step(&n)["action"], "fix-checkpoint", "{n}");
     let o = fx.bf_in(
         &k,
         &[

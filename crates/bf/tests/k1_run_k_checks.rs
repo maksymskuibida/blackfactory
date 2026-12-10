@@ -62,7 +62,7 @@ fn run_k_checks_skips_a_check_that_passed_on_this_content_and_the_log_holds_no_n
     let k = fx.work("K-1");
     fx.bf_in(&k, &["evidence", "run", "X-2", "--", "grep", "-q", "fixed", "src/a.txt"]);
     let n = fx.must(&["next", "--json"]).json();
-    assert_eq!(n["directives"][0]["action"], "fix-checkpoint", "{n}");
+    assert_eq!(first_step(&n)["action"], "fix-checkpoint", "{n}");
     fs::write(k.join("src/a.txt"), "fixed\n").unwrap();
     git(&k, &["add", "-A"]);
     git(&k, &["commit", "-q", "-m", "the fix"]);
@@ -83,7 +83,7 @@ fn run_k_checks_runs_a_check_again_when_the_content_changed() {
     let k = fx.work("K-1");
     fx.bf_in(&k, &["evidence", "run", "X-2", "--", "grep", "-q", "fixed", "src/a.txt"]);
     let n = fx.must(&["next", "--json"]).json();
-    assert_eq!(n["directives"][0]["action"], "fix-checkpoint", "{n}");
+    assert_eq!(first_step(&n)["action"], "fix-checkpoint", "{n}");
     fs::write(k.join("src/a.txt"), "fixed\n").unwrap();
     git(&k, &["add", "-A"]);
     git(&k, &["commit", "-q", "-m", "the fix"]);
@@ -101,7 +101,7 @@ fn run_k_checks_runs_a_check_again_when_its_record_changed_and_its_command_did_n
     let k = fx.work("K-1");
     fx.bf_in(&k, &["evidence", "run", "X-2", "--", "grep", "-q", "fixed", "src/a.txt"]);
     let n = fx.must(&["next", "--json"]).json();
-    assert_eq!(n["directives"][0]["action"], "fix-checkpoint", "{n}");
+    assert_eq!(first_step(&n)["action"], "fix-checkpoint", "{n}");
     fs::write(k.join("src/a.txt"), "fixed\n").unwrap();
     git(&k, &["add", "-A"]);
     git(&k, &["commit", "-q", "-m", "the fix"]);

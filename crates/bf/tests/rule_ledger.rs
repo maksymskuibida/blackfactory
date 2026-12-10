@@ -925,7 +925,7 @@ fn fix_in_review(fx: &Fx) -> std::path::PathBuf {
     );
     // `bf next` opens the fix of the failed checkpoint check.
     let n = fx.must(&["next", "--json"]).json();
-    assert_eq!(n["directives"][0]["action"], "fix-checkpoint", "{n}");
+    assert_eq!(first_step(&n)["action"], "fix-checkpoint", "{n}");
     fix_build(fx, &k, "fixed\n");
     k
 }

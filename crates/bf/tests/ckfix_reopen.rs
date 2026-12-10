@@ -142,7 +142,7 @@ fn ckfix_reopen_an_aborted_fix_of_a_failed_check_opens_again_with_open() {
     plan(&fx);
     let k = failed_lint(&fx);
     let n = fx.must(&["next", "--json"]).json();
-    assert_eq!(n["directives"][0]["action"], "fix-checkpoint", "{n}");
+    assert_eq!(first_step(&n)["action"], "fix-checkpoint", "{n}");
     // A fix that is open is not opened twice.
     let o = fx.refused(&["checkpoint", "fix", "K-1", "--open"]);
     assert!(o.stderr.contains("already open"), "{}", o.stderr);
@@ -152,7 +152,7 @@ fn ckfix_reopen_an_aborted_fix_of_a_failed_check_opens_again_with_open() {
     assert!(o.stdout.contains("X-2"), "{}", o.stdout);
     assert_eq!(open_phase(&fx), "fix");
     let n = fx.must(&["next", "--json"]).json();
-    assert_eq!(n["directives"][0]["action"], "fix-checkpoint", "{n}");
+    assert_eq!(first_step(&n)["action"], "fix-checkpoint", "{n}");
     let _ = k;
 }
 
@@ -207,7 +207,7 @@ fn ckfix_reopen_a_lint_fix_that_changes_another_line_goes_to_review() {
 fn ckfix_reopen_the_guard_lets_a_lint_fix_write_the_named_file_and_no_other() {
     let (fx, _k) = lint_copy();
     fx.must(&["next", "--json"]);
-    let may = fx.must(&["next", "--json"]).json()["directives"][0]["may_change"].to_string();
+    let may = first_step(&fx.must(&["next", "--json"]).json())["may_change"].to_string();
     assert!(
         may.contains("src/b.txt") && may.contains("src/a.txt"),
         "{may}"
@@ -367,9 +367,9 @@ fn ckfix_reopen_the_k1_case_is_fixed_with_no_review_round_and_no_amendment() {
     );
     fx.bf_in(&k, &["evidence", "run", "X-3", "--", "cargo", "clippy"]);
     let n = fx.must(&["next", "--json"]).json();
-    assert_eq!(n["directives"][0]["action"], "fix-checkpoint", "{n}");
+    assert_eq!(first_step(&n)["action"], "fix-checkpoint", "{n}");
     // Neither file is a file of the unit, and no grant is given.
-    let may = n["directives"][0]["may_change"].to_string();
+    let may = first_step(&n)["may_change"].to_string();
     assert!(
         may.contains("src/lib.rs") && may.contains("src/misc.rs"),
         "{may}"
@@ -446,7 +446,7 @@ fn ckfix_reopen_a_file_only_the_formatter_changed_is_accepted_with_its_mark_and_
     assert_eq!(o.code, 0, "{}", o.all());
     assert_eq!(o.json()["phase"], "review", "{}", o.all());
     let b = fx.must(&["next", "--json"]).json();
-    assert_eq!(b["directives"][0]["action"], "review-checkpoint-fix", "{b}");
+    assert_eq!(first_step(&b)["action"], "review-checkpoint-fix", "{b}");
     let brief = fs::read_to_string(
         fx.must(&["brief", "K-1", "--role", "reviewer"])
             .stdout
@@ -595,7 +595,7 @@ pub(crate) fn copies_behave_as_their_sources() {
     // check.
     let reopen = |fx: &Fx| -> (String, Value) {
         let n = fx.must(&["next", "--json"]).json();
-        assert_eq!(n["directives"][0]["action"], "fix-checkpoint", "{n}");
+        assert_eq!(first_step(&n)["action"], "fix-checkpoint", "{n}");
         fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
         assert!(open_phase(fx).is_null());
         let o = fx.must(&["checkpoint", "fix", "K-1", "--open"]);
@@ -708,7 +708,7 @@ fn ckfix_reopen_the_output_cannot_add_a_protected_place_a_link_or_a_nested_git_f
     let k = land(&fx, Some(CARGO_NAMES_MORE));
     fx.bf_in(&k, &["evidence", "run", "X-2", "--", "cargo", "clippy"]);
     let n = fx.must(&["next", "--json"]).json();
-    let may = n["directives"][0]["may_change"].to_string();
+    let may = first_step(&n)["may_change"].to_string();
     assert!(may.contains("src/lib.rs"), "{may}");
     for no in [".claude/x.rs", "src/link.rs", "vendor/.git/y.rs"] {
         assert!(!may.contains(no), "{no} joined the list: {may}");

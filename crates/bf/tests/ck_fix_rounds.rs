@@ -126,7 +126,7 @@ fn builder_built(fx: &Fx, k: &Path) -> Out {
 
 fn directive(fx: &Fx) -> Value {
     let n = fx.must(&["next", "--json"]).json();
-    n["directives"][0].clone()
+    first_step(&n).clone()
 }
 
 fn brief_text(fx: &Fx, role: &str) -> String {
