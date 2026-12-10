@@ -4981,14 +4981,18 @@ fn covers_protected(table: &Value, abs: &str) -> Option<String> {
     }
     let mut places = vec![root.to_string()];
     places.extend(other_repos(table).into_iter().map(|r| format!("{r}/.git")));
-    let copies = worktree_copies(table);
+    // A worktree's copy of the workspace holds the same places. They are covers for a target inside the
+    // copy only: removing a whole worktree folder takes nothing the engine reads.
+    let copies: Vec<String> = worktree_copies(table)
+        .into_iter()
+        .filter(|c| under(base, c).is_some_and(|r| !r.is_empty()))
+        .collect();
     for e in table["protected"]
         .as_array()?
         .iter()
         .filter_map(|x| x.as_str())
     {
         places.push(format!("{root}/{}", e.trim_end_matches('/')));
-        // A worktree's copy of the workspace holds the same places.
         for c in &copies {
             places.push(format!("{c}/{}", e.trim_end_matches('/')));
         }
@@ -5450,11 +5454,6 @@ fn protected_roots(table: &Value) -> Vec<String> {
     if !root.is_empty() {
         for e in &entries {
             out.push(format!("{}/{e}", root.trim_end_matches('/')));
-        }
-    }
-    for c in worktree_copies(table) {
-        for e in &entries {
-            out.push(format!("{c}/{e}"));
         }
     }
     if table["workspace"].as_bool() != Some(true) {

@@ -109,7 +109,7 @@ fn the_layout_resolves_a_worktree_copy_to_the_main_checkout() {
     assert_eq!(layout::checkout_of(&fx.root), Checkout::Here);
     assert_eq!(layout::project_root(&wt), Some(fx.root.clone()));
     assert_eq!(layout::worktree_copies(&fx.root), vec![wt.clone()]);
-    // A code repository's own working copies are not copies of the workspace.
+    // A code repository is not a copy of the workspace.
     assert_eq!(layout::checkout_of(&fx.repo_dir("app")), Checkout::Here);
     // A worktree whose workspace has a project id of its own is a workspace of its own.
     let other = add_worktree(&fx, ".claude/worktrees/w2", "w2");
@@ -123,6 +123,14 @@ fn the_layout_resolves_a_worktree_copy_to_the_main_checkout() {
     fs::write(&cfg, text.replace(&id, "\"00aa00aa00aa00aa\"")).unwrap();
     assert_eq!(layout::checkout_of(&other), Checkout::Here);
     assert_eq!(layout::worktree_copies(&fx.root), vec![wt.clone()]);
+    // A copy from an older branch that names no project id is still a copy.
+    let no_id: String = text
+        .lines()
+        .filter(|l| !l.starts_with("project_id"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    fs::write(&cfg, no_id).unwrap();
+    assert!(matches!(layout::checkout_of(&other), Checkout::Main { .. }));
 }
 
 #[test]
@@ -266,6 +274,17 @@ fn the_guard_from_a_worktree_uses_the_main_checkouts_table() {
         json!({"file_path": fx.root.join("factory/records/R-9.toml").to_string_lossy(), "content": "x"}),
     );
     assert_eq!(d, "deny");
+    // The main checkout's table judged it: the state folder is refused as the table names it, and no
+    // missing table is the reason.
+    let (d, why) = guard(
+        &fx,
+        &wt,
+        &wt,
+        "Read",
+        json!({"file_path": fx.state_dir().join("key").to_string_lossy()}),
+    );
+    assert_eq!(d, "deny");
+    assert!(!why.contains("guard table"), "{why}");
     // An ordinary file of the worktree is written as in the main checkout.
     let (d, why) = guard(
         &fx,
@@ -307,6 +326,14 @@ fn the_guard_protects_the_worktrees_copy_of_factory_like_the_real_one() {
     // A relative path, the shell, and a delete of the whole folder.
     let (d, why) = guard(&fx, &wt, &wt, "Edit", json!({"file_path": "factory/idea.md"}));
     assert_eq!(d, "deny", "{why}");
+    // Removing a whole worktree folder takes nothing the engine reads.
+    for cmd in [
+        format!("rm -rf {}", wt.display()),
+        "rm -rf .claude/worktrees".to_string(),
+    ] {
+        let (d, why) = guard(&fx, &fx.root, &fx.root, "Bash", json!({ "command": cmd }));
+        assert_ne!(d, "deny", "{cmd}: {why}");
+    }
     for cmd in [
         "echo x > factory/idea.md",
         "rm -rf factory",

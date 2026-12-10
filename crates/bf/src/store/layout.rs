@@ -232,19 +232,25 @@ fn project_id_of(root: &Path) -> Option<String> {
 }
 
 /// Whether a workspace folder a linked worktree holds is a copy of the main checkout's workspace
-/// `root`: the main checkout holds a workspace at the same place, with the same project id, so the two
-/// share one state folder and one factory record.
+/// `root`: the main checkout holds a workspace at the same place, and the copy names no project id of
+/// its own (the same one, none on an older branch, or a file that does not read), so the two share one
+/// state folder and one factory record.
 fn is_copy_of(copy: &Path, root: &Path) -> bool {
-    workspace_file(root).is_file()
-        && config_file(root).is_file()
-        && project_id_of(copy) == project_id_of(root)
+    if !(workspace_file(root).is_file() && config_file(root).is_file()) {
+        return false;
+    }
+    match project_id_of(copy) {
+        None => true,
+        id => id == project_id_of(root),
+    }
 }
 
 /// The checkout a start folder belongs to. A workspace that a linked git worktree holds is a copy of
 /// the workspace in the main checkout: one workspace has one factory record, so the engine acts in the
 /// main checkout (its `factory/`, its state folder, its code repositories, its human turns) and never
-/// reads the copy's `factory/`. When the main checkout holds no workspace at the same place, or one
-/// with another project id, the worktree's workspace is a workspace of its own and is read as it is.
+/// reads the copy's `factory/`. When the main checkout holds no workspace at the same place, or the
+/// copy names another project id, the worktree's workspace is a workspace of its own and is read as it
+/// is.
 pub fn checkout_of(start: &Path) -> Checkout {
     let Some(copy) = workspace_above(start) else {
         return Checkout::Here;
