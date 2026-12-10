@@ -21,21 +21,21 @@
 
 "repo_sync.no_remote.refused" = "@repo_sync.refused"
 "repo_sync.no_remote.because" = "the repository `{repo}` at {path} has no remote to bring its main branch in from (a remote called `origin`, or the only remote there is)"
-"repo_sync.no_remote.do_this.1" = "Nothing was changed, and the engine never adds a remote."
+"repo_sync.no_remote.do_this.1" = "Leave the repository as it is: the engine never adds a remote."
 "repo_sync.no_remote.do_this.2" = "If the main branch should follow a remote, ask the human to add one in that repository."
 "repo_sync.no_remote.worked_when" = "@repo_sync.worked_when"
 
 "repo_sync.dirty.refused" = "@repo_sync.refused"
 "repo_sync.dirty.because" = "the main branch `{branch}` is checked out in {path} and its tree holds changes that are not committed: a fast-forward writes into the same files"
-"repo_sync.dirty.do_this.1" = "Nothing was changed, and the engine never touches those changes."
+"repo_sync.dirty.do_this.1" = "Leave those changes as they are: the engine never touches them."
 "repo_sync.dirty.do_this.2" = "Ask the human to commit or stash them, or to check out another branch there."
 "repo_sync.dirty.do_this.3" = "Then run `bf repo sync {repo}` again."
 "repo_sync.dirty.worked_when" = "@repo_sync.worked_when"
 
 "repo_sync.fetch.refused" = "@repo_sync.refused"
 "repo_sync.fetch.because" = "the remote `{remote}` of `{repo}` could not be read for `{branch}`: {stderr}"
-"repo_sync.fetch.do_this.1" = "Nothing was changed."
-"repo_sync.fetch.do_this.2" = "Check that the machine reaches the remote and that the branch exists there, then run `bf repo sync {repo}` again."
+"repo_sync.fetch.do_this.1" = "Leave the repository as it is."
+"repo_sync.fetch.do_this.2" = "The engine reads no user or system git config, so a remote that needs a credential helper or a rewrite rule from it cannot be reached this way: ask the human to bring the branch in by hand there. Otherwise check that the machine reaches the remote and that the branch exists there. Then run `bf repo sync {repo}` again."
 "repo_sync.fetch.worked_when" = "@repo_sync.worked_when"
 
 "repo_sync.diverged.refused" = "@repo_sync.refused"

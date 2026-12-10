@@ -504,17 +504,32 @@ fn a_sync_a_manual_command_made_does_not_satisfy_a_point() {
 }
 
 #[test]
-fn before_a_checkpoint_is_merged_the_sync_comes_first_and_only_the_merge_waits() {
+fn before_the_last_checkpoint_is_merged_the_sync_comes_first_and_only_the_merge_waits() {
     let fx = Fx::workspace(&["app"]);
     let (_bare, other) = add_remote(&fx, "app");
     remote_commit(&other, "one.txt");
+    for k in ["K-1", "K-2"] {
+        let after = "after = []\n";
+        let o = fx.put(
+            "checkpoint",
+            &format!("id = \"{k}\"\nkind = \"checkpoint\"\ntitle = \"{k}\"\n{after}proves = []\nchecks = []\nstop_why = \"A stop.\"\n"),
+        );
+        assert_eq!(o.code, 0, "{}", o.all());
+    }
     let p = fx.project();
     let close = json!({"role": "engine", "action": "close-checkpoint", "checkpoint": "K-1",
         "command": "bf checkpoint close K-1"});
+    let close_last = json!({"role": "engine", "action": "close-checkpoint", "checkpoint": "K-2",
+        "command": "bf checkpoint close K-2"});
     let merge = json!({"role": "human", "action": "decide-gate", "gate_kind": "checkpoint-step",
         "checkpoint": "K-2", "decides_merge": true});
     let work = json!({"role": "builder", "action": "build", "unit": "U-5"});
-    let mut v = json!({"directives": [close, merge, work], "waiting": []});
+    // The close of an earlier checkpoint does not touch main: nothing is owed for it.
+    let mut v = json!({"directives": [close, work], "waiting": []});
+    assert!(!bf::reposync::before_stage(&p, true, false, &mut v).unwrap());
+    assert_eq!(v["directives"].as_array().unwrap().len(), 2, "{v}");
+    // The close of the last checkpoint and the human's step on it wait, the build goes on.
+    let mut v = json!({"directives": [close, close_last, merge, work], "waiting": []});
     let held = bf::reposync::before_stage(&p, true, false, &mut v).unwrap();
     assert!(!held, "only a design start holds the whole answer");
     let ds = v["directives"].as_array().unwrap();
@@ -524,20 +539,14 @@ fn before_a_checkpoint_is_merged_the_sync_comes_first_and_only_the_merge_waits()
         .collect();
     assert_eq!(
         acts,
-        vec!["sync-main", "sync-main", "build"],
-        "the two merges wait, the build goes on: {v}"
+        vec!["sync-main", "close-checkpoint", "build"],
+        "the last checkpoint's merge waits, the rest goes on: {v}"
     );
     let cmds: Vec<&str> = ds.iter().filter_map(|d| d["command"].as_str()).collect();
-    assert_eq!(
-        cmds,
-        vec![
-            "bf repo sync app --for land-K-1",
-            "bf repo sync app --for land-K-2"
-        ]
-    );
-    // After the sync for K-1 only K-2 is owed, and K-1's merge is offered again.
-    fx.must(&["repo", "sync", "app", "--for", "land-K-1"]);
-    let mut v = json!({"directives": [close, merge, work], "waiting": []});
+    assert_eq!(cmds[0], "bf repo sync app --for land-K-2");
+    // After the sync the merge is offered again, and nothing more is owed.
+    fx.must(&["repo", "sync", "app", "--for", "land-K-2"]);
+    let mut v = json!({"directives": [close_last, work], "waiting": []});
     bf::reposync::before_stage(&fx.project(), true, false, &mut v).unwrap();
     let acts: Vec<String> = v["directives"]
         .as_array()
@@ -545,9 +554,16 @@ fn before_a_checkpoint_is_merged_the_sync_comes_first_and_only_the_merge_waits()
         .iter()
         .map(|d| d["action"].as_str().unwrap().to_string())
         .collect();
-    assert_eq!(acts, vec!["sync-main", "close-checkpoint", "build"], "{v}");
-    // Nothing is owed outside the points: a build alone gets nothing.
-    let mut v = json!({"directives": [work], "waiting": []});
-    bf::reposync::before_stage(&fx.project(), true, false, &mut v).unwrap();
-    assert_eq!(v["directives"].as_array().unwrap().len(), 1);
+    assert_eq!(acts, vec!["close-checkpoint", "build"], "{v}");
+}
+
+#[test]
+fn a_repository_that_cannot_be_brought_in_does_not_keep_back_the_ones_after_it() {
+    let fx = Fx::workspace(&["app", "api"]);
+    // `app` has no remote; `api` has one with a newer commit.
+    let (_b2, o2) = add_remote(&fx, "api");
+    let w2 = remote_commit(&o2, "b.txt");
+    let o = fx.refused(&["repo", "sync"]);
+    assert!(o.all().contains("has no remote"), "{}", o.all());
+    assert_eq!(tip(&fx.repo_dir("api"), "main"), w2, "api is brought in all the same");
 }

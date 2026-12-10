@@ -32,7 +32,7 @@ cargo fmt --check && cargo clippy          # style
 
 Use nextest for the suite, as CI does. Plain `cargo test` also runs every timing test in one process and takes several minutes. See `crates/bf/tests/README.md`.
 
-Do not install anything globally. The engine makes no network call except `cargo` fetching crates and the `git fetch` of a code repository's own remote that `bf repo sync` makes. Rust crates must be permissively licensed (MIT, Apache-2.0, BSD or similar) and listed in `NOTICE.md`.
+Do not install anything globally. The engine makes no network call except `cargo` fetching crates and the `git fetch` of a code repository's own remote that `bf repo sync` and `bf checkpoint sync` make. Rust crates must be permissively licensed (MIT, Apache-2.0, BSD or similar) and listed in `NOTICE.md`.
 
 ## Where things live
 

@@ -68,11 +68,24 @@ pub fn sync_command(
     if repos.is_empty() {
         return Err(from_key("repo_sync.none", &[]));
     }
+    // Every repository is tried: one that cannot be brought in does not keep back the ones after it. The
+    // first refusal is given at the end, and the repositories that moved are in the log.
     let mut results = Vec::new();
+    let mut first_refusal = None;
     for r in &repos {
-        results.push(sync_one(p, ctx, r, point, quote)?);
+        match sync_one(p, ctx, r, point, quote) {
+            Ok(v) => results.push(v),
+            Err(e) => {
+                if first_refusal.is_none() {
+                    first_refusal = Some(e);
+                }
+            }
+        }
     }
-    Ok(json!({"repos": results}))
+    match first_refusal {
+        Some(e) => Err(e),
+        None => Ok(json!({"repos": results})),
+    }
 }
 
 fn sync_one(
@@ -459,31 +472,41 @@ fn owed_in_design(p: &Project, ws: &WorkspaceState) -> Vec<Owed> {
     out
 }
 
-/// The syncs owed before a checkpoint is merged onto the main branch: the step `bf next` gives to close
-/// the checkpoint, or the human's step that decides the merge.
+/// Whether a directive is the step that merges a checkpoint onto the main branch: the engine's close of the
+/// last checkpoint, or the human's step that decides the merge. Earlier checkpoints do not touch main.
+fn lands(d: &Value, last: &str) -> bool {
+    let k = d["checkpoint"].as_str().unwrap_or("");
+    !k.is_empty()
+        && k == last
+        && (d["action"] == "close-checkpoint"
+            || (d["role"] == "human" && d["decides_merge"] == true && d["info"] != true))
+}
+
+/// The id of the last checkpoint of the plan, the one whose close merges onto the main branch.
+fn last_checkpoint_id(p: &Project) -> String {
+    crate::plan::load(p)
+        .ok()
+        .and_then(|pl| {
+            crate::enforce::last_checkpoint(&pl).and_then(|k| k["id"].as_str().map(str::to_string))
+        })
+        .unwrap_or_default()
+}
+
+/// The syncs owed before the last checkpoint is merged onto the main branch.
 fn owed_before_land(p: &Project, ws: &WorkspaceState, directives: &[Value]) -> Vec<Owed> {
-    let mut ks: Vec<String> = Vec::new();
-    for d in directives {
-        let k = d["checkpoint"].as_str().unwrap_or("");
-        let lands = d["action"] == "close-checkpoint"
-            || (d["role"] == "human" && d["decides_merge"] == true && d["info"] != true);
-        if lands && !k.is_empty() && !ks.iter().any(|x| x == k) {
-            ks.push(k.to_string());
-        }
+    let last = last_checkpoint_id(p);
+    if last.is_empty() || !directives.iter().any(|d| lands(d, &last)) {
+        return Vec::new();
     }
-    let mut out = Vec::new();
-    for k in ks {
-        for r in syncable(p) {
-            if unmade(ws, p, &r.name, &point_land(&k)) {
-                out.push(Owed {
-                    repo: r.name.clone(),
-                    point: point_land(&k),
-                    stage: "land",
-                });
-            }
-        }
-    }
-    out
+    syncable(p)
+        .into_iter()
+        .filter(|r| unmade(ws, p, &r.name, &point_land(&last)))
+        .map(|r| Owed {
+            repo: r.name.clone(),
+            point: point_land(&last),
+            stage: "land",
+        })
+        .collect()
 }
 
 /// The directive for one owed sync. Where the space asks for the human's word and has none yet, it is
@@ -555,12 +578,9 @@ pub fn before_stage(p: &Project, run_active: bool, design_only: bool, v: &mut Va
     } else if holds {
         // Only what merges is held back; the work of other checkpoints goes on.
         let waiting: Vec<String> = owed.iter().map(|o| o.point.clone()).collect();
-        list.retain(|d| {
-            let k = d["checkpoint"].as_str().unwrap_or("");
-            let lands = d["action"] == "close-checkpoint"
-                || (d["role"] == "human" && d["decides_merge"] == true);
-            !(lands && waiting.contains(&point_land(k)))
-        });
+        let last = last_checkpoint_id(p);
+        let held = waiting.contains(&point_land(&last));
+        list.retain(|d| !(held && lands(d, &last)));
     }
     let at = if holds { 0 } else { list.len() };
     for (i, d) in steps.into_iter().enumerate() {
