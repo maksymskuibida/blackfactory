@@ -121,6 +121,13 @@ pub fn read_head(p: &Project) -> Option<Head> {
     read_head_at(p, Place::Intent)
 }
 
+/// The count and last hash a head file's text holds: what a check of the log compares with. `None` for
+/// a text that is no head, as `read_head_at` gives none for it.
+pub(crate) fn mark_of(text: &str) -> Option<(u64, String)> {
+    let v: Value = serde_json::from_str(text).ok()?;
+    Some((v["count"].as_u64()?, v["last_hash"].as_str()?.to_string()))
+}
+
 pub fn read_head_at(p: &Project, place: Place) -> Option<Head> {
     let v: Value = serde_json::from_str(&fs::read_to_string(place.head_path(p)).ok()?).ok()?;
     Some(Head {

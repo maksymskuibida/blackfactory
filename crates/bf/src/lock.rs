@@ -107,18 +107,17 @@ static WAIT_END: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex
 
 /// A cap on the lock waits of this process while it lives. A hook runs under a time limit of its own
 /// (5 s for the prompt hook), and a wait of three minutes would have the harness kill it with its work
-/// undone, so a hook takes the cap first: all the locks it takes, whichever module takes them, wait
-/// together at most `ms` from now, and a wait that finds the time spent is refused as any wait is.
+/// undone, so a hook takes the cap first: all the locks it takes, whichever module takes them and on
+/// whichever thread, wait together at most `ms` from now, and a wait that finds the time spent is refused
+/// as any wait is. A cap taken under another keeps the earlier of the two ends.
 pub struct WaitCap(Option<std::time::Instant>);
 
 pub fn cap_wait(ms: u64) -> WaitCap {
     let end = std::time::Instant::now() + std::time::Duration::from_millis(ms);
-    WaitCap(
-        WAIT_END
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .replace(end),
-    )
+    let mut held = WAIT_END.lock().unwrap_or_else(|e| e.into_inner());
+    let before = *held;
+    *held = Some(before.map_or(end, |b| b.min(end)));
+    WaitCap(before)
 }
 
 impl Drop for WaitCap {

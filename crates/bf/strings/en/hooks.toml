@@ -10,3 +10,4 @@
 "absent.set.unreached" = "The harness has not yet called the engine's hook for: {events}. The guard behind each is not served, so what it would catch can still wait for you."
 "absent.status.unreached" = "Hooks the harness has never called: {events}. The guard behind each is not served."
 "absent.status.waits" = "Waiting for input: {line}"
+"hooks.stop.reason_late" = "The human is away (the run's human-absent flag is on) and the engine had no time to read the next steps before this hook's limit. Run `bf next` now and go on with every step that is not the human's; end the turn only when it gives the human's steps alone. A second stop at the same state of the log passes."

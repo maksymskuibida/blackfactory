@@ -7,7 +7,8 @@ use crate::store::Project;
 use serde_json::Value;
 use std::path::PathBuf;
 
-/// The part of the stop hook's limit (30 s in the harness's settings) the catch-up may use.
+/// The part of the stop hook's limit (30 s in the harness's settings) the catch-up may use; its lock waits
+/// end sooner, with the hook's own cap.
 const STOP_CATCH_UP_MS: u64 = 10_000;
 
 pub(crate) fn cmd_hook(args: &Args) -> R<()> {
@@ -45,6 +46,12 @@ pub(crate) fn cmd_hook(args: &Args) -> R<()> {
         (Ok(Some(v)), _) => println!("{}", pretty(&v)),
         (_, Some(s)) => println!("{}", pretty(&serde_json::json!({"systemMessage": s}))),
         _ => {}
+    }
+    // A stop past its deadline ends the process now, with `bf next` still on its thread (`hooks`).
+    if crate::hooks::ended() {
+        use std::io::Write;
+        let _ = std::io::stdout().flush();
+        std::process::exit(0);
     }
     Ok(())
 }

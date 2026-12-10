@@ -522,7 +522,11 @@ pub fn human_turn(p: &Project, payload: &Value) -> R<(bool, Value)> {
             })
         })
         .unwrap_or(Value::Null);
-    if recorded && p.layout.has_intent() {
+    // The table is renewed only for a message that changed a row of it (`absent::turn_changes_guard`).
+    if recorded
+        && p.layout.has_intent()
+        && events::replay(p).map_or(true, |st| crate::absent::turn_changes_guard(&st))
+    {
         p.write_guard()?;
     }
     Ok((recorded, ev))

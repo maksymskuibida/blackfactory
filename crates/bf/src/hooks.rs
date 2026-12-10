@@ -19,6 +19,39 @@ use std::io::Write;
 const KEEP_HEADS: usize = 50;
 /// How many stops at one head of the log are turned back while a judged step waits (R-75).
 const JUDGED_STOPS: usize = 3;
+/// The part of the stop hook's limit kept after its deadline, for the answer and the end of the process.
+const STOP_MARGIN_MS: u64 = 6_000;
+/// How long a stop past its deadline waits for a write of the log under way to end.
+const STOP_CLOSE_MS: u64 = 2_000;
+
+/// The cap on the lock waits of `bf hook <event>`, in milliseconds, or `None` for an event the adapter
+/// does not name: a quarter of the hook's limit, for all its locks together on every thread, so a wait
+/// never outlives the hook. A read whose wait ran out reads with no lock, as any read does.
+pub fn wait_ms(event: &str) -> Option<u64> {
+    let ev = DATA.hook_events.iter().find(|e| e.event == event)?;
+    Some(u64::from(ev.timeout) * 1_000 / 4)
+}
+
+/// Set when a stop ended past its deadline: the hook prints its answer and ends the process at once.
+static ENDED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether this process answered a stop past its deadline and must end now, with `bf next` still on its
+/// thread.
+pub fn ended() -> bool {
+    ENDED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// When, from the start of the process, the stop hook stops waiting for `bf next`.
+fn stop_deadline_ms(limit_ms: u64) -> u64 {
+    #[cfg(feature = "test_seam")]
+    if let Some(ms) = std::env::var("BF_TEST_STOP_DEADLINE_MS")
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+    {
+        return ms;
+    }
+    limit_ms.saturating_sub(STOP_MARGIN_MS)
+}
 
 fn marks_path(p: &Project) -> std::path::PathBuf {
     p.intent_state_file("hooks.json")
@@ -255,7 +288,28 @@ fn stop(
     if read_marks(p).heads.contains(&before) {
         return Ok(None);
     }
-    let next = crate::run::next(p)?;
+    // `bf next` runs on a thread of its own, so the hook answers by its deadline however long it takes.
+    let limit_ms = u64::from(ev.timeout) * 1_000;
+    let deadline = crate::turn_spool::hook_start()
+        + std::time::Duration::from_millis(stop_deadline_ms(limit_ms));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let q = p.clone();
+    std::thread::spawn(move || {
+        #[cfg(feature = "test_seam")]
+        if let Some(ms) = std::env::var("BF_TEST_STOP_NEXT_DELAY_MS")
+            .ok()
+            .and_then(|v| v.trim().parse().ok())
+        {
+            std::thread::sleep(std::time::Duration::from_millis(ms));
+        }
+        let _ = tx.send(crate::run::next(&q));
+    });
+    let wait = deadline.saturating_duration_since(std::time::Instant::now());
+    let next = match rx.recv_timeout(wait) {
+        Ok(next) => next?,
+        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => return late_stop(p, ev, &before),
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Ok(None),
+    };
     let mine: Vec<&Value> = next["directives"]
         .as_array()
         .into_iter()
@@ -320,6 +374,34 @@ fn stop(
         "hooks.stop.reason"
     };
     Ok(answer(ev, &t(key, &[("steps", &steps.join("; "))]), ""))
+}
+
+/// A stop whose `bf next` did not answer by the deadline: no write of the log starts any more and one under
+/// way ends first, every brief of the run carries the flag's block (the step after a command that wrote
+/// briefs is not reached), then the stop is turned back once for this head of the log with a reason that
+/// names no step, and the process ends with the thread.
+fn late_stop(p: &Project, ev: &HookEvent, before: &str) -> R<Option<Value>> {
+    ENDED.store(true, std::sync::atomic::Ordering::SeqCst);
+    events::ending::close(std::time::Duration::from_millis(STOP_CLOSE_MS));
+    let briefs: Vec<std::path::PathBuf> = std::fs::read_dir(p.briefs_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|x| x.extension().and_then(|x| x.to_str()) == Some("md"))
+        .collect();
+    let _ = absent::stamp_briefs(&briefs);
+    let after = head_key(p);
+    update_marks(p, |m| {
+        for h in [before.to_string(), after] {
+            if !m.heads.contains(&h) {
+                m.heads.push(h);
+            }
+        }
+        let over = m.heads.len().saturating_sub(KEEP_HEADS);
+        m.heads.drain(..over);
+    })?;
+    Ok(answer(ev, &t("hooks.stop.reason_late", &[]), ""))
 }
 
 /// The answers the ask menu's reply carries for a question, lowercased.
@@ -407,5 +489,29 @@ fn ask_answer(
         ))
     } else {
         Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_hook_waits_for_its_locks_well_within_its_limit() {
+        for ev in DATA.hook_events.iter() {
+            let limit = u64::from(ev.timeout) * 1_000;
+            let wait = wait_ms(ev.event).unwrap();
+            assert!(wait * 2 <= limit, "{}", ev.event);
+            if ev.event == "stop" {
+                // Every lock wait ends before the deadline, and the close of the writes fits after it.
+                assert!(wait < stop_deadline_ms(limit), "{}", ev.event);
+                assert!(
+                    stop_deadline_ms(limit) + STOP_CLOSE_MS < limit,
+                    "{}",
+                    ev.event
+                );
+            }
+        }
+        assert_eq!(wait_ms("no-such-event"), None);
     }
 }
