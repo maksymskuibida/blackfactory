@@ -722,10 +722,10 @@ fn land_merge_a_listed_suite_command_with_an_operator_is_refused_for_a_unit_that
     assert!(lands(&fx).is_empty());
 }
 
-/// The refusal of `bf unit land U-2` for the unit whose merged content fails, with the three units of
-/// `bad_middle` in one turn.
+/// The refusal of `bf unit land U-1 U-2 U-3` for the unit whose merged content fails, with the three units
+/// of `bad_middle` named in one turn.
 fn refused_for_bad(fx: &Fx) -> (String, String) {
-    let o = fx.bf(&["unit", "land", "U-2"]);
+    let o = fx.bf(&["unit", "land", "U-1", "U-2", "U-3"]);
     assert_eq!(o.code, 2, "{}", o.all());
     let note = log(fx)
         .into_iter()
