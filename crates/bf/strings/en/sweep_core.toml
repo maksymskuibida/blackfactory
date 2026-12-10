@@ -1102,8 +1102,6 @@
 "sweep_core.wavecheck.parse_wave.3" = "Run `bf checkpoint wave-check <K> --wave <n>`; `bf next` gives the exact command."
 "sweep_core.wavecheck.parse_wave.4" = "The command prints the result of the wave check."
 
-"sweep_core.amend.refuse_if_uncovered.3" = "the stage(s) {v1} have neither records nor a not affected sentence"
-"sweep_core.amend.refuse_if_uncovered.4" = "For {st}: put its new or changed records and run `bf amend revise` with them, or put a decision record with maker = \"agent\" and stage = \"{st}\" that says in one sentence why it is not affected, and name it in `bf amend revise`."
 "sweep_core.amend.refuse_if_uncovered.5" = "the requirement {r} has no link to another design part"
 "sweep_core.amend.refuse_if_uncovered.6" = "Give {r} a link in `links`, or link a design part to it."
 "sweep_core.amend.refuse_if_uncovered.7" = "Narrow {aid} again with `bf amend narrow --file <f>`; the human reads it after its last change."

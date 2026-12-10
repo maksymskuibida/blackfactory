@@ -1,5 +1,6 @@
 //! U-19: a design amendment covers each design stage with records or a not affected decision, and
-//! approval is refused while a stage is bare or a requirement has no links (R-39, R-40).
+//! a stage with neither is not affected, written by the engine; approval is refused while a requirement has no links
+//! (R-39, R-40, FU-48).
 
 mod common;
 use common::Fx;
@@ -40,30 +41,56 @@ fn narrow_all(fx: &Fx, opened: &serde_json::Value) {
 const LINKED_COMPONENT: &str =
     "id=\"C-9\"\nkind=\"component\"\ntitle=\"Farewell wording\"\nlinks=[\"R-2\"]\n";
 
+/// The `not_affected` list of the latest approval in the log.
+fn approved_not_affected(fx: &Fx) -> Vec<String> {
+    let log = fs::read_to_string(fx.project().log_path()).unwrap();
+    let line = log
+        .lines()
+        .rev()
+        .find(|l| l.contains("\"kind\":\"amend.approve\""))
+        .expect("an approval in the log");
+    let v: serde_json::Value = serde_json::from_str(line).unwrap();
+    v["not_affected"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no not_affected in {v}"))
+        .iter()
+        .map(|x| x.as_str().unwrap().to_string())
+        .collect()
+}
+
 #[test]
-fn a_stage_left_out_is_refused_at_approval_and_named() {
+fn a_stage_left_out_is_taken_as_not_affected_by_the_engine_and_recorded() {
     let fx = Fx::tiny_project();
     put_ok(&fx, "component", LINKED_COMPONENT);
     not_affected(&fx, "D-91", "ui");
-    // requirements: R-2, ui: D-91, architecture: C-9; the plan stage has neither.
+    // requirements: R-2, ui: the agent's sentence, architecture: C-9; the plan stage has neither.
     let opened = fx
         .must(&["amend", "open", "R-2", "C-9", "D-91", "--json"])
         .json();
     narrow_all(&fx, &opened);
-    fx.human("Yes, approve the change to the second requirement.");
-    let o = fx.refused(&["amend", "approve", "A-1", "--quote", "approve the change"]);
-    assert!(o.stderr.contains("plan"), "{}", o.stderr);
+    // The page says so before the human approves.
+    let v = fx.must(&["view", "run", "--json"]).json();
+    let plan = v["sections"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["id"] == "A-1-plan")
+        .unwrap_or_else(|| panic!("{v}"))
+        .clone();
+    assert!(!plan["title"].as_str().unwrap().contains("neither"), "{plan}");
+    assert_eq!(plan["rows"][0]["handled"]["text"], "not affected", "{plan}");
     assert!(
-        !o.stderr.contains("requirements, ") && !o.stderr.contains("stage(s) ui"),
-        "{}",
-        o.stderr
+        plan["rows"][0]["body"].to_string().contains("engine takes the stage as not affected"),
+        "{plan}"
     );
-    let st = fx.must(&["status", "--json"]).json();
-    assert_eq!(st["amendments"][0]["status"], "open", "{st}");
+    fx.human("Yes, approve the change to the second requirement.");
+    fx.must(&["amend", "approve", "A-1", "--quote", "approve the change"]);
+    // Only the stage with nothing is the engine's: the agent's sentence and the records are not listed.
+    assert_eq!(approved_not_affected(&fx), vec!["plan"]);
 }
 
 #[test]
-fn every_stage_left_out_is_named() {
+fn every_stage_left_out_is_written_by_the_engine_in_order() {
     let fx = Fx::tiny_project();
     put_ok(
         &fx,
@@ -73,22 +100,11 @@ fn every_stage_left_out_is_named() {
     let opened = fx.must(&["amend", "open", "R-3", "--json"]).json();
     narrow_all(&fx, &opened);
     fx.human("Yes, approve the change to the third requirement.");
-    let o = fx.refused(&["amend", "approve", "A-1", "--quote", "approve the change"]);
-    for stage in ["ui", "architecture", "plan"] {
-        assert!(o.stderr.contains(stage), "{stage}: {}", o.stderr);
-    }
-    // The stages are named in their order.
-    let at = o
-        .stderr
-        .find("ui, architecture, plan")
-        .unwrap_or_else(|| panic!("{}", o.stderr));
-    let tail = &o.stderr[at..];
-    let (u, a, p) = (
-        tail.find("ui").unwrap(),
-        tail.find("architecture").unwrap(),
-        tail.find("plan").unwrap(),
+    fx.must(&["amend", "approve", "A-1", "--quote", "approve the change"]);
+    assert_eq!(
+        approved_not_affected(&fx),
+        vec!["ui", "architecture", "plan"]
     );
-    assert!(u < a && a < p, "{}", o.stderr);
 }
 
 #[test]
@@ -178,8 +194,9 @@ fn a_decision_by_the_human_is_no_not_affected_sentence() {
         .json();
     narrow_all(&fx, &opened);
     fx.human("Yes, approve the change to the second requirement.");
-    let o = fx.refused(&["amend", "approve", "A-1", "--quote", "approve the change"]);
-    assert!(o.stderr.contains("plan"), "{}", o.stderr);
+    // The human's decision covers nothing: the plan stage has no record, so the engine writes its sentence.
+    fx.must(&["amend", "approve", "A-1", "--quote", "approve the change"]);
+    assert_eq!(approved_not_affected(&fx), vec!["plan"]);
 }
 
 #[test]
@@ -207,8 +224,9 @@ fn the_view_data_shows_the_four_stages_with_records_or_sentence() {
     assert_eq!(title("requirements")["rows"][0]["id"], "R-2");
     assert_eq!(title("ui")["rows"][0]["id"], "D-91");
     assert_eq!(title("architecture")["rows"][0]["id"], "C-9");
-    assert!(title("plan")["rows"].as_array().unwrap().is_empty());
-    assert!(title("plan")["title"]
+    // The plan stage has no record: the engine's sentence stands in its section.
+    assert_eq!(title("plan")["rows"].as_array().unwrap().len(), 1);
+    assert!(!title("plan")["title"]
         .as_str()
         .unwrap()
         .contains("neither records"));
