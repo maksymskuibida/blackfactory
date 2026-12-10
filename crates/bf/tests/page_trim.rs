@@ -134,7 +134,8 @@ fn a_page_is_never_larger_than_the_size_pinned_for_its_kind() {
     // The most a page of each kind may weigh, in bytes. A part added to a kind that does not draw with it, or a part that
     // grows past its room, fails here: raise a number only when the page really needs the bytes, and say so in the change.
     let caps: &[(&str, usize)] = &[
-        ("amendment", 220_000),
+        // 223_000: the held checkpoint changes (marks on the changed records, the note, seven strings) need about 2.5 KB.
+        ("amendment", 223_000),
         ("checkpoint", 200_000),
         ("coverage", 175_000),
         ("gate", 245_000),
