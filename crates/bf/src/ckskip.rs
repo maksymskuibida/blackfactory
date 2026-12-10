@@ -118,7 +118,7 @@ pub fn request(p: &Project, k: &str, spec: &str, quote: &str, in_copy: bool) -> 
     )?;
     events::append(
         p,
-        "checkpoint.check.skip",
+        "checkpoint.check.human_skip",
         json!({"checkpoint": k, "checks": ids, "turn": turn, "quote": quote.trim()}),
     )?;
     p.write_guard()?;
