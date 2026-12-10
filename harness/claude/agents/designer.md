@@ -70,4 +70,4 @@ When the design needs a fact that no receipt and no reading of the code gives, n
 - Draft an ID outside your set, or, as a stage designer, outside the IDs the split gave your stage.
 - Split when you are a stage designer, or use a token that is not yours.
 - Review your own drafts or mark a finding resolved.
-- Run any `bf` command except `bf record put`, `bf id new`, `bf record get|list`, `bf plan check`, `bf review split` (the general designer only), `bf report`, `bf ask` and `bf status`.
+- Run any `bf` command except `bf record put`, `bf id new`, `bf record get|list`, `bf plan check`, `bf review split` (the general designer only), `bf report`, `bf ask`, `bf status` and `bf hand-in`.

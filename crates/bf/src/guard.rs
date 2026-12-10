@@ -450,8 +450,9 @@ fn protected_in_copy(table: &Value, abs: &str) -> Option<(String, String)> {
 }
 
 /// A hand-in place of a worktree's copy that the session judged now may write (J17): the drafts and the
-/// pages below the copy's `.bf/` that the same session may write in the main checkout, from no unit's
-/// working copy. The idea file of the copy lies in git and stays closed: a worktree session hands the idea
+/// pages below the copy's `.bf/` that the same session may write in the main checkout, and not from a
+/// unit's working copy when the call names its folder. (A session tied to no intent is not judged at
+/// all.) The idea file of the copy lies in git and stays closed: a worktree session hands the idea
 /// in from its drafts folder (`bf hand-in idea`).
 fn open_in_copy(table: &Value, rel: &str, cwd: &str) -> bool {
     if has_lookalike(rel) || rel.split('/').any(|p| p == "..") {
@@ -466,7 +467,7 @@ fn open_in_copy(table: &Value, rel: &str, cwd: &str) -> bool {
     if zone_of(table, cwd).kind == "unit" {
         return false;
     }
-    is_open_rel(table, rel, false) || (session_is_free(table) && is_intent_folder_rel(table, rel))
+    is_open_rel(table, rel, false)
 }
 
 /// A write into a protected place of a worktree's copy of the workspace, whatever the session: the
@@ -478,6 +479,13 @@ fn copy_denial(table: &Value, abs: &str, raw: &str, cwd: &str) -> Option<Decisio
     }
     if let Some(d) = shared_drafts_denial(table, &rel) {
         return Some(d);
+    }
+    // Another intent's drafts or pages in the copy: the refusal names the intent that owns them. Every
+    // other place of the copy, its idea file among them, is refused as the copy's.
+    if rel.starts_with(".bf/") {
+        if let Some(d) = intent_folder_denial(table, &rel, &zone_of(table, cwd)) {
+            return Some(d);
+        }
     }
     let root = table["root"].as_str().unwrap_or("").trim_end_matches('/');
     let main = format!("{root}/{rel}");
@@ -1562,7 +1570,7 @@ fn shared_drafts_denial(table: &Value, rel: &str) -> Option<Decision> {
     let shared = [".bf/drafts", ".bf/pages"]
         .iter()
         .any(|d| low == *d || low.starts_with(&format!("{d}/")));
-    if !shared {
+    if !shared || entry_of_path(table, rel).is_some() {
         return None;
     }
     let Tie::Intent { space, intent, .. } = session_tie(table) else {
@@ -7240,7 +7248,10 @@ fn alias_value_hides_filing(cmd: &str) -> bool {
 fn in_drafts_folder(abs: &str, table: &Value) -> bool {
     let root = table["root"].as_str().unwrap_or("");
     // A worktree session's drafts lie at the same place in its copy of the workspace (J17).
-    let rel = under(abs, root).or_else(|| in_copy(table, abs).map(|(_, r)| r));
+    // A copy may lie below the root (`.claude/worktrees/<name>`): the copy is asked first.
+    let rel = in_copy(table, abs)
+        .map(|(_, r)| r)
+        .or_else(|| under(abs, root));
     rel.is_some_and(|rel| {
         let low = rel.to_lowercase();
         table["intents"].as_array().is_some_and(|es| {

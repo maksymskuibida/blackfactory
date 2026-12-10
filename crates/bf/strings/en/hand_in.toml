@@ -1,7 +1,8 @@
 # `bf hand-in`: where a session writes what it hands in, and the take-in of the idea (J17).
 "hand_in.drafts" = "Drafts: {path}"
 "hand_in.pages" = "Pages: {path}"
-"hand_in.idea" = "Idea: {path}, taken in with `bf hand-in idea --file <that file>`"
+"hand_in.idea" = "Idea: {path}"
+"hand_in.idea.take" = "Take the idea in with `bf hand-in idea --file {path}` once it is written."
 "hand_in.worktree" = "This session runs in the worktree {copy}: it writes its hand-ins there, and the engine writes the records in the main checkout."
 "hand_in.idea.taken" = "Took the idea into {idea}."
 "hand_in.no_intent.refused" = "name no hand-in folder"

@@ -191,7 +191,7 @@ fn a_stage_of_an_intent_runs_from_a_worktree_session() {
         "Write",
         json!({"file_path": draft.to_string_lossy(), "content": "x"}),
     );
-    assert_ne!(d, "deny", "{why}");
+    assert!(d == "pass" || d == "allow", "{d}: {why}");
     // A session tied to another intent does not write them.
     typed(&fx, &fx.root, B, "Use intent first.");
     let o = as_session(&fx, &fx.root, B, &["intent", "use", "first", "--quote", "Use intent first."]);
@@ -205,7 +205,13 @@ fn a_stage_of_an_intent_runs_from_a_worktree_session() {
     );
     assert_eq!(d, "deny");
     // The copy's other private files and its factory records stay closed.
-    for rel in [".bf/guard.json", ".bf/intents/default/second/briefs/x.md", "factory/idea.md"] {
+    for rel in [
+        ".bf/guard.json",
+        ".bf/intents/default/second/briefs/x.md",
+        ".bf/intents/default/second/drafts/../briefs/x.md",
+        "factory/spaces/default/intents/second/idea.md",
+        "factory/spaces/default/intents/second/records/R-9.toml",
+    ] {
         let (d, _) = guard(
             &fx,
             &wt,
@@ -215,6 +221,35 @@ fn a_stage_of_an_intent_runs_from_a_worktree_session() {
         );
         assert_eq!(d, "deny", "{rel}");
     }
+    // A shell write into the drafts is judged the same way.
+    let (d, why) = guard(
+        &fx,
+        &wt,
+        A,
+        "Bash",
+        json!({"command": format!("echo x > {}", drafts.join("n.md").display())}),
+    );
+    assert!(d == "pass" || d == "allow", "{d}: {why}");
+    let (d, _) = guard(
+        &fx,
+        &wt,
+        A,
+        "Bash",
+        json!({"command": format!("echo x > {}", wt.join(".bf/guard.json").display())}),
+    );
+    assert_eq!(d, "deny");
+    // The knowledge writer writes its draft there too, which its own fence allows.
+    let payload = json!({"tool_name": "Write", "tool_input": {"file_path":
+        drafts.join("knowledge-app.md").to_string_lossy(), "content": "x"},
+        "cwd": wt.to_string_lossy(), "session_id": A, "agent_type": "knowledge-writer",
+        "agent_id": "agent-1"});
+    let o = fx.bf_env(
+        &wt,
+        &["guard", "--root", &wt.to_string_lossy()],
+        &payload.to_string(),
+        &[("BF_TEST_UNTIED", "1")],
+    );
+    assert!(!o.stdout.contains("\"deny\""), "{}", o.all());
     // The main checkout's intent drafts are judged by their place there, and the shared drafts folder
     // is refused with the folder the session writes named.
     let (d, why) = guard(
@@ -225,7 +260,7 @@ fn a_stage_of_an_intent_runs_from_a_worktree_session() {
         json!({"file_path": fx.root.join(".bf/intents/default/second/drafts/R-1.toml")
             .to_string_lossy(), "content": "x"}),
     );
-    assert_ne!(d, "deny", "{why}");
+    assert!(d == "pass" || d == "allow", "{d}: {why}");
     let (d, why) = guard(
         &fx,
         &wt,

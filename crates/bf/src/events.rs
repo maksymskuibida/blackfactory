@@ -2202,28 +2202,39 @@ pub fn replay(p: &Project) -> R<State> {
     Ok(st)
 }
 
-/// Does a log of the workspace other than the one in hand hold a message of the human, recorded or
-/// rejected? A session's messages go to the log of the place it was tied to when it typed them: the
-/// workspace's own log for a session tied to no intent, so an intent made on those words holds none in
-/// its own log, and the hook that recorded them is loaded all the same (J17).
+/// Does the workspace's own log hold a message of the human, recorded or rejected, from the one the
+/// creation of the intent in hand used onwards? A session tied to no intent records its messages there,
+/// so an intent made on those words holds none in its own log, and the hook that recorded them is
+/// loaded all the same (J17). Messages from before the intent was made say nothing of the hook now.
 fn human_elsewhere(p: &Project) -> bool {
-    let holds = |f: &std::path::Path| {
-        std::fs::read_to_string(f)
-            .map(|t| t.contains("\"human.turn"))
-            .unwrap_or(false)
-    };
-    let own = p.log_path();
     let ws = p.workspace_log_path();
-    if ws != own && holds(&ws) {
-        return true;
+    if ws == p.log_path() || p.intent().is_empty() {
+        return false;
     }
-    crate::store::layout::intents_of(&p.root)
-        .into_iter()
-        .any(|(space, intent)| {
-            p.clone()
-                .with_intent(&space, &intent)
-                .is_ok_and(|q| q.log_path() != own && holds(&q.log_path()))
-        })
+    let Ok(text) = std::fs::read_to_string(&ws) else {
+        return false;
+    };
+    let events: Vec<Value> = text
+        .lines()
+        .filter(|l| l.contains("human.turn") || l.contains("intent.created"))
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .collect();
+    let Some(from) = events.iter().rev().find_map(|ev| {
+        (ev["kind"] == "intent.created"
+            && ev["space"].as_str() == Some(p.space())
+            && ev["intent"].as_str() == Some(p.intent())
+            && ev["log"] == "workspace")
+            .then(|| ev["turn"].as_u64())
+            .flatten()
+    }) else {
+        return false;
+    };
+    events.iter().any(|ev| {
+        matches!(
+            ev["kind"].as_str(),
+            Some("human.turn") | Some("human.turn.rejected")
+        ) && ev["seq"].as_u64().is_some_and(|n| n >= from)
+    })
 }
 
 /// R-78: a source that is switched off now, or whose check the checkpoint no longer lists, confirms nothing, so

@@ -35,6 +35,7 @@ pub(crate) fn cmd_hand_in(args: &Args) -> R<()> {
                     t("hand_in.idea", &[("path", &idea.to_string_lossy())]),
                 ];
                 if let Some(c) = &copy {
+                    lines.push(t("hand_in.idea.take", &[("path", &idea.to_string_lossy())]));
                     lines.push(t("hand_in.worktree", &[("copy", &c.to_string_lossy())]));
                 }
                 lines.join("\n")
