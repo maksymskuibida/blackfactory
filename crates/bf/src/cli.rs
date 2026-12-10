@@ -15,6 +15,7 @@ mod evidence;
 mod gate;
 mod group;
 mod guard;
+mod handin;
 mod head;
 mod help;
 mod hook;
@@ -1553,6 +1554,7 @@ fn dispatch(args: &Args) -> R<()> {
         "cost" => cost::cmd_cost(args),
         "repo" => repo::cmd_repo(args),
         "page" => page::cmd_page(args),
+        "hand-in" => handin::cmd_hand_in(args),
         "map" => map::cmd_map(args),
         "stuck" => stuck::cmd_stuck(args),
         "policy" => policy::cmd_policy(args),

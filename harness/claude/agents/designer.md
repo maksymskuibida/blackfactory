@@ -42,7 +42,7 @@ When the stage designers have reported, read all their drafts together. Make the
 
 ## Records
 
-For each record: `bf id new <kind>`, write the TOML draft in `.bf/drafts/<ID>.toml` starting with `id = "<ID>"`, then `bf record put <kind> --file <that file>`; add `--replace` to revise one. A refusal names the field to fix. Never write into `factory/` directly.
+For each record: `bf id new <kind>`, write the TOML draft as `<ID>.toml` in the drafts folder `bf hand-in` prints (it makes the folder) starting with `id = "<ID>"`, then `bf record put <kind> --file <that file>`; add `--replace` to revise one. A refusal names the field to fix. Never write into `factory/` directly.
 
 A record that rests on a knowledge document of the space names the document's file in its text.
 

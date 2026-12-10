@@ -1964,6 +1964,10 @@ pub struct State {
     pub reopen_by: BTreeMap<String, String>,
     /// Events of the human's messages, recorded or rejected (`human.turn`, `human.turn.rejected`).
     pub human_events: usize,
+    /// Another log of the workspace (its own, or another intent's) holds a message of the human: the hook
+    /// that records them is loaded, though this log holds none (J17). Set by `replay` only when this log
+    /// holds work and no message.
+    pub human_elsewhere: bool,
     /// Where each page was published: name -> (url, when). The latest event for a name wins.
     pub pages: BTreeMap<String, (String, String)>,
     /// The log position at which the page named `map` was last published, if it ever was.
@@ -2143,7 +2147,7 @@ impl State {
     /// One line of information when the factory has been at work and not one message of the human has
     /// been recorded or rejected since the project started: the hook that records them is not loaded.
     pub fn human_turns_note(&self) -> Option<String> {
-        if self.work_events > 0 && self.human_events == 0 {
+        if self.work_events > 0 && self.human_events == 0 && !self.human_elsewhere {
             Some(strings::t("sweep_core.events.human_turns_note.1", &[]).to_string())
         } else {
             None
@@ -2192,7 +2196,34 @@ pub fn replay(p: &Project) -> R<State> {
         },
     );
     mark_unconfirming(p, &mut st);
+    if st.work_events > 0 && st.human_events == 0 {
+        st.human_elsewhere = human_elsewhere(p);
+    }
     Ok(st)
+}
+
+/// Does a log of the workspace other than the one in hand hold a message of the human, recorded or
+/// rejected? A session's messages go to the log of the place it was tied to when it typed them: the
+/// workspace's own log for a session tied to no intent, so an intent made on those words holds none in
+/// its own log, and the hook that recorded them is loaded all the same (J17).
+fn human_elsewhere(p: &Project) -> bool {
+    let holds = |f: &std::path::Path| {
+        std::fs::read_to_string(f)
+            .map(|t| t.contains("\"human.turn"))
+            .unwrap_or(false)
+    };
+    let own = p.log_path();
+    let ws = p.workspace_log_path();
+    if ws != own && holds(&ws) {
+        return true;
+    }
+    crate::store::layout::intents_of(&p.root)
+        .into_iter()
+        .any(|(space, intent)| {
+            p.clone()
+                .with_intent(&space, &intent)
+                .is_ok_and(|q| q.log_path() != own && holds(&q.log_path()))
+        })
 }
 
 /// R-78: a source that is switched off now, or whose check the checkpoint no longer lists, confirms nothing, so

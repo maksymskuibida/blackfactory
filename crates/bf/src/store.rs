@@ -425,7 +425,10 @@ impl Project {
         let in_main = layout::as_in_main(&target);
         if in_main != target
             && (in_main.starts_with(layout::workspace_git(root))
-                || in_main.starts_with(layout::workspace_bf(root)))
+                || (in_main.starts_with(layout::workspace_bf(root))
+                    && !in_main
+                        .strip_prefix(layout::workspace_bf(root))
+                        .is_ok_and(layout::is_hand_in_rel)))
         {
             return Err(bad(&strings::t("worktree.safe_output.why", &[])));
         }
@@ -687,6 +690,33 @@ impl Project {
     }
     pub fn drafts_dir(&self) -> PathBuf {
         self.layout.drafts_dir()
+    }
+    /// Where this session hands in a file the engine would keep at `path` in the main checkout: the
+    /// same place in the worktree's copy of the workspace the command runs in, else `path` itself. The
+    /// command that takes the hand-in reads it there and writes the record in the main checkout (J17).
+    pub fn hand_in(&self, path: &Path) -> PathBuf {
+        match (
+            layout::session_copy(&self.root),
+            path.strip_prefix(&self.root),
+        ) {
+            (Some(copy), Ok(rel)) => copy.join(rel),
+            _ => path.to_path_buf(),
+        }
+    }
+    /// `hand_in` of a folder, made before the engine names it.
+    pub fn hand_in_folder(&self, dir: &Path) -> R<PathBuf> {
+        let d = self.hand_in(dir);
+        fs::create_dir_all(&d)?;
+        Ok(d)
+    }
+    /// The idea as a worktree session hands it in: a file of its drafts folder, since the idea file
+    /// itself lies in git. A session in the main checkout writes the idea file itself (J17).
+    pub fn idea_hand_in(&self) -> PathBuf {
+        if layout::session_copy(&self.root).is_some() {
+            self.hand_in(&self.drafts_dir().join("idea.md"))
+        } else {
+            self.idea_path()
+        }
     }
     /// The workspace's private folder.
     pub fn dot_bf(&self) -> PathBuf {

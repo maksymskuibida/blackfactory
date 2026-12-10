@@ -221,6 +221,38 @@ pub fn with_batch<T>(batch: Batch, f: impl FnOnce() -> T) -> T {
     r
 }
 
+/// The session whose messages a quote check reads: the command's own session id, none for a command
+/// with no session id, which reads every message of the log as before (J17).
+pub(crate) fn asking_session() -> Option<String> {
+    crate::session::current_if_resolved()
+        .and_then(|r| r.id.clone())
+        .filter(|id| !id.is_empty())
+}
+
+/// Is the message one of the asking session's? Every message is, for a command with no session id. A
+/// message another session recorded never decides for this one, and is never shown in its refusal.
+pub(crate) fn own_turn(t: &Turn) -> bool {
+    asking_session().is_none_or(|id| t.session == id)
+}
+
+/// A command of a session that has no recorded message of its own, in a log that holds other sessions'
+/// messages, is refused plainly: those are not its human's words for it (J17). A log with no message at
+/// all keeps the refusals that say so.
+pub(crate) fn no_own_turn(st: &State) -> R<()> {
+    if asking_session().is_some() && !st.turns.is_empty() && !st.turns.iter().any(own_turn) {
+        return Err(crate::refusal::from_key("decisions.no_own_turn", &[]));
+    }
+    Ok(())
+}
+
+/// Do the words lie only in messages of other sessions than the asking one? The refusal then says so,
+/// and shows none of those messages (J17).
+pub(crate) fn only_others_hold(st: &State, q: &str) -> bool {
+    asking_session().is_some()
+        && !st.turns.iter().any(|t| own_turn(t) && t.text.contains(q))
+        && st.turns.iter().any(|t| !own_turn(t) && t.text.contains(q))
+}
+
 /// Choose the human turn that decides something. It must come after `after_seq`, be unused and hold
 /// the quote; the decision rules above apply. Returns (seq, text).
 pub fn pick_turn(st: &State, after_seq: u64, kind: Decide, quote: &str) -> R<(u64, String)> {
@@ -233,15 +265,20 @@ pub fn pick_turn(st: &State, after_seq: u64, kind: Decide, quote: &str) -> R<(u6
             t("decisions.quote_missing.worked_when", &[]),
         ));
     }
+    no_own_turn(st)?;
     let open_batch = batch_turn();
     let mut candidates = st
         .turns
         .iter()
+        .filter(|t| own_turn(t))
         .rev()
         .filter(|t| t.seq > after_seq && (!t.used || open_batch == Some(t.seq)))
         .peekable();
     if !candidates.clone().any(|t| t.text.contains(q)) {
-        if st.turns.iter().any(|t| {
+        if only_others_hold(st, q) {
+            return Err(crate::refusal::from_key("decisions.other_session", &[]));
+        }
+        if st.turns.iter().filter(|t| own_turn(t)).any(|t| {
             t.used
                 && open_batch != Some(t.seq)
                 && t.text.contains(q)
@@ -258,6 +295,7 @@ pub fn pick_turn(st: &State, after_seq: u64, kind: Decide, quote: &str) -> R<(u6
             && st
                 .turns
                 .iter()
+                .filter(|t| own_turn(t))
                 .any(|t| t.seq <= after_seq && !t.used && t.text.contains(q))
         {
             return Err(refuse_owned(
@@ -295,6 +333,7 @@ pub fn pick_turn(st: &State, after_seq: u64, kind: Decide, quote: &str) -> R<(u6
         let last = st
             .turns
             .iter()
+            .filter(|t| own_turn(t))
             .rev()
             .find(|t| t.seq > after_seq && !t.used)
             .map(|t| t.text.clone())
@@ -417,7 +456,7 @@ fn intent_of_message(p: &Project, quote: &str) -> Option<(String, String)> {
             continue;
         };
         if let Ok(st) = crate::events::replay(&other) {
-            if st.turns.iter().any(|t| t.text.contains(q)) {
+            if st.turns.iter().any(|t| own_turn(t) && t.text.contains(q)) {
                 return Some((space, intent));
             }
         }
@@ -473,7 +512,10 @@ pub fn decide_turn_in(
     }
     if let Err(e) = pick_turn(st, after_seq, decide, quote) {
         // Words recorded for another intent decide nothing here, and the refusal names that intent.
-        let here = st.turns.iter().any(|t| t.text.contains(quote.trim()));
+        let here = st
+            .turns
+            .iter()
+            .any(|t| own_turn(t) && t.text.contains(quote.trim()));
         if let Some((space, intent)) = intent_of_message(p, quote).filter(|_| !here) {
             return Err(crate::refusal::from_key(
                 "decisions.turn.other_intent",

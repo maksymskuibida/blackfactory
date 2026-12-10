@@ -449,10 +449,36 @@ fn protected_in_copy(table: &Value, abs: &str) -> Option<(String, String)> {
     (is_protected_rel(table, rel) || has_lookalike(rel)).then(|| (copy, rel.to_string()))
 }
 
+/// A hand-in place of a worktree's copy that the session judged now may write (J17): the drafts and the
+/// pages below the copy's `.bf/` that the same session may write in the main checkout, from no unit's
+/// working copy. The idea file of the copy lies in git and stays closed: a worktree session hands the idea
+/// in from its drafts folder (`bf hand-in idea`).
+fn open_in_copy(table: &Value, rel: &str, cwd: &str) -> bool {
+    if has_lookalike(rel) || rel.split('/').any(|p| p == "..") {
+        return false;
+    }
+    let Some(below) = rel.strip_prefix(".bf/") else {
+        return false;
+    };
+    if !crate::store::layout::is_hand_in_rel(Path::new(below)) {
+        return false;
+    }
+    if zone_of(table, cwd).kind == "unit" {
+        return false;
+    }
+    is_open_rel(table, rel, false) || (session_is_free(table) && is_intent_folder_rel(table, rel))
+}
+
 /// A write into a protected place of a worktree's copy of the workspace, whatever the session: the
 /// engine reads only the main checkout's file, which the refusal names.
-fn copy_denial(table: &Value, abs: &str, raw: &str) -> Option<Decision> {
+fn copy_denial(table: &Value, abs: &str, raw: &str, cwd: &str) -> Option<Decision> {
     let (copy, rel) = protected_in_copy(table, abs)?;
+    if open_in_copy(table, &rel, cwd) {
+        return None;
+    }
+    if let Some(d) = shared_drafts_denial(table, &rel) {
+        return Some(d);
+    }
     let root = table["root"].as_str().unwrap_or("").trim_end_matches('/');
     let main = format!("{root}/{rel}");
     Some(deny(
@@ -1529,6 +1555,38 @@ fn intent_folder_denial(table: &Value, rel: &str, here: &Zone) -> Option<Decisio
     ))
 }
 
+/// A session tied to an intent writes its drafts and pages in its intent's folders, not in the shared
+/// `.bf/drafts/` or `.bf/pages/` of the workspace: the refusal names the folder it writes (D-53, J17).
+fn shared_drafts_denial(table: &Value, rel: &str) -> Option<Decision> {
+    let low = rel.to_lowercase();
+    let shared = [".bf/drafts", ".bf/pages"]
+        .iter()
+        .any(|d| low == *d || low.starts_with(&format!("{d}/")));
+    if !shared {
+        return None;
+    }
+    let Tie::Intent { space, intent, .. } = session_tie(table) else {
+        return None;
+    };
+    let entry = table["intents"].as_array()?.iter().find(|e| {
+        e["space"].as_str() == Some(space.as_str()) && e["intent"].as_str() == Some(intent.as_str())
+    })?;
+    let drafts = entry["drafts"].as_str().unwrap_or("");
+    let pages = entry["pages"].as_str().unwrap_or("");
+    Some(deny(
+        &crate::strings::t("guard_intents.shared.refused", &[("path", rel)]),
+        &crate::strings::t(
+            "guard_intents.shared.because",
+            &[("intent", &format!("{space}/{intent}"))],
+        ),
+        &[&crate::strings::t(
+            "guard_intents.shared.step",
+            &[("drafts", drafts), ("pages", pages)],
+        )],
+        &crate::strings::t("guard_intents.shared.worked", &[]),
+    ))
+}
+
 /// The refusal of a write from the working copy of one intent into the working copy of another (R-12).
 /// How many intents of the table have a unit at work (every intent lists its checkpoints' copies, which
 /// a builder does not work in until a unit has started).
@@ -1614,7 +1672,7 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
     if in_transcripts(table, &abs) {
         return transcript_denial();
     }
-    if let Some(d) = copy_denial(table, &abs, raw) {
+    if let Some(d) = copy_denial(table, &abs, raw, cwd) {
         return d;
     }
     let root = table["root"].as_str().unwrap_or("");
@@ -1689,6 +1747,9 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
             return allow();
         }
         if let Some(d) = intent_folder_denial(table, rel, &here) {
+            return d;
+        }
+        if let Some(d) = shared_drafts_denial(table, rel) {
             return d;
         }
         if is_protected_rel(table, rel) {
@@ -1910,7 +1971,7 @@ fn is_protected_abs(table: &Value, abs: &str) -> bool {
             }
         }
     }
-    protected_in_copy(table, abs).is_some()
+    protected_in_copy(table, abs).is_some_and(|(_, rel)| !open_in_copy(table, &rel, ""))
 }
 
 /// The state folder or the folder above it.
@@ -6875,6 +6936,7 @@ const BF_KNOWN: &[&str] = &[
     "policy",
     "repo",
     "page",
+    "hand-in",
     "map",
     "version",
     "help",
@@ -7177,7 +7239,9 @@ fn alias_value_hides_filing(cmd: &str) -> bool {
 /// Is an absolute path inside the drafts folder of an intent?
 fn in_drafts_folder(abs: &str, table: &Value) -> bool {
     let root = table["root"].as_str().unwrap_or("");
-    under(abs, root).is_some_and(|rel| {
+    // A worktree session's drafts lie at the same place in its copy of the workspace (J17).
+    let rel = under(abs, root).or_else(|| in_copy(table, abs).map(|(_, r)| r));
+    rel.is_some_and(|rel| {
         let low = rel.to_lowercase();
         table["intents"].as_array().is_some_and(|es| {
             es.iter().any(|e| {
