@@ -6,6 +6,18 @@
   "type": "object",
   "properties": {
     "current": { "type": "string", "description": "The current checkpoint's ID: the first in flight, else the first planned, else the last. Left out for a plan with no checkpoint (D-46)." },
+    "held": {
+      "type": "object",
+      "description": "Present while the open amendment holds checkpoint operations: the map then draws the plan as the amendment would leave it, and each unit or checkpoint an operation makes or moves carries a `held` mark. `applies` false: the operations no longer fit, the plan in force is drawn and `problem` says why.",
+      "properties": {
+        "amendment": { "type": "string" },
+        "status": { "enum": ["open", "narrowed"] },
+        "ops": { "type": "integer", "minimum": 1 },
+        "applies": { "type": "boolean" },
+        "problem": { "type": "string" },
+        "gone": { "type": "array", "description": "Checkpoints the operations leave no place for.", "items": { "type": "string" } }
+      }
+    },
     "checkpoints": {
       "type": "array",
       "description": "Every checkpoint in plan order.",
@@ -34,6 +46,7 @@
           "units": { "type": "array", "items": { "type": "string" } },
           "edges_in": { "type": "array", "description": "The units no other unit of the checkpoint depends on; an edge runs into the line from each.", "items": { "type": "string" } },
           "follows_all": { "type": "boolean" },
+          "held": { "type": "object", "description": "What a held operation does to the checkpoint: new, renumbered (with `was`) or changed. `out` lists the units that left it.", "properties": { "how": { "enum": ["new", "renumbered", "changed"] }, "was": { "type": "string" }, "out": { "type": "array", "items": { "type": "string" } } } },
           "checks": { "type": "array", "items": { "type": "object", "properties": { "id": { "type": "string" }, "title": { "type": "string" } } } },
           "next": { "type": ["string", "null"] },
           "last": { "type": "boolean" }
@@ -66,7 +79,8 @@
           },
           "waits": { "type": "array", "items": { "type": "string" } },
           "missing_link": { "type": "string", "description": "The checkpoint before the unit's own, which the unit does not list in depends_on." },
-          "why": { "type": "string", "description": "Why a parked unit stopped, or the note of a blocked one." }
+          "why": { "type": "string", "description": "Why a parked unit stopped, or the note of a blocked one." },
+          "held": { "type": "object", "description": "A held operation moved the unit: `from` is the checkpoint it came from as numbered after the approval, `from_was` its number now when that differs.", "properties": { "how": { "enum": ["moved"] }, "from": { "type": "string" }, "from_was": { "type": "string" } } }
         }
       }
     },

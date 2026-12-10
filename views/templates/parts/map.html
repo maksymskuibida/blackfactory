@@ -36,6 +36,12 @@ html.is-map { --mp-label: 112px; }
 .mp-cn { -webkit-line-clamp: 2; line-clamp: 2; color: var(--fg-2); font-size: var(--fs-sm); }
 .mp-cw { -webkit-line-clamp: 1; line-clamp: 1; color: var(--crit-fg); font-size: var(--fs-sm); }
 .mp-cf { color: var(--muted); font-size: var(--fs-sm); }
+.mp-held { align-self: flex-start; padding: 1px 6px; border: 1px dashed var(--accent); border-radius: var(--r-tag); background: var(--accent-soft); color: var(--accent); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.mp-card.is-held { border-style: dashed; }
+.mp-ck.is-held { border-top-style: dashed; border-bottom-style: dashed; }
+.mp-hn { margin: 0; padding: 0 12px 6px var(--mp-ind); white-space: normal; overflow-wrap: anywhere; display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.mp-banner { padding: 12px 16px; border-left: 4px solid var(--accent); display: flex; flex-direction: column; gap: 4px; }
+.mp-banner p { margin: 0; font-size: var(--fs-md); overflow-wrap: anywhere; }
 .mp-miss { align-self: flex-start; padding: 1px 6px; border: 1px dashed var(--fg-2); border-radius: var(--r-tag); color: var(--fg-2); font-size: var(--fs-xs); }
 .mp-ck { --sc: var(--muted); --mp-ind: 52px; position: sticky; left: 0; z-index: 3; width: 100cqw; box-sizing: border-box; container-type: inline-size; display: flex; flex-direction: column; overflow: hidden; background: color-mix(in srgb, var(--sc) 9%, var(--surface)); border-top: 2px solid var(--sc); border-bottom: 2px solid var(--sc); font-size: var(--fs-md); }
 .mp-row { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px; min-height: 56px; padding: 0 12px 0 4px; white-space: nowrap; }
@@ -99,7 +105,7 @@ window.BF.part('map', function (C) {
      The conductor pushes them; this page subscribes once and redraws in place. The data baked in at the last
      publish stays on screen when the database is empty, out of reach, or the viewer has no access, and a row set that
      is incomplete, of another live_rev, or not newer than what is shown is ignored. Nothing here writes. */
-  var MAP_LIVE_REV = 1;   /* equals MAP_LIVE_REV in the engine (events.rs); a test holds the two together */
+  var MAP_LIVE_REV = 2;   /* equals MAP_LIVE_REV in the engine (events.rs); a test holds the two together */
   function live() {
     if (!window.claude || !window.claude.use || !C.redraw) return;
     var fresh = false, timer = null;
@@ -116,7 +122,7 @@ window.BF.part('map', function (C) {
       var v; try { v = JSON.parse(text); } catch (e) { return; }
       if (!v || v.kind !== 'map' || !Array.isArray(v.checkpoints)) return;
       if (typeof v.built_at !== 'string' || (typeof D.built_at === 'string' && v.built_at <= D.built_at)) return;
-      ['checkpoints', 'units', 'edges', 'current', 'built_at'].forEach(function (k) { if (v[k] === undefined) delete D[k]; else D[k] = v[k]; });
+      ['checkpoints', 'units', 'edges', 'current', 'built_at', 'held'].forEach(function (k) { if (v[k] === undefined) delete D[k]; else D[k] = v[k]; });
       if (v.page && C.P) ['facts', 'lede', 'status'].forEach(function (k) { if (v.page[k] === undefined) delete C.P[k]; else C.P[k] = v.page[k]; });
       C.redraw();
     }
@@ -185,20 +191,32 @@ window.BF.part('map', function (C) {
     function card(u) {
       var name = L('map.unit_name', { id: u.id, state: word(u.state), title: u.title || '' });
       if (u.missing_link) name += '. ' + L('map.missing_link_name', { checkpoint: u.missing_link });
+      var hu = u.held && u.held.how === 'moved' ? L('map.held_moved', { from: u.held.from }) : '';
+      if (hu) name += '. ' + L('map.held_name') + ' ' + hu;
       var kids = [
         el('span', 'mp-ch', [el('span', 'mp-g' + (u.missing_link ? ' miss' : ''), GLYPH[u.state] || GLYPH.planned), el('b', null, u.id), el('span', 'mp-sw', word(u.state))]),
         el('span', 'mp-ct', u.title || ''),
         el('span', 'mp-cn', needsText(u)),
         u.missing_link ? el('span', 'mp-miss', L('map.missing_link', { checkpoint: u.missing_link })) : null,
+        hu ? el('span', 'mp-held', hu) : null,
         (u.state === 'parked' || u.state === 'blocked') && u.why ? el('span', 'mp-cw', L(u.state === 'parked' ? 'unit.parked_why' : 'unit.blocked_why', { why: u.why })) : null,
         el('span', 'mp-cf', count('map.files_count', u.file_count || 0))
       ];
       kids.push(el('span', 'rel-chip mp-rel', null, { 'aria-hidden': 'true' }));
-      var b = el('button', 'mp-card rel-node ' + tone(u.state) + ' is-' + u.state, kids, { type: 'button', id: seg(u.id), 'aria-pressed': 'false', 'aria-label': name });
+      var b = el('button', 'mp-card rel-node ' + tone(u.state) + ' is-' + u.state + (hu ? ' is-held' : ''), kids, { type: 'button', id: seg(u.id), 'aria-pressed': 'false', 'aria-label': name });
       nameOf[u.id] = name;
       b.addEventListener('click', function () { select(sel === u.id ? null : u.id); });
       cardEl[u.id] = b;
       return b;
+    }
+    function heldText(k) {
+      var h = k.held, out = [];
+      if (!h) return out;
+      if (h.how === 'new') out.push(L('map.held_new'));
+      else if (h.how === 'renumbered') out.push(L('map.held_renumbered', { was: h.was }));
+      else out.push(L('map.held_changed', { amendment: (D.held || {}).amendment || '' }));
+      if ((h.out || []).length) out.push(L('map.held_out', { list: h.out.join(', ') }));
+      return out;
     }
     function statBar(k) {
       var tot = k.unit_count || 0, st = k.unit_states || {};
@@ -223,13 +241,15 @@ window.BF.part('map', function (C) {
         next = el('a', 'mp-next', [L('checkpoint.next', { id: k.next }), html('span', null, DOWN, { 'aria-hidden': 'true' })], { href: '#' + seg(k.next) });
         next.addEventListener('click', function (ev) { if (ev.preventDefault) ev.preventDefault(); goLine(k.next); });
       }
-      var line = el('div', 'mp-ck rel-node ' + tone(k.state), [
+      var hk = heldText(k);
+      var line = el('div', 'mp-ck rel-node ' + tone(k.state) + (hk.length ? ' is-held' : ''), [
         el('div', 'mp-row', [
           fold, el('span', 'mp-dia', '◆', { 'aria-hidden': 'true' }), idb, el('span', 'mp-st', word(k.state)), el('span', 'rel-chip mp-rel', null, { 'aria-hidden': 'true' }),
           statBar(k), el('span', 'mp-cnt', L('checkpoint.landed_of', { landed: k.landed || 0, total: k.unit_count || 0 })),
           k.stops ? el('span', 'mp-stop', L('checkpoint.stops')) : null,
           after, next || el('span', 'mp-last', L('checkpoint.last'))
         ]),
+        hk.length ? el('p', 'mp-hn', hk.map(function (x) { return el('span', 'mp-held', x); })) : null,
         k.title ? el('p', 'mp-ttl', k.title) : null
       ], { id: 'line-' + seg(k.id) });
       var block = el('div', 'mp-block', [waves, line], { id: seg(k.id), role: 'group', tabindex: '-1', 'aria-label': L('map.checkpoint_group_name', { id: k.id, state: word(k.state), landed: k.landed || 0, total: k.unit_count || 0 }) });
@@ -241,6 +261,13 @@ window.BF.part('map', function (C) {
     /* the legend */
     function swatch(raw) { return html('span', null, raw, { 'aria-hidden': 'true' }); }
     function edgeSw(cls, extra) { return swatch('<svg width="34" height="12" viewBox="0 0 34 12"><path class="mp-e ' + cls + '" d="M2 6H30"' + (extra || '') + '/></svg>'); }
+    var HD = D.held && typeof D.held === 'object' ? D.held : null;
+    var banner = null;
+    if (HD) {
+      var bk = [el('p', null, HD.applies === false ? L('map.held_unfit', { amendment: HD.amendment || '', problem: HD.problem || '' }) : L('map.held_banner', { amendment: HD.amendment || '' }))];
+      if (HD.applies !== false && (HD.gone || []).length) bk.push(el('p', null, L('map.held_gone', { list: HD.gone.join(', ') })));
+      banner = el('div', 'card mp-banner', bk, { role: 'note', 'aria-label': L('map.held_name') });
+    }
     var legend = el('div', 'card mp-lg', [
       el('h3', null, L('map.legend_unit_states')),
       el('ul', null, ['planned', 'ready', 'running', 'review', 'fixing', 'reviewed', 'blocked', 'parked', 'landed'].map(function (s) { return el('li', tone(s), [el('span', 'mp-g', GLYPH[s], { 'aria-hidden': 'true' }), word(s)]); })),
@@ -249,13 +276,14 @@ window.BF.part('map', function (C) {
       el('h3', null, L('map.legend_marks')),
       el('ul', null, [
         el('li', null, [el('span', 'mp-miss', L('map.missing_link', { checkpoint: '' }).trim()), L('map.legend_missing_link_wait')]),
+        HD ? el('li', null, [el('span', 'mp-held', L('map.held_tag')), L('map.legend_held')]) : null,
         el('li', null, [edgeSw(''), L('map.legend_checkpoint_edge')]),
         el('li', null, [edgeSw('', ' style="stroke-width:3"'), L('map.legend_past_edge')]),
         el('li', null, [edgeSw('on dep', ' style="stroke-width:3"'), L('map.key_dep')], { 'data-key': 'dep' }),
         el('li', null, [edgeSw('on user wait', ' style="stroke-width:3"'), L('map.key_user')], { 'data-key': 'user' })
       ])
     ]);
-    var root = el('div', 'mp', [el('div', 'mp-main', [wrap, legend]), panel]);
+    var root = el('div', 'mp', [el('div', 'mp-main', [banner, wrap, legend]), panel]);
 
     /* edges */
     function clamp(x, a, b) { return Math.max(a, Math.min(b, x)); }

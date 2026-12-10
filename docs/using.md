@@ -222,6 +222,8 @@ A unit is parked when it passes its limit of review rounds (`max_rounds`) or of 
 2. Decide, then tell the conductor in chat. To let the unit try again, say so in your own words: the conductor runs `bf unit release U-3` with your words as the quote, and rounds and attempts start again.
 3. Or re-plan the unit through an amendment (`bf amend open <ID>`): once you approve it, the engine re-opens the units, checkpoints and checks it touches and nothing else. Or raise `max_rounds` or `max_attempts` in `factory/policy.toml` and accept the change. Or accept a finding by setting its `outcome = "accepted"`.
 
+While an amendment holds a checkpoint insertion or split, the unit map and the amendment page already show the plan as it will read after you approve it, with each new, renumbered or moved checkpoint and unit marked as not approved yet. Nothing is written until you approve.
+
 ## 14. What the factory checks, and what it leaves to Claude Code
 
 The engine makes sure every designed part is built and proven and nothing is skipped. It refuses to land a unit, close a checkpoint or finish a run until each part has a receipt it wrote itself, it freezes approved records, and it stores your decisions with your own words. It is the way to make sure nothing is forgotten. It is not a cage.

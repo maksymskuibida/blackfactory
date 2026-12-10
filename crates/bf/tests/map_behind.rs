@@ -139,7 +139,7 @@ fn an_event_that_does_not_change_the_map_does_not_trigger_the_reminder() {
 
 #[test]
 fn the_list_of_map_events_names_unit_and_checkpoint_changes_and_not_pages_or_questions() {
-    for k in ["unit.start", "unit.land", "checkpoint.close", "amend.approve", "checkpoint.fix.done"] {
+    for k in ["unit.start", "unit.land", "checkpoint.close", "amend.checkpoint", "amend.approve", "checkpoint.fix.done"] {
         assert!(bf::events::changes_map(k), "{k}");
     }
     for k in ["page.published", "human.turn", "question.asked", "gate.open", "evidence.run"] {

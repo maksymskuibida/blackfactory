@@ -26,6 +26,7 @@
         "status": {"type": "string"},
         "reason": {"type": "string", "description": "The reasons as one text, each ending in a full stop."},
         "reasons": {"type": "array", "description": "The same reasons one by one, so the page can list them. Optional: a page without it reads `reason`.", "items": {"type": "string"}},
+        "held": {"type": "object", "description": "Present while the amendment holds checkpoint operations. `applies` false: they no longer fit the plan, and `problem` says why.", "properties": {"amendment": {"type": "string"}, "ops": {"type": "integer"}, "applies": {"type": "boolean"}, "problem": {"type": "string"}, "gone": {"type": "array", "items": {"type": "string"}}}},
         "changed": {
           "type": "array",
           "description": "The changed records, first.",
@@ -36,6 +37,7 @@
               "title": {"type": "string"},
               "how": {"enum": ["changed", "new", "removed"]},
               "kept": {"type": "boolean"},
+              "mark": {"type": "object", "description": "Present on a record a held checkpoint operation leaves: how it changes (moved with `from`, new, renumbered with `was`, changed, gone).", "properties": {"how": {"enum": ["moved", "new", "renumbered", "changed", "gone"]}, "from": {"type": "string"}, "was": {"type": "string"}}},
               "fields": {
                 "type": "array",
                 "items": {

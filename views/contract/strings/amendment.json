@@ -49,6 +49,13 @@
  "amend.value_none": "None",
  "amend.same_fields_one": "{n} field did not change.",
  "amend.same_fields_other": "{n} fields did not change.",
+ "amend.held_note": "This amendment holds checkpoint changes ({n}). Nothing is written until it is approved. The records below are what they would leave.",
+ "amend.held_unfit": "The checkpoint changes this amendment holds no longer fit the plan, so they are not listed. {problem}",
+ "amend.held_moved": "Moves to this place from {from} once approved.",
+ "amend.held_new": "A new checkpoint once approved.",
+ "amend.held_renumbered": "Takes a new number once approved. It was {was}.",
+ "amend.held_changed": "Changed by a checkpoint change once approved.",
+ "amend.held_gone": "Goes once approved: no checkpoint is left for it.",
  "amend.pair": "{key}: {value}",
  "amend.error_contract": "The amendment data does not follow the page contract",
  "error.render_amendment": "Run bf render amendment {id} to make the page again. No marks or notes are lost."

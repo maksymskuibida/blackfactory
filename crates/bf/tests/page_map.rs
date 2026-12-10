@@ -635,3 +635,41 @@ fn a_touch_swipe_scrolls_the_map_sideways_from_a_card_a_label_or_a_checkpoint_li
     assert_eq!(v["down"]["left1"], 0, "the frame starts at its left edge: {v}");
     assert!(v["down"]["left"].as_f64().unwrap() < 20.0, "and does not move the wave lines sideways: {v}");
 }
+
+#[test]
+fn a_held_change_shows_a_banner_marks_on_the_moved_cards_and_the_changed_lines_at_both_sizes() {
+    let s = script(
+        "const vis = (n) => !!n && n.getBoundingClientRect().width > 0;
+         const card = document.getElementById('U-26'), other = document.getElementById('U-17');
+         return { banner: (document.querySelector('.mp-banner') || {}).innerText || '',
+                  bannerFits: document.querySelector('.mp-banner').getBoundingClientRect().right <= window.innerWidth,
+                  moved: card.querySelector('.mp-held') ? card.querySelector('.mp-held').innerText : '', movedDashed: card.classList.contains('is-held'),
+                  plain: !other.querySelector('.mp-held'),
+                  newLine: line('K-3').querySelector('.mp-hn').innerText, changedLine: line('K-2').querySelector('.mp-hn').innerText,
+                  legend: [...document.querySelectorAll('.mp-lg .mp-held')].length, label: card.getAttribute('aria-label') };",
+    );
+    for size in BOTH {
+        let r = run("map-held.json", size, &s).result;
+        assert!(r["banner"].as_str().unwrap().starts_with("Not approved yet."), "{r}");
+        assert_eq!(r["bannerFits"], true, "{r}");
+        assert_eq!(r["moved"], "Moved here from K-2", "{r}");
+        assert_eq!(r["movedDashed"], true, "{r}");
+        assert_eq!(r["plain"], true, "{r}");
+        assert!(r["newLine"].as_str().unwrap().contains("New checkpoint"), "{r}");
+        assert!(r["changedLine"].as_str().unwrap().contains("Gives up U-26, U-27"), "{r}");
+        assert_eq!(r["legend"], 1, "{r}");
+        assert!(r["label"].as_str().unwrap().contains("Not approved yet"), "{r}");
+    }
+}
+
+#[test]
+fn a_map_without_a_held_change_draws_no_banner_and_no_marks() {
+    let r = run(
+        "map-filled.json",
+        Size::Desktop,
+        &script("return { banner: !!document.querySelector('.mp-banner'), marks: document.querySelectorAll('.mp-held').length };"),
+    )
+    .result;
+    assert_eq!(r["banner"], false, "{r}");
+    assert_eq!(r["marks"], 0, "{r}");
+}

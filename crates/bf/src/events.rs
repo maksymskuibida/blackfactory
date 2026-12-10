@@ -501,6 +501,7 @@ pub const MAP_EVENTS: &[&str] = &[
     "checkpoint.review.open",
     "checkpoint.review.done",
     "checkpoint.review.release",
+    "amend.checkpoint",
     "amend.approve",
     "amend.withdraw",
 ];
@@ -513,7 +514,7 @@ pub fn changes_map(kind: &str) -> bool {
 /// The revision of the live map page: a page published with this revision redraws itself from the data
 /// rows a push writes into its database. A page recorded with an older revision (or none) is republished
 /// whole instead. It equals `MAP_LIVE_REV` in `views/templates/parts/map.html`; a test holds the two together.
-pub const MAP_LIVE_REV: u64 = 1;
+pub const MAP_LIVE_REV: u64 = 2;
 
 /// The log position an event brings the unit map up to, when it is a "map updated" event. This is the one
 /// place that says which events count: a publish of the `map` page (it covers its own position) and a

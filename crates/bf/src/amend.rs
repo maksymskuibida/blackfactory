@@ -628,6 +628,11 @@ impl Edit {
             .collect()
     }
 
+    /// The record of this ID as it is on disk now, before the operations.
+    pub fn disk_record(&self, id: &str) -> Option<&Value> {
+        self.disk.get(id)
+    }
+
     pub fn touched(&self) -> Vec<String> {
         self.changed()
             .iter()

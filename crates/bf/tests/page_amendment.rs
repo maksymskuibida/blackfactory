@@ -660,3 +660,20 @@ fn a_record_id_stays_on_one_line_and_a_phone_head_is_two_lines_at_most() {
         assert!(r["maxHead"].as_f64().unwrap() <= 80.0, "{r}");
     }
 }
+
+#[test]
+fn the_marks_of_held_checkpoint_changes_show_on_the_closed_rows_at_both_sizes() {
+    for size in BOTH {
+        let r = run(
+            "amendment-held.json",
+            size,
+            "const shown = [...document.querySelectorAll('.am-held')].filter(n => n.getBoundingClientRect().height > 0).map(n => n.innerText); return { shown };",
+        )
+        .result;
+        let shown: Vec<&str> = r["shown"].as_array().unwrap().iter().map(|x| x.as_str().unwrap()).collect();
+        assert_eq!(shown.len(), 3, "{r}");
+        assert!(shown[0].starts_with("This amendment holds checkpoint changes (1)."), "{r}");
+        assert!(shown.contains(&"A new checkpoint once approved."), "{r}");
+        assert!(shown.contains(&"Moves to this place from K-2 once approved."), "{r}");
+    }
+}

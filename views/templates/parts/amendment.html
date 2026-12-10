@@ -16,6 +16,7 @@ section.card:has(.am-host) > .secbody > .blocks { padding: 0; border: 0; gap: 0;
 .am-sechead h2 { font-size: var(--fs-fact); }
 .am-sechead span { font-size: var(--fs-md); color: var(--muted); }
 .am-sent { margin: 0; font-size: var(--fs-lg); line-height: 1.5; overflow-wrap: anywhere; }
+.am-held { color: var(--accent); }
 .am-sent.am-small { font-size: var(--fs-md); color: var(--fg-2); }
 .am-id { flex: none; white-space: nowrap; font: 600 var(--fs-md) var(--mono); }
 .am-name { flex: 1 1 140px; min-width: 0; margin: 0; font-size: var(--fs-lg); font-weight: 600; overflow-wrap: anywhere; }
@@ -277,16 +278,28 @@ window.BF.part('amendment', function (C) {
     });
   }
   /* a changed record starts as its head: id, title, tag and read mark; its sentence, fields and note are behind the head */
+  /* what a held checkpoint operation does to the record, in words from the strings; the data carries only the facts */
+  function markText(m) {
+    if (!isObj(m)) return '';
+    if (m.how === 'moved') return L('amend.held_moved', { from: String(m.from || '') });
+    if (m.how === 'new') return L('amend.held_new');
+    if (m.how === 'renumbered') return L('amend.held_renumbered', { was: String(m.was || '') });
+    if (m.how === 'gone') return L('amend.held_gone');
+    if (m.how === 'changed') return L('amend.held_changed');
+    return '';
+  }
   function recItem(x) {
     var e = x.e, h = how(e), id = 'am-d-' + seg(x.rec.id);
     var li = el('li', 'am-panel am-card am-rec', null, { 'data-place': '1', 'data-record': x.rec.id, 'data-how': h });
     var it = itemOf(x.rec);
     var kids = [el('p', 'am-sent', SB.text.line(sentence(e)))];
+    var mk = markText(e.mark);
     var names = fieldsOf(e).filter(function (f) { return f.changed === true; }).map(function (f) { return f.field; });
     if (h === 'changed' && names.length) kids.push(el('div', 'am-fields', [el('b', null, L('amend.fields_changed'))].concat(names.map(function (n) { return el('code', null, n); }))));
     var body = detail(x, id, kids);
     var open = el('button', 'am-open', [el('span', 'am-id', x.rec.id), el('span', 'am-name', SB.records.title(x.rec.title, { changes: x.rec.changes })), tagOf(e)], { type: 'button', 'aria-controls': id });
     li.appendChild(el('div', 'am-row', [el('h3', 'am-h', open)].concat(readButton(it, x.rec.id, li))));
+    if (mk) li.appendChild(el('p', 'am-sent am-held', mk));
     li.appendChild(body);
     /* every change that marks the record changed shows on it: what the title and the fold did not show gets a note */
     var left = SB.text.leftOut(li, x.rec.changes);
@@ -379,6 +392,7 @@ window.BF.part('amendment', function (C) {
   SB.amchanged = function () {
     applyOnce();
     var kids = [head(L('amend.changed'), CH.length)];
+    if (isObj(A.held)) kids.push(el('p', 'am-sent am-held', A.held.applies === false ? L('amend.held_unfit', { problem: String(A.held.problem || '') }) : L('amend.held_note', { n: A.held.ops || 0 })));
     if (!CH.length) kids.push(el('p', 'am-none', L('amend.none_changed')));
     else kids.push(el('ul', 'am-list', CH.map(recItem), { 'aria-label': L('amend.changed') }));
     var host = el('div', 'am-host', kids, { id: 'am-sec-changed' });

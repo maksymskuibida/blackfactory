@@ -18,6 +18,10 @@ pub(crate) fn build(p: &Project, st: &State) -> R<Value> {
     let pl = plan::load(p)?;
     let rc = evidence::load_receipts(p)?;
     let states = state_map(p, &pl, st, &rc);
+    // An open amendment's checkpoint operations: the map draws the plan as it will read after the approval,
+    // with what they make or move marked (FU-144). Unit states are the ones of the plan in force.
+    let held = crate::held::of(p, st)?;
+    let shown = held.as_ref().and_then(|h| h.plan(&pl));
     let mut v = base(
         p,
         "map",
@@ -32,12 +36,28 @@ pub(crate) fn build(p: &Project, st: &State) -> R<Value> {
         "",
         vec![],
     );
-    if let Some(o) = fields(&pl, st, &states).as_object() {
+    if let Some(o) = fields(shown.as_ref().unwrap_or(&pl), st, &states).as_object() {
         for (k, x) in o {
             v[k] = x.clone();
         }
     }
+    if let Some(h) = &held {
+        v["held"] = h.page();
+        if shown.is_some() {
+            mark(&mut v["units"], &h.unit_marks());
+            mark(&mut v["checkpoints"], &h.checkpoint_marks());
+        }
+    }
     Ok(v)
+}
+
+/// Put each mark on the card or checkpoint of its ID, as the field `held`.
+fn mark(list: &mut Value, marks: &BTreeMap<String, Value>) {
+    for item in list.as_array_mut().into_iter().flatten() {
+        if let Some(m) = item["id"].as_str().and_then(|id| marks.get(id)) {
+            item["held"] = m.clone();
+        }
+    }
 }
 
 /// The rows this page kind adds to the index's state section. None: the map is a page of its own.
