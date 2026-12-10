@@ -23,7 +23,7 @@ mod next_checks {
     }
 
     fn asked(n: &serde_json::Value) -> Vec<String> {
-        first_step(&n)["checks"]
+        first_step(n)["checks"]
             .as_array()
             .unwrap_or_else(|| panic!("no checks asked for: {n}"))
             .iter()
