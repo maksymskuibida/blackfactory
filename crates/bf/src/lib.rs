@@ -40,6 +40,8 @@ pub mod policy;
 pub mod preset;
 pub mod programs;
 pub mod refusal;
+pub mod ckflaky;
+pub mod ckskip;
 pub mod rerun;
 pub mod roles;
 pub mod rules;

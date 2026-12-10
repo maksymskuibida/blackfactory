@@ -374,3 +374,82 @@ fn a_failed_mark_is_offered_while_a_fix_of_another_checkpoint_is_parked() {
     st.ck_holds.insert("K-2".into(), bf::events::CkHold { cause: "marked".into(), no_fix: true, ..Default::default() });
     assert!(bf::events::failed_mark_offered(&st, "K-2", "c1"));
 }
+
+// FU-74: the human calls a failed command check flaky in their own words.
+fn flaky(fx: &Fx, ids: &str, words: &str) -> Out {
+    fx.human(words);
+    fx.bf(&["checkpoint", "check", "K-1", "--flaky", ids, "--quote", words])
+}
+
+/// A project whose X-2 passes only once the flag file exists; the file is outside the working copy.
+fn flag_setup() -> (Fx, PathBuf) {
+    let fx = Fx::new();
+    let flag = fx.root.join("flag.txt");
+    fx.human(OLD0);
+    plan(&fx, &format!("test -f {}", flag.display()));
+    start(&fx, "checkpoint-review=off:the test does not exercise it");
+    (fx, flag)
+}
+
+fn run_x2(fx: &Fx, flag: &PathBuf, attempt: Option<&str>) -> Out {
+    let f = flag.to_string_lossy().to_string();
+    let mut a = vec!["evidence", "run", "X-2"];
+    if let Some(n) = attempt {
+        a.extend(["--attempt", n, "--reason", "run again"]);
+    }
+    a.extend(["--", "test", "-f", &f]);
+    fx.bf_in(&fx.work("K-1"), &a)
+}
+
+#[test]
+fn a_pass_after_a_failure_counts_once_the_human_calls_the_failure_flaky() {
+    let (fx, flag) = flag_setup();
+    assert_ne!(run_x2(&fx, &flag, None).code, 0);
+    fs::write(&flag, "now\n").unwrap();
+    assert_eq!(run_x2(&fx, &flag, Some("2")).code, 0);
+    // A pass after a failure waits for a judgement.
+    assert_ne!(fx.bf(&["checkpoint", "close", "K-1"]).code, 0);
+    let o = flaky(&fx, "X-2", "It is flaky, the first run only lacked the file.");
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(o.stdout.contains("judged flaky"), "{}", o.stdout);
+    let c = fx.must(&["checkpoint", "close", "K-1"]);
+    assert!(
+        c.stdout.contains("failure judged flaky by the human: X-2")
+            && c.stdout.contains("the first run only lacked the file"),
+        "{}",
+        c.stdout
+    );
+    assert!(kinds(&fx).contains(&"checkpoint.check.flaky".to_string()));
+    assert!(ignored(&fx).is_empty(), "{:?}", ignored(&fx));
+    fx.must(&["log", "--verify"]);
+}
+
+#[test]
+fn a_failure_with_no_pass_yet_is_run_again_after_the_human_calls_it_flaky() {
+    let (fx, flag) = flag_setup();
+    assert_ne!(run_x2(&fx, &flag, None).code, 0);
+    let o = flaky(&fx, "X-2", "That failure is flaky, run it again.");
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(o.stdout.contains("no passing run at this content yet"), "{}", o.stdout);
+    fs::write(&flag, "now\n").unwrap();
+    assert_eq!(run_x2(&fx, &flag, Some("2")).code, 0);
+    fx.must(&["checkpoint", "close", "K-1"]);
+}
+
+#[test]
+fn a_flaky_judgement_needs_a_failure_a_command_check_and_new_words() {
+    let (fx, flag) = flag_setup();
+    // No run yet, so no failure at this content.
+    let o = flaky(&fx, "X-2", "Call it flaky.");
+    assert!(o.stderr.contains("no failed run"), "{}", o.stderr);
+    assert_ne!(run_x2(&fx, &flag, None).code, 0);
+    let o = flaky(&fx, "X-9", "Call X-9 flaky.");
+    assert!(o.stderr.contains("not a check that K-1 lists"), "{}", o.stderr);
+    // No message of the human holds the words.
+    let o = fx.refused(&["checkpoint", "check", "K-1", "--flaky", "X-2", "--quote", "Nobody said this."]);
+    assert_ne!(o.code, 0);
+    assert_eq!(flaky(&fx, "X-2", "It is flaky.").code, 0);
+    // The same message judges once.
+    let o = fx.refused(&["checkpoint", "check", "K-1", "--flaky", "X-2", "--quote", "It is flaky."]);
+    assert_ne!(o.code, 0);
+}

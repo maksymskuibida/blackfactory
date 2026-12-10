@@ -335,6 +335,61 @@ pub(crate) fn cmd_checkpoint(args: &Args) -> R<()> {
             });
             return Ok(());
         }
+        if let Some(ids) = args.flag("flaky") {
+            let v = crate::ckflaky::request(
+                &p,
+                k,
+                ids,
+                args.flag("quote").unwrap_or(""),
+                super::real_zone(&p).is_some(),
+            )?;
+            out(args, &v, || {
+                let checks: Vec<&str> = v["flaky"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|x| x.as_str())
+                    .collect();
+                let mut lines = vec![crate::strings::t(
+                    "ckflaky.done",
+                    &[("k", k), ("checks", &checks.join(", "))],
+                )];
+                for n in v["notes"].as_array().into_iter().flatten() {
+                    lines.push(n.as_str().unwrap_or("").to_string());
+                }
+                lines.join("\n")
+            });
+            return Ok(());
+        }
+        if let Some(ids) = args.flag("skip") {
+            let v = crate::ckskip::request(
+                &p,
+                k,
+                ids,
+                args.flag("quote").unwrap_or(""),
+                super::real_zone(&p).is_some(),
+            )?;
+            out(args, &v, || {
+                let checks: Vec<&str> = v["skipped"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|x| x.as_str())
+                    .collect();
+                let mut lines = vec![crate::strings::t(
+                    "ckskip.done",
+                    &[("k", k), ("checks", &checks.join(", "))],
+                )];
+                for n in v["notes"].as_array().into_iter().flatten() {
+                    lines.push(crate::strings::t(
+                        "ckskip.done.note",
+                        &[("note", n.as_str().unwrap_or(""))],
+                    ));
+                }
+                lines.join("\n")
+            });
+            return Ok(());
+        }
         let ids = args.flag("accept").unwrap_or("");
         let v = run::checkpoint_check_accept(
             &p,
@@ -419,8 +474,22 @@ pub(crate) fn cmd_checkpoint(args: &Args) -> R<()> {
                 ],
             ));
         }
+        for f in v["flaky_checks"].as_array().into_iter().flatten() {
+            t.push('\n');
+            t.push_str(&crate::strings::t(
+                "ckflaky.close.line",
+                &[("check", s(f, "check")), ("quote", s(f, "quote"))],
+            ));
+        }
         for a in v["accepted_checks"].as_array().into_iter().flatten() {
             t.push('\n');
+            if s(a, "mark") == "skipped" {
+                t.push_str(&crate::strings::t(
+                    "ckskip.close.line",
+                    &[("check", s(a, "check")), ("quote", s(a, "quote"))],
+                ));
+                continue;
+            }
             t.push_str(&crate::strings::t(
                 "check_accept.close.line",
                 &[

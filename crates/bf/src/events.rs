@@ -1303,6 +1303,9 @@ pub struct CheckAccept {
     pub reason: String,
     pub turn: u64,
     pub quote: String,
+    /// The human skipped the check (`bf checkpoint check <K> --skip`): it holds at any content, and `content`
+    /// is empty.
+    pub skipped: bool,
 }
 
 /// Whether a failed mark of checkpoint `k` at `content` can be put to the human: its fix was turned down (the
@@ -3376,6 +3379,74 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                                 .to_string(),
                             turn: tseq,
                             quote: sv("quote"),
+                            skipped: false,
+                        },
+                    );
+                }
+            }
+            "checkpoint.check.flaky" => {
+                let k = sv("checkpoint");
+                let tseq = ev["turn"].as_u64().unwrap_or(0);
+                let bound = crate::rerun::words_bound(&st, &k);
+                if crate::store::str_list(ev, "checks").is_empty()
+                    || st.closed.contains_key(&k)
+                    || st.absent.on
+                    || !decision_turn_ok(
+                        "checkpoint.check.flaky",
+                        &st,
+                        &turn_ix,
+                        tseq,
+                        bound,
+                        seq,
+                        &sv("quote"),
+                        Decide::Approve,
+                    )
+                {
+                    st.ignored.push(crate::strings::t(
+                        "ckflaky.ignored",
+                        &[("seq", &seq.to_string())],
+                    ));
+                    continue;
+                }
+                st.turns[turn_ix[&tseq]].used = true;
+            }
+            "checkpoint.check.skip" => {
+                let k = sv("checkpoint");
+                let tseq = ev["turn"].as_u64().unwrap_or(0);
+                let checks = crate::store::str_list(ev, "checks");
+                let bound = crate::rerun::words_bound(&st, &k);
+                if checks.is_empty()
+                    || st.closed.contains_key(&k)
+                    || st.absent.on
+                    || !decision_turn_ok(
+                        "checkpoint.check.skip",
+                        &st,
+                        &turn_ix,
+                        tseq,
+                        bound,
+                        seq,
+                        &sv("quote"),
+                        Decide::Approve,
+                    )
+                {
+                    st.ignored.push(crate::strings::t(
+                        "ckskip.ignored",
+                        &[("seq", &seq.to_string())],
+                    ));
+                    continue;
+                }
+                st.turns[turn_ix[&tseq]].used = true;
+                for c in &checks {
+                    st.check_accepts.insert(
+                        (k.clone(), c.clone()),
+                        CheckAccept {
+                            seq,
+                            content: String::new(),
+                            mark: "skipped".to_string(),
+                            reason: String::new(),
+                            turn: tseq,
+                            quote: sv("quote"),
+                            skipped: true,
                         },
                     );
                 }

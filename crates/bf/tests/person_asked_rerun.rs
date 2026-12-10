@@ -656,3 +656,79 @@ fn a_design_stage_review_the_close_does_not_need_is_not_offered_to_the_verifier(
     assert!(directive(&fx, "close-checkpoint").is_some(), "{n}");
     fx.must(&["checkpoint", "close", "K-1"]);
 }
+
+/// The human skips checks in a new message, and the conductor passes their words on.
+fn skip(fx: &Fx, ids: &str, words: &str) -> Out {
+    fx.human(words);
+    fx.bf(&["checkpoint", "check", "K-1", "--skip", ids, "--quote", words])
+}
+
+#[test]
+fn a_skipped_command_check_is_not_run_not_offered_and_listed_at_the_close() {
+    let fx = Fx::new();
+    project(&fx, &[]);
+    assert_eq!(review(&fx, json!([])).code, 0);
+    let o = skip(&fx, "X-2", "Skip the file check, it proves nothing new.");
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(o.stdout.contains("X-2 skipped"), "{}", o.stdout);
+    assert!(directive(&fx, "run-checkpoint-checks").is_none());
+    let closed = fx.must(&["checkpoint", "close", "K-1"]);
+    assert!(
+        closed.stdout.contains("skipped by the human, not run: X-2")
+            && closed.stdout.contains("Skip the file check, it proves nothing new."),
+        "{}",
+        closed.stdout
+    );
+    fx.must(&["log", "--verify"]);
+}
+
+#[test]
+fn a_skip_holds_when_the_check_passed_or_failed_and_at_any_content() {
+    let fx = Fx::new();
+    project(&fx, &[]);
+    // A failed run of X-2 puts it in the verifier's hands; the skip ends that at once.
+    fx.bf_in(&fx.work("K-1"), &["evidence", "run", "X-2", "--", "false"]);
+    assert_eq!(skip(&fx, "X-2", "Skip X-2 whatever it says.").code, 0);
+    assert!(directive(&fx, "run-checkpoint-checks").is_none());
+    assert!(directive(&fx, "decide-check").is_none());
+    // The content of the checkpoint changes: the skip still holds.
+    fs::write(fx.work("K-1").join("src/b.txt"), "more\n").unwrap();
+    assert!(directive(&fx, "run-checkpoint-checks").is_none());
+}
+
+#[test]
+fn a_later_request_to_run_a_skipped_check_again_ends_the_skip() {
+    let fx = Fx::new();
+    project(&fx, &[]);
+    assert_eq!(review(&fx, json!([])).code, 0);
+    assert_eq!(rerun(&fx, "X-2", "Run X-2 again.").code, 0);
+    assert!(directive(&fx, "run-checkpoint-checks").is_some());
+    // A skip after the request settles it: nothing is offered and the close does not wait.
+    assert_eq!(skip(&fx, "X-2", "Skip X-2.").code, 0);
+    assert!(directive(&fx, "run-checkpoint-checks").is_none());
+    assert!(directive(&fx, "close-checkpoint").is_some());
+    assert_eq!(rerun(&fx, "X-2", "Actually run X-2 again.").code, 0);
+    let d = directive(&fx, "run-checkpoint-checks").expect("the check is offered again");
+    assert_eq!(d["checks"], json!(["X-2"]), "{d}");
+}
+
+#[test]
+fn a_skip_needs_the_words_of_a_new_message_and_a_check_the_checkpoint_lists() {
+    let fx = Fx::new();
+    project(&fx, &[("X-8", "human")]);
+    // No message of the human holds the words.
+    let o = fx.refused(&["checkpoint", "check", "K-1", "--skip", "X-2", "--quote", "Skip it."]);
+    assert_ne!(o.code, 0);
+    assert_eq!(skip(&fx, "X-2", "Skip it.").code, 0);
+    // The same message asks once.
+    let o = fx.refused(&["checkpoint", "check", "K-1", "--skip", "X-2", "--quote", "Skip it."]);
+    assert_ne!(o.code, 0);
+    let o = skip(&fx, "X-9", "Skip X-9 too.");
+    assert!(o.stderr.contains("X-9 is not a check that K-1 lists"), "{}", o.stderr);
+    let o = skip(&fx, "X-8", "Skip the look too.");
+    assert!(o.stderr.contains("checkpoint-step gate"), "{}", o.stderr);
+    let o = skip(&fx, "X-3", "Skip the review too.");
+    assert!(o.stderr.contains("checkpoint review"), "{}", o.stderr);
+    let o = skip(&fx, "", "Skip nothing.");
+    assert!(o.stderr.contains("no check was named"), "{}", o.stderr);
+}

@@ -6,7 +6,7 @@ Checkpoint actions in `bf next --json`:
 - `decide-checkpoint-review` (human; a parked review; their words come from a message written after the question was put to them).
 - `audit-checkpoint` (an auditor; start the role the directive names with its brief and token, beside the verifier; it files its findings through its audit round and the engine writes the check's receipt).
 - `decide-low-findings` (human; accept, decline or pick low findings).
-- `decide-check` (human; a check failed or could not be run, or a required check has no receipt and nothing runs for it: the human may run it again, accept it, or switch it off, see `rerun` and `accept` below).
+- `decide-check` (human; a check failed or could not be run, or a required check has no receipt and nothing runs for it: the human may run it again, accept it, call a failure flaky, skip it, or switch it off, see `rerun`, `accept`, `flaky` and `skip` below).
 - `decide-checkpoint-fix` (human; a fix needs a plan change, was turned down or was aborted; opening it again takes their words, from a message written after the question was put to them).
 - `decide-wave-check` (human; a wave check failed and its fix was turned down).
 - `answer-wave-checks` and `answer-unit-checks` (human; the two plan questions, see `build-loop.md`).
@@ -26,6 +26,8 @@ What to run on a checkpoint fix:
 - `accept`: from `decide-check` the human may accept a check in their own words with `bf checkpoint check <K> --accept <X-ids> --quote "<their words>"`, for an unreachable mark at once and for a failed mark only once its fix was turned down or waits for the human.
 - An accept is run from the main checkout with words written after `bf next` gave `decide-check`; the engine refuses it while the human-absent flag is on, and it ends when the content changes.
 - `rerun`: when the human asks for any check to run again (the review, an audit, a command check, any check), run `bf checkpoint check <K> --rerun <X-ids> --person-asked --quote "<their words>"` and follow `bf next`.
+- `skip`: when the human says to skip a check, at any time before the close, run `bf checkpoint check <K> --skip <X-ids> --quote "<their words>"`. The check is not run and not demanded; the close lists it with their words. A later `--rerun` of it ends the skip.
+- `flaky`: when the human calls the failure of a command check flaky, run `bf checkpoint check <K> --flaky <X-ids> --quote "<their words>"`; a passing run at that content then counts, and `bf next` offers the check again if it has none. Never write a flaky judgement yourself.
 - Take every such request: never argue, never count the requests, never wait for a limit. Each one needs a new message of theirs.
 - Findings the human accepted or declined give the check its receipt; there is nothing more to run for them.
 - One message that accepts several findings is one `bf checkpoint finding <K> --accept <ids> --quote "<their words>"` call naming all of them, ids and `low` together.
@@ -57,4 +59,4 @@ Never suggest it. Only after the human writes in chat that they grant a test run
 ## Load
 
 - The conductor never tells a worker to skip a check for load and writes no load limit into a prompt. With the human present it asks the human one short question, run now or wait; with the human absent it waits for its next read of `bf next`.
-- When a timing check fails a second time on a quiet machine at about the same margin, the conductor puts the choice to the human instead of running a third time: run again, open a checkpoint fix, or, once that fix was turned down or waits for the human, accept the check with `bf checkpoint check <K> --accept`.
+- When a timing check fails a second time on a quiet machine at about the same margin, the conductor puts the choice to the human instead of running a third time: run again, open a checkpoint fix, or, once that fix was turned down or waits for the human, accept the check with `bf checkpoint check <K> --accept`; a failure the human calls flaky takes `--flaky`.
