@@ -597,16 +597,11 @@ struct Commit {
 }
 
 /// The transcripts a piece of work may lie in: the folder of each session whose own transcript the
-/// message hook noted (its subagents' transcripts), not the whole tree of the harness. A session whose
-/// own transcript was last touched before the search began is not looked into.
+/// message hook noted (its subagents' transcripts), not the whole tree of the harness.
 fn piece_candidates(p: &Project, since: u64) -> Vec<(PathBuf, u64)> {
     let mut v = Vec::new();
     for t in files::noted_transcripts(p) {
-        let own = PathBuf::from(&t);
-        if mtime(&own) + 120 < since {
-            continue;
-        }
-        walk(&own.with_extension(""), 0, &mut v);
+        walk(&PathBuf::from(&t).with_extension(""), 0, &mut v);
     }
     v.sort();
     v.dedup();
@@ -962,8 +957,8 @@ pub fn read_session(p: &Project, id: &str, f: &mut SessionFile) -> R<()> {
     let mut own_ok = false;
     for path in &found {
         let Some(canon) = under_root(&root, path) else {
-            // A transcript that cannot be placed under the root is looked at again.
-            if *path == own {
+            // A transcript that exists and cannot be placed under the root is looked at again.
+            if *path == own || path.exists() {
                 clean = false;
             }
             continue;
@@ -982,7 +977,11 @@ pub fn read_session(p: &Project, id: &str, f: &mut SessionFile) -> R<()> {
                         st["class"] = json!(m);
                         m
                     }
-                    None => continue,
+                    None => {
+                        // Not classified yet (no message in it, or it could not be read): looked at again.
+                        clean = false;
+                        continue;
+                    }
                 },
             };
             if !class.is_empty() {

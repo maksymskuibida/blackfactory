@@ -121,44 +121,38 @@ fn the_pieces_of_one_take_are_written_in_one_write_and_the_totals_are_the_files(
 }
 
 #[test]
-fn a_transcript_outside_every_noted_session_folder_is_never_opened() {
+fn a_transcript_outside_every_noted_session_folder_is_not_read() {
     let fx = tokens_run();
-    let toks = pieces(&fx, 1);
-    // A named pipe where the whole tree was once walked: opened, it would hang.
-    let other = fx.transcript_root().join("other-project");
-    fs::create_dir_all(&other).unwrap();
-    let pipe = other.join("agent-trap.jsonl");
-    assert!(std::process::Command::new("mkfifo").arg(&pipe).status().unwrap().success());
-    let tree = other.join("someone-else").join("subagents");
+    // The account's home holds the harness's folder, as a real one does: the whole tree under it was
+    // once walked, and a piece of work lying in another project's session folder was found there.
+    let home = fx.root.parent().unwrap().join("walk-home");
+    fs::create_dir_all(home.join(".claude")).unwrap();
+    let link = home.join(".claude/projects");
+    if !link.exists() {
+        std::os::unix::fs::symlink(fx.transcript_root(), &link).unwrap();
+    }
+    fx.must(&["unit", "start", "U-1"]);
+    let token = fx.take_token("U-1", "builder");
+    let tree = fx.transcript_root().join("other-project/someone-else/subagents");
     fs::create_dir_all(&tree).unwrap();
-    piece_file(&tree, "agent-0.jsonl", &toks[0], &[usage_line("model-1", 10, 20)]);
+    piece_file(&tree, "agent-0.jsonl", &token, &[usage_line("model-1", 10, 20)]);
     let _ = fx.worker_dir();
-    let p = fx.project();
-    // Run off a thread so a build that opens the pipe fails the test and does not hang it.
-    let (tx, rx) = std::sync::mpsc::channel();
-    let q = p.clone();
-    std::thread::spawn(move || {
-        bf::cost::take(&q);
-        let _ = tx.send(());
-    });
-    let done = rx.recv_timeout(std::time::Duration::from_secs(20));
-    if done.is_err() {
-        // Let the stuck reader go.
-        let _ = fs::OpenOptions::new().write(true).custom_open_nonblock().open(&pipe);
-    }
-    assert!(done.is_ok(), "the count opened a file outside the noted folders");
-    assert!(recorded(&fx).iter().all(|e| e["tokens"].is_null()), "a transcript outside was read");
-}
-
-trait NonBlock {
-    fn custom_open_nonblock(&mut self) -> &mut Self;
-}
-
-impl NonBlock for fs::OpenOptions {
-    fn custom_open_nonblock(&mut self) -> &mut Self {
-        use std::os::unix::fs::OpenOptionsExt;
-        self.custom_flags(libc::O_NONBLOCK)
-    }
+    let h = home.to_string_lossy().to_string();
+    let env = [("BF_TEST_ACCOUNT_HOME", h.as_str())];
+    let o = fx.bf_env(
+        &fx.root,
+        &["report", "U-1", "--result", "built", "--role", "builder", "--token", &token],
+        "",
+        &env,
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    let c = fx.bf_env(&fx.root, &["cost", "status", "--json"], "", &env).json();
+    assert_eq!(c["intent_spent"].as_f64().unwrap(), 0.0, "{c}");
+    assert_eq!(c["unknown"].as_u64().unwrap(), 1, "{c}");
+    // The same file in the folder of a noted session is read.
+    fs::rename(tree.join("agent-0.jsonl"), fx.worker_dir().join("agent-0.jsonl")).unwrap();
+    let c = fx.bf_env(&fx.root, &["cost", "status", "--json"], "", &env).json();
+    assert_eq!(c["intent_spent"].as_f64().unwrap(), 37.0, "{c}");
 }
 
 fn tie_session(fx: &Fx, id: &str, transcript: &Path) {

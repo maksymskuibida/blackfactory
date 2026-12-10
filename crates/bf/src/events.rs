@@ -590,8 +590,7 @@ pub fn append_to(p: &Project, scope: &Scope, event: Event) -> R<Value> {
     Ok(out.remove(0))
 }
 
-/// Append several events to one scope in one write (one load of the log, one lock), so a process cut
-/// off leaves none of them or all of them. Only kinds of the list of this version are taken.
+/// Append several events to one scope in one write (one load of the log, one lock). Only kinds of the list of this version are taken.
 pub fn append_many_to(p: &Project, scope: &Scope, events: Vec<Event>) -> R<Vec<Value>> {
     for event in &events {
         if !NEW_KINDS.contains(&event.kind.as_str()) {
