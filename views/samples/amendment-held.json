@@ -243,7 +243,8 @@
      }
     ],
     "mark": {
-     "how": "new"
+     "how": "new",
+     "kind": "checkpoint"
     }
    },
    {
@@ -262,7 +263,8 @@
     ],
     "mark": {
      "how": "moved",
-     "from": "K-2"
+     "from": "K-2",
+     "kind": "unit"
     }
    }
   ],

@@ -628,6 +628,11 @@ impl Edit {
             .collect()
     }
 
+    /// The IDs of the units, checkpoints and checks on disk now, before the operations.
+    pub fn disk_ids(&self) -> impl Iterator<Item = &String> {
+        self.disk.keys()
+    }
+
     /// The record of this ID as it is on disk now, before the operations.
     pub fn disk_record(&self, id: &str) -> Option<&Value> {
         self.disk.get(id)

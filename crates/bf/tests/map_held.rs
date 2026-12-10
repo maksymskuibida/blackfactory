@@ -140,7 +140,7 @@ fn the_map_draws_the_plan_the_held_insertion_would_leave_and_marks_what_it_makes
     assert!(ck(&m, "K-1").get("held").is_none());
     // The unit that moved says where it came from; the others carry no mark.
     assert_eq!(unit(&m, "U-3")["checkpoint"], "K-2");
-    assert_eq!(unit(&m, "U-3")["held"], json!({"how": "moved", "from": "K-3", "from_was": "K-2"}), "{m}");
+    assert_eq!(unit(&m, "U-3")["held"], json!({"how": "moved", "from": "K-2", "from_now": "K-3"}), "{m}");
     assert!(unit(&m, "U-2").get("held").is_none());
     // Each unit is drawn once, and nothing is written before the approval.
     assert_eq!(m["units"].as_array().unwrap().len(), 4);
@@ -202,9 +202,13 @@ fn the_amendment_page_lists_what_the_held_operations_leave_each_with_its_mark() 
     let by = |id: &str| changed.iter().find(|c| c["id"] == id).unwrap_or_else(|| panic!("no {id} in {v}"));
     assert_eq!(by("new-K-2")["how"], "new");
     assert_eq!(by("new-K-2")["mark"]["how"], "new");
-    assert_eq!(by("K-2")["mark"], json!({"how": "renumbered", "was": "K-2", "out": ["U-3"]}));
+    assert_eq!(by("new-K-2")["mark"]["kind"], "checkpoint");
+    // The copy of the unit's check is a new check, not a new checkpoint.
+    let check = changed.iter().find(|c| c["mark"]["kind"] == "check").unwrap_or_else(|| panic!("no new check in {v}"));
+    assert_eq!(check["mark"]["how"], "new");
+    assert_eq!(by("K-2")["mark"], json!({"how": "renumbered", "was": "K-2", "now": "K-3", "out": ["U-3"], "kind": "checkpoint"}));
     assert_eq!(by("U-3")["mark"]["how"], "moved");
-    assert_eq!(by("U-3")["mark"]["from"], "K-3");
+    assert_eq!(by("U-3")["mark"]["from"], "K-2");
     assert_eq!(v["amendment"]["held"]["applies"], true);
     // A record listed as changed is not also listed as unchanged.
     let un = v["amendment"]["unchanged"].as_array().unwrap();
@@ -214,4 +218,29 @@ fn the_amendment_page_lists_what_the_held_operations_leave_each_with_its_mark() 
 #[test]
 fn an_insertion_makes_the_map_stale() {
     assert!(bf::events::changes_map("amend.checkpoint"));
+}
+
+#[test]
+fn a_held_merge_marks_the_units_it_moves_and_the_checkpoint_it_takes_away_by_their_numbers_today() {
+    let fx = Fx::new();
+    plan4(&fx, false);
+    open(&fx, "K-1");
+    fx.must(&["amend", "checkpoint", "merge", "K-1", "K-2"]);
+    let m = map(&fx);
+    // K-1 now holds U-1, U-2 and U-3; the old K-3 reads as K-2.
+    assert_eq!(ck(&m, "K-1")["units"], json!(["U-1", "U-2", "U-3"]), "{m}");
+    assert_eq!(ck(&m, "K-2")["units"], json!(["U-4"]));
+    assert_eq!(ck(&m, "K-2")["held"], json!({"how": "renumbered", "was": "K-3"}), "{m}");
+    assert_eq!(m["checkpoints"].as_array().unwrap().len(), 2, "{m}");
+    // The units came from the checkpoint that is merged away, which no checkpoint of the new plan stands for.
+    assert_eq!(unit(&m, "U-2")["held"], json!({"how": "moved", "from": "K-2"}), "{m}");
+    assert_eq!(m["held"]["gone"], json!(["K-2"]));
+    // On the amendment page the merged-away checkpoint and the renumbered one do not share an ID.
+    let v = fx.must(&["view", "amendment", "A-1", "--json"]).json();
+    let ids: Vec<&str> = v["amendment"]["changed"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
+    let mut sorted = ids.clone();
+    sorted.sort();
+    sorted.dedup();
+    assert_eq!(sorted.len(), ids.len(), "{ids:?}");
+    assert!(ids.contains(&"gone-K-2"), "{ids:?}");
 }

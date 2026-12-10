@@ -674,6 +674,6 @@ fn the_marks_of_held_checkpoint_changes_show_on_the_closed_rows_at_both_sizes() 
         assert_eq!(shown.len(), 3, "{r}");
         assert!(shown[0].starts_with("This amendment holds checkpoint changes (1)."), "{r}");
         assert!(shown.contains(&"A new checkpoint once approved."), "{r}");
-        assert!(shown.contains(&"Moves to this place from K-2 once approved."), "{r}");
+        assert!(shown.contains(&"Moves to this place from K-2 once approved. Checkpoint numbers here are those of today."), "{r}");
     }
 }

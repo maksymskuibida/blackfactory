@@ -15,7 +15,7 @@
         "ops": { "type": "integer", "minimum": 1 },
         "applies": { "type": "boolean" },
         "problem": { "type": "string" },
-        "gone": { "type": "array", "description": "Checkpoints the operations leave no place for.", "items": { "type": "string" } }
+        "gone": { "type": "array", "description": "Checkpoints of the plan in force that a merge takes away, numbered as today.", "items": { "type": "string" } }
       }
     },
     "checkpoints": {
@@ -80,7 +80,7 @@
           "waits": { "type": "array", "items": { "type": "string" } },
           "missing_link": { "type": "string", "description": "The checkpoint before the unit's own, which the unit does not list in depends_on." },
           "why": { "type": "string", "description": "Why a parked unit stopped, or the note of a blocked one." },
-          "held": { "type": "object", "description": "A held operation moved the unit: `from` is the checkpoint it came from as numbered after the approval, `from_was` its number now when that differs.", "properties": { "how": { "enum": ["moved"] }, "from": { "type": "string" }, "from_was": { "type": "string" } } }
+          "held": { "type": "object", "description": "A held operation moved the unit: `from` is the checkpoint it was on as numbered today, `from_now` as numbered after the approval.", "properties": { "how": { "enum": ["moved"] }, "from": { "type": "string", "description": "The checkpoint it was on, numbered as today." }, "from_now": { "type": "string", "description": "The same checkpoint numbered after the approval; left out when a merge takes it away." } } }
         }
       }
     },

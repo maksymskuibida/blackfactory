@@ -35,6 +35,7 @@
  "map.held_name": "Not approved yet",
  "map.held_tag": "Not approved",
  "map.held_moved": "Moved here from {from}",
+ "map.held_moved_gone": "Moved here from {from}, which is merged away",
  "map.held_new": "New checkpoint",
  "map.held_renumbered": "Was {was}, renumbered",
  "map.held_changed": "Changed by {amendment}",

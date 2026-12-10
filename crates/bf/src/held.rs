@@ -8,7 +8,7 @@ use crate::events::State;
 use crate::plan::Plan;
 use crate::refusal::{Fail, R};
 use crate::store::{s, Project};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
 /// The open amendment's operations, applied in memory.
@@ -52,17 +52,23 @@ impl Held {
         Some(base.edited(e.units.clone(), e.cps.clone(), e.checks.clone()))
     }
 
-    /// Where a checkpoint of the disk plan is numbered after the approval.
-    fn now_number(e: &Edit, old: &str) -> String {
-        e.renames
-            .iter()
-            .find(|(o, _)| o == old)
-            .map(|(_, n)| n.clone())
-            .unwrap_or_else(|| old.to_string())
+    /// The number a checkpoint of the plan after the operations has in the plan in force; None for a new one.
+    fn origin(e: &Edit, now: &str) -> Option<String> {
+        if e.created.iter().any(|c| c == now) {
+            return None;
+        }
+        Some(
+            e.renames
+                .iter()
+                .find(|(_, n)| n == now)
+                .map(|(o, _)| o.clone())
+                .unwrap_or_else(|| now.to_string()),
+        )
     }
 
-    /// Each unit an operation moves onto another checkpoint: `{how: "moved", from, from_was?}`, where `from` is
-    /// the checkpoint it came from as numbered after the approval and `from_was` its number now, when that differs.
+    /// Each unit an operation moves onto another checkpoint: `{how: "moved", from, from_now?}`, where `from` is
+    /// the checkpoint it was on, numbered as in the plan in force (the numbers of the records now), and
+    /// `from_now` the same checkpoint numbered after the approval, left out when a merge takes it away.
     pub fn unit_marks(&self) -> BTreeMap<String, Value> {
         let mut out = BTreeMap::new();
         let Some(e) = &self.edit else { return out };
@@ -72,48 +78,73 @@ impl Held {
                 continue;
             };
             let was = s(old, "checkpoint");
-            let from = Self::now_number(e, was);
-            if from == s(u, "checkpoint") {
+            if Self::origin(e, s(u, "checkpoint")).as_deref() == Some(was) {
                 continue;
             }
-            let mut m = json!({"how": "moved", "from": from});
-            if from != was {
-                m["from_was"] = json!(was);
+            let mut m = json!({"how": "moved", "from": was});
+            // The checkpoint it came from, as numbered after the approval; none when it is merged away.
+            if let Some(k) = e
+                .cps
+                .iter()
+                .find(|k| Self::origin(e, s(k, "id")).as_deref() == Some(was))
+            {
+                m["from_now"] = json!(s(k, "id"));
             }
             out.insert(id.to_string(), m);
         }
         out
     }
 
-    /// Each checkpoint an operation makes (`new`), renumbers (`renumbered`, with `was`) or changes (`changed`,
-    /// with `out`, the units that left it).
+    /// Each checkpoint an operation makes (`new`), renumbers (`renumbered`, with `was`, its number in the plan
+    /// in force) or changes (`changed`). `out` lists the units that left it, by their ID.
     pub fn checkpoint_marks(&self) -> BTreeMap<String, Value> {
         let mut out = BTreeMap::new();
         let Some(e) = &self.edit else { return out };
         let marks = self.unit_marks();
         for k in &e.cps {
             let id = s(k, "id");
+            let origin = Self::origin(e, id);
             let left: Vec<&String> = marks
                 .iter()
-                .filter(|(_, m)| m["from"] == id)
+                .filter(|(_, m)| origin.as_deref().is_some_and(|o| m["from"] == o))
                 .map(|(u, _)| u)
                 .collect();
-            let mark = if e.created.iter().any(|c| c == id) {
-                json!({"how": "new"})
-            } else if let Some((o, _)) = e.renames.iter().find(|(_, n)| n == id) {
-                let mut m = json!({"how": "renumbered", "was": o});
-                if !left.is_empty() {
-                    m["out"] = json!(left);
+            let mark = match &origin {
+                None => json!({"how": "new"}),
+                Some(o) if o != id => {
+                    let mut m = json!({"how": "renumbered", "was": o});
+                    if !left.is_empty() {
+                        m["out"] = json!(left);
+                    }
+                    m
                 }
-                m
-            } else if e.disk_record(id) != Some(k) || !left.is_empty() {
-                json!({"how": "changed", "out": left})
-            } else {
-                continue;
+                Some(_) if e.disk_record(id) != Some(k) || !left.is_empty() => {
+                    json!({"how": "changed", "out": left})
+                }
+                Some(_) => continue,
             };
             out.insert(id.to_string(), mark);
         }
         out
+    }
+
+    /// The checkpoints of the plan in force that no checkpoint after the operations stands for (a merge takes
+    /// one into the checkpoint before it), by their number in the plan in force.
+    pub fn gone(&self) -> Vec<String> {
+        let Some(e) = &self.edit else { return vec![] };
+        let kept: Vec<String> = e
+            .cps
+            .iter()
+            .filter_map(|k| Self::origin(e, s(k, "id")))
+            .collect();
+        let mut gone: Vec<String> = e
+            .disk_ids()
+            .filter(|id| id.starts_with("K-") && !kept.contains(id))
+            .cloned()
+            .collect();
+        gone.sort_by_key(|id| id.trim_start_matches("K-").parse::<u64>().unwrap_or(0));
+        gone.dedup();
+        gone
     }
 
     /// The page-level block of the map: what is held, by which amendment, and whether it fits.
@@ -123,26 +154,27 @@ impl Held {
         if !self.problem.is_empty() {
             v["problem"] = json!(self.problem);
         }
-        if let Some(e) = &self.edit {
-            v["gone"] = json!(e.removed);
+        if self.edit.is_some() {
+            v["gone"] = json!(self.gone());
         }
         v
     }
 
     /// The records the operations leave that differ from the disk, in the shape of an amendment page's
-    /// changed list, each with its `mark`. A renumbered checkpoint keeps its old number as its ID and a new one
-    /// is `new-K-n`, as on the run page; a checkpoint with no place left is `removed`.
+    /// changed list, each with its `mark`. A renumbered checkpoint keeps its number in the plan in force as its
+    /// ID, a new record is `new-<ID>` and a checkpoint merged away is `gone-<number in force>`, as on the run page.
     pub fn changes(&self) -> Vec<Value> {
         let mut out = Vec::new();
         let Some(e) = &self.edit else { return out };
         let (um, km) = (self.unit_marks(), self.checkpoint_marks());
         for r in e.changed() {
             let id = s(&r, "id").to_string();
-            let mark = um
+            let kind = s(&r, "kind").to_string();
+            let mut mark = um
                 .get(&id)
                 .or_else(|| km.get(&id))
-                .cloned()
-                .unwrap_or(Value::Null);
+                .and_then(|m| m.as_object().cloned())
+                .unwrap_or_default();
             let (eid, how, was) = if let Some((old, _)) = e.renames.iter().find(|(_, n)| *n == id) {
                 (old.clone(), "changed", e.disk_record(old).cloned())
             } else if e.created.contains(&id) || e.disk_record(&id).is_none() {
@@ -150,39 +182,35 @@ impl Held {
             } else {
                 (id.clone(), "changed", e.disk_record(&id).cloned())
             };
-            let mut mark = if mark.is_null() {
-                Map::new()
-            } else {
-                mark.as_object().cloned().unwrap_or_default()
-            };
-            if how == "changed" && mark.is_empty() {
-                mark.insert("how".into(), json!("changed"));
-            }
             if mark.get("how").is_none() {
                 mark.insert("how".into(), json!(how));
             }
+            if mark.get("how") == Some(&json!("renumbered")) {
+                mark.insert("now".into(), json!(id));
+            }
+            mark.insert("kind".into(), json!(kind));
             out.push(json!({"id": eid, "how": how, "kept": false, "record": r,
                 "was": was.unwrap_or(Value::Null), "mark": mark}));
         }
         // A unit an operation puts on a new checkpoint under the number it already names reads the same as on
         // disk; it is still moved.
         for (id, m) in &um {
-            if out.iter().any(|c| c["id"] == id.as_str()) {
+            if out.iter().any(|c| c["record"]["id"] == id.as_str()) {
                 continue;
             }
             if let Some(u) = e.units.iter().find(|u| s(u, "id") == id) {
+                let mut mark = m.clone();
+                mark["kind"] = json!("unit");
                 out.push(
                     json!({"id": id, "how": "changed", "kept": false, "record": u,
-                    "was": e.disk_record(id).cloned().unwrap_or(Value::Null), "mark": m}),
+                    "was": e.disk_record(id).cloned().unwrap_or(Value::Null), "mark": mark}),
                 );
             }
         }
-        for id in &e.removed {
-            if let Some(old) = e.disk_record(id) {
-                out.push(
-                    json!({"id": id, "how": "removed", "kept": false, "record": Value::Null,
-                    "was": old, "mark": {"how": "gone"}}),
-                );
+        for id in self.gone() {
+            if let Some(old) = e.disk_record(&id) {
+                out.push(json!({"id": format!("gone-{id}"), "how": "removed", "kept": false,
+                    "record": Value::Null, "was": old, "mark": {"how": "gone", "kind": "checkpoint"}}));
             }
         }
         out

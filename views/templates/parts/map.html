@@ -191,7 +191,7 @@ window.BF.part('map', function (C) {
     function card(u) {
       var name = L('map.unit_name', { id: u.id, state: word(u.state), title: u.title || '' });
       if (u.missing_link) name += '. ' + L('map.missing_link_name', { checkpoint: u.missing_link });
-      var hu = u.held && u.held.how === 'moved' ? L('map.held_moved', { from: u.held.from }) : '';
+      var hu = u.held && u.held.how === 'moved' ? (u.held.from_now ? L('map.held_moved', { from: u.held.from_now }) : L('map.held_moved_gone', { from: u.held.from })) : '';
       if (hu) name += '. ' + L('map.held_name') + ' ' + hu;
       var kids = [
         el('span', 'mp-ch', [el('span', 'mp-g' + (u.missing_link ? ' miss' : ''), GLYPH[u.state] || GLYPH.planned), el('b', null, u.id), el('span', 'mp-sw', word(u.state))]),

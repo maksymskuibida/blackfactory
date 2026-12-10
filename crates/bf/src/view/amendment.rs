@@ -196,18 +196,24 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
         changed.push(e);
         changed_rows.push(r);
     }
-    // What the held checkpoint operations leave, as the plan will read after the approval: a record the
-    // narrowing already lists stays as it is there.
+    // What the held checkpoint operations leave, as the plan will read after the approval.
     let held = crate::held::of(p, st)?.filter(|h| h.amend == a.id);
-    if let Some(h) = &held {
-        for c in h.changes() {
-            if a.changes.iter().any(|x| x["id"] == c["id"]) {
-                continue;
-            }
-            let (e, r) = changed_entry(&c);
-            changed.push(e);
-            changed_rows.push(r);
+    let mut leave = held.as_ref().map(|h| h.changes()).unwrap_or_default();
+    // A record the narrowing already lists keeps its approved old version; it takes the record the operations
+    // leave and the mark of what they do.
+    for c in changed.iter_mut() {
+        if let Some(i) = leave.iter().position(|l| l["id"] == c["id"]) {
+            let l = leave.remove(i);
+            let (e, _) = changed_entry(&json!({"id": c["id"], "how": c["how"], "kept": c["kept"],
+                "record": l["record"], "was": a.changes.iter().find(|x| x["id"] == c["id"]).map(|x| x["was"].clone()).unwrap_or(Value::Null),
+                "mark": l["mark"]}));
+            *c = e;
         }
+    }
+    for c in leave {
+        let (e, r) = changed_entry(&c);
+        changed.push(e);
+        changed_rows.push(r);
     }
     let (mut unchanged, mut unchanged_rows) = (Vec::new(), Vec::new());
     for id in set {

@@ -282,8 +282,8 @@ window.BF.part('amendment', function (C) {
   function markText(m) {
     if (!isObj(m)) return '';
     if (m.how === 'moved') return L('amend.held_moved', { from: String(m.from || '') });
-    if (m.how === 'new') return L('amend.held_new');
-    if (m.how === 'renumbered') return L('amend.held_renumbered', { was: String(m.was || '') });
+    if (m.how === 'new') return L(m.kind === 'check' ? 'amend.held_new_check' : 'amend.held_new');
+    if (m.how === 'renumbered') return L('amend.held_renumbered', { now: String(m.now || '') });
     if (m.how === 'gone') return L('amend.held_gone');
     if (m.how === 'changed') return L('amend.held_changed');
     return '';

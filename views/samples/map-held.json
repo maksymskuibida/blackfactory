@@ -782,7 +782,8 @@
    ],
    "held": {
     "how": "moved",
-    "from": "K-2"
+    "from": "K-2",
+    "from_now": "K-2"
    }
   },
   {
@@ -810,7 +811,8 @@
    "waits": [],
    "held": {
     "how": "moved",
-    "from": "K-2"
+    "from": "K-2",
+    "from_now": "K-2"
    }
   },
   {
