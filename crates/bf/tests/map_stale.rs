@@ -158,7 +158,11 @@ fn outside_a_project_the_command_is_refused_with_exit_two() {
 fn hook(dir: &std::path::Path, stdin: &str, path: &str, state: &std::path::Path) -> (i32, String) {
     let script =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/hooks/map-stale.sh");
+    // A harness session's variables on this machine must not decide the result: run detached from the
+    // harness, `bf` refuses a command that carries them (as `common::hermetic` and `Fx` also scrub).
     let mut c = Command::new("sh")
+        .env_remove("CLAUDE_CODE_SESSION_ID")
+        .env_remove("BF_SESSION")
         .arg(script)
         .env("PATH", path)
         .env("CLAUDE_PROJECT_DIR", dir)
