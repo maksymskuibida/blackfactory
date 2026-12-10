@@ -317,6 +317,14 @@ pub fn classify_prompt(
         }
     }
     if let Some(cwd) = payload.get("cwd").and_then(|v| v.as_str()) {
+        // A session in a git worktree's copy of the workspace speaks in the main checkout (C-1).
+        let real = std::fs::canonicalize(cwd).unwrap_or_else(|_| cwd.into());
+        let in_main = crate::store::layout::as_in_main(&real);
+        let cwd = if in_main != real {
+            in_main.as_path()
+        } else {
+            Path::new(cwd)
+        };
         if !project_root.is_empty() {
             if !Path::new(cwd).starts_with(project_root) {
                 return Err(strings::t("sweep_core.gates.classify_prompt.10", &[]));
