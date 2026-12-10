@@ -3691,7 +3691,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                 }
                 st.turns[turn_ix[&tseq]].used = true;
             }
-            "checkpoint.check.skip" => {
+            "checkpoint.check.human_skip" => {
                 let k = sv("checkpoint");
                 let tseq = ev["turn"].as_u64().unwrap_or(0);
                 let checks = crate::store::str_list(ev, "checks");
@@ -3700,7 +3700,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     || st.closed.contains_key(&k)
                     || st.absent.on
                     || !decision_turn_ok(
-                        "checkpoint.check.skip",
+                        "checkpoint.check.human_skip",
                         &st,
                         &turn_ix,
                         tseq,

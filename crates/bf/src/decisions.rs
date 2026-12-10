@@ -523,7 +523,7 @@ pub(crate) const TURN_JUDGED_KINDS: &[&str] = &[
     "checkpoint.sync.release",
     "checkpoint.check.accept",
     "checkpoint.check.rerun",
-    "checkpoint.check.skip",
+    "checkpoint.check.human_skip",
     "checkpoint.check.flaky",
     "checkpoint.sync",
     "checkpoint.fix.open",

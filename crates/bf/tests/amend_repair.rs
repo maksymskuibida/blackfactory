@@ -112,22 +112,17 @@ fn a_repair_is_approved_with_no_stage_sentences_and_no_links() {
 }
 
 #[test]
-fn the_same_change_without_the_mark_still_needs_the_stages() {
+fn the_same_change_without_the_mark_is_covered_by_the_engines_not_affected_sentences() {
     let fx = Fx::tiny_project();
     let opened = fx.must(&["amend", "open", "X-1", "--json"]).json();
     narrow_all(&fx, &opened);
     fx.human("Yes, approve the new command.");
-    let o = fx.refused(&[
-        "amend",
-        "approve",
-        "A-1",
-        "--quote",
-        "approve the new command",
-    ]);
-    assert!(o.stderr.contains("stage(s)"), "{}", o.stderr);
+    // No stage needs a sentence of the agent: the engine writes "not affected" for each stage with no record.
+    fx.must(&["amend", "approve", "A-1", "--quote", "approve the new command"]);
     let st = fx.must(&["status", "--json"]).json();
     assert_eq!(st["repairs"], json!([]), "{st}");
     assert_eq!(st["amendments"][0]["repair"], false, "{st}");
+    assert_eq!(st["amendments"][0]["status"], "approved", "{st}");
 }
 
 #[test]

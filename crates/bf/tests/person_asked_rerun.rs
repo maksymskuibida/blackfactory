@@ -741,5 +741,5 @@ fn a_skip_before_the_checkpoint_has_a_working_copy_records_nothing_and_keeps_the
     assert_eq!(o.code, 0, "{}", o.all());
     assert!(o.stdout.contains("no working copy yet"), "{}", o.stdout);
     let log = fs::read_to_string(fx.project().log_path()).unwrap();
-    assert!(!log.contains("checkpoint.check.skip"), "nothing is recorded");
+    assert!(!log.contains("checkpoint.check.human_skip"), "nothing is recorded");
 }
