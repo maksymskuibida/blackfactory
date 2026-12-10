@@ -207,6 +207,13 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
     refuse_if_main_moved(p, &st)?;
     let run = need_run(&st)?;
     let pl = plan::load(p)?;
+    // A review round left open on content that has changed, or with a unit no longer landed, can never be
+    // reported on: the engine ends it, so landing does not wait for it for good (FU-56).
+    let st = if crate::ckreview::void_stale(p, &st, &pl, k)? {
+        events::require_chain(p)?
+    } else {
+        st
+    };
     if let Some(v) = check_state(&st, &pl, unit)? {
         return Ok(v);
     }

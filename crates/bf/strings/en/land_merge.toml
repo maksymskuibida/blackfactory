@@ -54,6 +54,9 @@
 
 "land_merge.brief.after" = "Fix the failing tests named above in your working copy, run the unit's checks again and report. The unit then gets one review round on the change, and lands after a clean one."
 
+"ckreview.stale.unit" = "the review round of {k} ended by the engine: {unit} is no longer landed, so the round can no longer be reported on"
+"ckreview.stale.content" = "the review round of {k} ended by the engine: the content it judged has changed"
+"ckreview.stale.lock" = "end the stale review round of {k}"
 "ckreview.abort.closed.why" = "{k} is closed, so it has no review round to end"
 "ckreview.abort.closed.step" = "Nothing to do: a closed checkpoint takes no more review."
 "ckreview.abort.none.why" = "{k} has no open review round: its last round has a result, or none was opened"

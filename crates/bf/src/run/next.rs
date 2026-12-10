@@ -926,6 +926,31 @@ fn heal_decision_receipts(p: &Project) -> R<()> {
     Ok(())
 }
 
+/// Ends the review round of a checkpoint that is stale (its content changed, or a unit is no longer
+/// landed), under the engine's lock. Only a checkpoint with a unit that waits to land is looked at: that is
+/// the one a stale round holds back.
+fn heal_stale_rounds(p: &Project) -> R<()> {
+    let st = events::require_chain(p)?;
+    let pl = crate::plan::load(p)?;
+    for k in &pl.checkpoints {
+        let kid = s(k, "id");
+        let waits = pl
+            .units
+            .iter()
+            .any(|u| s(u, "checkpoint") == kid && st.unit_state(s(u, "id")) == "reviewed");
+        if !waits || st.closed.contains_key(kid) {
+            continue;
+        }
+        if crate::ckreview::stale_reason(p, &st, &pl, kid)?.is_some() {
+            let _lock =
+                crate::lock::engine(p, &crate::strings::t("ckreview.stale.lock", &[("k", kid)]))?;
+            let st = events::require_chain(p)?;
+            crate::ckreview::void_stale(p, &st, &pl, kid)?;
+        }
+    }
+    Ok(())
+}
+
 /// The next directives, plus a plain statement of whether anything can start and, if not, why.
 pub fn next(p: &Project) -> R<Value> {
     // The cost of the work reported so far, and of every session, is read first (C-9, D-58).
@@ -940,6 +965,8 @@ pub fn next(p: &Project) -> R<Value> {
         crate::ckfix::write_overlay(p)?;
         // A checkpoint whose findings the human ended under an older engine gets the receipt it is owed.
         heal_decision_receipts(p)?;
+        // A review round left open on content that changed ends here, so no landing waits for it (FU-56).
+        heal_stale_rounds(p)?;
     }
     let st0 = events::require_chain(p)?;
     let design_only = st0.active_run().is_none() && !st0.gate_passed("plan", None);
@@ -1179,11 +1206,11 @@ pub fn next(p: &Project) -> R<Value> {
             strings::t("sweep_core.run_next.next.1", &[("n", &n.to_string())])
         );
     }
-    // The unit map is behind the log: one more step for the conductor, after the rest, that neither
-    // blocks nor reorders other work and leaves `can_start` as it was.
+    // The unit map is behind the log: the conductor's first step, so no session puts it off (FU-121). It
+    // stays first until the publish is recorded, blocks no other work and leaves `can_start` as it was.
     if let Some(d) = publish_map_directive(p, &st, &pl) {
         if let Some(ds) = v["directives"].as_array_mut() {
-            ds.push(d);
+            ds.insert(0, d);
         }
     }
     v["can_start"] = json!(can_start);

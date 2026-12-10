@@ -34,7 +34,7 @@ fn a_plan_with_units_and_no_map_recorded_gets_the_first_publish_directive() {
     assert_eq!(d["record_command"], "bf page set map <url>", "{d}");
     assert!(d["note"].as_str().unwrap().contains("first") || d["note"].as_str().unwrap().contains("no unit map"), "{d}");
     let ds = n.json()["directives"].as_array().unwrap().clone();
-    assert_eq!(ds.last().unwrap()["action"], "publish-map", "{}", n.stdout);
+    assert_eq!(ds[0]["action"], "publish-map", "{}", n.stdout);
     let text = fx.must(&["next"]).stdout;
     assert!(text.contains("publish to: a new private artifact"), "{text}");
     // Recording the map clears it.
@@ -102,9 +102,9 @@ fn a_unit_change_after_the_map_was_recorded_lists_publish_map_in_next_and_a_note
     );
     assert_eq!(d["record_command"], format!("bf page set map {URL}"), "{d}");
     assert!(n.json().get("map_behind").is_none(), "{}", n.stdout);
-    // The other work stays where it was: the directive is the last step.
+    // The directive is the first step; the other work follows it unchanged.
     let ds = n.json()["directives"].as_array().unwrap().clone();
-    assert_eq!(ds.last().unwrap()["action"], "publish-map", "{}", n.stdout);
+    assert_eq!(ds[0]["action"], "publish-map", "{}", n.stdout);
 
     let text = fx.must(&["next"]).stdout;
     assert!(text.contains("publish-map"), "{text}");
