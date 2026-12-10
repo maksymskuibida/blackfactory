@@ -145,7 +145,7 @@ fn probe_k12_r3_a_repeated_checkpoint_report_with_a_hand_cost_lowers_no_spend() 
         &env,
     );
     eprintln!("second report: code {} {}", o.code, o.all());
-    let f = fx.transcript_root().join("agent-reviewer.jsonl");
+    let f = fx.worker_dir().join("agent-reviewer.jsonl");
     let mut text = format!(
         "{}\n",
         json!({"type": "user", "message": {"role": "user", "content": format!("You are the checkpoint reviewer. Your token is {tok}.")}})
@@ -281,7 +281,7 @@ fn probe_k12_r3_a_repeated_checkpoint_report_with_a_hand_cost_lowers_no_spend() 
     assert_eq!(o.code, 0, "first report: {}", o.all());
     let o = fx.bf_env(&fx.root, &["report", "K-1", "--role", "reviewer", "--result", "findings", "--findings", "-", "--cost", "5000", "--token", &tok], &body, &env);
     eprintln!("second report: code {} {}", o.code, o.all());
-    let f = fx.transcript_root().join("agent-reviewer.jsonl");
+    let f = fx.worker_dir().join("agent-reviewer.jsonl");
     let mut text = format!("{}\n", json!({"type": "user", "message": {"role": "user", "content": format!("You are the checkpoint reviewer. Your token is {tok}.")}}));
     text.push_str(&usage_line("model-1", 500, 500));
     fs::write(&f, text).unwrap();

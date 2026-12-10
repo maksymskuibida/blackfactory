@@ -1580,6 +1580,25 @@ impl Fx {
         }
     }
 
+    /// The folder where the harness keeps the transcripts of the subagents of a session the engine
+    /// noted (the cost count looks only beside the transcripts it noted): a session transcript is
+    /// noted for the fixture, and its `subagents` folder is made and returned.
+    pub fn worker_dir(&self) -> PathBuf {
+        let own = self.transcript_root().join("noted-session.jsonl");
+        if !own.exists() {
+            fs::write(
+                &own,
+                "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"hello\"}}\n",
+            )
+            .unwrap();
+        }
+        bf::session::files::note_transcript(&self.project(), "noted-session", &own.to_string_lossy())
+            .unwrap();
+        let d = own.with_extension("").join("subagents");
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
     /// Change the policy the way the human does: edit the file, say so in chat, accept it.
     pub fn set_policy(&self, from: &str, to: &str) {
         let pol = self.root.join("factory/policy.toml");

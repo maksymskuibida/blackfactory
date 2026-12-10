@@ -7,7 +7,6 @@
 use crate::events::{self, Event, Scope};
 use crate::refusal::R;
 use crate::session::files::{self, SessionFile};
-use crate::session::home;
 use crate::store::layout::DEFAULT_SPACE;
 use crate::store::Project;
 use serde::{Deserialize, Serialize};
@@ -590,6 +589,62 @@ fn searching(x: &Piece, now: u64) -> bool {
         && (x.walk_from == 0 || now < x.walk_from.saturating_add(SEARCH_SECONDS))
 }
 
+/// What a piece remembers once its event is written.
+struct Commit {
+    token: String,
+    tokens: u64,
+    rec_value: Option<f64>,
+}
+
+/// The transcripts a piece of work may lie in: the folder of each session whose own transcript the
+/// message hook noted (its subagents' transcripts), not the whole tree of the harness.
+fn piece_candidates(p: &Project, since: u64) -> Vec<(PathBuf, u64)> {
+    let mut v = Vec::new();
+    for t in files::noted_transcripts(p) {
+        walk(&PathBuf::from(&t).with_extension(""), 0, &mut v);
+    }
+    v.sort();
+    v.dedup();
+    v.into_iter()
+        .map(|c| {
+            let t = mtime(&c);
+            (c, t)
+        })
+        .filter(|(_, t)| t + 120 >= since)
+        .collect()
+}
+
+/// Write the events of a take, one write for each log they belong to; an event of an intent that
+/// cannot be written there goes to the workspace log. Says for each event whether it was written.
+fn append_batch(p: &Project, items: &[(Scope, Value, Option<Commit>)]) -> Vec<bool> {
+    let mut ok = vec![false; items.len()];
+    let mut scopes: Vec<&Scope> = Vec::new();
+    for (s, _, _) in items {
+        if !scopes.contains(&s) {
+            scopes.push(s);
+        }
+    }
+    for scope in scopes {
+        let idx: Vec<usize> = (0..items.len()).filter(|i| &items[*i].0 == scope).collect();
+        let evs = || {
+            idx.iter()
+                .map(|i| Event::new("cost.recorded", items[*i].1.clone()))
+                .collect::<Vec<_>>()
+        };
+        let done = match events::append_many_to(p, scope, evs()) {
+            Ok(_) => true,
+            Err(_) if matches!(scope, Scope::Intent { .. }) => {
+                events::append_many_to(p, &Scope::Workspace, evs()).is_ok()
+            }
+            Err(_) => false,
+        };
+        for i in idx {
+            ok[i] = done;
+        }
+    }
+    ok
+}
+
 fn take_pieces(p: &Project, close: Option<&[String]>) -> R<()> {
     if !p.layout.has_intent() {
         return Ok(());
@@ -615,32 +670,24 @@ fn take_pieces(p: &Project, close: Option<&[String]>) -> R<()> {
         }
     }
     let root = p.transcript_root();
-    let dir = home::resolve_tilde(crate::adapter::DATA.transcript_dir);
-    let usable = !root.is_empty() && dir.is_some();
+    let usable = !root.is_empty();
     let tokens: Vec<String> = journal_tokens(p);
     let budget = p.policy.budget.clone();
-    // The candidates are listed once for the call, and only the files touched since the earliest issue
-    // of a piece still searched are kept.
+    // The candidates are listed once for the call: only the folders of the sessions the engine noted
+    // are looked into, and only the files touched since the earliest issue of a piece still searched
+    // are kept.
     let earliest = j
         .pieces
         .values()
         .filter(|x| searching(x, now))
         .map(|x| x.issued)
         .min();
-    let cands: Vec<(PathBuf, u64)> = match (usable, earliest, &dir) {
-        (true, Some(m), Some(d)) => {
-            let mut v = Vec::new();
-            walk(d, 0, &mut v);
-            v.into_iter()
-                .map(|c| {
-                    let t = mtime(&c);
-                    (c, t)
-                })
-                .filter(|(_, t)| t + 120 >= m)
-                .collect()
-        }
+    let cands: Vec<(PathBuf, u64)> = match (usable, earliest) {
+        (true, Some(m)) => piece_candidates(p, m),
         _ => Vec::new(),
     };
+    // The events of the whole take, written together after the loop.
+    let mut batch: Vec<(Scope, Value, Option<Commit>)> = Vec::new();
     // The real path of each candidate, found at most once, and only a path under the root is ever opened.
     let mut canon_of: Vec<Option<Option<PathBuf>>> = vec![None; cands.len()];
     let Journal { pieces, classes } = &mut j;
@@ -714,7 +761,7 @@ fn take_pieces(p: &Project, close: Option<&[String]>) -> R<()> {
             let mut d = base(true);
             d["reading"] = json!(len);
             d["kept"] = json!(kept);
-            let _ = append(p, &scope, d);
+            batch.push((scope.clone(), d, None));
         }
         let total_tokens = total.total();
         if total_tokens == 0 || total_tokens <= piece.rec_tokens {
@@ -723,6 +770,7 @@ fn take_pieces(p: &Project, close: Option<&[String]>) -> R<()> {
         let value = value_of(&total, &budget);
         let mut d = base(false);
         d["tokens"] = total.to_json();
+        let mut rec_value = None;
         match value {
             Some(v) => {
                 let prev = piece.rec_value.unwrap_or(0.0);
@@ -740,8 +788,7 @@ fn take_pieces(p: &Project, close: Option<&[String]>) -> R<()> {
                 }
                 d["hand"] = json!(hand);
                 d["was_unknown"] = json!(was);
-                piece.applied = true;
-                piece.rec_value = Some(v.max(prev));
+                rec_value = Some(v.max(prev));
             }
             None => {
                 d["value"] = Value::Null;
@@ -751,8 +798,28 @@ fn take_pieces(p: &Project, close: Option<&[String]>) -> R<()> {
                 d["was_unknown"] = json!(false);
             }
         }
-        if append(p, &scope, d).is_ok() {
-            piece.rec_tokens = total_tokens;
+        // What the piece remembers changes only once its event is written.
+        batch.push((
+            scope,
+            d,
+            Some(Commit {
+                token: tok.clone(),
+                tokens: total_tokens,
+                rec_value,
+            }),
+        ));
+    }
+    let written = append_batch(p, &batch);
+    for ((_, _, commit), ok) in batch.iter().zip(written) {
+        let (Some(c), true) = (commit, ok) else {
+            continue;
+        };
+        if let Some(piece) = j.pieces.get_mut(&c.token) {
+            piece.rec_tokens = c.tokens;
+            if let Some(v) = c.rec_value {
+                piece.applied = true;
+                piece.rec_value = Some(v);
+            }
         }
     }
     if let Some(units) = close {
@@ -792,6 +859,46 @@ fn place_of(p: &Project, f: &SessionFile) -> (Scope, String, &'static str) {
 
 /// The key in a session's transcript notes that says where its unknown cost was counted.
 const UNKNOWN_AT: &str = "unknown_at";
+
+/// The key in a session's transcript notes that holds what its transcripts looked like when they were
+/// last read to the end with nothing left to settle.
+const SEEN: &str = "seen";
+
+/// What the session's transcripts look like now: the length of the noted transcript and of every
+/// transcript in its folder. Equal to the stamp kept at the last clean reading, nothing was added.
+fn stamp_of(found: &[PathBuf]) -> String {
+    let mut text = String::new();
+    for f in found {
+        let len = fs::metadata(f)
+            .map(|m| m.len().to_string())
+            .unwrap_or_default();
+        text.push_str(&format!("{}\t{len}\n", f.to_string_lossy()));
+    }
+    crate::util::sha256_hex(text.as_bytes())
+}
+
+/// The noted transcript of a session and the transcripts in its folder.
+fn session_found(own: &Path) -> Vec<PathBuf> {
+    let mut found = vec![own.to_path_buf()];
+    walk(&own.with_extension(""), 0, &mut found);
+    found.dedup();
+    found
+}
+
+/// Whether a session's transcripts are as they were at its last clean reading: nothing to read, so
+/// no lock is taken and no file opened for it.
+fn session_unchanged(p: &Project, id: &str) -> bool {
+    let Ok(Some(f)) = files::read(p, id) else {
+        return false;
+    };
+    let Some(seen) = f.transcripts.get(SEEN).and_then(|v| v.as_str()) else {
+        return false;
+    };
+    let Some(tr) = files::pending_transcript(p, id) else {
+        return false;
+    };
+    stamp_of(&session_found(Path::new(&tr))) == seen
+}
 
 /// Read the transcripts of one session from where each stopped, and record what is new for the place
 /// the session's file names now: the intent, the space, or the default space for a session tied to
@@ -837,15 +944,23 @@ pub fn read_session(p: &Project, id: &str, f: &mut SessionFile) -> R<()> {
         return Ok(());
     };
     let own = PathBuf::from(&tr);
-    let mut found = vec![own.clone()];
-    walk(&own.with_extension(""), 0, &mut found);
-    found.dedup();
+    let found = session_found(&own);
+    // Taken before the reading, so a file that grows meanwhile is read once more, never missed.
+    let stamp = stamp_of(&found);
+    if f.transcripts.get(SEEN).and_then(|v| v.as_str()) == Some(stamp.as_str()) {
+        return Ok(());
+    }
+    let mut clean = true;
     // The tokens of every intent are listed only when a transcript besides the session's own is met.
     let mut tokens: Option<Vec<String>> = None;
     let mut delta = Usage::default();
     let mut own_ok = false;
     for path in &found {
         let Some(canon) = under_root(&root, path) else {
+            // A transcript that exists and cannot be placed under the root is looked at again.
+            if *path == own || path.exists() {
+                clean = false;
+            }
             continue;
         };
         let key = canon.to_string_lossy().to_string();
@@ -862,7 +977,11 @@ pub fn read_session(p: &Project, id: &str, f: &mut SessionFile) -> R<()> {
                         st["class"] = json!(m);
                         m
                     }
-                    None => continue,
+                    None => {
+                        // Not classified yet (no message in it, or it could not be read): looked at again.
+                        clean = false;
+                        continue;
+                    }
                 },
             };
             if !class.is_empty() {
@@ -891,7 +1010,7 @@ pub fn read_session(p: &Project, id: &str, f: &mut SessionFile) -> R<()> {
                     let _ = append(p, &scope, d);
                 }
             }
-            Pass::Unreadable => {}
+            Pass::Unreadable => clean = false,
         }
         f.transcripts.insert(key, st);
     }
@@ -945,6 +1064,11 @@ pub fn read_session(p: &Project, id: &str, f: &mut SessionFile) -> R<()> {
         }
         append(p, &scope, d)?;
     }
+    if clean && own_ok && !f.unknown_counted {
+        f.transcripts.insert(SEEN.into(), json!(stamp));
+    } else {
+        f.transcripts.remove(SEEN);
+    }
     Ok(())
 }
 
@@ -952,6 +1076,9 @@ pub fn read_session(p: &Project, id: &str, f: &mut SessionFile) -> R<()> {
 /// that intent, one of a space with no intent for the space, one tied to nothing for the default space.
 fn take_sessions(p: &Project) {
     for id in files::ids(p) {
+        if session_unchanged(p, &id) {
+            continue;
+        }
         let _ = files::update(p, &id, |f| read_session(p, &id, f));
     }
 }

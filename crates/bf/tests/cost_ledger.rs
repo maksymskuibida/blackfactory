@@ -160,7 +160,7 @@ fn tokens_run(extra: &str) -> Fx {
 }
 
 fn worker_file(fx: &Fx, name: &str, token: &str, lines: &[String]) -> PathBuf {
-    let f = fx.transcript_root().join(name);
+    let f = fx.worker_dir().join(name);
     let mut text = first_line(&format!("You are the builder. Your token is {token}."));
     for l in lines {
         text.push_str(l);
@@ -447,12 +447,12 @@ fn a_transcript_outside_the_root_is_not_read() {
         format!("{}{}", first_line(&token), usage_line("model-1", 10, 20)),
     )
     .unwrap();
-    std::os::unix::fs::symlink(&outside, fx.transcript_root().join("link.jsonl")).unwrap();
+    std::os::unix::fs::symlink(&outside, fx.worker_dir().join("link.jsonl")).unwrap();
     // A second link points at a named pipe outside the root: a build that opens it before the check of
     // the real path waits for ever, and the watchdog says so.
     let pipe = fx.root.parent().unwrap().join("outside-pipe.jsonl");
     let trap = fifo_trap(&pipe);
-    std::os::unix::fs::symlink(&pipe, fx.transcript_root().join("pipe.jsonl")).unwrap();
+    std::os::unix::fs::symlink(&pipe, fx.worker_dir().join("pipe.jsonl")).unwrap();
     report_built(&fx, &home, &token);
     let c = bf(&fx, &home, &["cost", "status", "--json"]).json();
     assert_eq!(c["intent_spent"].as_f64().unwrap(), 0.0, "{c}");
@@ -754,6 +754,11 @@ fn the_harness_config_variable_does_not_move_the_reading() {
 fn with_no_home_for_the_account_a_tilde_root_gives_an_unknown_cost_never_zero() {
     let fx = tokens_run("");
     let home = home_of(&fx);
+    // The policy names the harness's folder with a `~`, as a real one does.
+    fx.set_policy(
+        &format!("transcript_root = {:?}", fx.transcript_root().to_string_lossy()),
+        "transcript_root = \"~/.claude/projects\"",
+    );
     fx.must(&["unit", "start", "U-1"]);
     let token = fx.take_token("U-1", "builder");
     worker_file(
@@ -777,7 +782,15 @@ fn with_no_home_for_the_account_a_tilde_root_gives_an_unknown_cost_never_zero() 
     assert_eq!(o.code, 0, "{}", o.all());
     let c = run(&["cost", "status", "--json"]).json();
     assert_eq!(c["intent_spent"].as_f64().unwrap(), 0.0, "{c}");
-    assert_eq!(c["unknown"].as_u64().unwrap(), 1, "{c}");
+    // The piece of work is unknown (the session that said the policy words is too, for its own
+    // transcript cannot be placed either).
+    let builder = c["roles"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["role"] == "builder")
+        .unwrap();
+    assert_eq!(builder["unknown"].as_u64().unwrap(), 1, "{c}");
     let t = run(&["cost", "status"]);
     assert!(t.stdout.contains("unknown"), "{}", t.stdout);
     // With the home back, the same work is read from the real folder.

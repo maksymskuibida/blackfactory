@@ -223,6 +223,12 @@ pub(crate) mod remembered {
     }
 }
 
+/// How many log loads this thread asked for and how many really read a file (a test build only).
+#[cfg(feature = "test_seam")]
+pub fn load_counts() -> (u64, u64) {
+    remembered::counts()
+}
+
 /// The bytes of a place's log, none when it has no file yet.
 pub(crate) fn read_log_bytes(p: &Project, place: Place) -> R<Vec<u8>> {
     match fs::read(place.log_path(p)) {
@@ -585,20 +591,28 @@ impl Event {
 /// Append an event to a scope: to the log of an intent or to the workspace log, chained and sealed
 /// with the workspace's key. Only a kind of the list of this version is taken here.
 pub fn append_to(p: &Project, scope: &Scope, event: Event) -> R<Value> {
-    if !NEW_KINDS.contains(&event.kind.as_str()) {
-        return Err(crate::refusal::from_key(
-            "events.append_to.unknown_kind",
-            &[("kind", &event.kind)],
-        ));
+    let mut out = append_many_to(p, scope, vec![event])?;
+    Ok(out.remove(0))
+}
+
+/// Append several events to one scope in one write (one load of the log, one lock). Only kinds of the list of this version are taken.
+pub fn append_many_to(p: &Project, scope: &Scope, events: Vec<Event>) -> R<Vec<Value>> {
+    for event in &events {
+        if !NEW_KINDS.contains(&event.kind.as_str()) {
+            return Err(crate::refusal::from_key(
+                "events.append_to.unknown_kind",
+                &[("kind", &event.kind)],
+            ));
+        }
     }
-    let mut out = match scope {
-        Scope::Workspace => append_many_at(p, Place::Workspace, vec![(event.kind, event.data)])?,
+    let items: Vec<(String, Value)> = events.into_iter().map(|e| (e.kind, e.data)).collect();
+    match scope {
+        Scope::Workspace => append_many_at(p, Place::Workspace, items),
         Scope::Intent { space, intent } => {
             let q = p.clone().with_intent(space, intent)?;
-            append_many_at(&q, Place::Intent, vec![(event.kind, event.data)])?
+            append_many_at(&q, Place::Intent, items)
         }
-    };
-    Ok(out.remove(0))
+    }
 }
 
 /// Append one event. Takes a file lock so two processes never share a sequence number.
