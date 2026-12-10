@@ -1742,6 +1742,14 @@ fn store_probes(p: &Project, k: &str, round: u32, raw: &[Value], list: &[Value])
 /// The content of `file` in the checkpoint's commit, when the commit holds that path (a probe's path is
 /// inside the repository folder when the checkpoint has several).
 fn committed_probe_file(p: &Project, k: &str, file: &str) -> Option<String> {
+    // The path as the copy resolves it: no `.` parts and no doubled slashes.
+    let file = std::path::Path::new(file)
+        .components()
+        .filter(|c| !matches!(c, std::path::Component::CurDir))
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join("/");
+    let file = file.as_str();
     let pl = plan::load(p).ok()?;
     let several = crate::ckfix::several_repos(p, &pl, k);
     crate::ckfix::wts(p, &pl, k)
@@ -1845,7 +1853,7 @@ pub(crate) fn store_probes_in(
             // A probe is a new test file that stays in the suite (R-41, D-72): a path the checkpoint's
             // commit already holds is refused, changed or not.
             if let Some(held) = committed_probe_file(p, k, &file) {
-                let key = if body_read.as_deref().ok().map(str::trim_end) == Some(held.trim_end()) {
+                let key = if body_read.as_deref().ok().map(str::trim) == Some(held.trim()) {
                     "sweep_core.ckreview.store_probes_in.9"
                 } else {
                     "sweep_core.ckreview.store_probes_in.10"

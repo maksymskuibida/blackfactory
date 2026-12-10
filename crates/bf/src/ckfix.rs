@@ -1278,13 +1278,25 @@ fn directive_base(p: &Project, st: &State, f: &CkFixOpen) -> Value {
                 )
             };
             // A probe that cannot become a test has a third way out: the human decides the finding (R-57).
-            let probe_ids: Vec<String> = f
-                .origin_ids
-                .iter()
-                .zip(&f.origin_findings)
-                .filter(|(_, x)| !s(x, "probe").is_empty() && !is_decided(f, x))
-                .map(|((r, i), _)| format!("r{r}.{i}"))
-                .collect();
+            let needs_test = |x: &Value| {
+                !s(x, "probe").is_empty()
+                    && !s(x, "probe_stored").is_empty()
+                    && !s(x, "probe_file").is_empty()
+                    && !is_decided(f, x)
+            };
+            let mut probe_ids: Vec<String> = Vec::new();
+            if f.origin_ids.len() == f.origin_findings.len() {
+                for ((r, i), x) in f.origin_ids.iter().zip(&f.origin_findings) {
+                    if needs_test(x) {
+                        probe_ids.push(format!("r{r}.{i}"));
+                    }
+                }
+            }
+            for (id, x) in &f.added {
+                if id.starts_with('r') && needs_test(x) && !probe_ids.contains(id) {
+                    probe_ids.push(id.clone());
+                }
+            }
             let (note, decide) = if probe_ids.is_empty() {
                 (note, String::new())
             } else {
