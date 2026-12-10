@@ -58,7 +58,7 @@ fn plan_full(fx: &Fx, named: bool, list: &[&str], project: Option<&str>) {
     // file of the project holds an absolute path (a copied state keeps none of its build folder).
     let find_out = "case \"$PWD\" in */.bf/work/*) out=\"$PWD/../../../../out\" ;; *) out=\"$PWD/../out\" ;; esac\n";
     let script = format!(
-        "{find_out}echo \"${{PWD##*/.bf/}}\" >> \"$out/suite.log\"\ncase \"$PWD\" in */K-1) ;; *) exit 0 ;; esac\nif [ -f \"$out/untrack\" ] && [ -f src/bad.txt ]; then git rm -q --cached src/a.txt; fi\nif [ -f src/bad.txt ]; then echo \"test land_merge::bad ... FAILED\"; exit 1; fi\nif [ -f \"$out/flaky\" ] && [ ! -f \"$out/flaky.done\" ]; then touch \"$out/flaky.done\"; echo \"test land_merge::flaky ... FAILED\"; exit 1; fi\nexit 0\n"
+        "{find_out}echo \"${{PWD##*/.bf/}}\" >> \"$out/suite.log\"\ncase \"$PWD\" in */K-1) ;; *) exit 0 ;; esac\nif [ -f \"$out/untrack\" ] && [ -f src/bad.txt ]; then git rm -q --cached src/a.txt; fi\nif [ -f src/bad.txt ]; then if [ -f \"$out/xctest\" ]; then echo \"Test Case '-[LandTests.BadTests testBad]' failed (0.1 seconds).\"; elif [ ! -f \"$out/silent\" ]; then echo \"test land_merge::bad ... FAILED\"; fi; exit 1; fi\nif [ -f \"$out/flaky\" ] && [ ! -f \"$out/flaky.done\" ]; then touch \"$out/flaky.done\"; echo \"test land_merge::flaky ... FAILED\"; exit 1; fi\nexit 0\n"
     );
     fs::write(fx.root.join("suite.sh"), script).unwrap();
     fs::write(fx.root.join("other.sh"), format!("{find_out}echo \"${{PWD##*/.bf/}}\" >> \"$out/other.log\"\n")).unwrap();
@@ -712,4 +712,61 @@ fn land_merge_a_listed_suite_command_with_an_operator_is_refused_for_a_unit_that
     assert_eq!(other_runs(&fx), 0, "the entry with the operator never ran");
     assert_eq!(state(&fx, "U-1").state, "reviewed");
     assert!(lands(&fx).is_empty());
+}
+
+/// The refusal of `bf unit land U-2` for the unit whose merged content fails, with the three units of
+/// `bad_middle` in one turn.
+fn refused_for_bad(fx: &Fx) -> (String, String) {
+    let o = fx.bf(&["unit", "land", "U-2"]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    let note = log(fx)
+        .into_iter()
+        .rev()
+        .find(|e| e["kind"] == "unit.report" && e["unit"] == "U-2")
+        .unwrap()["note"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let brief = fs::read_to_string(fx.project().briefs_dir().join("U-2-builder.md")).unwrap();
+    (o.all(), format!("{note}\n{brief}"))
+}
+
+#[test]
+fn land_merge_a_failed_landing_names_the_test_the_receipt_and_the_whole_output() {
+    let fx = copy("bad_middle", bad_middle);
+    let (said, kept) = refused_for_bad(&fx);
+    for text in [&said, &kept] {
+        assert!(text.contains("land_merge::bad"), "{text}");
+        assert!(text.contains("is receipt rc-"), "{text}");
+        assert!(text.contains("The whole output is kept in"), "{text}");
+        // The fixture's suite is a script: the engine says it cannot narrow it, and gives no made-up command.
+        assert!(text.contains("cannot narrow `sh suite.sh`"), "{text}");
+    }
+    let rec = k_receipts(&fx).into_iter().rev().find(|r| r.v["exit"].as_i64() != Some(0)).unwrap();
+    assert!(said.contains(rec.v["id"].as_str().unwrap()), "{said}");
+    let file = rec.v["output_file"].as_str().unwrap();
+    assert!(fx.project().root.join(file).exists(), "{file}");
+}
+
+#[test]
+fn land_merge_a_failed_landing_names_a_test_of_the_xctest_output() {
+    let fx = copy("bad_middle", bad_middle);
+    fs::write(out_dir(&fx).join("xctest"), "").unwrap();
+    let (said, kept) = refused_for_bad(&fx);
+    for text in [&said, &kept] {
+        assert!(text.contains("LandTests.BadTests/testBad"), "{text}");
+        assert!(!text.contains("none could be read"), "{text}");
+    }
+}
+
+#[test]
+fn land_merge_a_failed_landing_with_no_readable_name_says_so_and_points_at_the_output() {
+    let fx = copy("bad_middle", bad_middle);
+    fs::write(out_dir(&fx).join("silent"), "").unwrap();
+    let (said, kept) = refused_for_bad(&fx);
+    for text in [&said, &kept] {
+        assert!(text.contains("Failing tests: none could be read from the output of the run."), "{text}");
+        assert!(text.contains("The whole output is kept in"), "{text}");
+        assert!(text.contains("is receipt rc-"), "{text}");
+    }
 }

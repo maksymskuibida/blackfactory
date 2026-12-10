@@ -36,9 +36,18 @@ enum Merge {
     Failed(String),
 }
 
+/// The failing run of a landing check, as its receipt holds it.
+struct Failed {
+    check: String,
+    receipt: String,
+    command: String,
+    tests: Vec<String>,
+    output_file: String,
+}
+
 enum Verdict {
     Pass,
-    Fail { check: String, tests: Vec<String> },
+    Fail(Failed),
 }
 
 fn because(f: &crate::refusal::Fail) -> String {
@@ -339,7 +348,7 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
     gitx::memo::unlocked(&top);
     hold_point("land-turn", k);
     let mut landed: Vec<(Ready, String, String)> = Vec::new();
-    let mut blamed: Vec<(Ready, String, Vec<String>)> = Vec::new();
+    let mut blamed: Vec<(Ready, Failed)> = Vec::new();
     if !merged.is_empty() {
         let several = merged.len() > 1;
         let (content, verdict) = {
@@ -353,7 +362,7 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
                     landed.push((m.r, m.tip, content.clone()));
                 }
             }
-            Verdict::Fail { check, tests } if !several => {
+            Verdict::Fail(failed) if !several => {
                 let m = merged.into_iter().next().unwrap();
                 {
                     let _g = lock::engine(
@@ -364,9 +373,9 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
                         gitx::must(&cpwt_of(&m.r.repo.name), &["reset", "--hard", &m.before])
                     })?;
                 }
-                blamed.push((m.r, check, tests));
+                blamed.push((m.r, failed));
             }
-            Verdict::Fail { .. } => {
+            Verdict::Fail(_) => {
                 // Several units failed together: the branch goes back to the mark and the units land one at a
                 // time in the same order, each with its own run.
                 let again: Vec<Ready> = merged.into_iter().map(|m| m.r).collect();
@@ -411,7 +420,7 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
                             };
                             match v {
                                 Verdict::Pass => landed.push((r, tip, content)),
-                                Verdict::Fail { check, tests } => {
+                                Verdict::Fail(failed) => {
                                     let _g = lock::engine(
                                         p,
                                         &strings::t(
@@ -422,7 +431,7 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
                                     under_repo(p, &r.repo.name, || {
                                         gitx::must(&cpwt, &["reset", "--hard", &before])
                                     })?;
-                                    blamed.push((r, check, tests));
+                                    blamed.push((r, failed));
                                 }
                             }
                         }
@@ -495,17 +504,39 @@ fn run_turn(p: &Project, unit: &str, k: &str, marked: &mut bool) -> R<Value> {
 
     let mut requested_err: Option<crate::refusal::Fail> = None;
     let mut sent_back: Vec<(String, String)> = Vec::new();
-    for (r, check, tests) in &blamed {
-        let named = if tests.is_empty() {
+    for (r, failed) in &blamed {
+        let named = if failed.tests.is_empty() {
             t("land_merge.fail.none", &[])
         } else {
-            tests.join(", ")
+            failed.tests.join(", ")
         };
+        let rerun = crate::failing::rerun_command(&failed.command, &failed.tests);
+        let mut more = vec![t(
+            "land_merge.fail.receipt",
+            &[("receipt", failed.receipt.as_str())],
+        )];
+        more.push(match &rerun {
+            Some(c) => t("land_merge.fail.rerun", &[("command", c.as_str())]),
+            None => t(
+                "land_merge.fail.no_rerun",
+                &[("command", failed.command.as_str())],
+            ),
+        });
+        if !failed.output_file.is_empty() {
+            let whole = p.root.join(&failed.output_file);
+            more.push(t(
+                "land_merge.fail.output",
+                &[("path", &whole.to_string_lossy())],
+            ));
+        }
+        let more = more.join(" ");
+        let check = &failed.check;
         let vals = [
             ("unit", r.unit.as_str()),
             ("checkpoint", cpb.as_str()),
             ("check", check.as_str()),
             ("tests", named.as_str()),
+            ("more", more.as_str()),
         ];
         events::append(
             p,
@@ -988,10 +1019,13 @@ fn run_checks(
             if tries == 0 {
                 return Ok((
                     content,
-                    Verdict::Fail {
+                    Verdict::Fail(Failed {
                         check: id,
+                        receipt: s(&r, "id").to_string(),
+                        command: s(&r, "command").to_string(),
                         tests: failing_names(&r),
-                    },
+                        output_file: s(&r, "output_file").to_string(),
+                    }),
                 ));
             }
         }
