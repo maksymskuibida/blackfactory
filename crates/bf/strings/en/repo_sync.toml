@@ -1,0 +1,68 @@
+# `bf repo sync`: the engine brings a code repository's main branch in from its remote, by fast-forward only.
+
+"repo_sync.refused" = "bring the main branch of `{repo}` in from its remote"
+"repo_sync.worked_when" = "`bf repo sync {repo}` says the main branch is up to date or brought in."
+
+"repo_sync.none.refused" = "bring a main branch in from its remote"
+"repo_sync.none.because" = "the workspace lists no code repository"
+"repo_sync.none.do_this.1" = "Add one with `bf repo add <name> <path>`."
+"repo_sync.none.worked_when" = "`bf repo list` shows the repository."
+
+"repo_sync.landing.refused" = "@repo_sync.refused"
+"repo_sync.landing.because" = "a landing is under way for checkpoint {checkpoint}, and it reads and merges in this repository"
+"repo_sync.landing.do_this.1" = "Let the landing finish: `bf next` says when the units land."
+"repo_sync.landing.do_this.2" = "Then run `bf repo sync {repo}` again."
+"repo_sync.landing.worked_when" = "@repo_sync.worked_when"
+
+"repo_sync.no_branch.refused" = "@repo_sync.refused"
+"repo_sync.no_branch.because" = "the branch `{branch}` has no commit in {path}"
+"repo_sync.no_branch.do_this.1" = "Check the main branch named for `{repo}` with `bf repo list`."
+"repo_sync.no_branch.worked_when" = "@repo_sync.worked_when"
+
+"repo_sync.no_remote.refused" = "@repo_sync.refused"
+"repo_sync.no_remote.because" = "the repository `{repo}` at {path} has no remote to bring its main branch in from (a remote called `origin`, or the only remote there is)"
+"repo_sync.no_remote.do_this.1" = "Leave the repository as it is: the engine never adds a remote."
+"repo_sync.no_remote.do_this.2" = "If the main branch should follow a remote, ask the human to add one in that repository."
+"repo_sync.no_remote.worked_when" = "@repo_sync.worked_when"
+
+"repo_sync.dirty.refused" = "@repo_sync.refused"
+"repo_sync.dirty.because" = "the main branch `{branch}` is checked out in {path} and its tree holds changes that are not committed: a fast-forward writes into the same files"
+"repo_sync.dirty.do_this.1" = "Leave those changes as they are: the engine never touches them."
+"repo_sync.dirty.do_this.2" = "Ask the human to commit or stash them, or to check out another branch there."
+"repo_sync.dirty.do_this.3" = "Then run `bf repo sync {repo}` again."
+"repo_sync.dirty.worked_when" = "@repo_sync.worked_when"
+
+"repo_sync.fetch.refused" = "@repo_sync.refused"
+"repo_sync.fetch.because" = "the remote `{remote}` of `{repo}` could not be read for `{branch}`: {stderr}"
+"repo_sync.fetch.do_this.1" = "Leave the repository as it is."
+"repo_sync.fetch.do_this.2" = "The engine reads no user or system git config, so a remote that needs a credential helper or a rewrite rule from it cannot be reached this way: ask the human to bring the branch in by hand there. Otherwise check that the machine reaches the remote and that the branch exists there. Then run `bf repo sync {repo}` again."
+"repo_sync.fetch.worked_when" = "@repo_sync.worked_when"
+
+"repo_sync.diverged.refused" = "@repo_sync.refused"
+"repo_sync.diverged.because" = "`{branch}` of `{repo}` is not a straight line to `{remote}/{branch}`: both have commits since {base}. The local branch ({local}) holds {ahead} commit(s) the remote lacks, the remote ({remote_tip}) holds {behind} commit(s) the local branch lacks"
+"repo_sync.diverged.do_this.1" = "Nothing was changed: the engine only fast-forwards, and stops here."
+"repo_sync.diverged.do_this.2" = "Tell the human what diverged, in those words. How the two lines meet (a merge or a rebase in {path}, or a push of the local commits) is theirs to decide."
+"repo_sync.diverged.worked_when" = "@repo_sync.worked_when"
+
+"repo_sync.fast_forward.refused" = "@repo_sync.refused"
+"repo_sync.fast_forward.because" = "git refused to move `{branch}` to `{remote}/{branch}` in `{repo}`: {stderr}"
+"repo_sync.fast_forward.do_this.1" = "Nothing was changed."
+"repo_sync.fast_forward.do_this.2" = "Tell the human what git said, then run `bf repo sync {repo}` again once it is settled."
+"repo_sync.fast_forward.worked_when" = "@repo_sync.worked_when"
+
+"repo_sync.need_word.refused" = "@repo_sync.refused"
+"repo_sync.need_word.because" = "the policy of the space {space} says `[repo] sync = \"ask\"`: the human's word is taken once before the engine brings a main branch in, and none is recorded"
+"repo_sync.need_word.do_this.1" = "Ask the human, in plain words, whether the engine may bring the main branch of a code repository in from its remote by itself for the space {space} (a fast-forward that cannot lose work)."
+"repo_sync.need_word.do_this.2" = "When they say yes, run `bf repo sync {repo} --quote \"<their words>\"`. The word is taken once; later syncs of the space need none."
+"repo_sync.need_word.worked_when" = "The command prints that `{repo}` is up to date or brought in, and `bf next` stops asking for the word."
+
+"repo_sync.done" = "`{repo}`: `{branch}` brought in from `{remote}`, {from} to {to} ({count} commit(s))."
+"repo_sync.current" = "`{repo}`: `{branch}` is up to date with `{remote}` at {tip}."
+"repo_sync.ahead" = "`{repo}`: `{branch}` at {tip} is ahead of `{remote}` by {count} commit(s); there is nothing to bring in, and nothing is pushed."
+
+"repo_sync.stage.design" = "the design of the intent starts"
+"repo_sync.stage.refresh" = "the code knowledge note is written again"
+"repo_sync.stage.land" = "checkpoint {checkpoint} is merged onto it"
+"repo_sync.next.note" = "Bring the main branch `{branch}` of `{repo}` in from its remote before {stage}: run the command. The engine does it with one fast-forward that cannot lose work, so there is nothing to ask the human. If it refuses, tell the human what the refusal says and go on with `bf next`."
+"repo_sync.next.note_ask" = "The policy of the space {space} asks for the human's word once before the engine brings `{repo}`'s main branch in from its remote ({stage}). Ask them in plain words; when they say yes, run the command with their words. The stage goes on meanwhile."
+"repo_sync.next.line" = "{repo}: {command}"

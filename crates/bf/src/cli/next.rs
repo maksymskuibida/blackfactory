@@ -94,6 +94,18 @@ pub(crate) fn cmd_next(args: &Args) -> R<()> {
                     ));
                 }
             }
+            if d["action"] == crate::reposync::ACTION {
+                t.push_str(&format!(
+                    "    {}\n",
+                    crate::strings::t(
+                        "repo_sync.next.line",
+                        &[
+                            ("repo", d["repo"].as_str().unwrap_or("")),
+                            ("command", d["command"].as_str().unwrap_or("")),
+                        ]
+                    )
+                ));
+            }
             if d["action"] == "publish-map" {
                 t.push_str(&format!(
                     "{}\n",

@@ -10,7 +10,9 @@
 //! the memo changes what a command costs, never what it finds.
 
 use super::head::Place;
-use super::workspace::{apply, replay_log, IntentSt, NoteSt, SpaceSt, WaitingChange};
+use super::workspace::{
+    apply, replay_log, IntentSt, NoteSt, SpaceSt, SyncKey, SyncSt, WaitingChange,
+};
 use super::{check_tail, log_from_bytes, read_log_bytes, WorkspaceState};
 use crate::refusal::R;
 use crate::store::Project;
@@ -20,7 +22,7 @@ use std::collections::BTreeMap;
 use std::fs;
 
 /// The form of the memo; a memo of another form is not read.
-const FORM: u32 = 1;
+const FORM: u32 = 2;
 
 /// The file of the memo in the state folder.
 fn memo_path(p: &Project) -> std::path::PathBuf {
@@ -41,6 +43,8 @@ struct Body {
     waiting: BTreeMap<String, WaitingChange>,
     notes: Vec<((String, String), NoteSt)>,
     put_back: Vec<(String, String)>,
+    synced: Vec<(SyncKey, SyncSt)>,
+    sync_allowed: Vec<String>,
 }
 
 impl Body {
@@ -57,6 +61,8 @@ impl Body {
             waiting: st.waiting.clone(),
             notes: st.notes.clone().into_iter().collect(),
             put_back: st.put_back.clone(),
+            synced: st.synced.clone().into_iter().collect(),
+            sync_allowed: st.sync_allowed.iter().cloned().collect(),
         }
     }
 
@@ -69,6 +75,8 @@ impl Body {
             waiting: self.waiting,
             notes: self.notes.into_iter().collect(),
             put_back: self.put_back,
+            synced: self.synced.into_iter().collect(),
+            sync_allowed: self.sync_allowed.into_iter().collect(),
             chain_ok: true,
             chain_error: None,
             head_error: None,

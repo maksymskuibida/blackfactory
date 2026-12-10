@@ -3,7 +3,7 @@
 //! policy never stops for any of this; the range is refused only when a changed file is accepted
 //! (`space::accept`), and an unknown or retired key is only named where a person looks at the policy.
 
-use super::{Policy, WORK_KINDS};
+use super::{Policy, REPO_SYNC_WORDS, WORK_KINDS};
 use crate::strings::t;
 use serde_json::{json, Value};
 use toml::Table;
@@ -40,6 +40,8 @@ enum Rule {
 ///   the harness has levels beyond low, medium and high.
 /// - `guard.allow` and `human.transcript_match`: the two words each is compared with; any other word
 ///   reads as the default without a sign.
+/// - `repo.sync`: `auto` or `ask`; any other word is read as `ask`, so a typo never lets the engine
+///   take a step the human meant to be asked about.
 fn rules() -> Vec<(String, String, Rule)> {
     let mut v: Vec<(String, String, Rule)> = Vec::new();
     for k in ["max_rounds", "max_attempts", "checkpoint_reviews"] {
@@ -61,6 +63,7 @@ fn rules() -> Vec<(String, String, Rule)> {
         "transcript_match".into(),
         Rule::OneOf(&["soft", "strict"]),
     ));
+    v.push(("repo".into(), "sync".into(), Rule::OneOf(&REPO_SYNC_WORDS)));
     for k in WORK_KINDS.iter().chain(EXTRA_KINDS.iter()) {
         v.push(("tiers".into(), k.to_string(), Rule::OneOf(&TIERS)));
     }
@@ -298,7 +301,7 @@ mod tests {
     #[test]
     fn each_range_is_judged() {
         let bad = examine_bytes(
-            b"[limits]\nmax_rounds = 0\n[context]\nmax_share = 101\n[budget]\ncap = -1.0\n[tiers]\nbuilder = \"huge\"\n[guard]\nallow = \"yes\"\n[human]\ntranscript_match = \"hard\"\n",
+            b"[limits]\nmax_rounds = 0\n[context]\nmax_share = 101\n[budget]\ncap = -1.0\n[tiers]\nbuilder = \"huge\"\n[guard]\nallow = \"yes\"\n[human]\ntranscript_match = \"hard\"\n[repo]\nsync = \"sometimes\"\n",
         );
         let keys: Vec<&str> = bad.out_of_range.iter().map(|o| o.key.as_str()).collect();
         for k in [
@@ -308,6 +311,7 @@ mod tests {
             "tiers.builder",
             "guard.allow",
             "human.transcript_match",
+            "repo.sync",
         ] {
             assert!(keys.contains(&k), "{k}: {keys:?}");
         }

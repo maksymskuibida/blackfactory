@@ -1,4 +1,4 @@
-//! `bf repo add|list`: the code repositories of a workspace.
+//! `bf repo add|list|sync`: the code repositories of a workspace.
 
 use super::{out, project, Args};
 use crate::refusal::R;
@@ -8,7 +8,8 @@ use serde_json::json;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// `bf repo add <name> <path> [--branch B]` and `bf repo list`: the code repositories of a workspace.
+/// `bf repo add <name> <path> [--branch B]`, `bf repo list` and `bf repo sync [<name>] [--for <point>]
+/// [--quote <words>]`: the code repositories of a workspace.
 pub(crate) fn cmd_repo(args: &Args) -> R<()> {
     let p = project(args)?;
     match args.pos_at(1, &super::what("repo_sub"))? {
@@ -122,6 +123,24 @@ pub(crate) fn cmd_repo(args: &Args) -> R<()> {
                             ],
                         )
                     })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            });
+        }
+        "sync" => {
+            let name = args.pos.get(2).map(String::as_str);
+            let point = args
+                .flag("for")
+                .unwrap_or(crate::reposync::POINT_MANUAL)
+                .to_string();
+            let quote = args.flag("quote").unwrap_or("");
+            let v = crate::reposync::sync_command(&p, &args.context()?, name, &point, quote)?;
+            out(args, &v, || {
+                v["repos"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|r| r["text"].as_str())
                     .collect::<Vec<_>>()
                     .join("\n")
             });

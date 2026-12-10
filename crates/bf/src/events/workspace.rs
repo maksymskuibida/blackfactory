@@ -50,7 +50,24 @@ pub struct NoteSt {
     pub marked: bool,
     /// The write that is in flight, if any.
     pub asked: Option<AskedSt>,
+    /// How many times the human asked for a rewrite: a sync of the main branch is owed once for each.
+    pub refreshes: u32,
 }
+
+/// What the workspace log last recorded of the bringing in of a repository's main branch from its
+/// remote, for one point of one intent (`bf repo sync`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SyncSt {
+    /// The main branch before and after; equal when there was nothing to bring in.
+    pub from: String,
+    pub to: String,
+    /// The sync stopped (diverged, a tree with changes, a remote out of reach) and moved nothing.
+    pub stopped: Option<String>,
+    pub at: String,
+}
+
+/// The place a sync is recorded under: space, intent, repository and the point of the run it was made for.
+pub type SyncKey = (String, String, String, String);
 
 /// A write of a note that was asked for and not yet taken.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,6 +94,11 @@ pub struct WorkspaceState {
     pub notes: BTreeMap<(String, String), NoteSt>,
     /// The writes put back, as space and path, in the order they happened.
     pub put_back: Vec<(String, String)>,
+    /// The latest sync recorded for each place (`SyncKey`).
+    pub synced: BTreeMap<SyncKey, SyncSt>,
+    /// The spaces whose human gave their word, once, that the engine brings a main branch in by itself
+    /// (the policy's `[repo] sync = "ask"`).
+    pub sync_allowed: std::collections::BTreeSet<String>,
     pub chain_ok: bool,
     pub chain_error: Option<String>,
     pub head_error: Option<String>,
@@ -206,10 +228,24 @@ pub(crate) fn apply(st: &mut WorkspaceState, ev: &serde_json::Value) {
             });
         }
         "knowledge.refreshed" => {
-            st.notes
-                .entry((space, text(ev, "repo")))
-                .or_default()
-                .marked = true;
+            let n = st.notes.entry((space, text(ev, "repo"))).or_default();
+            n.marked = true;
+            n.refreshes += 1;
+        }
+        "repo.synced" | "repo.sync.stopped" => {
+            let stopped = (kind == "repo.sync.stopped").then(|| text(ev, "why"));
+            st.synced.insert(
+                (space, intent, text(ev, "repo"), text(ev, "point")),
+                SyncSt {
+                    from: text(ev, "from"),
+                    to: text(ev, "to"),
+                    stopped,
+                    at: text(ev, "at"),
+                },
+            );
+        }
+        "repo.sync.allowed" => {
+            st.sync_allowed.insert(space);
         }
         "knowledge.put" => {
             accept_files(st, &space, ev);
