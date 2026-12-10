@@ -1163,11 +1163,11 @@ pub fn next(p: &Project) -> R<Value> {
             strings::t("sweep_core.run_next.next.1", &[("n", &n.to_string())])
         );
     }
-    // The unit map is behind the log: one more step for the conductor, after the rest, that neither
-    // blocks nor reorders other work and leaves `can_start` as it was.
+    // The unit map is behind the log: the conductor's first step, so no session puts it off (FU-121). It
+    // stays first until the publish is recorded, blocks no other work and leaves `can_start` as it was.
     if let Some(d) = publish_map_directive(p, &st, &pl) {
         if let Some(ds) = v["directives"].as_array_mut() {
-            ds.push(d);
+            ds.insert(0, d);
         }
     }
     v["can_start"] = json!(can_start);
