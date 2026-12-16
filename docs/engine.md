@@ -505,7 +505,7 @@ The per-tool-call hook. See the section on the guard below.
 
 ### `bf view <kind> [id] [--json]` / `bf render <kind> [id] --template <file> --out <file>`
 
-The id is a positional argument after the kind, never a flag: `bf render checkpoint K-1 --template <file> --out <file>`, `bf render amendment A-1 ...`, `bf render questions <stage> ...`, `bf render gate <gate id or kind> ...`. `index`, `ledger`, `plan`, `run`, `coverage` and `map` take none. `bf checkpoint` alone is not a page command: its refusal names `bf render checkpoint <K>`.
+The id is a positional argument after the kind, never a flag: `bf render checkpoint K-1 --template <file> --out <file>`, `bf render amendment A-1 ...`, `bf render questions <stage or U-n> ...`, `bf render gate <gate id or kind> ...`. `index`, `ledger`, `plan`, `run`, `coverage` and `map` take none; `workspace`, `space` and `rules` take an optional space name. `amendment` and `questions` are refused without an id. `bf checkpoint` alone is not a page command: its refusal names `bf render checkpoint <K>`.
 
 `view` prints the page data in the view contract (version 1, `contract: 1`). Kinds: `index`, `gate` (id is a gate ID or kind; a kind never opened gives a draft page), `questions` (id is a stage), `ledger`, `plan`, `run`, `checkpoint` (id is a checkpoint), `amendment` (id is an amendment), `coverage`. The output is always JSON.
 
