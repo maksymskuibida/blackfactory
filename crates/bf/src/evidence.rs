@@ -1745,6 +1745,20 @@ fn base_profile(p: &Project, dir: &Path, network: bool) -> String {
     profile
 }
 
+/// Keep at most the last `keep` bytes of `tail`, cut on a character boundary: a character that the cut
+/// would split is dropped whole, so the kept text never starts inside a multi-byte character.
+pub(crate) fn keep_last_bytes(tail: &mut Vec<u8>, keep: usize) {
+    if tail.len() <= keep {
+        return;
+    }
+    let mut cut = tail.len() - keep;
+    // A continuation byte (10xxxxxx) belongs to a character that began before the cut.
+    while cut < tail.len() && (tail[cut] & 0xC0) == 0x80 {
+        cut += 1;
+    }
+    tail.drain(..cut);
+}
+
 /// The same, with the server of the compile cache when the run has one (R-76): the check's profile gets
 /// the one connect to its socket and the run's `tmp/`, and the check gets the client's variables.
 #[allow(clippy::too_many_arguments)]
@@ -1895,8 +1909,7 @@ pub(crate) fn exec_capture_cache(
         total += n as u64;
         tail.extend_from_slice(&buf[..n]);
         if tail.len() > tail_bytes * 2 {
-            let cut = tail.len() - tail_bytes;
-            tail.drain(..cut);
+            keep_last_bytes(&mut tail, tail_bytes);
         }
     }
     let status = child.wait()?;
@@ -1917,10 +1930,7 @@ pub(crate) fn exec_capture_cache(
         );
         tail.extend_from_slice(format!("\n{note}\n").as_bytes());
     }
-    if tail.len() > tail_bytes {
-        let cut = tail.len() - tail_bytes;
-        tail.drain(..cut);
-    }
+    keep_last_bytes(&mut tail, tail_bytes);
     let exit = if timed_out.load(std::sync::atomic::Ordering::SeqCst) {
         124
     } else {
@@ -2977,7 +2987,24 @@ pub fn verify_full(p: &Project, unit: Option<&str>, checkpoint: Option<&str>) ->
 
 #[cfg(test)]
 mod heavy_limit_tests {
-    use super::shortened_limit;
+    use super::{keep_last_bytes, shortened_limit};
+
+    #[test]
+    fn an_output_tail_is_cut_on_a_character_boundary() {
+        // Two-, three- and four-byte characters, cut at every offset.
+        let text = "aé€😀b".as_bytes().to_vec();
+        for keep in 0..=text.len() + 1 {
+            let mut t = text.clone();
+            keep_last_bytes(&mut t, keep);
+            assert!(t.len() <= keep, "keep {keep}");
+            let s = String::from_utf8(t).expect("valid text");
+            assert!(!s.contains('\u{FFFD}'));
+            assert!("aé€😀b".ends_with(&s));
+        }
+        let mut t = "€€€".as_bytes().to_vec();
+        keep_last_bytes(&mut t, 4);
+        assert_eq!(String::from_utf8(t).unwrap(), "€");
+    }
 
     #[test]
     fn the_variable_only_shortens_the_limit() {
