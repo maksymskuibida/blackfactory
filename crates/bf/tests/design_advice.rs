@@ -55,6 +55,10 @@ mod design_advice {
         assert_eq!(first(&n)["action"], "open-gate", "{n}");
         assert_eq!(first(&n)["gate_kind"], "idea");
         fx.must(&["gate", "open", "idea"]);
+        // The round's page is published first; then the human is asked.
+        let n = fx.must(&["next", "--json"]).json();
+        assert_eq!(first(&n)["action"], "publish-gate-page", "{n}");
+        page(&fx, "gate-idea-r1");
         let n = fx.must(&["next", "--json"]).json();
         assert_eq!(first(&n)["action"], "decide-gate", "{n}");
         assert_eq!(first(&n)["gate_kind"], "idea");

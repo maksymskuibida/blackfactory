@@ -521,7 +521,12 @@ pub fn state_entries(space: &str, intent: &str, st: &State) -> Vec<Entry> {
                 .unwrap_or_default(),
             fields,
         };
-    for g in st.gates.iter().filter(|g| g.status == "open") {
+    // A round is the human's step only once its page is recorded; before that the conductor publishes it.
+    for g in st
+        .gates
+        .iter()
+        .filter(|g| g.status == "open" && st.pages.contains_key(&format!("gate-{}", g.id)))
+    {
         out.push(mk(
             Kind::Gate,
             "",

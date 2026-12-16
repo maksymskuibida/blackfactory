@@ -105,6 +105,8 @@ At every gate the same things happen:
 3. It then publishes the **gate page**. You read it and reply in chat in your own words: approve, or say what to change.
 4. On "change", it revises, and the page for the next round shows what changed.
 
+The engine asks you only once the page of that round is published. If an amendment you approve changes what an open round shows, the engine closes that round and the next round comes with a new page, so you never approve an older page.
+
 The questions and gate pages are published as private pages through the Claude app's artifact feature, which needs a Claude app that supports it. Without it the conductor asks in chat instead and you answer there. On a page, each item has a read mark, and filters show what needs you, what is unread and what changed. The page never takes the decision. You give it in chat.
 
 | Gate | What you read | What you decide |

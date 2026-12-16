@@ -112,6 +112,18 @@ pub(crate) fn cmd_next(args: &Args) -> R<()> {
                     )
                 ));
             }
+            if d["action"] == "publish-gate-page" {
+                t.push_str(&format!(
+                    "{}\n",
+                    crate::strings::t(
+                        "pages.publish_gate.line",
+                        &[
+                            ("render", d["render_command"].as_str().unwrap_or("")),
+                            ("record", d["record_command"].as_str().unwrap_or("")),
+                        ]
+                    )
+                ));
+            }
             if d["action"] == "publish-map" {
                 t.push_str(&format!(
                     "{}\n",

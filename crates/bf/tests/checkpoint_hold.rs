@@ -786,6 +786,8 @@ const CLASSES: &[(&str, &str)] = &[
     ("close-checkpoint", "neither"),
     ("fix-checkpoint-gaps", "neither"),
     ("decide-gate", "holding:Run"),
+    // The page of an open gate's round, published before the human is asked: the plan gate's hold stands.
+    ("publish-gate-page", "holding:Run"),
     ("open-gate", "holding:Run"),
     ("add-records", "holding:Run"),
     ("answer-wave-checks", "neither"),
@@ -909,6 +911,12 @@ fn gate_open_plan(fx: &Fx) {
     assert_eq!(o.code, 0, "{}", o.all());
 }
 
+/// The page of the plan gate's second round is published and recorded.
+fn publish_plan_page(fx: &Fx) {
+    let o = fx.bf(&["page", "set", "gate-plan-r2", "https://example.com/p/gate-plan-r2"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+}
+
 fn approve_plan(fx: &Fx, words: &str) {
     fx.human(words);
     let o = fx.bf(&["gate", "approve", "plan", "--quote", words]);
@@ -936,6 +944,9 @@ fn words_written_while_the_plan_gate_is_open_again_decide_nothing_during_it_or_a
     report(&fx, json!([f("high", "the answer is wrong")]));
     abort_fix(&fx);
     gate_open_plan(&fx);
+    // The page of the round comes first; then the human is asked to decide the gate.
+    assert_eq!(actions(&fx), vec!["publish-gate-page"]);
+    publish_plan_page(&fx);
     assert_eq!(actions(&fx), vec!["decide-gate"]);
     fx.human(OLD);
     let cause = "the plan gate of the run is open again";
@@ -1207,7 +1218,7 @@ fn wave_scenario() -> Fx {
 /// The scenario in which `bf next` gives `action`, with the high finding r1.1 of K-1 open.
 fn scenario(action: &str) -> Fx {
     let fx = match action {
-        "decide-gate" | "open-gate" | "add-records" => {
+        "decide-gate" | "publish-gate-page" | "open-gate" | "add-records" => {
             let fx = setup(PASS);
             report(&fx, json!([f("high", "the answer is wrong")]));
             abort_fix(&fx);
@@ -1218,6 +1229,7 @@ fn scenario(action: &str) -> Fx {
                     fx.must(&["gate", "reject", "plan", "--quote", "not this plan"]);
                 }
                 "add-records" => fx.set_policy("in_order = false", "in_order = true"),
+                "decide-gate" => publish_plan_page(&fx),
                 _ => {}
             }
             fx
@@ -1385,7 +1397,7 @@ fn check_row(action: &str) {
 const ROW_TESTS: &[&str] = &[
     "decide-checkpoint-review", "decide-checkpoint-fix", "decide-low-findings", "decide-sync", "judge-sync-block", "resolve-sync", "review-sync",
     "fix-checkpoint", "review-checkpoint-fix", "fix-wave", "review-wave-fix", "plan-gap", "decide-check", "answer-question",
-    "decide-wave-check", "decide-gate", "open-gate", "add-records",
+    "decide-wave-check", "decide-gate", "publish-gate-page", "open-gate", "add-records",
     "go-on-checkpoint-fix",
 ];
 
@@ -1415,6 +1427,7 @@ row_test!(row_decide_check_holds, "decide-check");
 row_test!(row_answer_question_holds, "answer-question");
 row_test!(row_decide_wave_check_holds, "decide-wave-check");
 row_test!(row_decide_gate_holds, "decide-gate");
+row_test!(row_publish_gate_page_holds, "publish-gate-page");
 row_test!(row_open_gate_holds, "open-gate");
 row_test!(row_add_records_holds, "add-records");
 

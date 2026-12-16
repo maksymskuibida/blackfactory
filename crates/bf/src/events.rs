@@ -1134,6 +1134,9 @@ pub struct Gate {
     pub snapshot: Value,
     /// The gate was opened by an engine that marks the tests rule (R-62, F-151).
     pub tests_rule: bool,
+    /// For a round the engine closed because an approved amendment changed its records: that
+    /// amendment's ID (status `superseded`). Empty otherwise.
+    pub superseded_by: String,
 }
 
 #[derive(Clone, Debug)]
@@ -1606,8 +1609,9 @@ pub fn run_hold(st: &State) -> Option<RunHold> {
     match st.latest_gate("plan", None) {
         Some(g) if g.status == "approved" => None,
         Some(g) if g.status == "open" => Some(RunHold::Open { gate: g.id.clone() }),
-        Some(_) => Some(RunHold::NotOpen { rejected: true }),
-        None => Some(RunHold::NotOpen { rejected: false }),
+        Some(g) if g.status == "rejected" => Some(RunHold::NotOpen { rejected: true }),
+        // A round superseded by an amendment, or none: the plan gate is not open and not approved.
+        Some(_) | None => Some(RunHold::NotOpen { rejected: false }),
     }
 }
 
@@ -2660,6 +2664,7 @@ pub fn can_change_hold(kind: &str) -> bool {
             | "gate.open"
             | "gate.approve"
             | "gate.reject"
+            | "gate.superseded"
     )
 }
 
@@ -2802,7 +2807,29 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     transcript: String::new(),
                     snapshot: ev.get("snapshot").cloned().unwrap_or(Value::Null),
                     tests_rule: ev["tests_rule"].as_bool().unwrap_or(false),
+                    superseded_by: String::new(),
                 });
+            }
+            "gate.superseded" => {
+                // Taken only for an open round and an amendment approved before it: the approval and
+                // this event are written together.
+                let gid = sv("gate");
+                let aid = sv("amend");
+                let approved = st
+                    .amends
+                    .iter()
+                    .any(|a| a.id == aid && a.status == "approved");
+                match st.gates.iter_mut().find(|g| g.id == gid) {
+                    Some(g) if g.status == "open" && approved => {
+                        g.status = "superseded".into();
+                        g.decided_seq = Some(seq);
+                        g.superseded_by = aid;
+                    }
+                    _ => st.ignored.push(strings::t(
+                        "sweep_core.events.replay_log_with.superseded",
+                        &[("seq", &seq.to_string()), ("gid", &gid)],
+                    )),
+                }
             }
             "gate.approve" | "gate.reject" => {
                 let approve = ev["kind"] == "gate.approve";

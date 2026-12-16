@@ -124,7 +124,9 @@ pub(crate) fn next_step_line(p: &crate::store::Project) -> Option<String> {
     let design_only = st.active_run().is_none() && !st.gate_passed("plan", None);
     let step = if design_only {
         let ds = crate::run::design_directives(p, &st);
-        let d = ds.first()?;
+        let first = ds.first()?;
+        let d =
+            &crate::run::publish_gate_page_directive(&st, first).unwrap_or_else(|| first.clone());
         ["note", "command", "action"]
             .iter()
             .filter_map(|f| d[*f].as_str())

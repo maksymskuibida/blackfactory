@@ -311,6 +311,7 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
     let (skey, tone) = match status.as_str() {
         "approved" => ("page.gate.status.approved", "ok"),
         "rejected" => ("page.gate.status.rejected", "info"),
+        "superseded" => ("page.gate.status.superseded", "info"),
         "open" => ("page.gate.status.open", "wait"),
         _ => ("page.gate.status.draft", "info"),
     };
