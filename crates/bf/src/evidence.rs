@@ -1753,7 +1753,9 @@ pub(crate) fn keep_last_bytes(tail: &mut Vec<u8>, keep: usize) {
     }
     let mut cut = tail.len() - keep;
     // A continuation byte (10xxxxxx) belongs to a character that began before the cut.
-    while cut < tail.len() && (tail[cut] & 0xC0) == 0x80 {
+    // A character has at most three continuation bytes; more means the output is not text, so skip no more.
+    let limit = (cut + 3).min(tail.len());
+    while cut < limit && (tail[cut] & 0xC0) == 0x80 {
         cut += 1;
     }
     tail.drain(..cut);
@@ -3001,6 +3003,10 @@ mod heavy_limit_tests {
             assert!(!s.contains('\u{FFFD}'));
             assert!("aé€😀b".ends_with(&s));
         }
+        // Bytes that are not text lose at most three bytes at the cut.
+        let mut t = vec![0x80u8; 10];
+        keep_last_bytes(&mut t, 5);
+        assert_eq!(t.len(), 2);
         let mut t = "€€€".as_bytes().to_vec();
         keep_last_bytes(&mut t, 4);
         assert_eq!(String::from_utf8(t).unwrap(), "€");
