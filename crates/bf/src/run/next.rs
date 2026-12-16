@@ -253,7 +253,10 @@ pub(crate) fn human_directives(p: &Project, st: &State) -> R<Vec<Value>> {
             .unwrap_or("");
         id.is_empty() || crate::lock::taking_open(p, id).is_none()
     });
-    ds.retain(|d| d["role"] == "human" && d["info"] != true);
+    // A gate whose round has no page yet is the conductor's step, not the human's (as in `bf next`).
+    ds.retain(|d| {
+        d["role"] == "human" && d["info"] != true && publish_gate_page_directive(st, d).is_none()
+    });
     Ok(ds)
 }
 

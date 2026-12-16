@@ -55,11 +55,14 @@ fn an_open_gate_is_asked_only_after_its_round_page_is_recorded() {
         .must(&["next"])
         .stdout
         .contains("bf page set gate-idea-r1 <url>"));
+    // The list of what waits does not put the gate to the human either.
+    assert!(!fx.must(&["waiting"]).stdout.contains("idea-r1"));
     // A page of another round does not count.
     page_set(&fx, "gate-idea-r0");
     assert_eq!(steps(&fx)[0]["action"], "publish-gate-page");
     // The page of this round is recorded: now the human is asked, with its link.
     page_set(&fx, "gate-idea-r1");
+    assert!(fx.must(&["waiting"]).stdout.contains("idea-r1"));
     let ds = steps(&fx);
     assert_eq!(ds[0]["role"], "human", "{ds:?}");
     assert_eq!(ds[0]["action"], "decide-gate", "{ds:?}");

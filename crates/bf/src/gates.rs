@@ -2983,7 +2983,8 @@ pub(crate) fn finish_approval(
 /// The open gate rounds whose listed records this amendment changed: a record of the amendment's set
 /// (its IDs, its kept impact, the records its operations touch and the records its narrowing lists)
 /// that the round lists with other content than it has now, or that is new or gone since the listing.
-/// A round whose records can no longer be listed (a renamed checkpoint) counts as changed. Read after
+/// A round whose checkpoint can no longer be listed counts as changed when the amendment touched that
+/// checkpoint (a rename). Read after
 /// the amendment's records are written.
 fn superseded_rounds(
     p: &Project,
@@ -3014,10 +3015,12 @@ fn superseded_rounds(
     let h = |snap: &Value, id: &str| snap.get(id).and_then(|e| e.get("h")).cloned();
     st.gates
         .iter()
-        .filter(|g| g.status == "open")
+        // A round listed before the snapshot was kept has nothing to compare, as at its approval.
+        .filter(|g| g.status == "open" && g.snapshot.is_object())
         .filter(|g| match snapshot(p, &g.kind, g.refr.as_deref()) {
             Ok(now) => set.iter().any(|id| h(&g.snapshot, id) != h(&now, id)),
-            Err(_) => true,
+            // Its checkpoint can no longer be listed: closed only when the amendment touched it.
+            Err(_) => g.refr.as_ref().is_some_and(|r| set.contains(r)),
         })
         .map(|g| g.id.clone())
         .collect()
