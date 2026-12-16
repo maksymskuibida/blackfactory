@@ -366,23 +366,20 @@ pub fn doctor(p: &Project) -> R<Value> {
             if k.is_empty() || st.closed.contains_key(k) {
                 continue;
             }
-            if st
-                .sync_open
-                .as_ref()
-                .map(|s| s.checkpoint == k)
-                .unwrap_or(false)
-            {
+            // A fix, sync or landing of the checkpoint works in its working copy: its edits are its work.
+            if crate::repaircopy::busy(p, &st, k) {
                 continue;
             }
-            let top = p.work_dir().join(k);
-            let mut wcs = vec![top.clone()];
-            if let Ok(rd) = std::fs::read_dir(&top) {
-                wcs.extend(rd.flatten().map(|e| e.path()));
-            }
-            for wc in wcs.into_iter().filter(|w| w.join(".git").exists()) {
-                if crate::gitx::has_uncommitted(&wc) {
-                    dirty.push(strings::t("sweep_core.doctor.doctor.34", &[("k", k)]));
-                }
+            let stray = crate::repaircopy::stray_or_none(&p.work_dir().join(k));
+            if !stray.is_empty() {
+                dirty.push(strings::t(
+                    "sweep_core.doctor.doctor.34",
+                    &[
+                        ("k", k),
+                        ("files", &crate::repaircopy::line(&stray)),
+                        ("command", &crate::repaircopy::command(k)),
+                    ],
+                ));
             }
         }
         // A review round is open and the reviewer's copy is gone: say so, with the command that makes it again.

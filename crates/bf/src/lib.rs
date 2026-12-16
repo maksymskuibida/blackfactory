@@ -44,6 +44,7 @@ pub mod policy;
 pub mod preset;
 pub mod programs;
 pub mod refusal;
+pub mod repaircopy;
 pub mod reposync;
 pub mod rerun;
 pub mod reviewonly;

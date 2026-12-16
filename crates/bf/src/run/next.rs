@@ -999,6 +999,13 @@ fn heal_stale_rounds(p: &Project) -> R<()> {
             continue;
         }
         if crate::ckreview::stale_reason(p, &st, &pl, kid)?.is_some() {
+            // Edits nobody committed are put right with `bf repair copy`, which `bf next` names; the
+            // round stays open, so it judges the committed content once they are gone.
+            if !crate::repaircopy::busy(p, &st, kid)
+                && !crate::repaircopy::stray_or_none(&p.work_dir().join(kid)).is_empty()
+            {
+                continue;
+            }
             let _lock =
                 crate::lock::engine(p, &crate::strings::t("ckreview.stale.lock", &[("k", kid)]))?;
             let st = events::require_chain(p)?;
@@ -1047,6 +1054,12 @@ pub fn next(p: &Project) -> R<Value> {
         }
         if let Some(a) = v["waiting"].as_array_mut() {
             a.extend(ws.into_iter().map(Value::from));
+        }
+        // A checkpoint's working copy with edits nobody committed voids its review round: the command
+        // that discards them stands first.
+        let repairs = crate::repaircopy::directives(p, &st0)?;
+        if let Some(a) = v["directives"].as_array_mut() {
+            a.splice(0..0, repairs);
         }
     }
     // A code repository's main branch is brought in from its remote before a stage that needs the newer

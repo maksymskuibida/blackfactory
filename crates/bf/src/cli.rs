@@ -31,6 +31,7 @@ mod page;
 mod plan;
 mod policy;
 mod record;
+mod repair;
 mod repo;
 mod report;
 mod review;
@@ -1553,6 +1554,7 @@ fn dispatch(args: &Args) -> R<()> {
         "amend" => amend::cmd_amend(args),
         "cost" => cost::cmd_cost(args),
         "repo" => repo::cmd_repo(args),
+        "repair" => repair::cmd_repair(args),
         "page" => page::cmd_page(args),
         "hand-in" => handin::cmd_hand_in(args),
         "map" => map::cmd_map(args),
