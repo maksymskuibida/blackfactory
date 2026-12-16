@@ -1054,3 +1054,52 @@ fn checkpoint_review_the_judge_accepts_three_lows_of_the_low_step_and_the_engine
         "the close comes next"
     );
 }
+
+#[test]
+fn a_missing_review_copy_is_named_by_next_and_doctor_with_the_command_that_makes_it_again() {
+    let fx = Fx::new();
+    project(&fx, "test -f src/a.txt");
+    brief_text(&fx);
+    let copy = fx.work("K-1-review");
+    assert!(copy.is_dir());
+    // The copy is there: nothing is said about it.
+    let d = directive(&fx, "review-checkpoint").expect("the review is offered");
+    assert!(d.get("review_copy_missing").is_none(), "{d}");
+    fs::remove_dir_all(&copy).unwrap();
+    let d = directive(&fx, "review-checkpoint").expect("the review is still offered");
+    assert_eq!(d["review_copy_missing"], json!(true), "{d}");
+    let note = d["review_copy_note"].as_str().unwrap();
+    assert!(
+        note.contains("missing") && note.contains("bf brief K-1 --role reviewer"),
+        "{note}"
+    );
+    let o = fx.bf(&["doctor", "--json"]);
+    let v = o.json();
+    let row = v["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["check"] == "review copy")
+        .unwrap_or_else(|| panic!("no review copy row: {v}"));
+    assert_eq!(row["ok"], json!(false), "{row}");
+    assert!(
+        row["note"]
+            .as_str()
+            .unwrap()
+            .contains("bf brief K-1 --role reviewer"),
+        "{row}"
+    );
+    // The named command makes the copy again, and the words go.
+    brief_text(&fx);
+    assert!(copy.is_dir());
+    let d = directive(&fx, "review-checkpoint").expect("the review is offered");
+    assert!(d.get("review_copy_missing").is_none(), "{d}");
+    let v = fx.bf(&["doctor", "--json"]).json();
+    let row = v["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["check"] == "review copy")
+        .unwrap();
+    assert_eq!(row["ok"], json!(true), "{row}");
+}

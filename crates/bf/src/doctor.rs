@@ -385,6 +385,23 @@ pub fn doctor(p: &Project) -> R<Value> {
                 }
             }
         }
+        // A review round is open and the reviewer's copy is gone: say so, with the command that makes it again.
+        let lost: Vec<String> = pl
+            .checkpoints
+            .iter()
+            .filter_map(|c| c["id"].as_str())
+            .filter(|k| !k.is_empty() && !st.closed.contains_key(*k))
+            .filter_map(|k| crate::ckreview::missing_copy_note(p, k))
+            .collect();
+        add(
+            &strings::t("review_copy.doctor.name", &[]),
+            lost.is_empty(),
+            if lost.is_empty() {
+                strings::t("review_copy.doctor.ok", &[])
+            } else {
+                lost.join("; ")
+            },
+        );
         add(
             &strings::t("sweep_core.doctor.doctor.35", &[]),
             dirty.is_empty(),
