@@ -1,0 +1,66 @@
+# Strings of `bf repair copy <K>`: discarding the edits nobody committed in a checkpoint's working copy,
+# the line that names those edits, and the step `bf next` gives the conductor.
+
+"cli.what.repair_sub" = "`copy`"
+
+"repair_copy.file" = "{path} ({change})"
+"repair_copy.change.changed" = "changed"
+"repair_copy.change.added" = "added"
+"repair_copy.change.removed" = "removed"
+"repair_copy.more" = "{list} and {n} more"
+"repair_copy.lock" = "repair the working copy of {k}"
+
+"repair_copy.review.because" = "the checkpoint's working copy holds edits nobody committed ({files}), so its content is not what the round opened on"
+"repair_copy.review.do_this.1" = "The conductor runs `bf repair copy {k}` from the workspace: it logs every file and its hash, then discards the edits; then report again."
+
+"repair_copy.next.note" = "The working copy of {k} holds edits nobody committed ({files}); they void its review round. Run `{command}`: it logs every file and its hash, then discards them."
+
+"repair_copy.out.clean" = "The working copy of {k} holds no edits nobody committed; nothing to discard."
+"repair_copy.out.would" = "The working copy of {k} holds {n} files nobody committed; `bf repair copy {k}` would log and discard them:"
+"repair_copy.out.done" = "Discarded {n} files nobody committed from the working copy of {k}; the log names each:"
+"repair_copy.out.item" = "{path} ({change}, {hash})"
+
+"repair_copy.unknown_sub.refused" = "`bf repair {sub}` is not a command"
+"repair_copy.unknown_sub.because" = "`bf repair` has one subcommand, `copy`"
+"repair_copy.unknown_sub.do_this.1" = "Run `bf repair copy <K>`, with a checkpoint ID."
+"repair_copy.unknown_sub.worked_when" = "`bf repair copy <K> --dry-run` lists what it would discard."
+
+"repair_copy.unknown.refused" = "the working copy of {k} is not repaired"
+"repair_copy.unknown.because" = "the plan has no checkpoint {k}"
+"repair_copy.unknown.do_this.1" = "Use a checkpoint ID from `bf status`."
+"repair_copy.unknown.worked_when" = "`bf repair copy <K> --dry-run` lists the files of that checkpoint."
+
+"repair_copy.closed.refused" = "the working copy of {k} is not repaired"
+"repair_copy.closed.because" = "{k} is closed; its content is settled"
+"repair_copy.closed.do_this.1" = "Leave it; `bf clean` removes what a closed checkpoint no longer needs."
+"repair_copy.closed.worked_when" = "`bf status` shows {k} closed."
+
+"repair_copy.building.refused" = "the working copy of {k} is not repaired"
+"repair_copy.building.because" = "a fix or sync of {k} is open, and its builder works in that working copy, so its edits are work in progress"
+"repair_copy.building.do_this.1" = "Let the fix or sync finish or abort it; `bf next` shows its step."
+"repair_copy.building.worked_when" = "`bf status` shows no fix or sync open for {k}."
+
+"repair_copy.no_copy.refused" = "the working copy of {k} is not repaired"
+"repair_copy.no_copy.because" = "{k} has no working copy yet"
+"repair_copy.no_copy.do_this.1" = "Nothing to discard; `bf next` makes the copy when the checkpoint needs one."
+"repair_copy.no_copy.worked_when" = "`bf doctor` reports the checkpoint working copies clean."
+
+"repair_copy.mid_operation.refused" = "the working copy of {k} is not repaired"
+"repair_copy.mid_operation.because" = "git is in the middle of a merge or rebase in {path}, which a landing or sync left half way"
+"repair_copy.mid_operation.do_this.1" = "The human runs `git -C {path} merge --abort` (or `rebase --abort`), then `bf repair copy {k}` again."
+"repair_copy.mid_operation.worked_when" = "`git -C {path} status` names no merge or rebase."
+
+"repair_copy.unreadable.refused" = "a working copy could not be read"
+"repair_copy.unreadable.because" = "`git status` failed in {path}: {stderr}"
+"repair_copy.unreadable.do_this.1" = "Run `git -C {path} status` to see what git says, then fix that copy."
+"repair_copy.unreadable.worked_when" = "`git -C {path} status` runs."
+
+"repair_copy.git_failed.refused" = "the stray files could not be put back"
+"repair_copy.git_failed.because" = "git failed in {path}: {stderr}"
+"repair_copy.git_failed.do_this.1" = "Run `bf repair copy <K> --dry-run` to see what is left, and give git's message to the human."
+"repair_copy.git_failed.worked_when" = "`bf doctor` reports the checkpoint working copies clean."
+
+"repair_copy.left.refused" = "the working copy of {k} still holds edits nobody committed"
+"repair_copy.left.because" = "after the discard these remain: {files}"
+"repair_copy.left.do_this.1" = "Run `bf repair copy {k}` again; if they stay, give the list to the human."
+"repair_copy.left.worked_when" = "`bf repair copy {k} --dry-run` lists nothing."

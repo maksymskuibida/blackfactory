@@ -2177,6 +2177,22 @@ pub fn report(
         }
         let content = cp_content(p, k)?;
         if content != round.content {
+            // Edits nobody committed are named, with the command that discards them.
+            let stray = crate::repaircopy::stray_or_none(&p.work_dir().join(k));
+            if !stray.is_empty() {
+                return Err(refuse_owned(
+                    strings::t("sweep_core.ckreview.report.5", &[("k", k)]),
+                    strings::t(
+                        "repair_copy.review.because",
+                        &[("files", &crate::repaircopy::line(&stray))],
+                    ),
+                    vec![
+                        strings::t("repair_copy.review.do_this.1", &[("k", k)]),
+                        strings::t("sweep_core.ckreview.report.11", &[]),
+                    ],
+                    strings::t("sweep_core.ckreview.report.4", &[]),
+                ));
+            }
             return Err(refuse(
                 strings::t("sweep_core.ckreview.report.5", &[("k", k)]),
                 strings::t("sweep_core.ckreview.report.10", &[]),

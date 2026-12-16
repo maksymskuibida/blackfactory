@@ -6943,6 +6943,7 @@ const BF_KNOWN: &[&str] = &[
     "head",
     "policy",
     "repo",
+    "repair",
     "page",
     "hand-in",
     "map",

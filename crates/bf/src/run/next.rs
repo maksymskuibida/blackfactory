@@ -1048,6 +1048,12 @@ pub fn next(p: &Project) -> R<Value> {
         if let Some(a) = v["waiting"].as_array_mut() {
             a.extend(ws.into_iter().map(Value::from));
         }
+        // A checkpoint's working copy with edits nobody committed voids its review round: the command
+        // that discards them stands first.
+        let repairs = crate::repaircopy::directives(p, &st0)?;
+        if let Some(a) = v["directives"].as_array_mut() {
+            a.splice(0..0, repairs);
+        }
     }
     // A code repository's main branch is brought in from its remote before a stage that needs the newer
     // commit: the design start with its code knowledge note, and the merge of a checkpoint (`bf repo sync`).
