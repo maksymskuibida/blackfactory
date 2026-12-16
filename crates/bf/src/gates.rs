@@ -1413,7 +1413,7 @@ fn refuse_if_superseded(g: &Gate, what: &str) -> R<()> {
         return Ok(());
     }
     Err(crate::refusal::from_key(
-        "sweep_core.gates.superseded_round",
+        "gate_round.superseded",
         &[
             ("what", what),
             ("id", &g.id),
@@ -1474,7 +1474,7 @@ pub fn approve(p: &Project, arg: &str, simulated: bool, quote: &str) -> R<Gate> 
         if let Some((listed, now)) = &hashes {
             if listed != now {
                 return Err(crate::refusal::from_key(
-                    "sweep_core.gates.stale_round",
+                    "gate_round.stale",
                     &[("id", &g.id), ("open", &open_command(&g))],
                 ));
             }

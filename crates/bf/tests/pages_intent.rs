@@ -120,6 +120,8 @@ fn the_index_lists_a_step_of_the_human_as_a_row_with_its_tag_and_its_link() {
     plan_project(&fx, &[]);
     let o = fx.must(&["gate", "open", "plan"]);
     let _ = o;
+    // The round's page is published: only then is the gate the human's step.
+    fx.must(&["page", "set", "gate-plan-r1", "https://example.com/p/gate-plan-r1"]);
     let page = fx.must(&["view", "index", "--json"]).json();
     assert_contract("index", &page);
     let rows = section(&page, "open")["rows"].as_array().unwrap();

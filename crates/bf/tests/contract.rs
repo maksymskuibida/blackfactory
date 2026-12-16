@@ -92,6 +92,8 @@ fn every_view_kind_validates_against_the_contract() {
     .unwrap();
     let r2 = fx.must(&["gate", "open", "idea", "--json"]).json();
     assert_eq!(r2["id"], "idea-r2");
+    // The round's page is published: the index lists the gate as the human's step.
+    fx.must(&["page", "set", "gate-idea-r2", "https://example.com/p/gate-idea-r2"]);
     let g = fx.must(&["view", "gate", "idea-r2", "--json"]).json();
     assert_contract("gate round 2", &g);
     assert_eq!(g["page"]["round"]["n"], 2);
@@ -120,7 +122,10 @@ fn every_view_kind_validates_against_the_contract() {
         .flat_map(|s| s["rows"].as_array().unwrap().clone())
         .collect::<Vec<_>>();
     assert!(rows.iter().all(|r| r["href"].is_string()), "{idx}");
-    assert!(rows.iter().any(|r| r["href"] == "gate-idea-r2.html"));
+    // The gate's row links to the round's recorded page.
+    assert!(rows
+        .iter()
+        .any(|r| r["href"] == "https://example.com/p/gate-idea-r2"));
 }
 
 #[test]
