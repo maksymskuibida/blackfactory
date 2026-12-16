@@ -1206,7 +1206,7 @@ fn check_order_and_content(p: &Project, st: &State, kind: &str) -> R<()> {
     let i = DESIGN_ORDER.iter().position(|k| *k == kind).unwrap_or(0);
     let retry = st
         .latest_gate(kind, None)
-        .map(|g| g.status == "rejected")
+        .map(|g| g.status == "rejected" || g.status == "superseded")
         .unwrap_or(false);
     if !retry {
         for e in &DESIGN_ORDER[..i] {
@@ -1398,9 +1398,35 @@ pub fn find_gate<'a>(st: &'a State, arg: &str) -> R<&'a Gate> {
     ))
 }
 
+/// The command that opens the next round of a gate, as the human types it.
+fn open_command(g: &Gate) -> String {
+    match &g.refr {
+        Some(r) => format!("bf gate open {} --ref {r}", g.kind),
+        None => format!("bf gate open {}", g.kind),
+    }
+}
+
+/// A round the engine closed because an approved amendment changed its records: it is decided by no
+/// one, and the next round lists the records as they are now.
+fn refuse_if_superseded(g: &Gate, what: &str) -> R<()> {
+    if g.status != "superseded" {
+        return Ok(());
+    }
+    Err(crate::refusal::from_key(
+        "sweep_core.gates.superseded_round",
+        &[
+            ("what", what),
+            ("id", &g.id),
+            ("amend", &g.superseded_by),
+            ("open", &open_command(g)),
+        ],
+    ))
+}
+
 pub fn approve(p: &Project, arg: &str, simulated: bool, quote: &str) -> R<Gate> {
     let st = events::require_chain(p)?;
     let g = find_gate(&st, arg)?.clone();
+    refuse_if_superseded(&g, "approve")?;
     if g.status != "open" {
         return Err(refuse(
             strings::t("sweep_core.gates.approve.1", &[("id", &g.id.to_string())]),
@@ -1442,9 +1468,20 @@ pub fn approve(p: &Project, arg: &str, simulated: bool, quote: &str) -> R<Gate> 
             ));
         }
     } else {
+        let hashes = gate_hashes(p, &g);
+        // A round whose records changed for another reason than an approved amendment stays open: the
+        // human decided on a page older than the records, so the refusal names the round and its way out.
+        if let Some((listed, now)) = &hashes {
+            if listed != now {
+                return Err(crate::refusal::from_key(
+                    "sweep_core.gates.stale_round",
+                    &[("id", &g.id), ("open", &open_command(&g))],
+                ));
+            }
+        }
         let j = decisions::Judging {
             same_wait: decisions::same_gate_waiting(p, &g.kind),
-            hashes: gate_hashes(p, &g),
+            hashes,
             ..decisions::Judging::default()
         };
         let (seq, _) = decisions::decide_turn_in(
@@ -1483,6 +1520,7 @@ pub fn approve(p: &Project, arg: &str, simulated: bool, quote: &str) -> R<Gate> 
 pub fn reject(p: &Project, arg: &str, note: &str, quote: &str) -> R<Gate> {
     let st = events::require_chain(p)?;
     let g = find_gate(&st, arg)?.clone();
+    refuse_if_superseded(&g, "reject")?;
     if g.status != "open" {
         return Err(refuse(
             strings::t("sweep_core.gates.reject.1", &[("id", &g.id.to_string())]),
@@ -2922,7 +2960,16 @@ pub(crate) fn finish_approval(
     crate::scope::merge_fields(&mut data, who);
     let unblocked = extra.get("unblock_units").cloned().unwrap_or(json!([]));
     crate::scope::merge_fields(&mut data, extra);
-    if let Err(err) = events::append(p, "amend.approve", data) {
+    // An open gate round whose listed records the amendment changed is closed with it: the human is
+    // never asked to approve a page older than the records, and `bf next` asks for the next round.
+    let mut items = vec![("amend.approve".to_string(), data)];
+    for g in superseded_rounds(p, st, a, edit.as_ref()) {
+        items.push((
+            "gate.superseded".to_string(),
+            json!({"gate": g, "amend": aid, "reason": strings::t("sweep_core.gates.superseded.reason", &[("amend", &aid)])}),
+        ));
+    }
+    if let Err(err) = events::append_many(p, items) {
         crate::amend::undo_writes(&written);
         return Err(err);
     }
@@ -2931,6 +2978,49 @@ pub(crate) fn finish_approval(
     crate::ckfix::write_overlay(p)?;
     p.write_guard()?;
     Ok(unblocked)
+}
+
+/// The open gate rounds whose listed records this amendment changed: a record of the amendment's set
+/// (its IDs, its kept impact, the records its operations touch and the records its narrowing lists)
+/// that the round lists with other content than it has now, or that is new or gone since the listing.
+/// A round whose records can no longer be listed (a renamed checkpoint) counts as changed. Read after
+/// the amendment's records are written.
+fn superseded_rounds(
+    p: &Project,
+    st: &State,
+    a: &events::Amend,
+    edit: Option<&crate::amend::Edit>,
+) -> Vec<String> {
+    let mut set: std::collections::BTreeSet<String> = a
+        .ids
+        .iter()
+        .chain(a.keep.iter())
+        .chain(a.touched.iter())
+        .cloned()
+        .collect();
+    set.extend(
+        a.changes
+            .iter()
+            .filter_map(|c| c["id"].as_str().map(str::to_string)),
+    );
+    if let Some(e) = edit {
+        for (old, new) in &e.renames {
+            set.insert(old.clone());
+            set.insert(new.clone());
+        }
+        set.extend(e.created.iter().cloned());
+        set.extend(e.removed.iter().cloned());
+    }
+    let h = |snap: &Value, id: &str| snap.get(id).and_then(|e| e.get("h")).cloned();
+    st.gates
+        .iter()
+        .filter(|g| g.status == "open")
+        .filter(|g| match snapshot(p, &g.kind, g.refr.as_deref()) {
+            Ok(now) => set.iter().any(|id| h(&g.snapshot, id) != h(&now, id)),
+            Err(_) => true,
+        })
+        .map(|g| g.id.clone())
+        .collect()
 }
 
 /// IDs waived by approved amendments.

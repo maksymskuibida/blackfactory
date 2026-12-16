@@ -240,3 +240,9 @@
 "pages.publish_map.first_note" = "The plan has units and no unit map is published yet: render it, publish it as a new private artifact, record it with `bf page set map <url>`, then show the map link in chat."
 "pages.publish_map.line" = "    render: {render}\n    republish to: {url}\n    then: {record}"
 "pages.publish_map.first_line" = "    render: {render}\n    publish to: a new private artifact\n    then: {record}"
+
+# The page of a gate's round, published before the human is asked to decide the gate.
+"pages.publish_gate.render" = "bf render gate {gate} --template .claude/skills/factory/page.html --out .bf/pages/gate-{gate}.html"
+"pages.publish_gate.record" = "bf page set gate-{gate} <url>"
+"pages.publish_gate.note" = "The gate {gate} is open and its page is not published yet: render it, publish it as a new private artifact, record it, and only then ask the human to decide the gate."
+"pages.publish_gate.line" = "    render: {render}\n    publish to: a new private artifact\n    then: {record}"

@@ -103,6 +103,7 @@
 "page.gate.status.open" = "{kind} gate: open, answer in chat"
 "page.gate.status.approved" = "{kind} gate: approved"
 "page.gate.status.rejected" = "{kind} gate: changes requested"
+"page.gate.status.superseded" = "{kind} gate: closed by an approved amendment, a new round follows"
 "page.gate.status.draft" = "{kind} gate: draft, not opened yet"
 "page.gate.fact.round" = "Round"
 "page.gate.fact.round_first" = "first look"

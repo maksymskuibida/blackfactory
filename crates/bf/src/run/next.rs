@@ -1110,6 +1110,16 @@ pub fn next(p: &Project) -> R<Value> {
     }
     let st = events::replay(p)?;
     let pl = plan::load(p)?;
+    // A gate is put to the human only once the page of its round is published: until a link for
+    // `gate-<gate id>` is recorded, the conductor renders and publishes it first.
+    if let Some(ds) = v["directives"].as_array_mut() {
+        for d in ds.iter_mut() {
+            if let Some(page) = publish_gate_page_directive(&st, d) {
+                *d = page;
+                add_work(p, d);
+            }
+        }
+    }
     // Human findings that wait for a fix are listed as information, each with what it waits for (R-81).
     let waiting_entries = crate::ckhuman::next_entries(p, &st, &pl)?;
     if !waiting_entries.is_empty() {
@@ -1280,6 +1290,33 @@ pub fn next(p: &Project) -> R<Value> {
         _ => reason,
     };
     Ok(v)
+}
+
+/// The `publish-gate-page` directive that stands in for a `decide-gate` directive while no page is
+/// recorded for that round of the gate (`gate-<gate id>`); `None` for any other directive, or when the
+/// page of the round is recorded. Every round has a new gate ID, so a new round needs its own page.
+pub(crate) fn publish_gate_page_directive(st: &State, d: &Value) -> Option<Value> {
+    if d["role"] != "human" || d["action"] != "decide-gate" {
+        return None;
+    }
+    let gate = d["gate"].as_str().filter(|g| !g.is_empty())?;
+    let name = format!("gate-{gate}");
+    if st.pages.contains_key(&name) {
+        return None;
+    }
+    let mut out = json!({
+        "role": "conductor",
+        "action": "publish-gate-page",
+        "gate": gate,
+        "gate_kind": d["gate_kind"],
+        "render_command": crate::strings::t("pages.publish_gate.render", &[("gate", gate)]),
+        "record_command": crate::strings::t("pages.publish_gate.record", &[("gate", gate)]),
+        "note": crate::strings::t("pages.publish_gate.note", &[("gate", gate)]),
+    });
+    if !d["checkpoint"].is_null() {
+        out["checkpoint"] = d["checkpoint"].clone();
+    }
+    Some(out)
 }
 
 /// The `publish-map` directive: when a map page is recorded and an event that changes the map came

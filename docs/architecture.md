@@ -117,7 +117,7 @@ At the end the whole result is verified again, and the ledger refuses to close w
 
 ## 5. Human gates
 
-There are five, and a product with no interface has four. Each gate is a page in the same shape: a verdict, the items most likely to be wrong, the rules checked, the stage's own picture, a digest with one sentence per item, and the full records folded shut. On a later round the page shows what changed, in place.
+There are five, and a product with no interface has four. Each gate is a page in the same shape: a verdict, the items most likely to be wrong, the rules checked, the stage's own picture, a digest with one sentence per item, and the full records folded shut. On a later round the page shows what changed, in place. A round is put to the human only once its page is published, and an approved amendment that changes a record an open round shows closes that round, so the human never decides on a page older than the records.
 
 | Gate | What the human decides |
 |---|---|

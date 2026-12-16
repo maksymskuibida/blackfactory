@@ -964,6 +964,10 @@ fn a_checkpoint_with_a_human_step_follows_the_skill() {
     assert_eq!(gid, "checkpoint-step-K-1-r1");
     let v = w.render(&["gate", &gid], &format!("gate-{gid}.html"));
     assert_eq!(v["sections"][0]["rows"][0]["needs_you"], true);
+    // The page is not recorded yet: the conductor publishes it before the human is asked.
+    let n = w.conductor(&["next", "--json"]).json();
+    assert_eq!(first_step(&n)["action"], "publish-gate-page", "{n}");
+    w.conductor(&["page", "set", &format!("gate-{gid}"), "https://example.com/p/step"]);
     let n = w.conductor(&["next", "--json"]).json();
     assert_eq!(first_step(&n)["action"], "decide-gate");
     assert_eq!(first_step(&n)["gate"], gid.as_str());

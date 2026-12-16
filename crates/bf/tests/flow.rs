@@ -723,7 +723,14 @@ fn walk_the_gates(fx: &Fx, skip_ui: bool) {
                 assert_eq!(o.code, 0, "`{cmd}` was offered and refused: {}", o.all());
                 seen.push(format!("open {kind}"));
             }
+            "publish-gate-page" => {
+                // The round's page is published before the human is asked.
+                let gid = d["gate"].as_str().unwrap().to_string();
+                let o = fx.bf(&["page", "set", &format!("gate-{gid}"), &format!("https://example.com/p/{gid}")]);
+                assert_eq!(o.code, 0, "{}", o.all());
+            }
             "decide-gate" => {
+                assert!(!d["page_url"].as_str().unwrap_or("").is_empty(), "asked with no page: {n}");
                 let gid = d["gate"].as_str().unwrap().to_string();
                 let said = format!("The {kind} is right, approved.");
                 fx.human(&said);
@@ -788,6 +795,7 @@ fn bf_next_never_offers_a_later_gate_while_an_earlier_one_waits() {
     fs::write(fx.root.join("factory/idea.md"), "# idea\n").unwrap();
     fx.must(&["run", "start"]);
     fx.must(&["gate", "open", "idea"]);
+    fx.must(&["page", "set", "gate-idea-r1", "https://example.com/p/gate-idea-r1"]);
     let n = fx.must(&["next", "--json"]).json();
     let d = first_step(&n);
     assert_eq!(d["action"], "decide-gate", "{n}");
