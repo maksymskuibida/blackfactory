@@ -37,6 +37,7 @@
 "check_accept.usage.what" = "run `bf checkpoint`"
 "check_accept.usage.because" = "only `bf checkpoint close`, `bf checkpoint sync`, `bf checkpoint fix`, `bf checkpoint check`, `bf checkpoint finding` and `bf checkpoint review` exist"
 "check_accept.usage.step" = "Run `bf checkpoint close <K>`, `bf checkpoint sync <K> --quote \"...\"` or `bf checkpoint fix <K> --abort`."
+"check_accept.usage.step_page" = "To get the page of a checkpoint, run `bf render checkpoint <K> --template <file> --out <file>`; `bf view checkpoint <K>` prints its data."
 "check_accept.usage.worked" = "The command prints the result."
 "check_accept.because.not_offered" = "a failed mark of {k} is put to the human only when its fix was turned down or is parked; until then the engine keeps the fix at work and `bf next` gives no `decide-check`"
 "check_accept.step.not_offered" = "Run `bf next` and go on with what it gives; when it gives `decide-check`, ask the human and run the command again with words written after it."

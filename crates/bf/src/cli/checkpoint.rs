@@ -438,7 +438,10 @@ pub(crate) fn cmd_checkpoint(args: &Args) -> R<()> {
         return Err(refuse_owned(
             crate::strings::t("check_accept.usage.what", &[]),
             crate::strings::t("check_accept.usage.because", &[]),
-            vec![crate::strings::t("check_accept.usage.step", &[])],
+            vec![
+                crate::strings::t("check_accept.usage.step", &[]),
+                crate::strings::t("check_accept.usage.step_page", &[]),
+            ],
             crate::strings::t("check_accept.usage.worked", &[]),
         ));
     }
