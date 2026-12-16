@@ -366,8 +366,8 @@ pub fn doctor(p: &Project) -> R<Value> {
             if k.is_empty() || st.closed.contains_key(k) {
                 continue;
             }
-            // A fix or sync of the checkpoint builds in its working copy: its edits are its work.
-            if crate::repaircopy::builds_there(&st, k) {
+            // A fix, sync or landing of the checkpoint works in its working copy: its edits are its work.
+            if crate::repaircopy::busy(p, &st, k) {
                 continue;
             }
             let stray = crate::repaircopy::stray_or_none(&p.work_dir().join(k));

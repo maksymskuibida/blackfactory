@@ -999,6 +999,13 @@ fn heal_stale_rounds(p: &Project) -> R<()> {
             continue;
         }
         if crate::ckreview::stale_reason(p, &st, &pl, kid)?.is_some() {
+            // Edits nobody committed are put right with `bf repair copy`, which `bf next` names; the
+            // round stays open, so it judges the committed content once they are gone.
+            if !crate::repaircopy::busy(p, &st, kid)
+                && !crate::repaircopy::stray_or_none(&p.work_dir().join(kid)).is_empty()
+            {
+                continue;
+            }
             let _lock =
                 crate::lock::engine(p, &crate::strings::t("ckreview.stale.lock", &[("k", kid)]))?;
             let st = events::require_chain(p)?;

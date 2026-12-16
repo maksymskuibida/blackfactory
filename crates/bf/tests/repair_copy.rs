@@ -201,3 +201,63 @@ fn repair_is_refused_from_a_working_copy_and_for_an_unknown_checkpoint() {
     let o = fx.refused(&["repair", "mend", "K-1"]);
     assert!(o.stderr.contains("one subcommand"), "{}", o.stderr);
 }
+
+#[test]
+fn the_logged_hash_reads_back_the_discarded_content() {
+    let fx = Fx::new();
+    project(&fx);
+    let k = stray_edits(&fx);
+    fx.must(&["repair", "copy", "K-1"]);
+    let logged = repair_events(&fx)[0]["files"].clone();
+    let f = logged
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["path"] == "gen/out/new.txt")
+        .cloned()
+        .unwrap();
+    assert_eq!(
+        git(&k, &["cat-file", "-p", f["hash"].as_str().unwrap()]).trim(),
+        "a stray file"
+    );
+}
+
+#[test]
+fn repair_waits_out_a_landing_turn_and_next_stays_silent_meanwhile() {
+    let fx = Fx::new();
+    project(&fx);
+    let k = stray_edits(&fx);
+    let p = fx.project();
+    let turn = bf::lock::turn(&p, "K-1").unwrap().expect("the turn lock is free");
+    let o = fx.refused(&["repair", "copy", "K-1"]);
+    assert!(o.stderr.contains("a landing of K-1 runs"), "{}", o.stderr);
+    let n = fx.must(&["next", "--json"]).json();
+    assert!(
+        !n["directives"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["action"] == "repair-copy"),
+        "{n}"
+    );
+    drop(turn);
+    assert!(repair_events(&fx).is_empty());
+    assert!(k.join("gen/out/new.txt").is_file());
+    fx.must(&["repair", "copy", "K-1"]);
+    assert_eq!(repair_events(&fx).len(), 1);
+}
+
+#[test]
+fn a_nested_repository_is_refused_before_anything_is_logged() {
+    let fx = Fx::new();
+    project(&fx);
+    let k = stray_edits(&fx);
+    let nested = k.join("vendored");
+    fs::create_dir_all(&nested).unwrap();
+    git(&nested, &["init", "-q"]);
+    fs::write(nested.join("x.txt"), "x\n").unwrap();
+    let o = fx.refused(&["repair", "copy", "K-1"]);
+    assert!(o.stderr.contains("vendored"), "{}", o.stderr);
+    assert!(repair_events(&fx).is_empty());
+    assert!(k.join("gen/out/new.txt").is_file());
+}

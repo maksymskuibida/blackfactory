@@ -568,10 +568,14 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
                         "sweep_core.run_checkpoint.checkpoint_close.28",
                         &[("display", &wt.display().to_string())],
                     ),
-                    &strings::t(
-                        "sweep_core.run_checkpoint.checkpoint_close.29",
-                        &[("command", &crate::repaircopy::command(k))],
-                    ),
+                    &if st.closed.contains_key(k) {
+                        strings::t("repair_copy.close.closed_step", &[])
+                    } else {
+                        strings::t(
+                            "sweep_core.run_checkpoint.checkpoint_close.29",
+                            &[("command", &crate::repaircopy::command(k))],
+                        )
+                    },
                 ],
                 strings::t("sweep_core.run_checkpoint.checkpoint_close.30", &[]),
             ));

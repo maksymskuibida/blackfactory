@@ -109,6 +109,11 @@ pub fn rounds(p: &Project, k: &str) -> R<Vec<Round>> {
     Ok(rounds_in(&log, k, &counted, &ignored_aborts))
 }
 
+/// The rounds of `k` in a log already loaded, with the filings and aborts the replay in hand counted.
+pub(crate) fn rounds_from(log: &events::Log, st: &State, k: &str) -> Vec<Round> {
+    rounds_in(log, k, &st.ck_human_seqs, &st.ck_abort_ignored)
+}
+
 /// Whether an event is one the replay must say whether it counted.
 fn is_human_mark(e: &Value) -> bool {
     e["kind"].as_str() == Some("checkpoint.finding.human")

@@ -182,16 +182,23 @@ pub fn command(k: &str) -> String {
 pub fn directives(p: &Project, st: &events::State) -> R<Vec<Value>> {
     let pl = crate::plan::load(p)?;
     let mut out = Vec::new();
+    let mut log: Option<events::Log> = None;
     for c in &pl.checkpoints {
         let k = c["id"].as_str().unwrap_or("");
-        if k.is_empty() || st.closed.contains_key(k) || builds_there(st, k) {
+        let top = p.work_dir().join(k);
+        if k.is_empty() || st.closed.contains_key(k) || !top.is_dir() || busy(p, st, k) {
             continue;
         }
-        let rounds = crate::ckreview::rounds(p, k)?;
+        // The log is read once, and only when a checkpoint may need it.
+        if log.is_none() {
+            log = Some(events::load_log(p)?);
+        }
+        let Some(l) = log.as_ref() else { continue };
+        let rounds = crate::ckreview::rounds_from(l, st, k);
         if crate::ckreview::open_round(&rounds, "").is_none() {
             continue;
         }
-        let list = stray_or_none(&p.work_dir().join(k));
+        let list = stray_or_none(&top);
         if list.is_empty() {
             continue;
         }
@@ -213,26 +220,39 @@ pub fn builds_there(st: &events::State, k: &str) -> bool {
         || st.sync_open.as_ref().is_some_and(|s| s.checkpoint == k)
 }
 
-/// Whether git is in the middle of a merge or a rebase in this working copy.
-fn mid_operation(wc: &Path) -> bool {
-    let ok = |a: &[&str]| gitx::run(wc, a, &[]).map(|o| o.ok).unwrap_or(false);
-    if ok(&["rev-parse", "-q", "--verify", "MERGE_HEAD"]) {
-        return true;
-    }
-    ["rebase-merge", "rebase-apply"].iter().any(|d| {
-        gitx::run(wc, &["rev-parse", "--git-path", d], &[])
-            .ok()
-            .filter(|o| o.ok)
-            .map(|o| wc.join(o.stdout.trim()).exists())
-            .unwrap_or(false)
-    })
+/// Whether the engine itself works in the checkpoint's working copy now: a fix or sync of it is open,
+/// or a landing turn of it runs (or a turn that stopped left its mark), merging and checking there.
+pub fn busy(p: &Project, st: &events::State, k: &str) -> bool {
+    builds_there(st, k) || crate::lock::turn_open(p, k) || crate::lock::turn_mark(p, k).exists()
 }
 
-/// The content hash of a stray file: its blob hash on disk, or, for a removed one, the hash git holds.
+/// Whether git is in the middle of a merge, rebase, cherry-pick or revert in this working copy.
+fn mid_operation(wc: &Path) -> bool {
+    let ok = |a: &[&str]| gitx::run(wc, a, &[]).map(|o| o.ok).unwrap_or(false);
+    if ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"]
+        .iter()
+        .any(|h| ok(&["rev-parse", "-q", "--verify", h]))
+    {
+        return true;
+    }
+    ["rebase-merge", "rebase-apply", "sequencer"]
+        .iter()
+        .any(|d| {
+            gitx::run(wc, &["rev-parse", "--git-path", d], &[])
+                .ok()
+                .filter(|o| o.ok)
+                .map(|o| wc.join(o.stdout.trim()).exists())
+                .unwrap_or(false)
+        })
+}
+
+/// The content hash of a stray file: its blob hash on disk, written into the repository's objects so
+/// the discarded content can be read back from the hash until git prunes it, or, for a removed file,
+/// the hash git holds.
 fn file_hash(wc: &Path, path: &str) -> String {
     let on_disk = wc.join(path);
     if on_disk.is_file() || on_disk.is_symlink() {
-        if let Ok(o) = gitx::run(wc, &["hash-object", "--", path], &[]) {
+        if let Ok(o) = gitx::run(wc, &["hash-object", "-w", "--", path], &[]) {
             if o.ok {
                 return o.stdout.trim().to_string();
             }
@@ -256,21 +276,10 @@ fn in_head(wc: &Path, path: &str) -> bool {
 
 /// Put each listed file of one working copy back to its last commit: a committed file is restored in
 /// the index and on disk, any other file is taken out of the index and deleted. No branch moves.
-fn discard_in(wc: &Path, files: &[&Stray]) -> R<()> {
+fn discard_in(k: &str, wc: &Path, files: &[&Stray]) -> R<()> {
     let (tracked, other): (Vec<&&Stray>, Vec<&&Stray>) =
         files.iter().partition(|s| in_head(wc, &s.path));
     let lit = |s: &Stray| format!(":(literal){}", s.path);
-    if !tracked.is_empty() {
-        let mut a: Vec<String> = vec![
-            "restore".into(),
-            "--source=HEAD".into(),
-            "--staged".into(),
-            "--worktree".into(),
-            "--".into(),
-        ];
-        a.extend(tracked.iter().map(|s| lit(s)));
-        must(wc, &a)?;
-    }
     if !other.is_empty() {
         let mut a: Vec<String> = vec![
             "rm".into(),
@@ -280,7 +289,7 @@ fn discard_in(wc: &Path, files: &[&Stray]) -> R<()> {
             "--".into(),
         ];
         a.extend(other.iter().map(|s| lit(s)));
-        must(wc, &a)?;
+        must(k, wc, &a)?;
         for s in &other {
             let f = wc.join(&s.path);
             if f.is_file() || f.is_symlink() {
@@ -296,10 +305,22 @@ fn discard_in(wc: &Path, files: &[&Stray]) -> R<()> {
             }
         }
     }
+    // Committed files come back last: an added file may stand where a committed folder was.
+    if !tracked.is_empty() {
+        let mut a: Vec<String> = vec![
+            "restore".into(),
+            "--source=HEAD".into(),
+            "--staged".into(),
+            "--worktree".into(),
+            "--".into(),
+        ];
+        a.extend(tracked.iter().map(|s| lit(s)));
+        must(k, wc, &a)?;
+    }
     Ok(())
 }
 
-fn must(wc: &Path, args: &[String]) -> R<()> {
+fn must(k: &str, wc: &Path, args: &[String]) -> R<()> {
     let a: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
     let o = gitx::run(wc, &a, &[])?;
     if o.ok {
@@ -308,6 +329,7 @@ fn must(wc: &Path, args: &[String]) -> R<()> {
         Err(crate::refusal::from_key(
             "repair_copy.git_failed",
             &[
+                ("k", k),
                 ("path", &wc.display().to_string()),
                 ("stderr", o.stderr.trim()),
             ],
@@ -375,6 +397,14 @@ impl Done {
 /// `bf repair copy <K> [--dry-run]`, under the engine's lock: refuses a checkpoint that is unknown,
 /// closed, or has a fix or sync open, and a working copy in the middle of a merge or rebase.
 pub fn repair(p: &Project, k: &str, dry_run: bool) -> R<Done> {
+    // A landing turn merges and runs its suite in the checkpoint's copy with only its turn lock held:
+    // that lock is taken first, in the order a landing takes them, and a turn that runs is waited out.
+    let Some(_turn) = crate::lock::turn(p, k)? else {
+        return Err(refuse_key("repair_copy.landing", k, &[]));
+    };
+    if crate::lock::turn_mark(p, k).exists() {
+        return Err(refuse_key("repair_copy.landing", k, &[]));
+    }
     let _lock = crate::lock::engine(p, &t("repair_copy.lock", &[("k", k)]))?;
     let st = events::require_chain(p)?;
     crate::run::need_run(&st)?;
@@ -401,6 +431,28 @@ pub fn repair(p: &Project, k: &str, dry_run: bool) -> R<Done> {
         ));
     }
     let list = stray(&top)?;
+    // A folder git lists as one entry (a nested repository or a submodule) is not a file this command
+    // can put back: it is refused before anything is logged.
+    let nested: Vec<Stray> = list
+        .iter()
+        .filter(|s| {
+            let wc = wcs
+                .iter()
+                .find(|(r, _)| *r == s.repo)
+                .map(|(_, w)| w.as_path())
+                .unwrap_or(&top);
+            let f = wc.join(s.path.trim_end_matches('/'));
+            f.is_dir() && !f.is_symlink()
+        })
+        .cloned()
+        .collect();
+    if !nested.is_empty() {
+        return Err(refuse_key(
+            "repair_copy.nested",
+            k,
+            &[("files", &line(&nested))],
+        ));
+    }
     let files: Vec<(Stray, String)> = list
         .into_iter()
         .map(|s| {
@@ -449,7 +501,7 @@ pub fn repair(p: &Project, k: &str, dry_run: bool) -> R<Done> {
             .filter(|s| s.repo == *repo)
             .collect();
         if !mine.is_empty() {
-            discard_in(wc, &mine)?;
+            discard_in(k, wc, &mine)?;
         }
     }
     let left = stray(&top)?;

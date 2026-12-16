@@ -57,10 +57,22 @@
 
 "repair_copy.git_failed.refused" = "the stray files could not be put back"
 "repair_copy.git_failed.because" = "git failed in {path}: {stderr}"
-"repair_copy.git_failed.do_this.1" = "Run `bf repair copy <K> --dry-run` to see what is left, and give git's message to the human."
+"repair_copy.git_failed.do_this.1" = "Run `bf repair copy {k} --dry-run` to see what is left, and give git's message to the human."
 "repair_copy.git_failed.worked_when" = "`bf doctor` reports the checkpoint working copies clean."
 
 "repair_copy.left.refused" = "the working copy of {k} still holds edits nobody committed"
 "repair_copy.left.because" = "after the discard these remain: {files}"
 "repair_copy.left.do_this.1" = "Run `bf repair copy {k}` again; if they stay, give the list to the human."
 "repair_copy.left.worked_when" = "`bf repair copy {k} --dry-run` lists nothing."
+
+"repair_copy.landing.refused" = "the working copy of {k} is not repaired"
+"repair_copy.landing.because" = "a landing of {k} runs, or one stopped and left its mark, and a landing merges and runs its checks in that working copy"
+"repair_copy.landing.do_this.1" = "Wait for the landing to end, or follow `bf next` for the landing that stopped, then run `bf repair copy {k}` again."
+"repair_copy.landing.worked_when" = "`bf repair copy {k} --dry-run` lists the files."
+
+"repair_copy.nested.refused" = "the working copy of {k} is not repaired"
+"repair_copy.nested.because" = "these entries are folders git holds as one entry, a nested repository or a submodule, which this command does not put back: {files}"
+"repair_copy.nested.do_this.1" = "Give the list to the human, who removes or commits them by hand; nothing was logged or discarded."
+"repair_copy.nested.worked_when" = "`bf repair copy {k} --dry-run` lists no folder."
+
+"repair_copy.close.closed_step" = "The checkpoint is closed, so `bf repair copy` does not apply: give the list to the human, who removes the changes by hand."
