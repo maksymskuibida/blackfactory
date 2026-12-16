@@ -751,6 +751,25 @@ pub fn copy_path(p: &Project, k: &str) -> PathBuf {
     p.work_dir().join(format!("{k}-review"))
 }
 
+/// The sentence that says the reviewer's copy of `k` is missing, when a review round is open and the
+/// copy is gone; it names the command that makes the copy again. None when there is nothing to say.
+pub fn missing_copy_note(p: &Project, k: &str) -> Option<String> {
+    // The copy is there in nearly every case: look at the log only when it is not.
+    if copy_path(p, k).exists() {
+        return None;
+    }
+    let rs = rounds(p, k).ok()?;
+    open_round(&rs, "")?;
+    Some(crate::strings::t(
+        "review_copy.missing.note",
+        &[
+            ("k", k),
+            ("copy", &copy_path(p, k).to_string_lossy()),
+            ("command", &format!("bf brief {k} --role reviewer")),
+        ],
+    ))
+}
+
 /// Whether a round's source is the human's own filing.
 pub fn is_human(source: &str) -> bool {
     source == crate::ckhuman::SOURCE
@@ -898,6 +917,10 @@ pub fn directive(p: &Project, st: &State, k: &str) -> R<Value> {
         "limits": {"max_rounds": p.policy.limits.checkpoint_reviews, "round": reviews(st, k, &rs), "idle_minutes": p.policy.limits.idle_minutes,
                    "budget_left": if p.policy.budget.cap > 0.0 { json!(p.policy.budget.cap - st.cost) } else { Value::Null }},
         "commands": [format!("bf brief {k} --role reviewer")]});
+    if let Some(note) = missing_copy_note(p, k) {
+        d["review_copy_missing"] = json!(true);
+        d["review_copy_note"] = json!(note);
+    }
     if let Some(q) = rerun_pending(st, k, &rs, "", &cp_content(p, k)?) {
         d["person_asked"] = json!({"quote": q.quote, "turn": q.turn, "seq": q.seq});
     }
@@ -964,9 +987,7 @@ pub(crate) fn heads_json(h: &[(String, String)]) -> Value {
 /// Throw the reviewer's copy away.
 pub fn remove_copy(p: &Project, pl: &Plan, k: &str) {
     let root = copy_path(p, k);
-    if !root.exists() {
-        return;
-    }
+    // A folder deleted by hand leaves its worktree registered: prune it so the copy can be made again.
     if let Ok(repos) = run::checkpoint_repos(p, pl, k) {
         let several = repos.len() > 1;
         for r in repos {
