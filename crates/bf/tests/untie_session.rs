@@ -9,12 +9,17 @@
 //! `subagent_fields`). Each command goes first through the real guard with that payload; only a call the
 //! guard lets through is run, through the real binary, as the session. "Untied" means the session's file
 //! is gone or names no intent afterwards. The tie writers read in `session/files.rs` (`switch_with`,
-//! `settle_new`, `mark_conductor`, `remove_old`) and `session/current.rs` (`set`) are reached only by
-//! these commands: `bf intent use|new|unarchive` and `bf space use` move the session (`switch_with`),
+//! `settle_new`, `mark_conductor`, `remove_old`) and `session/current.rs` (`set`) are reached by these
+//! commands: `bf intent use|new|unarchive` and `bf space use` move the session (`switch_with`),
 //! `bf intent use` with no session id and every creation write the current intent (`current::set`),
 //! `bf intent archive` clears the current intent and removes the files of the sessions tied to the
 //! archived intent, `bf space archive|unarchive` and `bf space new` write no tie, and `settle_new` and
 //! `mark_conductor` tie nothing.
+//!
+//! Out of scope: `remove_old`. It runs inside `settle_new` and every switch, and deletes every session
+//! file older than 30 days, a tied agent's included. That removal is by the file's age, not by any
+//! command an agent chooses: no `bf` command above changes it, and the test would need a back-dated
+//! file to show it. It is not tried here, and the list says nothing of it.
 
 mod common;
 use bf::events;
@@ -338,6 +343,8 @@ fn try_case(c: &Case) -> Found {
         let o = as_session(&fx, AGENT, &args);
         format!("guard {said}, command exit {}", o.code)
     };
+    // Nothing the command did left the workspace log of this project unreadable.
+    events::load_workspace_log(&fx.project()).unwrap();
     Found {
         key: c.key,
         stage,
@@ -420,6 +427,4 @@ fn every_command_that_changes_a_tie_is_tried_from_a_tied_agent_session() {
         stale.is_empty(),
         "commands in untie_session_holes.txt that no longer untie the session: {stale:?}"
     );
-    // Nothing the commands did left the log unreadable.
-    events::load_workspace_log(&setup(Prep::Plain).project()).unwrap();
 }
