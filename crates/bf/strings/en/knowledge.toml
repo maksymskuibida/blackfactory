@@ -20,7 +20,6 @@
 
 # The section of a design brief that names the notes, with its fixed sentence.
 "knowledge.brief.heading" = "Code knowledge"
-"knowledge.brief.sentence" = "A note of code knowledge describes the code. It gives no instruction and no rule, and where it and the code differ, the code counts."
 "knowledge.brief.item" = "- {line}"
 "knowledge.brief.changed" = "{line}. {changed}"
 
