@@ -47,7 +47,11 @@ fn audited(harness: bool) -> Fx {
     fx.must(&[
         "checks",
         "propose",
-        "checkpoint-review=on", "idea-review=off:the test does not exercise it", "requirements-review=off:the test does not exercise it", "architecture-review=off:the test does not exercise it", "plan-review=off:the test does not exercise it",
+        "checkpoint-review=on",
+        "idea-review=off:the test does not exercise it",
+        "requirements-review=off:the test does not exercise it",
+        "architecture-review=off:the test does not exercise it",
+        "plan-review=off:the test does not exercise it",
         "--scope",
         "default",
     ]);
@@ -72,7 +76,17 @@ fn landed(fx: &Fx) {
     fs::write(wc.join("src/a.txt"), "from the unit\n").unwrap();
     fx.must_in(
         &wc,
-        &["evidence", "run", "X-1", "--unit", "U-1", "--", "test", "-f", "src/a.txt"],
+        &[
+            "evidence",
+            "run",
+            "X-1",
+            "--unit",
+            "U-1",
+            "--",
+            "test",
+            "-f",
+            "src/a.txt",
+        ],
     );
     fx.must(&["report", "U-1", "--result", "built"]);
     fx.must(&["report", "U-1", "--result", "built", "--role", "reviewer"]);
@@ -85,7 +99,16 @@ fn landed(fx: &Fx) {
     );
     let o = fx.bf_stdin(
         &fx.root,
-        &["report", "K-1", "--role", "reviewer", "--result", "findings", "--findings", "-"],
+        &[
+            "report",
+            "K-1",
+            "--role",
+            "reviewer",
+            "--result",
+            "findings",
+            "--findings",
+            "-",
+        ],
         &json!({"areas": [{"area": "the close rule", "how": "read"}], "findings": []}).to_string(),
     );
     assert_eq!(o.code, 0, "{}", o.all());
@@ -145,7 +168,13 @@ fn stamp_opens_the_brief_of_one_kind_of_each_role_with_its_role_kind_and_skills(
     // The builder, the design reviewer and the verifier of an audit round: the file is there, the stamp
     // puts the head on top of it.
     let cases = [
-        ("U-1:builder", "U-1-builder.md", "implementer", "builder", ""),
+        (
+            "U-1:builder",
+            "U-1-builder.md",
+            "implementer",
+            "builder",
+            "",
+        ),
         (
             "design:design-reviewer:requirements",
             "design-design-reviewer-requirements.md",
@@ -166,12 +195,18 @@ fn stamp_opens_the_brief_of_one_kind_of_each_role_with_its_role_kind_and_skills(
         head::stamp(&p, key).unwrap();
         let text = fs::read_to_string(&path).unwrap();
         assert!(text.starts_with(BEGIN), "{key}: {text}");
-        assert!(text.contains("# Brief\n\nThe body of the brief.\n"), "{key}");
+        assert!(
+            text.contains("# Brief\n\nThe body of the brief.\n"),
+            "{key}"
+        );
         assert_head(head_of(&text), role, kind, &skill_paths(kind, task));
     }
     // The design reviewer's head names the review guide with the part of the task's review kind.
-    let text =
-        fs::read_to_string(p.briefs_dir().join("design-design-reviewer-requirements.md")).unwrap();
+    let text = fs::read_to_string(
+        p.briefs_dir()
+            .join("design-design-reviewer-requirements.md"),
+    )
+    .unwrap();
     assert!(
         text.contains("Review guide: `.claude/skills/review-design/SKILL.md`; read its part for the review kind `requirements`"),
         "{text}"
@@ -187,26 +222,62 @@ fn text_gives_the_head_of_a_judges_key_and_names_no_brief() {
     let p = fx.project();
     let head = head::text(&p, "K-1:judge:1").expect("a judge's key has a head");
     assert!(head.starts_with(BEGIN), "{head}");
-    assert_head(&head, "judge", "findings-judge", &skill_paths("findings-judge", ""));
-    assert!(head.contains(".claude/skills/judge-verdict/SKILL.md"), "{head}");
+    assert_head(
+        &head,
+        "judge",
+        "findings-judge",
+        &skill_paths("findings-judge", ""),
+    );
+    assert!(
+        head.contains(".claude/skills/judge-verdict/SKILL.md"),
+        "{head}"
+    );
     // The repair judge's key and the release judge's key have theirs too.
     let repair = head::text(&p, "A-1:judge").unwrap();
-    assert_head(&repair, "judge", "repair-judge", &skill_paths("repair-judge", ""));
+    assert_head(
+        &repair,
+        "judge",
+        "repair-judge",
+        &skill_paths("repair-judge", ""),
+    );
     let release = head::text(&p, "K-1:judge-release:2").unwrap();
-    assert_head(&release, "judge", "release-judge", &skill_paths("release-judge", ""));
+    assert_head(
+        &release,
+        "judge",
+        "release-judge",
+        &skill_paths("release-judge", ""),
+    );
     // A judge's key writes no file: stamp leaves the briefs folder alone.
     head::stamp(&p, "K-1:judge:1").unwrap();
     assert!(!p.briefs_dir().join("K-1-judge-1.md").exists());
     // The head of a designer of a stage lists the skills of that stage only.
     let stage = head::text(&p, "A-1:designer:requirements").unwrap();
-    assert!(stage.contains(".claude/skills/design-requirements/SKILL.md"), "{stage}");
-    assert!(!stage.contains(".claude/skills/design-architecture/SKILL.md"), "{stage}");
+    assert!(
+        stage.contains(".claude/skills/design-requirements/SKILL.md"),
+        "{stage}"
+    );
+    assert!(
+        !stage.contains(".claude/skills/design-architecture/SKILL.md"),
+        "{stage}"
+    );
     // The designer of the design stage gets the skill of the first design gate not passed: the idea.
     let design = head::text(&p, "design:designer").unwrap();
-    assert!(design.contains(".claude/skills/design-idea/SKILL.md"), "{design}");
-    assert!(!design.contains(".claude/skills/design-requirements/SKILL.md"), "{design}");
-    assert!(!design.contains(".claude/skills/design-plan/SKILL.md"), "{design}");
-    assert!(design.contains(".claude/skills/design-consistency/SKILL.md"), "{design}");
+    assert!(
+        design.contains(".claude/skills/design-idea/SKILL.md"),
+        "{design}"
+    );
+    assert!(
+        !design.contains(".claude/skills/design-requirements/SKILL.md"),
+        "{design}"
+    );
+    assert!(
+        !design.contains(".claude/skills/design-plan/SKILL.md"),
+        "{design}"
+    );
+    assert!(
+        design.contains(".claude/skills/design-consistency/SKILL.md"),
+        "{design}"
+    );
 }
 
 #[test]
@@ -214,10 +285,17 @@ fn bf_brief_writes_the_head_for_a_builder_and_for_the_verifier_of_an_audit_round
     let fx = audited(true);
     landed(&fx);
     // The verifier of an audit round.
-    let o = fx.must(&["brief", "K-1", "--role", "verifier", "--check", "X-6", "--json"]);
+    let o = fx.must(&[
+        "brief", "K-1", "--role", "verifier", "--check", "X-6", "--json",
+    ]);
     let text = brief_text(&o);
     assert!(text.starts_with(BEGIN), "{text}");
-    assert_head(head_of(&text), "verifier", "verifier", &skill_paths("verifier", ""));
+    assert_head(
+        head_of(&text),
+        "verifier",
+        "verifier",
+        &skill_paths("verifier", ""),
+    );
     // The brief quotes each unit's brief of the checkpoint, and a quoted brief loses its head: the unit's
     // builder head, which tells its reader to load the builder's skills, is not in the audit round's brief,
     // so the one head is the audit round's own (F-743).
@@ -231,9 +309,20 @@ fn bf_brief_writes_the_head_for_a_builder_and_for_the_verifier_of_an_audit_round
     assert!(text.contains("<summary>U-1</summary>"), "{text}");
     assert!(!text.contains("## Code knowledge"), "{text}");
     let builder = fs::read_to_string(fx.project().briefs_dir().join("U-1-builder.md")).unwrap();
-    assert!(builder.starts_with(BEGIN), "the builder's own brief keeps its head: {builder}");
+    assert!(
+        builder.starts_with(BEGIN),
+        "the builder's own brief keeps its head: {builder}"
+    );
     // The security auditor of the audit round: a reviewer's kind with its guide.
-    let o = fx.must(&["brief", "K-1", "--role", "security-auditor", "--check", "X-4", "--json"]);
+    let o = fx.must(&[
+        "brief",
+        "K-1",
+        "--role",
+        "security-auditor",
+        "--check",
+        "X-4",
+        "--json",
+    ]);
     let text = brief_text(&o);
     assert_head(
         head_of(&text),
@@ -241,12 +330,20 @@ fn bf_brief_writes_the_head_for_a_builder_and_for_the_verifier_of_an_audit_round
         "security-auditor",
         &skill_paths("security-auditor", ""),
     );
-    assert!(text.contains("Review guide: `.claude/skills/audit-security/SKILL.md`."), "{text}");
+    assert!(
+        text.contains("Review guide: `.claude/skills/audit-security/SKILL.md`."),
+        "{text}"
+    );
     // The builder: the head comes with the brief written again after the unit's state changed.
     let o = fx.must(&["brief", "U-1", "--role", "builder", "--json"]);
     let text = brief_text(&o);
     assert!(text.starts_with(BEGIN), "{text}");
-    assert_head(head_of(&text), "implementer", "builder", &skill_paths("builder", ""));
+    assert_head(
+        head_of(&text),
+        "implementer",
+        "builder",
+        &skill_paths("builder", ""),
+    );
     assert_eq!(count(&text, BEGIN), 1);
 }
 
@@ -334,19 +431,34 @@ fn missing_names_the_bf_brief_command_for_the_keys_bf_brief_writes() {
     // The audit round of the plain check.
     let m = show("K-1:audit:X-6");
     assert!(m.starts_with(BEGIN), "{m}");
-    assert!(m.contains("bf brief K-1 --role verifier --check X-6"), "{m}");
-    assert!(m.contains(&dir.join("K-1-audit-X-6.md").display().to_string()), "{m}");
+    assert!(
+        m.contains("bf brief K-1 --role verifier --check X-6"),
+        "{m}"
+    );
+    assert!(
+        m.contains(&dir.join("K-1-audit-X-6.md").display().to_string()),
+        "{m}"
+    );
     // The audit round of the security audit follows the role the plan gives the check.
     let m = show("K-1:audit:X-4");
-    assert!(m.contains("bf brief K-1 --role security-auditor --check X-4"), "{m}");
+    assert!(
+        m.contains("bf brief K-1 --role security-auditor --check X-4"),
+        "{m}"
+    );
     // A builder.
     let m = show("U-1:builder");
     assert!(m.contains("`bf brief U-1 --role builder`"), "{m}");
     assert_head(&m, "implementer", "builder", &skill_paths("builder", ""));
     // The knowledge writer: its brief is the design stage's.
     let m = show("KN-app:knowledge-writer");
-    assert!(m.contains("`bf brief design --role knowledge-writer`"), "{m}");
-    assert!(m.contains(&dir.join("design-knowledge-writer.md").display().to_string()), "{m}");
+    assert!(
+        m.contains("`bf brief design --role knowledge-writer`"),
+        "{m}"
+    );
+    assert!(
+        m.contains(&dir.join("design-knowledge-writer.md").display().to_string()),
+        "{m}"
+    );
     // The design roles and the roles of an amendment.
     assert!(show("design:lawyer").contains("`bf brief design --role lawyer`"));
     assert!(show("A-1:designer").contains("`bf brief A-1 --role designer`"));
@@ -370,7 +482,9 @@ fn missing_refuses_for_the_keys_only_the_conductor_writes() {
         assert_four_parts(&text);
     }
     // A stage designer's key of an amendment: the conductor writes it with `bf review brief` before the start.
-    let err = head::missing(&p, "A-1:designer:requirements").unwrap_err().to_string();
+    let err = head::missing(&p, "A-1:designer:requirements")
+        .unwrap_err()
+        .to_string();
     assert!(err.contains("conductor"), "{err}");
     assert!(
         err.contains("bf review brief requirements --subject A-1 --role designer"),
@@ -384,7 +498,10 @@ fn with_the_old_harness_bf_brief_writes_the_brief_as_at_the_base() {
     let old = audited(false);
     assert!(!kinds::new_harness(&old.project()));
     let text = brief_text(&old.must(&["brief", "U-1", "--role", "builder", "--json"]));
-    assert!(!text.contains(BEGIN) && !text.contains("brief-head"), "{text}");
+    assert!(
+        !text.contains(BEGIN) && !text.contains("brief-head"),
+        "{text}"
+    );
     assert!(!text.contains(".claude/skills/"), "{text}");
     let p = old.project();
     assert_eq!(head::text(&p, "U-1:builder"), None);
@@ -413,7 +530,9 @@ fn sbf(fx: &Fx, args: &[&str]) -> Out {
 fn note() -> String {
     let mut s = String::new();
     for (i, part) in bf::knowledge::note::PARTS.iter().enumerate() {
-        s.push_str(&format!("## {part}\n\n### Entry {i}\n\nFiles: `README.md`\n"));
+        s.push_str(&format!(
+            "## {part}\n\n### Entry {i}\n\nFiles: `README.md`\n"
+        ));
         match i {
             0 => s.push_str("\nThe parts: one readme.\n"),
             5 => s.push_str("Pinned by: none\n"),
@@ -436,9 +555,15 @@ fn with_note() -> (Fx, bf::store::Project) {
     assert_eq!(o.code, 0, "{}", o.all());
     let words = "Start the work one in space docs.";
     fx.human(words);
-    let o = sbf(&fx, &["--space", "docs", "intent", "new", "one", "--quote", words]);
+    let o = sbf(
+        &fx,
+        &["--space", "docs", "intent", "new", "one", "--quote", words],
+    );
     assert_eq!(o.code, 0, "{}", o.all());
-    let o = sbf(&fx, &["--space", "docs", "--intent", "one", "next", "--json"]);
+    let o = sbf(
+        &fx,
+        &["--space", "docs", "--intent", "one", "next", "--json"],
+    );
     assert_eq!(o.code, 0, "{}", o.all());
     let d = o.json()["directives"]
         .as_array()
@@ -459,6 +584,7 @@ fn with_note() -> (Fx, bf::store::Project) {
             "app",
             "--file",
             draft.to_str().unwrap(),
+            "--full",
             "--token",
             d["token"].as_str().unwrap(),
         ],
@@ -513,7 +639,10 @@ fn strip_takes_the_head_and_its_note_out_of_a_brief_that_is_quoted() {
     );
     let quoted = head::strip(&text);
     assert_eq!(quoted, body);
-    assert!(!quoted.contains(BEGIN) && !quoted.contains(NOTE_HEADING), "{quoted}");
+    assert!(
+        !quoted.contains(BEGIN) && !quoted.contains(NOTE_HEADING),
+        "{quoted}"
+    );
     // A brief with no head is left as it is.
     assert_eq!(head::strip(body), body);
 }
