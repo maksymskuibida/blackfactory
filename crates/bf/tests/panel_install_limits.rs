@@ -63,7 +63,10 @@ fn broad_overrides(name: &str, profile: &toml::Value) -> Vec<String> {
             let four = LIMITS
                 .iter()
                 .any(|(t, _)| *f == format!("test(=panel_install::{t})"));
-            let other_exact = f.starts_with("test(=") && f.ends_with(')') && !f.contains("panel_install");
+            // Only a single `test(=<name>)` with no operator and no second predicate is an exact filter.
+            let other_exact = f.strip_prefix("test(=").and_then(|r| r.strip_suffix(')')).is_some_and(|inner| {
+                !inner.contains([' ', '|', '&', '(', ')', '!']) && !inner.contains("panel_install")
+            });
             !four && !other_exact
         })
         .map(|f| {
@@ -161,7 +164,12 @@ fn a_broader_override_that_sets_slow_timeout_is_named() {
     let all_four: String = LIMITS.iter().map(|(t, _)| exact(t, 2)).collect();
     assert!(problems(&format!("{base}{all_four}")).is_empty());
     // A broad filter ahead of them, in the default profile or in another one, is named.
-    for filter in ["all()", "test(/^panel_install::/)", "package(bf)"] {
+    for filter in [
+        "all()",
+        "test(/^panel_install::/)",
+        "package(bf)",
+        "test(=timing::x) | all()",
+    ] {
         let broad = format!(
             "[[profile.default.overrides]]\nfilter = \"{filter}\"\nslow-timeout = {{ period = \"600s\", terminate-after = 1 }}\n"
         );
@@ -171,7 +179,12 @@ fn a_broader_override_that_sets_slow_timeout_is_named() {
             "{base}{all_four}[profile.other]\n[[profile.other.overrides]]\nfilter = \"{filter}\"\nslow-timeout = {{ period = \"600s\", terminate-after = 1 }}\n"
         );
         let found = problems(&other);
-        assert!(found.iter().any(|l| l.contains("profile other") && l.contains(filter)), "{found:?}");
+        assert!(
+            found
+                .iter()
+                .any(|l| l.contains("profile other") && l.contains(filter)),
+            "{found:?}"
+        );
     }
     // An exact filter on another test, and an override that sets no slow-timeout, are left alone.
     let fine = format!(
