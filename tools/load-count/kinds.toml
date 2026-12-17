@@ -1,0 +1,309 @@
+# The load count's table (C-45, R-107): for each of the 17 kinds of work, the engine command that writes
+# its brief and the one fixed piece of the tiny test project it is run on, the same before and after.
+#
+# `count.py <engine binary> <harness folder> <kinds.toml>` reads this file. It makes a fresh copy of the tiny
+# project below in a temporary folder outside the workspace, with its own `bf init`, key, state folder and
+# guard table (TH-32), runs each kind's command there, and counts the lines of the kind's agent file, of the
+# skills its brief lists and of the brief. A judge gets no brief file: its row names the command it reads its
+# subject with. A kind the tiny project cannot reach says why in `reason` and is counted on its agent file and
+# skills alone, the same before and after.
+#
+# Fields of a `[[kind]]`:
+#   name          the kind, as the engine's kind table names it (C-27).
+#   role          the role of D-182 the kind sits under.
+#   agent_before  the agent file of the kind at the base, in `<harness folder>/claude/agents/`.
+#   agent_after   the agent file the kind loads at the last checkpoint (C-37: four files, one for each role).
+#   piece         the fixed piece of the tiny project the command is run on.
+#   brief         the arguments after `bf` of the command that writes the brief; it is run with `--json`, which
+#                 prints the path of the brief. At the after commit `bf brief` stamps the head the claim writes
+#                 (C-30), in a project whose harness is the new one, so the same command gives the loaded brief.
+#   subject       instead of `brief`, the arguments of a command whose printed lines are the subject.
+#   command       for a kind with a `reason`, the command its brief or subject comes from, named here only.
+#   reason        why the tiny project cannot reach the kind; such a kind has no `brief` and no `subject`.
+#
+# The tiny project is `Fx::tiny` of `crates/bf/tests/common/mod.rs`; `load_count.rs` holds the records below
+# to the ones the helper puts.
+
+[project]
+# The words of the human that start the intent the count works in, and the policy change that switches the
+# role tokens off as the test fixtures do. Each quote names the space `default`, which a message carrying no
+# session id needs to decide a thing of the space.
+intent = "counting"
+intent_words = "Please start a new intent called counting."
+policy_from = "tokens = true"
+policy_to = "tokens = false"
+policy_words = "Yes, I accept the new policy of space default."
+
+[conductor]
+# The conductor's skill is counted on a row of its own: the lines of all the files of its folder.
+skill = "factory"
+
+[[record]]
+kind = "requirement"
+text = '''
+id="R-1"
+kind="requirement"
+title="A greeting exists"
+acceptance=["src/hello.txt exists"]
+'''
+
+[[record]]
+kind = "requirement"
+text = '''
+id="R-2"
+kind="requirement"
+title="A farewell exists"
+acceptance=["src/bye.txt exists"]
+'''
+
+[[record]]
+kind = "component"
+text = '''
+id="C-1"
+kind="component"
+title="Messages"
+'''
+
+[[record]]
+kind = "unit"
+text = '''
+id="U-1"
+kind="unit"
+title="Greeting"
+delivers=["R-1","C-1"]
+files=["src/hello.txt"]
+checkpoint="K-1"
+estimate=2
+full_suite="fixture"
+'''
+
+[[record]]
+kind = "unit"
+text = '''
+id="U-2"
+kind="unit"
+title="Farewell"
+delivers=["R-2"]
+files=["src/bye.txt"]
+depends_on=["U-1"]
+checkpoint="K-1"
+estimate=1
+full_suite="fixture"
+'''
+
+[[record]]
+kind = "handoff"
+text = '''
+id="H-1"
+kind="handoff"
+from="U-1"
+to="U-2"
+thing="the greeting wording"
+contract="Same tone as the greeting."
+'''
+
+[[record]]
+kind = "check"
+text = '''
+id="X-1"
+kind="check"
+title="Greeting file"
+how="command"
+command="test -f src/hello.txt"
+proves=["R-1","C-1","H-1"]
+scope="unit"
+unit="U-1"
+'''
+
+[[record]]
+kind = "check"
+text = '''
+id="X-2"
+kind="check"
+title="Farewell file"
+how="command"
+command="test -f src/bye.txt"
+proves=["R-2"]
+scope="unit"
+unit="U-2"
+'''
+
+[[record]]
+kind = "check"
+text = '''
+id="X-3"
+kind="check"
+title="Both files"
+how="command"
+command="ls src/hello.txt src/bye.txt"
+proves=["R-1","R-2","C-1"]
+scope="checkpoint"
+'''
+
+[[record]]
+kind = "checkpoint"
+text = '''
+id="K-1"
+kind="checkpoint"
+stop_why="Test fixture."
+title="Both messages"
+after=["U-1","U-2"]
+proves=["R-1","R-2","C-1"]
+checks=["X-3"]
+'''
+
+# The roles that work a unit: `bf brief <unit> --role <role>`.
+
+[[kind]]
+name = "builder"
+role = "implementer"
+agent_before = "builder.md"
+agent_after = "implementer.md"
+piece = "unit U-1, Greeting"
+brief = ["brief", "U-1", "--role", "builder"]
+
+[[kind]]
+name = "reviewer"
+role = "reviewer"
+agent_before = "reviewer.md"
+agent_after = "reviewer.md"
+piece = "unit U-1, Greeting"
+brief = ["brief", "U-1", "--role", "reviewer"]
+
+[[kind]]
+name = "verifier"
+role = "verifier"
+agent_before = "verifier.md"
+agent_after = "verifier.md"
+piece = "unit U-1, Greeting"
+brief = ["brief", "U-1", "--role", "verifier"]
+
+[[kind]]
+name = "uiux-verifier"
+role = "verifier"
+agent_before = "uiux-verifier.md"
+agent_after = "verifier.md"
+piece = "unit U-1, Greeting"
+brief = ["brief", "U-1", "--role", "uiux-verifier"]
+
+# The design-stage roles: the brief of the design stage, written by `bf brief design --role <role>`, which
+# is the brief `bf roles token design <role>` serves a token for (roles.rs, roles/design.rs, knowledge.rs).
+
+[[kind]]
+name = "designer"
+role = "implementer"
+agent_before = "designer.md"
+agent_after = "implementer.md"
+piece = "the design stage"
+brief = ["brief", "design", "--role", "designer"]
+
+[[kind]]
+name = "uiux-designer"
+role = "implementer"
+agent_before = "uiux-designer.md"
+agent_after = "implementer.md"
+piece = "the design stage"
+brief = ["brief", "design", "--role", "uiux-designer"]
+
+[[kind]]
+name = "security-expert"
+role = "implementer"
+agent_before = "security-expert.md"
+agent_after = "implementer.md"
+piece = "the design stage"
+brief = ["brief", "design", "--role", "security-expert"]
+
+[[kind]]
+name = "lawyer"
+role = "implementer"
+agent_before = "lawyer.md"
+agent_after = "implementer.md"
+piece = "the design stage"
+brief = ["brief", "design", "--role", "lawyer"]
+
+[[kind]]
+name = "knowledge-writer"
+role = "implementer"
+agent_before = "knowledge-writer.md"
+agent_after = "implementer.md"
+piece = "the design stage"
+brief = ["brief", "design", "--role", "knowledge-writer"]
+
+# The design reviewer is briefed by `bf review brief <kind>` (cli/review.rs, roles/design.rs).
+
+[[kind]]
+name = "design-reviewer"
+role = "reviewer"
+agent_before = "design-reviewer.md"
+agent_after = "reviewer.md"
+piece = "the requirements review of the design stage"
+brief = ["review", "brief", "requirements"]
+
+# The fix designer is briefed on the checkpoint (`bf brief K-1 --role fix-designer`, ckfix/design.rs).
+
+[[kind]]
+name = "fix-designer"
+role = "implementer"
+agent_before = "fix-designer.md"
+agent_after = "implementer.md"
+piece = "checkpoint K-1, Both messages"
+brief = ["brief", "K-1", "--role", "fix-designer"]
+
+# The kinds the tiny project cannot reach: counted on their agent file and skills alone.
+
+[[kind]]
+name = "security-auditor"
+role = "reviewer"
+agent_before = "security-auditor.md"
+agent_after = "reviewer.md"
+piece = "a security audit of checkpoint K-1"
+command = "bf brief K-1 --role security-auditor --check <X-n>"
+reason = "The audit brief is written only for a named audit check that a checkpoint lists, after the checkpoint's review passed in an active run; the tiny project names no check of the catalogue and starts no run."
+
+[[kind]]
+name = "legal-auditor"
+role = "reviewer"
+agent_before = "legal-auditor.md"
+agent_after = "reviewer.md"
+piece = "a legal audit of checkpoint K-1"
+command = "bf brief K-1 --role legal-auditor --check <X-n>"
+reason = "The audit brief is written only for a named audit check that a checkpoint lists, after the checkpoint's review passed in an active run; the tiny project names no check of the catalogue and starts no run."
+
+[[kind]]
+name = "rule-proposer"
+role = "implementer"
+agent_before = "rule-proposer.md"
+agent_after = "implementer.md"
+piece = "a round of the learning loop"
+command = "bf brief design --role rule-proposer"
+reason = "The brief is refused until a round of the learning loop is open: a finding of the build filed since the loop last ran, and a checkpoint closed or the run ended; the tiny project holds no finding and no run."
+
+# The judges get no brief file: each reads its subject through the engine, and the agent file of the
+# repair judge serves all three at the base (repair-judge.md).
+
+[[kind]]
+name = "repair-judge"
+role = "judge"
+agent_before = "repair-judge.md"
+agent_after = "judge.md"
+piece = "a plan repair amendment"
+command = "bf record get <A-n>, bf plan check"
+reason = "The subject is an open plan repair, an amendment of an active run narrowed by the conductor, and the judge's one-use token; the tiny project holds neither."
+
+[[kind]]
+name = "findings-judge"
+role = "judge"
+agent_before = "repair-judge.md"
+agent_after = "judge.md"
+piece = "the findings of a review that waits for the human"
+command = "bf checkpoint finding <K-n> --judge --list --token <token>"
+reason = "The subject is the open findings of a parked unit or of a checkpoint review that waits for the human, read while the run's human-absent flag is on with the judge's one-use token; the tiny project holds none."
+
+[[kind]]
+name = "release-judge"
+role = "judge"
+agent_before = "repair-judge.md"
+agent_after = "judge.md"
+piece = "the wait of a parked unit or a checkpoint"
+command = "bf unit release <U-n> --judge --list --token <token>"
+reason = "The subject is the wait of a parked unit or of a checkpoint, read while the run's human-absent flag is on with the judge's one-use token; the tiny project holds none."
