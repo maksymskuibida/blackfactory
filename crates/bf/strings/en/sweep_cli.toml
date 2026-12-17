@@ -196,7 +196,7 @@
 
 "cli.id.usage.refused" = "run `bf id`"
 "cli.id.usage.because" = "unknown subcommand `{sub}`"
-"cli.id.usage.do_this.1" = "Use `bf id new <kind>`."
+"cli.id.usage.do_this.1" = "Use `bf id new <kind>`, or `bf id new <kind> --count <n>` for many IDs in one call."
 "cli.id.usage.worked_when" = "The command prints an ID."
 
 "cli.ledger.closed" = "ledger closed: {parts} designed parts linked"

@@ -1027,6 +1027,26 @@ impl Project {
         util::atomic_write(&path, serde_json::to_string(&v)?.as_bytes())?;
         Ok(id)
     }
+
+    /// `bf id new --count <n>`: the next `count` free IDs of the kind, in order, remembered in one write
+    /// of the highest number. The caller holds the records lock, so a read and a write here are one step.
+    pub fn reserve_ids(&self, kind: &Kind, count: usize) -> R<Vec<String>> {
+        let first = schema::parse_id(&self.next_id(kind)?)
+            .map(|x| x.1)
+            .unwrap_or(1);
+        let ids: Vec<String> = (0..count as u32)
+            .map(|i| format!("{}-{}", kind.prefix, first + i))
+            .collect();
+        let last = first + (count as u32).saturating_sub(1);
+        let path = self.dot_bf().join("reserved.json");
+        let mut v: Value = fs::read_to_string(&path)
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_else(|| json!({}));
+        v[kind.prefix] = json!(last);
+        util::atomic_write(&path, serde_json::to_string(&v)?.as_bytes())?;
+        Ok(ids)
+    }
 }
 
 pub fn strip_nulls(v: Value) -> Value {

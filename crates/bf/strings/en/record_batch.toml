@@ -1,0 +1,38 @@
+# Strings of the group `record_batch` (C-34, R-108, TH-33): the put of many record files in one call and
+# the reserve of many IDs in one call. Keys are quoted and flat.
+
+# A refusal of one file of a call of many: the file comes first, then what the check said.
+"record_batch.in_file" = "the file `{file}` of the put of many files: {refused}"
+
+# A put from a working copy names the kind word, which is all the guard reads of the call.
+"record_batch.copy_word.refused" = "put records from a working copy with no kind word"
+"record_batch.copy_word.because" = "a put from a working copy is judged by its kind word, and every file of the call must be of that kind"
+"record_batch.copy_word.do_this.1" = "Name the kind before the files: `bf record put <kind> --file <a> --file <b>`."
+"record_batch.copy_word.worked_when" = "`bf record put <kind> --file <f>` prints the ID of each record it put."
+
+"record_batch.copy_kind.refused" = "put the file `{file}` as a {word} from a working copy"
+"record_batch.copy_kind.because" = "the file says its kind is `{kind}`, and a put from a working copy takes only files of the kind word `{word}`"
+"record_batch.copy_kind.do_this.1" = "Put the files of each kind in a call of their own, with that kind as the kind word."
+"record_batch.copy_kind.worked_when" = "every file of the call is of the kind word and the call prints the ID of each."
+
+"record_batch.no_kind.refused" = "put the file `{file}`"
+"record_batch.no_kind.because" = "no kind word was given, and the file names no `kind` and no ID whose prefix says its kind"
+"record_batch.no_kind.do_this.1" = "Add `kind = \"<kind>\"` to the file, or name the kind before the files: `bf record put <kind> --file <f>`."
+"record_batch.no_kind.worked_when" = "`bf record put` prints the ID of the record it put."
+
+"record_batch.same_id.refused" = "put the file `{file}` as {id}"
+"record_batch.same_id.because" = "the file `{other}` of the same call holds the ID {id} too, and one call puts one record of an ID; nothing was written"
+"record_batch.same_id.do_this.1" = "Give each file an ID of its own: reserve them with `bf id new <kind> --count <n>`, or leave the `id` out so that the engine numbers it."
+"record_batch.same_id.worked_when" = "no two files of the call hold one ID and the call prints the ID of each record."
+
+"record_batch.legal_accept_twice.refused" = "accept the legal record {id} in a call that already accepts one"
+"record_batch.legal_accept_twice.because" = "a message of the human accepts one record and is used up with it, so a second acceptance in the call would be refused after the first was written; nothing was written"
+"record_batch.legal_accept_twice.do_this.1" = "Put the acceptance of each legal record in a call of its own, each with its own message of the human."
+"record_batch.legal_accept_twice.worked_when" = "each call accepts one legal record and prints its ID."
+
+"record_batch.put_many" = "put {count} records"
+
+"record_batch.count_range.refused" = "reserve `{count}` IDs"
+"record_batch.count_range.because" = "the count is a whole number from 1 to {max}, and a step's records are far fewer than {max}"
+"record_batch.count_range.do_this.1" = "Run `bf id new <kind> --count <n>` with n from 1 to {max}; for more IDs run it again."
+"record_batch.count_range.worked_when" = "`bf id new <kind> --count <n>` prints n IDs, one on each line."
