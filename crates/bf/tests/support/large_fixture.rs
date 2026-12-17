@@ -1,0 +1,619 @@
+#![allow(dead_code)]
+//! The large fixture (C-61, R-111): a workspace the size of the first intent of the workspace that
+//! builds `bf`, written directly as files under a temporary folder, each event sealed with the
+//! fixture's key by the engine's own `events::event_hash`, so no engine command builds it.
+//!
+//! What it holds (the sizes are the owner's answer A to Q-16):
+//! - the first intent: 14,118 events and about 27.8 MB of log, 2,000 records, 2,718 receipt files,
+//!   snapshots of real size inside `gate.open`, `amend.narrow` and `amend.approve` events;
+//! - a workspace log of 20,000 events and about 6 MiB (under the 8 MiB at which D-237 flags a log);
+//! - three forms: `Form::Moved` (default), the first intent in `factory/spaces/default/intents/first/`;
+//!   `Form::Flat`, the flat form of 9d9d763 (`factory/records`, `factory/log`); `Form::Twenty`, the
+//!   moved form with nineteen more small intents.
+//!
+//! Nothing here is copied from a live workspace: every text is made by a fixed pseudo-random
+//! generator, so two builds are the same bytes.
+//!
+//! Included by `#[path = "support/large_fixture.rs"] mod large_fixture_support;`, so
+//! `tests/common/mod.rs` does not change. `write_to` is public so a tool can write the fixture to a
+//! folder it names. `copy_to` and `temp` copy a template built once per test run under
+//! `target/tmp/bf-large-fixture` (D-225).
+
+use serde_json::{json, Map, Value};
+use std::fs;
+use std::hash::{Hash, Hasher};
+use std::io::{BufWriter, Write};
+use std::path::{Path, PathBuf};
+
+/// The project id the fixture's config names; its state folder is `<state base>/<PROJECT_ID>`.
+pub const PROJECT_ID: &str = "1a2b3c4d5e6f7081";
+/// The fixture's sealing key.
+pub const KEY: &str = "7f3a9c1e5b2d48860f1e3c5a7b9d2e4f6a8c0b1d3e5f7a9c2b4d6e8f0a1c3e5b";
+
+/// Events of the first intent's log.
+pub const FIRST_EVENTS: usize = 14_118;
+/// Bytes the first intent's log is built to (the live first intent's 27,802,619).
+pub const FIRST_LOG_BYTES: usize = 27_802_619;
+/// Records of the first intent.
+pub const FIRST_RECORDS: usize = 2_000;
+/// Files in the first intent's receipts folder: receipts and the outputs they keep.
+pub const FIRST_RECEIPT_FILES: usize = 2_718;
+/// Of those, the receipt files (`rc-*.toml`).
+pub const FIRST_RECEIPTS: usize = 2_678;
+/// Events of the workspace log.
+pub const WORKSPACE_EVENTS: usize = 20_000;
+/// Bytes the workspace log is built to: 6 MiB.
+pub const WORKSPACE_LOG_BYTES: usize = 6 * 1024 * 1024;
+/// The size at which D-237 flags a log for rotation.
+pub const ROTATE_AT: usize = 8 * 1024 * 1024;
+/// The name of the extra intents of `Form::Twenty` is `topic-01` to `topic-19`.
+pub const EXTRA_INTENTS: usize = 19;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Form {
+    /// The first intent moved into its intent folder (the form every budget count runs on).
+    #[default]
+    Moved,
+    /// The flat form of 9d9d763, for the tests of the move.
+    Flat,
+    /// The moved form and nineteen more intents, twenty in all.
+    Twenty,
+}
+
+impl Form {
+    fn name(self) -> &'static str {
+        match self {
+            Form::Moved => "moved",
+            Form::Flat => "flat",
+            Form::Twenty => "twenty",
+        }
+    }
+}
+
+/// Where a written fixture lies.
+#[derive(Clone, Debug)]
+pub struct Written {
+    /// The workspace folder.
+    pub root: PathBuf,
+    /// The base of the state folders (`BF_STATE_HOME`).
+    pub state_base: PathBuf,
+}
+
+impl Written {
+    pub fn of(dir: &Path) -> Written {
+        Written {
+            root: dir.join("workspace"),
+            state_base: dir.join("state"),
+        }
+    }
+    /// The project's state folder: the key and the heads.
+    pub fn state_dir(&self) -> PathBuf {
+        self.state_base.join(PROJECT_ID)
+    }
+    /// The folder of the intent `name` of the default space, in the moved forms.
+    pub fn intent_dir(&self, name: &str) -> PathBuf {
+        self.root.join("factory/spaces/default/intents").join(name)
+    }
+    /// The folder of the first intent in the form: its own folder, or `factory/` itself when flat.
+    pub fn first_dir(&self, form: Form) -> PathBuf {
+        match form {
+            Form::Flat => self.root.join("factory"),
+            _ => self.intent_dir("first"),
+        }
+    }
+    pub fn first_log(&self, form: Form) -> PathBuf {
+        self.first_dir(form).join("log/events.jsonl")
+    }
+    pub fn first_head(&self, form: Form) -> PathBuf {
+        match form {
+            Form::Flat => self.state_dir().join("head.json"),
+            _ => self.state_dir().join("intents/default/first/head.json"),
+        }
+    }
+    pub fn workspace_log(&self) -> PathBuf {
+        self.root.join("factory/spaces/log/events.jsonl")
+    }
+    pub fn workspace_head(&self) -> PathBuf {
+        self.state_dir().join("workspace.head.json")
+    }
+}
+
+// ---- the public entry points ----
+
+/// Write the fixture of `form` into `dir` (`dir/workspace` and `dir/state`), building every file.
+pub fn write_to(dir: &Path, form: Form) -> Written {
+    let w = Written::of(dir);
+    let factory = w.root.join("factory");
+    let state = w.state_dir();
+    fs::create_dir_all(&state).unwrap();
+    fs::create_dir_all(factory.join("spaces/log")).unwrap();
+    fs::create_dir_all(factory.join("spaces/default/intents")).unwrap();
+    fs::write(state.join("key"), format!("{KEY}\n")).unwrap();
+    fs::write(
+        factory.join("config.toml"),
+        format!(
+            "project = \"large-fixture\"\nproject_id = \"{PROJECT_ID}\"\nmain_branch = \"main\"\n\
+             branch_prefix = \"bf/\"\n\n[[repo]]\nname = \"code\"\npath = \".\"\nmain_branch = \"main\"\n"
+        ),
+    )
+    .unwrap();
+    fs::write(
+        factory.join("workspace.toml"),
+        "[[repo]]\nname = \"code\"\npath = \".\"\nmain_branch = \"main\"\n",
+    )
+    .unwrap();
+    fs::write(
+        factory.join("policy.toml"),
+        "[limits]\nmax_rounds = 3\nidle_minutes = 60\nmax_attempts = 10\n",
+    )
+    .unwrap();
+
+    let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+    // The first intent.
+    let first_dir = w.first_dir(form);
+    let seal = (form != Form::Flat).then(|| "default/first".to_string());
+    write_intent(
+        &first_dir,
+        &w.first_head(form),
+        seal,
+        &first_plan(&mut rng),
+        FIRST_RECORDS,
+        FIRST_RECEIPTS,
+        40,
+        &mut rng,
+    );
+    // The other intents of the twenty form: small ones.
+    let mut names = vec!["first".to_string()];
+    if form == Form::Twenty {
+        for i in 1..=EXTRA_INTENTS {
+            let name = format!("topic-{i:02}");
+            let plan = small_plan(&mut rng);
+            write_intent(
+                &w.intent_dir(&name),
+                &state.join(format!("intents/default/{name}/head.json")),
+                Some(format!("default/{name}")),
+                &plan,
+                30,
+                40,
+                2,
+                &mut rng,
+            );
+            names.push(name);
+        }
+    }
+    write_workspace_log(&w, &names, &mut rng);
+    w
+}
+
+/// A fresh copy of the fixture of `form` in `dir`, taken from the template this test run builds
+/// once. The copy and everything a test does to it lie under `dir`.
+pub fn copy_to(dir: &Path, form: Form) -> Written {
+    let tpl = template(form);
+    copy_tree(&tpl, dir);
+    Written::of(dir)
+}
+
+/// A temporary folder holding a copy of the fixture of `form`; the folder goes when it is dropped.
+pub fn temp(form: Form) -> (tempfile::TempDir, Written) {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let w = copy_to(tmp.path(), form);
+    (tmp, w)
+}
+
+/// The folder that holds the templates, under `target/tmp`.
+pub fn template_store() -> PathBuf {
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join("bf-large-fixture")
+}
+
+/// The template of `form`: built under an exclusive lock the first time a run asks for it, the key
+/// being the text of this file, so a changed builder builds again and removes the old one.
+pub fn template(form: Form) -> PathBuf {
+    let base = template_store();
+    fs::create_dir_all(&base).unwrap();
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(base.join("build.lock"))
+        .unwrap();
+    lock.lock().unwrap();
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    include_str!("large_fixture.rs").hash(&mut h);
+    let key = format!("{:016x}-{}", h.finish(), form.name());
+    let dir = base.join(&key);
+    if !dir.is_dir() {
+        let suffix = format!("-{}", form.name());
+        for e in fs::read_dir(&base).unwrap().flatten() {
+            let n = e.file_name().to_string_lossy().to_string();
+            if e.path().is_dir() && (n.contains(".partial-") || n.ends_with(&suffix)) {
+                let _ = fs::remove_dir_all(e.path());
+            }
+        }
+        let partial = base.join(format!("{key}.partial-{}", std::process::id()));
+        write_to(&partial, form);
+        fs::rename(&partial, &dir).unwrap();
+    }
+    drop(lock);
+    dir
+}
+
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for e in fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        let dst = to.join(e.file_name());
+        if e.file_type().unwrap().is_dir() {
+            copy_tree(&e.path(), &dst);
+        } else {
+            fs::copy(e.path(), &dst).unwrap();
+        }
+    }
+}
+
+// ---- the plans: which events, how big ----
+
+/// One event to write: its kind, the field that carries the filler, and its line length.
+struct Ev {
+    kind: &'static str,
+    pad: &'static str,
+    len: usize,
+}
+
+/// `count` events of one kind that together come to `total` bytes.
+fn even(out: &mut Vec<Ev>, kind: &'static str, pad: &'static str, count: usize, total: usize) {
+    for i in 0..count {
+        let len = total / count + usize::from(i < total % count);
+        out.push(Ev { kind, pad, len });
+    }
+}
+
+/// The events of the live first intent by kind (counts and bytes read from its log), in a fixed
+/// pseudo-random order, the `project.init` first.
+fn first_plan(rng: &mut Rng) -> Vec<Ev> {
+    let mut v = Vec::new();
+    // Snapshots of real size: the first gate events were small, the later ones large.
+    let gates = [
+        10_144, 128_867, 250_000, 280_000, 300_000, 340_000, 400_000, 623_653,
+    ];
+    for len in gates {
+        v.push(Ev {
+            kind: "gate.open",
+            pad: "snapshot",
+            len,
+        });
+    }
+    even(&mut v, "amend.narrow", "changes", 75, 8_041_981);
+    even(&mut v, "amend.approve", "snapshot", 45, 4_052_191);
+    even(&mut v, "human.turn.rejected", "text", 2_683, 7_443_126);
+    even(&mut v, "design.made", "text", 4_293, 1_377_037);
+    even(&mut v, "evidence.run", "output", 1_968, 537_624);
+    even(&mut v, "unit.report", "note", 867, 496_385);
+    even(&mut v, "amend.revise", "changes", 116, 439_642);
+    even(&mut v, "amend.withdraw", "changes", 11, 430_269);
+    even(&mut v, "human.turn", "text", 746, 355_315);
+    even(&mut v, "checkpoint.fix.open", "note", 43, 249_189);
+    even(&mut v, "unit.scope.grant", "note", 42, 235_461);
+    // The rest, to the count and the size of the live log (the `project.init` line is about 150).
+    let so_far: usize = v.iter().map(|e| e.len).sum::<usize>() + 150;
+    let left_count = FIRST_EVENTS - v.len() - 1;
+    let left_bytes = FIRST_LOG_BYTES - so_far;
+    let each = [
+        ("record.put", left_count / 2),
+        ("unit.started", left_count / 3),
+        (
+            "finding.filed",
+            left_count - left_count / 2 - left_count / 3,
+        ),
+    ];
+    for (kind, n) in each {
+        even(&mut v, kind, "note", n, left_bytes * n / left_count);
+    }
+    shuffle(&mut v, rng);
+    v.insert(
+        0,
+        Ev {
+            kind: "project.init",
+            pad: "note",
+            len: 150,
+        },
+    );
+    v
+}
+
+fn small_plan(rng: &mut Rng) -> Vec<Ev> {
+    let mut v = Vec::new();
+    even(&mut v, "design.made", "text", 30, 9_000);
+    even(&mut v, "evidence.run", "output", 20, 5_000);
+    even(&mut v, "unit.report", "note", 10, 5_000);
+    shuffle(&mut v, rng);
+    v
+}
+
+fn shuffle<T>(v: &mut [T], rng: &mut Rng) {
+    for i in (1..v.len()).rev() {
+        v.swap(i, rng.below(i + 1));
+    }
+}
+
+// ---- a deterministic source of text ----
+
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        let mut x = self.0;
+        x ^= x >> 12;
+        x ^= x << 25;
+        x ^= x >> 27;
+        self.0 = x;
+        x.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    }
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+    /// Lowercase words of two to nine letters, exactly `n` bytes long, with no character a JSON or
+    /// TOML string would escape.
+    fn text(&mut self, n: usize) -> String {
+        let mut s = String::with_capacity(n + 10);
+        while s.len() < n {
+            let w = 2 + self.below(8);
+            for _ in 0..w {
+                s.push((b'a' + self.below(26) as u8) as char);
+            }
+            s.push(' ');
+        }
+        s.truncate(n);
+        s
+    }
+    fn hex(&mut self, n: usize) -> String {
+        (0..n)
+            .map(|_| char::from_digit(self.below(16) as u32, 16).unwrap())
+            .collect()
+    }
+}
+
+/// The time of an event, `2026-11-17T01:47:35Z` and on.
+fn at(secs_after_start: u64) -> String {
+    let t = 1_794_873_600 + secs_after_start;
+    let days = (t / 86_400) as i64;
+    let rem = t % 86_400;
+    // Civil date from days since the epoch.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rem / 3_600,
+        rem % 3_600 / 60,
+        rem % 60
+    )
+}
+
+// ---- a sealed log ----
+
+/// A log being written: every line sealed with the key, chained to the one before.
+struct Chain {
+    out: BufWriter<fs::File>,
+    prev: String,
+    seq: u64,
+    secs: u64,
+    seal: Option<String>,
+    bytes: usize,
+}
+
+impl Chain {
+    fn create(path: &Path, seal: Option<String>) -> Chain {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        Chain {
+            out: BufWriter::with_capacity(1 << 20, fs::File::create(path).unwrap()),
+            prev: String::new(),
+            seq: 0,
+            secs: 0,
+            seal,
+            bytes: 0,
+        }
+    }
+
+    /// One event whose line is `len` bytes long when `len` allows (a line is never shorter than its
+    /// own fields), the filler in the field `pad`.
+    fn push(&mut self, kind: &str, fields: Value, pad: &str, len: usize, rng: &mut Rng) {
+        let mut m = match fields {
+            Value::Object(m) => m,
+            _ => Map::new(),
+        };
+        self.seq += 1;
+        self.secs += 1 + rng.below(40) as u64;
+        m.insert("seq".into(), json!(self.seq));
+        m.insert("at".into(), json!(at(self.secs)));
+        m.insert("kind".into(), json!(kind));
+        m.insert("prev".into(), json!(self.prev));
+        if let Some(s) = &self.seal {
+            m.insert("_in".into(), json!(s));
+        }
+        m.insert(pad.into(), json!(""));
+        let mut probe = m.clone();
+        probe.insert("h".into(), json!("0".repeat(64)));
+        let base = serde_json::to_string(&Value::Object(probe)).unwrap().len() + 1;
+        let extra = len.saturating_sub(base);
+        if extra > 0 {
+            m.insert(pad.into(), json!(rng.text(extra)));
+        } else {
+            m.remove(pad);
+        }
+        let h = bf::events::event_hash(KEY, &self.prev, &m);
+        m.insert("h".into(), json!(h));
+        let line = serde_json::to_string(&Value::Object(m)).unwrap();
+        self.out.write_all(line.as_bytes()).unwrap();
+        self.out.write_all(b"\n").unwrap();
+        self.bytes += line.len() + 1;
+        self.prev = h;
+    }
+
+    /// Flush the log and write its head, the count and the last hash, to `head`.
+    fn finish(mut self, head: &Path) -> usize {
+        self.out.flush().unwrap();
+        fs::create_dir_all(head.parent().unwrap()).unwrap();
+        let v = json!({"count": self.seq, "last_hash": self.prev, "repos": {},
+            "policy_hash": null, "policy_at": null});
+        fs::write(head, serde_json::to_string(&v).unwrap()).unwrap();
+        self.bytes
+    }
+}
+
+// ---- an intent ----
+
+#[allow(clippy::too_many_arguments)]
+fn write_intent(
+    dir: &Path,
+    head: &Path,
+    seal: Option<String>,
+    plan: &[Ev],
+    records: usize,
+    receipts: usize,
+    outputs: usize,
+    rng: &mut Rng,
+) {
+    fs::create_dir_all(dir.join("evidence")).unwrap();
+    let mut log = Chain::create(&dir.join("log/events.jsonl"), seal);
+    for e in plan {
+        let fields = match e.kind {
+            "project.init" => json!({"project": "large-fixture"}),
+            "human.turn" | "human.turn.rejected" => {
+                json!({"cwd": "/work/large-fixture", "session": format!("s-{}", rng.hex(12))})
+            }
+            "evidence.run" => json!({"check": format!("X-{}", 1 + rng.below(255)), "exit": 0}),
+            "unit.report" | "unit.started" | "unit.scope.grant" => {
+                json!({"unit": format!("U-{}", 1 + rng.below(138))})
+            }
+            "gate.open" => {
+                json!({"gate": "requirements", "gate_kind": "design", "round": 1, "ref": "r"})
+            }
+            k if k.starts_with("amend.") => json!({"amend": format!("A-{}", 1 + rng.below(75))}),
+            _ => json!({}),
+        };
+        log.push(e.kind, fields, e.pad, e.len, rng);
+    }
+    log.finish(head);
+    fs::write(
+        dir.join("idea.md"),
+        format!("# Idea\n\n{}\n", rng.text(2_000)),
+    )
+    .unwrap();
+    write_records(&dir.join("records"), records, rng);
+    write_receipts(&dir.join("receipts"), receipts, outputs, rng);
+}
+
+fn write_records(dir: &Path, n: usize, rng: &mut Rng) {
+    fs::create_dir_all(dir).unwrap();
+    // The mix of the live intent, scaled to `n`.
+    let kinds = [
+        ("R", "requirement", 3),
+        ("D", "decision", 5),
+        ("C", "component", 1),
+        ("U", "unit", 2),
+        ("X", "check", 4),
+        ("F", "finding", 5),
+    ];
+    let weight: usize = kinds.iter().map(|k| k.2).sum();
+    let mut made = 0;
+    for (i, (p, kind, w)) in kinds.iter().enumerate() {
+        let count = if i + 1 == kinds.len() {
+            n - made
+        } else {
+            n * w / weight
+        };
+        for k in 1..=count {
+            let id = format!("{p}-{k}");
+            let body = format!(
+                "id = \"{id}\"\nkind = \"{kind}\"\ntitle = \"{}\"\nlinks = [\"R-1\", \"D-1\"]\ntext = \"\"\"\n{}\n\"\"\"\n",
+                rng.text(60),
+                rng.text(1_700)
+            );
+            fs::write(dir.join(format!("{id}.toml")), body).unwrap();
+        }
+        made += count;
+    }
+}
+
+fn write_receipts(dir: &Path, receipts: usize, outputs: usize, rng: &mut Rng) {
+    fs::create_dir_all(dir).unwrap();
+    for i in 1..=receipts {
+        let body = format!(
+            "at = \"{}\"\nbytes = {}\ncheck = \"X-{}\"\ncheck_hash = \"{}\"\ncontent_hash = \"{}\"\n\
+             file_hash = \"{}\"\nid = \"rc-{i:05}\"\nrecords_hash = \"{}\"\nseal = \"{}\"\n\
+             type = \"command\"\nreason = \"{}\"\n",
+            at(i as u64 * 17),
+            rng.below(100_000),
+            1 + rng.below(255),
+            rng.hex(64),
+            rng.hex(40),
+            rng.hex(64),
+            rng.hex(64),
+            rng.hex(64),
+            rng.text(2_500)
+        );
+        fs::write(dir.join(format!("rc-{i:05}.toml")), body).unwrap();
+    }
+    for _ in 0..outputs {
+        let name = format!("output-{}.txt", rng.hex(64));
+        fs::write(dir.join(name), rng.text(161_000)).unwrap();
+    }
+}
+
+// ---- the workspace log ----
+
+fn write_workspace_log(w: &Written, intents: &[String], rng: &mut Rng) {
+    let mut log = Chain::create(&w.workspace_log(), Some("workspace".to_string()));
+    log.push(
+        "space.created",
+        json!({"space": "default", "hashes": {}, "sizes": {}}),
+        "note",
+        400,
+        rng,
+    );
+    for name in intents {
+        log.push(
+            "intent.created",
+            json!({"space": "default", "intent": name}),
+            "note",
+            650,
+            rng,
+        );
+    }
+    // Decisions with their quotes, and the human's turns of sessions tied to no intent: most of
+    // the log, so a whole read of it shows (review finding F-715).
+    let used = log.bytes;
+    let decisions = 4_000;
+    let turns = WORKSPACE_EVENTS - log.seq as usize - decisions;
+    let decision_len = 340;
+    let turn_len = (WORKSPACE_LOG_BYTES - used - decisions * decision_len) / turns;
+    let mut order: Vec<bool> = (0..decisions + turns).map(|i| i < decisions).collect();
+    shuffle(&mut order, rng);
+    for is_decision in order {
+        if is_decision {
+            log.push(
+                "decision.made",
+                json!({"decision": format!("D-{}", 1 + rng.below(500)), "turn": 1 + rng.below(800)}),
+                "quote",
+                decision_len,
+                rng,
+            );
+        } else {
+            log.push(
+                "human.turn",
+                json!({"cwd": "/work/large-fixture", "intent": "", "space": "",
+                    "session": format!("s-{}", rng.hex(12)), "notice": true}),
+                "text",
+                turn_len,
+                rng,
+            );
+        }
+    }
+    log.finish(&w.workspace_head());
+}
