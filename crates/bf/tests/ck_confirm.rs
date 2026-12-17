@@ -416,6 +416,8 @@ fn parked_then_settled(fx: &Fx) {
         "checkpoint",
         "finding",
         "K-1",
+        "--reason",
+        "the human gave this reason for the accept",
         "--accept",
         "r3.1",
         "--quote",

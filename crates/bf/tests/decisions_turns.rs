@@ -660,13 +660,13 @@ fn a_settle_of_one_finding_refuses_words_that_name_another() {
     .unwrap();
     let words = "I accept F-2 as it is";
     fx.human(words);
-    let o = fx.bf(&["unit", "accept", "U-1", "F-1", "--quote", words]);
+    let o = fx.bf(&["unit", "accept", "U-1", "F-1", "--reason", "the human gave this reason for the accept", "--quote", words]);
     assert_ne!(o.code, 0, "{}", o.all());
     assert!(o.all().contains("F-2"), "{}", o.all());
     // Words that name the finding it settles are taken, and the audit shows what they were read as.
     let words = "I accept F-1 as it is";
     fx.human(words);
-    fx.must(&["unit", "accept", "U-1", "F-1", "--quote", words]);
+    fx.must(&["unit", "accept", "U-1", "F-1", "--reason", "the human gave this reason for the accept", "--quote", words]);
     let j = fx.must(&["audit", "--json"]).json();
     let row = j["decisions"]
         .as_array()
