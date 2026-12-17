@@ -4,7 +4,7 @@ Checkpoint actions in `bf next --json`:
 - `review-checkpoint` (reviewer; start the checkpoint reviewer).
 - `wave-check` (engine; start `bf checkpoint wave-check` in the background; the end of that command is the notice you wait for, never a loop).
 - `decide-checkpoint-review` (human; a parked review; their words come from a message written after the question was put to them).
-- `audit-checkpoint` (an auditor; start the role the directive names with its brief and token, beside the verifier; it files its findings through its audit round and the engine writes the check's receipt).
+- `audit-checkpoint` (an auditor; start the role the directive names with its brief and token, beside the verifier; it files its findings through its audit round and the engine writes the check's receipt). Start the UI/UX verifier from the first built checkpoint that has screens, not the last: it drives each journey from the app's real start and gives an accessibility result for each screen.
 - `decide-low-findings` (human; accept, decline or pick low findings).
 - `decide-check` (human; a check failed or could not be run, or a required check has no receipt and nothing runs for it: the human may run it again, accept it, call a failure flaky, skip it, or switch it off, see `rerun`, `accept`, `flaky` and `skip` below).
 - `decide-checkpoint-fix` (human; a fix needs a plan change, was turned down or was aborted; opening it again takes their words, from a message written after the question was put to them).
@@ -24,12 +24,13 @@ What to run on a checkpoint fix:
 - Writes: while a fix is open, its builder may write any unprotected file in the checkpoint's copy; the reviewer judges files outside the units' lists. The conductor writes nothing there. A write refused because the fix is parked needs the human's `bf checkpoint fix <K> --release`; it is not a plan gap.
 - `failed`: a failed check goes to a checkpoint fix, never to an amendment; this holds for a command or agent check, for an item of a human check the human reports as failed, and after the checkpoint's branches were merged.
 - `accept`: from `decide-check` the human may accept a check in their own words with `bf checkpoint check <K> --accept <X-ids> --quote "<their words>"`, for an unreachable mark at once and for a failed mark only once its fix was turned down or waits for the human.
-- An accept is run from the main checkout with words written after `bf next` gave `decide-check`; the engine refuses it while the human-absent flag is on, and it ends when the content changes.
+- An accept is run from the main checkout with words written after `bf next` gave `decide-check`.
 - `rerun`: when the human asks for any check to run again (the review, an audit, a command check, any check), run `bf checkpoint check <K> --rerun <X-ids> --person-asked --quote "<their words>"` and follow `bf next`.
 - `skip`: when the human says to skip a check, at any time before the close, run `bf checkpoint check <K> --skip <X-ids> --quote "<their words>"`. The check is not run and not demanded; the close lists it with their words. A later `--rerun` of it ends the skip.
 - `flaky`: when the human calls the failure of a command check flaky, run `bf checkpoint check <K> --flaky <X-ids> --quote "<their words>"`; a passing run at that content then counts, and `bf next` offers the check again if it has none. Never write a flaky judgement yourself.
 - Take every such request: never argue, never count the requests, never wait for a limit. Each one needs a new message of theirs.
 - Findings the human accepted or declined give the check its receipt; there is nothing more to run for them.
+- Before any accept of a finding (`bf checkpoint finding`, `bf review finding`, `bf unit accept`), ask the human for the reason or the follow-up of the accept and put it only as they gave it. Never write one for them; one given for one call covers every finding that call accepts.
 - One message that accepts several findings is one `bf checkpoint finding <K> --accept <ids> --quote "<their words>"` call naming all of them, ids and `low` together.
 - `record`: the verifier records the failure with `bf evidence fail <X> --reason "<what failed>"` run in `.bf/work/<K>/`, since a receipt made elsewhere names other content and the engine ignores it; then follow `bf next`, or run `--open`.
 - `amend`: open an amendment only when the fix reports what the plan never gave it (`plan-gap`).

@@ -55,3 +55,36 @@ fn build_loop_sends_conflicts_to_the_builder() {
     assert!(!t.contains("no step of the loop needs it"));
     assert!(t.lines().count() <= 200);
 }
+
+#[test]
+fn build_loop_writes_an_answer_to_the_drafts_folder_bf_hand_in_names() {
+    let t = read("harness/claude/skills/factory/build-loop.md");
+    let line = t
+        .lines()
+        .find(|l| l.starts_with("- `answer-question`"))
+        .expect("the answer-question line");
+    assert!(line.contains("the drafts folder `bf hand-in` names"), "{line}");
+    assert!(!t.contains(".bf/drafts/"));
+}
+
+#[test]
+fn build_loop_files_corrections_weighs_audits_and_asks_for_the_hands_on_steps() {
+    let t = read("harness/claude/skills/factory/build-loop.md");
+    for s in [
+        "`bf rules propose --human --file <f> --quote \"<their words>\"`",
+        "naming in `touches` the file of the old rule",
+        "never file one in their name that they did not say",
+        "`plan_wave_width`, `unit_estimate`, `amendment_units`",
+        "a missing legal or threat record is no proof that an audit is empty",
+        "Never propose a security check off",
+        "`bf checks propose`",
+        "no outside code or copied text under a licence",
+        "no personal data",
+        "never picks one, and settles each as met, failed or unreachable, never unreachable as met",
+        "only the journey steps a blind driver cannot reach",
+        "keep every step an agent can run with an agent",
+        "write the gotchas of the repository",
+    ] {
+        assert!(t.contains(s), "build-loop.md lacks: {s}");
+    }
+}

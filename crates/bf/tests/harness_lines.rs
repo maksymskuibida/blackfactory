@@ -206,3 +206,16 @@ fn the_ci_find_gives_the_same_verdict_as_the_rust_check() {
     let rust: Vec<String> = over_cap(tmp.path()).into_iter().map(|(n, _)| n).collect();
     assert_eq!(rust, got);
 }
+
+/// T-18: the twelve files of the conductor's skill hold fewer lines together than the 464 of the base.
+#[test]
+fn the_conductors_skill_holds_fewer_lines_together_than_the_base() {
+    let dir = repo().join("harness/claude/skills/factory");
+    let total: usize = fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|x| x == "md"))
+        .map(|p| lines(&p))
+        .sum();
+    assert!(total < 464, "the conductor's skill holds {total} lines");
+}

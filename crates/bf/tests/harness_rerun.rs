@@ -39,6 +39,20 @@ fn the_skill_says_accepted_findings_give_the_receipt_and_one_message_is_one_call
 }
 
 #[test]
+fn the_skill_asks_for_the_reason_before_an_accept_and_starts_the_uiux_verifier_at_the_first_screens() {
+    let t = read(SKILL);
+    for s in [
+        "ask the human for the reason or the follow-up of the accept",
+        "Never write one for them",
+        "Start the UI/UX verifier from the first built checkpoint that has screens, not the last",
+        "from the app's real start",
+        "an accessibility result for each screen",
+    ] {
+        assert!(t.contains(s), "{SKILL} lacks: {s}");
+    }
+}
+
+#[test]
 fn the_skill_stays_within_its_line_budget() {
     assert!(read(SKILL).lines().count() <= 200);
 }
