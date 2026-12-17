@@ -1,6 +1,8 @@
 //! The human's accept of a unit's findings (D-91, H-24, R-71). The event and its replay live in
 //! `events.rs` and `accept.rs`; this file checks the command, writes the event and marks the records.
 
+pub mod why;
+
 use crate::events::{self, require_chain};
 use crate::refusal::{refuse, R};
 use crate::store::Project;
@@ -14,8 +16,16 @@ fn s<'a>(v: &'a Value, k: &str) -> &'a str {
 
 /// Accept findings of a parked unit in the human's own words. Any of the open findings may be named,
 /// some now and the rest later, also only ones a record holds. Each named record gets
-/// `outcome = accepted`, and the unit is reviewed once none is left open.
-pub fn accept(p: &Project, unit: &str, findings: &[String], quote: &str) -> R<Value> {
+/// `outcome = accepted`, with the reason and the follow-up the human gave (at least one is needed, D-205),
+/// and the unit is reviewed once none is left open.
+pub fn accept(
+    p: &Project,
+    unit: &str,
+    findings: &[String],
+    quote: &str,
+    reason: &str,
+    follow_up: &str,
+) -> R<Value> {
     let what = t("cli.unit_accept.what", &[("unit", unit)]);
     let st = require_chain(p)?;
     let Some(u) = st.units.get(unit) else {
@@ -84,6 +94,8 @@ pub fn accept(p: &Project, unit: &str, findings: &[String], quote: &str) -> R<Va
             t("cli.unit_accept.worked", &[("unit", unit)]),
         ));
     }
+    // The reason or the follow-up the human gave, checked before anything is written.
+    let why = why::read(p, &t("accept_why.form.unit", &[]), reason, follow_up)?;
     log_ids.retain(|id| findings.contains(id));
     // Words that are not the human's, or that come before the review, are refused here.
     // The ids the words are read as are the ones this command settles; every other finding that
@@ -127,11 +139,12 @@ pub fn accept(p: &Project, unit: &str, findings: &[String], quote: &str) -> R<Va
         "unit.finding.accept",
         json!({"unit": unit, "findings": listed, "records_only": only_records,
                "settled_all": settled_all, "turn": turn, "quote": quote.trim(),
-               "read_as": findings}),
+               "reason": why.stored(), "read_as": findings}),
     )?;
     for id in findings {
         if let Some(mut rec) = p.get_record(id)? {
             rec["outcome"] = json!("accepted");
+            why.keep(&mut rec);
             p.write_record(&rec)?;
         }
     }
@@ -143,9 +156,17 @@ pub fn accept(p: &Project, unit: &str, findings: &[String], quote: &str) -> R<Va
         .map(|u| u.state.clone())
         .unwrap_or_default();
     let ids = findings.join(", ");
+    let mut line = t(
+        "cli.unit_accept.line",
+        &[("unit", unit), ("ids", &ids), ("state", &state)],
+    );
+    for l in why.lines() {
+        line.push('\n');
+        line.push_str(&l);
+    }
     Ok(
         json!({"unit": unit, "accepted": findings, "state": state, "quote": quote.trim(),
-              "line": t("cli.unit_accept.line", &[("unit", unit), ("ids", &ids), ("state", &state)])}),
+              "reason": why.reason, "follow_up": why.follow_up, "line": line}),
     )
 }
 

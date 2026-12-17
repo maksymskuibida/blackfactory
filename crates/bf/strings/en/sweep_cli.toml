@@ -134,7 +134,7 @@
 "cli.checkpoint.wave_check" = "wave {wave} of {k}: wave check {state}"
 "cli.checkpoint.finding_usage.refused" = "run `bf checkpoint finding`"
 "cli.checkpoint.finding_usage.because" = "it needs --accept, --decline or --fix-findings, with the findings named"
-"cli.checkpoint.finding_usage.do_this.1" = "Run `bf checkpoint finding <K> --accept low --quote \"<the human's words>\"`, `--decline r1.2 --reason \"<why>\" --quote \"<the human's words>\"` or `--fix-findings r1.2,r1.3 --quote \"<the human's words>\"`. The words are needed for a critical, high or medium finding."
+"cli.checkpoint.finding_usage.do_this.1" = "Run `bf checkpoint finding <K> --accept low --reason \"<why>\" --follow-up <ID> --quote \"<the human's words>\"` (an accept needs a reason, a follow-up or both), `--decline r1.2 --reason \"<why>\" --quote \"<the human's words>\"` or `--fix-findings r1.2,r1.3 --quote \"<the human's words>\"`. The words are needed for a critical, high or medium finding."
 "cli.checkpoint.finding_usage.worked_when" = "@cli.worked_when.prints_the_result"
 "cli.checkpoint.finding.fix_opened" = "{k}: a fix opened for {findings}"
 "cli.checkpoint.finding.settled" = "{k}: findings settled"

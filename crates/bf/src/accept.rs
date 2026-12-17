@@ -15,8 +15,16 @@ fn ignore(st: &mut State, key: &str, seq: u64) {
 /// Settle findings of the open fix's review in the human's own words (`bf checkpoint finding <K> --accept
 /// K-1-FF-1.2 --quote ...`). The accept counts only with a valid human turn after that review. When no open
 /// finding is left, the review is settled and the fix goes on to its checks and its end, with no further
-/// round (R-71). The engine lock is held by the caller.
-pub fn settle_fix(p: &Project, k: &str, names_given: &[String], quote: &str) -> R<Value> {
+/// round (R-71). The engine lock is held by the caller. `reason` is what the human gave, checked by
+/// `unitaccept::why` and led by `follow-up <ID>: ` when a follow-up is named; the event keeps it as its
+/// `reason`, which the replay leaves alone for a human's accept.
+pub fn settle_fix(
+    p: &Project,
+    k: &str,
+    names_given: &[String],
+    quote: &str,
+    reason: &str,
+) -> R<Value> {
     let st = events::require_chain(p)?;
     crate::run::need_run(&st)?;
     let what = crate::strings::t("accept.fix.what", &[("k", k)]);
@@ -108,7 +116,7 @@ pub fn settle_fix(p: &Project, k: &str, names_given: &[String], quote: &str) -> 
         "checkpoint.fix.finding.settle",
         json!({"checkpoint": k, "fate": "accepted",
                "ids": ids.iter().map(|(r, i)| json!({"round": r, "index": i})).collect::<Vec<_>>(),
-               "levels": levels, "turn": turn, "quote": quote.trim(),
+               "levels": levels, "turn": turn, "quote": quote.trim(), "reason": reason.trim(),
                "read_as": crate::decisions::read_as_stored(&read_as)}),
     )?;
     crate::ckfix::write_overlay(p)?;
@@ -116,6 +124,12 @@ pub fn settle_fix(p: &Project, k: &str, names_given: &[String], quote: &str) -> 
     // Every open finding is accepted: the review is settled as clean and the engine goes on.
     let st = events::require_chain(p)?;
     let mut v = json!({"checkpoint": k, "settled": ids.len(), "fate": "accepted"});
+    // What the human gave, shown beside the outcome (R-109); a judge's accept hands none.
+    let (given, follow_up) = crate::unitaccept::why::split(reason);
+    if !given.is_empty() || !follow_up.is_empty() {
+        v["reason"] = json!(given);
+        v["follow_up"] = json!(follow_up);
+    }
     if let Some(g) = st
         .ck_fix
         .clone()

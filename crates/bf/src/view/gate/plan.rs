@@ -7,7 +7,8 @@ use crate::store::{s, Project};
 use serde_json::{json, Value};
 
 /// The findings of the plan gate's review that the human accepted in their own words, each with its
-/// title, level, the human's words as the engine recorded them, and the records it names.
+/// title, level, the human's words as the engine recorded them with the reason and the follow-up they gave
+/// (one line each, after the words; none for an accept made without them), and the records it names.
 pub fn open_findings(p: &Project) -> R<Vec<Value>> {
     let mut out = Vec::new();
     for f in review::findings(p, "plan")? {
