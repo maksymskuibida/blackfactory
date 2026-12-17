@@ -134,7 +134,9 @@ pub fn unit_start(p: &Project, unit: &str) -> R<Value> {
     let cpb = p.checkpoint_branch(&k);
     ensure_checkpoint_worktree(p, &k, &repo)?;
     let ub = p.unit_branch(unit);
-    let path = p.work_dir().join(unit);
+    // A copy made now lies where this session writes: below its worktree's `.bf/work` when it runs in a
+    // git worktree of the workspace, else in the main checkout. An existing copy stays where it is.
+    let path = p.place_copy(unit)?;
     let existed = gitx::branch_exists(&repo.path, &ub);
     // A branch of another intent or of an earlier hand is never built on (R-11): the flat intent keeps
     // its old behaviour, any other intent refuses a branch that stands before its unit ever started.

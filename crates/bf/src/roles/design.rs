@@ -950,7 +950,7 @@ pub fn fix_designer_brief(
             "briefs_roles.fixdesigner.code",
             &[
                 ("branch", &p.checkpoint_branch(checkpoint)),
-                ("wc", &p.work_dir().join(checkpoint).display().to_string()),
+                ("wc", &p.copy_dir(checkpoint).display().to_string()),
                 ("base", &base),
             ]
         )

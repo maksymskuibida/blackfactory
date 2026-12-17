@@ -185,7 +185,7 @@ pub fn directives(p: &Project, st: &events::State) -> R<Vec<Value>> {
     let mut log: Option<events::Log> = None;
     for c in &pl.checkpoints {
         let k = c["id"].as_str().unwrap_or("");
-        let top = p.work_dir().join(k);
+        let top = p.copy_dir(k);
         if k.is_empty() || st.closed.contains_key(k) || !top.is_dir() || busy(p, st, k) {
             continue;
         }
@@ -249,7 +249,7 @@ fn mid_operation(wc: &Path) -> bool {
 /// The content hash of a stray file: its blob hash on disk, written into the repository's objects so
 /// the discarded content can be read back from the hash until git prunes it, or, for a removed file,
 /// the hash git holds.
-fn file_hash(wc: &Path, path: &str) -> String {
+pub(crate) fn file_hash(wc: &Path, path: &str) -> String {
     let on_disk = wc.join(path);
     if on_disk.is_file() || on_disk.is_symlink() {
         if let Ok(o) = gitx::run(wc, &["hash-object", "-w", "--", path], &[]) {
@@ -418,7 +418,7 @@ pub fn repair(p: &Project, k: &str, dry_run: bool) -> R<Done> {
     if builds_there(&st, k) {
         return Err(refuse_key("repair_copy.building", k, &[]));
     }
-    let top = p.work_dir().join(k);
+    let top = p.copy_dir(k);
     let wcs = working_copies(&top);
     if wcs.is_empty() {
         return Err(refuse_key("repair_copy.no_copy", k, &[]));

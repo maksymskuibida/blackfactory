@@ -353,7 +353,7 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
     // An open sync of the main branch into a checkpoint: nothing else starts until it is settled.
     if let Some(so) = &st.sync_open {
         let k = &so.checkpoint;
-        let wc = p.work_dir().join(k).to_string_lossy().to_string();
+        let wc = p.copy_dir(k).to_string_lossy().to_string();
         let lim = json!({"max_rounds": p.policy.limits.max_rounds, "round": so.rounds, "idle_minutes": p.policy.limits.idle_minutes,
                "budget_left": if p.policy.budget.cap > 0.0 { json!(p.policy.budget.cap - st.cost) } else { Value::Null }});
         let brief = |role: &str| {
@@ -461,7 +461,7 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
             waiting.push(line);
             continue;
         }
-        let wc = p.work_dir().join(&id).to_string_lossy().to_string();
+        let wc = p.copy_dir(&id).to_string_lossy().to_string();
         let rounds = st.units.get(&id).map(|x| x.rounds).unwrap_or(0);
         let brief = |role: &str| {
             p.briefs_dir()
@@ -633,7 +633,7 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
                 continue;
             }
             Some(Hold::Marked { checks, .. }) => {
-                let content = p.content_hash(&p.work_dir().join(kid)).unwrap_or_default();
+                let content = p.content_hash(&p.copy_dir(kid)).unwrap_or_default();
                 let marked: Vec<Value> = checks
                     .iter()
                     .map(|c| match evidence::standing_outcome(&receipts, c, &content) {
@@ -665,7 +665,7 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
                         .collect();
                     if !checks.is_empty() {
                         directives.push(json!({"role": "verifier", "action": "run-checkpoint-checks", "checkpoint": kid, "checks": checks,
-                        "tier": p.policy.tiers.verifier, "working_copy": p.work_dir().join(kid).to_string_lossy(),
+                        "tier": p.policy.tiers.verifier, "working_copy": p.copy_dir(kid).to_string_lossy(),
                         "brief": p.briefs_dir().join(format!("{kid}-verifier.md")).to_string_lossy(),
                         "load": load, "cores": cores,
                         "limits": {"max_rounds": p.policy.limits.max_rounds, "idle_minutes": p.policy.limits.idle_minutes,
@@ -697,8 +697,8 @@ fn next_body(p: &Project, st: &State, run: String) -> R<Value> {
             None => {}
         }
         if landed {
-            let wc = p.work_dir().join(kid).to_string_lossy().to_string();
-            let content = p.content_hash(&p.work_dir().join(kid)).unwrap_or_default();
+            let wc = p.copy_dir(kid).to_string_lossy().to_string();
+            let content = p.content_hash(&p.copy_dir(kid)).unwrap_or_default();
             let needed = crate::enforce::close_needed_checks(p, &pl, &st, &receipts, k, &content)?;
             // A check the human switched off is not asked for.
             let missing: Vec<String> = str_list(k, "checks")
@@ -1005,7 +1005,7 @@ fn heal_stale_rounds(p: &Project) -> R<()> {
             // Edits nobody committed are put right with `bf repair copy`, which `bf next` names; the
             // round stays open, so it judges the committed content once they are gone.
             if !crate::repaircopy::busy(p, &st, kid)
-                && !crate::repaircopy::stray_or_none(&p.work_dir().join(kid)).is_empty()
+                && !crate::repaircopy::stray_or_none(&p.copy_dir(kid)).is_empty()
             {
                 continue;
             }
@@ -1063,6 +1063,12 @@ pub fn next(p: &Project) -> R<Value> {
         let repairs = crate::repaircopy::directives(p, &st0)?;
         if let Some(a) = v["directives"].as_array_mut() {
             a.splice(0..0, repairs);
+        }
+        // A copy that is lost, or that lies in the main checkout while this session runs in a worktree,
+        // is made again where this session writes before anyone builds there.
+        let moves = crate::copyplace::directives(p, &st0);
+        if let Some(a) = v["directives"].as_array_mut() {
+            a.splice(0..0, moves);
         }
     }
     // A code repository's main branch is brought in from its remote before a stage that needs the newer

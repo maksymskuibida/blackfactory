@@ -246,7 +246,7 @@ pub(crate) fn brief_checkpoint(p: &Project, k: &str, role: &str) -> R<PathBuf> {
         }
     }
     md.push_str(&strings::t("sweep_core.brief.checks_head", &[]));
-    let wc = p.work_dir().join(k);
+    let wc = p.copy_dir(k);
     for cid in str_list(kr, "checks") {
         if let Some(c) = pl.checks.iter().find(|c| s(c, "id") == cid) {
             // A design review is settled at its design stage: the verifier has nothing to run or attach.

@@ -103,7 +103,7 @@ pub fn restore(p: &Project, unit: &str, paths: &[String], token: Option<&str>) -
         run::check_token(p, unit, "builder", token)?;
     }
     let repo = p.repo_of_unit(u)?.clone();
-    let wc = p.work_dir().join(unit);
+    let wc = p.copy_dir(unit);
     let g = if p.policy.exec.git.is_empty() {
         "git".to_string()
     } else {

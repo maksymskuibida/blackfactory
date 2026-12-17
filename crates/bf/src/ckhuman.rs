@@ -234,7 +234,7 @@ fn file_locked(
         .collect();
     let rs = ckreview::rounds(p, k)?;
     let round = rs.iter().map(|r| r.round).max().unwrap_or(0) + 1;
-    let content = if p.work_dir().join(k).exists() {
+    let content = if p.copy_dir(k).exists() {
         ckreview::cp_content(p, k).unwrap_or_default()
     } else {
         String::new()
@@ -323,7 +323,7 @@ pub fn waits_for(
         return Ok(Some("round"));
     }
     if let Some(c) = pl.checkpoint(k) {
-        let content = p.content_hash(&p.work_dir().join(k)).unwrap_or_default();
+        let content = p.content_hash(&p.copy_dir(k)).unwrap_or_default();
         let receipts = crate::evidence::load_receipts(p)?;
         if crate::ckfix::failing_checks(pl, st, &receipts, c, &content).1 {
             return Ok(Some("check"));
