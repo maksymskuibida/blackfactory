@@ -29,7 +29,7 @@ fn run_with_knobs(
 ) -> Ran {
     use std::io::Write;
     let mut child = hermetic(Command::new(exe))
-        .args(["--space", &fx.project().space(), "--intent", &fx.project().intent()])
+        .args(["--space", fx.project().space(), "--intent", fx.project().intent()])
         .args(args)
         .current_dir(&fx.root)
         .env("BF_STATE_HOME", &fx.state_base)
