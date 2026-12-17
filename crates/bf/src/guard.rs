@@ -7634,7 +7634,7 @@ fn knowledge_writer_denial(tool: &str, ti: &Value, cwd: &str, table: &Value) -> 
             let put = crate::shellparse::engine_calls(cmd).iter().any(|c| {
                 let plain = crate::cli::Args::parse(c.words.get(1..).unwrap_or(&[])).pos;
                 plain.first().map(|x| x.as_str()) == Some("record")
-                    && plain.get(1).map(|x| x.as_str()) == Some("put")
+                    && matches!(plain.get(1).map(|x| x.as_str()), Some("put" | "apply"))
             });
             if put {
                 let t = |k: &str| crate::strings::t(k, &[]);
@@ -8018,7 +8018,7 @@ fn judge_role_denial(tool: &str, cmd: &str) -> Option<Decision> {
             // A call reached through anything (`eval`, an alias, `hash`, a glob qualifier, `env -S`)
             // is not one of the judge's plain calls.
             _ if c.via.is_some() => true,
-            "record" => matches!(second, "put" | "remove"),
+            "record" => matches!(second, "put" | "apply" | "remove"),
             "amend" => matches!(
                 second,
                 "open"

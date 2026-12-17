@@ -147,7 +147,7 @@ bf init --name myproject
 
 Refuses when: the folder is not the top of a git repository (not for `--workspace`).
 
-### `bf record put <kind> --file <f>` / `put --dir <folder>` / `get <id>` / `list [--kind k]`
+### `bf record put <kind> --file <f>` / `put --dir <folder>` / `apply --changes <f>` / `get <id>` / `list [--kind k]`
 
 `put` validates a TOML (or `.json`) file against the schema of its kind and writes `factory/records/<ID>.toml`. A file without `id` gets the next free one. `get` prints a record, `list` prints `ID title` lines.
 
@@ -157,7 +157,28 @@ bf record get R-1
 bf record list --kind unit
 ```
 
-**Many records in one call.** `bf record put --dir <folder>` puts every `*.json` file of the folder (not below it), and `--file` may be given several times, also with `--dir`. Each record names its `kind` (or its `id` shows it; or give the kind first, `bf record put <kind> --dir <folder>`, for files that name neither). The project is loaded once and the lock is held once. It is all or none: every record is checked exactly as a single put checks it, with the other records of the batch counted among the project's records, so records may link to each other and to a decision's `layers` in any file order. If any record is refused nothing is written, and the one refusal names each record at fault, with its file and ID and its own reason. A file with no `id` gets the next free ID of its kind, skipping the IDs the batch names. The `--token` rule applies to every record, so a batch that mixes records the token may write with others is refused whole. A legal record put as accepted is not put in a batch, since an acceptance uses up the words of one message. The writes are made one file at a time, each whole or not at all; if one fails, the files already written are put back as they were. Output is one line per record (`put <id>`, with the assigned and reset notes) and `put <n> records`; with `--json` one object, `{"put": [{"put", "assigned", "reset_to_open"}...], "count": n}`.
+**Many records in one call.** `bf record put --dir <folder>` puts every `*.json` file of the folder (not below it), and `--file` may be given several times, also with `--dir`. Each record names its `kind` (or its `id` shows it; or give the kind first, `bf record put <kind> --dir <folder>`, for files that name neither). The project is loaded once and the lock is held once. It is all or none: every record is checked exactly as a single put checks it, with the other records of the batch counted among the project's records, so records may link to each other and to a decision's `layers` in any file order. If any record is refused nothing is written, and the one refusal names each record at fault, with its file and ID and its own reason. A file with no `id` gets the next free ID of its kind, skipping the IDs the batch names. The `--token` rule applies to every record, so a batch that mixes records the token may write with others is refused whole. A legal record put as accepted is not put in a batch, since an acceptance uses up the words of one message. The writes are made one file at a time, each whole or not at all; if one fails, the files already written are put back as they were. The `design.made` events of the batch are written to the log in one append (one lock, one read of the chain head, one write), still one event for each record, in the order of the records; a log written one record at a time replays and verifies the same. Output is one line per record (`put <id>`, with the assigned and reset notes) and `put <n> records`; with `--json` one object, `{"put": [{"put", "assigned", "reset_to_open"}...], "count": n}`.
+
+**Many changes in one file.** `bf record apply --changes <file.json>` changes many records with one file and one command, for a fix round in which a designer changes a sentence or two in several records. The file is a JSON list; each entry is one of:
+
+- `{"id": "D-12", "set": {"<field>": <value>, ...}}` replaces the named top-level fields of the record on file (`id` and `kind` are never set);
+- `{"id": "D-12", "replace": [{"field": "<field>", "old": "<text>", "new": "<text>"}]}` replaces text inside a field. The field is a string, or a list of strings (then `old` is looked for in all its items together). `old` must occur exactly once in the field, otherwise the change is refused and says whether it was not found or found several times. A field of another type (a number, a list of tables, a table) cannot be addressed: use `set` with the whole new value;
+- `{"record": {...whole record...}}` is a new record, or a whole replacement, as a put (a file without `id` gets the next free one; a different record already on file is replaced only with `--replace`).
+
+An ID appears once per file. The record a `set` or `replace` starts from is the record on file, which is what a put would replace: a draft put while an amendment waits, or a record of a design stage, is the record on file. An unknown ID is refused. Each resulting record then takes the path of a batch put: the same schema, link, role and token, guard, frozen-stage and amendment rules, the same refusals from a unit's working copy, and the other records of the file counted among the project's, so records may link to each other in any order. It is all or none, and the one refusal names every change at fault by its place in the file (`change 3 (D-12)`) with its reason. A change that leaves its record as it is is not written and is reported as unchanged. The records are written as a batch put writes them, with one log append for the whole file. Output is one line per record (`<id> written` or `<id> unchanged`) and `applied: <n> written, <m> unchanged`; with `--json` one object, `{"applied": [{"id", "result", ...}], "written": n, "unchanged": m}`.
+
+```json
+[
+  {"id": "R-3", "set": {"title": "A visitor can reset a forgotten password"}},
+  {"id": "D-2", "replace": [{"field": "chosen", "old": "a cookie", "new": "a signed token"}]},
+  {"id": "R-4", "replace": [{"field": "acceptance", "old": "within 5 s", "new": "within 2 s"}]},
+  {"record": {"kind": "component", "title": "Token signer", "depends_on": ["C-1"]}}
+]
+```
+
+```bash
+bf record apply --changes round-2.json
+```
 
 Refuses when: the record does not match its schema (every problem is listed); the `id` is taken by a different record and `--replace` was not given; the kind is unknown; the file cannot be read; the record's stage gate is approved and the content changes without an approved amendment.
 
