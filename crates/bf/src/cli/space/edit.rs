@@ -29,6 +29,7 @@ pub(crate) fn cmd_edit(args: &Args) -> R<()> {
 /// The session of the call, or the refusal that says why it may not change a space's files.
 fn session_of(p: &Project, args: &Args) -> R<Ctx> {
     if real_zone(p).is_some() || args.flag("token").is_some() || token_place(args).is_some() {
+        crate::artifacts::require(p, crate::artifacts::SPACE_EDIT, &json!({}))?;
         return Err(from_key("cli.refusal.space_edit.wrong_session", &[]));
     }
     let ctx = args.context()?;

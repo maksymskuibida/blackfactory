@@ -1,0 +1,38 @@
+# Strings of the group `artifacts` (C-31, D-202): the refusal of an artifact that misses a required part,
+# the refusal of an artifact on no row of the table, the words that say what a check asks, and the reason
+# of each row that names no part. Keys are quoted and flat.
+
+# The refusal of an artifact that misses a part: its name, the command that took it, the part, where the
+# part is read and what the check asks.
+"artifacts.missing.refused" = "the {artifact} handed in with `{form}`"
+"artifacts.missing.because" = "it misses the part `{part}`: it is read from {reads} and {check}; the engine takes no {artifact} without its parts"
+"artifacts.missing.do_this.1" = "Add the part `{part}` ({reads}) to the {artifact}: {check}."
+"artifacts.missing.do_this.2" = "Hand it in again with `{form}`."
+"artifacts.missing.worked_when" = "`{form}` takes the {artifact}."
+
+# The refusal of an artifact the table does not list: the engine takes in nothing it has no row for.
+"artifacts.unknown.refused" = "the artifact `{artifact}`"
+"artifacts.unknown.because" = "it is on no row of the engine's table of artifacts, and the engine takes no artifact it does not list"
+"artifacts.unknown.do_this.1" = "Hand in a kind of artifact the table lists, with the command that takes it."
+"artifacts.unknown.worked_when" = "the artifact is taken."
+
+# What each kind of check asks of a part, in one line.
+"artifacts.check.filled" = "it is filled in: a text, or a list with at least one entry"
+"artifacts.check.present" = "it is there as a list, empty when it has no entry"
+"artifacts.check.link" = "it lists a link to a record whose ID begins with `{prefix}-`"
+"artifacts.check.heading" = "it has a section headed `## {heading}` with at least one line under it"
+"artifacts.check.each" = "it lists at least one entry, and each entry holds {keys}"
+
+# The joins of the lines above.
+"artifacts.join.or" = " or "
+"artifacts.join.field" = "`{field}`"
+
+# The reason of each row that names no part.
+"artifacts.reason.record_plan_settings" = "the record holds only optional settings and no content that a part could name; the schema checks its fields"
+"artifacts.reason.record_question" = "the schema requires the title and the answer kind, and nothing else of a question is a fixed part"
+"artifacts.reason.verdict_findings" = "the verdict is read once, from a file or from the input, by the judge's own code, which refuses a verdict that leaves out a finding, a verdict word or a reason and writes the failure first; a second read here would take the input the judge needs"
+"artifacts.reason.verdict_release" = "the verdict is read once, from a file or from the input, by the judge's own code, which refuses a verdict that misses a part and writes the failure first; a second read here would take the input the judge needs"
+"artifacts.reason.verdict_amend" = "the verdict is read once, from a file or from the input, by the judge's own code, which refuses a verdict that misses a part and writes the failure first; a second read here would take the input the judge needs"
+"artifacts.reason.claim" = "the claim binds the kind of work to the token and hands the engine nothing to keep"
+"artifacts.reason.space_show" = "the command takes no role token: it refuses a worker, so no artifact is handed in with it"
+"artifacts.reason.space_edit" = "the command takes no role token: it refuses a worker, so no artifact is handed in with it"
