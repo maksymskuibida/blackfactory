@@ -77,6 +77,13 @@ fn the_extended_profile_runs_everything_and_each_timing_test_alone() {
 }
 
 #[test]
+fn the_timing_profile_holds_only_the_timing_tests_each_alone_and_retried() {
+    let t = profile(&settings(), "timing");
+    assert!(KINDS.iter().all(|k| filter_of(&t).contains(k)) && !filter_of(&t).contains("not ("));
+    assert!(t.contains("threads-required = \"num-test-threads\"") && t.contains("retries = 2"));
+}
+
+#[test]
 fn every_role_file_that_runs_checks_has_the_busy_machine_rule() {
     let dir = repo().join("harness/claude/agents");
     let mut seen = 0;
