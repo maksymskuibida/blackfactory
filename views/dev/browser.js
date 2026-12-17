@@ -18,7 +18,7 @@
  * body of an async function run in the page after load; it may call `await window.bfKey('Enter')` (real key input on the focused
  * element), and, in a run with --touch, `await window.bfSwipe(x1, y1, x2, y2)` (a real one-finger touch swipe through the
  * compositor, with the page emulated as a touch phone; the finger rests before it lifts, so no fling follows). The output is one JSON object: errors, blocked, width, height, scheme, result, scroll, focused, browser_kind; with --metrics (the page form only), also thread_cpu_ms, the processor time of the page's main thread
- * from DevTools Performance.getMetrics (ThreadTime) between the start of the load and the end of the run.
+ * from DevTools Performance.getMetrics (ThreadTime), read once after the test script.
  * Exit 0 with the JSON; exit 2 with a reason on stderr when no run could be made. Node standard library only. */
 'use strict';
 const fs = require('fs');
@@ -343,17 +343,7 @@ async function runPage(cdp, kind, req, opts) {
     if (req.init) await within(send('Page.addScriptToEvaluateOnNewDocument', { source: req.init }));
     await within(send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: !!req.touch }));
     const pageUrl = 'file://' + path.resolve(req.page).split(path.sep).map(encodeURIComponent).join('/') + (req.hash || '');
-    const threadTime = async () => {
-      const r = await within(send('Performance.getMetrics'));
-      const t = (r.metrics || []).find(x => x.name === 'ThreadTime');
-      if (!t) throw new Error('Chrome gave no ThreadTime metric');
-      return t.value;
-    };
-    let threadBefore = 0;
-    if (req.metrics) {
-      await within(send('Performance.enable'));
-      threadBefore = await threadTime();
-    }
+    if (req.metrics) await within(send('Performance.enable'));
     armed = true;
     await within(send('Page.navigate', { url: pageUrl }));
     await within(loaded);
@@ -375,7 +365,14 @@ async function runPage(cdp, kind, req, opts) {
     }
     const m = await within(send('Runtime.evaluate', { expression: MEASURE, returnByValue: true }));
     const out = Object.assign({ errors, blocked, width, height, scheme, result }, m.result.value, { browser_kind: kind });
-    if (req.metrics) out.thread_cpu_ms = (await threadTime() - threadBefore) * 1000;
+    if (req.metrics) {
+      // One reading, after the test script: a renderer swap during the load would split two readings across processes.
+      const r = await within(send('Performance.getMetrics'));
+      const t = (r.metrics || []).find(x => x.name === 'ThreadTime');
+      if (!t) throw new Error('Chrome gave no ThreadTime metric');
+      if (typeof t.value !== 'number' || !Number.isFinite(t.value) || t.value < 0) throw new Error('Chrome gave a ThreadTime that is not a finite number of seconds, not below zero: ' + t.value);
+      out.thread_cpu_ms = t.value * 1000;
+    }
     return out;
   } finally {
     clearTimeout(deadlineTimer);
@@ -588,6 +585,7 @@ async function serve(D) {
   async function handle(sock, line) {
     let req;
     try { req = JSON.parse(line); } catch (e) { sock.end(JSON.stringify({ error: 'the request is not one JSON line' }) + '\n'); return; }
+    req.metrics = false; // the broker form never reads the page's processor time
     if (exiting) { sock.destroy(); return; }
     pending++;
     clearTimeout(idleTimer);
@@ -658,6 +656,6 @@ if (has('which')) {
   if (!fs.existsSync(arg('page', ''))) { process.stderr.write('the page file does not exist: ' + arg('page') + '\n'); process.exit(2); }
   pagePrivate();
 } else {
-  process.stderr.write('usage: browser.js --which | --page FILE.html [--chrome PATH ...] | --serve D\n');
+  process.stderr.write('usage: browser.js --which | --page FILE.html [--chrome PATH ...] [--metrics: also print thread_cpu_ms] | --serve D\n');
   process.exit(2);
 }
