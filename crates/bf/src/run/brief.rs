@@ -3,6 +3,8 @@
 use super::*;
 use crate::strings;
 
+pub mod head;
+
 /// The engine writes a unit's brief itself at the state change that needs it. When it cannot, the
 /// command still succeeds, an older brief of that role is removed, and the answer says so.
 pub(crate) fn write_brief(p: &Project, unit: &str, role: &str) -> Option<String> {
@@ -41,6 +43,7 @@ pub fn brief_checked(p: &Project, unit: &str, role: &str, check: Option<&str>) -
         Some(c) if unit.starts_with("K-") => {
             let path = crate::ckaudit::brief(p, unit, role, c)?;
             stamp_place(p, &path)?;
+            head::stamp(p, &format!("{unit}:audit:{c}"))?;
             Ok(path)
         }
         _ => brief(p, unit, role),
@@ -54,6 +57,7 @@ pub fn brief(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
     crate::spacefiles::look_quiet(p);
     let path = brief_file(p, unit, role)?;
     stamp_place(p, &path)?;
+    head::stamp(p, &format!("{unit}:{role}"))?;
     let piece = events::replay(p)
         .map(|st| piece_of(p, &st, unit))
         .unwrap_or_default();
