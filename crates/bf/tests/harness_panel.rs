@@ -3,6 +3,8 @@
 //! shipped files or runs the real engine; none needs the Claude desktop app.
 
 mod common;
+#[path = "support/cpu_time.rs"]
+mod cpu_time;
 use common::*;
 use std::collections::BTreeSet;
 use std::fs;
@@ -492,9 +494,7 @@ fn the_frames_run_turns_captures_into_frames_and_refuses_what_it_cannot_read() {
 fn timing_the_frames_run_on_small_captures_ends_within_the_time_limit() {
     let root = tempfile::tempdir().unwrap();
     three_and_empty(root.path());
-    let start = std::time::Instant::now();
-    let (code, out) = run_frames(root.path());
-    let took = start.elapsed();
+    let ((code, out), took) = cpu_time::measure(|| run_frames(root.path()));
     if code == Some(3) {
         assert!(out.contains("unreachable"), "{out}");
         eprintln!("the frames run is unreachable here: {out}");
@@ -502,10 +502,7 @@ fn timing_the_frames_run_on_small_captures_ends_within_the_time_limit() {
     }
     assert_eq!(code, Some(0), "{out}");
     assert_frames_of_both_states(&out);
-    assert!(
-        took < std::time::Duration::from_secs(30),
-        "the frames run took {took:?}"
-    );
+    cpu_time::budget("the frames run", cpu_time::ms(took), 30_000.0);
 }
 
 #[test]

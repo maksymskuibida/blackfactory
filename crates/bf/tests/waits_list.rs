@@ -2,13 +2,14 @@
 //! lines of what waits in the other commands.
 
 mod common;
+#[path = "support/cpu_time.rs"]
+mod cpu_time;
 use bf::waits::{self, Kind};
 use common::*;
 use serde_json::{json, Value};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
 
 fn src_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for e in fs::read_dir(dir).unwrap().flatten() {
@@ -1478,9 +1479,8 @@ mod waits_list {
         let median = |fx: &Fx| {
             let mut v = Vec::new();
             for _ in 0..7 {
-                let t = Instant::now();
-                let o = of(fx, "alpha", &["status", "--json"]);
-                v.push(t.elapsed().as_secs_f64() * 1000.0);
+                let (o, took) = cpu_time::measure(|| of(fx, "alpha", &["status", "--json"]));
+                v.push(cpu_time::ms(took));
                 assert_eq!(o.code, 0, "{}", o.all());
             }
             v.sort_by(|a, b| a.partial_cmp(b).unwrap());
@@ -1523,9 +1523,10 @@ mod waits_list {
         // The budget of one intent holds for one intent among many: the same median within half as
         // much again, and 100 ms for the one summary read and the process start-up noise (T-3). The
         // logs of the twenty others were unreadable while it ran, so the median proves no log was read.
-        assert!(
-            with < base * 1.5 + 100.0,
-            "twenty intents: {with:.0} ms, one intent: {base:.0} ms"
+        cpu_time::budget(
+            &format!("twenty intents against one intent at {base:.0} ms"),
+            with,
+            base * 1.5 + 100.0,
         );
     }
 }
