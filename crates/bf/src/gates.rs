@@ -2339,6 +2339,42 @@ pub fn amendments_json(st: &State) -> Vec<Value> {
         .collect()
 }
 
+/// `bf amend narrow --again [A-n]`: rebuild the stored "before" copies of a narrowed amendment from the
+/// approved content in the log, keeping its keep set, waived records and reasons. It is a new narrowing in
+/// the log, so the human reads the page again before approving. It refuses when a record's approved text
+/// cannot be read from the log, and names that record.
+pub fn amend_narrow_again(p: &Project, arg: Option<&str>) -> R<Value> {
+    let st = events::require_chain(p)?;
+    let a = match arg {
+        Some(id) => st.amends.iter().find(|a| a.id == id),
+        None => st.amends.iter().rev().find(|a| a.status == "narrowed"),
+    };
+    let Some(a) = a.filter(|a| a.status == "narrowed") else {
+        return Err(refuse_owned(
+            strings::t("cli.amend.again.none.refused", &[]),
+            strings::t("cli.amend.again.none.because", &[]),
+            vec![strings::t("cli.amend.again.none.do_this", &[])],
+            strings::t("cli.amend.again.none.worked_when", &[]),
+        ));
+    };
+    let (_, lost) = crate::amend::wrong_before(&st, a);
+    if !lost.is_empty() {
+        return Err(refuse_owned(
+            strings::t("cli.amend.again.lost.refused", &[("amend", &a.id)]),
+            strings::t("cli.amend.again.lost.because", &[("ids", &lost.join(", "))]),
+            vec![strings::t(
+                "cli.amend.again.lost.do_this",
+                &[("amend", &a.id)],
+            )],
+            strings::t("cli.amend.again.lost.worked_when", &[]),
+        ));
+    }
+    let file = json!({"amend": a.id, "keep": a.keep, "waive": a.waive, "reasons": a.reasons});
+    let mut out = amend_narrow(p, &file)?;
+    out["rebuilt_before"] = json!(true);
+    Ok(out)
+}
+
 pub fn amend_narrow(p: &Project, file: &Value) -> R<Value> {
     let st = events::require_chain(p)?;
     let aid = file

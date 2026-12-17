@@ -122,6 +122,49 @@ pub fn engine_not_affected(p: &Project, a: &Amend) -> R<Vec<&'static str>> {
 /// has it and it is gone. Each entry holds the record as read now and the approved content it differs from, so the page shows what the
 /// fingerprint covers. The fingerprint also covers every record of the set and the operations, so a
 /// change of any of them after the narrowing, by any route, voids the human's reading (TH-12).
+/// A record's "before" for an amendment: the record as the human approved it, read from the approved
+/// content the log keeps (the gate's snapshot, or the content a later approved amendment bound). It never
+/// reads a file of the plan or git, so a draft put or committed while an amendment is open is never the
+/// "before". One open amendment at a time and the content changing only at an approval make this the
+/// record as it stood when the amendment opened. None for a record that is new or whose approval kept no text.
+pub fn before_record(st: &State, id: &str) -> Option<Value> {
+    let kind = schema::kind_of_id(id)?.name;
+    let stage = crate::gates::stage_of_kind(kind)?;
+    crate::gates::approved_record(st, stage, id)
+}
+
+/// The records of a narrowed amendment whose stored "before" is not the approved record, by ID. A stored
+/// copy of a draft, of nothing at all for a record the approval has, or of a record the approval kept
+/// no text for is not counted when the approved text cannot be read: `unrecoverable` lists those.
+pub fn wrong_before(st: &State, a: &Amend) -> (Vec<String>, Vec<String>) {
+    let (mut wrong, mut lost) = (vec![], vec![]);
+    for c in &a.changes {
+        let id = s(c, "id");
+        if s(c, "how") == "new" || id.starts_with("gone-") || id.starts_with("new-") {
+            continue;
+        }
+        let Some(stage) = schema::kind_of_id(id).and_then(|k| crate::gates::stage_of_kind(k.name))
+        else {
+            continue;
+        };
+        let Some((approved_hash, _)) = crate::gates::approved_entry(st, stage, id) else {
+            continue;
+        };
+        if approved_hash == "missing" {
+            continue;
+        }
+        match before_record(st, id) {
+            Some(r) if crate::evidence::record_hash(&r) == approved_hash => {
+                if crate::evidence::record_hash(&c["was"]) != approved_hash {
+                    wrong.push(id.to_string());
+                }
+            }
+            _ => lost.push(id.to_string()),
+        }
+    }
+    (wrong, lost)
+}
+
 pub fn narrowing(p: &Project, st: &State, a: &Amend, keep: &[String]) -> R<(Vec<Value>, String)> {
     let mut ids: Vec<&String> = a
         .ids
@@ -166,6 +209,7 @@ pub fn narrowing(p: &Project, st: &State, a: &Amend, keep: &[String]) -> R<(Vec<
             .map(|(h, _)| h);
         let was = stage
             .and_then(|stage| crate::gates::approved_record(st, stage, id))
+            .or_else(|| before_record(st, id))
             .unwrap_or(Value::Null);
         let how = match (&rec, &approved) {
             (Some(_), Some(ah)) if *ah == h => continue,
