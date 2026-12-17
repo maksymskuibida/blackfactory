@@ -646,6 +646,7 @@ pub fn brief_kind(p: &Project, kind: &str, subject: Option<&str>) -> R<PathBuf> 
                     s(f, "outcome")
                 }
             ));
+            md.push_str(&crate::unitaccept::why::block_of_record(f));
         }
         if !any {
             md.push_str(&strings::t("sweep_core.brief.none_dot", &[]));

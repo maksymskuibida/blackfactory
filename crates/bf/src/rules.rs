@@ -369,6 +369,7 @@ pub fn review_findings(p: &Project) -> R<Vec<Value>> {
                     "where": s(ev, "unit"),
                     "outcome": outcome, "checkpoint": "",
                     "state": if later_pass { "fixed" } else { "open" },
+                    "accept_lines": Vec::<String>::new(),
                 });
                 one["action"] = json!(t("cli.rules.brief.verifier.action", &[]));
                 out.push(one);
@@ -391,6 +392,9 @@ pub fn review_findings(p: &Project) -> R<Vec<Value>> {
                 continue;
             }
             let mut state = "open";
+            // What the human gave with an accept, as lines; none for any other end and for the judge's accept
+            // (R-109).
+            let mut accept_lines: Vec<String> = Vec::new();
             let outcome = if tag == "r" {
                 if let Some((x, _)) = crate::ckreview::fate(&st, k, round, i, f) {
                     state = match x.as_str() {
@@ -399,17 +403,29 @@ pub fn review_findings(p: &Project) -> R<Vec<Value>> {
                         "accepted" => "accepted",
                         _ => "declined",
                     };
+                    let human = st
+                        .ck_settled
+                        .iter()
+                        .rev()
+                        .find(|c| {
+                            c.checkpoint == k && c.round == round && c.index as usize == i + 1
+                        })
+                        .filter(|c| c.fate == "accepted" && c.by.is_empty());
+                    if let Some(c) = human {
+                        accept_lines = crate::unitaccept::why::lines_of_stored(&c.reason);
+                    }
                 }
                 crate::ckreview::fate_text(&st, k, round, i, f)
             } else {
                 let id = format!("f{round}.{}", i + 1);
-                let counted = st.accepted.iter().any(|a| {
+                let counted_by = st.accepted.iter().find(|a| {
                     a.scope == "fix"
                         && a.subject == k
                         && a.fix_open == fix_open
                         && a.round == round
                         && a.index as usize == i + 1
                 });
+                let counted = counted_by.is_some();
                 let open = st
                     .ck_fix
                     .as_ref()
@@ -421,6 +437,15 @@ pub fn review_findings(p: &Project) -> R<Vec<Value>> {
                     });
                 if counted {
                     state = "accepted";
+                    if let Some(a) = counted_by.filter(|a| a.by.is_empty()) {
+                        accept_lines = crate::unitaccept::why::lines_of_stored(
+                            &crate::unitaccept::why::human_reason_at(
+                                &log.events,
+                                a.seq,
+                                &["checkpoint.fix.finding.settle"],
+                            ),
+                        );
+                    }
                     t("cli.rules.brief.outcome.fix_accepted", &[])
                 } else if open {
                     t("cli.rules.brief.outcome.open", &[])
@@ -439,7 +464,7 @@ pub fn review_findings(p: &Project) -> R<Vec<Value>> {
             let mut one = json!({
                 "id": format!("{k}:{tag}{round}.{}", i + 1),
                 "severity": s(f, "severity"), "title": s(f, "title"), "where": place,
-                "outcome": outcome, "checkpoint": k, "state": state,
+                "outcome": outcome, "checkpoint": k, "state": state, "accept_lines": accept_lines,
             });
             // The finding's own field, not a directive's (the closure guard reads `"action":` in source).
             one["action"] = f["action"].clone();
@@ -573,7 +598,7 @@ fn finding_line(f: &Value) -> String {
     } else {
         s(f, "outcome").to_string()
     };
-    t(
+    let mut line = t(
         "cli.rules.brief.finding",
         &[
             ("id", s(f, "id")),
@@ -583,7 +608,34 @@ fn finding_line(f: &Value) -> String {
             ("action", s(f, "action")),
             ("outcome", &outcome),
         ],
-    )
+    );
+    // What the human gave with an accept, after the outcome (R-109). A fix finding built from the log carries
+    // its lines; a finding record holds them itself. A checkpoint review finding's outcome is the sentence
+    // that already holds the reason, so it gets no second line.
+    let why = match f.get("accept_lines").and_then(|l| l.as_array()) {
+        Some(_) if is_review_round(s(f, "id")) => String::new(),
+        Some(lines) => crate::unitaccept::why::block(
+            &lines
+                .iter()
+                .filter_map(|l| l.as_str().map(str::to_string))
+                .collect::<Vec<_>>(),
+        ),
+        None => crate::unitaccept::why::block_of_record(f),
+    };
+    // The proposer's list puts each line of the finding on a line of its own; the block ends in a line break
+    // and the caller adds one more.
+    if !why.is_empty() {
+        line.push('\n');
+        line.push_str(why.trim_end_matches('\n'));
+    }
+    line
+}
+
+/// Whether a finding built from the log is a finding of a checkpoint review round (`<checkpoint>:r<round>.<n>`).
+fn is_review_round(id: &str) -> bool {
+    id.rsplit(':')
+        .next()
+        .is_some_and(|x| x.starts_with('r') && x.contains('.'))
 }
 
 /// The layers of a space, each with the rules the engine added that are in force and the human's own

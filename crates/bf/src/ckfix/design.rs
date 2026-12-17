@@ -399,6 +399,7 @@ pub fn brief(p: &Project, f: &CkFixOpen) -> R<std::path::PathBuf> {
             "{}\n",
             t("fix_design.designer.decided_title", &[])
         ));
+        let log = super::decided_log(p, f);
         for d in &f.decided {
             report.push_str(&format!(
                 "{}\n",
@@ -410,6 +411,9 @@ pub fn brief(p: &Project, f: &CkFixOpen) -> R<std::path::PathBuf> {
                         ("title", s(&d["finding"], "title")),
                     ]
                 )
+            ));
+            report.push_str(&crate::unitaccept::why::block_of_stored(
+                &super::decided_reason(&log, d),
             ));
         }
         report.push('\n');

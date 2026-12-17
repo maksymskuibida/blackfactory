@@ -215,6 +215,8 @@ pub(crate) fn findings_filed_md(p: &Project, units: &[String]) -> R<String> {
                 ]
             )
         ));
+        // What the human gave with an accept, beside the outcome (R-109).
+        md.push_str(&crate::unitaccept::why::block_of_record(f));
     }
     md.push('\n');
     Ok(md)
@@ -548,6 +550,7 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
                     ("v6", s(f, "outcome")),
                 ],
             ));
+            md.push_str(&crate::unitaccept::why::block_of_record(f));
         }
         md.push('\n');
     }

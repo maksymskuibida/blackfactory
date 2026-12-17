@@ -33,3 +33,6 @@
 
 # The step of a put refused for a finding of a unit.
 "accept_why.put.unit_step" = "Once the unit is parked in review, the human says so in chat, with their reason or the record that follows it up; then `bf unit accept <U> <F-ids> --reason \"<their reason>\" --follow-up <ID> --quote \"<their words>\"`, with either flag or both."
+
+# One line of what the human gave, under the finding's line in a brief; the two spaces keep it inside the item.
+"accept_why.brief.line" = "  {line}\n"
