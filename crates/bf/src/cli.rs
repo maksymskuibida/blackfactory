@@ -341,7 +341,10 @@ fn seam_stats() {
     use crate::session::home;
     if let Some(path) = std::env::var_os("BF_TEST_LOAD_STATS") {
         let (loads, reads) = crate::events::remembered::counts();
-        let _ = fs::write(path, json!({"loads": loads, "reads": reads}).to_string());
+        let mut v = crate::loadstats::totals();
+        v["loads"] = json!(loads);
+        v["reads"] = json!(reads);
+        let _ = fs::write(path, v.to_string());
     }
     let Some(path) = std::env::var_os("BF_TEST_ACCOUNT_STATS") else {
         return;

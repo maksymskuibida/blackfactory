@@ -940,6 +940,7 @@ impl Project {
     /// Every record that can be read, and the files that cannot (name and error). One bad file
     /// never hides the others: status and doctor name it, and the plan check counts it as a problem.
     pub fn scan_records(&self, kind: Option<&Kind>) -> R<Scanned> {
+        crate::loadstats::bump(crate::loadstats::Kind::RecordScans, 1);
         let mut out: Vec<(String, u32, Value)> = Vec::new();
         let mut bad: Vec<(String, String)> = Vec::new();
         let dir = self.records_dir();
@@ -960,6 +961,7 @@ impl Project {
                     continue;
                 }
             }
+            crate::loadstats::bump(crate::loadstats::Kind::RecordFilesRead, 1);
             let parsed = fs::read_to_string(ent.path())
                 .map_err(|e| e.to_string())
                 .and_then(|s| {
