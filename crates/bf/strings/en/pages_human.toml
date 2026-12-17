@@ -2,6 +2,9 @@
 # waiting one waits for, and what a fix took from them (R-81, S-7, J-7, D-171, D-62).
 
 "page.quote.label" = "The human's words (message {turn})"
+"page.quote.label_worded" = "The human's go-ahead (message {turn})"
+"page.finding.worded" = "worded by the conductor, filed on the human's word"
+"page.finding.edited" = "edited on the human's request"
 "page.finding.weight.not_given" = "weight not given"
 "page.finding.state.wants_fix" = "waits for a fix"
 

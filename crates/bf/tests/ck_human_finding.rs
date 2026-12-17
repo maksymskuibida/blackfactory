@@ -289,15 +289,191 @@ fn a_quote_in_no_message_of_the_human_is_refused() {
 }
 
 #[test]
-fn a_message_already_filed_from_is_refused() {
+fn a_message_may_file_again_and_the_same_words_twice_are_a_duplicate() {
     let fx = Fx::new();
     project(&fx);
     fx.human("The footer is wrong. The header is wrong.");
     assert_eq!(file(&fx, "The footer is wrong.", None).code, 0);
+    // The R-81 limit "filed from once" is gone for human findings: the same message files again.
+    assert_eq!(file(&fx, "The header is wrong.", None).code, 0);
+    assert_eq!(human_events(&fx).len(), 2);
+    // The same words from the same message are one finding, not two.
     let o = file(&fx, "The header is wrong.", None);
     assert_ne!(o.code, 0, "{}", o.all());
-    assert!(o.all().contains("already filed from"), "{}", o.all());
+    assert!(o.all().contains("already filed") && o.all().contains("r2.1"), "{}", o.all());
+    assert_eq!(human_events(&fx).len(), 2);
+    assert!(ignored(&fx).is_empty(), "{:?}", ignored(&fx));
+}
+
+/// Files `text` on the human's go-ahead `quote`.
+fn file_worded(fx: &Fx, text: &str, quote: &str, extra: &[&str]) -> Out {
+    let mut v = vec![
+        "checkpoint", "finding", "K-1", "--human", "--text", text, "--quote", quote, "--json",
+    ];
+    v.extend(extra);
+    fx.bf(&v)
+}
+
+fn edit(fx: &Fx, id: &str, extra: &[&str], quote: &str) -> Out {
+    let mut v = vec!["checkpoint", "finding", "K-1", "--human", "--edit", id];
+    v.extend(extra);
+    v.extend(["--quote", quote, "--json"]);
+    fx.bf(&v)
+}
+
+fn finding_row(fx: &Fx, id: &str) -> Value {
+    findings(fx)
+        .into_iter()
+        .find(|f| f["id"] == id)
+        .unwrap_or_else(|| panic!("no finding {id}"))
+}
+
+#[test]
+fn the_conductors_wording_is_filed_on_the_humans_go_ahead() {
+    let fx = Fx::new();
+    project(&fx);
+    fx.human("Yes, record it.");
+    let o = file_worded(&fx, "The footer overlaps the logo on narrow screens.", "record it", &["--severity", "medium"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let ev = &human_events(&fx)[0];
+    let f = &ev["findings"][0];
+    assert_eq!(f["action"], "The footer overlaps the logo on narrow screens.");
+    assert_eq!(f["quote"], "record it");
+    assert_eq!(f["worded"], true);
+    assert_eq!(f["severity"], "medium");
+    assert_eq!(ev["quotes"][0], "record it");
+    assert!(ignored(&fx).is_empty(), "{:?}", ignored(&fx));
+    let row = finding_row(&fx, "r1.1");
+    assert!(row.to_string().contains("overlaps the logo"), "{row}");
+    // The go-ahead must lie in a message of the human.
+    let o = file_worded(&fx, "Something else.", "never said this", &[]);
+    assert_ne!(o.code, 0, "{}", o.all());
     assert_eq!(human_events(&fx).len(), 1);
+    // The list form carries `text` beside `quote`.
+    let o = fx.bf_stdin(
+        &fx.root,
+        &["checkpoint", "finding", "K-1", "--human", "--findings", "-", "--json"],
+        &json!([{"quote": "record it", "text": "The header is clipped.", "severity": "low"},
+                {"quote": "record it", "text": "The menu is empty."}])
+        .to_string(),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert_eq!(human_events(&fx).len(), 2);
+    assert!(ignored(&fx).is_empty(), "{:?}", ignored(&fx));
+}
+
+#[test]
+fn a_quote_may_come_from_an_older_message_and_a_message_files_several() {
+    let fx = Fx::new();
+    project(&fx);
+    fx.human("Yes, record those.");
+    fx.human("Now something unrelated.");
+    fx.human("And another thing.");
+    assert_eq!(file_worded(&fx, "One.", "record those", &[]).code, 0);
+    assert_eq!(file_worded(&fx, "Two.", "record those", &[]).code, 0);
+    assert_eq!(human_events(&fx).len(), 2);
+    assert!(ignored(&fx).is_empty(), "{:?}", ignored(&fx));
+    // The same text on the same quote is refused and names the finding that exists.
+    let o = file_worded(&fx, "One.", "record those", &[]);
+    assert_ne!(o.code, 0, "{}", o.all());
+    assert!(o.all().contains("r1.1"), "{}", o.all());
+    // The same text on another quote is a different filing.
+    assert_eq!(file_worded(&fx, "One.", "another thing", &[]).code, 0);
+}
+
+#[test]
+fn an_edit_changes_an_open_finding_and_keeps_the_earlier_wording_in_the_log() {
+    let fx = Fx::new();
+    project(&fx);
+    fx.human("Yes, record it.");
+    assert_eq!(file_worded(&fx, "The footer is off.", "record it", &[]).code, 0);
+    fx.human("Please make it say the footer overlaps the logo, medium.");
+    let o = edit(&fx, "r1.1", &["--text", "The footer overlaps the logo.", "--severity", "medium"], "make it say the footer overlaps the logo");
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(ignored(&fx).is_empty(), "{:?}", ignored(&fx));
+    let row = finding_row(&fx, "r1.1");
+    assert_eq!(row["severity"], "medium", "{row}");
+    assert!(row.to_string().contains("overlaps the logo"), "{row}");
+    assert!(row.to_string().contains("edited"), "{row}");
+    let log = fs::read_to_string(fx.root.join("factory/log/events.jsonl")).unwrap();
+    let ev: Value = log
+        .lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .find(|e| e["kind"] == "checkpoint.finding.edit")
+        .unwrap();
+    assert_eq!(ev["before"]["text"], "The footer is off.");
+    // A quote in no message, an edit with nothing to change and a reviewer's finding are refused.
+    assert_ne!(edit(&fx, "r1.1", &["--text", "x"], "never said").code, 0);
+    assert_ne!(edit(&fx, "r1.1", &[], "make it say").code, 0);
+}
+
+#[test]
+fn an_edit_of_a_reviewers_finding_or_a_decided_one_is_refused() {
+    let fx = Fx::new();
+    project(&fx);
+    review_with(&fx, vec![finding("the big problem", "low")]);
+    fx.human("The footer is wrong. Change it please.");
+    assert_eq!(file(&fx, "The footer is wrong.", None).code, 0);
+    let o = edit(&fx, "r1.1", &["--text", "Changed."], "Change it please");
+    assert_ne!(o.code, 0, "{}", o.all());
+    assert!(o.all().contains("not a finding the human filed"), "{}", o.all());
+    fx.human("Accept it.");
+    let o = accept(&fx, "r2.1", "Accept it");
+    assert_eq!(o.code, 0, "{}", o.all());
+    let o = edit(&fx, "r2.1", &["--text", "Changed."], "Change it please");
+    assert_ne!(o.code, 0, "{}", o.all());
+    assert!(o.all().contains("already decided"), "{}", o.all());
+    assert!(o.all().contains("File a new finding"), "{}", o.all());
+}
+
+#[test]
+fn an_edit_is_refused_while_a_fix_is_at_work_on_the_finding() {
+    let fx = Fx::new();
+    project(&fx);
+    review_with(&fx, vec![]);
+    fx.human("The footer is wrong. Please fix it. And change the wording.");
+    let o = fx.bf(&[
+        "checkpoint", "finding", "K-1", "--human", "--quote", "The footer is wrong.", "--fix",
+        "--fix-quote", "Please fix it.", "--json",
+    ]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let st = fx.must(&["status", "--json"]).json();
+    assert!(!st["checkpoint_fix"]["open"].is_null(), "{st}");
+    let o = edit(&fx, "r2.1", &["--text", "Changed."], "change the wording");
+    assert_ne!(o.code, 0, "{}", o.all());
+    assert!(o.all().contains("fix is at work"), "{}", o.all());
+    assert!(o.all().contains("File a new finding"), "{}", o.all());
+}
+
+#[test]
+fn the_replay_applies_the_same_rules_to_an_edit_and_old_logs_replay_unchanged() {
+    let fx = Fx::new();
+    project(&fx);
+    fx.human("The footer is wrong. Change it.");
+    assert_eq!(file(&fx, "The footer is wrong.", None).code, 0);
+    let turn = bf::events::replay(&fx.project()).unwrap().turns.last().unwrap().seq;
+    let forged = |text: &str, quote: &str, turn: u64, id: &str| {
+        bf::events::append(
+            &fx.project(),
+            "checkpoint.finding.edit",
+            json!({"checkpoint": "K-1", "id": id, "round": 1, "index": 1, "text": text,
+                   "quote": quote, "turn": turn, "before": {"text": "x"}}),
+        )
+        .unwrap();
+    };
+    // A quote that is not in the message, a message that is none, an unknown id: ignored with their causes.
+    forged("A.", "never said", turn, "r1.1");
+    forged("B.", "Change it.", 999_999, "r1.1");
+    forged("C.", "Change it.", turn, "r9.9");
+    let notes = ignored(&fx);
+    assert_eq!(notes.len(), 3, "{notes:?}");
+    assert!(notes.iter().all(|n| n.contains("edit")), "{notes:?}");
+    assert_eq!(finding_row(&fx, "r1.1")["title"], "The footer is wrong.");
+    // A valid one is applied; a filing of the old form has no worded mark and replays as before.
+    forged("The footer is wrong on phones.", "Change it.", turn, "r1.1");
+    assert_eq!(ignored(&fx).len(), 3);
+    assert!(finding_row(&fx, "r1.1").to_string().contains("on phones"));
+    assert!(human_events(&fx)[0]["findings"][0].get("worded").is_none());
 }
 
 #[test]
@@ -635,7 +811,7 @@ fn a_log_with_no_human_finding_replays_as_before() {
     assert_eq!(f.len(), 1);
     assert_eq!(f[0]["source"], "");
     let st = bf::events::replay(&fx.project()).unwrap();
-    assert!(st.ck_human_filed.is_empty() && st.ck_human_seqs.is_empty());
+    assert!(st.ck_human_seqs.is_empty());
     let _ = PathBuf::new();
 }
 

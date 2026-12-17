@@ -90,7 +90,7 @@ All records are structured files inside the project's repository, one record per
 | Check: a command, an agent task or a human step, and the IDs it proves | Planner; plugins add kinds | By amendment |
 | Receipt: check, content it ran on, exit code, output hash, attached files | Engine only | Never |
 | Finding: stable id, severity, where, required action, outcome | Reviewer through the engine | Outcome only |
-| Outcome of a checkpoint finding: a fix that ends makes it answered, and it holds the close until the next round of its source confirms it (fixed) or names it still open; a finding the human filed is confirmed by the checkpoint review | Engine, from the rounds | Never |
+| Outcome of a checkpoint finding: a fix that ends makes it answered, and it holds the close until the next round of its source confirms it (fixed) or names it still open; a finding the human filed is confirmed by the checkpoint review; it rests on the human's recorded words, either as the finding itself or as the go-ahead for wording agreed with them, and the human can have it edited while it is open (R-81) | Engine, from the rounds | Never |
 | Gate and approval: kind, round, proof, real or simulated | Engine, on a human act | Never |
 | Question and answer | Engine | Never |
 | Amendment: changed IDs, impact set, what re-opens | Engine and evaluator, approved by the human | Never |
