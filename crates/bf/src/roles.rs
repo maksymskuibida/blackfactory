@@ -14,6 +14,7 @@ use crate::util;
 use serde_json::{json, Value};
 
 pub mod design;
+pub mod kinds;
 
 /// One new role and its limits.
 pub struct Role {
@@ -42,6 +43,40 @@ pub struct Role {
     pub amendment_kinds: &'static [&'static str],
 }
 
+/// One skill of a kind's batch and the tasks it serves; no task means every task of the kind (D-200).
+#[derive(Debug)]
+pub struct Skill {
+    pub name: &'static str,
+    pub tasks: &'static [&'static str],
+}
+
+/// One kind of work of the table in `roles/kinds.rs` (C-27): the role it sits under, its batch of
+/// skills, its review guide, its tier, its tools and what it reads, writes and runs.
+#[derive(Debug)]
+pub struct Kind {
+    pub name: &'static str,
+    /// The role of D-182 the kind sits under: `implementer`, `reviewer`, `verifier` or `judge`.
+    pub role: &'static str,
+    /// The skills of the kind, `bf-commands` first.
+    pub batch: &'static [Skill],
+    /// The review guide of a reviewer or auditor kind: one of the batch's skills.
+    pub guide: Option<&'static str>,
+    /// The kinds of review a design reviewer judges at the gates, and inside an amendment.
+    pub review_kinds: &'static [&'static str],
+    pub amendment_review_kinds: &'static [&'static str],
+    /// The policy's kind of work the tier is read under.
+    pub tier: &'static str,
+    /// The tools of the kind, the base's tools of its agent file or fewer.
+    pub tools: &'static [&'static str],
+    /// Whether the kind's brief carries the code knowledge note (R-101).
+    pub note: bool,
+    /// A blind kind judges the built result and does not read the source.
+    pub blind: bool,
+    pub reads: &'static [&'static str],
+    pub writes: &'static [&'static str],
+    pub runs: &'static [&'static str],
+}
+
 /// The subject of a design-stage brief, token and report: the stage itself, since no unit exists yet.
 pub const DESIGN: &str = "design";
 
@@ -60,7 +95,7 @@ impl Role {
 
     /// The text of a table entry: a key of the sweep's strings gives its text, any other entry is
     /// itself (a command line of a role's list).
-    fn text_of(entry: &str) -> String {
+    pub(crate) fn text_of(entry: &str) -> String {
         if entry.starts_with("sweep_core.") {
             strings::t(entry, &[])
         } else {
@@ -944,7 +979,10 @@ pub fn run_with(p: &Project, sub: &str, rest: &[String], quote: Option<&str>) ->
             let subject = rest.first().map(|x| x.as_str()).unwrap_or("");
             crate::gates::designer_lift(p, subject, quote.unwrap_or(""))
         }
-        "list" => Ok(json!({"roles": ROLES.iter().map(describe).collect::<Vec<_>>()})),
+        "list" => Ok(json!({
+            "roles": ROLES.iter().map(describe).collect::<Vec<_>>(),
+            "kinds": kinds::KINDS.iter().map(kinds::describe).collect::<Vec<_>>(),
+        })),
         "show" => {
             let name = rest.first().map(|x| x.as_str()).unwrap_or("");
             match get(name) {
