@@ -1787,6 +1787,27 @@ pub fn design_made(p: &Project, id: &str, kind: &str, m: &Made) -> R<()> {
     Ok(())
 }
 
+/// The `design.made` events of several records in one write to the log: one event for each, in order, as
+/// `design_made` writes them, with one load of the log and one write for the whole batch.
+pub fn designs_made(p: &Project, made: &[(&str, &str, &Made)]) -> R<()> {
+    if made.is_empty() {
+        return Ok(());
+    }
+    let items: Vec<(String, Value)> = made
+        .iter()
+        .map(|(id, kind, m)| {
+            (
+                MADE_EVENT.to_string(),
+                json!({"record": id, "record_kind": kind, "subject": m.subject, "role": m.role,
+                    "model": m.model, "lifted": m.lifted}),
+            )
+        })
+        .collect();
+    events::append_many(p, items)?;
+    p.write_guard()?;
+    Ok(())
+}
+
 /// Who made each record, by ID: the latest `design.made` event of each.
 pub fn made_by(p: &Project) -> R<BTreeMap<String, Value>> {
     let log = events::load_log(p)?;
