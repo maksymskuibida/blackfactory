@@ -307,6 +307,7 @@ fn put(fx: &Fx, d: &serde_json::Value, body: &str) -> Out {
             draft.to_str().unwrap(),
             "--token",
             d["token"].as_str().unwrap(),
+            "--full",
             "--json",
         ],
         "",

@@ -1,11 +1,13 @@
 //! `bf record put|get|list`.
 
-use super::{kind_arg, out, project, read_data_in, real_zone, Args};
+use super::{kind_arg, out, project, Args};
 use crate::refusal::{err, R};
 use crate::store::{s, str_list, Project};
-use crate::{events, gates, plan, run, schema, util};
+use crate::{events, gates, schema};
 use serde_json::{json, Value};
 use std::fs;
+
+mod batch;
 
 pub(crate) fn cmd_record(args: &Args) -> R<()> {
     let p = project(args)?;
@@ -194,317 +196,23 @@ fn remove_drawn_checkpoint(args: &Args, p: &Project, st: &crate::events::State, 
     Ok(())
 }
 
+/// `bf record put [<kind>] --file <f> ...`: one file or many, in one call (C-34, R-108).
 fn cmd_record_put(args: &Args, p: &Project) -> R<()> {
-    let kind = kind_arg(args.pos_at(2, &super::what("record_kind"))?)?;
-    let mut rec = read_data_in(p, args.need("file", &super::what("record_file"))?)?;
-    // A record read with `bf record get --json` carries the context's two fields; they are no
-    // part of the record and are never stored (D-38).
-    if let Some(m) = rec.as_object_mut() {
-        if m.get("space").is_some_and(|v| v.is_string() || v.is_null())
-            && m.get("intent")
-                .is_some_and(|v| v.is_string() || v.is_null())
-        {
-            m.remove("space");
-            m.remove("intent");
-        }
+    batch::put(args, p)
+}
+
+/// The intake line of a record put with a role's token (C-31, D-202): the parts its row of the table of
+/// artifacts names must be there, whatever the file. A put with no token is the human's, and has none.
+fn take_parts(p: &Project, kind: &schema::Kind, rec: &Value, token: Option<&str>) -> R<()> {
+    if token.is_some() {
+        crate::artifacts::require(p, &crate::artifacts::record(kind.name), rec)?;
     }
-    let _lock = lock_records(p)?;
-    // A worker's only record is a new, open finding for a unit that is in review. Marking a finding
-    // fixed or accepted is not a worker's to do.
-    if let Some((_, zone_id)) = real_zone(p) {
-        // At a checkpoint an auditor files only through its audit round (D-164): the report names it.
-        // The UI/UX verifier files its findings on a checkpoint under its own token (R-51).
-        let uiux_finding = kind.name == "finding"
-            && run::holds_token(p, &format!("{zone_id}:uiux-verifier"), args.flag("token"));
-        if zone_id.starts_with("K-") && matches!(kind.name, "finding" | "legal") && !uiux_finding {
-            let role = if kind.name == "legal" {
-                "legal-auditor"
-            } else {
-                "security-auditor"
-            };
-            return Err(crate::refusal::from_key(
-                "ck_audit_records.refuse.record",
-                &[
-                    ("kind", kind.name),
-                    ("k", &zone_id),
-                    ("role", role),
-                    ("check", &crate::ckaudit::checks_of_role(p, &zone_id, role)),
-                ],
-            ));
-        }
-        if matches!(kind.name, "threat" | "legal") {
-            // A threat or a legal record is put only with the token of a role that writes that kind.
-            let held = crate::roles::writers_of(kind.name)
-                .iter()
-                .any(|r| run::holds_token(p, &format!("{zone_id}:{r}"), args.flag("token")));
-            if !held {
-                return Err(crate::refusal::from_key(
-                    "cli.record.token_kind",
-                    &[
-                        ("kind", kind.name),
-                        ("writers", &crate::roles::writers_of(kind.name).join(" or ")),
-                    ],
-                ));
-            }
-        } else {
-            let st = events::replay(p)?;
-            let unit = s(&rec, "unit").to_string();
-            let outcome = s(&rec, "outcome").to_string();
-            // An auditor files a finding for its unit in any state once the unit has started; on a
-            // checkpoint, for a started unit that the checkpoint comes after. The token says who is
-            // speaking; a checkpoint's copy has no other way to file a finding.
-            let in_checkpoint = zone_id.starts_with("K-");
-            let holds_auditor = crate::roles::finding_auditors()
-                .iter()
-                .any(|r| run::holds_token(p, &format!("{zone_id}:{r}"), args.flag("token")));
-            let its_unit = if in_checkpoint {
-                plan::load(p)?
-                    .checkpoint(&zone_id)
-                    .map(|k| str_list(k, "after").contains(&unit))
-                    .unwrap_or(false)
-            } else {
-                unit == zone_id
-            };
-            let open = outcome.is_empty() || outcome == "open";
-            let auditor = kind.name == "finding"
-                && holds_auditor
-                && open
-                && !st.unit_state(&unit).is_empty()
-                && its_unit;
-            let worker = !in_checkpoint
-                && kind.name == "finding"
-                && st.unit_state(&unit) == "review"
-                && open;
-            if !auditor && !worker {
-                return Err(crate::refusal::from_key(
-                    "cli.record.worker_scope",
-                    &[("kind", kind.name)],
-                ));
-            }
-            // A finding put from a working copy is always new: it never replaces one that exists, whatever
-            // its outcome.
-            let taken = match rec.get("id").and_then(|v| v.as_str()) {
-                Some(id) => p.get_record(id)?.is_some(),
-                None => false,
-            };
-            if taken {
-                return Err(crate::refusal::from_key(
-                    "cli.record.finding_taken",
-                    &[("id", s(&rec, "id"))],
-                ));
-            }
-        }
-    }
-    if rec.get("kind").is_none() {
-        rec["kind"] = json!(kind.name);
-    }
-    let mut assigned = false;
-    if rec.get("id").is_none() {
-        rec["id"] = json!(p.next_id(kind)?);
-        assigned = true;
-    }
-    schema::validate_or_refuse(kind, &rec)?;
-    crate::layers::check_put(p, kind.name, &rec)?;
-    let mut id = s(&rec, "id").to_string();
-    let st = events::require_chain(p)?;
-    let old = p.get_record(&id)?;
-    // A finding of a gate or an amendment is put only as the review rules allow: never accepted by a
-    // put, and only with the token of its review kind.
-    if kind.name == "finding" {
-        crate::checks::review::may_put_finding(p, &st, &rec, old.as_ref(), args.flag("token"))?;
-        // The finding on file is judged too: a finding of a design review holds its gate or amendment,
-        // and what holds it (the gate, the amendment, a request for a stage review, the severity) is
-        // changed or removed only with the token of the kind that filed it.
-        if let Some(o) = old.as_ref() {
-            let (og, oa) = (s(o, "gate"), s(o, "amendment"));
-            let changed = ["gate", "amendment", "asks", "severity"]
-                .iter()
-                .any(|k| s(o, k) != s(&rec, k));
-            let reviewed = if oa.is_empty() {
-                crate::checks::review::GATES.contains(&og)
-            } else {
-                true
-            };
-            if changed && reviewed && p.policy.roles.tokens {
-                let (subject, kind) = if oa.is_empty() {
-                    (og.to_string(), og.to_string())
-                } else {
-                    (
-                        oa.to_string(),
-                        if og.is_empty() {
-                            "amendment".to_string()
-                        } else {
-                            og.to_string()
-                        },
-                    )
-                };
-                if !crate::run::holds_token(
-                    p,
-                    &crate::checks::review::token_key(&subject, &kind),
-                    args.flag("token"),
-                ) {
-                    return Err(crate::refusal::from_key(
-                        "cli.record.finding_review",
-                        &[
-                            ("id", s(&rec, "id")),
-                            ("subject", &subject),
-                            ("kind", &kind),
-                        ],
-                    ));
-                }
-            }
-        }
-    }
-    let mut accepted_by: Option<(u64, String)> = None;
-    // A legal record is accepted by the human alone: not by a role that writes it, and from the main
-    // checkout only with the words of a human message.
-    if kind.name == "legal"
-        && s(&rec, "outcome") == "accepted"
-        && old.as_ref().map(|o| s(o, "outcome")) != Some("accepted")
-    {
-        if real_zone(p).is_some() {
-            return Err(crate::refusal::from_key(
-                "cli.record.legal_from_copy",
-                &[("id", &id)],
-            ));
-        }
-        // The human accepts a record that exists: a new record is never born accepted, and the step
-        // that accepts changes nothing but the outcome.
-        let Some(stored) = old.as_ref() else {
-            return Err(crate::refusal::from_key(
-                "cli.record.legal_born_accepted",
-                &[("id", &id)],
-            ));
-        };
-        let mut same = rec.clone();
-        same["outcome"] = stored.get("outcome").cloned().unwrap_or(Value::Null);
-        if &same != stored {
-            return Err(crate::refusal::from_key(
-                "cli.record.legal_changed",
-                &[("id", &id)],
-            ));
-        }
-        // Only a message written after the record's latest change counts: the human accepts what they
-        // saw, not what it was before it was changed.
-        let changed_at = old
-            .as_ref()
-            .and_then(|_| p.record_path(&id).ok())
-            .and_then(|f| fs::metadata(f).ok())
-            .and_then(|m| m.modified().ok())
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_millis() as u64)
-            .unwrap_or(0);
-        // A turn is stamped to the whole second; one at the same instant as the change, or in the
-        // same second before it, counts as before the change.
-        let after = st
-            .turns
-            .iter()
-            .filter(|t| util::parse_rfc3339(&t.at) * 1000 <= changed_at)
-            .map(|t| t.seq)
-            .max()
-            .unwrap_or(0);
-        let every: Vec<String> = p
-            .list_records(Some(kind))?
-            .iter()
-            .map(|r| s(r, "id").to_string())
-            .collect();
-        accepted_by = Some(crate::decisions::decide_turn_in(
-            p,
-            &st,
-            after,
-            events::Decide::Approve,
-            crate::decisions::Kind::Finding,
-            args.flag("quote").unwrap_or(""),
-            crate::decisions::Judging::for_ids(std::slice::from_ref(&id), every),
-        )?);
-    }
-    // Once a stage's gate is approved, its records change, and new ones appear, only by amendment.
-    if let Some(stage) = gates::stage_of_kind(kind.name) {
-        let changes = old.as_ref().map(|o| o != &rec).unwrap_or(true);
-        if st.gate_passed(stage, None)
-            && changes
-            && !gates::amended(&st, &id)
-            && !gates::is_approved_content(&st, &rec)
-        {
-            if old.is_none() {
-                return Err(crate::refusal::from_key(
-                    "cli.amend.new_record_late",
-                    &[("id", &id), ("stage", stage)],
-                ));
-            }
-            return Err(crate::refusal::from_key(
-                "cli.amend.replace_gated",
-                &[("id", &id), ("stage", stage)],
-            ));
-        }
-    }
-    if let Some(old) = &old {
-        if old != &rec && !args.has("replace") && kind.name != "finding" {
-            return Err(crate::refusal::from_key(
-                "cli.record.overwrite",
-                &[("id", &id), ("title", s(old, "title")), ("kind", kind.name)],
-            ));
-        }
-    }
-    // A record of a design stage, or of an amendment that is not a plan repair, is accepted only with
-    // the token of the designer the engine issued for it (R-67), unless the human lifted the rule.
-    let made = gates::designer_accept(
-        p,
-        &st,
-        kind.name,
-        &id,
-        args.flag("token"),
-        args.flag("model"),
-    )?;
-    // An accepted legal record that changes is no longer what the human accepted: it goes back to open.
-    let mut reset_open = false;
-    if kind.name == "legal" && accepted_by.is_none() && s(&rec, "outcome") == "accepted" {
-        if let Some(old) = &old {
-            if s(old, "outcome") == "accepted" && old != &rec {
-                rec["outcome"] = json!("open");
-                reset_open = true;
-            }
-        }
-    }
-    if assigned {
-        // A number the engine chose is taken with `create_new` and a retry, so records put at the
-        // same moment each keep their own file.
-        id = p.write_numbered(kind, &mut rec)?;
-    } else {
-        p.write_record(&rec)?;
-    }
-    p.write_guard()?;
-    if let Some(m) = &made {
-        gates::design_made(p, &id, kind.name, m)?;
-    }
-    if let Some((turn, message)) = accepted_by {
-        // The acceptance leaves a trace: the record, the human's message and the words taken from it.
-        // The message is used up.
-        events::append(
-            p,
-            "legal.accept",
-            json!({"record": id, "turn": turn, "message": message,
-                "quote": args.flag("quote").unwrap_or("").trim(), "read_as": [id]}),
-        )?;
-    }
-    out(
-        args,
-        &json!({"put": id, "assigned": assigned, "reset_to_open": reset_open}),
-        || {
-            let mut t = crate::strings::t(
-                if assigned {
-                    "cli.record.put_assigned"
-                } else {
-                    "cli.record.put"
-                },
-                &[("id", &id)],
-            );
-            if reset_open {
-                t.push('\n');
-                t.push_str(&crate::strings::t("cli.record.reset_open", &[("id", &id)]));
-            }
-            t
-        },
-    );
     Ok(())
+}
+
+/// Reserve `count` IDs of `kind` under the records lock, so two agents that reserve at once each get
+/// their own numbers (C-34). `bf id new` calls this; `lock_records` is called here and not changed.
+pub(crate) fn reserve_ids_locked(p: &Project, kind: &schema::Kind, count: usize) -> R<Vec<String>> {
+    let _lock = lock_records(p)?;
+    p.reserve_ids(kind, count)
 }

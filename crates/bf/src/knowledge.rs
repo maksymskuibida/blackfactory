@@ -3,6 +3,7 @@
 //! `bf doctor` and `bf space show` that name it. The note describes the code and has no force.
 
 pub mod note;
+pub mod rescan;
 
 use crate::events::workspace::{self, NoteSt};
 use crate::events::{self, Event, Scope};
@@ -309,6 +310,8 @@ pub fn writer_brief(p: &Project, role: &str) -> String {
                 ]
             )
         ));
+        // What a put must say it read (R-100).
+        md.push_str(&format!("{}\n\n", t("knowledge.writer.read", &[])));
         // The old note and the files changed since its commit, so the writer keeps what still holds.
         let old = if n.taken {
             std::fs::read_to_string(note_file(p, &space, &repo.name)).ok()
@@ -609,13 +612,16 @@ fn repo_of<'a>(p: &'a Project, name: &str) -> R<&'a Repo> {
         .ok_or_else(|| from_key("knowledge.unknown_repo", &[("repo", name)]))
 }
 
-/// `bf knowledge put`: take the note a writer hands in (D-66).
+/// `bf knowledge put`: take the note a writer hands in (D-66). The put says what it read: the paths of
+/// `--read` for a focused rescan, or `--full` for a full scan (R-100).
 pub fn put(
     p: &Project,
     repo_name: &str,
     file: Option<&str>,
     token: Option<&str>,
     cost: Option<f64>,
+    read: &[String],
+    full: bool,
 ) -> R<Value> {
     let repo = repo_of(p, repo_name)?;
     let key = token_key(&repo.name);
@@ -630,6 +636,7 @@ pub fn put(
         .and_then(|n| n.asked.clone())
         .filter(|a| a.intent == p.intent())
         .ok_or_else(|| from_key("knowledge.no_offer", &[("repo", &repo.name)]))?;
+    let scan = rescan::Scan::from_flags(&repo.name, read, full)?;
     let Some(file) = file.filter(|f| std::path::Path::new(f).is_file()) else {
         return Err(from_key("knowledge.need_file", &[("repo", &repo.name)]));
     };
@@ -637,7 +644,7 @@ pub fn put(
     let body = check_note(&repo.name, &bytes)?;
     // The parts and entries of the note, after the checks of its text (C-31, C-33).
     crate::artifacts::require(p, crate::artifacts::KNOWLEDGE_NOTE, &json!({"note": body}))?;
-    note::parse(&repo.name, &body)?;
+    let new = note::parse(&repo.name, &body)?;
     // The mark is the commit the engine read itself, in the copy the writer read, never the writer's word.
     let copy = PathBuf::from(&asked.copy);
     let commit = if copy.join(".git").exists() {
@@ -658,6 +665,17 @@ pub fn put(
     crate::cost::note_tokens(p);
     let lock = crate::lock::workspace(p, &t("lock.step.write_workspace_log", &[]))?;
     let rel = rel_path(&repo.name);
+    // The rescan is judged against the note in force, entry by entry, and the files of the copy the writer read.
+    let old_text = spacefiles::accepted_text(p, &space, &rel)
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .unwrap_or_default();
+    rescan::judge(
+        &repo.name,
+        &note::read(&old_text),
+        &new,
+        &scan,
+        &rescan::Files::of_copy(&copy),
+    )?;
     let hash = util::sha256_hex(full.as_bytes());
     spacefiles::write(
         p,
@@ -673,7 +691,7 @@ pub fn put(
     crate::cost::mark_reported(p, token, false, cost);
     crate::run::spend_token(p, &key)?;
     Ok(
-        json!({"repo": repo.name, "space": space, "commit": commit, "hash": hash,
+        json!({"repo": repo.name, "space": space, "commit": commit, "hash": hash, "scan": scan.word(),
         "path": note_file(p, &space, &repo.name).to_string_lossy(),
         "said": t("knowledge.put.done", &[("repo", &repo.name), ("commit", &commit_word(&commit))])}),
     )
