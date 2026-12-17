@@ -198,7 +198,7 @@ fn an_audit_finding_is_accepted_and_declined_by_its_review_id() {
     assert!(receipts_of(&fx, "X-4").is_empty());
     // A filed again finding the human has not ended is a new finding; one they ended is refused.
     fx.human("Accept the first one, it is fine.");
-    fx.must(&["checkpoint", "finding", "K-1", "--accept", "r2.1", "--quote", "Accept the first one, it is fine."]);
+    fx.must(&["checkpoint", "finding", "K-1", "--reason", "the human gave this reason for the accept", "--accept", "r2.1", "--quote", "Accept the first one, it is fine."]);
     fx.human("Decline the second one, it is wrong.");
     fx.must(&[
         "checkpoint", "finding", "K-1", "--decline", "r2.2", "--reason", "it is wrong", "--quote",
@@ -234,10 +234,10 @@ fn the_receipt_is_written_when_the_human_ended_every_blocking_finding() {
     );
     assert_eq!(o.code, 0, "{}", o.all());
     fx.human("Accept the first.");
-    fx.must(&["checkpoint", "finding", "K-1", "--accept", "r2.1", "--quote", "Accept the first."]);
+    fx.must(&["checkpoint", "finding", "K-1", "--reason", "the human gave this reason for the accept", "--accept", "r2.1", "--quote", "Accept the first."]);
     assert!(receipts_of(&fx, "X-5").is_empty(), "one blocking finding is still open");
     fx.human("Accept the second as well.");
-    fx.must(&["checkpoint", "finding", "K-1", "--accept", "r2.2", "--quote", "Accept the second as well."]);
+    fx.must(&["checkpoint", "finding", "K-1", "--reason", "the human gave this reason for the accept", "--accept", "r2.2", "--quote", "Accept the second as well."]);
     let rs = receipts_of(&fx, "X-5");
     assert_eq!(rs.len(), 1, "{rs:?}");
     let why = rs[0]["reason"].as_str().unwrap();

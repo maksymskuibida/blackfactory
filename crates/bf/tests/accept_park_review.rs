@@ -51,7 +51,7 @@ fn accept_park_review_a_unit_parked_while_fixing_cannot_have_its_findings_accept
     .unwrap();
     let words = "I accept that finding as it is";
     fx.human(words);
-    let o = fx.bf(&["unit", "accept", "U-1", "F-1", "--quote", words]);
+    let o = fx.bf(&["unit", "accept", "U-1", "F-1", "--reason", "the human gave this reason for the accept", "--quote", words]);
     assert_eq!(o.code, 2, "{}", o.all());
     assert!(o.stderr.contains("idle for 90 minutes"), "{}", o.all());
     assert_eq!(state_of(&fx, "U-1"), "parked");
@@ -86,7 +86,7 @@ fn accept_park_review_a_unit_parked_in_its_review_still_has_its_findings_accepte
     .unwrap();
     let words = "I accept that finding as it is";
     fx.human(words);
-    fx.must(&["unit", "accept", "U-1", "F-1", "--quote", words]);
+    fx.must(&["unit", "accept", "U-1", "F-1", "--reason", "the human gave this reason for the accept", "--quote", words]);
     assert_eq!(state_of(&fx, "U-1"), "reviewed");
 }
 
@@ -171,7 +171,7 @@ fn accept_park_review_a_fix_parked_by_a_park_cannot_have_the_last_reviews_findin
     .unwrap();
     fx.human("Both are fine, accept them.");
     let o = fx.bf(&[
-        "checkpoint", "finding", "K-1", "--accept", "K-1-FF-1.1,K-1-FF-1.2", "--quote", "Both are fine, accept them.",
+        "checkpoint", "finding", "K-1", "--reason", "the human gave this reason for the accept", "--accept", "K-1-FF-1.1,K-1-FF-1.2", "--quote", "Both are fine, accept them.",
     ]);
     assert_eq!(o.code, 2, "{}", o.all());
     assert!(o.stderr.contains("idle for 90 minutes"), "{}", o.all());
