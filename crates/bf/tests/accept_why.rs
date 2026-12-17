@@ -874,7 +874,9 @@ fn the_forms_that_set_a_finding_accepted_are_the_four_human_forms_and_the_judges
         "accept.rs",
         "ckreview.rs",
         "decisions.rs",
+        "ckfix.rs",
         "events.rs",
+        "rules.rs",
         "view/checkpoint.rs",
     ];
     for s in &settles {
@@ -883,4 +885,376 @@ fn the_forms_that_set_a_finding_accepted_are_the_four_human_forms_and_the_judges
     // The forms the human has are the four; each refuses neither (tests above), and `bf record put` is
     // tried here against a gate finding and a unit finding (the put test).
     assert_eq!(SETS_ACCEPTED.len(), 3, "the checkpoint forms are covered by the settle events");
+}
+
+// ------------------------------------------------------------------------------------------------
+// U-191: the briefs, the rules page and the decision list show an accepted finding's reason and follow-up.
+
+fn path_text(o: &Out) -> String {
+    fs::read_to_string(o.stdout.trim()).unwrap_or_else(|e| panic!("{}: {e}", o.stdout))
+}
+
+/// The line of a list item that starts with `prefix`, and the lines indented under it.
+fn item_block(md: &str, prefix: &str) -> Vec<String> {
+    let mut lines = md.lines().skip_while(|l| !l.starts_with(prefix));
+    let mut out: Vec<String> = lines.next().map(str::to_string).into_iter().collect();
+    for l in lines {
+        if l.starts_with("  ") {
+            out.push(l.to_string());
+        } else {
+            break;
+        }
+    }
+    assert!(!out.is_empty(), "no item {prefix}: {md}");
+    out
+}
+
+/// What the human gave, as the indented lines of a brief.
+fn shown(reason: &str, follow_up: &str) -> Vec<String> {
+    why::lines(reason, follow_up)
+        .into_iter()
+        .map(|l| format!("  {l}"))
+        .collect()
+}
+
+/// The items of the lists in the body of a page row, as text.
+fn list_items(row: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    for b in row["body"].as_array().into_iter().flatten() {
+        for i in b["items"].as_array().into_iter().flatten() {
+            out.push(i.as_str().map(str::to_string).unwrap_or_else(|| i.to_string()));
+        }
+    }
+    out
+}
+
+/// The item of a page list that names `id` and the items after it, up to the next that names a finding.
+fn page_block(items: &[String], id: &str) -> Vec<String> {
+    let at = items
+        .iter()
+        .position(|i| i.contains(id))
+        .unwrap_or_else(|| panic!("no line for {id}: {items:?}"));
+    let mut out = vec![items[at].clone()];
+    for i in &items[at + 1..] {
+        if i.contains("K-1:") {
+            break;
+        }
+        out.push(i.clone());
+    }
+    out
+}
+
+#[test]
+fn a_unit_findings_reason_and_follow_up_show_in_its_briefs_and_the_decision_list() {
+    let fx = parked_unit();
+    fx.human("I accept F-1 and F-2 as they are.");
+    fx.must(&[
+        "unit", "accept", "U-1", "F-1", "F-2", "--quote", "I accept F-1 and F-2 as they are",
+        "--reason", REASON, "--follow-up", "R-2",
+    ]);
+    for role in ["builder", "reviewer"] {
+        let md = path_text(&fx.must(&["brief", "U-1", "--role", role]));
+        for id in ["F-1", "F-2"] {
+            let b = item_block(&md, &format!("- {id} "));
+            assert!(b[0].ends_with("(accepted)"), "{role}: {b:?}");
+            assert_eq!(b[1..], shown(REASON, "R-2")[..], "{role} {id}: {b:?}");
+        }
+        // A finding still open shows its outcome and nothing after it.
+        assert_eq!(item_block(&md, "- F-3 ").len(), 1, "{role}: {md}");
+    }
+    // The terminal's decision list gives both beside the outcome.
+    let audit = fx.must(&["audit"]).stdout;
+    let lines = why::lines(REASON, "R-2");
+    let at = audit.find("accepted").expect(&audit);
+    let after = &audit[at..];
+    assert!(after.contains(&lines[0]) && after.contains(&lines[1]), "{audit}");
+    assert!(after.find(&lines[0]).unwrap() < after.find("quote:").unwrap(), "{audit}");
+}
+
+fn ck_started_state(fx: &Fx) {
+    ck_plan(fx);
+    ck_start(fx);
+}
+
+#[test]
+fn the_checkpoint_reviewers_brief_shows_what_the_human_gave_with_a_units_accepted_finding() {
+    let fx = Fx::state_copy("accept_why::ck_started", ck_started_state);
+    let p = fx.project();
+    let rec = |id: &str, outcome: &str| {
+        json!({"id": id, "kind": "finding", "title": format!("t {id}"), "unit": "U-1",
+               "severity": "high", "outcome": outcome})
+    };
+    // What `bf unit accept` keeps on the record, and an accept of before the change that kept nothing.
+    let mut kept = rec("F-1", "accepted");
+    why::Why {
+        reason: REASON.into(),
+        follow_up: "R-2".into(),
+    }
+    .keep(&mut kept);
+    p.write_record(&kept).unwrap();
+    p.write_record(&rec("F-2", "accepted")).unwrap();
+    p.write_record(&rec("F-3", "")).unwrap();
+    let md = path_text(&fx.must(&["brief", "K-1", "--role", "reviewer"]));
+    let b = item_block(&md, "- F-1 ");
+    assert!(b[0].ends_with("(accepted)"), "{b:?}");
+    assert_eq!(b[1..], shown(REASON, "R-2")[..], "{b:?}");
+    assert_eq!(item_block(&md, "- F-2 ").len(), 1, "{md}");
+    assert!(item_block(&md, "- F-2 ")[0].ends_with("(accepted)"), "{md}");
+    assert_eq!(item_block(&md, "- F-3 ").len(), 1, "{md}");
+}
+
+#[test]
+fn the_next_design_review_brief_shows_what_the_human_gave_with_an_accepted_finding() {
+    let fx = idea_review();
+    fx.human("I accept the points about the scope.");
+    fx.must(&[
+        "review", "finding", "idea", "--accept", "F-1", "--reason", REASON, "--quote",
+        "accept the points about the scope",
+    ]);
+    // An accept of before the change: the outcome with no reason on the record.
+    let mut old = record(&fx, "F-2");
+    old["outcome"] = json!("accepted");
+    fx.project().write_record(&old).unwrap();
+    let o = fx.must(&["review", "brief", "idea", "--json"]);
+    let md = fs::read_to_string(o.json()["path"].as_str().unwrap()).unwrap();
+    let b = item_block(&md, "- F-1 ");
+    assert!(b[0].ends_with("(accepted)"), "{b:?}");
+    assert_eq!(b[1..], shown(REASON, "")[..], "{b:?}");
+    assert_eq!(item_block(&md, "- F-2 ").len(), 1, "{md}");
+    assert_eq!(item_block(&md, "- F-3 ").len(), 1, "{md}");
+}
+
+fn four_open_state(fx: &Fx) {
+    ck_plan(fx);
+    ck_start(fx);
+    fx.must(&["brief", "K-1", "--role", "reviewer", "--json"]);
+    let body = json!({"areas": [{"area": "the close rule", "how": "read"}],
+                      "findings": [high("one", 1), high("two", 2), high("three", 3), high("four", 4)]});
+    let o = fx.bf_stdin(
+        &fx.root,
+        &["report", "K-1", "--role", "reviewer", "--result", "findings", "--findings", "-"],
+        &body.to_string(),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    // The reviewer's brief names the build folder: a kept state holds none.
+    fs::remove_file(fx.project().briefs_dir().join("K-1-reviewer.md")).unwrap();
+}
+
+#[test]
+fn a_finding_decided_while_a_fix_is_open_shows_what_the_human_gave_in_the_fix_builders_brief() {
+    let fx = Fx::state_copy("accept_why::four_open", four_open_state);
+    fx.must(&["next", "--json"]);
+    fx.human("I accept r1.1 and decline r1.2.");
+    fx.must(&[
+        "checkpoint", "finding", "K-1", "--accept", "r1.1", "--reason", REASON, "--follow-up",
+        "R-1", "--quote", "I accept r1.1",
+    ]);
+    fx.human("Decline r1.2, it is not for this product.");
+    fx.must(&[
+        "checkpoint", "finding", "K-1", "--decline", "r1.2", "--reason", "not for this product",
+        "--quote", "Decline r1.2",
+    ]);
+    let md = path_text(&fx.must(&["brief", "K-1", "--role", "builder"]));
+    let b = item_block(&md, "- r1.1,");
+    assert!(b[0].contains("accepted by the human"), "{b:?}");
+    assert_eq!(b[1..], shown(REASON, "R-1")[..], "{b:?}");
+    // The decline keeps what it showed.
+    assert_eq!(item_block(&md, "- r1.2,").len(), 1, "{md}");
+}
+
+fn propose_rule(fx: &Fx, id: &str, findings: &[&str]) {
+    let text = format!("Rule {id}.");
+    events::append_to(
+        &fx.project(),
+        &events::Scope::Workspace,
+        events::Event::new(
+            "rule.proposed",
+            json!({"space": fx.project().space(), "intent": fx.project().intent(), "round": 1,
+                   "id": id, "rule": id, "text": text,
+                   "hash": bf::util::sha256_hex(text.as_bytes()), "layer": "project",
+                   "findings": findings, "touches": "none"}),
+        ),
+    )
+    .unwrap();
+}
+
+/// The lines under a finding on the rules page: the list of its rule, from the line that names `id`.
+fn rules_page_block(fx: &Fx, rule: &str, id: &str) -> Vec<String> {
+    let page = fx.must(&["view", "rules", "--json"]).json();
+    let row = section_rows(&page, "proposed")
+        .iter()
+        .find(|r| r["id"] == rule)
+        .unwrap_or_else(|| panic!("no rule {rule}: {page}"))
+        .clone();
+    page_block(&list_items(&row), id)
+}
+
+fn open_proposer_brief(fx: &Fx) -> String {
+    let p = fx.project();
+    events::append(&p, "checkpoint.close", json!({"checkpoint": "K-1"})).unwrap();
+    bf::rules::open_round(&p).unwrap().expect("a round is due");
+    bf::rules::proposer_brief(&p, bf::rules::ROLE)
+}
+
+#[test]
+fn a_checkpoint_review_finding_accepted_with_a_reason_shows_it_on_the_rules_page_and_once_in_the_brief() {
+    let fx = four_findings();
+    fx.human("Accept r1.1 please.");
+    fx.must(&[
+        "checkpoint", "finding", "K-1", "--accept", "r1.1", "--reason", REASON, "--follow-up",
+        "R-1", "--quote", "Accept r1.1 please",
+    ]);
+    propose_rule(&fx, "P-1", &["K-1:r1.1", "K-1:r1.2"]);
+    let b = rules_page_block(&fx, "P-1", "K-1:r1.1");
+    assert_eq!(b.len(), 3, "{b:?}");
+    assert_eq!(b[1..], why::lines(REASON, "R-1")[..], "{b:?}");
+    // A finding still open has no line of the kind.
+    assert_eq!(rules_page_block(&fx, "P-1", "K-1:r1.2").len(), 1);
+    // The proposer's brief has the reason where the outcome already holds it, and no second line.
+    let md = open_proposer_brief(&fx);
+    let b = item_block(&md, "- K-1:r1.1 ");
+    assert_eq!(b.len(), 1, "{b:?}");
+    assert!(b[0].contains(REASON) && b[0].contains("R-1"), "{b:?}");
+    assert_eq!(md.matches(REASON).count(), 1, "{md}");
+}
+
+fn judge_cmd(fx: &Fx, kind: &[&str], subject: &str, tok: &str, body: &Value) -> Out {
+    let cmd = format!(
+        "bf {} {subject} --judge --file - --token {tok} --model strong <<'EOF'\n{body}\nEOF",
+        kind.join(" ")
+    );
+    let payload = json!({"tool_name": "Bash", "tool_input": {"command": cmd},
+        "cwd": fx.root.to_string_lossy(), "session_id": "sess-1",
+        "agent_type": "repair-judge", "agent_id": "agent-1"});
+    let g = fx.bf_stdin(&fx.root, &["guard"], &payload.to_string());
+    assert_eq!(g.code, 0, "{}", g.all());
+    let mut args: Vec<&str> = kind.to_vec();
+    args.extend([subject, "--judge", "--file", "-", "--token", tok, "--model", "strong"]);
+    fx.bf_stdin(&fx.root, &args, &body.to_string())
+}
+
+#[test]
+fn a_fix_finding_the_human_accepted_shows_what_they_gave_and_the_judges_shows_as_before() {
+    let fx = Fx::new();
+    let k = fix_in_review(&fx);
+    let o = fx.bf_stdin(
+        &k,
+        &["report", "K-1", "--role", "reviewer", "--result", "findings", "--findings", "-"],
+        &json!([low("name"), low("comment"), low("spelling")]).to_string(),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    let agents = fx.root.join(".claude/agents");
+    fs::create_dir_all(&agents).unwrap();
+    fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/agents/repair-judge.md"),
+        agents.join("repair-judge.md"),
+    )
+    .unwrap();
+    let payload = json!({"session_id": "c1", "cwd": fx.root.to_string_lossy(),
+        "permission_mode": "default", "hook_event_name": "UserPromptSubmit",
+        "prompt": "/factory:human-absent"});
+    let o = fx.bf_stdin(&fx.root, &["human-turn"], &payload.to_string());
+    assert_eq!(o.code, 0, "{}", o.all());
+    let tok = fx.must(&["roles", "token", "K-1", "judge", "--json"]).json()["token"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    // The judge accepts the first and keeps the other two for the human.
+    let body = json!({"findings": [
+        {"id": "K-1-FF-1.1", "verdict": "accept", "reason": "a naming nit"},
+        {"id": "K-1-FF-1.2", "verdict": "keep", "reason": "unsure"},
+        {"id": "K-1-FF-1.3", "verdict": "keep", "reason": "unsure"}]});
+    let o = judge_cmd(&fx, &["checkpoint", "finding"], "K-1", &tok, &body);
+    assert_eq!(o.code, 0, "{}", o.all());
+    fx.human("Accept the second, it is fine.");
+    fx.must(&[
+        "checkpoint", "finding", "K-1", "--accept", "K-1-FF-1.2", "--reason", REASON,
+        "--follow-up", "R-1", "--quote", "Accept the second, it is fine",
+    ]);
+    let st = events::replay(&fx.project()).unwrap();
+    assert_eq!(st.accepted.iter().filter(|a| a.by == "judge").count(), 1);
+    propose_rule(&fx, "P-1", &["K-1:f1.1", "K-1:f1.2", "K-1:f1.3"]);
+    // The rules page: the human's accept has its lines after the line, the judge's has none.
+    let judged = rules_page_block(&fx, "P-1", "K-1:f1.1");
+    assert_eq!(judged.len(), 1, "{judged:?}");
+    let human = rules_page_block(&fx, "P-1", "K-1:f1.2");
+    assert_eq!(human.len(), 3, "{human:?}");
+    assert_eq!(human[1..], why::lines(REASON, "R-1")[..], "{human:?}");
+    assert_eq!(rules_page_block(&fx, "P-1", "K-1:f1.3").len(), 1);
+    // The same in the rule proposer's brief.
+    let md = open_proposer_brief(&fx);
+    let judged = item_block(&md, "- K-1:f1.1 ");
+    assert_eq!(judged.len(), 1, "{judged:?}");
+    assert!(judged[0].contains("ended as accepted"), "{judged:?}");
+    let human = item_block(&md, "- K-1:f1.2 ");
+    assert!(human[0].contains("ended as accepted"), "{human:?}");
+    assert_eq!(human[1..], shown(REASON, "R-1")[..], "{human:?}");
+    assert_eq!(item_block(&md, "- K-1:f1.3 ").len(), 1, "{md}");
+}
+
+#[test]
+fn accepts_made_before_the_change_read_as_before_in_the_rules_page_the_briefs_and_the_decision_list() {
+    // A checkpoint review finding settled with no reason, as an old log holds it.
+    let fx = four_findings();
+    fx.human("Accept r1.3 please.");
+    let p = fx.project();
+    let turn = events::replay(&p).unwrap().turns.last().unwrap().seq;
+    events::append(
+        &p,
+        "checkpoint.finding.settle",
+        json!({"checkpoint": "K-1", "ids": [{"round": 1, "index": 3}], "fate": "accepted",
+               "reason": "", "turn": turn, "quote": "Accept r1.3 please", "read_as": ["r1.3"]}),
+    )
+    .unwrap();
+    assert!(fates(&fx)[2].starts_with("accepted"), "{:?}", fates(&fx));
+    propose_rule(&fx, "P-1", &["K-1:r1.3"]);
+    assert_eq!(rules_page_block(&fx, "P-1", "K-1:r1.3").len(), 1);
+    let md = open_proposer_brief(&fx);
+    let b = item_block(&md, "- K-1:r1.3 ");
+    assert_eq!(b.len(), 1, "{b:?}");
+    assert!(b[0].contains("accepted by the human"), "{b:?}");
+    // An accept of a unit's finding with no reason: the brief and the decision list add nothing.
+    let fx = parked_unit();
+    fx.human("I accept F-1 as it is.");
+    let p = fx.project();
+    let turn = events::replay(&p).unwrap().turns.last().unwrap().seq;
+    events::append(
+        &p,
+        "unit.finding.accept",
+        json!({"unit": "U-1", "findings": [{"id": "F-1", "severity": "high"}], "records_only": [],
+               "settled_all": false, "turn": turn, "quote": "I accept F-1 as it is", "read_as": ["F-1"]}),
+    )
+    .unwrap();
+    let mut rec = p.get_record("F-1").unwrap().unwrap();
+    rec["outcome"] = json!("accepted");
+    p.write_record(&rec).unwrap();
+    let md = path_text(&fx.must(&["brief", "U-1", "--role", "builder"]));
+    let b = item_block(&md, "- F-1 ");
+    assert_eq!(b.len(), 1, "{b:?}");
+    assert!(b[0].ends_with("(accepted)"), "{b:?}");
+    let audit = fx.must(&["audit"]).stdout;
+    assert!(audit.contains("U-1: accepted"), "{audit}");
+    for key in ["accept_why.line.reason", "accept_why.line.follow_up"] {
+        let word = bf::strings::raw(key).unwrap();
+        assert!(!audit.contains(word.split('{').next().unwrap()), "{audit}");
+    }
+    // A finding of a fix review accepted with no reason: the page and the brief add nothing.
+    let fx = Fx::new();
+    let k = fix_in_review(&fx);
+    let o = fx.bf_stdin(
+        &k,
+        &["report", "K-1", "--role", "reviewer", "--result", "findings", "--findings", "-"],
+        &json!([low("name"), low("comment")]).to_string(),
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    fx.human("Accept the first, it is fine.");
+    let p = fx.project();
+    bf::accept::settle_fix(&p, "K-1", &["K-1-FF-1.1".to_string()], "Accept the first, it is fine", "")
+        .unwrap();
+    propose_rule(&fx, "P-1", &["K-1:f1.1"]);
+    assert_eq!(rules_page_block(&fx, "P-1", "K-1:f1.1").len(), 1);
+    let md = open_proposer_brief(&fx);
+    let b = item_block(&md, "- K-1:f1.1 ");
+    assert_eq!(b.len(), 1, "{b:?}");
+    assert!(b[0].contains("ended as accepted"), "{b:?}");
 }

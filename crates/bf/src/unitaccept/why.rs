@@ -147,3 +147,37 @@ pub fn lines_of_stored(stored: &str) -> Vec<String> {
     let (reason, follow_up) = split(stored);
     lines(&reason, &follow_up)
 }
+
+/// The lines of a human's accept as a block under a finding's line in a brief: each line indented to sit
+/// under the list item, ended by a line break. Empty for no lines.
+pub fn block(lines: &[String]) -> String {
+    lines
+        .iter()
+        .map(|l| t("accept_why.brief.line", &[("line", l)]))
+        .collect()
+}
+
+/// The block for a finding record's reason and follow-up; empty for an accept with neither, and for a
+/// finding the judge accepted, whose record carries none.
+pub fn block_of_record(rec: &Value) -> String {
+    if s(rec, "outcome") != "accepted" {
+        return String::new();
+    }
+    let (reason, follow_up) = of_record(rec);
+    block(&lines(&reason, &follow_up))
+}
+
+/// The block for a stored reason, as an accept event holds it.
+pub fn block_of_stored(stored: &str) -> String {
+    block(&lines_of_stored(stored))
+}
+
+/// The `reason` of the human's event at a log position of one of the kinds given: empty when no such event
+/// is there, or when the judge wrote it (its `by` is not empty).
+pub fn human_reason_at(log: &[Value], seq: u64, kinds: &[&str]) -> String {
+    log.iter()
+        .find(|e| e["seq"].as_u64() == Some(seq) && kinds.contains(&s(e, "kind")))
+        .filter(|e| s(e, "by").is_empty())
+        .map(|e| s(e, "reason").trim().to_string())
+        .unwrap_or_default()
+}

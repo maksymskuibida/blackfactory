@@ -2818,6 +2818,29 @@ fn lost_by_abort(p: &Project, pl: &Plan, f: &CkFixOpen) -> (String, String, Stri
     (join(commits), join(rounds), join(open))
 }
 
+/// The events of the log, read once for the decided findings of a fix brief; none when the fix decided no
+/// finding or the log cannot be read.
+pub(crate) fn decided_log(p: &Project, f: &CkFixOpen) -> Vec<Value> {
+    if f.decided.is_empty() {
+        return Vec::new();
+    }
+    events::load_log(p).map(|l| l.events).unwrap_or_default()
+}
+
+/// What the human gave with an accept of a finding decided while the fix was open, as the `reason` of its
+/// settle event holds it; empty for a decline, for the judge's accept and for an accept with neither a reason
+/// nor a follow-up (R-109).
+pub(crate) fn decided_reason(log: &[Value], d: &Value) -> String {
+    if s(d, "fate") != "accepted" {
+        return String::new();
+    }
+    crate::unitaccept::why::human_reason_at(
+        log,
+        d["seq"].as_u64().unwrap_or(0),
+        &["checkpoint.finding.settle"],
+    )
+}
+
 /// Settle a finding the human accepted or declined while the fix is open (R-57, D-27): the finding leaves the
 /// fix and what the fix did for it stays. Returns true when it was the last finding the fix was opened for:
 /// a fix with commits goes on to its review, one with no commit is ended by the caller.
@@ -3378,6 +3401,7 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
                 &[]
             )
         ));
+        let log = decided_log(p, f);
         for d in &f.decided {
             md.push_str(&format!(
                 "- {}\n",
@@ -3401,6 +3425,9 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
                     ]
                 )
             ));
+            md.push_str(&crate::unitaccept::why::block_of_stored(&decided_reason(
+                &log, d,
+            )));
         }
         md.push('\n');
     }
