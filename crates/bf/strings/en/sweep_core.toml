@@ -1891,8 +1891,6 @@
 "sweep_core.roles_design.brief_kind.17" = "The open findings"
 "sweep_core.roles_design.brief_kind.18" = "The earlier findings"
 "sweep_core.roles_design.brief_kind.19" = "\n## You may\n\nRead only what this brief names or links to.\n\nWrite:\n"
-"sweep_core.roles_design.brief_kind.20" = "\n## Your rules\n\n"
-"sweep_core.roles_design.brief_kind.21" = "\nAsking for a stage review: {asking_rule}\n"
 "sweep_core.roles_design.brief_kind.22" = "\nYou are a stage reviewer: you cannot request further reviews.\n"
 "sweep_core.roles_design.brief_kind.23" = "\n## Rules\n\n- File your findings with `bf record put finding`.\n- You decide nothing for the human and approve nothing; the human accepts a finding only in their own words.\n- Never edit anything under the factory or engine folders, except your own findings.\n- Never run `bf gate`, `bf human-turn`, `git push` or `git merge`.\n- If you cannot go on without the human's decision, ask: `bf ask --title \"<the question>\"`.\n"
 "sweep_core.roles_design.brief_stage.1" = "brief the stage `{stage}`"
