@@ -45,11 +45,32 @@ pub fn layer_list(p: &Project) -> R<Vec<String>> {
 /// The checks of a put that need the project: a component's layer is in the list, and a decision that
 /// holds `layers` is the only one.
 pub fn check_put(p: &Project, kind: &str, rec: &Value) -> R<()> {
+    check_put_in(p, kind, rec, &[])
+}
+
+/// The same checks for a record put together with `batch` (every record of the batch, itself included):
+/// the decisions of the batch stand in for the decisions on file that have their IDs, and join the rest.
+pub fn check_put_in(p: &Project, kind: &str, rec: &Value, batch: &[Value]) -> R<()> {
+    let decisions = |p: &Project| -> R<Vec<Value>> {
+        let mut all = p.list_records(crate::schema::kind_by_name("decision"))?;
+        let ids: Vec<&str> = batch
+            .iter()
+            .filter_map(|b| b.get("id").and_then(|v| v.as_str()))
+            .collect();
+        all.retain(|d| !ids.contains(&d.get("id").and_then(|v| v.as_str()).unwrap_or("")));
+        all.extend(
+            batch
+                .iter()
+                .filter(|b| b.get("kind").and_then(|v| v.as_str()) == Some("decision"))
+                .cloned(),
+        );
+        Ok(all)
+    };
     let id = rec.get("id").and_then(|v| v.as_str()).unwrap_or("");
     match kind {
         "component" => {
             if let Some(layer) = rec.get("layer").and_then(|v| v.as_str()) {
-                let list = layer_list(p)?;
+                let list = list_of(&decisions(p)?)?;
                 if !list.iter().any(|l| l == layer) {
                     return Err(from_key(
                         "cli.layers.outside",
@@ -59,11 +80,10 @@ pub fn check_put(p: &Project, kind: &str, rec: &Value) -> R<()> {
             }
         }
         "decision" if rec.get("layers").is_some() => {
-            let others: Vec<String> =
-                holders(&p.list_records(crate::schema::kind_by_name("decision"))?)
-                    .into_iter()
-                    .filter(|o| o != id)
-                    .collect();
+            let others: Vec<String> = holders(&decisions(p)?)
+                .into_iter()
+                .filter(|o| o != id)
+                .collect();
             if let Some(first) = others.first() {
                 return Err(from_key(
                     "cli.layers.second",

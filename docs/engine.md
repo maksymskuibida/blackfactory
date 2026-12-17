@@ -147,7 +147,7 @@ bf init --name myproject
 
 Refuses when: the folder is not the top of a git repository (not for `--workspace`).
 
-### `bf record put <kind> --file <f>` / `get <id>` / `list [--kind k]`
+### `bf record put <kind> --file <f>` / `put --dir <folder>` / `get <id>` / `list [--kind k]`
 
 `put` validates a TOML (or `.json`) file against the schema of its kind and writes `factory/records/<ID>.toml`. A file without `id` gets the next free one. `get` prints a record, `list` prints `ID title` lines.
 
@@ -156,6 +156,8 @@ bf record put requirement --file r1.toml
 bf record get R-1
 bf record list --kind unit
 ```
+
+**Many records in one call.** `bf record put --dir <folder>` puts every `*.json` file of the folder (not below it), and `--file` may be given several times, also with `--dir`. Each record names its `kind` (or its `id` shows it; or give the kind first, `bf record put <kind> --dir <folder>`, for files that name neither). The project is loaded once and the lock is held once. It is all or none: every record is checked exactly as a single put checks it, with the other records of the batch counted among the project's records, so records may link to each other and to a decision's `layers` in any file order. If any record is refused nothing is written, and the one refusal names each record at fault, with its file and ID and its own reason. A file with no `id` gets the next free ID of its kind, skipping the IDs the batch names. The `--token` rule applies to every record, so a batch that mixes records the token may write with others is refused whole. A legal record put as accepted is not put in a batch, since an acceptance uses up the words of one message. The writes are made one file at a time, each whole or not at all; if one fails, the files already written are put back as they were. Output is one line per record (`put <id>`, with the assigned and reset notes) and `put <n> records`; with `--json` one object, `{"put": [{"put", "assigned", "reset_to_open"}...], "count": n}`.
 
 Refuses when: the record does not match its schema (every problem is listed); the `id` is taken by a different record and `--replace` was not given; the kind is unknown; the file cannot be read; the record's stage gate is approved and the content changes without an approved amendment.
 
