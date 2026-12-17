@@ -211,7 +211,7 @@ pub(crate) fn clean(p: &Project, dry_run: bool) -> R<Clean> {
     let mut done: HashSet<String> = HashSet::new();
     let mut deferred: Vec<(String, String)> = Vec::new();
     for name in names {
-        let path = p.work_dir().join(&name);
+        let path = p.copy_dir(&name);
         let Some(owner) = owner_of(&name) else {
             out.left.push((rel(p, &path), t("clean.left.unknown", &[])));
             continue;

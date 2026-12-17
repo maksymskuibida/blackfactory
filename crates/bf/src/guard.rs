@@ -218,6 +218,20 @@ impl Zone<'_> {
 
 /// The space and the intent a working copy lies in, read from its path below the work folder: a folder
 /// of a space and of an intent come before the copy's own, for an intent that is not the flat first one.
+/// The work folders a working copy may lie in: the main checkout's, then each worktree's `.bf/work` that
+/// holds a copy a worktree session made (the table's `work_prefixes`).
+fn work_prefixes(table: &Value) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for w in std::iter::once(&table["work_prefix"])
+        .chain(table["work_prefixes"].as_array().into_iter().flatten())
+    {
+        if let Some(w) = w.as_str().filter(|w| !w.is_empty()) {
+            out.push(w.to_string());
+        }
+    }
+    out
+}
+
 fn place_of_copy(wp: &str, abs: &str) -> (String, String, String) {
     let rel = under(abs, wp).unwrap_or("");
     let parts: Vec<&str> = rel.split('/').filter(|p| !p.is_empty()).collect();
@@ -296,8 +310,10 @@ fn zone_of<'a>(table: &'a Value, abs: &'a str) -> Zone<'a> {
             // working copy (nothing may be written in it), not the main checkout. A path under the work
             // folder that no row names stays closed (D-53): the folder of an intent's copies is named by
             // its space and its intent, so the copy's own name is the third part there.
-            let wp = table["work_prefix"].as_str().unwrap_or("");
-            if !wp.is_empty() {
+            // The work folder of the main checkout first, then those of the worktrees that hold a copy a
+            // worktree session made: a path below one is judged the same way.
+            for wp in work_prefixes(table) {
+                let wp = wp.as_str();
                 if let Some(rel) = under(abs, wp) {
                     let (space, intent, _) = place_of_copy(wp, abs);
                     let wp_trim = wp.trim_end_matches('/');
@@ -445,6 +461,11 @@ fn in_copy<'a>(table: &Value, abs: &'a str) -> Option<(String, &'a str)> {
 /// A protected place of a worktree's copy of the workspace: one the main checkout protects, or a name that
 /// only looks like an ASCII one.
 fn protected_in_copy(table: &Value, abs: &str) -> Option<(String, String)> {
+    // A working copy a worktree session's command made lies below that worktree's `.bf/work`: it is
+    // judged as a working copy, with exactly the rights of a copy in the main checkout.
+    if zone_of(table, abs).kind != "main" {
+        return None;
+    }
     let (copy, rel) = in_copy(table, abs)?;
     (is_protected_rel(table, rel) || has_lookalike(rel)).then(|| (copy, rel.to_string()))
 }
@@ -4635,13 +4656,21 @@ fn starts_over_copies_denial(
     starts: &[String],
     dir: &Option<String>,
 ) -> Option<Decision> {
-    let wp = table["work_prefix"]
-        .as_str()
-        .unwrap_or("")
-        .trim_end_matches('/');
-    if wp.is_empty() {
-        return None;
+    for wp in work_prefixes(table) {
+        if let Some(d) = starts_over_one(table, starts, dir, wp.trim_end_matches('/')) {
+            return Some(d);
+        }
     }
+    None
+}
+
+/// `starts_over_copies_denial` for one work folder `wp`.
+fn starts_over_one(
+    table: &Value,
+    starts: &[String],
+    dir: &Option<String>,
+    wp: &str,
+) -> Option<Decision> {
     for s in starts {
         let Some(abs) = target_abs(s, dir) else {
             continue;

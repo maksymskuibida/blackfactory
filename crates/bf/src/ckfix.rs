@@ -124,7 +124,7 @@ pub fn live(p: &Project, pl: &Plan, st: &State, f: &CkFixOpen) -> Live {
     let only = (f.source == "wave").then_some(f.units.as_slice());
     let mut set = file_set_of(p, pl, &f.checkpoint, only);
     if f.source == "check" && format_lint_only(&f.origin_failed) {
-        let top = p.work_dir().join(&f.checkpoint);
+        let top = p.copy_dir(&f.checkpoint);
         for path in named_in(&top, &f.origin_failed, &placed(p, pl, st, &f.checkpoint)).into_keys()
         {
             if !set.allowed.contains(&path) {
@@ -321,7 +321,7 @@ fn open_for_human(p: &Project, pl: &Plan, st: &State, receipts: &[Receipt]) -> R
         if crate::ckreview::open_round(&rs, "").is_some() || crate::ckaudit::round_open(p, kid)? {
             continue;
         }
-        let wc = p.work_dir().join(kid);
+        let wc = p.copy_dir(kid);
         if !wc.join(".git").exists() && !wc.is_dir() {
             for r in run::checkpoint_repos(p, pl, kid)? {
                 run::ensure_checkpoint_worktree(p, kid, r)?;
@@ -403,7 +403,7 @@ pub fn maybe_open(p: &Project) -> R<()> {
         {
             continue;
         }
-        let wc = p.work_dir().join(kid);
+        let wc = p.copy_dir(kid);
         if !wc.join(".git").exists() && !wc.is_dir() {
             continue;
         }
@@ -629,7 +629,7 @@ fn open_locked_judged(
     let mut set = file_set_of(p, pl, k, wave.map(|(_, u)| u));
     // A fix of only format or lint checks may also change the files the failed output names (R-70).
     if source == "check" && format_lint_only(&failed) {
-        let top = p.work_dir().join(k);
+        let top = p.copy_dir(k);
         let st = events::replay(p)?;
         for path in named_in(&top, &failed, &placed(p, pl, &st, k)).into_keys() {
             if !set.allowed.contains(&path) {
@@ -813,7 +813,7 @@ pub(crate) fn open_judged(
 /// give the expected answer. Returns what is still missing.
 fn probe_tests_missing(p: &Project, pl: &Plan, f: &CkFixOpen) -> R<Vec<String>> {
     let k = &f.checkpoint;
-    let top = p.work_dir().join(k);
+    let top = p.copy_dir(k);
     let mut missing = Vec::new();
     for x in f
         .origin_findings
@@ -1183,7 +1183,7 @@ fn directive_base(p: &Project, st: &State, f: &CkFixOpen) -> Value {
         Ok(pl) => live(p, &pl, st, f),
         Err(_) => frozen(f),
     };
-    let wc = p.work_dir().join(k).to_string_lossy().to_string();
+    let wc = p.copy_dir(k).to_string_lossy().to_string();
     let lim = json!({"max_rounds": p.policy.limits.max_rounds, "round": f.rounds,
         "max_attempts": p.policy.limits.max_attempts, "attempts": f.attempts,
         "idle_minutes": p.policy.limits.idle_minutes,
@@ -1866,7 +1866,7 @@ fn lint_accounts(
     f: &CkFixOpen,
     by_format: &BTreeSet<String>,
 ) -> R<bool> {
-    let top = p.work_dir().join(&f.checkpoint);
+    let top = p.copy_dir(&f.checkpoint);
     let named = named_in(&top, &f.origin_failed, &placed(p, pl, st, &f.checkpoint));
     let diff = changed_hunks(p, pl, f)?;
     let files = changed(p, pl, f)?;
@@ -1989,7 +1989,7 @@ fn report_inner(
     let rid = token
         .filter(|_| p.policy.roles.tokens && !via_round)
         .map(|tok| {
-            let content = p.content_hash(&p.work_dir().join(k)).unwrap_or_default();
+            let content = p.content_hash(&p.copy_dir(k)).unwrap_or_default();
             util::sha256_hex(
                 format!(
                     "{k}\n{result}\n{}\n{}\n{}\n{content}",
@@ -2107,7 +2107,7 @@ fn report_inner(
                 && {
                     // D-110: a block over checks that are all marked `unreachable` parks nothing.
                     let receipts = evidence::load_receipts(p)?;
-                    let content = p.content_hash(&p.work_dir().join(k)).unwrap_or_default();
+                    let content = p.content_hash(&p.copy_dir(k)).unwrap_or_default();
                     f.origin_failed.iter().all(|o| {
                         evidence::standing_outcome(&receipts, s(o, "check"), &content)
                             .and_then(|r| r.outcome())
@@ -2597,7 +2597,7 @@ fn open_from_review(
             strings::t("sweep_core.ckfix.open_from_review.12", &[]),
         ));
     }
-    let content = p.content_hash(&p.work_dir().join(k)).unwrap_or_default();
+    let content = p.content_hash(&p.copy_dir(k)).unwrap_or_default();
     // The findings of a review round carry the round they were filed in, and their numbers inside it.
     let ids: Vec<(u32, u32)> = if via_round {
         crate::ckreview::rounds(p, k)?
@@ -2720,7 +2720,7 @@ fn record_round(
         )
     };
     let content = p
-        .content_hash(&p.work_dir().join(&f.checkpoint))
+        .content_hash(&p.copy_dir(&f.checkpoint))
         .unwrap_or_default();
     events::append(
         p,
@@ -3094,7 +3094,7 @@ fn reopen(p: &Project, st: &State, k: &str) -> R<Value> {
             step,
         ));
     }
-    let content = p.content_hash(&p.work_dir().join(k)).unwrap_or_default();
+    let content = p.content_hash(&p.copy_dir(k)).unwrap_or_default();
     let receipts = evidence::load_receipts(p)?;
     let (failed, unreachable) = failing_checks(&pl, st, &receipts, kr, &content);
     if unreachable {
@@ -3240,7 +3240,7 @@ fn limited(t: String, max: usize) -> String {
 pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
     let k = &f.checkpoint;
     let pl = plan::load(p)?;
-    let wc = p.work_dir().join(k);
+    let wc = p.copy_dir(k);
     let mut md = strings::t(
         "sweep_core.ckfix.brief.1",
         &[("k", &k.to_string()), ("role", role)],

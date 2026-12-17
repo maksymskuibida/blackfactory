@@ -329,7 +329,8 @@ pub fn classify_prompt(
             if !Path::new(cwd).starts_with(project_root) {
                 return Err(strings::t("sweep_core.gates.classify_prompt.10", &[]));
             }
-            if Path::new(cwd).starts_with(crate::store::layout::work_root(Path::new(project_root)))
+            if crate::store::layout::as_in_main(Path::new(cwd))
+                .starts_with(crate::store::layout::work_root(Path::new(project_root)))
             {
                 return Err(strings::t("sweep_core.gates.classify_prompt.11", &[]));
             }

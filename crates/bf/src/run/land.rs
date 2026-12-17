@@ -314,7 +314,7 @@ fn run_turn(p: &Project, units: &[String], k: &str, marked: &mut bool) -> R<Valu
     )?;
     // The branches `unit_land` read before the lock may have moved while this landing waited for it:
     // another process writes them too. The branch reads and counts are read again under the lock.
-    let top = p.work_dir().join(k);
+    let top = p.copy_dir(k);
     gitx::memo::unlocked(&top);
     let st = events::require_chain(p)?;
     gates::refuse_if_drift(
@@ -876,7 +876,7 @@ fn ready(
     }
     let repo = p.repo_of_unit(&u)?.clone();
     let ub = p.unit_branch(unit);
-    let wt = p.work_dir().join(unit);
+    let wt = p.copy_dir(unit);
     // A branch moved by hand away from what the engine left is never landed (TH-8).
     let step = crate::strings::t("git.step.land", &[("unit", unit)]);
     refuse_moved(p, st, &repo, unit, &ub, &step)?;

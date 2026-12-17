@@ -103,7 +103,7 @@ pub fn request(p: &Project, k: &str, spec: &str, quote: &str, in_copy: bool) -> 
         ));
     }
     // A checkpoint with no working copy has run nothing yet: nothing is recorded and the words stay unused.
-    if !p.work_dir().join(k).is_dir() {
+    if !p.copy_dir(k).is_dir() {
         return Ok(json!({"checkpoint": k, "skipped": ids, "recorded": false,
             "notes": [t("ckskip.not_yet", &[("k", k)])]}));
     }

@@ -537,7 +537,9 @@ pub fn find(p: &Project, procs: &[Proc], root: i32, me: i32, min_age: u64) -> Ve
     let work_root = real(&p.work_root());
     let work = real(&p.work_dir());
     // A session started inside a working copy owns it: its jobs there are not judged by the token.
-    let root_in_copy = dirs.get(&root).map(|d| d.starts_with(&work_root)) != Some(false);
+    // A copy a worktree session made is read by its place in the main checkout.
+    let in_main = |d: &Path| crate::store::layout::as_in_main(d);
+    let root_in_copy = dirs.get(&root).map(|d| in_main(d).starts_with(&work_root)) != Some(false);
     let tokens = super::tokens::read_tokens(p);
     let by_token = p.policy.roles.tokens && !root_in_copy;
     let mut out = Vec::new();
@@ -549,9 +551,13 @@ pub fn find(p: &Project, procs: &[Proc], root: i32, me: i32, min_age: u64) -> Ve
             let ids: Vec<String> = members
                 .iter()
                 .filter_map(|m| dirs.get(m))
-                .filter_map(|d| d.strip_prefix(&work).ok())
-                .filter_map(|r| r.components().next())
-                .map(|x| copy_id(&x.as_os_str().to_string_lossy()))
+                .filter_map(|d| {
+                    let m = in_main(d);
+                    m.strip_prefix(&work)
+                        .ok()
+                        .and_then(|r| r.components().next())
+                        .map(|x| copy_id(&x.as_os_str().to_string_lossy()))
+                })
                 .collect();
             if !ids.is_empty() && ids.iter().all(|id| !token_live(&tokens, id)) {
                 why = Some(t("leftovers.why.finished", &[("id", &ids[0])]));

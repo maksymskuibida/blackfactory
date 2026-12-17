@@ -202,7 +202,7 @@ pub fn request(
         }
     }
     // A checkpoint with no working copy has run nothing yet: nothing is recorded and the words stay unused.
-    let content = if p.work_dir().join(k).is_dir() {
+    let content = if p.copy_dir(k).is_dir() {
         ckreview::cp_content(p, k).unwrap_or_default()
     } else {
         String::new()

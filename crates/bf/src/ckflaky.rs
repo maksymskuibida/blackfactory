@@ -81,7 +81,7 @@ pub fn request(p: &Project, k: &str, spec: &str, quote: &str, in_copy: bool) -> 
         ));
     }
     let listed = str_list(kr, "checks");
-    let top = p.work_dir().join(k);
+    let top = p.copy_dir(k);
     let receipts = evidence::load_receipts(p)?;
     let mut content = String::new();
     let mut again: Vec<String> = Vec::new();

@@ -118,7 +118,7 @@ fn failed_steps(
     content: &str,
 ) -> R<(Vec<String>, bool)> {
     let mut q = p.clone();
-    q.top = p.work_dir().join(k);
+    q.top = p.copy_dir(k);
     if q.content_hash(&q.top)? != content {
         return Ok((vec![], true));
     }
@@ -369,7 +369,7 @@ pub fn brief(p: &Project, k: &str, role: &str, check: &str) -> R<PathBuf> {
         "ck_audit.brief.diff",
         &[
             ("path", &diff_path.to_string_lossy()),
-            ("wc", &p.work_dir().join(k).to_string_lossy()),
+            ("wc", &p.copy_dir(k).to_string_lossy()),
         ],
     ));
     md.push_str("\n\n");
@@ -687,7 +687,7 @@ pub fn report(
         round.round,
         &raw_probes,
         &list,
-        &p.work_dir().join(k),
+        &p.copy_dir(k),
         &label,
     )?;
     let list = ckreview::prepare_findings(p, &st, k, &list, &probes)?;
@@ -1002,7 +1002,7 @@ pub fn directive(p: &Project, st: &State, pl: &Plan, k: &str, check: &str) -> Va
         .unwrap_or(Value::Null);
     let mut d = json!({"role": role, "action": "audit-checkpoint", "checkpoint": k, "check": check, "ask": ask,
         "tier": p.policy.tiers.get(kind),
-        "working_copy": p.work_dir().join(k).to_string_lossy(),
+        "working_copy": p.copy_dir(k).to_string_lossy(),
         "brief": p.briefs_dir().join(format!("{k}-audit-{check}.md")).to_string_lossy(),
         "limits": {"max_rounds": p.policy.limits.max_rounds, "idle_minutes": p.policy.limits.idle_minutes,
                    "budget_left": if p.policy.budget.cap > 0.0 { json!(p.policy.budget.cap - st.cost) } else { Value::Null }},

@@ -370,7 +370,7 @@ pub fn doctor(p: &Project) -> R<Value> {
             if crate::repaircopy::busy(p, &st, k) {
                 continue;
             }
-            let stray = crate::repaircopy::stray_or_none(&p.work_dir().join(k));
+            let stray = crate::repaircopy::stray_or_none(&p.copy_dir(k));
             if !stray.is_empty() {
                 dirty.push(strings::t(
                     "sweep_core.doctor.doctor.34",
@@ -397,6 +397,35 @@ pub fn doctor(p: &Project) -> R<Value> {
                 strings::t("review_copy.doctor.ok", &[])
             } else {
                 lost.join("; ")
+            },
+        );
+        // A copy recorded in a worktree whose folder is gone, or one in the main checkout that this
+        // session, in a worktree, cannot write: each named with the command that makes it again here.
+        let moves: Vec<String> = crate::copyplace::misplaced(p, &st)
+            .into_iter()
+            .map(|m| {
+                let key = if m.lost {
+                    "copy_place.doctor.lost"
+                } else {
+                    "copy_place.doctor.main"
+                };
+                strings::t(
+                    key,
+                    &[
+                        ("id", &m.id),
+                        ("path", &m.at.to_string_lossy()),
+                        ("command", &crate::copyplace::command(&m.id)),
+                    ],
+                )
+            })
+            .collect();
+        add(
+            &strings::t("copy_place.doctor.name", &[]),
+            moves.is_empty(),
+            if moves.is_empty() {
+                strings::t("copy_place.doctor.ok", &[])
+            } else {
+                moves.join("; ")
             },
         );
         add(

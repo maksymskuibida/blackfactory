@@ -34,7 +34,7 @@ pub fn checkpoint_repos<'a>(p: &'a Project, pl: &Plan, k: &str) -> R<Vec<&'a Rep
 /// Where a checkpoint's working copy of a repository lives: the checkpoint's folder itself when its
 /// units change one repository, otherwise a subfolder named for each repository.
 pub fn checkpoint_wt(p: &Project, pl: &Plan, k: &str, repo: &Repo) -> R<PathBuf> {
-    let root = p.work_dir().join(k);
+    let root = p.copy_dir(k);
     Ok(if checkpoint_repos(p, pl, k)?.len() <= 1 {
         root
     } else {
@@ -85,6 +85,8 @@ pub(crate) fn ensure_checkpoint_worktree(p: &Project, k: &str, repo: &Repo) -> R
         ));
     }
     let cpb = p.checkpoint_branch(k);
+    // A missing copy is made where this session writes (`Project::place_copy`).
+    p.place_copy(k)?;
     let wt = checkpoint_wt(p, &pl, k, repo)?;
     // A branch of this name that the intent's own log does not show is foreign, whether it stands as a
     // local branch or on a remote, and nothing is built on it (R-11). The flat intent keeps its old way.
@@ -114,6 +116,7 @@ pub(crate) fn ensure_checkpoint_worktree(p: &Project, k: &str, repo: &Repo) -> R
             fs::create_dir_all(parent)?;
         }
         under_repo(p, &repo.name, || {
+            let _ = gitx::run(&repo.path, &["worktree", "prune"], &[]);
             gitx::must(
                 &repo.path,
                 &["worktree", "add", &wt.to_string_lossy(), &cpb],
@@ -519,7 +522,7 @@ pub fn checkpoint_close(p: &Project, k: &str, merge: bool) -> R<Value> {
     }
     // The checkpoint's working copy: its folder, which holds one working copy per repository when its
     // units change several.
-    let cpwt = p.work_dir().join(k);
+    let cpwt = p.copy_dir(k);
     let cp_repos: Vec<Repo> = checkpoint_repos(p, &pl, k)?.into_iter().cloned().collect();
     // A checkpoint branch that someone moved by hand away from what the engine left is not closed (TH-8).
     for r in &cp_repos {
@@ -1036,7 +1039,7 @@ pub fn checkpoint_check_accept(
     }
     observe_holds(p)?;
     let st = events::require_chain(p)?;
-    let content = p.content_hash(&p.work_dir().join(k)).unwrap_or_default();
+    let content = p.content_hash(&p.copy_dir(k)).unwrap_or_default();
     let receipts = evidence::load_receipts(p)?;
     let listed = str_list(kr, "checks");
     let mut marks: Vec<Value> = Vec::new();
@@ -1163,7 +1166,7 @@ pub(crate) fn run_k_checks_into(
         return Ok(vec![]);
     };
     let off = skipped_k_checks(p, pl, k)?;
-    let top = p.work_dir().join(k);
+    let top = p.copy_dir(k);
     let mut failed = Vec::new();
     for cid in str_list(kr, "checks") {
         let Some(c) = pl.checks.iter().find(|c| s(c, "id") == cid) else {
@@ -1270,7 +1273,7 @@ pub(crate) fn run_fix_checks(
     k: &str,
     mut defer: Option<&mut Vec<(String, Value)>>,
 ) -> R<Vec<Value>> {
-    let top = p.work_dir().join(k);
+    let top = p.copy_dir(k);
     let mut failed = Vec::new();
     for (unit, a) in fix_unit_checks_by_unit(p, pl, st, k) {
         let argv = a.command.clone();

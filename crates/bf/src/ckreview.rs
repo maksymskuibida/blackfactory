@@ -753,7 +753,7 @@ pub fn open_low(p: &Project, st: &State, k: &str) -> R<Vec<Value>> {
 }
 
 pub fn copy_path(p: &Project, k: &str) -> PathBuf {
-    p.work_dir().join(format!("{k}-review"))
+    p.copy_dir(format!("{k}-review"))
 }
 
 /// The sentence that says the reviewer's copy of `k` is missing, when a review round is open and the
@@ -1016,7 +1016,7 @@ pub fn remove_copy(p: &Project, pl: &Plan, k: &str) {
 /// checkpoint branch stands on, so nothing done in it reaches the branch.
 pub(crate) fn make_copy(p: &Project, pl: &Plan, k: &str) -> R<PathBuf> {
     remove_copy(p, pl, k);
-    let root = copy_path(p, k);
+    let root = p.place_copy(format!("{k}-review"))?;
     let repos = run::checkpoint_repos(p, pl, k)?;
     let several = repos.len() > 1;
     for r in repos {
@@ -1045,7 +1045,7 @@ pub(crate) fn make_copy(p: &Project, pl: &Plan, k: &str) -> R<PathBuf> {
 }
 
 pub(crate) fn cp_content(p: &Project, k: &str) -> R<String> {
-    p.content_hash(&p.work_dir().join(k))
+    p.content_hash(&p.copy_dir(k))
 }
 
 fn refuse_not_ready(k: &str, because: &str) -> crate::refusal::Fail {
@@ -1294,7 +1294,7 @@ pub fn brief(p: &Project, k: &str) -> R<PathBuf> {
             &strings::t("sweep_core.ckreview.brief.10", &[]),
         ));
     }
-    let wc = p.work_dir().join(k);
+    let wc = p.copy_dir(k);
     let content = p.content_hash(&wc)?;
     if passed_at(p, &st, k, &content)? {
         return Err(refuse_not_ready(
@@ -2204,7 +2204,7 @@ pub fn report(
         let content = cp_content(p, k)?;
         if content != round.content {
             // Edits nobody committed are named, with the command that discards them.
-            let stray = crate::repaircopy::stray_or_none(&p.work_dir().join(k));
+            let stray = crate::repaircopy::stray_or_none(&p.copy_dir(k));
             if !stray.is_empty() {
                 return Err(refuse_owned(
                     strings::t("sweep_core.ckreview.report.5", &[("k", k)]),
@@ -2625,7 +2625,8 @@ fn unrun_checks(
 
 /// The checkpoint a reviewer's copy belongs to, when the command runs inside one with a round open.
 fn copy_of_open_round(p: &Project, what: &str) -> R<(String, PathBuf)> {
-    let top = p.top.clone();
+    // A review copy a worktree session made is read by its place in the main checkout.
+    let top = crate::store::layout::as_in_main(&p.top);
     let name = top
         .strip_prefix(p.work_dir())
         .ok()
@@ -2650,7 +2651,7 @@ fn copy_of_open_round(p: &Project, what: &str) -> R<(String, PathBuf)> {
             strings::t("sweep_core.ckreview.copy_of_open_round.3", &[]),
         ));
     }
-    Ok((k, top))
+    Ok((k, p.top.clone()))
 }
 
 /// `bf evidence run --probe <K> -- <command>`.

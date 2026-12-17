@@ -854,7 +854,7 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
         )
     })?;
     let rc = evidence::load_receipts(p)?;
-    let wt = p.work_dir().join(&kid);
+    let wt = p.copy_dir(&kid);
     let content = if wt.join(".git").exists() {
         p.content_hash(&wt).ok()
     } else {

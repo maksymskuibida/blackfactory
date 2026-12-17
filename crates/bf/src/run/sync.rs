@@ -677,7 +677,7 @@ pub(crate) fn run_sync_checks(
     let Some(list) = sync_checks(p, pl, st, k) else {
         return run_k_checks(p, pl, k);
     };
-    let top = p.work_dir().join(k);
+    let top = p.copy_dir(k);
     let mut failed = Vec::new();
     for c in list {
         match evidence::sync_run(p, k, &c.label, &c.argv, &top, sync) {
@@ -1242,7 +1242,7 @@ pub(crate) fn brief_sync(p: &Project, so: &events::SyncOpen, role: &str) -> R<Pa
         "sweep_core.run_sync.brief_sync.2",
         &[
             ("k", &k.to_string()),
-            ("v2", &p.work_dir().join(k).display().to_string()),
+            ("v2", &p.copy_dir(k).display().to_string()),
         ],
     ));
     let limited = |t: String| -> String {
@@ -1298,7 +1298,7 @@ pub(crate) fn brief_sync(p: &Project, so: &events::SyncOpen, role: &str) -> R<Pa
     // to; a checkpoint whose units share no command is checked by its own command checks.
     let pl = plan::load(p)?;
     if let Some(kr) = pl.checkpoint(k) {
-        let content = p.content_hash(&p.work_dir().join(k)).unwrap_or_default();
+        let content = p.content_hash(&p.copy_dir(k)).unwrap_or_default();
         let receipts = evidence::load_receipts(p)?;
         let st = events::require_chain(p)?;
         let shared = sync_checks(p, &pl, &st, k);
@@ -1377,7 +1377,7 @@ pub(crate) fn brief_sync(p: &Project, so: &events::SyncOpen, role: &str) -> R<Pa
         if shown {
             md.push_str(&strings::t(
                 "sweep_core.run_sync.brief_sync.13",
-                &[("v1", &p.work_dir().join(k).display().to_string())],
+                &[("v1", &p.copy_dir(k).display().to_string())],
             ));
         }
     }
