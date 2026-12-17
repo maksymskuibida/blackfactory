@@ -114,6 +114,9 @@ const VALUE_FLAGS: &[&str] = &[
     "intent",
     "C",
     "put-back",
+    "count",
+    "read",
+    "follow-up",
 ];
 
 #[derive(Clone, Debug)]
@@ -228,6 +231,11 @@ pub(crate) fn judge_findings(
         "model",
         &crate::strings::t("judge_findings.cli.need_model", &[]),
     )?;
+    crate::artifacts::require(
+        p,
+        crate::artifacts::VERDICT_FINDINGS,
+        &json!({"file": source, "model": model}),
+    )?;
     crate::judge::findings::verdict(p, command_kind, subject, source, token, model)
 }
 
@@ -258,6 +266,11 @@ pub(crate) fn judge_release(
     let model = args.need(
         "model",
         &crate::strings::t("judge_findings.cli.need_model", &[]),
+    )?;
+    crate::artifacts::require(
+        p,
+        crate::artifacts::VERDICT_RELEASE,
+        &json!({"file": source, "model": model}),
     )?;
     crate::judge::release::verdict(p, command_kind, subject, source, token, model)
 }

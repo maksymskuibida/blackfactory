@@ -49,13 +49,16 @@ pub(crate) fn cmd_amend(args: &Args) -> R<()> {
                 args.flag("title"),
             )?
         }
-        Some("judge") => crate::judge::judge(
-            &p,
-            args.pos.get(2).map(|x| x.as_str()).unwrap_or(""),
-            args.need("file", &strings::t("cli.judge.need_file", &[]))?,
-            args.flag("token"),
-            args.need("model", &strings::t("cli.judge.need_model", &[]))?,
-        )?,
+        Some("judge") => {
+            crate::artifacts::require(&p, crate::artifacts::VERDICT_AMEND, &serde_json::json!({}))?;
+            crate::judge::judge(
+                &p,
+                args.pos.get(2).map(|x| x.as_str()).unwrap_or(""),
+                args.need("file", &strings::t("cli.judge.need_file", &[]))?,
+                args.flag("token"),
+                args.need("model", &strings::t("cli.judge.need_model", &[]))?,
+            )?
+        }
         Some("seen") => crate::judge::seen(
             &p,
             &args.pos[2..],
