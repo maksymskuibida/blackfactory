@@ -12,6 +12,26 @@
 "knowledge.brief.stale" = "  Stale entries of this note; the files named there changed or were never read for the entry:"
 "knowledge.brief.stale_entry" = "  - {part}: {entry} ({files}; {cause})"
 
+# The line of a note whose commit is the main branch's while an entry of it is stale (R-100, acceptance 13).
+"knowledge.line.stale_entries" = "`{repo}`: the note is at `{path}`, read at the commit {commit}, stale: the main branch stands at that commit, but entries of the note are stale"
+
+# The causes of a stale entry, and the form of a list of files with different causes.
+"knowledge.cause.gone" = "gone from the main branch"
+"knowledge.cause.no_id" = "the entry has no id for it"
+"knowledge.cause.changed" = "changed on the main branch since the entry was read"
+"knowledge.cause.file" = "{file} {cause}"
+
+# The lines of `bf knowledge show` for the stale entries of a note, under their parts.
+"knowledge.show.stale_head" = "  Stale entries, by part:"
+"knowledge.show.stale_part" = "  {part}:"
+"knowledge.show.stale_entry" = "    - {entry} ({files}; {cause})"
+
+# The first line of the file of ids that lies beside a note.
+"knowledge.ids.header" = "# Git object ids of the files each entry of the note was read from, kept by the engine. Do not edit."
+
+# The part of the knowledge writer's brief that names the stale entries of the old note (R-101, acceptance 4).
+"knowledge.writer.stale" = "These entries of the old note are stale. Read the files of each one, and name each of them with `--read` when you hand the note in, so that its entry is judged again. A file marked as gone from the main branch cannot be read: name it with `--read` all the same, and leave it out of every entry, so that the entries on it are dropped or lose it. An entry whose files you leave out of your list stays stale and is named again in the next brief:"
+
 # The format the writer's brief gives for the note (D-203).
 "knowledge.writer.format" = "The note is Markdown with these seven parts, each a `## ` heading, in this order: Purpose and users, Main parts and flows, Build test and run, Conventions, Traps, Proposed behaviours, Coverage. Each part holds entries, each a `### <name>` heading with a name that no other entry of the part has, and a line `Files: ` followed by the paths it was read from, each in backticks. A proposed behaviour also has a line `Pinned by: ` that names the test that pins it, or `none`. An entry of Coverage is named by its one path, lists that path alone on its `Files: ` line, and has a line `Read: ` of `deeply`, `skimmed` or `left out`. Purpose and users is the business view, read from the code and its documents. A proposed behaviour is a proposal only, and a designer may draft it as a record later."
 

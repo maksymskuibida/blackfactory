@@ -64,6 +64,9 @@ fn human_show(v: &Value) -> String {
                 ],
             ));
         }
+        for l in n["stale_lines"].as_array().into_iter().flatten() {
+            lines.push(l.as_str().unwrap_or("").to_string());
+        }
         if let Some(text) = n["text"].as_str() {
             lines.push(String::new());
             lines.push(text.to_string());
