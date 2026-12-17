@@ -200,7 +200,10 @@ mod questions {
         let text = std::fs::read_to_string(&dir)
             .unwrap_or_else(|e| panic!("the asking instructions {dir:?} cannot be read: {e}"));
         assert!(text.contains("questions-<stage>.html"), "render name missing");
-        assert!(text.contains("bf page set questions-<stage>"), "record name missing");
+        assert!(
+            text.contains("bf page set <name> <url>") && text.contains("`questions-<stage>`"),
+            "record name missing"
+        );
         assert!(
             !text.contains("--out .bf/pages/questions.html"),
             "the old page name is still rendered"
