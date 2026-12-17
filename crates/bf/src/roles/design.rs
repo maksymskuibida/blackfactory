@@ -447,15 +447,25 @@ fn limits_and_tier(p: &Project) -> String {
     )
 }
 
-/// The record as committed before the amendment, if it was; the text of the file now.
-fn before_after(p: &Project, id: &str) -> (Option<String>, Option<String>) {
+/// The record as the human approved it, from the same stored copy the amendment page reads (the narrowing's
+/// `was`, else the approved content in the log); the text of the file now. Git is never read: a commit made
+/// while the amendment is open would otherwise become the "before".
+fn before_after(
+    p: &Project,
+    st: &events::State,
+    a: &Amend,
+    id: &str,
+) -> (Option<String>, Option<String>) {
     let path = p.records_dir().join(format!("{id}.toml"));
-    let rel = p.layout.root_relative(&path);
     let now = std::fs::read_to_string(&path).ok();
-    let before = crate::gitx::run(&p.root, &["show", &format!("HEAD:{rel}")], &[])
-        .ok()
-        .filter(|o| o.ok)
-        .map(|o| o.stdout);
+    let stored = a
+        .changes
+        .iter()
+        .find(|c| c["id"] == id && c["how"] != "new")
+        .map(|c| c["was"].clone())
+        .filter(|w| w.is_object())
+        .or_else(|| crate::amend::before_record(st, id));
+    let before = stored.and_then(|v| toml::to_string_pretty(&crate::store::strip_nulls(v)).ok());
     (before, now)
 }
 
@@ -526,8 +536,9 @@ pub fn brief_kind(p: &Project, kind: &str, subject: Option<&str>) -> R<PathBuf> 
             ],
         ));
         md.push_str(&strings::t("sweep_core.roles_design.brief_kind.6", &[]));
+        let st = events::require_chain(p)?;
         for id in set {
-            let (before, now) = before_after(p, id);
+            let (before, now) = before_after(p, &st, a, id);
             match (&before, &now) {
                 (Some(b), Some(n)) if b == n => md.push_str(&strings::t(
                     "sweep_core.roles_design.brief_kind.7",

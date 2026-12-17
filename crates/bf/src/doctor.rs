@@ -101,6 +101,29 @@ pub fn doctor(p: &Project) -> R<Value> {
             &[("policy_state", &format!("{:?}", p.policy_state))],
         ),
     );
+    for a in st.amends.iter().filter(|a| a.status == "narrowed") {
+        let (wrong, lost) = crate::amend::wrong_before(&st, a);
+        if !wrong.is_empty() {
+            add(
+                &strings::t("cli.amend.again.doctor.name", &[]),
+                false,
+                strings::t(
+                    "cli.amend.again.doctor.wrong",
+                    &[("amend", &a.id), ("ids", &wrong.join(", "))],
+                ),
+            );
+        }
+        if !lost.is_empty() {
+            add(
+                &strings::t("cli.amend.again.doctor.name", &[]),
+                false,
+                strings::t(
+                    "cli.amend.again.doctor.lost",
+                    &[("amend", &a.id), ("ids", &lost.join(", "))],
+                ),
+            );
+        }
+    }
     let sb = p.policy.exec.sandbox && crate::sandbox::available();
     for (name, note) in crate::session::doctor_lines() {
         add(&name, true, note);
