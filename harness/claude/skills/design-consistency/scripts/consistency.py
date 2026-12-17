@@ -15,10 +15,32 @@ import sys
 TITLE_MAX = 140
 LINK_FIELDS = ("links", "delivers", "depends_on", "proves", "after", "checks")
 SCALAR_FIELDS = ("checkpoint", "unit", "from", "to")
+NOT_PROSE = ("id", "title", "kind", "intent", "space", "stage", "maker") + LINK_FIELDS + SCALAR_FIELDS
 
 
 def as_list(value):
     return [v for v in value if isinstance(v, str)] if isinstance(value, list) else []
+
+
+def prose(record):
+    """Every string a record holds, lists and tables walked, joined by newlines, but for the
+    identity and link fields (a gone ID in a link field is the missing-link check's)."""
+    found = []
+
+    def walk(value):
+        if isinstance(value, str):
+            found.append(value)
+        elif isinstance(value, list):
+            for v in value:
+                walk(v)
+        elif isinstance(value, dict):
+            for v in value.values():
+                walk(v)
+
+    for key, value in record.items():
+        if key not in NOT_PROSE:
+            walk(value)
+    return "\n".join(found)
 
 
 def missing_links(items, ids):
@@ -116,7 +138,7 @@ def since_commit(items, ids, repo, space, intent):
             continue
         gone = gone[:-5]
         for r in items:
-            if names(str(r.get("text", "")), gone):
+            if names(prose(r), gone):
                 yield f"gone-id {r['id']} names {gone}, a record gone since the last commit"
     for c in items:
         copy = git_show(repo, f"HEAD:{base}/{c['id']}.toml")
@@ -124,7 +146,7 @@ def since_commit(items, ids, repo, space, intent):
         if not before or before == c.get("title"):
             continue
         for r in items:
-            if r["id"] != c["id"] and before in str(r.get("text", "")):
+            if r["id"] != c["id"] and before in prose(r):
                 yield f'old-title {r["id"]} names the old title of {c["id"]}: "{before}"'
 
 

@@ -11,7 +11,7 @@ Records go out of step after an edit: a link names an ID that is gone, a compone
 
 - After every edit of a record, before you edit the next one.
 - Before every report of your work, and fix what it names first.
-- As a design reviewer, before you read anything else; the lines it prints are your first findings to weigh.
+- As a design reviewer, run it before you read anything else and read its lines to know what is already reported; file none of them.
 
 ## How to run it
 
@@ -33,8 +33,8 @@ One line per fault, and nothing at all when the records agree. It exits with 0 w
 | `no-depends` | A component states no `depends_on`. | State it, with an empty list when the component uses no other. |
 | `cycle` | Components, or units, depend on each other in a ring, shown as `A -> B -> A`. | Break the ring: move the shared part into a third record or drop one dependency. |
 | `long-title` | A title is longer than `TITLE_MAX`, 140 characters. | Shorten the title and keep the detail in the text. |
-| `old-title` | A record's text still quotes the title another record had at the last commit. | Change the quote to the new title. |
-| `gone-id` | A record's text names an ID that was in the last commit and is gone now. | Remove the mention or point it at the record that replaced it. |
+| `old-title` | Any prose field of a record (text, acceptance, options, mitigations and the like) still quotes the title another record had at the last commit. | Change the quote to the new title. |
+| `gone-id` | Any prose field of a record (text, acceptance, options, mitigations and the like) names an ID that was in the last commit and is gone now. | Remove the mention or point it at the record that replaced it. |
 
 A `long-title` line on a record you did not write is not yours to fix. A finding's title is set by its author.
 

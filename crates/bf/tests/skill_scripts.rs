@@ -336,3 +336,47 @@ fn the_script_stays_within_the_line_limit_and_the_skill_names_what_it_reads() {
         );
     }
 }
+
+#[test]
+fn every_prose_field_family_is_searched_for_a_gone_id_and_an_old_title() {
+    let ws = committed();
+    let said = "names R-3 and quotes The old name";
+    let base = |id: &str| json!({"id": id, "kind": "x", "title": "T", "links": []});
+    let with = |id: &str, field: &str, value: Value| {
+        let mut r = base(id);
+        r[field] = value;
+        r
+    };
+    let families: Vec<(&str, &str, Value)> = vec![
+        ("R-10", "acceptance", json!([said])),
+        ("R-11", "chosen", json!(said)),
+        ("R-12", "rejected", json!(said)),
+        ("R-13", "attack", json!([said])),
+        ("R-14", "mitigation", json!([said])),
+        ("R-15", "not_covered", json!([said])),
+        ("R-16", "measure", json!(said)),
+        ("R-17", "action", json!(said)),
+        ("R-18", "context", json!(said)),
+        ("R-19", "contract", json!(said)),
+        ("R-20", "options", json!([{"id": "a", "text": said}])),
+    ];
+    let mut items = vec![requirement("R-1", "The new name", &[], "")];
+    items.extend(families.iter().map(|(id, f, v)| with(id, f, v.clone())));
+    // A gone ID only in a link field is the missing-link check's, not a gone-id.
+    items.push(requirement("R-30", "Linked", &["R-3"], ""));
+    let repo = ws.path().to_str().unwrap();
+    let (out, code) = run_file(&listing(items), &["--repo", repo]);
+    assert_eq!(code, 0);
+    let got = lines(&out);
+    for (id, field, _) in &families {
+        let gone = format!("gone-id {id} names R-3, a record gone since the last commit");
+        let old = format!("old-title {id} names the old title of R-1: \"The old name\"");
+        assert_eq!(got.iter().filter(|l| **l == gone).count(), 1, "{field}: {out}");
+        assert_eq!(got.iter().filter(|l| **l == old).count(), 1, "{field}: {out}");
+    }
+    assert!(got.contains(&"missing-link R-30 links R-3 does not exist"), "{out}");
+    assert!(!out.contains("gone-id R-30"), "{out}");
+    // The gone ID and the old title are not read from the id or the title of a record.
+    assert!(!out.contains("R-1 names"), "{out}");
+    assert_eq!(got.len(), families.len() * 2 + 1, "{out}");
+}
