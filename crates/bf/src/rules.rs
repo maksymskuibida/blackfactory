@@ -17,6 +17,8 @@ use crate::util;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub mod correction;
+
 /// The role that proposes.
 pub const ROLE: &str = "rule-proposer";
 /// The subject of the proposer's brief, token and report: the design stage's own, since no unit exists.
@@ -71,6 +73,10 @@ pub struct Rule {
     pub retired: Option<Decided>,
     /// The hash the acceptance event held.
     pub written_hash: String,
+    /// Who proposed it: `human` for a correction the conductor filed in the human's words, else empty.
+    pub source: String,
+    /// The human's words a correction is tied to; empty for the proposer's own proposals.
+    pub quote: String,
 }
 
 /// The rules of each space, in the order of their ids, by the replay of the workspace log.
@@ -133,6 +139,8 @@ pub fn ledger(p: &Project) -> R<Ledger> {
                 declined: None,
                 retired: None,
                 written_hash: String::new(),
+                source: s(ev, "source").to_string(),
+                quote: s(ev, "quote").to_string(),
             });
             continue;
         }
@@ -764,7 +772,7 @@ pub fn write_brief(p: &Project, r: &crate::roles::Role) -> R<std::path::PathBuf>
 
 // ---- proposing ----
 
-fn bad(n: usize, why: &str) -> crate::refusal::Fail {
+pub(crate) fn bad(n: usize, why: &str) -> crate::refusal::Fail {
     from_key(
         "cli.refusal.rules.proposal",
         &[
@@ -772,6 +780,40 @@ fn bad(n: usize, why: &str) -> crate::refusal::Fail {
             ("why", &t(&format!("cli.rules.why.{why}"), &[])),
         ],
     )
+}
+
+/// The text of one proposal, trimmed, when it keeps the form of a text.
+pub(crate) fn item_text(n: usize, it: &Value) -> R<String> {
+    let text = it["text"].as_str().unwrap_or("").trim().to_string();
+    match text_fault(&text) {
+        Some(why) => Err(bad(n, why)),
+        None => Ok(text),
+    }
+}
+
+/// What a proposal says of what it touches and of its layer, and that its text is new to `seen`
+/// (which takes it): the checks every form of proposal shares. Returns the touches and the layer.
+pub(crate) fn item_rest(
+    n: usize,
+    it: &Value,
+    text: &str,
+    seen: &mut BTreeSet<String>,
+) -> R<(String, String)> {
+    let touches = it["touches"].as_str().unwrap_or("").trim().to_string();
+    if touches.is_empty() {
+        return Err(bad(n, "no_touches"));
+    }
+    if touches.len() > MAX_TOUCHES_BYTES || text_fault(&touches).is_some() {
+        return Err(bad(n, "bad_touches"));
+    }
+    let layer = it["layer"].as_str().unwrap_or("project").to_string();
+    if !spacefiles::LAYERS.contains(&layer.as_str()) || layer == "organisation" {
+        return Err(bad(n, "bad_layer"));
+    }
+    if !seen.insert(normal(text)) {
+        return Err(bad(n, "repeat"));
+    }
+    Ok((touches, layer))
 }
 
 /// Take the proposals of one file for the open round of the intent in hand. The whole file is refused
@@ -823,10 +865,7 @@ pub fn propose(p: &Project, data: &Value, token: Option<&str>) -> R<Value> {
     let mut out = Vec::new();
     for (i, it) in items.iter().enumerate() {
         let n = i + 1;
-        let text = it["text"].as_str().unwrap_or("").trim().to_string();
-        if let Some(why) = text_fault(&text) {
-            return Err(bad(n, why));
-        }
+        let text = item_text(n, it)?;
         let mut findings = strs(&it["findings"]);
         if let Some(f) = it["finding"].as_str() {
             findings.push(f.to_string());
@@ -838,20 +877,7 @@ pub fn propose(p: &Project, data: &Value, token: Option<&str>) -> R<Value> {
         if findings.iter().any(|f| !round_findings.contains(f)) {
             return Err(bad(n, "finding_not_in_brief"));
         }
-        let touches = it["touches"].as_str().unwrap_or("").trim().to_string();
-        if touches.is_empty() {
-            return Err(bad(n, "no_touches"));
-        }
-        if touches.len() > MAX_TOUCHES_BYTES || text_fault(&touches).is_some() {
-            return Err(bad(n, "bad_touches"));
-        }
-        let layer = it["layer"].as_str().unwrap_or("project").to_string();
-        if !spacefiles::LAYERS.contains(&layer.as_str()) || layer == "organisation" {
-            return Err(bad(n, "bad_layer"));
-        }
-        if !seen.insert(normal(&text)) {
-            return Err(bad(n, "repeat"));
-        }
+        let (touches, layer) = item_rest(n, it, &text, &mut seen)?;
         next += 1;
         out.push((
             "rule.proposed".to_string(),
@@ -860,6 +886,13 @@ pub fn propose(p: &Project, data: &Value, token: Option<&str>) -> R<Value> {
                 "layer": layer, "findings": findings, "touches": touches}),
         ));
     }
+    // The artifact table's row of a proposal handed in with a token (C-31), after the checks above and
+    // before the first write.
+    crate::artifacts::require(
+        p,
+        crate::artifacts::RULE_PROPOSAL,
+        &json!({"proposals": items}),
+    )?;
     let ids: Vec<Value> = out.iter().map(|(_, d)| d["id"].clone()).collect();
     events::append_many_at(p, Place::Workspace, out)?;
     Ok(json!({"proposed": ids, "round": round, "space": space}))
@@ -1127,8 +1160,13 @@ pub fn proposals_json(p: &Project, space: &str) -> R<Value> {
     let rows: Vec<Value> = waiting(&l, space)
         .iter()
         .map(|r| {
-            json!({"id": r.id, "text": r.text, "hash": r.hash, "findings": r.findings,
-                "touches": r.touches, "layer": r.suggested, "intent": r.intent, "round": r.round})
+            let mut row = json!({"id": r.id, "text": r.text, "hash": r.hash, "findings": r.findings,
+                "touches": r.touches, "layer": r.suggested, "intent": r.intent, "round": r.round});
+            if r.source == correction::SOURCE {
+                row["source"] = json!(r.source);
+                row["quote"] = json!(r.quote);
+            }
+            row
         })
         .collect();
     Ok(json!({"space": space, "proposals": rows}))
