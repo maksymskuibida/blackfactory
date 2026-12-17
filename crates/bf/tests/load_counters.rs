@@ -188,3 +188,84 @@ fn the_totals_name_the_workspace_counters_beside_the_intent_ones() {
         assert!(v.get(k).is_some(), "{k} missing in {v}");
     }
 }
+
+#[test]
+fn one_guard_decision_counts_one_guard_parse() {
+    let table = serde_json::json!({"root": "/nonexistent-root"});
+    let before = get(Kind::GuardParses);
+    let _ = bf::guard::decide(
+        &serde_json::json!({
+            "tool_name": "Bash",
+            "tool_input": {"command": "echo a"},
+            "cwd": "/nonexistent-root"
+        }),
+        &table,
+    );
+    assert_eq!(get(Kind::GuardParses) - before, 1);
+}
+
+#[test]
+fn a_known_command_gives_an_exact_count_of_guard_parse_steps() {
+    let steps = |cmd: &str| {
+        let before = get(Kind::GuardParseSteps);
+        let _ = bf::shellparse::commands(cmd);
+        get(Kind::GuardParseSteps) - before
+    };
+    let one_cmd = steps("echo a");
+    assert!(one_cmd >= 1);
+    // The same text parsed again counts the same steps: the count is a function of the text.
+    assert_eq!(steps("echo a"), one_cmd);
+    // Each nested `$( )` is one more step.
+    assert_eq!(steps("echo $(echo b)"), one_cmd + 1);
+    assert_eq!(steps("echo $(echo $(echo b))"), one_cmd + 2);
+}
+
+#[test]
+fn the_workspace_log_counters_rise_through_replay_workspace() {
+    let fx = Fx::tiny_project();
+    let p = fx.project();
+    let whole = (Kind::LogWholeReads, Place::Workspace);
+    let after = (Kind::LogEventsAfterHead, Place::Workspace);
+    let before = (Kind::LogBytesBeforeCached, Place::Workspace);
+    let first = delta(&[whole, after, before], || {
+        bf::events::replay_workspace(&p).unwrap();
+    });
+    assert_eq!(first[0], 1, "a full check counts one whole read: {first:?}");
+    // The intent's place is untouched by a workspace replay.
+    let intent_whole = one(Kind::LogWholeReads, || {
+        bf::events::replay_workspace(&p).unwrap();
+    });
+    assert_eq!(intent_whole, 0);
+    // A second replay is a memo hit: no whole read, and the prefix it trusts is counted as bytes read
+    // before the cached length.
+    let second = delta(&[whole, after, before], || {
+        bf::events::replay_workspace(&p).unwrap();
+    });
+    if second[0] == 0 {
+        assert!(second[2] > 0, "a memo hit hashes its prefix: {second:?}");
+    } else {
+        assert_eq!(second[0], 1, "{second:?}");
+    }
+}
+
+#[test]
+fn a_lock_hold_gives_its_events_parsed() {
+    let before: Vec<u64> = bf::loadstats::totals()["hold_events_parsed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v.as_u64())
+        .collect();
+    bf::loadstats::hold_begin();
+    bf::loadstats::bump_at(Kind::LogEventsAfterHead, Place::Intent, 4);
+    bf::loadstats::bump_at(Kind::LogEventsAfterHead, Place::Workspace, 3);
+    bf::loadstats::hold_end();
+    let after: Vec<u64> = bf::loadstats::totals()["hold_events_parsed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|v| v.as_u64())
+        .collect();
+    assert_eq!(after.len(), before.len() + 1);
+    assert!(after.contains(&7));
+}
