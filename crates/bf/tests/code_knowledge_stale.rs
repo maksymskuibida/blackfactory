@@ -61,11 +61,14 @@ fn names(stale: &[bf::knowledge::Stale]) -> Vec<String> {
 fn a_changed_entry_is_stale_for_a_file_it_did_not_read_while_the_entry_that_holds_the_id_is_not() {
     // R-100, acceptance 9. Two entries read `a.rs` and `b.rs` at one commit.
     let t1 = tree(&[("a.rs", "a1"), ("b.rs", "b1")]);
-    let old = note_of(&[
+    // The first scan is a full one, whose coverage lists both files as read deeply.
+    let first = note_of(&[
         (TRAPS, "On a", &["a.rs"], "old"),
         (TRAPS, "On b", &["b.rs"], "old"),
+        (COVERAGE, "a.rs", &["a.rs"], "deeply"),
+        (COVERAGE, "b.rs", &["b.rs"], "deeply"),
     ]);
-    let ids = files::next_ids(&Ids::default(), &old, &Scan::Full, &t1);
+    let ids = files::next_ids(&Ids::default(), &first, &Scan::Full, &t1);
     assert_eq!(ids.get("Traps", "On a", "a.rs").map(|s| s.as_str()), Some("a1"));
     assert_eq!(ids.get("Traps", "On b", "b.rs").map(|s| s.as_str()), Some("b1"));
     // A focused rescan of `b.rs` changes `On b` to name `a.rs` as well, which it did not read.
@@ -92,7 +95,13 @@ fn a_put_keeps_the_old_id_of_a_path_it_did_not_read_and_sets_the_id_of_one_it_re
         (TRAPS, "Src", &["src"], "o"),
         (TRAPS, "Z", &["z.rs"], "o"),
     ]);
-    let ids = files::next_ids(&Ids::default(), &old, &Scan::Full, &t1);
+    let first = note_of(&[
+        (TRAPS, "Src", &["src"], "o"),
+        (TRAPS, "Z", &["z.rs"], "o"),
+        (COVERAGE, "src", &["src"], "skimmed"),
+        (COVERAGE, "z.rs", &["z.rs"], "deeply"),
+    ]);
+    let ids = files::next_ids(&Ids::default(), &first, &Scan::Full, &t1);
     // The id of a folder is the id of its tree.
     assert_eq!(ids.get("Traps", "Src", "src").map(|s| s.as_str()), Some("t1"));
     let t2 = tree(&[("src", "t2"), ("src/x.rs", "x2"), ("src/y.rs", "y1"), ("z.rs", "z2")]);
@@ -171,7 +180,8 @@ fn the_file_of_ids_reads_back_what_it_holds_and_a_file_that_does_not_parse_holds
         (PROPOSED, "Pinned", &["p.rs"], "o"),
     ]);
     let t = tree(&[("src/a b.rs", "1"), ("x.y/z.rs", "2"), ("p.rs", "3")]);
-    let ids = files::next_ids(&Ids::default(), &note, &Scan::Full, &t);
+    let read = focused(&["src/a b.rs", "x.y/z.rs", "p.rs"]);
+    let ids = files::next_ids(&Ids::default(), &note, &read, &t);
     assert_eq!(ids.len(), 3);
     let again = Ids::parse(&ids.render());
     assert_eq!(again, ids);
@@ -321,12 +331,27 @@ const READS: &[(usize, &str, &[&str], &str)] = &[
     (TRAPS, "Reads c", &["c.txt"], "reads c"),
 ];
 
+/// The coverage a full scan lists for the three files of the world: each read deeply. A full scan takes a new
+/// id only for the files its coverage lists as read deeply or skimmed.
+const COVER: &[(usize, &str, &[&str], &str)] = &[
+    (COVERAGE, "a.txt", &["a.txt"], "deeply"),
+    (COVERAGE, "b.txt", &["b.txt"], "deeply"),
+    (COVERAGE, "c.txt", &["c.txt"], "deeply"),
+];
+
+/// The entries given and the coverage of the three files.
+fn covered<'a>(
+    entries: &[(usize, &'a str, &'a [&'a str], &'a str)],
+) -> Vec<(usize, &'a str, &'a [&'a str], &'a str)> {
+    entries.iter().chain(COVER.iter()).copied().collect()
+}
+
 /// The note of `READS` taken by a full scan, then `b.txt` and `c.txt` changed on the main branch, then a
 /// focused rescan of `b.txt` that changes `Reads b` to name `a.txt` too. Returns the world.
 fn after_the_focused_rescan() -> Fx {
     let fx = world();
     let d = directive(&fx, "one");
-    let o = put(&fx, &d, &text_of(READS), &["--full"]);
+    let o = put(&fx, &d, &text_of(&covered(READS)), &["--full"]);
     assert_eq!(o.code, 0, "{}", o.all());
     let n = show(&fx, "one");
     assert_eq!(n["fresh"], true, "{n}");
@@ -336,11 +361,11 @@ fn after_the_focused_rescan() -> Fx {
         &[("b.txt", Some("b.txt two\n")), ("c.txt", Some("c.txt two\n"))],
     );
     let d = directive(&fx, "two");
-    let new = text_of(&[
+    let new = text_of(&covered(&[
         READS[0],
         (TRAPS, "Reads b", &["b.txt", "a.txt"], "reads b and a"),
         READS[2],
-    ]);
+    ]));
     let o = put(&fx, &d, &new, &["--read", "b.txt"]);
     assert_eq!(o.code, 0, "{}", o.all());
     fx
@@ -392,8 +417,9 @@ fn show_and_the_briefs_name_the_stale_entries_after_a_focused_rescan_and_fresh_n
     let section = bf::knowledge::note_section(&p, &["a.txt".to_string()]);
     assert!(!section.contains("fresh: the main"), "{section}");
     let items: Vec<&str> = section.lines().filter(|l| l.starts_with("  - ")).collect();
-    // `Reads a` and `Reads b` name `a.txt`; `Reads b` and `Reads c` are stale.
-    assert_eq!(items.len(), 4, "{section}");
+    // `Reads a`, `Reads b` and the coverage of `a.txt` name `a.txt`; `Reads b`, `Reads c` and the coverage
+    // of `c.txt` are stale.
+    assert_eq!(items.len(), 6, "{section}");
     assert!(items.iter().any(|l| l.contains("Reads a") && !l.contains("(")), "{section}");
     // The designer's section and the head's section show the same heading and lines of the note.
     assert_eq!(
@@ -433,11 +459,11 @@ fn the_writers_brief_names_each_stale_entry_with_its_files_and_a_rescan_of_them_
     assert!(!md.contains("- Traps: Reads a ("), "{md}");
     assert!(md.contains("name each of them with `--read`"), "{md}");
     // Reading the files of both entries and naming them clears the marks.
-    let new = text_of(&[
+    let new = text_of(&covered(&[
         READS[0],
         (TRAPS, "Reads b", &["b.txt", "a.txt"], "reads b and a"),
         (TRAPS, "Reads c", &["c.txt"], "reads c again"),
-    ]);
+    ]));
     let o = put(&fx, &d, &new, &["--read", "a.txt", "--read", "c.txt"]);
     assert_eq!(o.code, 0, "{}", o.all());
     let n = show(&fx, "two");
@@ -458,10 +484,12 @@ fn the_writers_brief_names_each_stale_entry_with_its_files_and_a_rescan_of_them_
         "{md}"
     );
     // The rescan names the gone file in its list and drops the entry, which clears its mark.
-    let new = text_of(&[
+    let mut kept = vec![
         READS[0],
         (TRAPS, "Reads b", &["b.txt", "a.txt"], "reads b and a"),
-    ]);
+    ];
+    kept.extend_from_slice(&COVER[..2]);
+    let new = text_of(&kept);
     let o = put(&fx, &d, &new, &["--read", "c.txt"]);
     assert_eq!(o.code, 0, "{}", o.all());
     let n = show(&fx, "two");
@@ -474,7 +502,7 @@ fn the_writers_brief_names_each_stale_entry_with_its_files_and_a_rescan_of_them_
 fn a_file_of_ids_changed_outside_the_engine_changes_no_mark() {
     let fx = world();
     let d = directive(&fx, "one");
-    let o = put(&fx, &d, &text_of(READS), &["--full"]);
+    let o = put(&fx, &d, &text_of(&covered(READS)), &["--full"]);
     assert_eq!(o.code, 0, "{}", o.all());
     assert_eq!(show(&fx, "one")["fresh"], true);
     // The engine reads the ids it kept, not the text on disk.
@@ -508,7 +536,7 @@ fn the_marks_cost_one_ls_tree_of_the_main_branch_for_each_show_and_brief_and_one
         .map(|(p, n, f, b)| (*p, n.as_str(), f.as_slice(), *b))
         .collect();
     let d = directive(&fx, "one");
-    let o = put(&fx, &d, &text_of(&owned), &["--full"]);
+    let o = put(&fx, &d, &text_of(&covered(&owned)), &["--full"]);
     assert_eq!(o.code, 0, "{}", o.all());
     // `c.txt` changes, so the entries on it, three of them, are stale.
     commit(&fx, &[("c.txt", Some("c.txt two\n"))]);
@@ -521,11 +549,12 @@ fn the_marks_cost_one_ls_tree_of_the_main_branch_for_each_show_and_brief_and_one
     let section = bf::knowledge::note_section(&p, &["b.txt".to_string()]);
     assert_eq!(ls_tree_calls() - before, 1, "one ls-tree for a brief");
     let lines: Vec<&str> = section.lines().filter(|l| l.starts_with("  - ")).collect();
-    // Two entries on the unit's file and one line for each of the three stale entries.
-    assert_eq!(lines.len(), 5, "{section}");
+    // Three entries on the unit's file (two of Traps and the coverage of `b.txt`) and one line for each of the
+    // four stale entries (three of Traps and the coverage of `c.txt`).
+    assert_eq!(lines.len(), 7, "{section}");
     assert_eq!(
         lines.iter().filter(|l| l.contains("changed on the main branch")).count(),
-        3,
+        4,
         "{section}"
     );
 }

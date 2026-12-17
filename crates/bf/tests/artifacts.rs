@@ -342,3 +342,71 @@ fn the_table_is_well_formed() {
         assert!(bf::schema::kind_by_name(kind).is_some(), "{}", row.name);
     }
 }
+
+/// A unit in review, and its working copy: the stand-in file of the new harness is committed before the
+/// unit starts, so the copy holds it too.
+fn unit_in_review() -> (Fx, std::path::PathBuf) {
+    let fx = Fx::tiny_run();
+    let agents = fx.root.join(".claude/agents");
+    fs::create_dir_all(&agents).unwrap();
+    fs::write(agents.join("implementer.md"), "stand-in\n").unwrap();
+    fx.commit_all("the new harness");
+    let wc = std::path::PathBuf::from(
+        fx.must(&["unit", "start", "U-1", "--json"]).json()["working_copy"]
+            .as_str()
+            .unwrap(),
+    );
+    fs::create_dir_all(wc.join("src")).unwrap();
+    fs::write(wc.join("src/hello.txt"), "hello\n").unwrap();
+    fx.must_in(
+        &wc,
+        &["evidence", "run", "X-1", "--unit", "U-1", "--", "test", "-f", "src/hello.txt"],
+    );
+    fx.must(&["report", "U-1", "--result", "built"]);
+    (fx, wc)
+}
+
+/// A finding of the unit with every part of its row, all but the one named.
+fn finding_without(left_out: Option<&str>) -> String {
+    let mut s = String::from("id=\"F-9\"\nkind=\"finding\"\ntitle=\"t\"\nunit=\"U-1\"\n");
+    for (part, line) in [
+        ("severity", "severity=\"high\"\n"),
+        ("where", "where=\"src/hello.txt:1\"\n"),
+        ("action", "action=\"fix it\"\n"),
+    ] {
+        if Some(part) != left_out {
+            s.push_str(line);
+        }
+    }
+    s
+}
+
+#[test]
+fn a_finding_put_from_a_unit_copy_with_no_token_is_checked_for_each_part_of_its_row() {
+    let (fx, wc) = unit_in_review();
+    let draft = fx.root.join("finding-draft.toml");
+    for part in ["severity", "where", "action"] {
+        fs::write(&draft, finding_without(Some(part))).unwrap();
+        let o = fx.bf_in(
+            &wc,
+            &["record", "put", "finding", "--file", draft.to_str().unwrap()],
+        );
+        assert_ne!(o.code, 0, "{part}: {}", o.all());
+        assert_four_parts(&o.stderr);
+        assert!(
+            o.stderr.contains(&format!("it misses the part `{part}`")),
+            "{part}: the refusal names the part:\n{}",
+            o.stderr
+        );
+        let p = fx.project();
+        assert!(p.get_record("F-9").unwrap().is_none(), "{part}: nothing is written");
+    }
+    // A whole finding from the same copy is taken.
+    fs::write(&draft, finding_without(None)).unwrap();
+    let o = fx.bf_in(
+        &wc,
+        &["record", "put", "finding", "--file", draft.to_str().unwrap()],
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert!(fx.project().get_record("F-9").unwrap().is_some());
+}

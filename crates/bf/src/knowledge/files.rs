@@ -113,24 +113,40 @@ impl Ids {
     }
 }
 
-/// Whether the put read the path: a full scan read all, a focused rescan the paths it names and the files
-/// under a folder it names. A folder it read only a file of was not read as a whole.
-fn read_by(scan: &Scan, path: &str) -> bool {
+/// Whether the put read the path: it is a path the put read or lies under a folder it read. A folder it read
+/// only a file of was not read as a whole. `read` is what `next_ids` works out once: a focused rescan's own
+/// list, or for a full scan the files of the coverage entries read deeply or skimmed. No arm gives yes for
+/// every path.
+fn read_by(read: &[String], path: &str) -> bool {
+    read.iter().any(|r| {
+        path == r
+            || path
+                .strip_prefix(r.as_str())
+                .is_some_and(|rest| rest.starts_with('/'))
+    })
+}
+
+/// The paths the put read. A focused rescan read the paths it names. A full scan read the files of every
+/// coverage entry of the new note whose read word is `deeply` or `skimmed`; a file it lists as left out, or
+/// does not list, it did not read (R-100, acceptance 11).
+fn read_paths(scan: &Scan, new: &Note) -> Vec<String> {
     match scan {
-        Scan::Full => true,
-        Scan::Focused(read) => read.iter().any(|r| {
-            path == r
-                || path
-                    .strip_prefix(r.as_str())
-                    .is_some_and(|rest| rest.starts_with('/'))
-        }),
+        Scan::Focused(read) => read.clone(),
+        Scan::Full => new.parts[COVERAGE]
+            .entries
+            .iter()
+            .filter(|e| matches!(e.read.as_deref(), Some("deeply") | Some("skimmed")))
+            .flat_map(|e| e.files.iter().map(|f| norm(f)))
+            .collect(),
     }
 }
 
 /// The ids after a put: for each entry of the new note and each of its paths, the id of the commit the put
-/// read when the put read that path, else the entry's own old id of it, else none. An entry never takes the
-/// id another entry holds for a path, and a coverage entry left out has none.
+/// read when the put read that path, else the entry's own old id of it, else none. A full scan reads only
+/// the paths its coverage lists as read deeply or skimmed, so every other path keeps its old id or gets
+/// none. An entry never takes the id another entry holds for a path, and a coverage entry left out has none.
 pub fn next_ids(old: &Ids, new: &Note, scan: &Scan, tree: &Tree) -> Ids {
+    let read = read_paths(scan, new);
     let mut out = Ids::default();
     for (i, part) in new.parts.iter().enumerate() {
         for e in &part.entries {
@@ -139,7 +155,7 @@ pub fn next_ids(old: &Ids, new: &Note, scan: &Scan, tree: &Tree) -> Ids {
             }
             for f in &e.files {
                 let path = norm(f);
-                let id = if read_by(scan, &path) {
+                let id = if read_by(&read, &path) {
                     tree.get(&path)
                 } else {
                     old.get(part.name, &e.name, &path)

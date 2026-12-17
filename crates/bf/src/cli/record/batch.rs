@@ -269,8 +269,14 @@ impl Run<'_> {
                 ));
             }
         }
-        // A role puts its record with its token, and the table of artifacts names the parts it holds.
-        take_parts(p, kind, &rec, args.flag("token"))?;
+        // A role puts its record with its token or from a working copy, and the table of artifacts names
+        // the parts it holds.
+        take_parts(
+            p,
+            kind,
+            &rec,
+            args.flag("token").is_some() || self.zone.is_some(),
+        )?;
         let st = &self.chain;
         let old = p.get_record(&id)?;
         // A finding of a gate or an amendment is put only as the review rules allow: never accepted by a

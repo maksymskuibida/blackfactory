@@ -121,6 +121,30 @@ fn a_shared_run_of_eleven_words_passes() {
 }
 
 #[test]
+fn a_shared_code_idiom_of_one_letter_names_and_digits_passes() {
+    let t = trees();
+    let line = "items.sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : 0);";
+    put(&t.reference, "build/store.ts", &format!("const x = 1;\n{line}\n"));
+    put(&t.engine, "harness/claude/panel/src/model.ts", &format!("export {{}};\n{line}\n"));
+    let o = t.overlap();
+    assert_eq!(o.code, 0, "{}", o.text);
+}
+
+#[test]
+fn a_prose_passage_with_single_letter_words_among_twelve_longer_ones_still_fails() {
+    let t = trees();
+    put(
+        &t.reference,
+        "workflow/notes.md",
+        "amber lanterns drift a quietly beyond seven I crooked bridges while pewter owls hum",
+    );
+    put(&t.engine, "harness/claude/skills/extra/guide.md", PASSAGE);
+    let o = t.overlap();
+    assert_eq!(o.code, 1, "{}", o.text);
+    assert!(o.text.contains("engine:harness/claude/skills/extra/guide.md"), "{}", o.text);
+}
+
+#[test]
 fn a_shared_passage_in_a_changed_file_outside_harness_fails() {
     let t = trees();
     put(&t.reference, "notes.md", PASSAGE);

@@ -5,7 +5,10 @@
 
 The covered files are named by covered.txt beside this script. Every covered file and every file of the reference
 copy is split into words (letters and digits, without regard to case, so a change of spacing, punctuation or case
-hides nothing). A run of 12 words in a row that both hold fails the scan; the report names both files and never
+hides nothing). Only a token of two or more characters that holds at least one letter is a word: a single letter or
+a run of digits is no text but the stuff of code idioms (a sort comparator of one-letter names and 0, 1, -1), and
+counting it made two unrelated files look alike. The same filter reads the covered files and the reference, so a
+copied prose passage still lines up word for word. A run of 12 words in a row that both hold fails the scan; the report names both files and never
 prints the shared words. Exit code 0 passes, 1 means a shared passage, 2 means a bad argument or rule. It only reads
 and calls no program but `git`. Standard library only.
 """
@@ -21,7 +24,8 @@ WORD = re.compile(r"[^\W_]+", re.UNICODE)
 
 
 def words_of(text):
-    return WORD.findall(text.lower())
+    """The words of a text: two or more characters, at least one a letter, in lower case."""
+    return [w for w in WORD.findall(text.lower()) if len(w) >= 2 and not w.isdigit()]
 
 
 def main():

@@ -201,10 +201,11 @@ fn cmd_record_put(args: &Args, p: &Project) -> R<()> {
     batch::put(args, p)
 }
 
-/// The intake line of a record put with a role's token (C-31, D-202): the parts its row of the table of
-/// artifacts names must be there, whatever the file. A put with no token is the human's, and has none.
-fn take_parts(p: &Project, kind: &schema::Kind, rec: &Value, token: Option<&str>) -> R<()> {
-    if token.is_some() {
+/// The intake line of a record put from a role (C-31, D-202): the parts its row of the table of artifacts
+/// names must be there, whatever the file. A put with a token, or any put from a working copy, comes from a
+/// role. A put from the main checkout with no token is the human's, and has no parts to check.
+fn take_parts(p: &Project, kind: &schema::Kind, rec: &Value, by_role: bool) -> R<()> {
+    if by_role {
         crate::artifacts::require(p, &crate::artifacts::record(kind.name), rec)?;
     }
     Ok(())
