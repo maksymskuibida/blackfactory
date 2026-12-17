@@ -11,6 +11,11 @@
 //!   `Form::Flat`, the flat form of 9d9d763 (`factory/records`, `factory/log`); `Form::Twenty`, the
 //!   moved form with nineteen more small intents.
 //!
+//! The shapes are the engine's: a gate a round with its own id, snapshots objects and `changes`
+//! arrays of `{check, off}`, receipts sealed with the key by `evidence::seal`. The gates stay open
+//! and the amendments stay unreplayed to a decision, because a decision needs a human turn whose
+//! words match its quote; the counts and the sizes the budget measures do not depend on that.
+//!
 //! Nothing here is copied from a live workspace: every text is made by a fixed pseudo-random
 //! generator, so two builds are the same bytes.
 //!
@@ -395,6 +400,16 @@ fn at(secs_after_start: u64) -> String {
     )
 }
 
+/// The value of the filler field: the shape the engine reads (a `snapshot` is an object, `changes` an
+/// array of `{check, off}` objects) with the filler text inside, other fields a plain string.
+fn shaped(pad: &str, text: &str) -> Value {
+    match pad {
+        "snapshot" => json!({"records": {"R-1": text}, "checks": {}}),
+        "changes" => json!([{"check": "X-1", "off": text}]),
+        _ => json!(text),
+    }
+}
+
 // ---- a sealed log ----
 
 /// A log being written: every line sealed with the key, chained to the one before.
@@ -436,13 +451,13 @@ impl Chain {
         if let Some(s) = &self.seal {
             m.insert("_in".into(), json!(s));
         }
-        m.insert(pad.into(), json!(""));
+        m.insert(pad.into(), shaped(pad, ""));
         let mut probe = m.clone();
         probe.insert("h".into(), json!("0".repeat(64)));
         let base = serde_json::to_string(&Value::Object(probe)).unwrap().len() + 1;
         let extra = len.saturating_sub(base);
         if extra > 0 {
-            m.insert(pad.into(), json!(rng.text(extra)));
+            m.insert(pad.into(), shaped(pad, &rng.text(extra)));
         } else {
             m.remove(pad);
         }
@@ -481,6 +496,7 @@ fn write_intent(
 ) {
     fs::create_dir_all(dir.join("evidence")).unwrap();
     let mut log = Chain::create(&dir.join("log/events.jsonl"), seal);
+    let mut gate_round = 0;
     for e in plan {
         let fields = match e.kind {
             "project.init" => json!({"project": "large-fixture"}),
@@ -492,7 +508,10 @@ fn write_intent(
                 json!({"unit": format!("U-{}", 1 + rng.below(138))})
             }
             "gate.open" => {
-                json!({"gate": "requirements", "gate_kind": "design", "round": 1, "ref": "r"})
+                // One gate a round, each with its own id, as a live intent opens them.
+                gate_round += 1;
+                json!({"gate": format!("requirements-r{gate_round}"), "gate_kind": "design",
+                    "round": gate_round, "ref": "r"})
             }
             k if k.starts_with("amend.") => json!({"amend": format!("A-{}", 1 + rng.below(75))}),
             _ => json!({}),
@@ -544,20 +563,28 @@ fn write_records(dir: &Path, n: usize, rng: &mut Rng) {
 fn write_receipts(dir: &Path, receipts: usize, outputs: usize, rng: &mut Rng) {
     fs::create_dir_all(dir).unwrap();
     for i in 1..=receipts {
-        let body = format!(
-            "at = \"{}\"\nbytes = {}\ncheck = \"X-{}\"\ncheck_hash = \"{}\"\ncontent_hash = \"{}\"\n\
-             file_hash = \"{}\"\nid = \"rc-{i:05}\"\nrecords_hash = \"{}\"\nseal = \"{}\"\n\
-             type = \"command\"\nreason = \"{}\"\n",
-            at(i as u64 * 17),
-            rng.below(100_000),
-            1 + rng.below(255),
-            rng.hex(64),
-            rng.hex(40),
-            rng.hex(64),
-            rng.hex(64),
-            rng.hex(64),
-            rng.text(2_500)
-        );
+        let mut v = toml::map::Map::new();
+        let mut put = |k: &str, x: toml::Value| {
+            v.insert(k.to_string(), x);
+        };
+        put("at", at(i as u64 * 17).into());
+        put("bytes", (rng.below(100_000) as i64).into());
+        put("check", format!("X-{}", 1 + rng.below(255)).into());
+        put("check_hash", rng.hex(64).into());
+        put("content_hash", rng.hex(40).into());
+        put("file_hash", rng.hex(64).into());
+        put("id", format!("rc-{i:05}").into());
+        put("records_hash", rng.hex(64).into());
+        put("type", "command".into());
+        put("command", "cargo nextest run".into());
+        put("exit", 0.into());
+        put("reason", rng.text(2_500).into());
+        let v = toml::Value::Table(v);
+        let json_v: Value = serde_json::to_value(&v).unwrap();
+        let sealed = bf::evidence::seal(KEY, &json_v);
+        let mut t = v.as_table().unwrap().clone();
+        t.insert("seal".into(), sealed.into());
+        let body = toml::to_string(&toml::Value::Table(t)).unwrap();
         fs::write(dir.join(format!("rc-{i:05}.toml")), body).unwrap();
     }
     for _ in 0..outputs {

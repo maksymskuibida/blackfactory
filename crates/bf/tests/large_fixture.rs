@@ -223,3 +223,41 @@ fn write_to_writes_into_the_folder_it_is_given_and_makes_the_same_bytes() {
         );
     }
 }
+
+/// The engine opens the default form as the ordinary intent `first` (R-111 acceptance 8): `bf status`
+/// on a copy succeeds, names the intent and reports no broken chain or head.
+#[test]
+fn the_engine_reads_the_default_form_as_the_intent_first() {
+    let (_t, w) = temp(Form::default());
+    let git = |args: &[&str]| {
+        let o = std::process::Command::new("git")
+            .args(args)
+            .current_dir(&w.root)
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    };
+    git(&["init", "-q", "-b", "main"]);
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_bf"))
+        .arg("status")
+        .current_dir(&w.root)
+        .env("BF_STATE_HOME", &w.state_base)
+        .env("HOME", w.root.join("home"))
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "{text}");
+    // With no intent chosen, `bf status` lists the open intents: the first one is named `first`.
+    assert!(
+        text.lines()
+            .any(|l| l.trim_start().starts_with("first") && l.contains("space default")),
+        "{text}"
+    );
+    for bad in ["broken", "chain", "head does not"] {
+        assert!(!text.to_lowercase().contains(bad), "{bad}: {text}");
+    }
+}
