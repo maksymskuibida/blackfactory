@@ -143,7 +143,7 @@ fn refused(tag: &str, fx: &Fx, o: &Out, holds_before: usize) {
 #[test]
 fn a_finding_settle_on_words_written_before_a_hold_with_no_event_is_refused() {
     for (tag, args) in [
-        ("accept", vec!["--accept", "r1.1", "--quote", WORDS]),
+        ("accept", vec!["--reason", "the human gave this reason for the accept", "--accept", "r1.1", "--quote", WORDS]),
         ("decline", vec!["--decline", "r1.1", "--reason", "not a defect", "--quote", WORDS]),
     ] {
         let fx = setup(false);

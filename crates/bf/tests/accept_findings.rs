@@ -176,6 +176,8 @@ fn accept_findings_a_fix_review_that_files_only_lows_ends_in_decide_low_findings
         "checkpoint",
         "finding",
         "K-1",
+        "--reason",
+        "the human gave this reason for the accept",
         "--accept",
         "low",
         "--quote",
@@ -228,7 +230,7 @@ fn accept_findings_a_medium_finding_of_a_parked_fix_review_is_accepted_in_the_hu
     let d = directive(&fx);
     assert_eq!(d["action"], "decide-checkpoint-fix", "{d}");
     // No words, no accept.
-    let o = fx.bf(&["checkpoint", "finding", "K-1", "--accept", "K-1-FF-2.1"]);
+    let o = fx.bf(&["checkpoint", "finding", "K-1", "--reason", "the human gave this reason for the accept", "--accept", "K-1-FF-2.1"]);
     assert_eq!(o.code, 2, "{}", o.all());
     assert!(o.stderr.contains("--quote"), "{}", o.stderr);
     // A finding the review never filed is refused.
@@ -237,6 +239,8 @@ fn accept_findings_a_medium_finding_of_a_parked_fix_review_is_accepted_in_the_hu
         "checkpoint",
         "finding",
         "K-1",
+        "--reason",
+        "the human gave this reason for the accept",
         "--accept",
         "K-1-FF-2.9",
         "--quote",
@@ -249,6 +253,8 @@ fn accept_findings_a_medium_finding_of_a_parked_fix_review_is_accepted_in_the_hu
         "checkpoint",
         "finding",
         "K-1",
+        "--reason",
+        "the human gave this reason for the accept",
         "--accept",
         "K-1-FF-2.1,r1.1",
         "--quote",
@@ -260,6 +266,8 @@ fn accept_findings_a_medium_finding_of_a_parked_fix_review_is_accepted_in_the_hu
             "checkpoint",
             "finding",
             "K-1",
+            "--reason",
+            "the human gave this reason for the accept",
             "--accept",
             "K-1-FF-2.1",
             "--quote",
@@ -311,6 +319,8 @@ fn accept_findings_the_human_releases_a_low_fix_and_the_builder_gets_the_remaini
         "checkpoint",
         "finding",
         "K-1",
+        "--reason",
+        "the human gave this reason for the accept",
         "--accept",
         "K-1-FF-1.1",
         "--quote",
@@ -381,6 +391,8 @@ fn accept_findings_words_that_name_another_fix_finding_do_not_accept_this_one() 
         "checkpoint",
         "finding",
         "K-1",
+        "--reason",
+        "the human gave this reason for the accept",
         "--accept",
         "K-1-FF-1.1",
         "--quote",
@@ -395,6 +407,8 @@ fn accept_findings_words_that_name_another_fix_finding_do_not_accept_this_one() 
         "checkpoint",
         "finding",
         "K-1",
+        "--reason",
+        "the human gave this reason for the accept",
         "--accept",
         "K-1-FF-1.1",
         "--quote",
