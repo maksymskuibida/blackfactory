@@ -106,6 +106,8 @@ const VALUE_FLAGS: &[&str] = &[
     "fix-findings",
     "answers",
     "severity",
+    "text",
+    "edit",
     "fix-quote",
     "need-files",
     "verdict",

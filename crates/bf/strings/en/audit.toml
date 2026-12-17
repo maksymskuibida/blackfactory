@@ -42,4 +42,8 @@
 "cli.audit.ids" = "  ids: {ids}"
 "cli.audit.read_as" = "  read as: {ids}"
 "cli.audit.quote" = "  quote: {quote}"
+"cli.audit.wording" = "  wording: {wording}"
+"cli.audit.earlier" = "  earlier wording: {wording}"
+"cli.audit.kind.checkpoint.finding.human" = "finding filed by the human"
+"cli.audit.kind.checkpoint.finding.edit" = "finding edited on the human's request"
 "cli.audit.message" = "  message:"

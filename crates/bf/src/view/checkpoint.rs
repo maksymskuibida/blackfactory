@@ -535,10 +535,29 @@ fn checkpoint_finding_rows(
             let mut quote = Value::Null;
             if human {
                 let turn = f["turn"].as_u64().unwrap_or(0).to_string();
-                let label = t("page.quote.label", &[("turn", &turn)]);
+                let worded = f["worded"].as_bool() == Some(true);
+                let label = t(
+                    if worded {
+                        "page.quote.label_worded"
+                    } else {
+                        "page.quote.label"
+                    },
+                    &[("turn", &turn)],
+                );
+                let said = if worded {
+                    s(f, "quote")
+                } else {
+                    s(f, "action")
+                };
                 body.push(text(&label));
-                body.push(text(s(f, "action")));
-                quote = json!({"label": label, "text": s(f, "action"), "turn": f["turn"]});
+                body.push(text(said));
+                quote = json!({"label": label, "text": said, "turn": f["turn"], "worded": worded});
+                if worded {
+                    tags.push(json!({"text": t("page.finding.worded", &[]), "tone": "none"}));
+                }
+                if f["edited"].as_bool() == Some(true) {
+                    tags.push(json!({"text": t("page.finding.edited", &[]), "tone": "none"}));
+                }
                 if f["severity_given"].as_bool() == Some(false) {
                     tags.push(
                         json!({"text": t("page.finding.weight.not_given", &[]), "tone": "none"}),
@@ -601,6 +620,8 @@ fn checkpoint_finding_rows(
             }
             let row = json!({
                 "quote": quote,
+                "worded": human && f["worded"].as_bool() == Some(true),
+                "edited": human && f["edited"].as_bool() == Some(true),
                 "waits_for": waits_key,
                 "weight_given": !human || f["severity_given"].as_bool() != Some(false),
                 "id": format!("r{}.{}", r.round, i + 1),

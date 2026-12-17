@@ -416,6 +416,41 @@ fn the_page_shows_a_human_finding_with_its_words_and_its_source() {
 }
 
 #[test]
+fn the_page_shows_the_wording_the_quoted_go_ahead_and_the_edited_mark() {
+    let fx = Fx::new();
+    project(&fx);
+    fx.human("Yes, record it.");
+    let o = fx.bf(&[
+        "checkpoint", "finding", "K-1", "--human", "--text", "The footer overlaps the logo.",
+        "--quote", "record it", "--severity", "medium",
+    ]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let row = row_of(&page(&fx), "r1.1");
+    assert!(body_text(&row).contains("The footer overlaps the logo."), "{row}");
+    assert_eq!(row["quote"]["text"], "record it", "{row}");
+    assert_eq!(row["quote"]["worded"], true, "{row}");
+    assert_eq!(row["worded"], true, "{row}");
+    assert_eq!(row["edited"], false, "{row}");
+    assert!(row["tags"].to_string().contains("worded by the conductor"), "{row}");
+    fx.human("Make it say the footer overlaps the menu.");
+    let o = fx.bf(&[
+        "checkpoint", "finding", "K-1", "--human", "--edit", "r1.1", "--text",
+        "The footer overlaps the menu.", "--quote", "say the footer overlaps the menu",
+    ]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let row = row_of(&page(&fx), "r1.1");
+    assert!(body_text(&row).contains("overlaps the menu"), "{row}");
+    assert!(!body_text(&row).contains("overlaps the logo"), "{row}");
+    assert_eq!(row["edited"], true, "{row}");
+    assert!(row["tags"].to_string().contains("edited"), "{row}");
+    // `bf audit` shows the wording, the quoted words and the edit.
+    let a = fx.must(&["audit"]).stdout;
+    assert!(a.contains("wording: The footer overlaps the menu."), "{a}");
+    assert!(a.contains("earlier wording: The footer overlaps the logo."), "{a}");
+    assert!(a.contains("quote: record it"), "{a}");
+}
+
+#[test]
 fn a_waiting_human_finding_says_what_it_waits_for() {
     // An open round of the review.
     let fx = Fx::new();

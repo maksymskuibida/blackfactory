@@ -220,6 +220,12 @@ pub(super) fn decision_row(i: usize, r: &Value) -> Value {
         if !ids.is_empty() {
             body.push(text(&t("page.audit.ids", &[("ids", &ids.join(", "))])));
         }
+        if let Some(w) = r["wording"].as_str() {
+            body.push(text(&t("page.audit.wording", &[("wording", w)])));
+        }
+        if let Some(w) = r["earlier"].as_str() {
+            body.push(text(&t("page.audit.earlier", &[("wording", w)])));
+        }
         body.push(text(&t(
             "page.audit.quote",
             &[("quote", r["quote"].as_str().unwrap_or(""))],
