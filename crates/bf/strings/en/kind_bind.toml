@@ -1,0 +1,156 @@
+# Strings of the kind binding (C-28, D-198, D-207, TH-23, TH-35, TH-37): the claim `bf roles claim --token`
+# and the refusals of the guard that judges each call of a bound agent by its kind.
+
+# What the claim prints after the head of a brief that is written.
+"kind_bind.brief.path" = "Your brief stands at `{path}`."
+
+# ---- the claim
+
+"kind_bind.claim.no_token.refused" = "claim a kind of work with no token"
+"kind_bind.claim.no_token.because" = "the claim binds an agent to the kind its token names, and the call names no token"
+"kind_bind.claim.no_token.do_this.1" = "Run `bf roles claim --token <token>` with the one-use token your prompt gives."
+"kind_bind.claim.no_token.worked_when" = "the claim prints the head of your brief and binds your kind"
+
+"kind_bind.claim.old_harness.refused" = "claim a kind of work in a project whose installed harness is the old one"
+"kind_bind.claim.old_harness.because" = "the four agent files `implementer`, `reviewer`, `verifier` and `judge` are not installed in this project, so no agent of the four roles can be started here"
+"kind_bind.claim.old_harness.do_this.1" = "Ask the human to install the harness again, so that `.claude/agents/implementer.md` stands in the project."
+"kind_bind.claim.old_harness.worked_when" = "the file `.claude/agents/implementer.md` exists and the claim binds a kind"
+
+"kind_bind.claim.no_pass.refused" = "claim a kind of work with no pass of the guard"
+"kind_bind.claim.no_pass.because" = "the guard writes a one-use pass when an agent of one of the four roles runs exactly `bf roles claim --token <token>`, and none stands for this token: the call did not come from such an agent, the pass was used, or the line holds more than the claim"
+"kind_bind.claim.no_pass.do_this.1" = "Run `bf roles claim --token <token>` again as one command on its own line, as your first call."
+"kind_bind.claim.no_pass.worked_when" = "the claim prints the head of your brief and binds your kind"
+
+"kind_bind.claim.bad_signature.refused" = "claim a kind of work with a pass the engine did not sign"
+"kind_bind.claim.bad_signature.because" = "the pass of this call does not carry the signature of the project's key, so it was not written by the guard"
+"kind_bind.claim.bad_signature.do_this.1" = "Run `bf roles claim --token <token>` again; the guard writes a new pass."
+"kind_bind.claim.bad_signature.worked_when" = "the claim prints the head of your brief and binds your kind"
+
+"kind_bind.claim.stale.refused" = "claim a kind of work with an old pass"
+"kind_bind.claim.stale.because" = "the guard wrote the pass of this call too long ago, and a pass serves only the call it was written for"
+"kind_bind.claim.stale.do_this.1" = "Run `bf roles claim --token <token>` again; the guard writes a new pass."
+"kind_bind.claim.stale.worked_when" = "the claim prints the head of your brief and binds your kind"
+
+"kind_bind.claim.other_pass.refused" = "claim a kind of work with the pass of another call"
+"kind_bind.claim.other_pass.because" = "the pass names another token than the one of this claim, so it belongs to another agent's call"
+"kind_bind.claim.other_pass.do_this.1" = "Run `bf roles claim --token <token>` with the token of your own prompt."
+"kind_bind.claim.other_pass.worked_when" = "the claim prints the head of your brief and binds your kind"
+
+"kind_bind.claim.contested.refused" = "claim a kind of work while another agent runs the same claim line"
+"kind_bind.claim.contested.because" = "two agents of one role ran the same claim at once, so the pass names neither of them, and binding one to the other's kind is never done"
+"kind_bind.claim.contested.do_this.1" = "Run the same `bf roles claim` line again as one command on its own line, as your first call."
+"kind_bind.claim.contested.worked_when" = "the claim prints the head of your brief and binds your kind"
+
+"kind_bind.claim.no_agent.refused" = "claim a kind of work for a call that names no agent"
+"kind_bind.claim.no_agent.because" = "the pass holds no agent id, so the claim cannot tell which agent it binds, and a fault leaves an agent narrower, never wider"
+"kind_bind.claim.no_agent.do_this.1" = "Stop and report this refusal in your closing message; the conductor starts you again."
+"kind_bind.claim.no_agent.worked_when" = "the pass names your agent and the claim binds your kind"
+
+"kind_bind.claim.spent.refused" = "claim a kind of work with a token the engine does not hold"
+"kind_bind.claim.spent.because" = "no token of the token store equals this one: it was spent by a report, dropped with its work, or never issued"
+"kind_bind.claim.spent.do_this.1" = "Stop and tell the conductor that your token is spent; it hands out a new one with the work."
+"kind_bind.claim.spent.worked_when" = "the conductor gives you a token that the token store holds, and the claim binds your kind"
+
+"kind_bind.claim.shape.refused" = "claim a kind of work for the token key `{key}`"
+"kind_bind.claim.shape.because" = "the key has no shape of a kind of work in the kind table, so the engine does not know which kind it names"
+"kind_bind.claim.shape.do_this.1" = "Stop and tell the conductor that the token names no kind of work."
+"kind_bind.claim.shape.worked_when" = "the token's key names a kind of work, and the claim binds it"
+
+"kind_bind.claim.other_role.refused" = "claim the kind `{kind}` as an agent of the role `{role}`"
+"kind_bind.claim.other_role.because" = "the token of the key `{key}` names a kind of the role `{kind_role}`, and this agent was started as the role `{role}`, so it may not take that kind"
+"kind_bind.claim.other_role.do_this.1" = "Stop and tell the conductor that you were started with a token of another role."
+"kind_bind.claim.other_role.worked_when" = "the conductor starts you under the role that the token's kind sits under, and the claim binds it"
+
+"kind_bind.claim.file_missing.refused" = "claim a kind of work while the agent file of the role `{role}` is not installed"
+"kind_bind.claim.file_missing.because" = "the file `.claude/agents/{role}.md` does not stand in the project, and the claim compares the installed file with the copy the engine holds"
+"kind_bind.claim.file_missing.do_this.1" = "Ask the human to install the harness again."
+"kind_bind.claim.file_missing.worked_when" = "the file `.claude/agents/{role}.md` stands in the project and the claim binds your kind"
+
+"kind_bind.claim.file_differs.refused" = "claim a kind of work while the agent file of the role `{role}` differs from the engine's copy"
+"kind_bind.claim.file_differs.because" = "the part of `.claude/agents/{role}.md` above its worker rules is not the file the engine holds, so a method nobody reviewed may follow the claim"
+"kind_bind.claim.file_differs.do_this.1" = "Ask the human to install the harness again; an agent does not edit the file."
+"kind_bind.claim.file_differs.worked_when" = "the installed file matches the engine's copy and the claim binds your kind"
+
+"kind_bind.claim.agent_bound.refused" = "claim a second kind of work as the same agent"
+"kind_bind.claim.agent_bound.because" = "this agent already holds the kind `{kind}`, and one agent holds one kind until its token is spent"
+"kind_bind.claim.agent_bound.do_this.1" = "Go on with the work of the kind you hold."
+"kind_bind.claim.agent_bound.worked_when" = "your next call is judged by the kind you hold"
+
+"kind_bind.claim.token_bound.refused" = "claim a kind of work with a token another agent holds"
+"kind_bind.claim.token_bound.because" = "this token already binds an agent, and one token binds one agent"
+"kind_bind.claim.token_bound.do_this.1" = "Stop and tell the conductor that your token is held by another agent."
+"kind_bind.claim.token_bound.worked_when" = "the conductor gives you a token no other agent holds, and the claim binds your kind"
+
+# ---- the guard
+
+"kind_bind.explore.refused" = "use the tool `{tool}` as an explore agent"
+"kind_bind.explore.because" = "an agent of the explore type is a collector: it reads and searches, and the guard holds it to Read, Glob and Grep, so that a helper meant to read only can neither write nor run anything"
+"kind_bind.explore.step" = "Use Read, Glob or Grep. A task that needs a shell or a write is started by the conductor on another agent type."
+"kind_bind.explore.worked" = "The agent only reads and searches, and returns its text."
+
+"kind_bind.hold.refused" = "use the tool `{tool}` before the claim"
+"kind_bind.hold.because" = "an agent of the role `{role}` holds no kind of work until it claims one with its token, and until then it may only read, search and claim"
+"kind_bind.hold.step" = "Run `bf roles claim --token <your token>` as one command on its own line, then go on with the head it prints."
+"kind_bind.hold.worked" = "The claim binds your kind, and your next call is judged by that kind."
+
+"kind_bind.hold_fault.refused" = "use the tool `{tool}` while the guard cannot tell this agent's kind"
+"kind_bind.hold_fault.because" = "the call of this `{role}` agent names no agent id, or the binding the table holds cannot be read, so the guard holds the agent to reading, never wider"
+"kind_bind.hold_fault.step" = "Stop and report this refusal in your closing message; the conductor starts you again."
+"kind_bind.hold_fault.worked" = "The conductor starts you again and your claim binds your kind."
+
+"kind_bind.tool.refused" = "use the tool `{tool}` as the kind `{kind}`"
+"kind_bind.tool.because" = "the kind of work `{kind}` has no `{tool}` among its tools, and the guard refuses a tool the kind lacks even when the agent file lists it"
+"kind_bind.tool.step" = "Do the work with the tools of your kind: {tools}."
+"kind_bind.tool.worked" = "Every call of yours uses a tool of your kind."
+
+"kind_bind.mint.refused" = "run `bf {command}`"
+"kind_bind.mint.because" = "only the conductor hands out and lifts tokens: an agent that could ask for a token could take a wider kind of work than the one it was started for"
+"kind_bind.mint.step" = "Work with the token of your prompt. If you need another kind of work, say so in your report and the conductor starts it."
+"kind_bind.mint.worked" = "No token is handed out by an agent."
+
+"kind_bind.mint.opaque.refused" = "run an engine call whose words before the subcommand the guard cannot read"
+"kind_bind.mint.opaque.because" = "a word built at run time before or at the subcommand may expand to a command that hands out a token, and only the conductor hands out tokens"
+"kind_bind.mint.opaque.step" = "Write the command out in plain words."
+"kind_bind.mint.opaque.worked" = "The guard reads every word of the command."
+
+"kind_bind.token.refused" = "hand in with a token that is not the token of your kind of work"
+"kind_bind.token.because" = "this call carries a `--token` word that does not hash to the token of this agent's binding, so it could hand in an artifact of another kind"
+"kind_bind.token.step" = "Use the token of your prompt, written out in the command."
+"kind_bind.token.worked" = "Every `--token` of your calls is the token you claimed with."
+
+"kind_bind.token.opaque.refused" = "run an engine call with a word the guard cannot read"
+"kind_bind.token.opaque.because" = "a word built at run time in this call may expand to a `--token` of another kind, and a bound agent hands in with its own token only"
+"kind_bind.token.opaque.step" = "Write the command out in plain words, with your own token."
+"kind_bind.token.opaque.worked" = "The guard reads every word of the command."
+
+"kind_bind.human_rule.refused" = "run `bf rules propose --human`"
+"kind_bind.human_rule.because" = "only the conductor files the human's words as a rule proposal, and this call comes from a session that the harness marks as the agent type `{agent}`"
+"kind_bind.human_rule.step" = "Report your own state with `bf report`; the conductor files the human's words."
+"kind_bind.human_rule.worked" = "`bf next` gives the conductor the step for the human's words."
+
+"kind_bind.human_rule.opaque.refused" = "run a rules call whose words before the subcommand the guard cannot read"
+"kind_bind.human_rule.opaque.because" = "only the conductor files the human's words as a rule proposal, and this call, from a session that the harness marks as the agent type `{agent}`, has a word built at run time before or at the subcommand, or a hidden cargo alias, and that may expand to `rules propose --human`, so it may be that step"
+"kind_bind.human_rule.opaque.step" = "Write the command out in plain words."
+"kind_bind.human_rule.opaque.worked" = "The guard reads every word of the command."
+
+# ---- the claim with no token (D-198): the human lifted the role tokens
+
+"kind_bind.claim.both.refused" = "claim a kind of work with a token and a kind at once"
+"kind_bind.claim.both.because" = "the claim names its kind by its token, or, with the role tokens lifted, by `--kind`, and a call that gives both names the kind twice"
+"kind_bind.claim.both.do_this.1" = "Run `bf roles claim --token <token>` with the token of your prompt, or, when your prompt gives no token, `bf roles claim <subject> --kind <kind>`."
+"kind_bind.claim.both.worked_when" = "the claim names its kind once and binds it"
+
+"kind_bind.claim.tokens_on.refused" = "claim a kind of work by `--kind` while the role tokens are kept"
+"kind_bind.claim.tokens_on.because" = "the claim with no token is for a project whose human lifted the role tokens, and here a kind of work is named by the token of the prompt"
+"kind_bind.claim.tokens_on.do_this.1" = "Run `bf roles claim --token <token>` with the one-use token your prompt gives."
+"kind_bind.claim.tokens_on.worked_when" = "the claim prints the head of your brief and binds your kind"
+
+"kind_bind.claim.no_subject.refused" = "claim a kind of work with no subject"
+"kind_bind.claim.no_subject.because" = "the claim with no token binds the kind named by `--kind` to the work of one subject (a unit, a checkpoint, an amendment or `design`), and the call names none, or a word the engine cannot read as one"
+"kind_bind.claim.no_subject.do_this.1" = "Run `bf roles claim <subject> --kind <kind>` with the subject and the kind your prompt names."
+"kind_bind.claim.no_subject.worked_when" = "the claim prints the head of your brief and binds your kind"
+
+"kind_bind.claim.unknown_kind.refused" = "claim the kind `{kind}`"
+"kind_bind.claim.unknown_kind.because" = "the kind table has no kind of work of that name"
+"kind_bind.claim.unknown_kind.do_this.1" = "Run `bf roles list` for the kinds, and claim the one your prompt names."
+"kind_bind.claim.unknown_kind.worked_when" = "the kind is one of the table's and the claim binds it"

@@ -38,6 +38,12 @@ pub(crate) fn read_tokens(p: &Project) -> Value {
 /// out. A token is spent by one successful report; it is dropped when its work is no longer open, and
 /// kept while it is, whether or not this read shows the directive.
 pub(crate) fn sync_tokens(p: &Project, v: &mut Value) -> R<()> {
+    sync_tokens_locked(p, v)?;
+    // A token dropped here ends its binding (D-198).
+    crate::guard::bind::tokens_changed(p)
+}
+
+fn sync_tokens_locked(p: &Project, v: &mut Value) -> R<()> {
     let _tl = crate::lock::tokens(p)?;
     let mut tokens = read_tokens(p);
     // Old format (hash -> {unit, role}) is dropped.
@@ -281,11 +287,14 @@ pub(crate) fn check_token(p: &Project, unit: &str, role: &str, token: Option<&st
 }
 
 pub(crate) fn spend_token(p: &Project, key: &str) -> R<()> {
-    let _tl = crate::lock::tokens(p)?;
-    let mut v = read_tokens(p);
-    if let Some(o) = v.as_object_mut() {
-        o.remove(key);
+    {
+        let _tl = crate::lock::tokens(p)?;
+        let mut v = read_tokens(p);
+        if let Some(o) = v.as_object_mut() {
+            o.remove(key);
+        }
+        util::atomic_write(&p.tokens_path(), serde_json::to_string(&v)?.as_bytes())?;
     }
-    util::atomic_write(&p.tokens_path(), serde_json::to_string(&v)?.as_bytes())?;
-    Ok(())
+    // The binding of a spent token ends: the signed table is rewritten without it (D-198).
+    crate::guard::bind::tokens_changed(p)
 }

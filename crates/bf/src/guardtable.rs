@@ -36,6 +36,26 @@ impl Project {
         protected
     }
 
+    /// The paths no agent may write, delete or move, and none may run a file of but the scripts of a skill:
+    /// the installed agent files and skills of the project, which only the human's install writes
+    /// (TH-25). The signed table holds them beside `protected`, for every project, whichever harness is
+    /// installed there.
+    pub fn protected_write_paths(&self) -> Vec<String> {
+        vec![".claude/agents/".into(), ".claude/skills/".into()]
+    }
+
+    /// The bindings of the intents in `live` whose token still holds the same hash in that intent's token
+    /// store: the agents the guard judges by a kind (D-198).
+    fn bindings_of(&self, live: &[(String, String)]) -> Vec<Value> {
+        let mut out: Vec<Value> = Vec::new();
+        for (space, intent) in live {
+            if let Ok(q) = self.clone().with_intent(space, intent) {
+                out.extend(crate::guard::bind::live_bindings(&q));
+            }
+        }
+        out
+    }
+
     /// The path of the guard table's number counter.
     fn guard_gen_path(&self) -> std::path::PathBuf {
         self.state_dir().join("guard.gen")
@@ -297,6 +317,11 @@ impl Project {
             "root": self.root.to_string_lossy(),
             "allow": self.policy.guard.allow,
             "protected": self.protected_paths(),
+            "protected_write": self.protected_write_paths(),
+            "new_harness": crate::roles::kinds::new_harness(self),
+            "tokens": self.policy.roles.tokens,
+            "kinds": crate::guard::bind::kind_rows(),
+            "bindings": self.bindings_of(&live),
             "work_prefix": self.work_root().to_string_lossy(),
             "deny_commands": [
                 {"words": ["bf", "human-turn"], "reason": t("guard_intents.deny.human_turn", &[])},
