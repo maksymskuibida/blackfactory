@@ -60,7 +60,7 @@ fn the_first_intent_has_the_size_of_the_live_one() {
     );
     let d = w.first_dir(Form::Moved);
     assert_eq!(count_files(&d.join("records"), ""), FIRST_RECORDS);
-    assert_eq!(count_files(&d.join("records"), "R-") > 0, true);
+    assert!(count_files(&d.join("records"), "R-") > 0);
     assert_eq!(count_files(&d.join("receipts"), ""), FIRST_RECEIPT_FILES);
     assert_eq!(count_files(&d.join("receipts"), "rc-"), FIRST_RECEIPTS);
 }
