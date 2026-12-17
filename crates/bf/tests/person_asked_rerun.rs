@@ -186,7 +186,7 @@ fn an_accepted_medium_review_finding_gives_the_review_its_receipt_and_the_close_
     assert_eq!(o.code, 0, "{}", o.all());
     assert!(receipts_of(&fx, "X-3").is_empty());
     fx.human("I accept r1.1, it is fine as it is.");
-    fx.must(&["checkpoint", "finding", "K-1", "--accept", "r1.1", "--quote", "I accept r1.1"]);
+    fx.must(&["checkpoint", "finding", "K-1", "--accept", "r1.1", "--reason", "the human gave this reason for the accept", "--quote", "I accept r1.1"]);
     let r = receipts_of(&fx, "X-3");
     assert_eq!(r.len(), 1, "{r:?}");
     let says = r[0]["reason"].as_str().unwrap();
@@ -281,7 +281,7 @@ fn a_person_asked_review_of_a_parked_checkpoint_is_given() {
     // The finding of the first round is still open and still the human's: findings are handled as before.
     assert!(directive(&fx, "decide-checkpoint-review").is_some());
     fx.human("I accept r1.1.");
-    fx.must(&["checkpoint", "finding", "K-1", "--accept", "r1.1", "--quote", "I accept r1.1."]);
+    fx.must(&["checkpoint", "finding", "K-1", "--accept", "r1.1", "--reason", "the human gave this reason for the accept", "--quote", "I accept r1.1."]);
     fx.must(&["checkpoint", "close", "K-1"]);
 }
 
@@ -453,7 +453,7 @@ fn no_receipt_heals_from_a_round_before_a_request_or_with_a_blocking_finding_ope
     // The human asks for the review again, then ends the finding of the round before the request.
     assert_eq!(rerun(&fx, "X-3", "Review it again first.").code, 0);
     fx.human("I accept r1.1.");
-    fx.must(&["checkpoint", "finding", "K-1", "--accept", "r1.1", "--quote", "I accept r1.1."]);
+    fx.must(&["checkpoint", "finding", "K-1", "--accept", "r1.1", "--reason", "the human gave this reason for the accept", "--quote", "I accept r1.1."]);
     assert!(directive(&fx, "review-checkpoint").is_some());
     assert_ne!(fx.bf(&["checkpoint", "close", "K-1"]).code, 0);
     assert!(receipts_of(&fx, "X-3").is_empty(), "a round before the request settles nothing");
