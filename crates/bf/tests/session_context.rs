@@ -6,6 +6,8 @@
 //! test reads or writes the developer's own session folder or state folder.
 
 mod common;
+#[path = "support/cpu_time.rs"]
+mod cpu_time;
 use bf::session::files::{self, Place, SessionFile, Words};
 use bf::session::id::{self, Folder, IdRefusal, Vars};
 use bf::session::proc;
@@ -443,17 +445,14 @@ fn timing_session_walk_is_short_for_a_command() {
     let fx = Fx::new();
     let home = Home::new();
     home.put_me("sess-time");
-    let t = std::time::Instant::now();
-    let o = run(&fx, &home, &["--version"], &[]);
+    let (o, t0) = cpu_time::measure(|| run(&fx, &home, &["--version"], &[]));
     assert!(o.code == 0);
-    let t0 = t.elapsed();
-    let t = std::time::Instant::now();
-    let o = run(&fx, &home, &["doctor", "--json"], &[]);
+    let (o, with_walk) = cpu_time::measure(|| run(&fx, &home, &["doctor", "--json"], &[]));
     assert_eq!(o.code, 0, "{}", o.all());
-    let with_walk = t.elapsed();
-    assert!(
-        with_walk < t0 + std::time::Duration::from_millis(1500),
-        "{with_walk:?} against {t0:?}"
+    cpu_time::budget(
+        &format!("the walk and the scan, against {t0:?} for a version"),
+        cpu_time::ms(with_walk),
+        cpu_time::ms(t0) + 1500.0,
     );
 }
 

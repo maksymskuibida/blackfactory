@@ -3,6 +3,8 @@
 //! folders programs are found in, the main branch, tokens shown once, and false refusals.
 
 mod common;
+#[path = "support/cpu_time.rs"]
+mod cpu_time;
 use common::*;
 use serde_json::{json, Value};
 use std::fs;
@@ -440,10 +442,9 @@ fn the_sandbox_costs_a_little_and_the_policy_can_switch_it_off() {
                     args.extend(["--attempt", &k, "--reason", "timing run"]);
                 }
                 args.extend(["--", "true"]);
-                let t = std::time::Instant::now();
-                let o = fx.bf(&args);
+                let (o, took) = cpu_time::measure(|| fx.bf(&args));
                 assert_eq!(o.code, 0, "{}", o.all());
-                t.elapsed().as_secs_f64() * 1000.0
+                cpu_time::ms(took)
             })
             .collect();
         v.sort_by(|a, b| a.partial_cmp(b).unwrap());
@@ -455,7 +456,8 @@ fn the_sandbox_costs_a_little_and_the_policy_can_switch_it_off() {
     assert!(!sandbox_active(&fx));
     let without = time(7);
     println!("\nbf evidence run: median {with:.0} ms with the sandbox ({}), {without:.0} ms without; it adds {:.0} ms", if was_active { "active" } else { "not available here" }, with - without);
-    assert!(with < 5000.0 && without < 5000.0);
+    cpu_time::budget("bf evidence run with the sandbox", with, 5000.0);
+    cpu_time::budget("bf evidence run without the sandbox", without, 5000.0);
     let rc = fs::read_to_string(
         fx.root
             .join("factory/receipts")

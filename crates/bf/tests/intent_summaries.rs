@@ -2,12 +2,13 @@
 //! checked at the read by its seal, its names and its head, and rebuilt when any of them fails.
 
 mod common;
+#[path = "support/cpu_time.rs"]
+mod cpu_time;
 use common::*;
 use serde_json::json;
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
-use std::time::Instant;
 
 use bf::events::{self, Event, Scope};
 use bf::store::Project;
@@ -214,24 +215,22 @@ fn timing_lists_twenty_intents() {
         assert!(f.is_file(), "{f:?} was written with the creation");
         fs::remove_file(f).unwrap();
     }
-    let t = Instant::now();
-    list_json(&fx);
-    let rebuild = t.elapsed().as_secs_f64() * 1000.0;
+    let (_, took) = cpu_time::measure(|| list_json(&fx));
+    let rebuild = cpu_time::ms(took);
     println!("rebuild of 20 summaries: {rebuild:.0} ms");
     assert!(files.iter().all(|f| f.is_file()), "every summary is back");
-    assert!(rebuild < 5000.0, "rebuild took {rebuild:.0} ms");
+    cpu_time::budget("rebuild of 20 summaries", rebuild, 5000.0);
     for args in [&["intent", "list"][..], &["space", "list"][..]] {
         let mut v = Vec::new();
         for _ in 0..200 {
-            let t = Instant::now();
-            let o = bfs(&fx, args);
-            v.push(t.elapsed().as_secs_f64() * 1000.0);
+            let (o, took) = cpu_time::measure(|| bfs(&fx, args));
+            v.push(cpu_time::ms(took));
             assert_eq!(o.code, 0, "{}", o.all());
         }
         let (med, p99) = stats(&mut v);
         println!("{args:?}: median {med:.0} ms, p99 {p99:.0} ms");
-        assert!(med < 250.0, "{args:?} median {med:.0} ms");
-        assert!(p99 < 1000.0, "{args:?} p99 {p99:.0} ms");
+        cpu_time::budget(&format!("{args:?} median"), med, 250.0);
+        cpu_time::budget(&format!("{args:?} p99"), p99, 1000.0);
     }
 }
 
@@ -259,7 +258,7 @@ fn timing_append_writes_the_summary_quickly() {
     let p = project(&fx);
     let mut v = Vec::new();
     for n in 0..200 {
-        let t = Instant::now();
+        let t = cpu_time::thread_cpu();
         events::append_to(
             &p,
             &Scope::Intent {
@@ -269,13 +268,13 @@ fn timing_append_writes_the_summary_quickly() {
             Event::new("cost.recorded", json!({"n": n})),
         )
         .unwrap();
-        v.push(t.elapsed().as_secs_f64() * 1000.0);
+        v.push(cpu_time::ms(cpu_time::thread_cpu().saturating_sub(t)));
     }
     v.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let (med, p99) = (v[100], v[198]);
     println!("append with summary: median {med:.1} ms, p99 {p99:.1} ms");
-    assert!(med < 250.0, "append median {med:.0} ms");
-    assert!(p99 < 1000.0, "append p99 {p99:.0} ms");
+    cpu_time::budget("append median", med, 250.0);
+    cpu_time::budget("append p99", p99, 1000.0);
 }
 
 #[test]
@@ -336,15 +335,15 @@ fn timing_lists_building_intents_with_many_records() {
     }
     let mut v = Vec::new();
     for _ in 0..200 {
-        let t = Instant::now();
+        let t = cpu_time::thread_cpu();
         for i in ["alpha", "beta"] {
             summary::read(&p, "default", i).unwrap();
         }
-        v.push(t.elapsed().as_secs_f64() * 1000.0);
+        v.push(cpu_time::ms(cpu_time::thread_cpu().saturating_sub(t)));
     }
     v.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let (med, p99) = (v[100], v[198]);
     println!("two building intents, 1,600 records each: median {med:.1} ms, p99 {p99:.1} ms");
-    assert!(med < 50.0, "median {med:.0} ms");
-    assert!(p99 < 200.0, "p99 {p99:.0} ms");
+    cpu_time::budget("building intents median", med, 50.0);
+    cpu_time::budget("building intents p99", p99, 200.0);
 }

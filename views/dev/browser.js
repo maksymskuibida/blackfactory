@@ -3,7 +3,7 @@
  *
  *   node views/dev/browser.js --which
  *   node views/dev/browser.js --page FILE.html [--chrome PATH] [--width 1280] [--height 800] [--scheme light|dark]
- *                             [--script FILE.js] [--init FILE.js] [--timeout MS] [--hash #FRAGMENT] [--motion reduce|no-preference] [--touch]
+ *                             [--script FILE.js] [--init FILE.js] [--timeout MS] [--hash #FRAGMENT] [--motion reduce|no-preference] [--touch] [--metrics]
  *   node views/dev/browser.js --serve D      (the broker: one Chrome for every page run of a checkout)
  *
  * Which browser (D-67): `--chrome` or BF_CHROME, else chrome-headless-shell on PATH, below ~/.cache/bf/chrome-headless-shell/
@@ -17,7 +17,8 @@
  * One run: a browser context, a target and a flattened session of its own, disposed however the run ends. The test script is the
  * body of an async function run in the page after load; it may call `await window.bfKey('Enter')` (real key input on the focused
  * element), and, in a run with --touch, `await window.bfSwipe(x1, y1, x2, y2)` (a real one-finger touch swipe through the
- * compositor, with the page emulated as a touch phone; the finger rests before it lifts, so no fling follows). The output is one JSON object: errors, blocked, width, height, scheme, result, scroll, focused, browser_kind.
+ * compositor, with the page emulated as a touch phone; the finger rests before it lifts, so no fling follows). The output is one JSON object: errors, blocked, width, height, scheme, result, scroll, focused, browser_kind; with --metrics (the page form only), also thread_cpu_ms, the processor time of the page's main thread
+ * from DevTools Performance.getMetrics (ThreadTime), read once after the test script.
  * Exit 0 with the JSON; exit 2 with a reason on stderr when no run could be made. Node standard library only. */
 'use strict';
 const fs = require('fs');
@@ -342,6 +343,7 @@ async function runPage(cdp, kind, req, opts) {
     if (req.init) await within(send('Page.addScriptToEvaluateOnNewDocument', { source: req.init }));
     await within(send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: !!req.touch }));
     const pageUrl = 'file://' + path.resolve(req.page).split(path.sep).map(encodeURIComponent).join('/') + (req.hash || '');
+    if (req.metrics) await within(send('Performance.enable'));
     armed = true;
     await within(send('Page.navigate', { url: pageUrl }));
     await within(loaded);
@@ -362,7 +364,16 @@ async function runPage(cdp, kind, req, opts) {
       await within(send('Runtime.evaluate', { expression: 'new Promise(r => requestAnimationFrame(() => setTimeout(r, 50)))', awaitPromise: true }));
     }
     const m = await within(send('Runtime.evaluate', { expression: MEASURE, returnByValue: true }));
-    return Object.assign({ errors, blocked, width, height, scheme, result }, m.result.value, { browser_kind: kind });
+    const out = Object.assign({ errors, blocked, width, height, scheme, result }, m.result.value, { browser_kind: kind });
+    if (req.metrics) {
+      // One reading, after the test script: a renderer swap during the load would split two readings across processes.
+      const r = await within(send('Performance.getMetrics'));
+      const t = (r.metrics || []).find(x => x.name === 'ThreadTime');
+      if (!t) throw new Error('Chrome gave no ThreadTime metric');
+      if (typeof t.value !== 'number' || !Number.isFinite(t.value) || t.value < 0) throw new Error('Chrome gave a ThreadTime that is not a finite number of seconds, not below zero: ' + t.value);
+      out.thread_cpu_ms = t.value * 1000;
+    }
+    return out;
   } finally {
     clearTimeout(deadlineTimer);
     if (sessionId) cdp.sessions.delete(sessionId);
@@ -388,7 +399,7 @@ async function pagePrivate() {
     const scriptFile = arg('script'), initFile = arg('init');
     const req = {
       page: arg('page'), width: parseInt(arg('width', '1280'), 10), height: parseInt(arg('height', '800'), 10),
-      scheme: arg('scheme', 'light'), motion: arg('motion', 'no-preference'), hash: arg('hash', ''), touch: has('touch'),
+      scheme: arg('scheme', 'light'), motion: arg('motion', 'no-preference'), hash: arg('hash', ''), touch: has('touch'), metrics: has('metrics'),
       script: scriptFile ? fs.readFileSync(scriptFile, 'utf8') : '', init: initFile ? fs.readFileSync(initFile, 'utf8') : '',
       timeout_ms: parseInt(arg('timeout', '180000'), 10),
     };
@@ -574,6 +585,7 @@ async function serve(D) {
   async function handle(sock, line) {
     let req;
     try { req = JSON.parse(line); } catch (e) { sock.end(JSON.stringify({ error: 'the request is not one JSON line' }) + '\n'); return; }
+    req.metrics = false; // the broker form never reads the page's processor time
     if (exiting) { sock.destroy(); return; }
     pending++;
     clearTimeout(idleTimer);
@@ -644,6 +656,6 @@ if (has('which')) {
   if (!fs.existsSync(arg('page', ''))) { process.stderr.write('the page file does not exist: ' + arg('page') + '\n'); process.exit(2); }
   pagePrivate();
 } else {
-  process.stderr.write('usage: browser.js --which | --page FILE.html [--chrome PATH ...] | --serve D\n');
+  process.stderr.write('usage: browser.js --which | --page FILE.html [--chrome PATH ...] [--metrics: also print thread_cpu_ms] | --serve D\n');
   process.exit(2);
 }

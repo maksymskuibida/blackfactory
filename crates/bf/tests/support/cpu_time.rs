@@ -154,8 +154,12 @@ pub fn budget(what: &str, measured_ms: f64, limit_ms: f64) {
 /// `budget` with the kind of build given, so the rule itself can be tried in either kind.
 pub fn budget_in(release: bool, what: &str, measured_ms: f64, limit_ms: f64) {
     let build = if release { "release" } else { "debug" };
-    println!("  {what}: {measured_ms:.1} ms of processor time, limit {limit_ms:.1} ms ({build} build)");
+    println!(
+        "  {what}: {measured_ms:.1} ms of processor time, limit {limit_ms:.1} ms ({build} build)"
+    );
     if release && (measured_ms >= limit_ms || measured_ms.is_nan()) {
-        panic!("{what}: {measured_ms:.1} ms of processor time is over its limit of {limit_ms:.1} ms");
+        panic!(
+            "{what}: {measured_ms:.1} ms of processor time is over its limit of {limit_ms:.1} ms"
+        );
     }
 }
