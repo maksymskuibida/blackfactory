@@ -118,6 +118,7 @@ fn put(fx: &Fx, d: &serde_json::Value, body: &str) -> Out {
             draft.to_str().unwrap(),
             "--token",
             d["token"].as_str().unwrap(),
+            "--full",
             "--json",
         ],
         "",
@@ -151,6 +152,7 @@ fn the_note_is_handed_in_from_the_workspace_root_by_the_intent_the_brief_names()
             draft.to_str().unwrap(),
             "--token",
             d["token"].as_str().unwrap(),
+            "--full",
             "--json",
         ],
     );
@@ -223,6 +225,7 @@ fn the_first_design_gives_the_writer_first_and_a_second_intent_reuses_the_note()
             d["draft"].as_str().unwrap(),
             "--token",
             d["token"].as_str().unwrap(),
+            "--full",
         ],
     );
     assert_ne!(o.code, 0, "{}", o.all());
@@ -329,7 +332,7 @@ fn a_zero_width_character_a_marker_and_a_wrong_name_are_refused() {
     ] {
         let o = fx.bf_env(
             &copy,
-            &["knowledge", "put", repo, "--file", draft, "--token", token],
+            &["knowledge", "put", repo, "--file", draft, "--token", token, "--full"],
             "",
             &[],
         );
@@ -1059,6 +1062,7 @@ fn each_space_keeps_its_own_notes() {
             draft.to_str().unwrap(),
             "--token",
             d["token"].as_str().unwrap(),
+            "--full",
         ],
         "",
         &[],
@@ -1093,6 +1097,7 @@ fn the_writers_cost_counts_against_the_space_and_the_note_is_no_record() {
             draft.to_str().unwrap(),
             "--token",
             d["token"].as_str().unwrap(),
+            "--full",
             "--cost",
             "7",
         ],
