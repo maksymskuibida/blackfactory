@@ -1,0 +1,33 @@
+# The files both harness scans read (C-44, R-105). One rule to a line: `<kind> <where> <what>`.
+# Blank lines and lines that start with # are ignored. Both scripts of this folder read this file.
+#
+# read engine <folder>/      every file under the folder of the engine repository
+# read engine changed        every other file of the engine repository that the run changed since the
+#                            merge base of its commit with the main branch (committed, staged, edited
+#                            and new files), so nothing slips in outside harness/ (TH-31)
+# read workspace <folder>/   every file under the folder of the workspace
+# read workspace installed   .claude/skills/<name>/ for each <name> under harness/claude/skills/ of the
+#                            engine repository, the skill folders the installer writes (C-42)
+# skip name <pattern>        a file whose name fits the pattern is never read (shell pattern)
+# skip folder <name>         a folder of this name is never entered
+#
+# Under .claude/ of a workspace only the folders named below are read; nothing else is covered.
+read engine harness/
+read engine changed
+read workspace .claude/agents/
+read workspace .claude/skills/factory/
+read workspace .claude/skills/factory-panel/
+read workspace installed
+read workspace .claude/commands/
+read workspace .claude/hooks/
+read workspace .claude/ux/
+
+# Never read: backups, worktrees, settings files and their backups, a folder listing the system writes.
+skip name *.bak
+skip name *.bak.*
+skip name settings.json
+skip name settings.json.*
+skip name settings.local.json
+skip name settings.local.json.*
+skip name .DS_Store
+skip folder worktrees
