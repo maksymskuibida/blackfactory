@@ -458,8 +458,12 @@ fn take_pass(p: &Project, amend: &str, token: Option<&str>) -> Result<Pass, Stri
     })
 }
 
-/// The harness copy of the role file, compiled in.
-const ROLE_FILE: &[u8] = include_bytes!("../../../harness/claude/agents/repair-judge.md");
+/// The role file of the judge with the new harness (C-37): `judge.md`, compiled in.
+const ROLE_FILE: &[u8] = include_bytes!("../../../harness/claude/agents/judge.md");
+
+/// The role file of the repair judge as it stands at the base 60515a6 (D-196), compiled in for the old
+/// harness, so a project that still has `repair-judge.md` keeps its check (TH-26).
+const BASE_ROLE_FILE: &[u8] = include_bytes!("judge/repair-judge.base.md");
 
 /// The part of a role file above its worker-rules section: the installer writes the section from the
 /// data, so only what is above it must match.
@@ -474,15 +478,36 @@ fn above_rules(text: &str) -> String {
     out
 }
 
-/// Why the installed role file of the judge differs from the harness copy (U-63), when it does.
+/// Why the installed role file of the judge differs from the harness copy (U-63), when it does. With
+/// the new harness the file is `judge.md` against C-37's copy; with the old one it is `repair-judge.md`
+/// against the copy at the base.
 fn role_file_problem(p: &Project) -> Option<String> {
-    let path = p.root.join(".claude/agents/repair-judge.md");
-    let Ok(text) = std::fs::read_to_string(&path) else {
-        return Some(strings::t("judge_guard.role_file.missing", &[]));
+    role_file_problem_at(&p.root, crate::roles::kinds::new_harness(p))
+}
+
+/// The check of `role_file_problem` for the project folder `root` and the harness it has.
+fn role_file_problem_at(root: &std::path::Path, new_harness: bool) -> Option<String> {
+    let (file, copy, missing, differs) = if new_harness {
+        (
+            ".claude/agents/judge.md",
+            ROLE_FILE,
+            "judge_guard.role_file.judge_missing",
+            "judge_guard.role_file.judge_differs",
+        )
+    } else {
+        (
+            ".claude/agents/repair-judge.md",
+            BASE_ROLE_FILE,
+            "judge_guard.role_file.missing",
+            "judge_guard.role_file.differs",
+        )
     };
-    let harness = String::from_utf8_lossy(ROLE_FILE);
+    let Ok(text) = std::fs::read_to_string(root.join(file)) else {
+        return Some(strings::t(missing, &[]));
+    };
+    let harness = String::from_utf8_lossy(copy);
     if above_rules(&text) != above_rules(&harness) {
-        return Some(strings::t("judge_guard.role_file.differs", &[]));
+        return Some(strings::t(differs, &[]));
     }
     None
 }
@@ -1318,4 +1343,61 @@ pub fn limits(p: &Project, st: &State, a: &Amend, mode: Mode) -> R<(Vec<String>,
     }
     out.dedup();
     Ok((out, Value::Object(measures)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn install(root: &std::path::Path, name: &str, text: &str) {
+        let dir = root.join(".claude/agents");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(name), text).unwrap();
+    }
+
+    /// The copy with a worker-rules section of the installer's own writing below it.
+    fn installed(copy: &[u8]) -> String {
+        format!(
+            "{}## Worker rules\n\nwritten by the installer\n",
+            above_rules(&String::from_utf8_lossy(copy))
+        )
+    }
+
+    #[test]
+    fn new_harness_compares_judge_md_with_the_compiled_in_copy() {
+        let d = tempfile::tempdir().unwrap();
+        let missing = role_file_problem_at(d.path(), true).unwrap();
+        assert!(missing.contains(".claude/agents/judge.md"), "{missing}");
+        install(d.path(), "judge.md", &installed(ROLE_FILE));
+        assert_eq!(role_file_problem_at(d.path(), true), None);
+        install(d.path(), "judge.md", "an edited role file\n");
+        let differs = role_file_problem_at(d.path(), true).unwrap();
+        assert!(differs.contains(".claude/agents/judge.md"), "{differs}");
+        // The old harness's file alone does not satisfy the new harness's check.
+        let e = tempfile::tempdir().unwrap();
+        install(e.path(), "repair-judge.md", &installed(BASE_ROLE_FILE));
+        assert!(role_file_problem_at(e.path(), true).is_some());
+    }
+
+    #[test]
+    fn old_harness_keeps_the_base_check_of_repair_judge_md() {
+        let d = tempfile::tempdir().unwrap();
+        let missing = role_file_problem_at(d.path(), false).unwrap();
+        assert!(
+            missing.contains(".claude/agents/repair-judge.md"),
+            "{missing}"
+        );
+        install(d.path(), "repair-judge.md", &installed(BASE_ROLE_FILE));
+        assert_eq!(role_file_problem_at(d.path(), false), None);
+        install(d.path(), "repair-judge.md", "an edited role file\n");
+        let differs = role_file_problem_at(d.path(), false).unwrap();
+        assert!(
+            differs.contains(".claude/agents/repair-judge.md"),
+            "{differs}"
+        );
+        // The new harness's file alone does not satisfy the old harness's check.
+        let e = tempfile::tempdir().unwrap();
+        install(e.path(), "judge.md", &installed(ROLE_FILE));
+        assert!(role_file_problem_at(e.path(), false).is_some());
+    }
 }

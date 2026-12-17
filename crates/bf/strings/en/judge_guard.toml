@@ -22,6 +22,8 @@
 
 "judge_guard.role_file.missing" = "the installed role file `.claude/agents/repair-judge.md` is missing"
 "judge_guard.role_file.differs" = "the installed role file `.claude/agents/repair-judge.md` differs from the harness copy above its worker-rules section"
+"judge_guard.role_file.judge_missing" = "the installed role file `.claude/agents/judge.md` is missing"
+"judge_guard.role_file.judge_differs" = "the installed role file `.claude/agents/judge.md` differs from the harness copy above its worker-rules section"
 
 "judge_guard.seen.refused" = "mark the judged repair {amend} as seen"
 "judge_guard.seen.because.no_amendment" = "{amend} does not exist"
