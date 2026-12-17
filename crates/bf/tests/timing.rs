@@ -710,3 +710,56 @@ fn t14_map_stale_on_a_long_log_takes_a_few_milliseconds() {
     println!("map stale after an append: {ms:.0} ms");
     assert!(ms < 150.0, "map stale after an append took {ms:.0} ms");
 }
+
+/// T-15: a put of 30 record files in one call takes at most a fifth of the wall time of 30 puts of one
+/// file each. Both ways put the same 30 drafts on fresh projects of the same size, three times each, and
+/// the medians are compared, so a loaded machine slows both sides alike (R-95).
+#[test]
+fn timing_record_put_batch() {
+    fn drafts(fx: &Fx) -> Vec<String> {
+        let dir = fx.root.join("drafts-timing");
+        fs::create_dir_all(&dir).unwrap();
+        (0..30)
+            .map(|i| {
+                let f = dir.join(format!("d{i}.toml"));
+                let n = 100 + i;
+                fs::write(
+                    &f,
+                    format!("id=\"R-{n}\"\nkind=\"requirement\"\ntitle=\"Requirement {n}\"\ntext=\"Detail {n}.\"\nacceptance=[\"it works {n}\"]\n"),
+                )
+                .unwrap();
+                f.to_str().unwrap().to_string()
+            })
+            .collect()
+    }
+    let (mut single, mut batch) = (Vec::new(), Vec::new());
+    for _ in 0..3 {
+        let fx = Fx::tiny_project();
+        let files = drafts(&fx);
+        let t = Instant::now();
+        for f in &files {
+            let o = fx.bf(&["record", "put", "requirement", "--file", f]);
+            assert_eq!(o.code, 0, "{}", o.all());
+        }
+        single.push(t.elapsed().as_secs_f64() * 1000.0);
+
+        let fx = Fx::tiny_project();
+        let files = drafts(&fx);
+        let mut args = vec!["record", "put"];
+        for f in &files {
+            args.push("--file");
+            args.push(f);
+        }
+        let t = Instant::now();
+        let o = fx.bf(&args);
+        batch.push(t.elapsed().as_secs_f64() * 1000.0);
+        assert_eq!(o.code, 0, "{}", o.all());
+    }
+    let (single, _) = stats(&mut single);
+    let (batch, _) = stats(&mut batch);
+    println!("30 files: one call {batch:.0} ms, 30 calls {single:.0} ms");
+    assert!(
+        batch * 5.0 <= single,
+        "a put of 30 files took {batch:.0} ms, more than a fifth of the {single:.0} ms of 30 single puts"
+    );
+}
