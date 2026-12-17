@@ -2494,6 +2494,7 @@ section.card.ar-sec { overflow: visible; }
 .ar-nav a { display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border: 1px solid var(--control); border-radius: var(--r-pill); color: var(--accent); background: var(--surface); text-decoration: none; font-size: var(--fs-md); }
 .ar-body { display: flex; flex-direction: column; gap: 16px; padding: 12px 16px 16px; min-width: 0; }
 .ar-body[hidden] { display: none; }
+.ar-body > .gr-fcards { padding: 0; border-top: 0; }
 .ar-strip { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; color: var(--muted); font-size: var(--fs-md); }
 .ar-sub { margin: 0; font: 600 var(--fs-md) var(--body); color: var(--fg-2); }
 .ar-card { border: 1px solid var(--line); border-radius: var(--r-box); background: var(--raised); padding: 12px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -2701,6 +2702,10 @@ window.BF.part('gate-architecture', function (C) {
   function layerWord(n) { if (!has(n.layer)) return L('layer.unknown'); return layerIdx(n.layer) >= 0 && n.known_layer !== false ? String(n.layer) : L('layer.unknown_named', { layer: n.layer }); }
   function isKnown(n) { return layerIdx(n.layer) >= 0 && n.known_layer !== false; }
 
+  /* every finding of the design review, as cards of the shared findings part: the rows, the counts of the open ones, one record each */
+  var RV = SB.findings && SB.findings.rows ? SB.findings.rows(D.review) : { rows: [], counts: {} };
+  var RV_RECS = RV.rows.map(function (r) { return SB.findings.rec('review_findings', r); });
+
   /* ---------------------------------------------------------- mount: runs once the shell has drawn the page */
   function mount() {
     var main = document.getElementById('main');
@@ -2738,7 +2743,7 @@ window.BF.part('gate-architecture', function (C) {
       RECS.push(rec);
       return rec;
     }
-    SB.read.apply(D.sections.reduce(function (a, s) { return a.concat((s.rows || []).map(function (r) { return { section: s.id, id: r.id, hash: readHash(r), changes: r.changes }; })); }, []));
+    SB.read.apply(D.sections.reduce(function (a, s) { return a.concat((s.rows || []).map(function (r) { return { section: s.id, id: r.id, hash: readHash(r), changes: r.changes }; })); }, []).concat(RV_RECS));
 
     /* the one repaint: marks, toggles, what the unread filter hides, the counts of every head and the bar */
     function refreshMarks() {
@@ -3262,6 +3267,25 @@ window.BF.part('gate-architecture', function (C) {
       return so;
     }
 
+    /* ---- the review findings: open first, settled ones one folded line each */
+    function reviewSection() {
+      var s = { id: 'review_findings', title: L('findings.review'), rows: RV.rows };
+      var so = section(s, { name: s.title, extra: function (counts) {
+        ['critical', 'high', 'medium', 'low'].forEach(function (k) {
+          if (RV.counts[k]) SB.sections.addCount(counts, el('span', 'gr-lv lvl-' + k, L('findings.level_count', { level: L('findings.level_' + k) || k, n: RV.counts[k] })));
+        });
+      } });
+      var list = el('div', 'gr-list gr-fcards');
+      RV.rows.forEach(function (row, i) {
+        var rec = RV_RECS[i]; RECS.push(rec);
+        var fc = SB.findings.card(row, rec, { render: refreshMarks, takeId: true });
+        var cd = { root: fc.root, rec: rec, title: fc.head.querySelector('.gr-fopen') || fc.head };
+        list.appendChild(fc.root); addCard(so, cd, row.id);
+      });
+      so.body.appendChild(list);
+      return so;
+    }
+
     /* ---- the page, in order: threats, signals, then the rest in the data's order */
     var secs = D.sections.slice();
     var isThreat = function (s) { return s.id === 'threats_security_legal' || s.label_key === 'section.threats_security_legal'; };
@@ -3275,6 +3299,7 @@ window.BF.part('gate-architecture', function (C) {
       if (i === 0 || (!ordered.some(isThreat) && i === 0)) { if (!made.some(function (m) { return m.s.id === 'signals'; })) made.push(signalsSection()); }
     });
     if (!ordered.length) made.push(signalsSection());
+    if (RV.rows.length) made.unshift(reviewSection());
     var nav = el('ul', 'ar-nav', made.map(function (so) { return el('li', null, el('a', null, so.s.id === 'signals' ? el('span', 'ar-navn', L('nav.count', { name: so.name, n: (A.signals || []).length }), { 'data-ar-count': '' }) : so.name, { href: '#sec-' + seg(so.s.id), 'data-ar-sec': so.s.id })); }), { 'aria-label': L('nav.label') });
     var navWrap = el('nav', null, nav, { 'aria-label': L('nav.label'), id: 'ar-nav' });
     nav.removeAttribute('aria-label');
@@ -3354,6 +3379,7 @@ section.card:has(.ui-host) > .secbody > .blocks { padding: 0; border: 0; gap: 0;
 .ui-screen { overflow: hidden; }
 .ui-sbody { display: flex; flex-direction: column; gap: 12px; padding: 4px 16px 16px; border-top: 1px solid var(--line-soft); }
 .ui-sbody[hidden] { display: none; }
+.ui-sbody > .gr-fcards { padding: 0; border-top: 0; }
 .ui-rowinfo { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding-top: 12px; }
 .ui-rowinfo .ref { min-height: 28px; }
 .ui-note { margin: 0; padding: 6px 10px; border-radius: var(--r-ctl); background: var(--accent-soft); color: var(--accent); font-size: var(--fs-md); }
@@ -3399,6 +3425,10 @@ window.BF.part('gate-ui', function (C) {
      unread filter of the bar hides them; their section head is the shell's shared one, with how many it hides and Show */
   K.read = true;
 
+  /* every finding of the design review, as cards of the shared findings part, in a section of their own before the screens */
+  var RV = SB.findings && SB.findings.rows ? SB.findings.rows(D.review) : { rows: [], counts: {} };
+  var RV_RECS = RV.rows.map(function (r) { return SB.findings.rec('review_findings', r); });
+
   /* the screens section becomes one section per screen; the canvas card goes on top. Their shell heads are hidden by the styles. */
   var secs = D.sections, at = -1, rowOf = {};
   secs.forEach(function (s, i) { if (s.id === 'screen' && at < 0) at = i; });
@@ -3407,6 +3437,7 @@ window.BF.part('gate-ui', function (C) {
     var made = screens.map(function (sc) { return { id: sc.id, title: L('screens.name', { id: sc.id, title: sc.title }), open: true, blocks: [{ type: 'uiscreen', id: sc.id }], rows: [] }; });
     if (at >= 0) secs.splice.apply(secs, [at, 1].concat(made)); else secs.unshift.apply(secs, made);
   }
+  if (RV.rows.length) secs.unshift({ id: 'review_findings', title: L('findings.review'), open: true, blocks: [{ type: 'uireview' }], rows: [] });
   secs.unshift({ id: 'ui-canvas', title: L('canvas.title'), open: true, blocks: [{ type: 'uicanvas' }], rows: [] });
 
   /* ------------------------------------------------------------ the records of the states */
@@ -3415,6 +3446,8 @@ window.BF.part('gate-ui', function (C) {
     return { section: sc.id, id: L('state.name', { screen: sc.id, state: st.name }), key: sc.id + '~' + st.name, hash: JSON.stringify([st.artboard || null, arr(st.steps)]) };
   }
   screens.forEach(function (sc) { arr(sc.states).forEach(function (st) { ALL.push(stateRec(sc, st)); }); });
+  RV_RECS.forEach(function (r) { ALL.push(r); });
+  var DRAWN = 0, DRAWN_ALL = screens.length + (RV.rows.length ? 1 : 0);
   var applied = false;
   function applyOnce() { if (!applied && rd() && rd().apply) { applied = true; rd().apply(ALL); } }
 
@@ -3569,6 +3602,44 @@ window.BF.part('gate-ui', function (C) {
     });
     return out;
   }
+  SB.uireview = function () {
+    if (!RV.rows.length) return null;
+    applyOnce();
+    var name = L('findings.review'), bodyId = 'ui-body-review_findings';
+    var body = el('div', 'ui-sbody', null, { id: bodyId });
+    var cd = { id: 'review_findings', name: name, tiles: [], els: {} };
+    var head = SB.sections.head({ name: name, bodyId: bodyId, open: !rd().foldClosed('review_findings', false), body: body, noCounts: true,
+      fold: function (o) { rd().setFold('review_findings', !o); },
+      markAll: function (mk) { rd().markMany(cd.tiles.map(function (t) { return t.rec; }), { name: name, render: renderAll, els: cd.els, button: mk }); } });
+    var cn = el('div', 'sx-counts'); head.root.appendChild(cn);
+    var list = el('div', 'gr-list gr-fcards');
+    RV.rows.forEach(function (row, i) {
+      var rec = RV_RECS[i], fc = SB.findings.card(row, rec, { render: renderAll, takeId: true });
+      cd.tiles.push({ el: fc.root, rec: rec, toggle: fc.toggle, mark: el('span') });
+      cd.els[rec.key] = fc.root; list.appendChild(fc.root);
+    });
+    body.appendChild(list);
+    cd.update = function (unread, changed, hidden) {
+      cn.textContent = '';
+      var add = SB.sections.addCount;
+      add(cn, el('span', null, SB.sections.count('sections.records', cd.tiles.length)));
+      if (unread) add(cn, el('span', null, SB.sections.count('sections.unread', unread)));
+      if (changed) add(cn, el('span', null, SB.sections.count('sections.changed', changed)));
+      ['critical', 'high', 'medium', 'low'].forEach(function (k) {
+        if (RV.counts[k]) add(cn, el('span', 'gr-lv lvl-' + k, L('findings.level_count', { level: L('findings.level_' + k) || k, n: RV.counts[k] })));
+      });
+      if (hidden) {
+        var hb = el('button', 'sx-hidden', cnt('filter.hidden_count', hidden), { type: 'button', 'aria-label': L('filter.show_hidden', { name: name }) });
+        hb.addEventListener('click', function () { rd().showSection('review_findings', true, renderAll); });
+        add(cn, hb);
+      }
+      head.setCanMark(unread > 0);
+    };
+    CARDS.push(cd);
+    var host = el('div', 'ui-host', el('div', 'ui-screen', [head.root, body], { 'data-place': '1', id: 'ui-card-review_findings' }));
+    if (++DRAWN === DRAWN_ALL) renderAll();
+    return host;
+  };
   SB.uiscreen = function (b) {
     var sc = screens.filter(function (x) { return x.id === b.id; })[0];
     if (!sc) return null;
@@ -3626,7 +3697,7 @@ window.BF.part('gate-ui', function (C) {
     }
     var host = el('div', 'ui-host', card);
     /* the last card draws the marks of every card: the filter, the counts and the progress */
-    if (CARDS.length === screens.length) renderAll();
+    if (++DRAWN === DRAWN_ALL) renderAll();
     return host;
   };
 
