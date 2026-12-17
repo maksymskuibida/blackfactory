@@ -222,30 +222,47 @@ fn a_known_command_gives_an_exact_count_of_guard_parse_steps() {
 
 #[test]
 fn the_workspace_log_counters_rise_through_replay_workspace() {
+    use serde_json::json;
     let fx = Fx::tiny_project();
     let p = fx.project();
+    let put = |from: usize, n: usize| {
+        let items = (from..from + n)
+            .map(|i| {
+                (
+                    "space.created".to_string(),
+                    json!({"space": format!("s{i}"), "hashes": {"rules/a.md": "h"}, "sizes": {"rules/a.md": 1}}),
+                )
+            })
+            .collect();
+        bf::events::append_many_at(&p, Place::Workspace, items).unwrap();
+    };
     let whole = (Kind::LogWholeReads, Place::Workspace);
     let after = (Kind::LogEventsAfterHead, Place::Workspace);
     let before = (Kind::LogBytesBeforeCached, Place::Workspace);
-    let first = delta(&[whole, after, before], || {
+    let intent_whole = (Kind::LogWholeReads, Place::Intent);
+    let all = [whole, after, before, intent_whole];
+    put(0, 3);
+    // No memo yet: the full check counts one whole read, and the bytes its tag hashes to write the
+    // memo, which is the whole log.
+    let len = fs::metadata(p.workspace_log_path()).unwrap().len();
+    let first = delta(&all, || {
         bf::events::replay_workspace(&p).unwrap();
     });
-    assert_eq!(first[0], 1, "a full check counts one whole read: {first:?}");
-    // The intent's place is untouched by a workspace replay.
-    let intent_whole = one(Kind::LogWholeReads, || {
+    assert_eq!(first, vec![1, 0, len, 0], "a full check: {first:?}");
+    // A second replay is a memo hit: no whole read, no event after the memo, and the whole log is the
+    // prefix it trusts and hashes.
+    let second = delta(&all, || {
         bf::events::replay_workspace(&p).unwrap();
     });
-    assert_eq!(intent_whole, 0);
-    // A second replay is a memo hit: no whole read, and the prefix it trusts is counted as bytes read
-    // before the cached length.
-    let second = delta(&[whole, after, before], || {
+    assert_eq!(second, vec![0, 0, len, 0], "a memo hit: {second:?}");
+    // Two events appended after the memo: the hit counts exactly those two events after it, hashes the
+    // prefix the memo covers to trust it, and hashes the grown log again to write the new memo.
+    put(3, 2);
+    let grown = fs::metadata(p.workspace_log_path()).unwrap().len();
+    let third = delta(&all, || {
         bf::events::replay_workspace(&p).unwrap();
     });
-    if second[0] == 0 {
-        assert!(second[2] > 0, "a memo hit hashes its prefix: {second:?}");
-    } else {
-        assert_eq!(second[0], 1, "{second:?}");
-    }
+    assert_eq!(third, vec![0, 2, len + grown, 0], "a memo hit over two new events: {third:?}");
 }
 
 #[test]
