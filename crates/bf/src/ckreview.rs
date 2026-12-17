@@ -1115,10 +1115,10 @@ fn areas_taken(rs: &[Round], n: u32) -> Vec<String> {
 pub(crate) fn read_unit_brief(p: &Project, u: &str) -> String {
     let path = p.briefs_dir().join(format!("{u}-builder.md"));
     if let Ok(t) = fs::read_to_string(&path) {
-        return t;
+        return run::brief::head::strip(&t);
     }
     match run::brief(p, u, "builder").and_then(|f| Ok(fs::read_to_string(f)?)) {
-        Ok(t) => t,
+        Ok(t) => run::brief::head::strip(&t),
         Err(_) => String::from(&strings::t("sweep_core.ckreview.read_unit_brief.1", &[])),
     }
 }

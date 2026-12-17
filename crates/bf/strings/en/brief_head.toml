@@ -1,0 +1,35 @@
+# The head of a brief (C-30, R-83): the role, the kind of work, the skills of its batch and the note the kind
+# allows. Keys are quoted and flat.
+
+# The marks that keep the head apart from the rest of the brief, so that a second stamp replaces it.
+"brief_head.begin" = "<!-- bf:brief-head:begin -->"
+"brief_head.end" = "<!-- bf:brief-head:end -->"
+
+"brief_head.title" = "Your work"
+"brief_head.role" = "Role: `{role}`. Kind of work: `{kind}`."
+"brief_head.skills" = "Load these skills before you start, in this order, and follow them:"
+"brief_head.skill" = "- `{path}`"
+"brief_head.guide" = "Review guide: `{path}`."
+"brief_head.guide_part" = "Review guide: `{path}`; read its part for the review kind `{review}`."
+
+# The path of an installed skill, relative to the project.
+"brief_head.skill_path" = ".claude/skills/{skill}/SKILL.md"
+
+# What the claim prints when the brief of the key is not written yet.
+"brief_head.missing.path" = "The brief of this work is not written yet. It will stand at `{path}`."
+"brief_head.missing.command" = "Write it with `{command}`."
+
+# The command that writes a brief, by the shape of its key.
+"brief_head.command.brief" = "bf brief {subject} --role {role}"
+"brief_head.command.audit" = "bf brief {subject} --role {role} --check {check}"
+
+# The refusal for a key whose brief only the conductor writes (`bf review brief`).
+"brief_head.conductor.refused" = "the claim of `{key}`, because its brief is not written yet"
+"brief_head.conductor.because" = "the brief of a {what} is written by the conductor with `{command}` before it starts the agent, and the agent writes no such brief itself"
+"brief_head.conductor.do_this.1" = "Stop and tell the conductor that the brief at `{path}` is missing."
+"brief_head.conductor.do_this.2" = "Claim again after the conductor has written it."
+"brief_head.conductor.worked_when" = "the file `{path}` exists, and the claim binds the work to your session"
+"brief_head.conductor.what.design_reviewer" = "design review"
+"brief_head.conductor.what.stage" = "stage designer"
+"brief_head.conductor.command.design_reviewer" = "bf review brief"
+"brief_head.conductor.command.stage" = "bf review brief {stage} --subject {subject} --role {role}"
