@@ -2023,9 +2023,6 @@ pub struct State {
     pub ck_round_done: Vec<(String, u32, u64)>,
     /// The source of each review round: (checkpoint, round) -> the check id of an audit, empty for the review.
     pub ck_round_source: HashMap<(String, u32), String>,
-    /// The messages of the human a finding was filed from (R-81): a message files once, whatever decisions
-    /// it also made.
-    pub ck_human_filed: std::collections::HashSet<u64>,
     /// The seqs of the filings the replay counted.
     pub ck_human_seqs: std::collections::HashSet<u64>,
     /// The seqs of the aborting `checkpoint.review.done` events the replay ignored (K-11 finding f1.1).
@@ -4885,6 +4882,23 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     sv("source"),
                 );
             }
+            "checkpoint.finding.edit" => {
+                match crate::ckhuman::judge_edit(&st, &ck_rounds, ev, seq) {
+                    Err(cause) => {
+                        st.ignored.push(cause);
+                        continue;
+                    }
+                    Ok((r, i)) => {
+                        if let Some(f) = ck_rounds
+                            .get_mut(&(sv("checkpoint"), r))
+                            .and_then(|l| l.get_mut(i))
+                        {
+                            crate::ckhuman::apply_edit(f, ev);
+                        }
+                        st.ck_human_seqs.insert(seq);
+                    }
+                }
+            }
             "checkpoint.finding.human" => {
                 let k = sv("checkpoint");
                 let n = ev["round"].as_u64().unwrap_or(0) as u32;
@@ -4893,8 +4907,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         st.ignored.push(cause);
                         continue;
                     }
-                    Ok(tseq) => {
-                        st.ck_human_filed.insert(tseq);
+                    Ok(_) => {
                         st.ck_human_seqs.insert(seq);
                     }
                 }

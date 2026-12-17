@@ -116,9 +116,11 @@ pub(crate) fn rounds_from(log: &events::Log, st: &State, k: &str) -> Vec<Round> 
 
 /// Whether an event is one the replay must say whether it counted.
 fn is_human_mark(e: &Value) -> bool {
-    e["kind"].as_str() == Some("checkpoint.finding.human")
-        || (e["kind"].as_str() == Some("checkpoint.review.done")
-            && e["aborted_by_human"].as_bool().unwrap_or(false))
+    matches!(
+        e["kind"].as_str(),
+        Some("checkpoint.finding.human" | "checkpoint.finding.edit")
+    ) || (e["kind"].as_str() == Some("checkpoint.review.done")
+        && e["aborted_by_human"].as_bool().unwrap_or(false))
 }
 
 /// The rounds of `k` in a log already loaded, given the filings and aborts the replay counted or ignored.
@@ -165,6 +167,21 @@ fn rounds_in(
                     source: crate::ckhuman::SOURCE.to_string(),
                     ..Default::default()
                 })
+            }
+            Some("checkpoint.finding.edit") => {
+                if !counted.contains(&ev["seq"].as_u64().unwrap_or(0)) {
+                    continue;
+                }
+                let n = ev["round"].as_u64().unwrap_or(0) as u32;
+                let i = (ev["index"].as_u64().unwrap_or(1) as usize).wrapping_sub(1);
+                if let Some(f) = out
+                    .iter_mut()
+                    .rev()
+                    .find(|r| r.round == n && is_human(&r.source))
+                    .and_then(|r| r.findings.get_mut(i))
+                {
+                    crate::ckhuman::apply_edit(f, ev);
+                }
             }
             Some("checkpoint.review.done") => {
                 // An abort the replay ignored ends no round (K-11 finding f1.1).
