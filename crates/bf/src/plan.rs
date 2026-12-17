@@ -98,6 +98,7 @@ impl Plan {
 }
 
 pub fn load(p: &Project) -> R<Plan> {
+    crate::loadstats::bump(crate::loadstats::Kind::PlanLoads, 1);
     let (recs, bad) = p.scan_records(None)?;
     let mut by: HashMap<&str, Vec<Value>> = HashMap::new();
     let mut ids: HashSet<String> = HashSet::new();

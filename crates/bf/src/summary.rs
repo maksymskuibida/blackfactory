@@ -281,6 +281,7 @@ pub fn read_state(p: &Project, space: &str, name: &str) -> R<Summary> {
 }
 
 fn read_with(p: &Project, space: &str, name: &str, whole: bool) -> R<Summary> {
+    crate::loadstats::bump(crate::loadstats::Kind::SummaryReads, 1);
     let q = p.clone().with_intent(space, name)?;
     // No lock is held across the replay: the stamps are read before it (`build`), and every load takes
     // the log's lock only for its read of the file.
