@@ -1067,6 +1067,8 @@ fn token_fits_command(p: &Project, args: &Args, key: &str) -> bool {
                 && role == crate::knowledge::ROLE
                 && subject.strip_prefix("KN-") == args.pos.get(2).map(|x| x.as_str())
         }
+        // An agent claims the kind of work its token names, whichever key the token holds (C-28).
+        "roles" => sub == "claim",
         // The proposer of rules hands in its proposals with its own token and no other command.
         "rules" => {
             sub == "propose" && role == crate::rules::ROLE && subject == crate::rules::SUBJECT
@@ -1550,7 +1552,14 @@ fn dispatch(args: &Args) -> R<()> {
         "progress" => status::cmd_progress(args),
         "log" => log::cmd_log(args),
         "next" => next::cmd_next(args),
-        "report" => report::cmd_report(args),
+        "report" => {
+            report::cmd_report(args)?;
+            // A report closes the work of a binding made with no token (D-198); the table is rewritten.
+            if let Ok(p) = project(args) {
+                let _ = crate::guard::bind::tokens_changed(&p);
+            }
+            Ok(())
+        }
         "review" => review::cmd_review(args),
         "brief" => brief::cmd_brief(args),
         "unit" => unit::cmd_unit(args),

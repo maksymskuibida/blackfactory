@@ -18,7 +18,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 mod absent;
+pub mod bind;
 mod design;
+mod kind;
 
 pub struct Decision {
     /// True when nothing in the table forbids the call.
@@ -381,6 +383,45 @@ fn is_protected_rel(table: &Value, rel: &str) -> bool {
         }
     }
     false
+}
+
+/// The places of the signed table's `protected_write` list that `rel` (a path below the project root)
+/// lies in: the installed agent files and skills, which no agent writes, deletes, moves or runs a file of
+/// but a script of a skill (TH-25). The list is written for every project, whichever harness it holds.
+fn is_protected_write_rel(table: &Value, rel: &str) -> bool {
+    let rel = rel.to_lowercase();
+    table["protected_write"].as_array().is_some_and(|a| {
+        a.iter().filter_map(|x| x.as_str()).any(|p| {
+            let p = p.trim_end_matches('/').to_lowercase();
+            rel == p || rel.starts_with(&format!("{p}/"))
+        })
+    })
+}
+
+/// Is the path a file below `.claude/skills/<name>/scripts/` of the project, a place a skill's script may
+/// be run from? The path is already resolved, so one with a `..` in it lies where its resolved form says.
+fn is_skill_script_rel(rel: &str) -> bool {
+    let low = rel.to_lowercase();
+    let parts: Vec<&str> = low.split('/').collect();
+    parts.len() >= 5
+        && parts[0] == ".claude"
+        && parts[1] == "skills"
+        && !parts[2].is_empty()
+        && parts[3] == "scripts"
+        && parts[4..].iter().all(|x| !x.is_empty() && *x != "..")
+}
+
+/// Whether `abs` lies in a `protected_write` place of the project root, and may not be reached the way
+/// `reach` says: every reach refuses a place of the list, but running a script of a skill.
+fn in_protected_write(table: &Value, abs: &str, reach: Option<Reach>) -> bool {
+    let root = table["root"].as_str().unwrap_or("");
+    let Some(rel) = under(abs, root) else {
+        return false;
+    };
+    if !is_protected_write_rel(table, rel) {
+        return false;
+    }
+    !(matches!(reach, Some(Reach::Run)) && is_skill_script_rel(rel))
 }
 
 /// Protection inside a unit's or checkpoint's working copy. In a project folder the working copy holds a
@@ -1760,7 +1801,7 @@ fn check_write(table: &Value, cwd: &str, raw: &str) -> Decision {
         if let Some(d) = shared_drafts_denial(table, rel) {
             return d;
         }
-        if is_protected_rel(table, rel) {
+        if is_protected_rel(table, rel) || is_protected_write_rel(table, rel) {
             return deny(
                 &strings::t("sweep_core.guard.check_write.7", &[("rel", rel)]),
                 &strings::t("sweep_core.guard.check_write.11", &[]),
@@ -1980,6 +2021,12 @@ fn is_protected_abs(table: &Value, abs: &str) -> bool {
         }
     }
     protected_in_copy(table, abs).is_some_and(|(_, rel)| !open_in_copy(table, &rel, ""))
+}
+
+/// `is_protected_abs`, and the `protected_write` places of the project for every reach but running a
+/// script of a skill.
+fn is_protected_for(table: &Value, abs: &str, reach: Option<Reach>) -> bool {
+    is_protected_abs(table, abs) || in_protected_write(table, abs, reach)
 }
 
 /// The state folder or the folder above it.
@@ -4537,6 +4584,7 @@ fn find_filter_denial(table: &Value, args: &[String], dir: &Option<String>) -> O
     let places: Vec<String> = table["protected"]
         .as_array()?
         .iter()
+        .chain(table["protected_write"].as_array().into_iter().flatten())
         .filter_map(|x| x.as_str())
         .map(|e| format!("{root}/{}", e.trim_end_matches('/')))
         .collect();
@@ -5046,6 +5094,7 @@ fn covers_protected(table: &Value, abs: &str) -> Option<String> {
     for e in table["protected"]
         .as_array()?
         .iter()
+        .chain(table["protected_write"].as_array().into_iter().flatten())
         .filter_map(|x| x.as_str())
     {
         places.push(format!("{root}/{}", e.trim_end_matches('/')));
@@ -5235,7 +5284,7 @@ fn judge_alt(
             if in_transcripts(table, &abs) {
                 return Err(transcript_denial());
             }
-            if is_protected_abs(table, &abs) {
+            if is_protected_for(table, &abs, Some(reach)) {
                 return Err(path_denial(&abs, part, reach));
             }
             Ok(vec![(abs, None)])
@@ -5511,6 +5560,15 @@ fn protected_roots(table: &Value) -> Vec<String> {
         for e in &entries {
             out.push(format!("{}/{e}", root.trim_end_matches('/')));
         }
+        for e in table["protected_write"].as_array().into_iter().flatten() {
+            if let Some(e) = e.as_str() {
+                out.push(format!(
+                    "{}/{}",
+                    root.trim_end_matches('/'),
+                    e.trim_end_matches('/')
+                ));
+            }
+        }
     }
     if table["workspace"].as_bool() != Some(true) {
         if let Some(ws) = table["worktrees"].as_array() {
@@ -5546,7 +5604,7 @@ fn protected_roots(table: &Value) -> Vec<String> {
 }
 
 fn forbidden_abs(table: &Value, abs: &str) -> bool {
-    in_state_or_base(table, abs) || in_transcripts(table, abs) || is_protected_abs(table, abs)
+    in_state_or_base(table, abs) || in_transcripts(table, abs) || is_protected_for(table, abs, None)
 }
 
 /// Could the pattern (the segments of an absolute path, or of a path that starts with an unknown
@@ -6115,7 +6173,7 @@ fn judge_text_path(
     if in_state_or_base(table, &abs) {
         return Some(state_denial());
     }
-    if is_protected_abs(table, &abs) {
+    if is_protected_for(table, &abs, Some(reach)) {
         return Some(path_denial(&abs, part, reach));
     }
     None
@@ -7158,10 +7216,6 @@ const COPY_ROLES: &[&str] = &[
     "uiux-verifier",
     "knowledge-writer",
 ];
-
-fn agent_type(input: &Value) -> &str {
-    input["agent_type"].as_str().unwrap_or("")
-}
 
 /// `bf unit unblock` is the conductor's own step (R-74 acceptance 21): a call whose payload names an
 /// agent type (every subagent, in a working copy or in the workspace) is refused. A stated limit: the
@@ -8365,7 +8419,8 @@ fn judge_pass_dir(table: &Value, sd: &str, cmd: &str) -> PathBuf {
 /// Write the signed one-use pass of the judge when an allowed call of `bf amend judge <A-n>` came from a
 /// subagent of type `repair-judge`. Any other agent type, or none, writes no pass (TH-17).
 fn write_judge_pass(input: &Value, table: &Value) {
-    if agent_type(input) != crate::judge::AGENT_TYPE || input["tool_name"].as_str() != Some("Bash")
+    if kind::effective_type(input, table) != crate::judge::AGENT_TYPE
+        || input["tool_name"].as_str() != Some("Bash")
     {
         return;
     }
@@ -9746,49 +9801,60 @@ pub fn decide(input: &Value, table: &Value) -> Decision {
     };
     SESSION.with(|s| *s.borrow_mut() = input["session_id"].as_str().unwrap_or("").to_string());
     HARNESS_NOW.with(|c| *c.borrow_mut() = None);
+    // The kind of the call first (C-28): the explore hold, the human's correction form, and for the four
+    // roles the binding. It gives the agent type every rule below keys on: the bound kind for a bound
+    // agent, today's agent type for any other.
+    let etype = match kind::resolve(input, table) {
+        Ok(t) => t,
+        Err(d) => return d,
+    };
+    let atype = etype.as_str();
     // A session the table names and ties to no intent runs nothing the guard is there to keep whole: it
     // is free, whatever the tool (D-53). A table with no sessions, and a payload with no session id, are
     // judged as before.
     if session_is_free(table) {
         return allow();
     }
-    GETS_COPY.with(|g| g.set(COPY_ROLES.contains(&agent_type(input))));
+    GETS_COPY.with(|g| g.set(COPY_ROLES.contains(&atype)));
     ROLE.with(|r| {
-        r.set(match agent_type(input) {
+        r.set(match atype {
             "" => 0,
             "builder" => 1,
             _ => 2,
         })
     });
-    if agent_type(input) == crate::judge::AGENT_TYPE {
+    if atype == crate::judge::AGENT_TYPE {
         if let Some(d) = judge_role_denial(tool, ti["command"].as_str().unwrap_or("")) {
             return d;
         }
     }
-    if tool == "Bash" && !agent_type(input).is_empty() {
-        if let Some(d) = unblock_denial(agent_type(input), ti["command"].as_str().unwrap_or("")) {
+    if tool == "Bash" && !atype.is_empty() {
+        if let Some(d) = unblock_denial(atype, ti["command"].as_str().unwrap_or("")) {
             return d;
         }
     }
     // The design refusal comes first, so a design type keeps the refusal it names for a call.
-    if tool == "Bash" && design::binds(agent_type(input)) {
+    if tool == "Bash" && design::binds(atype) {
         if let Some(d) = design::shell_denial(ti["command"].as_str().unwrap_or(""), &cwd, table) {
             return d;
         }
     }
-    if tool == "Bash" && !agent_type(input).is_empty() {
-        if let Some(d) =
-            human_finding_denial(agent_type(input), ti["command"].as_str().unwrap_or(""))
-        {
+    if tool == "Bash" && !atype.is_empty() {
+        if let Some(d) = human_finding_denial(atype, ti["command"].as_str().unwrap_or("")) {
             return d;
         }
     }
-    if tool == "Bash" && !agent_type(input).is_empty() {
+    if tool == "Bash" && !atype.is_empty() {
+        if let Some(d) = kind::human_rule_denial(atype, ti["command"].as_str().unwrap_or("")) {
+            return d;
+        }
+    }
+    if tool == "Bash" && !atype.is_empty() {
         if let Some(d) = knowledge_refresh_denial(ti["command"].as_str().unwrap_or("")) {
             return d;
         }
     }
-    if agent_type(input) == crate::knowledge::ROLE {
+    if atype == crate::knowledge::ROLE {
         if let Some(d) = knowledge_writer_denial(tool, ti, &cwd, table) {
             return d;
         }
@@ -10296,6 +10362,7 @@ fn run_hook_body(input: Value, process_cwd: &Path, root: Option<&str>) -> String
     // The judge's pass is written only when every project table has allowed the call.
     for table in &tables {
         write_judge_pass(&input, table);
+        kind::write_claim_pass(&input, table);
         write_space_edit_pass(&input, table);
     }
     render(&allow(), explicit)
