@@ -1,6 +1,7 @@
 # The worker rules of the first run that hold for any project, one row each.
 # `files` are paths below `harness/claude/`; every file named must hold the rule's `text` word for word.
-# A test (`harness_worker_rules`) reads this file against the role files and the conductor's skill.
+# A test (`harness_worker_rules`) reads this file against the four agent files and the conductor's skill.
+# The keys keep the numbers of the first run; a gap is a rule that moved into a skill of its kind of work.
 # A rule of one project or one machine is not here: the human writes it into the space's own rules.
 
 [[rule]]
@@ -48,7 +49,10 @@ text = "Never report the state of a stage, a unit, a wave, a checkpoint or anyth
 [[rule]]
 key = "WR-8"
 roles = ["conductor"]
-files = ["skills/factory/SKILL.md", "skills/factory/amendments.md"]
+files = [
+  "skills/factory/SKILL.md",
+  "skills/factory/amendments.md",
+]
 text = "The step right after `bf amend approve` is the commit of the factory's records; you neither judge whether to commit nor ask the human."
 
 [[rule]]
@@ -86,21 +90,10 @@ key = "WR-14"
 roles = ["conductor", "every role"]
 files = [
   "skills/factory/SKILL.md",
-  "agents/builder.md",
+  "agents/implementer.md",
+  "agents/judge.md",
   "agents/reviewer.md",
   "agents/verifier.md",
-  "agents/uiux-verifier.md",
-  "agents/security-expert.md",
-  "agents/security-auditor.md",
-  "agents/lawyer.md",
-  "agents/legal-auditor.md",
-  "agents/design-reviewer.md",
-  "agents/designer.md",
-  "agents/uiux-designer.md",
-  "agents/fix-designer.md",
-  "agents/knowledge-writer.md",
-  "agents/rule-proposer.md",
-  "agents/repair-judge.md",
 ]
 text = "Keep `bf` out of command substitution, name no protected folder in a shell command, and never disguise a command the guard refused."
 
@@ -108,85 +101,34 @@ text = "Keep `bf` out of command substitution, name no protected folder in a she
 key = "WR-15"
 roles = ["every role"]
 files = [
-  "agents/builder.md",
-  "agents/design-reviewer.md",
-  "agents/designer.md",
-  "agents/fix-designer.md",
-  "agents/knowledge-writer.md",
-  "agents/lawyer.md",
-  "agents/legal-auditor.md",
+  "agents/implementer.md",
+  "agents/judge.md",
   "agents/reviewer.md",
-  "agents/rule-proposer.md",
-  "agents/security-auditor.md",
-  "agents/security-expert.md",
-  "agents/uiux-designer.md",
-  "agents/uiux-verifier.md",
   "agents/verifier.md",
-  "agents/repair-judge.md",
 ]
 text = "Write files with the file tools; with only a shell, write a file with a plain redirect of one printed text, never with shell heredocs, scripts or in-place stream edits."
-
-[[rule]]
-key = "WR-16"
-roles = ["builder"]
-files = ["agents/builder.md"]
-text = "Run the formatter only on the files the unit may change."
 
 [[rule]]
 key = "WR-17"
 roles = ["every role"]
 files = [
-  "agents/builder.md",
+  "agents/implementer.md",
+  "agents/judge.md",
   "agents/reviewer.md",
   "agents/verifier.md",
-  "agents/uiux-verifier.md",
-  "agents/security-expert.md",
-  "agents/security-auditor.md",
-  "agents/lawyer.md",
-  "agents/legal-auditor.md",
-  "agents/design-reviewer.md",
-  "agents/designer.md",
-  "agents/uiux-designer.md",
-  "agents/fix-designer.md",
-  "agents/knowledge-writer.md",
-  "agents/rule-proposer.md",
-  "agents/repair-judge.md",
 ]
 text = "Run long commands in the foreground, start no background command that waits in a loop, and never wait with a machine-wide process search."
-
-[[rule]]
-key = "WR-18"
-roles = ["builder"]
-files = ["agents/builder.md"]
-text = "Run the required checks only through the engine, as the last thing after every file is final."
 
 [[rule]]
 key = "WR-19"
 roles = ["every role"]
 files = [
-  "agents/builder.md",
+  "agents/implementer.md",
+  "agents/judge.md",
   "agents/reviewer.md",
   "agents/verifier.md",
-  "agents/uiux-verifier.md",
-  "agents/security-expert.md",
-  "agents/security-auditor.md",
-  "agents/lawyer.md",
-  "agents/legal-auditor.md",
-  "agents/design-reviewer.md",
-  "agents/designer.md",
-  "agents/uiux-designer.md",
-  "agents/fix-designer.md",
-  "agents/knowledge-writer.md",
-  "agents/rule-proposer.md",
-  "agents/repair-judge.md",
 ]
 text = "End with a closing message of a few lines: the result, the receipts and anything the human must decide."
-
-[[rule]]
-key = "WR-20"
-roles = ["builder"]
-files = ["agents/builder.md"]
-text = "Check a path with `bf unit owns <path>` before you say a file is outside the list."
 
 [[rule]]
 key = "WR-21"
@@ -195,36 +137,13 @@ files = ["agents/reviewer.md"]
 text = "Read the receipts and do not run the suite again; when the guard refuses a findings report, keep the names of protected folders out of the findings' text."
 
 [[rule]]
-key = "WR-22"
-roles = ["designer"]
-files = ["agents/designer.md"]
-text = "A designer designs and does not measure: build no prototype and run no suite, and write for each unit the cheap measures its reviewer runs as a sentence that begins `The reviewer measures`."
-
-[[rule]]
-key = "WR-23"
-roles = ["designer"]
-files = ["agents/designer.md"]
-text = "End with a closing message that lists every call you made without asking, each with the other option."
-
-[[rule]]
 key = "WR-24"
 roles = ["every role"]
 files = [
-  "agents/builder.md",
+  "agents/implementer.md",
+  "agents/judge.md",
   "agents/reviewer.md",
   "agents/verifier.md",
-  "agents/uiux-verifier.md",
-  "agents/security-expert.md",
-  "agents/security-auditor.md",
-  "agents/lawyer.md",
-  "agents/legal-auditor.md",
-  "agents/design-reviewer.md",
-  "agents/designer.md",
-  "agents/uiux-designer.md",
-  "agents/fix-designer.md",
-  "agents/knowledge-writer.md",
-  "agents/rule-proposer.md",
-  "agents/repair-judge.md",
 ]
 text = "A required check runs only through the engine; never run one in a shell of your own."
 
@@ -232,34 +151,18 @@ text = "A required check runs only through the engine; never run one in a shell 
 key = "WR-25"
 roles = ["every role"]
 files = [
-  "agents/builder.md",
+  "agents/implementer.md",
+  "agents/judge.md",
   "agents/reviewer.md",
   "agents/verifier.md",
-  "agents/uiux-verifier.md",
-  "agents/security-expert.md",
-  "agents/security-auditor.md",
-  "agents/lawyer.md",
-  "agents/legal-auditor.md",
-  "agents/design-reviewer.md",
-  "agents/designer.md",
-  "agents/uiux-designer.md",
-  "agents/fix-designer.md",
-  "agents/knowledge-writer.md",
-  "agents/rule-proposer.md",
-  "agents/repair-judge.md",
 ]
 text = "When your brief opens with the block that says the human is absent, work without waiting: ask no question that waits for an answer, ask for no access, permission or sign-in, change no design record, and when the way on needs a decision of the human, record it with `bf ask`, report blocked with the reason in plain words and stop."
 
 [[rule]]
 key = "WR-26"
-roles = ["builder", "designer", "reviewer", "verifier"]
+roles = ["reviewer", "verifier"]
 files = [
-  "agents/builder.md",
-  "agents/design-reviewer.md",
-  "agents/designer.md",
-  "agents/fix-designer.md",
   "agents/reviewer.md",
-  "agents/uiux-designer.md",
   "agents/verifier.md",
 ]
 text = "A test or a command check runs without a window, and nothing it runs may show on the human's screen: a designer asks, with `bf ask`, how a visual thing is tested without a window, and a reviewer files a finding when a test opens a window, a browser or a simulator on the screen."
@@ -269,20 +172,9 @@ key = "WR-27"
 roles = ["conductor", "every role"]
 files = [
   "skills/factory/SKILL.md",
-  "agents/builder.md",
+  "agents/implementer.md",
+  "agents/judge.md",
   "agents/reviewer.md",
   "agents/verifier.md",
-  "agents/uiux-verifier.md",
-  "agents/security-expert.md",
-  "agents/security-auditor.md",
-  "agents/lawyer.md",
-  "agents/legal-auditor.md",
-  "agents/design-reviewer.md",
-  "agents/designer.md",
-  "agents/uiux-designer.md",
-  "agents/fix-designer.md",
-  "agents/knowledge-writer.md",
-  "agents/rule-proposer.md",
-  "agents/repair-judge.md",
 ]
 text = "Before you tell the human that you cannot do something (draw a board, publish a page, use a tool), try it or check your tools; if you truly cannot, say what you tried."

@@ -19,27 +19,46 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd "$here/../.." && pwd)"
 STR="$here/strings/install.toml"
 
-# S <key> [name=value ...]: the text of a key of the strings file with its {name} filled, then a newline.
-S() {
-  python3 - "$STR" "$@" <<'PYS'
-import sys, json
-path, key = sys.argv[1], sys.argv[2]
-text = None
-for raw in open(path).read().split("\n"):
+# The strings file is read once, by one python3 call, into variables named STR_<key with every character that is not
+# a letter or a digit turned into _>. S <key> [name=value ...] then gives the text of a key with its {name} filled,
+# then a newline, without starting a program.
+eval "$(python3 - "$STR" <<'PYS'
+import sys, json, re, shlex
+seen = {}
+for raw in open(sys.argv[1]).read().split("\n"):
     line = raw.strip()
     if not line or line.startswith("#"):
         continue
     k, _, v = line.partition("=")
-    if json.loads(k.strip()) == key:
-        text = json.loads(v.strip())
-        break
-if text is None:
-    sys.exit("install.sh: the strings file has no key " + key)
-for a in sys.argv[3:]:
-    n, _, v = a.partition("=")
-    text = text.replace("{" + n + "}", v)
-print(text)
+    key = json.loads(k.strip())
+    name = "STR_" + re.sub(r"[^A-Za-z0-9]", "_", key)
+    if name in seen and seen[name] != key:
+        sys.exit("install.sh: the strings keys " + seen[name] + " and " + key + " share a name")
+    seen[name] = key
+    print(name + "=" + shlex.quote(json.loads(v.strip())))
 PYS
+)"
+S() {
+  local var="STR_${1//[^A-Za-z0-9]/_}"
+  if [ -z "${!var+x}" ]; then
+    echo "install.sh: the strings file has no key $1" >&2
+    return 1
+  fi
+  local text="${!var}" arg name value pat out rest
+  shift
+  for arg in "$@"; do
+    name="${arg%%=*}"
+    value="${arg#*=}"
+    pat="{$name}"
+    out=""
+    rest="$text"
+    while [[ "$rest" == *"$pat"* ]]; do
+      out="$out${rest%%"$pat"*}$value"
+      rest="${rest#*"$pat"}"
+    done
+    text="$out$rest"
+  done
+  printf '%s\n' "$text"
 }
 say() { S "$@"; }
 sayerr() { S "$@" >&2; }
@@ -102,7 +121,13 @@ refuse_link() {
 }
 
 # Never write through a symbolic link: it could lead outside the project.
-for p in "$project/.claude" "$project/.claude/skills" "$project/.claude/skills/factory" \
+skill_link_checks=()
+for sd in "$here"/skills/*/; do
+  [ -d "$sd" ] || break
+  sd="${sd%/}"
+  skill_link_checks+=("$project/.claude/skills/${sd##*/}")
+done
+for p in "$project/.claude" "$project/.claude/skills" ${skill_link_checks[@]+"${skill_link_checks[@]}"} \
          "$project/.claude/skills/factory-panel" "$project/.claude/hooks" "$project/.claude/agents" "$project/.claude/commands" \
          "$project/.claude/commands/factory" "$project/.claude/ux" "$project/.claude/ux/drivers" "$project/.claude/settings.json"; do
   if [ -L "$p" ]; then
@@ -110,18 +135,43 @@ for p in "$project/.claude" "$project/.claude/skills" "$project/.claude/skills/f
   fi
 done
 
+# Every folder between .claude/skills and each skill file (scripts/ and the rest), and each skill file with its .bak.
+skills_check_dst="$project/.claude/skills"
+if [ -d "$here/skills" ]; then
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    d="$skills_check_dst/${f%/*}"
+    while [ "$d" != "$skills_check_dst" ] && [ "$d" != "." ] && [ "$d" != "/" ]; do
+      if [ -L "$d" ]; then
+        refuse_link "$d" install.refuse.link.folder
+      fi
+      d="${d%/*}"
+    done
+    for p in "$skills_check_dst/$f" "$skills_check_dst/$f.bak"; do
+      if [ -L "$p" ]; then
+        refuse_link "$p" install.refuse.link.file
+      fi
+    done
+  done <<EOF_SKCHECK
+$(cd "$here/skills" && find . -type f -not -name '.DS_Store' | sed 's|^\./||' | LC_ALL=C sort)
+EOF_SKCHECK
+fi
+
 # Check every place the panel would write, and every .bak, for a symbolic link before writing anything.
 panel_check_src="$here/panel"
 panel_check_dst="$project/.claude/skills/factory-panel"
 if [ -d "$panel_check_src" ]; then
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    d="$panel_check_dst/$(dirname "$f")"
+    case "$f" in
+      */*) d="$panel_check_dst/${f%/*}" ;;
+      *) d="$panel_check_dst" ;;
+    esac
     while [ "$d" != "$panel_check_dst" ] && [ "$d" != "." ] && [ "$d" != "/" ]; do
       if [ -L "$d" ]; then
         refuse_link "$d" install.refuse.link.folder
       fi
-      d="$(dirname "$d")"
+      d="${d%/*}"
     done
     for p in "$panel_check_dst/$f" "$panel_check_dst/$f.bak"; do
       if [ -L "$p" ]; then
@@ -226,6 +276,25 @@ install_file() {
   changed=1
 }
 
+# remove_file <path>: take out a file the harness no longer ships, keeping a .bak copy of it as install_file does.
+remove_file() {
+  local dst="$1" rel="${1#$project/}"
+  if [ -L "$dst" ]; then
+    refuse_link "$dst" install.refuse.link.file
+  fi
+  [ -f "$dst" ] || return 0
+  if [ -L "$dst.bak" ]; then
+    refuse_link "$dst.bak" install.refuse.link.bak
+  fi
+  if cp "$dst" "$dst.bak" && rm -f "$dst"; then
+    note "$(say install.row.removed path="$rel")"
+    changed=1
+  else
+    sayerr install.row.not_installed path="$rel" why="$(say install.row.not_installed.remove)"
+    not_installed=$((not_installed + 1))
+  fi
+}
+
 # render_all <output folder> <relative path below harness/claude> <source> ... : write each source to its output file,
 # in one python3 call, with the bullets of its "## Worker rules" section (or "## Worker rules of the conductor") taken
 # from worker-rules.toml, the rows that name the file. A line of prose in that section is kept after the bullets.
@@ -322,6 +391,12 @@ for a in "$here"/agents/*.md; do
   agent_count=$((agent_count + 1))
   install_file "$rendered/agents__$(basename "$a")" "$project/.claude/agents/$(basename "$a")"
 done
+# The 13 role files of the harness before the four: each one the project holds is taken out, with a .bak copy kept.
+# reviewer.md and verifier.md are among the four and were replaced above. Any other agent file of the project stays.
+for old_agent in builder design-reviewer designer fix-designer knowledge-writer lawyer legal-auditor repair-judge \
+                 rule-proposer security-auditor security-expert uiux-designer uiux-verifier; do
+  remove_file "$project/.claude/agents/$old_agent.md"
+done
 # A role file the project holds that the harness no longer has (for example one that was renamed) is named and left.
 if [ -d "$project/.claude/agents" ]; then
   for g in "$project"/.claude/agents/*.md; do
@@ -333,21 +408,28 @@ if [ -d "$project/.claude/agents" ]; then
 fi
 say install.roles.count count="$agent_count"
 
-# Group two: the conductor's skill and the reference files beside it (every .md file of skills/factory/), the
-# chat strings it reads, and the page template the skill renders pages with.
+# Group two: every skill folder of the harness with every file in it (the conductor's skill and the reference files
+# beside it, the scripts/ folders and the rest), the chat strings the conductor's skill reads, and the page template
+# it renders pages with. The conductor's folder comes first, and its SKILL.md is the rendered one.
 say install.skill.heading
-for s in "$here"/skills/factory/*.md; do
-  if [ ! -f "$s" ]; then
-    sayerr install.row.not_installed path="skills/factory/*.md" why="$(say install.row.not_installed.skill)"
-    not_installed=$((not_installed + 1))
-    break
-  fi
-  if [ "$(basename "$s")" = "SKILL.md" ]; then
-    install_file "$rendered/skills__factory__SKILL.md" "$project/.claude/skills/factory/SKILL.md"
-  else
-    install_file "$s" "$project/.claude/skills/factory/$(basename "$s")"
-  fi
-done
+skill_files="$(cd "$here/skills" && find . -type f -not -name '.DS_Store' | sed 's|^\./||' | LC_ALL=C sort)"
+if [ -z "$skill_files" ]; then
+  sayerr install.row.not_installed path="skills/*" why="$(say install.row.not_installed.skill)"
+  not_installed=$((not_installed + 1))
+else
+  skill_files="$(grep '^factory/' <<<"$skill_files" || true)
+$(grep -v '^factory/' <<<"$skill_files" || true)"
+  while IFS= read -r s; do
+    [ -n "$s" ] || continue
+    if [ "$s" = "factory/SKILL.md" ]; then
+      install_file "$rendered/skills__factory__SKILL.md" "$project/.claude/skills/$s"
+    else
+      install_file "$here/skills/$s" "$project/.claude/skills/$s"
+    fi
+  done <<EOF_SKILLS
+$skill_files
+EOF_SKILLS
+fi
 if [ -f "$here/strings/chat.toml" ]; then
   install_file "$here/strings/chat.toml" "$project/.claude/skills/factory/chat.toml"
 fi
@@ -486,36 +568,8 @@ for tool in ("Read", "Edit"):
     if rule not in wanted_deny:
         wanted_deny.append(rule)
 
-# The tools the project's policy names (absent.deny_tools, guard.command_tools, guard.input_tools) are
-# judged by the guard, so the tool hook's matcher must take them in (R-74): each name or prefix is added.
-def policy_tools():
-    path = os.path.join(project, "factory", "policy.toml")
-    try:
-        import tomllib
-        with open(path, "rb") as f:
-            pol = tomllib.load(f)
-    except Exception:
-        return []
-    names = []
-    for sect, k in (("absent", "deny_tools"), ("guard", "command_tools"), ("guard", "input_tools")):
-        v = pol.get(sect, {}).get(k, [])
-        if isinstance(v, list):
-            names += [n.strip().rstrip("*") for n in v if isinstance(n, str) and n.strip().rstrip("*")]
-    return names
-
-import re
-extra = policy_tools()
-if extra:
-    for entries in frag.get("hooks", {}).values():
-        for entry in entries:
-            m = entry.get("matcher")
-            if m and "Bash" in m.split("|"):
-                have = m.split("|")
-                for n in extra:
-                    pat = re.escape(n) + ".*"
-                    if pat not in have:
-                        have.append(pat)
-                entry["matcher"] = "|".join(have)
+# The tool hook's matcher is `*`, so every tool the project's policy names (absent.deny_tools, guard.command_tools,
+# guard.input_tools) reaches the guard and no name is added to the matcher here (C-42, R-74).
 
 settings = {}
 existed = os.path.exists(settings_path)
