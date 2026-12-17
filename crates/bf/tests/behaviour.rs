@@ -177,14 +177,16 @@ fn put_never_renumbers_silently() {
         "finding",
         "id=\"F-1\"\nkind=\"finding\"\ntitle=\"t\"\nunit=\"U-1\"\n",
     );
-    assert_eq!(
-        fx.put(
-            "finding",
-            "id=\"F-1\"\nkind=\"finding\"\ntitle=\"t\"\nunit=\"U-1\"\noutcome=\"accepted\"\n"
-        )
-        .code,
-        0
+    // A put never moves a finding to accepted, a unit's finding included (R-109): the human accepts it
+    // with `bf unit accept` and a reason or a follow-up.
+    let o = fx.put(
+        "finding",
+        "id=\"F-1\"\nkind=\"finding\"\ntitle=\"t\"\nunit=\"U-1\"\noutcome=\"accepted\"\n",
     );
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert_four_parts(&o.stderr);
+    let rec = fx.must(&["record", "get", "F-1", "--json"]).json();
+    assert_ne!(rec["outcome"], "accepted", "{rec}");
 }
 
 // ------------------------------------------------------------
@@ -720,17 +722,48 @@ fn a_worker_may_file_an_open_finding_for_a_unit_in_review_and_nothing_more() {
     let o = put("id=\"F-1\"\nkind=\"finding\"\ntitle=\"t\"\nunit=\"U-1\"\noutcome=\"accepted\"\n");
     assert_eq!(o.code, 2, "{}", o.all());
     assert_four_parts(&o.stderr);
-    // The human can, from the main checkout.
+    // Not the human's put from the main checkout either: a put carries none of the human's words.
     let f = d.path().join("h.toml");
     fs::write(
         &f,
         "id=\"F-1\"\nkind=\"finding\"\ntitle=\"t\"\nunit=\"U-1\"\noutcome=\"accepted\"\n",
     )
     .unwrap();
-    fx.must(&["record", "put", "finding", "--file", f.to_str().unwrap()]);
+    let o = fx.bf(&["record", "put", "finding", "--file", f.to_str().unwrap()]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert_four_parts(&o.stderr);
+    assert!(o.stderr.contains("bf unit accept"), "{}", o.stderr);
+    // The human's path is `bf unit accept` with a reason or a follow-up, once the unit is parked.
+    let p = fx.project();
+    bf::events::append(
+        &p,
+        "unit.report",
+        serde_json::json!({"unit": "U-1", "result": "findings", "from": "review", "to": "parked",
+               "findings": ["F-1"], "round": 1, "content": "c", "head": "h", "covered": "all"}),
+    )
+    .unwrap();
+    bf::events::append(
+        &p,
+        "unit.park",
+        serde_json::json!({"unit": "U-1", "reason": "more than 3 review rounds"}),
+    )
+    .unwrap();
+    fx.human("I accept this finding as it is.");
+    let o = fx.refused(&[
+        "unit", "accept", "U-1", "F-1", "--quote", "I accept this finding as it is",
+    ]);
+    assert!(o.stderr.contains("--reason"), "{}", o.stderr);
     let r = fx
         .must(&[
-            "report", "U-1", "--result", "findings", "--role", "reviewer", "--json",
+            "unit",
+            "accept",
+            "U-1",
+            "F-1",
+            "--reason",
+            "the wording is as the human wants it",
+            "--quote",
+            "I accept this finding as it is",
+            "--json",
         ])
         .json();
     assert_eq!(

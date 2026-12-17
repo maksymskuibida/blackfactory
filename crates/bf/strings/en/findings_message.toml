@@ -59,6 +59,7 @@
 
 "cli.findings.context" = "Findings settled for {intent} in space {space}"
 "cli.findings.accepted" = "accepted"
+"cli.findings.accepted_why" = "; {line}"
 "cli.findings.declined" = "declined: {reason}"
 "cli.findings.to_fix" = "sent to a fix"
 "cli.findings.row" = "  {id} ({weight}): {what}"

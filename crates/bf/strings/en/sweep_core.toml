@@ -1178,7 +1178,7 @@
 "sweep_core.checks_review.on_attach.21" = "The human releases it in their own words: `bf review release <gate or A-n> --quote \"<their words>\"`."
 "sweep_core.checks_review.may_put_finding.2" = "put finding {v1}"
 "sweep_core.checks_review.may_put_finding.3" = "a finding is never accepted by a put; the human accepts it in their own words"
-"sweep_core.checks_review.may_put_finding.4" = "The human says so in chat; then `bf review finding <gate or A-n> --accept <F-ids> --quote \"<their words>\"`."
+"sweep_core.checks_review.may_put_finding.4" = "The human says so in chat, with their reason or the record that follows it up; then `bf review finding <gate or A-n> --accept <F-ids> --reason \"<their reason>\" --follow-up <ID> --quote \"<their words>\"`, with either flag or both."
 "sweep_core.checks_review.may_put_finding.5" = "a finding of {subject} is put only with the token of its kind ({kind}); none, or the wrong one, was given"
 "sweep_core.checks_review.may_put_finding.6" = "The design reviewer passes the token `bf review token` issued for its kind."
 "sweep_core.checks_review.may_put_finding.7" = "a request for a stage review comes only from the solo amendment reviewer of an amendment that was not split"

@@ -192,6 +192,7 @@ pub fn settle(
     accept: &str,
     decline: &str,
     reason: &str,
+    follow_up: &str,
     fix: &str,
     quote: &str,
 ) -> R<Value> {
@@ -324,6 +325,18 @@ pub fn settle(
             subjects.entry(subject).or_default().push(id.clone());
         }
     }
+    // What the human gave with the accepts of the message, one reason or follow-up for all of them, checked
+    // before anything is written (D-205). A message that only declines or sends to a fix needs none.
+    let why = if picks.iter().any(|x| x.fate == Fate::Accepted) {
+        Some(crate::unitaccept::why::read(
+            p,
+            &t("accept_why.form.message", &[]),
+            reason,
+            follow_up,
+        )?)
+    } else {
+        None
+    };
     // The words: every id of the message is what they are read as, every other finding of the intent is
     // one they may not name instead (D-52, TH-6). Each id says its review, so a finding of another
     // checkpoint with the same number is another finding.
@@ -407,11 +420,15 @@ pub fn settle(
             events::append(
                 p,
                 rules::ACCEPT_EVENT,
-                json!({"subject": subject, "ids": ids, "turn": turn, "quote": quote.trim(), "read_as": ids}),
+                json!({"subject": subject, "ids": ids, "turn": turn, "quote": quote.trim(),
+                       "reason": why.as_ref().map(|w| w.stored()).unwrap_or_default(), "read_as": ids}),
             )?;
             for id in ids {
                 let mut rec = p.require_record(id)?;
                 rec["outcome"] = json!("accepted");
+                if let Some(w) = &why {
+                    w.keep(&mut rec);
+                }
                 p.write_record(&rec)?;
             }
             p.write_guard()?;
@@ -419,7 +436,8 @@ pub fn settle(
         // The findings of fixes' reviews.
         for (k, list) in &fixes {
             let _lock = crate::lock::engine(p, &t("findings_message.lock.settle", &[("k", k)]))?;
-            let v = crate::accept::settle_fix(p, k, &fix_names(p, k, list)?, quote)?;
+            let stored = why.as_ref().map(|w| w.stored()).unwrap_or_default();
+            let v = crate::accept::settle_fix(p, k, &fix_names(p, k, list)?, quote, &stored)?;
             done.push(json!({"checkpoint": k, "result": v}));
         }
         // Accepts and declines of checkpoint reviews, then the pick to a fix last: a fix open for the
@@ -433,7 +451,12 @@ pub fn settle(
                 k,
                 &spec_of(list),
                 fate.word(),
-                if *fate == Fate::Declined { reason } else { "" },
+                reason,
+                if *fate == Fate::Declined {
+                    ""
+                } else {
+                    follow_up
+                },
                 quote,
             )?;
             done.push(json!({"checkpoint": k, "result": v}));
@@ -467,6 +490,8 @@ pub fn settle(
             "weight": sev,
             "fate": match x.fate { Fate::Accepted => "accepted", Fate::Declined => "declined", Fate::Fix => "to_fix" },
             "reason": if x.fate == Fate::Declined { reason.trim() } else { "" },
+            "accept_reason": if x.fate == Fate::Accepted { why.as_ref().map(|w| w.reason.clone()).unwrap_or_default() } else { String::new() },
+            "follow_up": if x.fate == Fate::Accepted { why.as_ref().map(|w| w.follow_up.clone()).unwrap_or_default() } else { String::new() },
         }));
     }
     // What each checkpoint waits for now: the open findings that stop it from closing.
@@ -529,7 +554,13 @@ pub fn text(v: &Value) -> String {
     )];
     for r in v["settled"].as_array().into_iter().flatten() {
         let what = match s(r, "fate") {
-            "accepted" => t("cli.findings.accepted", &[]),
+            "accepted" => {
+                let mut what = t("cli.findings.accepted", &[]);
+                for l in crate::unitaccept::why::lines(s(r, "accept_reason"), s(r, "follow_up")) {
+                    what.push_str(&t("cli.findings.accepted_why", &[("line", &l)]));
+                }
+                what
+            }
             "declined" => t("cli.findings.declined", &[("reason", s(r, "reason"))]),
             _ => t("cli.findings.to_fix", &[]),
         };
