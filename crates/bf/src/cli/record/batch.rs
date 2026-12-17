@@ -417,10 +417,10 @@ impl Run<'_> {
             }
             return Ok(());
         }
-        if self.replayed.is_none() {
-            self.replayed = Some(read_replay(p)?);
-        }
-        let st = self.replayed.as_ref().expect("replayed above");
+        let st = match &mut self.replayed {
+            Some(st) => st,
+            slot => slot.insert(read_replay(p)?),
+        };
         let unit = s(rec, "unit").to_string();
         let outcome = s(rec, "outcome").to_string();
         // An auditor files a finding for its unit in any state once the unit has started; on a
