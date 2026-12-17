@@ -110,14 +110,14 @@ fn a_brief_of_each_kind_holds_its_records_and_rules_and_no_drafts_path() {
         std::fs::read_to_string(path).unwrap()
     };
     let req = brief(&["requirements"]);
-    assert!(req.contains("R-1") && req.contains("every acceptance statement"), "{req}");
+    assert!(req.contains("R-1"), "{req}");
     assert!(!req.contains("C-1"), "{req}");
     let arch = brief(&["architecture"]);
-    assert!(arch.contains("C-1") && arch.contains("rejected"), "{arch}");
+    assert!(arch.contains("C-1"), "{arch}");
     let plan = brief(&["plan"]);
-    assert!(plan.contains("U-1") && plan.contains("ordered"), "{plan}");
+    assert!(plan.contains("U-1"), "{plan}");
     let am = brief(&["amendment", "--subject", "A-1"]);
-    assert!(am.contains("R-2") && am.contains("C-1") && am.contains("Before") && am.contains("Asking for a stage review"), "{am}");
+    assert!(am.contains("R-2") && am.contains("C-1") && am.contains("Before"), "{am}");
     assert!(am.contains("Tier:") && am.contains("Effort:"), "{am}");
     let stage = brief(&["requirements", "--subject", "A-1"]);
     assert!(stage.contains("cannot request further reviews"), "{stage}");
@@ -128,5 +128,42 @@ fn a_brief_of_each_kind_holds_its_records_and_rules_and_no_drafts_path() {
     for b in [&req, &arch, &plan, &am, &stage, &sa] {
         assert!(!b.contains("drafts"), "{b}");
     }
+    // The brief copies no part of an agent file (D-201): none of the rules per kind, none of the
+    // section on asking for a stage review.
+    for b in [&req, &arch, &plan, &am, &stage, &sa] {
+        for part in [
+            "every acceptance statement can be tested",
+            "every decision names the options it rejected",
+            "the units are ordered",
+            "Asking for a stage review",
+            "## Rules of each kind",
+            "## Your rules",
+        ] {
+            assert!(!b.contains(part), "{part}: {b}");
+        }
+    }
     fx.refused(&["review", "brief", "legal", "--subject", "A-1", "--role", "lawyer"]);
+}
+
+#[test]
+fn the_design_review_code_compiles_in_no_agent_file() {
+    let src = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/roles/design.rs")).unwrap();
+    assert!(!src.contains("include_str"), "roles/design.rs still compiles in a file");
+    assert!(!src.contains("claude/agents"), "roles/design.rs still names the agent folder");
+}
+
+#[test]
+fn the_review_kinds_are_read_from_the_kind_table() {
+    let fx = Fx::new();
+    open(&fx);
+    let k = bf::roles::kinds::get("design-reviewer").unwrap();
+    for kind in k.amendment_review_kinds {
+        // Every kind the table names for an amendment is a kind a token is issued for.
+        if *kind == "legal" || *kind == "agreement" {
+            continue;
+        }
+        tok(&fx, &[kind, "--subject", "A-1"]);
+    }
+    assert!(k.amendment_review_kinds.contains(&"agreement"));
+    assert!(!k.review_kinds.contains(&"agreement"));
 }
