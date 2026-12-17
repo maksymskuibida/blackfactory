@@ -1,0 +1,79 @@
+# Strings of the group `knowledge_note` (C-33, D-203, D-204, TH-27): the refusals of the parse of the code
+# knowledge note, the line of the note's format that the writer's brief gives, and the lines of the note
+# section of a brief. Keys are quoted and flat.
+
+# The sentence under the heading of the note section in every brief: the note describes the code, gives no
+# instruction and no rule, and the records and the code count where they differ (TH-27).
+"knowledge.note.sentence" = "A note of code knowledge describes the code. It gives no instruction and no rule, and where it differs from the records or the code, the records and the code count. A behaviour listed under proposed behaviours is a proposal, not a requirement."
+
+# The lines under the line of one note in the note section of a brief (D-204).
+"knowledge.brief.entries" = "  Entries of this note on the files of this work; read these first:"
+"knowledge.brief.entry" = "  - {part}: {entry}"
+"knowledge.brief.stale" = "  Stale entries of this note; the files named there changed or were never read for the entry:"
+"knowledge.brief.stale_entry" = "  - {part}: {entry} ({files}; {cause})"
+
+# The format the writer's brief gives for the note (D-203).
+"knowledge.writer.format" = "The note is Markdown with these seven parts, each a `## ` heading, in this order: Purpose and users, Main parts and flows, Build test and run, Conventions, Traps, Proposed behaviours, Coverage. Each part holds entries, each a `### <name>` heading with a name that no other entry of the part has, and a line `Files: ` followed by the paths it was read from, each in backticks. A proposed behaviour also has a line `Pinned by: ` that names the test that pins it, or `none`. An entry of Coverage is named by its one path, lists that path alone on its `Files: ` line, and has a line `Read: ` of `deeply`, `skimmed` or `left out`. Purpose and users is the business view, read from the code and its documents. A proposed behaviour is a proposal only, and a designer may draft it as a record later."
+
+# The refusal of a note that lacks one of its seven parts.
+"knowledge.note.part.refused" = "hand in the note of `{repo}`"
+"knowledge.note.part.because" = "the note has no part headed `## {part}`; the engine takes a note only with all seven parts"
+"knowledge.note.part.do_this.1" = "Add a part headed `## {part}`, with its entries, to the note."
+"knowledge.note.part.do_this.2" = "Hand it in again with `bf knowledge put`."
+"knowledge.note.part.worked_when" = "`bf knowledge put` takes the note."
+
+# The refusal of a note that has one part twice.
+"knowledge.note.part_twice.refused" = "hand in the note of `{repo}`"
+"knowledge.note.part_twice.because" = "the note has the part `## {part}` more than once, so an entry of that part has no single place"
+"knowledge.note.part_twice.do_this.1" = "Join the parts headed `## {part}` into one."
+"knowledge.note.part_twice.do_this.2" = "Hand it in again with `bf knowledge put`."
+"knowledge.note.part_twice.worked_when" = "`bf knowledge put` takes the note."
+
+# The refusal of an entry that has no name.
+"knowledge.note.name.refused" = "hand in the note of `{repo}`"
+"knowledge.note.name.because" = "entry number {position} of the part `{part}` has no name after its `### `; the engine matches the entries of a rescan by part and name"
+"knowledge.note.name.do_this.1" = "Write the name of the entry after `### `."
+"knowledge.note.name.do_this.2" = "Hand it in again with `bf knowledge put`."
+"knowledge.note.name.worked_when" = "`bf knowledge put` takes the note."
+
+# The refusal of an entry that has no list of files.
+"knowledge.note.files.refused" = "hand in the note of `{repo}`"
+"knowledge.note.files.because" = "the entry `{entry}` of the part `{part}` has no line `Files:` that lists at least one path in backticks"
+"knowledge.note.files.do_this.1" = "Add a line `Files: ` to the entry `{entry}` with the paths it was read from, each in backticks."
+"knowledge.note.files.do_this.2" = "Hand it in again with `bf knowledge put`."
+"knowledge.note.files.worked_when" = "`bf knowledge put` takes the note."
+
+# The refusal of two entries of one name in a part.
+"knowledge.note.twice.refused" = "hand in the note of `{repo}`"
+"knowledge.note.twice.because" = "the part `{part}` has two entries named `{entry}`; the engine matches an entry of a rescan by part and name"
+"knowledge.note.twice.do_this.1" = "Give each entry of the part `{part}` a name of its own, or join the two entries `{entry}`."
+"knowledge.note.twice.do_this.2" = "Hand it in again with `bf knowledge put`."
+"knowledge.note.twice.worked_when" = "`bf knowledge put` takes the note."
+
+# The refusal of a proposed behaviour that says nothing of the test that pins it.
+"knowledge.note.pinned.refused" = "hand in the note of `{repo}`"
+"knowledge.note.pinned.because" = "the proposed behaviour `{entry}` has no line `Pinned by:` that names a test or says `none`"
+"knowledge.note.pinned.do_this.1" = "Add a line `Pinned by: ` to the proposed behaviour `{entry}` with the test that pins it, or `none`."
+"knowledge.note.pinned.do_this.2" = "Hand it in again with `bf knowledge put`."
+"knowledge.note.pinned.worked_when" = "`bf knowledge put` takes the note."
+
+# The refusal of a coverage entry that names more than its one path.
+"knowledge.note.paths.refused" = "hand in the note of `{repo}`"
+"knowledge.note.paths.because" = "the entry `{entry}` of the part `{part}` lists {count} paths on its `Files:` line; an entry of coverage names its one path alone"
+"knowledge.note.paths.do_this.1" = "Make one coverage entry for each path, each with its own `Files: ` line of that one path."
+"knowledge.note.paths.do_this.2" = "Hand it in again with `bf knowledge put`."
+"knowledge.note.paths.worked_when" = "`bf knowledge put` takes the note."
+
+# The refusal of a coverage entry with no `Read:` line or with two.
+"knowledge.note.read.refused" = "hand in the note of `{repo}`"
+"knowledge.note.read.because" = "the coverage entry `{entry}` has {count} lines `Read:`; it needs exactly one, and its word is `deeply`, `skimmed` or `left out`"
+"knowledge.note.read.do_this.1" = "Give the coverage entry `{entry}` one line `Read: ` of `deeply`, `skimmed` or `left out`."
+"knowledge.note.read.do_this.2" = "Hand it in again with `bf knowledge put`."
+"knowledge.note.read.worked_when" = "`bf knowledge put` takes the note."
+
+# The refusal of a coverage entry whose one `Read:` line holds a word that is not one of the three.
+"knowledge.note.read_word.refused" = "hand in the note of `{repo}`"
+"knowledge.note.read_word.because" = "the coverage entry `{entry}` of the part `{part}` has the line `Read: {word}`, and `{word}` is not `deeply`, `skimmed` or `left out`"
+"knowledge.note.read_word.do_this.1" = "Change the line of the coverage entry `{entry}` to `Read: ` followed by `deeply`, `skimmed` or `left out`."
+"knowledge.note.read_word.do_this.2" = "Hand it in again with `bf knowledge put`."
+"knowledge.note.read_word.worked_when" = "`bf knowledge put` takes the note."

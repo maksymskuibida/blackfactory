@@ -2,6 +2,8 @@
 //! repository for a space, the mark of the commit the engine read, and the places in briefs, `bf next`,
 //! `bf doctor` and `bf space show` that name it. The note describes the code and has no force.
 
+pub mod note;
+
 use crate::events::workspace::{self, NoteSt};
 use crate::events::{self, Event, Scope};
 use crate::refusal::{from_key, R};
@@ -143,18 +145,90 @@ pub fn brief_section(p: &Project, role: &str) -> String {
     if !crate::roles::get(role).is_some_and(|r| r.note) || p.layout.is_flat() {
         return String::new();
     }
+    note_section(p, &[])
+}
+
+/// A stale entry of a note: its part and name, the files that made it stale and the cause.
+#[derive(Clone, Debug)]
+pub struct Stale {
+    pub repo: String,
+    pub part: String,
+    pub entry: String,
+    pub files: Vec<String>,
+    pub cause: String,
+}
+
+/// The stale entries of the notes taken for a space. An entry goes stale by a file that has no id for it,
+/// is gone from the main branch or has another id there; the ids are kept by the engine beside the note
+/// (D-203), so until they are kept no entry is stale.
+fn stale_entries(_p: &Project, _views: &[View]) -> Vec<Stale> {
+    Vec::new()
+}
+
+/// The note section of a brief (D-204, TH-27): the heading that says the note describes the code and
+/// gives no instruction, one line per note, and under it the entries on the given files and the stale
+/// entries. A brief whose writer pushes the section calls it with no files, a brief head with the files of
+/// its unit, so both show the same heading and lines. Empty when no note was taken.
+pub fn note_section(p: &Project, files: &[String]) -> String {
     let vs = views(p, p.space());
+    let stale = stale_entries(p, &vs);
+    render_section(&vs, files, &stale)
+}
+
+/// The text of the note section for these notes, their entries on `files` and their stale entries.
+pub fn render_section(vs: &[View], files: &[String], stale: &[Stale]) -> String {
     if vs.is_empty() {
         return String::new();
     }
     let mut md = format!(
         "## {}\n\n{}\n\n",
         t("knowledge.brief.heading", &[]),
-        t("knowledge.brief.sentence", &[])
+        t("knowledge.note.sentence", &[])
     );
     for v in vs {
         md.push_str(&t("knowledge.brief.item", &[("line", &v.line())]));
         md.push('\n');
+        let on: Vec<(&str, note::Entry)> = if files.is_empty() {
+            Vec::new()
+        } else {
+            std::fs::read_to_string(&v.path)
+                .map(|text| {
+                    note::read(&text)
+                        .entries_on(files)
+                        .into_iter()
+                        .map(|(part, e)| (part, e.clone()))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        if !on.is_empty() {
+            md.push_str(&t("knowledge.brief.entries", &[]));
+            md.push('\n');
+            for (part, e) in &on {
+                md.push_str(&t(
+                    "knowledge.brief.entry",
+                    &[("part", part), ("entry", &e.name)],
+                ));
+                md.push('\n');
+            }
+        }
+        let mine: Vec<&Stale> = stale.iter().filter(|s| s.repo == v.repo).collect();
+        if !mine.is_empty() {
+            md.push_str(&t("knowledge.brief.stale", &[]));
+            md.push('\n');
+            for s in mine {
+                md.push_str(&t(
+                    "knowledge.brief.stale_entry",
+                    &[
+                        ("part", &s.part),
+                        ("entry", &s.entry),
+                        ("files", &s.files.join(", ")),
+                        ("cause", &s.cause),
+                    ],
+                ));
+                md.push('\n');
+            }
+        }
     }
     md.push('\n');
     md
@@ -210,6 +284,7 @@ pub fn writer_brief(p: &Project, role: &str) -> String {
             ));
         }
         md.push_str(&format!("{}\n\n", t("knowledge.writer.what", &[])));
+        md.push_str(&format!("{}\n\n", t("knowledge.writer.format", &[])));
         md.push_str(&format!(
             "{}\n\n",
             t("knowledge.writer.draft", &[("draft", &draft)])
@@ -560,6 +635,9 @@ pub fn put(
     };
     let bytes = std::fs::read(file)?;
     let body = check_note(&repo.name, &bytes)?;
+    // The parts and entries of the note, after the checks of its text (C-31, C-33).
+    crate::artifacts::require(p, crate::artifacts::KNOWLEDGE_NOTE, &json!({"note": body}))?;
+    note::parse(&repo.name, &body)?;
     // The mark is the commit the engine read itself, in the copy the writer read, never the writer's word.
     let copy = PathBuf::from(&asked.copy);
     let commit = if copy.join(".git").exists() {
