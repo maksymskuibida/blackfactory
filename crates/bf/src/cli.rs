@@ -61,6 +61,7 @@ use std::path::{Path, PathBuf};
 
 const VALUE_FLAGS: &[&str] = &[
     "file",
+    "dir",
     "kind",
     "unit",
     "result",
