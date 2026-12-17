@@ -38,6 +38,23 @@ fn say(fx: &Fx, text: &str) {
     f.write_all(line.as_bytes()).unwrap();
 }
 
+/// A note with its seven parts (D-203), each holding one entry that names `README.md`, with `body` as the
+/// text of the first entry.
+fn note(body: &str) -> String {
+    let mut s = String::new();
+    for (i, part) in bf::knowledge::note::PARTS.iter().enumerate() {
+        s.push_str(&format!("## {part}\n\n### Entry {i}\n\nFiles: `README.md`\n"));
+        match i {
+            0 => s.push_str(&format!("\n{body}\n")),
+            5 => s.push_str("Pinned by: none\n"),
+            6 => s.push_str("Read: deeply\n"),
+            _ => {}
+        }
+        s.push('\n');
+    }
+    s
+}
+
 /// A workspace with the named repositories, the space `docs` and the intents named, none started.
 fn world(repos: &[&str], intents: &[&str]) -> Fx {
     let fx = Fx::workspace(repos);
@@ -101,6 +118,7 @@ fn put(fx: &Fx, d: &serde_json::Value, body: &str) -> Out {
             draft.to_str().unwrap(),
             "--token",
             d["token"].as_str().unwrap(),
+            "--full",
             "--json",
         ],
         "",
@@ -121,7 +139,7 @@ fn the_note_is_handed_in_from_the_workspace_root_by_the_intent_the_brief_names()
     );
     let draft = PathBuf::from(d["draft"].as_str().unwrap());
     fs::create_dir_all(draft.parent().unwrap()).unwrap();
-    fs::write(&draft, "The parts: one readme.\n").unwrap();
+    fs::write(&draft, note("The parts: one readme.")).unwrap();
     let o = sbf(
         &fx,
         &[
@@ -134,6 +152,7 @@ fn the_note_is_handed_in_from_the_workspace_root_by_the_intent_the_brief_names()
             draft.to_str().unwrap(),
             "--token",
             d["token"].as_str().unwrap(),
+            "--full",
             "--json",
         ],
     );
@@ -143,7 +162,7 @@ fn the_note_is_handed_in_from_the_workspace_root_by_the_intent_the_brief_names()
 fn write_note(fx: &Fx, intent: &str, repo: &str) -> serde_json::Value {
     let d = writer_directive(&next(fx, intent)).expect("a directive of the writer");
     assert_eq!(d["repo"], repo);
-    let o = put(fx, &d, "The parts: one readme.\n");
+    let o = put(fx, &d, &note("The parts: one readme."));
     assert_eq!(o.code, 0, "{}", o.all());
     o.json()
 }
@@ -181,7 +200,7 @@ fn the_first_design_gives_the_writer_first_and_a_second_intent_reuses_the_note()
     let other = next(&fx, "two");
     assert!(writer_directive(&other).is_none(), "{other}");
 
-    let o = put(&fx, &d, "The parts: one readme.\n");
+    let o = put(&fx, &d, &note("The parts: one readme."));
     assert_eq!(o.code, 0, "{}", o.all());
     assert_eq!(o.json()["commit"], main_commit(&fx, "app"));
     assert!(!PathBuf::from(d["working_copy"].as_str().unwrap()).exists());
@@ -206,6 +225,7 @@ fn the_first_design_gives_the_writer_first_and_a_second_intent_reuses_the_note()
             d["draft"].as_str().unwrap(),
             "--token",
             d["token"].as_str().unwrap(),
+            "--full",
         ],
     );
     assert_ne!(o.code, 0, "{}", o.all());
@@ -254,7 +274,7 @@ fn the_main_branch_moving_makes_the_note_stale_and_the_next_design_writes_it_aga
         brief.contains("one readme") && brief.contains("b.txt"),
         "{brief}"
     );
-    let o = put(&fx, &d, "A new note.\n");
+    let o = put(&fx, &d, &note("A new note."));
     assert_eq!(o.code, 0, "{}", o.all());
     assert_eq!(o.json()["commit"], new);
 }
@@ -312,7 +332,7 @@ fn a_zero_width_character_a_marker_and_a_wrong_name_are_refused() {
     ] {
         let o = fx.bf_env(
             &copy,
-            &["knowledge", "put", repo, "--file", draft, "--token", token],
+            &["knowledge", "put", repo, "--file", draft, "--token", token, "--full"],
             "",
             &[],
         );
@@ -320,7 +340,7 @@ fn a_zero_width_character_a_marker_and_a_wrong_name_are_refused() {
     }
     assert!(!fx.root.join("factory/spaces/docs/code/app.md").exists());
     // A clean note is still taken afterwards.
-    assert_eq!(put(&fx, &d, "fine\n").code, 0);
+    assert_eq!(put(&fx, &d, &note("fine")).code, 0);
 }
 
 #[test]
@@ -617,7 +637,7 @@ fn the_human_can_ask_for_a_fresh_note_at_once() {
     );
     assert_eq!(o.code, 0, "{}", o.all());
     let d = writer_directive(&next(&fx, "two")).expect("the marked note is asked for at once");
-    assert_eq!(put(&fx, &d, "Fresh again.\n").code, 0);
+    assert_eq!(put(&fx, &d, &note("Fresh again.")).code, 0);
     assert!(writer_directive(&next(&fx, "two")).is_none());
     let o = sbf(
         &fx,
@@ -965,7 +985,7 @@ fn a_working_copy_may_hand_in_a_note_but_not_read_one() {
         assert_ne!(o.code, 0, "{args:?}: {}", o.all());
         assert!(!o.all().contains("one readme"), "{}", o.all());
     }
-    assert_eq!(put(&fx, &d, "Again.\n").code, 0);
+    assert_eq!(put(&fx, &d, &note("Again.")).code, 0);
 }
 
 #[test]
@@ -987,7 +1007,7 @@ fn a_repository_with_no_code_gets_a_note_saying_so_and_is_asked_again_after_its_
     assert_eq!(d["commit"], "");
     let brief = fs::read_to_string(d["brief"].as_str().unwrap()).unwrap();
     assert!(brief.contains("holds no commit yet"), "{brief}");
-    let o = put(&fx, &d, "The repository holds no code yet.\n");
+    let o = put(&fx, &d, &note("The repository holds no code yet."));
     assert_eq!(o.code, 0, "{}", o.all());
     assert_eq!(o.json()["commit"], "");
     let text = fs::read_to_string(fx.root.join("factory/spaces/docs/code/app.md")).unwrap();
@@ -999,7 +1019,7 @@ fn a_repository_with_no_code_gets_a_note_saying_so_and_is_asked_again_after_its_
     assert!(md.contains("stale") && md.contains(&first), "{md}");
     let again = writer_directive(&next(&fx, "two")).expect("asked again");
     assert_eq!(again["commit"], first);
-    assert_eq!(put(&fx, &again, "Now with code.\n").json()["commit"], first);
+    assert_eq!(put(&fx, &again, &note("Now with code.")).json()["commit"], first);
 }
 
 fn new_space(fx: &Fx, name: &str, intent: &str) {
@@ -1031,7 +1051,7 @@ fn each_space_keeps_its_own_notes() {
     assert_eq!(d["repo"], "app");
     let draft = PathBuf::from(d["draft"].as_str().unwrap());
     fs::create_dir_all(draft.parent().unwrap()).unwrap();
-    fs::write(&draft, "The other space's note.\n").unwrap();
+    fs::write(&draft, note("The other space's note.")).unwrap();
     let o = fx.bf_env(
         &PathBuf::from(d["working_copy"].as_str().unwrap()),
         &[
@@ -1042,6 +1062,7 @@ fn each_space_keeps_its_own_notes() {
             draft.to_str().unwrap(),
             "--token",
             d["token"].as_str().unwrap(),
+            "--full",
         ],
         "",
         &[],
@@ -1065,7 +1086,7 @@ fn the_writers_cost_counts_against_the_space_and_the_note_is_no_record() {
     let d = writer_directive(&next(&fx, "one")).unwrap();
     let draft = PathBuf::from(d["draft"].as_str().unwrap());
     fs::create_dir_all(draft.parent().unwrap()).unwrap();
-    fs::write(&draft, "A note.\n").unwrap();
+    fs::write(&draft, note("A note.")).unwrap();
     let o = fx.bf_env(
         &PathBuf::from(d["working_copy"].as_str().unwrap()),
         &[
@@ -1076,6 +1097,7 @@ fn the_writers_cost_counts_against_the_space_and_the_note_is_no_record() {
             draft.to_str().unwrap(),
             "--token",
             d["token"].as_str().unwrap(),
+            "--full",
             "--cost",
             "7",
         ],
