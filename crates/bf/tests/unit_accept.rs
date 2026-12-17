@@ -66,7 +66,7 @@ fn a_high_and_a_low_finding_accepted_in_one_message_land_the_unit_with_no_new_ro
     fx.human(WORDS);
     let o = fx
         .must(&[
-            "unit", "accept", "U-1", "F-1", "F-2", "--quote", WORDS, "--json",
+            "unit", "accept", "U-1", "F-1", "F-2", "--reason", "the human gave this reason for the accept", "--quote", WORDS, "--json",
         ])
         .json();
     assert_eq!(o["state"], "reviewed", "{o}");
@@ -102,7 +102,7 @@ fn words_written_before_the_park_are_refused() {
         json!({"unit": "U-1", "reason": "more than 3 review rounds"}),
     )
     .unwrap();
-    let o = fx.refused(&["unit", "accept", "U-1", "F-1", "--quote", WORDS]);
+    let o = fx.refused(&["unit", "accept", "U-1", "F-1", "--reason", "the human gave this reason for the accept", "--quote", WORDS]);
     assert!(o.all().contains("before"), "{}", o.all());
     assert_eq!(state_of(&fx, "U-1"), "parked");
     assert_eq!(outcome(&fx, "F-1"), "");
@@ -114,12 +114,12 @@ fn a_partial_accept_leaves_the_rest_open_and_the_unit_parked_until_every_finding
     finding(&fx, "F-3", "medium");
     fx.human(WORDS);
     // Names a finding the unit does not have.
-    let o = fx.refused(&["unit", "accept", "U-1", "F-2", "F-9", "--quote", WORDS]);
+    let o = fx.refused(&["unit", "accept", "U-1", "F-2", "F-9", "--reason", "the human gave this reason for the accept", "--quote", WORDS]);
     assert!(o.all().contains("F-9"), "{}", o.all());
     assert_eq!(outcome(&fx, "F-2"), "");
     // The low one alone: the high and the records-only medium stay open.
     let o = fx
-        .must(&["unit", "accept", "U-1", "F-2", "--quote", WORDS, "--json"])
+        .must(&["unit", "accept", "U-1", "F-2", "--reason", "the human gave this reason for the accept", "--quote", WORDS, "--json"])
         .json();
     assert_eq!(o["state"], "parked", "{o}");
     assert_eq!(state_of(&fx, "U-1"), "parked");
@@ -129,7 +129,7 @@ fn a_partial_accept_leaves_the_rest_open_and_the_unit_parked_until_every_finding
     fx.human(LATER);
     let o = fx
         .must(&[
-            "unit", "accept", "U-1", "F-1,F-3", "--quote", LATER, "--json",
+            "unit", "accept", "U-1", "F-1,F-3", "--reason", "the human gave this reason for the accept", "--quote", LATER, "--json",
         ])
         .json();
     assert_eq!(o["state"], "reviewed", "{o}");
@@ -141,14 +141,14 @@ fn a_low_accepted_while_a_high_stays_open_parks_the_unit_and_the_high_accepted_l
     let fx = parked();
     fx.human(WORDS);
     let o = fx
-        .must(&["unit", "accept", "U-1", "F-2", "--quote", WORDS, "--json"])
+        .must(&["unit", "accept", "U-1", "F-2", "--reason", "the human gave this reason for the accept", "--quote", WORDS, "--json"])
         .json();
     assert_eq!(o["state"], "parked", "{o}");
     assert_eq!(outcome(&fx, "F-2"), "accepted");
     assert_eq!(outcome(&fx, "F-1"), "");
     fx.human(LATER);
     let o = fx
-        .must(&["unit", "accept", "U-1", "F-1", "--quote", LATER, "--json"])
+        .must(&["unit", "accept", "U-1", "F-1", "--reason", "the human gave this reason for the accept", "--quote", LATER, "--json"])
         .json();
     assert_eq!(o["state"], "reviewed", "{o}");
     assert_eq!(state_of(&fx, "U-1"), "reviewed");
@@ -161,14 +161,14 @@ fn an_accept_naming_only_records_only_findings_is_taken_and_the_unit_stays_parke
     finding(&fx, "F-3", "medium");
     fx.human(WORDS);
     let o = fx
-        .must(&["unit", "accept", "U-1", "F-3", "--quote", WORDS, "--json"])
+        .must(&["unit", "accept", "U-1", "F-3", "--reason", "the human gave this reason for the accept", "--quote", WORDS, "--json"])
         .json();
     assert_eq!(o["state"], "parked", "{o}");
     assert_eq!(outcome(&fx, "F-3"), "accepted");
     assert_eq!(state_of(&fx, "U-1"), "parked");
     // The rest, in a new message: the unit is reviewed.
     fx.human(LATER);
-    fx.must(&["unit", "accept", "U-1", "F-1,F-2", "--quote", LATER]);
+    fx.must(&["unit", "accept", "U-1", "F-1,F-2", "--reason", "the human gave this reason for the accept", "--quote", LATER]);
     assert_eq!(state_of(&fx, "U-1"), "reviewed");
 }
 
@@ -177,6 +177,6 @@ fn a_unit_that_is_not_parked_has_nothing_to_accept() {
     let fx = Fx::tiny_run();
     fx.must(&["unit", "start", "U-1"]);
     fx.human(WORDS);
-    let o = fx.refused(&["unit", "accept", "U-1", "F-1", "--quote", WORDS]);
+    let o = fx.refused(&["unit", "accept", "U-1", "F-1", "--reason", "the human gave this reason for the accept", "--quote", WORDS]);
     assert!(o.all().contains("running"), "{}", o.all());
 }
