@@ -33,3 +33,10 @@ the counters change against that commit.
 Each table starts with the first line of the command's answer, so a command that refused shows
 why. Where `bf` refuses the fixture's intent name (`first` is a reserved name of the default
 space in the engines of 9d9d763 and 60515a6), the counts are those of the refusal.
+
+Known limits, until the fixture and the engines agree on an intent name:
+
+- `bf brief` needs a unit of a started run, and the fixture has none, so it always refuses.
+- Every hook and the guard get a payload with a session id that is tied to no intent. Tying a
+  session needs an intent name the engine accepts, and `first` is reserved, so a hook can only
+  measure its early exit until the name is freed or the fixture names its intent otherwise.
