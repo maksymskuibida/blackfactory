@@ -48,14 +48,41 @@ fn from_overrides(overrides: Option<&toml::Value>, test: &str) -> Option<Option<
         .map(run_timeout)
 }
 
+/// Every override of `profile` that sets `slow-timeout` with a filter other than the four exact ones and
+/// other than an exact filter on a test outside `panel_install`: nextest takes the first override that
+/// matches a test, so such a filter (`all()`, `test(/^panel_install::/)`, a `package(...)`) could
+/// give a panel_install test a run timeout this file does not see.
+fn broad_overrides(name: &str, profile: &toml::Value) -> Vec<String> {
+    let Some(list) = profile.get("overrides").and_then(|o| o.as_array()) else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter(|o| o.get("slow-timeout").is_some())
+        .filter_map(|o| o.get("filter").and_then(|f| f.as_str()).or(Some("")))
+        .filter(|f| {
+            let four = LIMITS
+                .iter()
+                .any(|(t, _)| *f == format!("test(=panel_install::{t})"));
+            let other_exact = f.starts_with("test(=") && f.ends_with(')') && !f.contains("panel_install");
+            !four && !other_exact
+        })
+        .map(|f| {
+            format!(
+                "profile {name}: an override with the filter `{f}` sets slow-timeout and could give a panel_install test a run timeout this test does not see"
+            )
+        })
+        .collect()
+}
+
 /// What is wrong with the file `text`: one line for each test and profile that is over its limit or has no
-/// override. The empty list means the file holds.
+/// override, and one for each broader override that sets `slow-timeout`. The empty list means the file holds.
 fn problems(text: &str) -> Vec<String> {
     let doc: toml::Table = text.parse().expect("nextest.toml is TOML");
     let profiles = doc["profile"].as_table().expect("profiles");
     let default = profiles.get("default").expect("the default profile");
     let mut found = Vec::new();
     for (name, profile) in profiles {
+        found.extend(broad_overrides(name, profile));
         for (test, limit) in LIMITS {
             let own = from_overrides(profile.get("overrides"), test);
             let inherited = from_overrides(default.get("overrides"), test);
@@ -121,4 +148,34 @@ fn a_test_over_its_limit_or_without_an_override_is_named() {
             .any(|l| l.starts_with(t) && l.contains("profile other")),
         "{two:?}"
     );
+}
+
+#[test]
+fn a_broader_override_that_sets_slow_timeout_is_named() {
+    let base = "[profile.default]\nslow-timeout = { period = \"60s\", terminate-after = 5 }\n";
+    let exact = |t: &str, n: u32| {
+        format!(
+            "[[profile.default.overrides]]\nfilter = \"test(=panel_install::{t})\"\nslow-timeout = {{ period = \"30s\", terminate-after = {n} }}\n"
+        )
+    };
+    let all_four: String = LIMITS.iter().map(|(t, _)| exact(t, 2)).collect();
+    assert!(problems(&format!("{base}{all_four}")).is_empty());
+    // A broad filter ahead of them, in the default profile or in another one, is named.
+    for filter in ["all()", "test(/^panel_install::/)", "package(bf)"] {
+        let broad = format!(
+            "[[profile.default.overrides]]\nfilter = \"{filter}\"\nslow-timeout = {{ period = \"600s\", terminate-after = 1 }}\n"
+        );
+        let found = problems(&format!("{base}{broad}{all_four}"));
+        assert!(found.iter().any(|l| l.contains(filter)), "{found:?}");
+        let other = format!(
+            "{base}{all_four}[profile.other]\n[[profile.other.overrides]]\nfilter = \"{filter}\"\nslow-timeout = {{ period = \"600s\", terminate-after = 1 }}\n"
+        );
+        let found = problems(&other);
+        assert!(found.iter().any(|l| l.contains("profile other") && l.contains(filter)), "{found:?}");
+    }
+    // An exact filter on another test, and an override that sets no slow-timeout, are left alone.
+    let fine = format!(
+        "{base}{all_four}[[profile.default.overrides]]\nfilter = \"test(=timing::x)\"\nslow-timeout = {{ period = \"60s\", terminate-after = 9 }}\n[[profile.default.overrides]]\nfilter = \"all()\"\nretries = 1\n"
+    );
+    assert!(problems(&fine).is_empty());
 }
