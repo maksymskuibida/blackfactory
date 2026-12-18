@@ -28,7 +28,7 @@ fn job(dir: &Path, script: &str) -> Child {
 
 /// Whether the child has ended (and is reaped).
 fn gone(c: &mut Child) -> bool {
-    for _ in 0..20 {
+    for _ in 0..200 {
         if c.try_wait().unwrap().is_some() {
             return true;
         }

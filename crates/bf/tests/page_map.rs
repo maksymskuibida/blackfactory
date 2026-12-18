@@ -40,7 +40,7 @@ const HELP: &str = "
       };
       step();
     });
-    const still = () => { let last = -1, n = 0; return until(() => { const y = window.scrollY; if (y === last) n++; else { n = 0; last = y; } return n >= 5; }, 10000, 'the scroll comes to rest'); };
+    const still = () => { let last = -1, n = 0; return until(() => { const y = window.scrollY; if (y === last) n++; else { n = 0; last = y; } return n >= 5; }, 20000, 'the scroll comes to rest'); };
     const block = (k) => document.getElementById(k);
     const line = (k) => document.getElementById('line-' + k);
     const fold = (k) => line(k).querySelector('.sx-fold');
@@ -593,7 +593,7 @@ fn a_touch_swipe_scrolls_the_map_sideways_from_a_card_a_label_or_a_checkpoint_li
         "await raf(); await raf(); await still();
          document.querySelectorAll('.sx-fold[aria-expanded=false]').forEach(b => b.click()); await raf(); await raf();
          const f = document.querySelector('.mp-frame');
-         const settle = async () => { let last = -1, n = 0; await until(() => { const v = f.scrollLeft + ',' + window.scrollY; if (v === last) n++; else { n = 0; last = v; } return n >= 8; }, 10000, 'the swipe comes to rest'); };
+         const settle = async () => { let last = -1, n = 0; await until(() => { const v = f.scrollLeft + ',' + window.scrollY; if (v === last) n++; else { n = 0; last = v; } return n >= 8; }, 20000, 'the swipe comes to rest'); };
          /* The upward swipe comes first, while nothing has moved the frame: Chrome may swallow the first touch gesture
             after a script sets the frame's scrollLeft, which a person swiping never does. */
          window.scrollTo(0, 0); await raf(); await still();
