@@ -1546,7 +1546,7 @@ fn planted_a_pair_read_inside_a_closure_counts_only_by_its_second_place() {
 }
 
 /// The review's probe p2, kept whole as text (stored in the intent's evidence, K-22-review-1): a budget fed by
-/// the closure's result of , a wall reading made in a helper.
+/// the closure's result of `measure`, a wall reading made in a helper.
 const PROBE_P2: &str = r####"//! Probe of the processor-time scan (K-22 review): a budget fed by the first value `measure` returns,
 //! which is whatever its closure returns, here a wall-clock reading made in a helper.
 

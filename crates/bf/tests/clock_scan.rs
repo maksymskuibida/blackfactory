@@ -1055,8 +1055,8 @@ fn a_planted_bool_helper_that_reads_a_clock_fails_when_a_test_asserts_it() {
 }
 
 /// The review's probe p1, kept whole as text (stored in the intent's evidence, K-22-review-1): two default
-/// tests decided by a wall clock under 20 s, one through an alias of , one through a . As a
-/// file of  the real scan would name them, so the scan reads the text as a planted case instead.
+/// tests decided by a wall clock under 20 s, one through an alias of `Instant`, one through a `match`. As a
+/// file of `tests/` the real scan would name them, so the scan reads the text as a planted case instead.
 const PROBE_P1: &str = r####"//! Probe of the clock scan (K-22 review): two default-suite tests whose pass is decided by a wall clock
 //! under 20 s, written so that no clock word stands in the condition the scan reads.
 
