@@ -100,17 +100,99 @@ fn a_session_started_by_another_session_sets_and_marks_nothing() {
 }
 
 #[test]
-fn im_here_releases_only_after_another_message_in_the_same_session() {
+fn im_here_releases_at_once_also_as_the_first_message() {
     let fx = Fx::new();
     say(&fx, "s1", CMD);
     let o = say(&fx, "s1", "I'm here");
-    assert!(on(&fx), "I'm here as the first message does not release");
-    assert!(human_text(&o).contains("I'm here"));
-    let o = say(&fx, "s1", "I'M HERE!");
-    assert!(!on(&fx));
+    assert!(!on(&fx), "I'm here as the first message releases");
     assert!(human_text(&o).contains("off"));
     assert!(context_text(&o).contains("Report"));
     assert!(status(&fx)["last_release"]["by"] == "message");
+}
+
+#[test]
+fn the_typographic_apostrophe_releases_as_the_first_message() {
+    let fx = Fx::new();
+    say(&fx, "s1", CMD);
+    say(&fx, "s1", "I\u{2019}M HERE!");
+    assert!(!on(&fx));
+}
+
+#[test]
+fn a_non_word_first_message_asks_and_a_following_word_releases() {
+    let fx = Fx::new();
+    say(&fx, "s1", CMD);
+    let o = say(&fx, "s1", "what is going on");
+    assert!(on(&fx));
+    assert!(human_text(&o).contains("I'm here"));
+    assert!(status(&fx)["returning"].as_array().unwrap().contains(&json!("s1")));
+    say(&fx, "s1", "I'M HERE!");
+    assert!(!on(&fx));
+}
+
+#[test]
+fn a_message_holding_the_set_command_does_not_release() {
+    let fx = Fx::new();
+    say(&fx, "s1", CMD);
+    say(&fx, "s1", &format!("I'm here {CMD}"));
+    assert!(on(&fx));
+    say(&fx, "s1", &format!("{CMD} I'm here"));
+    assert!(on(&fx));
+}
+
+#[test]
+fn a_nested_sessions_word_does_not_release() {
+    let fx = Fx::new();
+    say(&fx, "nested", BRIEF);
+    say(&fx, "main", CMD);
+    assert!(on(&fx));
+    say(&fx, "nested", "I'm here");
+    assert!(on(&fx));
+    say(&fx, "main", "I'm here");
+    assert!(!on(&fx));
+}
+
+/// Appends a hand-written `absent.release` for the turn that has this text; the replay decides.
+fn append_release(fx: &Fx, session: &str, text: &str) {
+    let p = fx.project();
+    let st = bf::events::replay(&p).unwrap();
+    let turn = st.turns.iter().rfind(|t| t.text == text).unwrap().seq;
+    bf::events::append(
+        &p,
+        "absent.release",
+        json!({"session": session, "by": "message", "turn": turn}),
+    )
+    .unwrap();
+}
+
+#[test]
+fn replay_applies_the_same_rule_to_a_recorded_release() {
+    // A release for a first-message word stands.
+    let fx = Fx::new();
+    say(&fx, "s1", CMD);
+    let o = say(&fx, "s1", "I'm here");
+    assert!(!on(&fx), "{}", o.all());
+    let doctor = fx.bf(&["doctor"]).all();
+    assert!(!doctor.contains("is not valid"), "no ignored event: {doctor}");
+    // A release cited for a turn that is no word is ignored.
+    let fx = Fx::new();
+    say(&fx, "s1", CMD);
+    say(&fx, "s1", "hello");
+    append_release(&fx, "s1", "hello");
+    assert!(on(&fx));
+    // A release cited for a nested session's word is ignored.
+    let fx = Fx::new();
+    say(&fx, "nested", BRIEF);
+    say(&fx, "main", CMD);
+    say(&fx, "nested", "I'm here");
+    append_release(&fx, "nested", "I'm here");
+    assert!(on(&fx));
+    // A release cited for a word of another session is ignored.
+    let fx = Fx::new();
+    say(&fx, "s1", CMD);
+    say(&fx, "s2", "hello");
+    append_release(&fx, "s1", "hello");
+    assert!(on(&fx));
 }
 
 #[test]
@@ -141,17 +223,6 @@ fn a_new_conductor_session_releases_it() {
     assert!(on(&fx));
     say(&fx, "s2", "I'm here");
     assert!(!on(&fx));
-}
-
-#[test]
-fn im_here_in_a_session_where_it_is_not_returning_does_not_release() {
-    let fx = Fx::new();
-    say(&fx, "s1", CMD);
-    say(&fx, "s1", "what is going on");
-    say(&fx, "s2", "I'm here");
-    assert!(on(&fx));
-    let ret = status(&fx)["returning"].clone();
-    assert!(ret.as_array().unwrap().contains(&json!("s1")));
 }
 
 #[test]
