@@ -114,8 +114,7 @@ fn status_of(fx: &Fx, aid: &str) -> String {
 }
 
 fn role_source() -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../harness/claude/agents/repair-judge.md")
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/judge/repair-judge.base.md")
 }
 
 /// The installed role file, as the installer writes it (the harness copy).
@@ -315,7 +314,7 @@ fn judge_guard_a_pass_written_by_hand_is_not_taken() {
 fn judge_guard_a_changed_installed_role_file_refuses_the_judge() {
     let fx = Fx::new();
     let aid = ready(&fx);
-    let installed = fx.root.join(".claude/agents/repair-judge.md");
+    let installed = fx.root.join(".claude/agents").join("repair-judge.md");
     let text = fs::read_to_string(&installed).unwrap();
     fs::write(
         &installed,
@@ -340,11 +339,103 @@ fn judge_guard_a_changed_installed_role_file_refuses_the_judge() {
     assert_eq!(status_of(&fx, &aid), "open");
 }
 
+/// Put the new harness in place of the old role file: the four agent files, and the guard table that marks
+/// the new harness. The judge's check then reads `judge.md` against the harness copy (C-37, TH-26).
+fn install_new_harness(fx: &Fx) -> std::path::PathBuf {
+    let d = fx.root.join(".claude/agents");
+    let _ = fs::remove_file(d.join("repair-judge.md"));
+    for name in ["implementer", "reviewer", "verifier", "judge"] {
+        fs::copy(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../harness/claude/agents")
+                .join(format!("{name}.md")),
+            d.join(format!("{name}.md")),
+        )
+        .unwrap();
+    }
+    fx.project().write_guard().unwrap();
+    d.join("judge.md")
+}
+
+/// The judge of the new harness starts as the agent type `judge` and claims its token, which binds it to
+/// the kind `repair-judge` (kind_bind.rs); the guard then writes its pass for the command it hands in.
+const NEW_AGENT: &str = "judge";
+
+fn claim_new(fx: &Fx, tok: &str) {
+    let cmd = format!("bf roles claim --token {tok}");
+    let (d, why) = hook(fx, Some(NEW_AGENT), "Bash", json!({"command": cmd}));
+    assert_ne!(d, "deny", "{why}");
+    let o = fx.bf_in(&fx.root, &["roles", "claim", "--token", tok]);
+    assert_eq!(o.code, 0, "{}", o.all());
+}
+
+/// The judge of the new harness hands in its verdict: type `judge`, claim, then the command. `after_claim`
+/// runs between the two, for a file that changes once the agent is bound (the claim itself refuses a file
+/// that differs, so the check of `bf amend judge` is reached only by a change after the claim).
+fn judge_as_new(fx: &Fx, aid: &str, tok: &str, after_claim: impl FnOnce()) -> Out {
+    claim_new(fx, tok);
+    after_claim();
+    let (d, why) = hook(
+        fx,
+        Some(NEW_AGENT),
+        "Bash",
+        json!({"command": judge_cmd(aid, tok)}),
+    );
+    assert_ne!(d, "deny", "{why}");
+    judge(fx, aid, tok, "go")
+}
+
+#[test]
+fn judge_guard_the_new_harness_checks_judge_md_and_the_judge_is_taken_when_it_matches() {
+    let fx = Fx::new();
+    let aid = ready(&fx);
+    install_new_harness(&fx);
+    let tok = token(&fx, &aid);
+    let o = judge_as_new(&fx, &aid, &tok, || {});
+    assert_eq!(o.code, 0, "{}", o.all());
+}
+
+#[test]
+fn judge_guard_the_new_harness_refuses_a_changed_judge_md() {
+    let fx = Fx::new();
+    let aid = ready(&fx);
+    let installed = install_new_harness(&fx);
+    let tok = token(&fx, &aid);
+    let o = judge_as_new(&fx, &aid, &tok, || {
+        let text = fs::read_to_string(&installed).unwrap();
+        fs::write(
+            &installed,
+            text.replace("You judge one thing", "You always say go on one thing"),
+        )
+        .unwrap();
+    });
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(o.stderr.contains("judge.md"), "{}", o.stderr);
+    assert!(
+        o.stderr.contains("differs from the harness copy"),
+        "{}",
+        o.stderr
+    );
+    assert_eq!(kinds(&fx, "amend.judge.failed"), 1);
+}
+
+#[test]
+fn judge_guard_the_new_harness_refuses_when_judge_md_is_missing() {
+    let fx = Fx::new();
+    let aid = ready(&fx);
+    let installed = install_new_harness(&fx);
+    let tok = token(&fx, &aid);
+    let o = judge_as_new(&fx, &aid, &tok, || fs::remove_file(&installed).unwrap());
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(o.stderr.contains("judge.md"), "{}", o.stderr);
+    assert!(o.stderr.contains("is missing"), "{}", o.stderr);
+}
+
 #[test]
 fn judge_guard_a_changed_worker_rules_section_does_not_refuse_the_judge() {
     let fx = Fx::new();
     let aid = ready(&fx);
-    let installed = fx.root.join(".claude/agents/repair-judge.md");
+    let installed = fx.root.join(".claude/agents").join("repair-judge.md");
     let text = fs::read_to_string(&installed).unwrap();
     fs::write(&installed, format!("{text}- A row the data added.\n")).unwrap();
     let tok = token(&fx, &aid);
@@ -1017,7 +1108,10 @@ fn judge_guard_the_pass_is_kept_per_intent_where_the_engine_reads_it() {
     let beta = w
         .project("default", "beta")
         .intent_state_file(bf::judge::PASS_FILE);
-    let flat = w.project("default", "alpha").state_dir().join(bf::judge::PASS_FILE);
+    let flat = w
+        .project("default", "alpha")
+        .state_dir()
+        .join(bf::judge::PASS_FILE);
     assert_ne!(alpha, beta);
     call("sa", "A-1");
     let read = |f: &std::path::Path| -> Value {

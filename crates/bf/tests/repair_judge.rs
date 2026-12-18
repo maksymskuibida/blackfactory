@@ -97,8 +97,7 @@ impl Old {
         let d = self.root.join(".claude/agents");
         fs::create_dir_all(&d).unwrap();
         fs::copy(
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../harness/claude/agents/repair-judge.md"),
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/judge/repair-judge.base.md"),
             d.join("repair-judge.md"),
         )
         .unwrap();
@@ -471,8 +470,7 @@ pub(crate) fn pass_for(fx: &Fx, aid: &str, tok: &str) {
     let d = fx.root.join(".claude/agents");
     fs::create_dir_all(&d).unwrap();
     fs::copy(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../harness/claude/agents/repair-judge.md"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/judge/repair-judge.base.md"),
         d.join("repair-judge.md"),
     )
     .unwrap();

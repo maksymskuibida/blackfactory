@@ -138,7 +138,7 @@ fn install_role(fx: &Fx) {
     let d = fx.root.join(".claude/agents");
     fs::create_dir_all(&d).unwrap();
     fs::copy(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/agents/repair-judge.md"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/judge/repair-judge.base.md"),
         d.join("repair-judge.md"),
     )
     .unwrap();
@@ -555,7 +555,7 @@ fn judge_findings_a_role_file_that_differs_ends_the_turn() {
     let (fx, _k) = ready(json!([low("name")]));
     set_flag(&fx);
     let tok = token(&fx, "K-1");
-    let f = fx.root.join(".claude/agents/repair-judge.md");
+    let f = fx.root.join(".claude/agents").join("repair-judge.md");
     fs::write(
         &f,
         format!(
@@ -1461,6 +1461,8 @@ fn fix_review_ids_a_finding_a_judge_turn_named_gets_no_second_turn() {
         "FF-1.1",
         "--quote",
         "Accept that one.",
+        "--reason",
+        "a naming nit that the human leaves as it is",
     ]);
 }
 
