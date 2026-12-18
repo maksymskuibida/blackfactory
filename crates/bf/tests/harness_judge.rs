@@ -1,4 +1,4 @@
-//! The conductor's skill, the builder's role file and the engine document say how the repair judge and a
+//! The conductor's skill, the implementer's role file and the build skill and the engine document say how the repair judge and a
 //! checkpoint fix's requests for files work (R-69, R-70, R-71, D-90). Each test reads the shipped text.
 
 use std::fs;
@@ -72,14 +72,22 @@ fn the_skill_says_what_to_run_on_a_checkpoint_fix() {
 #[test]
 fn the_builder_changes_files_of_a_checkpoint_fix_and_says_why() {
     has(
-        &read("harness/claude/agents/builder.md"),
-        "builder.md",
+        &read("harness/claude/agents/implementer.md"),
+        "implementer.md",
+        &["a file outside the list needs its reason in your report"],
+    );
+    has(
+        &read("harness/claude/skills/build-unit/SKILL.md"),
+        "build-unit",
         &[
-            "The brief's list of files is a recommendation",
-            "say why in your report",
-            "A checkpoint fix's builder does the same",
-            "`--result gap`",
+            "each file outside the unit's list with its reason",
+            "The result `gap` is only for the fix of a checkpoint",
         ],
+    );
+    has(
+        &read("harness/claude/skills/factory/checkpoint.md"),
+        "checkpoint.md",
+        &["its builder may write any unprotected file in the checkpoint's copy"],
     );
 }
 
@@ -108,7 +116,8 @@ fn the_touched_skill_files_stay_under_the_line_target() {
         "harness/claude/skills/factory/SKILL.md",
         "harness/claude/skills/factory/checkpoint.md",
         "harness/claude/skills/factory/repair.md",
-        "harness/claude/agents/builder.md",
+        "harness/claude/agents/implementer.md",
+        "harness/claude/skills/build-unit/SKILL.md",
     ] {
         let n = read(rel).lines().count();
         assert!(n <= 200, "{rel} has {n} lines");

@@ -1146,7 +1146,7 @@ fn a_fix_finding_the_human_accepted_shows_what_they_gave_and_the_judges_shows_as
     let agents = fx.root.join(".claude/agents");
     fs::create_dir_all(&agents).unwrap();
     fs::copy(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/agents/repair-judge.md"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/judge/repair-judge.base.md"),
         agents.join("repair-judge.md"),
     )
     .unwrap();

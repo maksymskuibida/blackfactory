@@ -137,7 +137,7 @@ fn install_role(fx: &Fx) {
     let d = fx.root.join(".claude/agents");
     fs::create_dir_all(&d).unwrap();
     fs::copy(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/agents/repair-judge.md"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/judge/repair-judge.base.md"),
         d.join("repair-judge.md"),
     )
     .unwrap();
@@ -528,7 +528,14 @@ fn judge_fix_a_low_of_the_checkpoint_review_opens_the_fix_the_humans_pick_would(
     let body = json!({"findings": [
         {"id": "r1.1", "verdict": "fix", "reason": "the name misleads"},
         {"id": "r1.2", "verdict": "keep", "reason": "a choice of wording for the human"}]});
-    let o = verdict(&fx, Some(AGENT), &["checkpoint", "finding"], "K-1", &tok, &body);
+    let o = verdict(
+        &fx,
+        Some(AGENT),
+        &["checkpoint", "finding"],
+        "K-1",
+        &tok,
+        &body,
+    );
     assert_eq!(o.code, 0, "{}", o.all());
     let opens: Vec<Value> = fs::read_to_string(fx.root.join("factory/log/events.jsonl"))
         .unwrap()
@@ -551,7 +558,16 @@ fn judge_fix_is_not_offered_while_the_checkpoint_review_is_parked() {
     set_flag(&fx);
     let tok = token(&fx, "K-1");
     let l = fx
-        .must(&["checkpoint", "finding", "K-1", "--judge", "--list", "--token", &tok, "--json"])
+        .must(&[
+            "checkpoint",
+            "finding",
+            "K-1",
+            "--judge",
+            "--list",
+            "--token",
+            &tok,
+            "--json",
+        ])
         .json();
     assert_eq!(l["verdicts"], json!(["accept", "keep"]), "{l}");
 }
@@ -574,9 +590,16 @@ fn judge_fix_a_stop_while_judge_findings_is_given_is_turned_back_three_times() {
         let v = stop(&fx).json();
         assert_eq!(v["decision"], "block", "stop {i}: {v}");
         let why = v["reason"].as_str().unwrap();
-        assert!(why.contains("judge-findings") && why.contains("never the human's"), "{why}");
+        assert!(
+            why.contains("judge-findings") && why.contains("never the human's"),
+            "{why}"
+        );
     }
-    assert_eq!(stop(&fx).stdout.trim(), "", "the fourth stop at the same head passes");
+    assert_eq!(
+        stop(&fx).stdout.trim(),
+        "",
+        "the fourth stop at the same head passes"
+    );
 }
 
 #[test]
@@ -596,7 +619,14 @@ fn judge_release_a_parked_review_comes_after_the_findings_judge_and_opens_the_fi
     let body = json!({"findings": [
         {"id": "r1.2", "verdict": "accept", "reason": "a rare edge"},
         {"id": "r1.3", "verdict": "accept", "reason": "a comment"}]});
-    let o = verdict(&fx, Some(AGENT), &["checkpoint", "finding"], "K-1", &tok, &body);
+    let o = verdict(
+        &fx,
+        Some(AGENT),
+        &["checkpoint", "finding"],
+        "K-1",
+        &tok,
+        &body,
+    );
     assert_eq!(o.code, 0, "{}", o.all());
     // The high finding is left: the judge may release the review so a fix takes it.
     assert_eq!(release(&fx), 1);
@@ -607,7 +637,14 @@ fn judge_release_a_parked_review_comes_after_the_findings_judge_and_opens_the_fi
         .unwrap()
         .to_string();
     let body = json!({"verdict": "release", "reason": "the high finding names a fix in the code"});
-    let o = verdict(&fx, Some(AGENT), &["checkpoint", "release"], "K-1", &rt, &body);
+    let o = verdict(
+        &fx,
+        Some(AGENT),
+        &["checkpoint", "release"],
+        "K-1",
+        &rt,
+        &body,
+    );
     assert_eq!(o.code, 0, "{}", o.all());
     let st = bf::events::replay(&fx.project()).unwrap();
     assert!(st.ignored.is_empty(), "{:?}", st.ignored);
