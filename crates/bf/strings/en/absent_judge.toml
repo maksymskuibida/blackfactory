@@ -10,7 +10,7 @@
 "absent_judge.open.do_this" = "Note the change you need for the human with `bf ask --title \"<the change>\" --context \"<why>\"` and go on with the units that do not need it."
 "absent_judge.open.worked_when" = "`bf ask` records the note and `bf next` gives you other work."
 
-"absent_judge.next.judge_repair.note" = "Plan repair {amend} is narrowed and holds no design part, and the human is absent, so the judge works under the free rules. Get the judge's one-use token with `bf roles token {amend} judge`, then start a subagent of type repair-judge with that token and the amendment. It gives its verdict with `bf amend judge {amend} --file - --token <token> --model <model>`. After an ask or a refused go you may revise, narrow and ask for a new judge, up to the policy's judge turns; after the last turn the repair is the human's."
+"absent_judge.next.judge_repair.note" = "Plan repair {amend} is narrowed and holds no design part, and the human is absent, so the judge works under the free rules. Get the judge's one-use token with `bf roles token {amend} judge`, then start a subagent of type {agent} with that token and the amendment. It gives its verdict with `bf amend judge {amend} --file - --token <token> --model <model>`. After an ask or a refused go you may revise, narrow and ask for a new judge, up to the policy's judge turns; after the last turn the repair is the human's."
 "absent_judge.next.withdraw.failed" = "the judge gave no verdict and the repair is the human's: {reason}"
 "absent_judge.next.withdraw.ask" = "the judge asked and the repair is the human's: {reasons}"
 "absent_judge.next.withdraw.human" = "the repair is the human's for good"

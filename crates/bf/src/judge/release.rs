@@ -10,7 +10,7 @@
 //! with its verdict, its token and the flag on at the verdict, and it joins the list the human has not seen.
 
 use super::findings::{Unseen, BY};
-use super::{read_verdict_text, role_file_problem, AGENT_TYPE};
+use super::{agent_type, read_verdict_text, role_file_problem};
 use crate::events::{self, State};
 use crate::refusal::{refuse_owned, Fail, R};
 use crate::store::{s, Project};
@@ -280,10 +280,11 @@ pub fn directives(
         }
         let is_k = subject.starts_with("K-");
         let command = if is_k { CMD_CHECKPOINT } else { CMD_UNIT };
+        let agent = agent_type(p);
         let mut d = json!({"role": "conductor", "action": "judge-release", "work": "amender",
-            "subject": subject, "kind": w.kind, "reason": w.reason, "agent": AGENT_TYPE,
+            "subject": subject, "kind": w.kind, "reason": w.reason, "agent": agent,
             "commands": [format!("bf roles token {subject} {ROLE}")],
-            "note": t("judge_release.next.note", &[("subject", &subject), ("command", command)])});
+            "note": t("judge_release.next.note", &[("subject", &subject), ("command", command), ("agent", agent)])});
         d[if is_k { "checkpoint" } else { "unit" }] = json!(subject);
         out.push(d);
     }
