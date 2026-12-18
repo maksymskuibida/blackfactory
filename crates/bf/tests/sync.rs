@@ -761,6 +761,8 @@ fn walk_repair(fx: &Fx, code: &Path) {
         brief.contains("X-1")
             && !brief.contains("X-2")
             && brief.contains("checkpoint's own checks run only at verification")
+            && brief.contains("Run only the tests you change, selected by name")
+            && brief.contains("never the checkpoint's own checks or the extended suite")
             && brief.contains("FAILS")
             && brief.contains("test ! -f src/banned.txt")
             && brief.contains("What you may change"),

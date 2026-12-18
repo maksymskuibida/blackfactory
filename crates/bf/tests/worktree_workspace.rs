@@ -17,7 +17,11 @@ const SESSION: &str = "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab";
 fn with_worktree() -> (Fx, PathBuf) {
     let fx = Fx::workspace(&["app"]);
     fs::create_dir_all(fx.root.join(".claude/agents")).unwrap();
-    fs::write(fx.root.join(".claude/agents/builder.md"), "# builder\n").unwrap();
+    fs::write(
+        fx.root.join(".claude/agents/implementer.md"),
+        "# implementer\n",
+    )
+    .unwrap();
     fs::write(fx.root.join(".claude/settings.json"), "{}\n").unwrap();
     // The app's worktrees are ignored by the main checkout's git.
     let exclude = fx.root.join(".git/info/exclude");
@@ -64,7 +68,11 @@ fn log_lines(root: &Path) -> usize {
 
 /// The worktree holds no change and no private folder: nothing was written into the copy.
 fn copy_untouched(wt: &Path) {
-    assert_eq!(git(wt, &["status", "--porcelain"]), "", "the worktree changed");
+    assert_eq!(
+        git(wt, &["status", "--porcelain"]),
+        "",
+        "the worktree changed"
+    );
     assert!(!wt.join(".bf").exists(), "a private folder in the worktree");
 }
 
@@ -158,7 +166,8 @@ fn read_commands_from_a_worktree_answer_as_from_the_main_checkout() {
     let deep = fx.bf_in(&wt.join("factory"), &["status", "--json"]);
     assert_eq!(
         deep.stdout,
-        fx.bf_in(&fx.root.join("factory"), &["status", "--json"]).stdout
+        fx.bf_in(&fx.root.join("factory"), &["status", "--json"])
+            .stdout
     );
     // The code repositories are the main checkout's, which the worktree does not hold.
     let repos = fx.bf_in(&wt, &["repo", "list", "--json"]).stdout;
@@ -181,10 +190,19 @@ fn write_commands_from_a_worktree_change_the_main_checkout_only() {
     .unwrap();
     let o = fx.bf_in(
         &wt,
-        &["record", "put", "requirement", "--file", &file.to_string_lossy()],
+        &[
+            "record",
+            "put",
+            "requirement",
+            "--file",
+            &file.to_string_lossy(),
+        ],
     );
     assert_eq!(o.code, 0, "{}", o.all());
-    assert_eq!(fx.must(&["record", "get", "R-1", "--json"]).json()["id"], "R-1");
+    assert_eq!(
+        fx.must(&["record", "get", "R-1", "--json"]).json()["id"],
+        "R-1"
+    );
     assert!(
         !git(&fx.root, &["status", "--porcelain", "factory"]).is_empty(),
         "the record is not in the main checkout"
@@ -324,7 +342,13 @@ fn the_guard_protects_the_worktrees_copy_of_factory_like_the_real_one() {
         }
     }
     // A relative path, the shell, and a delete of the whole folder.
-    let (d, why) = guard(&fx, &wt, &wt, "Edit", json!({"file_path": "factory/idea.md"}));
+    let (d, why) = guard(
+        &fx,
+        &wt,
+        &wt,
+        "Edit",
+        json!({"file_path": "factory/idea.md"}),
+    );
     assert_eq!(d, "deny", "{why}");
     // Removing a whole worktree folder takes nothing the engine reads.
     for cmd in [
@@ -384,12 +408,16 @@ fn doctor_names_the_workspace_it_acts_on_and_warns_of_other_instructions() {
         "{text}"
     );
     // The main checkout's instructions were installed again; the worktree runs the committed ones.
-    fs::write(fx.root.join(".claude/agents/builder.md"), "# builder 2\n").unwrap();
+    fs::write(
+        fx.root.join(".claude/agents/implementer.md"),
+        "# implementer 2\n",
+    )
+    .unwrap();
     fs::write(fx.root.join(".claude/agents/verifier.md"), "# verifier\n").unwrap();
     let v = fx.bf_in(&wt, &["doctor", "--json"]).json();
     assert_eq!(
         v["checkout"]["instructions_differ"],
-        json!(["agents/builder.md", "agents/verifier.md"])
+        json!(["agents/implementer.md", "agents/verifier.md"])
     );
     // A warning, never a problem.
     assert_eq!(v["ok"], main["ok"]);

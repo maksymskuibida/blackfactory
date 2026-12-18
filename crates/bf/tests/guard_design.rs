@@ -276,30 +276,34 @@ fn the_three_kinds_of_brief_hold_the_section() {
     );
 }
 
-fn role_file(name: &str) -> String {
+fn harness_file(path: &str) -> String {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    fs::read_to_string(root.join("harness/claude/agents").join(name)).unwrap()
+    fs::read_to_string(root.join("harness/claude").join(path)).unwrap()
 }
 
 #[test]
-fn the_two_role_files_hold_the_sentences() {
-    let d = role_file("designer.md");
+fn the_design_skills_hold_the_sentences() {
+    let d = harness_file("skills/design-architecture/SKILL.md");
     for s in [
-        "A designer designs and judges only",
-        "run a build tool or copy the checkout",
+        "You design only",
+        "you measure nothing and build no prototype",
         "name the gap in your report",
-        "an investigator, started by the conductor for that one question",
     ] {
-        assert!(d.contains(s), "designer.md lacks `{s}`");
+        assert!(d.contains(s), "design-architecture lacks `{s}`");
     }
-    let r = role_file("design-reviewer.md");
+    let c = harness_file("skills/factory/amendments.md");
+    assert!(
+        c.contains("start an investigator for that one question"),
+        "amendments.md lacks the investigator sentence"
+    );
+    let r = harness_file("skills/review-design/SKILL.md");
     for s in [
-        "You judge only",
-        "check each claim against the code and the receipts",
-        "do not repeat a measurement",
-        "Ask for a measurement only when a claim has none",
+        "is checked against that code and those receipts",
+        "You run no build tool, no suite and no check, and you copy no checkout",
+        "Do not repeat a measurement a receipt already holds",
+        "When a claim has no measurement, file a finding that names the claim",
     ] {
-        assert!(r.contains(s), "design-reviewer.md lacks `{s}`");
+        assert!(r.contains(s), "review-design lacks `{s}`");
     }
 }
 
@@ -338,7 +342,8 @@ fn a_relative_copy_in_a_folder_the_line_does_not_show_is_refused_by_its_own_text
         let d = run(Some("designer"), cmd);
         assert!(!d.allow, "{cmd} passed");
         assert!(
-            d.reason.contains(&t("guard_design.copy_unknown.because", &[])),
+            d.reason
+                .contains(&t("guard_design.copy_unknown.because", &[])),
             "{cmd}: {}",
             d.reason
         );
@@ -380,7 +385,11 @@ fn the_git_dir_forms_of_a_bundle_are_refused_to_every_agent_by_the_rule_that_nam
         ] {
             let d = run(agent, cmd);
             assert!(!d.allow, "{agent:?}: {cmd} passed");
-            assert!(d.reason.contains(&t(key, &[])), "{agent:?}: {cmd}: {}", d.reason);
+            assert!(
+                d.reason.contains(&t(key, &[])),
+                "{agent:?}: {cmd}: {}",
+                d.reason
+            );
         }
     }
 }

@@ -512,19 +512,29 @@ fn a_design_report_under_another_token_is_refused_and_no_command_without_words_r
 }
 
 #[test]
-fn the_role_file_names_the_flag_and_the_rule_of_the_word() {
+fn the_skill_names_the_word_and_the_rule_of_the_word() {
     let t = fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../harness/claude/agents/fix-designer.md"),
+            .join("../../harness/claude/skills/fix-design/SKILL.md"),
     )
     .unwrap();
-    assert!(
-        t.contains("--result built --role fix-designer --word go|ask --why"),
-        "{t}"
-    );
     assert!(!t.contains("--result designed"));
-    assert!(t.contains("the word is your own choice"));
-    assert!(t.contains("not sure") && t.contains("Never ask for no reason"));
+    assert!(t.contains("Decide the word yourself"), "{t}");
+    assert!(t.contains("`go`") && t.contains("`ask`"), "{t}");
+    assert!(t.contains("never ask for no reason"), "{t}");
+}
+
+/// The report form no harness file holds any more is in the brief the engine writes for the designer.
+#[test]
+fn the_fix_designers_brief_carries_the_report_form_with_the_word() {
+    let fx = Fx::new();
+    open_design(&fx);
+    let md = fix_brief(&fx, "fix-designer");
+    assert!(
+        md.contains("--result built --role fix-designer --word go|ask --why"),
+        "{md}"
+    );
+    assert!(!md.contains("--result designed"), "{md}");
 }
 
 fn filed(fx: &Fx, quote: &str) {
