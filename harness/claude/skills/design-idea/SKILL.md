@@ -31,9 +31,12 @@ What you hand in, and what the engine checks for each part:
 
 - one idea record `I`, with its parts: problem, user, success measures, what v1 leaves out, risks, and a first market and legal pass where the product faces a market (a product with no market says so in one sentence);
 - a source tag on every claim, in the record and in the file;
-- one decision record `D` for each scope call;
+- one decision record `D` for each scope call, with its `chosen` part;
+- when the product faces a market, the markets record, with its `markets` part;
 - the idea file `factory/idea.md`, taken in with `bf hand-in idea --file`.
 
 The review of this stage reads the same four things: every claim has a tag, the assumptions the go rests on are named, each success measure can be measured, and scope, what v1 leaves out and the risks are stated and do not contradict each other.
+
+A blocked report carries its `note`: what holds the work and what would end the hold, in plain words.
 
 Report it with `bf report design --role designer --result built --token <token>`, and in the closing message list each call you made without asking, each with the other option.

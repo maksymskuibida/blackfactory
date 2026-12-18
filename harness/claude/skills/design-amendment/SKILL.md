@@ -28,7 +28,9 @@ What you hand in:
 - every changed, added and removed record in the set, each put whole;
 - the search: the records that name a changed record, each with its outcome (changed, or kept with its reason);
 - the count of units the amendment changes, and the bound it was held to;
-- for a split, the later slices with their records and order;
+- for a split, the later slices with their records and order, and the `stages` the split hands out;
 - coverage for every stage: the records in the set, or one decision that the stage is not affected.
+
+A blocked report carries its `note`: what holds the work and what would end the hold, in plain words.
 
 Report the amendment designed with `bf report <A-n> --role designer --result built --token <token>`, or, when you are the general designer with stages to hand out, the split with `bf review split`. A stage designer reports with `--stage <stage>`. Close with each call you made without asking and the other option.

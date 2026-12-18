@@ -28,4 +28,4 @@ The proposals handed in with `bf rules propose` are a list. Each item holds thes
 - `findings`: the IDs of the findings of this round that the rule answers, at least one.
 - `touches`: the file that holds the old rule the proposal touches, or the word `none`.
 
-An item may hold `layer`. The report that ends your work says how many proposals you handed in, or why you handed in none.
+An item may hold `layer`. The report that ends your work says how many proposals you handed in, or why you handed in none. A blocked report carries its `note`: what holds the work and what would end the hold, in plain words.
