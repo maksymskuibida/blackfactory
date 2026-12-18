@@ -144,6 +144,33 @@ fn install_role(fx: &Fx) {
     .unwrap();
 }
 
+/// The new harness in place of the old role file: `implementer.md`, the file `kinds::new_harness` looks
+/// for, and `judge.md`.
+fn install_new_harness(fx: &Fx) {
+    let d = fx.root.join(".claude/agents");
+    fs::create_dir_all(&d).unwrap();
+    let _ = fs::remove_file(d.join("repair-judge.md"));
+    for name in ["implementer", "judge"] {
+        fs::copy(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../harness/claude/agents")
+                .join(format!("{name}.md")),
+            d.join(format!("{name}.md")),
+        )
+        .unwrap();
+    }
+}
+
+/// What a `judge-*` directive names as the agent: the field and the type in its note.
+fn assert_agent(d: &Value, agent: &str, sentence: &str) {
+    assert_eq!(d["agent"], agent, "{d}");
+    let note = d["note"].as_str().unwrap();
+    assert!(note.contains(sentence), "{d}");
+    if agent == "judge" {
+        assert!(!note.contains("repair-judge"), "{d}");
+    }
+}
+
 fn hook(fx: &Fx, agent_type: Option<&str>, command: &str) -> String {
     let mut payload = json!({"tool_name": "Bash", "tool_input": {"command": command},
         "cwd": fx.root.to_string_lossy(), "session_id": "sess-1"});
@@ -1117,6 +1144,25 @@ fn parked_by_attempts() -> Fx {
     .unwrap();
     install_role(&fx);
     fx
+}
+
+#[test]
+fn judge_release_the_directive_names_the_agent_judge_with_the_new_harness() {
+    let fx = parked_by_attempts();
+    install_new_harness(&fx);
+    set_flag(&fx);
+    let d = release_directives(&fx);
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_agent(&d[0], "judge", "a subagent of type judge");
+}
+
+#[test]
+fn judge_release_the_directive_names_the_agent_repair_judge_with_the_old_harness() {
+    let fx = parked_by_attempts();
+    set_flag(&fx);
+    let d = release_directives(&fx);
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_agent(&d[0], "repair-judge", "a subagent of type repair-judge");
 }
 
 #[test]

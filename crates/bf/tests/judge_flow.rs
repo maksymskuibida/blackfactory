@@ -181,6 +181,101 @@ fn judge_flow_the_conductor_gets_judge_repair_once_for_a_narrowed_repair() {
     assert!(directives(&next(&fx), "judge-repair").is_empty());
 }
 
+/// The old harness, as `pass_for` installs it: the base copy of the repair judge's file.
+fn install_old_harness(fx: &Fx) {
+    let d = fx.root.join(".claude/agents");
+    fs::create_dir_all(&d).unwrap();
+    fs::copy(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/judge/repair-judge.base.md"),
+        d.join("repair-judge.md"),
+    )
+    .unwrap();
+}
+
+/// The new harness: `implementer.md`, the file `kinds::new_harness` looks for, and `judge.md`.
+fn install_new_harness(fx: &Fx) {
+    let d = fx.root.join(".claude/agents");
+    fs::create_dir_all(&d).unwrap();
+    for name in ["implementer", "judge"] {
+        fs::copy(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../harness/claude/agents")
+                .join(format!("{name}.md")),
+            d.join(format!("{name}.md")),
+        )
+        .unwrap();
+    }
+}
+
+/// The human-absent flag, set as `set_flag` of `absent_judge.rs` sets it: a human turn whose prompt is the
+/// command of the conductor's skill.
+fn set_absent_flag(fx: &Fx) {
+    let payload = json!({"session_id": "c1", "cwd": fx.root.to_string_lossy(),
+        "permission_mode": "default", "hook_event_name": "UserPromptSubmit",
+        "prompt": "/factory:human-absent"});
+    let o = fx.bf_stdin(&fx.root, &["human-turn"], &payload.to_string());
+    assert_eq!(o.code, 0, "{}", o.all());
+}
+
+/// The one `judge-repair` directive of a narrowed repair, with the harness `install` puts in place.
+fn judge_repair_directive(install: fn(&Fx), absent: bool) -> Value {
+    let fx = Fx::new();
+    plan(&fx);
+    install(&fx);
+    if absent {
+        set_absent_flag(&fx);
+    }
+    narrowed(&fx);
+    let n = next(&fx);
+    let d = directives(&n, "judge-repair");
+    assert_eq!(d.len(), 1, "{n}");
+    d[0].clone()
+}
+
+fn assert_judge_agent(d: &Value, mode: &str, agent: &str, sentence: &str) {
+    assert_eq!(d["mode"], mode, "{d}");
+    assert_eq!(d["agent"], agent, "{d}");
+    let note = d["note"].as_str().unwrap();
+    assert!(note.contains(sentence), "{d}");
+    if agent == "judge" {
+        assert!(!note.contains("repair-judge"), "{d}");
+    }
+}
+
+#[test]
+fn judge_flow_the_directive_names_the_agent_judge_with_the_new_harness() {
+    let d = judge_repair_directive(install_new_harness, false);
+    assert_judge_agent(&d, "present", "judge", "a subagent of type judge");
+}
+
+#[test]
+fn judge_flow_the_directive_names_the_agent_repair_judge_with_the_old_harness() {
+    let d = judge_repair_directive(install_old_harness, false);
+    assert_judge_agent(
+        &d,
+        "present",
+        "repair-judge",
+        "a subagent of type repair-judge",
+    );
+}
+
+#[test]
+fn judge_flow_the_absent_directive_names_the_agent_judge_with_the_new_harness() {
+    let d = judge_repair_directive(install_new_harness, true);
+    assert_judge_agent(&d, "absent", "judge", "a subagent of type judge");
+}
+
+#[test]
+fn judge_flow_the_absent_directive_names_the_agent_repair_judge_with_the_old_harness() {
+    let d = judge_repair_directive(install_old_harness, true);
+    assert_judge_agent(
+        &d,
+        "absent",
+        "repair-judge",
+        "a subagent of type repair-judge",
+    );
+}
+
 #[test]
 fn judge_flow_no_directive_with_the_switch_off() {
     let fx = Fx::new();
