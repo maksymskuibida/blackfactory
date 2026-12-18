@@ -1,5 +1,6 @@
-//! The UI/UX verifier role, the contracts and the driver guides are in the harness, call no
-//! skill, and name their tools.
+//! The UI/UX verifier's skill (`verify-uiux`), the contracts and the driver guides are in the harness, call no
+//! skill, and name their tools. The designer's skill is `design-uiux`; the agent files that load them are the
+//! verifier's and the implementer's.
 
 use std::fs;
 use std::path::Path;
@@ -16,7 +17,9 @@ fn has(file: &str, needles: &[&str]) {
     }
 }
 
-const ROLE: &str = "harness/claude/agents/uiux-verifier.md";
+const ROLE: &str = "harness/claude/skills/verify-uiux/SKILL.md";
+const VERIFIER: &str = "harness/claude/agents/verifier.md";
+const DESIGNER: &str = "harness/claude/skills/design-uiux/SKILL.md";
 const DRIVERS: [(&str, &[&str]); 6] = [
     ("desktop", &["claude", "frames/run.sh", "bf waiting --json"]),
     ("web", &["playwright", "node", "curl"]),
@@ -28,47 +31,65 @@ const DRIVERS: [(&str, &[&str]); 6] = [
 const SECTIONS: [&str; 4] = ["## Tools needed", "## Start the product", "## Act", "## Capture evidence"];
 
 #[test]
-fn the_role_file_has_its_name_and_limits() {
+fn the_skill_has_its_name_and_limits() {
     let t = read(ROLE);
-    assert!(t.starts_with("---\nname: uiux-verifier\n"));
+    assert!(t.starts_with("---\nname: verify-uiux\n"));
     has(
         ROLE,
         &[
-            "model: sonnet",
             "command-line tools only",
             "unreachable",
             "Never turn unreachable into met",
-            "bf evidence attach",
-            "Never approve a gate or an amendment",
+            "Fix nothing: report what you find",
+        ],
+    );
+    assert!(read(VERIFIER).starts_with("---\nname: verifier\n"));
+    has(
+        VERIFIER,
+        &[
+            "model: sonnet",
+            "Never approve a gate, land a unit, close a checkpoint",
         ],
     );
 }
 
 #[test]
-fn the_role_file_has_the_amendment_stage_paragraph() {
+fn the_skill_has_the_amendment_stage_paragraph() {
     has(
         ROLE,
         &[
-            "UI/UX stage review of an amendment",
+            "In an amendment's UI/UX stage review",
             "judge only the screens and journeys the amendment names",
-            "File each problem as a finding of the amendment",
-            "stage token",
-            "--outcome met|failed",
+            "File each problem as a finding with the stage token",
+            "Settle met when no critical, high or medium finding is open, otherwise failed",
         ],
     );
 }
 
 #[test]
-fn the_role_file_names_every_driver_and_contract() {
-    let mut needles = vec![
-        ".claude/ux/journey-contract.md",
-        ".claude/ux/report-contract.md",
-        ".claude/ux/accessibility-checklist.md",
-    ];
+fn the_skill_names_every_driver_and_contract() {
+    has(
+        ROLE,
+        &[
+            "the journey contract, the report contract and the accessibility checklist",
+            "under the ux folder of the installed harness",
+            "web, terminal, mobile",
+            "desktop (macOS has its own guide, any other desktop another)",
+            "the default guide with only the tools the human approved for it at the ui gate",
+        ],
+    );
+    // Each driver kind the skill names has its guide in the harness.
     for (d, _) in DRIVERS {
-        needles.push(Box::leak(format!("drivers/{d}.md").into_boxed_str()));
+        assert!(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join(format!("../../harness/claude/ux/drivers/{d}.md"))
+                .is_file(),
+            "{d}"
+        );
     }
-    has(ROLE, &needles);
+    assert!(Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../harness/claude/ux/drivers/default.md")
+        .is_file());
 }
 
 #[test]
@@ -88,12 +109,12 @@ fn each_driver_tells_start_act_capture_and_tools() {
 }
 
 #[test]
-fn the_desktop_guide_says_what_the_frames_prove_and_the_role_names_it() {
+fn the_desktop_guide_says_what_the_frames_prove_and_the_skill_names_it() {
     has(
         "harness/claude/ux/drivers/desktop.md",
         &["pixels are not seen", "unreachable", "waiting.json", "status.json", "frames.txt"],
     );
-    has(ROLE, &["`desktop` uses `drivers/desktop.md`"]);
+    has(ROLE, &["desktop (macOS has its own guide, any other desktop another)"]);
     let role = read(ROLE);
     assert!(
         !role.contains("(desktop, voice, api)"),
@@ -115,7 +136,7 @@ fn the_contracts_exist_and_stay_within_the_cap() {
 
 #[test]
 fn no_file_calls_a_skill() {
-    let mut files = vec![ROLE.to_string()];
+    let mut files = vec![ROLE.to_string(), DESIGNER.to_string()];
     for f in ["journey-contract", "report-contract", "accessibility-checklist"] {
         files.push(format!("harness/claude/ux/{f}.md"));
     }
@@ -128,6 +149,7 @@ fn no_file_calls_a_skill() {
             assert!(!t.contains(bad), "{f} should not mention `{bad}`");
         }
         assert!(!t.contains("call a skill") || f == ROLE, "{f}");
+        assert!(!t.contains("harness/claude/ux"), "{f} names the source tree");
     }
 }
 
@@ -147,12 +169,13 @@ fn the_notice_makes_no_unattributed_mit_claim() {
 }
 
 #[test]
-fn the_driver_and_role_fixes_stay_pinned() {
+fn the_driver_and_skill_fixes_stay_pinned() {
     has("harness/claude/ux/drivers/web.md", &["npx --no-install playwright --version"]);
     has(
-        ROLE,
-        &["the bounded start-up waits the driver guides describe (a fixed number of tries) are allowed"],
+        "harness/claude/ux/drivers/default.md",
+        &["Wait for start-up with a fixed number of tries"],
     );
+    has(ROLE, &["A kind with no approved tool is unreachable, never met"]);
 }
 
 #[test]
@@ -177,8 +200,8 @@ fn the_default_driver_uses_only_the_tools_the_human_approved() {
         ],
     );
     assert!(t.lines().count() <= 200, "{f} is over 200 lines");
-    has(ROLE, &["drivers/default.md", "a kind with no approved tools is unreachable"]);
-    has("harness/claude/agents/uiux-designer.md", &["drivers/default.md", "bf uiux drivers"]);
+    has(ROLE, &["the default guide with only the tools the human approved for it at the ui gate", "A kind with no approved tool is unreachable"]);
+    has(DESIGNER, &["default driver guide", "bf uiux drivers"]);
 }
 
 #[test]
@@ -202,12 +225,12 @@ fn the_macos_driver_says_what_needs_each_permission_and_how_a_missing_one_is_rep
 
 #[test]
 fn the_desktop_driver_is_chosen_by_platform() {
-    has(ROLE, &["`desktop` with `platform = \"macos\"` uses `drivers/macos.md`"]);
-    has("harness/claude/agents/uiux-designer.md", &["its `platform`"]);
+    has(ROLE, &["desktop (macOS has its own guide"]);
+    has(DESIGNER, &["Give a `desktop` screen its `platform` (`macos` has a driver guide)"]);
 }
 
 #[test]
-fn the_installer_puts_the_ux_files_where_the_role_files_say() {
+fn the_installer_puts_the_ux_files_where_the_skills_say() {
     let tmp = tempfile::tempdir().unwrap();
     let proj = tmp.path().join("proj");
     fs::create_dir(&proj).unwrap();
@@ -242,14 +265,13 @@ fn the_installer_puts_the_ux_files_where_the_role_files_say() {
         let got = fs::read_to_string(proj.join(".claude/ux").join(n)).unwrap_or_else(|e| panic!("{n}: {e}"));
         assert_eq!(got, fs::read_to_string(src.join(n)).unwrap(), "{n} differs");
     }
-    // The installed role files name the installed path, never the source tree.
-    for role in ["uiux-verifier", "uiux-designer"] {
-        let t = fs::read_to_string(proj.join(format!(".claude/agents/{role}.md"))).unwrap();
-        assert!(t.contains(".claude/ux/"), "{role} should name .claude/ux/");
-        assert!(!t.contains("harness/claude/ux"), "{role} names the source tree");
+    // The installed skills of the two UI/UX kinds are the harness's own and name no path of the source tree.
+    for skill in ["verify-uiux", "design-uiux"] {
+        let t = fs::read_to_string(proj.join(format!(".claude/skills/{skill}/SKILL.md"))).unwrap();
+        assert!(!t.contains("harness/claude/ux"), "{skill} names the source tree");
     }
-    // Every `.claude/ux/<file>` an installed role or the conductor's design stages name exists.
-    for f in ["agents/uiux-verifier.md", "agents/uiux-designer.md", "skills/factory/design-stages.md"] {
+    // Every `.claude/ux/<file>` an installed skill or the conductor's design stages name exists.
+    for f in ["skills/verify-uiux/SKILL.md", "skills/design-uiux/SKILL.md", "skills/factory/design-stages.md"] {
         let t = fs::read_to_string(proj.join(".claude").join(f)).unwrap();
         for w in t.split(|c: char| c == '`' || c.is_whitespace()) {
             if let Some(rest) = w.strip_prefix(".claude/ux/") {
@@ -263,8 +285,8 @@ fn the_installer_puts_the_ux_files_where_the_role_files_say() {
 #[test]
 fn the_designer_draws_the_boards_and_the_conductor_only_publishes_them() {
     has(
-        "harness/claude/agents/uiux-designer.md",
-        &["boards/<artboard>.dc.html", "never inside `.bf/`", "Write and Edit only"],
+        DESIGNER,
+        &["boards/<artboard>.dc.html", "never inside the engine's folder", "Draw with the file tools only"],
     );
     has(
         "harness/claude/skills/factory/design-stages.md",
@@ -278,8 +300,8 @@ fn no_ask_goes_out_before_its_page_and_the_files_point_at_the_one_rule() {
         "harness/claude/skills/factory/SKILL.md",
         &[
             "11. Never ask the human to approve, decide or answer something that has a page",
-            "before that page is rendered and published",
-            "in the same message as the ask",
+            "before the page is rendered and published",
+            "Put its link in the same message as the ask",
             "chat fallback in `asking.md`",
         ],
     );
@@ -303,7 +325,8 @@ fn the_conductor_and_every_role_check_before_they_say_they_cannot() {
             files.push(format!("harness/claude/agents/{}", p.file_name().unwrap().to_string_lossy()));
         }
     }
-    assert!(files.len() >= 16, "{files:?}");
+    // The conductor's skill and the four agent files.
+    assert_eq!(files.len(), 5, "{files:?}");
     for f in &files {
         has(f, &[rule]);
     }
