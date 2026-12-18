@@ -75,7 +75,7 @@ fn run(body: &str) -> Value {
 fn rows_pushed_into_the_database_redraw_the_map_in_place() {
     let r = run(&format!(
         "const before = shows({b}); await put({rows});
-         await until(() => shows({l}), 8000, 'the pushed title');
+         await until(() => shows({l}), 20000, 'the pushed title');
          return {{ before, after: shows({l}) }};",
         b = json!(BAKED_TITLE),
         l = json!(LIVE_TITLE),

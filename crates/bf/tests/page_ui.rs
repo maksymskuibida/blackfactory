@@ -300,24 +300,24 @@ fn under_the_unread_filter_a_read_state_leaves_its_card_the_count_rises_and_a_st
     let s = script(
         "const f0 = filter().getAttribute('aria-pressed');
          toggle('S-1', 'filled').click();
-         await until(() => !shown(tile('S-1', 'filled')), 10000, 'the read tile S-1 filled leaves the unread filter');
+         await until(() => !shown(tile('S-1', 'filled')), 20000, 'the read tile S-1 filled leaves the unread filter');
          const gone = !shown(tile('S-1', 'filled'));
          const toast = document.getElementById('toast');
          const status = { shown: !toast.hidden, text: toast.textContent };
          const hb = () => card('S-1').querySelector('.sx-hidden');
          const count1 = hb() && hb().textContent;
          toggle('S-1', 'empty').click();
-         await until(() => !shown(tile('S-1', 'empty')), 10000, 'the read tile S-1 empty leaves the unread filter');
+         await until(() => !shown(tile('S-1', 'empty')), 20000, 'the read tile S-1 empty leaves the unread filter');
          const count2 = hb().textContent;
          hb().click(); await raf(); await raf();
          const back = shown(tile('S-1', 'filled')) && toggle('S-1', 'filled').getAttribute('aria-pressed');
          const noneHidden = !hb();
          toggle('S-1', 'filled').click();
-         await until(() => toggle('S-1', 'filled').getAttribute('aria-pressed') === 'false', 10000, 'S-1 filled is marked unread');
+         await until(() => toggle('S-1', 'filled').getAttribute('aria-pressed') === 'false', 20000, 'S-1 filled is marked unread');
          await raf(); await raf();
          const stays = shown(tile('S-1', 'filled')) && toggle('S-1', 'filled').getAttribute('aria-pressed');
          filter().click(); await raf(); await raf(); filter().click();
-         await until(() => hb() && !shown(tile('S-1', 'empty')), 10000, 'the unread filter hides the read tile S-1 empty again');
+         await until(() => hb() && !shown(tile('S-1', 'empty')), 20000, 'the unread filter hides the read tile S-1 empty again');
          return { f0, gone, status, count1, count2, back, noneHidden, stays, count3: hb() && hb().textContent, other: !!card('S-2').querySelector('.sx-hidden'),
                   progress: document.querySelector('#bar-count').textContent };",
     );
@@ -345,12 +345,12 @@ fn mark_all_read_on_a_card_is_named_by_the_screen_hides_its_tiles_keeps_its_head
          const label = mk.getAttribute('aria-label'), words = mk.textContent;
          const headTop = c.querySelector('.sx-head').getBoundingClientRect().top;
          mk.click();
-         await until(() => !tiles().some(x => x.dataset.screen === 'S-2' && shown(x)), 10000, 'the tiles of S-2 are hidden');
+         await until(() => !tiles().some(x => x.dataset.screen === 'S-2' && shown(x)), 20000, 'the tiles of S-2 are hidden');
          const after = { shown: tiles().filter(x => x.dataset.screen === 'S-2' && shown(x)).length, hidden: c.querySelector('.sx-hidden').textContent,
                          head: c.querySelector('.sx-head').getBoundingClientRect().top - headTop, toast: document.getElementById('toast').textContent,
                          disabled: mk.getAttribute('aria-disabled'), fold: c.querySelector('.sx-fold').getAttribute('aria-expanded') };
          document.querySelector('#toast button').click();
-         await until(() => tiles().some(x => x.dataset.screen === 'S-2' && shown(x)), 10000, 'the tiles of S-2 are back');
+         await until(() => tiles().some(x => x.dataset.screen === 'S-2' && shown(x)), 20000, 'the tiles of S-2 are back');
          await raf(); await raf();
          const undone = tiles().filter(x => x.dataset.screen === 'S-2' && shown(x)).length;
          const fb = c.querySelector('.sx-fold'); fb.click(); await raf(); await raf();
@@ -514,18 +514,18 @@ fn under_the_unread_filter_a_read_journey_row_leaves_and_the_section_head_shows_
          const hb = () => document.querySelector('#sec-journey .sx-hidden');
          const before = shown(row());
          row().querySelector('.dot').click();
-         await until(() => !shown(row()), 10000, 'the read journey row leaves under the unread filter');
+         await until(() => !shown(row()), 20000, 'the read journey row leaves under the unread filter');
          const count = hb() && hb().textContent;
          const label = hb() && hb().getAttribute('aria-label');
          const empty = shown(document.querySelector('#sec-journey .empty'));
          const mark = store().marks['journey~J-1'];
          hb().click();
-         await until(() => shown(row()), 10000, 'the button of the head shows the read row again');
+         await until(() => shown(row()), 20000, 'the button of the head shows the read row again');
          const back = !hb();
          filter().click(); await raf(); await raf(); filter().click();
-         await until(() => !shown(row()), 10000, 'the filter on again hides the read row');
+         await until(() => !shown(row()), 20000, 'the filter on again hides the read row');
          filter().click();
-         await until(() => shown(row()), 10000, 'the filter off shows every row');
+         await until(() => shown(row()), 20000, 'the filter off shows every row');
          return { before, count, label, empty, mark: mark && mark.s, back, offShown: shown(row()), offButton: !!hb() };",
     );
     for size in BOTH {

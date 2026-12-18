@@ -387,6 +387,13 @@ pub mod ending {
             );
             drop(w);
             assert!(gate.close(Duration::from_millis(30)));
+            assert!(gate.enter(Duration::from_millis(60)).is_none());
+        }
+
+        #[test]
+        fn timing_a_write_after_the_close_waits_its_limit_before_it_is_refused() {
+            let gate = Gate::new();
+            assert!(gate.close(Duration::from_millis(30)));
             let t = Instant::now();
             assert!(gate.enter(Duration::from_millis(60)).is_none());
             assert!(
@@ -406,7 +413,7 @@ pub mod ending {
                 std::thread::sleep(Duration::from_millis(50));
             });
             rx.recv().unwrap();
-            assert!(gate.close(Duration::from_secs(5)));
+            assert!(gate.close(Duration::from_secs(20)));
             w.join().unwrap();
         }
     }

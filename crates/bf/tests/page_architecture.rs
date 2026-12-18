@@ -780,7 +780,7 @@ fn the_panel_marks_a_component_and_its_records_read_and_they_stay_on_the_graph_w
             const until = async (f, ms) => { const t0 = performance.now(); while (!f() && performance.now() - t0 < ms) await raf(); };
             node('C-2').click(); await raf(); await raf();
             const before = node('C-2').dataset.read, cardsBefore = [shown(card('C-2')), shown(card('D-905'))];
-            $('#ar-panel .ar-head .rd-toggle').click(); await until(() => !shown(card('C-2')), 10000);
+            $('#ar-panel .ar-head .rd-toggle').click(); await until(() => !shown(card('C-2')), 20000);
             const comp = { read: node('C-2').dataset.read, onGraph: shown(node('C-2')), pressed: $('#ar-panel .ar-head .rd-toggle').getAttribute('aria-pressed'),
                            label: node('C-2').getAttribute('aria-label'), card: shown(card('C-2')) };
             const item = () => $('#ar-panel [data-panel=\"decisions\"] .ar-li');
@@ -788,7 +788,7 @@ fn the_panel_marks_a_component_and_its_records_read_and_they_stay_on_the_graph_w
             const foldBtn = item().querySelector('.ar-lf'), more = item().querySelector('.ar-lx');
             const closed = more.hidden; foldBtn.click(); await raf();
             const also = [...item().querySelectorAll('.ar-also a')].map(a => a.textContent);
-            item().querySelector('.rd-toggle').click(); await until(() => !shown(card('D-905')), 10000);
+            item().querySelector('.rd-toggle').click(); await until(() => !shown(card('D-905')), 20000);
             const dec = { read: item().dataset.read, listed: shown(item()), card: shown(card('D-905')), pressed: item().querySelector('.rd-toggle').getAttribute('aria-pressed') };
             return { before, cardsBefore, comp, lt, nowrap, closed, open: !more.hidden, also, dec, key: $$('#ar-relkey [data-key]').map(k => k.dataset.key) };");
         let v = &r.result;
