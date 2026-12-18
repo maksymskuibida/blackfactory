@@ -40,11 +40,15 @@ fn build_loop_has_judge_block_with_its_three_commands() {
 
 #[test]
 fn skill_holds_the_approved_unblock_sentence() {
+    // The conductor's skill now says it in rule 6: the release stays the human's, the unblock is the conductor's.
     let t = read("harness/claude/skills/factory/SKILL.md");
     has(
         &t,
         "SKILL.md",
-        &["`bf unit release` stays the human's; `bf unit unblock <U> --why \"...\"` is the conductor's own judgment that the reason a builder gave for a block is fixed, allowed at most twice for a unit, and it is not one of the human's acts."],
+        &[
+            "`bf unit release`",
+            "`bf unit unblock <U> --why \"...\"` is your own judgment, at most twice for a unit.",
+        ],
     );
 }
 
@@ -58,16 +62,35 @@ fn build_loop_no_longer_runs_a_sync_before_a_worker() {
 }
 
 #[test]
-fn builder_states_its_reason_and_resolves_named_conflicts() {
-    let t = read("harness/claude/agents/builder.md");
+fn builder_states_its_reason_and_keeps_to_the_brief_files() {
+    // The blocked note moved from builder.md to the build-unit skill. The rule on conflicted files is
+    // told in the brief the engine writes for a merge in progress (autosync.brief.conflicts.body).
+    let skill = read("harness/claude/skills/build-unit/SKILL.md");
     has(
-        &t,
-        "builder.md",
+        &skill,
+        "build-unit/SKILL.md",
         &[
-            "carries in `--note` what holds the unit and what would end the hold",
-            "the conductor releases the unit from those words",
-            "names conflicted files",
-            "since the report finishes the merge",
+            "it carries `--note` with what holds the unit and what would end the hold, in plain words, for a reader who has not seen your session",
+            "`bf report <unit> --result blocked --token <token>`",
+        ],
+    );
+    let role = read("harness/claude/agents/implementer.md");
+    has(
+        &role,
+        "implementer.md",
+        &[
+            "Keep to the files the brief says you may touch; a file outside the list needs its reason in your report",
+            "`bf roles claim --token <token>`",
+        ],
+    );
+    let conflicts = bf::strings::t("autosync.brief.conflicts.body", &[]);
+    has(
+        &conflicts,
+        "autosync.brief.conflicts.body",
+        &[
+            "Resolve the marks inside each file as part of the build or the fix",
+            "change nothing else for the merge",
+            "Your report finishes the merge once no mark is left",
         ],
     );
 }
@@ -103,7 +126,8 @@ fn skill_files_stay_within_200_lines() {
     for rel in [
         "harness/claude/skills/factory/SKILL.md",
         "harness/claude/skills/factory/build-loop.md",
-        "harness/claude/agents/builder.md",
+        "harness/claude/skills/build-unit/SKILL.md",
+        "harness/claude/agents/implementer.md",
     ] {
         assert!(read(rel).lines().count() <= 200, "{rel} is over 200 lines");
     }
