@@ -9,7 +9,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-const LIMIT: Duration = Duration::from_secs(10);
+/// The hang guard of every wait for an event the test checks: it only ends a test that would hang.
+const GUARD: Duration = Duration::from_secs(20);
+/// The limit on the whole of `two_copies_run_at_once`, a time claim of the timing test.
+const TWO_COPIES_LIMIT: Duration = Duration::from_secs(20);
 
 /// The files of a copy that may still hold the build folder's path: the sealed log and its head, the
 /// receipts, and the signed guard table until the engine next writes it.
@@ -247,8 +250,8 @@ impl Flag {
     }
 }
 
-#[test]
-fn two_copies_run_at_once() {
+/// Two copies of a template, each waiting inside its copy for the other; the time they took.
+fn two_copies_at_a_meeting_point() -> Duration {
     let dir = tempfile::TempDir::new().unwrap();
     let ident = binary_identity();
     // The template exists before the two copies start.
@@ -265,8 +268,8 @@ fn two_copies_run_at_once() {
                 set_copy_pause(Some(Box::new(move || {
                     i2.add();
                     assert!(
-                        i2.wait_for(2, LIMIT),
-                        "the other copy did not enter its copy within 10 s"
+                        i2.wait_for(2, GUARD),
+                        "the other copy did not enter its copy within 20 s"
                     );
                 })));
                 let (fx, _) = private_store(&d, &ident).fixture(&Kind::New, Switch::Off);
@@ -278,7 +281,20 @@ fn two_copies_run_at_once() {
     for h in hs {
         h.join().expect("a copy failed");
     }
-    assert!(start.elapsed() < LIMIT + LIMIT);
+    start.elapsed()
+}
+
+#[test]
+fn two_copies_run_at_once() {
+    // Both copies are inside their copy at once (the meeting point holds each until the other is
+    // there, with a hang guard of 20 s) and both logs verify; no clock decides the test.
+    two_copies_at_a_meeting_point();
+}
+
+#[test]
+fn timing_two_copies_run_at_once_and_end_under_20_s() {
+    let took = two_copies_at_a_meeting_point();
+    assert!(took < TWO_COPIES_LIMIT, "the two copies took {took:?}");
 }
 
 #[test]
@@ -296,8 +312,8 @@ fn a_copy_of_one_key_finishes_while_another_key_is_built() {
             set_build_pause(Some(Box::new(move || {
                 began.add();
                 assert!(
-                    copied.wait_for(2, LIMIT),
-                    "no copy of the other key finished within 10 s while this key was built"
+                    copied.wait_for(2, GUARD),
+                    "no copy of the other key finished within 20 s while this key was built"
                 );
             })));
             let (fx, _) = private_store(&d, &ident).fixture(&Kind::WithChecks, Switch::Off);
@@ -305,7 +321,7 @@ fn a_copy_of_one_key_finishes_while_another_key_is_built() {
             fx.must(&["log", "--verify"]);
         })
     };
-    assert!(began.wait_for(1, LIMIT * 6), "the build never began");
+    assert!(began.wait_for(1, Duration::from_secs(60)), "the build never began");
     // Two tests copy key A while key B is being built: both get whole copies.
     let hs: Vec<_> = (0..2)
         .map(|_| {

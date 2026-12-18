@@ -64,13 +64,7 @@ fn the_message_is_written_while_a_reader_holds_the_log() {
     let p = fx.project();
     // A long reader (as `bf status` on a large log) holds the log; the hook's own lock waits are capped.
     let held = bf::lock::intent_log(&p, "hold the log as a long reader would").unwrap();
-    let t = Instant::now();
     hook(&fx, "s1", "Ship the first unit.", &[]);
-    let took = t.elapsed();
-    assert!(
-        took < Duration::from_millis(bf::turn_spool::PROMPT_HOOK_TIMEOUT_S * 1_000),
-        "the hook took {took:?}"
-    );
     // Not in the log yet: in the spool, durable, with the steps after it still due.
     assert!(!turns(&fx).contains(&"Ship the first unit.".to_string()));
     assert_eq!(spool(&fx, "turn-").len(), 1);
@@ -79,6 +73,48 @@ fn the_message_is_written_while_a_reader_holds_the_log() {
     // The next command that reads the steps of the run writes the message first.
     fx.must(&["next"]);
     assert!(turns(&fx).contains(&"Ship the first unit.".to_string()));
+    assert!(spool(&fx, "turn-").is_empty());
+    assert!(spool(&fx, "follow-").is_empty());
+    assert_eq!(fx.bf(&["log", "--verify"]).code, 0);
+}
+
+/// The prompt hook returns under its time limit while a reader holds the log.
+#[test]
+fn timing_the_message_is_written_while_a_reader_holds_the_log_within_the_hook_limit() {
+    let fx = Fx::new();
+    let p = fx.project();
+    let held = bf::lock::intent_log(&p, "hold the log as a long reader would").unwrap();
+    let t = Instant::now();
+    hook(&fx, "s1", "Ship the first unit.", &[]);
+    let took = t.elapsed();
+    drop(held);
+    assert!(
+        took < Duration::from_millis(bf::turn_spool::PROMPT_HOOK_TIMEOUT_S * 1_000),
+        "the hook took {took:?}"
+    );
+}
+
+/// With the workspace lock held, the prompt hook keeps the message and leaves the steps it could not
+/// do due, and the next command writes them: what the engine records, with no clock (the wall-time
+/// check of the same wait is `timing.rs` k11).
+#[test]
+fn with_the_workspace_lock_held_the_message_is_kept_and_its_steps_stay_due_until_the_next_command() {
+    let fx = Fx::new();
+    let p = fx.project();
+    let held = bf::lock::workspace(&p, "hold the workspace lock").unwrap();
+    hook(&fx, "sess-capped", "hello there", &[("BF_TEST_UNTIED", "1")]);
+    drop(held);
+    // Kept in the spool with its steps due, and in no log yet.
+    assert_eq!(spool(&fx, "turn-").len(), 1);
+    assert_eq!(spool(&fx, "follow-").len(), 1);
+    let logs = |p: &bf::store::Project| {
+        fs::read_to_string(p.workspace_log_path()).unwrap_or_default()
+            + &fs::read_to_string(p.log_path()).unwrap_or_default()
+    };
+    assert!(!logs(&p).contains("hello there"));
+    // The next command writes them.
+    fx.must(&["next"]);
+    assert!(logs(&p).contains("hello there"), "the message is kept");
     assert!(spool(&fx, "turn-").is_empty());
     assert!(spool(&fx, "follow-").is_empty());
     assert_eq!(fx.bf(&["log", "--verify"]).code, 0);

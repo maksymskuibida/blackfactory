@@ -111,6 +111,7 @@ enum Snap {
 /// finds a head that is ahead of the bytes it read.
 fn snapshot(p: &Project, place: Place) -> R<Snap> {
     remembered::note_load();
+    crate::loadstats::bump_at(crate::loadstats::Kind::LogLoads, place, 1);
     let stamp = remembered::stamp(p, place);
     if let Some(s) = &stamp {
         if remembered::holds(s) {
@@ -122,6 +123,7 @@ fn snapshot(p: &Project, place: Place) -> R<Snap> {
         None => read_head_at(p, place).map(|h| (h.count, h.last_hash)),
     };
     remembered::note_read();
+    crate::loadstats::bump_at(crate::loadstats::Kind::LogWholeReads, place, 1);
     let text = read_log_bytes(p, place)?;
     // Only a log that was read as the stamp described it is kept: a write between the stamp and the
     // read changes the file, and the next load sees a different stamp.
@@ -2191,6 +2193,7 @@ impl State {
 }
 
 pub fn replay(p: &Project) -> R<State> {
+    crate::loadstats::bump(crate::loadstats::Kind::Replays, 1);
     let log = load_log(p)?;
     let mut st = replay_log_with(
         &log,
@@ -2215,6 +2218,7 @@ fn human_elsewhere(p: &Project) -> bool {
     if ws == p.log_path() || p.intent().is_empty() {
         return false;
     }
+    crate::loadstats::bump_at(crate::loadstats::Kind::LogWholeReads, Place::Workspace, 1);
     let Ok(text) = std::fs::read_to_string(&ws) else {
         return false;
     };

@@ -1353,6 +1353,7 @@ fn resolve(words: &[String]) -> Option<(usize, Option<String>)> {
 /// Read `text` into simple commands, pushing them (and the commands inside `$( )` and backticks) onto
 /// `out`.
 fn parse(text: &str, via: Option<&str>, depth: usize, counter: &mut usize, out: &mut Vec<Cmd>) {
+    crate::loadstats::bump(crate::loadstats::Kind::GuardParseSteps, 1);
     // Code read from inside a command (`$( )`, backticks, a pattern's code) runs in a subshell.
     let nested = via.is_some();
     if nested {

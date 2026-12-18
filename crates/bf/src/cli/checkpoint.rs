@@ -26,7 +26,7 @@ pub(crate) fn cmd_checkpoint(args: &Args) -> R<()> {
                 ));
             }
         }
-        run::land::hold_point("checkpoint-command", k);
+        run::hold_point("checkpoint-command", k);
     }
     if args.pos.get(1).map(|x| x.as_str()) == Some("sync") {
         let k = args.pos_at(2, &super::what("checkpoint_id"))?;

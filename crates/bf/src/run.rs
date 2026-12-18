@@ -50,12 +50,31 @@ pub use unit::*;
 
 /// Test hook: exit abruptly at a named point when `BF_CRASH_AT` names it.
 pub fn crash_point(name: &str) {
+    #[cfg(feature = "test_seam")]
     if std::env::var("BF_CRASH_AT")
         .map(|v| v == name)
         .unwrap_or(false)
     {
         std::process::exit(137);
     }
+    #[cfg(not(feature = "test_seam"))]
+    let _ = name;
+}
+
+/// Test seam: hold the turn open at a named point until the process's input ends. Empty outside a
+/// test-seam build (D-243).
+pub(crate) fn hold_point(name: &str, k: &str) {
+    #[cfg(feature = "test_seam")]
+    if std::env::var("BF_HOLD_AT").is_ok_and(|v| v == name) {
+        eprintln!(
+            "{}",
+            strings::t("land_merge.hold.line", &[("checkpoint", k)])
+        );
+        let mut sink = Vec::new();
+        let _ = std::io::Read::read_to_end(&mut std::io::stdin(), &mut sink);
+    }
+    #[cfg(not(feature = "test_seam"))]
+    let _ = (name, k);
 }
 
 /// A finding is open until its outcome says fixed or accepted.

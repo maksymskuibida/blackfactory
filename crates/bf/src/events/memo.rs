@@ -111,6 +111,11 @@ fn tag(mac: &util::HmacKey, prefix: &[u8], body: &[u8]) -> String {
                 .collect()
         })
     };
+    crate::loadstats::bump_at(
+        crate::loadstats::Kind::LogBytesBeforeCached,
+        Place::Workspace,
+        prefix.len() as u64,
+    );
     let len = (prefix.len() as u64).to_be_bytes();
     let mut parts: Vec<&[u8]> = vec![&len];
     parts.extend(digests.iter().map(|d| d.as_slice()));
@@ -147,6 +152,7 @@ pub fn replay_workspace(p: &Project) -> R<WorkspaceState> {
             return Ok(st);
         }
     }
+    crate::loadstats::bump_at(crate::loadstats::Kind::LogWholeReads, place, 1);
     let log = log_from_bytes_with(p, place, &text, head);
     let st = replay_log(&log);
     if let Some(k) = key.as_deref() {
@@ -186,6 +192,11 @@ fn from_memo(
     let b: Body = serde_json::from_slice(body).ok()?;
     let tail = String::from_utf8_lossy(&text[b.len..valid_len]);
     let (events, last) = check_tail(p, Place::Workspace, &tail, key, b.count, &b.last)?;
+    crate::loadstats::bump_at(
+        crate::loadstats::Kind::LogEventsAfterHead,
+        Place::Workspace,
+        events.len() as u64,
+    );
     let total = b.count + events.len() as u64;
     // The head kept outside the project, compared as the full check compares it.
     let hash_at = |n: u64| -> Option<String> {

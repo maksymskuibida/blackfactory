@@ -18,6 +18,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 
+mod stamps;
+
 /// The folders the edit copy holds: the code knowledge is the engine's own and never changed by hand.
 pub const EDIT_FOLDERS: [&str; 3] = ["rules", "templates", "documents"];
 
@@ -870,6 +872,7 @@ fn scan_in_force(
     space: &str,
     acc: &BTreeMap<String, Accepted>,
     only: Option<&BTreeSet<String>>,
+    look: Option<&stamps::Look>,
 ) -> Vec<Find> {
     let mut finds: Vec<Find> = Vec::new();
     let root = space_dir(p, space);
@@ -902,13 +905,18 @@ fn scan_in_force(
                     let mut entries = Vec::new();
                     walk_entries(&root, &folder, 0, &mut entries);
                     // The files are read and hashed on several threads, in the order they were found.
-                    let mut checked = check_files(&root, &entries, acc, only).into_iter();
+                    let mut checked = check_files(&root, &entries, acc, only, look).into_iter();
                     for (rel, found) in entries {
                         match found {
                             Found::File(_) => {
                                 seen.insert(rel.clone());
-                                if let Some(fd) = checked.next().flatten() {
-                                    finds.push(fd);
+                                if let Some((fd, entry)) = checked.next() {
+                                    if let (Some(l), Some(e)) = (look, entry) {
+                                        l.keep(&rel, e);
+                                    }
+                                    if let Some(fd) = fd {
+                                        finds.push(fd);
+                                    }
                                 }
                             }
                             Found::Odd { code, target } => {
@@ -991,13 +999,17 @@ fn odd_find(full: &Path, rel: &str, code: &'static str, above: bool) -> Find {
     }
 }
 
+/// What a file's check gives: its find, and the memo entry for a file found equal.
+type Checked = (Option<Find>, Option<stamps::Entry>);
+
 /// The finds of the regular files among the entries, one slot for each file in the order of the entries.
 fn check_files(
     root: &Path,
     entries: &[(String, Found)],
     acc: &BTreeMap<String, Accepted>,
     only: Option<&BTreeSet<String>>,
-) -> Vec<Option<Find>> {
+    look: Option<&stamps::Look>,
+) -> Vec<Checked> {
     // A file left out of `only` keeps its slot and gives no find.
     let files: Vec<(&str, u64)> = entries
         .iter()
@@ -1015,9 +1027,11 @@ fn check_files(
         return files
             .iter()
             .map(|(rel, size)| {
-                wanted(rel)
-                    .then(|| file_find(root, rel, *size, acc))
-                    .flatten()
+                if wanted(rel) {
+                    file_find(root, rel, *size, acc, look)
+                } else {
+                    (None, None)
+                }
             })
             .collect();
     }
@@ -1030,9 +1044,11 @@ fn check_files(
                     chunk
                         .iter()
                         .map(|(rel, size)| {
-                            wanted(rel)
-                                .then(|| file_find(root, rel, *size, acc))
-                                .flatten()
+                            if wanted(rel) {
+                                file_find(root, rel, *size, acc, look)
+                            } else {
+                                (None, None)
+                            }
                         })
                         .collect::<Vec<_>>()
                 })
@@ -1045,47 +1061,75 @@ fn check_files(
     })
 }
 
-fn file_find(root: &Path, rel: &str, size: u64, acc: &BTreeMap<String, Accepted>) -> Option<Find> {
+fn file_find(
+    root: &Path,
+    rel: &str,
+    size: u64,
+    acc: &BTreeMap<String, Accepted>,
+    look: Option<&stamps::Look>,
+) -> Checked {
     let full = root.join(rel);
     match acc.get(rel) {
         None => {
             let bytes = read_nofollow(&full).unwrap_or_default();
-            Some(Find {
-                path: rel.to_string(),
-                word: "new",
-                found: "",
-                accepted: String::new(),
-                hash: hash_text(&bytes),
-                size: bytes.len() as u64,
-                kept: Some(bytes),
-                remove: Some(full),
-                restore: None,
-                log: true,
-            })
+            (
+                Some(Find {
+                    path: rel.to_string(),
+                    word: "new",
+                    found: "",
+                    accepted: String::new(),
+                    hash: hash_text(&bytes),
+                    size: bytes.len() as u64,
+                    kept: Some(bytes),
+                    remove: Some(full),
+                    restore: None,
+                    log: true,
+                }),
+                None,
+            )
         }
         Some(a) => {
             // A document that is not read is compared by its name and size only.
             if !doc_read(rel) && size == a.size {
-                return None;
+                return (None, None);
+            }
+            // The stamp is read before the bytes, so a write after it shows at the next look.
+            let stamp = look.and_then(|_| {
+                std::fs::symlink_metadata(&full)
+                    .ok()
+                    .filter(|m| m.is_file())
+                    .map(|m| stamps::Stamp::of(&m))
+            });
+            if let (Some(l), Some(s)) = (look, &stamp) {
+                if s.size == a.size && l.unchanged(rel, s, &a.hash) {
+                    return (None, l.entry(s.clone(), &a.hash));
+                }
             }
             // A size that differs is a write with no hash needed to decide it.
             let bytes = read_nofollow(&full).unwrap_or_default();
             let hash = hash_text(&bytes);
             if size == a.size && bytes.len() as u64 == a.size && hash == a.hash {
-                return None;
+                let entry = match (look, stamp) {
+                    (Some(l), Some(s)) if s.size == a.size => l.entry(s, &a.hash),
+                    _ => None,
+                };
+                return (None, entry);
             }
-            Some(Find {
-                path: rel.to_string(),
-                word: "changed",
-                found: "",
-                accepted: a.hash.clone(),
-                hash,
-                size: bytes.len() as u64,
-                kept: Some(bytes),
-                remove: None,
-                restore: Some(rel.to_string()),
-                log: true,
-            })
+            (
+                Some(Find {
+                    path: rel.to_string(),
+                    word: "changed",
+                    found: "",
+                    accepted: a.hash.clone(),
+                    hash,
+                    size: bytes.len() as u64,
+                    kept: Some(bytes),
+                    remove: None,
+                    restore: Some(rel.to_string()),
+                    log: true,
+                }),
+                None,
+            )
         }
     }
 }
@@ -1132,7 +1176,12 @@ fn look_space(
     acc: &BTreeMap<String, Accepted>,
     log: &events::Log,
 ) -> R<Option<Vec<Value>>> {
-    let first = scan_in_force(p, space, acc, None);
+    // The look made with no lock may use the memo of stamps; the look under the lock never does.
+    let memo = stamps::Look::open(p, &state_of(p, space));
+    let first = scan_in_force(p, space, acc, None, memo.as_ref());
+    if let Some(m) = &memo {
+        m.finish(space);
+    }
     if first.is_empty() {
         return Ok(Some(Vec::new()));
     }
@@ -1153,7 +1202,7 @@ fn look_space(
     // With the log as it was read, the same accepted files stand, so only what the first look found is
     // asked about again; if the log moved, every file is.
     let found: BTreeSet<String> = first.iter().map(|f| f.path.clone()).collect();
-    for f in scan_in_force(p, space, &acc, same.then_some(&found)) {
+    for f in scan_in_force(p, space, &acc, same.then_some(&found), None) {
         if let Some(path) = &f.remove {
             let _ = std::fs::remove_file(path);
         }
@@ -1206,6 +1255,48 @@ pub fn look_state(p: &Project) -> (Vec<String>, Option<events::workspace::Worksp
     look_inner(p, true)
 }
 
+/// Adds the events a look appended, as stored, to the look's log and applies them onto its state, with
+/// no read of the log. Gives false when the log is not what the events leave it as (it must be read
+/// again).
+fn adopt(
+    p: &Project,
+    log: &mut events::Log,
+    st: &mut events::workspace::WorkspaceState,
+    stored: Vec<Value>,
+) -> bool {
+    if stored.is_empty() {
+        return true;
+    }
+    if !log.chain_ok || log.head_error.is_some() || log.file_len != log.valid_len {
+        return false;
+    }
+    let first_ok = stored[0]["seq"].as_u64() == Some(log.events.len() as u64 + 1);
+    let added: usize = stored
+        .iter()
+        .map(|e| serde_json::to_string(e).map_or(0, |l| l.len() + 1))
+        .sum();
+    let want = log.file_len + added;
+    let last = stored
+        .last()
+        .and_then(|e| e["h"].as_str())
+        .map(str::to_string);
+    let on_disk = std::fs::metadata(events::head::Place::Workspace.log_path(p))
+        .is_ok_and(|m| m.len() as usize == want);
+    let Some(last) = last else { return false };
+    if !first_ok || !on_disk {
+        return false;
+    }
+    for ev in &stored {
+        events::workspace::apply(st, ev);
+    }
+    st.count += stored.len() as u64;
+    log.events.extend(stored);
+    log.last_hash = last;
+    log.file_len = want;
+    log.valid_len = want;
+    true
+}
+
 fn look_inner(p: &Project, rows: bool) -> (Vec<String>, Option<events::workspace::WorkspaceState>) {
     // One read of the workspace log serves the state and the rows, unless the look wrote to it.
     let Ok(mut log) = events::load_workspace_log(p) else {
@@ -1214,8 +1305,6 @@ fn look_inner(p: &Project, rows: bool) -> (Vec<String>, Option<events::workspace
     let mut st = events::workspace::replay_log(&log);
     let mut spaces: BTreeSet<String> = st.spaces.keys().cloned().collect();
     spaces.extend(st.accepted.keys().cloned());
-    // The events this look appended, not yet in `log`.
-    let mut pending: Vec<Value> = Vec::new();
     let mut stale = false;
     for space in &spaces {
         if std::fs::symlink_metadata(space_dir(p, space)).is_err()
@@ -1223,30 +1312,24 @@ fn look_inner(p: &Project, rows: bool) -> (Vec<String>, Option<events::workspace
         {
             continue;
         }
-        if stale || !pending.is_empty() {
-            // An earlier space wrote to the log: take it as it stands.
+        if stale {
+            // The log moved on, or an earlier look failed half way: take it as it stands.
             if let Ok(fresh) = events::load_workspace_log(p) {
                 log = fresh;
                 st = events::workspace::replay_log(&log);
             }
-            pending.clear();
-            stale = false;
         }
         let acc = accepted_in(&st, space);
         match look_space(p, space, &acc, &log) {
-            Ok(Some(ev)) => pending = ev,
-            // The log moved on, or the look failed half way: read it again.
+            Ok(Some(ev)) => stale = !adopt(p, &mut log, &mut st, ev),
             _ => stale = true,
         }
     }
-    if stale || (!pending.is_empty() && !log.chain_ok) {
+    if stale {
         if let Ok(fresh) = events::load_workspace_log(p) {
             log = fresh;
             st = events::workspace::replay_log(&log);
         }
-    } else if !pending.is_empty() {
-        log.events.extend(pending);
-        st = events::workspace::replay_log(&log);
     }
     let mut lines = Vec::new();
     if rows {

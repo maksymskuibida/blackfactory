@@ -223,6 +223,7 @@ fn put_out_line(cid: &str, by: &str, unit: &str, command: &str, wt: &Path) -> St
 }
 
 pub fn load_receipts(p: &Project) -> R<Vec<Receipt>> {
+    crate::loadstats::bump(crate::loadstats::Kind::ReceiptScans, 1);
     let key = read_key(p);
     // Receipts that an approved amendment put out of count: for a re-opened check, those up to the
     // newest one on file when the amendment was approved.
@@ -256,6 +257,7 @@ pub fn load_receipts(p: &Project) -> R<Vec<Receipt>> {
         if path.extension().and_then(|e| e.to_str()) != Some("toml") {
             continue;
         }
+        crate::loadstats::bump(crate::loadstats::Kind::ReceiptFilesRead, 1);
         let text = fs::read_to_string(&path)?;
         let Ok(v) = toml::from_str::<Value>(&text) else {
             continue;

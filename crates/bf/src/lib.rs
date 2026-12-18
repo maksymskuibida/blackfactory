@@ -35,6 +35,7 @@ pub mod knowledge;
 pub mod layers;
 pub mod ledger;
 pub mod legal;
+pub mod loadstats;
 pub mod lock;
 pub mod mapstale;
 pub mod mockup;

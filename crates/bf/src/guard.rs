@@ -9736,6 +9736,7 @@ fn check_bash(table: &Value, cwd: &str, cmd: &str) -> Decision {
 /// Decide one tool call. Pure apart from resolving symlinks on disk and reading git's list of the
 /// workspace's worktrees: input JSON and table JSON in, decision out.
 pub fn decide(input: &Value, table: &Value) -> Decision {
+    crate::loadstats::bump(crate::loadstats::Kind::GuardParses, 1);
     let tool = input["tool_name"].as_str().unwrap_or("");
     let ti = &input["tool_input"];
     let cwd_raw = input["cwd"].as_str().unwrap_or("");

@@ -1439,6 +1439,10 @@ pub fn run_summary_line(spent: f64, unit: &str, unknown: u64) -> String {
 }
 
 #[cfg(test)]
+#[path = "../tests/support/cpu_time.rs"]
+mod cpu_time;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1490,14 +1494,14 @@ mod tests {
             n += 1;
         }
         fs::write(&f, &text).unwrap();
-        let t = std::time::Instant::now();
+        let t = super::cpu_time::thread_cpu();
         let Pass::Read { usage, end } = read_from(&f, 0) else {
             panic!()
         };
-        let took = t.elapsed();
+        let took = super::cpu_time::thread_cpu().saturating_sub(t);
         assert_eq!(end, text.len() as u64);
         assert_eq!(usage.0["m-1"], [n, n, 3 * n, 4 * n]);
-        assert!(took.as_secs_f64() < 10.0, "took {took:?}");
+        super::cpu_time::budget("cost reading of 50 MB", super::cpu_time::ms(took), 10_000.0);
         fs::remove_dir_all(&d).ok();
     }
 
