@@ -23,7 +23,157 @@ use std::fs;
 use std::path::Path;
 
 const READERS: [&str; 4] = ["child_cpu", "output_cpu", "measure", "thread_cpu"];
+/// The readers that give a pair: the child's output or the closure's own result first, the processor time
+/// second. Only the second place is a reading.
+const PAIR_READERS: [&str; 3] = ["child_cpu", "output_cpu", "measure"];
 const WALL: [&str; 3] = ["Instant", "elapsed", "SystemTime"];
+
+/// Which part of a value a trace follows: the value itself, or one place of the pair it is.
+#[derive(Clone, Copy, PartialEq)]
+enum Sel {
+    Any,
+    Pos(usize),
+}
+
+impl Sel {
+    fn code(self) -> usize {
+        match self {
+            Sel::Any => 0,
+            Sel::Pos(k) => k + 1,
+        }
+    }
+}
+
+type Seen = HashSet<(usize, usize, usize, usize)>;
+
+/// `.0` or `.1` right after `at` (a projection of a pair).
+fn proj_after(m: &str, at: usize) -> Option<usize> {
+    let b = m.as_bytes();
+    if b.get(at) == Some(&b'.')
+        && matches!(b.get(at + 1), Some(b'0') | Some(b'1'))
+        && !b.get(at + 2).is_some_and(|c| is_ident(*c))
+    {
+        return Some((b[at + 1] - b'0') as usize);
+    }
+    None
+}
+
+/// The two parts of a two-part tuple pattern, with its type annotation, if any, dropped.
+fn parts_of(pat: &str) -> Option<[&str; 2]> {
+    let b = pat.as_bytes();
+    let mut cut = pat.len();
+    for k in 0..b.len() {
+        if b[k] == b':' && b.get(k + 1) != Some(&b':') && (k == 0 || b[k - 1] != b':') {
+            cut = k;
+            break;
+        }
+    }
+    let t = pat[..cut].trim();
+    let inner = t.strip_prefix('(')?.strip_suffix(')')?;
+    let parts: Vec<&str> = split_top(inner, 0, inner.len())
+        .into_iter()
+        .map(|(a, z)| inner[a..z].trim())
+        .filter(|p| !p.is_empty())
+        .collect();
+    (parts.len() == 2).then(|| [parts[0], parts[1]])
+}
+
+/// The place (0 or 1) of `name` in a two-part tuple pattern.
+fn place_in(pat: &str, name: &str) -> Option<usize> {
+    parts_of(pat)?
+        .iter()
+        .position(|p| !find_word(p, name).is_empty())
+}
+
+/// When the pair reader at `off` of `ex` is the right-hand side of a `let` inside `ex` (a block, as a
+/// closure's body is): the pattern of that `let`, and where the rest of the block starts.
+fn inner_let(ex: &str, off: usize) -> Option<(&str, usize)> {
+    let mut before = ex[..off].trim_end();
+    while let Some(r) = before.strip_suffix("::") {
+        let r = r.trim_end();
+        let n = r.bytes().rev().take_while(|b| is_ident(*b)).count();
+        before = r[..r.len() - n].trim_end();
+    }
+    let head = before.strip_suffix('=')?;
+    if head.ends_with(['=', '!', '<', '>']) {
+        return None;
+    }
+    let l = *find_word(head, "let").last()?;
+    Some((
+        head[l + 3..].trim(),
+        (clause_end(ex, off) + 1).min(ex.len()),
+    ))
+}
+
+/// Judge a pair reader that sits in a `let` inside the expression: its second place must be named and used
+/// afterwards, and no first place may be what a `ms(..)` converts after it.
+fn judge_inner(pat: &str, rest: &str, name: &str, s: &Src, shown: &str, v: &mut Verdict) {
+    let words = |t: &str| -> Vec<String> {
+        idents(t)
+            .into_iter()
+            .map(|(_, w)| w.to_string())
+            .filter(|w| !["mut", "ref", "_"].contains(&w.as_str()))
+            .collect()
+    };
+    let (first, second, whole) = match parts_of(pat) {
+        Some([a, b]) => (words(a), words(b), None),
+        None => (Vec::new(), Vec::new(), words(pat).into_iter().next()),
+    };
+    let mut converted = String::new();
+    for (off, w) in idents(rest) {
+        if w == "ms" && rest.as_bytes().get(off + 2) == Some(&b'(') {
+            if let Some(c) = close_of(rest, off + 2) {
+                converted.push_str(&rest[off..=c]);
+                converted.push(' ');
+            }
+        }
+    }
+    let first_used = first.iter().any(|n| !find_word(&converted, n).is_empty())
+        || whole.as_ref().is_some_and(|r| {
+            find_word(&converted, r).iter().any(|p| {
+                let after = p + r.len();
+                proj_after(&converted, after) != Some(1)
+            })
+        });
+    if first_used {
+        v.bad.push(format!(
+            "{}: the budget value is the closure's result of `{name}` (or the child's output), not its processor time: {shown}",
+            s.path
+        ));
+        return;
+    }
+    let second_used = second.iter().any(|n| !find_word(rest, n).is_empty())
+        || whole.as_ref().is_some_and(|r| {
+            find_word(rest, r)
+                .iter()
+                .any(|p| proj_after(rest, p + r.len()) == Some(1))
+        });
+    if second_used {
+        v.ok = true;
+    }
+}
+
+/// The expression a function ends with: what follows its last `;` or closed block at its own level.
+fn tail_of(m: &str, body: (usize, usize)) -> Option<(usize, usize)> {
+    let b = m.as_bytes();
+    let mut d = 0i32;
+    let mut start = body.0 + 1;
+    for k in body.0 + 1..body.1 {
+        match b[k] {
+            b'(' | b'[' | b'{' => d += 1,
+            b')' | b']' => d -= 1,
+            b'}' => {
+                d -= 1;
+                if d == 0 {
+                    start = k + 1;
+                }
+            }
+            b';' if d == 0 => start = k + 1,
+            _ => {}
+        }
+    }
+    (!m[start..body.1].trim().is_empty()).then_some((start, body.1))
+}
 
 struct Src {
     path: String,
@@ -333,16 +483,129 @@ fn refusals(srcs: &[Src], si: usize, a: usize, z: usize) -> Vec<String> {
     out
 }
 
+/// Judge the readers an expression holds. A processor-time reader (`thread_cpu`) is a reading as it is. A
+/// pair reader (`child_cpu`, `output_cpu`, `measure`) gives (the child's output or the closure's own result,
+/// the processor time): only its second place is a reading, by a `.1`, or by the second place of the pair the
+/// trace was asked for. Its first place, or the whole pair, is refused.
+fn judge_readers(s: &Src, a: usize, z: usize, sel: Sel, v: &mut Verdict) {
+    let m = &s.m;
+    let ex = &m[a..z];
+    let mut skip_to = 0;
+    for (off, name) in idents(ex) {
+        let open = off + name.len();
+        if off < skip_to
+            || ex.as_bytes().get(open) != Some(&b'(')
+            || ex[..off].trim_end().ends_with('.')
+            || !READERS.contains(&name)
+        {
+            continue;
+        }
+        let Some(c) = close_of(ex, open) else {
+            continue;
+        };
+        skip_to = c;
+        if !PAIR_READERS.contains(&name) {
+            v.ok = true;
+            continue;
+        }
+        if let Some((pat, end)) = inner_let(ex, off) {
+            judge_inner(pat, &ex[end..], name, s, &squash(&s.text[a..z]), v);
+            continue;
+        }
+        // The `?`, `.unwrap()` and `.expect(..)` that take the pair out of its `Result`.
+        let mut j = c + 1;
+        loop {
+            let rest = ex[j..].trim_start();
+            let at = ex.len() - rest.len();
+            if rest.starts_with('?') {
+                j = at + 1;
+            } else if rest.starts_with(".unwrap()") {
+                j = at + ".unwrap()".len();
+            } else if rest.starts_with(".expect(") {
+                match close_of(ex, at + ".expect".len()) {
+                    Some(e) => j = e + 1,
+                    None => break,
+                }
+            } else {
+                break;
+            }
+        }
+        let place = match proj_after(ex, j) {
+            Some(k) => Some(k),
+            None => match sel {
+                Sel::Pos(k) => Some(k),
+                Sel::Any => None,
+            },
+        };
+        match place {
+            Some(1) => v.ok = true,
+            Some(_) => v.bad.push(format!(
+                "{}: the budget value is the closure's result of `{name}` (or the child's output), not its processor time: {}",
+                s.path,
+                squash(&s.text[a..z])
+            )),
+            None => v.bad.push(format!(
+                "{}: the budget value is the whole pair of `{name}`, not the processor time of its second place: {}",
+                s.path,
+                squash(&s.text[a..z])
+            )),
+        }
+    }
+}
+
+/// What a local helper returns, its tail and each `return`, traced in its own body. When the caller takes a
+/// place of the pair, the same place of a returned tuple is followed.
+fn follow_returns(
+    srcs: &[Src],
+    si: usize,
+    name: &str,
+    sel: Sel,
+    depth: usize,
+    seen: &mut Seen,
+    v: &mut Verdict,
+) {
+    for (i, s) in srcs.iter().enumerate() {
+        if i != si && !s.pool {
+            continue;
+        }
+        for f in s.fns.iter().filter(|f| f.name == name) {
+            let mut rets: Vec<(usize, usize)> = tail_of(&s.m, f.body).into_iter().collect();
+            for p in find_word(&s.m[f.body.0..f.body.1], "return") {
+                let p = f.body.0 + p + 6;
+                rets.push((p, clause_end(&s.m, p)));
+            }
+            for (a, z) in rets {
+                let t = s.m[a..z].trim();
+                let lead = a + (s.m[a..z].len() - s.m[a..z].trim_start().len());
+                if let (Sel::Pos(k), true) = (sel, t.starts_with('(')) {
+                    if let Some(c) = close_of(&s.m, lead) {
+                        if c + 1 == lead + t.len() {
+                            let parts = split_top(&s.m, lead + 1, c);
+                            if parts.len() == 2 {
+                                let (pa, pz) = parts[k.min(1)];
+                                trace(srcs, i, pa, pz, Sel::Any, depth, seen, v);
+                                continue;
+                            }
+                        }
+                    }
+                }
+                trace(srcs, i, a, z, sel, depth, seen, v);
+            }
+        }
+    }
+}
+
 fn trace(
     srcs: &[Src],
     si: usize,
     a: usize,
     z: usize,
+    sel: Sel,
     depth: usize,
-    seen: &mut HashSet<(usize, usize, usize)>,
+    seen: &mut Seen,
     v: &mut Verdict,
 ) {
-    if depth == 0 || !seen.insert((si, a, z)) {
+    if depth == 0 || !seen.insert((si, a, z, sel.code())) {
         return;
     }
     let s = &srcs[si];
@@ -366,7 +629,7 @@ fn trace(
     }
     v.bad.extend(refusals(srcs, si, a, z));
     if has_reader(ex) {
-        v.ok = true;
+        judge_readers(s, a, z, sel, v);
         return;
     }
     if s.stem == "page_glance_timing" && orig.contains("\"thread_cpu_ms\"") {
@@ -393,8 +656,17 @@ fn trace(
         {
             continue;
         }
+        // The use of a name may project its pair (`r.1`); else what is asked of the whole value stays.
+        let use_sel = match proj_after(&s.m, abs + name.len()) {
+            Some(k) => Sel::Pos(k),
+            None => sel,
+        };
         if s.m.as_bytes().get(abs + name.len()) == Some(&b'(') && reader_like(srcs, si, name, 3) {
-            v.ok = true;
+            // A local helper is not accepted by its name: follow what it returns.
+            let open = abs + name.len();
+            let after = close_of(&s.m, open).map(|c| c + 1).unwrap_or(open);
+            let hsel = proj_after(&s.m, after).map(Sel::Pos).unwrap_or(sel);
+            follow_returns(srcs, si, name, hsel, depth - 1, seen, v);
             continue;
         }
         let Some(f) = enclosing(&s.fns, abs) else {
@@ -414,7 +686,10 @@ fn trace(
             let eq = p + eqo;
             if !find_word(&s.m[p + 3..eq], name).is_empty() {
                 bound = true;
-                trace(srcs, si, eq + 1, end, depth - 1, seen, v);
+                let bsel = place_in(&s.m[p + 3..eq], name)
+                    .map(Sel::Pos)
+                    .unwrap_or(use_sel);
+                trace(srcs, si, eq + 1, end, bsel, depth - 1, seen, v);
             }
         }
         for q in find_word(&s.m[body.0..body.1], name) {
@@ -428,13 +703,14 @@ fn trace(
                 if !r.starts_with('=') {
                     let start = q + name.len() + (rest.len() - t.len()) + 1;
                     bound = true;
-                    trace(srcs, si, start, clause_end(&s.m, start), depth - 1, seen, v);
+                    let e = clause_end(&s.m, start);
+                    trace(srcs, si, start, e, use_sel, depth - 1, seen, v);
                 }
             } else if t.starts_with(".push(") {
                 let open = q + name.len() + (rest.len() - t.len()) + 5;
                 if let Some(c) = close_of(&s.m, open) {
                     bound = true;
-                    trace(srcs, si, open + 1, c, depth - 1, seen, v);
+                    trace(srcs, si, open + 1, c, Sel::Any, depth - 1, seen, v);
                 }
             }
         }
@@ -460,7 +736,7 @@ fn trace(
                     continue;
                 }
                 if let Some((aa, az)) = call_args(&s.m, at).get(k) {
-                    trace(srcs, si, *aa, *az, depth - 1, seen, v);
+                    trace(srcs, si, *aa, *az, use_sel, depth - 1, seen, v);
                 }
             }
         }
@@ -474,7 +750,16 @@ fn reader_problems(srcs: &[Src]) -> Vec<String> {
         let s = &srcs[c.file];
         let (a, z) = c.args[1];
         let mut v = Verdict::default();
-        trace(srcs, c.file, a, z, 10, &mut HashSet::new(), &mut v);
+        trace(
+            srcs,
+            c.file,
+            a,
+            z,
+            Sel::Any,
+            10,
+            &mut HashSet::new(),
+            &mut v,
+        );
         let line = s.text[..c.pos].matches('\n').count() + 1;
         let arg = squash(&s.text[a..z]);
         if !v.bad.is_empty() {
@@ -1151,4 +1436,111 @@ fn planted_a_budget_beside_a_wall_clock_assertion_fails() {
         1
     );
     assert!(timing_claim_problems(&body("println!(\"{:?}\", t.elapsed());")).is_empty());
+}
+
+fn planted_fn(helpers: &str, body: &str) -> Vec<String> {
+    reader_problems(&[Src::new(
+        "tests/planted.rs",
+        &format!("{helpers}\n#[test]\nfn timing_a() {{\n{body}\n}}\n"),
+        false,
+    )])
+}
+
+#[test]
+fn planted_the_first_place_of_a_measure_pair_fails_and_the_second_passes() {
+    // The first place is filled by a helper that reads a wall clock: no wall word is in the expression.
+    let helper = "fn wall_of(f: impl FnOnce()) -> std::time::Duration {\n    let t = std::time::Instant::now();\n    f();\n    t.elapsed()\n}";
+    let first = planted_fn(
+        helper,
+        "    let (wall, _cpu) = cpu_time::measure(|| wall_of(|| work()));\n    cpu_time::budget(\"a\", cpu_time::ms(wall), 10.0);",
+    );
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert!(
+        first[0].contains("closure's result of `measure`"),
+        "{first:?}"
+    );
+    let second = planted_fn(
+        helper,
+        "    let (_wall, cpu) = cpu_time::measure(|| wall_of(|| work()));\n    cpu_time::budget(\"a\", cpu_time::ms(cpu), 10.0);",
+    );
+    assert!(second.is_empty(), "{second:?}");
+    // The same with the type of the pair written out, and with the output pair readers.
+    let typed = planted_fn(
+        "",
+        "    let (o, d): (String, std::time::Duration) = cpu_time::measure(|| work());\n    cpu_time::budget(\"a\", cpu_time::ms(d), 10.0);",
+    );
+    assert!(typed.is_empty(), "{typed:?}");
+    let out = planted_fn(
+        "",
+        "    let (o, d) = cpu_time::output_cpu(&mut cmd(), \"\").unwrap();\n    cpu_time::budget(\"a\", o.len() as f64, 10.0);",
+    );
+    assert_eq!(out.len(), 1, "{out:?}");
+}
+
+#[test]
+fn planted_dot_zero_of_a_measure_fails_and_dot_one_passes() {
+    let at = |arg: &str| planted_fn("", &format!("    cpu_time::budget(\"a\", {arg}, 10.0);"));
+    let zero = at("cpu_time::ms(cpu_time::measure(|| work()).0)");
+    assert_eq!(zero.len(), 1, "{zero:?}");
+    assert!(zero[0].contains("not its processor time"), "{zero:?}");
+    assert!(at("cpu_time::ms(cpu_time::measure(|| work()).1)").is_empty());
+    let out = at("cpu_time::ms(cpu_time::output_cpu(&mut cmd(), \"\").unwrap().1)");
+    assert!(out.is_empty(), "{out:?}");
+    let first = at("cpu_time::ms(cpu_time::output_cpu(&mut cmd(), \"\").unwrap().0)");
+    assert_eq!(first.len(), 1, "{first:?}");
+}
+
+#[test]
+fn planted_a_whole_pair_name_passes_by_dot_one_and_fails_by_dot_zero_or_unprojected() {
+    let at = |arg: &str| {
+        planted_fn(
+            "",
+            &format!(
+                "    let r = cpu_time::measure(|| work());\n    cpu_time::budget(\"a\", {arg}, 10.0);"
+            ),
+        )
+    };
+    assert!(at("cpu_time::ms(r.1)").is_empty());
+    let zero = at("cpu_time::ms(r.0)");
+    assert_eq!(zero.len(), 1, "{zero:?}");
+    let whole = at("cpu_time::ms(r)");
+    assert_eq!(whole.len(), 1, "{whole:?}");
+    assert!(whole[0].contains("whole pair"), "{whole:?}");
+}
+
+#[test]
+fn planted_a_helper_that_returns_a_pair_passes_by_its_second_place_and_fails_by_its_first() {
+    let helper = "fn cpu_ms<T>(f: impl FnOnce() -> T) -> (T, f64) {\n    let (v, d) = cpu_time::measure(f);\n    (v, cpu_time::ms(d))\n}";
+    let at = |bind: &str, arg: &str| {
+        planted_fn(
+            helper,
+            &format!("    {bind} = cpu_ms(|| work());\n    cpu_time::budget(\"a\", {arg}, 10.0);"),
+        )
+    };
+    assert!(at("let (o, t)", "t").is_empty());
+    let first = at("let (o, t)", "o");
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert!(at("let r", "r.1").is_empty());
+    assert_eq!(at("let r", "r.0").len(), 1);
+    // A helper that returns the closure's result as its value is no reading either.
+    let by_name = planted_fn(
+        "fn took() -> f64 {\n    let (v, d) = cpu_time::measure(|| work());\n    v\n}",
+        "    cpu_time::budget(\"a\", took(), 10.0);",
+    );
+    assert_eq!(by_name.len(), 1, "{by_name:?}");
+}
+
+#[test]
+fn planted_a_pair_read_inside_a_closure_counts_only_by_its_second_place() {
+    let at = |ms_of: &str| {
+        planted_fn(
+            "",
+            &format!(
+                "    let with = |n: usize| {{\n        let (o, took) = cpu_time::measure(|| work());\n        assert_eq!(o, 0);\n        cpu_time::ms({ms_of})\n    }};\n    cpu_time::budget(\"a\", with(3), 10.0);"
+            ),
+        )
+    };
+    assert!(at("took").is_empty());
+    let first = at("o");
+    assert_eq!(first.len(), 1, "{first:?}");
 }

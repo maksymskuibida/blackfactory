@@ -1306,6 +1306,7 @@ fn look_inner(p: &Project, rows: bool) -> (Vec<String>, Option<events::workspace
     let mut spaces: BTreeSet<String> = st.spaces.keys().cloned().collect();
     spaces.extend(st.accepted.keys().cloned());
     let mut stale = false;
+    let mut walked = false;
     for space in &spaces {
         if std::fs::symlink_metadata(space_dir(p, space)).is_err()
             && !st.accepted.contains_key(space)
@@ -1320,6 +1321,11 @@ fn look_inner(p: &Project, rows: bool) -> (Vec<String>, Option<events::workspace
             }
         }
         let acc = accepted_in(&st, space);
+        if !walked {
+            // One look of the workspace is one walk of file facts, whatever the number of spaces.
+            walked = true;
+            crate::loadstats::bump(crate::loadstats::Kind::FileFactWalks, 1);
+        }
         match look_space(p, space, &acc, &log) {
             Ok(Some(ev)) => stale = !adopt(p, &mut log, &mut st, ev),
             _ => stale = true,

@@ -106,6 +106,8 @@ fn prev_word(m: &str, pos: usize) -> &str {
 struct World<'a> {
     srcs: &'a [Src],
     sites: HashMap<FnId, Vec<Site>>,
+    /// The names that stand for `Instant` or `SystemTime` (`use .. Instant as X`, `type X = ..Instant;`).
+    aliases: HashSet<String>,
 }
 
 impl World<'_> {
@@ -344,9 +346,97 @@ fn cond_end(m: &str, from: usize) -> usize {
     b.len()
 }
 
-fn has_clock(text: &str, tainted: &HashMap<String, Vec<Option<u64>>>) -> bool {
+fn has_clock(
+    text: &str,
+    tainted: &HashMap<String, Vec<Option<u64>>>,
+    aliases: &HashSet<String>,
+) -> bool {
     CLOCK_WORDS.iter().any(|w| !find_word(text, w).is_empty())
-        || idents(text).iter().any(|(_, w)| tainted.contains_key(*w))
+        || idents(text)
+            .iter()
+            .any(|(_, w)| tainted.contains_key(*w) || aliases.contains(*w))
+}
+
+/// Every name that stands for `Instant` or `SystemTime` in the sources: `X` of `Instant as X` (a plain use,
+/// a use group or a use inside a function) and of `type X = ..Instant;`, and the aliases of those aliases,
+/// repeated until nothing new is found.
+fn clock_aliases(srcs: &[Src]) -> HashSet<String> {
+    let mut found: HashSet<String> = HashSet::new();
+    loop {
+        let before = found.len();
+        for s in srcs {
+            let m = &s.m;
+            let is_clock = |w: &str, found: &HashSet<String>| {
+                w == "Instant" || w == "SystemTime" || found.contains(w)
+            };
+            for (pos, w) in idents(m) {
+                if !is_clock(w, &found) {
+                    continue;
+                }
+                let at = skip_ws(m, pos + w.len());
+                if m[at..].starts_with("as")
+                    && !m[at..].as_bytes().get(2).is_some_and(|b| is_ident(*b))
+                {
+                    let name_at = skip_ws(m, at + 2);
+                    let name: String = m[name_at..]
+                        .bytes()
+                        .take_while(|b| is_ident(*b))
+                        .map(|b| b as char)
+                        .collect();
+                    if !name.is_empty() && name != "_" {
+                        found.insert(name);
+                    }
+                }
+            }
+            for p in find_word(m, "type") {
+                let end = clause_end(m, p);
+                let Some(eqo) = m[p..end].find('=') else {
+                    continue;
+                };
+                let name: String = m[p + 4..p + eqo]
+                    .trim()
+                    .chars()
+                    .take_while(|c| is_ident(*c as u8))
+                    .collect();
+                let rhs = &m[p + eqo + 1..end];
+                if !name.is_empty() && idents(rhs).iter().any(|(_, w)| is_clock(w, &found)) {
+                    found.insert(name);
+                }
+            }
+        }
+        if found.len() == before {
+            return found;
+        }
+    }
+}
+
+/// The expression a `bool` function ends with: what follows its last `;` or closed block at its own level.
+fn tail_of(m: &str, body: (usize, usize)) -> Option<(usize, usize)> {
+    let b = m.as_bytes();
+    let mut d = 0i32;
+    let mut start = body.0 + 1;
+    for k in body.0 + 1..body.1 {
+        match b[k] {
+            b'(' | b'[' | b'{' => d += 1,
+            b')' | b']' => d -= 1,
+            b'}' => {
+                d -= 1;
+                if d == 0 {
+                    start = k + 1;
+                }
+            }
+            b';' if d == 0 => start = k + 1,
+            _ => {}
+        }
+    }
+    (!m[start..body.1].trim().is_empty()).then_some((start, body.1))
+}
+
+/// A function that gives a `bool`.
+fn returns_bool(m: &str, f: &FnDef) -> bool {
+    let head = m[f.params.1..f.body.0].trim_start_matches(')').trim();
+    head.strip_prefix("->")
+        .is_some_and(|t| t.split("where").next().unwrap_or("").trim() == "bool")
 }
 
 enum Ev {
@@ -476,6 +566,53 @@ fn analyse(w: &World, id: FnId, out: &mut Vec<String>) {
             ));
         }
     }
+    // The scrutinee of a `match` and the receiver of `.then(` and `.then_some(` are conditions too.
+    for p in find_word(&m[b0..b1], "match") {
+        let p = b0 + p;
+        evs.push((
+            p,
+            Ev::Check {
+                cond: (p + 5, cond_end(m, p + 5)),
+            },
+        ));
+    }
+    for call in ["then", "then_some"] {
+        for p in find_word(&m[b0..b1], call) {
+            let p = b0 + p;
+            if !m[..p].ends_with('.') || m.as_bytes().get(skip_ws(m, p + call.len())) != Some(&b'(')
+            {
+                continue;
+            }
+            let dot = p - 1;
+            let lead = m[..dot]
+                .rfind([';', '{', '}'])
+                .map(|x| x + 1)
+                .unwrap_or(0)
+                .max(b0);
+            evs.push((p, Ev::Check { cond: (lead, dot) }));
+        }
+    }
+    // A function that gives a `bool` is a condition by what it returns: its tail and every `return`.
+    if returns_bool(m, f) {
+        if let Some((a, z)) = tail_of(m, f.body) {
+            let t = m[a..z].trim_start();
+            let branch = ["if", "match", "while", "loop", "for"].iter().any(|kw| {
+                t.starts_with(kw) && !t.as_bytes().get(kw.len()).is_some_and(|c| is_ident(*c))
+            });
+            if !branch {
+                evs.push((a, Ev::Check { cond: (a, z) }));
+            }
+        }
+        for p in find_word(&m[b0..b1], "return") {
+            let p = b0 + p;
+            evs.push((
+                p,
+                Ev::Check {
+                    cond: (p + 6, clause_end(m, p + 6)),
+                },
+            ));
+        }
+    }
     for mac in [
         "assert",
         "assert_eq",
@@ -516,7 +653,7 @@ fn analyse(w: &World, id: FnId, out: &mut Vec<String>) {
                 // A closure is not a reading: what it returns is judged where it is called.
                 let closure =
                     r.trim_start().starts_with('|') || r.trim_start().starts_with("move |");
-                if !closure && has_clock(r, &tainted) {
+                if !closure && has_clock(r, &tainted, &w.aliases) {
                     let b = w.bounds_in(r, id, &tainted, 4);
                     for (_, name) in idents(&m[lhs.0..lhs.1]) {
                         if !["mut", "ref", "_"].contains(&name) {
@@ -530,7 +667,7 @@ fn analyse(w: &World, id: FnId, out: &mut Vec<String>) {
             }
             Ev::Check { cond } => {
                 let c = &m[cond.0..cond.1.min(m.len())];
-                if !has_clock(c, &tainted) {
+                if !has_clock(c, &tainted, &w.aliases) {
                     continue;
                 }
                 let b = w.bounds_in(c, id, &tainted, 4);
@@ -555,6 +692,7 @@ fn clock_problems(srcs: &[Src]) -> Vec<String> {
     let mut w = World {
         srcs,
         sites: HashMap::new(),
+        aliases: clock_aliases(srcs),
     };
     let mut queue: Vec<FnId> = Vec::new();
     let mut seen: HashSet<FnId> = HashSet::new();
@@ -811,4 +949,107 @@ fn a_planted_page_script_wait_under_twenty_seconds_fails() {
     let good = "fn the_page() {\n    run(\"await until(() => ok(), 20000, 'it is ok');\");\n}\nfn timing_the_page() {\n    run(\"await until(() => ok(), 2000, 'it is ok');\");\n}\n";
     assert_eq!(until_problems("planted", bad).len(), 1);
     assert!(until_problems("planted", good).is_empty());
+}
+
+/// Two readings through an alias of `Instant`, their difference asserted under `ms` milliseconds.
+fn aliased(uses: &str, ms: &str) -> Vec<String> {
+    clock_problems(&planted(&format!(
+        "{uses}\n#[test]\nfn it_is_quick() {{\n    let a = Clock::now();\n    work();\n    assert!(Clock::now() - a < {ms});\n}}\n"
+    )))
+}
+
+#[test]
+fn a_planted_alias_of_instant_through_a_plain_use_or_a_use_group_is_a_clock() {
+    for uses in [
+        "use std::time::Duration;\nuse std::time::Instant as Clock;",
+        "use std::time::{Duration, Instant as Clock};",
+        "use std::time::Duration;\ntype Clock = std::time::Instant;",
+        "use std::time::Duration;\nuse std::time::SystemTime as Wall;\nuse std::time::Instant as Mid;\ntype Clock = Mid;",
+    ] {
+        let p = aliased(uses, "Duration::from_millis(5)");
+        assert_eq!(p.len(), 1, "{uses}: {p:?}");
+        assert!(p[0].contains("it_is_quick"), "{p:?}");
+        let ok = aliased(uses, "Duration::from_secs(20)");
+        assert!(ok.is_empty(), "{uses}: {ok:?}");
+    }
+}
+
+#[test]
+fn a_planted_alias_made_in_another_file_or_inside_a_function_is_followed() {
+    let p = clock_problems(&[
+        Src::new(
+            "tests/common/mod.rs",
+            "pub type Clock = std::time::Instant;\n",
+            Kind::Pool,
+        ),
+        Src::new(
+            "tests/planted.rs",
+            "#[test]\nfn it_is_quick() {\n    use std::time::Duration;\n    let a = Clock::now();\n    assert!(a.elapsed().as_millis() < 5);\n}\n",
+            Kind::TestFile,
+        ),
+    ]);
+    assert_eq!(p.len(), 1, "{p:?}");
+    let inner = clock_problems(&planted(
+        "#[test]\nfn it_is_quick() {\n    use std::time::Instant as Clock;\n    let a = Clock::now();\n    assert!(a.elapsed().as_millis() < 5);\n}\n",
+    ));
+    assert_eq!(inner.len(), 1, "{inner:?}");
+}
+
+#[test]
+fn a_planted_match_on_a_clock_fails_and_a_hang_guard_passes() {
+    let case = |d: &str| {
+        clock_problems(&planted(&format!(
+            "use std::time::{{Duration, Instant}};\n#[test]\nfn it_is_quick() {{\n    let t = Instant::now();\n    work();\n    match t.elapsed() < Duration::{d} {{\n        true => {{}}\n        false => panic!(\"slow\"),\n    }}\n}}\n"
+        )))
+    };
+    let p = case("from_millis(5)");
+    assert_eq!(p.len(), 1, "{p:?}");
+    assert!(p[0].contains("it_is_quick"), "{p:?}");
+    assert!(case("from_secs(20)").is_empty());
+}
+
+#[test]
+fn a_planted_then_on_a_clock_fails_and_a_hang_guard_passes() {
+    for call in [
+        "(t.elapsed() > Duration::from_millis(5)).then(|| panic!(\"slow\"))",
+        "(t.elapsed() > Duration::from_millis(5)).then_some(()).expect(\"fast\")",
+    ] {
+        let src = |c: &str| {
+            format!(
+                "use std::time::{{Duration, Instant}};\n#[test]\nfn it_is_quick() {{\n    let t = Instant::now();\n    work();\n    {c};\n}}\n"
+            )
+        };
+        let p = clock_problems(&planted(&src(call)));
+        assert_eq!(p.len(), 1, "{call}: {p:?}");
+        assert!(p[0].contains("it_is_quick"), "{p:?}");
+        let ok = clock_problems(&planted(&src(
+            &call.replace("from_millis(5)", "from_secs(20)")
+        )));
+        assert!(ok.is_empty(), "{call}: {ok:?}");
+    }
+}
+
+#[test]
+fn a_planted_bool_helper_that_reads_a_clock_fails_when_a_test_asserts_it() {
+    let case = |d: &str, ret: bool| {
+        let tail = if ret {
+            format!("    return t.elapsed() < Duration::{d};\n")
+        } else {
+            format!("    t.elapsed() < Duration::{d}\n")
+        };
+        clock_problems(&planted(&format!(
+            "use std::time::{{Duration, Instant}};\nfn quick() -> bool {{\n    let t = Instant::now();\n    work();\n{tail}}}\n#[test]\nfn it_is_quick() {{\n    assert!(quick());\n}}\n"
+        )))
+    };
+    for ret in [false, true] {
+        let p = case("from_millis(5)", ret);
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert!(p[0].contains("fn quick"), "{p:?}");
+        assert!(case("from_secs(20)", ret).is_empty());
+    }
+    // A function that gives no `bool` and a printed clock decide nothing.
+    let p = clock_problems(&planted(
+        "use std::time::Instant;\nfn took() -> u64 {\n    let t = Instant::now();\n    t.elapsed().as_millis() as u64\n}\n#[test]\nfn it_runs() {\n    let n = took();\n    println!(\"{n}\");\n}\n",
+    ));
+    assert!(p.is_empty(), "{p:?}");
 }

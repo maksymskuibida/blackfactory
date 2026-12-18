@@ -254,3 +254,42 @@ fn one_look_replays_the_workspace_log_once() {
     assert_eq!(after - before, 1);
     assert_eq!(put_backs(&fx).len(), 4);
 }
+
+/// R-111 acceptance 2: one look of the workspace is one walk of file facts, whatever the number of
+/// spaces, and a workspace with no space has none.
+#[test]
+fn one_look_counts_one_walk_of_file_facts_on_known_files() {
+    let fx = settled_fixture();
+    let p = fx.project();
+    let before = get_at(Kind::FileFactWalks, events::head::Place::Intent);
+    spacefiles::look(&p);
+    let after = get_at(Kind::FileFactWalks, events::head::Place::Intent);
+    assert_eq!(
+        after - before,
+        1,
+        "one space with two known files, nothing changed"
+    );
+}
+
+#[test]
+fn one_look_of_two_spaces_counts_one_walk_of_file_facts() {
+    let fx = two_spaces_with_put_backs();
+    let p = fx.project();
+    let before = get_at(Kind::FileFactWalks, events::head::Place::Intent);
+    spacefiles::look_state(&p);
+    let after = get_at(Kind::FileFactWalks, events::head::Place::Intent);
+    assert_eq!(after - before, 1, "two spaces, four put backs");
+}
+
+#[test]
+fn a_look_of_a_workspace_with_no_space_counts_no_walk_of_file_facts() {
+    let fx = Fx::new();
+    let p = fx.project();
+    let (_, st) = spacefiles::look_state(&p);
+    let spaces = st.map(|s| s.spaces.len()).unwrap_or(0);
+    assert_eq!(spaces, 0, "the fixture holds a space");
+    let before = get_at(Kind::FileFactWalks, events::head::Place::Intent);
+    spacefiles::look(&p);
+    let after = get_at(Kind::FileFactWalks, events::head::Place::Intent);
+    assert_eq!(after - before, 0);
+}

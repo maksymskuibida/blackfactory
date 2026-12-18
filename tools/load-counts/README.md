@@ -93,6 +93,23 @@ stop hook answered from the cache (D-211 step 4) has a before and an after of re
 
 `LOAD_COUNTS_KEEP=1` keeps the temporary folder, for debugging a failure.
 
+## Counters with no counting site yet
+
+`file_fact_walks` is counted: once per look of the workspace's files in force
+(`spacefiles::look_inner`), at the bases through the patches and on the content in hand through the
+engine. Three counters have no counting site at 9d9d763, at 60515a6 or at the close of K-22, so their
+zero is no measurement and is not to be read as one:
+
+- `stat_walks`: the stat walk of the record and receipt folders comes with the state cache of U-210
+  (K-23), which counts one per walk.
+- `log_bytes_closed` (in both places, the intent's log and the workspace log): the read of closed log
+  parts comes with U-207 (K-23), whose reads count through C-47.
+- `hold_events_parsed` (and its `_max`): the marked lock holds come with U-208 (K-23), which records the
+  events parsed inside each hold. `hold_begin` and `hold_end` are called only by the counters' own test
+  until then.
+
+A `--base` run prints one line under its tables that names them.
+
 ## The answers of one real run at 9d9d763
 
 `tools/load-counts/run.sh --base 9d9d763`, exit 0. Each row is cold and warm; the exit code is 0 in

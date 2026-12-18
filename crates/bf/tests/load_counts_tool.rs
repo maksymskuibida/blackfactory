@@ -14,11 +14,23 @@ fn tool_dir() -> PathBuf {
 }
 
 fn run(args: &[&str]) -> Output {
-    Command::new("sh")
-        .arg(tool_dir().join("run.sh"))
+    Command::new(tool_dir().join("run.sh"))
         .args(args)
         .output()
         .unwrap()
+}
+
+/// The engine's checks start the tool as a program, so the owner execute bit of `run.sh` must be set
+/// (a file committed as 100644 fails with exit 126).
+#[test]
+fn the_tool_is_executable() {
+    use std::os::unix::fs::PermissionsExt;
+    let p = tool_dir().join("run.sh");
+    let mode = std::fs::metadata(&p).unwrap().permissions().mode();
+    assert!(
+        mode & 0o100 != 0,
+        "tools/load-counts/run.sh has no owner execute bit (mode {mode:o}): commit it as 100755"
+    );
 }
 
 fn text(o: &Output) -> String {
@@ -87,8 +99,7 @@ fn a_dry_run_on_a_base_prints_every_step_and_the_temporary_paths() {
 #[test]
 fn a_dry_run_makes_no_temporary_folder() {
     let tmp = tempfile::TempDir::new().unwrap();
-    let o = Command::new("sh")
-        .arg(tool_dir().join("run.sh"))
+    let o = Command::new(tool_dir().join("run.sh"))
         .args(["--dry-run", "--base", "60515a6"])
         .env("TMPDIR", tmp.path())
         .output()
@@ -149,14 +160,20 @@ fn the_tie_comes_first_then_a_fresh_copy_per_command() {
     );
     assert!(t.contains("--quote \"Use the intent large.\""), "{t}");
     // Every counted command starts from a copy of the prepared copy.
-    let counted: Vec<&str> = t.lines().filter(|l| l.contains(" cold, then again warm")).collect();
+    let counted: Vec<&str> = t
+        .lines()
+        .filter(|l| l.contains(" cold, then again warm"))
+        .collect();
     assert_eq!(counted.len(), 14, "{t}");
     for l in counted {
         assert!(l.contains("; remove the copy"), "{l}");
         assert!(l.contains(": copy "), "{l}");
         assert!(l.contains("/work"), "{l}");
     }
-    assert!(!t.contains("--intent first") && !t.contains("intent first"), "{t}");
+    assert!(
+        !t.contains("--intent first") && !t.contains("intent first"),
+        "{t}"
+    );
 }
 
 #[test]
@@ -201,14 +218,17 @@ fn every_hook_has_its_own_payload_event_name() {
             .lines()
             .find(|l| l.contains(&format!("{name}: copy ")))
             .unwrap_or_else(|| panic!("no {name}:\n{t}"));
+        assert!(line.contains(&format!("hook_event_name {event}")), "{line}");
         assert!(
-            line.contains(&format!("hook_event_name {event}")),
+            line.contains("--intent large") || name == "guard-bash",
             "{line}"
         );
-        assert!(line.contains("--intent large") || name == "guard-bash", "{line}");
     }
     for c in ["status", "next", "brief", "progress"] {
-        assert!(t.contains(&format!("bf {c} ")) || t.contains(&format!("bf {c}")), "{c}");
+        assert!(
+            t.contains(&format!("bf {c} ")) || t.contains(&format!("bf {c}")),
+            "{c}"
+        );
     }
 }
 
@@ -302,9 +322,8 @@ fn stand_in(mode: &[&str], at: &str, fail: Option<&str>) -> Output {
     std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
     let tmp = dir.path().join("tmp");
     std::fs::create_dir(&tmp).unwrap();
-    let mut c = Command::new("sh");
-    c.arg(tool_dir().join("run.sh"))
-        .args(mode)
+    let mut c = Command::new(tool_dir().join("run.sh"));
+    c.args(mode)
         .arg("--stand-in")
         .arg(&bin)
         .env("TMPDIR", &tmp)
@@ -360,6 +379,7 @@ fn on_the_content_in_hand_a_stand_in_that_gives_every_expected_answer_passes_wit
     assert!(t.contains("exit code: 0 cold, 0 warm"), "{t}");
     assert!(t.contains("answer: default/large answer of status"), "{t}");
     assert!(!t.contains("branch: early return"), "{t}");
+    assert!(!t.contains("not counted at a base commit"), "{t}");
 }
 
 #[test]
@@ -374,9 +394,23 @@ fn at_a_base_commit_the_six_hooks_pass_by_their_named_early_return() {
     let t = text(&o);
     let named = "branch: early return: no intent in hand (cmd_hook, Project::discover)";
     assert_eq!(t.matches(named).count(), 6, "{t}");
-    for name in ["start", "permission", "elicitation", "idle", "ask-answer", "stop"] {
+    for name in [
+        "start",
+        "permission",
+        "elicitation",
+        "idle",
+        "ask-answer",
+        "stop",
+    ] {
         let at = t.find(&format!("(hook-{name})")).unwrap();
         assert!(t[at..].contains(named), "{name}:\n{t}");
+    }
+    let note = t
+        .lines()
+        .find(|l| l.contains("not counted at a base commit"))
+        .unwrap_or_else(|| panic!("no line naming the counters not counted at a base:\n{t}"));
+    for n in ["stat_walks", "log_bytes_closed", "hold_events_parsed"] {
+        assert!(note.contains(n), "{n} missing in `{note}`");
     }
 }
 
@@ -398,7 +432,14 @@ fn an_answer_that_is_not_the_one_named_fails_the_tool_naming_the_command() {
 
 #[test]
 fn on_the_content_in_hand_a_hook_that_returns_early_fails_naming_the_hook() {
-    for ev in ["start", "permission", "elicitation", "idle", "ask-answer", "stop"] {
+    for ev in [
+        "start",
+        "permission",
+        "elicitation",
+        "idle",
+        "ask-answer",
+        "stop",
+    ] {
         let fail = format!("early-{ev}");
         let o = stand_in(&HERE, "here", Some(&fail));
         assert_fails_naming(&o, &fail, &format!("bf hook-{ev}"));
@@ -443,11 +484,18 @@ fn a_comparison_of_an_early_return_with_real_work_is_a_change_of_branch_with_no_
         table("status", "real work", 4) + &table("hook-start", "real work", 7),
     )
     .unwrap();
-    let o = run(&["--compare", before.to_str().unwrap(), after.to_str().unwrap()]);
+    let o = run(&[
+        "--compare",
+        before.to_str().unwrap(),
+        after.to_str().unwrap(),
+    ]);
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let t = text(&o);
     let status = &t[t.find("== status").unwrap()..t.find("== hook-start").unwrap()];
-    assert!(status.contains("-6"), "a real-work row shows its change:\n{t}");
+    assert!(
+        status.contains("-6"),
+        "a real-work row shows its change:\n{t}"
+    );
     let hook = &t[t.find("== hook-start").unwrap()..];
     assert!(
         hook.contains("branch changed: early return before, real work after"),

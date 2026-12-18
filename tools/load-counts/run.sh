@@ -449,4 +449,7 @@ echo
 measure "$ON_CASES" "$PREP"
 echo "---- with the flag released ----"
 measure "$OFF_CASES" "$REL"
+if [ "$MODE" = base ]; then
+    echo "stat_walks, log_bytes_closed (both places) and hold_events_parsed are not counted at a base commit: no code counts them yet (README, Counters with no counting site yet); a zero there is no measurement"
+fi
 echo "removing $TMP"

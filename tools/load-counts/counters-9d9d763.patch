@@ -453,6 +453,29 @@ index 220f61f2..0b1dec8a 100644
      // Code read from inside a command (`$( )`, backticks, a pattern's code) runs in a subshell.
      let nested = via.is_some();
      if nested {
+diff --git a/crates/bf/src/spacefiles/edit.rs b/crates/bf/src/spacefiles/edit.rs
+--- a/crates/bf/src/spacefiles/edit.rs
++++ b/crates/bf/src/spacefiles/edit.rs
+@@ -1217,6 +1217,7 @@ fn look_inner(p: &Project, rows: bool) -> (Vec<String>, Option<events::workspace::WorkspaceState>) {
+     // The events this look appended, not yet in `log`.
+     let mut pending: Vec<Value> = Vec::new();
+     let mut stale = false;
++    let mut walked = false;
+     for space in &spaces {
+         if std::fs::symlink_metadata(space_dir(p, space)).is_err()
+             && !st.accepted.contains_key(space)
+@@ -1233,6 +1234,11 @@ fn look_inner(p: &Project, rows: bool) -> (Vec<String>, Option<events::workspace::WorkspaceState>) {
+             stale = false;
+         }
+         let acc = accepted_in(&st, space);
++        if !walked {
++            // One look of the workspace is one walk of file facts, whatever the number of spaces.
++            walked = true;
++            crate::loadstats::bump(crate::loadstats::Kind::FileFactWalks, 1);
++        }
+         match look_space(p, space, &acc, &log) {
+             Ok(Some(ev)) => pending = ev,
+             // The log moved on, or the look failed half way: read it again.
 diff --git a/crates/bf/src/store.rs b/crates/bf/src/store.rs
 index 5c256e72..bde76a5a 100644
 --- a/crates/bf/src/store.rs

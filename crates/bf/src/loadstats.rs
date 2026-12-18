@@ -17,7 +17,8 @@ pub enum Kind {
     LogWholeReads,
     /// Events checked and parsed after a cached head.
     LogEventsAfterHead,
-    /// Bytes read from closed log parts.
+    /// Bytes read from closed log parts. Nothing counts it yet: the read of closed parts comes with
+    /// U-207 (K-23), which counts each read through C-47, so a zero here is no measurement.
     LogBytesClosed,
     /// Bytes of a log read or hashed before its cached length.
     LogBytesBeforeCached,
@@ -27,12 +28,16 @@ pub enum Kind {
     ReceiptScans,
     RecordFilesRead,
     ReceiptFilesRead,
+    /// A stat walk of the record and receipt folders. Nothing counts it yet: the walk comes with the
+    /// state cache of U-210 (K-23), which counts one per walk, so a zero here is no measurement.
     StatWalks,
     SummaryReads,
     GuardParses,
     GuardParseSteps,
     ContentHashes,
     GitCalls,
+    /// A walk of the file facts of the workspace's files in force: one per look that reaches a space
+    /// (`spacefiles::look_inner`).
     FileFactWalks,
 }
 
@@ -152,12 +157,15 @@ pub fn bump_at(kind: Kind, place: Place, by: u64) {
     }
 }
 
-/// A lock hold opens on this thread: the events parsed from now to `hold_end` count for it.
+/// A lock hold opens on this thread: the events parsed from now to `hold_end` count for it. Only the
+/// test of the counters calls it yet: the marked lock holds come with U-208 (K-23), which records the
+/// events parsed inside each hold, so a zero in `hold_events_parsed` is no measurement.
 pub fn hold_begin() {
     HOLD.with(|h| h.set(Some(0)));
 }
 
-/// The hold closes; the events it parsed are kept in the list of holds.
+/// The hold closes; the events it parsed are kept in the list of holds (see `hold_begin`: U-208 adds
+/// the calls).
 pub fn hold_end() {
     if let Some(n) = HOLD.with(|h| h.take()) {
         MINE.with(|c| {
