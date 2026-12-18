@@ -42,7 +42,7 @@ fn the_skill_says_when_to_start_the_judge() {
         "the skill",
         &[
             "`judge-repair`",
-            "a subagent of type `repair-judge`",
+            "the type the directive's `agent` field names",
             "without stopping and without asking",
             "--from-design",
             "ends with no verdict taken",
@@ -54,6 +54,17 @@ fn the_skill_says_when_to_start_the_judge() {
             "`tests`, `full_suite`, `heavy` or PL-1",
         ],
     );
+}
+
+/// The directive's `agent` field names the type to start (`judge` with the four files, `repair-judge` with
+/// the old harness), so no file of the skill names the old agent type as a type. The bare name stays: the
+/// table of kinds in `roles.md` lists it.
+#[test]
+fn the_skill_names_no_agent_type_repair_judge() {
+    let all = skill_all();
+    for old in ["type repair-judge", "type `repair-judge`"] {
+        assert!(!all.contains(old), "the skill should not contain `{old}`");
+    }
 }
 
 #[test]
