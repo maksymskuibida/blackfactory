@@ -94,32 +94,3 @@ threads-required = "num-test-threads"
 [[profile.timing.overrides]]
 filter = "test(/^timing::/) | test(/(^|::)timing_/) | test(=controls::the_sandbox_costs_a_little_and_the_policy_can_switch_it_off)"
 retries = 2
-
-# The cause (F-763): each of the four runs install.sh three or four times, and each run is a bash script that
-# starts python3 and `find` many times, so the test waits on processes starting. With all of them, the lighter
-# panel_install tests and the rest of the suite starting processes together on a loaded machine, each waits
-# longer. The four share one test group of one thread, so they do not start processes against each other.
-# The run timeout of the four panel_install tests that run ten seconds and more on a loaded machine: each
-# runs install.sh three or four times, and each run is a bash script that starts python3 and `find` over the
-# panel many times, so the test waits on processes starting, not on one step. The limit is about six times the
-# highest of the last 40 CI runs (R-123 acceptance 3, D-241); `panel_install_limits.rs` compares each run timeout
-# (the period times terminate-after) with it in every profile. The default profile's overrides apply to every profile.
-[[profile.default.overrides]]
-filter = "test(=panel_install::the_panel_is_installed_into_a_project_by_the_rule_of_the_other_files)"
-test-group = "panel-install-heavy"
-slow-timeout = { period = "60s", terminate-after = 2 }
-
-[[profile.default.overrides]]
-filter = "test(=panel_install::the_panel_is_installed_into_a_workspace)"
-test-group = "panel-install-heavy"
-slow-timeout = { period = "60s", terminate-after = 2 }
-
-[[profile.default.overrides]]
-filter = "test(=panel_install::a_change_in_another_copy_of_the_harness_does_not_reach_the_installs)"
-test-group = "panel-install-heavy"
-slow-timeout = { period = "30s", terminate-after = 3 }
-
-[[profile.default.overrides]]
-filter = "test(=panel_install::the_map_stop_hook_is_installed_once_and_the_projects_own_hooks_stay)"
-test-group = "panel-install-heavy"
-slow-timeout = { period = "30s", terminate-after = 3 }
