@@ -87,31 +87,36 @@ fn every_role_file_that_runs_checks_has_the_busy_machine_rule() {
             seen += 1;
             let name = p.display();
             assert!(
-                text.contains("On a busy machine"),
+                text.contains("start no background command that waits in a loop"),
+                "{name} does not forbid waiting"
+            );
+            assert!(
+                text.contains("The load of the machine is a warning only"),
                 "{name} lacks the rule on a busy machine"
             );
             assert!(
-                text.contains("do not wait") || text.contains("No sleep, retry or wait loop"),
-                "{name} does not forbid waiting"
+                text.contains("No sleep, poll or retry loop"),
+                "{name} does not forbid waiting on the load"
             );
         }
     }
-    assert!(seen >= 3, "expected the builder, verifier and reviewer");
+    assert!(seen >= 3, "expected the implementer, verifier and reviewer");
 }
 
 fn role(name: &str) -> String {
     fs::read_to_string(repo().join(format!("harness/claude/agents/{name}.md"))).unwrap()
 }
 
+/// The sync's builder reads the rule in the engine's own report text of the sync, since no agent
+/// file holds a kind-specific rule any more.
 #[test]
-fn the_builders_role_file_has_the_rule_for_a_sync() {
-    let text = role("builder");
+fn the_sync_report_text_has_the_rule_for_a_sync_builder() {
+    let text = fs::read_to_string(repo().join("crates/bf/strings/en/sweep_core.toml")).unwrap();
     for want in [
-        "For a sync: run only the tests you change, selected by name",
-        "never the checkpoint's own checks or the extended suite",
-        "the engine runs the sync's checks",
+        "run only the tests you change",
+        "the engine runs the sync's checks when you report",
     ] {
-        assert!(text.contains(want), "the builder's role file lacks: {want}");
+        assert!(text.contains(want), "the sync's report text lacks: {want}");
     }
 }
 
@@ -119,10 +124,10 @@ fn the_builders_role_file_has_the_rule_for_a_sync() {
 fn the_reviewers_role_file_has_the_rule_for_the_review_of_a_sync() {
     let text = role("reviewer");
     for want in [
-        "For the review of a sync: list which checks the sync ran and on which content",
+        "Reviewing a sync: list its checks and the content they ran on",
         "bf evidence verify --checkpoint <K>",
-        "confirm they are the brief's sync checks, passing on the current content",
-        "A sync check missing or failing there is a finding",
+        "confirm they are the brief's sync checks and pass on the current content",
+        "a sync check missing or failing is a finding",
     ] {
         assert!(
             text.contains(want),
