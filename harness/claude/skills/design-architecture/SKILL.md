@@ -28,8 +28,10 @@ What you hand in:
 - the heavy tests decision, and the layers decision when the project has its own layers;
 - components, each with `depends_on`, `layer` and the requirements it serves;
 - the decision on the shared files and the pattern that keeps units apart;
-- decisions, each with its rejected options and why;
+- decisions, each with its `chosen` option, its rejected options and why;
 - targets, each with a number and how it is measured, timing targets relative to a calibration run;
 - coverage: the components, decisions and threats in the set, or one decision that architecture and threats are not affected.
+
+A blocked report carries its `note`: what holds the work and what would end the hold, in plain words.
 
 Report with `bf report design --role designer --result built --token <token>`; as a stage designer of an amendment, `bf report <A-n> --stage architecture --role designer --result built --token <token>`. Close with each call you made without asking and the other option.

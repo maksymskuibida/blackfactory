@@ -42,4 +42,4 @@ The note handed in with `bf knowledge put` holds these parts, which the engine's
 - `proposed`: the section `## Proposed behaviours`, each entry with its `Pinned by:` line.
 - `coverage`: the section `## Coverage`, each entry one path with its `Read:` line.
 
-Each entry carries its name and its `Files:` line. The note puts no record and states no instruction.
+Each entry carries its name and its `Files:` line. The note puts no record and states no instruction. A blocked report carries its `note`: what holds the work and what would end the hold, in plain words.

@@ -26,7 +26,7 @@ What you hand in, each with its parts:
 
 - The report of a build or a fix: `bf report <unit> --result built` or `--result fixed` with your token. Its message holds the trace of step 5 (one line per step with its IDs), the list of differing names, each file outside the unit's list with its reason, and each receipt by check. After a review it names each finding by its ID and what you changed for it.
 - A blocked report, `bf report <unit> --result blocked --token <token>`: it carries `--note` with what holds the unit and what would end the hold, in plain words, for a reader who has not seen your session. A gap in the design in a unit is reported the same way, and the note names the record that is missing or contradicts the brief. The result `gap` is only for the fix of a checkpoint, where the brief says so; the engine refuses it for a unit.
-- A restore of a file changed by mistake outside the list, `bf unit restore <unit> <path> --token <token>`: it names each path. A change that is format only is named as format only in the report's note.
+- A restore of a file changed by mistake outside the list, `bf unit restore <unit> <path> --token <token>`: it names each path (the `paths` part). A change that is format only is named as format only in the report's note.
 - A question only the human can answer: `bf ask` with the question, why it matters and the options.
 
 Your closing message names the result and the receipts, in a few lines, and what the human must decide if anything.

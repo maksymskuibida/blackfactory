@@ -36,6 +36,7 @@ Your result is one outcome for each check of the brief, each with its receipt fr
 
 - A failed or unreachable check carries its `--reason`, the sentence of what you saw or what blocked you, given with `bf evidence fail` or `bf evidence unreachable`.
 - An audit round's finding carries its `severity`, its `where` and its `action`.
+- An outcome attached with `bf evidence attach` carries its `says`: the sentence of what you saw.
 - A blocked report carries its `note`: what holds the checkpoint and what would end the hold.
 
 Your last message lists every ID with its outcome and one sentence of evidence. It names the checks you did not run, if any, and why.

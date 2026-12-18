@@ -31,8 +31,10 @@ What you hand in:
 
 - the requirements in the amendment's or stage's set, each with its acceptance lines, its goal served and its links to the parts it comes from and the decisions behind it;
 - for each condition of the corner sweep, a requirement, an assumption with its reason, or an out-of-scope line with its reason, so the sweep leaves a trace;
-- the journeys of a product with a screen, and none for a product without;
+- the journeys of a product with a screen, each with its `steps`, and none for a product without;
 - the follow-up question of each hedge or contradiction found in the answers, filed before the draft;
 - coverage: the requirements and journeys in the set, or one decision that the requirements are not affected.
+
+A blocked report carries its `note`: what holds the work and what would end the hold, in plain words.
 
 Report with `bf report design --role designer --result built --token <token>`; as a stage designer of an amendment, `bf report <A-n> --stage requirements --role designer --result built --token <token>`. Close with each call you made without asking and the other option.

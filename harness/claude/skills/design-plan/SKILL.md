@@ -29,12 +29,14 @@ You design only: you run no suite and time nothing. Name a fact you lack in your
 What you hand in:
 
 - units with `files`, `checkpoint`, `depends_on` (each entry with its reason in the unit's text) and their named tests;
-- handoffs `H`, each proved by a check of a unit or a checkpoint;
+- handoffs `H`, each with its `contract` and each proved by a check of a unit or a checkpoint;
 - checks with the exact command, the IDs each proves and what a failing run would show;
 - checkpoints with what each proves, `stop` and `stop_why`, and the reviewer's measures;
 - per journey, the owner of each screen and the unit that wires the entry point;
 - the verdict decision, one verdict per designed ID;
 - a plan check with every standing target met;
 - coverage: the units, checks and checkpoints in the set, or one decision that the plan is not affected.
+
+A blocked report carries its `note`: what holds the work and what would end the hold, in plain words.
 
 Report with `bf report design --role designer --result built --token <token>`; as a stage designer of an amendment, `bf report <A-n> --stage plan --role designer --result built --token <token>`. Close with each call you made without asking and the other option.
