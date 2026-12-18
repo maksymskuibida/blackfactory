@@ -82,7 +82,8 @@ fn the_snapshots_are_of_real_size() {
         )
     };
     let (n, total, biggest) = size("gate.open");
-    assert_eq!(n, 8);
+    // Eight gates of the design rounds and the plan gate of the tail.
+    assert_eq!(n, 9);
     assert!(biggest >= 128_000 && total > 2_000_000, "{total} {biggest}");
     let (n, total, _) = size("amend.narrow");
     assert_eq!(n, 75);
@@ -259,5 +260,144 @@ fn the_engine_reads_the_default_form_as_the_intent_first() {
     );
     for bad in ["broken", "chain", "head does not"] {
         assert!(!text.to_lowercase().contains(bad), "{bad}: {text}");
+    }
+}
+
+/// The counts of events, records and receipts are those of C-61 in every form, the end of the log
+/// taking the place of filler events.
+#[test]
+fn the_counts_are_unchanged_in_every_form() {
+    for form in [Form::Moved, Form::Large, Form::Flat] {
+        let (_t, w) = temp(form);
+        let d = w.first_dir(form);
+        let seal = (form != Form::Flat).then(|| format!("default/{}", form.first_name()));
+        let events = check_chain(&w.first_log(form), &w.first_head(form), seal.as_deref());
+        assert_eq!(events, FIRST_EVENTS, "{form:?}");
+        let bytes = fs::metadata(w.first_log(form)).unwrap().len() as usize;
+        assert!((27_000_000..=28_600_000).contains(&bytes), "{form:?} {bytes}");
+        assert_eq!(count_files(&d.join("records"), ""), FIRST_RECORDS, "{form:?}");
+        assert_eq!(count_files(&d.join("records"), "U-1.toml"), 1);
+        assert_eq!(count_files(&d.join("records"), "K-1.toml"), 1);
+        assert_eq!(
+            count_files(&d.join("receipts"), ""),
+            FIRST_RECEIPT_FILES,
+            "{form:?}"
+        );
+        assert_eq!(count_files(&d.join("receipts"), "rc-"), FIRST_RECEIPTS);
+        let all = lines(&w.first_log(form));
+        let kinds: Vec<&str> = all.iter().map(|e| e["kind"].as_str().unwrap()).collect();
+        let tail = if form == Form::Large { 8 } else { 5 };
+        assert_eq!(
+            kinds[kinds.len() - tail..].contains(&"absent.set"),
+            form == Form::Large
+        );
+        assert_eq!(kinds.iter().filter(|k| **k == "run.start").count(), 1);
+        assert_eq!(kinds.iter().filter(|k| **k == "unit.start").count(), 1);
+        assert_eq!(kinds.iter().filter(|k| **k == "gate.approve").count(), 1);
+        assert_eq!(kinds.iter().filter(|k| **k == "gate.open").count(), 9);
+        let ws = lines(&w.workspace_log());
+        assert_eq!(ws.len(), WORKSPACE_EVENTS, "{form:?}");
+    }
+}
+
+#[test]
+fn the_large_form_is_an_ordinary_intent_named_large() {
+    let (_t, w) = temp(Form::Large);
+    let f = w.root.join("factory");
+    let d = f.join("spaces/default/intents/large");
+    assert!(d.join("log/events.jsonl").is_file());
+    assert!(d.join("records").is_dir() && d.join("receipts").is_dir());
+    assert!(w
+        .state_dir()
+        .join("intents/default/large/head.json")
+        .is_file());
+    // Not the flat form, and no intent named `first`.
+    assert!(!f.join("log").exists() && !f.join("records").exists());
+    assert!(!w.state_dir().join("head.json").exists());
+    assert!(!f.join("spaces/default/intents/first").exists());
+    assert_eq!(count_files(&f.join("spaces/default/intents"), ""), 1);
+    let ws = lines(&w.workspace_log());
+    let made: Vec<&Value> = ws
+        .iter()
+        .filter(|e| e["kind"] == "intent.created")
+        .collect();
+    assert_eq!(made.len(), 1);
+    assert_eq!(made[0]["intent"], "large");
+}
+
+fn engine(w: &Written, args: &[&str]) -> (bool, String) {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_bf"))
+        .args(args)
+        .current_dir(&w.root)
+        .env("BF_STATE_HOME", &w.state_base)
+        .env("HOME", w.root.join("home"))
+        .output()
+        .unwrap();
+    (
+        out.status.success(),
+        format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ),
+    )
+}
+
+/// The engine of the content in hand answers `bf status` and `bf brief U-1` on a copy of the form
+/// `large`, and the replayed state holds the flag on there and off in the other forms.
+#[test]
+fn the_engine_answers_status_and_a_brief_on_the_large_form() {
+    let (_t, w) = temp(Form::Large);
+    let o = std::process::Command::new("git")
+        .args(["init", "-q", "-b", "main"])
+        .current_dir(&w.root)
+        .output()
+        .unwrap();
+    assert!(o.status.success());
+    let (ok, text) = engine(&w, &["status", "--intent", "large"]);
+    assert!(ok, "{text}");
+    let (ok, text) = engine(&w, &["brief", "U-1", "--role", "builder", "--intent", "large"]);
+    assert!(ok, "{text}");
+    // The engine prints the path of the brief it wrote.
+    let path = text
+        .split_whitespace()
+        .find(|t| t.ends_with("U-1-builder.md"))
+        .unwrap_or_else(|| panic!("no brief path: {text}"));
+    assert!(Path::new(path).is_file(), "no brief file: {text}");
+}
+
+#[test]
+fn the_flag_is_on_in_the_large_form_only() {
+    // The form `first` is refused by the engines before the move of R-118, so its log is read as it is.
+    let (_t, w) = temp(Form::Moved);
+    let kinds: Vec<String> = lines(&w.first_log(Form::Moved))
+        .iter()
+        .map(|e| e["kind"].as_str().unwrap().to_string())
+        .collect();
+    assert!(!kinds.iter().any(|k| k.starts_with("absent.")));
+    for (form, on) in [(Form::Large, true), (Form::Flat, false)] {
+        let (_t, w) = temp(form);
+        let o = std::process::Command::new("git")
+            .args(["init", "-q", "-b", "main"])
+            .current_dir(&w.root)
+            .output()
+            .unwrap();
+        assert!(o.status.success());
+        std::env::set_var("BF_STATE_HOME", &w.state_base);
+        std::env::set_var("HOME", w.root.join("home"));
+        let p = if form == Form::Flat {
+            bf::store::Project::discover(&w.root)
+        } else {
+            bf::store::Project::discover_in(&w.root, "default", form.first_name())
+        }
+        .unwrap_or_else(|e| panic!("{form:?}: {e:?}"));
+        let st = bf::events::replay(&p).unwrap();
+        assert_eq!(st.absent.on, on, "{form:?}");
+        assert!(st.runs.iter().any(|r| r.id == "run-1" && !r.ended), "{form:?}");
+        assert_eq!(st.unit_state("U-1"), "running", "{form:?}");
+        assert!(
+            st.gates.iter().any(|g| g.kind == "plan" && g.status == "approved"),
+            "{form:?}"
+        );
     }
 }

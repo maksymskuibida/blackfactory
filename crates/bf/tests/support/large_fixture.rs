@@ -7,9 +7,14 @@
 //! - the first intent: 14,118 events and about 27.8 MB of log, 2,000 records, 2,718 receipt files,
 //!   snapshots of real size inside `gate.open`, `amend.narrow` and `amend.approve` events;
 //! - a workspace log of 20,000 events and about 6 MiB (under the 8 MiB at which D-237 flags a log);
-//! - three forms: `Form::Moved` (default), the first intent in `factory/spaces/default/intents/first/`;
-//!   `Form::Flat`, the flat form of 9d9d763 (`factory/records`, `factory/log`); `Form::Twenty`, the
-//!   moved form with nineteen more small intents.
+//! - four forms: `Form::Moved` (default), the first intent in `factory/spaces/default/intents/first/`;
+//!   `Form::Large`, the same content as an ordinary intent named `large` in
+//!   `factory/spaces/default/intents/large/`, a name every engine accepts, with the human-absent flag
+//!   on; `Form::Flat`, the flat form of 9d9d763 (`factory/records`, `factory/log`); `Form::Twenty`,
+//!   the moved form with nineteen more small intents;
+//! - the first intent's log ends, in every form, with the events by which the engine takes the plan
+//!   gate as passed, a run as started and unit U-1 as started (and in `Large` the human-absent flag as
+//!   on), in place of filler events, so the counts and the size stay those of C-61.
 //!
 //! The shapes are the engine's: a gate a round with its own id, snapshots objects and `changes`
 //! arrays of `{check, off}`, receipts sealed with the key by `evidence::seal`. The gates stay open
@@ -35,6 +40,9 @@ pub const PROJECT_ID: &str = "1a2b3c4d5e6f7081";
 /// The fixture's sealing key.
 pub const KEY: &str = "7f3a9c1e5b2d48860f1e3c5a7b9d2e4f6a8c0b1d3e5f7a9c2b4d6e8f0a1c3e5b";
 
+/// The fixture's policy, accepted on the machine.
+const POLICY: &str = "[limits]\nmax_rounds = 3\nidle_minutes = 60\nmax_attempts = 10\n";
+
 /// Events of the first intent's log.
 pub const FIRST_EVENTS: usize = 14_118;
 /// Bytes the first intent's log is built to (the live first intent's 27,802,619).
@@ -59,6 +67,8 @@ pub enum Form {
     /// The first intent moved into its intent folder (the form every budget count runs on).
     #[default]
     Moved,
+    /// The first intent's content as the ordinary intent `large`, with the human-absent flag on.
+    Large,
     /// The flat form of 9d9d763, for the tests of the move.
     Flat,
     /// The moved form and nineteen more intents, twenty in all.
@@ -66,9 +76,18 @@ pub enum Form {
 }
 
 impl Form {
+    /// The name of the first intent's content in the form.
+    pub fn first_name(self) -> &'static str {
+        match self {
+            Form::Large => "large",
+            _ => "first",
+        }
+    }
+
     fn name(self) -> &'static str {
         match self {
             Form::Moved => "moved",
+            Form::Large => "large",
             Form::Flat => "flat",
             Form::Twenty => "twenty",
         }
@@ -103,7 +122,7 @@ impl Written {
     pub fn first_dir(&self, form: Form) -> PathBuf {
         match form {
             Form::Flat => self.root.join("factory"),
-            _ => self.intent_dir("first"),
+            _ => self.intent_dir(form.first_name()),
         }
     }
     pub fn first_log(&self, form: Form) -> PathBuf {
@@ -112,7 +131,9 @@ impl Written {
     pub fn first_head(&self, form: Form) -> PathBuf {
         match form {
             Form::Flat => self.state_dir().join("head.json"),
-            _ => self.state_dir().join("intents/default/first/head.json"),
+            _ => self
+                .state_dir()
+                .join(format!("intents/default/{}/head.json", form.first_name())),
         }
     }
     pub fn workspace_log(&self) -> PathBuf {
@@ -147,28 +168,29 @@ pub fn write_to(dir: &Path, form: Form) -> Written {
         "[[repo]]\nname = \"code\"\npath = \".\"\nmain_branch = \"main\"\n",
     )
     .unwrap();
-    fs::write(
-        factory.join("policy.toml"),
-        "[limits]\nmax_rounds = 3\nidle_minutes = 60\nmax_attempts = 10\n",
-    )
-    .unwrap();
+    fs::write(factory.join("policy.toml"), POLICY).unwrap();
+    // The policy is accepted: the copy in the state folder, its hash in every head.
+    fs::write(state.join("policy.accepted.toml"), POLICY).unwrap();
 
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
     // The first intent.
     let first_dir = w.first_dir(form);
-    let seal = (form != Form::Flat).then(|| "default/first".to_string());
+    let seal = (form != Form::Flat).then(|| format!("default/{}", form.first_name()));
+    let mut plan = first_plan(&mut rng);
+    take_tail(&mut plan, tail_events(form == Form::Large));
     write_intent(
         &first_dir,
         &w.first_head(form),
         seal,
-        &first_plan(&mut rng),
+        &plan,
+        Some(form == Form::Large),
         FIRST_RECORDS,
         FIRST_RECEIPTS,
         40,
         &mut rng,
     );
     // The other intents of the twenty form: small ones.
-    let mut names = vec!["first".to_string()];
+    let mut names = vec![form.first_name().to_string()];
     if form == Form::Twenty {
         for i in 1..=EXTRA_INTENTS {
             let name = format!("topic-{i:02}");
@@ -178,6 +200,7 @@ pub fn write_to(dir: &Path, form: Form) -> Written {
                 &state.join(format!("intents/default/{name}/head.json")),
                 Some(format!("default/{name}")),
                 &plan,
+                None,
                 30,
                 40,
                 2,
@@ -475,7 +498,8 @@ impl Chain {
         self.out.flush().unwrap();
         fs::create_dir_all(head.parent().unwrap()).unwrap();
         let v = json!({"count": self.seq, "last_hash": self.prev, "repos": {},
-            "policy_hash": null, "policy_at": null});
+            "policy_hash": bf::util::sha256_hex(POLICY.as_bytes()),
+            "policy_at": 1_794_873_600u64});
         fs::write(head, serde_json::to_string(&v).unwrap()).unwrap();
         self.bytes
     }
@@ -489,6 +513,7 @@ fn write_intent(
     head: &Path,
     seal: Option<String>,
     plan: &[Ev],
+    tail: Option<bool>,
     records: usize,
     receipts: usize,
     outputs: usize,
@@ -518,17 +543,20 @@ fn write_intent(
         };
         log.push(e.kind, fields, e.pad, e.len, rng);
     }
+    if let Some(absent) = tail {
+        write_tail(&mut log, absent, rng);
+    }
     log.finish(head);
     fs::write(
         dir.join("idea.md"),
         format!("# Idea\n\n{}\n", rng.text(2_000)),
     )
     .unwrap();
-    write_records(&dir.join("records"), records, rng);
+    write_records(&dir.join("records"), records, tail.is_some(), rng);
     write_receipts(&dir.join("receipts"), receipts, outputs, rng);
 }
 
-fn write_records(dir: &Path, n: usize, rng: &mut Rng) {
+fn write_records(dir: &Path, n: usize, started: bool, rng: &mut Rng) {
     fs::create_dir_all(dir).unwrap();
     // The mix of the live intent, scaled to `n`.
     let kinds = [
@@ -541,6 +569,7 @@ fn write_records(dir: &Path, n: usize, rng: &mut Rng) {
     ];
     let weight: usize = kinds.iter().map(|k| k.2).sum();
     let mut made = 0;
+    let mut last_id = String::new();
     for (i, (p, kind, w)) in kinds.iter().enumerate() {
         let count = if i + 1 == kinds.len() {
             n - made
@@ -549,6 +578,7 @@ fn write_records(dir: &Path, n: usize, rng: &mut Rng) {
         };
         for k in 1..=count {
             let id = format!("{p}-{k}");
+            last_id.clone_from(&id);
             let body = format!(
                 "id = \"{id}\"\nkind = \"{kind}\"\ntitle = \"{}\"\nlinks = [\"R-1\", \"D-1\"]\ntext = \"\"\"\n{}\n\"\"\"\n",
                 rng.text(60),
@@ -557,6 +587,31 @@ fn write_records(dir: &Path, n: usize, rng: &mut Rng) {
             fs::write(dir.join(format!("{id}.toml")), body).unwrap();
         }
         made += count;
+    }
+    if started {
+        // The unit U-1 and its checkpoint K-1 take the place of two filler records, so the count of
+        // records stays `n`: `bf brief U-1` reads them.
+        fs::remove_file(dir.join(format!("{last_id}.toml"))).unwrap();
+        fs::write(
+            dir.join("X-1.toml"),
+            "command = \"cargo nextest run\"\nhow = \"command\"\nid = \"X-1\"\nkind = \"check\"\n\
+             proves = [\"C-1\"]\ntitle = \"The unit's own tests pass.\"\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("U-1.toml"),
+            "checkpoint = \"K-1\"\ndelivers = [\"C-1\"]\nfiles = [\"src/lib.rs\"]\nid = \"U-1\"\n\
+             kind = \"unit\"\ntext = \"Builds the part the fixture's first unit names.\"\n\
+             title = \"Build the first part.\"\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("K-1.toml"),
+            "after = [\"U-1\"]\nchecks = [\"X-1\"]\nid = \"K-1\"\nkind = \"checkpoint\"\n\
+             proves = [\"C-1\"]\nstop = false\ntext = \"The first checkpoint.\"\n\
+             title = \"The first part works.\"\n",
+        )
+        .unwrap();
     }
 }
 
@@ -643,4 +698,98 @@ fn write_workspace_log(w: &Written, intents: &[String], rng: &mut Rng) {
         }
     }
     log.finish(&w.workspace_head());
+}
+
+// ---- the end of the first intent's log ----
+
+/// How many filler events the end of the log takes the place of: the plan gate opened, the human's
+/// words, the gate approved, the run started and unit U-1 started; with the flag on, also the
+/// human's command, the session's mark and the flag set.
+fn tail_events(absent: bool) -> usize {
+    if absent {
+        8
+    } else {
+        5
+    }
+}
+
+/// Remove the last `k` filler events (never a gate or an amendment, whose counts the proof holds).
+fn take_tail(plan: &mut Vec<Ev>, k: usize) {
+    let mut left = k;
+    let mut i = plan.len();
+    while left > 0 && i > 1 {
+        i -= 1;
+        if matches!(
+            plan[i].kind,
+            "record.put" | "unit.started" | "finding.filed" | "design.made"
+        ) {
+            plan.remove(i);
+            left -= 1;
+        }
+    }
+    assert_eq!(left, 0);
+}
+
+/// The events by which the engine takes the plan gate as passed, a run as started and unit U-1 as
+/// started for a builder, and, when `absent`, the human-absent flag as on (the `absent.set` of that
+/// engine), with the human turns whose words the gate's quote and the command need.
+fn write_tail(log: &mut Chain, absent: bool, rng: &mut Rng) {
+    let session = "s-conductor0001";
+    let quote = "approve the plan";
+    log.push(
+        "gate.open",
+        json!({"gate": "plan-r1", "gate_kind": "plan", "round": 1, "ref": "r", "tests_rule": true,
+            "snapshot": {"records": {}, "checks": {}}}),
+        "filler",
+        0,
+        rng,
+    );
+    let turn = log.seq + 1;
+    log.push(
+        "human.turn",
+        json!({"text": quote, "session": session, "cwd": "/work/large-fixture"}),
+        "filler",
+        0,
+        rng,
+    );
+    log.push(
+        "gate.approve",
+        json!({"gate": "plan-r1", "turn": turn, "quote": quote, "note": "the plan"}),
+        "filler",
+        0,
+        rng,
+    );
+    log.push("run.start", json!({"run": "run-1"}), "filler", 0, rng);
+    log.push(
+        "unit.start",
+        json!({"unit": "U-1", "checkpoint": "K-1", "run": "run-1"}),
+        "filler",
+        0,
+        rng,
+    );
+    if absent {
+        let command = bf::adapter::DATA.absent_commands[0];
+        let turn = log.seq + 1;
+        log.push(
+            "human.turn",
+            json!({"text": command, "session": session, "cwd": "/work/large-fixture"}),
+            "filler",
+            0,
+            rng,
+        );
+        log.push(
+            "absent.session",
+            json!({"session": session, "nested": false}),
+            "filler",
+            0,
+            rng,
+        );
+        log.push(
+            "absent.set",
+            json!({"session": session, "turn": turn}),
+            "filler",
+            0,
+            rng,
+        );
+    }
 }
