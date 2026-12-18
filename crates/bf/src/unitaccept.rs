@@ -230,6 +230,11 @@ pub fn accept_judged(
         )?;
         if let Some(mut rec) = p.get_record(id)? {
             rec["outcome"] = json!("accepted");
+            // The judge's reason stays in the event; the record carries nothing the human gave.
+            if let Some(o) = rec.as_object_mut() {
+                o.remove("accept_reason");
+                o.remove("follow_up");
+            }
             p.write_record(&rec)?;
         }
     }

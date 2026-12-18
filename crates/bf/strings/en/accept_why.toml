@@ -34,5 +34,12 @@
 # The step of a put refused for a finding of a unit.
 "accept_why.put.unit_step" = "Once the unit is parked in review, the human says so in chat, with their reason or the record that follows it up; then `bf unit accept <U> <F-ids> --reason \"<their reason>\" --follow-up <ID> --quote \"<their words>\"`, with either flag or both."
 
+# A put that sets or changes what the human gave with an accept (R-109, TH-29).
+"accept_why.put.why.refused" = "put finding {id}"
+"accept_why.put.why.because" = "it sets or changes `{field}`, and only the human's accept writes that field; a put carries no words of the human"
+"accept_why.put.why.do_this.1" = "Put the finding with `{field}` as it stands on the record (`bf record get {id}` shows it), or leave the field out of a new finding."
+"accept_why.put.why.do_this.2" = "To record a reason or a follow-up, the human accepts the finding with their own words: `bf unit accept`, `bf review finding --accept` or `bf checkpoint finding --accept`, with `--reason` or `--follow-up`."
+"accept_why.put.why.worked_when" = "The put is taken and `bf record get {id}` shows the same `accept_reason` and `follow_up` as before."
+
 # One line of what the human gave, under the finding's line in a brief; the two spaces keep it inside the item.
 "accept_why.brief.line" = "  {line}\n"

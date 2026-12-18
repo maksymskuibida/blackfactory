@@ -822,6 +822,93 @@ fn a_put_never_moves_a_finding_to_accepted_not_a_units_nor_a_gates() {
     fx.must(&["record", "put", "finding", "--file", f.to_str().unwrap()]);
 }
 
+/// R-109, TH-29: a put sets or changes neither `accept_reason` nor `follow_up`; only the four accept forms
+/// write them, so text the human never gave cannot show as theirs.
+#[test]
+fn a_put_that_sets_accept_reason_on_an_open_unit_finding_is_refused_and_leaves_the_record() {
+    let fx = parked_unit();
+    let before = record(&fx, "F-3");
+    let d = tempfile::tempdir().unwrap();
+    let f = d.path().join("f.toml");
+    fs::write(
+        &f,
+        "id=\"F-3\"\nkind=\"finding\"\ntitle=\"t F-3\"\nunit=\"U-1\"\nseverity=\"medium\"\naccept_reason=\"the human agreed\"\n",
+    )
+    .unwrap();
+    let o = fx.refused(&["record", "put", "finding", "--file", f.to_str().unwrap()]);
+    assert!(o.stderr.contains("accept_reason"), "{}", o.stderr);
+    assert_eq!(record(&fx, "F-3"), before);
+    // A new finding put with either field is refused as well, and is not written.
+    for field in ["accept_reason", "follow_up"] {
+        fs::write(
+            &f,
+            format!("id=\"F-80\"\nkind=\"finding\"\ntitle=\"t\"\nunit=\"U-1\"\n{field}=\"x\"\n"),
+        )
+        .unwrap();
+        let o = fx.refused(&["record", "put", "finding", "--file", f.to_str().unwrap()]);
+        assert!(o.stderr.contains(field), "{}", o.stderr);
+    }
+    assert!(fx.project().get_record("F-80").unwrap().is_none());
+}
+
+#[test]
+fn a_put_that_changes_follow_up_of_an_accepted_design_finding_is_refused_and_a_plain_re_put_passes() {
+    let fx = idea_review();
+    fx.human("I accept the points about the scope.");
+    fx.must(&[
+        "review", "finding", "idea", "--accept", "F-1", "--reason", REASON, "--follow-up", "R-2",
+        "--quote", "accept the points about the scope",
+    ]);
+    let before = record(&fx, "F-1");
+    let d = tempfile::tempdir().unwrap();
+    let f = d.path().join("f.toml");
+    let body = |reason: &str, follow_up: &str| {
+        format!(
+            "{}outcome=\"accepted\"\naccept_reason=\"{reason}\"\nfollow_up=\"{follow_up}\"\n",
+            idea_finding("F-1")
+        )
+    };
+    fs::write(&f, body(REASON, "R-3")).unwrap();
+    let o = fx.refused(&["record", "put", "finding", "--file", f.to_str().unwrap()]);
+    assert!(o.stderr.contains("follow_up"), "{}", o.stderr);
+    fs::write(&f, body("another reason", "R-2")).unwrap();
+    let o = fx.refused(&["record", "put", "finding", "--file", f.to_str().unwrap()]);
+    assert!(o.stderr.contains("accept_reason"), "{}", o.stderr);
+    assert_eq!(record(&fx, "F-1"), before);
+    // The same words again are taken.
+    fs::write(&f, body(REASON, "R-2")).unwrap();
+    fx.must(&["record", "put", "finding", "--file", f.to_str().unwrap()]);
+    assert_eq!(record(&fx, "F-1")["accept_reason"], REASON);
+    assert_eq!(record(&fx, "F-1")["follow_up"], "R-2");
+}
+
+#[test]
+fn a_reason_planted_on_a_unit_finding_is_gone_when_the_judge_accepts_it() {
+    let fx = parked_unit();
+    // A record written outside a put (a put refuses it now) carries a planted reason and follow-up.
+    let p = fx.project();
+    let mut rec = record(&fx, "F-2");
+    rec["accept_reason"] = json!("text the human never gave");
+    rec["follow_up"] = json!("R-2");
+    p.write_record(&rec).unwrap();
+    bf::unitaccept::accept_judged(
+        &p,
+        "U-1",
+        &[("F-2".to_string(), "a low finding the judge may pass".to_string())],
+        1,
+    )
+    .unwrap();
+    let rec = record(&fx, "F-2");
+    assert_eq!(rec["outcome"], "accepted", "{rec}");
+    assert!(rec.get("accept_reason").is_none_or(|x| x.is_null()), "{rec}");
+    assert!(rec.get("follow_up").is_none_or(|x| x.is_null()), "{rec}");
+    for role in ["builder", "reviewer"] {
+        let md = path_text(&fx.must(&["brief", "U-1", "--role", role]));
+        assert!(!md.contains("text the human never gave"), "{role}: {md}");
+        assert_eq!(item_block(&md, "- F-2 ").len(), 1, "{role}: {md}");
+    }
+}
+
 /// Every place in the engine that sets a finding's outcome to accepted, by file and the number of places,
 /// each a form the human uses or the judge's (R-109, acceptance 4). A new place fails this test until the
 /// list names it, which is where a reviewer asks whether it asks for a reason.

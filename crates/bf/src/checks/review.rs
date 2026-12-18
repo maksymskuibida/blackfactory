@@ -1000,6 +1000,17 @@ pub fn may_put_finding(
     existing: Option<&Value>,
     token: Option<&str>,
 ) -> R<()> {
+    // Only the four accept forms write what the human gave (`Why::keep`); a put sets or changes neither
+    // field, so a finding carries no reason or follow-up the human never gave (R-109, TH-29).
+    for field in ["accept_reason", "follow_up"] {
+        let on_file = existing.map(|e| s(e, field)).unwrap_or("");
+        if s(rec, field) != on_file {
+            return Err(crate::refusal::from_key(
+                "accept_why.put.why",
+                &[("id", s(rec, "id")), ("field", field)],
+            ));
+        }
+    }
     let gate = s(rec, "gate");
     let amend = s(rec, "amendment");
     let refused = strings::t(

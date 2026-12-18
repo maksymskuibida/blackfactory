@@ -145,11 +145,11 @@ fn open_design(fx: &Fx) {
     assert_eq!(fix(fx).design_step, "work");
 }
 
-fn usage_line(model: &str, input: u64, output: u64) -> String {
+fn usage_line(model: &str, took: u64, gave: u64) -> String {
     format!(
         "{}\n",
         json!({"type": "assistant", "message": {"model": model, "usage": {
-            "input_tokens": input, "output_tokens": output,
+            "input_tokens": took, "output_tokens": gave,
             "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}})
     )
 }
@@ -611,11 +611,11 @@ fn yes(fx: &Fx, said: &str, quote: &str) -> Out {
 }
 
 
-fn usage_line(model: &str, input: u64, output: u64) -> String {
+fn usage_line(model: &str, took: u64, gave: u64) -> String {
     format!(
         "{}\n",
         json!({"type": "assistant", "message": {"model": model, "usage": {
-            "input_tokens": input, "output_tokens": output,
+            "input_tokens": took, "output_tokens": gave,
             "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}})
     )
 }
