@@ -25,6 +25,21 @@ pub const ROLE: &str = "judge";
 /// The agent type the guard accepts for the judge (U-63).
 pub const AGENT_TYPE: &str = "repair-judge";
 
+/// The agent type the conductor starts for the judge: `judge`, bound to the repair-judge kind by
+/// `bf roles claim`, with the new harness, and `AGENT_TYPE` with the old one (A-3). `AGENT_TYPE` stays
+/// the guard's rule key.
+pub fn agent_type(p: &Project) -> &'static str {
+    agent_type_for(crate::roles::kinds::new_harness(p))
+}
+
+fn agent_type_for(new_harness: bool) -> &'static str {
+    if new_harness {
+        ROLE
+    } else {
+        AGENT_TYPE
+    }
+}
+
 /// The paths of the engine's approval, judge, guard, roles, plan and log code and of the harness's role
 /// files, worker rules, skills, hooks and installer: no unit's `files` may gain an entry that overlaps
 /// one of them by a judged go (review findings M3, L-2).
@@ -1377,6 +1392,20 @@ mod tests {
         let e = tempfile::tempdir().unwrap();
         install(e.path(), "repair-judge.md", &installed(BASE_ROLE_FILE));
         assert!(role_file_problem_at(e.path(), true).is_some());
+    }
+
+    /// `agent_type(p)` is `agent_type_for` on `kinds::new_harness(p)`, the switch `role_file_problem`
+    /// makes: the new harness starts a `judge`, bound to the repair-judge kind by the claim.
+    #[test]
+    fn agent_type_with_the_new_harness_is_judge() {
+        assert_eq!(agent_type_for(true), "judge");
+        assert_ne!(agent_type_for(true), AGENT_TYPE);
+    }
+
+    #[test]
+    fn agent_type_with_the_old_harness_is_repair_judge() {
+        assert_eq!(agent_type_for(false), "repair-judge");
+        assert_eq!(agent_type_for(false), AGENT_TYPE);
     }
 
     #[test]
