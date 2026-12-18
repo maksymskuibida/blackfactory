@@ -42,7 +42,7 @@ fn the_skill_says_when_to_start_the_judge() {
         "the skill",
         &[
             "`judge-repair`",
-            "a subagent of type `repair-judge`",
+            "a subagent of the type the directive's `agent` field names (`judge` with the four role files installed)",
             "without stopping and without asking",
             "--from-design",
             "ends with no verdict taken",
