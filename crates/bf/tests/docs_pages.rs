@@ -104,14 +104,19 @@ fn engine_md_documents_the_mockup_attach_and_the_conductors_step() {
 }
 
 #[test]
-fn every_choice_question_takes_other_in_all_three_documents() {
+fn every_choice_question_takes_other_in_the_documents_and_the_asking_file() {
     let engine = read("docs/engine.md");
     let records = read("docs/records.md");
     let asking = read("harness/claude/skills/factory/asking.md");
+    // The engine document and the records document hold the Other sentence and the refusal of `other`
+    // set to `false`. The conductor's asking file no longer repeats them: it tells how the Other answer
+    // is offered and recorded, and that is asserted in its place.
     let passages = [
         paragraph(&engine, "**Every choice question takes an Other answer.**"),
-        records.lines().find(|l| l.starts_with("| `other` |")).expect("the other row"),
-        paragraph(&asking, "Every choice question takes an Other answer"),
+        records
+            .lines()
+            .find(|l| l.starts_with("| `other` |"))
+            .expect("the other row"),
     ];
     for p in passages {
         assert!(
@@ -124,8 +129,18 @@ fn every_choice_question_takes_other_in_all_three_documents() {
             "a passage lacks the refusal of `other` set to `false`: {p}"
         );
     }
+    for needle in [
+        "always offering \"or your own answer\" besides the options",
+        "{\"choice\": \"other\", \"other\": \"<text>\"}",
+        "Other words are the answer and carry no note",
+    ] {
+        assert!(asking.contains(needle), "asking.md lacks: {needle}");
+    }
     for rel in ["docs/engine.md", "docs/records.md"] {
-        assert!(!read(rel).contains("other: false"), "{rel} has an `other: false` example");
+        assert!(
+            !read(rel).contains("other: false"),
+            "{rel} has an `other: false` example"
+        );
     }
     // The Other example carries no note.
     assert!(!engine.contains(r#""other": "<the human's own answer>", "note""#));
@@ -133,18 +148,20 @@ fn every_choice_question_takes_other_in_all_three_documents() {
 }
 
 #[test]
-fn the_designer_file_holds_the_layers_instruction_and_stays_short() {
-    let t = read("harness/claude/agents/designer.md");
+fn the_architecture_skill_holds_the_layers_instruction_and_stays_short() {
+    // The layers instruction moved from the designer's role file to the architecture skill (design-architecture).
+    let t = read("harness/claude/skills/design-architecture/SKILL.md");
     has(
         &t,
-        "designer.md",
+        "design-architecture/SKILL.md",
         &[
-            "Propose the project's layers in one decision with `layers`, the layer names in order, and give each component one `layer` from that list",
-            "the preset `interface`, `application`, `domain` and `infrastructure`",
+            "propose the project's layers in one decision with `layers`, the layer names in order",
+            "Each has one `layer` from the list",
+            "With no such decision the components use `interface`, `application`, `domain` and `infrastructure`",
         ],
     );
     for rel in [
-        "harness/claude/agents/designer.md",
+        "harness/claude/skills/design-architecture/SKILL.md",
         "harness/claude/skills/factory/asking.md",
     ] {
         assert!(
@@ -173,7 +190,8 @@ fn the_new_passages_name_no_record_id_of_this_run() {
     }
     for rel in [
         "harness/claude/skills/factory/asking.md",
-        "harness/claude/agents/designer.md",
+        "harness/claude/skills/design-architecture/SKILL.md",
+        "harness/claude/agents/implementer.md",
     ] {
         assert_eq!(
             names_a_record_id(&read(rel)),
