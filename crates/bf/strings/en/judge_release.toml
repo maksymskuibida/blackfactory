@@ -6,7 +6,7 @@
 "judge_release.kind.review" = "parked review released"
 "judge_release.kind.fix" = "parked fix released"
 
-"judge_release.next.note" = "While the human is away the judge decides whether {subject} goes back to work. Starting it is your next step, not a choice: never stop for the human instead. Get the judge's one-use token with `bf roles token {subject} judge-release`, then start a subagent of type repair-judge with that token and {subject} and no opinion of yours. It reads the wait with `bf {command} {subject} --judge --list --token <token>` and reports with `--judge --file - --token <token> --model <model>`. Start no second judge for the same wait."
+"judge_release.next.note" = "While the human is away the judge decides whether {subject} goes back to work. Starting it is your next step, not a choice: never stop for the human instead. Get the judge's one-use token with `bf roles token {subject} judge-release`, then start a subagent of type {agent} with that token and {subject} and no opinion of yours. It reads the wait with `bf {command} {subject} --judge --list --token <token>` and reports with `--judge --file - --token <token> --model <model>`. Start no second judge for the same wait."
 "judge_release.next.running" = "{subject}: the judge has a token for its release and no verdict yet"
 
 "judge_release.refused" = "give the judge's turn on the release of {subject}"

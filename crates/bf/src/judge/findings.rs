@@ -8,7 +8,9 @@
 //! `finding.judge.token`, `finding.judge`, `finding.judge.failed` and `finding.judge.seen`. On replay an accept
 //! of the judge counts only with its verdict, its token and the flag on at the verdict.
 
-use super::{read_verdict_text, role_file_problem, Pass, AGENT_TYPE, PASS_FILE, PASS_SECS};
+use super::{
+    agent_type, read_verdict_text, role_file_problem, Pass, AGENT_TYPE, PASS_FILE, PASS_SECS,
+};
 use crate::events::{self, decision_turn_ok, Decide, State};
 use crate::refusal::{refuse_owned, Fail, R};
 use crate::store::{s, str_list, Project};
@@ -282,11 +284,12 @@ pub fn directives(
         }
         let is_k = subject.starts_with("K-");
         let command = if is_k { CMD_CHECKPOINT } else { CMD_UNIT };
+        let agent = agent_type(p);
         let mut d = json!({"role": "conductor", "action": "judge-findings", "work": "amender",
-            "subject": subject, "findings": ids, "agent": AGENT_TYPE,
+            "subject": subject, "findings": ids, "agent": agent,
             "commands": [format!("bf roles token {subject} judge")],
             "note": t("judge_findings_flow.next.note", &[("subject", &subject),
-                ("ids", &ids.join(", ")), ("command", command)])});
+                ("ids", &ids.join(", ")), ("command", command), ("agent", agent)])});
         d[if is_k { "checkpoint" } else { "unit" }] = json!(subject);
         out.push(d);
     }
