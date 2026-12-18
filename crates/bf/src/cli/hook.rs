@@ -32,9 +32,16 @@ pub(crate) fn cmd_hook(args: &Args) -> R<()> {
         }
         return Ok(());
     }
-    let Ok(p) = Project::discover(&dir).or_else(|_| Project::discover(&start_dir(args))) else {
+    let session = crate::gates::payload_session(&payload);
+    let Some(p) = open_project(&dir, session).or_else(|| open_project(&start_dir(args), session))
+    else {
         return Ok(());
     };
+    // No intent in hand (a workspace with no flat first intent and a session tied to none, or to one
+    // that cannot be opened): there is no work for any event, and it is never done on another intent.
+    if !p.layout.has_intent() {
+        return Ok(());
+    }
     // The end of a turn catches up the steps after a human message that its hook had no time for
     // (`turn_spool`), within a part of this hook's own limit, and says what the flag's part said.
     let mut said = None;
@@ -67,4 +74,38 @@ pub(crate) fn cmd_hook(args: &Args) -> R<()> {
         std::process::exit(0);
     }
     Ok(())
+}
+
+/// The project a hook event works on, opened as `bf human-turn` opens it: the intent the payload's
+/// session is tied to, with no session id the workspace's current intent. A tied intent that cannot be
+/// opened gives a project with no intent, never the flat `first` (F-812); a session tied to no intent
+/// falls back to the workspace alone, which holds the flat first intent of an old project (R-9).
+/// `None` when no project is found from `dir`.
+fn open_project(dir: &std::path::Path, session: &str) -> Option<Project> {
+    let root = crate::store::layout::project_root(dir).unwrap_or_else(|| dir.to_path_buf());
+    let none = |p: Project| {
+        let mut p = p;
+        p.layout.intent = None;
+        p
+    };
+    let workspace = || Project::discover_workspace(dir).ok();
+    if session.is_empty() {
+        return match crate::session::current::of_root(&root) {
+            Some((space, intent)) => Project::discover_in(dir, &space, &intent)
+                .ok()
+                .or_else(|| workspace().map(none)),
+            None => workspace(),
+        };
+    }
+    let file = Project::state_dir_of_root(&root)
+        .and_then(|d| crate::session::files::read_in(&d, session).ok().flatten());
+    match file
+        .as_ref()
+        .and_then(|f| f.space.as_deref().zip(f.intent.as_deref()))
+    {
+        Some((space, intent)) => Project::discover_in(dir, space, intent)
+            .ok()
+            .or_else(|| workspace().map(none)),
+        None => workspace(),
+    }
 }
