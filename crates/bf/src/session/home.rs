@@ -43,11 +43,24 @@ pub fn real_home() -> Option<PathBuf> {
     REAL.get().cloned().flatten()
 }
 
+/// The processor time of the calling thread in nanoseconds: the lookup's time is processor time, which
+/// the load of the machine does not move (R-120).
+#[cfg(feature = "test_seam")]
+fn thread_cpu_nanos() -> u64 {
+    let mut ts = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: the pointer is to a live local.
+    unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
+    ts.tv_sec.max(0) as u64 * 1_000_000_000 + ts.tv_nsec.max(0) as u64
+}
+
 #[cfg(feature = "test_seam")]
 fn resolve() -> Option<PathBuf> {
-    let t = std::time::Instant::now();
+    let t = thread_cpu_nanos();
     let real = lookup();
-    LOOKUP_NANOS.store(t.elapsed().as_nanos() as u64, Ordering::SeqCst);
+    LOOKUP_NANOS.store(thread_cpu_nanos().saturating_sub(t), Ordering::SeqCst);
     let _ = REAL.set(real.clone());
     match std::env::var_os("BF_TEST_ACCOUNT_HOME") {
         Some(v) => absolute(PathBuf::from(v)),
