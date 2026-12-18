@@ -39,10 +39,9 @@ fn no_file_skips_a_check_for_load() {
 
 #[test]
 fn the_role_files_hold_the_rule() {
-    // The verifier and the reviewer files hold the load paragraph in the new wording; the UI/UX verifier
-    // runs under the verifier file. The builder's load paragraph has no sentence in the implementer file
-    // or the build skill any more; only the timing line of the build skill stands (below).
-    for f in &FILES[..2] {
+    // The verifier, the reviewer and the implementer files hold the load rule in the new wording (F-772);
+    // the UI/UX verifier runs under the verifier file. The build skill keeps only the timing line (below).
+    for f in &FILES[..3] {
         let t = read(f);
         for s in [
             "The load of the machine is a warning only; it is never a reason to skip a check",
