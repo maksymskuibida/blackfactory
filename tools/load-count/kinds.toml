@@ -14,9 +14,13 @@
 #   agent_before  the agent file of the kind at the base, in `<harness folder>/claude/agents/`.
 #   agent_after   the agent file the kind loads at the last checkpoint (C-37: four files, one for each role).
 #   piece         the fixed piece of the tiny project the command is run on.
-#   brief         the arguments after `bf` of the command that writes the brief; it is run with `--json`, which
-#                 prints the path of the brief. At the after commit `bf brief` stamps the head the claim writes
-#                 (C-30), in a project whose harness is the new one, so the same command gives the loaded brief.
+#   brief         the arguments after `bf` of the command that writes the brief at the base; it is run with
+#                 `--json`, which prints the path of the brief.
+#   brief_after   the same command at the after commit (the same words: the writers did not change their name).
+#   claim_after   the arguments after `bf roles claim` of the claim at the after commit. The count is taken
+#                 after the claim has written the head into the brief (C-30): the head names the skills the
+#                 agent loads. The claim has the lifted form (the project's role tokens are off), run as the
+#                 agent of the kind's role, so the guard writes its pass first.
 #   subject       instead of `brief`, the arguments of a command whose printed lines are the subject.
 #   command       for a kind with a `reason`, the command its brief or subject comes from, named here only.
 #   reason        why the tiny project cannot reach the kind; such a kind has no `brief` and no `subject`.
@@ -161,6 +165,8 @@ agent_before = "builder.md"
 agent_after = "implementer.md"
 piece = "unit U-1, Greeting"
 brief = ["brief", "U-1", "--role", "builder"]
+brief_after = ["brief", "U-1", "--role", "builder"]
+claim_after = ["U-1", "--kind", "builder"]
 
 [[kind]]
 name = "reviewer"
@@ -169,6 +175,8 @@ agent_before = "reviewer.md"
 agent_after = "reviewer.md"
 piece = "unit U-1, Greeting"
 brief = ["brief", "U-1", "--role", "reviewer"]
+brief_after = ["brief", "U-1", "--role", "reviewer"]
+claim_after = ["U-1", "--kind", "reviewer"]
 
 [[kind]]
 name = "verifier"
@@ -177,6 +185,8 @@ agent_before = "verifier.md"
 agent_after = "verifier.md"
 piece = "unit U-1, Greeting"
 brief = ["brief", "U-1", "--role", "verifier"]
+brief_after = ["brief", "U-1", "--role", "verifier"]
+claim_after = ["U-1", "--kind", "verifier"]
 
 [[kind]]
 name = "uiux-verifier"
@@ -185,6 +195,8 @@ agent_before = "uiux-verifier.md"
 agent_after = "verifier.md"
 piece = "unit U-1, Greeting"
 brief = ["brief", "U-1", "--role", "uiux-verifier"]
+brief_after = ["brief", "U-1", "--role", "uiux-verifier"]
+claim_after = ["U-1", "--kind", "uiux-verifier"]
 
 # The design-stage roles: the brief of the design stage, written by `bf brief design --role <role>`, which
 # is the brief `bf roles token design <role>` serves a token for (roles.rs, roles/design.rs, knowledge.rs).
@@ -196,6 +208,8 @@ agent_before = "designer.md"
 agent_after = "implementer.md"
 piece = "the design stage"
 brief = ["brief", "design", "--role", "designer"]
+brief_after = ["brief", "design", "--role", "designer"]
+claim_after = ["design", "--kind", "designer"]
 
 [[kind]]
 name = "uiux-designer"
@@ -204,6 +218,8 @@ agent_before = "uiux-designer.md"
 agent_after = "implementer.md"
 piece = "the design stage"
 brief = ["brief", "design", "--role", "uiux-designer"]
+brief_after = ["brief", "design", "--role", "uiux-designer"]
+claim_after = ["design", "--kind", "uiux-designer"]
 
 [[kind]]
 name = "security-expert"
@@ -212,6 +228,8 @@ agent_before = "security-expert.md"
 agent_after = "implementer.md"
 piece = "the design stage"
 brief = ["brief", "design", "--role", "security-expert"]
+brief_after = ["brief", "design", "--role", "security-expert"]
+claim_after = ["design", "--kind", "security-expert"]
 
 [[kind]]
 name = "lawyer"
@@ -220,6 +238,8 @@ agent_before = "lawyer.md"
 agent_after = "implementer.md"
 piece = "the design stage"
 brief = ["brief", "design", "--role", "lawyer"]
+brief_after = ["brief", "design", "--role", "lawyer"]
+claim_after = ["design", "--kind", "lawyer"]
 
 [[kind]]
 name = "knowledge-writer"
@@ -228,6 +248,8 @@ agent_before = "knowledge-writer.md"
 agent_after = "implementer.md"
 piece = "the design stage"
 brief = ["brief", "design", "--role", "knowledge-writer"]
+brief_after = ["brief", "design", "--role", "knowledge-writer"]
+claim_after = ["design", "--kind", "knowledge-writer"]
 
 # The design reviewer is briefed by `bf review brief <kind>` (cli/review.rs, roles/design.rs).
 
@@ -238,6 +260,8 @@ agent_before = "design-reviewer.md"
 agent_after = "reviewer.md"
 piece = "the requirements review of the design stage"
 brief = ["review", "brief", "requirements"]
+brief_after = ["review", "brief", "requirements"]
+claim_after = ["design", "--kind", "design-reviewer", "--check", "requirements"]
 
 # The fix designer is briefed on the checkpoint (`bf brief K-1 --role fix-designer`, ckfix/design.rs).
 
@@ -248,6 +272,8 @@ agent_before = "fix-designer.md"
 agent_after = "implementer.md"
 piece = "checkpoint K-1, Both messages"
 brief = ["brief", "K-1", "--role", "fix-designer"]
+brief_after = ["brief", "K-1", "--role", "fix-designer"]
+claim_after = ["K-1", "--kind", "fix-designer"]
 
 # The kinds the tiny project cannot reach: counted on their agent file and skills alone.
 

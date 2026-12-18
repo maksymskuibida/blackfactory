@@ -128,6 +128,15 @@ def make_project(binary, table, harness, base):
     eng.must(["init", "--name", "toy"])
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", "bf init")
+    # The harness's agent files stand in the project as installed, before the first command that renews the
+    # guard's table: a project with the new harness is one that holds `.claude/agents/implementer.md`, only
+    # there does a brief carry its head (C-30), and the guard table marks it for the claim (C-28).
+    agents = Path(harness) / "claude" / "agents"
+    if agents.is_dir():
+        dest = root / ".claude" / "agents"
+        dest.mkdir(parents=True)
+        for f in sorted(agents.glob("*.md")):
+            shutil.copy(f, dest / f.name)
     p = table["project"]
     # The human's words start the intent the records belong to.
     human(eng, p["intent_words"])
@@ -149,14 +158,6 @@ def make_project(binary, table, harness, base):
         eng.must(["record", "put", rec["kind"], "--file", str(f)])
     git(root, "add", "-A")
     git(root, "commit", "-q", "-m", "records")
-    # The harness's agent files stand in the project as installed: a project with the new harness is one
-    # that holds `.claude/agents/implementer.md`, and only there does a brief carry its head (C-30).
-    agents = Path(harness) / "claude" / "agents"
-    if agents.is_dir():
-        dest = root / ".claude" / "agents"
-        dest.mkdir(parents=True)
-        for f in sorted(agents.glob("*.md")):
-            shutil.copy(f, dest / f.name)
     return eng
 
 
@@ -203,6 +204,26 @@ def skill_lines(harness, names):
     return total
 
 
+def claim(eng, k):
+    """The claim of one kind's agent, as an agent runs it (C-28): the guard sees the call first and writes its
+    pass, then `bf roles claim` binds the agent and stamps the head into the brief. The agent type is the
+    kind's role, and each kind has an agent of its own, since one agent holds one kind. The project switched
+    the role tokens off, so the claim takes the lifted form, which names the subject and the kind."""
+    args = k["claim_after"]
+    payload = {
+        "tool_name": "Bash",
+        "tool_input": {"command": "bf roles claim " + " ".join(args)},
+        "cwd": str(eng.root),
+        "session_id": "count-session",
+        "agent_type": k["role"],
+        "agent_id": "count-agent-" + k["name"],
+    }
+    code, out, err = eng.run(["guard"], json.dumps(payload))
+    if code != 0 or '"deny"' in out:
+        raise SystemExit(f"count.py: the guard refused the claim of `{k['name']}` ({code}):\n{out}{err}")
+    return eng.must(["roles", "claim", *args])
+
+
 def count_kind(eng, harness, k, at):
     row = {"role": k["role"], "piece": k["piece"]}
     agent = k["agent_after" if at == "after" else "agent_before"]
@@ -227,9 +248,14 @@ def count_kind(eng, harness, k, at):
         skills = batch_skills(eng, k["name"])
     else:
         row["reached"] = True
-        row["command"] = "bf " + " ".join(k["brief"])
-        out = eng.must([*k["brief"], "--json"])
+        brief = k["brief_after"] if at == "after" and "brief_after" in k else k["brief"]
+        row["command"] = "bf " + " ".join(brief)
+        out = eng.must([*brief, "--json"])
         path = Path(json.loads(out)["path"])
+        if at == "after" and "claim_after" in k:
+            # The count is taken after the claim has written the head into the brief (C-30).
+            row["claim"] = "bf roles claim " + " ".join(k["claim_after"])
+            claim(eng, k)
         text = path.read_text(encoding="utf-8")
         brief_lines = len(text.splitlines())
         skills = listed_skills(text)
@@ -270,6 +296,8 @@ def render(commit, at, version, table, rows, conductor):
         out.append(f"reached = {'true' if r['reached'] else 'false'}")
         if "command" in r:
             out.append(f"command = {q(r['command'])}")
+        if "claim" in r:
+            out.append(f"claim = {q(r['claim'])}")
         if "reason" in r:
             out.append(f"reason = {q(r['reason'])}")
         out.append(f"agent = {q(r['agent'])}")
