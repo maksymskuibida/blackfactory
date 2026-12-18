@@ -234,7 +234,7 @@ A unit is parked when it passes its limit of review rounds (`max_rounds`) or of 
 
 1. Read the unit's open findings: `bf record list --kind finding`, and `bf record get F-1` for one.
 2. Decide, then tell the conductor in chat. To let the unit try again, say so in your own words: the conductor runs `bf unit release U-3` with your words as the quote, and rounds and attempts start again.
-3. Or re-plan the unit through an amendment (`bf amend open <ID>`): once you approve it, the engine re-opens the units, checkpoints and checks it touches and nothing else. Or raise `max_rounds` or `max_attempts` in `factory/policy.toml` and accept the change. Or accept a finding by setting its `outcome = "accepted"`.
+3. Or re-plan the unit through an amendment (`bf amend open <ID>`): once you approve it, the engine re-opens the units, checkpoints and checks it touches and nothing else. Or raise `max_rounds` or `max_attempts` in `factory/policy.toml` and accept the change. Or accept a finding of the parked unit: say so in chat, with your reason or the record that will follow the finding up, and the conductor runs `bf unit accept U-3 F-1 --reason "<your reason>" --follow-up <ID> --quote "<your words>"` (either flag or both; the conductor writes neither for you). Editing a finding's `outcome` by hand does not accept it: the engine refuses it.
 
 While an amendment holds a checkpoint insertion, split or merge, the unit map and the amendment page already show the plan as it will read after you approve it, with each new, renumbered or moved checkpoint and unit marked as not approved yet. Nothing is written until you approve.
 

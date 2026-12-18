@@ -164,7 +164,9 @@ A problem a reviewer found. Findings are created by `bf report ... --result find
 | `severity` | `critical`, `high`, `medium` or `low` | no | |
 | `where` | string | no | File and line |
 | `action` | string | no | What must be done |
-| `outcome` | `open`, `fixed` or `accepted` | no | Starts as `open`. `bf report --result fixed` sets `fixed` |
+| `outcome` | `open`, `fixed` or `accepted` | no | Starts as `open`. `bf report --result fixed` sets `fixed`. Only the human's four accept commands set `accepted` (`bf unit accept`, `bf review finding --accept`, `bf checkpoint finding --accept` and `bf checkpoint finding --message --accept`) and the judge's accept, which carries its own reason; a put that would is refused |
+| `accept_reason` | string | no | Written by the accept: the reason the human gave for it |
+| `follow_up` | record ID | no | Written by the accept: the record the human named to follow the finding up. It names a record the engine holds in the space |
 | `pin` | table | no | A place on the mockup or the record: `screen`, `state` and `element`, or `record`, `field` and `phrase`. Every part of the one shape is required; the shapes are not mixed |
 
 ### Who writes states and pins
