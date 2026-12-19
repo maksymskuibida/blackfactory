@@ -37,11 +37,18 @@ impl Project {
     }
 
     /// The paths no agent may write, delete or move, and none may run a file of but the scripts of a skill:
-    /// the installed agent files and skills of the project, which only the human's install writes
-    /// (TH-25). The signed table holds them beside `protected`, for every project, whichever harness is
-    /// installed there.
+    /// the installed agent files (`.claude/agents/`), skills (`.claude/skills/`), hooks (`.claude/hooks/`)
+    /// and slash commands (`.claude/commands/`) of the project, which only the human's install writes
+    /// (TH-25, D-247). The signed table holds them beside `protected`, for every project, whichever harness
+    /// is installed there; they stay out of `protected_paths`, which `run/unit_sync.rs` and `run/land.rs`
+    /// read, because this protection is the guard's alone.
     pub fn protected_write_paths(&self) -> Vec<String> {
-        vec![".claude/agents/".into(), ".claude/skills/".into()]
+        vec![
+            ".claude/agents/".into(),
+            ".claude/skills/".into(),
+            ".claude/hooks/".into(),
+            ".claude/commands/".into(),
+        ]
     }
 
     /// The bindings of the intents in `live` whose token still holds the same hash in that intent's token

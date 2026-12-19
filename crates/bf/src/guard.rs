@@ -386,8 +386,10 @@ fn is_protected_rel(table: &Value, rel: &str) -> bool {
 }
 
 /// The places of the signed table's `protected_write` list that `rel` (a path below the project root)
-/// lies in: the installed agent files and skills, which no agent writes, deletes, moves or runs a file of
-/// but a script of a skill (TH-25). The list is written for every project, whichever harness it holds.
+/// lies in: the installed agent files (`.claude/agents/`), skills (`.claude/skills/`), hooks
+/// (`.claude/hooks/`) and slash commands (`.claude/commands/`), which no agent writes, deletes, moves or
+/// runs a file of but a script of a skill (TH-25, D-247). The list is written for every project, whichever
+/// harness it holds.
 fn is_protected_write_rel(table: &Value, rel: &str) -> bool {
     let rel = rel.to_lowercase();
     table["protected_write"].as_array().is_some_and(|a| {
