@@ -770,14 +770,71 @@ pub(crate) fn release_judged(p: &Project, k: &str, judge_seq: u64) -> R<Value> {
             &h,
         ));
     }
-    events::append(
+    let (items, after) = release_events(
         p,
-        "checkpoint.fix.release",
+        &f,
         json!({"checkpoint": k, "by": crate::judge::findings::BY, "judge_seq": judge_seq}),
     )?;
+    events::append_many(p, items)?;
     write_overlay(p)?;
+    let mut v = json!({"checkpoint": k, "released": true});
+    release_after(p, k, after, &mut v);
     p.write_guard()?;
-    Ok(json!({"checkpoint": k, "released": true}))
+    Ok(v)
+}
+
+/// What a release of a parked or low fix leads to: the fix goes back to work, or, when no work is left in it
+/// (`none_left`), on to its review (it has commits) or to its end (it has none) (R-57).
+#[derive(Clone, Copy)]
+enum After {
+    Work,
+    Review,
+    End,
+}
+
+/// The events of a release, the human's or the judge's: the release itself (`data` names the human's words or
+/// the judge's verdict) and, for a fix with no work left, what follows it, written in the same append. A fix
+/// that has commits goes on to its review (the release event says so), one that has none ends with no review
+/// (D-27).
+fn release_events(p: &Project, f: &CkFixOpen, mut data: Value) -> R<(Vec<(String, Value)>, After)> {
+    if !none_left(f) {
+        return Ok((
+            vec![("checkpoint.fix.release".to_string(), data)],
+            After::Work,
+        ));
+    }
+    if has_commits(p, f) {
+        data["to"] = json!("review");
+        return Ok((
+            vec![("checkpoint.fix.release".to_string(), data)],
+            After::Review,
+        ));
+    }
+    let pl = plan::load(p)?;
+    Ok((
+        vec![
+            ("checkpoint.fix.release".to_string(), data),
+            empty_done(p, &pl, f)?,
+        ],
+        After::End,
+    ))
+}
+
+/// What a release of a fix with no work left says to its caller, and the brief its reviewer reads.
+fn release_after(p: &Project, k: &str, after: After, v: &mut Value) {
+    match after {
+        After::Work => {}
+        After::Review => {
+            v["phase"] = json!("review");
+            if let Some(n) = run::write_brief(p, k, "reviewer") {
+                v["brief_note"] = json!(n);
+            }
+        }
+        After::End => {
+            v["fix_ended"] = json!(true);
+            v["phase"] = json!("done");
+        }
+    }
 }
 
 /// Open a fix of `k` for findings the judge sent to a fix while the human is absent (R-75).
@@ -1041,10 +1098,12 @@ fn fix_findings(st: &State, f: &CkFixOpen) -> Vec<Value> {
             })
             .collect();
     }
+    // A finding the human decided is no work of the fix any more (R-57): it is not listed.
     let mut out: Vec<Value> = f
         .origin_ids
         .iter()
         .zip(&f.origin_findings)
+        .filter(|(_, x)| !is_decided(f, x))
         .map(|((round, number), x)| {
             let source = crate::ckconfirm::source_of(st, &f.checkpoint, *round);
             let mut v = json!({"id": format!("r{round}.{number}"), "source": source_word(&source),
@@ -1059,7 +1118,11 @@ fn fix_findings(st: &State, f: &CkFixOpen) -> Vec<Value> {
     out.extend(open.iter().map(|(id, x)| {
         json!({"id": id, "title": x["title"], "severity": x["severity"], "where": x["where"]})
     }));
-    for (id, x) in f.added.iter().filter(|a| a.0.starts_with('r')) {
+    for (id, x) in f
+        .added
+        .iter()
+        .filter(|a| a.0.starts_with('r') && !is_decided(f, &a.1))
+    {
         if out.iter().any(|o| o["id"] == json!(id)) {
             continue;
         }
@@ -1274,7 +1337,13 @@ fn directive_base(p: &Project, st: &State, f: &CkFixOpen) -> Value {
         }
         _ => {
             let release = crate::strings::t("ck_fix_rounds.parked.release", &[("k", k)]);
-            let note = if f.built > 0 {
+            let note = if none_left(f) {
+                // Every finding it was opened for is decided: only the release is left (R-57).
+                crate::strings::t(
+                    "ck_fix_rounds.parked.all_decided",
+                    &[("k", k), ("release", &release)],
+                )
+            } else if f.built > 0 {
                 crate::strings::t(
                     "ck_fix_rounds.parked.note_built",
                     &[("k", k), ("reason", &f.reason), ("release", &release)],
@@ -2820,7 +2889,9 @@ fn lost_by_abort(p: &Project, pl: &Plan, f: &CkFixOpen) -> (String, String, Stri
 
 /// Settle a finding the human accepted or declined while the fix is open (R-57, D-27): the finding leaves the
 /// fix and what the fix did for it stays. Returns true when it was the last finding the fix was opened for:
-/// a fix with commits goes on to its review, one with no commit is ended by the caller.
+/// a fix with commits goes on to its review, one with no commit is ended by the caller. A fix that is parked
+/// or in its low step is open too, so a finding decided then leaves it the same way; it never returns true
+/// for such a fix, which stays where it is until the human releases it (see `none_left`).
 pub(crate) fn decide_in(
     o: &mut CkFixOpen,
     pairs: &[(u32, u32)],
@@ -2857,6 +2928,17 @@ pub(crate) fn decide_in(
         o.reason.clear();
     }
     last
+}
+
+/// A fix parked while it was fixing whose every finding is decided: no work is left in it, yet it stays parked
+/// until the human releases it (R-57). The release then sends a fix with commits to its review and ends a fix
+/// with none.
+pub(crate) fn none_left(o: &CkFixOpen) -> bool {
+    o.phase == "parked"
+        && !o.parked_in_review
+        && o.findings.is_empty()
+        && o.failed.is_empty()
+        && !o.decided.is_empty()
 }
 
 /// Whether the fix made commits, or leaves changes in the working copy (R-57).
@@ -3026,18 +3108,20 @@ pub fn command(
         } else {
             vec![]
         };
-        events::append(
+        let (items, after) = release_events(
             p,
-            "checkpoint.fix.release",
+            &f,
             json!({"checkpoint": k, "turn": turn, "quote": quote.trim()}),
         )?;
+        events::append_many(p, items)?;
         // The human findings that waited while the fix was in `gap` join it as it leaves the gap (R-81).
         if f.phase == "gap" {
             crate::ckhuman::join_after_gap(p, k)?;
         }
         write_overlay(p)?;
-        p.write_guard()?;
         let mut v = json!({"checkpoint": k, "released": true});
+        release_after(p, k, after, &mut v);
+        p.write_guard()?;
         if !carried.is_empty() {
             v["carried"] = json!(carried);
             v["message"] = json!(crate::strings::t(
@@ -3430,7 +3514,14 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
             md.push('\n');
         }
     }
-    if f.confirm && !f.origin_ids.is_empty() && f.origin_ids.len() == f.origin_findings.len() {
+    // The findings the human decided are listed apart (R-57), not among those this fix answers.
+    let origin: Vec<_> = f
+        .origin_ids
+        .iter()
+        .zip(&f.origin_findings)
+        .filter(|(_, x)| !is_decided(f, x))
+        .collect();
+    if f.confirm && !origin.is_empty() && f.origin_ids.len() == f.origin_findings.len() {
         let st = events::replay(p)?;
         md.push_str(&format!(
             "## {}\n\n{}\n\n",
@@ -3444,7 +3535,7 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
                 &[]
             )
         ));
-        for ((round, number), x) in f.origin_ids.iter().zip(&f.origin_findings) {
+        for ((round, number), x) in origin {
             let source = crate::ckconfirm::source_of(&st, k, *round);
             md.push_str(&format!(
                 "- {}\n",
@@ -3466,7 +3557,9 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
     let added_r: Vec<&(String, Value)> = f
         .added
         .iter()
-        .filter(|a| a.0.starts_with('r') && !f.outside_design.contains(&a.0))
+        .filter(|a| {
+            a.0.starts_with('r') && !f.outside_design.contains(&a.0) && !is_decided(f, &a.1)
+        })
         .collect();
     let outside: Vec<&(String, Value)> = f
         .added

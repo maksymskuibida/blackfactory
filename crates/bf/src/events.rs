@@ -4470,12 +4470,19 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     st.turns[turn_ix[&tseq]].used = true;
                 }
                 if let Some(o) = st.ck_fix.as_mut() {
+                    // A fix with no work left that has commits goes on to its review when it is released (R-57);
+                    // one with none is ended by the event written with the release.
+                    let to = if ev["to"].as_str() == Some("review") && crate::ckfix::none_left(o) {
+                        "review"
+                    } else {
+                        "fix"
+                    };
                     // From the low findings, every open finding of the fix's review goes into the fix (R-79).
                     if o.phase == "low" {
                         let items = crate::ckfix::open_ids(o);
                         crate::ckfix::take_in(o, items);
                     }
-                    o.phase = "fix".into();
+                    o.phase = to.into();
                     o.rounds = 0;
                     o.attempts = 0;
                     o.reason.clear();
@@ -4642,6 +4649,12 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         .ck_fix
                         .as_ref()
                         .is_some_and(|o| o.checkpoint == sv("checkpoint"));
+                // A fix that waits for the human (parked, or in its low step) is open too: a finding decided then
+                // leaves it, whatever the event carries, so a log written before this was read has it leave too.
+                // The bound it has stays: the words after the park.
+                let waiting = st.ck_fix.as_ref().is_some_and(|o| {
+                    o.checkpoint == sv("checkpoint") && matches!(o.phase.as_str(), "parked" | "low")
+                });
                 let bound = match if mid {
                     decision_bound_mid_fix(&st, &sv("checkpoint"), base, seq)
                 } else {
@@ -4728,9 +4741,13 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         by: if by_judge { sv("by") } else { String::new() },
                     });
                 }
-                if mid {
-                    let had = ev["had_commits"].as_bool().unwrap_or(false);
+                if mid || waiting {
                     if let Some(o) = st.ck_fix.as_mut() {
+                        // An event with no `had_commits` is one an older engine wrote while the fix waited: the
+                        // log shows commits only for a fix that was built, so that is what it is read as.
+                        let had = ev["had_commits"]
+                            .as_bool()
+                            .unwrap_or(waiting && !mid && o.built > 0);
                         crate::ckfix::decide_in(o, &ids, &fate, had, seq);
                     }
                 }

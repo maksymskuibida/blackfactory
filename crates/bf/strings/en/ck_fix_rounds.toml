@@ -39,7 +39,8 @@
 "ck_fix_rounds.parked.note_built" = "The fix of {k} is parked ({reason}). The human says whether to try again (`{release}`). The fix has a built round: an abort is the human's choice, with their words after the list of what it loses."
 
 "ck_fix_rounds.parked.decide_command" = "bf checkpoint finding {k} --accept {ids} --quote \"<the human's words>\""
-"ck_fix_rounds.parked.probe_note" = "A third way out when a probe cannot become a test ({ids}): the human releases the fix (`{release}`), then, while it is at work, decides the finding in their own words (`{decide}`, or `--decline` with `--reason`); a finding the human decided needs no probe test."
+"ck_fix_rounds.parked.probe_note" = "A third way out when a probe cannot become a test ({ids}): the human decides the finding in their own words (`{decide}`, or `--decline` with `--reason`), now or after releasing the fix (`{release}`); a finding the human decided leaves the fix and needs no probe test."
+"ck_fix_rounds.parked.all_decided" = "Every finding the fix of {k} was opened for is decided, so no work is left in it. The human releases it (`{release}`): a fix with commits goes on to its review, and a fix with no commit ends."
 
 "ck_fix_rounds.abort.round_item" = "round {n}: {result}"
 "ck_fix_rounds.abort.check_item" = "check {id}"

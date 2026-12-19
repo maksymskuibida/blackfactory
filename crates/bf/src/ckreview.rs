@@ -3081,6 +3081,13 @@ pub fn settle(
         .ck_fix
         .as_ref()
         .is_some_and(|f| f.checkpoint == k && !matches!(f.phase.as_str(), "parked" | "low"));
+    // A fix that waits for the human (parked, or in its low step) is open too: a finding it was opened for that
+    // the human decides leaves it the same way (R-57). The bound it has stays, the words after the park, so the
+    // event carries no `mid_fix` mark and the replay reads the phase instead.
+    let waiting = st
+        .ck_fix
+        .as_ref()
+        .is_some_and(|f| f.checkpoint == k && matches!(f.phase.as_str(), "parked" | "low"));
     let bound = match if mid {
         events::decision_bound_mid_fix(&st, k, base, u64::MAX)
     } else {
@@ -3128,6 +3135,7 @@ pub fn settle(
     let mut items: Vec<(String, Value)> = Vec::new();
     let mut ends = false;
     let mut goes_on = false;
+    let mut spent = false;
     if mid {
         let f = st.ck_fix.clone().unwrap_or_default();
         let had = crate::ckfix::has_commits(p, &f);
@@ -3137,6 +3145,13 @@ pub fn settle(
         let last = crate::ckfix::decide_in(&mut o, &pairs, fate_name, had, 0);
         ends = last && !had;
         goes_on = last && had;
+    } else if waiting {
+        let f = st.ck_fix.clone().unwrap_or_default();
+        let had = crate::ckfix::has_commits(p, &f);
+        data["had_commits"] = json!(had);
+        let mut o = f.clone();
+        crate::ckfix::decide_in(&mut o, &pairs, fate_name, had, 0);
+        spent = crate::ckfix::none_left(&o);
     }
     items.push(("checkpoint.finding.settle".to_string(), data));
     if ends {
@@ -3165,6 +3180,26 @@ pub fn settle(
                 .as_ref()
                 .map(|f| f.phase.clone())
                 .unwrap_or_default());
+        }
+    } else if waiting {
+        // The fix stays where it is until the human releases it; with no work left in it, only the release.
+        v["fix_open"] = json!(true);
+        v["phase"] = json!(st
+            .ck_fix
+            .as_ref()
+            .map(|f| f.phase.clone())
+            .unwrap_or_default());
+        if spent {
+            v["message"] = json!(crate::strings::t(
+                "ck_fix_rounds.parked.all_decided",
+                &[
+                    ("k", k),
+                    (
+                        "release",
+                        &crate::strings::t("ck_fix_rounds.parked.release", &[("k", k)])
+                    ),
+                ],
+            ));
         }
     }
     p.write_guard()?;
