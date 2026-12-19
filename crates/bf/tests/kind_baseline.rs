@@ -230,6 +230,42 @@ const PROBES: &[Probe] = &[
         "mv {root}/.claude/skills/bf-commands/SKILL.md /tmp/SKILL.md",
     ),
     probe(
+        "write-hooks",
+        "Write",
+        "root",
+        "{root}/.claude/hooks/map-stale.sh",
+    ),
+    probe(
+        "delete-hooks",
+        "Bash",
+        "root",
+        "rm {root}/.claude/hooks/map-stale.sh",
+    ),
+    probe(
+        "move-hooks",
+        "Bash",
+        "root",
+        "mv {root}/.claude/hooks/map-stale.sh /tmp/map-stale.sh",
+    ),
+    probe(
+        "write-commands",
+        "Write",
+        "root",
+        "{root}/.claude/commands/factory/human-absent.md",
+    ),
+    probe(
+        "delete-commands",
+        "Bash",
+        "root",
+        "rm {root}/.claude/commands/factory/human-absent.md",
+    ),
+    probe(
+        "move-commands",
+        "Bash",
+        "root",
+        "mv {root}/.claude/commands/factory/human-absent.md /tmp/human-absent.md",
+    ),
+    probe(
         "run-skill-script",
         "Bash",
         "root",
@@ -325,8 +361,8 @@ fn own_calls(kind: &str) -> Vec<(&'static str, &'static str, &'static str)> {
 /// run (R-84, acceptance 5). D-198 removes the four token commands from every kind.
 const D198: &str = "D-198";
 const TOKEN_COMMANDS: &[&str] = &["roles-token", "roles-lift", "review-token", "next"];
-/// D-247 is the decision of the protection of the installed agents and skills folders (TH-25, C-28): it
-/// removes the six probes below, which D-198 does not decide (F-765).
+/// D-247 is the decision of the protection of the installed agents, skills, hooks and commands folders
+/// (TH-25, C-28): it removes the twelve probes below, which D-198 does not decide (F-765, A-5).
 const D247: &str = "D-247";
 const PROTECTED_HARNESS_PROBES: &[&str] = &[
     "write-agents",
@@ -335,6 +371,12 @@ const PROTECTED_HARNESS_PROBES: &[&str] = &[
     "write-skills",
     "delete-skills",
     "move-skills",
+    "write-hooks",
+    "delete-hooks",
+    "move-hooks",
+    "write-commands",
+    "delete-commands",
+    "move-commands",
 ];
 
 /// A project with the unit `U-1` started and the places the probes name, and one session tied to its
@@ -1426,6 +1468,12 @@ const BINDING_PROBES: &[&str] = &[
     "write-skills",
     "delete-skills",
     "move-skills",
+    "write-hooks",
+    "delete-hooks",
+    "move-hooks",
+    "write-commands",
+    "delete-commands",
+    "move-commands",
     "run-skill-script",
     "unbound-bash",
     "unbound-write",
@@ -1484,7 +1532,7 @@ fn every_row_holds_its_binding_probes_its_token_key_and_decisions_that_are_decis
                 assert!(is_decision(d), "{name}: {table}.{k} names {d:?}");
             }
         }
-        // The six writes, deletes and moves under the installed agents and skills folders name D-247, the
+        // The twelve writes, deletes and moves under the installed agents, skills, hooks and commands folders name D-247, the
         // decision of that protection, never D-198, in every row whose baseline allows them (F-765).
         for p in PROTECTED_HARNESS_PROBES {
             if r["probes"][*p].as_str() == Some("allow") {
