@@ -857,6 +857,65 @@ fn the_installed_harness_is_protected_in_a_project_with_the_old_harness_too() {
 }
 
 #[test]
+fn the_installed_hooks_and_slash_commands_are_refused_to_every_write_and_the_hook_to_every_run() {
+    let fx = Fx::new();
+    fx.tiny();
+    let hook_file = fx.root.join(".claude/hooks/map-stale.sh");
+    let command_file = fx.root.join(".claude/commands/factory/human-absent.md");
+    fs::create_dir_all(hook_file.parent().unwrap()).unwrap();
+    fs::create_dir_all(command_file.parent().unwrap()).unwrap();
+    fs::write(&hook_file, "#!/bin/sh\nexit 0\n").unwrap();
+    fs::write(&command_file, "# stand-in\n").unwrap();
+    install(&fx);
+    let listed: Vec<Value> = table(&fx)["protected_write"].as_array().cloned().unwrap();
+    for p in [".claude/hooks/", ".claude/commands/"] {
+        assert!(listed.iter().any(|x| x == p), "{p}");
+    }
+    let g = issue(&fx, "design:designer");
+    let o = claim(&fx, "implementer", "ag-d", &g);
+    assert_eq!(o.code, 0, "{}", o.all());
+    // A bound designer in the main checkout: Write, Edit, rm and mv of both files.
+    for path in [&hook_file, &command_file] {
+        let w = hook(
+            &fx,
+            Some("implementer"),
+            "ag-d",
+            "Write",
+            json!({"file_path": path.to_string_lossy(), "content": "x"}),
+        );
+        assert!(denied(&w), "Write {}", path.display());
+        let e = hook(
+            &fx,
+            Some("implementer"),
+            "ag-d",
+            "Edit",
+            json!({"file_path": path.to_string_lossy(), "old_string": "a", "new_string": "b"}),
+        );
+        assert!(denied(&e), "Edit {}", path.display());
+        for cmd in [
+            format!("rm {}", path.display()),
+            format!("mv {} {}.bak", path.display(), path.display()),
+        ] {
+            let r = bash(&fx, "implementer", "ag-d", &cmd);
+            assert!(denied(&r), "{cmd}");
+        }
+    }
+    // Running the hook: a bound agent, an unbound one, an agent of today's type names and the conductor.
+    let run = format!("sh {}", hook_file.display());
+    for (t, a) in [
+        (Some("implementer"), "ag-d"),
+        (Some("implementer"), "ag-free"),
+        (Some("builder"), "ag-b"),
+        (Some("designer"), "ag-o"),
+        (None, ""),
+    ] {
+        let r = hook(&fx, t, a, "Bash", json!({"command": run}));
+        assert!(denied(&r), "{t:?}: {run}");
+    }
+    assert!(hook_file.exists() && command_file.exists());
+}
+
+#[test]
 fn an_agent_started_under_one_of_todays_type_names_gets_no_tool_its_kind_lacks() {
     let fx = running();
     // A builder file that lists more than the kind has: the kind's row decides.
@@ -1064,8 +1123,18 @@ fn with_the_role_tokens_lifted_a_claim_names_its_kind_and_ends_with_its_work() {
 fn a_claim_with_no_token_binds_the_kinds_of_each_role_and_refuses_what_it_cannot_bind() {
     let fx = running();
     // A design reviewer names its review kind, and its brief is the conductor's to write first.
-    let o = claim_lifted(&fx, "reviewer", "ag-r", "A-1 --kind design-reviewer --check amendment");
-    assert_eq!(o.code, 2, "the conductor writes this brief first: {}", o.all());
+    let o = claim_lifted(
+        &fx,
+        "reviewer",
+        "ag-r",
+        "A-1 --kind design-reviewer --check amendment",
+    );
+    assert_eq!(
+        o.code,
+        2,
+        "the conductor writes this brief first: {}",
+        o.all()
+    );
     assert!(bindings(&fx).is_empty());
     // A judge's kinds.
     for (words, kind, agent) in [
@@ -1092,10 +1161,16 @@ fn a_claim_with_no_token_binds_the_kinds_of_each_role_and_refuses_what_it_cannot
     assert_eq!(o.code, 2, "{}", o.all());
     let o = fx.bf_in(
         &fx.root,
-        &["roles", "claim", "U-1", "--kind", "builder", "--token", "abc"],
+        &[
+            "roles", "claim", "U-1", "--kind", "builder", "--token", "abc",
+        ],
     );
     assert_eq!(o.code, 2, "{}", o.all());
-    assert!(o.stderr.contains("both") || o.stderr.contains("at once"), "{}", o.stderr);
+    assert!(
+        o.stderr.contains("both") || o.stderr.contains("at once"),
+        "{}",
+        o.stderr
+    );
     // No pass: the command runs with no guard call before it.
     let o = fx.bf_in(&fx.root, &["roles", "claim", "U-1", "--kind", "builder"]);
     assert_eq!(o.code, 2, "{}", o.all());
@@ -1106,7 +1181,12 @@ fn a_claim_with_no_token_binds_the_kinds_of_each_role_and_refuses_what_it_cannot
     fx.set_policy("tokens = false", "tokens = true");
     fx.project().write_guard().unwrap();
     assert_eq!(table(&fx)["tokens"], true);
-    let (d, _) = bash(&fx, "implementer", "ag-1", "bf roles claim U-1 --kind builder");
+    let (d, _) = bash(
+        &fx,
+        "implementer",
+        "ag-1",
+        "bf roles claim U-1 --kind builder",
+    );
     assert_eq!(d, "deny");
     let o = fx.bf_in(&fx.root, &["roles", "claim", "U-1", "--kind", "builder"]);
     assert_eq!(o.code, 2, "{}", o.all());
@@ -1126,14 +1206,70 @@ fn a_claim_with_no_token_ends_at_the_verdict_or_report_that_closes_its_work() {
     let fx = running();
     // (role, agent, words, closing event, the field naming its subject, the subject)
     let cases = [
-        ("judge", "ag-rep", "A-1 --kind repair-judge", "amend.judge", "amend", "A-1"),
-        ("judge", "ag-fin", "K-1 --kind findings-judge", "finding.judge", "subject", "K-1"),
-        ("judge", "ag-rel", "K-3 --kind release-judge", "release.judge", "subject", "K-3"),
-        ("reviewer", "ag-rev", "K-2 --kind reviewer", "checkpoint.review.done", "checkpoint", "K-2"),
-        ("implementer", "ag-fb", "K-4 --kind builder", "checkpoint.fix.built", "checkpoint", "K-4"),
-        ("reviewer", "ag-fr", "K-5 --kind reviewer", "checkpoint.fix.reviewed", "checkpoint", "K-5"),
-        ("implementer", "ag-sb", "K-6 --kind builder", "checkpoint.sync.built", "checkpoint", "K-6"),
-        ("reviewer", "ag-sr", "K-7 --kind reviewer", "checkpoint.sync.reviewed", "checkpoint", "K-7"),
+        (
+            "judge",
+            "ag-rep",
+            "A-1 --kind repair-judge",
+            "amend.judge",
+            "amend",
+            "A-1",
+        ),
+        (
+            "judge",
+            "ag-fin",
+            "K-1 --kind findings-judge",
+            "finding.judge",
+            "subject",
+            "K-1",
+        ),
+        (
+            "judge",
+            "ag-rel",
+            "K-3 --kind release-judge",
+            "release.judge",
+            "subject",
+            "K-3",
+        ),
+        (
+            "reviewer",
+            "ag-rev",
+            "K-2 --kind reviewer",
+            "checkpoint.review.done",
+            "checkpoint",
+            "K-2",
+        ),
+        (
+            "implementer",
+            "ag-fb",
+            "K-4 --kind builder",
+            "checkpoint.fix.built",
+            "checkpoint",
+            "K-4",
+        ),
+        (
+            "reviewer",
+            "ag-fr",
+            "K-5 --kind reviewer",
+            "checkpoint.fix.reviewed",
+            "checkpoint",
+            "K-5",
+        ),
+        (
+            "implementer",
+            "ag-sb",
+            "K-6 --kind builder",
+            "checkpoint.sync.built",
+            "checkpoint",
+            "K-6",
+        ),
+        (
+            "reviewer",
+            "ag-sr",
+            "K-7 --kind reviewer",
+            "checkpoint.sync.reviewed",
+            "checkpoint",
+            "K-7",
+        ),
     ];
     for (role, agent, words, _, _, _) in cases {
         let o = claim_lifted(&fx, role, agent, words);
