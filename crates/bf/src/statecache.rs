@@ -10,7 +10,10 @@
 //! removed files.
 
 pub mod key;
+pub mod loaded;
 pub mod parts;
+
+pub use loaded::{Asks, ColdCx, Cx, FileFacts};
 
 use crate::store::Project;
 use std::path::PathBuf;

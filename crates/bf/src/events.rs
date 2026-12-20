@@ -2839,6 +2839,14 @@ pub fn derive(p: &Project, st: &mut State) {
     }
 }
 
+/// The pass of `derive` that needs no plan: `human_elsewhere`, answered from the workspace state a
+/// command's context holds.
+pub fn derive_human_with(p: &Project, st: &mut State, ws: &WorkspaceState) {
+    if st.work_events > 0 && st.human_events == 0 {
+        st.human_elsewhere = human_elsewhere_with(p, ws);
+    }
+}
+
 /// Does the workspace's own log hold a message of the human, recorded or rejected, from the one the
 /// creation of the intent in hand used onwards? A session tied to no intent records its messages there,
 /// so an intent made on those words holds none in its own log, and the hook that recorded them is
@@ -2853,6 +2861,22 @@ fn human_elsewhere(p: &Project) -> bool {
         .unwrap_or(false)
 }
 
+/// `human_elsewhere` from a workspace state in hand.
+fn human_elsewhere_with(p: &Project, ws: &WorkspaceState) -> bool {
+    if p.workspace_log_path() == p.log_path() || p.intent().is_empty() {
+        return false;
+    }
+    ws.human_elsewhere(p.space(), p.intent())
+}
+
+/// Whether `mark_unconfirming` needs the plan: only a log with a fix that waits for an audit does.
+pub fn marks_need_plan(st: &State) -> bool {
+    st.ck_fixes
+        .iter()
+        .chain(st.ck_answers.iter())
+        .any(|d| d.confirm)
+}
+
 /// R-78: a source that is switched off now, or whose check the checkpoint no longer lists, confirms nothing, so
 /// the findings it would have confirmed read as fixed. Read from the plan at the time of the replay.
 fn mark_unconfirming(p: &Project, st: &mut State) {
@@ -2861,13 +2885,7 @@ fn mark_unconfirming(p: &Project, st: &mut State) {
     }
     // Only a log with a fix that waits for an audit needs the plan; loading it replays the log again, which
     // must not mark again.
-    if !st
-        .ck_fixes
-        .iter()
-        .chain(st.ck_answers.iter())
-        .any(|d| d.confirm)
-        || BUSY.with(|b| b.get())
-    {
+    if !marks_need_plan(st) || BUSY.with(|b| b.get()) {
         return;
     }
     BUSY.with(|b| b.set(true));
@@ -2876,6 +2894,11 @@ fn mark_unconfirming(p: &Project, st: &mut State) {
     let Ok(pl) = loaded else {
         return;
     };
+    mark_unconfirming_with(st, &pl);
+}
+
+/// The marking of `mark_unconfirming` over a plan in hand.
+pub fn mark_unconfirming_with(st: &mut State, pl: &crate::plan::Plan) {
     let pairs: std::collections::HashSet<(String, String)> = st
         .ck_round_source
         .iter()
@@ -2892,7 +2915,7 @@ fn mark_unconfirming(p: &Project, st: &mut State) {
         let gone = if src == crate::ckreview::ASK_SOURCE {
             !crate::ckreview::required(st)
         } else {
-            off || !crate::ckaudit::sources(&pl, &k).contains(&src)
+            off || !crate::ckaudit::sources(pl, &k).contains(&src)
         };
         if gone {
             st.ck_unconfirming.insert((k, src));

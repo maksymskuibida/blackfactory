@@ -224,14 +224,55 @@ fn put_out_line(cid: &str, by: &str, unit: &str, command: &str, wt: &Path) -> St
 
 pub fn load_receipts(p: &Project) -> R<Vec<Receipt>> {
     crate::loadstats::bump(crate::loadstats::Kind::ReceiptScans, 1);
+    let st = crate::events::replay(p).ok();
+    let rd = match fs::read_dir(p.receipts_dir()) {
+        Ok(r) => r,
+        Err(_) => return Ok(Vec::new()),
+    };
+    let mut paths: Vec<_> = rd.flatten().map(|e| e.path()).collect();
+    paths.sort();
+    let mut files = Vec::new();
+    for path in paths {
+        if let Some(v) = read_receipt_file(&path)? {
+            files.push(v);
+        }
+    }
+    Ok(receipts_from(p, files, st.as_ref(), |id| {
+        p.get_record(id).ok().flatten()
+    }))
+}
+
+/// One receipt file as a value: none when it is no `.toml` file, does not parse, or is a copy under
+/// another name (a receipt's id is its file name: a copy is not a second receipt).
+pub fn read_receipt_file(path: &Path) -> R<Option<Value>> {
+    if path.extension().and_then(|e| e.to_str()) != Some("toml") {
+        return Ok(None);
+    }
+    crate::loadstats::bump(crate::loadstats::Kind::ReceiptFilesRead, 1);
+    let text = fs::read_to_string(path)?;
+    let Ok(v) = toml::from_str::<Value>(&text) else {
+        return Ok(None);
+    };
+    if path.file_stem().and_then(|f| f.to_str()) != v.get("id").and_then(|x| x.as_str()) {
+        return Ok(None);
+    }
+    Ok(Some(v))
+}
+
+/// The receipts of receipt files already read, in the order given: each one's seal checked, and whether
+/// it is out of count (`stale`) judged from the state's floors and the check record `record_of` gives. A
+/// command's context calls it again over the cached files when the state or a record moved, and
+/// replaces one entry alone when one receipt file was written.
+pub fn receipts_from(
+    p: &Project,
+    files: Vec<Value>,
+    st: Option<&crate::events::State>,
+    mut record_of: impl FnMut(&str) -> Option<Value>,
+) -> Vec<Receipt> {
     let key = read_key(p);
     // Receipts that an approved amendment put out of count: for a re-opened check, those up to the
     // newest one on file when the amendment was approved.
-    let st = crate::events::replay(p).ok();
-    let floors = st
-        .as_ref()
-        .map(|st| st.reopen_floor.clone())
-        .unwrap_or_default();
+    let floors = st.map(|st| st.reopen_floor.clone()).unwrap_or_default();
     // The human's request that a check run again puts its receipts at that content out of count, up to the
     // newest one on file when the request was made.
     let mut rerun_floors: std::collections::HashMap<(String, String), u64> =
@@ -245,27 +286,9 @@ pub fn load_receipts(p: &Project) -> R<Vec<Receipt>> {
         }
     }
     let mut out = Vec::new();
-    let rd = match fs::read_dir(p.receipts_dir()) {
-        Ok(r) => r,
-        Err(_) => return Ok(out),
-    };
-    let mut paths: Vec<_> = rd.flatten().map(|e| e.path()).collect();
-    paths.sort();
     let mut checks: std::collections::HashMap<String, (String, String)> =
         std::collections::HashMap::new();
-    for path in paths {
-        if path.extension().and_then(|e| e.to_str()) != Some("toml") {
-            continue;
-        }
-        crate::loadstats::bump(crate::loadstats::Kind::ReceiptFilesRead, 1);
-        let text = fs::read_to_string(&path)?;
-        let Ok(v) = toml::from_str::<Value>(&text) else {
-            continue;
-        };
-        // A receipt's id is its file name: a copy under another name is not a second receipt.
-        if path.file_stem().and_then(|f| f.to_str()) != v.get("id").and_then(|x| x.as_str()) {
-            continue;
-        }
+    for v in files {
         let want = v.get("seal").and_then(|x| x.as_str()).unwrap_or("");
         let seal_ok = match &key {
             Some(k) => !want.is_empty() && seal(k, &v) == want,
@@ -275,8 +298,8 @@ pub fn load_receipts(p: &Project) -> R<Vec<Receipt>> {
         let attached = cid.starts_with(crate::checks::ATTACHED_PREFIX);
         let (hash, how) = checks
             .entry(cid.clone())
-            .or_insert_with(|| match p.get_record(&cid) {
-                Ok(Some(rec)) => (record_hash(&rec), s(&rec, "how").to_string()),
+            .or_insert_with(|| match record_of(&cid) {
+                Some(rec) => (record_hash(&rec), s(&rec, "how").to_string()),
                 _ if attached => ("attached".to_string(), "command".to_string()),
                 _ => (String::new(), String::new()),
             })
@@ -300,7 +323,7 @@ pub fn load_receipts(p: &Project) -> R<Vec<Receipt>> {
             how,
         });
     }
-    Ok(out)
+    out
 }
 
 fn next_receipt_id(p: &Project) -> String {

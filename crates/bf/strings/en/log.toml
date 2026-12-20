@@ -45,7 +45,9 @@
 "events.tail.refused.do_this.1" = "Run `bf log --verify` to check the whole log."
 "events.tail.refused.do_this.2" = "If the log was changed by someone else, restore it from the copy you trust."
 "events.tail.refused.worked_when" = "`bf log --verify` reports the chain ok."
+"events.tail.unsound" = "the log does not check, so no event is written after it"
 "events.tail.changed" = "event {seq} of the new part was changed after it was sealed"
+"events.tail.moved_twice" = "the log was rotated or rewritten again while the command took it whole"
 
 # The whole check across the closed parts and the snapshot files (C-48).
 "events.whole.part_missing" = "the closed part of events {first} to {last} is missing"

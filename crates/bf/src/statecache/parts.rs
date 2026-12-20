@@ -23,7 +23,7 @@ use std::path::PathBuf;
 /// The form of a part; a part of another form is thrown away. The engine version of the envelope is the
 /// crate's version, the same for every build, so this number is what keeps a part of an older build
 /// out: every change of the shape of a part's body, or of what a part's body means, must bump it by hand.
-pub const FORM: u32 = 1;
+pub const FORM: u32 = 2;
 
 /// The largest part that is read or written.
 pub const LIMIT: u64 = 64 * 1024 * 1024;
@@ -137,6 +137,10 @@ pub struct Cached {
     /// The time of the write, in nanoseconds since the epoch: what a file's change time is measured
     /// against for the same-tick rule.
     pub written: u64,
+    /// The seal of the part's bytes: what a part that names this one (the log part names the state part, the
+    /// files part names the records and receipts parts) keeps, so a set of parts written by two writers in
+    /// turn is told from one written by one.
+    pub tag: String,
     pub body: Value,
 }
 
@@ -205,6 +209,7 @@ fn check(
             first_seq: e.head.first_seq,
         },
         written: e.written,
+        tag: String::from_utf8_lossy(given).to_string(),
         body: e.body,
     })
 }
@@ -215,7 +220,18 @@ fn check(
 /// that name is then taken away). Returns whether a part was written; a part that cannot be written is no
 /// failure: the next command rebuilds it.
 pub fn write(p: &Project, part: Part, id: &Identity, head: &CachedHead, body: Value) -> bool {
-    write_at(p, part, id, head, body, now_ns())
+    write_tagged(p, part, id, head, body).is_some()
+}
+
+/// `write` that gives the seal of the part it wrote.
+pub fn write_tagged(
+    p: &Project,
+    part: Part,
+    id: &Identity,
+    head: &CachedHead,
+    body: Value,
+) -> Option<String> {
+    write_at_tagged(p, part, id, head, body, now_ns())
 }
 
 /// `write` with the time of the write given, for a caller that stamped its stat walk earlier.
@@ -227,12 +243,21 @@ pub fn write_at(
     body: Value,
     written: u64,
 ) -> bool {
+    write_at_tagged(p, part, id, head, body, written).is_some()
+}
+
+fn write_at_tagged(
+    p: &Project,
+    part: Part,
+    id: &Identity,
+    head: &CachedHead,
+    body: Value,
+    written: u64,
+) -> Option<String> {
     if id.origin == Origin::Moving || !p.state_dir().is_dir() {
-        return false;
+        return None;
     }
-    let Some(key) = p.read_key() else {
-        return false;
-    };
+    let key = p.read_key()?;
     let env = Envelope {
         form: FORM,
         version: version().to_string(),
@@ -250,24 +275,21 @@ pub fn write_at(
         written,
         body,
     };
-    let Ok(bytes) = serde_json::to_vec(&env) else {
-        return false;
-    };
+    let bytes = serde_json::to_vec(&env).ok()?;
     let mac = util::HmacKey::new(key.as_bytes());
-    let mut out = mac.hex(&bytes).into_bytes();
+    let tag = mac.hex(&bytes);
+    let mut out = tag.clone().into_bytes();
     out.push(b'\n');
     out.extend_from_slice(&bytes);
     let path = part.path(p);
-    let Ok(_lock) =
+    let _lock =
         crate::lock::raw::intent_log(p, &crate::strings::t("lock.step.write_cache_part", &[]))
-    else {
-        return false;
-    };
+            .ok()?;
     if out.len() as u64 > LIMIT {
         let _ = fs::remove_file(&path);
-        return false;
+        return None;
     }
-    util::atomic_write(&path, &out).is_ok()
+    util::atomic_write(&path, &out).is_ok().then_some(tag)
 }
 
 /// Throw one part away, unless the origin is `moving`.

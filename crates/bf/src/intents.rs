@@ -57,6 +57,12 @@ impl Registry {
     /// The replay of the workspace log, with `default` and the flat first intent added.
     pub fn load(p: &Project) -> R<Registry> {
         let ws = events::replay_workspace(p)?;
+        Registry::from_state(p, &ws)
+    }
+
+    /// The registry a workspace state gives, with `default` and the flat first intent added: what `load`
+    /// gives over the state it replays, for a command's context that holds the state already.
+    pub fn from_state(p: &Project, ws: &events::WorkspaceState) -> R<Registry> {
         if !ws.chain_ok || ws.head_error.is_some() {
             let why = ws
                 .chain_error
@@ -288,7 +294,7 @@ pub fn turns_of(
         approve: p.policy.human.approval_words.clone(),
         refuse: p.policy.human.refusal_words.clone(),
     };
-    let (name, mut st, own) = match place {
+    let (name, st, own) = match place {
         Some((space, Some(intent))) => {
             let q = p.clone().with_intent(space, intent)?;
             let log = events::load_log(&q)?;
@@ -302,18 +308,37 @@ pub fn turns_of(
     };
     let mut used: BTreeSet<(String, u64)> = BTreeSet::new();
     for ev in ws.events.iter().chain(own.iter()) {
-        let kind = ev["kind"].as_str().unwrap_or("");
-        let log = ev["log"].as_str().unwrap_or("");
-        if kind == "session.switched" || kind == "intent.current.set" {
-            if let Some(n) = ev["message"].as_u64() {
-                used.insert((log.to_string(), n));
-            }
-        } else if let Some(n) = ev["turn"].as_u64() {
-            if !log.is_empty() {
-                used.insert((log.to_string(), n));
-            }
+        if let Some(u) = used_mark(ev) {
+            used.insert(u);
         }
     }
+    Ok((name.clone(), mark_used_turns(st, &name, &used, resend)))
+}
+
+/// The (log, message) pair an event marks used, if it marks one: a session switch or a move of the
+/// current intent by the message it names, or any event that names a `turn` and a `log`.
+pub fn used_mark(ev: &Value) -> Option<(String, u64)> {
+    let kind = ev["kind"].as_str().unwrap_or("");
+    let log = ev["log"].as_str().unwrap_or("");
+    if kind == "session.switched" || kind == "intent.current.set" {
+        ev["message"].as_u64().map(|n| (log.to_string(), n))
+    } else if let Some(n) = ev["turn"].as_u64() {
+        (!log.is_empty()).then(|| (log.to_string(), n))
+    } else {
+        None
+    }
+}
+
+/// The turns of a log's state with the messages the `used` marks took, and a resend's own mark freed. The
+/// marks come from the events of the workspace log and of the log itself (C-49: a command's context keeps
+/// them as it folds).
+pub fn mark_used_turns(
+    mut st: events::State,
+    name: &str,
+    used: &BTreeSet<(String, u64)>,
+    resend: Option<(&str, &str, &str)>,
+) -> events::State {
+    let name = name.to_string();
     for t in st.turns.iter_mut() {
         if used.contains(&(name.clone(), t.seq)) {
             t.used = true;
@@ -329,7 +354,7 @@ pub fn turns_of(
             }
         }
     }
-    Ok((name, st))
+    st
 }
 
 /// Judge the quoted words of a creation, an archiving or an unarchiving through the one judge.

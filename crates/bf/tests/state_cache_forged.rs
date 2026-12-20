@@ -107,7 +107,9 @@ fn state_cache_forged_a_part_of_another_engine_version_or_form_is_thrown_away() 
     assert!(parts::read(&p, Part::State, &ident).is_none());
     assert!(!Part::State.path(&p).exists());
     written(&p, Origin::Flat);
-    reseal(&p, Part::State, |b| b.replace("\"form\":1", "\"form\":9"));
+    reseal(&p, Part::State, |b| {
+        b.replace(&format!("\"form\":{}", parts::FORM), "\"form\":9")
+    });
     assert!(parts::read(&p, Part::State, &ident).is_none());
 }
 

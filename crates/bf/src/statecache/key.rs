@@ -10,7 +10,6 @@
 //! the same tick of the file system clock, so the walk keeps a hash of its content, reads it in full on
 //! the next walk and compares.
 
-use crate::events::WorkspaceState;
 use crate::store::layout;
 use crate::store::Project;
 use crate::util;
@@ -75,9 +74,9 @@ pub fn origin_with(p: &Project, moved_first: Option<u64>) -> Origin {
     }
 }
 
-/// The origin, read from the workspace state a command's context holds.
-pub fn origin(p: &Project, ws: &WorkspaceState) -> Origin {
-    origin_with(p, ws.moved_first)
+/// The origin, read from the workspace state the command's context holds.
+pub fn origin(cx: &mut super::Cx) -> Origin {
+    cx.origin()
 }
 
 /// The key of a file: its size, change time in nanoseconds and inode.
@@ -120,6 +119,11 @@ fn key_of(m: &fs::Metadata) -> FileKey {
         ctime: t,
         ino: 0,
     }
+}
+
+/// The key of a file from metadata already read (a symbolic link's own, when it was read so).
+pub fn file_key_of(m: &fs::Metadata) -> FileKey {
+    key_of(m)
 }
 
 /// Now, in nanoseconds since the epoch.
@@ -176,14 +180,14 @@ impl Walk {
     }
 }
 
-fn files_under(dir: &Path, rel: &str, out: &mut Vec<(String, PathBuf)>) {
+fn files_under(dir: &Path, rel: &str, skip: &[&str], out: &mut Vec<(String, PathBuf)>) {
     let Ok(rd) = fs::read_dir(dir) else {
         return;
     };
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().to_string();
         // A file being written is no input; it is renamed into its name when whole.
-        if name.contains(".tmp") {
+        if name.contains(".tmp") || (rel.is_empty() && skip.contains(&name.as_str())) {
             continue;
         }
         let path = e.path();
@@ -193,7 +197,7 @@ fn files_under(dir: &Path, rel: &str, out: &mut Vec<(String, PathBuf)>) {
             format!("{rel}/{name}")
         };
         match e.file_type() {
-            Ok(t) if t.is_dir() => files_under(&path, &rel, out),
+            Ok(t) if t.is_dir() => files_under(&path, &rel, skip, out),
             Ok(t) if t.is_file() => out.push((rel, path)),
             _ => {}
         }
@@ -215,8 +219,15 @@ pub fn walk(dir: &Path, cached: Option<&Facts>) -> Walk {
 /// `walk` with the time of the walk given.
 pub fn walk_at(dir: &Path, cached: Option<&Facts>, at: u64) -> Walk {
     crate::loadstats::bump(crate::loadstats::Kind::StatWalks, 1);
+    stat_dir(dir, cached, at, &[])
+}
+
+/// The walk of a folder that counts nothing: the context counts the walk of both folders as one (R-111
+/// counts a walk as one listing of the record and receipt folders), and a read of every file as a scan.
+/// `skip` names top-level entries of the folder that are left out.
+pub fn stat_dir(dir: &Path, cached: Option<&Facts>, at: u64, skip: &[&str]) -> Walk {
     let mut found = Vec::new();
-    files_under(dir, "", &mut found);
+    files_under(dir, "", skip, &mut found);
     found.sort();
     let mut out = Walk {
         facts: Facts {
