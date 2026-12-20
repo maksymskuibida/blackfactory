@@ -60,21 +60,23 @@ impl Place {
     pub fn lock(self, p: &Project) -> R<crate::lock::EngineLock> {
         match self {
             Place::Intent => {
-                crate::lock::intent_log(p, &crate::strings::t("lock.step.write_run_log", &[]))
+                crate::lock::raw::intent_log(p, &crate::strings::t("lock.step.write_run_log", &[]))
             }
-            Place::Workspace => {
-                crate::lock::workspace(p, &crate::strings::t("lock.step.write_workspace_log", &[]))
-            }
+            Place::Workspace => crate::lock::raw::workspace(
+                p,
+                &crate::strings::t("lock.step.write_workspace_log", &[]),
+            ),
         }
     }
 
     /// A shared hold of this log's lock for a read.
     pub fn lock_shared(self, p: &Project) -> R<crate::lock::EngineLock> {
         match self {
-            Place::Intent => {
-                crate::lock::intent_log_shared(p, &crate::strings::t("lock.step.read_run_log", &[]))
-            }
-            Place::Workspace => crate::lock::workspace_shared(
+            Place::Intent => crate::lock::raw::intent_log_shared(
+                p,
+                &crate::strings::t("lock.step.read_run_log", &[]),
+            ),
+            Place::Workspace => crate::lock::raw::workspace_shared(
                 p,
                 &crate::strings::t("lock.step.read_workspace_log", &[]),
             ),
@@ -230,7 +232,7 @@ pub fn set_commits(p: &Project, commits: &[(String, String)]) -> R<()> {
     names.dedup();
     let mut locks = Vec::new();
     for n in names {
-        locks.push(crate::lock::repo(
+        locks.push(crate::lock::raw::repo(
             p,
             n,
             &crate::strings::t("lock.step.note_main_branch", &[]),
@@ -343,7 +345,7 @@ fn write_note_with(
     // The whole file is read and written again under its own lock, so two intents writing entries of
     // different repositories never lose each other's entry (D-55).
     let _file_lock =
-        crate::lock::main_note_file(p, &crate::strings::t("lock.step.note_main_branch", &[]))?;
+        crate::lock::raw::main_note_file(p, &crate::strings::t("lock.step.note_main_branch", &[]))?;
     let mut note = read_note(p);
     let mut changed = false;
     for (k, r) in after {

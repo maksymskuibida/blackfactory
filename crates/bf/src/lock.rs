@@ -7,6 +7,8 @@ use crate::store::Project;
 use crate::strings;
 use std::fs;
 
+pub mod raw;
+
 /// The rank of a lock in the one order of D-50: the intent's engine lock, the repository locks by
 /// name, the workspace lock, the intent's log lock. A command takes the locks it needs in this order
 /// and never the other way.
@@ -422,22 +424,6 @@ pub fn workspace(p: &Project, what: &str) -> R<EngineLock> {
 /// The lock of the intent's log, for an append and the change of its head.
 pub fn intent_log(p: &Project, what: &str) -> R<EngineLock> {
     ordered(p, Rank::Log, p.engine_lock_file("log.lock"), what, false)
-}
-
-/// A shared hold on the workspace lock, for a read of the workspace log.
-pub fn workspace_shared(p: &Project, what: &str) -> R<EngineLock> {
-    ordered(
-        p,
-        Rank::Workspace,
-        p.workspace_lock_path("locks/workspace.lock"),
-        what,
-        true,
-    )
-}
-
-/// A shared hold on the intent's log lock, so a reader never sees a head one event ahead of the log.
-pub fn intent_log_shared(p: &Project, what: &str) -> R<EngineLock> {
-    ordered(p, Rank::Log, p.engine_lock_file("log.lock"), what, true)
 }
 
 /// A short lock around a read and write of the role-token file, so two writers cannot lose each
