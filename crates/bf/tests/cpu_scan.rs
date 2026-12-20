@@ -187,15 +187,13 @@ fn judge_inner(pat: &str, rest: &str, name: &str, s: &Src, shown: &str, v: &mut 
     for (a, z) in returns_of(body, 0, body.len()) {
         rets.push(body[a..z].to_string());
     }
-    let mut refused = false;
-    let mut accepted = false;
-    for r in &rets {
-        if uses_first(r, &first) {
-            refused = true;
-        } else if uses_second(r, &second) {
-            accepted = true;
-        }
-    }
+    // All-of: every tail and every `return` must come from the second place. One that uses the first
+    // place, or a name no place is known for (bound by a match arm, a loop or a closure parameter), is
+    // refused, so it cannot ride on another return that is the second place.
+    let refused = rets
+        .iter()
+        .any(|r| uses_first(r, &first) || !uses_second(r, &second));
+    let accepted = !rets.is_empty();
     if refused {
         v.bad.push(format!(
             "{}: the budget value is the closure's result of `{name}` (or the child's output), not its processor time: {shown}",
@@ -328,7 +326,9 @@ fn arm_tails(m: &str, a: usize, z: usize) -> Vec<(usize, usize)> {
                     d -= 1;
                     if d == 0 {
                         let next = skip_ws(m, j + 1).min(z);
-                        if next >= z || !matches!(b[next], b'.' | b'?') {
+                        let else_next = m[next..z].starts_with("else")
+                            && !b.get(next + 4).is_some_and(|c| is_ident(*c));
+                        if next >= z || !(matches!(b[next], b'.' | b'?') || else_next) {
                             end = j + 1;
                             break;
                         }
@@ -1850,4 +1850,20 @@ fn planted_a_closure_that_ends_in_a_block_an_if_or_a_match_is_followed_into_each
         "a return inside a nested closure is not a return of the block"
     );
     refused("let _f = || { return took.as_secs_f64(); }; o.as_secs_f64()");
+    // An if/else written as a match arm: its else is part of the arm, not of the next arm's pattern.
+    refused(
+        "match 1 { 0 => if took.is_zero() { took.as_secs_f64() } else { o.as_secs_f64() }, _ => took.as_secs_f64() }",
+    );
+    assert!(
+        at("match 1 { 0 => if o.is_zero() { took.as_secs_f64() } else { took.as_secs_f64() * 2.0 }, _ => took.as_secs_f64() }")
+            .is_empty()
+    );
+    // A name bound by a match arm pattern from the first place, with a return of the second place before.
+    refused(
+        "if took.is_zero() { return took.as_secs_f64() * 1000.0; } match o { v => v.as_secs_f64() * 1000.0 }",
+    );
+    // A loop variable filled from the first place.
+    refused(
+        "if took.is_zero() { return took.as_secs_f64(); } let mut r = 0.0; for v in [o] { r = v.as_secs_f64(); } r",
+    );
 }
