@@ -126,7 +126,7 @@ fn cmd_record_remove(args: &Args, p: &Project) -> R<()> {
         ));
     }
     let amend_id = amend.id.clone();
-    fs::remove_file(p.record_path(&id)?)?;
+    p.remove_record(&id)?;
     p.write_guard()?;
     out(args, &json!({"removed": id, "amend": amend_id}), || {
         crate::strings::t(
@@ -176,9 +176,9 @@ fn remove_drawn_checkpoint(args: &Args, p: &Project, st: &crate::events::State, 
     let amend_id = amend.id.clone();
     let path = p.record_path(id)?;
     let before = fs::read(&path).ok();
-    fs::remove_file(&path)?;
+    p.remove_record(id)?;
     if let Err(e) = gates::amend_revise(p, &rest) {
-        crate::amend::undo_writes(&[(path, before)]);
+        crate::amend::undo_writes(p, &[(path, before)]);
         return Err(e);
     }
     out(

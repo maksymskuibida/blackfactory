@@ -28,6 +28,7 @@ pub mod guard;
 pub mod guardtable;
 pub mod held;
 pub mod hooks;
+pub mod inputsgen;
 pub mod intent_links;
 pub mod intents;
 pub mod judge;

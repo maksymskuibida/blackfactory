@@ -909,7 +909,22 @@ impl Project {
         let clean = strip_nulls(rec.clone());
         let text = toml::to_string_pretty(&clean)?;
         util::atomic_write(&path, text.as_bytes())?;
+        crate::inputsgen::move_inputs(self)?;
         Ok(())
+    }
+
+    /// Remove a record file and move the record generation after it (D-232). A file that is already
+    /// gone is not an error, and then nothing moves.
+    pub fn remove_record(&self, id: &str) -> R<bool> {
+        let path = self.record_path(id)?;
+        match fs::remove_file(&path) {
+            Ok(()) => {
+                crate::inputsgen::move_inputs(self)?;
+                Ok(true)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e.into()),
+        }
     }
 
     /// Write a record only if no file of that ID exists yet. Returns false when one does, and then
@@ -926,7 +941,10 @@ impl Project {
         let linked = fs::hard_link(&tmp, &path);
         let _ = fs::remove_file(&tmp);
         match linked {
-            Ok(()) => Ok(true),
+            Ok(()) => {
+                crate::inputsgen::move_inputs(self)?;
+                Ok(true)
+            }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
             Err(e) => Err(e.into()),
         }

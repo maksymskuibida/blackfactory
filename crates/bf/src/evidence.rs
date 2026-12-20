@@ -320,7 +320,7 @@ fn next_receipt_id(p: &Project) -> String {
     format!("rc-{:05}", max + 1)
 }
 
-pub(crate) fn write_receipt(p: &Project, mut v: Value) -> R<Value> {
+pub fn write_receipt(p: &Project, mut v: Value) -> R<Value> {
     let key = read_key(p).ok_or_else(|| {
         refuse(
             strings::t("sweep_core.evidence.write_receipt.1", &[]),
@@ -351,6 +351,8 @@ pub(crate) fn write_receipt(p: &Project, mut v: Value) -> R<Value> {
             Ok(mut f) => {
                 use std::io::Write;
                 f.write_all(text.as_bytes())?;
+                drop(f);
+                crate::inputsgen::move_receipts(p)?;
                 return Ok(v);
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
