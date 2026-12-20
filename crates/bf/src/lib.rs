@@ -62,6 +62,7 @@ pub mod shellparse;
 pub mod signals;
 pub mod spacefiles;
 pub mod spaces;
+pub mod statecache;
 pub mod statusline;
 pub mod store;
 pub mod strings;

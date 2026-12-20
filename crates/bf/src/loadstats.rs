@@ -31,8 +31,7 @@ pub enum Kind {
     ReceiptScans,
     RecordFilesRead,
     ReceiptFilesRead,
-    /// A stat walk of the record and receipt folders. Nothing counts it yet: the walk comes with the
-    /// state cache of U-210 (K-23), which counts one per walk, so a zero here is no measurement.
+    /// A stat walk of the record and receipt folders: `statecache::key::walk` counts one per walk.
     StatWalks,
     SummaryReads,
     GuardParses,
