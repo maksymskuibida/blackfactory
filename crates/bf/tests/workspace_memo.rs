@@ -90,15 +90,15 @@ fn workspace_memo_a_line_changed_after_the_memo_breaks_the_chain() {
     assert_ne!(text, changed);
     assert_eq!(text.len(), changed.len());
     fs::write(&path, &changed).unwrap();
-    let st = events::replay_workspace(&p).unwrap();
-    assert!(!st.chain_ok, "the changed line was not found");
-    same(&st, &full(&p));
-    // And with new lines after it.
+    // A warm command reads no byte before the cached length (C-48); the whole check finds the line.
+    assert!(events::replay_workspace(&p).unwrap().chain_ok);
+    assert!(!events::load_whole(&p, Place::Workspace).unwrap().chain_ok);
+    // A line changed in the tail after the memo is found by the warm command.
     fs::write(&path, &text).unwrap();
     assert!(events::replay_workspace(&p).unwrap().chain_ok);
     some_events(&p, 100);
     let grown = fs::read_to_string(&path).unwrap();
-    fs::write(&path, grown.replacen("\"h0\"", "\"h9\"", 1)).unwrap();
+    fs::write(&path, grown.replacen("\"h100\"", "\"h9\"", 1)).unwrap();
     assert!(!events::replay_workspace(&p).unwrap().chain_ok);
 }
 
