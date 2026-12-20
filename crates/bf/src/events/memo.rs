@@ -1,19 +1,21 @@
-//! The replay of the workspace log remembered between commands (T-15). Every command that asks for the
-//! state of the spaces would otherwise check the seal of every line of the workspace log and replay it
-//! whole, and that log grows with every change of a space's files.
+//! The replay of the workspace log remembered between commands (T-15, C-48). Every command that asks for
+//! the state of the spaces would otherwise check every line of the workspace log and replay it whole,
+//! and that log grows with every change of a space's files.
 //!
-//! The memo lies in the state folder, beside the key and the head. It holds the state replayed from the
-//! first `len` bytes of the log, the count and the last hash of those events, and a tag made with the key
-//! over those very bytes and the rest of the memo. It is used only when the log still begins with the
-//! same bytes and the tag agrees; then only the lines after them are checked and replayed. Any other
-//! case, and any line or head that does not agree, takes the full check, which says what is wrong. So
-//! the memo changes what a command costs, never what it finds.
+//! The memo lies in the state folder, beside the key and the head, in form 3. It holds the folded
+//! workspace state and the cached head (the count, the byte length of the open log, its last hash, its
+//! first event's hash and the sequence the open log begins at), and a first line with the HMAC of the
+//! workspace key over the memo's own bytes, checked before any parse. A memo larger than 64 MiB or of
+//! another form is not read. A warm command reads only the tail after the cached length
+//! (`events::load_tail`) and folds it in; a log that does not extend the memo takes `events::load_whole`
+//! once and the memo is written again. So the memo changes what a command costs, never what it finds.
 
 use super::head::Place;
 use super::workspace::{
-    apply, replay_log, IntentSt, NoteSt, SpaceSt, SyncKey, SyncSt, WaitingChange,
+    apply, replay_log_words, settle_turns, IntentSt, NoteSt, SpaceSt, SyncKey, SyncSt, TurnSt,
+    WaitingChange,
 };
-use super::{check_tail, log_from_bytes_with, read_log_bytes, WorkspaceState};
+use super::{CachedHead, Tail, WorkspaceState};
 use crate::refusal::R;
 use crate::store::Project;
 use crate::util;
@@ -22,7 +24,10 @@ use std::collections::BTreeMap;
 use std::fs;
 
 /// The form of the memo; a memo of another form is not read.
-const FORM: u32 = 2;
+const FORM: u32 = 3;
+
+/// The largest memo that is read.
+const LIMIT: u64 = 64 * 1024 * 1024;
 
 /// The file of the memo in the state folder.
 fn memo_path(p: &Project) -> std::path::PathBuf {
@@ -33,9 +38,13 @@ fn memo_path(p: &Project) -> std::path::PathBuf {
 #[derive(Serialize, Deserialize)]
 struct Body {
     form: u32,
-    len: usize,
+    len: u64,
     count: u64,
     last: String,
+    first_hash: String,
+    first_seq: u64,
+    /// The hash of the policy's approval and refusal words the turns were read with.
+    words: String,
     spaces: BTreeMap<String, SpaceSt>,
     intents: Vec<((String, String), IntentSt)>,
     accepted: BTreeMap<String, BTreeMap<String, String>>,
@@ -45,15 +54,26 @@ struct Body {
     put_back: Vec<(String, String)>,
     synced: Vec<(SyncKey, SyncSt)>,
     sync_allowed: Vec<String>,
+    turns: Vec<TurnSt>,
+    used: Vec<(String, u64)>,
+    last_human_seq: u64,
+    moved_first: Option<u64>,
+    decisions: Vec<serde_json::Value>,
+    kept_turns: Vec<u64>,
+    replay_events: Vec<serde_json::Value>,
+    marked_first: Vec<(u64, (String, String, String))>,
 }
 
 impl Body {
-    fn of(st: &WorkspaceState, len: usize, last: &str) -> Body {
+    fn of(st: &WorkspaceState, head: &CachedHead, first_hash: &str, words: &str) -> Body {
         Body {
             form: FORM,
-            len,
-            count: st.count,
-            last: last.to_string(),
+            len: head.len,
+            count: head.count,
+            last: head.last_hash.clone(),
+            first_hash: first_hash.to_string(),
+            first_seq: head.first_seq,
+            words: words.to_string(),
             spaces: st.spaces.clone(),
             intents: st.intents.clone().into_iter().collect(),
             accepted: st.accepted.clone(),
@@ -63,6 +83,23 @@ impl Body {
             put_back: st.put_back.clone(),
             synced: st.synced.clone().into_iter().collect(),
             sync_allowed: st.sync_allowed.iter().cloned().collect(),
+            turns: st.turns.clone(),
+            used: st.used.iter().cloned().collect(),
+            last_human_seq: st.last_human_seq,
+            moved_first: st.moved_first,
+            decisions: st.decisions.clone(),
+            kept_turns: st.kept_turns.iter().copied().collect(),
+            replay_events: st.replay_events.clone(),
+            marked_first: st.marked_first.clone().into_iter().collect(),
+        }
+    }
+
+    fn head(&self) -> CachedHead {
+        CachedHead {
+            count: self.count,
+            len: self.len,
+            last_hash: self.last.clone(),
+            first_seq: self.first_seq,
         }
     }
 
@@ -77,6 +114,15 @@ impl Body {
             put_back: self.put_back,
             synced: self.synced.into_iter().collect(),
             sync_allowed: self.sync_allowed.into_iter().collect(),
+            turns: self.turns,
+            used: self.used.into_iter().collect(),
+            last_human_seq: self.last_human_seq,
+            moved_first: self.moved_first,
+            decisions: self.decisions,
+            kept_turns: self.kept_turns.into_iter().collect(),
+            replay_events: self.replay_events,
+            marked_first: self.marked_first.into_iter().collect(),
+            turns_dirty: false,
             chain_ok: true,
             chain_error: None,
             head_error: None,
@@ -85,166 +131,131 @@ impl Body {
     }
 }
 
-/// The bytes of the log hashed on one thread; a longer log is hashed in pieces of this size at once.
-const PIECE: usize = 256 * 1024;
-
-/// The tag of a memo: the key over the length of the log's first bytes, the SHA-256 of each piece of
-/// them, and the memo's own text.
-fn tag(mac: &util::HmacKey, prefix: &[u8], body: &[u8]) -> String {
-    let pieces: Vec<&[u8]> = prefix.chunks(PIECE).collect();
-    let threads = std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(1)
-        .min(8);
-    let digests: Vec<[u8; 32]> = if pieces.len() < 2 || threads < 2 {
-        pieces.iter().map(|x| digest(x)).collect()
-    } else {
-        let per = pieces.len().div_ceil(threads);
-        std::thread::scope(|s| {
-            let handles: Vec<_> = pieces
-                .chunks(per)
-                .map(|group| s.spawn(|| group.iter().map(|x| digest(x)).collect::<Vec<_>>()))
-                .collect();
-            handles
-                .into_iter()
-                .flat_map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
-                .collect()
-        })
-    };
-    crate::loadstats::bump_at(
-        crate::loadstats::Kind::LogBytesBeforeCached,
-        Place::Workspace,
-        prefix.len() as u64,
-    );
-    let len = (prefix.len() as u64).to_be_bytes();
-    let mut parts: Vec<&[u8]> = vec![&len];
-    parts.extend(digests.iter().map(|d| d.as_slice()));
-    parts.push(body);
-    mac.hex_parts(&parts)
+/// The policy's approval and refusal words, which the messages of the log are read with.
+fn words_of(p: &Project) -> super::Words {
+    super::Words {
+        approve: p.policy.human.approval_words.clone(),
+        refuse: p.policy.human.refusal_words.clone(),
+    }
 }
 
-fn digest(bytes: &[u8]) -> [u8; 32] {
-    use sha2::{Digest, Sha256};
-    Sha256::digest(bytes).into()
+/// The hash of the words the turns of the workspace log are read with: a changed policy throws the memo away.
+fn words_hash(p: &Project) -> String {
+    let h = &p.policy.human;
+    util::sha256_hex(
+        serde_json::to_string(&(&h.approval_words, &h.refusal_words))
+            .unwrap_or_default()
+            .as_bytes(),
+    )
 }
 
-/// The state of the spaces, as `replay_log` gives it for the whole workspace log. The shared hold of the
-/// workspace lock covers only the read of the head and the bytes (the head first, as every load reads it);
-/// the memo, the check of the lines and the replay run once it is let go.
+/// The state of the spaces, as `replay_log` gives it for the whole workspace log. With a memo that the
+/// key's tag holds, only the bytes after its cached length are read and checked; any other case reads
+/// the whole log across its parts once, which says what is wrong.
 pub fn replay_workspace(p: &Project) -> R<WorkspaceState> {
     let place = Place::Workspace;
-    let (head, text) = {
-        let _guard = place.lock_shared(p).ok();
-        let head = super::read_head_at(p, place).map(|h| (h.count, h.last_hash));
-        (head, read_log_bytes(p, place)?)
-    };
-    #[cfg(feature = "test_seam")]
-    super::probe::checking(p, place);
     let key = p.read_key();
-    let valid_len = text
-        .iter()
-        .rposition(|b| *b == b'\n')
-        .map(|i| i + 1)
-        .unwrap_or(0);
+    let words = words_hash(p);
     if let Some(k) = key.as_deref() {
         let mac = util::HmacKey::new(k.as_bytes());
-        if let Some(st) = from_memo(p, &mac, k, &text, valid_len, head.as_ref()) {
-            return Ok(st);
+        if let Some(b) = read_memo(p, &mac, &words) {
+            // A tail that changed or does not follow the memo is no failure here: the whole read
+            // below finds it and says what is wrong.
+            if let Ok(Tail::Extends(t)) = super::load_tail(p, place, &b.head()) {
+                let first_hash = b.first_hash.clone();
+                let mut st = b.into_state();
+                let grew = !t.events.is_empty();
+                for ev in &t.events {
+                    apply(&mut st, ev);
+                }
+                st.count = t.head.count;
+                settle_turns(&mut st, &words_of(p));
+                if grew {
+                    remember(p, &mac, &t.head, &first_hash, &words, &st);
+                }
+                return Ok(st);
+            }
         }
     }
-    crate::loadstats::bump_at(crate::loadstats::Kind::LogWholeReads, place, 1);
-    let log = log_from_bytes_with(p, place, &text, head);
-    let st = replay_log(&log);
+    let log = super::load_whole(p, place)?;
+    let st = replay_log_words(&log, &words_of(p));
     if let Some(k) = key.as_deref() {
         if st.chain_ok && st.head_error.is_none() {
             let mac = util::HmacKey::new(k.as_bytes());
-            remember(p, &mac, &text[..log.valid_len], &st, &log.last_hash);
+            let (first_seq, first_hash) = first_event(p);
+            let head = CachedHead {
+                count: log.events.len() as u64,
+                len: log.valid_len as u64,
+                last_hash: log.last_hash.clone(),
+                first_seq,
+            };
+            remember(p, &mac, &head, &first_hash, &words, &st);
         }
     }
     Ok(st)
 }
 
-/// The state from the memo and the lines after it, or none when the memo cannot be used.
-fn from_memo(
-    p: &Project,
-    mac: &util::HmacKey,
-    key: &str,
-    text: &[u8],
-    valid_len: usize,
-    head: Option<&(u64, String)>,
-) -> Option<WorkspaceState> {
-    let memo = fs::read(memo_path(p)).ok()?;
-    let cut = memo.iter().position(|b| *b == b'\n')?;
-    let (given, body) = (&memo[..cut], &memo[cut + 1..]);
-    // The form and the length are read first, so a log shorter than the memo is not hashed.
-    #[derive(Deserialize)]
-    struct Peek {
-        form: u32,
-        len: usize,
-    }
-    let peek: Peek = serde_json::from_slice(body).ok()?;
-    if peek.form != FORM || peek.len > valid_len {
+/// The sequence and the hash of the first event of the open workspace log: what a memo records of where
+/// the open part begins.
+fn first_event(p: &Project) -> (u64, String) {
+    use std::io::{BufRead, BufReader};
+    let Ok(f) = fs::File::open(Place::Workspace.log_path(p)) else {
+        return (1, String::new());
+    };
+    let mut line = String::new();
+    let _ = BufReader::new(f).read_line(&mut line);
+    let hash = serde_json::from_str::<serde_json::Value>(&line)
+        .ok()
+        .and_then(|v| v["h"].as_str().map(str::to_string))
+        .unwrap_or_default();
+    (
+        super::parts::first_seq_of(line.as_bytes()).unwrap_or(1),
+        hash,
+    )
+}
+
+/// The memo's body when its file is of the limit, its tag holds over its bytes (checked before any
+/// parse), and it is of this form and of these words.
+fn read_memo(p: &Project, mac: &util::HmacKey, words: &str) -> Option<Body> {
+    let path = memo_path(p);
+    if fs::metadata(&path).ok()?.len() > LIMIT {
         return None;
     }
-    if tag(mac, &text[..peek.len], body).as_bytes() != given {
+    let memo = fs::read(&path).ok()?;
+    let cut = memo.iter().position(|b| *b == b'\n')?;
+    let (given, body) = (&memo[..cut], &memo[cut + 1..]);
+    if mac.hex(body).as_bytes() != given {
         return None;
     }
     let b: Body = serde_json::from_slice(body).ok()?;
-    let tail = String::from_utf8_lossy(&text[b.len..valid_len]);
-    let (events, last) = check_tail(p, Place::Workspace, &tail, key, b.count, &b.last)?;
-    crate::loadstats::bump_at(
-        crate::loadstats::Kind::LogEventsAfterHead,
-        Place::Workspace,
-        events.len() as u64,
-    );
-    let total = b.count + events.len() as u64;
-    // The head kept outside the project, compared as the full check compares it.
-    let hash_at = |n: u64| -> Option<String> {
-        if n == total {
-            Some(last.clone())
-        } else if n == b.count {
-            Some(b.last.clone())
-        } else if n > b.count && n < total {
-            events[(n - b.count - 1) as usize]["h"]
-                .as_str()
-                .map(str::to_string)
-        } else {
-            None
-        }
-    };
-    match head {
-        Some((count, last_hash)) => {
-            if total < *count || (*count > 0 && hash_at(*count)? != *last_hash) {
-                return None;
-            }
-        }
-        None if total > 0 => return None,
-        None => {}
-    }
-    let grew = !events.is_empty();
-    let mut st = b.into_state();
-    for ev in &events {
-        apply(&mut st, ev);
-    }
-    st.count = total;
-    if grew {
-        remember(p, mac, &text[..valid_len], &st, &last);
-    }
-    Some(st)
+    (b.form == FORM && b.words == words).then_some(b)
 }
 
-/// Write the memo for the log's first bytes `prefix` and the state they replay into. A memo that
-/// cannot be written is no failure: the next command checks the whole log.
-fn remember(p: &Project, mac: &util::HmacKey, prefix: &[u8], st: &WorkspaceState, last: &str) {
+/// Write the memo for the cached head and the state folded up to it. A memo that cannot be written is
+/// no failure: the next command reads the whole log.
+fn remember(
+    p: &Project,
+    mac: &util::HmacKey,
+    head: &CachedHead,
+    first_hash: &str,
+    words: &str,
+    st: &WorkspaceState,
+) {
     // A log with no event has nothing worth remembering, and no state folder is made for a memo.
-    if st.count == 0 || !p.state_dir().is_dir() {
+    if head.count == 0 || !p.state_dir().is_dir() {
         return;
     }
-    let Ok(body) = serde_json::to_vec(&Body::of(st, prefix.len(), last)) else {
+    let Ok(body) = serde_json::to_vec(&Body::of(st, head, first_hash, words)) else {
         return;
     };
-    let mut out = tag(mac, prefix, &body).into_bytes();
+    let mut out = mac.hex(&body).into_bytes();
     out.push(b'\n');
     out.extend_from_slice(&body);
+    // A memo over the limit would never be read: write none, and take a stale one away, so the cost of
+    // the whole read is plain and is not paid again for a memo that cannot serve.
+    if out.len() as u64 > LIMIT {
+        let _ = fs::remove_file(memo_path(p));
+        return;
+    }
     let _ = util::atomic_write(&memo_path(p), &out);
 }
