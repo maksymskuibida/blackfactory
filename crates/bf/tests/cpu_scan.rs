@@ -154,6 +154,7 @@ fn judge_inner(pat: &str, rest: &str, name: &str, s: &Src, shown: &str, v: &mut 
 }
 
 /// The expression a function ends with: what follows its last `;` or closed block at its own level.
+#[allow(clippy::needless_range_loop)]
 fn tail_of(m: &str, body: (usize, usize)) -> Option<(usize, usize)> {
     let b = m.as_bytes();
     let mut d = 0i32;
@@ -595,6 +596,7 @@ fn follow_returns(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn trace(
     srcs: &[Src],
     si: usize,

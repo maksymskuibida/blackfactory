@@ -375,7 +375,7 @@ fn clock_aliases(srcs: &[Src]) -> HashSet<String> {
                 }
                 let at = skip_ws(m, pos + w.len());
                 if m[at..].starts_with("as")
-                    && !m[at..].as_bytes().get(2).is_some_and(|b| is_ident(*b))
+                    && !m.as_bytes()[at..].get(2).is_some_and(|b| is_ident(*b))
                 {
                     let name_at = skip_ws(m, at + 2);
                     let name: String = m[name_at..]
@@ -411,6 +411,7 @@ fn clock_aliases(srcs: &[Src]) -> HashSet<String> {
 }
 
 /// The expression a `bool` function ends with: what follows its last `;` or closed block at its own level.
+#[allow(clippy::needless_range_loop)]
 fn tail_of(m: &str, body: (usize, usize)) -> Option<(usize, usize)> {
     let b = m.as_bytes();
     let mut d = 0i32;
