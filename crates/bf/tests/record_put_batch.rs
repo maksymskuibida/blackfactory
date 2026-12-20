@@ -330,3 +330,61 @@ fn ids_reserved_in_one_call_are_the_ids_a_put_of_drafts_that_link_each_other_use
     fx.must(&put_args(Some("decision"), &files));
     assert!(exists(&fx, &ids[0]) && exists(&fx, &ids[1]));
 }
+
+fn with_implementer(fx: &Fx) {
+    let agents = fx.root.join(".claude/agents");
+    fs::create_dir_all(&agents).unwrap();
+    fs::write(agents.join("implementer.md"), "stand-in\n").unwrap();
+}
+
+#[test]
+fn a_put_by_folder_with_a_token_is_checked_for_the_parts_of_its_row() {
+    let fx = Fx::new();
+    with_implementer(&fx);
+    let dir = fx.root.join("drafts-dir");
+    fs::create_dir_all(&dir).unwrap();
+    // No link to a decision, which the row of a requirement asks.
+    let json = r#"{"id":"R-40","kind":"requirement","title":"One","text":"t","acceptance":["a"]}"#;
+    fs::write(dir.join("a.json"), json).unwrap();
+    let d = dir.to_str().unwrap();
+    let o = fx.refused(&["record", "put", "--dir", d, "--token", "t"]);
+    assert!(o.stderr.contains("decision_link"), "{}", o.stderr);
+    assert!(!exists(&fx, "R-40"));
+}
+
+#[test]
+fn a_change_file_with_a_token_is_checked_for_the_parts_of_its_row() {
+    let fx = Fx::new();
+    with_implementer(&fx);
+    let f = fx.root.join("changes-parts.json");
+    let json = r#"[{"record":{"id":"R-40","kind":"requirement","title":"One","text":"t","acceptance":["a"]}}]"#;
+    fs::write(&f, json).unwrap();
+    let o = fx.refused(&["record", "apply", "--changes", f.to_str().unwrap(), "--token", "t"]);
+    assert!(o.stderr.contains("decision_link"), "{}", o.stderr);
+    assert!(!exists(&fx, "R-40"));
+}
+
+#[test]
+fn a_put_by_folder_or_a_change_file_from_a_working_copy_needs_the_kind_word() {
+    let fx = Fx::tiny_run();
+    let wc = unit_copy(&fx);
+    let dir = fx.root.join("drafts-dir-copy");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("a.json"),
+        r#"{"id":"F-9","kind":"finding","title":"t","unit":"U-1","severity":"high"}"#,
+    )
+    .unwrap();
+    let d = dir.to_str().unwrap();
+    let o = fx.bf_in(&wc, &["record", "put", "--dir", d]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(o.stderr.contains("kind word"), "{}", o.stderr);
+    let o = fx.bf_in(&wc, &["record", "put", "requirement", "--dir", d]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(!exists(&fx, "F-9"));
+    let f = fx.root.join("changes-copy.json");
+    fs::write(&f, r#"[{"record":{"id":"F-9","kind":"finding","title":"t","unit":"U-1","severity":"high"}}]"#).unwrap();
+    let o = fx.bf_in(&wc, &["record", "apply", "--changes", f.to_str().unwrap()]);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(!exists(&fx, "F-9"));
+}

@@ -326,6 +326,11 @@
 "cli.record.apply_not_list.because" = "the file is not a JSON list with at least one change"
 "cli.record.apply_not_list.do_this.1" = "Write `[{{\"id\": \"D-1\", \"set\": {{\"title\": \"...\"}}}}, {{\"id\": \"D-2\", \"replace\": [{{\"field\": \"why\", \"old\": \"...\", \"new\": \"...\"}}]}}, {{\"record\": {{...}}}}]`."
 "cli.record.apply_not_list.worked_when" = "`bf record apply` prints one line for each record."
+
+"cli.record.apply_from_copy.refused" = "apply a change file from a working copy"
+"cli.record.apply_from_copy.because" = "a put from a working copy is judged by its kind word, and a change file names none"
+"cli.record.apply_from_copy.do_this.1" = "Put each record with `bf record put <kind> --file <f>`, or run `bf record apply` from the main checkout."
+"cli.record.apply_from_copy.worked_when" = "the records are put and `bf record put` prints the ID of each."
 "cli.record.apply_shape.refused" = "apply this change"
 "cli.record.apply_shape.because" = "a change is one of `{{\"id\", \"set\": {{fields}}}}`, `{{\"id\", \"replace\": [{{\"field\", \"old\", \"new\"}}]}}` or `{{\"record\": {{whole record}}}}`, and nothing else"
 "cli.record.apply_shape.do_this.1" = "Rewrite the change in one of the three forms."

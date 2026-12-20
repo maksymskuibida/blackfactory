@@ -379,6 +379,14 @@ fn check_record(
     }
     schema::validate_or_refuse(kind, &rec)?;
     crate::layers::check_put_in(p, kind.name, &rec, batch)?;
+    // A role puts its record with its token or from a working copy, and the table of artifacts names the
+    // parts it holds (C-31, D-202): a batch and a change file are judged as a single put is.
+    take_parts(
+        p,
+        kind,
+        &rec,
+        args.flag("token").is_some() || real_zone(p).is_some(),
+    )?;
     let id = s(&rec, "id").to_string();
     let cst;
     let st = match pre {
@@ -578,6 +586,11 @@ fn cmd_record_put_batch(args: &Args, p: &Project) -> R<()> {
         Some(k) => Some(kind_arg(k)?),
         None => None,
     };
+    // A put from a working copy names the kind word, which is all the guard reads of it (TH-33).
+    let in_copy = real_zone(p).is_some();
+    if in_copy && default_kind.is_none() {
+        return Err(crate::refusal::from_key("record_batch.copy_word", &[]));
+    }
     let mut paths: Vec<(String, String)> = vec![];
     if args.has("dir") || args.flag("dir").is_some() {
         let dir = args.need("dir", &super::what("record_dir"))?;
@@ -613,6 +626,14 @@ fn cmd_record_put_batch(args: &Args, p: &Project) -> R<()> {
         let read = read_data_in(p, path).and_then(|mut rec| {
             strip_context(&mut rec);
             let named = rec.get("kind").and_then(|v| v.as_str());
+            if let (true, Some(w), Some(own)) = (in_copy, default_kind, named) {
+                if own != w.name {
+                    return Err(crate::refusal::from_key(
+                        "record_batch.copy_kind",
+                        &[("file", name), ("kind", own), ("word", w.name)],
+                    ));
+                }
+            }
             let kind = match named {
                 Some(k) => kind_arg(k)?,
                 None => match rec
@@ -895,6 +916,10 @@ fn replace_in_field(rec: &mut Value, field: &str, old: &str, new: &str) -> Resul
 /// one a put would replace: the record on file. Each resulting record then goes through the same checks
 /// and the same write as a batch put; a change that leaves its record as it is is reported and not written.
 fn cmd_record_apply(args: &Args, p: &Project) -> R<()> {
+    // A change file names no kind word, which is all the guard reads of a put from a working copy (TH-33).
+    if real_zone(p).is_some() {
+        return Err(crate::refusal::from_key("cli.record.apply_from_copy", &[]));
+    }
     let path = args.need("changes", &super::what("record_changes"))?;
     let safe = p.safe_input(std::path::Path::new(path))?;
     let text = fs::read_to_string(&safe).map_err(|e| {
