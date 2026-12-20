@@ -181,12 +181,11 @@ fn judge_inner(pat: &str, rest: &str, name: &str, s: &Src, shown: &str, v: &mut 
     let body = body.strip_suffix('}').unwrap_or(body);
     let framed = format!("{{{body}");
     let mut rets: Vec<String> = tail_of(&framed, (0, framed.len()))
-        .map(|(a, z)| framed[a..z].to_string())
         .into_iter()
+        .map(|(a, z)| framed[a..z].to_string())
         .collect();
-    for p in find_word(body, "return") {
-        let from = p + 6;
-        rets.push(body[from..clause_end(body, from)].to_string());
+    for (a, z) in returns_of(body, 0, body.len()) {
+        rets.push(body[a..z].to_string());
     }
     let mut refused = false;
     let mut accepted = false;
@@ -207,27 +206,222 @@ fn judge_inner(pat: &str, rest: &str, name: &str, s: &Src, shown: &str, v: &mut 
     }
 }
 
-/// The expression a function ends with: what follows its last `;` or closed block at its own level.
+/// The expressions a block ends with: what follows its last `;` or closed block at its own level. When that
+/// is itself a block, an if/else or a match, the tail of each of its arms is followed in turn.
+fn tail_of(m: &str, body: (usize, usize)) -> Vec<(usize, usize)> {
+    tails_in(m, body.0 + 1, body.1)
+}
+
+/// The tails of the contents of a block, between `a` and `z` (the braces excluded).
 #[allow(clippy::needless_range_loop)]
-fn tail_of(m: &str, body: (usize, usize)) -> Option<(usize, usize)> {
+fn tails_in(m: &str, a: usize, z: usize) -> Vec<(usize, usize)> {
     let b = m.as_bytes();
     let mut d = 0i32;
-    let mut start = body.0 + 1;
-    for k in body.0 + 1..body.1 {
+    let mut start = a;
+    for k in a..z.min(b.len()) {
         match b[k] {
             b'(' | b'[' | b'{' => d += 1,
             b')' | b']' => d -= 1,
             b'}' => {
                 d -= 1;
                 if d == 0 {
-                    start = k + 1;
+                    let next = skip_ws(m, k + 1).min(z);
+                    // A block that ends the contents is the tail itself, so it is not cut off.
+                    let continues = next >= z
+                        || b[next] == b'.'
+                        || b[next] == b'?'
+                        || (m[next..z].starts_with("else")
+                            && !b.get(next + 4).is_some_and(|c| is_ident(*c)));
+                    if !continues {
+                        start = k + 1;
+                    }
                 }
             }
             b';' if d == 0 => start = k + 1,
             _ => {}
         }
     }
-    (!m[start..body.1].trim().is_empty()).then_some((start, body.1))
+    expr_tails(m, start, z)
+}
+
+/// The tails of one expression: itself, unless it is a block, an if/else chain or a match, which give the
+/// tails of their arms.
+fn expr_tails(m: &str, a: usize, z: usize) -> Vec<(usize, usize)> {
+    let t = m[a..z].trim();
+    if t.is_empty() {
+        return Vec::new();
+    }
+    let ts = a + (m[a..z].len() - m[a..z].trim_start().len());
+    let te = ts + t.len();
+    let b = m.as_bytes();
+    if b[ts] == b'{' {
+        if close_of(m, ts) == Some(te - 1) {
+            return tails_in(m, ts + 1, te - 1);
+        }
+        return vec![(ts, te)];
+    }
+    let word = |w: &str| t.starts_with(w) && !b.get(ts + w.len()).is_some_and(|c| is_ident(*c));
+    let is_if = word("if");
+    let is_match = word("match");
+    if (is_if || is_match || word("unsafe")) && b[te - 1] == b'}' {
+        // The blocks of the item at its own level.
+        let mut blocks = Vec::new();
+        let mut k = ts;
+        while k < te {
+            match b[k] {
+                b'(' | b'[' => k = close_of(m, k).unwrap_or(te) + 1,
+                b'{' => {
+                    let c = close_of(m, k).unwrap_or(te - 1);
+                    blocks.push((k, c));
+                    k = c + 1;
+                }
+                _ => k += 1,
+            }
+        }
+        if blocks.last().map(|x| x.1) == Some(te - 1) {
+            let mut out = Vec::new();
+            if is_match {
+                let (o, c) = blocks[blocks.len() - 1];
+                out.extend(arm_tails(m, o + 1, c));
+            } else {
+                for (o, c) in blocks {
+                    out.extend(tails_in(m, o + 1, c));
+                }
+            }
+            return out;
+        }
+    }
+    vec![(ts, te)]
+}
+
+/// The tails of the arms of a match, between its braces.
+#[allow(clippy::needless_range_loop)]
+fn arm_tails(m: &str, a: usize, z: usize) -> Vec<(usize, usize)> {
+    let b = m.as_bytes();
+    let mut out = Vec::new();
+    let mut k = a;
+    while k < z {
+        // The arrow of this arm, outside every bracket.
+        let mut d = 0i32;
+        let mut arrow = None;
+        while k < z {
+            match b[k] {
+                b'(' | b'[' | b'{' => d += 1,
+                b')' | b']' | b'}' => d -= 1,
+                b'=' if d == 0 && b.get(k + 1) == Some(&b'>') => {
+                    arrow = Some(k + 2);
+                    break;
+                }
+                _ => {}
+            }
+            k += 1;
+        }
+        let Some(from) = arrow else { break };
+        // The arm's expression ends at a comma, or at a closed block that nothing continues.
+        let mut d = 0i32;
+        let mut end = z;
+        for j in from..z {
+            match b[j] {
+                b'(' | b'[' | b'{' => d += 1,
+                b')' | b']' => d -= 1,
+                b'}' => {
+                    d -= 1;
+                    if d == 0 {
+                        let next = skip_ws(m, j + 1).min(z);
+                        if next >= z || !matches!(b[next], b'.' | b'?') {
+                            end = j + 1;
+                            break;
+                        }
+                    }
+                }
+                b',' if d == 0 => {
+                    end = j;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        out.extend(expr_tails(m, from, end));
+        k = end;
+        while k < z && (b[k] == b',' || b[k].is_ascii_whitespace()) {
+            k += 1;
+        }
+    }
+    out
+}
+
+/// The clauses of the `return`s between `a` and `z` that belong to this block: a `return` inside a nested
+/// closure returns from that closure and is left out.
+fn returns_of(m: &str, a: usize, z: usize) -> Vec<(usize, usize)> {
+    let nested = closure_ranges(m, a, z);
+    find_word(&m[a..z], "return")
+        .into_iter()
+        .map(|p| a + p)
+        .filter(|p| !nested.iter().any(|(s, e)| p >= s && p < e))
+        .map(|p| (p + 6, clause_end(m, p + 6).min(z)))
+        .collect()
+}
+
+/// The bodies of the closures written between `a` and `z`.
+#[allow(clippy::needless_range_loop)]
+fn closure_ranges(m: &str, a: usize, z: usize) -> Vec<(usize, usize)> {
+    let b = m.as_bytes();
+    let mut out = Vec::new();
+    let mut k = a;
+    while k < z {
+        if b[k] != b'|' {
+            k += 1;
+            continue;
+        }
+        let before = m[a..k].trim_end();
+        let opens = before.is_empty()
+            || before.ends_with(['(', ',', '=', '{', ';', '[', ':'])
+            || before.ends_with("move")
+            || before.ends_with("return");
+        if !opens {
+            k += if b.get(k + 1) == Some(&b'|') { 2 } else { 1 };
+            continue;
+        }
+        let mut from = if b.get(k + 1) == Some(&b'|') {
+            k + 2
+        } else {
+            match m[k + 1..z].find('|') {
+                Some(j) => k + 1 + j + 1,
+                None => break,
+            }
+        };
+        from = skip_ws(m, from).min(z);
+        if m[from..z].starts_with("->") {
+            from = m[from..z].find('{').map_or(z, |j| from + j);
+        }
+        let end = if from < z && b[from] == b'{' {
+            close_of(m, from).map_or(z, |c| c + 1)
+        } else {
+            let mut d = 0i32;
+            let mut e = z;
+            for j in from..z {
+                match b[j] {
+                    b'(' | b'[' | b'{' => d += 1,
+                    b')' | b']' | b'}' => {
+                        d -= 1;
+                        if d < 0 {
+                            e = j;
+                            break;
+                        }
+                    }
+                    b',' | b';' if d == 0 => {
+                        e = j;
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            e
+        };
+        out.push((from, end));
+        k = from.max(k + 1);
+    }
+    out
 }
 
 pub(crate) struct Src {
@@ -624,11 +818,8 @@ fn follow_returns(
             continue;
         }
         for f in s.fns.iter().filter(|f| f.name == name) {
-            let mut rets: Vec<(usize, usize)> = tail_of(&s.m, f.body).into_iter().collect();
-            for p in find_word(&s.m[f.body.0..f.body.1], "return") {
-                let p = f.body.0 + p + 6;
-                rets.push((p, clause_end(&s.m, p)));
-            }
+            let mut rets: Vec<(usize, usize)> = tail_of(&s.m, f.body);
+            rets.extend(returns_of(&s.m, f.body.0, f.body.1));
             for (a, z) in rets {
                 let t = s.m[a..z].trim();
                 let lead = a + (s.m[a..z].len() - s.m[a..z].trim_start().len());
@@ -1616,10 +1807,47 @@ fn planted_a_closure_whose_tail_returns_the_first_place_fails_even_when_the_seco
     assert!(first[0].contains("closure's result of `measure`"), "{first:?}");
     assert!(at("_keep.as_secs_f64() * 1000.0").is_empty());
     // The first place carried through a name, or a whole pair with no `.1`, is refused too.
-    assert_eq!(at("{ let w = o; w.as_secs_f64() }").len(), 1);
+    let carried = at("{ let w = o; w.as_secs_f64() }");
+    assert_eq!(carried.len(), 1, "{carried:?}");
+    assert!(carried[0].contains("closure's result of `measure`"), "{carried:?}");
     let whole = planted_fn(
         "",
         "    let with = || {\n        let r = cpu_time::measure(|| work());\n        let _keep = r.1;\n        cpu_time::ms(r.0)\n    };\n    cpu_time::budget(\"a\", with(), 10.0);",
     );
     assert_eq!(whole.len(), 1, "{whole:?}");
+}
+
+#[test]
+fn planted_a_closure_that_ends_in_a_block_an_if_or_a_match_is_followed_into_each_arm() {
+    let at = |body: &str| {
+        planted_fn(
+            "fn wall_of(f: impl FnOnce()) -> std::time::Duration {\n    let t = std::time::Instant::now();\n    f();\n    t.elapsed()\n}",
+            &format!(
+                "    let with = || {{\n        let (o, took) = cpu_time::measure(|| wall_of(|| work()));\n        {body}\n    }};\n    cpu_time::budget(\"a\", with(), 10.0);"
+            ),
+        )
+    };
+    let refused = |body: &str| {
+        let v = at(body);
+        assert_eq!(v.len(), 1, "{body}: {v:?}");
+        assert!(v[0].contains("closure's result of `measure`"), "{body}: {v:?}");
+    };
+    // A return of the second place, then a closed block that returns the first place.
+    refused(
+        "if took.is_zero() { return took.as_secs_f64() * 1000.0; } { o.as_secs_f64() * 1000.0 }",
+    );
+    // An if/else and a match whose arms end in the first place, also when the other arm is the second.
+    refused("if took.is_zero() { took.as_secs_f64() } else { o.as_secs_f64() }");
+    refused("match 1 { 0 => took.as_secs_f64(), _ => { o.as_secs_f64() } }");
+    refused("if took.is_zero() { 1.0 } else if o.is_zero() { o.as_secs_f64() } else { 2.0 }");
+    // The same shapes that return only the second place pass.
+    assert!(at("{ took.as_secs_f64() * 1000.0 }").is_empty());
+    assert!(at("if o.is_zero() { took.as_secs_f64() } else { took.as_secs_f64() * 2.0 }").is_empty());
+    assert!(at("match 1 { 0 => took.as_secs_f64(), _ => { took.as_secs_f64() } }").is_empty());
+    // A `return` inside a nested closure returns from that closure, not from this block.
+    assert!(
+        at("let _f = || { return o.as_secs_f64(); }; took.as_secs_f64()").is_empty(),
+        "a return inside a nested closure is not a return of the block"
+    );
+    refused("let _f = || { return took.as_secs_f64(); }; o.as_secs_f64()");
 }
