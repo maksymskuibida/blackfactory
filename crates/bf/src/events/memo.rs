@@ -153,6 +153,35 @@ fn words_hash(p: &Project) -> String {
 /// key's tag holds, only the bytes after its cached length are read and checked; any other case reads
 /// the whole log across its parts once, which says what is wrong.
 pub fn replay_workspace(p: &Project) -> R<WorkspaceState> {
+    workspace_state(p, Mode::Write)
+}
+
+/// Leave a memo of the empty workspace log in the state folder of a project made now, which has no log
+/// file yet: the one case in which a memo is written for a log that does not exist. A project made
+/// before has none, and a command that only reads it writes no file.
+pub fn seed_workspace(p: &Project) {
+    let _ = workspace_state(p, Mode::Seed);
+}
+
+/// What a replay may write.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    /// A memo, once the workspace log file exists.
+    Write,
+    /// A memo, the log file existing or not.
+    Seed,
+    /// No file.
+    Peek,
+}
+
+/// The same state, with no file written: for a pass that must leave the state folder as it found it.
+pub fn peek_workspace(p: &Project) -> R<WorkspaceState> {
+    workspace_state(p, Mode::Peek)
+}
+
+fn workspace_state(p: &Project, mode: Mode) -> R<WorkspaceState> {
+    let write = mode != Mode::Peek;
+    let seed = mode == Mode::Seed;
     let place = Place::Workspace;
     let key = p.read_key();
     let words = words_hash(p);
@@ -170,8 +199,8 @@ pub fn replay_workspace(p: &Project) -> R<WorkspaceState> {
                 }
                 st.count = t.head.count;
                 settle_turns(&mut st, &words_of(p));
-                if grew {
-                    remember(p, &mac, &t.head, &first_hash, &words, &st);
+                if grew && write {
+                    remember(p, &mac, &t.head, &first_hash, &words, &st, seed);
                 }
                 return Ok(st);
             }
@@ -179,7 +208,7 @@ pub fn replay_workspace(p: &Project) -> R<WorkspaceState> {
     }
     let log = super::load_whole(p, place)?;
     let st = replay_log_words(&log, &words_of(p));
-    if let Some(k) = key.as_deref() {
+    if let Some(k) = key.as_deref().filter(|_| write) {
         if st.chain_ok && st.head_error.is_none() {
             let mac = util::HmacKey::new(k.as_bytes());
             let (first_seq, first_hash) = first_event(p);
@@ -189,7 +218,7 @@ pub fn replay_workspace(p: &Project) -> R<WorkspaceState> {
                 last_hash: log.last_hash.clone(),
                 first_seq,
             };
-            remember(p, &mac, &head, &first_hash, &words, &st);
+            remember(p, &mac, &head, &first_hash, &words, &st, seed);
         }
     }
     Ok(st)
@@ -240,10 +269,13 @@ fn remember(
     first_hash: &str,
     words: &str,
     st: &WorkspaceState,
+    seed: bool,
 ) {
     // No state folder is made for a memo. A log with no event is remembered too (its head is a count of
-    // zero), so the second ask of a command is served by the memo and not by another whole read.
-    if !p.state_dir().is_dir() {
+    // zero), so the second ask of a command is served by the memo and not by another whole read; but
+    // only when the workspace log file exists, or when the project is made now (`seed`): a project made
+    // before has no such file and gets no memo, so a command that only reads it writes no file there.
+    if !p.state_dir().is_dir() || !(seed || Place::Workspace.log_path(p).is_file()) {
         return;
     }
     let Ok(body) = serde_json::to_vec(&Body::of(st, head, first_hash, words)) else {
