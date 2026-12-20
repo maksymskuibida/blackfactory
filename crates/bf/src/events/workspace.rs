@@ -26,6 +26,28 @@ pub struct SpaceSt {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IntentSt {
     pub archived: bool,
+    /// The `turn` of the latest `intent.created` with `log` = `workspace` that names one.
+    pub created_turn: Option<u64>,
+}
+
+/// A message of the human recorded in the workspace log (a `human.turn` event), with what the replay
+/// marks of it: `used` is set at once for text a program wrote.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnSt {
+    pub seq: u64,
+    pub text: String,
+    pub at: String,
+    pub transcript: String,
+    pub session: String,
+    pub space: String,
+    pub intent: String,
+    pub count: u64,
+    pub mark: bool,
+    pub notice: bool,
+    pub after_notice: bool,
+    pub no_id: bool,
+    pub conductor: bool,
+    pub used: bool,
 }
 
 /// A change of a space's files that waits to be accepted or dropped: its number and its paths.
@@ -99,10 +121,52 @@ pub struct WorkspaceState {
     /// The spaces whose human gave their word, once, that the engine brings a main branch in by itself
     /// (the policy's `[repo] sync = "ask"`).
     pub sync_allowed: std::collections::BTreeSet<String>,
+    /// The messages of the human that lie in the workspace log, in log order (the sessions tied to no
+    /// intent, with their marks).
+    pub turns: Vec<TurnSt>,
+    /// The (log, sequence) pairs marked used: by `session.switched`, `intent.current.set` and every
+    /// event that names a `turn` and a `log`.
+    pub used: std::collections::BTreeSet<(String, u64)>,
+    /// The sequence of the last `human.turn` or `human.turn.rejected`; zero when there is none.
+    pub last_human_seq: u64,
+    /// The sequence of the first `intent.moved` (C-55).
+    pub moved_first: Option<u64>,
+    /// Each event `decisions::audit::is_row_event` accepts, with the `human.turn` events they name
+    /// (placed before the first decision that names them), in log order.
+    pub decisions: Vec<serde_json::Value>,
+    /// The sequences of the turns already kept in `decisions`.
+    pub kept_turns: std::collections::BTreeSet<u64>,
+    /// The events `events::replay_log_with` can read a mark of a message from (every event but the
+    /// registry's own kinds, which it passes over, and any event that carries a `batch`), in log order.
+    /// `turns` and `marked_first` are what that replay gives over them.
+    pub replay_events: Vec<serde_json::Value>,
+    /// The first mark of each message used by a `message.used` event: the decision, the thing and the
+    /// hash it named, as `events::State::marked_first` gives it.
+    pub marked_first: BTreeMap<u64, (String, String, String)>,
+    /// `replay_events` grew since `turns` was settled.
+    pub turns_dirty: bool,
     pub chain_ok: bool,
     pub chain_error: Option<String>,
     pub head_error: Option<String>,
     pub count: u64,
+}
+
+impl WorkspaceState {
+    /// Whether a human message came after the one that created the intent in hand, as the text pass over
+    /// the workspace log answers it: the last `human.turn` or `human.turn.rejected` lies at or after the
+    /// intent's creating turn. An intent with no creating turn in the workspace log is not elsewhere.
+    pub fn human_elsewhere(&self, space: &str, intent: &str) -> bool {
+        self.intents
+            .get(&(space.to_string(), intent.to_string()))
+            .and_then(|i| i.created_turn)
+            .is_some_and(|from| self.last_human_seq >= from)
+    }
+}
+
+/// The kept decision events of the workspace log, each preceded by the message it names, so that
+/// `decisions::audit::rows` gives over them the rows of the whole log (C-48).
+pub fn workspace_decisions(p: &Project) -> R<Vec<serde_json::Value>> {
+    Ok(replay_workspace(p)?.decisions)
 }
 
 fn text(ev: &serde_json::Value, key: &str) -> String {
@@ -171,6 +235,15 @@ pub fn replay_log(log: &super::Log) -> WorkspaceState {
     for ev in &log.events {
         apply(&mut st, ev);
     }
+    settle_turns(&mut st, &super::Words::default());
+    st
+}
+
+/// The same with the policy's words, as the command's own state reads the messages.
+pub fn replay_log_words(log: &super::Log, words: &super::Words) -> WorkspaceState {
+    let mut st = replay_log(log);
+    st.turns_dirty = !st.replay_events.is_empty();
+    settle_turns(&mut st, words);
     st
 }
 
@@ -179,6 +252,7 @@ pub(crate) fn apply(st: &mut WorkspaceState, ev: &serde_json::Value) {
     let kind = ev["kind"].as_str().unwrap_or("");
     let space = text(ev, "space");
     let intent = text(ev, "intent");
+    fold_extras(st, ev, kind);
     match kind {
         "space.created" => {
             st.spaces.entry(space.clone()).or_default();
@@ -193,7 +267,12 @@ pub(crate) fn apply(st: &mut WorkspaceState, ev: &serde_json::Value) {
             st.spaces.entry(space).or_default().archived = false;
         }
         "intent.created" => {
-            st.intents.entry((space, intent)).or_default();
+            let i = st.intents.entry((space, intent)).or_default();
+            if ev["log"] == "workspace" {
+                if let Some(t) = ev["turn"].as_u64() {
+                    i.created_turn = Some(t);
+                }
+            }
         }
         "intent.archived" => {
             st.intents.entry((space, intent)).or_default().archived = true;
@@ -261,5 +340,113 @@ pub(crate) fn apply(st: &mut WorkspaceState, ev: &serde_json::Value) {
             st.put_back.push((space, text(ev, "path")));
         }
         _ => {}
+    }
+}
+
+/// Whether `events::replay_log_with` can take a mark of a message from this event. The registry's own
+/// kinds (a space, an intent, a rule, a knowledge note, a repository sync, a session, the log's own
+/// part marks) are passed over by it, unless the event carries a `batch`, which its batch rule reads.
+fn marks_turns(kind: &str, ev: &serde_json::Value) -> bool {
+    const PASSED_OVER: [&str; 7] = [
+        "space.",
+        "intent.",
+        "rule.",
+        "knowledge.",
+        "repo.",
+        "session.",
+        "log.",
+    ];
+    ev.get("batch").is_some_and(|b| b.as_u64().is_some())
+        || !(kind == "human.turn.rejected" || PASSED_OVER.iter().any(|p| kind.starts_with(p)))
+}
+
+/// Settle `turns` and `marked_first` as `events::replay_log_with` gives them over the workspace log with
+/// the policy's words, when events that can mark a message were folded since: the replay runs over those
+/// events only, which gives the same marks as over the whole log.
+pub fn settle_turns(st: &mut WorkspaceState, words: &super::Words) {
+    if !st.turns_dirty {
+        return;
+    }
+    let log = super::Log {
+        events: std::mem::take(&mut st.replay_events),
+        chain_ok: true,
+        chain_error: None,
+        head_error: None,
+        last_hash: String::new(),
+        valid_len: 0,
+        file_len: 0,
+    };
+    let rs = super::replay_log_with(&log, words);
+    st.replay_events = log.events;
+    st.turns = rs
+        .turns
+        .into_iter()
+        .map(|t| TurnSt {
+            seq: t.seq,
+            text: t.text,
+            at: t.at,
+            transcript: t.transcript,
+            session: t.session,
+            space: t.space,
+            intent: t.intent,
+            count: t.count,
+            mark: t.mark,
+            notice: t.notice,
+            after_notice: t.after_notice,
+            no_id: t.no_id,
+            conductor: t.conductor,
+            used: t.used,
+        })
+        .collect();
+    st.marked_first = rs.marked_first;
+    st.turns_dirty = false;
+}
+
+/// What the workspace state keeps beside the spaces: the messages, the used marks, the last human
+/// sequence, the first move and the kept decisions.
+fn fold_extras(st: &mut WorkspaceState, ev: &serde_json::Value, kind: &str) {
+    let seq = ev["seq"].as_u64().unwrap_or(0);
+    let log = ev["log"].as_str().unwrap_or("");
+    if kind == "session.switched" || kind == "intent.current.set" {
+        if let Some(n) = ev["message"].as_u64() {
+            st.used.insert((log.to_string(), n));
+        }
+    } else if let Some(n) = ev["turn"].as_u64() {
+        if !log.is_empty() {
+            st.used.insert((log.to_string(), n));
+        }
+    }
+    match kind {
+        "human.turn" | "human.turn.rejected" => st.last_human_seq = seq,
+        "intent.moved" if st.moved_first.is_none() => st.moved_first = Some(seq),
+        _ => {}
+    }
+    if marks_turns(kind, ev) {
+        st.replay_events.push(ev.clone());
+        st.turns_dirty = true;
+    }
+    if let Some(tseq) = crate::decisions::audit::row_turn(ev) {
+        // The message a decision names goes in before the first decision that names it.
+        if ev["message"].as_str().is_none() && !st.kept_turns.contains(&tseq) {
+            let at = st
+                .replay_events
+                .partition_point(|e| e["seq"].as_u64().unwrap_or(0) < tseq);
+            if let Some(t) = st
+                .replay_events
+                .get(at)
+                .filter(|e| e["kind"] == "human.turn" && e["seq"].as_u64() == Some(tseq))
+            {
+                let kept = serde_json::json!({
+                    "kind": "human.turn",
+                    "seq": tseq,
+                    "text": text(t, "text"),
+                    "intent": text(t, "intent"),
+                    "space": text(t, "space"),
+                });
+                st.decisions.push(kept);
+                st.kept_turns.insert(tseq);
+            }
+        }
+        st.decisions.push(ev.clone());
     }
 }

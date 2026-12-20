@@ -668,15 +668,25 @@ struct AfterRead {
 
 fn read_after_unlocked(p: &Project, place: Place, from: &CachedHead) -> AfterRead {
     use std::io::{Read, Seek, SeekFrom};
-    let head = read_head_at(p, place).map(|h| (h.count, h.last_hash));
+    // A log that was empty when it was cached has no head file and may have no log file yet: its head
+    // is a count of zero at the cached hash, so a memo of an empty log serves the next ask of a command
+    // like any other. A log that has grown since fails the count check below and is read whole.
+    let empty = from.count == 0 && from.len == 0;
+    let head = read_head_at(p, place)
+        .map(|h| (h.count, h.last_hash))
+        .or_else(|| empty.then(|| (0, from.last_hash.clone())));
     let mut same_open = true;
     let bytes = (|| -> Option<Vec<u8>> {
-        let mut f = fs::File::open(place.log_path(p)).ok()?;
+        let mut f = match fs::File::open(place.log_path(p)) {
+            Ok(f) => f,
+            Err(e) if empty && e.kind() == std::io::ErrorKind::NotFound => return Some(Vec::new()),
+            Err(_) => return None,
+        };
         if f.metadata().ok()?.len() < from.len {
             return None;
         }
         // The first line of the open part names where it begins: another sequence is a rotation. It is
-        // read in small pieces from the start, and every byte read counts as read before the cached length.
+        // read in small pieces from the start, and every byte read counts as first-line bytes, not as bytes before the cached length.
         let mut first: Vec<u8> = Vec::new();
         let mut read = 0u64;
         let mut buf = [0u8; 512];
@@ -694,7 +704,7 @@ fn read_after_unlocked(p: &Project, place: Place, from: &CachedHead) -> AfterRea
                 None => first.extend_from_slice(&buf[..n]),
             }
         }
-        crate::loadstats::bump_at(crate::loadstats::Kind::LogBytesBeforeCached, place, read);
+        crate::loadstats::bump_at(crate::loadstats::Kind::LogFirstLineBytes, place, read);
         if parts::first_seq_of(&first).is_some_and(|n| n != from.first_seq) {
             same_open = false;
         }

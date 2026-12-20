@@ -47,7 +47,7 @@ fn the_tail_after_a_cached_head_is_read_and_nothing_before_it() {
     say(&p, 4);
     say(&p, 5);
     let before = get_at(Kind::LogEventsAfterHead, Place::Intent);
-    let before_bytes = get_at(Kind::LogBytesBeforeCached, Place::Intent);
+    let before_bytes = get_at(Kind::LogFirstLineBytes, Place::Intent);
     let r = extends(events::load_tail(&p, Place::Intent, &head).unwrap());
     assert_eq!(r.events.len(), 2);
     assert_eq!(r.events[0]["seq"], head.count + 1);
@@ -58,7 +58,7 @@ fn the_tail_after_a_cached_head_is_read_and_nothing_before_it() {
         "only the tail is parsed"
     );
     // Only the first line is read before the cached length, to see where the open part begins.
-    let first_line = get_at(Kind::LogBytesBeforeCached, Place::Intent) - before_bytes;
+    let first_line = get_at(Kind::LogFirstLineBytes, Place::Intent) - before_bytes;
     assert!(
         first_line > 0 && first_line <= 1024,
         "the first line only: {first_line}"
@@ -348,10 +348,10 @@ fn the_tail_read_never_touches_the_bytes_before_the_cached_length() {
     let mut bytes = fs::read(&path).unwrap();
     bytes[10] = if bytes[10] == b'x' { b'y' } else { b'x' };
     fs::write(&path, &bytes).unwrap();
-    let before = get_at(Kind::LogBytesBeforeCached, Place::Intent);
+    let before = get_at(Kind::LogFirstLineBytes, Place::Intent);
     let r = extends(events::load_tail(&p, Place::Intent, &head).unwrap());
     assert_eq!(r.events.len(), 1);
-    let first_line = get_at(Kind::LogBytesBeforeCached, Place::Intent) - before;
+    let first_line = get_at(Kind::LogFirstLineBytes, Place::Intent) - before;
     assert!(first_line <= 1024, "the first line only: {first_line}");
 }
 

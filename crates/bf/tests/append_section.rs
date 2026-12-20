@@ -47,7 +47,7 @@ fn the_section_parses_only_the_tail_after_the_cached_head() {
     note(&p, 4);
     note(&p, 5);
     let parsed = get_at(Kind::LogEventsAfterHead, Place::Intent);
-    let before = get_at(Kind::LogBytesBeforeCached, Place::Intent);
+    let before = get_at(Kind::LogFirstLineBytes, Place::Intent);
     let whole = get_at(Kind::LogWholeReads, Place::Intent);
     let out = done(
         events::append_items_at(
@@ -61,7 +61,7 @@ fn the_section_parses_only_the_tail_after_the_cached_head() {
     assert_eq!(out[0]["seq"], head.count + 3);
     assert_eq!(get_at(Kind::LogEventsAfterHead, Place::Intent) - parsed, 2);
     // The first line of the open part is read to see where it begins, and counted; nothing more.
-    let prefix = get_at(Kind::LogBytesBeforeCached, Place::Intent) - before;
+    let prefix = get_at(Kind::LogFirstLineBytes, Place::Intent) - before;
     assert!(prefix > 0 && prefix <= 1024, "the first line only: {prefix}");
     assert_eq!(get_at(Kind::LogWholeReads, Place::Intent), whole);
     let log = events::load_whole(&p, Place::Intent).unwrap();

@@ -22,6 +22,9 @@ pub enum Kind {
     LogBytesClosed,
     /// Bytes of a log read or hashed before its cached length.
     LogBytesBeforeCached,
+    /// Bytes read of the open log's first line, to see where it begins (the rotation probe of the warm
+    /// path); a bounded identity read, not a read of the prefix.
+    LogFirstLineBytes,
     Replays,
     PlanLoads,
     RecordScans,
@@ -41,20 +44,22 @@ pub enum Kind {
     FileFactWalks,
 }
 
-const PLACED: [Kind; 5] = [
+const PLACED: [Kind; 6] = [
     Kind::LogLoads,
     Kind::LogWholeReads,
     Kind::LogEventsAfterHead,
     Kind::LogBytesClosed,
     Kind::LogBytesBeforeCached,
+    Kind::LogFirstLineBytes,
 ];
 
-const ALL: [Kind; 18] = [
+const ALL: [Kind; 19] = [
     Kind::LogLoads,
     Kind::LogWholeReads,
     Kind::LogEventsAfterHead,
     Kind::LogBytesClosed,
     Kind::LogBytesBeforeCached,
+    Kind::LogFirstLineBytes,
     Kind::Replays,
     Kind::PlanLoads,
     Kind::RecordScans,
@@ -79,6 +84,7 @@ impl Kind {
             Kind::LogEventsAfterHead => "log_events_after_head",
             Kind::LogBytesClosed => "log_bytes_closed",
             Kind::LogBytesBeforeCached => "log_bytes_before_cached",
+            Kind::LogFirstLineBytes => "log_first_line_bytes",
             Kind::Replays => "replays",
             Kind::PlanLoads => "plan_loads",
             Kind::RecordScans => "record_scans",
