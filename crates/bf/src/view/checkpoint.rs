@@ -509,7 +509,7 @@ fn checkpoint_finding_rows(
                         &[("level", s(f, "severity")), ("reason", &reason)],
                     )
                 }
-                "accepted" | "declined" => t(
+                "accepted" | "declined" | "resolved" => t(
                     &format!("page.finding.{state}.body"),
                     &[("reason", &reason)],
                 ),
@@ -629,7 +629,7 @@ fn checkpoint_finding_rows(
                 "severity": sev,
                 "label": sev,
                 "weight_text": t(&format!("page.weight.{sev}"), &[]),
-                "handled": {"tone": match state.as_str() { "fixed" => "ok", "accepted" | "declined" => "accepted", _ => "open" },
+                "handled": {"tone": match state.as_str() { "fixed" => "ok", "accepted" | "declined" | "resolved" => "accepted", _ => "open" },
                             "text": t(&format!("page.finding.state.{state}"), &[])},
                 "tags": tags,
                 "source": crate::ckconfirm::source_kind(pl, &r.source),

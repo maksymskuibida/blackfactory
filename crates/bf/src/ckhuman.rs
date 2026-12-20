@@ -1008,3 +1008,199 @@ pub fn judge_edit(
         Err(no) => bad(&edit_reason(k, id, &no).0),
     }
 }
+
+/// Why a resolve of a human finding is not taken.
+pub enum ResolveNo {
+    Closed(u64),
+    Missing,
+    NotHuman,
+    /// The finding already has this fate (resolved, accepted, declined, fixed or answered).
+    Settled(String),
+    Turn,
+    NoReason,
+}
+
+/// The one judgment of a resolve, used by the command and by the replay: the finding `id` of `k` may be
+/// closed as resolved with `reason` on the human's message `turn` holding `quote`. The finding may wait in an
+/// open fix: resolving it is how it leaves that fix, as any decision of the human does (R-57).
+pub fn resolve_judge(
+    st: &State,
+    rounds: &HashMap<(String, u32), Vec<Value>>,
+    k: &str,
+    id: &str,
+    reason: &str,
+    quote: &str,
+    turn: u64,
+) -> Result<(u32, usize), ResolveNo> {
+    if let Some(c) = st.closed.get(k) {
+        return Err(ResolveNo::Closed(c.seq));
+    }
+    let Some((r, n)) = parse_id(id) else {
+        return Err(ResolveNo::Missing);
+    };
+    let Some(f) = rounds
+        .get(&(k.to_string(), r))
+        .and_then(|l| l.get(n as usize - 1))
+    else {
+        return Err(ResolveNo::Missing);
+    };
+    if st
+        .ck_round_source
+        .get(&(k.to_string(), r))
+        .map(|x| x.as_str())
+        != Some(SOURCE)
+        || s(f, "by") != "human"
+    {
+        return Err(ResolveNo::NotHuman);
+    }
+    if let Some((fate, _)) = ckreview::fate(st, k, r, n as usize - 1, f) {
+        return Err(ResolveNo::Settled(fate));
+    }
+    if reason.trim().is_empty() {
+        return Err(ResolveNo::NoReason);
+    }
+    if !turn_valid(st, k, turn, &[quote.to_string()]) {
+        return Err(ResolveNo::Turn);
+    }
+    Ok((r, n as usize - 1))
+}
+
+fn resolve_reason(k: &str, id: &str, no: &ResolveNo) -> (String, String) {
+    match no {
+        ResolveNo::Closed(seq) => (
+            t(
+                "ck_human.resolve.closed.why",
+                &[("k", k), ("seq", &seq.to_string())],
+            ),
+            t("ck_human.resolve.closed.step", &[]),
+        ),
+        ResolveNo::Missing => (
+            t("ck_human.edit.missing.why", &[("k", k), ("id", id)]),
+            t("ck_human.edit.missing.step", &[("k", k)]),
+        ),
+        ResolveNo::NotHuman => (
+            t("ck_human.resolve.not_human.why", &[("id", id)]),
+            t("ck_human.resolve.not_human.step", &[]),
+        ),
+        ResolveNo::Settled(fate) => (
+            t(
+                "ck_human.resolve.settled.why",
+                &[("id", id), ("fate", fate)],
+            ),
+            t("ck_human.resolve.settled.step", &[]),
+        ),
+        ResolveNo::Turn => (
+            t("ck_human.resolve.turn.why", &[("k", k)]),
+            t("ck_human.resolve.turn.step", &[]),
+        ),
+        ResolveNo::NoReason => (
+            t("ck_human.resolve.reason.why", &[("id", id)]),
+            t("ck_human.resolve.reason.step", &[("k", k), ("id", id)]),
+        ),
+    }
+}
+
+fn resolve_refusal(k: &str, id: &str, no: &ResolveNo) -> Fail {
+    let (why, step) = resolve_reason(k, id, no);
+    refusal(k, why, step)
+}
+
+/// `bf checkpoint finding <K> --human --resolve <id> --reason .. --quote ..`: the human says their open
+/// finding is resolved, settled by other work or answered in conversation. The finding ends with the fate
+/// `resolved` and the reason; it is neither accepted (a risk taken) nor declined (rejected). A finding that
+/// waits in an open fix leaves that fix, as a finding the human decides does (R-57).
+pub fn resolve(p: &Project, k: &str, id: &str, reason: &str, quote: &str) -> R<Value> {
+    let _lock = crate::lock::engine(p, &format!("resolve a finding of {k}"))?;
+    let st = events::require_chain(p)?;
+    let pl = crate::plan::load(p)?;
+    if pl.checkpoint(k).is_none() {
+        return Err(refusal(
+            k,
+            t("ck_human.not_checkpoint.why", &[("k", k)]),
+            t("ck_human.not_checkpoint.step", &[]),
+        ));
+    }
+    let quote = quote.trim();
+    let reason = reason.trim();
+    let rs = ckreview::rounds(p, k)?;
+    let rounds: HashMap<(String, u32), Vec<Value>> = rs
+        .iter()
+        .map(|r| ((k.to_string(), r.round), r.findings.clone()))
+        .collect();
+    let picked = if quote.is_empty() {
+        Err(refusal(
+            k,
+            t("ck_human.resolve.turn.why", &[("k", k)]),
+            t("ck_human.resolve.turn.step", &[]),
+        ))
+    } else {
+        pick_words(&st, k, &[quote.to_string()])
+    };
+    let turn = match picked {
+        Ok(x) => x,
+        Err(e) => {
+            // A closed checkpoint, a missing or settled finding and a missing reason outrank the quote.
+            if let Err(no) = resolve_judge(&st, &rounds, k, id, reason, quote, u64::MAX) {
+                if !matches!(no, ResolveNo::Turn) {
+                    return Err(resolve_refusal(k, id, &no));
+                }
+            }
+            return Err(e);
+        }
+    };
+    let (round, idx) = resolve_judge(&st, &rounds, k, id, reason, quote, turn)
+        .map_err(|no| resolve_refusal(k, id, &no))?;
+    let pairs = [(round, idx as u32 + 1)];
+    let (mid, waiting) = ckreview::fix_state(&st, k);
+    let mut data = json!({"checkpoint": k, "id": id, "round": round, "index": idx + 1,
+        "reason": reason, "quote": quote, "turn": turn,
+        "ids": [{"round": round, "index": idx + 1}]});
+    let (ends, goes_on, spent) =
+        ckreview::fix_leave_data(p, &st, &pairs, "resolved", mid, waiting, &mut data);
+    let mut items: Vec<(String, Value)> = vec![("checkpoint.finding.resolve".to_string(), data)];
+    if ends {
+        let f = st.ck_fix.clone().unwrap_or_default();
+        items.push(crate::ckfix::empty_done(p, &pl, &f)?);
+    }
+    events::append_many(p, items)?;
+    let mut v = json!({"checkpoint": k, "id": id, "resolved": true, "fate": "resolved"});
+    ckreview::fix_leave_reply(p, &st, k, mid, waiting, ends, goes_on, spent, &mut v)?;
+    p.write_guard()?;
+    Ok(v)
+}
+
+/// The line the resolve command prints.
+pub fn resolve_line(k: &str, v: &Value) -> String {
+    t("ck_human.resolve.done", &[("k", k), ("id", s(v, "id"))])
+}
+
+/// The judgment of the replay on an event `checkpoint.finding.resolve` at `seq`: the cause it is ignored for,
+/// or the round and index of the finding it closes.
+pub fn judge_resolve(
+    st: &State,
+    rounds: &HashMap<(String, u32), Vec<Value>>,
+    ev: &Value,
+    seq: u64,
+) -> Result<(u32, usize), String> {
+    let k = s(ev, "checkpoint");
+    let id = s(ev, "id");
+    resolve_judge(
+        st,
+        rounds,
+        k,
+        id,
+        s(ev, "reason"),
+        s(ev, "quote"),
+        ev["turn"].as_u64().unwrap_or(0),
+    )
+    .map_err(|no| {
+        t(
+            "ck_human.ignored.resolve",
+            &[
+                ("seq", &seq.to_string()),
+                ("k", k),
+                ("why", &resolve_reason(k, id, &no).0),
+            ],
+        )
+    })
+}

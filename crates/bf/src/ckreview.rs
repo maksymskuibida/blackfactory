@@ -283,6 +283,7 @@ fn fate_text_with(
                 )
             }
         }
+        Some((x, why)) if x == "resolved" => t("ck_human.fate.resolved", &[("why", &why)]),
         Some((_, why)) => t(
             "sweep_core.ckreview.fate_text.4",
             &[("why", &why.to_string())],
@@ -2018,7 +2019,7 @@ pub(crate) fn prepare_findings(
                 .filter(|(i, f)| {
                     matches!(
                         fate(st, k, r.round, *i, f).map(|x| x.0).as_deref(),
-                        Some("accepted") | Some("declined")
+                        Some("accepted") | Some("declined") | Some("resolved")
                     )
                 })
                 .map(|(_, f)| (norm(s(f, "title")), norm(finding_where(f))))
@@ -3133,26 +3134,7 @@ pub fn settle(
                "turn": turn, "quote": quote.trim(),
                "read_as": crate::decisions::read_as_stored(&read_as)});
     let mut items: Vec<(String, Value)> = Vec::new();
-    let mut ends = false;
-    let mut goes_on = false;
-    let mut spent = false;
-    if mid {
-        let f = st.ck_fix.clone().unwrap_or_default();
-        let had = crate::ckfix::has_commits(p, &f);
-        data["mid_fix"] = json!(true);
-        data["had_commits"] = json!(had);
-        let mut o = f.clone();
-        let last = crate::ckfix::decide_in(&mut o, &pairs, fate_name, had, 0);
-        ends = last && !had;
-        goes_on = last && had;
-    } else if waiting {
-        let f = st.ck_fix.clone().unwrap_or_default();
-        let had = crate::ckfix::has_commits(p, &f);
-        data["had_commits"] = json!(had);
-        let mut o = f.clone();
-        crate::ckfix::decide_in(&mut o, &pairs, fate_name, had, 0);
-        spent = crate::ckfix::none_left(&o);
-    }
+    let (ends, goes_on, spent) = fix_leave_data(p, &st, &pairs, fate_name, mid, waiting, &mut data);
     items.push(("checkpoint.finding.settle".to_string(), data));
     if ends {
         let pl = plan::load(p)?;
@@ -3162,6 +3144,66 @@ pub fn settle(
     events::append_many(p, items)?;
     crate::ckaudit::receipt_on_decisions(p, k)?;
     let mut v = json!({"checkpoint": k, "settled": picked.len(), "fate": fate_name});
+    fix_leave_reply(p, &st, k, mid, waiting, ends, goes_on, spent, &mut v)?;
+    p.write_guard()?;
+    Ok(v)
+}
+
+/// The fix of `k` and where the human's decision of a finding meets it (R-57): `mid` while it is at work (a
+/// decided finding leaves it), `waiting` while it is parked or in its low step (it leaves it too, and the fix
+/// stays where it is).
+pub(crate) fn fix_state(st: &State, k: &str) -> (bool, bool) {
+    let open = st.ck_fix.as_ref().filter(|f| f.checkpoint == k);
+    let waits = |f: &crate::events::CkFixOpen| matches!(f.phase.as_str(), "parked" | "low");
+    (open.is_some_and(|f| !waits(f)), open.is_some_and(waits))
+}
+
+/// What a finding the human decided does to the open fix, written into the event `data`: whether the fix had
+/// commits, and as the result (the fix has no work left and ends, goes on to its review, is spent while parked).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn fix_leave_data(
+    p: &Project,
+    st: &State,
+    pairs: &[(u32, u32)],
+    fate_name: &str,
+    mid: bool,
+    waiting: bool,
+    data: &mut Value,
+) -> (bool, bool, bool) {
+    let (mut ends, mut goes_on, mut spent) = (false, false, false);
+    if mid {
+        let f = st.ck_fix.clone().unwrap_or_default();
+        let had = crate::ckfix::has_commits(p, &f);
+        data["mid_fix"] = json!(true);
+        data["had_commits"] = json!(had);
+        let mut o = f.clone();
+        let last = crate::ckfix::decide_in(&mut o, pairs, fate_name, had, 0);
+        ends = last && !had;
+        goes_on = last && had;
+    } else if waiting {
+        let f = st.ck_fix.clone().unwrap_or_default();
+        let had = crate::ckfix::has_commits(p, &f);
+        data["had_commits"] = json!(had);
+        let mut o = f.clone();
+        crate::ckfix::decide_in(&mut o, pairs, fate_name, had, 0);
+        spent = crate::ckfix::none_left(&o);
+    }
+    (ends, goes_on, spent)
+}
+
+/// The fix part of the reply to a decision, after the event is written.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn fix_leave_reply(
+    p: &Project,
+    st: &State,
+    k: &str,
+    mid: bool,
+    waiting: bool,
+    ends: bool,
+    goes_on: bool,
+    spent: bool,
+    v: &mut Value,
+) -> R<()> {
     if mid {
         crate::ckfix::write_overlay(p)?;
         v["fix_open"] = json!(!ends);
@@ -3202,8 +3244,7 @@ pub fn settle(
             ));
         }
     }
-    p.write_guard()?;
-    Ok(v)
+    Ok(())
 }
 
 /// The judge's accept of findings of the checkpoint's own review (R-75, D-98): the path of `settle` with no

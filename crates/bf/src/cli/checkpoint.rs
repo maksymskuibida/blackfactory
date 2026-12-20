@@ -258,6 +258,12 @@ pub(crate) fn cmd_checkpoint(args: &Args) -> R<()> {
         }
         let quote = args.flag("quote").unwrap_or("");
         let reason = args.flag("reason").unwrap_or("");
+        if args.has("human") && args.flag("resolve").is_some() {
+            let v =
+                crate::ckhuman::resolve(&p, k, args.flag("resolve").unwrap_or(""), reason, quote)?;
+            out(args, &v, || crate::ckhuman::resolve_line(k, &v));
+            return Ok(());
+        }
         if args.has("human") && args.flag("edit").is_some() {
             let v = crate::ckhuman::edit(
                 &p,

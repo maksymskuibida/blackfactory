@@ -94,6 +94,7 @@
 "page.audit.kind.checkpoint.finding.settle" = "@cli.audit.kind.checkpoint.finding.settle"
 "page.audit.kind.checkpoint.finding.human" = "@cli.audit.kind.checkpoint.finding.human"
 "page.audit.kind.checkpoint.finding.edit" = "@cli.audit.kind.checkpoint.finding.edit"
+"page.audit.kind.checkpoint.finding.resolve" = "@cli.audit.kind.checkpoint.finding.resolve"
 "page.audit.kind.unit.release" = "@cli.audit.kind.unit.release"
 "page.audit.kind.checkpoint.review.release" = "@cli.audit.kind.checkpoint.review.release"
 "page.audit.kind.checkpoint.sync" = "@cli.audit.kind.checkpoint.sync"
