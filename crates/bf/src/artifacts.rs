@@ -267,6 +267,8 @@ pub static ROWS: &[Row] = &[
         ],
     ),
     row("record:question", RECORD_PUT, DESIGNER, &[]),
+    // `bf record apply` changes many records with one file; each resulting record is judged as a put judges it.
+    row("changes:apply", &["bf record apply"], DESIGNER, &[]),
     // The reports of every role: a blocked report says what holds the work and what would end the hold.
     row(
         REPORT,

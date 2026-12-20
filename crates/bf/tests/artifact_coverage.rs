@@ -94,6 +94,10 @@ const SITES: &[(&str, Reads)] = &[
         "cli/knowledge.rs::cmd_knowledge::\"put\"",
         Forms(&["bf knowledge put"]),
     ),
+    (
+        "cli/record.rs::check_record",
+        Forms(&["bf record put", "bf record apply"]),
+    ),
     ("cli/record/batch.rs::check", Forms(&["bf record put"])),
     ("cli/record/batch.rs::copy_rules", Forms(&["bf record put"])),
     ("cli/report.rs::cmd_report", Forms(&["bf report"])),

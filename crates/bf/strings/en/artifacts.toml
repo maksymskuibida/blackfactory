@@ -30,6 +30,7 @@
 # The reason of each row that names no part.
 "artifacts.reason.record_plan_settings" = "the record holds only optional settings and no content that a part could name; the schema checks its fields"
 "artifacts.reason.record_question" = "the schema requires the title and the answer kind, and nothing else of a question is a fixed part"
+"artifacts.reason.changes_apply" = "each record of a change file is judged for the parts its own kind names, as a put judges it, so the change file itself has no part of its own"
 "artifacts.reason.verdict_findings" = "the verdict is read once, from a file or from the input, by the judge's own code, which refuses a verdict that leaves out a finding, a verdict word or a reason and writes the failure first; a second read here would take the input the judge needs"
 "artifacts.reason.verdict_release" = "the verdict is read once, from a file or from the input, by the judge's own code, which refuses a verdict that misses a part and writes the failure first; a second read here would take the input the judge needs"
 "artifacts.reason.verdict_amend" = "the verdict is read once, from a file or from the input, by the judge's own code, which refuses a verdict that misses a part and writes the failure first; a second read here would take the input the judge needs"
