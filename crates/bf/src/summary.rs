@@ -84,6 +84,15 @@ fn file_of(q: &Project) -> std::path::PathBuf {
     q.layout.intent_bf().join(FILE)
 }
 
+/// The stat key of the summary file of `space`/`name` (size, change time with nanoseconds, inode), none
+/// when it does not exist. A context keeps it beside a summary it read, to see a later write of the file.
+pub fn file_stamp(p: &Project, space: &str, name: &str) -> Option<(u64, i64, i64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    let q = p.clone().with_intent(space, name).ok()?;
+    let m = std::fs::metadata(file_of(&q)).ok()?;
+    Some((m.len(), m.ctime(), m.ctime_nsec(), m.ino()))
+}
+
 fn head_of(q: &Project) -> (u64, String) {
     events::read_head(q)
         .map(|h| (h.count, h.last_hash))
