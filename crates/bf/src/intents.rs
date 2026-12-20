@@ -808,6 +808,11 @@ pub fn create(
 pub fn busy_parts(p: &Project, space: &str, name: &str) -> R<Vec<String>> {
     let q = p.clone().with_intent(space, name)?;
     let st = events::replay(&q)?;
+    Ok(busy_from(&st))
+}
+
+/// The same, from a state already replayed.
+pub fn busy_from(st: &events::State) -> Vec<String> {
     let mut out = Vec::new();
     for (id, u) in &st.units {
         if !matches!(u.state.as_str(), "landed" | "parked" | "") {
@@ -837,7 +842,7 @@ pub fn busy_parts(p: &Project, space: &str, name: &str) -> R<Vec<String>> {
             ));
         }
     }
-    Ok(out)
+    out
 }
 
 /// Archive an intent on the human's quoted words: it closes, its role tokens and the session files

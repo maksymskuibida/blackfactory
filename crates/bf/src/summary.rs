@@ -14,15 +14,26 @@ use std::collections::BTreeMap;
 /// The file name of a summary inside the intent's folder under `.bf/`.
 pub const FILE: &str = "summary.json";
 
+/// The form of the summary this engine writes. A summary of no `form` reads as form 0 and is never
+/// trusted (C-49).
+pub const FORM: u32 = 2;
+
 /// The sealed short form of one intent (H-7). `waits` holds the entries of what waits and is filled
 /// by the wait registry; `spend` is filled by the cost unit. Until then they are empty.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Summary {
+    /// The form number, covered by the seal.
+    #[serde(default)]
+    pub form: u32,
     pub space: String,
     pub intent: String,
     /// The state word: design, building or complete.
     pub state: String,
     pub merged: bool,
+    /// The units between start and landing and the checkpoint fix, sync or wave check at work, from
+    /// the replayed state alone.
+    #[serde(default)]
+    pub busy: Vec<String>,
     /// The kinds of what the intent waits for, from its own state.
     pub wait_kinds: Vec<String>,
     /// The entries of what waits, filled by the wait registry.
@@ -60,7 +71,8 @@ impl Summary {
         }
     }
 
-    fn seal_of(&self, key: &str) -> String {
+    /// The keyed hash of the content, with the seal itself left out.
+    pub fn seal_of(&self, key: &str) -> String {
         let mut c = self.clone();
         c.seal = String::new();
         let body = serde_json::to_string(&c).unwrap_or_default();
@@ -88,7 +100,8 @@ fn build(p: &Project, q: &Project, space: &str, name: &str) -> R<Summary> {
     let st = events::replay(q)?;
     let d = crate::intents::derive_from(q, &st)?;
     let entries = crate::waits::summary_entries(q, &st);
-    Ok(build_from(space, name, d, entries, false, stamps))
+    let busy = crate::intents::busy_from(&st);
+    Ok(build_from(space, name, d, entries, false, stamps, busy))
 }
 
 /// What a summary is stamped with: the head, the main-branch commits it holds and the record files.
@@ -186,9 +199,12 @@ fn build_from(
     entries: Vec<serde_json::Value>,
     partial: bool,
     stamps: Stamps,
+    busy: Vec<String>,
 ) -> Summary {
     let h = stamps.head;
     Summary {
+        form: FORM,
+        busy,
         space: space.to_string(),
         intent: name.to_string(),
         state: d.state.word().to_string(),
@@ -244,7 +260,8 @@ pub fn write_after_append(p: &Project, log: &events::Log) {
             .iter()
             .map(crate::waits::Entry::to_json)
             .collect();
-        let mut s = build_from(p.space(), p.intent(), d, entries, true, stamps);
+        let busy = crate::intents::busy_from(&st);
+        let mut s = build_from(p.space(), p.intent(), d, entries, true, stamps, busy);
         store(p, &mut s);
     }
 }
@@ -252,19 +269,28 @@ pub fn write_after_append(p: &Project, log: &events::Log) {
 /// The summary file as it lies on disk when it is sealed by this workspace's key, names this space
 /// and intent, was derived from the head the intent has now, holds the main-branch commits the head
 /// holds now, and, for an intent that reads its plan, the plan files as they stand.
-fn trusted(q: &Project, space: &str, name: &str) -> Option<Summary> {
+pub fn trusted(q: &Project, space: &str, name: &str) -> Option<Summary> {
+    let s = trusted_busy(q, space, name)?;
+    (s.base == base_of(q)
+        && s.plan_stamp == plan_stamp(q, s.state())
+        && s.records_stamp == records_stamp(q))
+    .then_some(s)
+}
+
+/// The summary for its `busy` list alone: `busy` comes from the replayed state, so the seal, the
+/// current form, the names and the head are enough. The state word and `merged` need `trusted`
+/// (F-729).
+pub fn trusted_busy(q: &Project, space: &str, name: &str) -> Option<Summary> {
     let key = q.read_key()?;
     let s: Summary = serde_json::from_str(&std::fs::read_to_string(file_of(q)).ok()?).ok()?;
     let (count, hash) = head_of(q);
     (s.seal == s.seal_of(&key)
+        && s.form == FORM
         && s.space == space
         && s.intent == name
         && s.head_count == count
-        && s.head_hash == hash
-        && s.base == base_of(q)
-        && s.plan_stamp == plan_stamp(q, s.state())
-        && s.records_stamp == records_stamp(q))
-    .then_some(s)
+        && s.head_hash == hash)
+        .then_some(s)
 }
 
 /// The sealed summary of the intent `space`/`name` (H-7): the file when its seal, its names and its
