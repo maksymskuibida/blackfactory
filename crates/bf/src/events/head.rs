@@ -96,6 +96,10 @@ pub struct Head {
     /// SHA-256 of the policy the human accepted, and when (seconds since the epoch).
     pub policy_hash: Option<String>,
     pub policy_at: Option<u64>,
+    /// The sequence and hash of the last event that may change the guard table (D-232). A head with
+    /// none counts its count as the sequence.
+    pub input_seq: Option<u64>,
+    pub input_hash: Option<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -176,6 +180,8 @@ pub fn read_head_at(p: &Project, place: Place) -> Option<Head> {
         },
         policy_hash: v["policy_hash"].as_str().map(|s| s.to_string()),
         policy_at: v["policy_at"].as_u64(),
+        input_seq: v["input_seq"].as_u64(),
+        input_hash: v["input_hash"].as_str().map(|s| s.to_string()),
     })
 }
 
@@ -189,8 +195,14 @@ pub fn write_head_at(p: &Project, place: Place, h: &Head) -> R<()> {
         .iter()
         .map(|(k, r)| (k.clone(), json!({"branch": r.branch, "commit": r.commit})))
         .collect();
-    let v = json!({"count": h.count, "last_hash": h.last_hash, "repos": repos,
+    let mut v = json!({"count": h.count, "last_hash": h.last_hash, "repos": repos,
         "policy_hash": h.policy_hash, "policy_at": h.policy_at});
+    if let Some(n) = h.input_seq {
+        v["input_seq"] = json!(n);
+    }
+    if let Some(x) = &h.input_hash {
+        v["input_hash"] = json!(x);
+    }
     if let Some(dir) = place.head_path(p).parent() {
         fs::create_dir_all(dir)?;
     }
@@ -276,6 +288,7 @@ fn update_head_by(p: &Project, by: Option<String>, f: impl FnOnce(&mut Head) -> 
         crate::run::lock_repos(p, &p.repos, "lock.step.note_main_branch")?
     };
     let _lock = Place::Intent.lock(p)?;
+    let _hold = crate::loadstats::hold();
     let mut h = read_head(p).unwrap_or_default();
     let before = h.repos.clone();
     if f(&mut h) {

@@ -52,3 +52,9 @@
 "events.whole.part_cut" = "the closed part of events {first} to {last} does not hold that many events"
 "events.whole.snapshot_missing" = "the snapshot file {hash} is missing or is not a plain file"
 "events.whole.snapshot_changed" = "the snapshot file {hash} does not match the hash that names it"
+
+# A quiet mark on an event that is not a human turn (C-48).
+"events.append.quiet_refused.refused" = "append an event marked quiet"
+"events.append.quiet_refused.because" = "only a human.turn may carry the quiet mark, and this event is {kind}"
+"events.append.quiet_refused.do_this.1" = "Write the event without the quiet mark."
+"events.append.quiet_refused.worked_when" = "the append writes the event."

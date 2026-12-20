@@ -1493,6 +1493,12 @@ fn seam_doctor(args: &Args, v: &Value) -> Option<(Value, String)> {
 }
 
 fn dispatch(args: &Args) -> R<()> {
+    let r = dispatch_command(args);
+    let late = events::after_command();
+    r.and(late)
+}
+
+fn dispatch_command(args: &Args) -> R<()> {
     let cmd = args.pos.first().map(|x| x.as_str()).unwrap_or("");
     // `bf --version` is the one command a test build answers anywhere.
     if args.has("version") && args.pos.is_empty() {

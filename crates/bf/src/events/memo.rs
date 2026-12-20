@@ -135,6 +135,7 @@ pub fn replay_workspace(p: &Project) -> R<WorkspaceState> {
     let place = Place::Workspace;
     let (head, text) = {
         let _guard = place.lock_shared(p).ok();
+        let _hold = crate::loadstats::hold();
         let head = super::read_head_at(p, place).map(|h| (h.count, h.last_hash));
         (head, read_log_bytes(p, place)?)
     };
