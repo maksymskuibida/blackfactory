@@ -322,12 +322,10 @@ pub fn apply_withdraw(
     for (id, how) in plan {
         let done = match how {
             Back::Restore(r) => p.write_record(r),
-            Back::Remove => p
-                .record_path(id)
-                .and_then(|f| std::fs::remove_file(f).map_err(Into::into)),
+            Back::Remove => p.remove_record(id).map(|_| ()),
         };
         if let Err(e) = done {
-            undo_writes(&before);
+            undo_writes(p, &before);
             return Err(e);
         }
     }
@@ -1531,16 +1529,14 @@ pub fn write_edit(p: &Project, e: &Edit) -> R<Vec<(std::path::PathBuf, Option<Ve
     }
     for r in &changed {
         if let Err(err) = p.write_record(r) {
-            undo_writes(&before);
+            undo_writes(p, &before);
             return Err(err);
         }
     }
     for id in &e.removed {
-        let gone = p
-            .record_path(id)
-            .and_then(|f| std::fs::remove_file(f).map_err(Into::into));
+        let gone = p.remove_record(id).map(|_| ());
         if let Err(err) = gone {
-            undo_writes(&before);
+            undo_writes(p, &before);
             return Err(err);
         }
     }
@@ -1548,13 +1544,15 @@ pub fn write_edit(p: &Project, e: &Edit) -> R<Vec<(std::path::PathBuf, Option<Ve
 }
 
 /// Put back the files `write_edit` read before it wrote: their old bytes, or no file.
-pub fn undo_writes(before: &[(std::path::PathBuf, Option<Vec<u8>>)]) {
+/// The record generation moves once after the files are back (D-232).
+pub fn undo_writes(p: &Project, before: &[(std::path::PathBuf, Option<Vec<u8>>)]) {
     for (path, old) in before {
         let _ = match old {
             Some(b) => crate::util::atomic_write(path, b),
             None => std::fs::remove_file(path),
         };
     }
+    let _ = crate::inputsgen::move_inputs(p);
 }
 
 /// The rows of the plan stage of an amendment page for its checkpoint operations: a renamed checkpoint
