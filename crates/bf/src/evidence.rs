@@ -375,7 +375,7 @@ pub fn write_receipt(p: &Project, mut v: Value) -> R<Value> {
                 use std::io::Write;
                 f.write_all(text.as_bytes())?;
                 drop(f);
-                crate::inputsgen::move_receipts(p)?;
+                crate::inputsgen::move_or_leave_due(&crate::inputsgen::receipts_path(p));
                 return Ok(v);
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,

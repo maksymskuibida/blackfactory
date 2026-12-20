@@ -41,7 +41,7 @@
 
 # The new part of a log does not hold (C-48): an event after the cached head was changed.
 "events.tail.refused.refused" = "read the new part of the log"
-"events.tail.refused.because" = "{what}"
+"events.tail.refused.because" = "the new part of the log does not check: {what}"
 "events.tail.refused.do_this.1" = "Run `bf log --verify` to check the whole log."
 "events.tail.refused.do_this.2" = "If the log was changed by someone else, restore it from the copy you trust."
 "events.tail.refused.worked_when" = "`bf log --verify` reports the chain ok."

@@ -108,6 +108,9 @@ struct WsCell {
     st: WorkspaceState,
     /// The count and last hash of the workspace log's head file when the state was taken.
     head: (u64, String),
+    /// Where the state stands in the workspace log, when the log is sound: what the short section appends
+    /// from.
+    at: Option<CachedHead>,
 }
 
 struct StCell {
@@ -170,12 +173,19 @@ pub struct Cx {
     ws_reads: u64,
 }
 
-/// Another intent's summary a context read, with the stat key its file had BEFORE the read (F-881). A write
-/// by another process between the key and the read leaves the content newer than the key, so the next
-/// renewal sees a changed key and reads again; the read's own write (a summary built and stored) costs one
-/// more read, after which the key is stable. A key of none (no summary file, as for the flat first intent,
-/// whose summary is never stored) cannot show a later write, so a renewal drops such a summary (F-880).
-type HeldSummary = (Summary, Option<(u64, i64, i64, u64)>);
+/// Another intent's summary a context read, and what shows a later write of it. The stat key of its file is
+/// taken before the read and again after it (F-881): a write by another process between the two leaves the
+/// content newer than the key, so such a summary is `settled: false` and the next renewal reads it again;
+/// the read's own write (a summary built and stored) is settled, its key taken after the store. A summary
+/// with no file (the flat first intent keeps none) is shown by the head of that intent's log and its
+/// `inputs.gen` (F-880, R-112 acceptance 8): a renewal keeps a held summary while all three are as they
+/// were.
+struct HeldSummary {
+    summary: Summary,
+    stamp: Option<(u64, i64, i64, u64)>,
+    gen: u64,
+    settled: bool,
+}
 
 fn words_of(p: &Project) -> Words {
     Words {
@@ -271,8 +281,8 @@ impl Cx {
             // The head is read before the state: a log that grows between the two reads leaves the
             // cell behind its head, which the next renewal sees.
             let head = head_pair(&self.p, Place::Workspace);
-            let st = events::replay_workspace(&self.p)?;
-            self.ws = Some(WsCell { st, head });
+            let (st, at) = events::workspace::replay_workspace_at(&self.p)?;
+            self.ws = Some(WsCell { st, head, at });
         }
         Ok(())
     }
@@ -790,15 +800,26 @@ impl Cx {
     /// The sealed summary of another intent, read at most once by this context.
     pub fn summary(&self, space: &str, name: &str) -> R<Summary> {
         let key = (space.to_string(), name.to_string());
-        if let Some((s, _)) = self.summaries.borrow().get(&key) {
-            return Ok(s.clone());
+        if let Some(h) = self.summaries.borrow().get(&key) {
+            return Ok(h.summary.clone());
         }
-        // The key is taken BEFORE the read: a write by another process between the two leaves the content
-        // newer than the key, which the next renewal sees as a changed key. The read may write the file
-        // itself (a summary built whole and stored), which also shows once at the next renewal.
-        let stamp = summary::file_stamp(&self.p, space, name);
-        let s = summary::read(&self.p, space, name)?;
-        self.summaries.borrow_mut().insert(key, (s.clone(), stamp));
+        // The key is taken before the read and again after it. When the two differ and the read did not
+        // write the file itself, another process wrote it in between and the content may be newer than the
+        // key: the held summary is not settled and the next renewal reads it again. A read that stored its
+        // own summary changed the key itself; the key after it is the one to keep.
+        let before = summary::file_stamp(&self.p, space, name);
+        let (s, stored) = summary::read_stored(&self.p, space, name)?;
+        let after = summary::file_stamp(&self.p, space, name);
+        let gen = summary::inputs_gen_of(&self.p, space, name).unwrap_or(0);
+        self.summaries.borrow_mut().insert(
+            key,
+            HeldSummary {
+                summary: s.clone(),
+                stamp: after,
+                gen,
+                settled: stored || before == after,
+            },
+        );
         Ok(s)
     }
 
@@ -965,18 +986,20 @@ impl Cx {
         // renewal, since nothing shows a later write of it (F-880). One whose key held is kept.
         {
             let p = &self.p;
-            self.summaries
-                .borrow_mut()
-                .retain(|(space, name), (_, stamp)| {
-                    stamp.is_some() && summary::file_stamp(p, space, name) == *stamp
-                });
+            self.summaries.borrow_mut().retain(|(space, name), h| {
+                h.settled
+                    && summary::file_stamp(p, space, name) == h.stamp
+                    && summary::head_of_intent(p, space, name)
+                        == Some((h.summary.head_count, h.summary.head_hash.clone()))
+                    && summary::inputs_gen_of(p, space, name) == Some(h.gen)
+            });
         }
         if moved {
             // Something was written meanwhile. What no counter watches (the workspace files' facts, the
-            // content hashes) is read again when next asked, and so is every summary, since a summary
-            // with no file (a flat first intent) has no key to check; a decision under a lock sees what
-            // was written while it waited (F-724). With nothing written meanwhile a renewal reads two
-            // heads and two counters and keeps every summary whose file is as it was.
+            // content hashes) is read again when next asked, and so is every summary; a decision under a
+            // lock sees what was written while it waited (F-724). With nothing written meanwhile a
+            // renewal reads two heads and two counters and keeps every summary whose file, log head and
+            // record generation are as they were.
             self.summaries.borrow_mut().clear();
             self.hashes.clear();
             if let Some(f) = self.files.as_mut() {
@@ -1057,6 +1080,7 @@ impl Cx {
             match section(&self.p, items.clone(), &head)? {
                 Appended::Done(evs) => {
                     self.fold_own(&head, &evs)?;
+                    self.hand_state();
                     return Ok(evs);
                 }
                 Appended::NotExtending => {
@@ -1070,14 +1094,119 @@ impl Cx {
         Err(refused("events.tail.moved_twice"))
     }
 
-    /// Append events to the workspace log. The workspace state is taken again by its warm path when asked.
+    /// Hand the folded state of the intent's log, and the head it stands at, to the after-append work the
+    /// append left due: the end of the command writes the summary from it and reads no log (C-48).
+    fn hand_state(&self) {
+        if let Some(cell) = &self.st {
+            if let Some(head) = &cell.head {
+                events::hand_state(&self.p, cell.fold.state(), head);
+            }
+        }
+    }
+
+    /// Append events to the workspace log through its short section, from the head the workspace cell
+    /// holds (the memo's), with the written events folded into the cell. A miss takes the log whole once
+    /// and the section is called again, refusing on a second miss; the registry and the cells built from
+    /// the workspace state are dropped, since they are built again from it.
     pub fn append_workspace(&mut self, items: Vec<(String, Value)>) -> R<Vec<Value>> {
-        let out = events::append_many_at(&self.p, Place::Workspace, items)?;
-        self.ws = None;
+        self.append_workspace_impl(items, |p, items, head| {
+            events::append_items_at(p, Place::Workspace, items, head)
+        })
+    }
+
+    /// `append_workspace` with the section given, for the test build alone (D-243).
+    #[cfg(feature = "test_seam")]
+    pub fn append_workspace_through(
+        &mut self,
+        items: Vec<(String, Value)>,
+        section: impl FnMut(&Project, Vec<Item>, &CachedHead) -> R<Appended>,
+    ) -> R<Vec<Value>> {
+        self.append_workspace_impl(items, section)
+    }
+
+    fn append_workspace_impl(
+        &mut self,
+        items: Vec<(String, Value)>,
+        mut section: impl FnMut(&Project, Vec<Item>, &CachedHead) -> R<Appended>,
+    ) -> R<Vec<Value>> {
+        self.ensure_ws()?;
+        let items: Vec<Item> = items
+            .into_iter()
+            .map(|(kind, data)| Item::new(&kind, data))
+            .collect();
+        for attempt in 0..2 {
+            let head = self.ws.as_ref().and_then(|w| w.at.clone());
+            let Some(head) = head else {
+                // The log does not check: the whole check says why, and nothing is written after it.
+                events::require_whole_workspace(&self.p)?;
+                return Err(refused("events.tail.unsound"));
+            };
+            match section(&self.p, items.clone(), &head)? {
+                Appended::Done(evs) => {
+                    self.fold_own_workspace(&head, &evs)?;
+                    return Ok(evs);
+                }
+                Appended::NotExtending => {
+                    if attempt == 1 {
+                        return Err(refused("events.tail.moved_twice"));
+                    }
+                    self.ws = None;
+                    self.ensure_ws()?;
+                }
+            }
+        }
+        Err(refused("events.tail.moved_twice"))
+    }
+
+    /// Fold events this context wrote to the workspace log into the workspace cell when they follow its
+    /// head one after the other and the file ends where they end; otherwise the cell is taken again, by
+    /// the warm path that reads the tail after the memo's head.
+    fn fold_own_workspace(&mut self, old: &CachedHead, evs: &[Value]) -> R<()> {
+        let contiguous = !evs.is_empty()
+            && evs
+                .iter()
+                .enumerate()
+                .all(|(i, e)| e["seq"].as_u64() == Some(old.count + 1 + i as u64));
+        let added: u64 = evs
+            .iter()
+            .map(|e| {
+                serde_json::to_string(e)
+                    .map(|s| s.len() as u64 + 1)
+                    .unwrap_or(0)
+            })
+            .sum();
+        let len = old.len + added;
+        let on_disk = fs::metadata(Place::Workspace.log_path(&self.p))
+            .map(|m| m.len())
+            .ok();
+        let words = words_of(&self.p);
+        let mut folded = false;
+        if contiguous && on_disk == Some(len) {
+            let head = CachedHead {
+                count: old.count + evs.len() as u64,
+                len,
+                last_hash: evs
+                    .last()
+                    .and_then(|e| e["h"].as_str())
+                    .unwrap_or_default()
+                    .to_string(),
+                first_seq: old.first_seq,
+            };
+            if let Some(w) = self.ws.as_mut() {
+                events::workspace::fold_events(&mut w.st, evs, head.count, &words);
+                w.head = (head.count, head.last_hash.clone());
+                w.at = Some(head);
+                folded = true;
+            }
+        }
+        if !folded {
+            self.ws = None;
+            self.ensure_ws()?;
+        }
         self.registry = None;
         self.base = None;
         self.drop_derived();
-        Ok(out)
+        Ok(())
     }
 
     /// Fold events this context wrote into the state cell. When the head they bring the log to is not
@@ -1203,17 +1332,21 @@ impl Cx {
     /// when the context held none.
     fn fill_cold(&mut self) -> R<()> {
         let mut prev = self.files.take();
+        self.clear();
+        let head = head_pair(&self.p, Place::Workspace);
+        let wlog = events::load_whole(&self.p, Place::Workspace)?;
+        let st = events::workspace::replay_log_words(&wlog, &words_of(&self.p));
+        let at = (st.chain_ok && st.head_error.is_none())
+            .then(|| events::workspace::head_of_whole(&self.p, &wlog));
+        self.ws = Some(WsCell { st, head, at });
+        // The origin is asked once the workspace cell is filled by the whole read above, so it reads
+        // nothing again.
         if prev.is_none() && self.cache {
             let origin = self.origin();
             if origin != Origin::Moving {
                 prev = self.read_file_parts(&Identity::of(&self.p, origin));
             }
         }
-        self.clear();
-        let head = head_pair(&self.p, Place::Workspace);
-        let wlog = events::load_whole(&self.p, Place::Workspace)?;
-        let st = events::workspace::replay_log_words(&wlog, &words_of(&self.p));
-        self.ws = Some(WsCell { st, head });
         self.cold_state()?;
         let gens = (inputsgen::inputs(&self.p), inputsgen::receipts(&self.p));
         let mut files = Files::empty(gens);

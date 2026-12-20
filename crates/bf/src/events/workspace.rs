@@ -223,6 +223,31 @@ pub fn replay_workspace(p: &Project) -> R<WorkspaceState> {
     super::memo::replay_workspace(p)
 }
 
+/// The same, with the cached head the state stands at, when the log is sound.
+pub(crate) fn replay_workspace_at(p: &Project) -> R<(WorkspaceState, Option<super::CachedHead>)> {
+    super::memo::workspace_state_at(p)
+}
+
+/// The cached head a whole read of the workspace log ends at.
+pub(crate) fn head_of_whole(p: &Project, log: &super::Log) -> super::CachedHead {
+    super::memo::head_of_whole(p, log)
+}
+
+/// Fold events another append wrote (or a tail read) into a state, as the memo's warm path does: each
+/// applied in order, the count moved to `count`, the turns settled with the policy's words.
+pub(crate) fn fold_events(
+    st: &mut WorkspaceState,
+    evs: &[serde_json::Value],
+    count: u64,
+    words: &super::Words,
+) {
+    for ev in evs {
+        apply(st, ev);
+    }
+    st.count = count;
+    settle_turns(st, words);
+}
+
 /// The state of the spaces from a workspace log already loaded, so one read serves several uses.
 pub fn replay_log(log: &super::Log) -> WorkspaceState {
     let mut st = WorkspaceState {

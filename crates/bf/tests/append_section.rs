@@ -5,6 +5,7 @@
 mod common;
 use bf::events::{self, Appended, CachedHead, Item, Place};
 use bf::loadstats::{get_at, Kind};
+use bf::statecache::Cx;
 use bf::store::Project;
 use common::*;
 use serde_json::{json, Value};
@@ -493,10 +494,65 @@ fn a_failed_guard_renewal_is_not_a_failed_append() {
 #[test]
 fn the_command_ends_with_the_after_append_work() {
     let src = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/cli.rs")).unwrap();
-    let at = src.find("fn dispatch(args").expect("dispatch");
-    let body = &src[at..at + 400];
+    let at = src.find("fn run_command(").expect("run_command");
+    let body = &src[at..at + 600];
     assert!(
         body.contains("events::after_command()"),
-        "`cli::dispatch` ends with `events::after_command()`"
+        "`cli::run_command` ends the command with `events::after_command()`"
+    );
+}
+
+/// A process killed after it wrote its lines and before it moved the head leaves the log one event ahead
+/// of the head file. The base path accepts that and the next append moves the head; so does the append
+/// through the context, and the context after it reads warm (r1.1).
+#[test]
+fn an_append_through_the_context_heals_a_head_one_event_behind_the_log() {
+    let (_fx, p) = setup();
+    let _ = Cx::new(&p).state().unwrap();
+    let before = events::read_head_at(&p, Place::Intent).unwrap();
+    note(&p, 4);
+    events::write_head_at(&p, Place::Intent, &before).unwrap();
+    let mut cx = Cx::new(&p);
+    let out = cx
+        .append(vec![Item::new("cost.recorded", json!({"n": 5}))])
+        .unwrap();
+    assert_eq!(out[0]["seq"], before.count + 2);
+    let log = events::load_whole(&p, Place::Intent).unwrap();
+    assert!(log.chain_ok && log.head_error.is_none(), "{:?}", log.head_error);
+    assert_eq!(
+        events::read_head_at(&p, Place::Intent).unwrap().count,
+        log.events.len() as u64,
+        "the head file reaches the log's count"
+    );
+    let whole = get_at(Kind::LogWholeReads, Place::Intent);
+    let mut next = Cx::new(&p);
+    let cost = next.state().unwrap().cost;
+    assert_eq!(get_at(Kind::LogWholeReads, Place::Intent), whole, "warm");
+    assert_eq!(cost, events::replay(&p).unwrap().cost);
+}
+
+/// The same kill, two events behind: the section's check reads the event the head names from the open
+/// part, and a second append heals it as well.
+#[test]
+fn a_head_several_events_behind_the_log_is_healed_by_the_section() {
+    let (_fx, p) = setup();
+    let _ = Cx::new(&p).state().unwrap();
+    let before = events::read_head_at(&p, Place::Intent).unwrap();
+    note(&p, 4);
+    note(&p, 5);
+    events::write_head_at(&p, Place::Intent, &before).unwrap();
+    let mut cx = Cx::new(&p);
+    cx.state().unwrap();
+    let whole = get_at(Kind::LogWholeReads, Place::Intent);
+    cx.append(vec![Item::new("cost.recorded", json!({"n": 6}))])
+        .unwrap();
+    cx.append(vec![Item::new("cost.recorded", json!({"n": 7}))])
+        .unwrap();
+    assert_eq!(get_at(Kind::LogWholeReads, Place::Intent), whole, "no whole read");
+    let log = events::load_whole(&p, Place::Intent).unwrap();
+    assert!(log.chain_ok && log.head_error.is_none());
+    assert_eq!(
+        events::read_head_at(&p, Place::Intent).unwrap().count,
+        log.events.len() as u64
     );
 }

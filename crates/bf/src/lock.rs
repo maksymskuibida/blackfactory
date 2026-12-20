@@ -413,6 +413,9 @@ fn rotation_path(p: &Project, place: crate::events::Place) -> std::path::PathBuf
 
 /// Take the intent's engine lock, waiting for it up to the set time; refuse cleanly when the time
 /// passes. The operating system frees the lock if its holder dies, so waiting cannot hang on a crash.
+///
+/// This form stays only until U-238 removes the thin forms; a new caller takes the guards of
+/// `lock::guards`, which renew the context under the lock (D-244, F-724).
 pub fn engine(p: &Project, what: &str) -> R<EngineLock> {
     ordered(
         p,
@@ -469,6 +472,9 @@ pub fn state_leaf(p: &Project, file: &str, what: &str) -> R<EngineLock> {
 
 /// The workspace lock: the workspace log and its head, the guard table, a session's choice, the
 /// files of a space the engine writes, the registry. Held for one step only, never while a check runs.
+///
+/// This form stays only until U-238 removes the thin forms; a new caller takes the guards of
+/// `lock::guards`, which renew the context under the lock (D-244, F-724).
 pub fn workspace(p: &Project, what: &str) -> R<EngineLock> {
     ordered(
         p,
@@ -480,6 +486,9 @@ pub fn workspace(p: &Project, what: &str) -> R<EngineLock> {
 }
 
 /// The lock of the intent's log, for an append and the change of its head.
+///
+/// This form stays only until U-238 removes the thin forms; a new caller takes the guards of
+/// `lock::guards`, which renew the context under the lock (D-244, F-724).
 pub fn intent_log(p: &Project, what: &str) -> R<EngineLock> {
     ordered(p, Rank::Log, p.engine_lock_file("log.lock"), what, false)
 }
@@ -497,6 +506,9 @@ pub fn tokens(p: &Project) -> R<EngineLock> {
 
 /// A lock around the whole report on one unit, from the taken check to the last write, so two identical
 /// reports sent at once never run together (R-34). A second one waits its turn and then finds the first taken.
+///
+/// This form stays only until U-238 removes the thin forms; a new caller takes the guards of
+/// `lock::guards`, which renew the context under the lock (D-244, F-724).
 pub fn unit_report(p: &Project, unit: &str) -> R<EngineLock> {
     take_at(
         p.intent_lock_path(&format!("unit-report-{}.lock", turn_stem(unit))),
@@ -562,6 +574,9 @@ fn turn_file(p: &Project, k: &str) -> R<fs::File> {
 
 /// Take the lock that holds a checkpoint's landing turn, without waiting: `None` when a turn of that
 /// checkpoint is running. The operating system frees it if the process dies.
+///
+/// This form stays only until U-238 removes the thin forms; a new caller takes the guards of
+/// `lock::guards`, which renew the context under the lock (D-244, F-724).
 pub fn turn(p: &Project, k: &str) -> R<Option<EngineLock>> {
     let file = turn_file(p, k)?;
     match file.try_lock() {

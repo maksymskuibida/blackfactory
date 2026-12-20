@@ -787,7 +787,23 @@ fn check_after_sized(
         events.len() as u64,
     );
     let count = from.count + events.len() as u64;
-    if count != hcount || prev != hlast {
+    // The head file may lag the log (a process killed between the line write and the head write): the
+    // base path accepts it when it names an event of the log, and so does this one. A head ahead of the
+    // log, or naming another hash, does not extend.
+    let named = if hcount > count {
+        None
+    } else if hcount == count {
+        Some(prev.clone())
+    } else if hcount > from.count {
+        events[(hcount - from.count) as usize - 1]["h"]
+            .as_str()
+            .map(str::to_string)
+    } else if hcount == from.count {
+        Some(from.last_hash.clone())
+    } else {
+        open_event_hash(p, place, from.first_seq, hcount)
+    };
+    if named.as_deref() != Some(hlast.as_str()) {
         return Ok(None);
     }
     let file_len = from.len + bytes.len() as u64;
@@ -803,6 +819,37 @@ fn check_after_sized(
         },
         file_len,
     )))
+}
+
+/// The hash of the event with sequence `seq` read from the open part, which begins at `first_seq`, or none
+/// when the event lies in a closed part or is not there. It takes no lock: its caller holds one.
+fn open_event_hash(p: &Project, place: Place, first_seq: u64, seq: u64) -> Option<String> {
+    use std::io::{BufRead, BufReader};
+    if seq == 0 || seq < first_seq {
+        return None;
+    }
+    let file = fs::File::open(place.log_path(p)).ok()?;
+    let mut reader = BufReader::new(file);
+    let mut line = String::new();
+    let mut read = 0u64;
+    let mut found = None;
+    for _ in first_seq..=seq {
+        line.clear();
+        let got = reader.read_line(&mut line).ok()?;
+        read += got as u64;
+        if got == 0 {
+            break;
+        }
+    }
+    if !line.is_empty() {
+        crate::loadstats::hold_parsed(1);
+        found = serde_json::from_str::<Value>(&line)
+            .ok()
+            .filter(|v| v["seq"].as_u64() == Some(seq))
+            .and_then(|v| v["h"].as_str().map(str::to_string));
+    }
+    crate::loadstats::bump_at(crate::loadstats::Kind::LogBytesBeforeCached, place, read);
+    found
 }
 
 fn check_after(
@@ -857,12 +904,19 @@ pub fn load_whole(p: &Project, place: Place) -> R<Log> {
 }
 
 /// The event with sequence `seq`, found in its closed part or in the open part, so a position a receipt
-/// or a page names reads after a rotation. None when no part holds it.
+/// or a page names reads after a rotation. The line is returned only when its seal holds (the HMAC with
+/// the key over its own `prev`, its sequence and the place it names), and a closed part is taken from the
+/// `log.rotated` events that name it, from the open part's first line back, and read only when its length
+/// and SHA-256 are the ones the event carries. None when no part holds it, and also when the line or the
+/// part does not check: a caller that must tell a forged event from a missing one takes `load_whole`.
 pub fn event_at(p: &Project, place: Place, seq: u64) -> R<Option<Value>> {
     use std::io::{BufRead, BufReader};
     if seq == 0 {
         return Ok(None);
     }
+    let Some(key) = p.read_key() else {
+        return Ok(None);
+    };
     let _guard = place.lock_shared(p).ok();
     let _hold = crate::loadstats::hold();
     let file = match fs::File::open(place.log_path(p)) {
@@ -875,11 +929,13 @@ pub fn event_at(p: &Project, place: Place, seq: u64) -> R<Option<Value>> {
     let mut read = 0u64;
     let got = reader.read_line(&mut line)?;
     read += got as u64;
+    let first_line = line.clone();
     let base = parts::first_seq_of(line.as_bytes());
+    let in_open = base.is_some_and(|b| b <= seq);
     let found = match base {
         Some(base) if base <= seq => {
             let mut hit = None;
-            let mut cur = line.clone();
+            let mut cur = line;
             for _ in base..seq {
                 cur.clear();
                 let got = reader.read_line(&mut cur)?;
@@ -889,10 +945,7 @@ pub fn event_at(p: &Project, place: Place, seq: u64) -> R<Option<Value>> {
                 }
             }
             if !cur.is_empty() {
-                crate::loadstats::hold_parsed(1);
-                hit = serde_json::from_str::<Value>(&cur)
-                    .ok()
-                    .filter(|v| v["seq"].as_u64() == Some(seq));
+                hit = sealed_line(p, place, &key, &cur, seq);
             }
             hit
         }
@@ -900,10 +953,26 @@ pub fn event_at(p: &Project, place: Place, seq: u64) -> R<Option<Value>> {
     };
     // The open part has no cached length: every byte of it read here lies before one.
     crate::loadstats::bump_at(crate::loadstats::Kind::LogBytesBeforeCached, place, read);
-    if found.is_some() {
+    if found.is_some() || in_open {
         return Ok(found);
     }
-    Ok(parts::event_in_parts(p, place, seq, base))
+    Ok(parts::event_in_parts(p, place, seq, &key, &first_line))
+}
+
+/// The event a line holds when it is the one with sequence `seq` and its seal holds: the HMAC with the key
+/// over its own `prev`, its place name and its sequence, as `check_tail` checks a line.
+pub(crate) fn sealed_line(
+    p: &Project,
+    place: Place,
+    key: &str,
+    line: &str,
+    seq: u64,
+) -> Option<Value> {
+    crate::loadstats::hold_parsed(1);
+    let v: Value = serde_json::from_str(line.trim_end()).ok()?;
+    let prev = v.get("prev")?.as_str()?.to_string();
+    let (mut evs, _) = check_tail(p, place, line.trim_end(), key, seq.checked_sub(1)?, &prev)?;
+    evs.pop().filter(|e| e["seq"].as_u64() == Some(seq))
 }
 
 /// The steps that must take the whole check, `load_whole`, whatever a cache holds (D-229): each calls it
@@ -911,11 +980,32 @@ pub fn event_at(p: &Project, place: Place, seq: u64) -> R<Option<Value>> {
 pub const WHOLE_CHECK_STEPS: &[&str] = &[
     "bf log --verify",
     "bf doctor",
-    "gate decision",
-    "checkpoint close",
+    "bf gate approve",
+    "bf gate reject",
+    "bf checkpoint close",
     "bf run stop",
     "bf log rotate",
 ];
+
+/// Whether the words of a command (its positional words, with `--verify` for the log check) are one of
+/// the steps of `WHOLE_CHECK_STEPS`: the entry's words after the program name are the command's words.
+pub fn is_whole_check_step(words: &[&str]) -> bool {
+    WHOLE_CHECK_STEPS
+        .iter()
+        .any(|step| step.split(' ').skip(1).eq(words.iter().copied()))
+}
+
+/// The whole check of the workspace log, taken by the signed steps until the context's cold form does
+/// it for them (U-240): one `load_whole`, refused with the texts of `require_chain` when the log's chain
+/// or its head does not hold.
+pub fn require_whole_workspace(p: &Project) -> R<()> {
+    let log = load_whole(p, Place::Workspace)?;
+    refuse_unsound(
+        log.chain_ok,
+        log.chain_error.as_deref(),
+        log.head_error.as_deref(),
+    )
+}
 
 /// One slot for each line that is not blank: the object the line holds and whether its hash is the one
 /// its own `prev` gives (checked on several threads for a long log), or none for a line that is no object.
@@ -1263,6 +1353,9 @@ struct Due {
     holds: bool,
     /// The guard table renewal after an append failed and waits for the end of the command.
     guard: bool,
+    /// The state the context folded to after its last append, and the head it stands at: the summary is
+    /// written from it with no read of the log.
+    state: Option<(State, u64, String)>,
 }
 
 static DUE: std::sync::Mutex<Vec<Due>> = std::sync::Mutex::new(Vec::new());
@@ -1276,28 +1369,60 @@ fn leave_due(p: &Project, summary: bool, holds: bool, guard: bool) {
             x.summary |= summary;
             x.holds |= holds;
             x.guard |= guard;
+            // A later append makes the state handed before it older than the log.
+            x.state = None;
         }
         None => d.push(Due {
             p: p.clone(),
             summary,
             holds,
             guard,
+            state: None,
         }),
     }
 }
 
+/// Hand the state a context folded to, and the head it stands at, to the after-append work its append left
+/// due, so the end of the command writes the summary from it and reads no log. The last one handed is the
+/// one kept; none is kept when no work is due for this log.
+pub fn hand_state(p: &Project, st: State, at: &CachedHead) {
+    let mut d = DUE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(x) = d.iter_mut().find(|x| {
+        x.p.log_path() == p.log_path() && x.p.workspace_log_path() == p.workspace_log_path()
+    }) {
+        if x.summary {
+            x.state = Some((st, at.count, at.last_hash.clone()));
+        }
+    }
+}
+
 /// The after-append work, once per command: the summary write and the observation of holds that the
-/// short appends of the command left due (C-48), and a guard renewal that failed after an append: the
-/// events are durable by then, so the failure is the command's late failure, returned here and never as
-/// a failed append. Called at the end of `cli::dispatch`.
+/// short appends of the command left due (C-48), the counter moves that failed after a write that was
+/// durable (`inputsgen::settle_due`), and a guard renewal that failed after an append: the events are
+/// durable by then, so the failure is the command's late failure, returned here and never as a failed
+/// append. Called by `cli::run_command` after the command, also after an error.
+///
+/// A command that ends the process with `std::process::exit` skips it. None of those sites appends
+/// through the short section at this checkpoint: the section (`append_items_at`) has no production caller
+/// but `Cx`, and `Cx` has none before the arms that build the context (U-237), which must route an exit
+/// through this function; the base path does its after-append work inline.
 pub fn after_command() -> R<()> {
     let mut late: R<()> = Ok(());
     let due: Vec<Due> = std::mem::take(&mut *DUE.lock().unwrap_or_else(|e| e.into_inner()));
     for d in due {
         if d.summary {
-            if let Ok(log) = load_log(&d.p) {
-                if log.chain_ok && log.head_error.is_none() {
-                    crate::summary::write_after_append(&d.p, &log);
+            match &d.state {
+                // Written only while the head is the one the state was folded to; otherwise nothing is
+                // written and the next reader of the summary builds it.
+                Some((st, count, hash)) => {
+                    crate::summary::write_from_state(&d.p, st, (*count, hash.as_str()));
+                }
+                None => {
+                    if let Ok(log) = load_log(&d.p) {
+                        if log.chain_ok && log.head_error.is_none() {
+                            crate::summary::write_after_append(&d.p, &log);
+                        }
+                    }
                 }
             }
         }
@@ -1310,6 +1435,11 @@ pub fn after_command() -> R<()> {
                     late = Err(e);
                 }
             }
+        }
+    }
+    if let Err(e) = crate::inputsgen::settle_due() {
+        if late.is_ok() {
+            late = Err(e.into());
         }
     }
     late
@@ -6481,15 +6611,22 @@ pub(crate) fn keep_asked(st: &mut State, amend: &str) {
 /// Refuse when the log's hash chain is broken.
 pub fn require_chain(p: &Project) -> R<State> {
     let st = replay(p)?;
-    if !st.chain_ok {
+    refuse_unsound(
+        st.chain_ok,
+        st.chain_error.as_deref(),
+        st.head_error.as_deref(),
+    )?;
+    Ok(st)
+}
+
+/// The refusal for a log whose chain is broken or whose head does not match.
+fn refuse_unsound(chain_ok: bool, chain_error: Option<&str>, head_error: Option<&str>) -> R<()> {
+    if !chain_ok {
         return Err(refuse(
             strings::t("sweep_core.events.require_chain.1", &[]),
             strings::t(
                 "sweep_core.events.require_chain.2",
-                &[(
-                    "v1",
-                    &st.chain_error.clone().unwrap_or_default().to_string(),
-                )],
+                &[("v1", chain_error.unwrap_or_default())],
             ),
             &[
                 &strings::t("sweep_core.events.require_chain.3", &[]),
@@ -6499,13 +6636,10 @@ pub fn require_chain(p: &Project) -> R<State> {
             strings::t("sweep_core.events.require_chain.6", &[]),
         ));
     }
-    if let Some(e) = &st.head_error {
+    if let Some(e) = head_error {
         return Err(refuse(
             strings::t("sweep_core.events.require_chain.7", &[]),
-            strings::t(
-                "sweep_core.events.require_chain.8",
-                &[("e", &e.to_string())],
-            ),
+            strings::t("sweep_core.events.require_chain.8", &[("e", e)]),
             &[
                 &strings::t("sweep_core.events.require_chain.9", &[]),
                 &strings::t("sweep_core.events.require_chain.10", &[]),
@@ -6514,7 +6648,7 @@ pub fn require_chain(p: &Project) -> R<State> {
             strings::t("sweep_core.events.require_chain.12", &[]),
         ));
     }
-    Ok(st)
+    Ok(())
 }
 
 /// `bf head accept`: the human takes the log as it now stands. The whole log is chained again under

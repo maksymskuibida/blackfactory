@@ -860,7 +860,7 @@ fn a_summary_written_with_no_write_to_this_intent_or_the_workspace_is_read_again
 }
 
 /// The flat first intent keeps no summary file, so a summary of it held by another intent's context has no
-/// key; nothing but the renewal can show a later write of its log, so the renewal drops it (F-880).
+/// file key; the head of its log and its record generation show a later write of it (F-880, r1.5).
 #[test]
 fn a_flat_first_intents_summary_is_read_again_after_a_renewal_when_only_it_wrote() {
     let (_fx, flat) = setup();
@@ -874,8 +874,8 @@ fn a_flat_first_intents_summary_is_read_again_after_a_renewal_when_only_it_wrote
     let _ = cx.summary(&space, &first).unwrap();
     assert_eq!(
         get(Kind::SummaryReads) - reads,
-        2,
-        "a summary with no file key is read again after every renewal"
+        1,
+        "nothing written, so the renewal keeps the summary: its log head and record generation are as they were"
     );
     // Only the flat intent writes: its log moves, this context's heads and counters do not.
     cost(&flat, 1);
@@ -947,4 +947,219 @@ fn a_second_miss_of_the_append_section_in_a_row_is_refused_after_one_cold_path()
         .unwrap();
     assert_eq!(out.len(), 1);
     assert_eq!(n, 2);
+}
+
+// ---- the review of K-23 (r1.5 to r1.8) ----
+
+/// A summary that was not trusted is built and stored by the read itself; its file key then changes, and
+/// the renewals after it keep it all the same, with no read to hide that beforehand (r1.5).
+#[test]
+fn a_summary_built_and_stored_by_the_read_is_kept_by_the_renewals_that_follow() {
+    let two = TwoIntents::new();
+    let (mine, other) = (
+        two.project("default", "alpha"),
+        two.project("default", "beta"),
+    );
+    cost(&other, 2);
+    let mut cx = Cx::new(&mine);
+    let _ = cx.state().unwrap();
+    let reads = get(Kind::SummaryReads);
+    let first = cx.summary("default", "beta").unwrap();
+    cx.renew().unwrap();
+    cx.renew().unwrap();
+    let again = cx.summary("default", "beta").unwrap();
+    assert_eq!(get(Kind::SummaryReads) - reads, 1, "read once over two renewals");
+    assert_eq!(first.head_count, again.head_count);
+    // A write meanwhile is still seen.
+    cost(&other, 1);
+    cx.renew().unwrap();
+    let after = cx.summary("default", "beta").unwrap();
+    assert_eq!(get(Kind::SummaryReads) - reads, 2);
+    assert_eq!(after.head_count, first.head_count + 1);
+}
+
+/// The flat first intent keeps no summary file: its summary, a replay of its log, is kept over renewals
+/// that saw nothing written, and its log is read once (r1.5).
+#[test]
+fn a_flat_first_intents_summary_and_log_are_read_once_over_renewals_with_nothing_written() {
+    let (_fx, flat) = setup();
+    assert!(flat.layout.flat_exists);
+    let (space, first) = (flat.space().to_string(), flat.intent().to_string());
+    let mine = flat.clone().with_intent(&space, "beta").unwrap();
+    let mut cx = Cx::new(&mine);
+    let reads = get(Kind::SummaryReads);
+    let whole = get_at(Kind::LogWholeReads, Place::Intent);
+    let a = cx.summary(&space, &first).unwrap();
+    cx.renew().unwrap();
+    cx.renew().unwrap();
+    let b = cx.summary(&space, &first).unwrap();
+    assert_eq!(get(Kind::SummaryReads) - reads, 1);
+    assert_eq!(get_at(Kind::LogWholeReads, Place::Intent) - whole, 1, "its log is read once");
+    assert_eq!(a.head_count, b.head_count);
+    cost(&flat, 1);
+    cx.renew().unwrap();
+    assert_eq!(cx.summary(&space, &first).unwrap().head_count, a.head_count + 1);
+}
+
+fn hold_parses() -> Vec<u64> {
+    bf::loadstats::totals()["hold_events_parsed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_u64().unwrap())
+        .collect()
+}
+
+fn workspace_events(p: &Project, from: usize, n: usize) -> Vec<(String, Value)> {
+    (from..from + n)
+        .map(|i| {
+            (
+                "space.created".to_string(),
+                json!({"space": format!("w{i}"), "hashes": {"rules/a.md": format!("h{i}")}, "sizes": {"rules/a.md": i}}),
+            )
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
+        .inspect(|_| {
+            let _ = p;
+        })
+        .collect()
+}
+
+/// The command's own workspace appends go through the short section from the memo's head and fold into its
+/// workspace state: no whole read of the workspace log, and no hold parses more than the tail (r1.6).
+#[test]
+fn an_append_to_the_workspace_log_through_the_context_is_a_short_section_that_folds_in() {
+    let (_fx, p) = setup();
+    events::append_many_at(&p, Place::Workspace, workspace_events(&p, 0, 40)).unwrap();
+    let mut cx = Cx::new(&p);
+    let _ = cx.workspace().unwrap();
+    let whole = get_at(Kind::LogWholeReads, Place::Workspace);
+    let seen = hold_parses().len();
+    let out = cx.append_workspace(workspace_events(&p, 100, 2)).unwrap();
+    assert_eq!(out.len(), 2);
+    let out2 = cx.append_workspace(workspace_events(&p, 200, 1)).unwrap();
+    assert_eq!(out2.len(), 1);
+    assert_eq!(
+        get_at(Kind::LogWholeReads, Place::Workspace),
+        whole,
+        "no whole read of the workspace log"
+    );
+    let holds = hold_parses();
+    assert!(
+        holds[seen..].iter().all(|n| *n <= 2),
+        "no hold parses more than the tail: {:?}",
+        &holds[seen..]
+    );
+    // What the cell holds is what a replay of the log gives, and asking again reads nothing.
+    let got = cx.workspace().unwrap().clone();
+    let want = events::replay_workspace(&p).unwrap();
+    assert_eq!(got.count, want.count);
+    assert_eq!(got.count, 43);
+    assert_eq!(
+        got.spaces.keys().collect::<Vec<_>>(),
+        want.spaces.keys().collect::<Vec<_>>()
+    );
+    assert_eq!(got.accepted, want.accepted);
+    assert_eq!(get_at(Kind::LogWholeReads, Place::Workspace), whole);
+}
+
+/// A workspace append that finds the log moved takes it whole once and tries again; a second miss refuses.
+#[test]
+fn a_second_miss_of_the_workspace_section_is_refused_after_one_cold_read() {
+    let (_fx, p) = setup();
+    events::append_many_at(&p, Place::Workspace, workspace_events(&p, 0, 3)).unwrap();
+    let mut cx = Cx::new(&p);
+    let _ = cx.workspace().unwrap();
+    let mut calls = 0;
+    let before = events::load_whole(&p, Place::Workspace).unwrap().events.len();
+    let err = cx
+        .append_workspace_through(workspace_events(&p, 50, 1), |_, _, _| {
+            calls += 1;
+            Ok(events::Appended::NotExtending)
+        })
+        .expect_err("refused");
+    assert_eq!(calls, 2);
+    assert!(
+        format!("{err}").contains(&bf::strings::t("events.tail.moved_twice", &[])),
+        "{err}"
+    );
+    assert_eq!(
+        events::load_whole(&p, Place::Workspace).unwrap().events.len(),
+        before,
+        "nothing written"
+    );
+    // A miss and then a hit lands, once.
+    let mut n = 0;
+    let out = cx
+        .append_workspace_through(workspace_events(&p, 60, 1), |p, items, head| {
+            n += 1;
+            if n == 1 {
+                Ok(events::Appended::NotExtending)
+            } else {
+                events::append_items_at(p, Place::Workspace, items, head)
+            }
+        })
+        .unwrap();
+    assert_eq!((out.len(), n), (1, 2));
+}
+
+fn summary_file(p: &Project) -> std::path::PathBuf {
+    p.layout.intent_bf().join(bf::summary::FILE)
+}
+
+/// A warm context that appends and then ends the command writes the summary from the state it holds: no
+/// whole read of the intent's log, and the summary is trusted at the new head (r1.7).
+#[test]
+fn the_end_of_a_command_writes_the_summary_from_the_state_the_context_holds() {
+    let two = TwoIntents::new();
+    let p = two.project("default", "alpha");
+    cost(&p, 1);
+    let mut cx = Cx::new(&p);
+    let _ = cx.state().unwrap();
+    let whole = get_at(Kind::LogWholeReads, Place::Intent);
+    cx.append(vec![Item::new("cost.recorded", json!({"n": 9}))])
+        .unwrap();
+    events::after_command().unwrap();
+    assert_eq!(get_at(Kind::LogWholeReads, Place::Intent), whole, "no whole read");
+    let count = events::load_whole(&p, Place::Intent).unwrap().events.len() as u64;
+    let s = bf::summary::trusted(&p, "default", "alpha").expect("trusted at the new head");
+    assert_eq!(s.head_count, count);
+}
+
+/// With another writer's append between the fold and the end of the command, nothing is written, and the
+/// next read of the summary builds it.
+#[test]
+fn a_summary_is_not_written_from_a_state_the_log_has_moved_past() {
+    let two = TwoIntents::new();
+    let p = two.project("default", "alpha");
+    cost(&p, 1);
+    let mut cx = Cx::new(&p);
+    let _ = cx.state().unwrap();
+    cx.append(vec![Item::new("cost.recorded", json!({"n": 9}))])
+        .unwrap();
+    // Another writer appends through the base path, which writes the summary at its own head; that file
+    // is taken away so a write by the end of the command would show.
+    cost(&p, 1);
+    let _ = fs::remove_file(summary_file(&p));
+    events::after_command().unwrap();
+    assert!(!summary_file(&p).exists(), "nothing written from the older state");
+    let count = events::load_whole(&p, Place::Intent).unwrap().events.len() as u64;
+    let rebuilt = bf::summary::read(&p, "default", "alpha").unwrap();
+    assert_eq!(rebuilt.head_count, count);
+}
+
+/// A cold form on a fresh context with no workspace memo reads each log whole exactly once (r1.8).
+#[test]
+fn the_cold_form_of_a_fresh_context_without_a_memo_reads_each_log_whole_once() {
+    let (_fx, p) = setup();
+    events::append_many_at(&p, Place::Workspace, workspace_events(&p, 0, 3)).unwrap();
+    let memo = p.state_dir().join("workspace.replay");
+    let _ = fs::remove_file(&memo);
+    let mut cx = Cx::new(&p);
+    let ws = get_at(Kind::LogWholeReads, Place::Workspace);
+    let it = get_at(Kind::LogWholeReads, Place::Intent);
+    let _ = cx.cold().unwrap();
+    assert_eq!(get_at(Kind::LogWholeReads, Place::Workspace) - ws, 1, "workspace log");
+    assert_eq!(get_at(Kind::LogWholeReads, Place::Intent) - it, 1, "intent log");
 }

@@ -74,3 +74,44 @@ pub fn move_workspace_inputs(p: &Project) -> io::Result<u64> {
 pub fn move_receipts(p: &Project) -> io::Result<u64> {
     move_at(&receipts_path(p))
 }
+
+/// The counters whose move failed after the write they follow: the file is in place and the counter is
+/// behind it, which no reader takes for a change it missed, so the write is no failure. The end of the
+/// command tries each again (`events::after_command`).
+static DUE: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// Move the counter at `path` after a write that is already durable. A move that fails keeps the path in
+/// the due list and is reported apart from the write, by `settle_due`.
+pub fn move_or_leave_due(path: &Path) {
+    if move_at(path).is_err() {
+        let mut due = DUE.lock().unwrap_or_else(|e| e.into_inner());
+        if !due.iter().any(|d| d == path) {
+            due.push(path.to_path_buf());
+        }
+    }
+}
+
+/// Try every due move again. A move that works leaves the list; one that fails stays, and the first
+/// error is returned.
+pub fn settle_due() -> io::Result<()> {
+    let due: Vec<PathBuf> = std::mem::take(&mut *DUE.lock().unwrap_or_else(|e| e.into_inner()));
+    let mut first: io::Result<()> = Ok(());
+    let mut left = Vec::new();
+    for path in due {
+        if let Err(e) = move_at(&path) {
+            if first.is_ok() {
+                first = Err(e);
+            }
+            left.push(path);
+        }
+    }
+    if !left.is_empty() {
+        let mut due = DUE.lock().unwrap_or_else(|e| e.into_inner());
+        for path in left {
+            if !due.contains(&path) {
+                due.push(path);
+            }
+        }
+    }
+    first
+}

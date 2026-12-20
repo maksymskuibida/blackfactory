@@ -12,7 +12,7 @@
 
 use super::head::Place;
 use super::workspace::{
-    apply, replay_log_words, settle_turns, IntentSt, NoteSt, SpaceSt, SyncKey, SyncSt, TurnSt,
+    fold_events, replay_log_words, IntentSt, NoteSt, SpaceSt, SyncKey, SyncSt, TurnSt,
     WaitingChange,
 };
 use super::{CachedHead, Tail, WorkspaceState};
@@ -153,6 +153,12 @@ fn words_hash(p: &Project) -> String {
 /// key's tag holds, only the bytes after its cached length are read and checked; any other case reads
 /// the whole log across its parts once, which says what is wrong.
 pub fn replay_workspace(p: &Project) -> R<WorkspaceState> {
+    Ok(workspace_state(p, Mode::Write)?.0)
+}
+
+/// The same, with the cached head the state stands at (the memo's after its tail, or the whole read's),
+/// only when the log is sound: a context that appends to the log through the short section starts from it.
+pub fn workspace_state_at(p: &Project) -> R<(WorkspaceState, Option<CachedHead>)> {
     workspace_state(p, Mode::Write)
 }
 
@@ -176,10 +182,10 @@ enum Mode {
 
 /// The same state, with no file written: for a pass that must leave the state folder as it found it.
 pub fn peek_workspace(p: &Project) -> R<WorkspaceState> {
-    workspace_state(p, Mode::Peek)
+    Ok(workspace_state(p, Mode::Peek)?.0)
 }
 
-fn workspace_state(p: &Project, mode: Mode) -> R<WorkspaceState> {
+fn workspace_state(p: &Project, mode: Mode) -> R<(WorkspaceState, Option<CachedHead>)> {
     let write = mode != Mode::Peek;
     let seed = mode == Mode::Seed;
     let place = Place::Workspace;
@@ -194,34 +200,42 @@ fn workspace_state(p: &Project, mode: Mode) -> R<WorkspaceState> {
                 let first_hash = b.first_hash.clone();
                 let mut st = b.into_state();
                 let grew = !t.events.is_empty();
-                for ev in &t.events {
-                    apply(&mut st, ev);
-                }
-                st.count = t.head.count;
-                settle_turns(&mut st, &words_of(p));
+                fold_events(&mut st, &t.events, t.head.count, &words_of(p));
                 if grew && write {
                     remember(p, &mac, &t.head, &first_hash, &words, &st, seed);
                 }
-                return Ok(st);
+                return Ok((st, Some(t.head)));
             }
         }
     }
     let log = super::load_whole(p, place)?;
     let st = replay_log_words(&log, &words_of(p));
-    if let Some(k) = key.as_deref().filter(|_| write) {
-        if st.chain_ok && st.head_error.is_none() {
+    let mut at = None;
+    if st.chain_ok && st.head_error.is_none() {
+        let (first_seq, first_hash) = first_event(p);
+        let head = CachedHead {
+            count: log.events.len() as u64,
+            len: log.valid_len as u64,
+            last_hash: log.last_hash.clone(),
+            first_seq,
+        };
+        if let Some(k) = key.as_deref().filter(|_| write) {
             let mac = util::HmacKey::new(k.as_bytes());
-            let (first_seq, first_hash) = first_event(p);
-            let head = CachedHead {
-                count: log.events.len() as u64,
-                len: log.valid_len as u64,
-                last_hash: log.last_hash.clone(),
-                first_seq,
-            };
             remember(p, &mac, &head, &first_hash, &words, &st, seed);
         }
+        at = Some(head);
     }
-    Ok(st)
+    Ok((st, at))
+}
+
+/// The cached head a whole read of the workspace log ends at, for a caller that read it itself.
+pub(crate) fn head_of_whole(p: &Project, log: &super::Log) -> CachedHead {
+    CachedHead {
+        count: log.events.len() as u64,
+        len: log.valid_len as u64,
+        last_hash: log.last_hash.clone(),
+        first_seq: first_event(p).0,
+    }
 }
 
 /// The sequence and the hash of the first event of the open workspace log: what a memo records of where

@@ -61,7 +61,8 @@ fn inputs_gen_a_kill_between_the_write_and_the_move_leaves_the_counter_behind() 
     let lock = g::inputs_path(&p).with_extension("gen.lock");
     fs::remove_file(&lock).unwrap();
     fs::create_dir_all(&lock).unwrap();
-    assert!(p.write_record(&rec("U-93")).is_err());
+    // The write is durable, so it is no failure: the late move is reported at the end of the command.
+    assert!(p.write_record(&rec("U-93")).is_ok());
     assert!(p.record_path("U-93").unwrap().exists());
     assert_eq!(g::inputs(&p), held);
     fs::remove_dir(&lock).unwrap();
@@ -115,4 +116,86 @@ fn inputs_gen_the_workspace_counter_moves_by_its_own_call() {
     let w = g::workspace_inputs(&p);
     assert_eq!(g::move_workspace_inputs(&p).unwrap(), w + 1);
     assert_eq!(g::workspace_inputs(&p), w + 1);
+}
+
+/// A counter that cannot move after a write that is durable is no failure of the write: the writer
+/// returns Ok, the file is in place and the counter is behind it. The end of the command reports the
+/// failed move, and the move is made once when the block is gone (r1.12).
+#[test]
+fn inputs_gen_a_failed_move_after_a_durable_write_is_reported_apart_from_the_write() {
+    let fx = Fx::tiny_project();
+    let p = fx.project();
+    g::move_inputs(&p).unwrap();
+    let held = g::inputs(&p);
+    assert!(held > 0);
+    let lock = g::inputs_path(&p).with_extension("gen.lock");
+    fs::remove_file(&lock).unwrap();
+    fs::create_dir_all(&lock).unwrap();
+    p.write_record(&rec("U-94")).expect("the write is durable");
+    assert!(p.record_path("U-94").unwrap().exists());
+    assert_eq!(g::inputs(&p), held, "the counter is behind the file");
+    assert!(
+        bf::events::after_command().is_err(),
+        "the late failure of the command"
+    );
+    fs::remove_dir(&lock).unwrap();
+    g::settle_due().expect("the block is gone");
+    assert_eq!(g::inputs(&p), held + 1, "moved once");
+    g::settle_due().unwrap();
+    assert_eq!(g::inputs(&p), held + 1, "nothing left due");
+    assert!(bf::events::after_command().is_ok());
+}
+
+#[test]
+fn inputs_gen_a_removal_a_new_record_and_a_receipt_leave_a_failed_move_due() {
+    let fx = Fx::tiny_project();
+    let p = fx.project();
+    p.write_record(&rec("U-95")).unwrap();
+    g::move_inputs(&p).unwrap();
+    g::move_receipts(&p).unwrap();
+    let (i, r) = (g::inputs(&p), g::receipts(&p));
+    for path in [g::inputs_path(&p), g::receipts_path(&p)] {
+        let lock = path.with_extension("gen.lock");
+        let _ = fs::remove_file(&lock);
+        fs::create_dir_all(&lock).unwrap();
+    }
+    assert!(p.write_record_new(&rec("U-96")).unwrap());
+    assert!(p.remove_record("U-95").unwrap());
+    let v = bf::evidence::write_receipt(&p, json!({"check": "attached:x", "unit": "U-1"}))
+        .expect("the receipt is durable");
+    assert!(p
+        .receipts_dir()
+        .join(format!("{}.toml", v["id"].as_str().unwrap()))
+        .exists());
+    assert_eq!((g::inputs(&p), g::receipts(&p)), (i, r));
+    assert!(bf::events::after_command().is_err());
+    for path in [g::inputs_path(&p), g::receipts_path(&p)] {
+        fs::remove_dir(path.with_extension("gen.lock")).unwrap();
+    }
+    g::settle_due().unwrap();
+    assert_eq!((g::inputs(&p), g::receipts(&p)), (i + 1, r + 1));
+}
+
+/// A record put through the context keeps its entry when the counter cannot move.
+#[test]
+fn inputs_gen_a_context_keeps_the_record_it_wrote_when_the_counter_cannot_move() {
+    let fx = Fx::tiny_project();
+    let p = fx.project();
+    g::move_inputs(&p).unwrap();
+    let mut cx = bf::statecache::Cx::new(&p);
+    let _ = cx.records(None).unwrap();
+    let lock = g::inputs_path(&p).with_extension("gen.lock");
+    fs::remove_file(&lock).unwrap();
+    fs::create_dir_all(&lock).unwrap();
+    cx.write_record(&rec("U-97")).expect("durable");
+    let ids: Vec<String> = cx
+        .records(None)
+        .unwrap()
+        .iter()
+        .map(|r| r["id"].as_str().unwrap_or_default().to_string())
+        .collect();
+    assert!(ids.contains(&"U-97".to_string()), "{ids:?}");
+    fs::remove_dir(&lock).unwrap();
+    let _ = bf::events::after_command();
+    let _ = g::settle_due();
 }

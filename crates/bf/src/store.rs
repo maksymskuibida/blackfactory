@@ -909,7 +909,7 @@ impl Project {
         let clean = strip_nulls(rec.clone());
         let text = toml::to_string_pretty(&clean)?;
         util::atomic_write(&path, text.as_bytes())?;
-        crate::inputsgen::move_inputs(self)?;
+        crate::inputsgen::move_or_leave_due(&crate::inputsgen::inputs_path(self));
         Ok(())
     }
 
@@ -919,7 +919,7 @@ impl Project {
         let path = self.record_path(id)?;
         match fs::remove_file(&path) {
             Ok(()) => {
-                crate::inputsgen::move_inputs(self)?;
+                crate::inputsgen::move_or_leave_due(&crate::inputsgen::inputs_path(self));
                 Ok(true)
             }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
@@ -942,7 +942,7 @@ impl Project {
         let _ = fs::remove_file(&tmp);
         match linked {
             Ok(()) => {
-                crate::inputsgen::move_inputs(self)?;
+                crate::inputsgen::move_or_leave_due(&crate::inputsgen::inputs_path(self));
                 Ok(true)
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),

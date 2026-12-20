@@ -236,21 +236,23 @@ fn build_from(
     }
 }
 
-fn store(q: &Project, s: &mut Summary) {
+/// Write the summary file; whether it was written. The flat first intent keeps none.
+fn store(q: &Project, s: &mut Summary) -> bool {
     // The flat first intent of a project made before intents keeps no summary: a read changes no file
     // of it (R-9).
     if q.layout.flat_exists
         && q.space() == crate::store::layout::DEFAULT_SPACE
         && q.intent() == crate::store::layout::FIRST_INTENT
     {
-        return;
+        return false;
     }
     if let Some(key) = q.read_key() {
         s.seal = s.seal_of(&key);
         if let Ok(text) = serde_json::to_string(s) {
-            let _ = util::atomic_write(&file_of(q), text.as_bytes());
+            return util::atomic_write(&file_of(q), text.as_bytes()).is_ok();
         }
     }
+    false
 }
 
 /// Write the summary of the intent in hand. Called by the append of the log under the locks it
@@ -263,13 +265,28 @@ pub fn write_after_append(p: &Project, log: &events::Log) {
     };
     let stamps = Stamps::now(p);
     let st = events::replay_log_with(log, &words);
-    if let Ok(d) = crate::intents::derive_from(p, &st) {
+    write_stamped(p, &st, stamps);
+}
+
+/// The same from a state a context already folded, with no read of the log: written only while the head
+/// is the one the state stands at (`at`, the count and the last hash); with another writer's append in
+/// between, nothing is written and the next reader of the summary builds it.
+pub fn write_from_state(p: &Project, st: &events::State, at: (u64, &str)) {
+    let stamps = Stamps::now(p);
+    if stamps.head.count != at.0 || stamps.head.last_hash != at.1 {
+        return;
+    }
+    write_stamped(p, st, stamps);
+}
+
+fn write_stamped(p: &Project, st: &events::State, stamps: Stamps) {
+    if let Ok(d) = crate::intents::derive_from(p, st) {
         // Only the steps the state alone gives: the append pays nothing of `bf next` (F-982).
-        let entries = crate::waits::state_entries(p.space(), p.intent(), &st)
+        let entries = crate::waits::state_entries(p.space(), p.intent(), st)
             .iter()
             .map(crate::waits::Entry::to_json)
             .collect();
-        let busy = crate::intents::busy_from(&st);
+        let busy = crate::intents::busy_from(st);
         let mut s = build_from(p.space(), p.intent(), d, entries, true, stamps, busy);
         store(p, &mut s);
     }
@@ -306,28 +323,46 @@ pub fn trusted_busy(q: &Project, space: &str, name: &str) -> Option<Summary> {
 /// head check, otherwise the intent's log replayed and the summary written again. Only the lists
 /// across intents read it; a command that acts on an intent replays the log (D-63).
 pub fn read(p: &Project, space: &str, name: &str) -> R<Summary> {
+    Ok(read_with(p, space, name, true)?.0)
+}
+
+/// `read`, and whether the read wrote the summary file itself (built it whole and stored it). A context
+/// that holds the summary needs that to take the file's stat key after its own write.
+pub fn read_stored(p: &Project, space: &str, name: &str) -> R<(Summary, bool)> {
     read_with(p, space, name, true)
+}
+
+/// The count and last hash of the head of another intent's log, one read of its head file.
+pub fn head_of_intent(p: &Project, space: &str, name: &str) -> Option<(u64, String)> {
+    let q = p.clone().with_intent(space, name).ok()?;
+    Some(head_of(&q))
+}
+
+/// The record generation of another intent (`inputs.gen`), one read.
+pub fn inputs_gen_of(p: &Project, space: &str, name: &str) -> Option<u64> {
+    let q = p.clone().with_intent(space, name).ok()?;
+    Some(crate::inputsgen::inputs(&q))
 }
 
 /// The same for a reader of the state, the sums and the holds only: a summary the append wrote with the
 /// steps of the state alone is trusted as it lies (F-982).
 pub fn read_state(p: &Project, space: &str, name: &str) -> R<Summary> {
-    read_with(p, space, name, false)
+    Ok(read_with(p, space, name, false)?.0)
 }
 
-fn read_with(p: &Project, space: &str, name: &str, whole: bool) -> R<Summary> {
+fn read_with(p: &Project, space: &str, name: &str, whole: bool) -> R<(Summary, bool)> {
     crate::loadstats::bump(crate::loadstats::Kind::SummaryReads, 1);
     let q = p.clone().with_intent(space, name)?;
     // No lock is held across the replay: the stamps are read before it (`build`), and every load takes
     // the log's lock only for its read of the file.
     if let Some(s) = trusted(&q, space, name) {
         if !(whole && s.partial) {
-            return Ok(s);
+            return Ok((s, false));
         }
     }
     let mut s = build(p, &q, space, name)?;
-    store(&q, &mut s);
-    Ok(s)
+    let stored = store(&q, &mut s);
+    Ok((s, stored))
 }
 
 /// What the intent has spent and how many of its reports carried no cost, from its sealed summary when

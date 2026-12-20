@@ -486,11 +486,123 @@ fn the_list_of_whole_check_steps_names_every_signed_step() {
     for step in [
         "bf log --verify",
         "bf doctor",
-        "gate decision",
-        "checkpoint close",
+        "bf gate approve",
+        "bf gate reject",
+        "bf checkpoint close",
         "bf run stop",
         "bf log rotate",
     ] {
         assert!(events::WHOLE_CHECK_STEPS.contains(&step), "{step}");
     }
+}
+
+/// A head file behind the checked tail that names an event of the log is accepted, as the base path
+/// accepts it; one that names another hash, or lies ahead of the log, is not (r1.1).
+#[test]
+fn a_head_that_names_an_event_of_the_log_is_accepted_and_one_that_does_not_is_not() {
+    let (_fx, p) = setup();
+    let from = cached(&p);
+    say(&p, 4);
+    say(&p, 5);
+    let good = events::read_head_at(&p, Place::Intent).unwrap();
+    let log = events::load_whole(&p, Place::Intent).unwrap();
+    let named = |n: usize| log.events[n - 1]["h"].as_str().unwrap().to_string();
+    // The head at the cached count, then inside the tail, then at the end: all of the log.
+    for n in [from.count as usize, from.count as usize + 1, log.events.len()] {
+        let mut h = good.clone();
+        h.count = n as u64;
+        h.last_hash = named(n);
+        events::write_head_at(&p, Place::Intent, &h).unwrap();
+        let r = extends(events::load_tail(&p, Place::Intent, &from).unwrap());
+        assert_eq!(r.head.count, log.events.len() as u64, "the cached head is the log's");
+        assert!(events::load_whole(&p, Place::Intent).unwrap().head_error.is_none());
+    }
+    // A head before the cached head names an event of the open part, read from the file.
+    let at = cached(&p);
+    for n in [1usize, 2] {
+        let mut h = good.clone();
+        h.count = n as u64;
+        h.last_hash = named(n);
+        events::write_head_at(&p, Place::Intent, &h).unwrap();
+        let r = extends(events::load_tail(&p, Place::Intent, &at).unwrap());
+        assert_eq!(r.head.count, at.count);
+    }
+    // Another hash at a count of the log, and a head ahead of the log, do not extend, and the whole read
+    // reports the head.
+    for (count, hash) in [
+        (log.events.len() as u64, "0".repeat(64)),
+        (from.count + 1, "0".repeat(64)),
+        (from.count, "0".repeat(64)),
+        (1, "0".repeat(64)),
+        (log.events.len() as u64 + 1, named(log.events.len())),
+    ] {
+        let mut h = good.clone();
+        h.count = count;
+        h.last_hash = hash;
+        events::write_head_at(&p, Place::Intent, &h).unwrap();
+        assert!(
+            matches!(
+                events::load_tail(&p, Place::Intent, &from).unwrap(),
+                Tail::NotExtending
+            ),
+            "count {count}"
+        );
+        assert!(
+            events::load_whole(&p, Place::Intent)
+                .unwrap()
+                .head_error
+                .is_some(),
+            "the cold path reports the head error at {count}"
+        );
+    }
+}
+
+// ---- event_at takes its parts from the log.rotated events and checks the seal (r1.9) ----
+
+#[test]
+fn event_at_does_not_read_a_part_file_that_no_log_rotated_event_names() {
+    let (_fx, p) = setup();
+    rotate(&p);
+    seal_after(&p, 7);
+    assert!(events::event_at(&p, Place::Intent, 2).unwrap().is_some());
+    // Part 1 is named by the open part's first line; the same bytes under the number 9 are named by none.
+    fs::rename(part_path(&p, 1), part_path(&p, 9)).unwrap();
+    assert!(events::event_at(&p, Place::Intent, 2).unwrap().is_none());
+}
+
+#[test]
+fn event_at_gives_none_for_a_line_of_the_open_part_that_was_changed_in_place() {
+    let (_fx, p) = setup();
+    let (_, last) = rotate(&p);
+    seal_after(&p, 7);
+    assert!(events::event_at(&p, Place::Intent, last + 2).unwrap().is_some());
+    let text = fs::read_to_string(p.log_path()).unwrap();
+    let changed = text.replacen("\"n\":7", "\"n\":8", 1);
+    assert_ne!(text, changed);
+    fs::write(p.log_path(), changed).unwrap();
+    assert!(events::event_at(&p, Place::Intent, last + 2).unwrap().is_none());
+    // Not a hole in the log: the line before it, the `log.rotated` event, still reads.
+    assert!(events::event_at(&p, Place::Intent, last + 1).unwrap().is_some());
+}
+
+#[test]
+fn event_at_gives_none_for_a_part_whose_bytes_are_not_the_ones_its_event_sealed() {
+    let (_fx, p) = setup();
+    rotate(&p);
+    seal_after(&p, 7);
+    let part = part_path(&p, 1);
+    let good = fs::read(&part).unwrap();
+    // The same length, other bytes: only the SHA-256 comparison tells it from the sealed part.
+    let mut swapped = good.clone();
+    let at = swapped.iter().position(|b| b.is_ascii_lowercase()).unwrap();
+    swapped[at] = if swapped[at] == b'z' { b'y' } else { swapped[at] + 1 };
+    fs::write(&part, &swapped).unwrap();
+    assert!(events::event_at(&p, Place::Intent, 2).unwrap().is_none());
+    // A longer part is not the sealed one either.
+    let mut spaced = good.clone();
+    spaced.insert(0, b' ');
+    fs::write(&part, &spaced).unwrap();
+    assert!(events::event_at(&p, Place::Intent, 2).unwrap().is_none());
+    fs::write(&part, &good).unwrap();
+    assert_eq!(events::event_at(&p, Place::Intent, 2).unwrap().unwrap()["seq"], 2);
 }

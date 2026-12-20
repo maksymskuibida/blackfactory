@@ -372,3 +372,26 @@ fn workspace_log_warm_a_memo_over_the_limit_is_not_written() {
     assert_eq!(st.turns.len(), 1);
     assert!(!memo(&fx).exists(), "a memo no command can read was written");
 }
+
+/// A kill between the line write and the head write leaves the workspace log one event ahead of its head
+/// file: the warm read accepts that, as the base path does, and stays warm (r1.1).
+#[test]
+fn workspace_log_warm_a_head_one_event_behind_the_log_is_still_read_warm() {
+    let fx = Fx::new();
+    let p = fx.project();
+    filler(&p, 0, 5);
+    assert!(events::replay_workspace(&p).unwrap().chain_ok);
+    let before = events::read_head_at(&p, Place::Workspace).unwrap();
+    filler(&p, 100, 1);
+    events::write_head_at(&p, Place::Workspace, &before).unwrap();
+    let whole = get_at(Kind::LogWholeReads, Place::Workspace);
+    let a = events::replay_workspace(&p).unwrap();
+    let b = events::replay_workspace(&p).unwrap();
+    assert_eq!(a.count, before.count + 1);
+    assert_eq!(b.count, before.count + 1);
+    assert_eq!(
+        get_at(Kind::LogWholeReads, Place::Workspace),
+        whole,
+        "both reads are warm"
+    );
+}

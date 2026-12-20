@@ -9,7 +9,6 @@ use super::{Place, Project};
 use serde_json::Value;
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{BufRead, BufReader};
 use std::path::PathBuf;
 
 /// What a `log.rotated` event says of the part it closed.
@@ -40,26 +39,6 @@ pub(crate) fn file_name(n: u64) -> String {
 /// The path of closed part number `n`.
 pub(crate) fn path_of(p: &Project, place: Place, n: u64) -> PathBuf {
     dir(p, place).join(file_name(n))
-}
-
-/// The number a part's file name stands for, only for the exact form `file_name` writes.
-fn parse_name(name: &str) -> Option<u64> {
-    let stem = name.strip_suffix(".jsonl")?;
-    let n = stem.parse::<u64>().ok()?;
-    (n >= 1 && file_name(n) == name).then_some(n)
-}
-
-/// The numbers of the part files of a place's log, in order.
-pub(crate) fn list(p: &Project, place: Place) -> Vec<u64> {
-    let mut v: Vec<u64> = fs::read_dir(dir(p, place))
-        .map(|d| {
-            d.flatten()
-                .filter_map(|e| parse_name(e.file_name().to_str()?))
-                .collect()
-        })
-        .unwrap_or_default();
-    v.sort();
-    v
 }
 
 /// The part a `log.rotated` event describes, none for any other event or a malformed one.
@@ -235,52 +214,48 @@ impl Closed {
     }
 }
 
-/// The event with sequence `seq` in a closed part, none when no part holds it. A part's range runs from
-/// the sequence of its first event to the one before the next part's first (the open log's for the last
-/// part); only the lines up to the event are read, and the bytes read are counted (C-47).
+/// The event with sequence `seq` in a closed part, none when no part holds it. The parts are those the
+/// `log.rotated` events name: the open part's first line names the latest, and the first line of each part
+/// names the one before it (a file in `parts/` that no event names is not part of the history). A part is
+/// read whole, counted as bytes of closed parts (C-47), and used only when its length and SHA-256 are the
+/// ones its event carries; every `log.rotated` line followed and the event returned must be sealed with
+/// the key. Any line or part that does not check gives none.
 pub(crate) fn event_in_parts(
     p: &Project,
     place: Place,
     seq: u64,
-    open_first: Option<u64>,
+    key: &str,
+    open_first: &str,
 ) -> Option<Value> {
-    let numbers = list(p, place);
-    let firsts: Vec<(u64, u64)> = numbers
-        .iter()
-        .filter_map(|n| {
-            let f = fs::File::open(path_of(p, place, *n)).ok()?;
-            let mut line = String::new();
-            let read = BufReader::new(f).read_line(&mut line).ok()?;
-            crate::loadstats::bump_at(crate::loadstats::Kind::LogBytesClosed, place, read as u64);
-            Some((*n, first_seq_of(line.as_bytes())?))
-        })
-        .collect();
-    let mut found = None;
-    for (i, (n, first)) in firsts.iter().enumerate() {
-        let next = firsts
-            .get(i + 1)
-            .map(|x| x.1)
-            .or(open_first)
-            .unwrap_or(u64::MAX);
-        if *first <= seq && seq < next {
-            found = Some((*n, *first));
+    let sealed = |line: &str| -> Option<Rotated> {
+        let v: Value = serde_json::from_str(line.trim_end()).ok()?;
+        let at = v.get("seq")?.as_u64()?;
+        super::sealed_line(p, place, key, line, at)?;
+        rotated_of(&v)
+    };
+    let mut cur = sealed(open_first)?;
+    loop {
+        let bytes = fs::read(path_of(p, place, cur.part)).ok()?;
+        crate::loadstats::bump_at(
+            crate::loadstats::Kind::LogBytesClosed,
+            place,
+            bytes.len() as u64,
+        );
+        if bytes.len() as u64 != cur.length || crate::util::sha256_hex(&bytes) != cur.sha256 {
+            return None;
         }
-    }
-    let (n, first) = found?;
-    let f = fs::File::open(path_of(p, place, n)).ok()?;
-    let mut reader = BufReader::new(f);
-    let mut line = String::new();
-    let mut read = 0u64;
-    for _ in first..=seq {
-        line.clear();
-        let got = reader.read_line(&mut line).ok()?;
-        read += got as u64;
-        if got == 0 {
-            break;
+        let text = std::str::from_utf8(&bytes).ok()?;
+        if cur.first <= seq && seq <= cur.last {
+            let line = text.lines().nth((seq - cur.first) as usize)?;
+            return super::sealed_line(p, place, key, line, seq);
         }
+        if seq > cur.last || cur.part <= 1 {
+            return None;
+        }
+        let before = sealed(text.lines().next()?)?;
+        if before.part != cur.part - 1 {
+            return None;
+        }
+        cur = before;
     }
-    crate::loadstats::bump_at(crate::loadstats::Kind::LogBytesClosed, place, read);
-    serde_json::from_str::<Value>(&line)
-        .ok()
-        .filter(|v| v["seq"].as_u64() == Some(seq))
 }
