@@ -22,6 +22,7 @@
 # The steps a refusal after a lock wait names (S-20).
 "lock.step.write_run_log" = "write the run log"
 "lock.step.write_workspace_log" = "write the workspace log"
+"lock.step.write_cache_part" = "write a part of the state cache"
 "lock.step.read_run_log" = "read the run log"
 "lock.step.read_workspace_log" = "read the workspace log"
 "lock.step.note_main_branch" = "note the main branch"
