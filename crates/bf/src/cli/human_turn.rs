@@ -59,7 +59,8 @@ pub(crate) fn cmd_human_turn(args: &Args) -> R<()> {
         }
     }
     .or_else(|_| project(args))?;
-    let prompt = payload.get("prompt").and_then(|v| v.as_str()).unwrap_or("");
+    // The line is read from the human's own words, and they are what the human is given back to paste.
+    let prompt = gates::typed_words(payload.get("prompt").and_then(|v| v.as_str()).unwrap_or(""));
     // A message that names a required model is refused, before anything is recorded, when the session
     // runs on another. The refusal exits 0: exit code 2 would erase the prompt.
     if let Some(req) = required_line(prompt) {

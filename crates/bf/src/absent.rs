@@ -347,11 +347,15 @@ pub fn on_turn_with(
         .unwrap_or("")
         .trim()
         .to_string();
-    let prompt = payload
-        .get("prompt")
-        .or_else(|| payload.get("user_prompt"))
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
+    // The command, the release word and the brief form are read from the human's own words, what follows
+    // the blocks the host puts in front of them.
+    let prompt = crate::gates::typed_words(
+        payload
+            .get("prompt")
+            .or_else(|| payload.get("user_prompt"))
+            .and_then(|v| v.as_str())
+            .unwrap_or(""),
+    );
     let mut st = events::replay(p)?;
     let mut wrote = false;
     if !session.is_empty() && !st.absent_known.contains(&session) {
