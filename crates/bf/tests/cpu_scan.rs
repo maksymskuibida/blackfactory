@@ -105,8 +105,10 @@ fn inner_let(ex: &str, off: usize) -> Option<(&str, usize)> {
     ))
 }
 
-/// Judge a pair reader that sits in a `let` inside the expression: its second place must be named and used
-/// afterwards, and no first place may be what a `ms(..)` converts after it.
+/// Judge a pair reader that sits in a `let` inside the expression (a block, as a closure's body is). The
+/// block is followed by position: what it returns (its tail and each `return`) must come from the second
+/// place, and the first place, or the whole pair with no `.1`, is refused where the block returns it. A name
+/// let-bound afterwards from a place counts as that place.
 fn judge_inner(pat: &str, rest: &str, name: &str, s: &Src, shown: &str, v: &mut Verdict) {
     let words = |t: &str| -> Vec<String> {
         idents(t)
@@ -115,40 +117,92 @@ fn judge_inner(pat: &str, rest: &str, name: &str, s: &Src, shown: &str, v: &mut 
             .filter(|w| !["mut", "ref", "_"].contains(&w.as_str()))
             .collect()
     };
-    let (first, second, whole) = match parts_of(pat) {
+    let (mut first, mut second, whole) = match parts_of(pat) {
         Some([a, b]) => (words(a), words(b), None),
         None => (Vec::new(), Vec::new(), words(pat).into_iter().next()),
     };
-    let mut converted = String::new();
-    for (off, w) in idents(rest) {
-        if w == "ms" && rest.as_bytes().get(off + 2) == Some(&b'(') {
-            if let Some(c) = close_of(rest, off + 2) {
-                converted.push_str(&rest[off..=c]);
-                converted.push(' ');
-            }
+    // Whole pair used with no `.1`, or a name of the first place.
+    let uses_first = |t: &str, first: &[String]| {
+        first.iter().any(|n| !find_word(t, n).is_empty())
+            || whole.as_ref().is_some_and(|r| {
+                find_word(t, r)
+                    .iter()
+                    .any(|p| proj_after(t, p + r.len()) != Some(1))
+            })
+    };
+    let uses_second = |t: &str, second: &[String]| {
+        second.iter().any(|n| !find_word(t, n).is_empty())
+            || whole.as_ref().is_some_and(|r| {
+                find_word(t, r)
+                    .iter()
+                    .any(|p| proj_after(t, p + r.len()) == Some(1))
+            })
+    };
+    // Names bound afterwards from a place carry that place.
+    for p in find_word(rest, "let") {
+        let end = clause_end(rest, p);
+        let Some(eqo) = rest[p..end].find('=') else {
+            continue;
+        };
+        let eq = p + eqo;
+        let lhs = words(&rest[p + 3..eq]);
+        let rhs = &rest[eq + 1..end];
+        if uses_first(rhs, &first) {
+            first.extend(lhs);
+        } else if uses_second(rhs, &second) {
+            second.extend(lhs);
         }
     }
-    let first_used = first.iter().any(|n| !find_word(&converted, n).is_empty())
-        || whole.as_ref().is_some_and(|r| {
-            find_word(&converted, r).iter().any(|p| {
-                let after = p + r.len();
-                proj_after(&converted, after) != Some(1)
-            })
-        });
-    if first_used {
+    // A name pushed to or assigned from a place carries that place.
+    for (off, w) in idents(rest) {
+        let after = rest[off + w.len()..].trim_start();
+        let arg = if let Some(r) = after.strip_prefix(".push(") {
+            let open = rest.len() - r.len() - 1;
+            close_of(rest, open).map(|c| &rest[open + 1..c])
+        } else if after.starts_with('=') && !after.starts_with("==") {
+            let st = rest.len() - after.len() + 1;
+            Some(&rest[st..clause_end(rest, st)])
+        } else {
+            None
+        };
+        let Some(arg) = arg else { continue };
+        let before = rest[..off].trim_end();
+        if before.ends_with('.') || before.ends_with("let") || before.ends_with("mut") {
+            continue;
+        }
+        if uses_first(arg, &first) {
+            first.push(w.to_string());
+        } else if uses_second(arg, &second) {
+            second.push(w.to_string());
+        }
+    }
+    // What the block returns: its tail and each `return`.
+    let body = rest.trim_end();
+    let body = body.strip_suffix('}').unwrap_or(body);
+    let framed = format!("{{{body}");
+    let mut rets: Vec<String> = tail_of(&framed, (0, framed.len()))
+        .map(|(a, z)| framed[a..z].to_string())
+        .into_iter()
+        .collect();
+    for p in find_word(body, "return") {
+        let from = p + 6;
+        rets.push(body[from..clause_end(body, from)].to_string());
+    }
+    let mut refused = false;
+    let mut accepted = false;
+    for r in &rets {
+        if uses_first(r, &first) {
+            refused = true;
+        } else if uses_second(r, &second) {
+            accepted = true;
+        }
+    }
+    if refused {
         v.bad.push(format!(
             "{}: the budget value is the closure's result of `{name}` (or the child's output), not its processor time: {shown}",
             s.path
         ));
-        return;
-    }
-    let second_used = second.iter().any(|n| !find_word(rest, n).is_empty())
-        || whole.as_ref().is_some_and(|r| {
-            find_word(rest, r)
-                .iter()
-                .any(|p| proj_after(rest, p + r.len()) == Some(1))
-        });
-    if second_used {
+    } else if accepted {
         v.ok = true;
     }
 }
@@ -1545,4 +1599,27 @@ fn planted_a_pair_read_inside_a_closure_counts_only_by_its_second_place() {
     assert!(at("took").is_empty());
     let first = at("o");
     assert_eq!(first.len(), 1, "{first:?}");
+}
+
+#[test]
+fn planted_a_closure_whose_tail_returns_the_first_place_fails_even_when_the_second_is_used() {
+    let at = |tail: &str| {
+        planted_fn(
+            "fn wall_of(f: impl FnOnce()) -> std::time::Duration {\n    let t = std::time::Instant::now();\n    f();\n    t.elapsed()\n}",
+            &format!(
+                "    let with = || {{\n        let (o, took) = cpu_time::measure(|| wall_of(|| work()));\n        let _keep = took;\n        {tail}\n    }};\n    cpu_time::budget(\"a\", with(), 10.0);"
+            ),
+        )
+    };
+    let first = at("o.as_secs_f64() * 1000.0");
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert!(first[0].contains("closure's result of `measure`"), "{first:?}");
+    assert!(at("_keep.as_secs_f64() * 1000.0").is_empty());
+    // The first place carried through a name, or a whole pair with no `.1`, is refused too.
+    assert_eq!(at("{ let w = o; w.as_secs_f64() }").len(), 1);
+    let whole = planted_fn(
+        "",
+        "    let with = || {\n        let r = cpu_time::measure(|| work());\n        let _keep = r.1;\n        cpu_time::ms(r.0)\n    };\n    cpu_time::budget(\"a\", with(), 10.0);",
+    );
+    assert_eq!(whole.len(), 1, "{whole:?}");
 }
