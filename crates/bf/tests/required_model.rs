@@ -53,6 +53,24 @@ fn required_model_wrong_model_is_refused_naming_the_model_and_returning_the_text
 }
 
 #[test]
+fn required_model_line_behind_host_blocks_is_still_checked_and_the_blocks_are_not_returned() {
+    let fx = Fx::new();
+    on(&fx, "claude-sonnet-5-5", "Sonnet 5.5", "medium");
+    let o = fx.human(
+        "<system-reminder>Some host context.</system-reminder>\nRequired model: Opus 5.5 High\nstart the design",
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    let j = blocked(&o).expect(&o.stdout);
+    let r = j["reason"].as_str().unwrap();
+    assert!(r.contains("Opus 5.5 high"), "{r}");
+    assert!(r.contains("start the design"), "{r}");
+    assert!(
+        !r.contains("Some host context"),
+        "the message the human pastes back holds their words only: {r}"
+    );
+}
+
+#[test]
 fn required_model_wrong_effort_is_refused() {
     let fx = Fx::new();
     on(&fx, "claude-opus-5-5", "Opus 5.5", "low");

@@ -51,6 +51,17 @@ fn without_reminders(text: &str) -> (&str, bool) {
     (t, stripped)
 }
 
+/// The human's own words of a prompt: what follows the `<system-reminder>` blocks the host puts in front of
+/// it. The turn is recorded with them, and the flag's part of the turn, the required-model line and the
+/// check of a pending note read them; text in a block is never the human's. A prompt with no block in
+/// front is returned as it is.
+pub fn typed_words(text: &str) -> &str {
+    match without_reminders(text) {
+        (words, true) => words,
+        _ => text,
+    }
+}
+
 /// Is the whole prompt one of the host's own forms? Names the form. Anchored at both ends for the
 /// element forms, so a human message that contains or quotes a block is not matched.
 pub fn host_form(text: &str) -> Option<String> {
@@ -350,7 +361,9 @@ pub fn classify_prompt(
             &[("check", check)],
         ));
     }
-    Ok((text.to_string(), check))
+    // The turn holds the human's words only; the host's own message and the transcript row were judged
+    // above on the whole prompt.
+    Ok((typed_words(text).to_string(), check))
 }
 
 fn expand_home(p: &str) -> String {
