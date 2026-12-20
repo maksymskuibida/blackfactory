@@ -186,6 +186,54 @@ fn a_workspace_with_two_repositories_closes_one_checkpoint_over_both() {
     assert_code_repo_is_clean(&fx, "api");
 }
 
+/// At landing, a unit's checks run in its own repository's copy inside a checkpoint of several repositories,
+/// as they do in the unit's own working copy, and not in the checkpoint's folder above both copies.
+#[test]
+fn a_unit_check_runs_in_its_repository_copy_when_a_checkpoint_holds_two_repositories() {
+    let fx = Fx::workspace(&["app", "api"]);
+    put_all(
+        &fx,
+        &[
+            ("requirement", "id=\"R-1\"\nkind=\"requirement\"\ntitle=\"Both\"\nacceptance=[\"both exist\"]\n"),
+            ("unit", "id=\"U-1\"\nkind=\"unit\"\ntitle=\"App side\"\ndelivers=[\"R-1\"]\nfiles=[\"src/a.txt\"]\nrepo=\"app\"\ncheckpoint=\"K-1\"\n"),
+            ("unit", "id=\"U-2\"\nkind=\"unit\"\ntitle=\"Api side\"\ndelivers=[\"R-1\"]\nfiles=[\"src/b.txt\"]\nrepo=\"api\"\ncheckpoint=\"K-1\"\n"),
+            ("check", "id=\"X-1\"\nkind=\"check\"\ntitle=\"a\"\nhow=\"command\"\ncommand=\"test -f src/a.txt\"\nproves=[\"R-1\"]\nscope=\"unit\"\nunit=\"U-1\"\n"),
+            ("check", "id=\"X-2\"\nkind=\"check\"\ntitle=\"b\"\nhow=\"command\"\ncommand=\"test -f src/b.txt\"\nproves=[\"R-1\"]\nscope=\"unit\"\nunit=\"U-2\"\n"),
+            ("check", "id=\"X-3\"\nkind=\"check\"\ntitle=\"both\"\nhow=\"command\"\ncommand=\"ls app/src/a.txt api/src/b.txt\"\nproves=[\"R-1\"]\nscope=\"checkpoint\"\n"),
+            ("checkpoint", "id=\"K-1\"\nkind=\"checkpoint\"\nstop_why=\"Test fixture.\"\ntitle=\"Both\"\nafter=[\"U-1\",\"U-2\"]\nproves=[\"R-1\"]\nchecks=[\"X-3\"]\n"),
+        ],
+    );
+    approve_plan(&fx);
+    fx.must(&["run", "start"]);
+    fx.must(&["checks", "wave", "propose", "none"]);
+    fx.human("No wave checks for this run.");
+    fx.must(&["checks", "wave", "set", "--quote", "No wave checks"]);
+    // `ls src` passes in a repository's root and fails in the checkpoint's folder, which holds app/ and api/.
+    fx.must(&["checks", "unit", "propose", "override", "own=ls src"]);
+    fx.human("Use ls src for every unit.");
+    fx.must(&["checks", "unit", "set", "--quote", "Use ls src for every unit"]);
+    for (u, file, check) in [("U-1", "src/a.txt", "X-1"), ("U-2", "src/b.txt", "X-2")] {
+        let wc = PathBuf::from(
+            fx.must(&["unit", "start", u, "--json"]).json()["working_copy"]
+                .as_str()
+                .unwrap(),
+        );
+        fs::create_dir_all(wc.join("src")).unwrap();
+        fs::write(wc.join(file), format!("{u}\n")).unwrap();
+        fx.must_in(&wc, &["evidence", "run", check, "--unit", u, "--", "test", "-f", file]);
+        fx.must_in(&wc, &["evidence", "run", "attached:own", "--unit", u, "--", "ls", "src"]);
+        fx.must(&["report", u, "--result", "built"]);
+        fx.must(&["report", u, "--result", "built", "--role", "reviewer"]);
+        fx.must(&["unit", "land", u]);
+    }
+    let st = bf::events::replay(&fx.project()).unwrap();
+    for u in ["U-1", "U-2"] {
+        assert_eq!(st.unit_state(u), "landed", "{u}");
+    }
+    let kdir = fx.work("K-1");
+    assert!(kdir.join("app/src/a.txt").exists() && kdir.join("api/src/b.txt").exists());
+}
+
 #[test]
 fn a_unit_must_name_its_repository_when_there_are_several_and_the_name_must_exist() {
     let fx = Fx::workspace(&["app", "api"]);
