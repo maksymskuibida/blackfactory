@@ -899,3 +899,41 @@ fn a_threat_two_revisions_changed_carries_both_labels_and_the_header_lists_the_r
     assert_eq!(list.len(), 3, "{v}");
     assert!(list[2][1].as_str().unwrap().contains("1 item changed") && list[2][1].as_str().unwrap().contains("Name the stolen backup."), "{v}");
 }
+
+#[test]
+fn the_review_findings_show_first_open_before_settled_with_their_picks_and_counts() {
+    let d = tempfile::TempDir::new().unwrap();
+    let p = variant(&d, |v| {
+        v["review"] = serde_json::json!({ "parked": false, "round": 1, "max_rounds": 3, "findings": {
+            "holding": [{ "id": "F-902", "severity": "medium", "title": "Covered by a later check", "outcome": "fixed", "asks": "", "words": "", "action": "Add the check" }],
+            "low": [{ "id": "F-901", "severity": "low", "title": "A label reads loosely", "outcome": "open", "asks": "", "words": "", "action": "Reword the label" }] } });
+    });
+    for size in [Size::Desktop, Size::Phone] {
+        let r = run(&p, size, "
+            const fb = $('.rd-filter'); if (fb && fb.getAttribute('aria-pressed') === 'true') { fb.click(); await raf(); }
+            const sec = $('#sec-review_findings');
+            const open = document.getElementById('F-901'), fixed = document.getElementById('F-902');
+            const secs = $$('main > section').map(s => s.id);
+            return { has: !!sec, title: sec && $('.sx-fold', sec).textContent.trim(), first: secs[0],
+                     ids: sec ? [...sec.querySelectorAll('.gr-fcard')].map(c => c.id) : [],
+                     picks: open ? open.querySelectorAll('.picks button').length : -1, fixedPicks: fixed ? fixed.querySelectorAll('.picks').length : -1,
+                     fixedSettled: !!fixed && fixed.classList.contains('settled'), counts: sec ? $('.sx-counts', sec).textContent : '',
+                     dot: open ? !!$('[data-read-toggle]', open) : false, bar: document.getElementById('bar').textContent };");
+        assert_eq!(r.result["has"], true, "{size:?}");
+        assert_eq!(r.result["title"], shared_word("common-findings.json", "findings.review"));
+        assert_eq!(r.result["first"], "sec-review_findings", "it comes before the records");
+        assert_eq!(r.result["ids"], serde_json::json!(["F-901", "F-902"]), "open first, then the fixed one");
+        assert_eq!(r.result["picks"], 3);
+        assert_eq!(r.result["fixedPicks"], 0);
+        assert_eq!(r.result["fixedSettled"], true);
+        assert_eq!(r.result["dot"], true);
+        let level = shared_word("common-findings.json", "findings.level_count").replace("{level}", &shared_word("common-findings.json", "findings.level_low")).replace("{n}", "1");
+        assert!(r.result["counts"].as_str().unwrap().contains(&level), "{}", r.result["counts"]);
+    }
+}
+
+#[test]
+fn a_page_with_no_review_findings_has_no_review_section() {
+    let r = run(&sample(), Size::Desktop, "return { has: !!$('#sec-review_findings') };");
+    assert_eq!(r.result["has"], false);
+}

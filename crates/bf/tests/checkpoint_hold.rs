@@ -820,6 +820,8 @@ const CLASSES: &[(&str, &str)] = &[
     ("sync-main", "neither"),
     // The conductor discards stray edits in a checkpoint's working copy: nothing is asked or held.
     ("repair-copy", "neither"),
+    // The conductor makes a working copy again where its session writes: nothing is asked or held.
+    ("move-copy", "neither"),
 ];
 
 // The guard of closure: every directive action `bf next` can give is classified as asking the human about

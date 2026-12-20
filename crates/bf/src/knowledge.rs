@@ -43,7 +43,7 @@ fn subject(repo: &str) -> String {
 
 /// The detached copy a writer reads.
 pub fn copy_path(p: &Project, repo: &str) -> PathBuf {
-    p.work_dir().join(subject(repo))
+    p.copy_dir(subject(repo))
 }
 
 /// What one note looks like now.
@@ -472,8 +472,8 @@ fn remove_copy(repo: &Repo, path: &std::path::Path) {
 
 /// Make the detached copy of the main branch at `commit`. A repository with no commit gets an empty folder.
 fn make_copy(p: &Project, repo: &Repo, commit: &str) -> R<PathBuf> {
-    let dest = copy_path(p, &repo.name);
-    remove_copy(repo, &dest);
+    remove_copy(repo, &copy_path(p, &repo.name));
+    let dest = p.place_copy(subject(&repo.name))?;
     if commit.is_empty() {
         std::fs::create_dir_all(&dest)?;
         return Ok(dest);

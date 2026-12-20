@@ -2023,9 +2023,6 @@ pub struct State {
     pub ck_round_done: Vec<(String, u32, u64)>,
     /// The source of each review round: (checkpoint, round) -> the check id of an audit, empty for the review.
     pub ck_round_source: HashMap<(String, u32), String>,
-    /// The messages of the human a finding was filed from (R-81): a message files once, whatever decisions
-    /// it also made.
-    pub ck_human_filed: std::collections::HashSet<u64>,
     /// The seqs of the filings the replay counted.
     pub ck_human_seqs: std::collections::HashSet<u64>,
     /// The seqs of the aborting `checkpoint.review.done` events the replay ignored (K-11 finding f1.1).
@@ -4473,12 +4470,19 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     st.turns[turn_ix[&tseq]].used = true;
                 }
                 if let Some(o) = st.ck_fix.as_mut() {
+                    // A fix with no work left that has commits goes on to its review when it is released (R-57);
+                    // one with none is ended by the event written with the release.
+                    let to = if ev["to"].as_str() == Some("review") && crate::ckfix::none_left(o) {
+                        "review"
+                    } else {
+                        "fix"
+                    };
                     // From the low findings, every open finding of the fix's review goes into the fix (R-79).
                     if o.phase == "low" {
                         let items = crate::ckfix::open_ids(o);
                         crate::ckfix::take_in(o, items);
                     }
-                    o.phase = "fix".into();
+                    o.phase = to.into();
                     o.rounds = 0;
                     o.attempts = 0;
                     o.reason.clear();
@@ -4645,6 +4649,12 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         .ck_fix
                         .as_ref()
                         .is_some_and(|o| o.checkpoint == sv("checkpoint"));
+                // A fix that waits for the human (parked, or in its low step) is open too: a finding decided then
+                // leaves it, whatever the event carries, so a log written before this was read has it leave too.
+                // The bound it has stays: the words after the park.
+                let waiting = st.ck_fix.as_ref().is_some_and(|o| {
+                    o.checkpoint == sv("checkpoint") && matches!(o.phase.as_str(), "parked" | "low")
+                });
                 let bound = match if mid {
                     decision_bound_mid_fix(&st, &sv("checkpoint"), base, seq)
                 } else {
@@ -4731,15 +4741,57 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         by: if by_judge { sv("by") } else { String::new() },
                     });
                 }
-                if mid {
-                    let had = ev["had_commits"].as_bool().unwrap_or(false);
+                if mid || waiting {
                     if let Some(o) = st.ck_fix.as_mut() {
+                        // An event with no `had_commits` is one an older engine wrote while the fix waited: the
+                        // log shows commits only for a fix that was built, so that is what it is read as.
+                        let had = ev["had_commits"]
+                            .as_bool()
+                            .unwrap_or(waiting && !mid && o.built > 0);
                         crate::ckfix::decide_in(o, &ids, &fate, had, seq);
                     }
                 }
                 // The park ends when no blocking finding is left open.
                 if !has_open_blocking(&st, &ck_rounds, &sv("checkpoint")) {
                     st.ck_review_parked.remove(&sv("checkpoint"));
+                }
+            }
+            "checkpoint.finding.resolve" => {
+                // The human's word that a finding of theirs is resolved: it needs no hold and no decision
+                // turn, only their words after the first unit started (as an edit does).
+                if let Err(cause) = crate::ckhuman::judge_resolve(&st, &ck_rounds, ev, seq) {
+                    st.ignored.push(cause);
+                    continue;
+                }
+                let ck = sv("checkpoint");
+                let ids = id_pairs(&ev["ids"]);
+                for (r, i) in &ids {
+                    if let Some(w) = st.ck_human_wait.get_mut(&ck) {
+                        w.retain(|x| x != &(*r, *i));
+                    }
+                    st.ck_settled.push(CkSettled {
+                        checkpoint: ck.clone(),
+                        round: *r,
+                        index: *i,
+                        fate: "resolved".to_string(),
+                        reason: sv("reason"),
+                        by: String::new(),
+                    });
+                }
+                // The finding leaves a fix it waits in, as a decided one does (R-57).
+                let mid = ev["mid_fix"].as_bool() == Some(true)
+                    && st.ck_fix.as_ref().is_some_and(|o| o.checkpoint == ck);
+                let waiting = st.ck_fix.as_ref().is_some_and(|o| {
+                    o.checkpoint == ck && matches!(o.phase.as_str(), "parked" | "low")
+                });
+                if mid || waiting {
+                    if let Some(o) = st.ck_fix.as_mut() {
+                        let had = ev["had_commits"].as_bool().unwrap_or(false);
+                        crate::ckfix::decide_in(o, &ids, "resolved", had, seq);
+                    }
+                }
+                if !has_open_blocking(&st, &ck_rounds, &ck) {
+                    st.ck_review_parked.remove(&ck);
                 }
             }
             "checkpoint.review.release" => {
@@ -4885,6 +4937,23 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     sv("source"),
                 );
             }
+            "checkpoint.finding.edit" => {
+                match crate::ckhuman::judge_edit(&st, &ck_rounds, ev, seq) {
+                    Err(cause) => {
+                        st.ignored.push(cause);
+                        continue;
+                    }
+                    Ok((r, i)) => {
+                        if let Some(f) = ck_rounds
+                            .get_mut(&(sv("checkpoint"), r))
+                            .and_then(|l| l.get_mut(i))
+                        {
+                            crate::ckhuman::apply_edit(f, ev);
+                        }
+                        st.ck_human_seqs.insert(seq);
+                    }
+                }
+            }
             "checkpoint.finding.human" => {
                 let k = sv("checkpoint");
                 let n = ev["round"].as_u64().unwrap_or(0) as u32;
@@ -4893,8 +4962,7 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                         st.ignored.push(cause);
                         continue;
                     }
-                    Ok(tseq) => {
-                        st.ck_human_filed.insert(tseq);
+                    Ok(_) => {
                         st.ck_human_seqs.insert(seq);
                     }
                 }

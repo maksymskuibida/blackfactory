@@ -14,6 +14,7 @@ pub mod ckhuman;
 pub mod ckreview;
 pub mod ckskip;
 pub mod cli;
+pub mod copyplace;
 pub mod cost;
 pub mod decisions;
 pub mod doctor;

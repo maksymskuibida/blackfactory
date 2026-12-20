@@ -301,7 +301,7 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
             st.unit_state(unit),
             "running" | "fixing" | "review" | "reviewed"
         )
-        && !p.work_dir().join(unit).join(".git").exists()
+        && !p.copy_dir(unit).join(".git").exists()
     {
         cleanup::ensure_unit_copy(p, unit)?;
     }
@@ -467,7 +467,7 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
         }
         md.push_str(&strings::t(
             "sweep_core.run_brief.brief_file.18",
-            &[("v1", &p.work_dir().join(unit).display().to_string())],
+            &[("v1", &p.copy_dir(unit).display().to_string())],
         ));
         if p.workspace {
             if let Ok(r) = p.repo_of_unit(u) {
@@ -579,7 +579,7 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
         md.push_str(&builder_claim_md(p, unit));
     }
     if role == "reviewer" {
-        let wc = p.work_dir().join(unit);
+        let wc = p.copy_dir(unit);
         let prior: Vec<Value> = st
             .units
             .get(unit)
@@ -724,7 +724,7 @@ fn brief_file(p: &Project, unit: &str, role: &str) -> R<PathBuf> {
     md.push_str(&strings::t(
         "sweep_core.run_brief.brief_file.29",
         &[
-            ("v1", &p.work_dir().join(unit).display().to_string()),
+            ("v1", &p.copy_dir(unit).display().to_string()),
             ("rule_list", &rule_list),
             ("unit", unit),
         ],
@@ -808,7 +808,7 @@ fn retry_md(p: &Project, unit: &str, r: &Value) -> String {
 /// changed since the base.
 fn unit_content(p: &Project, st: &events::State, u: &Value, unit: &str) -> Vec<String> {
     let mut v = crate::scope::unit_files(st, u);
-    let wc = p.work_dir().join(unit);
+    let wc = p.copy_dir(unit);
     if wc.exists() {
         let ck = p.checkpoint_branch(s(u, "checkpoint"));
         let base = gitx::must(&wc, &["merge-base", &ck, "HEAD"])
@@ -843,7 +843,7 @@ fn outside_md(
     if !["builder", "reviewer"].contains(&role) {
         return None;
     }
-    let wc = p.work_dir().join(unit);
+    let wc = p.copy_dir(unit);
     if !wc.exists() {
         return None;
     }

@@ -341,6 +341,7 @@ pub const ROLES: &[Role] = &[
         writes: &["sweep_core.roles.at_design.30"],
         runs: &[
             "bf record put",
+            "bf record apply",
             "bf report",
             "bf ask",
             "bf record get|list",
@@ -847,7 +848,7 @@ pub fn brief(p: &Project, unit: &str, role: &str) -> R<std::path::PathBuf> {
             }
         },
     };
-    let wc = p.work_dir().join(unit);
+    let wc = p.copy_dir(unit);
     let mut md = strings::t(
         "sweep_core.roles.brief.5",
         &[

@@ -154,7 +154,7 @@ impl Project {
                 "id": id,
                 "space": space,
                 "intent": intent,
-                "path": q.work_dir().join(id).to_string_lossy(),
+                "path": q.copy_dir(id).to_string_lossy(),
                 "branch": q.unit_branch(id),
                 // The record's list plus the grants of the run log (R-84).
                 "files": match state.as_ref() {
@@ -191,7 +191,7 @@ impl Project {
                 "space": space,
                 "intent": intent,
                 "audits": audits,
-                "path": q.work_dir().join(id).to_string_lossy(),
+                "path": q.copy_dir(id).to_string_lossy(),
                 "branch": q.checkpoint_branch(id),
                 "files": sync_files,
                 "sync": state
@@ -277,9 +277,20 @@ impl Project {
         let live = self.live_intents();
         let mut sections: Vec<Value> = Vec::new();
         let mut entries: Vec<Value> = Vec::new();
+        // The `.bf/work` folders of the worktrees that hold a copy a worktree session made: a path below
+        // one is judged as a path below the main checkout's work folder.
+        let mut work_prefixes: Vec<String> = Vec::new();
         for (space, intent) in &live {
             if let Ok(e) = self.intent_entry(space, intent) {
                 entries.push(e);
+            }
+            if let Ok(q) = self.clone().with_intent(space, intent) {
+                for w in q.worktree_work_roots() {
+                    let w = w.to_string_lossy().to_string();
+                    if !work_prefixes.contains(&w) {
+                        work_prefixes.push(w);
+                    }
+                }
             }
             let is_acting = acting
                 .as_ref()
@@ -330,6 +341,7 @@ impl Project {
             "kinds": crate::guard::bind::kind_rows(),
             "bindings": self.bindings_of(&live),
             "work_prefix": self.work_root().to_string_lossy(),
+            "work_prefixes": work_prefixes,
             "deny_commands": [
                 {"words": ["bf", "human-turn"], "reason": t("guard_intents.deny.human_turn", &[])},
                 {"words": ["git", "push"], "reason": t("guard_intents.deny.push", &[])},

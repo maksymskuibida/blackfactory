@@ -354,7 +354,7 @@ pub fn report(
     if cur == "review" {
         // The round this report closes: its number, the content it judged and what it covered.
         let round = st.units.get(unit).map(|u| u.rounds).unwrap_or(0) + 1;
-        let wc = p.work_dir().join(unit);
+        let wc = p.copy_dir(unit);
         ev["round"] = json!(round);
         ev["content"] = json!(p.content_hash(&wc).unwrap_or_default());
         ev["head"] = json!(gitx::must(&wc, &["rev-parse", "HEAD"]).unwrap_or_default());
@@ -438,7 +438,7 @@ fn report_id(
     token: &str,
     listed: &[Value],
 ) -> String {
-    let content = p.content_hash(&p.work_dir().join(unit)).unwrap_or_default();
+    let content = p.content_hash(&p.copy_dir(unit)).unwrap_or_default();
     let text = format!(
         "{unit}\n{result}\n{}\n{}\n{}\n{content}",
         role.unwrap_or(""),

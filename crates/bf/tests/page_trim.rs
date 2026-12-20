@@ -139,7 +139,8 @@ fn a_page_is_never_larger_than_the_size_pinned_for_its_kind() {
         ("checkpoint", 200_000),
         ("coverage", 175_000),
         ("gate", 245_000),
-        ("gate-architecture", 310_000),
+        // 313_000: the review findings section on the architecture gate needs about 1.5 KB.
+        ("gate-architecture", 313_000),
         ("gate-ui", 255_000),
         ("index", 160_000),
         ("ledger", 170_000),

@@ -27,7 +27,7 @@ An ID is a prefix, a dash and a number: `R-1`, `TH-12`. The prefix says the kind
 
 A designed part must end up with a unit that delivers it, a check that proves it, a checkpoint that names it, and a passing receipt. `bf ledger check` and `bf plan check` enforce that. Which kinds count as designed parts is set in `factory/policy.toml` under `[ledger] kinds`.
 
-Every record has `id` (string) and `kind` (the kind's name). When `bf record put` is given a file without them it fills them in. `bf id new <kind> --count <n>` reserves `n` IDs of a kind at once (1 to 50), for drafts that link each other; `bf record put` then takes all the drafts in one call, a `--file` for each.
+Every record has `id` (string) and `kind` (the kind's name). When `bf record put` is given a file without them it fills them in. `bf id new <kind> --count <n>` reserves `n` IDs of a kind at once (1 to 50), for drafts that link each other; `bf record put` then takes all the drafts in one call, a `--file` for each. To change many records at once, `bf record apply --changes <file.json>` takes one list of `set`, `replace` and whole-record changes, judges each resulting record as a put does and writes the batch in one log append; the form and an example are in [engine.md](engine.md) under `bf record put`.
 
 ## Design parts
 

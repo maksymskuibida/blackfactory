@@ -183,6 +183,14 @@ fn text(context: &str, list: &[Value]) -> String {
                 }
             }
         }
+        if let Some(w) = r["wording"].as_str() {
+            s.push_str(&t("cli.audit.wording", &[("wording", w)]));
+            s.push('\n');
+        }
+        if let Some(w) = r["earlier"].as_str() {
+            s.push_str(&t("cli.audit.earlier", &[("wording", w)]));
+            s.push('\n');
+        }
         s.push_str(&t(
             "cli.audit.quote",
             &[("quote", r["quote"].as_str().unwrap_or(""))],

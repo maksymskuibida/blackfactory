@@ -10,7 +10,7 @@
 # The question older runs may have asked, still read so that an answer to it counts. Never shown.
 "absent.release_question.legacy" = "You wrote to the run while the human-absent flag is on. Are you back? Answer `{yes}` to end the flag, or `{stay}` to keep it on."
 
-"absent.set.human" = "The human-absent flag is now on for this run. The build goes on to the next human stop without waiting for you, makes no design change, and the judge may reshuffle the unit plan inside strict checks. It ends only when you write a message in a conductor session of this run and then say `I'm here`."
+"absent.set.human" = "The human-absent flag is now on for this run. The build goes on to the next human stop without waiting for you, makes no design change, and the judge may reshuffle the unit plan inside strict checks. It ends only when you say `I'm here` in a conductor session of this run."
 "absent.set.mode" = "This session's permission mode is `{mode}`: a tool that asks before it runs waits for you here. Switch to a mode that does not ask if you want the build to go on unattended."
 "absent.set.amendments" = "Open amendments that wait for you (no plan repair can open while one is open): {list}."
 "absent.set.checkpoint" = "The checkpoint in hand is {checkpoint}."

@@ -264,7 +264,7 @@ pub fn directive(p: &Project, st: &State, f: &CkFixOpen) -> Value {
                    "abort_command": abort}),
         );
     }
-    let wc = p.work_dir().join(k).to_string_lossy().to_string();
+    let wc = p.copy_dir(k).to_string_lossy().to_string();
     let mut note = t("fix_design.directive.note", &[("k", k)]);
     if !f.design_words.is_empty() {
         note.push(' ');

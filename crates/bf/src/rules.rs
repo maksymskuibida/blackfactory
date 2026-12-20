@@ -401,6 +401,7 @@ pub fn review_findings(p: &Project) -> R<Vec<Value>> {
                         "fixed" => "fixed",
                         "answered" => "answered",
                         "accepted" => "accepted",
+                        "resolved" => "resolved",
                         _ => "declined",
                     };
                     let human = st

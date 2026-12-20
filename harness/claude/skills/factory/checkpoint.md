@@ -39,6 +39,7 @@ What to run on a checkpoint fix:
 - The human may accept any finding of a parked fix or review in their own words.
 - `--fix-findings` also sends named open findings to a fix that waits (its review filed only low findings, or it is parked): `bf checkpoint finding <K> --fix-findings <ids> --quote "<their words>"` adds them and puts the fix back to work. Fix review ids are `<K>-FF-<round>.<number>`, the round counted over all fixes of the checkpoint.
 - A finding the human writes themselves: `bf checkpoint finding <K> --human --quote "<their words>"`, quoting their words exactly and adding nothing of your own. Give `--severity` only when they named one. Add `--fix --fix-quote "<their words asking for the fix>"` only when they asked for a fix. Several findings in one message: `--human --findings -` with a JSON list of `{quote, severity}`. When one message both decides findings and names a new problem, run the decision command and the filing each, with quotes of the same message; the message files once. Filing is taken during every hold. Only you file, never a subagent.
+- When the human says a finding of theirs is resolved (settled by other work, or answered in conversation): `bf checkpoint finding <K> --human --resolve <id> --reason "<how it was settled>" --quote "<their words>"`. It is neither accept nor decline; a finding waiting in a fix leaves it.
 
 ## Syncs
 

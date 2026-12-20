@@ -61,6 +61,8 @@ use std::path::{Path, PathBuf};
 
 const VALUE_FLAGS: &[&str] = &[
     "file",
+    "dir",
+    "changes",
     "kind",
     "unit",
     "result",
@@ -104,6 +106,9 @@ const VALUE_FLAGS: &[&str] = &[
     "fix-findings",
     "answers",
     "severity",
+    "text",
+    "edit",
+    "resolve",
     "fix-quote",
     "need-files",
     "verdict",
@@ -1408,7 +1413,7 @@ fn refuse_archived(args: &Args, p: &Project) -> R<()> {
     let sub = args.pos.get(1).map(|x| x.as_str()).unwrap_or("");
     let work = match cmd {
         "next" | "report" => true,
-        "record" => sub == "put",
+        "record" => matches!(sub, "put" | "apply"),
         "gate" => matches!(sub, "open" | "approve"),
         "run" | "unit" => sub == "start",
         "amend" => sub == "open",

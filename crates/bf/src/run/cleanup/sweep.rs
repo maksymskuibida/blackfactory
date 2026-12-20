@@ -261,7 +261,7 @@ pub fn sweep(p: &Project, st: &State) -> Vec<Removed> {
     for u in &pl.units {
         let id = s(u, "id");
         let Some(us) = st.units.get(id) else { continue };
-        if !plain(id) || us.state == "landed" || !work.join(id).exists() {
+        if !plain(id) || us.state == "landed" || !p.copy_dir(id).exists() {
             continue;
         }
         if checking || token_live(&tokens, id) {
@@ -272,7 +272,7 @@ pub fn sweep(p: &Project, st: &State) -> Vec<Removed> {
             _ => idle(p, &us.last_at),
         };
         if due {
-            out.extend(clean_build(&work.join(id), "build"));
+            out.extend(clean_build(&p.copy_dir(id), "build"));
         }
     }
 
@@ -280,7 +280,7 @@ pub fn sweep(p: &Project, st: &State) -> Vec<Removed> {
     if let Some(log) = &log {
         for c in &pl.checkpoints {
             let k = s(c, "id");
-            if !plain(k) || st.closed.contains_key(k) || !work.join(k).exists() {
+            if !plain(k) || st.closed.contains_key(k) || !p.copy_dir(k).exists() {
                 continue;
             }
             if checking
@@ -290,21 +290,21 @@ pub fn sweep(p: &Project, st: &State) -> Vec<Removed> {
             {
                 continue;
             }
-            out.extend(clean_build(&work.join(k), "build"));
+            out.extend(clean_build(&p.copy_dir(k), "build"));
         }
     }
 
     // (3) Left-over working copies.
     for u in &pl.units {
         let id = s(u, "id");
-        if !plain(id) || st.unit_state(id) != "landed" || !work.join(id).exists() {
+        if !plain(id) || st.unit_state(id) != "landed" || !p.copy_dir(id).exists() {
             continue;
         }
         // A copy with a live token stays: someone is working there.
         if token_live(&tokens, id) {
             continue;
         }
-        let path = work.join(id);
+        let path = p.copy_dir(id);
         let bytes = size_of(&path);
         match remove_unit_copy(p, id) {
             Ok(Removal::Removed(_)) => out.push(Removed::gone("unit", path, bytes)),
@@ -317,15 +317,8 @@ pub fn sweep(p: &Project, st: &State) -> Vec<Removed> {
         if !plain(k) || !st.closed.contains_key(k) || token_live(&tokens, k) {
             continue;
         }
-        let mut roots = vec![work.join(k), work.join(format!("{k}-review"))];
-        if let Ok(rd) = fs::read_dir(&work) {
-            let pre = format!("{k}-wave-");
-            roots.extend(
-                rd.flatten()
-                    .filter(|e| e.file_name().to_string_lossy().starts_with(&pre))
-                    .map(|e| e.path()),
-            );
-        }
+        // Its own copy, its review copy and every wave copy, wherever the engine made them.
+        let roots = super::checkpoint_roots(p, k);
         let held: Vec<(PathBuf, u64)> = roots
             .into_iter()
             .filter(|r| r.exists())

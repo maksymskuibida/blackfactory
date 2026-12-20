@@ -1,5 +1,6 @@
 //! The project on disk: where records live, config, policy, and the guard table.
 
+pub mod copies;
 pub mod layout;
 
 pub use crate::policy::*;
@@ -224,7 +225,8 @@ impl Project {
         // Inside `.bf/work/<name>` the working copy is that folder, whatever git repository it belongs
         // to (a checkpoint over several repositories is a plain folder of working copies).
         // The rule of where the copies of each intent lie is `layout::split_work_path`'s alone (D-54).
-        let top = layout::split_work_path(&root, start).map_or(top, |s| s.folder);
+        // A copy below a worktree's `.bf/work` is read where it lies, by its place in the main checkout.
+        let top = layout::work_folder_of(&root, start).unwrap_or(top);
         let p = Project::open_inner(root, top, chosen, need_intent)?;
         if p.config.project_id.is_empty() {
             return Err(refuse(

@@ -560,10 +560,43 @@ pub fn split_work_path(root: &Path, path: &Path) -> Option<WorkSplit> {
 }
 
 /// The working copy a directory lies in, from the path alone: the id of the copy and the intent that
-/// owns it. A flag or a session file never moves it.
+/// owns it. A flag or a session file never moves it. A copy that a worktree session's command made lies
+/// below that worktree's `.bf/work`, at the same place as in the main checkout, and is read by that place.
 pub fn copy_of(root: &Path, cwd: &Path) -> Option<(Option<(String, String)>, String)> {
-    let s = split_work_path(root, cwd)?;
+    let s = split_work_path(root, cwd).or_else(|| split_work_path(root, &as_in_main(cwd)))?;
     Some((s.owner, s.id?))
+}
+
+/// The same place as `path`, a path below the workspace `root` of the main checkout, in a worktree's
+/// copy `copy` of that workspace.
+pub fn same_place_in(root: &Path, copy: &Path, path: &Path) -> Option<PathBuf> {
+    let rel = path.strip_prefix(root).ok()?;
+    Some(if rel.as_os_str().is_empty() {
+        copy.to_path_buf()
+    } else {
+        copy.join(rel)
+    })
+}
+
+/// The real folder of the working copy `start` lies in: below the main checkout's `.bf/work`, or below
+/// the `.bf/work` of a worktree's copy of the workspace `root`, where a worktree session's copies lie.
+pub fn work_folder_of(root: &Path, start: &Path) -> Option<PathBuf> {
+    if let Some(s) = split_work_path(root, start) {
+        return Some(s.folder);
+    }
+    let Checkout::Main {
+        start: mapped,
+        copy,
+        root: main,
+    } = checkout_of(start)
+    else {
+        return None;
+    };
+    if fs::canonicalize(&main).ok()? != fs::canonicalize(root).ok()? {
+        return None;
+    }
+    let s = split_work_path(root, &mapped)?;
+    same_place_in(root, &copy, &s.folder)
 }
 /// The note of where each repository's main branch stands: one file for the workspace in the state
 /// folder, so every intent reads and writes the same note (D-55).

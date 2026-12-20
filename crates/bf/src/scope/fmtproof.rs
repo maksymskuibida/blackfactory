@@ -63,7 +63,7 @@ pub fn format(p: &Project, unit: &str, paths: &[String]) -> R<Value> {
         st = events::replay(p)?;
     }
     let repo = p.repo_of_unit(u)?.clone();
-    let wc = p.work_dir().join(unit);
+    let wc = p.copy_dir(unit);
     let g = if p.policy.exec.git.is_empty() {
         "git".to_string()
     } else {
