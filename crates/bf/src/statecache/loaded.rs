@@ -277,6 +277,12 @@ impl Cx {
         Ok(())
     }
 
+    /// Whether the workspace cell is filled. The guard of the intent's log lock needs it filled before
+    /// that lock is taken, since the order allows no read of the workspace log under it.
+    pub fn workspace_loaded(&self) -> bool {
+        self.ws.is_some()
+    }
+
     /// The workspace state of C-48: registry, turns, `message.used` marks and kept decisions.
     pub fn workspace(&mut self) -> R<&WorkspaceState> {
         self.ensure_ws()?;
@@ -900,8 +906,14 @@ impl Cx {
     /// ones found changed or added. An empty cell stays empty. A log that does not extend the head the
     /// context holds (rotated or rewritten since) is taken whole, once.
     pub fn renew(&mut self) -> R<()> {
+        self.renew_scoped(true)
+    }
+
+    /// `renew`, with the workspace cell left alone when `workspace` is false: under the intent's log lock
+    /// the order allows no read of the workspace log, and the guard of that rank offers no ask of it.
+    pub fn renew_scoped(&mut self, workspace: bool) -> R<()> {
         let mut moved = false;
-        if let Some(ws) = &self.ws {
+        if let Some(ws) = self.ws.as_ref().filter(|_| workspace) {
             if head_pair(&self.p, Place::Workspace) != ws.head {
                 moved = true;
                 self.ws = None;
