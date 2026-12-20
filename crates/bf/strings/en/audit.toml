@@ -46,4 +46,5 @@
 "cli.audit.earlier" = "  earlier wording: {wording}"
 "cli.audit.kind.checkpoint.finding.human" = "finding filed by the human"
 "cli.audit.kind.checkpoint.finding.edit" = "finding edited on the human's request"
+"cli.audit.kind.checkpoint.finding.resolve" = "finding resolved on the human's word"
 "cli.audit.message" = "  message:"

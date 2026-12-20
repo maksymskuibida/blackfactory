@@ -4756,6 +4756,44 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
                     st.ck_review_parked.remove(&sv("checkpoint"));
                 }
             }
+            "checkpoint.finding.resolve" => {
+                // The human's word that a finding of theirs is resolved: it needs no hold and no decision
+                // turn, only their words after the first unit started (as an edit does).
+                if let Err(cause) = crate::ckhuman::judge_resolve(&st, &ck_rounds, ev, seq) {
+                    st.ignored.push(cause);
+                    continue;
+                }
+                let ck = sv("checkpoint");
+                let ids = id_pairs(&ev["ids"]);
+                for (r, i) in &ids {
+                    if let Some(w) = st.ck_human_wait.get_mut(&ck) {
+                        w.retain(|x| x != &(*r, *i));
+                    }
+                    st.ck_settled.push(CkSettled {
+                        checkpoint: ck.clone(),
+                        round: *r,
+                        index: *i,
+                        fate: "resolved".to_string(),
+                        reason: sv("reason"),
+                        by: String::new(),
+                    });
+                }
+                // The finding leaves a fix it waits in, as a decided one does (R-57).
+                let mid = ev["mid_fix"].as_bool() == Some(true)
+                    && st.ck_fix.as_ref().is_some_and(|o| o.checkpoint == ck);
+                let waiting = st.ck_fix.as_ref().is_some_and(|o| {
+                    o.checkpoint == ck && matches!(o.phase.as_str(), "parked" | "low")
+                });
+                if mid || waiting {
+                    if let Some(o) = st.ck_fix.as_mut() {
+                        let had = ev["had_commits"].as_bool().unwrap_or(false);
+                        crate::ckfix::decide_in(o, &ids, "resolved", had, seq);
+                    }
+                }
+                if !has_open_blocking(&st, &ck_rounds, &ck) {
+                    st.ck_review_parked.remove(&ck);
+                }
+            }
             "checkpoint.review.release" => {
                 let tseq = ev["turn"].as_u64().unwrap_or(0);
                 let base = round_report_seq(
