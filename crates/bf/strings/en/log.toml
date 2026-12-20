@@ -37,3 +37,18 @@
 "lock.upgrade.because" = "a shared hold of a lock cannot be raised to an exclusive one by taking it again"
 "lock.upgrade.do_this.1" = "Let go of the shared hold, then take the lock exclusively."
 "lock.upgrade.worked_when" = "The command takes the lock and runs."
+
+# The new part of a log does not hold (C-48): an event after the cached head was changed.
+"events.tail.refused.refused" = "read the new part of the log"
+"events.tail.refused.because" = "{what}"
+"events.tail.refused.do_this.1" = "Run `bf log --verify` to check the whole log."
+"events.tail.refused.do_this.2" = "If the log was changed by someone else, restore it from the copy you trust."
+"events.tail.refused.worked_when" = "`bf log --verify` reports the chain ok."
+"events.tail.changed" = "event {seq} of the new part was changed after it was sealed"
+
+# The whole check across the closed parts and the snapshot files (C-48).
+"events.whole.part_missing" = "the closed part of events {first} to {last} is missing"
+"events.whole.part_changed" = "the closed part of events {first} to {last} does not match the hash its log.rotated event carries"
+"events.whole.part_cut" = "the closed part of events {first} to {last} does not hold that many events"
+"events.whole.snapshot_missing" = "the snapshot file {hash} is missing or is not a plain file"
+"events.whole.snapshot_changed" = "the snapshot file {hash} does not match the hash that names it"

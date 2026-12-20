@@ -8,6 +8,8 @@
 
 pub mod head;
 mod memo;
+pub(crate) mod parts;
+pub(crate) mod sidecar;
 pub mod workspace;
 
 pub use head::{
@@ -601,6 +603,229 @@ pub(crate) fn check_tail(
     }
     Some((out, prev))
 }
+
+/// What a command keeps of a log between two reads: how many events it held, the byte length of the
+/// open part they came from, the hash of the last and the sequence the open part begins at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CachedHead {
+    pub count: u64,
+    pub len: u64,
+    pub last_hash: String,
+    pub first_seq: u64,
+}
+
+/// The new events after a cached head, and the head they bring the cache to.
+#[derive(Clone, Debug)]
+pub struct TailRead {
+    pub events: Vec<Value>,
+    pub head: CachedHead,
+}
+
+/// The answer of `load_tail`.
+#[derive(Clone, Debug)]
+pub enum Tail {
+    /// The log extends the cached head by these events.
+    Extends(TailRead),
+    /// The log was rotated, rewritten or cut short since the cache, or its head and bytes disagree:
+    /// the caller takes the cold path, `load_whole`.
+    NotExtending,
+}
+
+fn tail_refused(what: String) -> crate::refusal::Fail {
+    crate::refusal::from_key("events.tail.refused", &[("what", &what)])
+}
+
+/// The warm path (C-48): under the log's shared lock read the head file and the bytes after the cached
+/// length only, then, with the lock let go, check that the first new event follows the cached hash and
+/// that every new event's chain and HMAC hold. A new event that was changed is refused; a log that does
+/// not extend the cached head is reported as such.
+pub fn load_tail(p: &Project, place: Place, from: &CachedHead) -> R<Tail> {
+    use std::io::{Read, Seek, SeekFrom};
+    remembered::note_load();
+    crate::loadstats::bump_at(crate::loadstats::Kind::LogLoads, place, 1);
+    let Some(key) = p.read_key() else {
+        return Ok(Tail::NotExtending);
+    };
+    let (head, bytes) = {
+        let _guard = place.lock_shared(p).ok();
+        let head = read_head_at(p, place).map(|h| (h.count, h.last_hash));
+        let bytes = (|| -> Option<Vec<u8>> {
+            let mut f = fs::File::open(place.log_path(p)).ok()?;
+            if f.metadata().ok()?.len() < from.len {
+                return None;
+            }
+            let start = f.seek(SeekFrom::Start(from.len)).ok()?;
+            // What the read covers of the bytes before the cached length: none.
+            crate::loadstats::bump_at(
+                crate::loadstats::Kind::LogBytesBeforeCached,
+                place,
+                from.len.saturating_sub(start),
+            );
+            let mut b = Vec::new();
+            f.read_to_end(&mut b).ok()?;
+            Some(b)
+        })();
+        (head, bytes)
+    };
+    let (Some((hcount, hlast)), Some(bytes)) = (head, bytes) else {
+        return Ok(Tail::NotExtending);
+    };
+    let valid = bytes
+        .iter()
+        .rposition(|b| *b == b'\n')
+        .map(|i| i + 1)
+        .unwrap_or(0);
+    let text = String::from_utf8_lossy(&bytes[..valid]);
+    let lines: Vec<&str> = text.lines().collect();
+    let slots = parse_lines(&lines, Some(&key));
+    let want_name = place.seal_name(p);
+    let mut prev = from.last_hash.clone();
+    let mut events = Vec::with_capacity(slots.len());
+    for (i, slot) in slots.into_iter().enumerate() {
+        let Some((m, self_ok)) = slot else {
+            if i == 0 {
+                return Ok(Tail::NotExtending);
+            }
+            return Err(tail_refused(strings::t(
+                "events.tail.changed",
+                &[("seq", &(from.count + i as u64 + 1).to_string())],
+            )));
+        };
+        let seq = from.count + i as u64 + 1;
+        let prev_ok = m.get("prev").and_then(|v| v.as_str()) == Some(prev.as_str());
+        if i == 0 && !prev_ok {
+            return Ok(Tail::NotExtending);
+        }
+        let seq_ok = m.get("seq").and_then(|v| v.as_u64()) == Some(seq);
+        let named = m.get(head::PLACE_KEY).and_then(|v| v.as_str());
+        if !(self_ok && seq_ok && prev_ok && named == want_name.as_deref()) {
+            return Err(tail_refused(strings::t(
+                "events.tail.changed",
+                &[("seq", &seq.to_string())],
+            )));
+        }
+        prev = m
+            .get("h")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string();
+        events.push(Value::Object(m));
+    }
+    crate::loadstats::bump_at(
+        crate::loadstats::Kind::LogEventsAfterHead,
+        place,
+        events.len() as u64,
+    );
+    let count = from.count + events.len() as u64;
+    if count != hcount || prev != hlast {
+        return Ok(Tail::NotExtending);
+    }
+    Ok(Tail::Extends(TailRead {
+        events,
+        head: CachedHead {
+            count,
+            len: from.len + valid as u64,
+            last_hash: prev,
+            first_seq: from.first_seq,
+        },
+    }))
+}
+
+/// The cold path (C-48): the closed parts in order, then the open part, every link and HMAC, every
+/// closed part against the hash its `log.rotated` event carries, every snapshot file an event names
+/// against its sealed hash, and the head. Events count across the parts; `valid_len` and `file_len`
+/// are those of the open part.
+pub fn load_whole(p: &Project, place: Place) -> R<Log> {
+    remembered::note_load();
+    remembered::note_read();
+    crate::loadstats::bump_at(crate::loadstats::Kind::LogLoads, place, 1);
+    crate::loadstats::bump_at(crate::loadstats::Kind::LogWholeReads, place, 1);
+    let (closed, head, open) = {
+        let _guard = place.lock_shared(p).ok();
+        let head = read_head_at(p, place).map(|h| (h.count, h.last_hash));
+        let open = read_log_bytes(p, place)?;
+        let closed = parts::read_closed(p, place, &open);
+        (closed, head, open)
+    };
+    // Events a `log.rotated` event names as closed are read from their part; a cut rotation leaves
+    // them in the open log too, and they are skipped there.
+    let skip = closed.skip_in_open(&open);
+    let mut text = closed.bytes();
+    let closed_len = text.len();
+    text.extend_from_slice(&open[skip..]);
+    let mut log = log_from_bytes_with(p, place, &text, head);
+    log.valid_len = (log.valid_len + skip).saturating_sub(closed_len);
+    log.file_len = open.len();
+    let bad = closed.check().or_else(|| {
+        log.chain_ok
+            .then(|| sidecar::check_events(p, place, &log.events))
+            .flatten()
+    });
+    if let Some(e) = bad {
+        log.chain_ok = false;
+        log.chain_error = Some(e);
+    }
+    Ok(log)
+}
+
+/// The event with sequence `seq`, found in its closed part or in the open part, so a position a receipt
+/// or a page names reads after a rotation. None when no part holds it.
+pub fn event_at(p: &Project, place: Place, seq: u64) -> R<Option<Value>> {
+    use std::io::{BufRead, BufReader};
+    if seq == 0 {
+        return Ok(None);
+    }
+    let _guard = place.lock_shared(p).ok();
+    let file = match fs::File::open(place.log_path(p)) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    let mut reader = BufReader::new(file);
+    let mut line = String::new();
+    let mut read = 0u64;
+    let got = reader.read_line(&mut line)?;
+    read += got as u64;
+    let base = parts::first_seq_of(line.as_bytes());
+    let found = match base {
+        Some(base) if base <= seq => {
+            let mut hit = None;
+            let mut cur = line.clone();
+            for _ in base..seq {
+                cur.clear();
+                let got = reader.read_line(&mut cur)?;
+                read += got as u64;
+                if got == 0 {
+                    break;
+                }
+            }
+            if !cur.is_empty() {
+                hit = serde_json::from_str::<Value>(&cur)
+                    .ok()
+                    .filter(|v| v["seq"].as_u64() == Some(seq));
+            }
+            hit
+        }
+        _ => None,
+    };
+    // The open part has no cached length: every byte of it read here lies before one.
+    crate::loadstats::bump_at(crate::loadstats::Kind::LogBytesBeforeCached, place, read);
+    if found.is_some() {
+        return Ok(found);
+    }
+    Ok(parts::event_in_parts(p, place, seq, base))
+}
+
+/// The steps that must take the whole check, `load_whole`, whatever a cache holds (D-229): each calls it
+/// and reads its receipts from their files.
+pub const WHOLE_CHECK_STEPS: &[&str] = &[
+    "bf log --verify",
+    "bf doctor",
+    "gate decision",
+    "checkpoint close",
+    "bf run stop",
+    "bf log rotate",
+];
 
 /// One slot for each line that is not blank: the object the line holds and whether its hash is the one
 /// its own `prev` gives (checked on several threads for a long log), or none for a line that is no object.

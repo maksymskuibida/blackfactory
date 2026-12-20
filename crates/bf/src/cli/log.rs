@@ -20,28 +20,42 @@ pub(crate) fn cmd_log(args: &Args) -> R<()> {
     if outside && !args.has("verify") && !args.has("whole") {
         return workspace_view(args, &p);
     }
-    let log = events::load_log(&p)?;
     if args.has("verify") {
-        let v =
-            json!({"chain_ok": log.chain_ok, "events": log.events.len(), "error": log.chain_error});
-        out(args, &v, || {
-            if log.chain_ok {
-                strings::t(
-                    "cli.log.verify.ok",
-                    &[("events", &log.events.len().to_string())],
-                )
-            } else {
-                strings::t(
-                    "cli.log.verify.broken",
-                    &[("error", &log.chain_error.clone().unwrap_or_default())],
-                )
-            }
+        // The whole check: the closed parts, the snapshot files and every link, for the intent's log
+        // and for the workspace log (C-48).
+        let log = events::load_whole(&p, events::Place::Intent)?;
+        let ws = if p.workspace_log_path().is_file() {
+            Some(events::load_whole(&p, events::Place::Workspace)?)
+        } else {
+            None
+        };
+        let bad = |l: &events::Log| !l.chain_ok || l.head_error.is_some();
+        let error = |l: &events::Log| l.chain_error.clone().or(l.head_error.clone());
+        let ok = !bad(&log) && !ws.as_ref().is_some_and(bad);
+        let first_bad = if bad(&log) {
+            Some(&log)
+        } else {
+            ws.as_ref().filter(|l| bad(l))
+        };
+        let v = json!({"chain_ok": ok, "events": log.events.len(),
+            "workspace_events": ws.as_ref().map(|l| l.events.len()),
+            "error": first_bad.and_then(error)});
+        out(args, &v, || match first_bad {
+            None => strings::t(
+                "cli.log.verify.ok",
+                &[("events", &log.events.len().to_string())],
+            ),
+            Some(l) => strings::t(
+                "cli.log.verify.broken",
+                &[("error", &error(l).unwrap_or_default())],
+            ),
         });
-        if !log.chain_ok {
+        if !ok {
             std::process::exit(2);
         }
         return Ok(());
     }
+    let log = events::load_log(&p)?;
     // One event whole, with every field, over several lines (R-52).
     if args.has("whole") {
         let want = args
@@ -101,12 +115,15 @@ fn verify_all(args: &Args, p: &crate::store::Project) -> R<()> {
     let mut rows: Vec<(String, events::Log)> = Vec::new();
     for (space, intent) in crate::store::layout::intents_of(&p.root) {
         let q = p.clone().with_intent(&space, &intent)?;
-        rows.push((format!("{space}/{intent}"), events::load_log(&q)?));
+        rows.push((
+            format!("{space}/{intent}"),
+            events::load_whole(&q, events::Place::Intent)?,
+        ));
     }
     if p.workspace_log_path().is_file() {
         rows.push((
             events::head::WORKSPACE_WORD.to_string(),
-            events::load_workspace_log(p)?,
+            events::load_whole(p, events::Place::Workspace)?,
         ));
     }
     let bad = |l: &events::Log| !l.chain_ok || l.head_error.is_some();
