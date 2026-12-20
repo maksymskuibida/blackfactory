@@ -34,7 +34,7 @@ pub struct Wait {
     pub at: u64,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct TokenSt {
     pub subject: String,
     pub kind: String,
@@ -42,7 +42,7 @@ pub struct TokenSt {
     pub used: bool,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct VerdictSt {
     pub subject: String,
     pub kind: String,
@@ -54,7 +54,7 @@ pub struct VerdictSt {
 }
 
 /// What the replay keeps of the judge's turns on releases.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Judged {
     pub tokens: BTreeMap<u64, TokenSt>,
     pub verdicts: BTreeMap<u64, VerdictSt>,

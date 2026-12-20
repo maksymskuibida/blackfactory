@@ -93,6 +93,8 @@ pub(crate) fn cmd_init(args: &Args) -> R<()> {
     p.ensure_state()?;
     if !existed {
         events::append(&p, "project.init", json!({"project": p.config.project}))?;
+        // A project made now starts with a memo of its empty workspace log (C-48).
+        events::seed_workspace_memo(&p);
     } else {
         events::ensure_head(&p)?;
     }
