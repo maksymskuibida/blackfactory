@@ -7,13 +7,17 @@ use crate::store::Project;
 use crate::strings;
 use std::fs;
 
+pub mod guards;
 pub mod raw;
 
-/// The rank of a lock in the one order of D-50: the intent's engine lock, the repository locks by
+/// The rank of a lock in the one order of D-50: the step locks, the intent's engine lock, the repository locks by
 /// name, the workspace lock, the intent's log lock. A command takes the locks it needs in this order
 /// and never the other way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Rank {
+    /// The step locks (D-244): `rotation`, `turn` and `unit_report`, taken bare at the start of a step,
+    /// before the engine lock. A thread holds at most one of them.
+    Step = 0,
     Engine = 1,
     Repo = 2,
     Workspace = 3,
@@ -155,6 +159,15 @@ fn take_at(path: std::path::PathBuf, what: &str, ms: u64) -> R<EngineLock> {
     Ok(EngineLock::bare(file))
 }
 
+fn waited_out(what: &str) -> crate::refusal::Fail {
+    crate::refusal::refuse_owned(
+        what.to_string(),
+        crate::strings::t("lock.wait.because", &[]),
+        vec![crate::strings::t("lock.wait.do_this.1", &[])],
+        crate::strings::t("lock.wait.worked_when", &[]),
+    )
+}
+
 /// Wait for the file lock up to `ms`, then refuse with today's refusal (no line about the holder).
 fn wait_for(file: &fs::File, shared: bool, what: &str, ms: u64) -> R<()> {
     let start = std::time::Instant::now();
@@ -168,12 +181,7 @@ fn wait_for(file: &fs::File, shared: bool, what: &str, ms: u64) -> R<()> {
             Ok(()) => return Ok(()),
             Err(fs::TryLockError::WouldBlock) => {
                 if start.elapsed().as_millis() as u64 >= ms {
-                    return Err(crate::refusal::refuse_owned(
-                        what.to_string(),
-                        crate::strings::t("lock.wait.because", &[]),
-                        vec![crate::strings::t("lock.wait.do_this.1", &[])],
-                        crate::strings::t("lock.wait.worked_when", &[]),
-                    ));
+                    return Err(waited_out(what));
                 }
                 std::thread::sleep(std::time::Duration::from_millis(25));
             }
@@ -299,6 +307,19 @@ fn ordered(
     what: &str,
     shared: bool,
 ) -> R<EngineLock> {
+    ordered_ex(p, rank, path, what, shared, false)?.ok_or_else(|| waited_out(what))
+}
+
+/// The one body of `ordered`. With `nowait` a lock held by another process is `None` at once, with
+/// nothing registered; otherwise it waits the set time and is refused when the time passes.
+fn ordered_ex(
+    p: &Project,
+    rank: Rank,
+    path: std::path::PathBuf,
+    what: &str,
+    shared: bool,
+    nowait: bool,
+) -> R<Option<EngineLock>> {
     let name = path.to_string_lossy().to_string();
     let again = HELD.with(|h| {
         let mut h = h.borrow_mut();
@@ -316,41 +337,78 @@ fn ordered(
         if let Some((r, n, _, _)) = h.iter().max_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1))) {
             // Repository locks go by name; the other ranks are one lock each of the intent in hand.
             let by_name = *r == Rank::Repo && rank == Rank::Repo && n.as_str() > name.as_str();
-            if *r > rank || by_name {
+            // A second step lock of another name is refused whatever is held after the first.
+            let second_step = rank == Rank::Step && h.iter().any(|(r, _, _, _)| *r == Rank::Step);
+            if *r > rank || by_name || second_step {
+                // A second step lock names the step lock held, not the highest rank held after it.
+                let held = if second_step { Rank::Step } else { *r };
                 return Err(crate::refusal::from_key(
                     "lock.order",
-                    &[("taken", &format!("{rank:?}")), ("held", &format!("{r:?}"))],
+                    &[
+                        ("taken", &format!("{rank:?}")),
+                        ("held", &format!("{held:?}")),
+                    ],
                 ));
             }
         }
         Ok(false)
     })?;
     if again {
-        return Ok(EngineLock {
+        return Ok(Some(EngineLock {
             _file: None,
             rank: Some((rank, name)),
             wrote_holder: false,
-        });
+        }));
     }
     // A read makes no lock file: where none exists yet, no append has ever run there.
     if shared && !path.exists() {
-        return Ok(EngineLock {
+        return Ok(Some(EngineLock {
             _file: None,
             rank: None,
             wrote_holder: false,
-        });
+        }));
     }
     let file = open_lock_file(&path)?;
-    wait_for(&file, shared, what, wait_ms())?;
+    if nowait {
+        match file.try_lock() {
+            Ok(()) => {}
+            Err(fs::TryLockError::WouldBlock) => return Ok(None),
+            Err(fs::TryLockError::Error(e)) => {
+                return Err(err(crate::strings::t(
+                    "land_merge.lock.error",
+                    &[("e", &e.to_string())],
+                )));
+            }
+        }
+    } else {
+        wait_for(&file, shared, what, wait_ms())?;
+    }
     if !shared {
         write_holder(&file, p);
     }
     HELD.with(|h| h.borrow_mut().push((rank, name.clone(), 1, shared)));
-    Ok(EngineLock {
+    Ok(Some(EngineLock {
         _file: Some(file),
         rank: Some((rank, name)),
         wrote_holder: !shared,
-    })
+    }))
+}
+
+/// The step lock of a log's rotation (D-237, C-57): `rotate.lock` in the folder of the log's state, an
+/// operating system file lock the system lets go when its holder dies, with the bounded wait, the
+/// refusal and the holder note of every engine lock, ranked before the engine lock.
+pub fn rotation(p: &Project, place: crate::events::Place, what: &str) -> R<EngineLock> {
+    ordered(p, Rank::Step, rotation_path(p, place), what, false)
+}
+
+fn rotation_path(p: &Project, place: crate::events::Place) -> std::path::PathBuf {
+    // A flat first intent keeps its state in the workspace's own folder, so the workspace log's lock
+    // has a name of its own there.
+    let name = match place {
+        crate::events::Place::Intent => "rotate.lock",
+        crate::events::Place::Workspace => "workspace.rotate.lock",
+    };
+    place.head_path(p).with_file_name(name)
 }
 
 /// Take the intent's engine lock, waiting for it up to the set time; refuse cleanly when the time
@@ -601,4 +659,14 @@ pub fn taking_open(p: &Project, id: &str) -> Option<String> {
         }
         _ => None,
     }
+}
+
+/// The path of the lock of a unit's report, for the rank-typed form.
+fn unit_report_path(p: &Project, unit: &str) -> std::path::PathBuf {
+    p.intent_lock_path(&format!("unit-report-{}.lock", turn_stem(unit)))
+}
+
+/// The path of the lock of a checkpoint's landing turn, for the rank-typed form.
+fn turn_path(p: &Project, k: &str) -> std::path::PathBuf {
+    p.engine_lock_file(&format!("land-{}.lock", turn_stem(k)))
 }

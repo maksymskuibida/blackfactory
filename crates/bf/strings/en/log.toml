@@ -12,7 +12,7 @@
 
 # A lock taken against the one order (D-50).
 "lock.order.refused" = "take the {taken} lock while the {held} lock is held"
-"lock.order.because" = "the locks are taken in one order: the intent's engine lock, the repository locks by name, the workspace lock, the intent's log lock"
+"lock.order.because" = "the locks are taken in one order: the step locks, the intent's engine lock, the repository locks by name, the workspace lock, the intent's log lock"
 "lock.order.do_this.1" = "Let go of the lock that ranks after the one you need, then take them in the order."
 "lock.order.worked_when" = "The command takes its locks in the order and runs."
 
