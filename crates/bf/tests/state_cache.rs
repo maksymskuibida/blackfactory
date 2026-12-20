@@ -1001,6 +1001,39 @@ fn a_flat_first_intents_summary_and_log_are_read_once_over_renewals_with_nothing
     assert_eq!(cx.summary(&space, &first).unwrap().head_count, a.head_count + 1);
 }
 
+/// A record of the other intent written between the summary's read and the counter read keeps no stale
+/// summary: the counter is taken before the read, so the next renewal sees it move and reads again
+/// (r1.5, the same race F-881 guards for the file stamp).
+#[test]
+fn a_record_written_between_the_summary_read_and_the_counter_read_is_seen_by_the_next_renewal() {
+    let two = TwoIntents::new();
+    let (mine, other) = (
+        two.project("default", "alpha"),
+        two.project("default", "beta"),
+    );
+    bf::summary::read(&other, "default", "beta").unwrap();
+    let mut cx = Cx::new(&mine);
+    let _ = cx.state().unwrap();
+    let writer = other.clone();
+    bf::statecache::loaded::seam::set_after_summary_read(Some(Box::new(move || {
+        let mut u = writer.get_record("U-1").unwrap().unwrap();
+        u["title"] = json!("changed between the read and the counter");
+        writer.write_record(&u).unwrap();
+    })));
+    let reads = get(Kind::SummaryReads);
+    let first = cx.summary("default", "beta").unwrap();
+    bf::statecache::loaded::seam::set_after_summary_read(None);
+    assert_eq!(get(Kind::SummaryReads) - reads, 1);
+    cx.renew().unwrap();
+    let again = cx.summary("default", "beta").unwrap();
+    assert_eq!(
+        get(Kind::SummaryReads) - reads,
+        2,
+        "the summary is read again after the record write"
+    );
+    assert_eq!(first.head_count, again.head_count);
+}
+
 fn hold_parses() -> Vec<u64> {
     bf::loadstats::totals()["hold_events_parsed"]
         .as_array()

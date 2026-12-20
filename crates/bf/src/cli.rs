@@ -610,7 +610,7 @@ fn run_command(args: &Args, json_mode: bool) -> i32 {
 /// every step of `events::WHOLE_CHECK_STEPS` but the log check and the rotation, which read the log whole
 /// themselves.
 pub fn whole_check_gate_applies(args: &Args) -> bool {
-    let words: Vec<&str> = args.pos.iter().take(2).map(|w| w.as_str()).collect();
+    let words: Vec<&str> = args.pos.iter().map(|w| w.as_str()).collect();
     words.first() != Some(&"log") && events::is_whole_check_step(&words)
 }
 
@@ -622,8 +622,12 @@ fn whole_check_gate(args: &Args) -> R<()> {
     }
     match project_unchecked(args) {
         Ok(p) => events::require_whole_workspace(&p),
-        // The command itself refuses a place it cannot open.
-        Err(_) => Ok(()),
+        // No intent chosen: the command opens the workspace it discovers (as `cmd_doctor` does), so the
+        // whole check is taken on that one. A place that opens nowhere is refused by the command itself.
+        Err(_) => match crate::store::Project::discover_workspace(&start_dir(args)) {
+            Ok(p) => events::require_whole_workspace(&p),
+            Err(_) => Ok(()),
+        },
     }
 }
 

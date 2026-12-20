@@ -987,12 +987,14 @@ pub const WHOLE_CHECK_STEPS: &[&str] = &[
     "bf log rotate",
 ];
 
-/// Whether the words of a command (its positional words, with `--verify` for the log check) are one of
-/// the steps of `WHOLE_CHECK_STEPS`: the entry's words after the program name are the command's words.
+/// Whether the words of a command (its positional words, with `--verify` for the log check) begin with
+/// the words of one of the steps of `WHOLE_CHECK_STEPS` (the entry's words after the program name): a
+/// word the command ignores after them (`bf doctor x`) leaves it the step.
 pub fn is_whole_check_step(words: &[&str]) -> bool {
-    WHOLE_CHECK_STEPS
-        .iter()
-        .any(|step| step.split(' ').skip(1).eq(words.iter().copied()))
+    WHOLE_CHECK_STEPS.iter().any(|step| {
+        let own: Vec<&str> = step.split(' ').skip(1).collect();
+        words.len() >= own.len() && words[..own.len()] == own[..]
+    })
 }
 
 /// The whole check of the workspace log, taken by the signed steps until the context's cold form does

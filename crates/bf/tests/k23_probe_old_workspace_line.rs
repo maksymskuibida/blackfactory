@@ -114,6 +114,45 @@ fn k23_bf_doctor_passes_its_gate_on_the_clean_workspace_log() {
 }
 
 #[test]
+fn k23_bf_doctor_with_an_extra_word_is_still_gated() {
+    gated(&["doctor", "x"]);
+}
+
+/// With two open intents and none chosen the doctor opens the discovered workspace itself
+/// (`Project::discover_workspace`), where the project of an intent cannot be opened: the gate takes the
+/// whole check on that workspace, and the broken log is named. `BF_TEST_NO_CURRENT` leaves the session
+/// with no intent.
+#[test]
+fn k23_bf_doctor_with_no_intent_chosen_takes_the_whole_check_of_the_discovered_workspace() {
+    let run = |changed: bool| {
+        let two = TwoIntents::new();
+        let p = two.project("default", "alpha");
+        let items = (0..5)
+            .map(|i| {
+                (
+                    "space.created".to_string(),
+                    json!({"space": format!("s{i}"), "hashes": {"rules/a.md": format!("h{i}")}, "sizes": {"rules/a.md": i}}),
+                )
+            })
+            .collect();
+        events::append_many_at(&p, Place::Workspace, items).unwrap();
+        assert!(events::replay_workspace(&p).unwrap().chain_ok);
+        if changed {
+            let path = p.workspace_log_path();
+            let text = fs::read_to_string(&path).unwrap();
+            fs::write(&path, text.replacen("\"h0\"", "\"h9\"", 1)).unwrap();
+            assert!(!events::load_whole(&p, Place::Workspace).unwrap().chain_ok);
+        }
+        two.bf_env(&["doctor"], &[("BF_TEST_NO_CURRENT", "1")])
+    };
+    let broken = run(true);
+    assert_ne!(broken.code, 0, "{}", broken.all());
+    assert!(broken.all().contains(BROKEN), "{}", broken.all());
+    let clean = run(false);
+    assert!(!clean.all().contains(BROKEN), "{}", clean.all());
+}
+
+#[test]
 fn k23_every_whole_check_step_but_the_two_that_read_the_log_themselves_is_gated() {
     for step in events::WHOLE_CHECK_STEPS {
         let words: Vec<String> = step.split(' ').skip(1).map(String::from).collect();

@@ -14,6 +14,30 @@
 //! empties every cell, takes the whole check of the logs and reads every file, and hands out a `ColdCx`
 //! that only it (and `Cx::cold_from_files`) can make.
 
+/// A test build's hook between a summary's read and the stamps taken after it.
+#[cfg(feature = "test_seam")]
+pub mod seam {
+    use std::cell::RefCell;
+
+    type Hook = Box<dyn Fn()>;
+    thread_local! {
+        static AFTER_SUMMARY_READ: RefCell<Option<Hook>> = const { RefCell::new(None) };
+    }
+
+    /// Set the hook (or none) that runs on this thread right after `Cx::summary` read a summary.
+    pub fn set_after_summary_read(f: Option<Hook>) {
+        AFTER_SUMMARY_READ.with(|h| *h.borrow_mut() = f);
+    }
+
+    pub(super) fn after_summary_read() {
+        AFTER_SUMMARY_READ.with(|h| {
+            if let Some(f) = h.borrow().as_ref() {
+                f();
+            }
+        });
+    }
+}
+
 use super::key::{self, Facts, Origin};
 use super::parts::{self, Identity, Part};
 use crate::events::{
@@ -807,10 +831,15 @@ impl Cx {
         // write the file itself, another process wrote it in between and the content may be newer than the
         // key: the held summary is not settled and the next renewal reads it again. A read that stored its
         // own summary changed the key itself; the key after it is the one to keep.
+        // The other intent's `inputs.gen` is taken with that first stamp, before the read, as the file
+        // stamp is: a record written after it is a change the held summary may not show, and the next
+        // renewal sees the counter move and reads the summary again.
         let before = summary::file_stamp(&self.p, space, name);
-        let (s, stored) = summary::read_stored(&self.p, space, name)?;
-        let after = summary::file_stamp(&self.p, space, name);
         let gen = summary::inputs_gen_of(&self.p, space, name).unwrap_or(0);
+        let (s, stored) = summary::read_stored(&self.p, space, name)?;
+        #[cfg(feature = "test_seam")]
+        seam::after_summary_read();
+        let after = summary::file_stamp(&self.p, space, name);
         self.summaries.borrow_mut().insert(
             key,
             HeldSummary {
