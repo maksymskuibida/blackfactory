@@ -86,6 +86,7 @@ pub fn load_workspace_log(p: &Project) -> R<Log> {
 pub fn load_log_at(p: &Project, place: Place) -> R<Log> {
     let snap = {
         let _guard = place.lock_shared(p).ok();
+        let _hold = crate::loadstats::hold();
         snapshot(p, place)?
     };
     finish(p, place, snap)
@@ -480,7 +481,10 @@ pub(crate) fn log_from_bytes_with(
     }
     let want_name = place.seal_name(p);
     let lines: Vec<&str> = body.lines().collect();
-    let mut parsed = parse_lines(&lines, key.as_deref()).into_iter();
+    let parsed = parse_lines(&lines, key.as_deref());
+    // The lines were parsed on this thread's behalf: they count for the hold open on it, if any.
+    crate::loadstats::hold_parsed(parsed.len() as u64);
+    let mut parsed = parsed.into_iter();
     for (i, line) in lines.iter().enumerate() {
         if line.trim().is_empty() {
             continue;
@@ -640,36 +644,97 @@ fn tail_refused(what: String) -> crate::refusal::Fail {
 /// that every new event's chain and HMAC hold. A new event that was changed is refused; a log that does
 /// not extend the cached head is reported as such.
 pub fn load_tail(p: &Project, place: Place, from: &CachedHead) -> R<Tail> {
-    use std::io::{Read, Seek, SeekFrom};
     remembered::note_load();
     crate::loadstats::bump_at(crate::loadstats::Kind::LogLoads, place, 1);
     let Some(key) = p.read_key() else {
         return Ok(Tail::NotExtending);
     };
-    let (head, bytes) = {
+    let read = {
         let _guard = place.lock_shared(p).ok();
-        let head = read_head_at(p, place).map(|h| (h.count, h.last_hash));
-        let bytes = (|| -> Option<Vec<u8>> {
-            let mut f = fs::File::open(place.log_path(p)).ok()?;
-            if f.metadata().ok()?.len() < from.len {
-                return None;
+        let _hold = crate::loadstats::hold();
+        read_after_unlocked(p, place, from)
+    };
+    check_after(p, place, from, &key, read)
+}
+
+/// What the warm path reads of the files: the head file and the bytes after the cached length, in that
+/// order. It takes no lock: its caller holds one.
+struct AfterRead {
+    head: Option<(u64, String)>,
+    bytes: Option<Vec<u8>>,
+    /// The open part begins at the sequence the cache knew.
+    same_open: bool,
+}
+
+fn read_after_unlocked(p: &Project, place: Place, from: &CachedHead) -> AfterRead {
+    use std::io::{Read, Seek, SeekFrom};
+    // A log that was empty when it was cached has no head file and may have no log file yet: its head
+    // is a count of zero at the cached hash, so a memo of an empty log serves the next ask of a command
+    // like any other. A log that has grown since fails the count check below and is read whole.
+    let empty = from.count == 0 && from.len == 0;
+    let head = read_head_at(p, place)
+        .map(|h| (h.count, h.last_hash))
+        .or_else(|| empty.then(|| (0, from.last_hash.clone())));
+    let mut same_open = true;
+    let bytes = (|| -> Option<Vec<u8>> {
+        let mut f = match fs::File::open(place.log_path(p)) {
+            Ok(f) => f,
+            Err(e) if empty && e.kind() == std::io::ErrorKind::NotFound => return Some(Vec::new()),
+            Err(_) => return None,
+        };
+        if f.metadata().ok()?.len() < from.len {
+            return None;
+        }
+        // The first line of the open part names where it begins: another sequence is a rotation. It is
+        // read in small pieces from the start, and every byte read counts as first-line bytes, not as bytes before the cached length.
+        let mut first: Vec<u8> = Vec::new();
+        let mut read = 0u64;
+        let mut buf = [0u8; 512];
+        while first.len() < 65536 {
+            let n = f.read(&mut buf).ok()?;
+            read += n as u64;
+            if n == 0 {
+                break;
             }
-            let start = f.seek(SeekFrom::Start(from.len)).ok()?;
-            // What the read covers of the bytes before the cached length: none.
-            crate::loadstats::bump_at(
-                crate::loadstats::Kind::LogBytesBeforeCached,
-                place,
-                from.len.saturating_sub(start),
-            );
-            let mut b = Vec::new();
-            f.read_to_end(&mut b).ok()?;
-            Some(b)
-        })();
-        (head, bytes)
+            match buf[..n].iter().position(|b| *b == b'\n') {
+                Some(i) => {
+                    first.extend_from_slice(&buf[..i]);
+                    break;
+                }
+                None => first.extend_from_slice(&buf[..n]),
+            }
+        }
+        crate::loadstats::bump_at(crate::loadstats::Kind::LogFirstLineBytes, place, read);
+        if parts::first_seq_of(&first).is_some_and(|n| n != from.first_seq) {
+            same_open = false;
+        }
+        f.seek(SeekFrom::Start(from.len)).ok()?;
+        let mut b = Vec::new();
+        f.read_to_end(&mut b).ok()?;
+        Some(b)
+    })();
+    AfterRead {
+        head,
+        bytes,
+        same_open,
+    }
+}
+
+/// The check of the bytes after a cached head: the new events and the head they bring the cache to,
+/// the byte length of the open file with any torn last line, or not extending.
+fn check_after_sized(
+    p: &Project,
+    place: Place,
+    from: &CachedHead,
+    key: &str,
+    read: AfterRead,
+) -> R<Option<(TailRead, u64)>> {
+    let (Some((hcount, hlast)), Some(bytes)) = (read.head, read.bytes) else {
+        return Ok(None);
     };
-    let (Some((hcount, hlast)), Some(bytes)) = (head, bytes) else {
-        return Ok(Tail::NotExtending);
-    };
+    if !read.same_open {
+        return Ok(None);
+    }
     let valid = bytes
         .iter()
         .rposition(|b| *b == b'\n')
@@ -677,14 +742,14 @@ pub fn load_tail(p: &Project, place: Place, from: &CachedHead) -> R<Tail> {
         .unwrap_or(0);
     let text = String::from_utf8_lossy(&bytes[..valid]);
     let lines: Vec<&str> = text.lines().collect();
-    let slots = parse_lines(&lines, Some(&key));
+    let slots = parse_lines(&lines, Some(key));
     let want_name = place.seal_name(p);
     let mut prev = from.last_hash.clone();
     let mut events = Vec::with_capacity(slots.len());
     for (i, slot) in slots.into_iter().enumerate() {
         let Some((m, self_ok)) = slot else {
             if i == 0 {
-                return Ok(Tail::NotExtending);
+                return Ok(None);
             }
             return Err(tail_refused(strings::t(
                 "events.tail.changed",
@@ -694,7 +759,7 @@ pub fn load_tail(p: &Project, place: Place, from: &CachedHead) -> R<Tail> {
         let seq = from.count + i as u64 + 1;
         let prev_ok = m.get("prev").and_then(|v| v.as_str()) == Some(prev.as_str());
         if i == 0 && !prev_ok {
-            return Ok(Tail::NotExtending);
+            return Ok(None);
         }
         let seq_ok = m.get("seq").and_then(|v| v.as_u64()) == Some(seq);
         let named = m.get(head::PLACE_KEY).and_then(|v| v.as_str());
@@ -718,17 +783,34 @@ pub fn load_tail(p: &Project, place: Place, from: &CachedHead) -> R<Tail> {
     );
     let count = from.count + events.len() as u64;
     if count != hcount || prev != hlast {
-        return Ok(Tail::NotExtending);
+        return Ok(None);
     }
-    Ok(Tail::Extends(TailRead {
-        events,
-        head: CachedHead {
-            count,
-            len: from.len + valid as u64,
-            last_hash: prev,
-            first_seq: from.first_seq,
+    let file_len = from.len + bytes.len() as u64;
+    Ok(Some((
+        TailRead {
+            events,
+            head: CachedHead {
+                count,
+                len: from.len + valid as u64,
+                last_hash: prev,
+                first_seq: from.first_seq,
+            },
         },
-    }))
+        file_len,
+    )))
+}
+
+fn check_after(
+    p: &Project,
+    place: Place,
+    from: &CachedHead,
+    key: &str,
+    read: AfterRead,
+) -> R<Tail> {
+    Ok(match check_after_sized(p, place, from, key, read)? {
+        Some((t, _)) => Tail::Extends(t),
+        None => Tail::NotExtending,
+    })
 }
 
 /// The cold path (C-48): the closed parts in order, then the open part, every link and HMAC, every
@@ -742,6 +824,7 @@ pub fn load_whole(p: &Project, place: Place) -> R<Log> {
     crate::loadstats::bump_at(crate::loadstats::Kind::LogWholeReads, place, 1);
     let (closed, head, open) = {
         let _guard = place.lock_shared(p).ok();
+        let _hold = crate::loadstats::hold();
         let head = read_head_at(p, place).map(|h| (h.count, h.last_hash));
         let open = read_log_bytes(p, place)?;
         let closed = parts::read_closed(p, place, &open);
@@ -776,6 +859,7 @@ pub fn event_at(p: &Project, place: Place, seq: u64) -> R<Option<Value>> {
         return Ok(None);
     }
     let _guard = place.lock_shared(p).ok();
+    let _hold = crate::loadstats::hold();
     let file = match fs::File::open(place.log_path(p)) {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -800,6 +884,7 @@ pub fn event_at(p: &Project, place: Place, seq: u64) -> R<Option<Value>> {
                 }
             }
             if !cur.is_empty() {
+                crate::loadstats::hold_parsed(1);
                 hit = serde_json::from_str::<Value>(&cur)
                     .ok()
                     .filter(|v| v["seq"].as_u64() == Some(seq));
@@ -1121,6 +1206,114 @@ fn refuse_used_message(log: &Log, items: &[(String, Value)]) -> R<()> {
     Ok(())
 }
 
+/// The event kinds that change no part of the guard table (C-48, D-232): a closed list, so a kind that
+/// is added counts as a guard input until a test of the table says otherwise.
+pub const NO_GUARD_INPUT_KINDS: &[&str] = &["human.turn.rejected", "cost.recorded"];
+
+/// Whether an event of this kind, marked quiet or not, may change the guard table.
+pub fn is_guard_input(kind: &str, quiet: bool) -> bool {
+    !NO_GUARD_INPUT_KINDS.contains(&kind) && !(kind == "human.turn" && quiet)
+}
+
+/// One event of an append: its kind and fields, and the quiet mark that only a `human.turn` may carry
+/// (set only by the spool drain, when it knows the human-absent flag is off).
+#[derive(Clone, Debug)]
+pub struct Item {
+    pub kind: String,
+    pub data: Value,
+    pub quiet: bool,
+}
+
+impl Item {
+    pub fn new(kind: &str, data: Value) -> Item {
+        Item {
+            kind: kind.to_string(),
+            data,
+            quiet: false,
+        }
+    }
+    pub fn quiet_turn(data: Value) -> Item {
+        Item {
+            kind: "human.turn".to_string(),
+            data,
+            quiet: true,
+        }
+    }
+}
+
+/// The answer of the append section.
+#[derive(Clone, Debug)]
+pub enum Appended {
+    /// The events written, as `append_many_at` gives them.
+    Done(Vec<Value>),
+    /// The log does not extend the cached head (another process rotated or rewrote it): nothing was
+    /// written and the lock is let go. The caller takes the cold path and calls again from that head.
+    NotExtending,
+}
+
+/// The work an append leaves for the end of the command (C-48).
+struct Due {
+    p: Project,
+    summary: bool,
+    holds: bool,
+    /// The guard table renewal after an append failed and waits for the end of the command.
+    guard: bool,
+}
+
+static DUE: std::sync::Mutex<Vec<Due>> = std::sync::Mutex::new(Vec::new());
+
+fn leave_due(p: &Project, summary: bool, holds: bool, guard: bool) {
+    let mut d = DUE.lock().unwrap_or_else(|e| e.into_inner());
+    match d.iter_mut().find(|x| {
+        x.p.log_path() == p.log_path() && x.p.workspace_log_path() == p.workspace_log_path()
+    }) {
+        Some(x) => {
+            x.summary |= summary;
+            x.holds |= holds;
+            x.guard |= guard;
+        }
+        None => d.push(Due {
+            p: p.clone(),
+            summary,
+            holds,
+            guard,
+        }),
+    }
+}
+
+/// The after-append work, once per command: the summary write and the observation of holds that the
+/// short appends of the command left due (C-48), and a guard renewal that failed after an append: the
+/// events are durable by then, so the failure is the command's late failure, returned here and never as
+/// a failed append. Called at the end of `cli::dispatch`.
+pub fn after_command() -> R<()> {
+    let mut late: R<()> = Ok(());
+    let due: Vec<Due> = std::mem::take(&mut *DUE.lock().unwrap_or_else(|e| e.into_inner()));
+    for d in due {
+        if d.summary {
+            if let Ok(log) = load_log(&d.p) {
+                if log.chain_ok && log.head_error.is_none() {
+                    crate::summary::write_after_append(&d.p, &log);
+                }
+            }
+        }
+        if d.holds {
+            let _ = crate::run::observe_holds(&d.p);
+        }
+        if d.guard {
+            if let Err(e) = d.p.write_guard() {
+                if late.is_ok() {
+                    late = Err(e);
+                }
+            }
+        }
+    }
+    late
+}
+
+fn quiet_refused(kind: &str) -> crate::refusal::Fail {
+    crate::refusal::from_key("events.append.quiet_refused", &[("kind", kind)])
+}
+
 /// Append several events in one write to the log of a place, under that log's lock.
 pub fn append_many_at(p: &Project, place: Place, items: Vec<(String, Value)>) -> R<Vec<Value>> {
     append_many_at_known(p, place, items, None)
@@ -1134,11 +1327,65 @@ pub fn append_many_at_known(
     items: Vec<(String, Value)>,
     known: Option<&Log>,
 ) -> R<Vec<Value>> {
+    let items = items
+        .into_iter()
+        .map(|(kind, data)| Item {
+            kind,
+            data,
+            quiet: false,
+        })
+        .collect();
+    match append_core(p, place, items, known, None)? {
+        Appended::Done(v) => Ok(v),
+        Appended::NotExtending => Ok(Vec::new()),
+    }
+}
+
+/// The short section (C-48, D-230): under the log's exclusive lock stat the log, read the head and the
+/// bytes after the cached length, check them as the warm path does, write the lines and the head. When
+/// the bytes do not extend the cached head, nothing is written and `NotExtending` comes back.
+pub fn append_items_at(
+    p: &Project,
+    place: Place,
+    items: Vec<Item>,
+    cached: &CachedHead,
+) -> R<Appended> {
+    append_core(p, place, items, None, Some(cached))
+}
+
+/// Whether any item judged by a message of the log needs the log's events for its check.
+fn needs_log_events(items: &[Item]) -> bool {
+    items.iter().any(|i| {
+        i.kind != "message.used"
+            && crate::decisions::judges_event(&i.kind, &i.data)
+            && i.data.get("log").is_none()
+            && i.data.get("simulated").and_then(|s| s.as_bool()) != Some(true)
+            && [
+                i.data.get("turn"),
+                i.data.get("human").and_then(|h| h.get("turn")),
+            ]
+            .into_iter()
+            .flatten()
+            .any(|t| t.as_u64().is_some())
+    })
+}
+
+fn append_core(
+    p: &Project,
+    place: Place,
+    items: Vec<Item>,
+    known: Option<&Log>,
+    cached: Option<&CachedHead>,
+) -> R<Appended> {
+    if let Some(bad) = items.iter().find(|i| i.quiet && i.kind != "human.turn") {
+        return Err(quiet_refused(&bad.kind));
+    }
     let log_path = place.log_path(p);
     if let Some(dir) = log_path.parent() {
         fs::create_dir_all(dir)?;
     }
     let lock = place.lock(p)?;
+    let hold = crate::loadstats::hold();
     let key = p.read_key().ok_or_else(|| {
         refuse(
             strings::t("sweep_core.events.append_many_at.1", &[]),
@@ -1150,32 +1397,91 @@ pub fn append_many_at_known(
             strings::t("sweep_core.events.append_many_at.5", &[]),
         )
     })?;
-    let log = match known {
-        Some(k)
-            if k.chain_ok
-                && k.head_error.is_none()
-                && fs::metadata(&log_path).is_ok_and(|m| m.len() as usize == k.file_len) =>
-        {
-            k.clone()
+    // The base the new lines go after: the whole log read as before, or only the tail after a cached head.
+    let mut whole: Option<Log> = None;
+    let (count0, last0, valid0, file0, healthy) = match cached {
+        Some(from) => {
+            remembered::note_load();
+            crate::loadstats::bump_at(crate::loadstats::Kind::LogLoads, place, 1);
+            let read = read_after_unlocked(p, place, from);
+            match check_after_sized(p, place, from, &key, read)? {
+                None => return Ok(Appended::NotExtending),
+                Some((t, file_len)) => {
+                    if needs_log_events(&items) || crate::turn_spool::has_pending(p) {
+                        // The checks that need every event of the log read it, once, inside the section.
+                        let l = load_log_unlocked(p, place)?;
+                        let r = (
+                            l.events.len() as u64,
+                            l.last_hash.clone(),
+                            l.valid_len as u64,
+                            l.file_len as u64,
+                            l.chain_ok && l.head_error.is_none(),
+                        );
+                        whole = Some(l);
+                        r
+                    } else {
+                        (
+                            t.head.count,
+                            t.head.last_hash.clone(),
+                            t.head.len,
+                            file_len,
+                            true,
+                        )
+                    }
+                }
+            }
         }
-        _ => load_log_unlocked(p, place)?,
+        None => {
+            let l = match known {
+                Some(k)
+                    if k.chain_ok
+                        && k.head_error.is_none()
+                        && fs::metadata(&log_path)
+                            .is_ok_and(|m| m.len() as usize == k.file_len) =>
+                {
+                    k.clone()
+                }
+                _ => load_log_unlocked(p, place)?,
+            };
+            let r = (
+                l.events.len() as u64,
+                l.last_hash.clone(),
+                l.valid_len as u64,
+                l.file_len as u64,
+                l.chain_ok && l.head_error.is_none(),
+            );
+            whole = Some(l);
+            r
+        }
     };
-    refuse_used_message(&log, &items)?;
+    let warm = whole.is_none();
+    let plain: Vec<(String, Value)> = items
+        .iter()
+        .map(|i| (i.kind.clone(), i.data.clone()))
+        .collect();
+    if let Some(l) = &whole {
+        refuse_used_message(l, &plain)?;
+    }
     // The human's messages the prompt hook wrote to the spool and not yet to this log go first, under
     // the same lock: a message keeps its place before anything written after it.
-    let (spooled, spooled_done) = crate::turn_spool::pending_for(p, place, &key, &log);
+    let (spooled, spooled_done) = match &whole {
+        Some(l) => crate::turn_spool::pending_for(p, place, &key, l),
+        None => (Vec::new(), Vec::new()),
+    };
     let own = items.len();
+    let mut quiets: Vec<bool> = vec![false; spooled.len()];
+    quiets.extend(items.iter().map(|i| i.quiet));
     let mut items: Vec<(String, Value)> = spooled
         .iter()
         .map(|(_, k, d)| (k.clone(), d.clone()))
-        .chain(items)
+        .chain(plain)
         .collect();
     let spooled_n = items.len() - own;
     if items.is_empty() {
         for f in &spooled_done {
             let _ = fs::remove_file(f);
         }
-        return Ok(Vec::new());
+        return Ok(Appended::Done(Vec::new()));
     }
     if let Some(b) = crate::decisions::batch_turn() {
         for (_, data) in items.iter_mut() {
@@ -1196,14 +1502,14 @@ pub fn append_many_at_known(
     // starts no new one (`ending`).
     let writing = ending::enter()?;
     // Heal a torn last line left by a killed process.
-    if log.file_len != log.valid_len {
+    if file0 != valid0 {
         let f = fs::OpenOptions::new().write(true).open(&log_path)?;
-        f.set_len(log.valid_len as u64)?;
+        f.set_len(valid0)?;
     }
     let name = place.seal_name(p);
     let mut line = String::new();
     let mut stored: Vec<Map<String, Value>> = Vec::new();
-    let mut prev = log.last_hash.clone();
+    let mut prev = last0.clone();
     for (n, (kind, data)) in items.iter().enumerate() {
         let mut m = match data.clone() {
             Value::Object(m) => m,
@@ -1219,7 +1525,7 @@ pub fn append_many_at_known(
                 m.insert("shown_hash".into(), json!(h));
             }
         }
-        m.insert("seq".into(), json!(log.events.len() as u64 + 1 + n as u64));
+        m.insert("seq".into(), json!(count0 + 1 + n as u64));
         m.insert("at".into(), json!(util::now()));
         m.insert("kind".into(), json!(kind));
         m.insert("prev".into(), json!(prev));
@@ -1238,6 +1544,20 @@ pub fn append_many_at_known(
     if kinds.iter().any(|k| changes_map(k)) {
         MAP_TOUCHED.store(true, std::sync::atomic::Ordering::SeqCst);
     }
+    // The last event that may change the guard table (D-232).
+    let input = stored
+        .iter()
+        .zip(kinds.iter().zip(quiets.iter()))
+        .rfind(|(_, (k, q))| is_guard_input(k, **q))
+        .map(|(m, _)| {
+            (
+                m.get("seq").and_then(|v| v.as_u64()).unwrap_or(0),
+                m.get("h")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .to_string(),
+            )
+        });
     let mut f = fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -1257,57 +1577,92 @@ pub fn append_many_at_known(
     }
     // The head moves with the log, but only while the two agree: a log that has been rolled back
     // must not be able to drag the head along with it.
-    if log.chain_ok && log.head_error.is_none() {
-        let old = read_head_at(p, place).unwrap_or_default();
+    if healthy {
+        let old_head = read_head_at(p, place);
+        let old_known = old_head.is_some();
+        let old = old_head.unwrap_or_default();
+        let (input_seq, input_hash) = match &input {
+            Some((n, x)) => (Some(*n), Some(x.clone())),
+            // A head with no `input_seq` counts its count as it (D-232): an append of events that are
+            // no guard input writes that count down, so the count moving is not read as an input moving.
+            None if old.input_seq.is_none() && old_known => {
+                (Some(old.count), Some(old.last_hash.clone()))
+            }
+            None => (old.input_seq, old.input_hash.clone()),
+        };
         write_head_at(
             p,
             place,
             &Head {
-                count: log.events.len() as u64 + stored.len() as u64,
+                count: count0 + stored.len() as u64,
                 last_hash: h,
                 repos: old.repos,
                 policy_hash: old.policy_hash,
                 policy_at: old.policy_at,
+                input_seq,
+                input_hash,
             },
         )?;
     }
     drop(writing);
-    if log.chain_ok && log.head_error.is_none() {
-        // The log already read, with the new lines as a load would read them back: no second read of
-        // the file, by the summary (D-63) or by the next load of this process.
-        let old_count = log.events.len() as u64;
-        let old_last = log.last_hash.clone();
-        let mut full = log;
-        let checked = check_tail(p, place, &line, &key, old_count, &old_last);
-        match &checked {
-            Some((evs, last)) => {
-                full.events.extend(evs.iter().cloned());
-                full.last_hash = last.clone();
+    let mut summary_due = false;
+    if healthy && !warm {
+        if let Some(log) = whole {
+            // The log already read, with the new lines as a load would read them back: no second read
+            // of the file, by the summary (D-63) or by the next load of this process.
+            let old_count = log.events.len() as u64;
+            let old_last = log.last_hash.clone();
+            let mut full = log;
+            let checked = check_tail(p, place, &line, &key, old_count, &old_last);
+            match &checked {
+                Some((evs, last)) => {
+                    full.events.extend(evs.iter().cloned());
+                    full.last_hash = last.clone();
+                }
+                None => full
+                    .events
+                    .extend(stored.iter().cloned().map(Value::Object)),
             }
-            None => full
-                .events
-                .extend(stored.iter().cloned().map(Value::Object)),
+            full.valid_len += line.len();
+            full.file_len = full.valid_len;
+            if checked.is_some() {
+                remembered::keep_written(p, place, &full);
+            }
+            if place == Place::Intent {
+                if cached.is_some() {
+                    summary_due = true;
+                } else {
+                    crate::summary::write_after_append(p, &full);
+                }
+            }
         }
-        full.valid_len += line.len();
-        full.file_len = full.valid_len;
-        if checked.is_some() {
-            remembered::keep_written(p, place, &full);
-        }
-        if place == Place::Intent {
-            crate::summary::write_after_append(p, &full);
-        }
+    } else if healthy && place == Place::Intent {
+        summary_due = true;
     }
+    drop(hold);
     drop(lock);
     // The conductor mark is set once the log's lock is let go, so the renewal of the guard table, which
     // takes the workspace lock that ranks before it, is not refused (D-51, D-53).
     crate::session::note_event_kinds(p, &kinds);
-    // After an event that can start or end a hold, the engine logs the change (never after a hold event).
-    if place == Place::Intent && kinds.iter().any(|k| can_change_hold(k)) {
+    let holds_due = place == Place::Intent && kinds.iter().any(|k| can_change_hold(k));
+    if cached.is_some() {
+        // A short append leaves the summary and the hold observation for the end of the command.
+        // An append that moved `input_seq` renews the guard table, outside the lock. The events are
+        // durable: a failed renewal is left due for the end of the command and never read as a failed
+        // append, which a retrying caller would write twice.
+        let guard_failed = input.is_some() && p.write_guard().is_err();
+        if summary_due || holds_due || guard_failed {
+            leave_due(p, summary_due, holds_due, guard_failed);
+        }
+    } else if holds_due {
+        // After an event that can start or end a hold, the engine logs the change (never after a hold event).
         let _ = crate::run::observe_holds(p);
     }
     // A caller with events of its own gets its own events back; a drain alone gets the messages it wrote.
     let skip = if own == 0 { 0 } else { spooled_n };
-    Ok(stored.into_iter().skip(skip).map(Value::Object).collect())
+    Ok(Appended::Done(
+        stored.into_iter().skip(skip).map(Value::Object).collect(),
+    ))
 }
 
 #[derive(Clone, Debug)]
@@ -5997,6 +6352,7 @@ pub fn accept_head(p: &Project, quote: &str) -> R<Value> {
         crate::run::lock_repos(p, &p.repos, "lock.step.note_main_branch")?
     };
     let lock = Place::Intent.lock(p)?;
+    let hold = crate::loadstats::hold();
     let mut prev = String::new();
     let mut out = String::new();
     for (i, e) in log.events.iter().enumerate() {
@@ -6032,8 +6388,10 @@ pub fn accept_head(p: &Project, quote: &str) -> R<Value> {
             repos,
             policy_hash: old.policy_hash.clone(),
             policy_at: old.policy_at,
+            ..Default::default()
         },
     )?;
+    drop(hold);
     drop(lock);
     let ev = append(
         p,

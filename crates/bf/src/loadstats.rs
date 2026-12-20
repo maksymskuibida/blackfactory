@@ -22,6 +22,9 @@ pub enum Kind {
     LogBytesClosed,
     /// Bytes of a log read or hashed before its cached length.
     LogBytesBeforeCached,
+    /// Bytes read of the open log's first line, to see where it begins (the rotation probe of the warm
+    /// path); a bounded identity read, not a read of the prefix.
+    LogFirstLineBytes,
     Replays,
     PlanLoads,
     RecordScans,
@@ -41,20 +44,22 @@ pub enum Kind {
     FileFactWalks,
 }
 
-const PLACED: [Kind; 5] = [
+const PLACED: [Kind; 6] = [
     Kind::LogLoads,
     Kind::LogWholeReads,
     Kind::LogEventsAfterHead,
     Kind::LogBytesClosed,
     Kind::LogBytesBeforeCached,
+    Kind::LogFirstLineBytes,
 ];
 
-const ALL: [Kind; 18] = [
+const ALL: [Kind; 19] = [
     Kind::LogLoads,
     Kind::LogWholeReads,
     Kind::LogEventsAfterHead,
     Kind::LogBytesClosed,
     Kind::LogBytesBeforeCached,
+    Kind::LogFirstLineBytes,
     Kind::Replays,
     Kind::PlanLoads,
     Kind::RecordScans,
@@ -79,6 +84,7 @@ impl Kind {
             Kind::LogEventsAfterHead => "log_events_after_head",
             Kind::LogBytesClosed => "log_bytes_closed",
             Kind::LogBytesBeforeCached => "log_bytes_before_cached",
+            Kind::LogFirstLineBytes => "log_first_line_bytes",
             Kind::Replays => "replays",
             Kind::PlanLoads => "plan_loads",
             Kind::RecordScans => "record_scans",
@@ -157,15 +163,14 @@ pub fn bump_at(kind: Kind, place: Place, by: u64) {
     }
 }
 
-/// A lock hold opens on this thread: the events parsed from now to `hold_end` count for it. Only the
-/// test of the counters calls it yet: the marked lock holds come with U-208 (K-23), which records the
-/// events parsed inside each hold, so a zero in `hold_events_parsed` is no measurement.
+/// A lock hold opens on this thread: the events parsed from now to `hold_end` count for it. The log's
+/// own holds (the append section, the shared holds of a read) open one through `hold`; a hold inside a
+/// hold counts for the outer one.
 pub fn hold_begin() {
     HOLD.with(|h| h.set(Some(0)));
 }
 
-/// The hold closes; the events it parsed are kept in the list of holds (see `hold_begin`: U-208 adds
-/// the calls).
+/// The hold closes; the events it parsed are kept in the list of holds.
 pub fn hold_end() {
     if let Some(n) = HOLD.with(|h| h.take()) {
         MINE.with(|c| {
@@ -173,6 +178,38 @@ pub fn hold_end() {
                 v.push(n);
             }
         });
+    }
+}
+
+/// `by` events were parsed here, whatever the path (a whole parse or a tail check): they count for the
+/// hold open on this thread, if any, and for no other counter.
+pub fn hold_parsed(by: u64) {
+    HOLD.with(|h| {
+        if let Some(n) = h.get() {
+            h.set(Some(n + by));
+        }
+    });
+}
+
+/// A hold that closes when it is dropped, so a section left by an error still records its count.
+pub struct HoldGuard {
+    opened: bool,
+}
+
+/// Open a hold for the section that follows, unless one is open on this thread already.
+pub fn hold() -> HoldGuard {
+    let opened = HOLD.with(|h| h.get().is_none());
+    if opened {
+        hold_begin();
+    }
+    HoldGuard { opened }
+}
+
+impl Drop for HoldGuard {
+    fn drop(&mut self) {
+        if self.opened {
+            hold_end();
+        }
     }
 }
 

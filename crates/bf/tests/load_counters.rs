@@ -242,27 +242,29 @@ fn the_workspace_log_counters_rise_through_replay_workspace() {
     let intent_whole = (Kind::LogWholeReads, Place::Intent);
     let all = [whole, after, before, intent_whole];
     put(0, 3);
-    // No memo yet: the full check counts one whole read, and the bytes its tag hashes to write the
-    // memo, which is the whole log.
-    let len = fs::metadata(p.workspace_log_path()).unwrap().len();
+    // The log was empty when the project was made, and the first ask of the registry left a memo of it
+    // (a head of count zero, C-48). So the first replay after three events is a warm one: no whole
+    // read, the three events after the memo's head, and no byte before the cached length. Reading
+    // them as a tail from byte 0 costs the same bytes as a whole read would, but they are bytes after
+    // the cached length, so the prefix counter stays at zero. Before U-209 the counter held the whole
+    // log (806 bytes here), because the memo's tag hashed the whole prefix on every replay; the warm
+    // path of D-228 hashes none.
     let first = delta(&all, || {
         bf::events::replay_workspace(&p).unwrap();
     });
-    assert_eq!(first, vec![1, 0, len, 0], "a full check: {first:?}");
-    // A second replay is a memo hit: no whole read, no event after the memo, and the whole log is the
-    // prefix it trusts and hashes.
+    assert_eq!(first, vec![0, 3, 0, 0], "from the memo of the empty log: {first:?}");
+    // A second replay is a memo hit: no whole read, no event after the memo, no byte before it.
     let second = delta(&all, || {
         bf::events::replay_workspace(&p).unwrap();
     });
-    assert_eq!(second, vec![0, 0, len, 0], "a memo hit: {second:?}");
-    // Two events appended after the memo: the hit counts exactly those two events after it, hashes the
-    // prefix the memo covers to trust it, and hashes the grown log again to write the new memo.
+    assert_eq!(second, vec![0, 0, 0, 0], "a memo hit: {second:?}");
+    // Two events appended after the memo: the hit counts exactly those two events after it and reads
+    // no byte before the cached length.
     put(3, 2);
-    let grown = fs::metadata(p.workspace_log_path()).unwrap().len();
     let third = delta(&all, || {
         bf::events::replay_workspace(&p).unwrap();
     });
-    assert_eq!(third, vec![0, 2, len + grown, 0], "a memo hit over two new events: {third:?}");
+    assert_eq!(third, vec![0, 2, 0, 0], "a memo hit over two new events: {third:?}");
 }
 
 #[test]

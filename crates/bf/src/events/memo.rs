@@ -241,8 +241,9 @@ fn remember(
     words: &str,
     st: &WorkspaceState,
 ) {
-    // A log with no event has nothing worth remembering, and no state folder is made for a memo.
-    if head.count == 0 || !p.state_dir().is_dir() {
+    // No state folder is made for a memo. A log with no event is remembered too (its head is a count of
+    // zero), so the second ask of a command is served by the memo and not by another whole read.
+    if !p.state_dir().is_dir() {
         return;
     }
     let Ok(body) = serde_json::to_vec(&Body::of(st, head, first_hash, words)) else {
