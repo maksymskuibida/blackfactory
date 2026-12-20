@@ -35,7 +35,7 @@ The installer installs the four role files and every skill file of this folder (
 - **When it loads.** In the next session started in that folder. A session that is already open does not pick it up.
 - **Open it.** In the desktop app, in a factory folder, the panel opens by itself. Its option says `auto`, `command` or `off`; the command `/factory-panel` opens it. A pane you closed stays closed for that session. Where the folder is not a factory or `bf` cannot be run, it opens nothing and the command says which of the two it is.
 - **Options.** The mode above and the poll in seconds (at least 3, `0` for off, `5` by default). The panel keeps nothing beyond what you chose in it, for the session.
-- **Protected.** The guard refuses an agent's write into `.claude/skills/factory-panel/`, as it does for the hook settings. Reading it is allowed. Changes to the installed copy are yours to make, outside an agent's tool call.
+- **Protected.** The guard refuses an agent's write into `.claude/skills/factory-panel/`, as it does for the hook settings. It also refuses any write, delete or move in the installed `.claude/agents/`, `.claude/skills/`, `.claude/hooks/` and `.claude/commands/` folders, and any run of a file there but a script under `.claude/skills/<name>/scripts/` (D-247). Reading it is allowed. Changes to the installed copy are yours to make, outside an agent's tool call.
 - **Remove.** Delete the folder `.claude/skills/factory-panel/`. Nothing else was changed.
 
 ## The two hooks

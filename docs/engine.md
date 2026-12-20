@@ -817,7 +817,7 @@ Configure it in the project's `.claude/settings.json` (the matcher must include 
 
 A call it does not forbid prints `{}`: the guard **abstains**, so the harness's own permission prompts stay on. An explicit `allow` is printed only when the policy asks for it (`[guard] allow = "allow"`), because Claude Code runs an allowed call without asking.
 
-**What the table holds** (signed, rewritten by every state-changing command): the project root; the protected paths (`factory/`, `.bf/`, `.claude/settings.json`, `.claude/settings.local.json`, the installed panel folder `.claude/skills/factory-panel/`, the git hooks and config and the policy's `protected_extra`); the state folder; the commands a worker and a verifier may run; and one entry per active unit and per checkpoint with its working copy path and file scope.
+**What the table holds** (signed, rewritten by every state-changing command): the project root; the protected paths (`factory/`, `.bf/`, `.claude/settings.json`, `.claude/settings.local.json`, the installed panel folder `.claude/skills/factory-panel/`, the git hooks and config and the policy's `protected_extra`); the `protected_write` list (`.claude/agents/`, `.claude/skills/`, `.claude/hooks/`, `.claude/commands/`: no write, delete or move, and no run of a file there but a script under `.claude/skills/<name>/scripts/`, D-247), written for every project whichever harness it holds; the state folder; the commands a worker and a verifier may run; and one entry per active unit and per checkpoint with its working copy path and file scope.
 
 **What it decides:**
 
