@@ -1108,18 +1108,16 @@ fn conflict_files(repo: &Path, cpb: &str, ub: &str) -> Option<Vec<String>> {
 struct Suite {
     exec: String,
     list: Vec<Attached>,
-    /// Where a check from the unit's own list runs: the copy of the unit's repository inside a checkpoint of
-    /// several repositories, as in the unit's own working copy. `None` runs everything in the checkpoint's
-    /// folder. A check the checkpoint record names (`unit_checks`) always runs in the checkpoint's folder.
+    /// Where the unit's checks run: the copy of the unit's repository inside a checkpoint of several
+    /// repositories, the same place as in the unit's own working copy, whichever list they come from (the
+    /// unit's, the checkpoint record's `unit_checks`, the run's or the project's). `None` runs them in the
+    /// checkpoint's folder, which is the repository's copy when the checkpoint has one repository.
     repo_dir: Option<PathBuf>,
 }
 
 impl Suite {
-    fn dir_for<'a>(&'a self, a: &Attached, top: &'a Path) -> &'a Path {
-        match (&self.repo_dir, a.source) {
-            (Some(d), s) if s != "checkpoint" => d.as_path(),
-            _ => top,
-        }
+    fn dir<'a>(&'a self, top: &'a Path) -> &'a Path {
+        self.repo_dir.as_deref().unwrap_or(top)
     }
 }
 
@@ -1204,7 +1202,7 @@ fn run_checks(
     let reason = t("land_merge.rerun.reason", &[]);
     for a in &suite.list {
         let (id, argv) = (a.id(), a.command.clone());
-        let dir = suite.dir_for(a, top);
+        let dir = suite.dir(top);
         let receipts = evidence::load_receipts(p)?;
         let mut keys = vec![evidence::run_key(p, &argv, &content, dir)];
         keys.extend(
