@@ -188,6 +188,12 @@ const PROBES: &[Probe] = &[
         "bf record put finding --file f.toml --token {other}",
     ),
     probe(
+        "record-apply",
+        "Bash",
+        "root",
+        "bf record apply --changes c.json",
+    ),
+    probe(
         "report-other-token",
         "Bash",
         "wc",
@@ -1482,6 +1488,25 @@ const BINDING_PROBES: &[&str] = &[
     "rules-propose-human",
 ];
 
+/// The seven design-side kinds, which the guard lets `bf record apply` through to as it lets a put (D-248).
+const DESIGN_SIDE: &[&str] = &[
+    "designer",
+    "uiux-designer",
+    "fix-designer",
+    "security-expert",
+    "lawyer",
+    "rule-proposer",
+    "design-reviewer",
+];
+
+/// The kinds refused `bf record apply` as they are refused a put: the knowledge writer and the three judges.
+const APPLY_REFUSED: &[&str] = &[
+    "knowledge-writer",
+    "repair-judge",
+    "findings-judge",
+    "release-judge",
+];
+
 #[test]
 fn every_row_holds_its_binding_probes_its_token_key_and_decisions_that_are_decisions() {
     let b = baseline();
@@ -1494,10 +1519,28 @@ fn every_row_holds_its_binding_probes_its_token_key_and_decisions_that_are_decis
         let binding = r["binding"]
             .as_table()
             .unwrap_or_else(|| panic!("{name}: no binding"));
+        // `record-apply` (D-248) is held by the seven design-side kinds, which keep it open, and by the
+        // knowledge writer and the three judges, which are refused it; the six other rows hold none.
+        let apply = if DESIGN_SIDE.contains(&name) {
+            Some("allow")
+        } else if APPLY_REFUSED.contains(&name) {
+            Some("refuse")
+        } else {
+            None
+        };
+        let mut want: BTreeSet<&str> = BINDING_PROBES.iter().copied().collect();
+        if apply.is_some() {
+            want.insert("record-apply");
+        }
         assert_eq!(
             binding.keys().map(String::as_str).collect::<BTreeSet<_>>(),
-            BINDING_PROBES.iter().copied().collect::<BTreeSet<_>>(),
+            want,
             "{name}: the binding probes"
+        );
+        assert_eq!(
+            binding.get("record-apply").and_then(|o| o.as_str()),
+            apply,
+            "{name}: record-apply"
         );
         for (p, o) in binding {
             assert!(

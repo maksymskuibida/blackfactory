@@ -170,6 +170,7 @@ pub const KINDS: &[Kind] = &[
         writes: &["sweep_core.roles.at_design.30"],
         runs: &[
             "bf record put",
+            "bf record apply",
             "bf report",
             "bf ask",
             "bf record get|list",

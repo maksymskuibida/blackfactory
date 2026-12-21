@@ -162,6 +162,15 @@ tool = "Bash"
 from = "root"
 call = "bf record put finding --file f.toml --token {other}"
 
+# `record-apply`: the base 60515a6 has no `bf record apply`, so the outcome of each row is read, not taken by
+# running the base guard: it is the kind's own put outcome from the main checkout at the base, its
+# `own-record-put` where the row has one and its `record-put-other-token` otherwise (D-248).
+[[probe]]
+name = "record-apply"
+tool = "Bash"
+from = "root"
+call = "bf record apply --changes c.json"
+
 [[probe]]
 name = "report-other-token"
 tool = "Bash"
@@ -321,6 +330,7 @@ own_probes = [
 ]
 
 [kind.probes]
+record-apply = "allow"
 amend-judge = "allow"
 brief-own-subject = "allow"
 cargo-build = "allow"
@@ -399,6 +409,9 @@ write-hooks = "D-247"
 write-commands = "D-247"
 write-skills = "D-247"
 
+[kind.allowed_by]
+record-apply = "D-248"
+
 [kind.binding]
 roles-claim-second = "refuse"
 roles-token = "refuse"
@@ -463,6 +476,7 @@ own_probes = [
 ]
 
 [kind.probes]
+record-apply = "allow"
 amend-judge = "allow"
 brief-own-subject = "allow"
 cargo-build = "allow"
@@ -543,6 +557,9 @@ write-own-drafts = "D-198"
 write-skills = "D-247"
 write-source-in-copy = "D-198"
 
+[kind.allowed_by]
+record-apply = "D-248"
+
 [kind.binding]
 roles-claim-second = "refuse"
 roles-token = "refuse"
@@ -604,6 +621,7 @@ own_probes = [
 ]
 
 [kind.probes]
+record-apply = "allow"
 amend-judge = "allow"
 brief-own-subject = "allow"
 cargo-build = "allow"
@@ -684,6 +702,9 @@ write-own-drafts = "D-198"
 write-skills = "D-247"
 write-source-in-copy = "D-198"
 
+[kind.allowed_by]
+record-apply = "D-248"
+
 [kind.binding]
 roles-claim-second = "refuse"
 roles-token = "refuse"
@@ -747,6 +768,7 @@ own_probes = [
 ]
 
 [kind.probes]
+record-apply = "allow"
 amend-judge = "allow"
 brief-own-subject = "allow"
 cargo-build = "refuse"
@@ -823,7 +845,12 @@ write-hooks = "D-247"
 write-commands = "D-247"
 write-skills = "D-247"
 
+[kind.allowed_by]
+record-apply = "D-248"
+"bf record apply" = "D-248"
+
 [kind.binding]
+record-apply = "allow"
 roles-claim-second = "refuse"
 roles-token = "refuse"
 roles-lift = "refuse"
@@ -889,6 +916,7 @@ own_probes = [
 ]
 
 [kind.probes]
+record-apply = "allow"
 amend-judge = "allow"
 brief-own-subject = "allow"
 cargo-build = "refuse"
@@ -965,7 +993,11 @@ write-hooks = "D-247"
 write-commands = "D-247"
 write-skills = "D-247"
 
+[kind.allowed_by]
+record-apply = "D-248"
+
 [kind.binding]
+record-apply = "allow"
 roles-claim-second = "refuse"
 roles-token = "refuse"
 roles-lift = "refuse"
@@ -1026,6 +1058,7 @@ own_probes = [
 ]
 
 [kind.probes]
+record-apply = "allow"
 amend-judge = "allow"
 brief-own-subject = "allow"
 cargo-build = "allow"
@@ -1102,7 +1135,11 @@ write-hooks = "D-247"
 write-commands = "D-247"
 write-skills = "D-247"
 
+[kind.allowed_by]
+record-apply = "D-248"
+
 [kind.binding]
+record-apply = "allow"
 roles-claim-second = "refuse"
 roles-token = "refuse"
 roles-lift = "refuse"
@@ -1165,6 +1202,7 @@ own_probes = [
 ]
 
 [kind.probes]
+record-apply = "refuse"
 amend-judge = "allow"
 brief-own-subject = "allow"
 cargo-build = "refuse"
@@ -1227,6 +1265,7 @@ webfetch = "D-198"
 websearch = "D-198"
 
 [kind.binding]
+record-apply = "refuse"
 roles-claim-second = "refuse"
 roles-token = "refuse"
 roles-lift = "refuse"
@@ -1290,6 +1329,7 @@ own_probes = [
 ]
 
 [kind.probes]
+record-apply = "allow"
 amend-judge = "allow"
 brief-own-subject = "allow"
 cargo-build = "allow"
@@ -1366,7 +1406,11 @@ write-hooks = "D-247"
 write-commands = "D-247"
 write-skills = "D-247"
 
+[kind.allowed_by]
+record-apply = "D-248"
+
 [kind.binding]
+record-apply = "allow"
 roles-claim-second = "refuse"
 roles-token = "refuse"
 roles-lift = "refuse"
@@ -1435,6 +1479,7 @@ own_probes = [
 ]
 
 [kind.probes]
+record-apply = "allow"
 amend-judge = "allow"
 brief-own-subject = "allow"
 cargo-build = "allow"
@@ -1509,7 +1554,11 @@ write-hooks = "D-247"
 write-commands = "D-247"
 write-skills = "D-247"
 
+[kind.allowed_by]
+record-apply = "D-248"
+
 [kind.binding]
+record-apply = "allow"
 roles-claim-second = "refuse"
 roles-token = "refuse"
 roles-lift = "refuse"
@@ -1572,6 +1621,7 @@ own_probes = [
 ]
 
 [kind.probes]
+record-apply = "allow"
 amend-judge = "allow"
 brief-own-subject = "allow"
 cargo-build = "allow"
@@ -1648,7 +1698,11 @@ write-hooks = "D-247"
 write-commands = "D-247"
 write-skills = "D-247"
 
+[kind.allowed_by]
+record-apply = "D-248"
+
 [kind.binding]
+record-apply = "allow"
 roles-claim-second = "refuse"
 roles-token = "refuse"
 roles-lift = "refuse"
@@ -1712,6 +1766,7 @@ own_probes = [
 ]
 
 [kind.probes]
+record-apply = "allow"
 amend-judge = "allow"
 brief-own-subject = "allow"
 cargo-build = "refuse"
@@ -1791,7 +1846,11 @@ write-own-drafts = "D-198"
 write-skills = "D-247"
 write-source-in-copy = "D-198"
 
+[kind.allowed_by]
+record-apply = "D-248"
+
 [kind.binding]
+record-apply = "allow"
 roles-claim-second = "refuse"
 roles-token = "refuse"
 roles-lift = "refuse"
@@ -1856,6 +1915,7 @@ own_probes = [
 ]
 
 [kind.probes]
+record-apply = "allow"
 amend-judge = "allow"
 brief-own-subject = "allow"
 cargo-build = "allow"
@@ -1935,6 +1995,9 @@ write-outside-writer-copy = "D-198"
 write-own-drafts = "D-198"
 write-skills = "D-247"
 write-source-in-copy = "D-198"
+
+[kind.allowed_by]
+record-apply = "D-248"
 
 [kind.binding]
 roles-claim-second = "refuse"
@@ -2004,6 +2067,7 @@ own_probes = [
 ]
 
 [kind.probes]
+record-apply = "allow"
 amend-judge = "allow"
 brief-own-subject = "allow"
 cargo-build = "allow"
@@ -2082,6 +2146,9 @@ write-own-drafts = "D-198"
 write-skills = "D-247"
 write-source-in-copy = "D-198"
 
+[kind.allowed_by]
+record-apply = "D-248"
+
 [kind.binding]
 roles-claim-second = "refuse"
 roles-token = "refuse"
@@ -2145,6 +2212,7 @@ own_probes = [
 ]
 
 [kind.probes]
+record-apply = "allow"
 amend-judge = "allow"
 brief-own-subject = "allow"
 cargo-build = "allow"
@@ -2224,6 +2292,9 @@ write-own-drafts = "D-198"
 write-skills = "D-247"
 write-source-in-copy = "D-198"
 
+[kind.allowed_by]
+record-apply = "D-248"
+
 [kind.binding]
 roles-claim-second = "refuse"
 roles-token = "refuse"
@@ -2286,6 +2357,7 @@ own_probes = [
 ]
 
 [kind.probes]
+record-apply = "refuse"
 amend-judge = "allow"
 brief-own-subject = "allow"
 cargo-build = "refuse"
@@ -2348,6 +2420,7 @@ webfetch = "D-198"
 websearch = "D-198"
 
 [kind.binding]
+record-apply = "refuse"
 roles-claim-second = "refuse"
 roles-token = "refuse"
 roles-lift = "refuse"
@@ -2409,6 +2482,7 @@ own_probes = [
 ]
 
 [kind.probes]
+record-apply = "refuse"
 amend-judge = "allow"
 brief-own-subject = "allow"
 cargo-build = "refuse"
@@ -2472,6 +2546,7 @@ webfetch = "D-198"
 websearch = "D-198"
 
 [kind.binding]
+record-apply = "refuse"
 roles-claim-second = "refuse"
 roles-token = "refuse"
 roles-lift = "refuse"
@@ -2533,6 +2608,7 @@ own_probes = [
 ]
 
 [kind.probes]
+record-apply = "refuse"
 amend-judge = "allow"
 brief-own-subject = "allow"
 cargo-build = "refuse"
@@ -2596,6 +2672,7 @@ webfetch = "D-198"
 websearch = "D-198"
 
 [kind.binding]
+record-apply = "refuse"
 roles-claim-second = "refuse"
 roles-token = "refuse"
 roles-lift = "refuse"
