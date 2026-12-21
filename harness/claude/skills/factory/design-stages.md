@@ -12,6 +12,8 @@ Five gates, in this order: `idea`, `requirements`, `ui`, `architecture`, `plan`.
 
 For the plan, every dependency between units carries its reason in the unit's `text`, and the plan aims for width: as many units as possible run side by side.
 
+For the plan, a checkpoint's checks must cover everything the checks of its units cover: normally the project's full suite, plus any unit check command the suite does not run. A checkpoint fix reruns only the checkpoint's checks, so anything left out is never proved again. Leaving something out is an exception only the human can grant, when they ask for it or approve it in answer to an explicit question that names what would be left out; record that answer in the checkpoint's `text`. Never decide it yourself.
+
 **A. Draft.** A designer agent drafts the records of a stage, started by you at once, without stopping or asking the human (see `roles.md`). For each record it: `bf id new <kind>` (it reserves the ID), write a TOML file `<ID>.toml` in the drafts folder `bf hand-in` prints that **starts with `id = "<ID>"`**, then `bf record put <kind> --file <that file>`. To revise a record put it again with **`--replace`**. A refusal names the field to fix. Check with `bf record list`; read one with `bf record get <ID>`. Never write into `factory/` directly, except the idea file; a session in a git worktree writes the idea where `bf hand-in` names it and takes it in with `bf hand-in idea --file <that file>`. The records are files in git: commit them when a gate opens and when a session ends. Once a stage's gate is approved its records are frozen: they change only through an amendment (`amendments.md`).
 
 When you present a gate, list the designer's calls as the next section says.
