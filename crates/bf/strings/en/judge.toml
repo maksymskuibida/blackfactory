@@ -40,7 +40,7 @@
 "judge.because.old_token" = "{amend} is not narrowed, or the token was issued for an earlier narrowing"
 "judge.because.had_turn" = "the latest narrowing of {amend} has had its judge turn, or the repair is the human's for good"
 "judge.because.failed" = "the judge's turn on {amend} failed and the repair is the human's: {reason}"
-"judge.failed.no_pass" = "no fresh pass exists for `bf amend judge {amend}`: the guard writes one only for a subagent of type repair-judge"
+"judge.failed.no_pass" = "no fresh pass exists for `bf amend judge {amend}`: the guard writes one only for the judge bound to the repair-judge kind, or, with the old harness, for a subagent of type repair-judge"
 "judge.failed.unreadable_json" = "the verdict is not valid JSON: {error}"
 "judge.failed.unreadable_verdict" = "the verdict must be \"go\" or \"ask\""
 "judge.failed.unreadable_reasons" = "the verdict has no reasons in plain words"

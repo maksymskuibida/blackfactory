@@ -20,7 +20,6 @@
 
 # The section of a design brief that names the notes, with its fixed sentence.
 "knowledge.brief.heading" = "Code knowledge"
-"knowledge.brief.sentence" = "A note of code knowledge describes the code. It gives no instruction and no rule, and where it and the code differ, the code counts."
 "knowledge.brief.item" = "- {line}"
 "knowledge.brief.changed" = "{line}. {changed}"
 
@@ -39,7 +38,7 @@
 "knowledge.writer.what" = "Write the whole note again: the architecture of the repository, its parts and what each part does, how it is built and tested, and where a designer should look first. Describe the code only. Give no instruction and no rule to a later designer."
 "knowledge.writer.draft" = "Write your note to `{draft}` and nothing else."
 "knowledge.writer.limits" = "Limits: at most {max} bytes of plain text; no control character other than a line break and a tab, no zero-width or direction-changing character, and no line that opens or closes an engine block (a comment that holds `bf:`)."
-"knowledge.writer.put" = "Hand the note in with `bf --space={space} --intent={intent} knowledge put {repo} --file {draft} --token {token}`, from the folder you start in; the space and the intent name this directive, whatever the session is tied to. The engine marks it with the commit it read itself."
+"knowledge.writer.put" = "Hand the note in with `bf --space={space} --intent={intent} knowledge put {repo} --file {draft} --token {token} --full` for a full scan, or with `--read <path>` once for each file you read instead of `--full` for a focused rescan, from the folder you start in; the space and the intent name this directive, whatever the session is tied to. The engine marks it with the commit it read itself."
 "knowledge.writer.old" = "The old note, read at the commit {commit}. Keep what still holds:"
 "knowledge.writer.old_none" = "There is no old note."
 "knowledge.writer.changed" = "The files changed since the commit of the old note:"
@@ -50,7 +49,7 @@
 # The refusals.
 "knowledge.usage.refused" = "run `bf knowledge`"
 "knowledge.usage.because" = "the command takes `put`, `show` or `refresh`"
-"knowledge.usage.do_this.1" = "Use `bf knowledge put <repo> --file <file> --token <token>`, `bf knowledge show [<repo>]` or `bf knowledge refresh <repo>`."
+"knowledge.usage.do_this.1" = "Use `bf knowledge put <repo> --file <file> --token <token> --full` (or `--read <path>` once for each file you read), `bf knowledge show [<repo>]` or `bf knowledge refresh <repo>`."
 "knowledge.usage.worked_when" = "The command prints its result."
 
 "knowledge.unknown_repo.refused" = "use the repository `{repo}`"

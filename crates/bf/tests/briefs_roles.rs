@@ -4,11 +4,13 @@
 
 mod common;
 use common::*;
-    use std::fs;
+use std::fs;
 use std::path::PathBuf;
 
 fn brief(fx: &Fx, subject: &str, role: &str) -> String {
-    let v = fx.must(&["brief", subject, "--role", role, "--json"]).json();
+    let v = fx
+        .must(&["brief", subject, "--role", role, "--json"])
+        .json();
     fs::read_to_string(v["path"].as_str().unwrap()).unwrap()
 }
 
@@ -63,7 +65,9 @@ fn the_list_of_roles_gains_three_and_says_which_name_the_note() {
 #[test]
 fn the_uiux_verifier_files_findings_and_its_brief_lists_the_command() {
     let fx = Fx::tiny_project();
-    let one = fx.must(&["roles", "show", "uiux-verifier", "--json"]).json();
+    let one = fx
+        .must(&["roles", "show", "uiux-verifier", "--json"])
+        .json();
     assert!(one["writes"]
         .as_array()
         .unwrap()
@@ -151,13 +155,13 @@ fn a_builders_brief_holds_the_whole_list_one_path_a_line() {
     }
     assert!(md.contains("bf unit owns <path>"), "{md}");
     assert!(md.contains("recommendation"), "{md}");
-    // The role file carries the sentence.
+    // The implementer's file carries the sentence.
     let role = fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../harness/claude/agents/builder.md"),
+            .join("../../harness/claude/agents/implementer.md"),
     )
     .unwrap();
-    assert!(role.contains("A change outside the list is shown to the reviewer and needs its reason in your report"));
+    assert!(role.contains("a file outside the list needs its reason in your report"));
 }
 
 fn later_plan(fx: &Fx) {
@@ -179,8 +183,14 @@ fn a_reviewers_brief_lists_the_later_checks_that_read_its_content() {
     let fx = Fx::tiny_project();
     later_plan(&fx);
     let md = brief(&fx, "U-1", "reviewer");
-    assert!(md.contains("## Later checks that read this content"), "{md}");
-    assert!(md.contains("X-4") && md.contains("test -f src/hello.txt"), "{md}");
+    assert!(
+        md.contains("## Later checks that read this content"),
+        "{md}"
+    );
+    assert!(
+        md.contains("X-4") && md.contains("test -f src/hello.txt"),
+        "{md}"
+    );
     assert!(md.contains("not to be removed as unused"), "{md}");
     assert!(!md.contains("X-5") && !md.contains("X-6"), "{md}");
     // A unit whose content no later check names gets no such section.
@@ -216,8 +226,14 @@ fn the_fix_designers_brief_names_the_report_and_the_layers_and_no_note() {
     .unwrap();
     let md = fs::read_to_string(path).unwrap();
     assert!(md.contains("# Brief: K-1 as fix-designer"), "{md}");
-    assert!(md.contains("The review found a gap in the close rule."), "{md}");
-    assert!(md.contains("### Team") && md.contains("Keep fixes small."), "{md}");
+    assert!(
+        md.contains("The review found a gap in the close rule."),
+        "{md}"
+    );
+    assert!(
+        md.contains("### Team") && md.contains("Keep fixes small."),
+        "{md}"
+    );
     assert!(!md.to_lowercase().contains("code knowledge"), "{md}");
     // The engine writes the same brief through `bf brief`.
     let md = brief(&fx, "K-1", "fix-designer");
@@ -258,10 +274,17 @@ fn the_plan_notes_a_later_check_that_names_no_path_and_says_nothing_of_one_that_
     later_plan(&fx);
     let pl = bf::plan::load(&fx.project()).unwrap();
     let notes = pl.notes.join("\n");
-    assert!(notes.contains("X-6") && notes.contains("names no path in `needs`"), "{notes}");
+    assert!(
+        notes.contains("X-6") && notes.contains("names no path in `needs`"),
+        "{notes}"
+    );
     assert!(!notes.contains("X-4") && !notes.contains("X-5"), "{notes}");
     // A note is no refusal.
-    assert!(!pl.problems.iter().any(|x| x.contains("X-6")), "{:?}", pl.problems);
+    assert!(
+        !pl.problems.iter().any(|x| x.contains("X-6")),
+        "{:?}",
+        pl.problems
+    );
     // The unit checks of a later checkpoint are told too, as the briefs list them.
     let o = fx.put("check", "id=\"X-8\"\nkind=\"check\"\ntitle=\"Late unit check\"\nhow=\"command\"\ncommand=\"true\"\nproves=[\"R-1\"]\nscope=\"unit\"\nunit=\"U-3\"\n");
     assert_eq!(o.code, 0, "{}", o.all());
@@ -284,7 +307,11 @@ fn a_needs_entry_shaped_like_a_check_id_must_name_a_check() {
     let o = fx.put("check", "id=\"X-9\"\nkind=\"check\"\ntitle=\"Waits\"\nhow=\"command\"\ncommand=\"true\"\nproves=[\"R-1\"]\nscope=\"checkpoint\"\nneeds=[\"X-3\",\"src/hello.txt\"]\n");
     assert_eq!(o.code, 0, "{}", o.all());
     let pl = bf::plan::load(&fx.project()).unwrap();
-    assert!(!pl.problems.iter().any(|x| x.contains("X-9")), "{:?}", pl.problems);
+    assert!(
+        !pl.problems.iter().any(|x| x.contains("X-9")),
+        "{:?}",
+        pl.problems
+    );
 }
 
 // ---- R-51 on an amendment and on the UI stage
@@ -300,16 +327,40 @@ fn the_uiux_verifiers_stage_token_files_a_finding_of_the_ui_stage_and_of_its_ame
     let st = bf::events::replay(&p).unwrap();
     let tok = bf::run::issue_token(&p, "A-1:uiux-verifier:ui").unwrap();
     let rec = |extra: &str| -> serde_json::Value {
-        toml::from_str(&format!("id=\"F-1\"\nkind=\"finding\"\ntitle=\"t\"\nseverity=\"low\"\n{extra}")).unwrap()
+        toml::from_str(&format!(
+            "id=\"F-1\"\nkind=\"finding\"\ntitle=\"t\"\nseverity=\"low\"\n{extra}"
+        ))
+        .unwrap()
     };
     // A finding of the UI stage of the amendment, and one of the amendment itself.
-    may_put_finding(&p, &st, &rec("amendment=\"A-1\"\ngate=\"ui\"\n"), None, Some(&tok)).unwrap();
+    may_put_finding(
+        &p,
+        &st,
+        &rec("amendment=\"A-1\"\ngate=\"ui\"\n"),
+        None,
+        Some(&tok),
+    )
+    .unwrap();
     may_put_finding(&p, &st, &rec("amendment=\"A-1\"\n"), None, Some(&tok)).unwrap();
     // No token, and a wrong one, are refused.
-    assert!(may_put_finding(&p, &st, &rec("amendment=\"A-1\"\ngate=\"ui\"\n"), None, None).is_err());
+    assert!(may_put_finding(
+        &p,
+        &st,
+        &rec("amendment=\"A-1\"\ngate=\"ui\"\n"),
+        None,
+        None
+    )
+    .is_err());
     assert!(may_put_finding(&p, &st, &rec("amendment=\"A-1\"\n"), None, Some("nope")).is_err());
     // A request for a stage review stays with the solo amendment reviewer.
-    assert!(may_put_finding(&p, &st, &rec("amendment=\"A-1\"\nasks=\"plan\"\n"), None, Some(&tok)).is_err());
+    assert!(may_put_finding(
+        &p,
+        &st,
+        &rec("amendment=\"A-1\"\nasks=\"plan\"\n"),
+        None,
+        Some(&tok)
+    )
+    .is_err());
     // The UI stage of the design (no amendment) is no gate that needs a token.
     may_put_finding(&p, &st, &rec("gate=\"ui\"\n"), None, None).unwrap();
 }
@@ -332,8 +383,14 @@ fn later_records(fx: &Fx) {
 }
 
 fn assert_later(md: &str, what: &str) {
-    assert!(md.contains("## Later checks that read this content"), "{what}: {md}");
-    assert!(md.contains("X-4") && md.contains("test -f src/a.txt"), "{what}: {md}");
+    assert!(
+        md.contains("## Later checks that read this content"),
+        "{what}: {md}"
+    );
+    assert!(
+        md.contains("X-4") && md.contains("test -f src/a.txt"),
+        "{what}: {md}"
+    );
     assert!(md.contains("not to be removed as unused"), "{what}: {md}");
     assert!(!md.contains("X-5") && !md.contains("X-6"), "{what}: {md}");
 }
@@ -341,7 +398,9 @@ fn assert_later(md: &str, what: &str) {
 fn assert_place(md: &str, what: &str) {
     let lines: Vec<&str> = md.lines().collect();
     assert!(
-        lines[0].starts_with("# Brief:") && lines[2].starts_with("Space: ") && lines[2].contains("Intent: "),
+        lines[0].starts_with("# Brief:")
+            && lines[2].starts_with("Space: ")
+            && lines[2].contains("Intent: "),
         "{what}: {md}"
     );
 }
@@ -369,12 +428,15 @@ fn the_checkpoint_reviewers_brief_lists_later_checks_and_the_findings_filed() {
     .unwrap();
     fx.commit_all("records");
     fx.must(&[
-        "checks", "propose", "checkpoint-review=on",
+        "checks",
+        "propose",
+        "checkpoint-review=on",
         "idea-review=off:the test does not exercise it",
         "requirements-review=off:the test does not exercise it",
         "architecture-review=off:the test does not exercise it",
         "plan-review=off:the test does not exercise it",
-        "--scope", "default",
+        "--scope",
+        "default",
     ]);
     fx.human("Yes, the checkpoint review is on.");
     fx.must(&["checks", "set", "--quote", "the checkpoint review is on"]);
@@ -383,10 +445,27 @@ fn the_checkpoint_reviewers_brief_lists_later_checks_and_the_findings_filed() {
     fx.must(&["gate", "approve", "plan", "--quote", "I approve the plan."]);
     fx.must(&["run", "start"]);
     fx.answer_plan_questions();
-    let wc = PathBuf::from(fx.must(&["unit", "start", "U-1", "--json"]).json()["working_copy"].as_str().unwrap());
+    let wc = PathBuf::from(
+        fx.must(&["unit", "start", "U-1", "--json"]).json()["working_copy"]
+            .as_str()
+            .unwrap(),
+    );
     fs::create_dir_all(wc.join("src")).unwrap();
     fs::write(wc.join("src/a.txt"), "from the unit\n").unwrap();
-    fx.must_in(&wc, &["evidence", "run", "X-1", "--unit", "U-1", "--", "test", "-f", "src/a.txt"]);
+    fx.must_in(
+        &wc,
+        &[
+            "evidence",
+            "run",
+            "X-1",
+            "--unit",
+            "U-1",
+            "--",
+            "test",
+            "-f",
+            "src/a.txt",
+        ],
+    );
     fx.must(&["report", "U-1", "--result", "built"]);
     fx.must(&["report", "U-1", "--result", "built", "--role", "reviewer"]);
     fx.must(&["unit", "land", "U-1"]);
@@ -397,7 +476,10 @@ fn the_checkpoint_reviewers_brief_lists_later_checks_and_the_findings_filed() {
     assert_eq!(o.code, 0, "{}", o.all());
     let md = brief(&fx, "K-1", "reviewer");
     assert_later(&md, "checkpoint reviewer");
-    assert!(md.contains("## Findings already filed") && md.contains("F-1"), "{md}");
+    assert!(
+        md.contains("## Findings already filed") && md.contains("F-1"),
+        "{md}"
+    );
     assert_place(&md, "checkpoint reviewer");
 }
 
@@ -405,7 +487,9 @@ const MANY: usize = 100;
 
 /// A checkpoint whose check fails, so its fix is open; later checks name `src/a.txt`; U-1 lists many files.
 fn open_fix(fx: &Fx) -> PathBuf {
-    let many: Vec<String> = (0..MANY).map(|i| format!("\"docs/gen/f{i}.txt\"")).collect();
+    let many: Vec<String> = (0..MANY)
+        .map(|i| format!("\"docs/gen/f{i}.txt\""))
+        .collect();
     for (k, t) in [
         ("requirement", "id=\"R-1\"\nkind=\"requirement\"\ntitle=\"x\"\nacceptance=[\"y\"]\n".to_string()),
         ("unit", format!("id=\"U-1\"\nkind=\"unit\"\ntitle=\"u\"\ndelivers=[\"R-1\"]\nfiles=[\"src/a.txt\",\"tests/a_test.txt\",{}]\ncheckpoint=\"K-1\"\n", many.join(","))),
@@ -423,18 +507,54 @@ fn open_fix(fx: &Fx) -> PathBuf {
     fx.must(&["gate", "approve", "plan", "--quote", "I approve the plan."]);
     fx.must(&["run", "start"]);
     fx.answer_plan_questions();
-    let wc = PathBuf::from(fx.must(&["unit", "start", "U-1", "--json"]).json()["working_copy"].as_str().unwrap());
+    let wc = PathBuf::from(
+        fx.must(&["unit", "start", "U-1", "--json"]).json()["working_copy"]
+            .as_str()
+            .unwrap(),
+    );
     fs::create_dir_all(wc.join("src")).unwrap();
     fs::write(wc.join("src/a.txt"), "from the unit\n").unwrap();
-    fx.must_in(&wc, &["evidence", "run", "X-1", "--unit", "U-1", "--", "test", "-f", "src/a.txt"]);
+    fx.must_in(
+        &wc,
+        &[
+            "evidence",
+            "run",
+            "X-1",
+            "--unit",
+            "U-1",
+            "--",
+            "test",
+            "-f",
+            "src/a.txt",
+        ],
+    );
     fx.must(&["report", "U-1", "--result", "built"]);
     fx.must(&["report", "U-1", "--result", "built", "--role", "reviewer"]);
     fx.must(&["unit", "land", "U-1"]);
     let k = fx.work("K-1");
-    let o = fx.bf_in(&k, &["evidence", "run", "X-2", "--", "grep", "-q", "fixed", "src/a.txt"]);
+    let o = fx.bf_in(
+        &k,
+        &[
+            "evidence",
+            "run",
+            "X-2",
+            "--",
+            "grep",
+            "-q",
+            "fixed",
+            "src/a.txt",
+        ],
+    );
     assert!(!o.all().is_empty());
     let n = fx.must(&["next", "--json"]).json();
-    assert!(n["directives"].as_array().unwrap().iter().any(|d| d["action"] == "fix-checkpoint"), "{n}");
+    assert!(
+        n["directives"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["action"] == "fix-checkpoint"),
+        "{n}"
+    );
     k
 }
 
@@ -450,13 +570,20 @@ fn the_fix_briefs_list_later_checks_the_whole_file_list_and_name_space_and_inten
     // The builder's list is whole past 80 entries, one path a line.
     let md = brief(&fx, "K-1", "builder");
     for i in 0..MANY {
-        assert!(md.lines().any(|l| l == format!("- `docs/gen/f{i}.txt`")), "f{i}");
+        assert!(
+            md.lines().any(|l| l == format!("- `docs/gen/f{i}.txt`")),
+            "f{i}"
+        );
     }
     assert!(md.contains("bf unit owns <path>"), "{md}");
     // The same function the engine calls for the fix designer takes the report and the layers.
-    let path = bf::roles::design::fix_designer_brief(&fx.project(), "K-1", "A report.", &[]).unwrap();
+    let path =
+        bf::roles::design::fix_designer_brief(&fx.project(), "K-1", "A report.", &[]).unwrap();
     let md = fs::read_to_string(path).unwrap();
-    assert!(md.contains("## The checkpoint's code") && md.contains("bf/K-1"), "{md}");
+    assert!(
+        md.contains("## The checkpoint's code") && md.contains("bf/K-1"),
+        "{md}"
+    );
     // `bf unit owns` from the checkpoint's copy.
     let o = fx.must_in(&k, &["unit", "owns", "docs/gen/f99.txt", "--json"]);
     assert_eq!(o.json()["inside"], true, "{}", o.all());
@@ -494,14 +621,42 @@ fn the_uiux_verifiers_stage_token_files_only_its_own_kind_of_finding() {
         .unwrap()
     };
     // Another stage's finding is refused under the verifier's token.
-    assert!(may_put_finding(&p, &st, &rec("amendment=\"A-1\"\ngate=\"requirements\"\n"), None, Some(&tok)).is_err());
+    assert!(may_put_finding(
+        &p,
+        &st,
+        &rec("amendment=\"A-1\"\ngate=\"requirements\"\n"),
+        None,
+        Some(&tok)
+    )
+    .is_err());
     // A finding another reviewer filed is not re-put by the verifier; its own (gate ui) is.
     let theirs = rec("amendment=\"A-1\"\ngate=\"requirements\"\n");
-    assert!(may_put_finding(&p, &st, &rec("amendment=\"A-1\"\ngate=\"ui\"\n"), Some(&theirs), Some(&tok)).is_err());
+    assert!(may_put_finding(
+        &p,
+        &st,
+        &rec("amendment=\"A-1\"\ngate=\"ui\"\n"),
+        Some(&theirs),
+        Some(&tok)
+    )
+    .is_err());
     let solo = rec("amendment=\"A-1\"\nasks=\"plan\"\n");
-    assert!(may_put_finding(&p, &st, &rec("amendment=\"A-1\"\n"), Some(&solo), Some(&tok)).is_err());
+    assert!(may_put_finding(
+        &p,
+        &st,
+        &rec("amendment=\"A-1\"\n"),
+        Some(&solo),
+        Some(&tok)
+    )
+    .is_err());
     let own = rec("amendment=\"A-1\"\ngate=\"ui\"\n");
     may_put_finding(&p, &st, &own, Some(&own), Some(&tok)).unwrap();
     // A request for a stage review stays refused, new or not.
-    assert!(may_put_finding(&p, &st, &rec("amendment=\"A-1\"\ngate=\"ui\"\nasks=\"plan\"\n"), None, Some(&tok)).is_err());
+    assert!(may_put_finding(
+        &p,
+        &st,
+        &rec("amendment=\"A-1\"\ngate=\"ui\"\nasks=\"plan\"\n"),
+        None,
+        Some(&tok)
+    )
+    .is_err());
 }

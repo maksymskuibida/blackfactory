@@ -90,6 +90,61 @@ fn install_opts(bin: &Path, setup: impl Fn(&Path), path_front: Option<&Path>) ->
     }
 }
 
+/// C-42, TH-24, TH-32: run the installer on a fresh project of its own, after the engine cargo built for the
+/// test has run `bf init` there, with the state folder and the home folder in temporary folders, and that built
+/// engine first on PATH. The stand-in `bin` is only the binary the installer is told to install, since it
+/// refuses a test-seam build.
+fn install_isolated(bin: &Path, setup: impl Fn(&Path)) -> Run {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = fs::canonicalize(tmp.path()).unwrap();
+    let proj = root.join("proj");
+    let home = root.join("home");
+    let state = root.join("state-home");
+    fs::create_dir_all(&proj).unwrap();
+    fs::create_dir_all(&home).unwrap();
+    assert!(Command::new("git")
+        .args(["init", "-q", "-b", "main"])
+        .current_dir(&proj)
+        .status()
+        .unwrap()
+        .success());
+    let built = Path::new(env!("CARGO_BIN_EXE_bf"));
+    let init = Command::new(built)
+        .arg("init")
+        .current_dir(&proj)
+        .env("HOME", &home)
+        .env("BF_STATE_HOME", &state)
+        .output()
+        .unwrap();
+    assert!(
+        init.status.success(),
+        "bf init: {}",
+        String::from_utf8_lossy(&init.stderr)
+    );
+    setup(&proj);
+    let old = std::env::var("PATH").unwrap_or_default();
+    let o = Command::new("bash")
+        .arg(repo("harness/claude/install.sh"))
+        .arg(&proj)
+        .env("HOME", &home)
+        .env("BF_STATE_HOME", &state)
+        .env("BF_INSTALL_BUILD_COMMAND", MARKER_BUILD)
+        .env("BF_INSTALL_BIN", bin)
+        .env(
+            "PATH",
+            format!("{}:{old}", built.parent().unwrap().display()),
+        )
+        .output()
+        .unwrap();
+    Run {
+        code: o.status.code().unwrap_or(-1),
+        out: String::from_utf8_lossy(&o.stdout).to_string(),
+        err: String::from_utf8_lossy(&o.stderr).to_string(),
+        proj,
+        _tmp: tmp,
+    }
+}
+
 /// A stand-in binary: a shell script that runs `body` whatever its arguments.
 fn stand_in(dir: &Path, body: &str) -> PathBuf {
     let p = dir.join("bf-stand-in");
@@ -228,6 +283,11 @@ fn a_project_with_a_factory_prints_the_records_untouched_line_and_the_backups() 
             fs::create_dir_all(proj.join("factory")).unwrap();
             fs::create_dir_all(proj.join(".claude/agents")).unwrap();
             fs::write(proj.join(".claude/agents/builder.md"), "an older copy\n").unwrap();
+            fs::write(
+                proj.join(".claude/agents/reviewer.md"),
+                "an older reviewer\n",
+            )
+            .unwrap();
             fs::write(proj.join(".claude/settings.json"), "{}\n").unwrap();
         },
         None,
@@ -238,8 +298,13 @@ fn a_project_with_a_factory_prints_the_records_untouched_line_and_the_backups() 
     let next = text("install.next.project");
     let (u, n) = (r.out.find(&untouched), r.out.find(&next));
     assert!(u.is_some() && n.is_some() && u < n, "{}", r.out);
-    let updated = text("install.row.updated").replace("{path}", ".claude/agents/builder.md");
+    // A file of the four is replaced with its backup kept, and a file of the 13 old ones is taken out with its backup kept.
+    let updated = text("install.row.updated").replace("{path}", ".claude/agents/reviewer.md");
     assert!(r.out.contains(&updated), "{}", r.out);
+    assert!(proj_file(&r, ".claude/agents/reviewer.md.bak").is_file());
+    let removed = text("install.row.removed").replace("{path}", ".claude/agents/builder.md");
+    assert!(r.out.contains(&removed), "{}", r.out);
+    assert!(!proj_file(&r, ".claude/agents/builder.md").exists());
     assert!(proj_file(&r, ".claude/agents/builder.md.bak").is_file());
     let backup = text("install.backup").replace("{path}", ".claude/settings.json.bak");
     assert!(r.out.contains(&backup), "{}", r.out);
@@ -250,6 +315,124 @@ fn a_project_with_a_factory_prints_the_records_untouched_line_and_the_backups() 
 
 fn proj_file(r: &Run, rel: &str) -> PathBuf {
     r.proj.join(rel)
+}
+
+/// The 13 role files of the harness before the four (R-82, C-42).
+const OLD_ROLE_FILES: [&str; 13] = [
+    "builder",
+    "design-reviewer",
+    "designer",
+    "fix-designer",
+    "knowledge-writer",
+    "lawyer",
+    "legal-auditor",
+    "repair-judge",
+    "rule-proposer",
+    "security-auditor",
+    "security-expert",
+    "uiux-designer",
+    "uiux-verifier",
+];
+
+/// R-82 acceptance 4, C-42, TH-32: in a fresh project that holds the 15 old role files the installer puts the
+/// four files in place, takes out the 13 others with their backups kept, installs every skill folder with its
+/// scripts, and sets the guard's matcher to every tool.
+#[test]
+fn the_installer_puts_the_four_files_and_every_skill_folder_in_place_and_hooks_every_tool() {
+    let d = tempfile::TempDir::new().unwrap();
+    let bin = stand_in(d.path(), "echo '{\"version\":\"1\",\"test_seam\":false}'");
+    let r = install_isolated(&bin, |proj| {
+        fs::create_dir_all(proj.join(".claude/agents")).unwrap();
+        for name in OLD_ROLE_FILES.iter().chain(["reviewer", "verifier"].iter()) {
+            fs::write(
+                proj.join(format!(".claude/agents/{name}.md")),
+                format!("old {name}\n"),
+            )
+            .unwrap();
+        }
+        fs::write(
+            proj.join(".claude/agents/mine.md"),
+            "the project's own agent\n",
+        )
+        .unwrap();
+    });
+    assert_eq!(r.code, 0, "{}\n{}", r.out, r.err);
+    // The four files are installed, and the two that were there before are replaced with a backup.
+    for name in ["implementer", "reviewer", "verifier", "judge"] {
+        let installed = proj_file(&r, &format!(".claude/agents/{name}.md"));
+        assert!(installed.is_file(), "{name}");
+        assert!(
+            fs::read_to_string(&installed)
+                .unwrap()
+                .contains(&format!("name: {name}\n")),
+            "{name}"
+        );
+    }
+    for name in ["reviewer", "verifier"] {
+        let bak = proj_file(&r, &format!(".claude/agents/{name}.md.bak"));
+        assert_eq!(fs::read_to_string(bak).unwrap(), format!("old {name}\n"));
+    }
+    // The 13 others are gone with their backups kept, and the project's own agent file stays.
+    for name in OLD_ROLE_FILES {
+        assert!(
+            !proj_file(&r, &format!(".claude/agents/{name}.md")).exists(),
+            "{name} is still installed"
+        );
+        let bak = proj_file(&r, &format!(".claude/agents/{name}.md.bak"));
+        assert_eq!(fs::read_to_string(bak).unwrap(), format!("old {name}\n"));
+    }
+    assert!(proj_file(&r, ".claude/agents/mine.md").is_file());
+    let mut md: Vec<String> = fs::read_dir(proj_file(&r, ".claude/agents"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
+        .filter(|n| n.ends_with(".md"))
+        .collect();
+    md.sort();
+    assert_eq!(
+        md,
+        [
+            "implementer.md",
+            "judge.md",
+            "mine.md",
+            "reviewer.md",
+            "verifier.md"
+        ]
+    );
+    // Every skill folder of the harness is installed, with its scripts.
+    let mut folders = 0;
+    for e in fs::read_dir(repo("harness/claude/skills")).unwrap() {
+        let p = e.unwrap().path();
+        if !p.is_dir() {
+            continue;
+        }
+        folders += 1;
+        let name = p.file_name().unwrap().to_string_lossy().to_string();
+        assert!(
+            proj_file(&r, &format!(".claude/skills/{name}/SKILL.md")).is_file(),
+            "{name}"
+        );
+    }
+    assert!(folders >= 20, "{folders} skill folders");
+    assert!(proj_file(
+        &r,
+        ".claude/skills/design-consistency/scripts/consistency.py"
+    )
+    .is_file());
+    // The guard's entry holds every tool.
+    let settings: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(proj_file(&r, ".claude/settings.json")).unwrap())
+            .unwrap();
+    let pre = settings["hooks"]["PreToolUse"].as_array().unwrap();
+    let guard = pre
+        .iter()
+        .find(|e| {
+            e["hooks"].as_array().is_some_and(|h| {
+                h.iter()
+                    .any(|x| x["command"].as_str().is_some_and(|c| c.contains("guard")))
+            }) && e["matcher"] != "AskUserQuestion"
+        })
+        .unwrap_or_else(|| panic!("{settings}"));
+    assert_eq!(guard["matcher"], "*", "{guard}");
 }
 
 /// S-22 `kept`: a project with a status line of its own keeps it, says so, and names the step that sets the
@@ -344,7 +527,10 @@ fn every_line_the_installer_prints_is_a_key_of_its_strings_file() {
             "fixed text in a settings row: {line}"
         );
         assert!(
-            !(t.starts_with("echo \"") && t.contains(' ') && !t.contains("$(say ")),
+            !(t.starts_with("echo \"")
+                && t.contains(' ')
+                && !t.contains("$(say ")
+                && !t.contains("the strings file has no key")),
             "a fixed line in the installer: {line}"
         );
     }
@@ -371,14 +557,15 @@ fn the_skill_holds_the_rule_acting_on_the_hook_notice() {
     assert!(s.contains("**Acting on the hook's notice.**"));
     for want in [
         "ask the human one question",
-        "Name no intent as your own pick or as a default, also when only one is open",
+        "no intent as your pick or a default, also when only one is open",
         "`bf intent use <name> --quote \"<words>\"` only on the human's answer",
         "create the intent on those words",
         "`cli.refusal.tie_before_notice`",
         "ask for the idea",
         "offer to bring one back by its name",
-        "the one opened through the harness's own start, and the one the human opens by the step",
-        "is the words that move it, so run `bf space use <space> --quote` on them and ask no intent question first",
+        "opened through the harness's own start",
+        "in the session the human opens by the step you gave them",
+        "is the words that move it, so run it on them and ask no intent question first",
     ] {
         assert!(s.contains(want), "the skill lacks `{want}`");
     }
@@ -388,7 +575,7 @@ fn the_skill_holds_the_rule_acting_on_the_hook_notice() {
 fn the_skill_never_ties_on_the_message_the_notice_came_with() {
     let s = skill();
     assert!(s.contains("Never tie the session on the words of the message the notice came with"));
-    assert!(s.contains("You never tie a session to an intent by your own choice."));
+    assert!(s.contains("is tied to a space or an intent only on the human's own words"));
     assert!(s.contains("`choose-intent`") || s.contains("`chat.session.choose_intent`"));
 }
 
@@ -415,7 +602,7 @@ fn the_skill_uses_do_not_make_current_only_on_the_human_words() {
         .lines()
         .find(|l| l.contains("--do-not-make-current"))
         .expect("the rule");
-    assert!(rule.contains("only when the human's words say"), "{rule}");
+    assert!(rule.contains("only when their words say"), "{rule}");
     assert_eq!(s.matches("--do-not-make-current").count(), 1);
 }
 
@@ -437,11 +624,14 @@ fn the_skill_asks_for_named_words_after_no_id_needs_name_and_the_notice_question
     );
     assert!(a.contains("the word space"), "{a}");
     let b = line_with("`cli.refusal.tie_before_notice`");
-    assert!(
-        b.contains("four parts") && b.contains("`chat.session.choose_intent`"),
-        "{b}"
-    );
+    assert!(b.contains("four parts"), "{b}");
     assert!(b.contains("tie only on the answer"), "{b}");
+    // The notice's question is the line of `chat.session.choose_intent`, said before any tie.
+    let acting = s
+        .lines()
+        .find(|l| l.contains("**Acting on the hook's notice.**"))
+        .expect("the rule");
+    assert!(acting.contains("`chat.session.choose_intent`"), "{acting}");
 }
 
 #[test]
@@ -449,10 +639,11 @@ fn the_skill_moves_a_new_session_to_the_space_only_on_a_request_that_names_it_wi
 {
     let s = skill();
     assert!(s.contains("`bf space use <space> --quote`"));
-    assert!(s.contains("only on the human's own words there, and only when they name the space with the word space beside it"));
-    assert!(s.contains("Never run the harness's program from a shell"));
+    assert!(s.contains("run `bf space use <space> --quote` only on their words"));
+    assert!(s.contains("with the word space beside it"));
+    assert!(s.contains("never run `bf space edit`"));
     assert!(s.contains("the harness's own start"));
-    assert!(s.contains("the step you give the human to open a new session"));
+    assert!(s.contains("hand the human the step to open a new session"));
 }
 
 #[test]
@@ -461,14 +652,14 @@ fn the_skill_holds_every_named_rule_and_named_line_of_c24() {
     for rule in [
         "**A workspace with no intent.**",
         "**A new space.**",
-        "**Never from a shell.**",
         "**The space's files are not yours.**",
         "**Asking again.**",
-        "**Its own cost.**",
-        "**The conductor mark.**",
     ] {
         assert!(s.contains(rule), "the skill lacks {rule}");
     }
+    // The conductor mark and the count of the session's own work stay in the skill, in their words.
+    assert!(s.contains("carries the conductor mark"));
+    assert!(s.contains("Your own work is counted for the intent your session is tied to"));
     for line in [
         "chat.session.first_lines",
         "chat.intent.question",
@@ -489,21 +680,29 @@ fn the_skill_holds_every_named_rule_and_named_line_of_c24() {
 }
 
 #[test]
-fn the_designers_role_file_names_the_heavy_tests_decision_and_each_units_tests() {
-    let d = read("harness/claude/agents/designer.md");
-    assert!(d.contains("Record the heavy tests decision first"));
-    assert!(d.contains("Name each unit's tests"));
+fn the_designers_skills_name_the_heavy_tests_decision_and_each_units_tests() {
+    let a = read("harness/claude/skills/design-architecture/SKILL.md");
+    assert!(a.contains("Record the decision about heavy tests first"));
+    let p = read("harness/claude/skills/design-plan/SKILL.md");
+    assert!(p.contains("Name each unit's tests"));
 }
 
 #[test]
 fn every_skill_file_and_role_file_is_at_most_200_lines() {
-    for dir in ["harness/claude/skills/factory", "harness/claude/agents"] {
-        for e in fs::read_dir(repo(dir)).unwrap() {
+    // Every folder of every skill, at any depth, and the agents folder: a Markdown file is held to the limit.
+    let mut stack = vec![repo("harness/claude/skills"), repo("harness/claude/agents")];
+    let mut seen = 0;
+    while let Some(dir) = stack.pop() {
+        for e in fs::read_dir(&dir).unwrap() {
             let p = e.unwrap().path();
-            if p.extension().is_some_and(|x| x == "md") {
+            if p.is_dir() {
+                stack.push(p);
+            } else if p.extension().is_some_and(|x| x == "md") {
                 let n = fs::read_to_string(&p).unwrap().lines().count();
                 assert!(n <= 200, "{} has {n} lines", p.display());
+                seen += 1;
             }
         }
     }
+    assert!(seen > 30, "only {seen} instruction files found");
 }

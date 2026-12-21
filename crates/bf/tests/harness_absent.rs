@@ -1,5 +1,5 @@
 //! The harness's side of the human-absent flag (R-72, R-73, R-74, D-93): the command file, its install,
-//! the skill's reference file, the judge's role file and the documents. Each test reads the shipped text.
+//! the skill's reference file, the judge's role file and skill and the documents. Each test reads the shipped text.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -96,7 +96,6 @@ fn the_skill_names_every_directive_and_command_the_checkpoint_adds() {
         "--from-design",
         "withdraw-repair",
         "bf amend withdraw",
-        "bf record remove",
         "judge-block",
         "bf unit unblock",
         "bf amend seen",
@@ -106,6 +105,9 @@ fn the_skill_names_every_directive_and_command_the_checkpoint_adds() {
     ] {
         assert!(t.contains(needle), "absent.md lacks `{needle}`");
     }
+    // `amendments.md` holds the removal of a checkpoint record that was put by mistake.
+    let amendments = read("harness/claude/skills/factory/amendments.md");
+    assert!(amendments.contains("bf record remove"));
 }
 
 #[test]
@@ -113,18 +115,21 @@ fn no_skill_file_or_role_file_is_over_two_hundred_lines() {
     for rel in [
         "harness/claude/skills/factory/SKILL.md",
         "harness/claude/skills/factory/absent.md",
-        "harness/claude/agents/repair-judge.md",
+        "harness/claude/agents/judge.md",
+        "harness/claude/skills/judge-verdict/SKILL.md",
     ] {
         assert!(read(rel).lines().count() <= 200, "{rel}");
     }
 }
 
 #[test]
-fn the_judge_role_file_has_its_absent_section_above_the_worker_rules() {
-    let t = read("harness/claude/agents/repair-judge.md");
-    let a = t.find("## Mode `absent`").expect("the section");
-    let w = t.find("## Worker rules").expect("worker rules");
-    assert!(a < w);
+fn the_judge_skill_holds_the_absent_mode_and_the_role_file_keeps_its_worker_rules_last() {
+    // The role file says the kind of judging comes from the claim; the mode `absent` is in the skill.
+    let role = read("harness/claude/agents/judge.md");
+    assert!(role.contains("## Worker rules"));
+    assert!(!role.contains("## Mode `absent`"));
+    let t = read("harness/claude/skills/judge-verdict/SKILL.md");
+    assert!(t.contains("in the mode `absent`"));
     assert!(t.contains("No script reads a title or a text"));
     assert!(t.contains("`ask`"));
 }
@@ -148,24 +153,27 @@ fn the_documents_describe_the_flag() {
 }
 
 #[test]
-fn the_skill_says_what_to_do_on_judge_findings_and_the_role_file_holds_its_findings_section() {
+fn the_skill_says_what_to_do_on_judge_findings_and_the_judge_skill_holds_its_findings_step() {
     let t = read("harness/claude/skills/factory/absent.md");
     for needle in [
         "`judge-findings`",
-        "a subagent of type `repair-judge`",
         "Never start a second judge for the same findings",
         "--seen-judged",
         "Starting the judge is mandatory",
     ] {
         assert!(t.contains(needle), "absent.md lacks {needle}");
     }
-    let r = read("harness/claude/agents/repair-judge.md");
-    let f = r.find("## Findings").expect("the findings section");
-    let w = r.find("## Worker rules").expect("worker rules");
+    // The conductor starts the judge the directive names, as the four-file harness's `judge` role.
+    assert!(t.contains("start the judge the directive names"));
+    let r = read("harness/claude/skills/judge-verdict/SKILL.md");
+    let f = r.find("4. Findings judge").expect("the findings step");
+    let w = r.find("5. Release judge").expect("the release step");
     assert!(f < w);
-    for needle in ["--judge --list", "`accept`", "`fix`", "`keep`", "--judge --file -"] {
-        assert!(r[f..w].contains(needle), "findings section lacks {needle}");
+    for needle in ["`accept`", "`fix`", "`keep`"] {
+        assert!(r[f..w].contains(needle), "findings step lacks {needle}");
     }
+    assert!(r.contains("--judge --list"));
+    assert!(r.contains("--file - --token <token> --model <model>"));
     assert!(r.lines().count() <= 200);
 }
 

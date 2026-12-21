@@ -51,7 +51,7 @@ fn k2_round3_an_accepted_unit_changed_after_the_review_is_sent_back_to_review_at
     let wc = parked_with_finding(&fx);
     let words = "I accept that finding as it is";
     fx.human(words);
-    fx.must(&["unit", "accept", "U-1", "F-1", "--quote", words]);
+    fx.must(&["unit", "accept", "U-1", "F-1", "--reason", "the human gave this reason for the accept", "--quote", words]);
     assert_eq!(state_of(&fx, "U-1"), "reviewed");
     // Work no reviewer saw, with fresh receipts.
     fs::write(wc.join("src/hello.txt"), "hello, changed after the review\n").unwrap();
@@ -67,7 +67,7 @@ fn k2_round3_the_made_up_round_of_an_accept_is_not_counted_by_the_brief_the_pane
     let wc = parked_with_finding(&fx);
     let words = "I accept that finding as it is";
     fx.human(words);
-    fx.must(&["unit", "accept", "U-1", "F-1", "--quote", words]);
+    fx.must(&["unit", "accept", "U-1", "F-1", "--reason", "the human gave this reason for the accept", "--quote", words]);
     fs::write(wc.join("src/hello.txt"), "hello, changed after the review\n").unwrap();
     fx.must_in(&wc, &["evidence", "run", "X-1", "--unit", "U-1", "--", "test", "-f", "src/hello.txt"]);
     fx.refused(&["unit", "land", "U-1"]);
@@ -92,7 +92,7 @@ fn k2_round3_an_accepted_unit_with_the_reviewed_content_still_lands() {
     parked_with_finding(&fx);
     let words = "I accept that finding as it is";
     fx.human(words);
-    fx.must(&["unit", "accept", "U-1", "F-1", "--quote", words]);
+    fx.must(&["unit", "accept", "U-1", "F-1", "--reason", "the human gave this reason for the accept", "--quote", words]);
     fx.must(&["unit", "land", "U-1"]);
     assert_eq!(state_of(&fx, "U-1"), "landed");
 }

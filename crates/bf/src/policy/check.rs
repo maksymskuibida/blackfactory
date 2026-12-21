@@ -193,11 +193,41 @@ fn known() -> Table {
         .unwrap_or_default()
 }
 
+/// The standing targets (R-110) that the engine refuses: a name that is not a measure of the list, and a
+/// bound that is not a whole number above zero.
+fn targets_out_of_range(body: &Table) -> Vec<OutOfRange> {
+    let mut out = Vec::new();
+    for (key, v) in body {
+        let range = if crate::plan::standing::direction_of(key).is_none() {
+            t(
+                "standing_targets.range.measure",
+                &[("list", &crate::plan::standing::measure_names())],
+            )
+        } else if crate::plan::standing::whole_bound(v).is_none() {
+            t("standing_targets.range.whole", &[])
+        } else {
+            continue;
+        };
+        out.push(OutOfRange {
+            key: format!("targets.{key}"),
+            value: shown(v),
+            range,
+        });
+    }
+    out
+}
+
 /// Examine the parsed table of a policy file.
 pub fn examine(table: &Table) -> Findings {
     let known = known();
     let mut f = Findings::default();
     for (section, body) in table {
+        if section == "targets" {
+            if let toml::Value::Table(body) = body {
+                f.out_of_range.extend(targets_out_of_range(body));
+            }
+            continue;
+        }
         let Some(known_body) = known.get(section) else {
             f.unknown.push(section.clone());
             continue;

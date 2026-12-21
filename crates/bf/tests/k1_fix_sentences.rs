@@ -24,19 +24,61 @@ fn plan(fx: &Fx, unit_extra: &str) {
 }
 
 #[test]
-fn the_builder_role_file_says_run_checks_through_the_engine_and_narrow_runs_only_debug() {
+fn the_implementer_role_file_says_run_checks_through_the_engine_and_the_brief_holds_the_narrow_run_rule(
+) {
+    // builder.md is gone: implementer.md holds the engine-only rule; the sentence on a narrow run that only
+    // debugs a failing test now stands in the brief the engine writes (BUILD_KEY, asserted below).
     let text = fs::read_to_string(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/agents/builder.md"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../harness/claude/agents/implementer.md"),
     )
     .unwrap();
-    assert!(text.contains("Never run the command of a required check by hand"), "{text}");
-    assert!(text.contains("only through `bf evidence run`"), "{text}");
-    assert!(text.contains("only to debug a failing test the engine run named"), "{text}");
-    assert!(!text.contains("run only the tests the unit adds or changes, selected by name"), "{text}");
+    // The two sentences moved to `build-unit` (D-249); the implementer file holds neither.
+    let skill = fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../harness/claude/skills/build-unit/SKILL.md"),
+    )
+    .unwrap();
+    assert!(
+        skill.contains("Run every check of your unit through the engine only, `bf evidence run`, with exactly the command the brief gives"),
+        "{skill}"
+    );
+    assert!(
+        skill.contains("a receipt exists only when the engine ran it"),
+        "{skill}"
+    );
+    assert!(
+        !text.contains("Run every check of your unit through the engine only")
+            && !text.contains("a receipt exists only when the engine ran it"),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "A required check runs only through the engine; never run one in a shell of your own"
+        ),
+        "{text}"
+    );
+    assert!(
+        !text.contains("run only the tests the unit adds or changes, selected by name"),
+        "{text}"
+    );
+    let rule = bf::strings::t(BUILD_KEY, &[]);
+    assert!(
+        rule.contains("Never run the command of a required check by hand"),
+        "{rule}"
+    );
+    assert!(
+        rule.contains("only to debug a failing test the engine run named"),
+        "{rule}"
+    );
 }
 
 fn brief_of(fx: &Fx, role: &str) -> String {
-    let path = fx.must(&["brief", "U-1", "--role", role]).stdout.trim().to_string();
+    let path = fx
+        .must(&["brief", "U-1", "--role", role])
+        .stdout
+        .trim()
+        .to_string();
     fs::read_to_string(path).unwrap()
 }
 
@@ -46,12 +88,24 @@ fn a_written_brief_says_the_same_and_the_reviewers_adds_that_it_reads_receipts()
     plan(&fx, "full_suite=\"a light suite\"\n");
     let build = brief_of(&fx, "builder");
     let review = brief_of(&fx, "reviewer");
-    let (b_rule, r_rule) = (bf::strings::t(BUILD_KEY, &[]), bf::strings::t(REVIEW_KEY, &[]));
-    assert!(b_rule.contains("only through `bf evidence run`"), "{b_rule}");
-    assert!(b_rule.contains("only to debug a failing test the engine run named"), "{b_rule}");
+    let (b_rule, r_rule) = (
+        bf::strings::t(BUILD_KEY, &[]),
+        bf::strings::t(REVIEW_KEY, &[]),
+    );
+    assert!(
+        b_rule.contains("only through `bf evidence run`"),
+        "{b_rule}"
+    );
+    assert!(
+        b_rule.contains("only to debug a failing test the engine run named"),
+        "{b_rule}"
+    );
     assert!(b_rule.contains("in the suite's place"), "{b_rule}");
     assert!(build.contains(&b_rule), "{build}");
-    assert!(review.contains(&b_rule) && review.contains(&r_rule), "{review}");
+    assert!(
+        review.contains(&b_rule) && review.contains(&r_rule),
+        "{review}"
+    );
     assert!(!build.contains(&r_rule), "{build}");
 }
 
@@ -74,9 +128,15 @@ fn the_unit_checks_question_proposes_format_and_lint_before_a_suite_that_runs_to
             .collect();
         assert_eq!(kinds, ["format", "lint", "suite"], "{q}");
         let suite = q["question"]["proposal"][2]["command"].as_str().unwrap();
-        assert!(suite.contains("nextest") && suite.contains("--no-fail-fast"), "{suite}");
+        assert!(
+            suite.contains("nextest") && suite.contains("--no-fail-fast"),
+            "{suite}"
+        );
         let note = q["question"]["note"].as_str().unwrap();
-        assert!(note.contains(&bf::strings::t("cli.checks.unit.question.note_tests", &[])), "{note}");
+        assert!(
+            note.contains(&bf::strings::t("cli.checks.unit.question.note_tests", &[])),
+            "{note}"
+        );
         seen.push(q["question"]["proposal"].clone());
     }
     assert_eq!(seen[0], seen[1]);
@@ -103,25 +163,62 @@ fn a_checkpoint_fix_brief_carries_the_same_sentences_by_role() {
     fx.must(&["run", "start"]);
     fx.answer_plan_questions();
     let wc = std::path::PathBuf::from(
-        fx.must(&["unit", "start", "U-1", "--json"]).json()["working_copy"].as_str().unwrap(),
+        fx.must(&["unit", "start", "U-1", "--json"]).json()["working_copy"]
+            .as_str()
+            .unwrap(),
     );
     fs::create_dir_all(wc.join("src")).unwrap();
     fs::write(wc.join("src/a.txt"), "from the unit\n").unwrap();
-    fx.must_in(&wc, &["evidence", "run", "X-1", "--unit", "U-1", "--", "test", "-f", "src/a.txt"]);
+    fx.must_in(
+        &wc,
+        &[
+            "evidence",
+            "run",
+            "X-1",
+            "--unit",
+            "U-1",
+            "--",
+            "test",
+            "-f",
+            "src/a.txt",
+        ],
+    );
     fx.must(&["report", "U-1", "--result", "built"]);
     fx.must(&["report", "U-1", "--result", "built", "--role", "reviewer"]);
     fx.must(&["unit", "land", "U-1"]);
     let k = fx.work("K-1");
-    let _ = fx.bf_in(&k, &["evidence", "run", "X-2", "--", "grep", "-q", "fixed", "src/a.txt"]);
+    let _ = fx.bf_in(
+        &k,
+        &[
+            "evidence",
+            "run",
+            "X-2",
+            "--",
+            "grep",
+            "-q",
+            "fixed",
+            "src/a.txt",
+        ],
+    );
     let n = fx.must(&["next", "--json"]).json();
     assert_eq!(first_step(&n)["action"], "fix-checkpoint", "{n}");
     let read = |role: &str| {
-        let path = fx.must(&["brief", "K-1", "--role", role]).stdout.trim().to_string();
+        let path = fx
+            .must(&["brief", "K-1", "--role", role])
+            .stdout
+            .trim()
+            .to_string();
         fs::read_to_string(path).unwrap()
     };
     let (build, review) = (read("builder"), read("reviewer"));
-    let (b_rule, r_rule) = (bf::strings::t(BUILD_KEY, &[]), bf::strings::t(REVIEW_KEY, &[]));
+    let (b_rule, r_rule) = (
+        bf::strings::t(BUILD_KEY, &[]),
+        bf::strings::t(REVIEW_KEY, &[]),
+    );
     assert!(build.contains(&b_rule), "{build}");
     assert!(!build.contains(&r_rule), "{build}");
-    assert!(review.contains(&b_rule) && review.contains(&r_rule), "{review}");
+    assert!(
+        review.contains(&b_rule) && review.contains(&r_rule),
+        "{review}"
+    );
 }

@@ -32,7 +32,7 @@ pub const WORKSPACE_SECTIONS: [&str; 8] = [
     "exec", "guard", "human", "roles", "context", "evidence", "absent", "disk",
 ];
 /// The sections that steer the work: each space's own (D-56).
-pub const SPACE_SECTIONS: [&str; 11] = [
+pub const SPACE_SECTIONS: [&str; 12] = [
     "gates",
     "limits",
     "tiers",
@@ -44,6 +44,7 @@ pub const SPACE_SECTIONS: [&str; 11] = [
     "ledger",
     "rules",
     "repo",
+    "targets",
 ];
 
 /// The default policy file. `exec_path` and `git` are captured from the human's shell at `bf init`.
@@ -734,6 +735,10 @@ pub struct Policy {
     pub unit_checks: UnitChecksPol,
     pub rules: RulesPol,
     pub repo: RepoPol,
+    /// The standing targets of the space (R-110, D-206): a measure of `plan::standing` and its whole
+    /// bound. The values are kept as written so the policy check can name one that is not a whole
+    /// number above zero; the measures read only those that are.
+    pub targets: std::collections::BTreeMap<String, toml::Value>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

@@ -1496,7 +1496,8 @@ impl Fx {
         // message, so the rest of the suite keeps judging words in that intent's log. The tests of the
         // notice and of the untied session ask for the session as the engine leaves it.
         if matches!(args.first(), Some(&"human-turn") | Some(&"guard"))
-            && !env.iter().any(|(k, _)| *k == "BF_TEST_UNTIED") {
+            && !env.iter().any(|(k, _)| *k == "BF_TEST_UNTIED")
+        {
             self.tie_speaker(stdin);
         }
         let mut c = Command::new(bin());
@@ -1593,8 +1594,12 @@ impl Fx {
             )
             .unwrap();
         }
-        bf::session::files::note_transcript(&self.project(), "noted-session", &own.to_string_lossy())
-            .unwrap();
+        bf::session::files::note_transcript(
+            &self.project(),
+            "noted-session",
+            &own.to_string_lossy(),
+        )
+        .unwrap();
         let d = own.with_extension("").join("subagents");
         fs::create_dir_all(&d).unwrap();
         d

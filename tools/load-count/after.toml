@@ -1,0 +1,231 @@
+# The load count (C-45, R-107): lines loaded at the start of each kind of work.
+commit = "90f293e6ffea43b95dd9be2ef5555976ba9f0245"
+at = "after"
+engine = "bf 0.1.0"
+unit = "lines"
+
+[kind.builder]
+role = "implementer"
+piece = "unit U-1, Greeting"
+reached = true
+command = "bf brief U-1 --role builder"
+claim = "bf roles claim U-1 --kind builder"
+agent = "implementer.md"
+agent_lines = 36
+skills = ["bf-commands", "build-unit"]
+skills_lines = 112
+brief_lines = 64
+total = 212
+
+[kind.reviewer]
+role = "reviewer"
+piece = "unit U-1, Greeting"
+reached = true
+command = "bf brief U-1 --role reviewer"
+claim = "bf roles claim U-1 --kind reviewer"
+agent = "reviewer.md"
+agent_lines = 34
+skills = ["bf-commands", "review-unit"]
+skills_lines = 175
+brief_lines = 72
+total = 281
+
+[kind.verifier]
+role = "verifier"
+piece = "unit U-1, Greeting"
+reached = true
+command = "bf brief U-1 --role verifier"
+claim = "bf roles claim U-1 --kind verifier"
+agent = "verifier.md"
+agent_lines = 36
+skills = ["bf-commands", "verify-checks"]
+skills_lines = 106
+brief_lines = 55
+total = 197
+
+[kind.uiux-verifier]
+role = "verifier"
+piece = "unit U-1, Greeting"
+reached = true
+command = "bf brief U-1 --role uiux-verifier"
+claim = "bf roles claim U-1 --kind uiux-verifier"
+agent = "verifier.md"
+agent_lines = 36
+skills = ["bf-commands", "verify-uiux"]
+skills_lines = 103
+brief_lines = 65
+total = 204
+
+[kind.designer]
+role = "implementer"
+piece = "the design stage"
+reached = true
+command = "bf brief design --role designer"
+claim = "bf roles claim design --kind designer"
+agent = "implementer.md"
+agent_lines = 36
+skills = ["bf-commands", "design-idea", "design-consistency"]
+skills_lines = 149
+brief_lines = 71
+total = 256
+
+[kind.uiux-designer]
+role = "implementer"
+piece = "the design stage"
+reached = true
+command = "bf brief design --role uiux-designer"
+claim = "bf roles claim design --kind uiux-designer"
+agent = "implementer.md"
+agent_lines = 36
+skills = ["bf-commands", "design-uiux"]
+skills_lines = 103
+brief_lines = 60
+total = 199
+
+[kind.security-expert]
+role = "implementer"
+piece = "the design stage"
+reached = true
+command = "bf brief design --role security-expert"
+claim = "bf roles claim design --kind security-expert"
+agent = "implementer.md"
+agent_lines = 36
+skills = ["bf-commands", "threat-model"]
+skills_lines = 104
+brief_lines = 58
+total = 198
+
+[kind.lawyer]
+role = "implementer"
+piece = "the design stage"
+reached = true
+command = "bf brief design --role lawyer"
+claim = "bf roles claim design --kind lawyer"
+agent = "implementer.md"
+agent_lines = 36
+skills = ["bf-commands", "legal-design"]
+skills_lines = 102
+brief_lines = 61
+total = 199
+
+[kind.knowledge-writer]
+role = "implementer"
+piece = "the design stage"
+reached = true
+command = "bf brief design --role knowledge-writer"
+claim = "bf roles claim design --kind knowledge-writer"
+agent = "implementer.md"
+agent_lines = 36
+skills = ["bf-commands", "code-knowledge"]
+skills_lines = 109
+brief_lines = 20
+total = 165
+
+[kind.design-reviewer]
+role = "reviewer"
+piece = "the requirements review of the design stage"
+reached = true
+command = "bf review brief requirements"
+claim = "bf roles claim design --kind design-reviewer --check requirements"
+agent = "reviewer.md"
+agent_lines = 34
+skills = ["bf-commands", "review-design", "design-consistency"]
+skills_lines = 180
+brief_lines = 103
+total = 317
+
+[kind.fix-designer]
+role = "implementer"
+piece = "checkpoint K-1, Both messages"
+reached = true
+command = "bf brief K-1 --role fix-designer"
+claim = "bf roles claim K-1 --kind fix-designer"
+agent = "implementer.md"
+agent_lines = 36
+skills = ["bf-commands", "fix-design"]
+skills_lines = 104
+brief_lines = 65
+total = 205
+
+[kind.security-auditor]
+role = "reviewer"
+piece = "a security audit of checkpoint K-1"
+reached = false
+command = "bf brief K-1 --role security-auditor --check <X-n>"
+reason = "The audit brief is written only for a named audit check that a checkpoint lists, after the checkpoint's review passed in an active run; the tiny project names no check of the catalogue and starts no run."
+agent = "reviewer.md"
+agent_lines = 34
+skills = ["bf-commands", "audit-security"]
+skills_lines = 130
+brief_lines = 0
+total = 164
+
+[kind.legal-auditor]
+role = "reviewer"
+piece = "a legal audit of checkpoint K-1"
+reached = false
+command = "bf brief K-1 --role legal-auditor --check <X-n>"
+reason = "The audit brief is written only for a named audit check that a checkpoint lists, after the checkpoint's review passed in an active run; the tiny project names no check of the catalogue and starts no run."
+agent = "reviewer.md"
+agent_lines = 34
+skills = ["bf-commands", "audit-legal"]
+skills_lines = 126
+brief_lines = 0
+total = 160
+
+[kind.rule-proposer]
+role = "implementer"
+piece = "a round of the learning loop"
+reached = false
+command = "bf brief design --role rule-proposer"
+reason = "The brief is refused until a round of the learning loop is open: a finding of the build filed since the loop last ran, and a checkpoint closed or the run ended; the tiny project holds no finding and no run."
+agent = "implementer.md"
+agent_lines = 36
+skills = ["bf-commands", "rule-proposal"]
+skills_lines = 95
+brief_lines = 0
+total = 131
+
+[kind.repair-judge]
+role = "judge"
+piece = "a plan repair amendment"
+reached = false
+command = "bf record get <A-n>, bf plan check"
+reason = "The subject is an open plan repair, an amendment of an active run narrowed by the conductor, and the judge's one-use token; the tiny project holds neither."
+agent = "judge.md"
+agent_lines = 36
+skills = ["bf-commands", "judge-verdict"]
+skills_lines = 101
+brief_lines = 0
+total = 137
+
+[kind.findings-judge]
+role = "judge"
+piece = "the findings of a review that waits for the human"
+reached = false
+command = "bf checkpoint finding <K-n> --judge --list --token <token>"
+reason = "The subject is the open findings of a parked unit or of a checkpoint review that waits for the human, read while the run's human-absent flag is on with the judge's one-use token; the tiny project holds none."
+agent = "judge.md"
+agent_lines = 36
+skills = ["bf-commands", "judge-verdict"]
+skills_lines = 101
+brief_lines = 0
+total = 137
+
+[kind.release-judge]
+role = "judge"
+piece = "the wait of a parked unit or a checkpoint"
+reached = false
+command = "bf unit release <U-n> --judge --list --token <token>"
+reason = "The subject is the wait of a parked unit or of a checkpoint, read while the run's human-absent flag is on with the judge's one-use token; the tiny project holds none."
+agent = "judge.md"
+agent_lines = 36
+skills = ["bf-commands", "judge-verdict"]
+skills_lines = 101
+brief_lines = 0
+total = 137
+
+[conductor]
+skill = "factory"
+files = 12
+skills_lines = 451

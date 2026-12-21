@@ -1133,10 +1133,10 @@ fn areas_taken(rs: &[Round], n: u32) -> Vec<String> {
 pub(crate) fn read_unit_brief(p: &Project, u: &str) -> String {
     let path = p.briefs_dir().join(format!("{u}-builder.md"));
     if let Ok(t) = fs::read_to_string(&path) {
-        return t;
+        return run::brief::head::strip(&t);
     }
     match run::brief(p, u, "builder").and_then(|f| Ok(fs::read_to_string(f)?)) {
-        Ok(t) => t,
+        Ok(t) => run::brief::head::strip(&t),
         Err(_) => String::from(&strings::t("sweep_core.ckreview.read_unit_brief.1", &[])),
     }
 }
@@ -2191,6 +2191,12 @@ pub fn report(
             strings::t("sweep_core.ckreview.report.4", &[]),
         ));
     }
+    // Each finding of a report handed in with the reviewer's token is an artifact of the table (C-31, D-202).
+    if token.is_some() {
+        for f in &list {
+            crate::artifacts::require(p, &crate::artifacts::record("finding"), f)?;
+        }
+    }
     let done = {
         let _lock = crate::lock::engine(
             p,
@@ -3036,13 +3042,15 @@ fn fix_ids(st: &State, k: &str, spec: &str) -> Option<R<Vec<String>>> {
 }
 
 /// `bf checkpoint finding <K> --accept <ids> --quote ...` or `--decline <ids> --reason ... --quote ...`: the
-/// human ends findings in their own words. A decline needs a reason.
+/// human ends findings in their own words. A decline needs a reason; an accept needs a reason, a follow-up
+/// or both (D-205), kept in the event's `reason`, led by `follow-up <ID>: ` when a follow-up is named.
 pub fn settle(
     p: &Project,
     k: &str,
     spec: &str,
     fate_name: &str,
     reason: &str,
+    follow_up: &str,
     quote: &str,
 ) -> R<Value> {
     let _lock = crate::lock::engine(p, &strings::t("sweep_core.ckreview.settle.5", &[("k", k)]))?;
@@ -3069,9 +3077,28 @@ pub fn settle(
                 crate::strings::t("accept.fix.check", &[("k", k)]),
             ));
         }
-        return crate::accept::settle_fix(p, k, &ids?, quote);
+        let ids = ids?;
+        let why = crate::unitaccept::why::read(
+            p,
+            &strings::t("accept_why.form.checkpoint", &[]),
+            reason,
+            follow_up,
+        )?;
+        return crate::accept::settle_fix(p, k, &ids, quote, &why.stored());
     }
     let picked = pick_findings(p, &st, k, spec)?;
+    // What the human gave with an accept, checked before anything is written.
+    let reason = if fate_name == "accepted" {
+        crate::unitaccept::why::read(
+            p,
+            &strings::t("accept_why.form.checkpoint", &[]),
+            reason,
+            follow_up,
+        )?
+        .stored()
+    } else {
+        reason.to_string()
+    };
     let pairs: Vec<(u32, u32)> = picked.iter().map(|x| (x.0, x.1 as u32)).collect();
     let base = events::put_to_human_seq(&st, k, &pairs);
     run::observe_holds(p)?;
@@ -3144,6 +3171,12 @@ pub fn settle(
     events::append_many(p, items)?;
     crate::ckaudit::receipt_on_decisions(p, k)?;
     let mut v = json!({"checkpoint": k, "settled": picked.len(), "fate": fate_name});
+    if fate_name == "accepted" {
+        // What the human gave, shown beside the outcome (R-109).
+        let (given, follow_up) = crate::unitaccept::why::split(&reason);
+        v["reason"] = json!(given);
+        v["follow_up"] = json!(follow_up);
+    }
     fix_leave_reply(p, &st, k, mid, waiting, ends, goes_on, spent, &mut v)?;
     p.write_guard()?;
     Ok(v)

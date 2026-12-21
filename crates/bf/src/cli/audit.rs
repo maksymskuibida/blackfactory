@@ -167,6 +167,13 @@ fn text(context: &str, list: &[Value]) -> String {
                     &[("id", &ids.join(", ")), ("what", &what)],
                 ));
                 s.push('\n');
+                // What the human gave with an accept, beside the outcome (R-109); an accept made before the
+                // change holds neither and adds nothing.
+                if fate == "accepted" {
+                    s.push_str(&crate::unitaccept::why::block_of_stored(
+                        r["reason"].as_str().unwrap_or(""),
+                    ));
+                }
             }
             if let Some(read) = r["read_as"].as_array() {
                 let read: Vec<&str> = read.iter().filter_map(|x| x.as_str()).collect();

@@ -683,6 +683,8 @@ fn checkpoint_review_settles_when_every_open_finding_is_accepted_and_asks_for_no
         "r1.1,r1.2",
         "--quote",
         "accept both",
+        "--reason",
+        "the edge case never happens here and the name is fine",
     ]);
     // Every finding is accepted: the review is settled, no round 2 is asked for, nobody is asked again.
     assert!(directive(&fx, "review-checkpoint").is_none());
@@ -708,11 +710,31 @@ fn checkpoint_review_words_that_name_another_finding_do_not_accept_this_one() {
     assert_eq!(o.code, 0, "{}", o.all());
     fx.must(&["checkpoint", "fix", "K-1", "--abort"]);
     fx.human("The name one is fine, accept r1.2.");
-    let o = fx.bf(&["checkpoint", "finding", "K-1", "--accept", "r1.1", "--quote", "accept r1.2"]);
+    let o = fx.bf(&[
+        "checkpoint",
+        "finding",
+        "K-1",
+        "--accept",
+        "r1.1",
+        "--quote",
+        "accept r1.2",
+        "--reason",
+        "the edge case never happens here",
+    ]);
     assert_ne!(o.code, 0, "{}", o.all());
     assert!(o.stderr.contains("r1.2"), "{}", o.stderr);
     fx.human("The edge case never happens here, accept r1.1.");
-    fx.must(&["checkpoint", "finding", "K-1", "--accept", "r1.1", "--quote", "accept r1.1"]);
+    fx.must(&[
+        "checkpoint",
+        "finding",
+        "K-1",
+        "--accept",
+        "r1.1",
+        "--quote",
+        "accept r1.1",
+        "--reason",
+        "the edge case never happens here",
+    ]);
     let log = fs::read_to_string(fx.root.join("factory/log/events.jsonl")).unwrap();
     let ev: Vec<Value> = log
         .lines()
@@ -747,8 +769,7 @@ fn checkpoint_review_the_judge_accepts_a_medium_and_a_low_while_no_fix_is_open_a
     let agents = fx.root.join(".claude/agents");
     fs::create_dir_all(&agents).unwrap();
     fs::copy(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../harness/claude/agents/repair-judge.md"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/judge/repair-judge.base.md"),
         agents.join("repair-judge.md"),
     )
     .unwrap();
@@ -1010,8 +1031,7 @@ fn checkpoint_review_the_judge_accepts_three_lows_of_the_low_step_and_the_engine
     let agents = fx.root.join(".claude/agents");
     fs::create_dir_all(&agents).unwrap();
     fs::copy(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../harness/claude/agents/repair-judge.md"),
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/judge/repair-judge.base.md"),
         agents.join("repair-judge.md"),
     )
     .unwrap();

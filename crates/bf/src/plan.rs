@@ -8,6 +8,7 @@ use crate::schema;
 use crate::store::{s, str_list, Project};
 use crate::util;
 pub mod map;
+pub mod standing;
 pub mod targets;
 
 use crate::strings;

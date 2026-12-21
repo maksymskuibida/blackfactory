@@ -177,7 +177,7 @@ fn a_finding_accepted_at_the_plan_gate_shows_from_engine_data_and_raises_its_bad
     assert_eq!(o.code, 0, "{}", o.all());
     attach_plan_review(&fx);
     fx.human(WORDS);
-    fx.must(&["review", "finding", "plan", "--accept", "F-1", "--quote", "accept this risk"]);
+    fx.must(&["review", "finding", "plan", "--accept", "F-1", "--reason", "the human gave this reason for the accept", "--quote", "accept this risk"]);
 
     let v = fx.must(&["view", "gate", "plan", "--json"]).json();
     assert_contract("gate", &v);
@@ -185,8 +185,9 @@ fn a_finding_accepted_at_the_plan_gate_shows_from_engine_data_and_raises_its_bad
     assert_eq!(f["id"], "F-1");
     assert_eq!(f["title"], "The farewell unit is too thin");
     assert_eq!(f["level"], "high");
-    // The words shown are the quote the engine recorded.
-    assert_eq!(f["words"], "accept this risk");
+    // The words shown are the quote the engine recorded, with the reason the human gave beside it.
+    let why = bf::strings::t("accept_why.line.reason", &[("reason", "the human gave this reason for the accept")]);
+    assert_eq!(f["words"], format!("accept this risk\n\n{why}"));
     assert_eq!(v["open_findings"]["counts"]["high"], 1);
 
     // The named row carries the finding as a problem and comes first in its section.

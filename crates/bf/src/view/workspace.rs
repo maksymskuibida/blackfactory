@@ -1201,6 +1201,12 @@ fn finding_body(
                         ("state", &state),
                     ],
                 ));
+                // What the human gave with an accept, after the line, as plain text (R-109).
+                for l in f["accept_lines"].as_array().into_iter().flatten() {
+                    if let Some(l) = l.as_str() {
+                        lines.push(l.to_string());
+                    }
+                }
             }
             None => lines.push(t("page.rules.findings.unknown", &[("id", &qualified)])),
         }

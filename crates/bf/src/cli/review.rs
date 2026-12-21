@@ -73,18 +73,27 @@ fn finding(p: &Project, args: &Args) -> R<serde_json::Value> {
         }
     }
     let turn = rules::check_accept(p, &ids, &quote)?;
+    let why = crate::unitaccept::why::read(
+        p,
+        &t("accept_why.form.review", &[]),
+        args.flag("reason").unwrap_or(""),
+        args.flag("follow-up").unwrap_or(""),
+    )?;
     events::append(
         p,
         rules::ACCEPT_EVENT,
-        json!({"subject": subject, "ids": ids, "turn": turn, "quote": quote, "read_as": ids}),
+        json!({"subject": subject, "ids": ids, "turn": turn, "quote": quote,
+               "reason": why.stored(), "read_as": ids}),
     )?;
     for id in &ids {
         let mut rec = p.require_record(id)?;
         rec["outcome"] = json!("accepted");
+        why.keep(&mut rec);
         p.write_record(&rec)?;
     }
     p.write_guard()?;
-    Ok(json!({"subject": subject, "accepted": ids, "quote": quote}))
+    Ok(json!({"subject": subject, "accepted": ids, "quote": quote,
+              "reason": why.reason, "follow_up": why.follow_up}))
 }
 
 /// `bf review release <subject> --quote <words>`.
@@ -119,6 +128,14 @@ pub(crate) fn cmd_review(args: &Args) -> R<()> {
         Some("split") => {
             let amend = args.pos_at(2, &super::what("amendment_id"))?;
             let stages = args.multi.get("stage").cloned().unwrap_or_default();
+            // A split handed in with the designer's token is an artifact of the table (C-31, D-202).
+            if args.flag("token").is_some() {
+                crate::artifacts::require(
+                    &p,
+                    crate::artifacts::REVIEW_SPLIT,
+                    &json!({"stages": stages}),
+                )?;
+            }
             design::split(&p, amend, &stages, args.flag("token"))?
         }
         Some("finding") => finding(&p, args)?,

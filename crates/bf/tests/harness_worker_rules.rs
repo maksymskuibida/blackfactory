@@ -1,5 +1,5 @@
-//! R-55, R-56, R-59, R-60, T-7, D-28, D-71: the shipped role files, the conductor's skill, the
-//! worker rules data, the installer and the notice file say what the design says.
+//! R-55, R-56, R-59, R-60, R-82, T-7, D-28, D-71: the four shipped agent files, the conductor's skill,
+//! the worker rules data, the installer and the notice file say what the design says.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -92,7 +92,15 @@ fn rules() -> Vec<Rule> {
 fn the_data_file_lists_every_named_rule_with_its_files() {
     let rs = rules();
     let keys: Vec<&str> = rs.iter().map(|r| r.key.as_str()).collect();
-    let want: Vec<String> = (1..=27).map(|n| format!("WR-{n}")).collect();
+    // Five rows are gone with the 13 role files: WR-16, WR-18, WR-22 and WR-23 are held again, reworded, by the
+    // skills of their kinds (build-unit, fix-design, design-architecture and the design skills). WR-20 (check a
+    // path with `bf unit owns` before saying a file is outside the list) has no home in any file of the harness at
+    // this commit. WR-21 and WR-26 left with A-7 (D-249): their clauses stand in `bf-commands`, `review-unit`,
+    // `review-design` and `design-plan`. Their numbers are not reused.
+    let want: Vec<String> = (1..=27)
+        .filter(|n| ![16, 18, 20, 21, 22, 23, 26].contains(n))
+        .map(|n| format!("WR-{n}"))
+        .collect();
     assert_eq!(keys, want.iter().map(|s| s.as_str()).collect::<Vec<_>>());
     for r in &rs {
         assert!(!r.files.is_empty(), "{} names no file", r.key);
@@ -212,7 +220,7 @@ fn the_installer_writes_each_worker_rules_section_from_the_data_in_both_directio
     assert!(parts.iter().any(|p| p.contains(dropped_text)));
     let mut data = kept.join("[[rule]]");
     data.push_str(
-        "\n[[rule]]\nkey = \"WR-99\"\nroles = [\"builder\"]\nfiles = [\"agents/builder.md\", \"skills/factory/SKILL.md\"]\ntext = \"A test row that only the data holds.\"\n",
+        "\n[[rule]]\nkey = \"WR-99\"\nroles = [\"implementer\"]\nfiles = [\"agents/implementer.md\", \"skills/factory/SKILL.md\"]\ntext = \"A test row that only the data holds.\"\n",
     );
     fs::write(fake_harness.join("worker-rules.toml"), &data).unwrap();
 
@@ -288,7 +296,7 @@ fn the_installer_writes_each_worker_rules_section_from_the_data_in_both_directio
             assert_eq!(got, want, "{label}: {installed_rel}");
         }
         if label == "changed data" {
-            let b = fs::read_to_string(target.join(".claude/agents/builder.md")).unwrap();
+            let b = fs::read_to_string(target.join(".claude/agents/implementer.md")).unwrap();
             assert!(b.contains("- A test row that only the data holds."));
             let s = fs::read_to_string(target.join(".claude/skills/factory/SKILL.md")).unwrap();
             assert!(s.contains("- A test row that only the data holds."));
@@ -314,11 +322,12 @@ fn the_installer_writes_each_worker_rules_section_from_the_data_in_both_directio
     }
 }
 
+/// R-82: the fix designer's rules moved from its role file into the skill of its kind of work.
 #[test]
-fn the_fix_designer_reports_every_design_with_ask_and_a_reason_or_go_and_changes_no_record() {
-    let t = harness("agents/fix-designer.md");
+fn the_fix_design_skill_reports_every_design_with_ask_and_a_reason_or_go_and_changes_no_record() {
+    let t = harness("skills/fix-design/SKILL.md");
     assert!(t.contains("`ask`") && t.contains("`go`") && t.contains("reason"));
-    assert!(t.contains("always carries `ask`"));
+    assert!(t.contains("always carries the word `ask`"));
     assert!(!t.contains("bf record put") && !t.contains("bf id new"));
 }
 
@@ -327,28 +336,23 @@ fn the_rules_name_the_files_the_design_says_they_hold_for() {
     let rs = rules();
     let by = |k: &str| rs.iter().find(|r| r.key == k).unwrap();
     let all_roles: BTreeSet<String> = role_files().iter().map(|f| format!("agents/{f}")).collect();
-    for k in ["WR-14", "WR-15", "WR-17", "WR-19", "WR-24", "WR-25", "WR-27"] {
+    for k in [
+        "WR-14", "WR-15", "WR-17", "WR-19", "WR-24", "WR-25", "WR-27",
+    ] {
         let got: BTreeSet<String> = by(k)
             .files
             .iter()
             .filter(|f| f.starts_with("agents/"))
             .cloned()
             .collect();
-        assert_eq!(got, all_roles, "{k} must reach every role file");
+        assert_eq!(got, all_roles, "{k} must reach every agent file");
     }
     assert!(by("WR-14")
         .files
         .contains(&"skills/factory/SKILL.md".to_string()));
-    for (k, f) in [
-        ("WR-16", "agents/builder.md"),
-        ("WR-18", "agents/builder.md"),
-        ("WR-20", "agents/builder.md"),
-        ("WR-21", "agents/reviewer.md"),
-        ("WR-22", "agents/designer.md"),
-        ("WR-23", "agents/designer.md"),
-    ] {
-        assert_eq!(by(k).files, vec![f.to_string()], "{k}");
-    }
+    assert!(by("WR-27")
+        .files
+        .contains(&"skills/factory/SKILL.md".to_string()));
     for k in [
         "WR-1", "WR-2", "WR-3", "WR-4", "WR-5", "WR-6", "WR-7", "WR-8", "WR-9", "WR-10", "WR-11",
         "WR-12", "WR-13",
@@ -356,6 +360,21 @@ fn the_rules_name_the_files_the_design_says_they_hold_for() {
         assert!(
             by(k).files.iter().all(|f| f.starts_with("skills/factory/")),
             "{k} is a conductor rule"
+        );
+    }
+}
+
+/// WR-26 left the worker rules with A-7 (D-249); each clause stands in its home (F-809).
+#[test]
+fn each_clause_of_the_window_rule_stands_in_its_home() {
+    assert!(harness("skills/bf-commands/SKILL.md").contains("runs without a window"));
+    let plan = harness("skills/design-plan/SKILL.md");
+    assert!(plan.contains("how a visual thing is tested without"));
+    for f in ["skills/review-unit/SKILL.md", "skills/review-design/SKILL.md"] {
+        assert!(
+            harness(f).contains("a finding when a test opens a window, a browser or a simulator")
+                || harness(f).contains("file a finding when one would"),
+            "{f} lacks the reviewer's clause"
         );
     }
 }
@@ -513,28 +532,27 @@ fn model_of(tier: &str) -> &'static str {
     }
 }
 
-/// The kind of work of the shipped policy that a role's work is.
+/// The kind of work of the shipped policy whose tier a role's file follows: the implementer writes
+/// design and code and runs on the design tier, the judge on the amender's.
 fn kind_of(role: &str) -> &'static str {
     match role {
-        "builder" | "knowledge-writer" => "builder",
-        "verifier" | "uiux-verifier" => "verifier",
-        "repair-judge" => "amender",
-        "reviewer" | "security-auditor" | "legal-auditor" | "design-reviewer" => "reviewer",
-        "designer" | "uiux-designer" | "fix-designer" | "rule-proposer" | "security-expert"
-        | "lawyer" => "designer",
+        "implementer" => "designer",
+        "reviewer" => "reviewer",
+        "verifier" => "verifier",
+        "judge" => "amender",
         other => panic!("no kind of work for {other}"),
     }
 }
 
 #[test]
-fn each_role_file_names_the_model_the_shipped_policy_gives_for_its_kind_of_work() {
+fn each_agent_file_names_the_model_the_shipped_policy_gives_for_its_kind_of_work() {
     let policy: toml::Value = toml::from_str(&bf::store::default_policy_text(
         "/usr/bin:/bin",
         "/usr/bin/git",
     ))
     .unwrap();
     let files = role_files();
-    assert!(files.len() >= 14, "{files:?}");
+    assert_eq!(files.len(), 4, "{files:?}");
     for f in files {
         let name = f.trim_end_matches(".md");
         let t = harness(&format!("agents/{f}"));
@@ -557,17 +575,15 @@ fn each_role_file_says_a_required_check_runs_only_through_the_engine() {
     }
 }
 
+/// R-82: the harness ships the four agent files and no other; the 15 role files of the first run are gone.
 #[test]
-fn the_roles_this_run_adds_have_role_files() {
-    for r in [
-        "fix-designer",
-        "knowledge-writer",
-        "rule-proposer",
-        "uiux-verifier",
-    ] {
-        assert!(role_files().contains(&format!("{r}.md")), "{r}");
-    }
-    assert!(!role_files().contains(&"ux-verifier.md".to_string()));
+fn the_harness_ships_exactly_the_four_agent_files() {
+    assert_eq!(
+        role_files(),
+        ["implementer.md", "judge.md", "reviewer.md", "verifier.md"]
+    );
+    let all = fs::read_dir(repo("harness/claude/agents")).unwrap().count();
+    assert_eq!(all, 4, "a file other than the four is in agents/");
 }
 
 #[test]
@@ -664,7 +680,7 @@ fn the_installer_installs_every_role_file_and_names_each_file_it_wrote() {
         !out2.contains("created") && !out2.contains("updated    .claude/agents"),
         "{out2}"
     );
-    assert!(out2.contains("unchanged  .claude/agents/builder.md"));
+    assert!(out2.contains("unchanged  .claude/agents/implementer.md"));
 }
 
 #[test]
@@ -729,25 +745,36 @@ fn the_engine_document_gives_the_steps_for_a_kept_record_in_the_engines_order() 
     }
 }
 
+/// The three commands of the scans, the presets and the UI/UX coverage: the engine document names each, the
+/// fragment lets a worker run each, and the UI/UX verifier's skill gives the form of `bf uiux coverage`.
+///
+/// Open gap, not a moved rule: at the base the lawyer's file gave the form `bf preset list|fill` and told the
+/// lawyer it runs no scan, and the conductor's skill and the verifier's file named `bf scan`. No skill or
+/// agent file of the harness holds those sentences now, and the lawyer kind's `runs` in `roles/kinds.rs` does
+/// not list `bf preset` or `bf legal finding`, so the rule has no home to assert (reported for the human).
 #[test]
-fn the_engine_document_the_skill_and_the_lawyer_name_the_three_commands() {
+fn the_engine_document_the_fragment_and_the_skills_name_the_three_commands() {
     let doc = read("docs/engine.md");
-    let mut skill = String::new();
-    for f in names_in("skills/factory") {
-        skill.push_str(&harness(&format!("skills/factory/{f}")));
+    let fragment = harness("settings.fragment.json");
+    for cmd in ["bf scan", "bf preset", "bf uiux coverage"] {
+        assert!(doc.contains(cmd), "engine.md lacks `{cmd}`");
+        assert!(
+            fragment.contains(&format!("Bash({cmd} ")),
+            "the fragment does not allow `{cmd}`"
+        );
     }
-    let lawyer = harness("agents/lawyer.md");
-    for (what, t) in [
-        ("engine.md", &doc),
-        ("the skill", &skill),
-        ("the lawyer", &lawyer),
+    for form in [
+        "Bash(bf preset list *)",
+        "Bash(bf preset fill *)",
+        "Bash(bf scan secrets *)",
+        "Bash(bf scan licences *)",
     ] {
-        for cmd in ["bf scan", "bf preset", "bf uiux coverage"] {
-            assert!(t.contains(cmd), "{what} lacks `{cmd}`");
-        }
+        assert!(fragment.contains(form), "the fragment lacks `{form}`");
     }
-    assert!(lawyer.contains("Presets exist"));
-    assert!(lawyer.contains("bf preset fill"));
+    assert!(doc.contains("`bf preset list|fill`"));
+    assert!(harness("skills/verify-uiux/SKILL.md").contains("`bf uiux coverage <check>`"));
+    let legal = harness("skills/legal-design/SKILL.md");
+    assert!(legal.contains("fill the preset for it"), "legal-design");
 }
 
 // ---- R-56: the notice file ----

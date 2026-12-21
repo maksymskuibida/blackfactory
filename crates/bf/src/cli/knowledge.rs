@@ -13,7 +13,16 @@ pub(crate) fn cmd_knowledge(args: &Args) -> R<()> {
         "put" => {
             let repo = args.pos.get(2).map(|x| x.as_str()).unwrap_or("");
             let cost = args.flag("cost").and_then(|c| c.parse::<f64>().ok());
-            let v = knowledge::put(&p, repo, args.flag("file"), args.flag("token"), cost)?;
+            let read = args.multi.get("read").cloned().unwrap_or_default();
+            let v = knowledge::put(
+                &p,
+                repo,
+                args.flag("file"),
+                args.flag("token"),
+                cost,
+                &read,
+                args.has("full"),
+            )?;
             out(args, &v, || v["said"].as_str().unwrap_or("").to_string());
         }
         "refresh" => {
@@ -54,6 +63,9 @@ fn human_show(v: &Value) -> String {
                     ("commit", a["commit"].as_str().unwrap_or("")),
                 ],
             ));
+        }
+        for l in n["stale_lines"].as_array().into_iter().flatten() {
+            lines.push(l.as_str().unwrap_or("").to_string());
         }
         if let Some(text) = n["text"].as_str() {
             lines.push(String::new());

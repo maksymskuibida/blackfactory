@@ -18,6 +18,12 @@ pub(crate) fn cmd_plan(args: &Args) -> R<()> {
         std::process::exit(2);
     }
     plan::check_or_refuse(&pl)?;
+    let targets = plan::standing::readings(&p.policy, &pl, None);
+    plan::standing::refuse_if_missed(&targets, None)?;
+    let mut v = v;
+    if !targets.is_empty() {
+        v["targets"] = serde_json::Value::Array(targets.iter().map(|r| r.json()).collect());
+    }
     out(args, &v, || {
         let mut line = crate::strings::t(
             "cli.plan.ok",
@@ -30,6 +36,14 @@ pub(crate) fn cmd_plan(args: &Args) -> R<()> {
         for n in &pl.notes {
             line.push('\n');
             line.push_str(n);
+        }
+        if !targets.is_empty() {
+            line.push('\n');
+            line.push_str(&crate::strings::t("standing_targets.heading", &[]));
+            for r in &targets {
+                line.push('\n');
+                line.push_str(&r.line());
+            }
         }
         line
     });

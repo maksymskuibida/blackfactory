@@ -4,7 +4,7 @@
 
 A plan repair that changes no design part may be judged by a subagent instead of waiting for the human. The directive `judge-repair` (role conductor, work `amender`) names the amendment, a command that issues the judge's token (`bf roles token <A-n> judge`), and the tier, effort and model.
 
-1. Start a subagent of type `repair-judge` with the directive's tier, effort and model, without stopping and without asking. The prompt is the amendment number, the token and the model, and nothing else.
+1. Start a subagent of the type the directive's `agent` field names (`judge` with the four role files installed) with the directive's tier, effort and model, without stopping and without asking. The prompt is the amendment number, the token and the model, and nothing else.
 2. You never judge the repair yourself and never run `bf amend judge`; only the subagent does. If you run it, the engine refuses it for lack of a pass, records `amend.judge.failed`, and the repair becomes the human's for good.
 3. Only the engine turns a `go` into an approval. A `go` that is approved needs no message to the human beyond one line saying the repair was judged and approved. An `ask` waits for the human as before.
 4. Show the human every judged `ask` with its reasons, and every judged repair they have not seen, as `bf next` lists them. They are seen only when the human says so in their own words: `bf amend seen <A-n> --quote "<their words>"`.

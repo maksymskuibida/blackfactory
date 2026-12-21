@@ -41,19 +41,22 @@ fn has(text: &str, what: &str, needles: &[&str]) {
 
 #[test]
 fn the_skill_names_each_new_demand() {
+    // The conductor's skill now holds the routing and the roles table; the stage methods moved to the
+    // kind skills (design-idea, design-plan) that the briefs list.
     let skill = skill_all();
     has(
         &skill,
         "the skill",
         &[
-            "named = \"design-uiux-verification\"",
+            "while `design-uiux-verification` is on, the UI/UX verifier judges the screens",
             "--outcome met",
             "--token",
-            "an empty list for a product with no market",
-            "listed in `checks` by the last checkpoint",
             "before `bf plan check`",
             "`bf roles list`",
-            "`uiux-verifier`, `security-expert`, `security-auditor`, `lawyer`, `legal-auditor`, `design-reviewer`, `designer` and `uiux-designer`",
+            "| implementer | builder, designer, uiux-designer, fix-designer, knowledge-writer, security-expert, lawyer, rule-proposer |",
+            "| reviewer | reviewer, design-reviewer, security-auditor, legal-auditor |",
+            "| verifier | verifier, uiux-verifier |",
+            "| judge | repair-judge, findings-judge, release-judge |",
             "bf amend withdraw <A-n> --reason",
             "it works in the main checkout",
         ],
@@ -61,6 +64,16 @@ fn the_skill_names_each_new_demand() {
     assert!(
         !skill.contains("withdraws the earlier one"),
         "the skill still states the replaced rule"
+    );
+    has(
+        &read("harness/claude/skills/design-idea/SKILL.md"),
+        "design-idea",
+        &["a product with no market says so in one sentence"],
+    );
+    has(
+        &read("harness/claude/skills/design-plan/SKILL.md"),
+        "design-plan",
+        &["needs its own record with `named`, listed by the last checkpoint"],
     );
 }
 
@@ -85,10 +98,10 @@ fn the_skill_forbids_the_conductor_to_use_a_token() {
         &skill,
         "the skill",
         &[
-            "You never use a worker's token yourself",
-            "settle a check, attach an outcome, file a review or file a report with a token",
-            "relay its own result and findings unchanged",
-            "the engine does not enforce",
+            "You only pass each token to the agent of its kind",
+            "Never settle a check, attach an outcome, file a review or file a report with a token, in any role's name",
+            "relaying its own result and findings unchanged",
+            "The engine cannot tell you from a worker here, so this rule rests on you alone",
         ],
     );
 }
@@ -97,9 +110,10 @@ fn the_skill_forbids_the_conductor_to_use_a_token() {
 fn the_harness_text_stays_under_the_line_target() {
     for rel in [
         "harness/claude/skills/factory/SKILL.md",
-        "harness/claude/agents/builder.md",
+        "harness/claude/agents/implementer.md",
         "harness/claude/agents/reviewer.md",
         "harness/claude/agents/verifier.md",
+        "harness/claude/agents/judge.md",
     ] {
         let n = read(rel).lines().count();
         assert!(n <= 200, "{rel} has {n} lines");

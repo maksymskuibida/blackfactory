@@ -12,8 +12,44 @@ use crate::strings::t;
 use crate::waits::Kind;
 use serde_json::{json, Value};
 
-/// A section of the accepted findings, each with its level and the human's words (H-25, F-213).
-pub(crate) fn accepted_section(items: &[&events::Accepted]) -> Value {
+/// What the human gave with each accept of a unit's finding or of a fix's finding: the reason the accept
+/// event holds, by the log position of that event, which `events::Accepted::seq` is. An accept made before
+/// the reason was asked for, and a judge's accept, are not here or have no reason to split (R-109).
+pub(crate) type Whys = std::collections::HashMap<u64, String>;
+
+/// Read the log once for the reasons of the human's accepts.
+pub(crate) fn accept_whys(p: &Project) -> Whys {
+    let Ok(log) = events::load_log(p) else {
+        return Whys::new();
+    };
+    log.events
+        .iter()
+        .filter(|e| {
+            matches!(
+                e["kind"].as_str(),
+                Some("checkpoint.fix.finding.settle" | "unit.finding.accept")
+            ) && s(e, "by").is_empty()
+        })
+        .filter_map(|e| {
+            let reason = s(e, "reason").trim();
+            (!reason.is_empty()).then(|| (e["seq"].as_u64().unwrap_or(0), reason.to_string()))
+        })
+        .collect()
+}
+
+/// The lines for the reason and the follow-up of the human's accept at a log position, as text rows.
+fn why_rows(whys: &Whys, seq: u64) -> Vec<Value> {
+    whys.get(&seq)
+        .map(|stored| crate::unitaccept::why::lines_of_stored(stored))
+        .unwrap_or_default()
+        .iter()
+        .map(|l| text(l))
+        .collect()
+}
+
+/// A section of the accepted findings, each with its level, the human's words and what they gave with them
+/// (H-25, F-213, R-109).
+pub(crate) fn accepted_section(items: &[&events::Accepted], whys: &Whys) -> Value {
     let rows: Vec<Value> = items
         .iter()
         .map(|a| {
@@ -28,8 +64,10 @@ pub(crate) fn accepted_section(items: &[&events::Accepted]) -> Value {
                 return json!({"id": format!("{}-{}", a.subject, finding), "title": crate::strings::t("judge_findings_flow.view.accepted_row", &[("finding", &finding), ("level", level)]),
                     "body": [text(&crate::strings::t("judge_findings_flow.view.accepted_words", &[("reason", &a.quote)]))]});
             }
+            let mut body = vec![text(&crate::strings::t("pages.k2.accepted.words", &[("quote", &a.quote)]))];
+            body.extend(why_rows(whys, a.seq));
             json!({"id": format!("{}-{}", a.subject, finding), "title": crate::strings::t("pages.k2.accepted.row", &[("finding", &finding), ("level", level)]),
-                "body": [text(&crate::strings::t("pages.k2.accepted.words", &[("quote", &a.quote)]))]})
+                "body": body})
         })
         .collect();
     json!({"id": "accepted", "title": crate::strings::t("pages.k2.accepted.title", &[]),
@@ -469,6 +507,7 @@ fn checkpoint_finding_rows(
     rounds: &[crate::ckreview::Round],
     waiting: &[(u32, u32)],
     waits: Option<&str>,
+    whys: &Whys,
 ) -> Vec<Value> {
     let mut blocking_rows = Vec::new();
     let mut low_rows = Vec::new();
@@ -717,6 +756,11 @@ fn checkpoint_finding_rows(
                     )),
                 ];
                 if let Some(a) = decided {
+                    let human_why = if a.by.is_empty() {
+                        why_rows(whys, a.seq)
+                    } else {
+                        Vec::new()
+                    };
                     body.push(text(&if a.by == crate::judge::findings::BY {
                         t(
                             "judge_findings_flow.view.fix_body",
@@ -728,6 +772,7 @@ fn checkpoint_finding_rows(
                             &[("reason", &a.quote)],
                         )
                     }));
+                    body.extend(human_why);
                 } else if cleared {
                     body.push(text(&t(
                         "page.finding.fixed.by_later_round",
@@ -1038,7 +1083,9 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
         .collect();
     let waiting = crate::ckhuman::waiting(st, &kid);
     let waits = crate::ckhuman::waits_for(p, st, &pl, &kid).ok().flatten();
-    let mut finding_rows = checkpoint_finding_rows(st, &pl, &kid, &review_rounds, &waiting, waits);
+    let whys = accept_whys(p);
+    let mut finding_rows =
+        checkpoint_finding_rows(st, &pl, &kid, &review_rounds, &waiting, waits, &whys);
     let mut review_rows = checkpoint_review_rows(st, &pl, &rc, &kid, &review_rounds);
     // The facts of the findings by weight, the numbered reviews against the limit and the recovery
     // reviews beside them as not counted (S-7, D-35).
@@ -1182,7 +1229,7 @@ pub(crate) fn build(p: &Project, st: &State, arg: Option<&str>) -> R<Value> {
     sections.extend([
         json!({"id": "proofs", "title": t("page.checkpoint.proofs.title", &[]), "hint": t("page.checkpoint.proofs.hint", &[]), "open": true, "blocks": [], "rows": rows}),
         fix_grants_section(st, &kid),
-        accepted_section(&st.accepted.iter().filter(|a| (a.scope == "fix" && a.subject == kid) || (a.scope == "unit" && unit_ids.contains(&a.subject))).collect::<Vec<_>>()),
+        accepted_section(&st.accepted.iter().filter(|a| (a.scope == "fix" && a.subject == kid) || (a.scope == "unit" && unit_ids.contains(&a.subject))).collect::<Vec<_>>(), &whys),
         crate::scope::section(st, &pl, Some(&unit_ids)),
         json!({"id": "units", "title": t("page.checkpoint.units.title", &[]), "hint": t("page.checkpoint.units.hint", &[]), "open": false, "blocks": [], "rows": unit_rows}),
     ]);

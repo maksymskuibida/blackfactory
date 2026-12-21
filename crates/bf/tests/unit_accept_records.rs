@@ -85,7 +85,7 @@ fn an_accept_of_only_an_auditors_record_finding_is_taken() {
     let fx = parked();
     fx.human(WORDS);
     let o = fx
-        .must(&["unit", "accept", "U-1", "F-2", "--quote", WORDS, "--json"])
+        .must(&["unit", "accept", "U-1", "F-2", "--reason", "the human gave this reason for the accept", "--quote", WORDS, "--json"])
         .json();
     assert_eq!(o["state"], "parked", "{o}");
     assert_eq!(outcome(&fx, "F-2"), "accepted");
@@ -101,7 +101,7 @@ fn accepting_the_logged_finding_leaves_the_unit_parked_while_a_record_finding_is
     let fx = parked();
     fx.human(WORDS);
     let o = fx
-        .must(&["unit", "accept", "U-1", "F-1", "--quote", WORDS, "--json"])
+        .must(&["unit", "accept", "U-1", "F-1", "--reason", "the human gave this reason for the accept", "--quote", WORDS, "--json"])
         .json();
     assert_eq!(o["state"], "parked", "{o}");
     assert_eq!(state_of(&fx, "U-1"), "parked");
@@ -114,11 +114,11 @@ fn accepting_the_logged_finding_leaves_the_unit_parked_while_a_record_finding_is
 fn accepting_the_record_finding_next_sends_the_unit_to_reviewed_and_it_lands() {
     let fx = parked();
     fx.human(WORDS);
-    fx.must(&["unit", "accept", "U-1", "F-1", "--quote", WORDS]);
+    fx.must(&["unit", "accept", "U-1", "F-1", "--reason", "the human gave this reason for the accept", "--quote", WORDS]);
     assert_eq!(state_of(&fx, "U-1"), "parked");
     fx.human(LATER);
     let o = fx
-        .must(&["unit", "accept", "U-1", "F-2", "--quote", LATER, "--json"])
+        .must(&["unit", "accept", "U-1", "F-2", "--reason", "the human gave this reason for the accept", "--quote", LATER, "--json"])
         .json();
     assert_eq!(o["state"], "reviewed", "{o}");
     assert_eq!(state_of(&fx, "U-1"), "reviewed");

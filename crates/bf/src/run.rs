@@ -17,7 +17,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 mod branches;
-mod brief;
+pub(crate) mod brief;
 mod checkpoint;
 pub mod cleanup;
 pub mod expert;

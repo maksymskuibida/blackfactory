@@ -136,7 +136,7 @@
 "cli.checkpoint.wave_check" = "wave {wave} of {k}: wave check {state}"
 "cli.checkpoint.finding_usage.refused" = "run `bf checkpoint finding`"
 "cli.checkpoint.finding_usage.because" = "it needs --accept, --decline or --fix-findings, with the findings named"
-"cli.checkpoint.finding_usage.do_this.1" = "Run `bf checkpoint finding <K> --accept low --quote \"<the human's words>\"`, `--decline r1.2 --reason \"<why>\" --quote \"<the human's words>\"` or `--fix-findings r1.2,r1.3 --quote \"<the human's words>\"`. The words are needed for a critical, high or medium finding."
+"cli.checkpoint.finding_usage.do_this.1" = "Run `bf checkpoint finding <K> --accept low --reason \"<why>\" --follow-up <ID> --quote \"<the human's words>\"` (an accept needs a reason, a follow-up or both), `--decline r1.2 --reason \"<why>\" --quote \"<the human's words>\"` or `--fix-findings r1.2,r1.3 --quote \"<the human's words>\"`. The words are needed for a critical, high or medium finding."
 "cli.checkpoint.finding_usage.worked_when" = "@cli.worked_when.prints_the_result"
 "cli.checkpoint.finding.fix_opened" = "{k}: a fix opened for {findings}"
 "cli.checkpoint.finding.settled" = "{k}: findings settled"
@@ -198,7 +198,7 @@
 
 "cli.id.usage.refused" = "run `bf id`"
 "cli.id.usage.because" = "unknown subcommand `{sub}`"
-"cli.id.usage.do_this.1" = "Use `bf id new <kind>`."
+"cli.id.usage.do_this.1" = "Use `bf id new <kind>`, or `bf id new <kind> --count <n>` for many IDs in one call."
 "cli.id.usage.worked_when" = "The command prints an ID."
 
 "cli.ledger.closed" = "ledger closed: {parts} designed parts linked"
@@ -326,6 +326,11 @@
 "cli.record.apply_not_list.because" = "the file is not a JSON list with at least one change"
 "cli.record.apply_not_list.do_this.1" = "Write `[{{\"id\": \"D-1\", \"set\": {{\"title\": \"...\"}}}}, {{\"id\": \"D-2\", \"replace\": [{{\"field\": \"why\", \"old\": \"...\", \"new\": \"...\"}}]}}, {{\"record\": {{...}}}}]`."
 "cli.record.apply_not_list.worked_when" = "`bf record apply` prints one line for each record."
+
+"cli.record.apply_from_copy.refused" = "apply a change file from a working copy"
+"cli.record.apply_from_copy.because" = "a put from a working copy is judged by its kind word, and a change file names none"
+"cli.record.apply_from_copy.do_this.1" = "Put each record with `bf record put <kind> --file <f>`, or run `bf record apply` from the main checkout."
+"cli.record.apply_from_copy.worked_when" = "the records are put and `bf record put` prints the ID of each."
 "cli.record.apply_shape.refused" = "apply this change"
 "cli.record.apply_shape.because" = "a change is one of `{{\"id\", \"set\": {{fields}}}}`, `{{\"id\", \"replace\": [{{\"field\", \"old\", \"new\"}}]}}` or `{{\"record\": {{whole record}}}}`, and nothing else"
 "cli.record.apply_shape.do_this.1" = "Rewrite the change in one of the three forms."

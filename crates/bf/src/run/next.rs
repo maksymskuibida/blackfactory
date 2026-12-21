@@ -1504,14 +1504,15 @@ fn judge_flow(p: &Project, st: &State, directives: &mut Vec<Value>, waiting: &mu
             );
         }
         if a.status == "narrowed" && crate::amend::is_repair(a) && judge_due(p, st, a) {
+            let agent = crate::judge::agent_type(p);
             directives.push(
                 json!({"role": "conductor", "action": "judge-repair", "work": "amender",
-                "amendment": a.id, "commands": [format!("bf roles token {} judge", a.id)],
+                "amendment": a.id, "agent": agent, "commands": [format!("bf roles token {} judge", a.id)],
                 "mode": if absent { "absent" } else { "present" },
                 "note": if absent {
-                    t("absent_judge.next.judge_repair.note", &[("amend", &a.id)])
+                    t("absent_judge.next.judge_repair.note", &[("amend", &a.id), ("agent", agent)])
                 } else {
-                    t("next.judge_repair.note", &[("amend", &a.id)])
+                    t("next.judge_repair.note", &[("amend", &a.id), ("agent", agent)])
                 }}),
             );
             continue;

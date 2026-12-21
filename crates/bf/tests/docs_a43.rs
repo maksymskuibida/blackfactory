@@ -76,27 +76,47 @@ fn the_conductors_checkpoint_file_names_the_audit_action_and_the_human_filing() 
 }
 
 #[test]
-fn the_verifiers_file_no_longer_attaches_an_outcome_to_a_checkpoints_agent_check() {
+fn the_verifiers_files_no_longer_attach_an_outcome_to_a_checkpoints_agent_check() {
+    // The old verifier file held these sentences in one place. The role file now claims the kind and reads
+    // the skill its brief lists: the skill holds the audit-round rule, the conductor's checkpoint file holds
+    // the directive `audit-checkpoint`, and the exact report form of the round (`--token ... --findings -`)
+    // is the brief's, so it is no longer asserted in a harness file.
     let v = read("harness/claude/agents/verifier.md");
-    assert!(
-        !v.contains("bf evidence attach <check> <file> --outcome"),
-        "the verifier is told to attach an outcome"
+    let skill = read("harness/claude/skills/verify-checks/SKILL.md");
+    for t in [&v, &skill] {
+        assert!(
+            !t.contains("bf evidence attach <check> <file> --outcome"),
+            "the verifier is told to attach an outcome"
+        );
+    }
+    has(
+        &skill,
+        "verify-checks/SKILL.md",
+        &[
+            "Run only the command checks the brief names",
+            "Attach no outcome to it",
+            "read the brief with `bf brief <K> --role verifier --check <X>` and report the findings the brief's form gives",
+        ],
     );
     has(
-        &v,
-        "verifier.md",
-        &["audit-checkpoint", "command checks only"],
+        &read("harness/claude/skills/factory/checkpoint.md"),
+        "checkpoint.md",
+        &["`audit-checkpoint`"],
     );
     has(
         &v,
         "verifier.md",
         &[
-            "--role verifier --check <X> --token <token> --result findings --findings -",
-            "Attach no outcome",
-            "`bf brief` and `bf report`",
+            "`bf roles claim --token <token>`",
+            "Run each command check only through `bf evidence run`",
         ],
     );
-    assert!(v.lines().count() <= 200, "T-7");
+    for rel in [
+        "harness/claude/agents/verifier.md",
+        "harness/claude/skills/verify-checks/SKILL.md",
+    ] {
+        assert!(read(rel).lines().count() <= 200, "T-7 {rel}");
+    }
 }
 
 #[test]

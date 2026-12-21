@@ -51,6 +51,14 @@ pub(crate) fn cmd_report(args: &Args) -> R<()> {
         // below zero says none was passed, and it counts as unknown until that reading.
         None => -1.0,
     };
+    // A report handed in with a role's token is an artifact of the table (C-31, D-202).
+    if args.flag("token").is_some() {
+        crate::artifacts::require(
+            &p,
+            crate::artifacts::REPORT,
+            &serde_json::json!({"result": result, "note": args.flag("note")}),
+        )?;
+    }
     if let Some(list) = &need_files {
         if result != "blocked" {
             return Err(crate::refusal::from_key(

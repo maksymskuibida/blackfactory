@@ -138,10 +138,37 @@ fn install_role(fx: &Fx) {
     let d = fx.root.join(".claude/agents");
     fs::create_dir_all(&d).unwrap();
     fs::copy(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/agents/repair-judge.md"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/judge/repair-judge.base.md"),
         d.join("repair-judge.md"),
     )
     .unwrap();
+}
+
+/// The new harness in place of the old role file: `implementer.md`, the file `kinds::new_harness` looks
+/// for, and `judge.md`.
+fn install_new_harness(fx: &Fx) {
+    let d = fx.root.join(".claude/agents");
+    fs::create_dir_all(&d).unwrap();
+    let _ = fs::remove_file(d.join("repair-judge.md"));
+    for name in ["implementer", "judge"] {
+        fs::copy(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../harness/claude/agents")
+                .join(format!("{name}.md")),
+            d.join(format!("{name}.md")),
+        )
+        .unwrap();
+    }
+}
+
+/// What a `judge-*` directive names as the agent: the field and the type in its note.
+fn assert_agent(d: &Value, agent: &str, sentence: &str) {
+    assert_eq!(d["agent"], agent, "{d}");
+    let note = d["note"].as_str().unwrap();
+    assert!(note.contains(sentence), "{d}");
+    if agent == "judge" {
+        assert!(!note.contains("repair-judge"), "{d}");
+    }
 }
 
 fn hook(fx: &Fx, agent_type: Option<&str>, command: &str) -> String {
@@ -555,7 +582,7 @@ fn judge_findings_a_role_file_that_differs_ends_the_turn() {
     let (fx, _k) = ready(json!([low("name")]));
     set_flag(&fx);
     let tok = token(&fx, "K-1");
-    let f = fx.root.join(".claude/agents/repair-judge.md");
+    let f = fx.root.join(".claude/agents").join("repair-judge.md");
     fs::write(
         &f,
         format!(
@@ -1120,6 +1147,25 @@ fn parked_by_attempts() -> Fx {
 }
 
 #[test]
+fn judge_release_the_directive_names_the_agent_judge_with_the_new_harness() {
+    let fx = parked_by_attempts();
+    install_new_harness(&fx);
+    set_flag(&fx);
+    let d = release_directives(&fx);
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_agent(&d[0], "judge", "a subagent of type judge");
+}
+
+#[test]
+fn judge_release_the_directive_names_the_agent_repair_judge_with_the_old_harness() {
+    let fx = parked_by_attempts();
+    set_flag(&fx);
+    let d = release_directives(&fx);
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_agent(&d[0], "repair-judge", "a subagent of type repair-judge");
+}
+
+#[test]
 fn judge_release_a_parked_unit_goes_back_to_work_and_is_listed_unseen() {
     let fx = parked_by_attempts();
     assert!(release_directives(&fx).is_empty(), "flag off: no judge");
@@ -1461,6 +1507,8 @@ fn fix_review_ids_a_finding_a_judge_turn_named_gets_no_second_turn() {
         "FF-1.1",
         "--quote",
         "Accept that one.",
+        "--reason",
+        "a naming nit that the human leaves as it is",
     ]);
 }
 

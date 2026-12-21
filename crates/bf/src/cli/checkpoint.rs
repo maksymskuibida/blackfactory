@@ -152,6 +152,14 @@ pub(crate) fn cmd_checkpoint(args: &Args) -> R<()> {
                 ))
             }
         };
+        // A scope verdict handed in with the fix designer's token is an artifact of the table (C-31, D-202).
+        if args.flag("token").is_some() {
+            crate::artifacts::require(
+                &p,
+                crate::artifacts::CHECKPOINT_SCOPE,
+                &serde_json::json!({"verdict": list}),
+            )?;
+        }
         let v = crate::fixscope::verdict(&p, k, &list, args.flag("token"))?;
         out(args, &v, || {
             let files: Vec<String> = v["granted"]
@@ -243,6 +251,7 @@ pub(crate) fn cmd_checkpoint(args: &Args) -> R<()> {
             args.flag("accept").unwrap_or(""),
             args.flag("decline").unwrap_or(""),
             args.flag("reason").unwrap_or(""),
+            args.flag("follow-up").unwrap_or(""),
             args.flag("fix-findings").unwrap_or(""),
             args.flag("quote").unwrap_or(""),
         )?;
@@ -291,9 +300,17 @@ pub(crate) fn cmd_checkpoint(args: &Args) -> R<()> {
         let v = if let Some(ids) = args.flag("fix-findings") {
             crate::ckreview::fix_chosen(&p, k, ids, quote)?
         } else if let Some(ids) = args.flag("accept") {
-            crate::ckreview::settle(&p, k, ids, "accepted", reason, quote)?
+            crate::ckreview::settle(
+                &p,
+                k,
+                ids,
+                "accepted",
+                reason,
+                args.flag("follow-up").unwrap_or(""),
+                quote,
+            )?
         } else if let Some(ids) = args.flag("decline") {
-            crate::ckreview::settle(&p, k, ids, "declined", reason, quote)?
+            crate::ckreview::settle(&p, k, ids, "declined", reason, "", quote)?
         } else {
             return Err(crate::refusal::from_key(
                 "cli.checkpoint.finding_usage",
@@ -313,7 +330,16 @@ pub(crate) fn cmd_checkpoint(args: &Args) -> R<()> {
                     &[("k", k), ("findings", &named.join(", "))],
                 )
             } else {
-                crate::strings::t("cli.checkpoint.finding.settled", &[("k", k)])
+                let mut line = crate::strings::t("cli.checkpoint.finding.settled", &[("k", k)]);
+                // What the human gave with an accept, beside the outcome (R-109).
+                for l in crate::unitaccept::why::lines(
+                    v["reason"].as_str().unwrap_or(""),
+                    v["follow_up"].as_str().unwrap_or(""),
+                ) {
+                    line.push('\n');
+                    line.push_str(&l);
+                }
+                line
             }
         });
         return Ok(());

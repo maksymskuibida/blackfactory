@@ -29,7 +29,8 @@ jobs:
           cargo clippy --version
       - name: Each harness instruction file stays at most 200 lines
         run: |
-          over=$(find harness/claude/skills harness/claude/agents -type f -exec wc -l {} + | awk '$2 != "total" && $1 > 200 {print $1, $2}')
+          # A file under a scripts/ folder is code and stays outside the limit, unless it is Markdown.
+          over=$(find harness/claude/agents harness/claude/skills harness/claude/commands harness/claude/ux -type f -not \( -path '*/scripts/*' -not -name '*.md' \) -exec wc -l {} + | awk '$2 != "total" && $1 > 200 {print $1, $2}')
           if [ -n "$over" ]; then
             echo "files over 200 lines:"
             echo "$over"

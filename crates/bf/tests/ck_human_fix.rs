@@ -841,6 +841,8 @@ fn accepting_a_waiting_human_finding_ends_its_wait() {
         "checkpoint",
         "finding",
         "K-1",
+        "--reason",
+        "the human gave this reason for the accept",
         "--accept",
         "r2.1",
         "--quote",

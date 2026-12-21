@@ -26,6 +26,11 @@ pub(crate) fn cmd_evidence(args: &Args) -> R<()> {
                 return Ok(());
             }
             if let Some(j) = args.flag("judge") {
+                crate::artifacts::require(
+                    &p,
+                    crate::artifacts::EVIDENCE_JUDGE,
+                    &json!({"judgment": j, "reason": args.flag("reason")}),
+                )?;
                 let v = crate::ckreview::judge(
                     &p,
                     check,
@@ -85,6 +90,13 @@ pub(crate) fn cmd_evidence(args: &Args) -> R<()> {
         "attach" => {
             let check = args.pos_at(2, &super::what("check_id"))?;
             let file = args.pos_at(3, &super::what("file"))?;
+            if args.flag("token").is_some() {
+                crate::artifacts::require(
+                    &p,
+                    crate::artifacts::EVIDENCE_ATTACH,
+                    &json!({"outcome": args.flag("outcome"), "says": args.flag("says")}),
+                )?;
+            }
             let v = evidence::attach(
                 &p,
                 check,
