@@ -1,0 +1,8 @@
+# Files not yet converted by U-222 (C-66). Each line is a path under crates/bf/src, or path::function for a thin form.
+checks.rs
+ckaudit.rs
+ckhuman.rs
+ckflaky.rs
+ckskip.rs
+judge/findings.rs
+judge/release.rs
