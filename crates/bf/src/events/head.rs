@@ -417,7 +417,7 @@ pub fn ensure_head(p: &Project) -> R<()> {
     if read_head(p).is_some() {
         return Ok(());
     }
-    let log = super::load_log(p)?;
+    let log = crate::statecache::loaded::log_whole(p)?;
     if log.chain_ok {
         write_head(
             p,

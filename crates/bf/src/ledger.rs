@@ -4,6 +4,7 @@ use crate::events::State;
 use crate::evidence::{self, Receipt};
 use crate::plan::Plan;
 use crate::refusal::{refuse_owned, R};
+use crate::statecache::Cx;
 use crate::store::{s, str_list, Project};
 use crate::strings;
 use serde_json::{json, Value};
@@ -230,15 +231,25 @@ pub fn rows(pl: &Plan, receipts: &[Receipt], with_evidence: bool, st: &State) ->
     out
 }
 
+/// The thin form of C-66: it builds a context with no cache for its one call, until the callers of it
+/// take the command's context.
 pub fn check(p: &Project, pl: &Plan, plan_only: bool) -> R<Vec<Row>> {
-    let receipts = if plan_only {
-        vec![]
+    check_cx(&mut Cx::uncached(p), pl, plan_only)
+}
+
+/// `check`, asking the command's context for the receipts and the state.
+pub fn check_cx(cx: &mut Cx, pl: &Plan, plan_only: bool) -> R<Vec<Row>> {
+    let p = cx.project().clone();
+    // The receipts are read first, then the state, then the main-moved check, as before the conversion:
+    // a failing read of the receipts refuses before the other two.
+    let receipts: Vec<Receipt> = if plan_only {
+        Vec::new()
     } else {
-        evidence::load_receipts(p)?
+        cx.receipts()?.to_vec()
     };
-    let st = crate::events::replay(p)?;
+    let st = cx.state()?.clone();
     if !plan_only {
-        crate::run::refuse_if_main_moved(p, &st)?;
+        crate::run::refuse_if_main_moved(&p, &st)?;
     }
     Ok(rows(pl, &receipts, !plan_only, &st))
 }
@@ -287,8 +298,15 @@ pub fn refuse_if_gaps(rows: &[Row], plan_only: bool) -> R<()> {
 }
 
 /// `bf ledger impact`: everything linked to the given IDs.
+/// The thin form of C-66: it builds a context with no cache for its one call.
 pub fn impact(p: &Project, pl: &Plan, ids: &[String]) -> R<Value> {
-    let receipts = evidence::load_receipts(p)?;
+    impact_cx(&mut Cx::uncached(p), pl, ids)
+}
+
+/// `impact`, asking the command's context for the receipts.
+pub fn impact_cx(cx: &mut Cx, pl: &Plan, ids: &[String]) -> R<Value> {
+    let p = &cx.project().clone();
+    let receipts = cx.receipts()?;
     let mut units: BTreeSet<String> = BTreeSet::new();
     for u in &pl.units {
         let del = str_list(u, "delivers");

@@ -6,8 +6,8 @@
 //!
 //! 1. a call of a raw loader (`bf::statecache::RAW_LOADERS`) outside `statecache/`, the bodies of the raw
 //!    loaders and the workspace log's own files;
-//! 2. a `Cx::new` outside `statecache/`, the arms of `cli::dispatch` and the thin forms named in the
-//!    pending lists;
+//! 2. a `Cx::new` or `Cx::uncached` outside `statecache/`, the arms of `cli::dispatch` and the thin forms
+//!    named in the pending lists;
 //! 3. a call of a deciding lock of `lock.rs` (`rotation`, `engine`, `workspace`, `intent_log`) or of a leaf
 //!    or repository lock (`state_leaf`, `main_note_file`, `tokens`, `unit_report`, `turn`, `repo`) that
 //!    passes neither the command's context nor a guard (a plain `lock::<name>` call takes `&Project`, so
@@ -18,7 +18,10 @@
 //! 5. a call of a function of `lock::raw` outside `events/` and `statecache/`, but the two functions the
 //!    append section reaches with no context: `session::files::mark_conductor` and
 //!    `Project::write_guard`;
-//! 6. a source file other than `lock.rs` that names `engine.lock` in a call that opens or takes a lock.
+//! 6. a source file other than `lock.rs` that names `engine.lock` in a call that opens or takes a lock;
+//! 8. a call of one of the three pass-throughs to a raw loader that live in `statecache/loaded.rs`
+//!    (`replay_of_intent`, `plan_for_replay`, `log_whole`) outside the functions that are their real call
+//!    sites, each named in `WRAPPER_SITES` with its reason.
 //!
 //! The files not yet converted are named in `tests/loader_pending/<unit>.txt`, one file per conversion unit
 //! of K-24, so each unit shortens only its own list. A line is a path under `crates/bf/src` (the whole
@@ -81,6 +84,23 @@ const DISPATCH_FNS: [&str; 2] = ["dispatch", "dispatch_stamped"];
 const RAW_CALLERS: [(&str, &str); 2] = [
     ("session/files.rs", "mark_conductor"),
     ("guardtable.rs", "write_guard"),
+];
+/// The pass-throughs to a raw loader in `statecache/loaded.rs`, which rule 1 lets off as the fill and cold
+/// paths, so a call of one from anywhere else would be a raw load the scan cannot see: (name, file under
+/// `src`, function). Each pair is a real call site, with its reason.
+const WRAPPER_SITES: [(&str, &str, &str); 6] = [
+    // another intent's log, for the summary built from it (`summary::read` is the raw loader, `build` its body)
+    ("replay_of_intent", "summary.rs", "build"),
+    // the cap's totals of an intent the command is not placed at
+    ("replay_of_intent", "summary.rs", "totals"),
+    // the count of other intents that wait, which reads each other intent's own state
+    ("replay_of_intent", "decisions.rs", "same_waiting"),
+    // the intent a message belongs to, found by reading every other intent's log
+    ("replay_of_intent", "decisions.rs", "intent_of_message"),
+    // part of `replay`'s own body (the pass over the state it folded), which has no context to ask
+    ("plan_for_replay", "events.rs", "mark_unconfirming"),
+    // `bf init` upgrade path: opens a project before any context exists
+    ("log_whole", "events/head.rs", "ensure_head"),
 ];
 /// Calls that open or take a lock file when an argument names `engine.lock`.
 const LOCK_OPENERS: [&str; 9] = [
@@ -883,6 +903,29 @@ fn raw_loader_calls(f: &File, pend: &Pending, out: &mut Vec<String>) {
     }
 }
 
+/// Rule 8: a call of a pass-through to a raw loader outside its real call sites.
+fn wrapper_calls(f: &File, out: &mut Vec<String>) {
+    if under(f.rel, "statecache/") {
+        return;
+    }
+    for c in &f.calls {
+        let n = c.name();
+        if !WRAPPER_SITES.iter().any(|(w, _, _)| *w == n) || f.in_tests(c.at) {
+            continue;
+        }
+        let name = f.fn_name_at(c.at);
+        if WRAPPER_SITES.contains(&(n, f.rel, name)) {
+            continue;
+        }
+        out.push(f.at(
+            c.at,
+            &format!(
+                "`{n}` (a pass-through to a raw loader) called outside its real call sites (fn `{name}`): ask the context"
+            ),
+        ));
+    }
+}
+
 /// Rule 2.
 fn cx_new_calls(f: &File, pend: &Pending, out: &mut Vec<String>) {
     if under(f.rel, "statecache/") || pend.file(f.rel) {
@@ -890,7 +933,7 @@ fn cx_new_calls(f: &File, pend: &Pending, out: &mut Vec<String>) {
     }
     for c in &f.calls {
         let p = c.start;
-        if c.name() != "new" || c.qual() != "Cx" || f.in_tests(p) {
+        if !matches!(c.name(), "new" | "uncached") || c.qual() != "Cx" || f.in_tests(p) {
             continue;
         }
         let name = f.fn_name_at(p);
@@ -900,7 +943,8 @@ fn cx_new_calls(f: &File, pend: &Pending, out: &mut Vec<String>) {
         out.push(f.at(
             p,
             &format!(
-                "`Cx::new` outside the arms of `cli::dispatch` and the thin forms (fn `{name}`)"
+                "`Cx::{}` outside the arms of `cli::dispatch` and the thin forms (fn `{name}`)",
+                c.name()
             ),
         ));
     }
@@ -1236,7 +1280,9 @@ fn guarded_path(segs: &[String]) -> bool {
     {
         return true;
     }
-    if last == "Cx" || !glob_names(segs).is_empty() {
+    if last == "Cx"
+        || WRAPPER_SITES.iter().any(|(w, _, _)| *w == last)
+        || !glob_names(segs).is_empty() {
         return true;
     }
     RAW_LOADERS.iter().any(|l| {
@@ -1291,6 +1337,7 @@ fn check_file(rel: &str, text: &str, pend: &Pending) -> Vec<String> {
     let mut out = Vec::new();
     raw_loader_calls(&f, pend, &mut out);
     cx_new_calls(&f, pend, &mut out);
+    wrapper_calls(&f, &mut out);
     bare_lock_calls(&f, pend, &mut out);
     copies_before_lock(&f, pend, &mut out);
     raw_lock_calls(&f, &mut out);
@@ -1610,6 +1657,59 @@ fn a_cx_new_outside_the_dispatch_and_the_thin_forms_is_refused() {
     assert!(bad("cli.rs", disp, &Pending::default()).is_empty());
     assert_eq!(bad("other.rs", disp, &Pending::default()).len(), 1);
     assert!(bad("statecache/loaded.rs", src, &Pending::default()).is_empty());
+}
+
+#[test]
+fn a_cx_uncached_outside_the_thin_forms_is_refused() {
+    let src = "fn f(p: &Project) {\n    let mut cx = Cx::uncached(p);\n}\n";
+    let r = bad("x.rs", src, &Pending::default());
+    assert_eq!(r.len(), 1, "{r:?}");
+    assert!(r[0].contains("Cx::uncached"), "{r:?}");
+    assert!(bad("x.rs", src, &pend_form("x.rs", "f")).is_empty());
+    assert_eq!(bad("x.rs", src, &pend_form("x.rs", "g")).len(), 1);
+    assert!(bad("x.rs", src, &pend_file("x.rs")).is_empty());
+    assert!(bad("statecache/loaded.rs", src, &Pending::default()).is_empty());
+    let disp = "fn dispatch(a: &Args) {\n    let mut cx = Cx::uncached(p);\n}\n";
+    assert!(bad("cli.rs", disp, &Pending::default()).is_empty());
+    assert_eq!(bad("other.rs", disp, &Pending::default()).len(), 1);
+}
+
+#[test]
+fn a_pass_through_to_a_raw_loader_is_refused_outside_its_real_call_sites() {
+    let none = Pending::default();
+    for (name, arg) in [
+        ("replay_of_intent", "q"),
+        ("plan_for_replay", "p"),
+        ("log_whole", "p"),
+    ] {
+        let call = format!("crate::statecache::loaded::{name}({arg})");
+        let src = format!("fn stray(p: &Project) {{\n    let s = {call};\n}}\n");
+        // an unlisted function, in a listed file or not, is refused
+        for rel in ["x.rs", "summary.rs", "events.rs", "events/head.rs", "decisions.rs"] {
+            let r = bad(rel, &src, &none);
+            assert_eq!(r.len(), 1, "{name} in {rel}: {r:?}");
+            assert!(r[0].contains(name), "{r:?}");
+        }
+        // a pending file or form is no exemption for it
+        assert_eq!(bad("x.rs", &src, &pend_file("x.rs")).len(), 1, "{name}");
+        // a bare call after a `use` is the same call
+        let used = format!("use crate::statecache::loaded::{name};\nfn stray(p: &Project) {{\n    let s = {name}({arg});\n}}\n");
+        assert_eq!(bad("x.rs", &used, &none).len(), 1, "{name}: bare");
+        // statecache/ holds the definitions and is left alone
+        assert!(bad("statecache/loaded.rs", &src, &none).is_empty());
+        // the real call sites are accepted
+        for (w, rel, func) in WRAPPER_SITES {
+            let ok = format!("fn {func}(p: &Project) {{\n    let s = {call};\n}}\n");
+            assert_eq!(
+                bad(rel, &ok, &none).is_empty(),
+                w == name,
+                "{name} in {rel}::{func}"
+            );
+        }
+    }
+    // a `pub use` of one is refused like the loaders'
+    let r = bad("x.rs", "pub use crate::statecache::loaded::log_whole;\n", &none);
+    assert_eq!(r.len(), 1, "{r:?}");
 }
 
 #[test]
