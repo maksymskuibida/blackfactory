@@ -144,7 +144,7 @@ fn seal_input(v: &Value) -> String {
             })
             .collect::<String>()
         // R-32: what makes two runs the same run, and the receipt a counted one stands for.
-        + &["repos", "folder", "counted_from", "load", "cores"]
+        + &["repos", "folder", "counted_from", "load", "cores", "folders", "runs"]
             .iter()
             .map(|k| match f(k) {
                 h if h.is_empty() => String::new(),
@@ -686,6 +686,20 @@ pub fn run_with(
     top: &Path,
     repeat: Repeat,
 ) -> R<Value> {
+    run_in(p, check_id, unit, argv, top, repeat, false)
+}
+
+/// `run_with`; `inner` is one folder's run of a check that runs in several repository copies of a
+/// checkpoint, whose order (R-33) was judged once for the checkpoint's folder.
+fn run_in(
+    p: &Project,
+    check_id: &str,
+    unit: Option<&str>,
+    argv: &[String],
+    top: &Path,
+    repeat: Repeat,
+    inner: bool,
+) -> R<Value> {
     if argv.is_empty() {
         return Err(refuse(
             strings::t("sweep_core.evidence.run_with.1", &[]),
@@ -794,7 +808,9 @@ pub fn run_with(
     }
     let top = top.to_path_buf();
     let before = p.content_hash(&top)?;
-    refuse_out_of_order(p, &chk, check_id, unit, &before)?;
+    if !inner {
+        refuse_out_of_order(p, &chk, check_id, unit, &before)?;
+    }
     // The mockup check runs in the engine's own process and is not a repeat: it runs again on a new
     // snapshot or new states with the content unchanged, and its receipt says what it ran on (R-25).
     if crate::mockup::check_sub(argv) {
@@ -817,6 +833,18 @@ pub fn run_with(
             }
         }
         return Ok(v);
+    }
+    // A check record run in the folder of a checkpoint of several repositories runs in the folders its
+    // `repos` names, each with its own receipt, and one receipt for the checkpoint's folder says whether
+    // every run passed.
+    if !inner && !check_id.starts_with(crate::checks::ATTACHED_PREFIX) {
+        let pl = crate::plan::load(p)?;
+        if let Some(k) = crate::checkrepos::checkpoint_of_folder(p, &pl, &top) {
+            let dirs = crate::checkrepos::folders(p, &pl, &k, &chk)?;
+            if dirs != [top.clone()] {
+                return run_folders(p, check_id, unit, argv, &top, &before, &dirs, repeat);
+            }
+        }
     }
     // R-32: one command runs once on one content. A run of the same command in the same repositories,
     // folder and sandbox, for any check of this intent, counts here too, a failing one as well.
@@ -986,6 +1014,93 @@ pub fn run_with(
     Ok(v)
 }
 
+/// A check run in each of `dirs`, the repository copies of a checkpoint whose folder is `top`: one receipt
+/// per folder, with the folder recorded and the folder's own content, then one receipt at the content of
+/// `top` that names those runs and passes only when every one of them passed. A folder whose command
+/// already ran on its content for this check runs again as a stated repeat.
+#[allow(clippy::too_many_arguments)]
+fn run_folders(
+    p: &Project,
+    check_id: &str,
+    unit: Option<&str>,
+    argv: &[String],
+    top: &Path,
+    before: &str,
+    dirs: &[std::path::PathBuf],
+    repeat: Repeat,
+) -> R<Value> {
+    let started = std::time::Instant::now();
+    let default_reason = strings::t("check_repos.folders.reason", &[]);
+    let reason = match repeat {
+        Some((_, r)) if !r.trim().is_empty() => r.to_string(),
+        _ => default_reason,
+    };
+    let mut runs: Vec<Value> = Vec::new();
+    for d in dirs {
+        let n = next_attempt(p, check_id, argv, d)?;
+        let rep = (n > 1).then_some((n, reason.as_str()));
+        runs.push(run_in(p, check_id, unit, argv, d, rep, true)?);
+    }
+    let failed = runs.iter().find(|r| r["exit"].as_i64() != Some(0));
+    let exit = failed.map(|r| r["exit"].clone()).unwrap_or(json!(0));
+    let rel = |d: &Path| {
+        d.strip_prefix(&p.root)
+            .map(|r| r.to_string_lossy().to_string())
+            .unwrap_or_default()
+    };
+    let folders: Vec<String> = dirs.iter().map(|d| rel(d)).collect();
+    let key = run_key(p, argv, before, top);
+    let (attempt, repeat_reason) = match repeat {
+        Some((a, r)) => (json!(a), r.trim().to_string()),
+        None => (Value::Null, String::new()),
+    };
+    let pick = |f: &str| failed.map(|r| r[f].clone()).unwrap_or(Value::Null);
+    let v = json!({
+        "type": "run",
+        "check": check_id,
+        "unit": unit,
+        "attempt": attempt,
+        "reason": repeat_reason,
+        "command": argv.join(" "),
+        "program": CHECK_SHELL,
+        "sandbox": key.sandbox,
+        "program_note": "",
+        "exit": exit,
+        "content_hash": before,
+        "output_hash": pick("output_hash"),
+        "bytes": pick("bytes"),
+        "output_tail": pick("output_tail"),
+        "output_file": pick("output_file"),
+        "failing_tests": failed.map(|r| r["failing_tests"].clone()).unwrap_or(json!([])),
+        "at": util::now(),
+        "seconds": started.elapsed().as_secs_f64(),
+        "working_copy": key.folder,
+        "repos": key.repos,
+        "folder": key.folder,
+        "folders": folders,
+        "runs": runs.iter().map(|r| r["id"].clone()).collect::<Vec<_>>(),
+    });
+    let v = write_receipt(p, v)?;
+    events::append(
+        p,
+        "evidence.run",
+        json!({"receipt": v["id"], "check": check_id, "unit": unit, "exit": v["exit"],
+               "runs": v["runs"]}),
+    )?;
+    eprintln!(
+        "{}",
+        strings::t(
+            "check_repos.folders.ran",
+            &[
+                ("check", check_id),
+                ("count", &dirs.len().to_string()),
+                ("folders", &folders.join(", ")),
+            ],
+        )
+    );
+    Ok(v)
+}
+
 /// The compile cache's server for a check, and the note a receipt carries: a server only for a unit
 /// check in its own copy with the cache usable and the server ready; else none, and why (empty when the
 /// setting is off or the run is not one that could use it).
@@ -1138,6 +1253,7 @@ pub fn find_run<'a>(receipts: &'a [Receipt], key: &RunKey) -> Option<&'a Receipt
             && r.seal_ok
             && !r.stale
             && r.v.get("repos").is_some()
+            && r.v.get("runs").is_none()
             && r.content() == key.content
             && s(&r.v, "command") == key.command
             && s(&r.v, "repos") == key.repos

@@ -1,0 +1,11 @@
+# Where a command check runs in a checkpoint of several repositories: the check record's `repos` field.
+
+"check_repos.bad_field" = "`repos` is `\"changed\"`, `\"checkpoint\"` or a list of repository names, and nothing else"
+"check_repos.plan.unknown" = "{check} names repository `{repo}` in `repos`, which is not among the repositories of {checkpoint} ({known}), so the check would have no folder to run in there: name one of those repositories in `repos`, or leave `repos` out to run it in each one, then run `bf plan check`"
+"check_repos.run.unknown.what" = "run {check} in repository `{repo}` of {checkpoint}"
+"check_repos.run.unknown.why" = "the units of {checkpoint} change only {known}, so it has no copy of that repository to run the check in"
+"check_repos.run.unknown.step" = "Fix `repos` in {check}: list repositories the checkpoint changes, write `\"checkpoint\"` to run once in the checkpoint's folder, or leave it out to run in each repository."
+"check_repos.run.unknown.check" = "`bf plan check` reports no problem, and the check runs."
+"check_repos.run.bad.what" = "run {check}"
+"check_repos.folders.reason" = "The check runs again in each repository's copy of the checkpoint."
+"check_repos.folders.ran" = "{check} ran in {count} repository copies of the checkpoint: {folders}"

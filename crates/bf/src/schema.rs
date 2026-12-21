@@ -272,6 +272,9 @@ pub static KINDS: &[Kind] = &[
             // that must have passed on the same content before this one runs.
             f("heavy", Ty::Bool, false),
             f("needs", Ty::StrList, false),
+            // Where the check runs in a checkpoint of several repositories: not set or `changed`, a
+            // list of repository names, or `checkpoint` (crate::checkrepos).
+            f("repos", Ty::Any, false),
         ],
     },
     Kind {
@@ -800,6 +803,11 @@ fn extra_checks(kind: &Kind, obj: &serde_json::Map<String, Value>, bad: &mut Vec
                         }
                     }
                 }
+            }
+        }
+        "check" => {
+            if let Some(m) = crate::checkrepos::field_problem(obj) {
+                bad.push(m);
             }
         }
         "finding" => {

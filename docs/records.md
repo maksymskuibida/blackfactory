@@ -147,6 +147,7 @@ How one or more parts are proven.
 | `named` | a name from `bf checks list` | no | Marks the record as the proof of that named check (for example `named = "design-uiux-verification"`). The engine refuses a name it does not know. A required built-stage named check needs such a record, listed by the last checkpoint |
 | `scope` | `unit` or `checkpoint` | yes | Where it runs: in a unit's working copy before landing, or in a checkpoint's working copy before closing |
 | `unit` | `U-` ID | for `scope = "unit"` | The unit that must pass it before it lands |
+| `repos` | `"changed"`, `"checkpoint"` or a list of repository names | no | Where a command check runs in a checkpoint of several repositories. Not set or `"changed"`: in the copy of each repository the checkpoint changes, met only when every run passes. A list: in the copies of the repositories named, each of which the checkpoint must change, or `bf plan check` reports a problem. `"checkpoint"`: once in the checkpoint's folder, for a command that spans repositories. In a checkpoint of one repository all three run in its working copy |
 
 (The record's own kind is `kind = "check"`, so the three ways of proving use the field name `how`.)
 
@@ -300,6 +301,8 @@ Written only by `bf evidence`. Sealed with the key in `.bf/key`.
 | `file_hash`, `file_name` | For an attachment: the stored file |
 | `reason` | For `fail` and `unreachable`: what the verifier saw or what blocked it; for an `attach` with an outcome, the sentence saying what was looked at |
 | `at`, `seconds`, `working_copy` | When, how long, and where |
+| `folder` | The folder the command ran in, relative to the project root |
+| `folders`, `runs` | For a check run in several repository copies of a checkpoint: the copies, and the receipt of the run in each. The receipt is at the checkpoint's content and its `exit` is 0 only when each run passed. An older receipt without them is valid |
 | `program` | The program that ran the command (`/bin/sh`) |
 | `sandbox` | `sandbox-exec` if the command ran in the sandbox, `none` if it did not |
 | `check_hash` | The hash of the check record at the time; if the record changes, the receipt stops counting |
@@ -337,6 +340,7 @@ Gates, approvals, test-mode grants and amendments live here, not in record files
 | checkpoint | `unit_checks`, `unit_checks_reason` | list of tables, string | The checks for the units of the checkpoint, replacing the run's and the project's, with the reason |
 | check | `heavy` | boolean | The check starts devices, containers or a build of the whole product, so it waits for one of the places of the heavy checks |
 | check | `needs` | list of strings | The checks that must have passed on the same content before this one runs |
+| check | `repos` | `"changed"`, `"checkpoint"` or list of strings | Where the check runs in a checkpoint of several repositories (see the check record above) |
 
 **The link form.** An entry of `links` is an ID of the intent's own records, or `<intent>:<ID>`, which names a designed part of another intent of the same space. Following a link only reads the other intent, and only an approved part can be linked. The engine keeps the hash of the target the link was last checked at in the linking intent's log (`link.checked`) and says when a later read finds another hash. An entry with nothing before the colon or no ID after it is refused when the record is put.
 
@@ -361,4 +365,4 @@ A project made before spaces and intents keeps working with no migration. Nothin
 | `[budget] unit` | `USD` |
 | `[human] name_same_wait` | false |
 
-- **Fields added to today's data forms.** `space` and `intent` in `--json` output and in events; the unit fields `own_checks`, `own_checks_reason`, `tests` and `full_suite`; the checkpoint fields `unit_checks` and `unit_checks_reason`; the check fields `heavy` and `needs`; the record kind `plan_settings`; the link form `<intent>:<ID>`; and the policy keys in the table above. An old record without them is valid as it stands.
+- **Fields added to today's data forms.** `space` and `intent` in `--json` output and in events; the unit fields `own_checks`, `own_checks_reason`, `tests` and `full_suite`; the checkpoint fields `unit_checks` and `unit_checks_reason`; the check fields `heavy`, `needs` and `repos`; the record kind `plan_settings`; the link form `<intent>:<ID>`; and the policy keys in the table above. An old record without them is valid as it stands.

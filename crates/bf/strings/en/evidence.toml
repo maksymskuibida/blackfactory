@@ -14,7 +14,7 @@
 "cli.evidence.order.worked_when" = "{earlier} has a passing receipt on this content, and this run is accepted."
 "cli.evidence.plan.later_without_needs" = "note: {check}, a later check of {unit}, names no `needs`, so nothing makes it wait for the checks before it"
 "cli.evidence.plan.tests_operator" = "{unit}: its `tests` hold `{word}`, which a check's command cannot use: write one program and its arguments, run without a shell"
-"cli.evidence.plan.close_without_suite" = "{checkpoint} holds {unit}, which runs its own tests, and lists no check that runs the suite ({suite}) when the checkpoint closes"
+"cli.evidence.plan.close_without_suite" = "{checkpoint} holds {unit}, which runs its own tests, and lists no check that runs the suite ({suite}) in repository `{repo}` when the checkpoint closes"
 "cli.evidence.heavy.timeout" = "the heavy check ran longer than its limit of {seconds} seconds and was stopped; its place is free again"
 "cli.evidence.heavy.holder" = "pid {pid} ({intent}, {check})"
 "cli.schema.plan_settings.id" = "the plan settings record has the one ID `PL-1`"

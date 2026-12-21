@@ -342,6 +342,11 @@ fn count_for_checkpoint(
         {
             continue;
         }
+        // A check that runs in the repository copies of a checkpoint of several repositories is not
+        // proven by one run over the whole copy (its `repos`).
+        if crate::checkrepos::folders(p, pl, k, c).ok() != Some(vec![p.copy_dir(k)]) {
+            continue;
+        }
         let mut v = receipt.clone();
         if let Some(o) = v.as_object_mut() {
             o.remove("id");
