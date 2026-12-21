@@ -90,17 +90,24 @@ fn every_role_file_that_runs_checks_has_the_busy_machine_rule() {
                 text.contains("start no background command that waits in a loop"),
                 "{name} does not forbid waiting"
             );
+            // The rule on a busy machine stands once in `bf-commands` (D-249), never in an agent file.
             assert!(
-                text.contains("The load of the machine is a warning only"),
-                "{name} lacks the rule on a busy machine"
-            );
-            assert!(
-                text.contains("No sleep, poll or retry loop"),
-                "{name} does not forbid waiting on the load"
+                !text.contains("load of the machine"),
+                "{name} holds the rule on a busy machine"
             );
         }
     }
-    assert!(seen >= 3, "expected the implementer, verifier and reviewer");
+    assert!(seen >= 1, "expected the verifier to name the engine");
+    let shared =
+        fs::read_to_string(repo().join("harness/claude/skills/bf-commands/SKILL.md")).unwrap();
+    assert!(
+        shared.contains("The load of the machine is a warning only"),
+        "bf-commands lacks the rule on a busy machine"
+    );
+    assert!(
+        shared.contains("No sleep, poll or retry loop"),
+        "bf-commands does not forbid waiting on the load"
+    );
 }
 
 fn role(name: &str) -> String {
@@ -122,7 +129,11 @@ fn the_sync_report_text_has_the_rule_for_a_sync_builder() {
 
 #[test]
 fn the_reviewers_role_file_has_the_rule_for_the_review_of_a_sync() {
-    let text = role("reviewer");
+    let text = fs::read_to_string(repo().join("harness/claude/skills/review-unit/SKILL.md")).unwrap();
+    assert!(
+        !role("reviewer").contains("Reviewing a sync"),
+        "the reviewer's agent file holds no kind's rule"
+    );
     for want in [
         "Reviewing a sync: list its checks and the content they ran on",
         "bf evidence verify --checkpoint <K>",
@@ -131,7 +142,7 @@ fn the_reviewers_role_file_has_the_rule_for_the_review_of_a_sync() {
     ] {
         assert!(
             text.contains(want),
-            "the reviewer's role file lacks: {want}"
+            "the review skill lacks: {want}"
         );
     }
 }

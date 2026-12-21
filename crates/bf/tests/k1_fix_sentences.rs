@@ -33,12 +33,23 @@ fn the_implementer_role_file_says_run_checks_through_the_engine_and_the_brief_ho
             .join("../../harness/claude/agents/implementer.md"),
     )
     .unwrap();
+    // The two sentences moved to `build-unit` (D-249); the implementer file holds neither.
+    let skill = fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../harness/claude/skills/build-unit/SKILL.md"),
+    )
+    .unwrap();
     assert!(
-        text.contains("Run every check of your unit through the engine only, `bf evidence run`, with exactly the command the brief gives"),
-        "{text}"
+        skill.contains("Run every check of your unit through the engine only, `bf evidence run`, with exactly the command the brief gives"),
+        "{skill}"
     );
     assert!(
-        text.contains("a receipt exists only when the engine ran it"),
+        skill.contains("a receipt exists only when the engine ran it"),
+        "{skill}"
+    );
+    assert!(
+        !text.contains("Run every check of your unit through the engine only")
+            && !text.contains("a receipt exists only when the engine ran it"),
         "{text}"
     );
     assert!(

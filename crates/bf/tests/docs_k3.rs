@@ -71,18 +71,19 @@ fn the_review_files_hold_the_pass_after_fail_and_missing_brief_lines() {
 #[test]
 fn the_role_file_has_the_machine_load_paragraph_once_in_the_numbered_steps() {
     // The checkpoint section is gone with the old role file; the load paragraph is one numbered step.
-    let t = read("harness/claude/agents/reviewer.md");
-    let lower = t.to_lowercase();
+    // The paragraph stands once in `bf-commands` (D-249); the reviewer's file holds none of it.
+    let role = read("harness/claude/agents/reviewer.md").to_lowercase();
+    assert!(
+        !role.contains("load of the machine") && !role.contains("busy"),
+        "the reviewer's file holds no load paragraph"
+    );
+    let t = read("harness/claude/skills/bf-commands/SKILL.md");
     assert_eq!(
-        lower.matches("load of the machine").count(),
+        t.to_lowercase().matches("load of the machine").count(),
         1,
         "the paragraph appears once in the file"
     );
-    assert!(
-        !lower.contains("busy"),
-        "the old checkpoint-section wording is gone"
-    );
-    let doing = section(&t, "Do");
+    let doing = section(&t, "Method");
     for want in [
         "The load of the machine is a warning only; it is never a reason to skip a check",
         "with the human-absent flag on, end your turn without running it",

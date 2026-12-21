@@ -31,6 +31,7 @@ The checks of each kind are in its part. The checks every kind shares:
 - Every claim has a source tag, and a claim about code was read in the code.
 - No record quotes a private run, and none holds a path of someone's machine.
 - A title says what the record holds, and the record agrees with its own title.
+- A check or test the design names never opens a window, a browser or a simulator on the human's screen; file a finding when one would.
 - A departure from a space's output template may be filed as a finding. It is never a reason for the engine to refuse.
 
 ## Order

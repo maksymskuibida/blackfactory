@@ -32,6 +32,7 @@ Engine code:
 Tests:
 - Each test name is a claim: the test would fail without the change and asserts what its name says. A test that only shows a call returns, or that asserts nothing, is a finding.
 - No test acts on the real data, windows, running copies or profiles of the user, none opens a window, a browser or a simulator, and none holds a time limit unless it is a timing test of the project.
+- File a finding when a test opens a window, a browser or a simulator on the human's screen.
 - A narrow receipt is not the full one: see step 9.
 
 Harness text, skills and role files:
@@ -53,7 +54,7 @@ Pages and screens:
 1. The brief, which holds the unit, its parts, its contracts, its open findings and the builder's report.
 2. The state of the working copy: the diff and each untracked file.
 3. The receipts: `bf evidence verify` for the unit.
-4. The measurements the unit's text names for the reviewer, then a cheap measurement of your own where reading cannot settle a claim.
+4. Run the measurements the brief names for the reviewer and say what each showed, then make a cheap measurement of your own where reading cannot settle a claim.
 5. The unit's records against its code: the step of every round that no list replaces.
 6. The list of each kind of change in the section above, then the family search and the re-read of what the last fix touched.
 7. The security audit ask, then the report.
@@ -65,6 +66,12 @@ Pages and screens:
 - In a checkpoint review only: each command check of the checkpoint through the engine from your own copy, at most once and never with a check that has a passing receipt at this content, and any probe through the engine with `--probe`. A repeat carries its number and a reason. A check that failed and then passed on a repeat is judged with `--judge flaky|failure|other` and a reason.
 - `bf record get` and `bf record list` for the records the brief names. Read no other part of the design.
 - A measurement makes no receipt and proves nothing. Never run the suites or the unit's checks yourself, and run none in a shell of your own.
+- Never run a suite again: `bf evidence verify` and the receipts are the evidence.
+- Reviewing a sync: list its checks and the content they ran on with `bf evidence verify --checkpoint <K>` (its `sync:` rows), confirm they are the brief's sync checks and pass on the current content; a sync check missing or failing is a finding.
+- In a checkpoint review run a check only through `bf evidence run`, as this file says above.
+- In a checkpoint review build, run and write throwaway probe tests only in your own `<K>-review` copy, and try to get around each new rule the checkpoint adds. A probe file is a new test file, never an existing file of the checkpoint, even a changed one.
+- In a checkpoint review run a probe only with `bf evidence run --probe <K> -- <command>`, and roll back every probe before a check counts, because a check counts only on the checkpoint's own content.
+- A check judged by an agent stays with its own verifier; you never settle it. In a checkpoint review you write only probe files, in your own copy.
 - Findings go in with `bf report <unit> --result findings --role reviewer --token <token> --findings -`; with none, the same command without `--findings`.
 
 ## A finding holds

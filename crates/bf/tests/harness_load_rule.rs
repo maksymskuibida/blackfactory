@@ -11,7 +11,7 @@ fn read(rel: &str) -> String {
     fs::read_to_string(&p).unwrap_or_else(|e| panic!("{rel}: {e}"))
 }
 
-const FILES: [&str; 8] = [
+const FILES: [&str; 9] = [
     "harness/claude/agents/verifier.md",
     "harness/claude/agents/reviewer.md",
     "harness/claude/agents/implementer.md",
@@ -20,7 +20,9 @@ const FILES: [&str; 8] = [
     "harness/claude/skills/verify-checks/SKILL.md",
     "harness/claude/skills/verify-uiux/SKILL.md",
     "harness/claude/skills/build-unit/SKILL.md",
+    "harness/claude/skills/bf-commands/SKILL.md",
 ];
+const BF_COMMANDS: &str = "harness/claude/skills/bf-commands/SKILL.md";
 const BUILD_UNIT: &str = "harness/claude/skills/build-unit/SKILL.md";
 
 #[test]
@@ -39,23 +41,37 @@ fn no_file_skips_a_check_for_load() {
 
 #[test]
 fn the_role_files_hold_the_rule() {
-    // The verifier, the reviewer and the implementer files hold the load rule in the new wording (F-772);
-    // the UI/UX verifier runs under the verifier file. The build skill keeps only the timing line (below).
-    for f in &FILES[..3] {
-        let t = read(f);
-        for s in [
-            "The load of the machine is a warning only; it is never a reason to skip a check",
-            "with the human-absent flag on, end your turn without running it",
-            "No sleep, poll or retry loop in either case",
-        ] {
-            assert!(t.contains(s), "{f} lacks: {s}");
-        }
+    // The load rule stands once, in `bf-commands`, which every kind loads (D-249); the three agent files
+    // hold none of it. The build skill keeps only the builder's timing clauses (below).
+    let t = read(BF_COMMANDS);
+    for s in [
+        "The load of the machine is a warning only; it is never a reason to skip a check",
+        "with the human-absent flag on, end your turn without running it",
+        "No sleep, poll or retry loop in either case",
+    ] {
+        assert!(t.contains(s), "{BF_COMMANDS} lacks: {s}");
     }
+    for f in &FILES[..3] {
+        let a = read(f);
+        assert!(
+            !a.contains("load of the machine"),
+            "{f} holds the load rule"
+        );
+    }
+    // The verify-checks skill keeps only what the verifier alone needs, and points to `bf-commands` (F-811).
     let skill = read("harness/claude/skills/verify-checks/SKILL.md");
-    let s = "The load of the machine is a warning only. It is never a reason to skip a check, to mark it unreachable or to report blocked. A check runs when its turn comes.";
-    assert!(skill.contains(s), "verify-checks lacks: {s}");
-    assert!(read(BUILD_UNIT)
-        .contains("A timing failure under load is read against the load the receipt shows"));
+    for s in [
+        "A check runs when its turn comes, whatever the load of the machine",
+        "neither failed nor unreachable",
+    ] {
+        assert!(skill.contains(s), "verify-checks lacks: {s}");
+    }
+    for s in ["The load of the machine is a warning only", "two cuts in a row"] {
+        assert!(!skill.contains(s), "verify-checks still holds: {s}");
+    }
+    let build = read(BUILD_UNIT);
+    assert!(build.contains("A timing failure under load is read against the load the receipt shows"));
+    assert!(build.contains("Never run a timing test"));
 }
 
 #[test]
@@ -96,13 +112,13 @@ fn the_uiux_verifier_holds_the_rule() {
             );
         }
     }
-    let role = read("harness/claude/agents/verifier.md");
+    let shared = read(BF_COMMANDS);
     for s in [
         "The load of the machine is a warning only",
         "with the human-absent flag on, end your turn without running it",
         "No sleep, poll or retry loop in either case",
     ] {
-        assert!(role.contains(s), "verifier.md lacks: {s}");
+        assert!(shared.contains(s), "bf-commands lacks: {s}");
     }
     assert!(read("harness/claude/skills/verify-uiux/SKILL.md")
         .contains("The load of the machine is a warning only and never a reason to skip a step."));

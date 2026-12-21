@@ -12,14 +12,23 @@ The engine decides and the guard judges every call you make. This file only says
 ### Shell forms the guard accepts
 
 - Send one literal command per call. Put in it no command substitution, no backticks, no variable or alias used as the command, no `eval` and no script that writes a file; the guard cannot read what such a form will run, so it refuses it.
-- Use a here-document only as text sent to a `bf` command's standard input, and only where your role file shows that form. Never use one to write a file, to feed a shell or an interpreter, or with a command substitution inside it: the guard refuses those forms.
-- Keep `bf` out of command substitution, and never name a protected folder in a shell command. When a call is refused, do not wrap the same command in another form to get it through: that is refused as well, and it is the guard's judgement of what you meant.
-- Use absolute paths for files. A `cd` does not carry to the next call, so a relative path after one points to the wrong place. Where your role file tells you to start each command with `cd <folder> &&`, do so; otherwise name the folder in the command (`git -C <folder> ...`) and never change folder.
+- Use a here-document only as text sent to a `bf` command's standard input, and only where your kind's skill shows that form. Never use one to write a file, to feed a shell or an interpreter, or with a command substitution inside it: the guard refuses those forms.
+- Keep `bf` out of command substitution, and never name a protected folder in a shell command; when the guard refuses a report for a protected folder's name, take the name out of the report's text. When a call is refused, do not wrap the same command in another form to get it through: that is refused as well, and it is the guard's judgement of what you meant.
+- Use absolute paths for files. A `cd` does not carry to the next call, so a relative path after one points to the wrong place. When you work in a working copy, start each shell command there with `cd <working copy path> && ...`; otherwise name the folder in the command (`git -C <folder> ...`) and never change folder.
 - Write a file with the file tools. With only a shell, write it with one plain redirect of one printed text.
 - Read a large file in ranges (an offset and a limit) and search it with the search tools, rather than reading it whole; a read over the tool's size limit fails and costs a call.
 - Run a long command in the foreground with the longest time limit. Start no background command that waits, and wait with no `sleep`, no loop and no repeat of a call: what you wait for is told you by the engine or by the next call.
 - When a call is refused, read all four parts of the refusal (see Result), do the numbered steps once, and run the call again once. If it is refused again, stop and say so with the refusal's words; do not try forms.
-- A command not listed in your role file is refused. Do not look for a way around the list.
+- A command not listed in your kind's skill is refused. Do not look for a way around the list.
+
+- A test or a command check runs without a window, and nothing it runs may show on the human's screen.
+
+### Running a check through the engine
+
+- Run `bf evidence run` and `bf report` each as one foreground shell call with the shell's longest time limit.
+- A call the shell cuts left no receipt: run it again, and report blocked only after two cuts in a row of a run that printed no waiting line.
+- The load of the machine is a warning only; it is never a reason to skip a check, to mark it unreachable or to report blocked. A check runs when its turn comes, and its receipt carries the load the engine saw, against which a failed timing test is read.
+- Before the extended suite, check the one-minute load: when it is at or above half the logical cores, with the human present, say so in your message, and the conductor asks the human one short question, run now or wait; with the human-absent flag on, end your turn without running it, and the conductor offers the run at its next ordinary read of `bf next`. No sleep, poll or retry loop in either case.
 
 ### IDs, tokens and `--file`
 
@@ -53,4 +62,4 @@ The engine decides and the guard judges every call you make. This file only says
   - `it worked when:` how to tell that the call now works.
 - Do the steps as written, then the call again once. The `because:` part names the field to fix in a draft; the `it worked when:` part is your check that the fix landed, so read it before you go on.
 - A refusal from the guard, before the engine, has the same parts. It means the form of the call is wrong, not the work: change the form (an absolute path, one command, a file tool), never the meaning.
-- When the steps do not end the refusal, or ask for a choice only the human can make, stop and name the refusal in your closing message, or ask with `bf ask` where your role file lets you.
+- When the steps do not end the refusal, or ask for a choice only the human can make, stop and name the refusal in your closing message, or ask with `bf ask` where your kind's skill lets you.

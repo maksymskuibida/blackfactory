@@ -94,11 +94,11 @@ fn the_data_file_lists_every_named_rule_with_its_files() {
     let keys: Vec<&str> = rs.iter().map(|r| r.key.as_str()).collect();
     // Five rows are gone with the 13 role files: WR-16, WR-18, WR-22 and WR-23 are held again, reworded, by the
     // skills of their kinds (build-unit, fix-design, design-architecture and the design skills). WR-20 (check a
-    // path with `bf unit owns` before saying a file is outside the list) and the designer clause of WR-26 (ask
-    // with `bf ask` how a visual thing is tested without a window) have no home in any file of the harness at
-    // this commit. Their numbers are not reused.
+    // path with `bf unit owns` before saying a file is outside the list) has no home in any file of the harness at
+    // this commit. WR-21 and WR-26 left with A-7 (D-249): their clauses stand in `bf-commands`, `review-unit`,
+    // `review-design` and `design-plan`. Their numbers are not reused.
     let want: Vec<String> = (1..=27)
-        .filter(|n| ![16, 18, 20, 22, 23].contains(n))
+        .filter(|n| ![16, 18, 20, 21, 22, 23, 26].contains(n))
         .map(|n| format!("WR-{n}"))
         .collect();
     assert_eq!(keys, want.iter().map(|s| s.as_str()).collect::<Vec<_>>());
@@ -353,14 +353,6 @@ fn the_rules_name_the_files_the_design_says_they_hold_for() {
     assert!(by("WR-27")
         .files
         .contains(&"skills/factory/SKILL.md".to_string()));
-    assert_eq!(by("WR-21").files, vec!["agents/reviewer.md".to_string()]);
-    assert_eq!(
-        by("WR-26").files,
-        vec![
-            "agents/reviewer.md".to_string(),
-            "agents/verifier.md".to_string()
-        ]
-    );
     for k in [
         "WR-1", "WR-2", "WR-3", "WR-4", "WR-5", "WR-6", "WR-7", "WR-8", "WR-9", "WR-10", "WR-11",
         "WR-12", "WR-13",
@@ -368,6 +360,21 @@ fn the_rules_name_the_files_the_design_says_they_hold_for() {
         assert!(
             by(k).files.iter().all(|f| f.starts_with("skills/factory/")),
             "{k} is a conductor rule"
+        );
+    }
+}
+
+/// WR-26 left the worker rules with A-7 (D-249); each clause stands in its home (F-809).
+#[test]
+fn each_clause_of_the_window_rule_stands_in_its_home() {
+    assert!(harness("skills/bf-commands/SKILL.md").contains("runs without a window"));
+    let plan = harness("skills/design-plan/SKILL.md");
+    assert!(plan.contains("how a visual thing is tested without"));
+    for f in ["skills/review-unit/SKILL.md", "skills/review-design/SKILL.md"] {
+        assert!(
+            harness(f).contains("a finding when a test opens a window, a browser or a simulator")
+                || harness(f).contains("file a finding when one would"),
+            "{f} lacks the reviewer's clause"
         );
     }
 }
