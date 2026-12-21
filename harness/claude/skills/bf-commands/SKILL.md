@@ -20,7 +20,6 @@ The engine decides and the guard judges every call you make. This file only says
 - Run a long command in the foreground with the longest time limit. Start no background command that waits, and wait with no `sleep`, no loop and no repeat of a call: what you wait for is told you by the engine or by the next call.
 - When a call is refused, read all four parts of the refusal (see Result), do the numbered steps once, and run the call again once. If it is refused again, stop and say so with the refusal's words; do not try forms.
 - A command not listed in your kind's skill is refused. Do not look for a way around the list.
-
 - A test or a command check runs without a window, and nothing it runs may show on the human's screen.
 
 ### Running a check through the engine
