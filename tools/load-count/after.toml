@@ -1,5 +1,5 @@
 # The load count (C-45, R-107): lines loaded at the start of each kind of work.
-commit = "a3eccca9cbe8336c9f0bc58365109ade1fa0ba5e"
+commit = "90f293e6ffea43b95dd9be2ef5555976ba9f0245"
 at = "after"
 engine = "bf 0.1.0"
 unit = "lines"
@@ -13,9 +13,9 @@ claim = "bf roles claim U-1 --kind builder"
 agent = "implementer.md"
 agent_lines = 36
 skills = ["bf-commands", "build-unit"]
-skills_lines = 113
+skills_lines = 112
 brief_lines = 64
-total = 213
+total = 212
 
 [kind.reviewer]
 role = "reviewer"
@@ -26,9 +26,9 @@ claim = "bf roles claim U-1 --kind reviewer"
 agent = "reviewer.md"
 agent_lines = 34
 skills = ["bf-commands", "review-unit"]
-skills_lines = 176
+skills_lines = 175
 brief_lines = 72
-total = 282
+total = 281
 
 [kind.verifier]
 role = "verifier"
@@ -39,9 +39,9 @@ claim = "bf roles claim U-1 --kind verifier"
 agent = "verifier.md"
 agent_lines = 36
 skills = ["bf-commands", "verify-checks"]
-skills_lines = 107
+skills_lines = 106
 brief_lines = 55
-total = 198
+total = 197
 
 [kind.uiux-verifier]
 role = "verifier"
@@ -52,9 +52,9 @@ claim = "bf roles claim U-1 --kind uiux-verifier"
 agent = "verifier.md"
 agent_lines = 36
 skills = ["bf-commands", "verify-uiux"]
-skills_lines = 104
+skills_lines = 103
 brief_lines = 65
-total = 205
+total = 204
 
 [kind.designer]
 role = "implementer"
@@ -65,9 +65,9 @@ claim = "bf roles claim design --kind designer"
 agent = "implementer.md"
 agent_lines = 36
 skills = ["bf-commands", "design-idea", "design-consistency"]
-skills_lines = 150
+skills_lines = 149
 brief_lines = 71
-total = 257
+total = 256
 
 [kind.uiux-designer]
 role = "implementer"
@@ -78,9 +78,9 @@ claim = "bf roles claim design --kind uiux-designer"
 agent = "implementer.md"
 agent_lines = 36
 skills = ["bf-commands", "design-uiux"]
-skills_lines = 104
+skills_lines = 103
 brief_lines = 60
-total = 200
+total = 199
 
 [kind.security-expert]
 role = "implementer"
@@ -91,9 +91,9 @@ claim = "bf roles claim design --kind security-expert"
 agent = "implementer.md"
 agent_lines = 36
 skills = ["bf-commands", "threat-model"]
-skills_lines = 105
+skills_lines = 104
 brief_lines = 58
-total = 199
+total = 198
 
 [kind.lawyer]
 role = "implementer"
@@ -104,9 +104,9 @@ claim = "bf roles claim design --kind lawyer"
 agent = "implementer.md"
 agent_lines = 36
 skills = ["bf-commands", "legal-design"]
-skills_lines = 103
+skills_lines = 102
 brief_lines = 61
-total = 200
+total = 199
 
 [kind.knowledge-writer]
 role = "implementer"
@@ -117,9 +117,9 @@ claim = "bf roles claim design --kind knowledge-writer"
 agent = "implementer.md"
 agent_lines = 36
 skills = ["bf-commands", "code-knowledge"]
-skills_lines = 110
+skills_lines = 109
 brief_lines = 20
-total = 166
+total = 165
 
 [kind.design-reviewer]
 role = "reviewer"
@@ -130,9 +130,9 @@ claim = "bf roles claim design --kind design-reviewer --check requirements"
 agent = "reviewer.md"
 agent_lines = 34
 skills = ["bf-commands", "review-design", "design-consistency"]
-skills_lines = 181
+skills_lines = 180
 brief_lines = 103
-total = 318
+total = 317
 
 [kind.fix-designer]
 role = "implementer"
@@ -143,9 +143,9 @@ claim = "bf roles claim K-1 --kind fix-designer"
 agent = "implementer.md"
 agent_lines = 36
 skills = ["bf-commands", "fix-design"]
-skills_lines = 105
+skills_lines = 104
 brief_lines = 65
-total = 206
+total = 205
 
 [kind.security-auditor]
 role = "reviewer"
@@ -156,9 +156,9 @@ reason = "The audit brief is written only for a named audit check that a checkpo
 agent = "reviewer.md"
 agent_lines = 34
 skills = ["bf-commands", "audit-security"]
-skills_lines = 131
+skills_lines = 130
 brief_lines = 0
-total = 165
+total = 164
 
 [kind.legal-auditor]
 role = "reviewer"
@@ -169,9 +169,9 @@ reason = "The audit brief is written only for a named audit check that a checkpo
 agent = "reviewer.md"
 agent_lines = 34
 skills = ["bf-commands", "audit-legal"]
-skills_lines = 127
+skills_lines = 126
 brief_lines = 0
-total = 161
+total = 160
 
 [kind.rule-proposer]
 role = "implementer"
@@ -182,9 +182,9 @@ reason = "The brief is refused until a round of the learning loop is open: a fin
 agent = "implementer.md"
 agent_lines = 36
 skills = ["bf-commands", "rule-proposal"]
-skills_lines = 96
+skills_lines = 95
 brief_lines = 0
-total = 132
+total = 131
 
 [kind.repair-judge]
 role = "judge"
@@ -195,9 +195,9 @@ reason = "The subject is an open plan repair, an amendment of an active run narr
 agent = "judge.md"
 agent_lines = 36
 skills = ["bf-commands", "judge-verdict"]
-skills_lines = 102
+skills_lines = 101
 brief_lines = 0
-total = 138
+total = 137
 
 [kind.findings-judge]
 role = "judge"
@@ -208,9 +208,9 @@ reason = "The subject is the open findings of a parked unit or of a checkpoint r
 agent = "judge.md"
 agent_lines = 36
 skills = ["bf-commands", "judge-verdict"]
-skills_lines = 102
+skills_lines = 101
 brief_lines = 0
-total = 138
+total = 137
 
 [kind.release-judge]
 role = "judge"
@@ -221,9 +221,9 @@ reason = "The subject is the wait of a parked unit or of a checkpoint, read whil
 agent = "judge.md"
 agent_lines = 36
 skills = ["bf-commands", "judge-verdict"]
-skills_lines = 102
+skills_lines = 101
 brief_lines = 0
-total = 138
+total = 137
 
 [conductor]
 skill = "factory"
