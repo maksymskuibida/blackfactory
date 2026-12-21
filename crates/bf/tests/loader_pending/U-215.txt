@@ -1,5 +1,4 @@
 # Files not yet converted by U-215 (C-66). Each line is a path under crates/bf/src, or path::function for a thin form.
-plan.rs
-cli/plan.rs
-store.rs
-cli/record.rs
+plan.rs::problems_of_edited
+cli/record.rs::cmd_record
+cli/plan.rs::cmd_plan
