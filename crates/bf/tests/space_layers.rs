@@ -849,12 +849,17 @@ mod space_layers {
     #[test]
     fn a_template_changes_no_page_and_no_brief_other_than_its_own_part() {
         let fx = Fx::tiny_project();
-        let view_before = fx.must(&["view", "gate", "requirements"]).json();
+        // The page's build time moves on when the two builds fall in different seconds; it is not content.
+        let page = |fx: &Fx| {
+            let mut v = fx.must(&["view", "gate", "requirements"]).json();
+            v.as_object_mut().unwrap().remove("built_at");
+            v
+        };
+        let view_before = page(&fx);
         let builder_before = spacefiles::brief_sections(&fx.project(), "builder");
         let plan_before = spacefiles::brief_sections(&fx.project(), "designer:plan");
         put(&fx, "templates/requirement.md", b"# Title\n");
-        let view_after = fx.must(&["view", "gate", "requirements"]).json();
-        assert_eq!(view_before, view_after);
+        assert_eq!(view_before, page(&fx));
         let p = fx.project();
         assert_eq!(builder_before, spacefiles::brief_sections(&p, "builder"));
         assert_eq!(plan_before, spacefiles::brief_sections(&p, "designer:plan"));
