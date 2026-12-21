@@ -65,7 +65,7 @@ fn the_auditors_have_no_write_tools() {
     has(
         "reviewer",
         &reviewer,
-        &["Write or edit code, tests or any file in the working copy"],
+        &["Write or edit code, tests or any file, except what your kind's skill allows"],
     );
     for name in ["audit-security", "audit-legal"] {
         has(
