@@ -236,7 +236,7 @@ impl OpenWork {
         if after.is_empty() || !after.iter().all(|u| self.st.unit_state(u) == "landed") {
             return false;
         }
-        let content = p.content_hash(&p.work_dir().join(k)).unwrap_or_default();
+        let content = p.content_hash(&p.copy_dir(k)).unwrap_or_default();
         str_list(cp, "checks").into_iter().any(|c| {
             let rule = self.pl.checks.iter().find(|r| s(r, "id") == c);
             let off = rule

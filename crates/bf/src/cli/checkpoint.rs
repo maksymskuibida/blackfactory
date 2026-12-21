@@ -258,6 +258,24 @@ pub(crate) fn cmd_checkpoint(args: &Args) -> R<()> {
         }
         let quote = args.flag("quote").unwrap_or("");
         let reason = args.flag("reason").unwrap_or("");
+        if args.has("human") && args.flag("resolve").is_some() {
+            let v =
+                crate::ckhuman::resolve(&p, k, args.flag("resolve").unwrap_or(""), reason, quote)?;
+            out(args, &v, || crate::ckhuman::resolve_line(k, &v));
+            return Ok(());
+        }
+        if args.has("human") && args.flag("edit").is_some() {
+            let v = crate::ckhuman::edit(
+                &p,
+                k,
+                args.flag("edit").unwrap_or(""),
+                args.flag("text"),
+                args.flag("severity"),
+                quote,
+            )?;
+            out(args, &v, || crate::ckhuman::edit_line(k, &v));
+            return Ok(());
+        }
         if args.has("human") {
             let items = human_items(&p, args, k)?;
             let v = crate::ckhuman::file(
@@ -533,6 +551,7 @@ fn human_items(p: &crate::store::Project, args: &Args, k: &str) -> R<Vec<crate::
         return Ok(vec![(
             q.to_string(),
             args.flag("severity").map(String::from),
+            args.flag("text").map(String::from),
         )]);
     };
     let v: Value = if src == "-" {
@@ -551,6 +570,7 @@ fn human_items(p: &crate::store::Project, args: &Args, k: &str) -> R<Vec<crate::
             Ok((
                 s(x, "quote").to_string(),
                 x.get("severity").and_then(|v| v.as_str()).map(String::from),
+                x.get("text").and_then(|v| v.as_str()).map(String::from),
             ))
         })
         .collect()

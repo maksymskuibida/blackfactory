@@ -116,9 +116,11 @@ pub(crate) fn rounds_from(log: &events::Log, st: &State, k: &str) -> Vec<Round> 
 
 /// Whether an event is one the replay must say whether it counted.
 fn is_human_mark(e: &Value) -> bool {
-    e["kind"].as_str() == Some("checkpoint.finding.human")
-        || (e["kind"].as_str() == Some("checkpoint.review.done")
-            && e["aborted_by_human"].as_bool().unwrap_or(false))
+    matches!(
+        e["kind"].as_str(),
+        Some("checkpoint.finding.human" | "checkpoint.finding.edit")
+    ) || (e["kind"].as_str() == Some("checkpoint.review.done")
+        && e["aborted_by_human"].as_bool().unwrap_or(false))
 }
 
 /// The rounds of `k` in a log already loaded, given the filings and aborts the replay counted or ignored.
@@ -165,6 +167,21 @@ fn rounds_in(
                     source: crate::ckhuman::SOURCE.to_string(),
                     ..Default::default()
                 })
+            }
+            Some("checkpoint.finding.edit") => {
+                if !counted.contains(&ev["seq"].as_u64().unwrap_or(0)) {
+                    continue;
+                }
+                let n = ev["round"].as_u64().unwrap_or(0) as u32;
+                let i = (ev["index"].as_u64().unwrap_or(1) as usize).wrapping_sub(1);
+                if let Some(f) = out
+                    .iter_mut()
+                    .rev()
+                    .find(|r| r.round == n && is_human(&r.source))
+                    .and_then(|r| r.findings.get_mut(i))
+                {
+                    crate::ckhuman::apply_edit(f, ev);
+                }
             }
             Some("checkpoint.review.done") => {
                 // An abort the replay ignored ends no round (K-11 finding f1.1).
@@ -266,6 +283,7 @@ fn fate_text_with(
                 )
             }
         }
+        Some((x, why)) if x == "resolved" => t("ck_human.fate.resolved", &[("why", &why)]),
         Some((_, why)) => t(
             "sweep_core.ckreview.fate_text.4",
             &[("why", &why.to_string())],
@@ -753,7 +771,7 @@ pub fn open_low(p: &Project, st: &State, k: &str) -> R<Vec<Value>> {
 }
 
 pub fn copy_path(p: &Project, k: &str) -> PathBuf {
-    p.work_dir().join(format!("{k}-review"))
+    p.copy_dir(format!("{k}-review"))
 }
 
 /// The sentence that says the reviewer's copy of `k` is missing, when a review round is open and the
@@ -1016,7 +1034,7 @@ pub fn remove_copy(p: &Project, pl: &Plan, k: &str) {
 /// checkpoint branch stands on, so nothing done in it reaches the branch.
 pub(crate) fn make_copy(p: &Project, pl: &Plan, k: &str) -> R<PathBuf> {
     remove_copy(p, pl, k);
-    let root = copy_path(p, k);
+    let root = p.place_copy(format!("{k}-review"))?;
     let repos = run::checkpoint_repos(p, pl, k)?;
     let several = repos.len() > 1;
     for r in repos {
@@ -1045,7 +1063,7 @@ pub(crate) fn make_copy(p: &Project, pl: &Plan, k: &str) -> R<PathBuf> {
 }
 
 pub(crate) fn cp_content(p: &Project, k: &str) -> R<String> {
-    p.content_hash(&p.work_dir().join(k))
+    p.content_hash(&p.copy_dir(k))
 }
 
 fn refuse_not_ready(k: &str, because: &str) -> crate::refusal::Fail {
@@ -1294,7 +1312,7 @@ pub fn brief(p: &Project, k: &str) -> R<PathBuf> {
             &strings::t("sweep_core.ckreview.brief.10", &[]),
         ));
     }
-    let wc = p.work_dir().join(k);
+    let wc = p.copy_dir(k);
     let content = p.content_hash(&wc)?;
     if passed_at(p, &st, k, &content)? {
         return Err(refuse_not_ready(
@@ -2001,7 +2019,7 @@ pub(crate) fn prepare_findings(
                 .filter(|(i, f)| {
                     matches!(
                         fate(st, k, r.round, *i, f).map(|x| x.0).as_deref(),
-                        Some("accepted") | Some("declined")
+                        Some("accepted") | Some("declined") | Some("resolved")
                     )
                 })
                 .map(|(_, f)| (norm(s(f, "title")), norm(finding_where(f))))
@@ -2204,7 +2222,7 @@ pub fn report(
         let content = cp_content(p, k)?;
         if content != round.content {
             // Edits nobody committed are named, with the command that discards them.
-            let stray = crate::repaircopy::stray_or_none(&p.work_dir().join(k));
+            let stray = crate::repaircopy::stray_or_none(&p.copy_dir(k));
             if !stray.is_empty() {
                 return Err(refuse_owned(
                     strings::t("sweep_core.ckreview.report.5", &[("k", k)]),
@@ -2625,7 +2643,8 @@ fn unrun_checks(
 
 /// The checkpoint a reviewer's copy belongs to, when the command runs inside one with a round open.
 fn copy_of_open_round(p: &Project, what: &str) -> R<(String, PathBuf)> {
-    let top = p.top.clone();
+    // A review copy a worktree session made is read by its place in the main checkout.
+    let top = crate::store::layout::as_in_main(&p.top);
     let name = top
         .strip_prefix(p.work_dir())
         .ok()
@@ -2650,7 +2669,7 @@ fn copy_of_open_round(p: &Project, what: &str) -> R<(String, PathBuf)> {
             strings::t("sweep_core.ckreview.copy_of_open_round.3", &[]),
         ));
     }
-    Ok((k, top))
+    Ok((k, p.top.clone()))
 }
 
 /// `bf evidence run --probe <K> -- <command>`.
@@ -3063,6 +3082,13 @@ pub fn settle(
         .ck_fix
         .as_ref()
         .is_some_and(|f| f.checkpoint == k && !matches!(f.phase.as_str(), "parked" | "low"));
+    // A fix that waits for the human (parked, or in its low step) is open too: a finding it was opened for that
+    // the human decides leaves it the same way (R-57). The bound it has stays, the words after the park, so the
+    // event carries no `mid_fix` mark and the replay reads the phase instead.
+    let waiting = st
+        .ck_fix
+        .as_ref()
+        .is_some_and(|f| f.checkpoint == k && matches!(f.phase.as_str(), "parked" | "low"));
     let bound = match if mid {
         events::decision_bound_mid_fix(&st, k, base, u64::MAX)
     } else {
@@ -3108,18 +3134,7 @@ pub fn settle(
                "turn": turn, "quote": quote.trim(),
                "read_as": crate::decisions::read_as_stored(&read_as)});
     let mut items: Vec<(String, Value)> = Vec::new();
-    let mut ends = false;
-    let mut goes_on = false;
-    if mid {
-        let f = st.ck_fix.clone().unwrap_or_default();
-        let had = crate::ckfix::has_commits(p, &f);
-        data["mid_fix"] = json!(true);
-        data["had_commits"] = json!(had);
-        let mut o = f.clone();
-        let last = crate::ckfix::decide_in(&mut o, &pairs, fate_name, had, 0);
-        ends = last && !had;
-        goes_on = last && had;
-    }
+    let (ends, goes_on, spent) = fix_leave_data(p, &st, &pairs, fate_name, mid, waiting, &mut data);
     items.push(("checkpoint.finding.settle".to_string(), data));
     if ends {
         let pl = plan::load(p)?;
@@ -3129,6 +3144,66 @@ pub fn settle(
     events::append_many(p, items)?;
     crate::ckaudit::receipt_on_decisions(p, k)?;
     let mut v = json!({"checkpoint": k, "settled": picked.len(), "fate": fate_name});
+    fix_leave_reply(p, &st, k, mid, waiting, ends, goes_on, spent, &mut v)?;
+    p.write_guard()?;
+    Ok(v)
+}
+
+/// The fix of `k` and where the human's decision of a finding meets it (R-57): `mid` while it is at work (a
+/// decided finding leaves it), `waiting` while it is parked or in its low step (it leaves it too, and the fix
+/// stays where it is).
+pub(crate) fn fix_state(st: &State, k: &str) -> (bool, bool) {
+    let open = st.ck_fix.as_ref().filter(|f| f.checkpoint == k);
+    let waits = |f: &crate::events::CkFixOpen| matches!(f.phase.as_str(), "parked" | "low");
+    (open.is_some_and(|f| !waits(f)), open.is_some_and(waits))
+}
+
+/// What a finding the human decided does to the open fix, written into the event `data`: whether the fix had
+/// commits, and as the result (the fix has no work left and ends, goes on to its review, is spent while parked).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn fix_leave_data(
+    p: &Project,
+    st: &State,
+    pairs: &[(u32, u32)],
+    fate_name: &str,
+    mid: bool,
+    waiting: bool,
+    data: &mut Value,
+) -> (bool, bool, bool) {
+    let (mut ends, mut goes_on, mut spent) = (false, false, false);
+    if mid {
+        let f = st.ck_fix.clone().unwrap_or_default();
+        let had = crate::ckfix::has_commits(p, &f);
+        data["mid_fix"] = json!(true);
+        data["had_commits"] = json!(had);
+        let mut o = f.clone();
+        let last = crate::ckfix::decide_in(&mut o, pairs, fate_name, had, 0);
+        ends = last && !had;
+        goes_on = last && had;
+    } else if waiting {
+        let f = st.ck_fix.clone().unwrap_or_default();
+        let had = crate::ckfix::has_commits(p, &f);
+        data["had_commits"] = json!(had);
+        let mut o = f.clone();
+        crate::ckfix::decide_in(&mut o, pairs, fate_name, had, 0);
+        spent = crate::ckfix::none_left(&o);
+    }
+    (ends, goes_on, spent)
+}
+
+/// The fix part of the reply to a decision, after the event is written.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn fix_leave_reply(
+    p: &Project,
+    st: &State,
+    k: &str,
+    mid: bool,
+    waiting: bool,
+    ends: bool,
+    goes_on: bool,
+    spent: bool,
+    v: &mut Value,
+) -> R<()> {
     if mid {
         crate::ckfix::write_overlay(p)?;
         v["fix_open"] = json!(!ends);
@@ -3148,9 +3223,28 @@ pub fn settle(
                 .map(|f| f.phase.clone())
                 .unwrap_or_default());
         }
+    } else if waiting {
+        // The fix stays where it is until the human releases it; with no work left in it, only the release.
+        v["fix_open"] = json!(true);
+        v["phase"] = json!(st
+            .ck_fix
+            .as_ref()
+            .map(|f| f.phase.clone())
+            .unwrap_or_default());
+        if spent {
+            v["message"] = json!(crate::strings::t(
+                "ck_fix_rounds.parked.all_decided",
+                &[
+                    ("k", k),
+                    (
+                        "release",
+                        &crate::strings::t("ck_fix_rounds.parked.release", &[("k", k)])
+                    ),
+                ],
+            ));
+        }
     }
-    p.write_guard()?;
-    Ok(v)
+    Ok(())
 }
 
 /// The judge's accept of findings of the checkpoint's own review (R-75, D-98): the path of `settle` with no

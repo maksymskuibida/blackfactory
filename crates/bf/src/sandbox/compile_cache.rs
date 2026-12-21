@@ -239,7 +239,7 @@ pub fn tier_with(
 
 /// Is this a check of scope `unit` that runs in its unit's own working copy?
 pub fn own_copy(p: &Project, check_scope: &str, unit: Option<&str>, dir: &Path) -> bool {
-    check_scope == "unit" && unit.is_some_and(|u| dir == p.work_dir().join(u))
+    check_scope == "unit" && unit.is_some_and(|u| dir == p.copy_dir(u))
 }
 
 /// What a check gets of the cache: `Units` only for a check of scope `unit` in its own unit's copy

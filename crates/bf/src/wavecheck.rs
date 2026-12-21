@@ -192,7 +192,7 @@ pub fn close_blockers(pl: &Plan, st: &State, k: &str) -> Vec<String> {
 // ---- running the checks on a copy ----
 
 fn copy_path(p: &Project, k: &str, wave: u32) -> PathBuf {
-    p.work_dir().join(format!("{k}-wave-{wave}"))
+    p.copy_dir(format!("{k}-wave-{wave}"))
 }
 
 fn remove_copy(p: &Project, pl: &Plan, k: &str, wave: u32) {
@@ -224,7 +224,7 @@ fn remove_copy(p: &Project, pl: &Plan, k: &str, wave: u32) {
 /// change what is checked.
 fn make_copy(p: &Project, pl: &Plan, k: &str, wave: u32) -> R<PathBuf> {
     remove_copy(p, pl, k, wave);
-    let root = copy_path(p, k, wave);
+    let root = p.place_copy(format!("{k}-wave-{wave}"))?;
     let repos = run::checkpoint_repos(p, pl, k)?;
     let several = repos.len() > 1;
     for r in repos {
@@ -264,7 +264,7 @@ struct Executed {
 /// gets a sealed receipt bound to that content. A command that passed also counts for a checkpoint check
 /// with the same command.
 fn execute(p: &Project, pl: &Plan, k: &str, wave: u32) -> R<Executed> {
-    let wt_root = p.work_dir().join(k);
+    let wt_root = p.copy_dir(k);
     let copy = make_copy(p, pl, k, wave)?;
     let result = (|| -> R<Executed> {
         let content = p.content_hash(&copy)?;
@@ -445,7 +445,7 @@ pub fn run_step(p: &Project, k: &str, wave: u32) -> R<Value> {
                 ));
             }
         }
-        let content = p.content_hash(&p.work_dir().join(k))?;
+        let content = p.content_hash(&p.copy_dir(k))?;
         events::append(
             p,
             "wave.check.start",
@@ -456,7 +456,7 @@ pub fn run_step(p: &Project, k: &str, wave: u32) -> R<Value> {
         Ok(e) => e,
         Err(e) => {
             // Do not leave the wave marked as running when the copy could not even be made.
-            let content = p.content_hash(&p.work_dir().join(k)).unwrap_or_default();
+            let content = p.content_hash(&p.copy_dir(k)).unwrap_or_default();
             events::append(
                 p,
                 "wave.check.run",
@@ -528,7 +528,7 @@ pub fn maybe_open(p: &Project) -> R<()> {
         if st.closed.contains_key(&k) {
             continue;
         }
-        let wc = p.work_dir().join(&k);
+        let wc = p.copy_dir(&k);
         let content = p.content_hash(&wc).unwrap_or_default();
         if content.is_empty() || st.ck_declined.contains(&format!("{k}@{content}")) {
             continue;

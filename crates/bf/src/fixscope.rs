@@ -35,7 +35,7 @@ pub fn in_list(p: &Project, k: &str, live: &Live, path: &str) -> bool {
         .iter()
         .any(|g| util::path_matches(&g.to_lowercase(), &lower))
         || (live.test_dirs.iter().any(|g| util::path_matches(g, path))
-            && !p.work_dir().join(k).join(path).exists())
+            && !p.copy_dir(k).join(path).exists())
 }
 
 /// The files a gap note names: words that read as a path (a folder part, or a name with an extension).

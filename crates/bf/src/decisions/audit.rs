@@ -216,6 +216,13 @@ pub fn rows(events: &[Value], scope: &Scope) -> Vec<Value> {
         if let Some(r) = ev.get("read_as") {
             row["read_as"] = r.clone();
         }
+        // A finding the human filed or edited: its wording, and for an edit the wording it replaced.
+        if let Some(w) = ev["wording"].as_str().filter(|w| !w.is_empty()) {
+            row["wording"] = json!(w);
+        }
+        if let Some(b) = ev["before"]["text"].as_str() {
+            row["earlier"] = json!(b);
+        }
         // What became of the findings the event settled (R-30).
         let fate = ev["fate"].as_str().or(match kind {
             "review.finding.accept" | "unit.finding.accept" => Some("accepted"),

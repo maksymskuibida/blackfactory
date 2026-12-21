@@ -635,7 +635,9 @@ pub fn catch_up(p: &Project, budget: Budget) -> (absent::Say, Vec<Value>) {
             words("prompt")
         }
         .unwrap_or("");
-        if ev["text"].as_str() != Some(prompt)
+        // The log holds the human's words; a message an older build recorded holds the whole prompt.
+        let said = ev["text"].as_str();
+        if (said != Some(prompt) && said != Some(crate::gates::typed_words(prompt)))
             || ev["session"].as_str().is_some_and(|s| s != session)
         {
             let _ = fs::rename(&f, f.with_extension("unsealed"));

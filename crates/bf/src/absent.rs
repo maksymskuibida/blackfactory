@@ -185,18 +185,20 @@ pub fn replay(st: &mut State, ix: &HashMap<u64, usize>, ev: &Value, seq: u64, at
         }
         "absent.release" => {
             let by = sv("by");
-            let since = st.absent.returning.get(&session).copied();
+            // A release word releases at once, also as the first message of a session; the answer to
+            // the older release question still needs the session to be returning.
             let ok = st.absent.on
-                && since.is_some()
                 && match by.as_str() {
-                    "message" => turn_of(st, ix, tseq, &session, seq)
-                        .filter(|&i| {
-                            let w = &st.turns[i].text;
-                            (is_release_word(w) || was_release_word(w))
-                                && since.is_some_and(|s| s < tseq)
-                        })
-                        .is_some(),
-                    "ask" => true,
+                    "message" => {
+                        !st.absent_nested.contains(&session)
+                            && turn_of(st, ix, tseq, &session, seq)
+                                .filter(|&i| {
+                                    let w = &st.turns[i].text;
+                                    is_release_word(w) || was_release_word(w)
+                                })
+                                .is_some()
+                    }
+                    "ask" => st.absent.returning.contains_key(&session),
                     _ => false,
                 };
             if !ok {
@@ -345,11 +347,15 @@ pub fn on_turn_with(
         .unwrap_or("")
         .trim()
         .to_string();
-    let prompt = payload
-        .get("prompt")
-        .or_else(|| payload.get("user_prompt"))
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
+    // The command, the release word and the brief form are read from the human's own words, what follows
+    // the blocks the host puts in front of them.
+    let prompt = crate::gates::typed_words(
+        payload
+            .get("prompt")
+            .or_else(|| payload.get("user_prompt"))
+            .and_then(|v| v.as_str())
+            .unwrap_or(""),
+    );
     let mut st = events::replay(p)?;
     let mut wrote = false;
     if !session.is_empty() && !st.absent_known.contains(&session) {
@@ -409,8 +415,7 @@ pub fn on_turn_with(
         wrote = true;
     }
     if recorded && !nested && !cmd && is_on(&st) && !session.is_empty() {
-        let before = st.absent.returning.get(&session).is_some_and(|s| *s < tseq);
-        if before && is_release_word(prompt) {
+        if is_release_word(prompt) {
             events::append(
                 p,
                 "absent.release",

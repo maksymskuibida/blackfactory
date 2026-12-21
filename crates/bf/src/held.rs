@@ -20,6 +20,9 @@ pub struct Held {
     pub edit: Option<Edit>,
     /// Why they do not fit, in the engine's own words; empty when they do.
     pub problem: String,
+    /// The approved record of each ID on disk, the "before" of the page. A record whose approval kept no
+    /// text has none here and reads as the file.
+    approved: BTreeMap<String, Value>,
 }
 
 /// The held operations of the open (or narrowed) amendment, if it holds any.
@@ -36,7 +39,16 @@ pub fn of(p: &Project, st: &State) -> R<Option<Held>> {
         Err(Fail::Refused(r)) => (None, r.because),
         Err(Fail::Error(e)) => return Err(Fail::Error(e)),
     };
+    let approved: BTreeMap<String, Value> = edit
+        .as_ref()
+        .map(|e| {
+            e.disk_ids()
+                .filter_map(|id| crate::amend::before_record(st, id).map(|r| (id.clone(), r)))
+                .collect()
+        })
+        .unwrap_or_default();
     Ok(Some(Held {
+        approved,
         amend: a.id.clone(),
         status: a.status.clone(),
         ops: a.ops.len(),
@@ -46,6 +58,14 @@ pub fn of(p: &Project, st: &State) -> R<Option<Held>> {
 }
 
 impl Held {
+    /// The "before" of a record: the approved one, else the file as it is now.
+    fn was(&self, e: &Edit, id: &str) -> Option<Value> {
+        self.approved
+            .get(id)
+            .cloned()
+            .or_else(|| e.disk_record(id).cloned())
+    }
+
     /// The plan as it will read after approval, built on the plan in force.
     pub fn plan(&self, base: &Plan) -> Option<Plan> {
         let e = self.edit.as_ref()?;
@@ -176,11 +196,11 @@ impl Held {
                 .and_then(|m| m.as_object().cloned())
                 .unwrap_or_default();
             let (eid, how, was) = if let Some((old, _)) = e.renames.iter().find(|(_, n)| *n == id) {
-                (old.clone(), "changed", e.disk_record(old).cloned())
+                (old.clone(), "changed", self.was(e, old))
             } else if e.created.contains(&id) || e.disk_record(&id).is_none() {
                 (format!("new-{id}"), "new", None)
             } else {
-                (id.clone(), "changed", e.disk_record(&id).cloned())
+                (id.clone(), "changed", self.was(e, &id))
             };
             if mark.get("how").is_none() {
                 mark.insert("how".into(), json!(how));
@@ -203,12 +223,12 @@ impl Held {
                 mark["kind"] = json!("unit");
                 out.push(
                     json!({"id": id, "how": "changed", "kept": false, "record": u,
-                    "was": e.disk_record(id).cloned().unwrap_or(Value::Null), "mark": mark}),
+                    "was": self.was(e, id).unwrap_or(Value::Null), "mark": mark}),
                 );
             }
         }
         for id in self.gone() {
-            if let Some(old) = e.disk_record(&id) {
+            if let Some(old) = self.was(e, &id) {
                 out.push(json!({"id": format!("gone-{id}"), "how": "removed", "kept": false,
                     "record": Value::Null, "was": old, "mark": {"how": "gone", "kind": "checkpoint"}}));
             }

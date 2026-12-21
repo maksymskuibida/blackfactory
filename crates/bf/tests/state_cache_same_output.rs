@@ -19,7 +19,6 @@ use std::fs;
 
 fn canon(mut v: Value) -> Value {
     for key in [
-        "ck_human_filed",
         "ck_human_seqs",
         "ck_abort_ignored",
         "ck_unconfirming",

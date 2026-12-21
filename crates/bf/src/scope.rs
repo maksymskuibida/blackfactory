@@ -243,7 +243,7 @@ pub fn hard_rule(p: &Project, pl: &Plan, st: &State, unit: &str, raw: &str) -> O
         return Some(strings::t("sweep_core.scope.hard_rule.3", &[]));
     }
     // A link in the unit's working copy, or a folder that is one, leads somewhere the name does not say.
-    let wc = p.work_dir().join(unit);
+    let wc = p.copy_dir(unit);
     let mut at = wc.clone();
     for c in &comps {
         at.push(c);

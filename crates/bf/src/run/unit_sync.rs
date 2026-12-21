@@ -30,7 +30,7 @@ fn ctx(p: &Project, unit: &str) -> Option<Ctx> {
     let u = pl.unit(unit)?;
     let rp = p.repo_of_unit(u).ok()?;
     let (repo, name) = (rp.path.clone(), rp.name.clone());
-    let wt = p.work_dir().join(unit);
+    let wt = p.copy_dir(unit);
     wt.join(".git").exists().then(|| Ctx {
         wt,
         repo,
@@ -339,7 +339,7 @@ pub(crate) fn aborted_in(p: &Project, evs: &[Value], unit: &str) -> Vec<String> 
 
 /// The directive's data of a builder's unit: `sync_conflicts` and `sync_aborted`.
 pub(crate) fn decorate(p: &Project, unit: &str, d: &mut Value) {
-    let wt = p.work_dir().join(unit);
+    let wt = p.copy_dir(unit);
     let conflicts = unmerged(&wt);
     if !conflicts.is_empty() {
         d["sync_conflicts"] = json!(conflicts);
@@ -353,7 +353,7 @@ pub(crate) fn decorate(p: &Project, unit: &str, d: &mut Value) {
 /// The builder's brief sections for a merge left in progress and for an aborted sync.
 pub(crate) fn brief_md(p: &Project, unit: &str) -> String {
     use crate::strings::t;
-    let wt = p.work_dir().join(unit);
+    let wt = p.copy_dir(unit);
     let mut md = String::new();
     let conflicts = unmerged(&wt);
     if !conflicts.is_empty() {
@@ -396,7 +396,7 @@ pub(crate) fn brief_md(p: &Project, unit: &str) -> String {
 
 /// The files that still hold a conflict mark: the unmerged ones and those the sync named.
 pub(crate) fn marked_files(p: &Project, unit: &str) -> Vec<String> {
-    let wt = p.work_dir().join(unit);
+    let wt = p.copy_dir(unit);
     let mut files = unmerged(&wt);
     if let Some(e) = latest_auto(p, unit) {
         for f in str_list(&e, "conflicts") {
@@ -437,7 +437,7 @@ pub(crate) fn marked_files(p: &Project, unit: &str) -> Vec<String> {
 /// files that still hold marks; with none left the merge is finished with one commit.
 pub(crate) fn finish_merge(p: &Project, unit: &str) -> R<()> {
     use crate::strings::t;
-    let wt = p.work_dir().join(unit);
+    let wt = p.copy_dir(unit);
     if !merge_in_progress(&wt) {
         return Ok(());
     }
@@ -622,7 +622,7 @@ pub(crate) fn resolution_diff(p: &Project, unit: &str) -> Option<(Vec<String>, S
     if files.is_empty() {
         return None;
     }
-    let wt = p.work_dir().join(unit);
+    let wt = p.copy_dir(unit);
     let m = gitx::must(&wt, &["rev-list", "--merges", "-n1", "HEAD"]).ok()?;
     if m.is_empty() {
         return None;

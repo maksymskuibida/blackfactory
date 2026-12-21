@@ -51,6 +51,17 @@ fn without_reminders(text: &str) -> (&str, bool) {
     (t, stripped)
 }
 
+/// The human's own words of a prompt: what follows the `<system-reminder>` blocks the host puts in front of
+/// it. The turn is recorded with them, and the flag's part of the turn, the required-model line and the
+/// check of a pending note read them; text in a block is never the human's. A prompt with no block in
+/// front is returned as it is.
+pub fn typed_words(text: &str) -> &str {
+    match without_reminders(text) {
+        (words, true) => words,
+        _ => text,
+    }
+}
+
 /// Is the whole prompt one of the host's own forms? Names the form. Anchored at both ends for the
 /// element forms, so a human message that contains or quotes a block is not matched.
 pub fn host_form(text: &str) -> Option<String> {
@@ -329,7 +340,8 @@ pub fn classify_prompt(
             if !Path::new(cwd).starts_with(project_root) {
                 return Err(strings::t("sweep_core.gates.classify_prompt.10", &[]));
             }
-            if Path::new(cwd).starts_with(crate::store::layout::work_root(Path::new(project_root)))
+            if crate::store::layout::as_in_main(Path::new(cwd))
+                .starts_with(crate::store::layout::work_root(Path::new(project_root)))
             {
                 return Err(strings::t("sweep_core.gates.classify_prompt.11", &[]));
             }
@@ -349,7 +361,9 @@ pub fn classify_prompt(
             &[("check", check)],
         ));
     }
-    Ok((text.to_string(), check))
+    // The turn holds the human's words only; the host's own message and the transcript row were judged
+    // above on the whole prompt.
+    Ok((typed_words(text).to_string(), check))
 }
 
 fn expand_home(p: &str) -> String {
@@ -1786,6 +1800,27 @@ pub fn design_made(p: &Project, id: &str, kind: &str, m: &Made) -> R<()> {
     Ok(())
 }
 
+/// The `design.made` events of several records in one write to the log: one event for each, in order, as
+/// `design_made` writes them, with one load of the log and one write for the whole batch.
+pub fn designs_made(p: &Project, made: &[(&str, &str, &Made)]) -> R<()> {
+    if made.is_empty() {
+        return Ok(());
+    }
+    let items: Vec<(String, Value)> = made
+        .iter()
+        .map(|(id, kind, m)| {
+            (
+                MADE_EVENT.to_string(),
+                json!({"record": id, "record_kind": kind, "subject": m.subject, "role": m.role,
+                    "model": m.model, "lifted": m.lifted}),
+            )
+        })
+        .collect();
+    events::append_many(p, items)?;
+    p.write_guard()?;
+    Ok(())
+}
+
 /// Who made each record, by ID: the latest `design.made` event of each.
 pub fn made_by(p: &Project) -> R<BTreeMap<String, Value>> {
     let log = events::load_log(p)?;
@@ -2336,6 +2371,42 @@ pub fn amendments_json(st: &State) -> Vec<Value> {
                 "withdrawn_why": a.withdrawn_why})
         })
         .collect()
+}
+
+/// `bf amend narrow --again [A-n]`: rebuild the stored "before" copies of a narrowed amendment from the
+/// approved content in the log, keeping its keep set, waived records and reasons. It is a new narrowing in
+/// the log, so the human reads the page again before approving. It refuses when a record's approved text
+/// cannot be read from the log, and names that record.
+pub fn amend_narrow_again(p: &Project, arg: Option<&str>) -> R<Value> {
+    let st = events::require_chain(p)?;
+    let a = match arg {
+        Some(id) => st.amends.iter().find(|a| a.id == id),
+        None => st.amends.iter().rev().find(|a| a.status == "narrowed"),
+    };
+    let Some(a) = a.filter(|a| a.status == "narrowed") else {
+        return Err(refuse_owned(
+            strings::t("cli.amend.again.none.refused", &[]),
+            strings::t("cli.amend.again.none.because", &[]),
+            vec![strings::t("cli.amend.again.none.do_this", &[])],
+            strings::t("cli.amend.again.none.worked_when", &[]),
+        ));
+    };
+    let (_, lost) = crate::amend::wrong_before(&st, a);
+    if !lost.is_empty() {
+        return Err(refuse_owned(
+            strings::t("cli.amend.again.lost.refused", &[("amend", &a.id)]),
+            strings::t("cli.amend.again.lost.because", &[("ids", &lost.join(", "))]),
+            vec![strings::t(
+                "cli.amend.again.lost.do_this",
+                &[("amend", &a.id)],
+            )],
+            strings::t("cli.amend.again.lost.worked_when", &[]),
+        ));
+    }
+    let file = json!({"amend": a.id, "keep": a.keep, "waive": a.waive, "reasons": a.reasons});
+    let mut out = amend_narrow(p, &file)?;
+    out["rebuilt_before"] = json!(true);
+    Ok(out)
 }
 
 pub fn amend_narrow(p: &Project, file: &Value) -> R<Value> {

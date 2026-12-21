@@ -1766,7 +1766,7 @@ fn base_profile(p: &Project, dir: &Path, network: bool) -> String {
         &p.transcript_root(),
         &repo_paths,
     );
-    if crate::sandbox::is_review_copy(&p.work_dir(), dir) {
+    if crate::sandbox::is_review_copy(&p.work_dir(), &crate::store::layout::as_in_main(dir)) {
         profile = crate::sandbox::review_profile(&profile, &repo_paths);
     }
     profile
@@ -2712,7 +2712,7 @@ pub fn unit_landing_needs<'a>(
     unit: &str,
     content: &str,
 ) -> Vec<UnitNeed<'a>> {
-    let wt = p.work_dir().join(unit);
+    let wt = p.copy_dir(unit);
     let mut out = Vec::new();
     // A unit or a check changed by an amendment the human has not approved is a draft: landing waits.
     for d in pl.unit(unit).into_iter().chain(pl.unit_checks(unit)) {
@@ -2902,7 +2902,7 @@ pub fn verify_full(p: &Project, unit: Option<&str>, checkpoint: Option<&str>) ->
     let mut pass_marks: Vec<PassAfterFailure> = Vec::new();
     let mut unmet: Vec<(String, String)> = Vec::new();
     if let Some(u) = unit {
-        let dir = p.work_dir().join(u);
+        let dir = p.copy_dir(u);
         let st = crate::events::replay(p)?;
         // A landed unit's working copy is removed: its content is what its `unit.land` event recorded.
         let landed = st
@@ -2929,7 +2929,7 @@ pub fn verify_full(p: &Project, unit: Option<&str>, checkpoint: Option<&str>) ->
     }
     if let Some(k) = checkpoint {
         let rec = p.require_record(k)?;
-        let dir = p.work_dir().join(k);
+        let dir = p.copy_dir(k);
         let top = if dir.is_dir() { dir } else { p.top.clone() };
         current = Some((
             p.content_hash(&top)?,

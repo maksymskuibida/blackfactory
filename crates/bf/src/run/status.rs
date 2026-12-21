@@ -127,7 +127,7 @@ pub fn status(p: &Project) -> R<Value> {
             },
             "paused": st.units.get(i).is_some_and(|u| u.paused),
             "idle_minutes": idle.iter().find(|x| x["unit"] == i.as_str()).map(|x| x["minutes"].clone()),
-            "sync_conflicts": super::unit_sync::unmerged(&p.work_dir().join(i)),
+            "sync_conflicts": super::unit_sync::unmerged(&p.copy_dir(i)),
             "sync_aborted": super::unit_sync::aborted_in(p, &log_events, i),
             "scope_request": crate::scope::request_json(&st, i),
             "scope_grants": crate::scope::grants_json(&st, i),

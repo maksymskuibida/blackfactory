@@ -305,7 +305,7 @@ fn run_turn(p: &Project, units: &[String], k: &str, marked: &mut bool) -> R<Valu
     )?;
     // The branches `unit_land` read before the lock may have moved while this landing waited for it:
     // another process writes them too. The branch reads and counts are read again under the lock.
-    let top = p.work_dir().join(k);
+    let top = p.copy_dir(k);
     gitx::memo::unlocked(&top);
     let st = events::require_chain(p)?;
     gates::refuse_if_drift(
@@ -457,7 +457,7 @@ fn run_turn(p: &Project, units: &[String], k: &str, marked: &mut bool) -> R<Valu
         let several = merged.len() > 1;
         let (content, verdict) = {
             let refs: Vec<&Ready> = merged.iter().map(|m| &m.r).collect();
-            let suite = suite_for(p, &pl, &st, &refs);
+            let suite = suite_for(p, &pl, &st, k, &refs);
             run_landing(p, &suite, &top, &refs, !several)?
         };
         match verdict {
@@ -511,7 +511,7 @@ fn run_turn(p: &Project, units: &[String], k: &str, marked: &mut bool) -> R<Valu
                         }
                         Merge::Done { before, tip } => {
                             let (content, v) = {
-                                let suite = suite_for(p, &pl, &st, &[&r]);
+                                let suite = suite_for(p, &pl, &st, k, &[&r]);
                                 run_landing(p, &suite, &top, &[&r], true)?
                             };
                             match v {
@@ -867,7 +867,7 @@ fn ready(
     }
     let repo = p.repo_of_unit(&u)?.clone();
     let ub = p.unit_branch(unit);
-    let wt = p.work_dir().join(unit);
+    let wt = p.copy_dir(unit);
     // A branch moved by hand away from what the engine left is never landed (TH-8).
     let step = crate::strings::t("git.step.land", &[("unit", unit)]);
     refuse_moved(p, st, &repo, unit, &ub, &step)?;
@@ -1099,9 +1099,22 @@ fn conflict_files(repo: &Path, cpb: &str, ub: &str) -> Option<Vec<String>> {
 struct Suite {
     exec: String,
     list: Vec<Attached>,
+    /// Where a check from the unit's own list runs: the copy of the unit's repository inside a checkpoint of
+    /// several repositories, as in the unit's own working copy. `None` runs everything in the checkpoint's
+    /// folder. A check the checkpoint record names (`unit_checks`) always runs in the checkpoint's folder.
+    repo_dir: Option<PathBuf>,
 }
 
-fn suite_for(p: &Project, pl: &Plan, st: &State, units: &[&Ready]) -> Suite {
+impl Suite {
+    fn dir_for<'a>(&'a self, a: &Attached, top: &'a Path) -> &'a Path {
+        match (&self.repo_dir, a.source) {
+            (Some(d), s) if s != "checkpoint" => d.as_path(),
+            _ => top,
+        }
+    }
+}
+
+fn suite_for(p: &Project, pl: &Plan, st: &State, k: &str, units: &[&Ready]) -> Suite {
     // The runs are recorded under a unit of the turn, never another. The landing runs the full suite of the
     // list, not the tests a unit names in its place (R-62 is for a unit's own check).
     let exec = units.first().map(|r| r.unit.clone()).unwrap_or_default();
@@ -1112,7 +1125,21 @@ fn suite_for(p: &Project, pl: &Plan, st: &State, units: &[&Ready]) -> Suite {
             a.command = c;
         }
     }
-    Suite { exec, list }
+    // In a checkpoint of several repositories each repository has its own copy under the checkpoint's folder,
+    // and a unit's own commands are written for its repository's root.
+    let repo_dir = units.first().and_then(|r| {
+        let several = checkpoint_repos(p, pl, k)
+            .map(|v| v.len() > 1)
+            .unwrap_or(false);
+        several
+            .then(|| checkpoint_wt(p, pl, k, &r.repo).ok())
+            .flatten()
+    });
+    Suite {
+        exec,
+        list,
+        repo_dir,
+    }
 }
 
 fn failing_names(r: &Value) -> Vec<String> {
@@ -1168,8 +1195,9 @@ fn run_checks(
     let reason = t("land_merge.rerun.reason", &[]);
     for a in &suite.list {
         let (id, argv) = (a.id(), a.command.clone());
+        let dir = suite.dir_for(a, top);
         let receipts = evidence::load_receipts(p)?;
-        let mut keys = vec![evidence::run_key(p, &argv, &content, top)];
+        let mut keys = vec![evidence::run_key(p, &argv, &content, dir)];
         keys.extend(
             units
                 .iter()
@@ -1180,9 +1208,9 @@ fn run_checks(
         }
         let mut tries = if retry { 2 } else { 1 };
         loop {
-            let attempt = evidence::next_attempt(p, &id, &argv, top)?;
+            let attempt = evidence::next_attempt(p, &id, &argv, dir)?;
             let repeat = (attempt > 1).then_some((attempt, reason.as_str()));
-            let r = evidence::run_with(p, &id, Some(&suite.exec), &argv, top, repeat)?;
+            let r = evidence::run_with(p, &id, Some(&suite.exec), &argv, dir, repeat)?;
             if r["exit"].as_i64() == Some(0) {
                 break;
             }

@@ -586,3 +586,33 @@ fn each_screens_counts_read_once_with_a_space_between_and_never_glued() {
         }
     }
 }
+
+#[test]
+fn the_review_findings_show_on_the_ui_gate_open_before_settled() {
+    let mut v = data("ui-filled.json");
+    v["review"] = serde_json::json!({ "parked": false, "round": 1, "max_rounds": 3, "findings": {
+        "holding": [{ "id": "F-902", "severity": "medium", "title": "Covered by a later check", "outcome": "fixed", "asks": "", "words": "", "action": "Add the check" }],
+        "low": [{ "id": "F-901", "severity": "low", "title": "A label reads loosely", "outcome": "open", "asks": "", "words": "", "action": "Reword the label" }] } });
+    let d = tempfile::TempDir::new().unwrap();
+    let p = d.path().join("variant.json");
+    std::fs::write(&p, serde_json::to_string(&v).unwrap()).unwrap();
+    let title = strings()["findings.review"].as_str().unwrap().to_string();
+    for size in BOTH {
+        let r = run_sample(&p, size, Scheme::Light, &format!("{HELP}
+            await raf(); await raf();
+            const f = filter(); if (f && f.getAttribute('aria-pressed') === 'true') {{ f.click(); await raf(); }}
+            const sec = document.getElementById('ui-card-review_findings');
+            const open = document.getElementById('F-901'), fixed = document.getElementById('F-902');
+            return {{ has: !!sec, title: sec && sec.querySelector('.sx-fold .sx-name').textContent.trim(),
+                     ids: sec ? [...sec.querySelectorAll('.gr-fcard')].map(c => c.id) : [],
+                     picks: open ? open.querySelectorAll('.picks button').length : -1,
+                     fixedPicks: fixed ? fixed.querySelectorAll('.picks').length : -1, settled: !!fixed && fixed.classList.contains('settled') }};"));
+        assert!(r.errors.is_empty(), "{:?}", r.errors);
+        assert_eq!(r.result["has"], true, "{size:?}");
+        assert_eq!(r.result["title"], title);
+        assert_eq!(r.result["ids"], serde_json::json!(["F-901", "F-902"]));
+        assert_eq!(r.result["picks"], 3);
+        assert_eq!(r.result["fixedPicks"], 0);
+        assert_eq!(r.result["settled"], true);
+    }
+}

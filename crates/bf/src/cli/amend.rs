@@ -79,6 +79,9 @@ pub(crate) fn cmd_amend(args: &Args) -> R<()> {
             }
         }
         Some("revise") => gates::amend_revise_answering(&p, &args.pos[2..], args.flag("answers"))?,
+        Some("narrow") if args.flag("again").is_some() || args.bools.contains("again") => {
+            gates::amend_narrow_again(&p, args.pos.get(2).map(|x| x.as_str()))?
+        }
         Some("narrow") => gates::amend_narrow(
             &p,
             &read_data_in(&p, args.need("file", &super::what("narrowing_file"))?)?,

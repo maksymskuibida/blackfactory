@@ -13,8 +13,7 @@ use common::*;
 use serde_json::{json, Value};
 use std::fs;
 
-const HASHED: [&str; 6] = [
-    "ck_human_filed",
+const HASHED: [&str; 5] = [
     "ck_human_seqs",
     "ck_abort_ignored",
     "ck_unconfirming",

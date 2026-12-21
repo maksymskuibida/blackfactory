@@ -32,8 +32,7 @@ fn events_of(path: &std::path::Path) -> Vec<Value> {
 
 /// The fields that are hash sets or hash maps: serialised in hash order, so equal states list their
 /// entries in any order. Each such list is sorted before two states are compared.
-const HASHED: [&str; 6] = [
-    "ck_human_filed",
+const HASHED: [&str; 5] = [
     "ck_human_seqs",
     "ck_abort_ignored",
     "ck_unconfirming",
@@ -253,7 +252,7 @@ fn a_fold_over_events_with_real_fields_is_cut_anywhere_and_fills_the_tables() {
         };
         assert!(n >= 2, "{key} holds {n} entries: {all}");
     }
-    for key in ["ck_human_filed", "ck_human_seqs", "ck_abort_ignored"] {
+    for key in ["ck_human_seqs", "ck_abort_ignored"] {
         assert!(all[key].as_array().unwrap().len() >= 2, "{key}: {all}");
     }
     assert!(all["ck_fix"].is_object(), "the fix is accepted: {}", all["ignored"]);

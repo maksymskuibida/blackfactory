@@ -29,6 +29,7 @@ section.card:has(.ui-host) > .secbody > .blocks { padding: 0; border: 0; gap: 0;
 .ui-screen { overflow: hidden; }
 .ui-sbody { display: flex; flex-direction: column; gap: 12px; padding: 4px 16px 16px; border-top: 1px solid var(--line-soft); }
 .ui-sbody[hidden] { display: none; }
+.ui-sbody > .gr-fcards { padding: 0; border-top: 0; }
 .ui-rowinfo { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; padding-top: 12px; }
 .ui-rowinfo .ref { min-height: 28px; }
 .ui-note { margin: 0; padding: 6px 10px; border-radius: var(--r-ctl); background: var(--accent-soft); color: var(--accent); font-size: var(--fs-md); }
@@ -74,6 +75,10 @@ window.BF.part('gate-ui', function (C) {
      unread filter of the bar hides them; their section head is the shell's shared one, with how many it hides and Show */
   K.read = true;
 
+  /* every finding of the design review, as cards of the shared findings part, in a section of their own before the screens */
+  var RV = SB.findings && SB.findings.rows ? SB.findings.rows(D.review) : { rows: [], counts: {} };
+  var RV_RECS = RV.rows.map(function (r) { return SB.findings.rec('review_findings', r); });
+
   /* the screens section becomes one section per screen; the canvas card goes on top. Their shell heads are hidden by the styles. */
   var secs = D.sections, at = -1, rowOf = {};
   secs.forEach(function (s, i) { if (s.id === 'screen' && at < 0) at = i; });
@@ -82,6 +87,7 @@ window.BF.part('gate-ui', function (C) {
     var made = screens.map(function (sc) { return { id: sc.id, title: L('screens.name', { id: sc.id, title: sc.title }), open: true, blocks: [{ type: 'uiscreen', id: sc.id }], rows: [] }; });
     if (at >= 0) secs.splice.apply(secs, [at, 1].concat(made)); else secs.unshift.apply(secs, made);
   }
+  if (RV.rows.length) secs.unshift({ id: 'review_findings', title: L('findings.review'), open: true, blocks: [{ type: 'uireview' }], rows: [] });
   secs.unshift({ id: 'ui-canvas', title: L('canvas.title'), open: true, blocks: [{ type: 'uicanvas' }], rows: [] });
 
   /* ------------------------------------------------------------ the records of the states */
@@ -90,6 +96,8 @@ window.BF.part('gate-ui', function (C) {
     return { section: sc.id, id: L('state.name', { screen: sc.id, state: st.name }), key: sc.id + '~' + st.name, hash: JSON.stringify([st.artboard || null, arr(st.steps)]) };
   }
   screens.forEach(function (sc) { arr(sc.states).forEach(function (st) { ALL.push(stateRec(sc, st)); }); });
+  RV_RECS.forEach(function (r) { ALL.push(r); });
+  var DRAWN = 0, DRAWN_ALL = screens.length + (RV.rows.length ? 1 : 0);
   var applied = false;
   function applyOnce() { if (!applied && rd() && rd().apply) { applied = true; rd().apply(ALL); } }
 
@@ -244,6 +252,44 @@ window.BF.part('gate-ui', function (C) {
     });
     return out;
   }
+  SB.uireview = function () {
+    if (!RV.rows.length) return null;
+    applyOnce();
+    var name = L('findings.review'), bodyId = 'ui-body-review_findings';
+    var body = el('div', 'ui-sbody', null, { id: bodyId });
+    var cd = { id: 'review_findings', name: name, tiles: [], els: {} };
+    var head = SB.sections.head({ name: name, bodyId: bodyId, open: !rd().foldClosed('review_findings', false), body: body, noCounts: true,
+      fold: function (o) { rd().setFold('review_findings', !o); },
+      markAll: function (mk) { rd().markMany(cd.tiles.map(function (t) { return t.rec; }), { name: name, render: renderAll, els: cd.els, button: mk }); } });
+    var cn = el('div', 'sx-counts'); head.root.appendChild(cn);
+    var list = el('div', 'gr-list gr-fcards');
+    RV.rows.forEach(function (row, i) {
+      var rec = RV_RECS[i], fc = SB.findings.card(row, rec, { render: renderAll, takeId: true });
+      cd.tiles.push({ el: fc.root, rec: rec, toggle: fc.toggle, mark: el('span') });
+      cd.els[rec.key] = fc.root; list.appendChild(fc.root);
+    });
+    body.appendChild(list);
+    cd.update = function (unread, changed, hidden) {
+      cn.textContent = '';
+      var add = SB.sections.addCount;
+      add(cn, el('span', null, SB.sections.count('sections.records', cd.tiles.length)));
+      if (unread) add(cn, el('span', null, SB.sections.count('sections.unread', unread)));
+      if (changed) add(cn, el('span', null, SB.sections.count('sections.changed', changed)));
+      ['critical', 'high', 'medium', 'low'].forEach(function (k) {
+        if (RV.counts[k]) add(cn, el('span', 'gr-lv lvl-' + k, L('findings.level_count', { level: L('findings.level_' + k) || k, n: RV.counts[k] })));
+      });
+      if (hidden) {
+        var hb = el('button', 'sx-hidden', cnt('filter.hidden_count', hidden), { type: 'button', 'aria-label': L('filter.show_hidden', { name: name }) });
+        hb.addEventListener('click', function () { rd().showSection('review_findings', true, renderAll); });
+        add(cn, hb);
+      }
+      head.setCanMark(unread > 0);
+    };
+    CARDS.push(cd);
+    var host = el('div', 'ui-host', el('div', 'ui-screen', [head.root, body], { 'data-place': '1', id: 'ui-card-review_findings' }));
+    if (++DRAWN === DRAWN_ALL) renderAll();
+    return host;
+  };
   SB.uiscreen = function (b) {
     var sc = screens.filter(function (x) { return x.id === b.id; })[0];
     if (!sc) return null;
@@ -301,7 +347,7 @@ window.BF.part('gate-ui', function (C) {
     }
     var host = el('div', 'ui-host', card);
     /* the last card draws the marks of every card: the filter, the counts and the progress */
-    if (CARDS.length === screens.length) renderAll();
+    if (++DRAWN === DRAWN_ALL) renderAll();
     return host;
   };
 
