@@ -187,10 +187,17 @@ fn a_workspace_with_two_repositories_closes_one_checkpoint_over_both() {
 }
 
 /// At landing, a unit's checks run in its own repository's copy inside a checkpoint of several repositories,
-/// as they do in the unit's own working copy, and not in the checkpoint's folder above both copies.
-#[test]
-fn a_unit_check_runs_in_its_repository_copy_when_a_checkpoint_holds_two_repositories() {
+/// as they do in the unit's own working copy, and not in the checkpoint's folder above both copies. With
+/// `on_checkpoint` the check comes from the checkpoint record's `unit_checks`, else from the run's list.
+fn unit_check_lands_in_repo_copy(on_checkpoint: bool) {
     let fx = Fx::workspace(&["app", "api"]);
+    // `ls src` passes in a repository's root and fails in the checkpoint's folder, which holds app/ and api/.
+    let unit_checks = if on_checkpoint {
+        "unit_checks=[{ name=\"own\", command=\"ls src\" }]\nunit_checks_reason=\"Each unit lists its sources.\"\n"
+    } else {
+        ""
+    };
+    let k1 = format!("id=\"K-1\"\nkind=\"checkpoint\"\nstop_why=\"Test fixture.\"\ntitle=\"Both\"\nafter=[\"U-1\",\"U-2\"]\nproves=[\"R-1\"]\nchecks=[\"X-3\"]\n{unit_checks}");
     put_all(
         &fx,
         &[
@@ -200,7 +207,7 @@ fn a_unit_check_runs_in_its_repository_copy_when_a_checkpoint_holds_two_reposito
             ("check", "id=\"X-1\"\nkind=\"check\"\ntitle=\"a\"\nhow=\"command\"\ncommand=\"test -f src/a.txt\"\nproves=[\"R-1\"]\nscope=\"unit\"\nunit=\"U-1\"\n"),
             ("check", "id=\"X-2\"\nkind=\"check\"\ntitle=\"b\"\nhow=\"command\"\ncommand=\"test -f src/b.txt\"\nproves=[\"R-1\"]\nscope=\"unit\"\nunit=\"U-2\"\n"),
             ("check", "id=\"X-3\"\nkind=\"check\"\ntitle=\"both\"\nhow=\"command\"\ncommand=\"ls app/src/a.txt api/src/b.txt\"\nproves=[\"R-1\"]\nscope=\"checkpoint\"\n"),
-            ("checkpoint", "id=\"K-1\"\nkind=\"checkpoint\"\nstop_why=\"Test fixture.\"\ntitle=\"Both\"\nafter=[\"U-1\",\"U-2\"]\nproves=[\"R-1\"]\nchecks=[\"X-3\"]\n"),
+            ("checkpoint", &k1),
         ],
     );
     approve_plan(&fx);
@@ -208,10 +215,15 @@ fn a_unit_check_runs_in_its_repository_copy_when_a_checkpoint_holds_two_reposito
     fx.must(&["checks", "wave", "propose", "none"]);
     fx.human("No wave checks for this run.");
     fx.must(&["checks", "wave", "set", "--quote", "No wave checks"]);
-    // `ls src` passes in a repository's root and fails in the checkpoint's folder, which holds app/ and api/.
-    fx.must(&["checks", "unit", "propose", "override", "own=ls src"]);
-    fx.human("Use ls src for every unit.");
-    fx.must(&["checks", "unit", "set", "--quote", "Use ls src for every unit"]);
+    if on_checkpoint {
+        fx.must(&["checks", "unit", "propose", "none"]);
+        fx.human("No other checks for every unit in this run.");
+        fx.must(&["checks", "unit", "set", "--quote", "No other checks for every unit"]);
+    } else {
+        fx.must(&["checks", "unit", "propose", "override", "own=ls src"]);
+        fx.human("Use ls src for every unit.");
+        fx.must(&["checks", "unit", "set", "--quote", "Use ls src for every unit"]);
+    }
     for (u, file, check) in [("U-1", "src/a.txt", "X-1"), ("U-2", "src/b.txt", "X-2")] {
         let wc = PathBuf::from(
             fx.must(&["unit", "start", u, "--json"]).json()["working_copy"]
@@ -232,6 +244,16 @@ fn a_unit_check_runs_in_its_repository_copy_when_a_checkpoint_holds_two_reposito
     }
     let kdir = fx.work("K-1");
     assert!(kdir.join("app/src/a.txt").exists() && kdir.join("api/src/b.txt").exists());
+}
+
+#[test]
+fn a_unit_check_runs_in_its_repository_copy_when_a_checkpoint_holds_two_repositories() {
+    unit_check_lands_in_repo_copy(false);
+}
+
+#[test]
+fn a_checkpoints_unit_check_runs_in_the_units_repository_copy_when_it_holds_two_repositories() {
+    unit_check_lands_in_repo_copy(true);
 }
 
 #[test]
