@@ -283,6 +283,14 @@ impl Cx {
         }
     }
 
+    /// A context that reads and writes no cache part and reads nothing until a function asks: the form the
+    /// thin forms of C-66's `PENDING` build for their one call, so they never act on a cache part.
+    pub fn uncached(p: &Project) -> Cx {
+        let mut cx = Cx::new(p);
+        cx.cache = false;
+        cx
+    }
+
     /// A context with no cache, filled whole from the files, which reads and writes no part: the form the
     /// thin forms of C-66's `PENDING` use, and the one the same-output proof compares the cache against.
     pub fn cold_from_files(p: &Project) -> R<ColdCx<'static>> {
@@ -1409,6 +1417,24 @@ impl Cx {
             cx: CxRef::Borrowed(self),
         })
     }
+}
+
+/// The folded state of another intent's log, for the summary built from it (`summary::read` builds the
+/// summary of an intent the command is not placed at, so no ask of the command's context can give it).
+pub fn replay_of_intent(q: &Project) -> crate::refusal::R<crate::events::State> {
+    crate::events::replay(q)
+}
+
+/// The plan, for the pass `replay` runs over the state it folded (`events::mark_unconfirming`): the
+/// replay is a raw loader and this is part of its own body, which has no context to ask.
+pub fn plan_for_replay(p: &Project) -> crate::refusal::R<crate::plan::Plan> {
+    crate::plan::load(p)
+}
+
+/// The intent's log read whole and checked, for `events::ensure_head`, which opens a project before any
+/// context exists.
+pub fn log_whole(p: &Project) -> crate::refusal::R<crate::events::Log> {
+    crate::events::load_log(p)
 }
 
 /// Keep the facts of a file this context wrote itself, as a walk would have found them.

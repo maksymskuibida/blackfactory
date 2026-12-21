@@ -3018,7 +3018,7 @@ fn mark_unconfirming(p: &Project, st: &mut State) {
         return;
     }
     BUSY.with(|b| b.set(true));
-    let loaded = crate::plan::load(p);
+    let loaded = crate::statecache::loaded::plan_for_replay(p);
     BUSY.with(|b| b.set(false));
     let Ok(pl) = loaded else {
         return;

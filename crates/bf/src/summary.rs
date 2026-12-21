@@ -4,8 +4,9 @@
 //! space and intent named inside it and its head match, and replayed and written again otherwise.
 
 use crate::events;
-use crate::intents::{Registry, State};
+use crate::intents::State;
 use crate::refusal::R;
+use crate::statecache::Cx;
 use crate::store::Project;
 use crate::util;
 use serde::{Deserialize, Serialize};
@@ -106,7 +107,7 @@ fn build(p: &Project, q: &Project, space: &str, name: &str) -> R<Summary> {
     // The stamps are read before the state they stand on: an append or a record written meanwhile makes
     // the stamp older than the rows, never newer, so the next read sees it and builds again.
     let stamps = Stamps::now(q);
-    let st = events::replay(q)?;
+    let st = crate::statecache::loaded::replay_of_intent(q)?;
     let d = crate::intents::derive_from(q, &st)?;
     let entries = crate::waits::summary_entries(q, &st);
     let busy = crate::intents::busy_from(&st);
@@ -373,7 +374,7 @@ pub fn totals(p: &Project, space: &str, name: &str) -> R<(f64, u64)> {
     if let Some(s) = trusted(&q, space, name) {
         return Ok((s.spend.unwrap_or(0.0), s.unknown));
     }
-    let st = events::replay(&q)?;
+    let st = crate::statecache::loaded::replay_of_intent(&q)?;
     Ok((st.cost, st.unknown_costs))
 }
 
@@ -407,10 +408,16 @@ pub struct SpaceRow {
 
 /// Every intent of the registry, archived ones included, read from the sealed summaries.
 pub fn list(p: &Project) -> R<Vec<IntentRow>> {
-    let reg = Registry::load(p)?;
+    let mut cx = Cx::uncached(p);
+    list_cx(&mut cx)
+}
+
+/// `list`, asking the command's context for the registry and each summary.
+pub fn list_cx(cx: &mut Cx) -> R<Vec<IntentRow>> {
+    let reg = cx.registry()?.clone();
     let mut out = Vec::new();
     for ((space, name), info) in &reg.intents {
-        let d = read(p, space, name)?;
+        let d = cx.summary(space, name)?;
         out.push(IntentRow {
             space: space.clone(),
             name: name.clone(),
@@ -425,8 +432,14 @@ pub fn list(p: &Project) -> R<Vec<IntentRow>> {
 
 /// Every space of the registry with the numbers of its intents by state.
 pub fn spaces(p: &Project) -> R<Vec<SpaceRow>> {
-    let reg = Registry::load(p)?;
-    let rows = list(p)?;
+    let mut cx = Cx::uncached(p);
+    spaces_cx(&mut cx)
+}
+
+/// `spaces`, asking the command's context.
+pub fn spaces_cx(cx: &mut Cx) -> R<Vec<SpaceRow>> {
+    let reg = cx.registry()?.clone();
+    let rows = list_cx(cx)?;
     let mut by: BTreeMap<&str, Vec<&IntentRow>> = BTreeMap::new();
     for r in &rows {
         by.entry(r.space.as_str()).or_default().push(r);

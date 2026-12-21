@@ -17,6 +17,7 @@ pub use turns::{judge, switch_turn, switch_turn_for, Kind, Named, Thing};
 
 use crate::events::{State, Turn};
 use crate::refusal::{refuse_owned, R};
+use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::{raw, t};
 use serde_json::{json, Value};
@@ -396,7 +397,7 @@ fn same_waiting(p: &Project, waits: impl Fn(&State) -> bool) -> usize {
         let Ok(other) = p.clone().with_intent(&space, &intent) else {
             continue;
         };
-        if let Ok(st) = crate::events::replay(&other) {
+        if let Ok(st) = crate::statecache::loaded::replay_of_intent(&other) {
             if waits(&st) {
                 n += 1;
             }
@@ -455,7 +456,7 @@ fn intent_of_message(p: &Project, quote: &str) -> Option<(String, String)> {
         let Ok(other) = p.clone().with_intent(&space, &intent) else {
             continue;
         };
-        if let Ok(st) = crate::events::replay(&other) {
+        if let Ok(st) = crate::statecache::loaded::replay_of_intent(&other) {
             if st.turns.iter().any(|t| own_turn(t) && t.text.contains(q)) {
                 return Some((space, intent));
             }
@@ -496,7 +497,8 @@ pub fn decide_turn_with(
     decide_turn_in(p, st, after_seq, decide, kind, quote, j)
 }
 
-/// `decide_turn` with all the command knows of the thing.
+/// `decide_turn` with all the command knows of the thing. This is the thin form of C-66: it builds a
+/// context with no cache for its one call, until the callers of it take the command's context.
 pub fn decide_turn_in(
     p: &Project,
     st: &State,
@@ -504,8 +506,23 @@ pub fn decide_turn_in(
     decide: Decide,
     kind: Kind,
     quote: &str,
+    j: Judging,
+) -> R<(u64, String)> {
+    let mut cx = Cx::uncached(p);
+    decide_turn_in_cx(&mut cx, st, after_seq, decide, kind, quote, j)
+}
+
+/// `decide_turn_in`, asking the command's context for the intents that are open.
+pub fn decide_turn_in_cx(
+    cx: &mut Cx,
+    st: &State,
+    after_seq: u64,
+    decide: Decide,
+    kind: Kind,
+    quote: &str,
     mut j: Judging,
 ) -> R<(u64, String)> {
+    let p = &cx.project().clone();
     if let Some(b) = batch_get() {
         j.read_as = b.read_named;
         j.others = b.others;
@@ -529,7 +546,7 @@ pub fn decide_turn_in(
     thing.decide = decide;
     thing.listed_seq = after_seq;
     // The count a marked message reads leaves archived intents out (K-11 finding r2.1).
-    thing.intents_open = intents_open(p);
+    thing.intents_open = intents_open_cx(cx);
     thing.same_wait = j.same_wait;
     thing.name_same_wait = p.policy.human.name_same_wait;
     if let Some((listed, now)) = j.hashes {
@@ -916,10 +933,16 @@ pub(crate) fn replay(
 }
 
 /// The intents not archived: the count a message that carries a mark reads (K-11 finding r2.1).
+/// This is the thin form of C-66: it builds a context with no cache for its one call.
 pub fn intents_open(p: &Project) -> usize {
-    crate::intents::Registry::load(p)
+    intents_open_cx(&mut Cx::uncached(p))
+}
+
+/// `intents_open`, asking the command's context for the registry.
+pub fn intents_open_cx(cx: &mut Cx) -> usize {
+    cx.registry()
         .map(|r| r.intents.values().filter(|i| !i.archived).count())
-        .unwrap_or_else(|_| crate::store::layout::intents_of(&p.root).len())
+        .unwrap_or_else(|_| crate::store::layout::intents_of(&cx.project().root).len())
         .max(1)
 }
 
