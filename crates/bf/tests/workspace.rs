@@ -128,7 +128,7 @@ fn a_workspace_with_two_repositories_closes_one_checkpoint_over_both() {
             ("unit", "id=\"U-2\"\nkind=\"unit\"\ntitle=\"Api side\"\ndelivers=[\"R-1\"]\nfiles=[\"src/b.txt\"]\nrepo=\"api\"\ncheckpoint=\"K-1\"\n"),
             ("check", "id=\"X-1\"\nkind=\"check\"\ntitle=\"a\"\nhow=\"command\"\ncommand=\"test -f src/a.txt\"\nproves=[\"R-1\"]\nscope=\"unit\"\nunit=\"U-1\"\n"),
             ("check", "id=\"X-2\"\nkind=\"check\"\ntitle=\"b\"\nhow=\"command\"\ncommand=\"test -f src/b.txt\"\nproves=[\"R-1\"]\nscope=\"unit\"\nunit=\"U-2\"\n"),
-            ("check", "id=\"X-3\"\nkind=\"check\"\ntitle=\"both\"\nhow=\"command\"\ncommand=\"ls app/src/a.txt api/src/b.txt\"\nproves=[\"R-1\"]\nscope=\"checkpoint\"\n"),
+            ("check", "id=\"X-3\"\nkind=\"check\"\ntitle=\"both\"\nhow=\"command\"\ncommand=\"ls app/src/a.txt api/src/b.txt\"\nproves=[\"R-1\"]\nscope=\"checkpoint\"\nrepos=\"checkpoint\"\n"),
             ("checkpoint", "id=\"K-1\"\nkind=\"checkpoint\"\nstop_why=\"Test fixture.\"\ntitle=\"Both\"\nafter=[\"U-1\",\"U-2\"]\nproves=[\"R-1\"]\nchecks=[\"X-3\"]\n"),
         ],
     );
@@ -141,7 +141,7 @@ fn a_workspace_with_two_repositories_closes_one_checkpoint_over_both() {
     // Each unit changed its own repository; each repository has the checkpoint branch.
     assert!(git(&fx.repo_dir("app"), &["branch", "--list", "bf/K-1"]).contains("bf/K-1"));
     assert!(git(&fx.repo_dir("api"), &["branch", "--list", "bf/K-1"]).contains("bf/K-1"));
-    // The checkpoint's working copy holds one worktree per repository; the check runs over both.
+    // The checkpoint's working copy holds one worktree per repository; the check runs once over both.
     let kdir = fx.work("K-1");
     assert!(kdir.join("app/src/a.txt").exists() && kdir.join("api/src/b.txt").exists());
     fx.must_in(
@@ -206,7 +206,7 @@ fn unit_check_lands_in_repo_copy(on_checkpoint: bool) {
             ("unit", "id=\"U-2\"\nkind=\"unit\"\ntitle=\"Api side\"\ndelivers=[\"R-1\"]\nfiles=[\"src/b.txt\"]\nrepo=\"api\"\ncheckpoint=\"K-1\"\n"),
             ("check", "id=\"X-1\"\nkind=\"check\"\ntitle=\"a\"\nhow=\"command\"\ncommand=\"test -f src/a.txt\"\nproves=[\"R-1\"]\nscope=\"unit\"\nunit=\"U-1\"\n"),
             ("check", "id=\"X-2\"\nkind=\"check\"\ntitle=\"b\"\nhow=\"command\"\ncommand=\"test -f src/b.txt\"\nproves=[\"R-1\"]\nscope=\"unit\"\nunit=\"U-2\"\n"),
-            ("check", "id=\"X-3\"\nkind=\"check\"\ntitle=\"both\"\nhow=\"command\"\ncommand=\"ls app/src/a.txt api/src/b.txt\"\nproves=[\"R-1\"]\nscope=\"checkpoint\"\n"),
+            ("check", "id=\"X-3\"\nkind=\"check\"\ntitle=\"both\"\nhow=\"command\"\ncommand=\"ls app/src/a.txt api/src/b.txt\"\nproves=[\"R-1\"]\nscope=\"checkpoint\"\nrepos=\"checkpoint\"\n"),
             ("checkpoint", &k1),
         ],
     );

@@ -316,6 +316,8 @@ fn finish(p: &Project, plan: &mut Plan, ids: &HashSet<String>, reopened: &[Strin
         plan.problems.extend(q);
         let c = close_suite_problems(p, plan, &st);
         plan.problems.extend(c);
+        let r = crate::checkrepos::plan_problems(p, plan);
+        plan.problems.extend(r);
         // An ID that only a design review proves can never be proven at its checkpoint (FU-141).
         let r = crate::reviewonly::problems(plan, Some(&st));
         plan.problems.extend(r);
@@ -328,30 +330,45 @@ fn close_suite_problems(p: &Project, pl: &Plan, st: &State) -> Vec<String> {
     let mut out = vec![];
     for k in &pl.checkpoints {
         let kid = s(k, "id");
-        let Some(u) = pl
+        // Each unit that names its tests, once per suite command and repository: a close check matches
+        // when its command words are the suite's and it runs in the unit's repository (its `repos`). The
+        // command text is compared as written and never read for a folder.
+        let mut seen: Vec<(Vec<String>, String)> = vec![];
+        for u in pl
             .units
             .iter()
-            .find(|u| s(u, "checkpoint") == kid && !s(u, "tests").trim().is_empty())
-        else {
-            continue;
-        };
-        let Some(suite) = crate::checks::suite_command(p, pl, st, s(u, "id")) else {
-            continue;
-        };
-        let runs = str_list(k, "checks").iter().any(|cid| {
-            pl.checks.iter().any(|c| {
-                s(c, "id") == cid && s(c, "how") == "command" && evidence::command_words(c) == suite
-            })
-        });
-        if !runs {
-            out.push(crate::strings::t(
-                "cli.evidence.plan.close_without_suite",
-                &[
-                    ("checkpoint", kid),
-                    ("unit", s(u, "id")),
-                    ("suite", &suite.join(" ")),
-                ],
-            ));
+            .filter(|u| s(u, "checkpoint") == kid && !s(u, "tests").trim().is_empty())
+        {
+            let Some(suite) = crate::checks::suite_command(p, pl, st, s(u, "id")) else {
+                continue;
+            };
+            let repo = p
+                .repo_of_unit(u)
+                .map(|r| r.name.clone())
+                .unwrap_or_default();
+            if seen.contains(&(suite.clone(), repo.clone())) {
+                continue;
+            }
+            seen.push((suite.clone(), repo.clone()));
+            let runs = str_list(k, "checks").iter().any(|cid| {
+                pl.checks.iter().any(|c| {
+                    s(c, "id") == cid
+                        && s(c, "how") == "command"
+                        && evidence::command_words(c) == suite
+                        && crate::checkrepos::repo_names(p, pl, kid, c).contains(&repo)
+                })
+            });
+            if !runs {
+                out.push(crate::strings::t(
+                    "cli.evidence.plan.close_without_suite",
+                    &[
+                        ("checkpoint", kid),
+                        ("unit", s(u, "id")),
+                        ("suite", &suite.join(" ")),
+                        ("repo", &repo),
+                    ],
+                ));
+            }
         }
     }
     out
