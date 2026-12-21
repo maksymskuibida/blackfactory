@@ -5,6 +5,7 @@ use crate::evidence;
 use crate::gitx;
 use crate::refusal::{refuse_owned, R};
 use crate::schema;
+use crate::statecache::{Asks, Cx};
 use crate::store::{s, str_list, Project};
 use crate::util;
 pub mod map;
@@ -127,22 +128,25 @@ pub fn load(p: &Project) -> R<Plan> {
         };
         by.entry(k).or_default().push(r);
     }
+    // The loader's own reads of the log: the state and the log, as the helpers below fold them.
+    let st = events::replay(p).ok();
+    let log = events::load_log(p).ok();
     let mut plan = Plan {
         units: by.remove("unit").unwrap_or_default(),
         handoffs: by.remove("handoff").unwrap_or_default(),
         checkpoints: by.remove("checkpoint").unwrap_or_default(),
         checks: by.remove("check").unwrap_or_default(),
         settings,
-        approved_before_tests_rule: approved_before_tests_rule(p),
-        new_units: new_units_by_marked_approvals(p),
-        new_checks: new_checks_by_marked_approvals(p),
+        approved_before_tests_rule: approved_before_tests_rule(st.as_ref()),
+        new_units: new_units_by_marked_approvals(log.as_ref()),
+        new_checks: new_checks_by_marked_approvals(log.as_ref()),
         designed,
         wave: HashMap::new(),
         problems: vec![],
         notes: vec![],
         bad,
     };
-    finish(p, &mut plan, &ids, &[]);
+    finish_with(p, &mut plan, &ids, &[], st);
     Ok(plan)
 }
 
@@ -279,24 +283,23 @@ impl NewMarks {
 }
 
 /// The plan gate was approved before gates carried the tests-rule marker, read from the log (F-151).
-fn approved_before_tests_rule(p: &Project) -> bool {
-    events::replay(p)
-        .map(|st| {
-            st.gates
-                .iter()
-                .rfind(|g| g.kind == "plan" && g.status == "approved")
-                .map(|g| !g.tests_rule)
-                .unwrap_or(false)
-        })
-        .unwrap_or(false)
+fn approved_before_tests_rule(st: Option<&State>) -> bool {
+    st.map(|st| {
+        st.gates
+            .iter()
+            .rfind(|g| g.kind == "plan" && g.status == "approved")
+            .map(|g| !g.tests_rule)
+            .unwrap_or(false)
+    })
+    .unwrap_or(false)
 }
 
 /// The units that a human-approved amendment with the tests-rule marker added, or changed in `files`,
 /// `text` or `delivers`, read from the log: the narrowing's `changes` and the marker of the approval. A
 /// change of `depends_on`, `checkpoint` or `estimate` alone never makes a unit new.
-fn new_units_by_marked_approvals(p: &Project) -> HashSet<String> {
+fn new_units_by_marked_approvals(log: Option<&events::Log>) -> HashSet<String> {
     let mut out = HashSet::new();
-    let Ok(log) = events::load_log(p) else {
+    let Some(log) = log else {
         return out;
     };
     let mut narrowed: HashMap<String, &Value> = HashMap::new();
@@ -336,9 +339,9 @@ fn new_units_by_marked_approvals(p: &Project) -> HashSet<String> {
 }
 
 /// The checks that a human-approved amendment with the tests-rule marker added, or changed in `command`.
-fn new_checks_by_marked_approvals(p: &Project) -> HashSet<String> {
+fn new_checks_by_marked_approvals(log: Option<&events::Log>) -> HashSet<String> {
     let mut out = HashSet::new();
-    let Ok(log) = events::load_log(p) else {
+    let Some(log) = log else {
         return out;
     };
     let mut narrowed: HashMap<String, &Value> = HashMap::new();
@@ -378,8 +381,9 @@ fn new_checks_by_marked_approvals(p: &Project) -> HashSet<String> {
 /// `load`, on the edited units, handoffs, checkpoints and checks instead of the files (R-64).
 /// `reopened` are the units the approval would send back to work: they count as not landed for the
 /// clash rule, and no other unit does (the plan in force passes an empty list).
-pub fn problems_of_edited(
+pub fn problems_of_edited_in<A: Asks>(
     p: &Project,
+    cx: &mut A,
     base: &Plan,
     units: Vec<Value>,
     checkpoints: Vec<Value>,
@@ -387,7 +391,7 @@ pub fn problems_of_edited(
     reopened: &[String],
 ) -> R<Vec<String>> {
     let mut ids: HashSet<String> = HashSet::new();
-    for r in p.list_records(None)? {
+    for r in cx.ask_records(None)? {
         ids.insert(s(&r, "id").to_string());
     }
     for r in units.iter().chain(&checkpoints).chain(&checks) {
@@ -421,12 +425,23 @@ pub fn problems_of_edited(
         notes: vec![],
         bad: base.bad.clone(),
     };
-    finish(p, &mut plan, &ids, reopened);
+    let st = cx.ask_state().ok();
+    finish_with(p, &mut plan, &ids, reopened, st);
     Ok(plan.problems)
 }
 
-fn finish(p: &Project, plan: &mut Plan, ids: &HashSet<String>, reopened: &[String]) {
-    finish_with(p, plan, ids, reopened, crate::events::replay(p).ok());
+/// The thin form of `problems_of_edited_in` for the callers not yet converted (`gates.rs`, `amend.rs`):
+/// it builds a context for the one call, cold from the files, and reads and writes no cache part.
+pub fn problems_of_edited(
+    p: &Project,
+    base: &Plan,
+    units: Vec<Value>,
+    checkpoints: Vec<Value>,
+    checks: Vec<Value>,
+    reopened: &[String],
+) -> R<Vec<String>> {
+    let mut cx = Cx::cold_from_files(p)?;
+    problems_of_edited_in(p, &mut cx, base, units, checkpoints, checks, reopened)
 }
 
 fn finish_with(

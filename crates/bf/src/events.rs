@@ -6683,12 +6683,17 @@ pub(crate) fn keep_asked(st: &mut State, amend: &str) {
 /// Refuse when the log's hash chain is broken.
 pub fn require_chain(p: &Project) -> R<State> {
     let st = replay(p)?;
+    require_sound(&st)?;
+    Ok(st)
+}
+
+/// The refusal of `require_chain` for a state already folded (asked of a command's context, C-66).
+pub fn require_sound(st: &State) -> R<()> {
     refuse_unsound(
         st.chain_ok,
         st.chain_error.as_deref(),
         st.head_error.as_deref(),
-    )?;
-    Ok(st)
+    )
 }
 
 /// The refusal for a log whose chain is broken or whose head does not match.

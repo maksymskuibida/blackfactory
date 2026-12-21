@@ -2,17 +2,25 @@
 
 use super::{kind_arg, out, project, read_data_in, real_zone, Args};
 use crate::refusal::{err, R};
+use crate::statecache::Cx;
 use crate::store::{s, str_list, Project};
-use crate::{events, gates, plan, run, schema, util};
+use crate::{events, gates, run, schema, util};
 use serde_json::{json, Value};
 use std::fs;
 
+/// The entry of `bf record`: until the dispatch of `cli.rs` builds the one context and hands it down
+/// (C-66), it builds the command's own here, named in the pending list of U-215.
 pub(crate) fn cmd_record(args: &Args) -> R<()> {
     let p = project(args)?;
+    let mut cx = Cx::new(&p);
+    record_with(args, &p, &mut cx)
+}
+
+fn record_with(args: &Args, p: &Project, cx: &mut Cx) -> R<()> {
     match args.pos_at(1, &super::what("record_sub"))? {
-        "put" => cmd_record_put(args, &p)?,
-        "apply" => cmd_record_apply(args, &p)?,
-        "remove" => cmd_record_remove(args, &p)?,
+        "put" => cmd_record_put(args, p, cx)?,
+        "apply" => cmd_record_apply(args, p, cx)?,
+        "remove" => cmd_record_remove(args, p, cx)?,
         "get" => {
             let id = args.pos_at(2, &super::what("record_id"))?;
             let rec = p.require_record(id)?;
@@ -29,7 +37,7 @@ pub(crate) fn cmd_record(args: &Args) -> R<()> {
                 Some(k) => Some(kind_arg(k)?),
                 None => None,
             };
-            let recs = p.list_records(kind)?;
+            let recs = cx.records(kind)?;
             out(args, &json!(recs), || {
                 recs.iter()
                     .map(|r| format!("{} {}", s(r, "id"), s(r, "title")))
@@ -59,10 +67,18 @@ fn lock_records(p: &Project) -> R<fs::File> {
     Ok(f)
 }
 
+/// The state of the log, refused when its chain or head is unsound (what `events::require_chain` does),
+/// asked of the context.
+fn sound_state(cx: &mut Cx) -> R<events::State> {
+    let st = cx.state()?.clone();
+    events::require_sound(&st)?;
+    Ok(st)
+}
+
 /// The records on disk that still name the unit `id`: in `depends_on`, `after`, `unit`, `from` or `to`.
-fn records_naming(p: &Project, id: &str) -> R<Vec<String>> {
+fn records_naming(cx: &mut Cx, id: &str) -> R<Vec<String>> {
     let mut named: Vec<String> = vec![];
-    for r in p.list_records(None)? {
+    for r in cx.records(None)? {
         let rid = s(&r, "id");
         if rid == id {
             continue;
@@ -83,16 +99,16 @@ fn records_naming(p: &Project, id: &str) -> R<Vec<String>> {
 /// only while an open plan repair names it (the rule that lets a put change a named record), never one
 /// that has started, and never while a record on disk still names it. The record's file goes through the
 /// store, as a put writes one; the narrowing lists the unit as removed, and a withdrawal puts it back.
-fn cmd_record_remove(args: &Args, p: &Project) -> R<()> {
+fn cmd_record_remove(args: &Args, p: &Project, cx: &mut Cx) -> R<()> {
     let id = args.pos_at(2, &super::what("unit_id"))?.to_string();
     let _lock = lock_records(p)?;
-    let st = events::require_chain(p)?;
+    let st = sound_state(cx)?;
     let refused = |stem: &str, vals: &[(&str, &str)]| -> crate::refusal::Fail {
         crate::refusal::from_key(stem, vals)
     };
     let is_unit = schema::kind_of_id(&id).is_some_and(|k| k.name == "unit");
     if schema::kind_of_id(&id).is_some_and(|k| k.name == "checkpoint") {
-        return remove_drawn_checkpoint(args, p, &st, &id);
+        return remove_drawn_checkpoint(args, p, cx, &st, &id);
     }
     if !is_unit {
         return Err(crate::refusal::from_key(
@@ -119,7 +135,7 @@ fn cmd_record_remove(args: &Args, p: &Project) -> R<()> {
             &[("id", &id), ("state", state)],
         ));
     }
-    let named = records_naming(p, &id)?;
+    let named = records_naming(cx, &id)?;
     if !named.is_empty() {
         return Err(crate::refusal::from_key(
             "cli.record.remove.named",
@@ -141,7 +157,13 @@ fn cmd_record_remove(args: &Args, p: &Project) -> R<()> {
 /// `bf record remove <K-n>` for a checkpoint the open amendment drew: its file goes and the amendment
 /// stops naming it, so the narrowing is void. An approved checkpoint, one a record or a held operation
 /// still names, and the last ID of the amendment are refused.
-fn remove_drawn_checkpoint(args: &Args, p: &Project, st: &crate::events::State, id: &str) -> R<()> {
+fn remove_drawn_checkpoint(
+    args: &Args,
+    p: &Project,
+    cx: &mut Cx,
+    st: &crate::events::State,
+    id: &str,
+) -> R<()> {
     let fail = |stem: &str, vals: &[(&str, &str)]| crate::refusal::from_key(stem, vals);
     if p.get_record(id)?.is_none() {
         return Err(fail("cli.record.remove.cp_no_record", &[("id", id)]));
@@ -160,7 +182,7 @@ fn remove_drawn_checkpoint(args: &Args, p: &Project, st: &crate::events::State, 
             &[("id", id), ("amend", &amend.id)],
         ));
     }
-    let named = records_naming(p, id)?;
+    let named = records_naming(cx, id)?;
     if !named.is_empty() {
         return Err(fail(
             "cli.record.remove.cp_named",
@@ -219,16 +241,16 @@ fn strip_context(rec: &mut Value) {
     }
 }
 
-fn cmd_record_put(args: &Args, p: &Project) -> R<()> {
+fn cmd_record_put(args: &Args, p: &Project, cx: &mut Cx) -> R<()> {
     let files = args.multi.get("file").map_or(0, |v| v.len());
     if args.has("dir") || args.flag("dir").is_some() || files > 1 {
-        return cmd_record_put_batch(args, p);
+        return cmd_record_put_batch(args, p, cx);
     }
     let kind = kind_arg(args.pos_at(2, &super::what("record_kind"))?)?;
     let mut rec = read_data_in(p, args.need("file", &super::what("record_file"))?)?;
     strip_context(&mut rec);
     let _lock = lock_records(p)?;
-    let c = check_record(args, p, kind, rec, false, None, &[], false)?;
+    let c = check_record(args, p, cx, kind, rec, false, None, &[], false)?;
     let Checked {
         mut rec,
         mut id,
@@ -289,6 +311,7 @@ fn put_line(id: &str, assigned: bool, reset_open: bool) -> String {
 fn check_record(
     args: &Args,
     p: &Project,
+    cx: &mut Cx,
     kind: &'static schema::Kind,
     mut rec: Value,
     mut assigned: bool,
@@ -338,7 +361,7 @@ fn check_record(
             let st = match pre {
                 Some(s) => s,
                 None => {
-                    zst = events::replay(p)?;
+                    zst = cx.state()?.clone();
                     &zst
                 }
             };
@@ -352,7 +375,7 @@ fn check_record(
                 .iter()
                 .any(|r| run::holds_token(p, &format!("{zone_id}:{r}"), args.flag("token")));
             let its_unit = if in_checkpoint {
-                plan::load(p)?
+                cx.plan()?
                     .checkpoint(&zone_id)
                     .map(|k| str_list(k, "after").contains(&unit))
                     .unwrap_or(false)
@@ -403,7 +426,7 @@ fn check_record(
     let st = match pre {
         Some(s) => s,
         None => {
-            cst = events::require_chain(p)?;
+            cst = sound_state(cx)?;
             &cst
         }
     };
@@ -503,8 +526,8 @@ fn check_record(
             .map(|t| t.seq)
             .max()
             .unwrap_or(0);
-        let every: Vec<String> = p
-            .list_records(Some(kind))?
+        let every: Vec<String> = cx
+            .records(Some(kind))?
             .iter()
             .map(|r| s(r, "id").to_string())
             .collect();
@@ -592,7 +615,7 @@ struct Item {
 /// among the project's records, so records may link to each other in any order) and, if any is refused,
 /// nothing is written and the refusal names each record at fault. The writes are made one file at a time,
 /// each whole or not at all; if one fails, the files written so far are restored to what they were.
-fn cmd_record_put_batch(args: &Args, p: &Project) -> R<()> {
+fn cmd_record_put_batch(args: &Args, p: &Project, cx: &mut Cx) -> R<()> {
     let default_kind = match args.pos.get(2) {
         Some(k) => Some(kind_arg(k)?),
         None => None,
@@ -625,7 +648,7 @@ fn cmd_record_put_batch(args: &Args, p: &Project) -> R<()> {
         return Err(crate::refusal::from_key("cli.record.batch_empty", &[]));
     }
     let _lock = lock_records(p)?;
-    let st = events::require_chain(p)?;
+    let st = sound_state(cx)?;
     let mut bad: Vec<(String, String, crate::refusal::Fail)> = vec![];
     let mut items: Vec<Item> = vec![];
     for (name, path) in &paths {
@@ -658,7 +681,7 @@ fn cmd_record_put_batch(args: &Args, p: &Project) -> R<()> {
             Err(e) => bad.push((name.clone(), String::new(), e)),
         }
     }
-    check_and_write(args, p, &st, items, bad, paths.len(), vec![])
+    check_and_write(args, p, cx, &st, items, bad, paths.len(), vec![])
 }
 
 /// The checks and the write that every batch shares, a put of many files and a change file alike: an ID
@@ -666,9 +689,11 @@ fn cmd_record_put_batch(args: &Args, p: &Project) -> R<()> {
 /// (with the whole batch counted among the project's records), and, if any is refused, nothing is written
 /// and the refusal names each one at fault. `total` is the number of entries the caller read and `bad`
 /// the ones it already refused; `unchanged` are the IDs it skipped because they would not change.
+#[allow(clippy::too_many_arguments)]
 fn check_and_write(
     args: &Args,
     p: &Project,
+    cx: &mut Cx,
     st: &events::State,
     items: Vec<Item>,
     mut bad: Vec<(String, String, crate::refusal::Fail)>,
@@ -722,6 +747,7 @@ fn check_and_write(
         match check_record(
             args,
             p,
+            cx,
             it.kind,
             it.rec,
             it.assigned,
@@ -913,7 +939,7 @@ fn replace_in_field(rec: &mut Value, field: &str, old: &str, new: &str) -> Resul
 /// `{"record": {...}}` (a new record or a whole replacement). The record each change starts from is the
 /// one a put would replace: the record on file. Each resulting record then goes through the same checks
 /// and the same write as a batch put; a change that leaves its record as it is is reported and not written.
-fn cmd_record_apply(args: &Args, p: &Project) -> R<()> {
+fn cmd_record_apply(args: &Args, p: &Project, cx: &mut Cx) -> R<()> {
     let path = args.need("changes", &super::what("record_changes"))?;
     let safe = p.safe_input(std::path::Path::new(path))?;
     let text = fs::read_to_string(&safe).map_err(|e| {
@@ -932,7 +958,7 @@ fn cmd_record_apply(args: &Args, p: &Project) -> R<()> {
         return Err(crate::refusal::from_key("cli.record.apply_not_list", &[]));
     };
     let _lock = lock_records(p)?;
-    let st = events::require_chain(p)?;
+    let st = sound_state(cx)?;
     let fail = |stem: &str, vals: &[(&str, &str)]| crate::refusal::from_key(stem, vals);
     let mut bad: Vec<(String, String, crate::refusal::Fail)> = vec![];
     let mut items: Vec<Item> = vec![];
@@ -1081,5 +1107,5 @@ fn cmd_record_apply(args: &Args, p: &Project) -> R<()> {
             explicit: true,
         });
     }
-    check_and_write(args, p, &st, items, bad, list.len(), unchanged)
+    check_and_write(args, p, cx, &st, items, bad, list.len(), unchanged)
 }
