@@ -2369,7 +2369,7 @@ fn report_inner(
             let failed = if f.source == "wave" {
                 crate::wavecheck::rerun(p, &pl, k, f.wave, false)?
             } else {
-                run::run_fix_checks(p, &pl, &st, k, Some(&mut deferred))?
+                run::run_fix_checks(p, &pl, k, Some(&mut deferred))?
             };
             run::crash_point("fix-report-after-checks");
             if !failed.is_empty() {
@@ -2558,8 +2558,7 @@ pub(crate) fn go_on(p: &Project, pl: &Plan, f: &CkFixOpen) -> R<Value> {
             .collect();
         return finish(p, pl, f, again);
     }
-    let st = events::replay(p)?;
-    let failed = run::run_fix_checks(p, pl, &st, k, None)?;
+    let failed = run::run_fix_checks(p, pl, k, None)?;
     if !failed.is_empty() {
         let to = attempt(p, f, &failed)?;
         return Ok(
@@ -3369,24 +3368,19 @@ pub fn brief(p: &Project, f: &CkFixOpen, role: &str) -> R<PathBuf> {
         }
     }
     if role == "builder" && f.source != "wave" {
-        let st = events::replay(p)?;
-        let list = run::fix_unit_checks(p, &pl, &st, k);
+        let list = run::fix_checkpoint_checks(p, &pl, k)?;
         if !list.is_empty() {
             md.push_str(&format!(
                 "## {}\n\n{}\n\n",
                 crate::strings::t("cli.report.fix_checks.title", &[]),
                 crate::strings::t("cli.report.fix_checks.intro", &[])
             ));
-            for a in &list {
+            for (id, name, command) in &list {
                 md.push_str(&format!(
                     "{}\n",
                     crate::strings::t(
                         "cli.report.fix_checks.item",
-                        &[
-                            ("id", &a.id()),
-                            ("name", &a.name),
-                            ("command", &a.command_line())
-                        ]
+                        &[("id", id), ("name", name), ("command", command)]
                     )
                 ));
             }

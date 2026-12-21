@@ -1,5 +1,5 @@
 #![allow(dead_code)]
-//! A checkpoint whose unit landed, with a lint every unit must pass, ready for a fix (R-34, R-35, R-50).
+//! A checkpoint whose unit landed, with a lint every unit must pass, ready for a fix (R-34, R-35, R-50). A fix reruns only the checkpoint's check, not the lint.
 
 use super::*;
 

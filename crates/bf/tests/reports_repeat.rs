@@ -375,33 +375,54 @@ mod fix {
             .count()
     }
 
-    /// R-35: a fix that adds a file failing lint is refused naming the lint check; the builder's brief lists
-    /// the checks with their commands; a receipt of the same command on the same content is reused.
+    /// R-35 (the owner's decision: a fix reruns only the checkpoint's own checks): the builder's brief lists
+    /// the checkpoint's checks with their commands and not the units' checks; a fix that fails the
+    /// checkpoint's check is refused naming it; a fix that fails only a unit's lint goes to review, and no
+    /// unit check runs.
     #[test]
-    fn reports_repeat_a_fix_that_fails_lint_is_refused_and_one_that_passes_goes_to_review() {
+    fn reports_repeat_a_fix_runs_only_the_checkpoints_checks() {
         let fx = landed();
         let k = open_fix(&fx);
         let brief = fs::read_to_string(fx.must(&["brief", "K-1", "--role", "builder"]).stdout.trim()).unwrap();
-        assert!(brief.contains("attached:lint") && brief.contains(LINT), "{brief}");
+        assert!(brief.contains("X-2") && brief.contains("grep -q fixed src/a.txt"), "{brief}");
+        assert!(!brief.contains("attached:lint") && !brief.contains(LINT), "{brief}");
         let t = fix_token(&fx, "builder");
-        change(&k, true);
+        // A change that does not satisfy the checkpoint's check is refused, naming it.
+        fs::write(k.join("src/a.txt"), "still wrong\n").unwrap();
+        git(&k, &["add", "-A"]);
+        git(&k, &["commit", "-q", "-m", "no fix"]);
         let o = fix_report(&fx, &k, "built", "builder", &t, &[]);
         assert_eq!(o.code, 2, "{}", o.all());
-        assert!(o.stderr.contains("attached:lint"), "{}", o.stderr);
+        assert!(o.stderr.contains("X-2"), "{}", o.stderr);
         assert_eq!(phase(&fx), "fix");
-        // The lint passes at the fixed content: run through the engine, its receipt counts and is not run again.
-        change(&k, false);
-        lint_in(&fx, &k, None);
-        let before = receipts(&fx, "attached:lint");
+        // A fix that adds a file the unit's lint would refuse is not refused for it: the lint is not run.
+        let lint_before = receipts(&fx, "attached:lint");
+        change(&k, true);
         let o = fix_report(&fx, &k, "built", "builder", &t, &[]);
         assert_eq!(o.code, 0, "{}", o.all());
         assert_eq!(o.json()["phase"], "review");
-        assert_eq!(receipts(&fx, "attached:lint"), before, "the same command on the same content ran again");
-        // The reused receipt is in the log: one skip event names the check and the receipt it stood on.
+        assert_eq!(receipts(&fx, "attached:lint"), lint_before, "a unit's check ran");
+        assert!(!o.stderr.contains("attached:lint"), "{}", o.stderr);
+        assert_eq!(phase(&fx), "review");
+    }
+
+    /// A receipt of the checkpoint's command on the same content is reused, and the skip is logged (R-32, R-71).
+    #[test]
+    fn reports_repeat_a_fix_reuses_the_receipt_of_a_checkpoint_check() {
+        let fx = landed();
+        let k = open_fix(&fx);
+        let t = fix_token(&fx, "builder");
+        change(&k, false);
+        fx.must_in(&k, &["evidence", "run", "X-2", "--", "grep", "-q", "fixed", "src/a.txt"]);
+        let before = receipts(&fx, "X-2");
+        let o = fix_report(&fx, &k, "built", "builder", &t, &[]);
+        assert_eq!(o.code, 0, "{}", o.all());
+        assert_eq!(o.json()["phase"], "review");
+        assert_eq!(receipts(&fx, "X-2"), before, "the same command on the same content ran again");
         let reused = bf::evidence::load_receipts(&fx.project())
             .unwrap()
             .into_iter()
-            .filter(|r| r.check() == "attached:lint" && r.passes())
+            .filter(|r| r.check() == "X-2" && r.passes())
             .map(|r| r.id().to_string())
             .next_back()
             .unwrap();
@@ -409,7 +430,7 @@ mod fix {
             .unwrap()
             .events
             .into_iter()
-            .filter(|e| e["kind"] == "checkpoint.check.skip" && e["check"] == "attached:lint")
+            .filter(|e| e["kind"] == "checkpoint.check.skip" && e["check"] == "X-2")
             .collect();
         assert_eq!(skips.len(), 1, "{skips:?}");
         assert_eq!(skips[0]["receipt"], reused, "{skips:?}");
@@ -417,19 +438,16 @@ mod fix {
         assert_eq!(phase(&fx), "review");
     }
 
-    /// Each distinct command is listed and run once, in order, even when units share a command.
+    /// The checks of a fix are the checkpoint's own command checks, in the order it lists them, and no unit's.
     #[test]
-    fn reports_repeat_the_checks_of_a_fix_are_the_distinct_commands_in_run_order() {
+    fn reports_repeat_the_checks_of_a_fix_are_the_checkpoints_own() {
         let fx = landed();
         let p = fx.project();
-        let st = bf::events::replay(&p).unwrap();
         let pl = bf::plan::load(&p).unwrap();
-        let list = bf::run::fix_unit_checks(&p, &pl, &st, "K-1");
-        let cmds: Vec<String> = list.iter().map(|a| a.command_line()).collect();
-        let mut dedup = cmds.clone();
-        dedup.dedup();
-        assert_eq!(cmds, dedup);
-        assert!(cmds.iter().any(|c| c.contains("test ! -f src/bad.txt")), "{cmds:?}");
+        let list = bf::run::fix_checkpoint_checks(&p, &pl, "K-1").unwrap();
+        let ids: Vec<&str> = list.iter().map(|x| x.0.as_str()).collect();
+        assert_eq!(ids, ["X-2"], "{list:?}");
+        assert_eq!(list[0].2, "grep -q fixed src/a.txt");
     }
 
     /// A refused report starts no check: the token is judged before the first check runs (T-9).
