@@ -195,3 +195,40 @@ fn the_close_suite_rule_matches_a_plain_suite_by_command_and_repository() {
     let text = problems("test -d src", "");
     assert!(text.contains(missing), "{text}");
 }
+
+/// A checkpoint fix runs the checkpoint's own checks in the repository copy each check names (a check
+/// that names `app` runs in `K-1/app` and never in `K-1/api`, where a plain command would fail), and
+/// the fix goes to review once the check passes there.
+#[test]
+fn a_checkpoint_fix_runs_a_repository_check_in_that_repositorys_copy() {
+    // `src/a.txt` holds `fixed` only after the fix, and exists only in `app`.
+    let cmd = "grep -q fixed src/a.txt";
+    let fx = built(&[("X-3", cmd, "repos=[\"app\"]\n")]);
+    let kdir = fx.work("K-1");
+    // The check fails in `app`'s copy: a fix opens.
+    let (code, v) = run_close(&fx, "X-3", &["grep", "-q", "fixed", "src/a.txt"]);
+    assert_ne!(code, 0, "{v}");
+    assert_eq!(folders(&v).len(), 1, "{v}");
+    let n = fx.must(&["next", "--json"]).json();
+    assert!(n.to_string().contains("fix-checkpoint"), "{n}");
+    // The fix is made in `app`'s copy and committed there.
+    let app = kdir.join("app");
+    fs::write(app.join("src/a.txt"), "fixed\n").unwrap();
+    git(&app, &["add", "-A"]);
+    git(&app, &["commit", "-q", "-m", "fix"]);
+    let o = fx.bf_in(
+        &kdir,
+        &["report", "K-1", "--role", "builder", "--result", "built", "--json"],
+    );
+    assert_eq!(o.code, 0, "{}", o.all());
+    assert_eq!(o.json()["phase"], "review", "{}", o.all());
+    // The report ran the check in `app`'s copy, with a passing receipt, and nowhere else.
+    let runs: Vec<String> = bf::evidence::load_receipts(&fx.project())
+        .unwrap()
+        .into_iter()
+        .filter(|r| r.check() == "X-3" && r.passes())
+        .map(|r| r.v.to_string())
+        .collect();
+    assert!(runs.iter().any(|r| r.contains("K-1/app")), "{runs:?}");
+    assert!(!runs.iter().any(|r| r.contains("K-1/api")), "{runs:?}");
+}
