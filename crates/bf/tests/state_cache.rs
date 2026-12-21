@@ -255,11 +255,10 @@ fn a_part_of_another_form_or_version_is_thrown_away() {
     let _ = view(&mut Cx::new(&p));
     let path = Part::State.path(&p);
     let raw = fs::read_to_string(&path).unwrap();
-    let body = raw
-        .split_once('\n')
-        .unwrap()
-        .1
-        .replace("\"form\":2", "\"form\":99");
+    let body = raw.split_once('\n').unwrap().1.replace(
+        &format!("\"form\":{}", bf::statecache::parts::FORM),
+        "\"form\":99",
+    );
     let tag = bf::util::HmacKey::new(p.read_key().unwrap().as_bytes()).hex(body.as_bytes());
     fs::write(&path, format!("{tag}\n{body}")).unwrap();
     let before = counts();
@@ -967,7 +966,11 @@ fn a_summary_built_and_stored_by_the_read_is_kept_by_the_renewals_that_follow() 
     cx.renew().unwrap();
     cx.renew().unwrap();
     let again = cx.summary("default", "beta").unwrap();
-    assert_eq!(get(Kind::SummaryReads) - reads, 1, "read once over two renewals");
+    assert_eq!(
+        get(Kind::SummaryReads) - reads,
+        1,
+        "read once over two renewals"
+    );
     assert_eq!(first.head_count, again.head_count);
     // A write meanwhile is still seen.
     cost(&other, 1);
@@ -993,11 +996,18 @@ fn a_flat_first_intents_summary_and_log_are_read_once_over_renewals_with_nothing
     cx.renew().unwrap();
     let b = cx.summary(&space, &first).unwrap();
     assert_eq!(get(Kind::SummaryReads) - reads, 1);
-    assert_eq!(get_at(Kind::LogWholeReads, Place::Intent) - whole, 1, "its log is read once");
+    assert_eq!(
+        get_at(Kind::LogWholeReads, Place::Intent) - whole,
+        1,
+        "its log is read once"
+    );
     assert_eq!(a.head_count, b.head_count);
     cost(&flat, 1);
     cx.renew().unwrap();
-    assert_eq!(cx.summary(&space, &first).unwrap().head_count, a.head_count + 1);
+    assert_eq!(
+        cx.summary(&space, &first).unwrap().head_count,
+        a.head_count + 1
+    );
 }
 
 /// A record of the other intent written between the summary's read and the counter read keeps no stale
@@ -1104,7 +1114,10 @@ fn a_second_miss_of_the_workspace_section_is_refused_after_one_cold_read() {
     let mut cx = Cx::new(&p);
     let _ = cx.workspace().unwrap();
     let mut calls = 0;
-    let before = events::load_whole(&p, Place::Workspace).unwrap().events.len();
+    let before = events::load_whole(&p, Place::Workspace)
+        .unwrap()
+        .events
+        .len();
     let err = cx
         .append_workspace_through(workspace_events(&p, 50, 1), |_, _, _| {
             calls += 1;
@@ -1117,7 +1130,10 @@ fn a_second_miss_of_the_workspace_section_is_refused_after_one_cold_read() {
         "{err}"
     );
     assert_eq!(
-        events::load_whole(&p, Place::Workspace).unwrap().events.len(),
+        events::load_whole(&p, Place::Workspace)
+            .unwrap()
+            .events
+            .len(),
         before,
         "nothing written"
     );
@@ -1153,7 +1169,11 @@ fn the_end_of_a_command_writes_the_summary_from_the_state_the_context_holds() {
     cx.append(vec![Item::new("cost.recorded", json!({"n": 9}))])
         .unwrap();
     events::after_command().unwrap();
-    assert_eq!(get_at(Kind::LogWholeReads, Place::Intent), whole, "no whole read");
+    assert_eq!(
+        get_at(Kind::LogWholeReads, Place::Intent),
+        whole,
+        "no whole read"
+    );
     let count = events::load_whole(&p, Place::Intent).unwrap().events.len() as u64;
     let s = bf::summary::trusted(&p, "default", "alpha").expect("trusted at the new head");
     assert_eq!(s.head_count, count);
@@ -1175,7 +1195,10 @@ fn a_summary_is_not_written_from_a_state_the_log_has_moved_past() {
     cost(&p, 1);
     let _ = fs::remove_file(summary_file(&p));
     events::after_command().unwrap();
-    assert!(!summary_file(&p).exists(), "nothing written from the older state");
+    assert!(
+        !summary_file(&p).exists(),
+        "nothing written from the older state"
+    );
     let count = events::load_whole(&p, Place::Intent).unwrap().events.len() as u64;
     let rebuilt = bf::summary::read(&p, "default", "alpha").unwrap();
     assert_eq!(rebuilt.head_count, count);
@@ -1192,6 +1215,14 @@ fn the_cold_form_of_a_fresh_context_without_a_memo_reads_each_log_whole_once() {
     let ws = get_at(Kind::LogWholeReads, Place::Workspace);
     let it = get_at(Kind::LogWholeReads, Place::Intent);
     let _ = cx.cold().unwrap();
-    assert_eq!(get_at(Kind::LogWholeReads, Place::Workspace) - ws, 1, "workspace log");
-    assert_eq!(get_at(Kind::LogWholeReads, Place::Intent) - it, 1, "intent log");
+    assert_eq!(
+        get_at(Kind::LogWholeReads, Place::Workspace) - ws,
+        1,
+        "workspace log"
+    );
+    assert_eq!(
+        get_at(Kind::LogWholeReads, Place::Intent) - it,
+        1,
+        "intent log"
+    );
 }

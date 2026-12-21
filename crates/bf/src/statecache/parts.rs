@@ -23,7 +23,7 @@ use std::path::PathBuf;
 /// The form of a part; a part of another form is thrown away. The engine version of the envelope is the
 /// crate's version, the same for every build, so this number is what keeps a part of an older build
 /// out: every change of the shape of a part's body, or of what a part's body means, must bump it by hand.
-pub const FORM: u32 = 2;
+pub const FORM: u32 = 3;
 
 /// The largest part that is read or written.
 pub const LIMIT: u64 = 64 * 1024 * 1024;
