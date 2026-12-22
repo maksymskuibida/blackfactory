@@ -47,7 +47,7 @@ A small ask (one fix, one question) needs no intent, no conductor, no design pag
 - Use the question box when you need a decision. Everything they must read comes in a message before it. The box holds one question and each option has a description.
 - Every ask carries three things: what it is in plain words, the problem, and the options with your pick.
 - A hand-back names exactly one next step for them, asked as one question. Other decisions wait.
-- A design reaches them as a page with read marks: one sentence per item, detail behind a fold, sections fitted to the project. The page is built from the data file `bf gate open` wrote, by the page template installed beside this skill (`page.html`). Publish it, then tell the engine the link with `bf page set gate-NAME <url>`. A gate approval counts only after the link was recorded.
+- A design reaches them as a page with read marks: one sentence per item, detail behind a fold, sections fitted to the project. The page is built from the data file `bf gate open` wrote, by the page tool installed beside this skill (the folder `page`: a template, `build.py` and `marks.py`). Publish it, then tell the engine the link with `bf page set gate-NAME <url>`. A gate approval counts only after the link was recorded.
 - Never press a control on their page: a click there is stored as theirs. After they read a page, an edit needs a higher version and a list of what changed.
 - Dates are the ones you expect, not padded. Give the effort on both sides and what the dates rest on.
 - Plain words, one sentence per item, no em dashes.
