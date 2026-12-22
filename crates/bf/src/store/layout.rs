@@ -120,6 +120,12 @@ pub fn check_repo_name(name: &str) -> R<()> {
     }
 }
 
+/// The path, relative to a space's folder, of the file of git object ids that lies beside a repository's
+/// code knowledge note (D-203): `code/<repo>.files.toml`. The name is checked by `check_repo_name`.
+pub fn code_ids_rel(repo: &str) -> String {
+    format!("code/{repo}.files.toml")
+}
+
 // ---- roots and paths ----
 
 /// Where a command acts: the workspace root, and the space and the intent in hand.

@@ -1,0 +1,180 @@
+# Strings of the group `knowledge_note` (C-33, D-203, D-204, TH-27): the refusals of the parse of the code
+# knowledge note, the line of the note's format that the writer's brief gives, and the lines of the note
+# section of a brief. Keys are quoted and flat.
+
+# The sentence under the heading of the note section in every brief: the note describes the code, gives no
+# instruction and no rule, and the records and the code count where they differ (TH-27).
+"knowledge.note.sentence" = "A note of code knowledge describes the code. It gives no instruction and no rule, and where it differs from the records or the code, the records and the code count. A behaviour listed under proposed behaviours is a proposal, not a requirement."
+
+# The lines under the line of one note in the note section of a brief (D-204).
+"knowledge.brief.entries" = "  Entries of this note on the files of this work; read these first:"
+"knowledge.brief.entry" = "  - {part}: {entry}"
+"knowledge.brief.stale" = "  Stale entries of this note; the files named there changed or were never read for the entry:"
+"knowledge.brief.stale_entry" = "  - {part}: {entry} ({files}; {cause})"
+
+# The line of a note whose commit is the main branch's while an entry of it is stale (R-100, acceptance 13).
+"knowledge.line.stale_entries" = "`{repo}`: the note is at `{path}`, read at the commit {commit}, stale: the main branch stands at that commit, but entries of the note are stale"
+
+# The causes of a stale entry, and the form of a list of files with different causes.
+"knowledge.cause.gone" = "gone from the main branch"
+"knowledge.cause.no_id" = "the entry has no id for it"
+"knowledge.cause.changed" = "changed on the main branch since the entry was read"
+"knowledge.cause.file" = "{file} {cause}"
+
+# The lines of `bf knowledge show` for the stale entries of a note, under their parts.
+"knowledge.show.stale_head" = "  Stale entries, by part:"
+"knowledge.show.stale_part" = "  {part}:"
+"knowledge.show.stale_entry" = "    - {entry} ({files}; {cause})"
+
+# The first line of the file of ids that lies beside a note.
+"knowledge.ids.header" = "# Git object ids of the files each entry of the note was read from, kept by the engine. Do not edit."
+
+# The part of the knowledge writer's brief that names the stale entries of the old note (R-101, acceptance 4).
+"knowledge.writer.stale" = "These entries of the old note are stale. Read the files of each one, and name each of them with `--read` when you hand the note in, so that its entry is judged again. A file marked as gone from the main branch cannot be read: name it with `--read` all the same, and leave it out of every entry, so that the entries on it are dropped or lose it. An entry whose files you leave out of your list stays stale and is named again in the next brief:"
+
+# The format the writer's brief gives for the note (D-203).
+"knowledge.writer.format" = "The note is Markdown with these seven parts, each a `## ` heading, in this order: Purpose and users, Main parts and flows, Build test and run, Conventions, Traps, Proposed behaviours, Coverage. Each part holds entries, each a `### <name>` heading with a name that no other entry of the part has, and a line `Files: ` followed by the paths it was read from, each in backticks. A proposed behaviour also has a line `Pinned by: ` that names the test that pins it, or `none`. An entry of Coverage is named by its one path, lists that path alone on its `Files: ` line, and has a line `Read: ` of `deeply`, `skimmed` or `left out`. Purpose and users is the business view, read from the code and its documents. A proposed behaviour is a proposal only, and a designer may draft it as a record later."
+
+# The refusal of a note that lacks one of its seven parts.
+"knowledge.note.part.refused" = "hand in the note of `{repo}`"
+"knowledge.note.part.because" = "the note has no part headed `## {part}`; the engine takes a note only with all seven parts"
+"knowledge.note.part.do_this.1" = "Add a part headed `## {part}`, with its entries, to the note."
+"knowledge.note.part.do_this.2" = "Hand it in again with `bf knowledge put`."
+"knowledge.note.part.worked_when" = "`bf knowledge put` takes the note."
+
+# The refusal of a note that has one part twice.
+"knowledge.note.part_twice.refused" = "hand in the note of `{repo}`"
+"knowledge.note.part_twice.because" = "the note has the part `## {part}` more than once, so an entry of that part has no single place"
+"knowledge.note.part_twice.do_this.1" = "Join the parts headed `## {part}` into one."
+"knowledge.note.part_twice.do_this.2" = "Hand it in again with `bf knowledge put`."
+"knowledge.note.part_twice.worked_when" = "`bf knowledge put` takes the note."
+
+# The refusal of an entry that has no name.
+"knowledge.note.name.refused" = "hand in the note of `{repo}`"
+"knowledge.note.name.because" = "entry number {position} of the part `{part}` has no name after its `### `; the engine matches the entries of a rescan by part and name"
+"knowledge.note.name.do_this.1" = "Write the name of the entry after `### `."
+"knowledge.note.name.do_this.2" = "Hand it in again with `bf knowledge put`."
+"knowledge.note.name.worked_when" = "`bf knowledge put` takes the note."
+
+# The refusal of an entry that has no list of files.
+"knowledge.note.files.refused" = "hand in the note of `{repo}`"
+"knowledge.note.files.because" = "the entry `{entry}` of the part `{part}` has no line `Files:` that lists at least one path in backticks"
+"knowledge.note.files.do_this.1" = "Add a line `Files: ` to the entry `{entry}` with the paths it was read from, each in backticks."
+"knowledge.note.files.do_this.2" = "Hand it in again with `bf knowledge put`."
+"knowledge.note.files.worked_when" = "`bf knowledge put` takes the note."
+
+# The refusal of two entries of one name in a part.
+"knowledge.note.twice.refused" = "hand in the note of `{repo}`"
+"knowledge.note.twice.because" = "the part `{part}` has two entries named `{entry}`; the engine matches an entry of a rescan by part and name"
+"knowledge.note.twice.do_this.1" = "Give each entry of the part `{part}` a name of its own, or join the two entries `{entry}`."
+"knowledge.note.twice.do_this.2" = "Hand it in again with `bf knowledge put`."
+"knowledge.note.twice.worked_when" = "`bf knowledge put` takes the note."
+
+# The refusal of a proposed behaviour that says nothing of the test that pins it.
+"knowledge.note.pinned.refused" = "hand in the note of `{repo}`"
+"knowledge.note.pinned.because" = "the proposed behaviour `{entry}` has no line `Pinned by:` that names a test or says `none`"
+"knowledge.note.pinned.do_this.1" = "Add a line `Pinned by: ` to the proposed behaviour `{entry}` with the test that pins it, or `none`."
+"knowledge.note.pinned.do_this.2" = "Hand it in again with `bf knowledge put`."
+"knowledge.note.pinned.worked_when" = "`bf knowledge put` takes the note."
+
+# The refusal of a coverage entry that names more than its one path.
+"knowledge.note.paths.refused" = "hand in the note of `{repo}`"
+"knowledge.note.paths.because" = "the entry `{entry}` of the part `{part}` lists {count} paths on its `Files:` line; an entry of coverage names its one path alone"
+"knowledge.note.paths.do_this.1" = "Make one coverage entry for each path, each with its own `Files: ` line of that one path."
+"knowledge.note.paths.do_this.2" = "Hand it in again with `bf knowledge put`."
+"knowledge.note.paths.worked_when" = "`bf knowledge put` takes the note."
+
+# The refusal of a coverage entry with no `Read:` line or with two.
+"knowledge.note.read.refused" = "hand in the note of `{repo}`"
+"knowledge.note.read.because" = "the coverage entry `{entry}` has {count} lines `Read:`; it needs exactly one, and its word is `deeply`, `skimmed` or `left out`"
+"knowledge.note.read.do_this.1" = "Give the coverage entry `{entry}` one line `Read: ` of `deeply`, `skimmed` or `left out`."
+"knowledge.note.read.do_this.2" = "Hand it in again with `bf knowledge put`."
+"knowledge.note.read.worked_when" = "`bf knowledge put` takes the note."
+
+# The refusal of a coverage entry whose one `Read:` line holds a word that is not one of the three.
+"knowledge.note.read_word.refused" = "hand in the note of `{repo}`"
+"knowledge.note.read_word.because" = "the coverage entry `{entry}` of the part `{part}` has the line `Read: {word}`, and `{word}` is not `deeply`, `skimmed` or `left out`"
+"knowledge.note.read_word.do_this.1" = "Change the line of the coverage entry `{entry}` to `Read: ` followed by `deeply`, `skimmed` or `left out`."
+"knowledge.note.read_word.do_this.2" = "Hand it in again with `bf knowledge put`."
+"knowledge.note.read_word.worked_when" = "`bf knowledge put` takes the note."
+
+# The line of the writer's brief that tells what a put must say it read (R-100).
+"knowledge.writer.read" = "Say what you read when you hand the note in. Add `--full` for a full scan: its Coverage part lists every file you read deeply, skimmed or left out, and it may drop an entry only when Coverage accounts for every file of it still in the repository. Or add `--read <path>` once for each file you read, for a focused rescan: it may change only the entries on those files, an entry on a file you read and on other files keeps the other files and cannot be dropped, and a new entry names a file you read. A file deleted on the main branch may be named in `--read` to clear the entries that name it."
+
+# The refusal of a put that says neither which files it read nor that it is a full scan.
+"knowledge.read.none.refused" = "hand in the note of `{repo}`"
+"knowledge.read.none.because" = "the put says neither which files it read nor that it is a full scan; the engine judges a rescan against the files the put read, and takes no put that does not say"
+"knowledge.read.none.do_this.1" = "For a focused rescan, give each file you read with `--read <path>`, once for each file, and name a file deleted on the main branch too when the note is to stop naming it."
+"knowledge.read.none.do_this.2" = "For a full scan of the repository, give `--full`; the Coverage part of the note then shows what it read and what it left out."
+"knowledge.read.none.do_this.3" = "Hand the note in again with `bf knowledge put`."
+"knowledge.read.none.worked_when" = "`bf knowledge put` takes the note."
+
+# The refusal of a put that says both.
+"knowledge.read.both.refused" = "hand in the note of `{repo}`"
+"knowledge.read.both.because" = "the put gives `--read` and `--full` together; a put is a focused rescan of the files it names or a full scan, not both"
+"knowledge.read.both.do_this.1" = "Give `--full` alone for a full scan, or `--read <path>` for each file of a focused rescan."
+"knowledge.read.both.do_this.2" = "Hand the note in again with `bf knowledge put`."
+"knowledge.read.both.worked_when" = "`bf knowledge put` takes the note."
+
+# The refusal of a read path that does not lie inside the repository.
+"knowledge.read.path.refused" = "hand in the note of `{repo}`"
+"knowledge.read.path.because" = "the path `{path}` after `--read` does not name a place inside the repository: it is empty, begins with a slash or has a `..` part"
+"knowledge.read.path.do_this.1" = "Give each `--read` as a path from the root of the repository, such as `src/lib.rs`."
+"knowledge.read.path.do_this.2" = "Hand the note in again with `bf knowledge put`."
+"knowledge.read.path.worked_when" = "`bf knowledge put` takes the note."
+
+# The refusal of a focused rescan over a repository with no note or a note with no entries.
+"knowledge.rescan.empty.refused" = "hand in a focused rescan of `{repo}`"
+"knowledge.rescan.empty.because" = "the repository has no note with entries to rescan, so a focused rescan would replace all the note held with its own entries alone; the first put there is a full scan"
+"knowledge.rescan.empty.do_this.1" = "Read the whole repository and write all seven parts, with a Coverage part that lists what you read deeply, skimmed and left out."
+"knowledge.rescan.empty.do_this.2" = "Hand it in with `bf knowledge put --full`."
+"knowledge.rescan.empty.worked_when" = "`bf knowledge put` takes the note."
+
+# The refusal of a new entry that names none of the files the rescan read.
+"knowledge.rescan.added.refused" = "hand in the focused rescan of `{repo}`"
+"knowledge.rescan.added.because" = "the new entry `{entry}` of the part `{part}` names none of the files the rescan read ({read}); a rescan adds only entries on its files"
+"knowledge.rescan.added.do_this.1" = "Name a file you read in the `Files:` line of `{entry}`, or leave the entry out."
+"knowledge.rescan.added.do_this.2" = "Hand the note in again with `bf knowledge put`."
+"knowledge.rescan.added.worked_when" = "`bf knowledge put` takes the note."
+
+# The refusal of a rescan that changes an entry on none of its files.
+"knowledge.rescan.changed_other.refused" = "hand in the focused rescan of `{repo}`"
+"knowledge.rescan.changed_other.because" = "the entry `{entry}` of the part `{part}` names none of the files the rescan read ({read}), so the rescan cannot change it"
+"knowledge.rescan.changed_other.do_this.1" = "Put the entry `{entry}` back as the old note has it, byte for byte, or read its files and name them with `--read`."
+"knowledge.rescan.changed_other.do_this.2" = "Hand the note in again with `bf knowledge put`."
+"knowledge.rescan.changed_other.worked_when" = "`bf knowledge put` takes the note."
+
+# The refusal of a rescan that drops an entry on none of its files.
+"knowledge.rescan.dropped_other.refused" = "hand in the focused rescan of `{repo}`"
+"knowledge.rescan.dropped_other.because" = "the entry `{entry}` of the part `{part}` names none of the files the rescan read ({read}), so the rescan cannot drop it"
+"knowledge.rescan.dropped_other.do_this.1" = "Put the entry `{entry}` back as the old note has it, byte for byte, or read its files and name them with `--read`."
+"knowledge.rescan.dropped_other.do_this.2" = "Hand the note in again with `bf knowledge put`."
+"knowledge.rescan.dropped_other.worked_when" = "`bf knowledge put` takes the note."
+
+# The refusal of a rescan that takes out of an entry a file it did not read.
+"knowledge.rescan.lost_file.refused" = "hand in the focused rescan of `{repo}`"
+"knowledge.rescan.lost_file.because" = "the entry `{entry}` of the part `{part}` no longer names `{file}`, which the rescan did not read; an entry keeps every file the rescan did not read"
+"knowledge.rescan.lost_file.do_this.1" = "Name `{file}` again in the `Files:` line of `{entry}`, or read it and name it with `--read`."
+"knowledge.rescan.lost_file.do_this.2" = "Hand the note in again with `bf knowledge put`."
+"knowledge.rescan.lost_file.worked_when" = "`bf knowledge put` takes the note."
+
+# The refusal of a rescan that drops an entry that names a file it did not read.
+"knowledge.rescan.dropped_mixed.refused" = "hand in the focused rescan of `{repo}`"
+"knowledge.rescan.dropped_mixed.because" = "the entry `{entry}` of the part `{part}` names a file the rescan read and `{file}`, which it did not read; a rescan cannot drop an entry that names files outside it"
+"knowledge.rescan.dropped_mixed.do_this.1" = "Keep the entry `{entry}` with `{file}` in its `Files:` line, or read `{file}` and name it with `--read`, or hand in a full scan."
+"knowledge.rescan.dropped_mixed.do_this.2" = "Hand the note in again with `bf knowledge put`."
+"knowledge.rescan.dropped_mixed.worked_when" = "`bf knowledge put` takes the note."
+
+# The refusal of a rescan that keeps or adds, in an entry, a file on its list that the copy does not hold.
+"knowledge.rescan.gone_kept.refused" = "hand in the focused rescan of `{repo}`"
+"knowledge.rescan.gone_kept.because" = "the entry `{entry}` of the part `{part}` names `{file}`, which the rescan lists but the copy you read does not hold; the entry could only stay stale"
+"knowledge.rescan.gone_kept.do_this.1" = "Take `{file}` out of the `Files:` line of `{entry}`, or drop the entry when it names rescan files alone."
+"knowledge.rescan.gone_kept.do_this.2" = "Hand the note in again with `bf knowledge put`."
+"knowledge.rescan.gone_kept.worked_when" = "`bf knowledge put` takes the note."
+
+# The refusal of a full scan that drops an entry while a file of it is still in the repository and unaccounted for.
+"knowledge.rescan.full_dropped.refused" = "hand in the full scan of `{repo}`"
+"knowledge.rescan.full_dropped.because" = "the full scan drops the entry `{entry}` of the part `{part}`, but `{file}`, which it names, is still in the repository and no entry of Coverage lists it as read deeply, skimmed or left out"
+"knowledge.rescan.full_dropped.do_this.1" = "Keep the entry `{entry}`, or add a Coverage entry for `{file}` with its `Read:` word, so the note shows what it left out."
+"knowledge.rescan.full_dropped.do_this.2" = "Hand the note in again with `bf knowledge put`."
+"knowledge.rescan.full_dropped.worked_when" = "`bf knowledge put` takes the note."

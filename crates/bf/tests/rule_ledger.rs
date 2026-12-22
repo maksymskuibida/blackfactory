@@ -1014,6 +1014,8 @@ fn rule_ledger_a_fix_review_finding_the_human_accepted_is_shown_as_accepted() {
         "K-1",
         "--accept",
         "low",
+        "--reason",
+        "the human gave this reason for the accept",
         "--quote",
         "Both are fine, accept them.",
     ]);

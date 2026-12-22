@@ -96,14 +96,14 @@ fn an_accept_quoting_words_written_before_the_review_is_refused_and_one_after_is
     fx.human("The scope reads fine to me, go on with it.");
     put_ok(&fx, "finding", &finding("F-1", "idea", "high", ""));
     attach(&fx, "X-11", "failed", None, None);
-    let o = fx.refused(&["review", "finding", "idea", "--accept", "F-1", "--quote", "The scope reads fine"]);
+    let o = fx.refused(&["review", "finding", "idea", "--accept", "F-1", "--reason", "the human gave this reason for the accept", "--quote", "The scope reads fine"]);
     assert!(o.stderr.contains("written before"), "{}", o.stderr);
     assert!(gate_lines(&fx, "idea").iter().any(|l| l.contains("F-1")));
     let rec = fx.must(&["record", "get", "F-1", "--json"]).json();
     assert_ne!(rec["outcome"], "accepted");
 
     fx.human("I accept the point about the scope.");
-    let o = fx.must(&["review", "finding", "idea", "--accept", "F-1", "--quote", "accept the point about the scope", "--json"]).json();
+    let o = fx.must(&["review", "finding", "idea", "--accept", "F-1", "--reason", "the human gave this reason for the accept", "--quote", "accept the point about the scope", "--json"]).json();
     assert_eq!(o["accepted"], json!(["F-1"]), "{o}");
     let rec = fx.must(&["record", "get", "F-1", "--json"]).json();
     assert_eq!(rec["outcome"], "accepted");
@@ -116,7 +116,7 @@ fn an_accept_quoting_words_written_before_the_review_is_refused_and_one_after_is
     // The same words are not taken a second time.
     put_ok(&fx, "finding", &finding("F-2", "idea", "medium", ""));
     attach(&fx, "X-11", "failed", None, None);
-    let o = fx.refused(&["review", "finding", "idea", "--accept", "F-2", "--quote", "accept the point about the scope"]);
+    let o = fx.refused(&["review", "finding", "idea", "--accept", "F-2", "--reason", "the human gave this reason for the accept", "--quote", "accept the point about the scope"]);
     assert!(o.stderr.contains("already used"), "{}", o.stderr);
 }
 
@@ -127,13 +127,13 @@ fn an_accept_names_findings_of_its_own_subject_and_open_ones_only() {
     attach(&fx, "X-11", "failed", None, None);
     fx.human("I accept this one.");
     // F-1 is a finding of the plan, not of the idea.
-    let o = fx.refused(&["review", "finding", "idea", "--accept", "F-1", "--quote", "accept this one"]);
+    let o = fx.refused(&["review", "finding", "idea", "--accept", "F-1", "--reason", "the human gave this reason for the accept", "--quote", "accept this one"]);
     assert!(o.stderr.contains("not a finding of idea"), "{}", o.stderr);
-    fx.refused(&["review", "finding", "idea", "--accept", "F-404", "--quote", "accept this one"]);
-    fx.refused(&["review", "finding", "build", "--accept", "F-1", "--quote", "accept this one"]);
+    fx.refused(&["review", "finding", "idea", "--accept", "F-404", "--reason", "the human gave this reason for the accept", "--quote", "accept this one"]);
+    fx.refused(&["review", "finding", "build", "--accept", "F-1", "--reason", "the human gave this reason for the accept", "--quote", "accept this one"]);
     fx.refused(&["review", "finding", "idea", "--quote", "accept this one"]);
     // No review of the plan exists yet to answer.
-    let o = fx.refused(&["review", "finding", "plan", "--accept", "F-1", "--quote", "accept this one"]);
+    let o = fx.refused(&["review", "finding", "plan", "--accept", "F-1", "--reason", "the human gave this reason for the accept", "--quote", "accept this one"]);
     assert!(o.stderr.contains("no review"), "{}", o.stderr);
 }
 

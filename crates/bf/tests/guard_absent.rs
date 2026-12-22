@@ -406,16 +406,10 @@ fn a_policy_entry_reaches_the_installed_matcher_of_the_tool_hook() {
         .as_str()
         .unwrap()
         .to_string();
-    for want in [
-        "Bash",
-        "AskUserQuestion",
-        "WebFetch.*",
-        "mcp__slack__.*",
-        "mcp__scripts__.*",
-        "mcp__chat__send.*",
-    ] {
-        assert!(m.split('|').any(|x| x == want), "{want} not in {m}");
-    }
+    // C-42, TH-24, TH-35: the matcher is `*`, so every tool the policy names reaches the guard with no name added.
+    assert_eq!(m, "*", "the installed matcher of the tool hook");
+    let entries = s["hooks"]["PreToolUse"].as_array().unwrap();
+    assert_eq!(entries.len(), 1, "one guard entry: {entries:?}");
 }
 
 #[test]

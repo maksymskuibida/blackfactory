@@ -348,8 +348,16 @@ fn the_batch_render_installs_the_same_tree_and_prints_the_same_output_as_the_per
         doc[*k].as_str().unwrap().to_string()
     })
     .collect();
+    // The skill folders other than the conductor's and the panel's: the installer of today installs every folder
+    // under `skills/` (C-42), which the fixture installer did not (it installed `skills/factory/` only).
+    let other_skill = |path: &str| {
+        path.contains(".claude/skills/")
+            && !path.contains(".claude/skills/factory/")
+            && !path.contains(".claude/skills/factory-panel")
+    };
     let added_by_design = |l: &str| {
-        headings.iter().any(|h| h == l)
+        other_skill(l)
+            || headings.iter().any(|h| h == l)
             || l.ends_with(" role files installed")
             || l.contains("chat.toml")
             || l.contains(".claude/commands/")
@@ -370,9 +378,17 @@ fn the_batch_render_installs_the_same_tree_and_prints_the_same_output_as_the_per
             .collect();
         let (roles, rest): (Vec<&str>, Vec<&str>) =
             lines.into_iter().partition(|l| l.contains(".claude/agents/"));
+        // The conductor's skill files are listed in the byte order of their names today, so that `SKILL.md`
+        // comes first; the fixture installer listed them in the order of the shell's glob. The rows are compared
+        // as a set, after the other rows.
+        let (mut factory, rest): (Vec<&str>, Vec<&str>) = rest
+            .into_iter()
+            .partition(|l| l.contains(".claude/skills/factory/"));
+        factory.sort();
         roles
             .into_iter()
             .chain(rest)
+            .chain(factory)
             .collect::<Vec<_>>()
             .join("\n")
     };
@@ -397,6 +413,7 @@ fn the_batch_render_installs_the_same_tree_and_prints_the_same_output_as_the_per
         .into_iter()
         .filter(|f| {
             !f.starts_with("commands/")
+                && !other_skill(&format!(".claude/{f}"))
                 && !f.starts_with("ux/")
                 && !f.starts_with("hooks/")
                 && f != "skills/factory/chat.toml"

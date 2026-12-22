@@ -562,12 +562,23 @@ fn findings_in(p: &Project, evs: &[Value], subject: &str) -> R<Vec<Finding>> {
             "accepted" if said.is_some() => "accepted",
             _ => "open",
         };
+        // The human's words, then the reason and the follow-up they gave, each as a paragraph of its own: the
+        // page's markdown joins lines of one paragraph, so a blank line keeps them apart (R-109).
+        let words = if outcome == "accepted" {
+            let mut w = said.unwrap_or_default();
+            let (reason, follow_up) = crate::unitaccept::why::of_record(&f);
+            for l in crate::unitaccept::why::lines(&reason, &follow_up) {
+                if !w.is_empty() {
+                    w.push_str("\n\n");
+                }
+                w.push_str(&l);
+            }
+            w
+        } else {
+            String::new()
+        };
         out.push(Finding {
-            words: if outcome == "accepted" {
-                said.unwrap_or_default()
-            } else {
-                String::new()
-            },
+            words,
             id,
             subject: subject.to_string(),
             kind: fk.to_string(),
@@ -989,15 +1000,37 @@ pub fn may_put_finding(
     existing: Option<&Value>,
     token: Option<&str>,
 ) -> R<()> {
+    // Only the four accept forms write what the human gave (`Why::keep`); a put sets or changes neither
+    // field, so a finding carries no reason or follow-up the human never gave (R-109, TH-29).
+    for field in ["accept_reason", "follow_up"] {
+        let on_file = existing.map(|e| s(e, field)).unwrap_or("");
+        if s(rec, field) != on_file {
+            return Err(crate::refusal::from_key(
+                "accept_why.put.why",
+                &[("id", s(rec, "id")), ("field", field)],
+            ));
+        }
+    }
     let gate = s(rec, "gate");
     let amend = s(rec, "amendment");
-    if gate.is_empty() && amend.is_empty() {
-        return Ok(());
-    }
     let refused = strings::t(
         "sweep_core.checks_review.may_put_finding.2",
         &[("v1", s(rec, "id"))],
     );
+    if gate.is_empty() && amend.is_empty() {
+        // A finding of a unit is never accepted by a put either (R-109): a put carries no words of the
+        // human, so the accept goes through `bf unit accept` with a reason or a follow-up.
+        let was = existing.map(|e| s(e, "outcome")).unwrap_or("");
+        if s(rec, "outcome") == "accepted" && was != "accepted" {
+            return Err(refuse(
+                refused,
+                strings::t("sweep_core.checks_review.may_put_finding.3", &[]),
+                &[&strings::t("accept_why.put.unit_step", &[])],
+                strings::t("sweep_core.checks_review.may_put_finding.1", &[]),
+            ));
+        }
+        return Ok(());
+    }
     let no = |why: String, steps: &[&str]| {
         refuse(
             refused.clone(),

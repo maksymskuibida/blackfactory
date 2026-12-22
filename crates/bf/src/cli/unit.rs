@@ -74,9 +74,26 @@ pub(crate) fn cmd_unit(args: &Args) -> R<()> {
                 .flat_map(|x| x.split(',').map(str::to_string).collect::<Vec<_>>())
                 .filter(|x| !x.is_empty())
                 .collect();
-            crate::unitaccept::accept(&p, unit, &ids, args.flag("quote").unwrap_or(""))?
+            crate::unitaccept::accept(
+                &p,
+                unit,
+                &ids,
+                args.flag("quote").unwrap_or(""),
+                args.flag("reason").unwrap_or(""),
+                args.flag("follow-up").unwrap_or(""),
+            )?
         }
-        "restore" => crate::scope::restore::restore(&p, unit, &paths, args.flag("token"))?,
+        "restore" => {
+            // A restore handed in with a builder's token is an artifact of the table (C-31, D-202).
+            if args.flag("token").is_some() {
+                crate::artifacts::require(
+                    &p,
+                    crate::artifacts::UNIT_RESTORE,
+                    &serde_json::json!({"paths": paths}),
+                )?;
+            }
+            crate::scope::restore::restore(&p, unit, &paths, args.flag("token"))?
+        }
         "format" => crate::scope::fmtproof::format(&p, unit, &paths)?,
         "sync" => run::unit_sync::unit_sync(&p, unit)?,
         _ => return Err(crate::refusal::from_key("cli.unit.usage", &[])),

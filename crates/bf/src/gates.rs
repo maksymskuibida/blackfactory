@@ -1127,6 +1127,7 @@ pub fn open(p: &Project, kind: &str, refr: Option<&str>) -> R<Gate> {
     if kind == "plan" {
         let pl = plan::load(p)?;
         plan::check_or_refuse(&pl)?;
+        plan::standing::refuse_if_plan_misses(p, &pl)?;
     }
     let round = st
         .gates
@@ -1278,6 +1279,7 @@ fn check_order_and_content(p: &Project, st: &State, kind: &str) -> R<()> {
         "plan" => {
             let pl = plan::load(p)?;
             plan::check_or_refuse(&pl)?;
+            plan::standing::refuse_if_plan_misses(p, &pl)?;
             (
                 pl.units.is_empty() || pl.checkpoints.is_empty(),
                 &strings::t("sweep_core.gates.check_order_and_content.18", &[]),
@@ -2666,6 +2668,9 @@ pub(crate) fn approval_checks(
     }
     // A closed checkpoint stays closed: no landed unit of one goes back to work (D-112).
     refuse_if_closed_units_reopen(p, st, a, "cli.closed_stays.approve_refused")?;
+    // The plan the amendment leaves meets the space's standing targets, and the amendment itself stays
+    // within the bound on its units (R-110, C-36).
+    refuse_if_amendment_misses_targets(p, st, a)?;
     // The plan the amendment leaves, with its checkpoint operations if it has any, must pass the plan
     // check at every approval (R-64, FU-35).
     if !a.ops.is_empty() {
@@ -2702,6 +2707,23 @@ pub(crate) fn approval_checks(
     // And the plan the amendment leaves passes the plan check, as with checkpoint operations (FU-35).
     let e = crate::amend::edit_of(p, st, &a.ops)?;
     crate::amend::refuse_if_result_breaks_plan(p, a, &e)
+}
+
+/// Refuse while the plan the amendment would leave misses a standing target of the space, or the
+/// amendment's own units pass the bound of `amendment_units`. The plan it leaves is the approved plan
+/// over the records of `amend::Edit::load` (its checkpoint operations applied when it has any).
+fn refuse_if_amendment_misses_targets(p: &Project, st: &State, a: &events::Amend) -> R<()> {
+    if p.policy.targets.is_empty() {
+        return Ok(());
+    }
+    let approved = before_plan(p, a)?;
+    let e = match approval_edit_of(p, st, a)? {
+        Some(e) => e,
+        None => crate::amend::Edit::load(p)?,
+    };
+    let leaving = approved.edited(e.units, e.cps, e.checks);
+    let readings = plan::standing::readings(&p.policy, &leaving, Some(&approved));
+    plan::standing::refuse_if_missed(&readings, Some(&a.id))
 }
 
 /// Refuse while an ID the amendment names has no record (the judge's approval, as the human's).

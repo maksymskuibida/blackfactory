@@ -4,6 +4,7 @@ pub mod absent;
 pub mod accept;
 pub mod adapter;
 pub mod amend;
+pub mod artifacts;
 pub mod checkrepos;
 pub mod checks;
 pub mod ckaudit;

@@ -568,7 +568,7 @@ fn pick_args<'a>(how: &'a str, quote: &'a str) -> Vec<&'a str> {
     let mut v = vec!["checkpoint", "finding", "K-1"];
     match how {
         "fix" => v.extend(["--fix-findings", "r1.1"]),
-        "accept" => v.extend(["--accept", "r1.1"]),
+        "accept" => v.extend(["--reason", "the human gave this reason for the accept", "--accept", "r1.1"]),
         _ => v.extend(["--decline", "r1.1", "--reason", "it is how it is meant to be"]),
     }
     v.extend(["--quote", quote]);
@@ -712,7 +712,7 @@ fn fix_at_work() -> Fx {
 fn settle_args<'a>(how: &'a str, quote: &'a str) -> Vec<&'a str> {
     let mut v = vec!["checkpoint", "finding", "K-1"];
     if how == "accept" {
-        v.extend(["--accept", "r1.1"]);
+        v.extend(["--reason", "the human gave this reason for the accept", "--accept", "r1.1"]);
     } else {
         v.extend(["--decline", "r1.1", "--reason", "it is how it is meant to be"]);
     }
@@ -1005,11 +1005,11 @@ fn one_message_accepts_declines_and_sends_to_a_fix_three_findings_and_is_used_on
     fx.must(&["log", "--verify"]);
     // The message is used once: not for a finding it settled, a gate, a release or a single decision.
     let again = fx.bf(&[
-        "checkpoint", "finding", "--message", "--accept", "K-1/r1.1", "--quote", "Accept r1.1",
+        "checkpoint", "finding", "--message", "--reason", "the human gave this reason for the accept", "--accept", "K-1/r1.1", "--quote", "Accept r1.1",
     ]);
     assert_eq!(again.code, 2, "{}", again.all());
     for args in [
-        vec!["checkpoint", "finding", "K-1", "--accept", "r1.3", "--quote", "fix r1.3 please"],
+        vec!["checkpoint", "finding", "K-1", "--reason", "the human gave this reason for the accept", "--accept", "r1.3", "--quote", "fix r1.3 please"],
         vec!["checkpoint", "review", "K-1", "--release", "--quote", "fix r1.3 please"],
         vec!["gate", "approve", "plan", "--quote", "fix r1.3 please"],
     ] {
@@ -1034,11 +1034,11 @@ fn a_command_that_names_a_finding_it_may_not_settle_settles_none_of_them() {
     let q = "Accept r1.1, decline r1.2 and fix r1.3 please";
     // A finding the review never filed, one of another intent, one named twice and a decline with no reason.
     for (extra, args) in [
-        ("unknown", vec!["--accept", "K-1/r1.1,K-1/r1.9"]),
-        ("another intent", vec!["--accept", "K-1/r1.1,other-intent:K-1/r1.2"]),
+        ("unknown", vec!["--reason", "the human gave this reason for the accept", "--accept", "K-1/r1.1,K-1/r1.9"]),
+        ("another intent", vec!["--reason", "the human gave this reason for the accept", "--accept", "K-1/r1.1,other-intent:K-1/r1.2"]),
         ("twice", vec!["--accept", "K-1/r1.1", "--decline", "K-1/r1.1", "--reason", "x"]),
         ("no reason", vec!["--accept", "K-1/r1.1", "--decline", "K-1/r1.2"]),
-        ("no such checkpoint", vec!["--accept", "K-1/r1.1,K-9/r1.1"]),
+        ("no such checkpoint", vec!["--reason", "the human gave this reason for the accept", "--accept", "K-1/r1.1,K-9/r1.1"]),
     ] {
         let mut v = vec!["checkpoint", "finding", "--message"];
         v.extend(args);
@@ -1052,7 +1052,7 @@ fn a_command_that_names_a_finding_it_may_not_settle_settles_none_of_them() {
     assert_ne!(o.code, 0, "{}", o.all());
     assert_eq!(fates(&fx, 1), vec!["open", "open", "open"]);
     // A finding settled already is refused whole, with its sibling left open.
-    fx.must(&["checkpoint", "finding", "K-1", "--accept", "r1.1", "--quote", "Accept r1.1"]);
+    fx.must(&["checkpoint", "finding", "K-1", "--reason", "the human gave this reason for the accept", "--accept", "r1.1", "--quote", "Accept r1.1"]);
     fx.human("Now decline r1.2 and accept r1.1 again.");
     let o = fx.bf(&[
         "checkpoint", "finding", "--message", "--accept", "K-1/r1.1", "--decline", "K-1/r1.2",
@@ -1067,7 +1067,7 @@ fn words_that_name_no_ids_keep_the_ids_the_command_read_them_as() {
     let fx = three_findings();
     fx.human("Accept the first one and the last one.");
     let o = fx.bf(&[
-        "checkpoint", "finding", "--message", "--accept", "K-1/r1.1,K-1/r1.3", "--quote",
+        "checkpoint", "finding", "--message", "--reason", "the human gave this reason for the accept", "--accept", "K-1/r1.1,K-1/r1.3", "--quote",
         "Accept the first one and the last one",
     ]);
     assert_eq!(o.code, 0, "{}", o.all());
@@ -1216,7 +1216,7 @@ mod design {
         assert_eq!(o.code, 2, "{}", o.all());
         assert_ne!(outcome(&fx, "F-1"), "accepted");
         let o = fx.bf(&[
-            "checkpoint", "finding", "--message", "--accept", "F-1,F-2", "--quote", "accept F-1 and F-2", "--json",
+            "checkpoint", "finding", "--message", "--reason", "the human gave this reason for the accept", "--accept", "F-1,F-2", "--quote", "accept F-1 and F-2", "--json",
         ]);
         assert_eq!(o.code, 0, "{}", o.all());
         assert_eq!(outcome(&fx, "F-1"), "accepted");
@@ -1230,7 +1230,7 @@ mod design {
         assert!(st.ignored.is_empty(), "{:?}", st.ignored);
         // The message is not used again, for the third finding or for a gate.
         let o = fx.bf(&[
-            "checkpoint", "finding", "--message", "--accept", "F-3", "--quote", "accept F-1 and F-2",
+            "checkpoint", "finding", "--message", "--reason", "the human gave this reason for the accept", "--accept", "F-3", "--quote", "accept F-1 and F-2",
         ]);
         assert_eq!(o.code, 2, "{}", o.all());
         let o = fx.bf(&["gate", "approve", "idea", "--quote", "accept F-1 and F-2"]);
@@ -1273,7 +1273,7 @@ mod design {
         attach(&fx, "X-11", None, None);
         fx.human("I accept F-1, F-2 and F-3.");
         let o = fx.bf(&[
-            "checkpoint", "finding", "--message", "--accept", "F-1,F-2,F-3", "--quote", "accept F-1, F-2 and F-3",
+            "checkpoint", "finding", "--message", "--reason", "the human gave this reason for the accept", "--accept", "F-1,F-2,F-3", "--quote", "accept F-1, F-2 and F-3",
         ]);
         assert_eq!(o.code, 0, "{}", o.all());
         for id in ["F-1", "F-2", "F-3"] {
@@ -1462,7 +1462,7 @@ fn one_message_accepts_several_findings_of_a_fixs_review() {
     ]);
     assert_eq!(o.code, 2, "{}", o.all());
     let o = fx.bf(&[
-        "checkpoint", "finding", "--message", "--accept", "K-1/f1.1,K-1/f1.2", "--quote", "Accept f1.1 and f1.2",
+        "checkpoint", "finding", "--message", "--reason", "the human gave this reason for the accept", "--accept", "K-1/f1.1,K-1/f1.2", "--quote", "Accept f1.1 and f1.2",
     ]);
     assert_eq!(o.code, 0, "{}", o.all());
     assert!(o.stdout.contains("K-1/f1.1") && o.stdout.contains("K-1/f1.2"), "{}", o.stdout);
@@ -1556,7 +1556,7 @@ fn one_message_settles_three_findings_of_two_checkpoints() {
     assert_eq!(s["ignored_events"].as_array().unwrap().len(), 0, "{s}");
     fx.must(&["log", "--verify"]);
     // The message is used once.
-    let again = fx.bf(&["checkpoint", "finding", "--message", "--accept", "K-2/r1.1", "--quote", "accept K-2/r1.1"]);
+    let again = fx.bf(&["checkpoint", "finding", "--message", "--reason", "the human gave this reason for the accept", "--accept", "K-2/r1.1", "--quote", "accept K-2/r1.1"]);
     assert_eq!(again.code, 2, "{}", again.all());
 }
 
@@ -1565,14 +1565,14 @@ fn words_that_name_a_finding_of_another_checkpoint_with_the_same_number_settle_n
     let fx = two_checkpoints();
     fx.human("Accept K-2 r1.1 only.");
     let o = fx.bf(&[
-        "checkpoint", "finding", "--message", "--accept", "K-1/r1.1", "--quote", "Accept K-2 r1.1 only",
+        "checkpoint", "finding", "--message", "--reason", "the human gave this reason for the accept", "--accept", "K-1/r1.1", "--quote", "Accept K-2 r1.1 only",
     ]);
     assert_eq!(o.code, 2, "{}", o.all());
     assert_eq!(fates_of(&fx, "K-1"), vec!["open", "open"]);
     assert_eq!(fates_of(&fx, "K-2"), vec!["open"]);
     // The same words settle the finding they name, and the event stores the id that says its review.
     let o = fx.bf(&[
-        "checkpoint", "finding", "--message", "--accept", "K-2/r1.1", "--quote", "Accept K-2 r1.1 only",
+        "checkpoint", "finding", "--message", "--reason", "the human gave this reason for the accept", "--accept", "K-2/r1.1", "--quote", "Accept K-2 r1.1 only",
     ]);
     assert_eq!(o.code, 0, "{}", o.all());
     assert!(fates_of(&fx, "K-2")[0].starts_with("accepted"));
@@ -1632,7 +1632,7 @@ fn one_message_settles_a_finding_of_a_checkpoint_review_and_one_of_an_amendments
     assert_eq!(s["ignored_events"].as_array().unwrap().len(), 0, "{s}");
     // A command that names a finding of another intent is refused.
     let o = fx.bf(&[
-        "checkpoint", "finding", "--message", "--accept", "other-intent:F-1", "--quote", "Accept F-1",
+        "checkpoint", "finding", "--message", "--reason", "the human gave this reason for the accept", "--accept", "other-intent:F-1", "--quote", "Accept F-1",
     ]);
     assert_eq!(o.code, 2, "{}", o.all());
 }
@@ -1713,7 +1713,7 @@ fn one_message_accepts_a_finding_of_a_fixs_review_and_sends_another_to_the_waiti
     assert_eq!(o.code, 0, "{}", o.all());
     fx.human("Accept f1.1 and send f1.2 to the fix.");
     let o = fx.bf(&[
-        "checkpoint", "finding", "--message", "--accept", "K-1/f1.1", "--fix-findings", "K-1/f1.2", "--quote",
+        "checkpoint", "finding", "--message", "--reason", "the human gave this reason for the accept", "--accept", "K-1/f1.1", "--fix-findings", "K-1/f1.2", "--quote",
         "Accept f1.1 and send f1.2 to the fix",
     ]);
     assert_eq!(o.code, 0, "{}", o.all());

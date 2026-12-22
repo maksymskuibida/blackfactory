@@ -2,6 +2,10 @@
 //! repository for a space, the mark of the commit the engine read, and the places in briefs, `bf next`,
 //! `bf doctor` and `bf space show` that name it. The note describes the code and has no force.
 
+pub mod files;
+pub mod note;
+pub mod rescan;
+
 use crate::events::workspace::{self, NoteSt};
 use crate::events::{self, Event, Scope};
 use crate::refusal::{from_key, R};
@@ -74,6 +78,12 @@ impl View {
                 "knowledge.line.fresh",
                 &[("repo", &self.repo), ("path", &path), ("commit", &commit)],
             )
+        } else if self.commit == self.main {
+            // The main branch stands at the note's commit, so an entry of the note is what is stale (R-100).
+            t(
+                "knowledge.line.stale_entries",
+                &[("repo", &self.repo), ("path", &path), ("commit", &commit)],
+            )
         } else {
             t(
                 "knowledge.line.stale",
@@ -117,15 +127,45 @@ fn view_of(p: &Project, space: &str, repo: &Repo, n: &NoteSt) -> Option<View> {
     })
 }
 
-/// The notes taken for a space, one view for each code repository that has one.
+/// The notes taken for a space, one view for each code repository that has one. A note is fresh when the
+/// main branch stands at its commit and no entry of it is stale.
 pub fn views(p: &Project, space: &str) -> Vec<View> {
-    let Ok(ws) = workspace::replay_workspace(p) else {
-        return Vec::new();
-    };
-    views_in(p, space, &ws)
+    scan_views(p, space, None, true).0
 }
 
-/// The same, from a state of the workspace already replayed.
+/// The notes of a space with their stale entries, for the repository named or for all. The tree of the
+/// main branch is read once for each repository that has a note with entries.
+fn scan_views(
+    p: &Project,
+    space: &str,
+    only: Option<&str>,
+    with_stale: bool,
+) -> (Vec<View>, Vec<Stale>) {
+    let Ok(ws) = workspace::replay_workspace(p) else {
+        return (Vec::new(), Vec::new());
+    };
+    let acc = spacefiles::accepted_in(&ws, space);
+    let mut vs = Vec::new();
+    let mut stale = Vec::new();
+    for r in p.repos.iter().filter(|r| only.is_none_or(|o| o == r.name)) {
+        let Some(mut v) = ws
+            .notes
+            .get(&(space.to_string(), r.name.clone()))
+            .and_then(|n| view_of(p, space, r, n))
+        else {
+            continue;
+        };
+        if with_stale {
+            let mine = stale_of(p, space, r, &v, &acc);
+            v.fresh = v.fresh && mine.is_empty();
+            stale.extend(mine);
+        }
+        vs.push(v);
+    }
+    (vs, stale)
+}
+
+/// The same, with no stale mark, from a state of the workspace already replayed.
 fn views_in(p: &Project, space: &str, ws: &workspace::WorkspaceState) -> Vec<View> {
     p.repos
         .iter()
@@ -143,18 +183,124 @@ pub fn brief_section(p: &Project, role: &str) -> String {
     if !crate::roles::get(role).is_some_and(|r| r.note) || p.layout.is_flat() {
         return String::new();
     }
-    let vs = views(p, p.space());
+    note_section(p, &[])
+}
+
+/// A stale entry of a note: its part and name, the files that made it stale and the cause.
+#[derive(Clone, Debug)]
+pub struct Stale {
+    pub repo: String,
+    pub part: String,
+    pub entry: String,
+    pub files: Vec<String>,
+    pub cause: String,
+}
+
+/// The stale entries of one note: the note and its ids as the engine kept them, against the tree of the
+/// main branch, which is one `git ls-tree`. An entry goes stale by a file that has no id for it, is gone
+/// from the main branch or has another id there (D-203).
+fn stale_of(
+    p: &Project,
+    space: &str,
+    repo: &Repo,
+    v: &View,
+    acc: &std::collections::BTreeMap<String, spacefiles::Accepted>,
+) -> Vec<Stale> {
+    if v.main.is_empty() {
+        return Vec::new();
+    }
+    let Some(bytes) = spacefiles::accepted_text_of(p, space, &rel_path(&repo.name), acc) else {
+        return Vec::new();
+    };
+    let note = note::read(&String::from_utf8_lossy(&bytes));
+    if note.parts.iter().all(|part| part.entries.is_empty()) {
+        return Vec::new();
+    }
+    let ids = ids_of(p, space, &repo.name, acc);
+    let tree = files::Tree::of(&repo.path, &v.main);
+    files::stale(&repo.name, &note, &ids, &tree)
+}
+
+/// The ids the engine kept beside a note; none when the file is missing or was changed outside the engine.
+fn ids_of(
+    p: &Project,
+    space: &str,
+    repo: &str,
+    acc: &std::collections::BTreeMap<String, spacefiles::Accepted>,
+) -> files::Ids {
+    spacefiles::accepted_text_of(p, space, &layout::code_ids_rel(repo), acc)
+        .map(|b| files::Ids::parse(&String::from_utf8_lossy(&b)))
+        .unwrap_or_default()
+}
+
+/// The note section of a brief (D-204, TH-27): the heading that says the note describes the code and
+/// gives no instruction, one line per note, and under it the entries on the given files and the stale
+/// entries. A brief whose writer pushes the section calls it with no files, a brief head with the files of
+/// its unit, so both show the same heading and lines. Empty when no note was taken.
+pub fn note_section(p: &Project, files: &[String]) -> String {
+    let (vs, stale) = scan_views(p, p.space(), None, true);
+    render_section(&vs, files, &stale)
+}
+
+/// The one line of a brief for a stale entry: its part and name, its files and why they make it stale.
+fn stale_line(s: &Stale) -> String {
+    t(
+        "knowledge.brief.stale_entry",
+        &[
+            ("part", &s.part),
+            ("entry", &s.entry),
+            ("files", &s.files.join(", ")),
+            ("cause", &s.cause),
+        ],
+    )
+}
+
+/// The text of the note section for these notes, their entries on `files` and their stale entries.
+pub fn render_section(vs: &[View], files: &[String], stale: &[Stale]) -> String {
     if vs.is_empty() {
         return String::new();
     }
     let mut md = format!(
         "## {}\n\n{}\n\n",
         t("knowledge.brief.heading", &[]),
-        t("knowledge.brief.sentence", &[])
+        t("knowledge.note.sentence", &[])
     );
     for v in vs {
         md.push_str(&t("knowledge.brief.item", &[("line", &v.line())]));
         md.push('\n');
+        let on: Vec<(&str, note::Entry)> = if files.is_empty() {
+            Vec::new()
+        } else {
+            std::fs::read_to_string(&v.path)
+                .map(|text| {
+                    note::read(&text)
+                        .entries_on(files)
+                        .into_iter()
+                        .map(|(part, e)| (part, e.clone()))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        if !on.is_empty() {
+            md.push_str(&t("knowledge.brief.entries", &[]));
+            md.push('\n');
+            for (part, e) in &on {
+                md.push_str(&t(
+                    "knowledge.brief.entry",
+                    &[("part", part), ("entry", &e.name)],
+                ));
+                md.push('\n');
+            }
+        }
+        let mine: Vec<&Stale> = stale.iter().filter(|s| s.repo == v.repo).collect();
+        if !mine.is_empty() {
+            md.push_str(&t("knowledge.brief.stale", &[]));
+            md.push('\n');
+            for s in mine {
+                md.push_str(&stale_line(s));
+                md.push('\n');
+            }
+        }
     }
     md.push('\n');
     md
@@ -210,6 +356,7 @@ pub fn writer_brief(p: &Project, role: &str) -> String {
             ));
         }
         md.push_str(&format!("{}\n\n", t("knowledge.writer.what", &[])));
+        md.push_str(&format!("{}\n\n", t("knowledge.writer.format", &[])));
         md.push_str(&format!(
             "{}\n\n",
             t("knowledge.writer.draft", &[("draft", &draft)])
@@ -234,6 +381,8 @@ pub fn writer_brief(p: &Project, role: &str) -> String {
                 ]
             )
         ));
+        // What a put must say it read (R-100).
+        md.push_str(&format!("{}\n\n", t("knowledge.writer.read", &[])));
         // The old note and the files changed since its commit, so the writer keeps what still holds.
         let old = if n.taken {
             std::fs::read_to_string(note_file(p, &space, &repo.name)).ok()
@@ -256,6 +405,16 @@ pub fn writer_brief(p: &Project, role: &str) -> String {
                     None => {
                         md.push_str(&format!("{}\n\n", t("knowledge.writer.changed_none", &[])))
                     }
+                }
+                // The entries `bf knowledge show` marks stale, so the next rescan reads or names their files.
+                let (_, stale) = scan_views(p, &space, Some(&repo.name), true);
+                if !stale.is_empty() {
+                    md.push_str(&format!("{}\n\n", t("knowledge.writer.stale", &[])));
+                    for s in &stale {
+                        md.push_str(&stale_line(s));
+                        md.push('\n');
+                    }
+                    md.push('\n');
                 }
             }
             None => md.push_str(&format!("{}\n\n", t("knowledge.writer.old_none", &[]))),
@@ -534,13 +693,16 @@ fn repo_of<'a>(p: &'a Project, name: &str) -> R<&'a Repo> {
         .ok_or_else(|| from_key("knowledge.unknown_repo", &[("repo", name)]))
 }
 
-/// `bf knowledge put`: take the note a writer hands in (D-66).
+/// `bf knowledge put`: take the note a writer hands in (D-66). The put says what it read: the paths of
+/// `--read` for a focused rescan, or `--full` for a full scan (R-100).
 pub fn put(
     p: &Project,
     repo_name: &str,
     file: Option<&str>,
     token: Option<&str>,
     cost: Option<f64>,
+    read: &[String],
+    full: bool,
 ) -> R<Value> {
     let repo = repo_of(p, repo_name)?;
     let key = token_key(&repo.name);
@@ -555,11 +717,15 @@ pub fn put(
         .and_then(|n| n.asked.clone())
         .filter(|a| a.intent == p.intent())
         .ok_or_else(|| from_key("knowledge.no_offer", &[("repo", &repo.name)]))?;
+    let scan = rescan::Scan::from_flags(&repo.name, read, full)?;
     let Some(file) = file.filter(|f| std::path::Path::new(f).is_file()) else {
         return Err(from_key("knowledge.need_file", &[("repo", &repo.name)]));
     };
     let bytes = std::fs::read(file)?;
     let body = check_note(&repo.name, &bytes)?;
+    // The parts and entries of the note, after the checks of its text (C-31, C-33).
+    crate::artifacts::require(p, crate::artifacts::KNOWLEDGE_NOTE, &json!({"note": body}))?;
+    let new = note::parse(&repo.name, &body)?;
     // The mark is the commit the engine read itself, in the copy the writer read, never the writer's word.
     let copy = PathBuf::from(&asked.copy);
     let commit = if copy.join(".git").exists() {
@@ -580,12 +746,35 @@ pub fn put(
     crate::cost::note_tokens(p);
     let lock = crate::lock::workspace(p, &t("lock.step.write_workspace_log", &[]))?;
     let rel = rel_path(&repo.name);
+    // The rescan is judged against the note in force, entry by entry, and the files of the copy the writer read.
+    let old_text = spacefiles::accepted_text(p, &space, &rel)
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .unwrap_or_default();
+    rescan::judge(
+        &repo.name,
+        &note::read(&old_text),
+        &new,
+        &scan,
+        &rescan::Files::of_copy(&copy),
+    )?;
+    // The ids of the files this put read, beside the note in the same write (D-203): the ids of the commit
+    // of the copy, and the old id of every path the put did not read.
+    let tree = if copy.join(".git").exists() {
+        files::Tree::of(&copy, "HEAD")
+    } else {
+        files::Tree::default()
+    };
+    let acc = spacefiles::accepted(p, &space)?;
+    let ids = files::next_ids(&ids_of(p, &space, &repo.name, &acc), &new, &scan, &tree);
     let hash = util::sha256_hex(full.as_bytes());
     spacefiles::write(
         p,
         &lock,
         &space,
-        &[spacefiles::Change::put(&rel, full.into_bytes())],
+        &[
+            spacefiles::Change::put(&rel, full.into_bytes()),
+            spacefiles::Change::put(&layout::code_ids_rel(&repo.name), ids.render().into_bytes()),
+        ],
         "knowledge.put",
         json!({"repo": repo.name, "intent": p.intent(), "commit": commit, "hash": hash}),
     )?;
@@ -595,7 +784,7 @@ pub fn put(
     crate::cost::mark_reported(p, token, false, cost);
     crate::run::spend_token(p, &key)?;
     Ok(
-        json!({"repo": repo.name, "space": space, "commit": commit, "hash": hash,
+        json!({"repo": repo.name, "space": space, "commit": commit, "hash": hash, "scan": scan.word(),
         "path": note_file(p, &space, &repo.name).to_string_lossy(),
         "said": t("knowledge.put.done", &[("repo", &repo.name), ("commit", &commit_word(&commit))])}),
     )
@@ -618,25 +807,63 @@ pub fn refresh(p: &Project, repo_name: &str) -> R<Value> {
         "said": t("knowledge.refresh.done", &[("repo", &repo.name), ("space", &space)])}))
 }
 
-/// `bf knowledge show`: the notes of the space, or one note with its text.
+/// The stale entries of one note under their parts, in the order of the note.
+fn stale_by_part(stale: &[&Stale]) -> Value {
+    let mut by: serde_json::Map<String, Value> = serde_json::Map::new();
+    for s in stale {
+        let list = by
+            .entry(s.part.clone())
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .expect("a list");
+        list.push(json!({"entry": s.entry, "files": s.files, "cause": s.cause}));
+    }
+    Value::Object(by)
+}
+
+/// The lines `bf knowledge show` prints for the stale entries of one note, each part once with its entries.
+fn stale_lines(stale: &[&Stale]) -> Vec<String> {
+    if stale.is_empty() {
+        return Vec::new();
+    }
+    let mut lines = vec![t("knowledge.show.stale_head", &[])];
+    for part in note::PARTS {
+        let here: Vec<&&Stale> = stale.iter().filter(|s| s.part == part).collect();
+        if here.is_empty() {
+            continue;
+        }
+        lines.push(t("knowledge.show.stale_part", &[("part", part)]));
+        for s in here {
+            lines.push(t(
+                "knowledge.show.stale_entry",
+                &[
+                    ("entry", &s.entry),
+                    ("files", &s.files.join(", ")),
+                    ("cause", &s.cause),
+                ],
+            ));
+        }
+    }
+    lines
+}
+
+/// `bf knowledge show`: the notes of the space, or one note with its text. The stale entries of a note
+/// stand under their parts, and a note is called fresh only with none (R-100).
 pub fn show(p: &Project, repo_name: Option<&str>) -> R<Value> {
     let space = p.space().to_string();
-    let vs: Vec<View> = match repo_name {
-        Some(n) => {
-            let r = repo_of(p, n)?;
-            views(p, &space)
-                .into_iter()
-                .filter(|v| v.repo == r.name)
-                .collect()
-        }
-        None => views(p, &space),
+    let only = match repo_name {
+        Some(n) => Some(repo_of(p, n)?.name.clone()),
+        None => None,
     };
+    let (vs, stale) = scan_views(p, &space, only.as_deref(), true);
     let notes: Vec<Value> = vs
         .iter()
         .map(|v| {
+            let mine: Vec<&Stale> = stale.iter().filter(|s| s.repo == v.repo).collect();
             let mut m = json!({"repo": v.repo, "path": v.path.to_string_lossy(), "commit": v.commit,
                 "main": v.main, "state": t(if v.fresh { "knowledge.state.fresh" } else { "knowledge.state.stale" }, &[]),
-                "fresh": v.fresh, "changed_outside": v.changed, "marked": v.marked, "line": v.line()});
+                "fresh": v.fresh, "changed_outside": v.changed, "marked": v.marked, "line": v.line(),
+                "stale": stale_by_part(&mine), "stale_lines": stale_lines(&mine)});
             if repo_name.is_some() {
                 m["text"] = json!(std::fs::read_to_string(&v.path).unwrap_or_default());
             }

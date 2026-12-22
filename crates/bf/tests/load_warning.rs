@@ -232,6 +232,8 @@ fn accept(fx: &Fx, quote: &str) -> Out {
         "K-1",
         "--accept",
         "r1.1",
+        "--reason",
+        "the human gave this reason for the accept",
         "--quote",
         quote,
     ])

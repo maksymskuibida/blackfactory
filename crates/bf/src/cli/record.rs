@@ -7,6 +7,8 @@ use crate::{events, gates, plan, run, schema, util};
 use serde_json::{json, Value};
 use std::fs;
 
+mod batch;
+
 pub(crate) fn cmd_record(args: &Args) -> R<()> {
     let p = project(args)?;
     match args.pos_at(1, &super::what("record_sub"))? {
@@ -195,6 +197,23 @@ fn remove_drawn_checkpoint(args: &Args, p: &Project, st: &crate::events::State, 
     Ok(())
 }
 
+/// The intake line of a record put from a role (C-31, D-202): the parts its row of the table of artifacts
+/// names must be there, whatever the file. A put with a token, or any put from a working copy, comes from a
+/// role. A put from the main checkout with no token is the human's, and has no parts to check.
+fn take_parts(p: &Project, kind: &schema::Kind, rec: &Value, by_role: bool) -> R<()> {
+    if by_role {
+        crate::artifacts::require(p, &crate::artifacts::record(kind.name), rec)?;
+    }
+    Ok(())
+}
+
+/// Reserve `count` IDs of `kind` under the records lock, so two agents that reserve at once each get
+/// their own numbers (C-34). `bf id new` calls this; `lock_records` is called here and not changed.
+pub(crate) fn reserve_ids_locked(p: &Project, kind: &schema::Kind, count: usize) -> R<Vec<String>> {
+    let _lock = lock_records(p)?;
+    p.reserve_ids(kind, count)
+}
+
 /// What one record's checks leave for the writer.
 struct Checked {
     rec: Value,
@@ -219,51 +238,13 @@ fn strip_context(rec: &mut Value) {
     }
 }
 
+/// `bf record put [<kind>] --file <f> ...`: one file or many in one call (C-34, R-108); a `--dir` folder goes
+/// through the batch of the folder.
 fn cmd_record_put(args: &Args, p: &Project) -> R<()> {
-    let files = args.multi.get("file").map_or(0, |v| v.len());
-    if args.has("dir") || args.flag("dir").is_some() || files > 1 {
+    if args.has("dir") || args.flag("dir").is_some() {
         return cmd_record_put_batch(args, p);
     }
-    let kind = kind_arg(args.pos_at(2, &super::what("record_kind"))?)?;
-    let mut rec = read_data_in(p, args.need("file", &super::what("record_file"))?)?;
-    strip_context(&mut rec);
-    let _lock = lock_records(p)?;
-    let c = check_record(args, p, kind, rec, false, None, &[], false)?;
-    let Checked {
-        mut rec,
-        mut id,
-        assigned,
-        made,
-        accepted_by,
-        reset_open,
-    } = c;
-    if assigned {
-        // A number the engine chose is taken with `create_new` and a retry, so records put at the
-        // same moment each keep their own file.
-        id = p.write_numbered(kind, &mut rec)?;
-    } else {
-        p.write_record(&rec)?;
-    }
-    p.write_guard()?;
-    if let Some(m) = &made {
-        gates::design_made(p, &id, kind.name, m)?;
-    }
-    if let Some((turn, message)) = accepted_by {
-        // The acceptance leaves a trace: the record, the human's message and the words taken from it.
-        // The message is used up.
-        events::append(
-            p,
-            "legal.accept",
-            json!({"record": id, "turn": turn, "message": message,
-                "quote": args.flag("quote").unwrap_or("").trim(), "read_as": [id]}),
-        )?;
-    }
-    out(
-        args,
-        &json!({"put": id, "assigned": assigned, "reset_to_open": reset_open}),
-        || put_line(&id, assigned, reset_open),
-    );
-    Ok(())
+    batch::put(args, p)
 }
 
 fn put_line(id: &str, assigned: bool, reset_open: bool) -> String {
@@ -398,6 +379,14 @@ fn check_record(
     }
     schema::validate_or_refuse(kind, &rec)?;
     crate::layers::check_put_in(p, kind.name, &rec, batch)?;
+    // A role puts its record with its token or from a working copy, and the table of artifacts names the
+    // parts it holds (C-31, D-202): a batch and a change file are judged as a single put is.
+    take_parts(
+        p,
+        kind,
+        &rec,
+        args.flag("token").is_some() || real_zone(p).is_some(),
+    )?;
     let id = s(&rec, "id").to_string();
     let cst;
     let st = match pre {
@@ -597,6 +586,11 @@ fn cmd_record_put_batch(args: &Args, p: &Project) -> R<()> {
         Some(k) => Some(kind_arg(k)?),
         None => None,
     };
+    // A put from a working copy names the kind word, which is all the guard reads of it (TH-33).
+    let in_copy = real_zone(p).is_some();
+    if in_copy && default_kind.is_none() {
+        return Err(crate::refusal::from_key("record_batch.copy_word", &[]));
+    }
     let mut paths: Vec<(String, String)> = vec![];
     if args.has("dir") || args.flag("dir").is_some() {
         let dir = args.need("dir", &super::what("record_dir"))?;
@@ -632,6 +626,14 @@ fn cmd_record_put_batch(args: &Args, p: &Project) -> R<()> {
         let read = read_data_in(p, path).and_then(|mut rec| {
             strip_context(&mut rec);
             let named = rec.get("kind").and_then(|v| v.as_str());
+            if let (true, Some(w), Some(own)) = (in_copy, default_kind, named) {
+                if own != w.name {
+                    return Err(crate::refusal::from_key(
+                        "record_batch.copy_kind",
+                        &[("file", name), ("kind", own), ("word", w.name)],
+                    ));
+                }
+            }
             let kind = match named {
                 Some(k) => kind_arg(k)?,
                 None => match rec
@@ -914,6 +916,10 @@ fn replace_in_field(rec: &mut Value, field: &str, old: &str, new: &str) -> Resul
 /// one a put would replace: the record on file. Each resulting record then goes through the same checks
 /// and the same write as a batch put; a change that leaves its record as it is is reported and not written.
 fn cmd_record_apply(args: &Args, p: &Project) -> R<()> {
+    // A change file names no kind word, which is all the guard reads of a put from a working copy (TH-33).
+    if real_zone(p).is_some() {
+        return Err(crate::refusal::from_key("cli.record.apply_from_copy", &[]));
+    }
     let path = args.need("changes", &super::what("record_changes"))?;
     let safe = p.safe_input(std::path::Path::new(path))?;
     let text = fs::read_to_string(&safe).map_err(|e| {

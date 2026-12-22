@@ -17,10 +17,6 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-/// The role file of the design reviewer: its rules per kind are read from it, so the brief and the
-/// file never differ.
-const ROLE_FILE: &str = include_str!("../../../../harness/claude/agents/design-reviewer.md");
-
 /// The stages an amendment can be split into, in the order they are filled.
 pub const STAGES: [&str; 6] = [
     "requirements",
@@ -115,25 +111,20 @@ fn subject_id(subject: &str) -> R<()> {
 
 /// The kind a design reviewer judges: a kind of a design gate, or of an amendment when `amend`.
 fn review_kind(kind: &str, amend: bool) -> R<&'static str> {
-    let r = super::get("design-reviewer").expect("the design reviewer is in the table");
+    let r = super::kinds::get("design-reviewer").expect("the design reviewer is in the kind table");
     let found = if amend {
-        r.amendment_kinds
+        r.amendment_review_kinds
             .iter()
             .copied()
-            .chain(["agreement"])
             .find(|k| *k == kind)
     } else {
-        r.kinds.iter().copied().find(|k| *k == kind)
+        r.review_kinds.iter().copied().find(|k| *k == kind)
     };
     found.ok_or_else(|| {
         let list: Vec<&str> = if amend {
-            r.amendment_kinds
-                .iter()
-                .copied()
-                .chain(["agreement"])
-                .collect()
+            r.amendment_review_kinds.to_vec()
         } else {
-            r.kinds.to_vec()
+            r.review_kinds.to_vec()
         };
         bad_amend(
             &strings::t("sweep_core.roles_design.review_kind.1", &[("kind", kind)]),
@@ -392,47 +383,6 @@ fn pretty_record(content: &str) -> String {
         Ok(v) => serde_json::to_string_pretty(&v).unwrap_or_else(|_| content.to_string()),
         Err(_) => content.to_string(),
     }
-}
-
-/// The rules of one kind, as the role file lists them.
-fn kind_rule(kind: &str) -> String {
-    let head = format!("- **{kind}**");
-    let mut out = String::new();
-    let mut on = false;
-    for line in ROLE_FILE.lines() {
-        if line.starts_with(&head) {
-            on = true;
-        } else if on
-            && (line.starts_with("- **") || line.starts_with('#') || line.trim().is_empty())
-        {
-            break;
-        }
-        if on {
-            out.push_str(line);
-            out.push('\n');
-        }
-    }
-    out
-}
-
-/// The section of the role file about asking for a stage review.
-fn asking_rule() -> String {
-    let mut out = String::new();
-    let mut on = false;
-    for line in ROLE_FILE.lines() {
-        if line.starts_with("## Asking for a stage review") {
-            on = true;
-            continue;
-        }
-        if on && line.starts_with("## ") {
-            break;
-        }
-        if on {
-            out.push_str(line);
-            out.push('\n');
-        }
-    }
-    out.trim().to_string()
 }
 
 fn limits_and_tier(p: &Project) -> String {
@@ -707,6 +657,7 @@ pub fn brief_kind(p: &Project, kind: &str, subject: Option<&str>) -> R<PathBuf> 
                     s(f, "outcome")
                 }
             ));
+            md.push_str(&crate::unitaccept::why::block_of_record(f));
         }
         if !any {
             md.push_str(&strings::t("sweep_core.brief.none_dot", &[]));
@@ -720,17 +671,10 @@ pub fn brief_kind(p: &Project, kind: &str, subject: Option<&str>) -> R<PathBuf> 
     for x in r.runs_list() {
         md.push_str(&format!("- `{x}`\n"));
     }
-    md.push_str(&strings::t("sweep_core.roles_design.brief_kind.20", &[]));
-    md.push_str(&kind_rule(kind));
-    if subject.is_some() {
-        if kind == "amendment" {
-            md.push_str(&strings::t(
-                "sweep_core.roles_design.brief_kind.21",
-                &[("asking_rule", &asking_rule().to_string())],
-            ));
-        } else {
-            md.push_str(&strings::t("sweep_core.roles_design.brief_kind.22", &[]));
-        }
+    // The rules of the review kind and of asking for a stage review are in the guide the brief head
+    // names; the brief copies no part of an agent file (D-201).
+    if subject.is_some() && kind != "amendment" {
+        md.push_str(&strings::t("sweep_core.roles_design.brief_kind.22", &[]));
     }
     md.push_str(&design_only_section(true));
     md.push('\n');

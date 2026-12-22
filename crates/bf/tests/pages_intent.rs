@@ -636,6 +636,8 @@ fn a_finding_decided_while_a_fix_is_open_says_it_left_the_fix_and_the_fix_says_i
         "K-1",
         "--accept",
         "r1.2",
+        "--reason",
+        "the human gave this reason for the accept",
         "--quote",
         "accept it for K-1",
     ]);
@@ -666,6 +668,8 @@ fn a_receipt_written_from_the_humans_decisions_is_tagged_and_lists_the_findings(
         "K-1",
         "--accept",
         "r1.1",
+        "--reason",
+        "the human gave this reason for the accept",
         "--quote",
         "accept it for K-1",
     ]);

@@ -1,14 +1,22 @@
-//! The UI/UX designer's role file limits the agent to the screens and journeys its brief names,
-//! names the contract and the guides, and keeps splitting and judging away from it.
+//! The UI/UX designer's skill, `design-uiux`, limits the agent to the screens and journeys its brief names,
+//! names the contract and the guides, and keeps judging away from it. The agent file that loads it is the
+//! implementer's, which holds the tools.
 
 use std::fs;
 use std::path::Path;
 
-const FILE: &str = "harness/claude/agents/uiux-designer.md";
+const FILE: &str = "harness/claude/skills/design-uiux/SKILL.md";
+const AGENT: &str = "harness/claude/agents/implementer.md";
+
+fn read(rel: &str) -> String {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(rel);
+    fs::read_to_string(&p).unwrap_or_else(|e| panic!("{rel}: {e}"))
+}
 
 fn text() -> String {
-    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(FILE);
-    fs::read_to_string(&p).unwrap_or_else(|e| panic!("{FILE}: {e}"))
+    read(FILE)
 }
 
 fn has(text: &str, needles: &[&str]) {
@@ -18,51 +26,53 @@ fn has(text: &str, needles: &[&str]) {
 }
 
 #[test]
-fn the_file_has_its_name_and_tools() {
+fn the_skill_has_its_name_and_the_implementer_its_tools() {
     let t = text();
-    assert!(t.starts_with("---\nname: uiux-designer\n"));
-    has(&t, &["model: opus", "tools:"]);
+    assert!(t.starts_with("---\nname: design-uiux\n"));
+    has(&t, &["description:"]);
+    let agent = read(AGENT);
+    assert!(agent.starts_with("---\nname: implementer\n"));
+    assert!(agent.contains("model: opus") && agent.contains("tools:"));
 }
 
 #[test]
-fn the_file_limits_the_agent_to_the_named_screens_and_journeys() {
+fn the_skill_limits_the_agent_to_the_named_screens_and_journeys() {
     has(
         &text(),
         &[
-            "Draft only the screens `S` and journeys `J` the brief names, and nothing else",
-            "for the `ui` stage, or for the UI/UX stage of an amendment",
-            "Draft a record the brief does not name",
-            "only for the IDs the split gave your stage",
+            "Draft only the screens and journeys the brief names",
+            "for the ui stage, or for the UI/UX stage of an amendment",
+            "Draft only what the brief names, and nothing else",
+            "the record IDs of the set that are yours",
         ],
     );
 }
 
 #[test]
-fn the_file_names_the_contract_the_guides_and_the_states() {
+fn the_skill_names_the_contract_the_guides_and_the_states() {
     has(
         &text(),
         &[
             "the contract you design against",
             "the UI/UX guides of the harness",
-            "empty, loading, filled, error",
-            "a decision record that says so and why",
+            "empty, loading, error and filled",
+            "its driver decision as the default driver guide says",
         ],
     );
 }
 
 #[test]
-fn the_file_never_splits_and_never_judges() {
+fn the_skill_never_judges() {
     has(
         &text(),
         &[
-            "You never report a split and never ask for further agents",
-            "Judge your own screens. The UI/UX verifier judges them",
-            "you never attach a receipt",
+            "Do not judge your own screens. The UI/UX verifier judges them",
+            "You attach no receipt",
         ],
     );
 }
 
 #[test]
-fn the_file_stays_short() {
+fn the_skill_stays_short() {
     assert!(text().lines().count() < 100);
 }

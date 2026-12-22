@@ -18,6 +18,7 @@ pub(crate) fn cmd_show(args: &Args) -> R<()> {
             || args.flag("token").is_some()
             || super::super::token_place(args).is_some()
         {
+            crate::artifacts::require(&p, crate::artifacts::SPACE_SHOW, &json!({}))?;
             return Err(crate::refusal::from_key(
                 "cli.refusal.put_back.workers",
                 &[],

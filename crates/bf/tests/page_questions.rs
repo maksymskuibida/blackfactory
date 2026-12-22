@@ -1289,7 +1289,7 @@ fn three_documents_say_the_note_and_the_cleared_answer_the_way_the_page_saves_th
     let other = &step[step
         .find("When the human gave their own answer")
         .expect("the Other example")..];
-    let other = &other[..other.find("The engine needs").unwrap()];
+    let other = &other[..other.find(" Other words are the answer").unwrap()];
     assert!(
         !other.contains("\"note\"") && !other.contains("<note>"),
         "{other}"

@@ -11,6 +11,6 @@
 "cli.unit_accept.unknown" = "{ids} is not an open finding of {unit}"
 "cli.unit_accept.unknown.step" = "Name only open findings of the unit; they are {open}."
 "cli.unit_accept.subcommands" = "`start`, `land`, `release`, `unblock`, `scope`, `pause`, `resume`, `accept`, `restore`, `owns`, `format` or `sync`"
-"cli.unit_accept.usage" = "Use `bf unit start <U>`, `land <U>`, `release <U> --quote \"...\"`, `unblock <U> --why \"...\" [--wait|--human]`, `scope <U> --revert <n>`, `pause <U>`, `resume <U>`, `accept <U> <F-id>... --quote \"...\"`, `restore <U> <path>...`, `owns [<U>] <path>`, `format <U> <path>...` or `sync <U>`."
+"cli.unit_accept.usage" = "Use `bf unit start <U>`, `land <U>`, `release <U> --quote \"...\"`, `unblock <U> --why \"...\" [--wait|--human]`, `scope <U> --revert <n>`, `pause <U>`, `resume <U>`, `accept <U> <F-id>... --reason \"...\" --follow-up <ID> --quote \"...\"` (a reason, a follow-up or both), `restore <U> <path>...`, `owns [<U>] <path>`, `format <U> <path>...` or `sync <U>`."
 "cli.unit_accept.worked" = "`bf status` shows {unit} as reviewed and `bf next` offers its landing."
 "cli.unit_accept.line" = "{unit}: accepted {ids} ({state})"

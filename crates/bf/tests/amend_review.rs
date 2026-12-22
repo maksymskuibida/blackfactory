@@ -156,7 +156,7 @@ fn an_open_high_finding_holds_the_approval_by_name_and_the_humans_words_release_
     assert!(o.stderr.contains("F-1"), "{}", o.stderr);
     assert!(!o.stderr.contains("F-2"), "{}", o.stderr);
     fx.human("I accept the first finding of the amendment.");
-    fx.must(&["review", "finding", "A-1", "--accept", "F-1", "--quote", "accept the first finding"]);
+    fx.must(&["review", "finding", "A-1", "--reason", "the human gave this reason for the accept", "--accept", "F-1", "--quote", "accept the first finding"]);
     let o = approve(&fx);
     assert_eq!(o.code, 0, "{}", o.all());
 }
@@ -168,11 +168,11 @@ fn words_that_name_another_finding_do_not_accept_this_one_and_the_ids_are_kept_a
     put_ok(&fx, "finding", &finding("F-2", "A-1", "low", ""));
     attach(&fx, "X-15", "failed", Some("A-1"), Some("amendment"));
     fx.human("I accept F-2 and leave the rest.");
-    let o = fx.bf(&["review", "finding", "A-1", "--accept", "F-1", "--quote", "accept F-2"]);
+    let o = fx.bf(&["review", "finding", "A-1", "--reason", "the human gave this reason for the accept", "--accept", "F-1", "--quote", "accept F-2"]);
     assert_ne!(o.code, 0, "{}", o.all());
     assert!(o.stderr.contains("F-2"), "{}", o.stderr);
     fx.human("I accept F-1 of the amendment.");
-    fx.must(&["review", "finding", "A-1", "--accept", "F-1", "--quote", "accept F-1"]);
+    fx.must(&["review", "finding", "A-1", "--reason", "the human gave this reason for the accept", "--accept", "F-1", "--quote", "accept F-1"]);
     let log = fs::read_to_string(fx.project().log_path()).unwrap();
     let ev: Vec<Value> = log
         .lines()

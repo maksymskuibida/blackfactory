@@ -27,7 +27,7 @@ An ID is a prefix, a dash and a number: `R-1`, `TH-12`. The prefix says the kind
 
 A designed part must end up with a unit that delivers it, a check that proves it, a checkpoint that names it, and a passing receipt. `bf ledger check` and `bf plan check` enforce that. Which kinds count as designed parts is set in `factory/policy.toml` under `[ledger] kinds`.
 
-Every record has `id` (string) and `kind` (the kind's name). When `bf record put` is given a file without them it fills them in. To change many records at once, `bf record apply --changes <file.json>` takes one list of `set`, `replace` and whole-record changes, judges each resulting record as a put does and writes the batch in one log append; the form and an example are in [engine.md](engine.md) under `bf record put`.
+Every record has `id` (string) and `kind` (the kind's name). When `bf record put` is given a file without them it fills them in. `bf id new <kind> --count <n>` reserves `n` IDs of a kind at once (1 to 50), for drafts that link each other; `bf record put` then takes all the drafts in one call, a `--file` for each. To change many records at once, `bf record apply --changes <file.json>` takes one list of `set`, `replace` and whole-record changes, judges each resulting record as a put does and writes the batch in one log append; the form and an example are in [engine.md](engine.md) under `bf record put`.
 
 ## Design parts
 
@@ -165,7 +165,9 @@ A problem a reviewer found. Findings are created by `bf report ... --result find
 | `severity` | `critical`, `high`, `medium` or `low` | no | |
 | `where` | string | no | File and line |
 | `action` | string | no | What must be done |
-| `outcome` | `open`, `fixed` or `accepted` | no | Starts as `open`. `bf report --result fixed` sets `fixed` |
+| `outcome` | `open`, `fixed` or `accepted` | no | Starts as `open`. `bf report --result fixed` sets `fixed`. Only the human's four accept commands set `accepted` (`bf unit accept`, `bf review finding --accept`, `bf checkpoint finding --accept` and `bf checkpoint finding --message --accept`) and the judge's accept, which carries its own reason; a put that would is refused |
+| `accept_reason` | string | no | Written by the accept: the reason the human gave for it |
+| `follow_up` | record ID | no | Written by the accept: the record the human named to follow the finding up. It names a record the engine holds in the space |
 | `pin` | table | no | A place on the mockup or the record: `screen`, `state` and `element`, or `record`, `field` and `phrase`. Every part of the one shape is required; the shapes are not mixed |
 
 ### Who writes states and pins
@@ -225,6 +227,12 @@ Asked before a stage's gate.
 
 A question without an `id` in the file given to `bf ask` is numbered by the engine: the file is created only if no file of that number exists, and on a clash the next number is tried. Questions asked at the same moment therefore each keep their own number and file.
 
+## What a role hands in: parts of an artifact
+
+A role hands the engine records, reports, evidence, a note of code knowledge and rule proposals with its token. Each kind of artifact has a row in the engine's artifact table (see "The artifact table and its parts" in [engine.md](engine.md)) that names its required parts, and with the new harness the engine takes the artifact only with every part. The parts of a record are fields of its kind: a requirement needs `acceptance` and a link to a decision (`links` holds a `D-` ID), a unit needs `files`, `checkpoint`, `depends_on` and `tests` or `full_suite`, a finding needs `severity`, `where` (or `pin`) and `action`. The idea is the one record whose parts are sections of its `text`: Problem, Who it is for, Success measures, Left out and Risks.
+
+**The note of code knowledge** is Markdown with seven parts in this order, each a `## ` heading: Purpose and users, Main parts and flows, Build test and run, Conventions, Traps, Proposed behaviours and Coverage. An entry is a `### <name>` heading, unique in its part, with a `Files:` line of backticked paths. A proposed behaviour adds `Pinned by:` (a test, or `none`). A Coverage entry is named by one path and adds `Read:` (`deeply`, `skimmed` or `left out`). The engine keeps the git object id of each file of each entry in `code/<repo>.files.toml` beside the note in the space, and marks an entry stale when a file of it has no id, is gone or has another id.
+
 ## Notes for the engine document
 
 These behaviours are built and tested; `docs/engine.md` is to carry them.
@@ -277,6 +285,7 @@ Only the human edits it. The guard keeps agents away from it.
 | `[budget]` | `cap`, `unit`, `unknown_limit` | Spending cap (0 = none), its unit, and how many unknown costs a space with a cap may count before it is held (5; it holds nothing in a space with no cap) |
 | `[review]` | `required` | A unit needs a clean review before landing |
 | `[repo]` | `sync` | How a code repository's main branch is brought in from its remote: `"auto"` (the engine does it with `bf repo sync` when a stage needs the newer commit, default) or `"ask"` (the human's word is taken once, then as `auto`). Any other word reads as `ask`; `bf doctor` and `bf policy diff` name it |
+| `[targets]` | `plan_wave_width`, `unit_estimate`, `amendment_units` | The human's standing targets of the space, each a whole number of 1 or more. A plan must have at least `plan_wave_width` units to a wave, no unit with an `estimate` above `unit_estimate`, and an amendment may add, change or remove at most `amendment_units` units. `bf plan check`, the plan gate and `bf amend approve` refuse a plan that misses one. A key that is not one of the three, or a value that is not a whole number above zero, is refused when the file is accepted. Nothing is set by default |
 | `[ledger]` | `kinds` | Which record kinds the ledger holds to account |
 | `[evidence]` | `tail_bytes`, `max_attach_bytes` | Output kept in a receipt; attachment size limit |
 | `[human]` | `sessions`, `approval_words`, `refusal_words`, `transcript_root`, `transcript_match`, `name_same_wait` | Session ids that count as the human's own (empty means any); two word lists that only add a caution beside a decision (English, German, French and Spanish by default), never a refusal; where the harness keeps transcripts (`~/.claude/projects`); `soft` (default: the transcript is noted beside each turn) or `strict` (refuse a turn unless the transcript already ends with the prompt); `name_same_wait` (off by default; on, a decision on a gate of the same kind (the merge's go-ahead is one), a checkpoint sync, or a finding of a parked unit's review with the same id, that waits in more than one intent needs the intent's name in the message; the other finding and release paths do not count yet) |

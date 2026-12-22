@@ -164,6 +164,8 @@ fn accept(fx: &Fx, id: &str, quote: &str) -> Out {
         "checkpoint",
         "finding",
         "K-1",
+        "--reason",
+        "the human gave this reason for the accept",
         "--accept",
         id,
         "--quote",

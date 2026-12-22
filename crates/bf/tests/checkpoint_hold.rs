@@ -160,7 +160,7 @@ fn fix_clean(fx: &Fx) {
 }
 
 fn accept(fx: &Fx, ids: &str, quote: &str) -> Out {
-    fx.bf(&["checkpoint", "finding", "K-1", "--accept", ids, "--quote", quote])
+    fx.bf(&["checkpoint", "finding", "K-1", "--reason", "the human gave this reason for the accept", "--accept", ids, "--quote", quote])
 }
 
 fn decline(fx: &Fx, ids: &str, quote: &str) -> Out {

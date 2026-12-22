@@ -277,7 +277,7 @@ fn a_failed_mark_is_accepted_on_words_written_after_decide_check_was_given() {
     assert_eq!(o.code, 0, "{}", o.all());
     // The high finding still holds the close until the human settles it.
     fx.human("Fine, I accept the finding as it stands.");
-    let o = fx.bf(&["checkpoint", "finding", "K-1", "--accept", "r1.1", "--quote", "I accept the finding as it stands"]);
+    let o = fx.bf(&["checkpoint", "finding", "K-1", "--reason", "the human gave this reason for the accept", "--accept", "r1.1", "--quote", "I accept the finding as it stands"]);
     assert_eq!(o.code, 0, "{}", o.all());
     let c = fx.bf(&["checkpoint", "close", "K-1"]);
     assert_eq!(c.code, 0, "{}", c.all());

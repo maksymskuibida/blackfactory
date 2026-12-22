@@ -215,6 +215,8 @@ fn ck_order_a_high_finding_the_human_accepts_gets_the_review_its_receipt_naming_
         "checkpoint",
         "finding",
         "K-1",
+        "--reason",
+        "the human gave this reason for the accept",
         "--accept",
         "r1.1",
         "--quote",

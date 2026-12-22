@@ -153,7 +153,7 @@ fn probe_p2_words_that_accepted_a_finding_do_not_approve_the_amendment() {
     put_ok(&fx, "finding", &finding("F-1", "A-1", "high", ""));
     attach(&fx, "X-15", "failed", Some("A-1"), Some("amendment"));
     fx.human("I accept the first finding of the amendment.");
-    fx.must(&["review", "finding", "A-1", "--accept", "F-1", "--quote", "accept the first finding"]);
+    fx.must(&["review", "finding", "A-1", "--accept", "F-1", "--reason", "the human gave this reason for the accept", "--quote", "accept the first finding"]);
     let o = fx.bf(&["amend", "approve", "A-1", "--quote", "accept the first finding"]);
     assert_eq!(o.code, 2, "one message decided twice: {}", o.all());
 }

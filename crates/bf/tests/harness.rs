@@ -977,30 +977,30 @@ fn a_checkpoint_with_a_human_step_follows_the_skill() {
     w.conductor(&["checkpoint", "close", "K-1"]);
 }
 
+/// The reviewer's agent file and the review skill it loads, read as one text: the file holds the role's
+/// rules and the skill holds the method of a round (R-65, R-79, R-55).
 fn reviewer_role_file() -> String {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    fs::read_to_string(root.join("harness/claude/agents/reviewer.md")).unwrap()
+    let agent = fs::read_to_string(root.join("harness/claude/agents/reviewer.md")).unwrap();
+    let skill =
+        fs::read_to_string(root.join("harness/claude/skills/review-unit/SKILL.md")).unwrap();
+    format!("{agent}\n{skill}")
 }
 
-/// R-65 and R-79: the unit reviewer's role file says in plain words that a reviewer may read beyond the
-/// changes and that a later round does not review everything again, and it carries the rule for
-/// measurements.
+/// R-65 and R-79: the reviewer's agent file and its skill say in plain words that a round starts from the
+/// changes since the round before, and they carry the rule for measurements.
 #[test]
 fn the_reviewer_role_file_carries_the_round_and_the_measurement_rules() {
     let t = reviewer_role_file();
     for must in [
-        "You may read beyond the changes, anywhere in the working copy",
-        "the first round is cold and reads everything in its scope",
-        "does not review the whole scope again when nothing points there",
-        "earlier findings with their outcomes and the changes since the content the round before judged",
-        "Run every measurement the unit's text names for the reviewer (a sentence that begins `The reviewer measures`)",
-        "from the working copy or a temporary folder outside it",
-        "say what each showed: in a finding when it contradicts what the unit claims, otherwise in your closing sentence",
-        "run a measurement of your own when reading the changes cannot settle a claim",
-        "cheap and changes nothing in the working copy",
-        "listing what a test runner selects, a dry run or the help output of a built program",
-        "Never re-run the suites or the unit's checks, whose receipts are the evidence",
+        "The first round of a unit reads the whole diff and every untracked file",
+        "A later round starts from the changes since the content the round before judged",
+        "Check each open finding by its ID",
+        "Run the measurements the brief names for the reviewer and say what each showed",
+        "a cheap measurement of your own where reading cannot settle a claim",
+        "Never run a suite again",
         "A measurement makes no receipt and proves nothing",
+        "each measurement and what it showed",
     ] {
         assert!(t.contains(must), "the reviewer's role file lacks: {must}");
     }
@@ -1011,13 +1011,12 @@ fn the_reviewer_role_file_carries_the_round_and_the_measurement_rules() {
 fn the_reviewer_role_file_sends_every_run_of_a_checkpoint_review_through_the_engine() {
     let t = reviewer_role_file();
     for must in [
-        "Run every test and verification command through the engine and never on your own",
-        "bf evidence run <check> -- <its command>",
+        "In a checkpoint review run a check only through `bf evidence run`",
         "bf evidence run --probe <K> -- <command>",
-        "settles nothing",
-        "--attempt <n> --reason",
+        "A repeat carries its number and a reason",
         "A check judged by an agent stays with its own verifier",
-        "Try to get around each new rule",
+        "try to get around each new rule",
+        "A required check runs only through the engine; never run one in a shell of your own",
     ] {
         assert!(t.contains(must), "the reviewer's role file lacks: {must}");
     }

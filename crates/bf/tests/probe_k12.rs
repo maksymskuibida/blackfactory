@@ -145,11 +145,11 @@ fn open_design(fx: &Fx) {
     assert_eq!(fix(fx).design_step, "work");
 }
 
-fn usage_line(model: &str, input: u64, output: u64) -> String {
+fn usage_line(model: &str, took: u64, gave: u64) -> String {
     format!(
         "{}\n",
         json!({"type": "assistant", "message": {"model": model, "usage": {
-            "input_tokens": input, "output_tokens": output,
+            "input_tokens": took, "output_tokens": gave,
             "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}})
     )
 }
@@ -262,6 +262,8 @@ fn probe_k12_a_finding_decided_during_the_design_needs_no_item() {
         "K-1",
         "--accept",
         "r1.2",
+        "--reason",
+        "the human gave this reason for the accept",
         "--quote",
         "I accept finding r1.2 of K-1 as it is",
         "--json",
@@ -609,11 +611,11 @@ fn yes(fx: &Fx, said: &str, quote: &str) -> Out {
 }
 
 
-fn usage_line(model: &str, input: u64, output: u64) -> String {
+fn usage_line(model: &str, took: u64, gave: u64) -> String {
     format!(
         "{}\n",
         json!({"type": "assistant", "message": {"model": model, "usage": {
-            "input_tokens": input, "output_tokens": output,
+            "input_tokens": took, "output_tokens": gave,
             "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}})
     )
 }
@@ -673,7 +675,7 @@ fn probe_k12_a_finding_decided_during_the_design_needs_no_item() {
     review_with(&fx, vec![finding("the big problem", "high"), finding("the second problem", "medium")]);
     assert_eq!(fix(&fx).design_step, "work");
     fx.human("I accept finding r1.2 of K-1 as it is.");
-    let o = fx.bf(&["checkpoint", "finding", "K-1", "--accept", "r1.2", "--quote",
+    let o = fx.bf(&["checkpoint", "finding", "K-1", "--accept", "r1.2", "--reason", "the human gave this reason for the accept", "--quote",
         "I accept finding r1.2 of K-1 as it is", "--json"]);
     assert_eq!(o.code, 0, "the accept during the design: {}", o.all());
     let o = designed(&fx, Some("go"), "", json!([item("r1.1")]));

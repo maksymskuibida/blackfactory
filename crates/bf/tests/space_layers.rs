@@ -915,20 +915,20 @@ mod space_layers {
     }
 
     #[test]
-    fn the_role_files_hold_the_two_sentences() {
+    fn the_skills_hold_the_two_sentences() {
         let dir = env!("CARGO_MANIFEST_DIR");
         let read = |f: &str| {
             std::fs::read_to_string(
                 std::path::Path::new(dir)
-                    .join("../../harness/claude/agents")
+                    .join("../../harness/claude/skills")
                     .join(f),
             )
             .unwrap()
         };
-        assert!(read("designer.md")
-            .contains("A record that rests on a knowledge document of the space names the document's file in its text."));
-        assert!(read("design-reviewer.md").contains(
-            "A departure from a space's output template may be filed as a finding and is never a reason for the engine to refuse."
+        assert!(read("design-requirements/SKILL.md")
+            .contains("A record that rests on a knowledge document of the space names that document's file in its text."));
+        assert!(read("review-design/SKILL.md").contains(
+            "A departure from a space's output template may be filed as a finding. It is never a reason for the engine to refuse."
         ));
     }
 }

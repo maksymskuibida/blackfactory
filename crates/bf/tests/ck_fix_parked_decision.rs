@@ -167,6 +167,8 @@ fn accept(fx: &Fx, id: &str, said: &str, quote: &str) -> Out {
         "checkpoint",
         "finding",
         "K-1",
+        "--reason",
+        "the human gave this reason for the accept",
         "--accept",
         id,
         "--quote",
@@ -236,6 +238,8 @@ fn a_finding_accepted_while_the_fix_is_parked_leaves_the_fix_and_its_probe_is_no
         "checkpoint",
         "finding",
         "K-1",
+        "--reason",
+        "the human gave this reason for the accept",
         "--accept",
         "r1.1",
         "--quote",
@@ -619,7 +623,7 @@ fn go_absent(fx: &Fx) {
     let d = fx.root.join(".claude/agents");
     fs::create_dir_all(&d).unwrap();
     fs::copy(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/agents/repair-judge.md"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/judge/repair-judge.base.md"),
         d.join("repair-judge.md"),
     )
     .unwrap();

@@ -5,7 +5,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 fn repo(rel: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(rel)
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(rel)
 }
 
 /// Every markdown file of the factory skill, joined.
@@ -41,38 +43,54 @@ fn section<'a>(text: &'a str, heading: &str) -> &'a str {
 }
 
 #[test]
-fn the_role_file_holds_the_pass_after_fail_and_missing_brief_lines() {
-    let t = read("harness/claude/agents/reviewer.md");
+fn the_review_files_hold_the_pass_after_fail_and_missing_brief_lines() {
+    // The pass-after-fail lines moved from the reviewer's role file to the review skill the brief lists.
+    let skill = read("harness/claude/skills/review-unit/SKILL.md");
     for want in [
         "PASS-AFTER-FAIL",
-        "failed and then passed at this content",
-        "File a finding for each such check, or say in your closing sentence why the failure is harmless",
-        "failing receipt's output",
-        "if the file is missing, your report is refused, so stop and say so",
+        "is a finding for that check, or a sentence in your closing message saying why the earlier failure is harmless",
+        "judged from the failing receipt",
     ] {
-        assert!(t.contains(want), "the role file lacks: {want}");
+        assert!(skill.contains(want), "the review skill lacks: {want}");
     }
+    // The missing-brief line is replaced by the claim's refusal line of the new role file.
+    let role = read("harness/claude/agents/reviewer.md");
+    for want in [
+        "`bf roles claim --token <token>`",
+        "When the brief is not written yet, it prints the head with the `bf brief` command that writes it",
+        "saying the conductor writes your brief before it starts you, stop and report that refusal in your closing message",
+    ] {
+        assert!(role.contains(want), "the role file lacks: {want}");
+    }
+    assert!(
+        !role.contains("PASS-AFTER-FAIL"),
+        "the role file holds no rule the skill holds"
+    );
 }
 
 #[test]
-fn the_role_file_has_the_machine_load_paragraph_only_in_the_checkpoint_section() {
-    let t = read("harness/claude/agents/reviewer.md");
-    let lower = t.to_lowercase();
+fn the_role_file_has_the_machine_load_paragraph_once_in_the_numbered_steps() {
+    // The checkpoint section is gone with the old role file; the load paragraph is one numbered step.
+    // The paragraph stands once in `bf-commands` (D-249); the reviewer's file holds none of it.
+    let role = read("harness/claude/agents/reviewer.md").to_lowercase();
+    assert!(
+        !role.contains("load of the machine") && !role.contains("busy"),
+        "the reviewer's file holds no load paragraph"
+    );
+    let t = read("harness/claude/skills/bf-commands/SKILL.md");
     assert_eq!(
-        lower.matches("busy").count(),
+        t.to_lowercase().matches("load of the machine").count(),
         1,
         "the paragraph appears once in the file"
     );
-    let checkpoint = section(&t, "Reviewing a whole checkpoint");
-    assert!(
-        checkpoint.contains("On a busy machine"),
-        "the checkpoint section holds the paragraph"
-    );
-    let doing = section(&t, "Do");
-    assert!(
-        !doing.to_lowercase().contains("busy"),
-        "the numbered steps do not hold it"
-    );
+    let doing = section(&t, "Method");
+    for want in [
+        "The load of the machine is a warning only; it is never a reason to skip a check",
+        "with the human-absent flag on, end your turn without running it",
+        "No sleep, poll or retry loop in either case",
+    ] {
+        assert!(doing.contains(want), "the numbered steps lack: {want}");
+    }
 }
 
 #[test]
@@ -96,7 +114,9 @@ fn each_harness_instruction_file_stays_within_two_hundred_lines() {
 #[test]
 fn the_skill_says_the_engine_wrote_the_brief() {
     let t = read("harness/claude/skills/factory/build-loop.md");
-    let at = t.find("## Starting a worker").expect("the starting section");
+    let at = t
+        .find("## Starting a worker")
+        .expect("the starting section");
     let step2 = t[at..]
         .lines()
         .find(|l| l.starts_with("2. "))
@@ -107,14 +127,13 @@ fn the_skill_says_the_engine_wrote_the_brief() {
 }
 
 #[test]
-fn the_skill_names_each_review_check_and_the_review_command() {
+fn the_skill_names_the_review_command_and_the_review_checks_have_their_parts() {
+    // The conductor's skill no longer lists the five review check names: the engine document holds them
+    // (read below) and `bf checks state` shows which are on. The review commands stay in the skill, and the
+    // design reviewer's skill holds one part for each kind of review.
     let t = skill_all();
     for want in [
-        "`idea-review`",
-        "`requirements-review`",
-        "`architecture-review`",
-        "`plan-review`",
-        "`amendment-review`",
+        "bf checks state",
         "bf review",
         "bf review finding",
         "bf review release",
@@ -124,12 +143,28 @@ fn the_skill_names_each_review_check_and_the_review_command() {
     ] {
         assert!(t.contains(want), "the skill lacks: {want}");
     }
+    let engine = read("docs/engine.md");
+    for name in [
+        "`idea-review`",
+        "`requirements-review`",
+        "`architecture-review`",
+        "`plan-review`",
+        "`amendment-review`",
+    ] {
+        assert!(engine.contains(name), "the engine document lacks: {name}");
+    }
+    for part in ["idea", "requirements", "architecture", "plan", "amendment"] {
+        let rel = format!("harness/claude/skills/review-design/{part}.md");
+        assert!(repo(&rel).is_file(), "no review part {rel}");
+    }
 }
 
 #[test]
 fn the_engine_document_names_the_panel_folder_among_the_protected_paths() {
     let t = read("docs/engine.md");
-    let at = t.find("**What the table holds**").expect("the table paragraph");
+    let at = t
+        .find("**What the table holds**")
+        .expect("the table paragraph");
     let line = t[at..].lines().next().unwrap();
     assert!(
         line.contains(".claude/skills/factory-panel/"),
@@ -147,9 +182,16 @@ fn the_engine_document_holds_a_section_for_the_checkpoint_insertion_command() {
     assert!(heading.contains("before|after|split"), "{heading}");
     let at = t.find(heading).unwrap();
     let body = &t[at..];
-    let end = body[heading.len()..].find("\n### ").unwrap_or(body.len() - heading.len());
+    let end = body[heading.len()..]
+        .find("\n### ")
+        .unwrap_or(body.len() - heading.len());
     let body = &body[..heading.len() + end];
-    for want in ["```bash", "bf amend checkpoint after K-3", "one number forward", "moved"] {
+    for want in [
+        "```bash",
+        "bf amend checkpoint after K-3",
+        "one number forward",
+        "moved",
+    ] {
         assert!(body.contains(want), "the section lacks: {want}");
     }
 }

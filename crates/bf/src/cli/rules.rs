@@ -43,6 +43,9 @@ fn cmd_propose(args: &Args) -> R<()> {
     } else {
         super::read_data_in(&p, path)?
     };
+    if args.has("human") {
+        return propose_correction(args, &p, &data);
+    }
     let v = rules::propose(&p, &data, args.flag("token"))?;
     out(args, &v, || {
         let ids: Vec<&str> = v["proposed"]
@@ -57,6 +60,31 @@ fn cmd_propose(args: &Args) -> R<()> {
                 ("count", &ids.len().to_string()),
                 ("ids", &ids.join(", ")),
                 ("space", s(&v, "space")),
+            ],
+        )
+    });
+    Ok(())
+}
+
+/// `bf rules propose --human --file <f> --quote "<their words>"`: the conductor's form for a correction
+/// of the human, tied to the human's words (C-46, D-214).
+fn propose_correction(args: &Args, p: &Project, data: &Value) -> R<()> {
+    let quote = args.need("quote", &t("cli.rules.correction.need_quote", &[]))?;
+    let v = rules::correction::file(p, data, quote)?;
+    out(args, &v, || {
+        let ids: Vec<&str> = v["proposed"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|x| x.as_str())
+            .collect();
+        t(
+            "cli.rules.correction.filed",
+            &[
+                ("count", &ids.len().to_string()),
+                ("ids", &ids.join(", ")),
+                ("space", s(&v, "space")),
+                ("quote", s(&v, "quote")),
             ],
         )
     });
@@ -78,6 +106,9 @@ fn cmd_proposals(args: &Args, p: &Project, space: &str) -> R<()> {
         for r in &rows {
             lines.push(s(r, "id").to_string());
             lines.push(rules::set_in(s(r, "text")));
+            if s(r, "source") == rules::correction::SOURCE {
+                lines.push(t("cli.rules.correction.shown", &[("quote", s(r, "quote"))]));
+            }
             let f: Vec<&str> = r["findings"]
                 .as_array()
                 .into_iter()
