@@ -1,0 +1,4 @@
+# Strings of the group `oldrun`: runs started on the old flow, and the reminder that moves them to the new one.
+
+# What the stop hook tells the main session of an old run. {run} is `space/intent`.
+"oldrun.detect.reason" = "The run {run} was started on the old flow, and the engine has been rebuilt since. If you are already migrating this run, go on and start no second migration.\n1. Check the harness with `bf harness check`.\n2. Make the new intent, then run `bf oldrun start {run} --to <new intent>`.\n3. Start the migrator agent. If your session does not list it, start a general agent on Opus 5.5 with high effort and give it the file `.claude/agents/migrator.md` as its brief.\n4. Ask the human for what you need through the question box.\n5. Then go on the new way."

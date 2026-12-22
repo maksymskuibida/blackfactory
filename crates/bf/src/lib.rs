@@ -44,6 +44,7 @@ pub mod loadstats;
 pub mod lock;
 pub mod mapstale;
 pub mod mockup;
+pub mod oldrun;
 pub mod outside;
 pub mod plan;
 pub mod policy;
