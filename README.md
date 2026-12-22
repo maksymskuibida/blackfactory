@@ -1,18 +1,25 @@
 # Black Factory
 
-Black Factory is a lights-out software factory. You give the idea and make the design decisions at five gates (idea, requirements, UI, architecture, delivery plan). Agents then build the product checkpoint by checkpoint, and a small Rust engine called `bf` refuses to move on until every designed part is built and proven by a receipt it wrote itself.
+Black Factory is a lights-out software factory: a small Rust engine called `bf`, and instructions for Claude Code. You say what you want and make the design decisions. Claude plans and orders the work itself. The engine is Claude's own checklist: it remembers the few things that must stay honest, so that no session, conductor or agent forgets one along the way.
 
 ## Status
 
-First working version. It has been tested by automated end-to-end tests and has not been used on a real project yet.
-
-- **Built in this version:** the `bf` engine (records, ledger, plan check, evidence receipts, checkpoints, gates, human-turn proof, test mode, guard hook, page data), the Claude Code conductor and worker roles, and the page template.
+First working version of the one-flow engine. It has been tested by automated tests and has not been used on a real project yet.
 
 ## What the factory checks
 
-The engine makes sure every designed part is built and proven and nothing is skipped: it refuses to land a unit, close a checkpoint or finish a run until each part has a receipt it wrote itself, and it records your decisions in your own words. It is the way to make sure nothing is forgotten. Claude Code's own permission checks stay on and are the layer against deceptive behaviour; the factory does not claim to stop a determined agent.
+The engine remembers six things and says "no" only to its own acts (opening a gate, recording a verification, calling the work finished):
 
-Not built yet: plugins, the unattended supervisor, opening pull requests, other harnesses and hosts, the UI/UX mode, the security and legal roles, the operations phase, team work. Details: [docs/using.md](docs/using.md), sections 14 and 15.
+1. **Your word.** Only what you typed in the chat, or picked in a question box, is your approval. A message from another session, an agent's report or a hook's text never is.
+2. **Promises.** What you approve is a set of promises. Every later edit to one is judged by a one-shot agent: a fix is a note, a change comes back to you.
+3. **The final verification.** Someone who did not build it checks the result against the promises, with proof for each.
+4. **One design gate** before the final one.
+5. **The absent flag** and the list of what was decided without you.
+6. **Cleanup.** What the work put on your disk is listed, and the work is not finished until it is removed or marked to stay.
+
+Everything else is the session's call, and nothing limits what it edits or runs. Claude Code's own permission checks and auto mode stay on and are the layer against deceptive behaviour; the factory does not claim to stop a determined agent.
+
+Not built yet: plugins, the unattended supervisor, opening pull requests, other harnesses and hosts, team work. Details: [docs/using.md](docs/using.md).
 
 ## Quick start
 
@@ -21,7 +28,7 @@ Two layouts: a **project folder** (the factory's files live in your code reposit
 ```bash
 cargo build --release                                  # binary: target/release/bf
 # Project folder:
-harness/claude/install.sh /path/to/your/project        # skill, roles, hooks
+harness/claude/install.sh /path/to/your/project        # skills, agents, hooks
 cd /path/to/your/project && bf init --name myproject   # creates factory/
 git add -A && git commit -m "Add Black Factory"        # then start Claude Code here and type /factory
 # Workspace (code repositories inside it, ignored by its git):
@@ -31,19 +38,19 @@ git clone <url> app && bf repo add app ./app           # once per code repositor
 git add -A && git commit -m "Add Black Factory"        # then start Claude Code in this folder and type /factory
 ```
 
-Put `target/release/bf` on your `PATH` first, and give each code repository one commit before you start. To come back later, open Claude Code in the same folder and say "continue the build". The questions and gate pages are published as private pages through the Claude app's artifact feature, which needs a Claude app that supports it. Without it the conductor asks in chat instead. Your first run: [docs/first-run.md](docs/first-run.md). The full walkthrough: [docs/using.md](docs/using.md).
+Put `target/release/bf` on your `PATH` first, and give each code repository one commit before you start. To come back later, open Claude Code in the same folder and say "continue the build". Design and result pages are published as private pages through the Claude app's artifact feature, which needs a Claude app that supports it. Without it the main session asks in chat instead. Your first run: [docs/first-run.md](docs/first-run.md). The full walkthrough: [docs/using.md](docs/using.md).
 
 ## Layout
 
 | Path | What |
 |---|---|
 | `crates/` | The `bf` engine, in Rust |
-| `harness/claude/` | The Claude Code skill, worker roles, hook settings and installer |
+| `harness/claude/` | The Claude Code skills, agents, hook settings and installer |
 | `views/` | The page template and the page data contract |
 | `docs/first-run.md` | The steps for a first try on your own project |
 | `docs/using.md` | How to run a factory |
-| `docs/architecture.md` | How the factory is designed, and why |
-| `docs/engine.md`, `docs/records.md` | The engine's commands and the record formats |
+| `docs/architecture.md` | The design of record: what the engine remembers, and why |
+| `docs/engine.md`, `docs/records.md` | The engine's commands, and the record and log formats |
 | `CLAUDE.md` | Rules for working on this repository |
 
 ## Licence
