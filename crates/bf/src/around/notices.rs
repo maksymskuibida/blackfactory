@@ -1,4 +1,4 @@
-//! The built-in notices before a command : the leak audit before a push to a public
+//! The built-in notices before a command: the leak audit before a push to a public
 //! repository, and cleanup before a command that makes a worktree, a clone, a copy or a build in a new
 //! place. A notice is a text. It never blocks, and nothing here can make the call it speaks of stop.
 //!
