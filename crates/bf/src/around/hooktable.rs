@@ -1,4 +1,4 @@
-//! The hook table (spec 6.2): the entries Claude registers, and which of them an event calls for.
+//! The hook table: the entries Claude registers, and which of them an event calls for.
 //!
 //! The table is one small file in the project's state folder, written only by the commands that add and
 //! remove entries, and never read from the repository: a cloned project cannot bring a hook that runs a
@@ -8,6 +8,7 @@
 //! locks, writes or replays a log to find that out.
 
 use crate::shellparse;
+use crate::strings::t;
 use crate::util;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -140,12 +141,14 @@ pub fn read(state: &Path) -> Read {
     let text = match std::fs::read_to_string(path(state)) {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Read::Missing,
-        Err(e) => return Read::Ignored(format!("cannot read the table: {e}")),
+        Err(e) => {
+            return Read::Ignored(t("around.hooks.table.unreadable", &[("why", &e.to_string())]))
+        }
     };
     match serde_json::from_str::<Table>(&text) {
-        Ok(t) if t.version == VERSION => Read::Table(t),
-        Ok(t) => Read::Ignored(format!("the table is of version {}", t.version)),
-        Err(e) => Read::Ignored(format!("the table does not parse: {e}")),
+        Ok(tb) if tb.version == VERSION => Read::Table(tb),
+        Ok(tb) => Read::Ignored(t("around.hooks.table.version", &[("version", &tb.version.to_string())])),
+        Err(e) => Read::Ignored(t("around.hooks.table.broken", &[("why", &e.to_string())])),
     }
 }
 
@@ -443,7 +446,7 @@ pub fn spent(fired: &[&Entry]) -> Vec<String> {
         .collect()
 }
 
-/// Whether a stop of a session may be turned back with a reminder (spec 6.2: once in a turn).
+/// Whether a stop of a session may be turned back with a reminder: once in a turn.
 /// A stop that the host says is already a continuation after a hook is never turned back; a stop of the
 /// same session within `STOP_GAP_SECS` of the last one turned back is let through too.
 pub fn stop_may_turn_back(
