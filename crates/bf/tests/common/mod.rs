@@ -990,6 +990,12 @@ impl Fx {
             state_base: base.join("state"),
             tr: Some(tr),
         };
+        // The state cache holds what the sealed log says, among it the working folder of the last human
+        // turn, so a copy of a state built elsewhere would carry the build folder's path in it. The cache is
+        // never the truth and costs one slow command to make again, so the copy starts without it.
+        for e in fs::read_dir(&fx.state_base).into_iter().flatten().flatten() {
+            let _ = fs::remove_dir_all(e.path().join("cache"));
+        }
         if opts.repair {
             fx.repair_worktrees();
         }

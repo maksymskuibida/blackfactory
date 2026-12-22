@@ -17,8 +17,10 @@ use common::*;
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::time::Instant;
+use std::process::Command;
+
+#[path = "support/cpu_time.rs"]
+mod cpu_time;
 
 /// The agent files of the four roles, copied from the harness as the installer writes them.
 const FILES: [&str; 4] = ["implementer", "reviewer", "verifier", "judge"];
@@ -83,29 +85,17 @@ fn decide(fx: &Fx, payload: &str) -> String {
 }
 
 /// One timed call: the engine's own guard as a child process, with the standard input of the hook, and the
-/// milliseconds it took from the start to the answer. It is spawned with no help of the fixture's, so the
-/// time is the guard's and the process's alone. A call that is not answered with exit 0 fails the test.
+/// milliseconds of processor time it took (user and system, read from `wait4`, so a loaded machine does not
+/// move it). It is spawned with no help of the fixture's, so the time is the guard's and the process's alone.
+/// A call that is not answered with exit 0 fails the test.
 fn timed_guard(fx: &Fx, cwd: &Path, payload: &str) -> f64 {
-    use std::io::Write;
-    let t = Instant::now();
     let mut c = Command::new(bin());
     c.env("BF_STATE_HOME", &fx.state_base)
         .env_remove("CLAUDE_CODE_SESSION_ID")
         .env_remove("BF_SESSION")
         .arg("guard")
-        .current_dir(cwd)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = c.spawn().unwrap();
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(payload.as_bytes())
-        .ok();
-    let o = child.wait_with_output().unwrap();
-    let ms = t.elapsed().as_secs_f64() * 1000.0;
+        .current_dir(cwd);
+    let (o, d) = cpu_time::output_cpu(&mut c, payload).unwrap();
     assert_eq!(
         o.status.code(),
         Some(0),
@@ -113,17 +103,7 @@ fn timed_guard(fx: &Fx, cwd: &Path, payload: &str) -> f64 {
         String::from_utf8_lossy(&o.stdout),
         String::from_utf8_lossy(&o.stderr)
     );
-    ms
-}
-
-/// The median and the 99th percentile of the samples, in milliseconds.
-fn stats(v: &[f64]) -> (f64, f64) {
-    let mut v = v.to_vec();
-    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    (
-        v[v.len() / 2],
-        v[((v.len() as f64 - 1.0) * 0.99).round() as usize],
-    )
+    cpu_time::ms(d)
 }
 
 /// The claim of an agent: the guard sees the call, then the command runs and binds the agent to the kind of
@@ -253,41 +233,43 @@ fn timing_guard_bound_kind() {
             timed_guard(&fx, cwd, p);
         }
     }
-    let mut samples: [Vec<f64>; 4] = Default::default();
+    let (mut bound_write, mut plain_write) = (Vec::new(), Vec::new());
+    let (mut bound_shell, mut plain_shell) = (Vec::new(), Vec::new());
     for i in 0..SAMPLES {
         for k in 0..rows.len() {
             let at = (i + k) % rows.len();
             let (_, p, cwd) = rows[at];
-            samples[at].push(timed_guard(&fx, cwd, p));
+            let t = timed_guard(&fx, cwd, p);
+            match at {
+                0 => bound_write.push(t),
+                1 => plain_write.push(t),
+                2 => bound_shell.push(t),
+                _ => plain_shell.push(t),
+            }
         }
     }
 
     println!(
         "\nT-16 bf guard with {BINDINGS} bindings, {SAMPLES} calls each (target median {MEDIAN_MS} ms, p99 {P99_MS} ms, bound/plain {RELATIVE}):"
     );
-    let mut failures = Vec::new();
-    for (bound, plain, what) in [(0, 1, "builder write"), (2, 3, "designer shell call")] {
-        let (bm, bp99) = stats(&samples[bound]);
-        let (pm, pp99) = stats(&samples[plain]);
-        let ratio = bm / pm;
-        println!(
-            "  {what:<20} bound median {bm:>6.1} ms p99 {bp99:>6.1} ms | today's type median {pm:>6.1} ms p99 {pp99:>6.1} ms | ratio {ratio:.2}"
-        );
-        if ratio > RELATIVE {
-            failures.push(format!(
-                "{what}: the bound median {bm:.1} ms is {ratio:.2} times the median {pm:.1} ms of today's type (at most {RELATIVE})"
-            ));
-        }
-        if bm > MEDIAN_MS {
-            failures.push(format!(
-                "{what}: the bound median {bm:.1} ms is over {MEDIAN_MS} ms"
-            ));
-        }
-        if bp99 > P99_MS {
-            failures.push(format!(
-                "{what}: the bound 99th percentile {bp99:.1} ms is over {P99_MS} ms"
-            ));
-        }
-    }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
+    report("builder write", &mut bound_write, &mut plain_write);
+    report("designer shell call", &mut bound_shell, &mut plain_shell);
+}
+
+/// The line of one pair of calls and its three limits, each a budget of processor time: it fails over its
+/// limit in a release build only, and prints in a debug build.
+fn report(what: &str, bound: &mut [f64], plain: &mut [f64]) {
+    let (bm, bp99) = cpu_time::stats(bound);
+    let (pm, pp99) = cpu_time::stats(plain);
+    let ratio = bm / pm;
+    println!(
+        "  {what:<20} bound median {bm:>6.1} ms p99 {bp99:>6.1} ms | today's type median {pm:>6.1} ms p99 {pp99:>6.1} ms | ratio {ratio:.2}"
+    );
+    cpu_time::budget(
+        &format!("{what}: the bound median against {RELATIVE} times the median of today's type"),
+        bm,
+        pm * RELATIVE,
+    );
+    cpu_time::budget(&format!("{what}: the bound median"), bm, MEDIAN_MS);
+    cpu_time::budget(&format!("{what}: the bound 99th percentile"), bp99, P99_MS);
 }

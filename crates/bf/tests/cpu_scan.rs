@@ -1027,7 +1027,7 @@ pub(crate) fn reader_problems(srcs: &[Src]) -> Vec<String> {
 
 /// The limits at 9d9d763 of the budget calls: file, the label argument with its white space removed, the
 /// limit argument with its white space removed.
-const LIMITS: [(&str, &str, &str); 44] = [
+const LIMITS: [(&str, &str, &str); 48] = [
     ("cost.rs", r#""costreadingof50MB""#, "10_000.0"),
     (
         "account_home.rs",
@@ -1119,6 +1119,30 @@ const LIMITS: [(&str, &str, &str); 44] = [
         "waits_list.rs",
         r#"&format!("twentyintentsagainstoneintentat{base:.0}ms")"#,
         "base*1.5+100.0",
+    ),
+    // The two timings below were added after 9d9d763 and are taken into the table with the limits they came
+    // with: a put of 30 files costs at most a fifth of the processor time of 30 single puts (T-15), and a
+    // guard call of a bound agent costs at most 1.25 times the median of today's type, 30 ms of median and
+    // 100 ms of 99th percentile (T-16).
+    (
+        "timing.rs",
+        r#""aputof30files,fivetimesover,against30singleputs""#,
+        "single",
+    ),
+    (
+        "timing_kind_bind.rs",
+        r#"&format!("{what}:theboundmedianagainst{RELATIVE}timesthemedianoftoday'stype")"#,
+        "pm*RELATIVE",
+    ),
+    (
+        "timing_kind_bind.rs",
+        r#"&format!("{what}:theboundmedian")"#,
+        "30.0",
+    ),
+    (
+        "timing_kind_bind.rs",
+        r#"&format!("{what}:thebound99thpercentile")"#,
+        "100.0",
     ),
 ];
 

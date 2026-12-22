@@ -731,9 +731,9 @@ fn fx_free_work() {
     println!("  a child of the helper: {d:?} of processor time");
 }
 
-/// T-15: a put of 30 record files in one call takes at most a fifth of the wall time of 30 puts of one
+/// T-15: a put of 30 record files in one call takes at most a fifth of the processor time of 30 puts of one
 /// file each. Both ways put the same 30 drafts on fresh projects of the same size, three times each, and
-/// the medians are compared, so a loaded machine slows both sides alike (R-95).
+/// the medians of their processor time are compared, so a loaded machine moves neither side (R-95).
 #[test]
 fn timing_record_put_batch() {
     fn drafts(fx: &Fx) -> Vec<String> {
@@ -756,12 +756,13 @@ fn timing_record_put_batch() {
     for _ in 0..3 {
         let fx = Fx::tiny_project();
         let files = drafts(&fx);
-        let t = Instant::now();
-        for f in &files {
-            let o = fx.bf(&["record", "put", "requirement", "--file", f]);
-            assert_eq!(o.code, 0, "{}", o.all());
-        }
-        single.push(t.elapsed().as_secs_f64() * 1000.0);
+        let ((), d) = measure(|| {
+            for f in &files {
+                let o = fx.bf(&["record", "put", "requirement", "--file", f]);
+                assert_eq!(o.code, 0, "{}", o.all());
+            }
+        });
+        single.push(ms(d));
 
         let fx = Fx::tiny_project();
         let files = drafts(&fx);
@@ -770,16 +771,16 @@ fn timing_record_put_batch() {
             args.push("--file");
             args.push(f);
         }
-        let t = Instant::now();
-        let o = fx.bf(&args);
-        batch.push(t.elapsed().as_secs_f64() * 1000.0);
+        let (o, d) = measure(|| fx.bf(&args));
+        batch.push(ms(d));
         assert_eq!(o.code, 0, "{}", o.all());
     }
     let (single, _) = stats(&mut single);
     let (batch, _) = stats(&mut batch);
     println!("30 files: one call {batch:.0} ms, 30 calls {single:.0} ms");
-    assert!(
-        batch * 5.0 <= single,
-        "a put of 30 files took {batch:.0} ms, more than a fifth of the {single:.0} ms of 30 single puts"
+    budget(
+        "a put of 30 files, five times over, against 30 single puts",
+        batch * 5.0,
+        single,
     );
 }
