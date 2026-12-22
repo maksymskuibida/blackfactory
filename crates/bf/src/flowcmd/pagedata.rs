@@ -79,7 +79,11 @@ fn entry(out: &mut String, e: &Entry) {
 /// The page data of a gate as text of the record format.
 pub fn render(g: &GateData) -> String {
     let round = g.round.to_string();
-    let vals = [("name", g.name), ("kind", g.kind), ("round", round.as_str())];
+    let vals = [
+        ("name", g.name),
+        ("kind", g.kind),
+        ("round", round.as_str()),
+    ];
     let mut out = format!("# {}\n\n", t("flowcmd.page.title", &vals));
     out.push_str(&format!("version: {}\n", g.round));
     out.push_str(&format!("name: gate-{}\n", g.name));
@@ -176,13 +180,12 @@ mod tests {
         let text = render(&g);
         let page = parse("gate-d1.md", &text).unwrap();
         let from_page = promise_set(&[page.clone()]).unwrap();
-        let from_records = promise_set(&[
-            parse("a", REC).unwrap(),
-            parse("b", REC2).unwrap(),
-        ])
-        .unwrap();
+        let from_records =
+            promise_set(&[parse("a", REC).unwrap(), parse("b", REC2).unwrap()]).unwrap();
         let ids = |s: &[crate::flow::fingerprint::Promise]| {
-            s.iter().map(|p| (p.id.clone(), p.fp.clone())).collect::<Vec<_>>()
+            s.iter()
+                .map(|p| (p.id.clone(), p.fp.clone()))
+                .collect::<Vec<_>>()
         };
         assert_eq!(ids(&from_page), ids(&from_records));
         assert_eq!(page.title, "Gate d1");
