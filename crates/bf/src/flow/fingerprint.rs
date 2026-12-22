@@ -6,7 +6,7 @@
 //!
 //! Order never counts. Reordering items in a file or between files changes no fingerprint (an item is hashed
 //! alone). Reordering the parts of an item changes none either: the parts are sorted by name, then text,
-//! before they are hashed. This is a choice of this module, since the specification is silent on it: a part
+//! before they are hashed. This is a choice of this module, because nothing else fixes it: a part
 //! is a statement of the promise, and moving it around says nothing new.
 //!
 //! The hash of a promise set is a SHA-256 over the lines `id TAB fingerprint LF` sorted by id.

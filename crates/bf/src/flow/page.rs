@@ -1,7 +1,7 @@
 //! The parser of the record format. One text format serves the records, the page data and the ledger of an
 //! intent: a title, head lines (`key: value`), `## section`, `### group`, and items written as
 //! `- ID | kind | One sentence.` with indented parts (`name: text`) under them. The page template reads the
-//! same files (see the design-pages README), so a record can be shown as a page as it is.
+//! same files, so a record can be shown as a page as it is.
 //!
 //! The parser is lenient on purpose, because the shape of a record is Claude's to choose:
 //! - Sections, groups, kinds and part names are free, and a part it does not know is kept as text.
