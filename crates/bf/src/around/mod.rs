@@ -6,5 +6,6 @@
 pub mod actions;
 pub mod harness;
 pub mod hooktable;
+pub mod notices;
 pub mod sizes;
 pub mod worktrees;
