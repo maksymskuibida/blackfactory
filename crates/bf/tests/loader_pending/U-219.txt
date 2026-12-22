@@ -1,0 +1,14 @@
+# Files not yet converted by U-219 (C-66). Each line is a path under crates/bf/src, or path::function for a thin form.
+view/plan.rs
+view/map.rs
+view/questions.rs
+view/mod.rs
+view/coverage.rs
+mapstale.rs
+layers.rs
+spacefiles/layers.rs
+programs.rs
+scan.rs
+legal.rs
+mockup.rs
+uiux.rs

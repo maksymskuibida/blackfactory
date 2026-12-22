@@ -476,7 +476,8 @@ fn start_slow_step(fx: &Fx) -> std::process::Child {
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
-    for _ in 0..100 {
+    // A hang guard, not a time claim: 20 seconds.
+    for _ in 0..200 {
         if wave_state(fx, "K-1", 1) == "running" {
             return child;
         }
@@ -492,6 +493,22 @@ fn go_file(fx: &Fx) -> std::path::PathBuf {
     fx.state_base.join("go")
 }
 
+/// The file the slow step creates when its script begins: by then the wave check has let go of its locks.
+fn started_file(fx: &Fx) -> std::path::PathBuf {
+    fx.state_base.join("started")
+}
+
+/// Waits for the slow step's script to begin; a hang guard of 20 seconds, no time claim.
+fn wait_slow_step_started(fx: &Fx) {
+    for _ in 0..200 {
+        if started_file(fx).exists() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    panic!("the slow step of the wave check never began");
+}
+
 fn release_slow_step(fx: &Fx) {
     std::fs::write(go_file(fx), "go\n").unwrap();
 }
@@ -499,11 +516,12 @@ fn release_slow_step(fx: &Fx) {
 fn slow_plan(fx: &Fx) {
     // The wave check runs until the test releases it; the checkpoint check stays as it is.
     plan(fx, false);
-    // It polls every 0.05 seconds for the file `go` and gives up after 200 polls (10 seconds).
+    // It polls every 0.05 seconds for the file `go` and gives up after 600 polls (30 seconds).
     std::fs::write(
         fx.root.join("slow.sh"),
         format!(
-            "i=0\nwhile [ ! -e '{}' ]; do\n  i=$((i+1))\n  if [ $i -gt 200 ]; then exit 1; fi\n  sleep 0.05\ndone\n",
+            "touch '{}'\ni=0\nwhile [ ! -e '{}' ]; do\n  i=$((i+1))\n  if [ $i -gt 600 ]; then exit 1; fi\n  sleep 0.05\ndone\n",
+            started_file(fx).display(),
             go_file(fx).display()
         ),
     )
@@ -538,6 +556,31 @@ fn the_next_waves_units_are_offered_while_a_wave_check_still_runs() {
     assert!(child.wait().unwrap().success());
     assert_eq!(wave_state(&fx, "K-1", 1), "passed");
     fx.must(&["unit", "land", "U-2"]);
+}
+
+/// What the engine lists as held while the slow wave check runs: no lock that `next` or `status` takes,
+/// and both answer. No clock decides it.
+#[test]
+fn the_engines_list_of_held_locks_shows_no_lock_of_next_or_status_while_a_wave_check_runs() {
+    let fx = Fx::new();
+    slow_plan(&fx);
+    start(&fx);
+    land_first(&fx, "good\n");
+    let mut child = start_slow_step(&fx);
+    wait_slow_step_started(&fx);
+    let taken_by_next_or_status = ["engine.lock", "log.lock", "workspace.lock"];
+    let held = bf::lock::held(&fx.project());
+    let shown: Vec<String> = held
+        .iter()
+        .filter(|l| l.held)
+        .map(|l| l.path.display().to_string())
+        .filter(|p| taken_by_next_or_status.iter().any(|n| p.ends_with(n)))
+        .collect();
+    assert!(shown.is_empty(), "held while the wave check runs: {shown:?}");
+    fx.must(&["next", "--json"]);
+    fx.must(&["status", "--json"]);
+    release_slow_step(&fx);
+    assert!(child.wait().unwrap().success());
 }
 
 #[test]

@@ -16,7 +16,7 @@ naming each test, unless:
 
 The timing tests are what the default leaves out, so they are in none of the three; this script keeps no copy of the
 timing rule. It also reads .config/nextest.toml and fails unless retries are only on the timing tests: no profile
-retries at its top, and the only override that sets retries above 0 sits in `extended` and uses the very filter the
+retries at its top, and the only override that sets retries above 0 sits in `extended` or `timing` and uses the very filter the
 default profile leaves out. Standard library only.
 """
 import json
@@ -88,7 +88,7 @@ def retry_problems(config):
     if not (default_filter.startswith(prefix) and default_filter.endswith(")")):
         return ["the default filter is not `not (<timing filter>)`, so the timing filter cannot be read from it"]
     timing = default_filter[len(prefix):-1]
-    saw_timing_retries = False
+    saw_timing_retries = {}
     for name, profile in config["profile"].items():
         if profile.get("retries", 0) != 0:
             found.append(f"profile {name} retries every test it runs")
@@ -96,11 +96,14 @@ def retry_problems(config):
             if rule.get("retries", 0) != 0:
                 if rule.get("filter") != timing:
                     found.append(f"profile {name} retries tests other than the timing tests: {rule.get('filter')}")
-                elif name == "extended":
-                    saw_timing_retries = True
+                elif name in ("extended", "timing"):
+                    saw_timing_retries[name] = True
                 else:
-                    found.append(f"profile {name} retries timing tests, but only extended runs them")
-    if not saw_timing_retries:
+                    found.append(f"profile {name} retries timing tests, but only timing and extended run them")
+    for need in ("extended", "timing"):
+        if need in config["profile"] and not saw_timing_retries.get(need):
+            found.append(f"profile {need} does not retry the timing tests")
+    if "extended" not in config["profile"]:
         found.append("profile extended does not retry the timing tests")
     return found
 

@@ -27,7 +27,7 @@ pub const CMD_CHECKPOINT: &str = "checkpoint finding";
 pub const CMD_UNIT: &str = "unit accept";
 
 /// A token of the judge for a review, as the replay of its event holds it.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct TokenSt {
     pub subject: String,
     /// The findings it covers.
@@ -37,7 +37,7 @@ pub struct TokenSt {
 }
 
 /// A verdict of the judge that the replay took.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct VerdictSt {
     pub subject: String,
     pub token_seq: u64,
@@ -55,7 +55,7 @@ pub struct VerdictSt {
 }
 
 /// An accept of the judge that the human has not yet said they saw.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Unseen {
     pub subject: String,
     /// `accept` or `fix`.
@@ -70,7 +70,7 @@ pub struct Unseen {
 }
 
 /// What the replay keeps of the judge's turns on findings.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Judged {
     pub tokens: BTreeMap<u64, TokenSt>,
     pub verdicts: BTreeMap<u64, VerdictSt>,
@@ -122,7 +122,7 @@ fn ignore(st: &mut State, key: &str, seq: u64) {
 // ---- what waits ----
 
 /// A finding that waits for the human's accept, with its level.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Waiting {
     /// `r<round>.<number>` of a checkpoint review, `<K>-FF-<round>.<number>` of a fix's review, or a unit's finding ID.
     pub id: String,

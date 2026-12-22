@@ -210,10 +210,22 @@ impl OldProject {
     }
 
     /// The hash of every file of the copy, project and state folder.
+    ///
+    /// The state cache of the engine (the files below a state folder's `cache/` and the two generation
+    /// counters `inputs.gen` and `receipts.gen` with their locks) and the lock files of the project's `.bf/` are left out: a reading command may write
+    /// it, it is a copy of what the project already holds, and deleting it costs one slow command.
     pub fn hashes(&self) -> BTreeMap<String, String> {
         let mut all = BTreeMap::new();
         for (part, dir) in [("project", &self.root), ("state", &self.state_base)] {
             for (k, v) in hash_tree(dir) {
+                if part == "state" && is_state_cache(&k) {
+                    continue;
+                }
+                // The engine's own lock files below the project's `.bf/` hold no content: a write of the
+                // cache takes the log lock, which makes its file.
+                if part == "project" && k.starts_with(".bf/") && k.ends_with(".lock") {
+                    continue;
+                }
                 all.insert(format!("{part}/{k}"), v);
             }
         }
@@ -227,6 +239,14 @@ impl OldProject {
         all.retain(|k, _| !k.starts_with("project/.git/") && !k.starts_with("project/.bf/"));
         all
     }
+}
+
+/// A path below a state folder that belongs to the engine's state cache.
+fn is_state_cache(rel: &str) -> bool {
+    let name = rel.rsplit('/').next().unwrap_or(rel);
+    rel.contains("/cache/")
+        || name.starts_with("inputs.gen")
+        || name.starts_with("receipts.gen")
 }
 
 fn print_hashes(label: &str, h: &BTreeMap<String, String>) {

@@ -2,6 +2,8 @@
 //! adapter data compiled into the binary, and the source test that no other code reads `HOME`.
 
 mod common;
+#[path = "support/cpu_time.rs"]
+mod cpu_time;
 use common::*;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -871,8 +873,9 @@ fn timing_account_home_lookup_is_one_call_within_the_time() {
         ns.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let (median, p99) = (ns[100], ns[197]);
         println!("account lookup, {name}: median {median:.3} ms, p99 {p99:.3} ms");
-        assert!(median < 3.0, "{name}: median {median} ms");
-        assert!(p99 < 20.0, "{name}: p99 {p99} ms");
+        // The engine reads the lookup's own time inside itself; the limits are the same ones.
+        cpu_time::budget(&format!("{name}: lookup median"), median, 3.0);
+        cpu_time::budget(&format!("{name}: lookup p99"), p99, 20.0);
     }
 }
 

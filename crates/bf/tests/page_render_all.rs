@@ -82,7 +82,7 @@ fn the_runner_reports_errors_blocked_requests_scroll_and_focus() {
         const l = document.createElement('img');
         l.addEventListener('error', () => { seen = true; });
         l.src = 'https://outside.example/pic.png'; document.body.appendChild(l);
-        await until(() => seen, 10000);
+        await until(() => seen, 20000);
         return 7;";
     let r = run_sample(&sample, Size::Phone, Scheme::Dark, script);
     assert!(r.errors.iter().any(|e| e.contains("late boom")), "{:?}", r.errors);

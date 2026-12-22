@@ -1,0 +1,6 @@
+# Files not yet converted by U-234 (C-66). Each line is a path under crates/bf/src, or path::function for a thin form.
+spaces.rs
+policy/space.rs
+spacefiles/edit.rs
+reposync.rs
+cli/repo.rs

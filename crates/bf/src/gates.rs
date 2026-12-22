@@ -2348,7 +2348,7 @@ pub fn amend_withdraw(p: &Project, arg: Option<&str>, reason: &str) -> R<Value> 
         "amend.withdraw",
         json!({"amend": aid, "reason": reason.trim(), "put_back": listed, "taken_away": taken}),
     ) {
-        crate::amend::undo_writes(&written);
+        crate::amend::undo_writes(p, &written);
         return Err(e);
     }
     p.write_guard()?;
@@ -3063,7 +3063,7 @@ pub(crate) fn finish_approval(
         ));
     }
     if let Err(err) = events::append_many(p, items) {
-        crate::amend::undo_writes(&written);
+        crate::amend::undo_writes(p, &written);
         return Err(err);
     }
     crate::scope::wait::resume_waiting(p)?;

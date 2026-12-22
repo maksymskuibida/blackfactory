@@ -1,8 +1,8 @@
 //! `bf record put [<kind>] --file <a> --file <b> ...`: the put of many files in one call (C-34, R-108,
 //! TH-33). A single put is the same code with one file.
 //!
-//! The call runs in two phases under one call of `lock_records` and one call of `events::require_chain`
-//! (and, for a put from a working copy, one call of `events::replay`):
+//! The call runs in two phases under one call of `lock_records` and one ask of the command's context for
+//! the sound state of the log (and, for a put from a working copy, one ask for the replayed state):
 //!
 //! - the check phase runs, for each file, every check a put of that file alone makes, and refuses two
 //!   files of one ID; a refusal names the file and its field, and nothing is written;
@@ -18,8 +18,9 @@ use crate::events::{self, State};
 use crate::gates::{self, Made};
 use crate::refusal::{from_key, Fail, R};
 use crate::schema::{self, Kind};
+use crate::statecache::Cx;
 use crate::store::{s, str_list, Project};
-use crate::{plan, run, strings, util};
+use crate::{run, strings, util};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fs;
@@ -55,18 +56,19 @@ fn take_lock(p: &Project) -> R<fs::File> {
     lock_records(p)
 }
 
-/// The one call of `events::require_chain` of a put.
-fn read_chain(p: &Project) -> R<State> {
+/// The one ask of the sound state of the log (what `events::require_chain` does) of a put, made of the
+/// command's context.
+fn read_chain(cx: &mut Cx) -> R<State> {
     #[cfg(feature = "test_seam")]
     seam::CHAINS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    events::require_chain(p)
+    super::sound_state(cx)
 }
 
-/// The one call of `events::replay` of a put from a working copy.
-fn read_replay(p: &Project) -> R<State> {
+/// The one ask of the replayed state of a put from a working copy, made of the command's context.
+fn read_replay(cx: &mut Cx) -> R<State> {
     #[cfg(feature = "test_seam")]
     seam::REPLAYS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    events::replay(p)
+    Ok(cx.state()?.clone())
 }
 
 /// One file read and given its kind, before the lock is taken.
@@ -94,8 +96,8 @@ struct Done {
     reset_open: bool,
 }
 
-pub(super) fn put(args: &Args, p: &Project) -> R<()> {
-    let r = put_all(args, p);
+pub(super) fn put(args: &Args, p: &Project, cx: &mut Cx) -> R<()> {
+    let r = put_all(args, p, cx);
     #[cfg(feature = "test_seam")]
     seam::write();
     r
@@ -115,7 +117,7 @@ fn in_file(many: bool, file: &str, e: Fail) -> Fail {
     }
 }
 
-fn put_all(args: &Args, p: &Project) -> R<()> {
+fn put_all(args: &Args, p: &Project, cx: &mut Cx) -> R<()> {
     let files: Vec<String> = match args.multi.get("file") {
         Some(v) if !v.is_empty() => v.clone(),
         _ => vec![args.need("file", &what("record_file"))?.to_string()],
@@ -152,11 +154,13 @@ fn put_all(args: &Args, p: &Project) -> R<()> {
         });
     }
     let _lock = take_lock(p)?;
+    let chain = read_chain(cx)?;
     let mut run = Run {
         args,
         p,
+        cx,
         zone,
-        chain: read_chain(p)?,
+        chain,
         replayed: None,
         seen: HashMap::new(),
         disk_next: HashMap::new(),
@@ -209,6 +213,7 @@ fn kind_of(
 struct Run<'a> {
     args: &'a Args,
     p: &'a Project,
+    cx: &'a mut Cx,
     zone: Option<(&'static str, String)>,
     chain: State,
     /// The replay a put from a working copy makes once, when its first file needs it.
@@ -306,7 +311,15 @@ impl Run<'_> {
             if self.accepts > 1 {
                 return Err(from_key("record_batch.legal_accept_twice", &[("id", &id)]));
             }
-            accepted_by = Some(self.legal_accept(&id, old.as_ref(), &rec)?);
+            accepted_by = Some(legal_accept(
+                args,
+                p,
+                &mut *self.cx,
+                &self.chain,
+                &id,
+                old.as_ref(),
+                &rec,
+            )?);
         }
         // Once a stage's gate is approved, its records change, and new ones appear, only by amendment.
         if let Some(stage) = gates::stage_of_kind(kind.name) {
@@ -425,7 +438,7 @@ impl Run<'_> {
         }
         let st = match &mut self.replayed {
             Some(st) => st,
-            slot => slot.insert(read_replay(p)?),
+            slot => slot.insert(read_replay(self.cx)?),
         };
         let unit = s(rec, "unit").to_string();
         let outcome = s(rec, "outcome").to_string();
@@ -437,7 +450,8 @@ impl Run<'_> {
             .iter()
             .any(|r| run::holds_token(p, &format!("{zone_id}:{r}"), args.flag("token")));
         let its_unit = if in_checkpoint {
-            plan::load(p)?
+            self.cx
+                .plan()?
                 .checkpoint(zone_id)
                 .map(|k| str_list(k, "after").contains(&unit))
                 .unwrap_or(false)
@@ -468,56 +482,6 @@ impl Run<'_> {
             ));
         }
         Ok(())
-    }
-
-    /// The human's words that accept a legal record that exists, and the turn they are in.
-    fn legal_accept(&self, id: &str, old: Option<&Value>, rec: &Value) -> R<(u64, String)> {
-        let (args, p) = (self.args, self.p);
-        // The human accepts a record that exists: a new record is never born accepted, and the step
-        // that accepts changes nothing but the outcome.
-        let Some(stored) = old else {
-            return Err(from_key("cli.record.legal_born_accepted", &[("id", id)]));
-        };
-        let mut same = rec.clone();
-        same["outcome"] = stored.get("outcome").cloned().unwrap_or(Value::Null);
-        if &same != stored {
-            return Err(from_key("cli.record.legal_changed", &[("id", id)]));
-        }
-        // Only a message written after the record's latest change counts: the human accepts what they
-        // saw, not what it was before it was changed.
-        let changed_at = p
-            .record_path(id)
-            .ok()
-            .and_then(|f| fs::metadata(f).ok())
-            .and_then(|m| m.modified().ok())
-            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| d.as_millis() as u64)
-            .unwrap_or(0);
-        // A turn is stamped to the whole second; one at the same instant as the change, or in the
-        // same second before it, counts as before the change.
-        let after = self
-            .chain
-            .turns
-            .iter()
-            .filter(|t| util::parse_rfc3339(&t.at) * 1000 <= changed_at)
-            .map(|t| t.seq)
-            .max()
-            .unwrap_or(0);
-        let legal = schema::kind_by_name("legal");
-        let every: Vec<String> = p
-            .list_records(legal)?
-            .iter()
-            .map(|r| s(r, "id").to_string())
-            .collect();
-        crate::decisions::decide_turn_in(
-            p,
-            &self.chain,
-            after,
-            events::Decide::Approve,
-            crate::decisions::Kind::Finding,
-            args.flag("quote").unwrap_or(""),
-            crate::decisions::Judging::for_ids(&[id.to_string()], every),
-        )
     }
 
     /// The write phase: every record, then the guard table once, then the trace each record needs in
@@ -564,13 +528,13 @@ impl Run<'_> {
                     });
                 }
                 Err(e) => {
-                    crate::amend::undo_writes(&undo);
+                    crate::amend::undo_writes(p, &undo);
                     return Err(e);
                 }
             }
         }
         if let Err(e) = p.write_guard() {
-            crate::amend::undo_writes(&undo);
+            crate::amend::undo_writes(p, &undo);
             return Err(e);
         }
         for (id, kind, made, accepted_by) in traces {
@@ -590,6 +554,63 @@ impl Run<'_> {
         }
         Ok(done)
     }
+}
+
+/// The human's words that accept a legal record that exists, and the turn they are in.
+#[allow(clippy::too_many_arguments)]
+fn legal_accept(
+    args: &Args,
+    p: &Project,
+    cx: &mut Cx,
+    chain: &State,
+    id: &str,
+    old: Option<&Value>,
+    rec: &Value,
+) -> R<(u64, String)> {
+    // The human accepts a record that exists: a new record is never born accepted, and the step
+    // that accepts changes nothing but the outcome.
+    let Some(stored) = old else {
+        return Err(from_key("cli.record.legal_born_accepted", &[("id", id)]));
+    };
+    let mut same = rec.clone();
+    same["outcome"] = stored.get("outcome").cloned().unwrap_or(Value::Null);
+    if &same != stored {
+        return Err(from_key("cli.record.legal_changed", &[("id", id)]));
+    }
+    // Only a message written after the record's latest change counts: the human accepts what they
+    // saw, not what it was before it was changed.
+    let changed_at = p
+        .record_path(id)
+        .ok()
+        .and_then(|f| fs::metadata(f).ok())
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    // A turn is stamped to the whole second; one at the same instant as the change, or in the
+    // same second before it, counts as before the change.
+    let after = chain
+        .turns
+        .iter()
+        .filter(|t| util::parse_rfc3339(&t.at) * 1000 <= changed_at)
+        .map(|t| t.seq)
+        .max()
+        .unwrap_or(0);
+    let legal = schema::kind_by_name("legal");
+    let every: Vec<String> = cx
+        .records(legal)?
+        .iter()
+        .map(|r| s(r, "id").to_string())
+        .collect();
+    crate::decisions::decide_turn_in(
+        p,
+        chain,
+        after,
+        events::Decide::Approve,
+        crate::decisions::Kind::Finding,
+        args.flag("quote").unwrap_or(""),
+        crate::decisions::Judging::for_ids(&[id.to_string()], every),
+    )
 }
 
 /// The finding on file is judged too: what holds a finding of a design review (its gate, its amendment,

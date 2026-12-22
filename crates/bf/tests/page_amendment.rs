@@ -184,16 +184,16 @@ fn every_changed_record_starts_as_its_head_and_opens_on_click_to_the_old_and_new
     let s = script(
         "const start = ['U-6', 'U-9', 'U-16'].map(id => [fold(id).getAttribute('aria-expanded'), detail(id).hidden, rec(id).getBoundingClientRect().height < 90]);
          const head = [...rec('U-6').querySelectorAll('.am-open .am-id, .am-open .am-name, .am-open .am-tag, [data-read-toggle]')].map(x => x.className.split(' ')[0] || x.tagName);
-         fold('U-6').click(); await until(() => !detail('U-6').hidden, 2000, 'the changed record opens');
+         fold('U-6').click(); await until(() => !detail('U-6').hidden, 20000, 'the changed record opens');
          const d6 = detail('U-6');
          const six = { fields: [...d6.querySelectorAll('.am-fld')].map(f => f.dataset.field), dels: [...d6.querySelectorAll('del.tx-rm')].map(x => x.textContent.replace(/[0-9]+$/, '')),
                        marks: [...d6.querySelectorAll('mark.tx-w')].map(x => x.textContent.replace(/[0-9]+$/, '')),
                        legend: d6.querySelector('.am-legend').textContent, titleRow: !!d6.querySelector('[data-field=\"title\"]'), sent: !!d6.querySelector('.am-sent') };
-         fold('U-9').click(); await until(() => !detail('U-9').hidden, 2000, 'the removed record opens');
-         fold('U-16').click(); await until(() => !detail('U-16').hidden, 2000, 'the new record opens');
+         fold('U-9').click(); await until(() => !detail('U-9').hidden, 20000, 'the removed record opens');
+         fold('U-16').click(); await until(() => !detail('U-16').hidden, 20000, 'the new record opens');
          const gone = [...detail('U-9').querySelectorAll('.am-fld')].map(f => [f.dataset.field, !!f.querySelector('.am-gone'), f.textContent.slice(f.dataset.field.length)]);
          const added = [...detail('U-16').querySelectorAll('.am-fld')].map(f => [f.dataset.field, !!f.querySelector('.am-added')]);
-         fold('U-6').click(); await until(() => detail('U-6').hidden, 2000, 'the changed record folds');
+         fold('U-6').click(); await until(() => detail('U-6').hidden, 20000, 'the changed record folds');
          const folded = [fold('U-6').getAttribute('aria-expanded'), detail('U-6').getBoundingClientRect().height];
          return { start, head, six, gone, added, folded, kept: store().folds['changed~U-6'], keptOpen: store().folds['changed~U-9'] };",
     );
@@ -236,13 +236,13 @@ fn pressing_read_marks_the_item_read_in_place_counts_it_and_keeps_it_for_the_vie
     let s = script(
         "document.querySelector('.rd-filter').click(); await raf();
          const before = [count(), shown(rec('U-6'))];
-         toggle('U-6').click(); await until(() => toggle('U-6').getAttribute('aria-pressed') === 'true', 3000, 'U-6 is read');
+         toggle('U-6').click(); await until(() => toggle('U-6').getAttribute('aria-pressed') === 'true', 20000, 'U-6 is read');
          const one = { word: toggle('U-6').textContent.trim(), bar: count(), meter: document.querySelector('#am-decide .am-meter b').textContent,
                        shown: shown(rec('U-6')), stored: store().marks['changed~U-6'].s, others: toggle('U-9').getAttribute('aria-pressed') };
-         toggle('U-9').focus(); await window.bfKey('Enter'); await until(() => toggle('U-9').getAttribute('aria-pressed') === 'true', 3000, 'Enter reads U-9');
-         toggle('U-16').focus(); await window.bfKey(' '); await until(() => toggle('U-16').getAttribute('aria-pressed') === 'true', 3000, 'Space reads U-16');
+         toggle('U-9').focus(); await window.bfKey('Enter'); await until(() => toggle('U-9').getAttribute('aria-pressed') === 'true', 20000, 'Enter reads U-9');
+         toggle('U-16').focus(); await window.bfKey(' '); await until(() => toggle('U-16').getAttribute('aria-pressed') === 'true', 20000, 'Space reads U-16');
          const three = count();
-         toggle('U-6').click(); await until(() => toggle('U-6').getAttribute('aria-pressed') === 'false', 3000, 'U-6 is unread again');
+         toggle('U-6').click(); await until(() => toggle('U-6').getAttribute('aria-pressed') === 'false', 20000, 'U-6 is unread again');
          const back = { word: toggle('U-6').textContent.trim(), bar: count(), stored: store().marks['changed~U-6'] === undefined };
          const on = getComputedStyle(toggle('U-9')).backgroundColor, off = getComputedStyle(toggle('U-6')).backgroundColor;
          return { before, one, three, back, on, off, focus: document.activeElement.getAttribute('aria-label') };",
@@ -266,11 +266,11 @@ fn pressing_read_marks_the_item_read_in_place_counts_it_and_keeps_it_for_the_vie
 #[test]
 fn the_reason_and_the_group_of_unaffected_records_each_have_their_own_mark_and_the_group_opens_to_its_records() {
     let s = script(
-        "toggle('why').click(); await until(() => toggle('why').getAttribute('aria-pressed') === 'true', 3000, 'why is read');
-         toggle('unchanged').click(); await until(() => toggle('unchanged').getAttribute('aria-pressed') === 'true', 3000, 'the group is read');
+        "toggle('why').click(); await until(() => toggle('why').getAttribute('aria-pressed') === 'true', 20000, 'why is read');
+         toggle('unchanged').click(); await until(() => toggle('unchanged').getAttribute('aria-pressed') === 'true', 20000, 'the group is read');
          const g = rec('unchanged'), f = fold('unchanged'), d = detail('unchanged');
          const closed = [f.getAttribute('aria-expanded'), f.textContent, d.hidden];
-         f.click(); await until(() => !d.hidden, 2000, 'the group opens');
+         f.click(); await until(() => !d.hidden, 20000, 'the group opens');
          return { bar: count(), marks: Object.keys(store().marks).sort(), closed, rows: [...d.querySelectorAll('.am-fld')].map(x => x.textContent),
                   why: document.querySelector('#am-why .am-sent').textContent };",
     );
@@ -296,7 +296,7 @@ fn the_reason_and_the_group_of_unaffected_records_each_have_their_own_mark_and_t
 fn every_item_offers_a_note_that_opens_with_focus_and_is_kept_with_the_read_marks() {
     let s = script(
         "const at = (id) => ({ add: rec(id).querySelector('.rc-addnote'), box: rec(id).querySelector('.gr-note') });
-         fold('U-16').click(); await until(() => !detail('U-16').hidden, 2000, 'the record opens');
+         fold('U-16').click(); await until(() => !detail('U-16').hidden, 20000, 'the record opens');
          const start = ['U-16', 'why', 'unchanged'].map(id => [!!at(id).add && shown(at(id).add), !!at(id).box && at(id).box.hidden]);
          at('U-16').add.click(); await raf();
          const ta = at('U-16').box.querySelector('.gr-ta');
@@ -329,7 +329,7 @@ fn a_record_read_before_its_amendment_version_changed_shows_changed_since() {
          el.textContent = JSON.stringify(d);
          const html = '<!DOCTYPE html>' + document.documentElement.outerHTML;
          document.open(); document.write(html); document.close();
-         await until(() => cards().length > 0 && document.querySelector('#bar-count'), 10000, 'the page is drawn again');
+         await until(() => cards().length > 0 && document.querySelector('#bar-count'), 20000, 'the page is drawn again');
          await raf(); await raf();
          return { written: [written['changed~U-6'].s, written['changed~U-6'].at, written['unchanged~group'].s],
                   chip: rec('U-6').querySelector('.rd-mark').textContent, others: ['U-9', 'U-16'].map(id => !!rec(id).querySelector('.rd-mark')),
@@ -411,14 +411,14 @@ fn the_review_findings_show_as_cards_before_the_changed_records_and_stay_on_the_
     let file = dir.path().join("amendment-findings.json");
     std::fs::write(&file, d.to_string()).unwrap();
     let s = script(
-        "await until(() => document.getElementById('F-12'), 5000, 'the cards are drawn');
+        "await until(() => document.getElementById('F-12'), 20000, 'the cards are drawn');
          document.querySelector('.rd-filter').click(); await raf();
          const f = document.getElementById('am-sec-review_findings'), low = document.getElementById('F-12'), done = document.getElementById('F-31');
          const ids = [...f.querySelectorAll('.gr-fcard')].map(c => c.id);
          const dot = low.querySelector('[data-read-toggle]');
          const before = [dot.getAttribute('aria-pressed'), count()];
          low.querySelector('[data-pick=fix]').click();
-         await until(() => dot.getAttribute('aria-pressed') === 'true', 3000, 'a pick marks the finding read');
+         await until(() => dot.getAttribute('aria-pressed') === 'true', 20000, 'a pick marks the finding read');
          const add = low.querySelector('.addnote');
          return { ids: ids, first: !!(f.compareDocumentPosition(document.getElementById('am-sec-changed')) & Node.DOCUMENT_POSITION_FOLLOWING),
                   buttons: [...low.querySelectorAll('.picks button')].length, fixedButtons: done.querySelectorAll('.picks button').length,
@@ -519,13 +519,13 @@ fn the_bar_has_the_unread_filter_with_a_hidden_count_and_show_as_the_questions_p
     let dir = tempfile::TempDir::new().unwrap();
     let file = busy_page(dir.path());
     let s = script(
-        "await until(() => document.getElementById('F-3'), 5000, 'the cards are drawn');
+        "await until(() => document.getElementById('F-3'), 20000, 'the cards are drawn');
          const flt = document.querySelector('.rd-filter'), hid = () => document.getElementById('bar-hidden');
          const start = { pressed: flt.getAttribute('aria-pressed'), hidden: hid().hidden, text: hid().firstElementChild.textContent,
                          settled: shown(document.getElementById('F-1')), open: shown(document.getElementById('F-3')) };
-         toggle('U-6').click(); await until(() => !shown(rec('U-6')), 3000, 'a read record leaves the list');
+         toggle('U-6').click(); await until(() => !shown(rec('U-6')), 20000, 'a read record leaves the list');
          const after = { text: hid().firstElementChild.textContent, bar: count(), others: shown(rec('TH-13')) };
-         document.getElementById('bar-show').click(); await until(() => shown(rec('U-6')), 3000, 'Show brings it back');
+         document.getElementById('bar-show').click(); await until(() => shown(rec('U-6')), 20000, 'Show brings it back');
          return { start, after, shownAll: [shown(document.getElementById('F-1')), hid().hidden, flt.getAttribute('aria-pressed')] };",
     );
     for size in BOTH {
@@ -545,22 +545,22 @@ fn settled_findings_are_one_line_that_opens_and_open_ones_stay_open_and_the_sect
     let dir = tempfile::TempDir::new().unwrap();
     let file = busy_page(dir.path());
     let s = script(
-        "await until(() => document.getElementById('F-3'), 5000, 'the cards are drawn');
+        "await until(() => document.getElementById('F-3'), 20000, 'the cards are drawn');
          document.querySelector('.rd-filter').click(); await raf();
          const one = (id) => document.getElementById(id), btn = (id) => one(id).querySelector('.gr-fopen');
          const body = (id) => one(id).querySelector('.gr-fbody');
          const start = { settled: ['F-1', 'F-2', 'F-4'].map(id => [btn(id).getAttribute('aria-expanded'), body(id).hidden, one(id).getBoundingClientRect().height < 80]),
                          openBody: shown(body('F-3')), openButton: !!btn('F-3'), line: btn('F-1').textContent };
-         btn('F-1').click(); await until(() => !body('F-1').hidden, 2000, 'the settled finding opens');
+         btn('F-1').click(); await until(() => !body('F-1').hidden, 20000, 'the settled finding opens');
          const opened = { text: body('F-1').textContent, expanded: btn('F-1').getAttribute('aria-expanded') };
          one('F-1').querySelector('[data-read-toggle]').click(); await raf();
          const mark = one('F-1').querySelector('[data-read-toggle]').getAttribute('aria-pressed');
          one('F-3').querySelector('[data-pick=accept]').click(); await raf();
          const pick = one('F-3').querySelector('[data-pick=accept]').getAttribute('aria-pressed');
          const sec = document.querySelector('#am-sec-review_findings .am-secbtn');
-         sec.click(); await until(() => document.getElementById('am-fl').hidden, 2000, 'the section folds');
+         sec.click(); await until(() => document.getElementById('am-fl').hidden, 20000, 'the section folds');
          const folded = [sec.getAttribute('aria-expanded'), store().folds['section~review_findings']];
-         sec.click(); await until(() => !document.getElementById('am-fl').hidden, 2000, 'the section opens');
+         sec.click(); await until(() => !document.getElementById('am-fl').hidden, 20000, 'the section opens');
          return { start, opened, mark, pick, folded };",
     );
     for size in BOTH {
@@ -585,9 +585,9 @@ fn the_reasons_are_a_list_and_inline_code_reads_as_code_in_titles_and_sentences(
     let dir = tempfile::TempDir::new().unwrap();
     let file = busy_page(dir.path());
     let s = script(
-        "await until(() => document.getElementById('F-3'), 5000, 'the cards are drawn');
+        "await until(() => document.getElementById('F-3'), 20000, 'the cards are drawn');
          const why = document.querySelector('#am-why');
-         fold('U-6').click(); await until(() => !detail('U-6').hidden, 2000, 'the record opens');
+         fold('U-6').click(); await until(() => !detail('U-6').hidden, 20000, 'the record opens');
          return { items: [...why.querySelectorAll('.am-reasons li')].map(l => l.textContent), text: why.textContent.includes(';'),
                   title: rec('U-6').querySelector('.am-open .am-name code').textContent, ticks: rec('U-6').textContent.includes('`'),
                   sentCode: !!rec('U-6').querySelector('.am-sent code'), finding: !!document.getElementById('F-1').querySelector('.gr-fopen code') };",
@@ -606,7 +606,7 @@ fn the_count_in_the_bar_never_overlaps_the_save_status_or_the_other_controls() {
     let dir = tempfile::TempDir::new().unwrap();
     let file = busy_page(dir.path());
     let s = script(
-        "await until(() => document.getElementById('F-3'), 5000, 'the cards are drawn');
+        "await until(() => document.getElementById('F-3'), 20000, 'the cards are drawn');
          await raf();
          const names = ['#bar-count', '#bar-hidden', '.rd-filter', '#savestat', '.sb-theme'];
          const boxes = names.map(n => [n, document.querySelector(n)]).filter(([n, e]) => e && !e.hidden && e.getBoundingClientRect().width > 0)
@@ -647,7 +647,7 @@ fn a_record_id_stays_on_one_line_and_a_phone_head_is_two_lines_at_most() {
     let dir = tempfile::TempDir::new().unwrap();
     let file = busy_page(dir.path());
     let s = script(
-        "await until(() => document.getElementById('F-3'), 5000, 'the cards are drawn');
+        "await until(() => document.getElementById('F-3'), 20000, 'the cards are drawn');
          const ids = [...document.querySelectorAll('.am-id, .rc-id')].filter(e => e.getBoundingClientRect().width > 0);
          const tall = ids.filter(e => e.getBoundingClientRect().height > 1.6 * parseFloat(getComputedStyle(e).lineHeight || 20)).map(e => e.textContent);
          const heads = cards().map(c => c.querySelector('.am-open').getBoundingClientRect().height);

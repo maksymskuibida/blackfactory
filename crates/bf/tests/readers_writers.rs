@@ -111,32 +111,47 @@ fn a_reader_holds_no_lock_of_the_log_while_it_checks_it() {
     );
 }
 
+/// `bf next` is held far past a deadline that is short for the test.
+const LATE: [(&str, &str); 2] = [
+    ("BF_TEST_STOP_DEADLINE_MS", "300"),
+    ("BF_TEST_STOP_NEXT_DELAY_MS", "60000"),
+];
+
+/// The stop hook held past its deadline: its first answer and the answer of a second stop.
+fn late_stop(fx: &Fx) -> (Out, Out) {
+    say(fx, "s1", CMD);
+    let first = hook_env(fx, "stop", "s1", &LATE);
+    let second = hook_env(fx, "stop", "s1", &LATE);
+    (first, second)
+}
+
 #[test]
 fn a_stop_past_its_deadline_is_turned_back_once_with_no_step_named() {
     let fx = Fx::tiny_run();
-    say(&fx, "s1", CMD);
-    // `bf next` is held far past a deadline that is short for the test.
-    let late = [
-        ("BF_TEST_STOP_DEADLINE_MS", "300"),
-        ("BF_TEST_STOP_NEXT_DELAY_MS", "60000"),
-    ];
-    let t = Instant::now();
-    let o = hook_env(&fx, "stop", "s1", &late);
-    assert!(
-        t.elapsed() < Duration::from_secs(30),
-        "the hook did not wait for `bf next`"
-    );
+    let (o, second) = late_stop(&fx);
     let v = o.json();
     assert_eq!(v["decision"], "block");
     let reason = v["reason"].as_str().unwrap();
     assert!(reason.contains("bf next"), "{reason}");
     assert!(!reason.contains("start-unit"), "no step is named: {reason}");
     assert_eq!(
-        hook_env(&fx, "stop", "s1", &late).stdout.trim(),
+        second.stdout.trim(),
         "",
         "a second stop at the same head passes"
     );
     assert_eq!(fx.bf(&["log", "--verify"]).code, 0);
+}
+
+#[test]
+fn timing_a_stop_past_its_deadline_returns_before_next_ends() {
+    let fx = Fx::tiny_run();
+    say(&fx, "s1", CMD);
+    let t = Instant::now();
+    hook_env(&fx, "stop", "s1", &LATE);
+    assert!(
+        t.elapsed() < Duration::from_secs(30),
+        "the hook did not wait for `bf next`"
+    );
 }
 
 /// The rows of the guard table: its sections without the stamps of the log, which a renewal moves on, and

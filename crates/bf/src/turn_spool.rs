@@ -324,6 +324,11 @@ pub fn put(p: &Project, kind: &str, mut data: Value) -> R<String> {
     Ok(id)
 }
 
+/// Whether any message waits in the spool folder.
+pub(crate) fn has_pending(p: &Project) -> bool {
+    !files(&dir(p), "turn-").is_empty()
+}
+
 /// The spooled messages for the log of `place` in `p`, in order, whose seal holds, as (file, kind, data),
 /// and the files whose message the log already holds (a drain stopped after its write). A message whose
 /// seal does not hold is renamed aside and never written.

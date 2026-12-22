@@ -220,7 +220,6 @@ jobs:
         run: cargo test --locked --doc
 
   timing:
-    needs: build-tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -238,15 +237,8 @@ jobs:
           git config --global init.defaultBranch main
       - name: Install nextest
         uses: taiki-e/install-action@nextest
-      - name: Take the test program
-        uses: actions/download-artifact@v4
-        with:
-          name: test-program
-          path: ${{ runner.temp }}/handed-on
-      - name: Unpack it where the build left it
-        run: |
-          tar --zstd -xf "${{ runner.temp }}/handed-on/nextest.tar.zst"
-          test -x target/debug/bf
+      - name: Build the release test program with the test seam and pack it
+        run: cargo nextest archive --locked --release --archive-file "${{ runner.temp }}/nextest-release.tar.zst"
       - name: Watch the machine while the timing tests run
         run: |
           nohup vmstat 1 > "${{ runner.temp }}/vmstat.log" 2>&1 &
@@ -254,7 +246,7 @@ jobs:
           nohup bash -c 'while true; do date +%T; cat /proc/pressure/io /proc/pressure/cpu; grep -E "^(Dirty|Writeback):" /proc/meminfo; sleep 1; done' > "${{ runner.temp }}/pressure.log" 2>&1 &
           echo $! >> "${{ runner.temp }}/watch.pids"
       - name: Timing tests
-        run: "cargo nextest run --archive-file \"${{ runner.temp }}/handed-on/nextest.tar.zst\" --workspace-remap . --profile extended --no-fail-fast -E 'test(/^timing::/) | test(/(^|::)timing_/) | test(=controls::the_sandbox_costs_a_little_and_the_policy_can_switch_it_off)' --no-capture"
+        run: "cargo nextest run --archive-file \"${{ runner.temp }}/nextest-release.tar.zst\" --workspace-remap . --profile timing --no-fail-fast --no-capture"
       - name: Stop watching the machine
         if: ${{ always() }}
         run: xargs -r kill < "${{ runner.temp }}/watch.pids" || true

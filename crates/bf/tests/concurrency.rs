@@ -179,11 +179,11 @@ fn a_waiting_command_goes_through_when_the_lock_is_freed() {
     let held = bf::lock::engine(&p, "hold").unwrap();
     let h = spawn_bf(&fx, args(&["unit", "land", "U-1"]), String::new());
     // The landing takes its checkpoint's turn lock and then waits for the engine lock, so an open
-    // turn shows that the command has reached the wait. Poll for it, for 5 seconds at most.
+    // turn shows that the command has reached the wait. Poll for it, for 20 seconds at most (a hang guard).
     let started = std::time::Instant::now();
     while !bf::lock::turn_open(&p, "K-1") {
         assert!(
-            started.elapsed() < std::time::Duration::from_secs(5),
+            started.elapsed() < std::time::Duration::from_secs(20),
             "the command never reached the lock"
         );
         std::thread::sleep(std::time::Duration::from_millis(10));

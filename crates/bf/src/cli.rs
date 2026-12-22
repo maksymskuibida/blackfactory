@@ -359,7 +359,10 @@ fn seam_stats() {
     use crate::session::home;
     if let Some(path) = std::env::var_os("BF_TEST_LOAD_STATS") {
         let (loads, reads) = crate::events::remembered::counts();
-        let _ = fs::write(path, json!({"loads": loads, "reads": reads}).to_string());
+        let mut v = crate::loadstats::totals();
+        v["loads"] = json!(loads);
+        v["reads"] = json!(reads);
+        let _ = fs::write(path, v.to_string());
     }
     let Some(path) = std::env::var_os("BF_TEST_ACCOUNT_STATS") else {
         return;
@@ -613,10 +616,36 @@ fn switch_zone_gate(args: &Args) -> R<()> {
 fn run_command(args: &Args, json_mode: bool) -> i32 {
     match state_gate(args)
         .and_then(|_| spool_ready(args))
-        .and_then(|_| dispatch_stamped(args))
+        .and_then(|_| whole_check_gate(args))
+        .and_then(|_| dispatch_stamped(args).and(events::after_command()))
     {
         Ok(()) => 0,
         Err(f) => fail_code(args, json_mode, f),
+    }
+}
+
+/// Whether the command is a signed step that takes the whole check of the logs (D-229) and is gated here:
+/// every step of `events::WHOLE_CHECK_STEPS` but the log check and the rotation, which read the log whole
+/// themselves.
+pub fn whole_check_gate_applies(args: &Args) -> bool {
+    let words: Vec<&str> = args.pos.iter().map(|w| w.as_str()).collect();
+    words.first() != Some(&"log") && events::is_whole_check_step(&words)
+}
+
+/// Until the signed steps take the context's cold form (U-240), each takes the whole check of the
+/// workspace log here, so a workspace event changed in place is found as it was before the memo.
+fn whole_check_gate(args: &Args) -> R<()> {
+    if !whole_check_gate_applies(args) {
+        return Ok(());
+    }
+    match project_unchecked(args) {
+        Ok(p) => events::require_whole_workspace(&p),
+        // No intent chosen: the command opens the workspace it discovers (as `cmd_doctor` does), so the
+        // whole check is taken on that one. A place that opens nowhere is refused by the command itself.
+        Err(_) => match crate::store::Project::discover_workspace(&start_dir(args)) {
+            Ok(p) => events::require_whole_workspace(&p),
+            Err(_) => Ok(()),
+        },
     }
 }
 
