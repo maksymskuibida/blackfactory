@@ -1,5 +1,5 @@
 //! The git worktrees of a repository as `git worktree list --porcelain` prints them, and which of them no
-//! cleanup entry names (spec 3.6: "nobody's"). The text is parsed here; running git is the caller's.
+//! cleanup entry names ("nobody's"). The text is parsed here; running git is the caller's.
 
 use std::path::{Path, PathBuf};
 

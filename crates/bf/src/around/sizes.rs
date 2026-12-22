@@ -92,7 +92,7 @@ pub fn human(size: &Size) -> String {
         format!("{} B", size.bytes)
     };
     if size.partial {
-        format!("at least {body}")
+        crate::strings::t("around.size.at_least", &[("size", body.as_str())])
     } else {
         body
     }
