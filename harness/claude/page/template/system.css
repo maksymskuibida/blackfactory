@@ -264,7 +264,7 @@ textarea.in { width: 100%; resize: vertical; min-height: 64px; padding: 8px 10px
   .rtags:empty { display: none; }
   .rowbody { padding-left: 16px; }
 }
-/* the fixed empty end of a page that scrolls to a place (D-51): one view tall less the bar, never read, never focused */
+/* the fixed empty end of a page that scrolls to a place: one view tall less the bar, never read, never focused */
 .endspace { height: calc(100vh - var(--bar-h)); height: calc(100dvh - var(--bar-h)); }
 /* the one bar every page shares: what the page is and how far the read has come on the left, the controls on the right.
    One row on a desktop; on a phone the label and the meter take the first row and the controls the second. It is always
