@@ -1,0 +1,3 @@
+# How a measured size reads when the measure was cut short.
+
+"around.size.at_least" = "at least {size}"

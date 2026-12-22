@@ -1,4 +1,4 @@
-//! The harness check (spec 7.2): what is installed in a project's `.claude` folder against what this
+//! The harness check: what is installed in a project's `.claude` folder against what this
 //! engine ships. The check changes nothing; updating the harness is the installer's work. The shipped set
 //! is handed in as data, so the build can embed it and a test can make its own.
 
