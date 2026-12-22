@@ -1,0 +1,6 @@
+//! The parts around the deciding core of the one flow (spec 3.6, 5, 6, 7.2): the hook table and what it
+//! does, the notices before a command, the cleanup list and its sizes, the harness check. Every part here
+//! is a function over plain data; the commands and the dispatcher that call them are wired elsewhere.
+//! Nothing here adds a rule: a "no" of the engine comes only from the deciding function.
+
+pub mod harness;
