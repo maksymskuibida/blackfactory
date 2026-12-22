@@ -4,3 +4,8 @@
 "around.hooks.table.unreadable" = "The hook table cannot be read: {why}."
 "around.hooks.table.version" = "The hook table is of version {version}, which this engine does not read."
 "around.hooks.table.broken" = "The hook table does not parse: {why}."
+
+"around.notice.leak.public" = "This reaches a public repository. Audit the change for leaks before it is pushed: names of people or private projects, home paths, e-mail addresses, tokens, text copied from private notes."
+"around.notice.leak.unknown" = "This may reach a public repository. Audit the change for leaks first."
+"around.notice.cleanup" = "This puts {kind} at {target} on the disk. Add it to the cleanup list now with `bf cleanup add {kind} {target} --why \"...\"`, and take it off when it is gone."
+"around.notice.cleanup.nowhere" = "This puts {kind} on the disk. Add it to the cleanup list now with `bf cleanup add {kind} <where> --why \"...\"`, and take it off when it is gone."
