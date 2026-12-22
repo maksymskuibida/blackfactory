@@ -965,6 +965,7 @@ fn the_forms_that_set_a_finding_accepted_are_the_four_human_forms_and_the_judges
         "events.rs",
         "rules.rs",
         "view/checkpoint.rs",
+        "oldrun/facts.rs",
     ];
     for s in &settles {
         assert!(known.contains(&s.as_str()), "{s} writes or reads a settle event: name it here");

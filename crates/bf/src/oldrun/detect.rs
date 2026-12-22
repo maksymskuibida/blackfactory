@@ -4,6 +4,7 @@
 //! repository's own state files: the only files read are the ones named in the steps below.
 
 use super::state;
+use crate::store::layout::Layout;
 use crate::strings;
 use serde_json::{json, Value};
 use std::fs::File;
@@ -86,7 +87,9 @@ pub fn decide(i: &Input) -> Outcome {
     };
     let run = format!("{space}/{intent}");
     // 5. The first line of that intent's log.
-    let log = log_file(root, &space, &intent);
+    let Some(log) = log_file(root, &space, &intent) else {
+        return Silent(Why::Untied);
+    };
     if first_kind(&log)
         .as_deref()
         .is_none_or(|k| k == "intent.begun")
@@ -121,18 +124,13 @@ pub fn answer(o: &Outcome) -> Option<String> {
     }
 }
 
-/// The log of a run named by its space and intent: the flat first intent keeps its log directly under
-/// `factory/`, every other intent under its folder of the space.
-pub fn log_file(root: &Path, space: &str, intent: &str) -> PathBuf {
-    let flat = root.join("factory/log/events.jsonl");
-    if space == "default" && intent == "first" && flat.is_file() {
-        return flat;
-    }
-    root.join("factory/spaces")
-        .join(space)
-        .join("intents")
-        .join(intent)
-        .join("log/events.jsonl")
+/// The log of a run named by its space and intent, as the store lays it out (the flat first intent keeps
+/// its log directly under the workspace folder). A name the store refuses has no log.
+pub fn log_file(root: &Path, space: &str, intent: &str) -> Option<PathBuf> {
+    Layout::new(root.to_path_buf())
+        .with_intent(space, intent)
+        .ok()
+        .map(|l| l.log_file())
 }
 
 fn marked(state_dir: &Path, session: &str) -> bool {
@@ -221,6 +219,7 @@ fn kind_of(line: &[u8]) -> Option<String> {
 mod tests {
     use super::state::Entry;
     use super::*;
+    use crate::store::layout::{config_file, flat_log_file};
     use std::fs;
 
     const SESSION: &str = "sess-1";
@@ -237,11 +236,11 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let root = t.path().join("proj");
         let state = t.path().join("state");
-        fs::create_dir_all(root.join("factory/log")).unwrap();
+        fs::create_dir_all(flat_log_file(&root).parent().unwrap()).unwrap();
         fs::create_dir_all(state.join("sessions")).unwrap();
         let mut log = lines.join("\n");
         log.push('\n');
-        fs::write(root.join("factory/log/events.jsonl"), log).unwrap();
+        fs::write(flat_log_file(&root), log).unwrap();
         fs::write(
             state.join("marked.json"),
             format!(r#"{{"ids":["{SESSION}"]}}"#),
@@ -374,9 +373,9 @@ mod tests {
         let now = crate::util::now_secs();
         let f = fx(&[r#"{"kind":"intent.begun","format":1}"#, OLD]);
         assert_eq!(silent(&run(&f, stop(), now)), &Why::NewIntent);
-        fs::write(f.root.join("factory/log/events.jsonl"), "").unwrap();
+        fs::write(flat_log_file(&f.root), "").unwrap();
         assert_eq!(silent(&run(&f, stop(), now)), &Why::NewIntent);
-        fs::remove_file(f.root.join("factory/log/events.jsonl")).unwrap();
+        fs::remove_file(flat_log_file(&f.root)).unwrap();
         assert_eq!(silent(&run(&f, stop(), now)), &Why::NewIntent);
     }
 
@@ -429,7 +428,7 @@ mod tests {
     #[test]
     fn the_end_of_a_long_log_is_read_in_a_bounded_window() {
         let f = fx(&[OLD]);
-        let log = f.root.join("factory/log/events.jsonl");
+        let log = flat_log_file(&f.root);
         let mut text = String::from(OLD);
         text.push('\n');
         // 3 MB of lines, then the stop.
@@ -457,13 +456,9 @@ mod tests {
     fn two_intents_one_handled_the_other_is_told() {
         let now = crate::util::now_secs();
         let f = fx(&[OLD]);
-        let dir = f.root.join("factory/spaces/default/intents/docs/log");
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(
-            dir.join("events.jsonl"),
-            "{\"kind\":\"session.switched\"}\n",
-        )
-        .unwrap();
+        let docs_log = log_file(&f.root, "default", "docs").unwrap();
+        fs::create_dir_all(docs_log.parent().unwrap()).unwrap();
+        fs::write(docs_log, "{\"kind\":\"session.switched\"}\n").unwrap();
         fs::write(
             f.state.join("marked.json"),
             r#"{"ids":["sess-1","sess-2"]}"#,
@@ -490,7 +485,7 @@ mod tests {
         )
         .unwrap();
         fs::write(
-            f.root.join("factory/old-runs.json"),
+            config_file(&f.root).with_file_name("old-runs.json"),
             r#"{"runs":{"default/first":{"state":"done","at":1}}}"#,
         )
         .unwrap();

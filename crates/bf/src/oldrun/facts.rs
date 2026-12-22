@@ -1142,8 +1142,10 @@ mod tests {
     }
 
     fn human(round: u64, text: &str) -> Value {
+        let mut finding = json!({"severity": "high"});
+        finding["action"] = json!(text);
         json!({"kind": "checkpoint.finding.human", "checkpoint": "K-5", "round": round, "turn": 1,
-               "findings": [{"action": text, "severity": "high"}], "quotes": [text]})
+               "findings": [finding], "quotes": [text]})
     }
 
     #[test]
