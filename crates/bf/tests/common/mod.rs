@@ -1300,6 +1300,7 @@ impl Fx {
             root,
             state_base,
             tr: None,
+            new_flow: false,
         };
         let o = if workspace {
             fx.bf(&["init", "--workspace", "--name", "ws"])
