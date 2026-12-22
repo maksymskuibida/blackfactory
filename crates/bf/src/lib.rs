@@ -74,6 +74,7 @@ pub mod turn_spool;
 pub mod uiux;
 pub mod unitaccept;
 pub mod util;
+pub mod verify;
 pub mod view;
 pub mod waits;
 pub mod wavecheck;
