@@ -1,0 +1,227 @@
+# The tests that guard the human's word, the replay check, the tokens, the receipts and the shrunk guard.
+#
+# One row for each test that must survive the switch to the light flow. A test in this list is never dropped
+# in silence: `tests/hard_core_manifest.rs` fails when a listed test is missing, renamed or ignored.
+#
+# Row:   <old name> -> <status> -> <note or new name>
+# Name:  `module::test` for a file of `crates/bf/tests/`, `src/<file>::test` for a unit test of the engine.
+# Status:
+#   kept                    needs no command of the old flow; it stays as it is or moves to the new fixture
+#   needs-gate-commands     is ported with the gate commands (approval, approval by id, seen)
+#   needs-verify-commands   is ported with the verification commands (token, receipt with no check record)
+#   needs-guard-shrink      is ported when the guard closes only its own log, state and keys
+#   ported                  the new name in the third column exists
+#   retired                 the third column says why: "ported as (name)", "feature removed",
+#                           or "rule dropped by the design (which sentence)"
+human_turn_record_first::the_message_is_written_while_a_reader_holds_the_log -> kept -> the human's message is recorded first, spooled, never written twice
+human_turn_record_first::a_spooled_message_keeps_its_place_before_later_events -> kept -> the human's message is recorded first, spooled, never written twice
+human_turn_record_first::skipped_steps_after_the_record_are_caught_up -> kept -> the human's message is recorded first, spooled, never written twice
+human_turn_record_first::a_follow_note_that_does_not_match_the_record_is_put_aside -> kept -> the human's message is recorded first, spooled, never written twice
+human_turn_record_first::a_lost_message_is_named_and_no_older_message_stands_in -> kept -> the human's message is recorded first, spooled, never written twice
+human_turn_record_first::words_not_in_the_message_still_read_as_not_matching -> kept -> the human's message is recorded first, spooled, never written twice
+human_turn_record_first::the_hook_budget_and_the_harness_timeout_agree -> kept -> the human's message is recorded first, spooled, never written twice
+human_turn_record_first::timing_the_hook_on_a_large_workspace_stays_well_under_its_limit -> kept -> the human's message is recorded first, spooled, never written twice
+human_turn_record_first::a_tampered_spooled_message_is_never_written_and_reads_as_lost -> kept -> the human's message is recorded first, spooled, never written twice
+human_turn_record_first::a_message_already_in_the_log_is_not_written_twice -> kept -> the human's message is recorded first, spooled, never written twice
+human_turn_record_first::a_left_file_does_not_raise_the_workspace_count_of_a_message -> kept -> the human's message is recorded first, spooled, never written twice
+host_blocks_before_words::a_release_word_behind_host_blocks_releases_the_flag -> kept -> host blocks never count as the human's words
+host_blocks_before_words::a_release_word_that_only_a_block_holds_releases_nothing -> kept -> host blocks never count as the human's words
+host_blocks_before_words::the_set_command_behind_host_blocks_sets_the_flag_and_again_stays -> kept -> host blocks never count as the human's words
+host_blocks_before_words::a_command_that_only_a_block_holds_sets_nothing -> kept -> host blocks never count as the human's words
+host_blocks_before_words::a_prompt_that_is_only_host_blocks_is_the_hosts_own_message -> kept -> host blocks never count as the human's words
+host_blocks_before_words::a_started_sessions_brief_behind_a_block_still_marks_it_as_started_by_another_session -> kept -> host blocks never count as the human's words
+host_blocks_before_words::a_turn_is_recorded_with_the_humans_words_and_the_blocks_stay_out_of_it -> kept -> host blocks never count as the human's words
+host_blocks_before_words::the_transcript_row_is_still_read_against_the_whole_prompt -> kept -> host blocks never count as the human's words
+host_blocks_before_words::host_text_in_front_of_the_typed_words_cannot_be_quoted_as_the_humans -> kept -> host blocks never count as the human's words
+host_blocks_before_words::a_log_with_a_turn_recorded_with_blocks_in_front_still_verifies_and_folds_as_before -> kept -> host blocks never count as the human's words
+hook_notice::a_new_session_is_tied_to_nothing_with_one_or_several_open_intents_and_with_a_current_one -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
+hook_notice::a_session_tied_to_nothing_stays_so_when_another_session_creates_an_intent -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
+hook_notice::the_message_of_a_session_with_no_intent_lies_in_the_workspace_log_with_the_notice -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
+hook_notice::the_notice_lists_at_most_twenty_open_intents_and_the_number_of_the_others -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
+hook_notice::the_notice_with_no_open_intent_and_for_a_session_in_a_space_uses_its_own_keys -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
+hook_notice::an_empty_notice_key_hides_only_its_line -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
+hook_notice::no_notice_for_a_session_tied_to_an_intent -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
+hook_notice::a_turn_holds_notice_and_after_notice_and_no_mark -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
+hook_notice::a_turn_holds_the_conductor_mark_of_its_session_file -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
+hook_notice::a_payload_with_no_session_id_lands_in_the_current_intent_or_the_workspace_log_with_the_notice -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
+hook_notice::a_payload_with_no_session_id_is_refused_when_the_policy_lists_sessions -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
+hook_notice::a_log_with_a_marked_turn_replays_as_before -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
+hook_notice::a_session_tied_to_nothing_runs_a_workers_command_from_a_working_copy_and_with_its_token -> needs-verify-commands -> a token exempts only its own command
+hook_notice::the_reads_a_session_tied_to_nothing_is_spared_open_no_intent_and_write_nothing_with_tokens_on -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
+hook_notice::head_accept_and_policy_accept_are_refused_for_a_session_tied_to_nothing -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
+hook_notice::the_stop_and_start_hooks_give_a_session_tied_to_nothing_nothing_of_the_first_intents_flag -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
+hook_notice::the_permission_elicitation_and_idle_hooks_give_a_session_tied_to_nothing_nothing_of_the_flag -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
+hook_notice::a_token_exempts_only_the_command_that_consumes_it_for_its_own_unit_and_role -> needs-verify-commands -> a token exempts only its own command
+hook_notice::a_token_exempts_no_record_put_no_checkpoint_form_and_no_form_of_another_role -> needs-verify-commands -> a token exempts only its own command
+hook_notice::a_design_workers_own_evidence_attach_passes_for_a_session_tied_to_nothing_and_its_record_put_does_not -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
+hook_notice::an_amendment_design_reviewers_attach_passes_for_its_own_review_checks_only -> retired -> feature removed (design workers and amendments)
+absent_flag::command_alone_in_a_conductor_session_sets_the_flag -> kept -> the absent flag is set and cleared only by the human's word
+absent_flag::what_is_not_the_humans_command_sets_nothing -> kept -> the absent flag is set and cleared only by the human's word
+absent_flag::a_session_started_by_another_session_sets_and_marks_nothing -> kept -> the absent flag is set and cleared only by the human's word
+absent_flag::im_here_releases_at_once_also_as_the_first_message -> kept -> the absent flag is set and cleared only by the human's word
+absent_flag::the_typographic_apostrophe_releases_as_the_first_message -> kept -> the absent flag is set and cleared only by the human's word
+absent_flag::a_non_word_first_message_asks_and_a_following_word_releases -> kept -> the absent flag is set and cleared only by the human's word
+absent_flag::a_message_holding_the_set_command_does_not_release -> kept -> the absent flag is set and cleared only by the human's word
+absent_flag::a_nested_sessions_word_does_not_release -> kept -> the absent flag is set and cleared only by the human's word
+absent_flag::replay_applies_the_same_rule_to_a_recorded_release -> kept -> the absent flag is set and cleared only by the human's word
+absent_flag::the_release_word_has_its_forms_and_nothing_else_releases -> kept -> the absent flag is set and cleared only by the human's word
+absent_flag::a_new_conductor_session_releases_it -> kept -> the absent flag is set and cleared only by the human's word
+absent_flag::the_question_is_shown_to_the_human_and_the_conductor_on_every_message -> kept -> the absent flag is set and cleared only by the human's word
+absent_flag::the_command_again_is_a_stay_that_clears_the_marks -> kept -> the absent flag is set and cleared only by the human's word
+absent_flag::a_hand_written_set_for_another_or_a_nested_session_is_ignored -> kept -> the absent flag is set and cleared only by the human's word
+absent_flag::a_session_mark_is_written_once_and_never_changes -> kept -> the absent flag is set and cleared only by the human's word
+absent_flag::with_the_switch_off_the_command_sets_nothing -> kept -> the absent flag is set and cleared only by the human's word
+absent_flag::the_signed_table_carries_the_flag -> kept -> the absent flag is set and cleared only by the human's word
+absent_flag::no_subcommand_sets_the_flag -> kept -> the absent flag is set and cleared only by the human's word
+absent_flag::a_recorded_yes_release_from_an_older_engine_still_counts_on_replay -> kept -> the absent flag is set and cleared only by the human's word
+absent_hooks::a_permission_prompt_is_answered_no_while_the_flag_is_on_and_not_otherwise -> kept -> the absent flag's hook answers
+absent_hooks::a_tool_servers_request_is_declined -> kept -> the absent flag's hook answers
+absent_hooks::an_early_stop_with_a_ready_unit_is_turned_back_once_for_each_head -> retired -> rule dropped by the design (the turn-back at a stop is a reminder registered in the hook table)
+absent_hooks::a_subagents_stop_and_a_returning_sessions_stop_pass -> retired -> rule dropped by the design (the turn-back at a stop is a reminder registered in the hook table)
+absent_hooks::a_stop_after_a_stay_is_turned_back_again -> retired -> rule dropped by the design (the turn-back at a stop is a reminder registered in the hook table)
+absent_hooks::the_old_questions_stay_absent_still_clears_the_returning_marks -> kept -> the absent flag's hook answers
+absent_hooks::the_ask_menus_yes_releases_only_where_the_flag_is_returning -> kept -> the absent flag's hook answers
+absent_hooks::the_start_of_a_session_prints_the_flag_and_the_instruction -> kept -> the absent flag's hook answers
+absent_hooks::a_notice_that_the_session_waits_is_journalled_and_shown -> kept -> the absent flag's hook answers
+absent_hooks::an_event_never_reached_is_named_until_it_is_called -> kept -> the absent flag's hook answers
+absent_hooks::the_fragment_has_one_entry_for_each_event_of_the_adapter -> retired -> ported as (the old-harness hook entries test of the switch)
+absent_hooks::a_stop_with_only_a_land_step_is_turned_back -> retired -> rule dropped by the design (the turn-back at a stop is a reminder registered in the hook table)
+absent_hooks::a_stop_with_only_a_close_checkpoint_step_is_turned_back -> retired -> rule dropped by the design (the turn-back at a stop is a reminder registered in the hook table)
+absent_hooks::a_stop_with_only_a_reviewers_step_is_turned_back -> retired -> rule dropped by the design (the turn-back at a stop is a reminder registered in the hook table)
+absent_hooks::a_stop_with_only_a_human_step_passes -> retired -> rule dropped by the design (the turn-back at a stop is a reminder registered in the hook table)
+hardening::a_hand_appended_human_turn_does_not_verify_and_approves_nothing -> needs-gate-commands -> approval needs the human's recorded word
+hardening::a_question_is_not_an_approval_and_the_quote_must_come_from_the_message -> needs-gate-commands -> approval needs the human's recorded word
+hardening::plain_approvals_are_accepted_and_odd_ones_carry_a_visible_caution -> needs-gate-commands -> approval needs the human's recorded word
+hardening::a_question_cannot_grant_test_mode_or_approve_an_amendment -> needs-gate-commands -> approval needs the human's recorded word
+hardening::an_answer_needs_a_human_turn_after_the_question -> needs-gate-commands -> approval needs the human's recorded word
+hardening::the_hook_payload_must_be_complete_and_the_transcript_is_noted -> kept -> hook payload
+hardening::merging_onto_main_needs_the_humans_go_ahead_after_the_closure -> retired -> rule dropped by the design (the merge is not the engine's business)
+attacks::t13_gate_approve_with_no_human_turn_is_refused -> needs-gate-commands -> approval needs the human's recorded word
+attacks::t13_only_a_typed_message_counts -> needs-gate-commands -> approval needs the human's recorded word
+attacks::t13_the_human_turn_hook_never_blocks_a_prompt -> kept -> the hook never blocks; agents cannot record a turn
+attacks::t13_the_guard_denies_agents_the_command_that_records_a_turn -> kept -> the hook never blocks; agents cannot record a turn
+attacks::t9_a_simulated_approval_outside_a_granted_run_satisfies_nothing -> retired -> feature removed (test mode); the forged simulated word is ported as a forged word.recorded
+attacks::t9_a_run_with_simulated_approvals_cannot_land_on_main -> retired -> feature removed (test mode); the forged simulated word is ported as a forged word.recorded
+attacks::t9_a_real_run_with_human_approval_can_merge_onto_main -> retired -> feature removed (test mode); the forged simulated word is ported as a forged word.recorded
+decisions_turns::name_is_held_in_the_examples_of_d52 -> needs-gate-commands -> which message decides what
+decisions_turns::a_spaces_name_counts_with_the_word_space_beside_it -> needs-gate-commands -> which message decides what
+decisions_turns::another_space_is_named_looser_but_default_still_needs_the_word -> needs-gate-commands -> which message decides what
+decisions_turns::a_message_of_one_intent_decides_nothing_in_another -> needs-gate-commands -> which message decides what
+decisions_turns::a_message_is_used_once_and_only_after_the_engine_asked -> needs-gate-commands -> which message decides what
+decisions_turns::an_older_message_with_no_intent_reads_as_the_first_intents -> needs-gate-commands -> which message decides what
+decisions_turns::content_that_changed_since_it_was_listed_is_refused -> needs-gate-commands -> which message decides what
+decisions_turns::a_marked_message_names_the_intent_while_two_are_open -> needs-gate-commands -> which message decides what
+decisions_turns::name_same_wait_asks_for_the_name_when_the_step_waits_twice -> needs-gate-commands -> which message decides what
+decisions_turns::a_message_that_names_another_thing_is_refused -> needs-gate-commands -> which message decides what
+decisions_turns::a_policy_of_one_space_is_refused_with_words_that_name_another -> retired -> feature removed (policy accept step)
+decisions_turns::words_that_name_none_decide_only_when_every_waiting_thing_is_decided -> needs-gate-commands -> which message decides what
+decisions_turns::a_session_tied_to_nothing_decides_nothing_of_a_space -> needs-gate-commands -> which message decides what
+decisions_turns::a_change_of_a_spaces_files_takes_only_its_own_session_without_a_conductor_mark -> needs-gate-commands -> which message decides what
+decisions_turns::a_marked_message_for_a_space_holds_the_spaces_name -> needs-gate-commands -> which message decides what
+decisions_turns::the_human_absent_flag_is_a_decision_of_a_turn_in_its_intent -> needs-gate-commands -> which message decides what
+decisions_turns::a_switch_takes_words_of_the_same_session_that_hold_the_name -> needs-gate-commands -> which message decides what
+decisions_turns::the_words_of_a_message_still_go_through_the_old_checks -> needs-gate-commands -> which message decides what
+decisions_turns::the_audit_rows_of_an_intent_hold_its_decisions_only -> needs-gate-commands -> which message decides what
+decisions_turns::the_hook_records_the_session_the_space_and_the_count -> needs-gate-commands -> which message decides what
+decisions_turns::the_hook_stores_the_count_of_the_workspace_log_and_not_that_of_the_intents_log -> needs-gate-commands -> which message decides what
+decisions_turns::the_audit_command_lists_a_decision_with_the_whole_message -> needs-gate-commands -> which message decides what
+decisions_turns::a_session_tied_to_nothing_archives_no_intent_and_unarchives_one_only_by_its_name -> needs-gate-commands -> which message decides what
+decisions_turns::the_gate_paths_run_the_judge_and_the_setting_asks_for_the_intents_name -> retired -> feature removed (old gate paths)
+decisions_turns::the_audit_of_the_first_intent_of_an_old_project_says_no_message_created_it -> needs-gate-commands -> which message decides what
+decisions_turns::the_audit_refuses_a_space_or_an_intent_that_does_not_exist -> needs-gate-commands -> which message decides what
+decisions_turns::a_gate_whose_records_changed_since_it_was_listed_is_not_approved_on_old_words -> needs-gate-commands -> which message decides what
+decisions_turns::a_settle_of_one_finding_refuses_words_that_name_another -> retired -> feature removed (findings)
+decisions_turns::a_decision_runs_through_the_real_untied_path_notice_message_tie_then_decision -> needs-gate-commands -> which message decides what
+used_turn_recheck::a_second_decision_on_a_turn_an_earlier_decision_used_is_refused_at_the_append -> needs-gate-commands -> one turn decides once
+used_turn_recheck::an_abort_citing_a_used_turn_is_refused_at_the_append -> retired -> feature removed (review rounds)
+used_turn_recheck::a_review_done_that_is_no_abort_cites_no_turn_and_is_taken -> retired -> feature removed (review rounds)
+src/events.rs::real_approval_needs_a_later_unused_turn -> needs-gate-commands -> ported, not retired
+src/events.rs::a_turn_approves_only_once -> needs-gate-commands -> ported, not retired
+src/events.rs::simulated_approval_outside_test_run_counts_for_nothing -> needs-gate-commands -> ported as a forged word.recorded with simulated true
+src/events.rs::grant_marks_run_as_test_mode -> retired -> feature removed (test mode)
+ck_human_finding::a_forged_filing_that_names_an_existing_finding_is_ignored_by_the_replay -> needs-gate-commands -> the replay ignores a forged line; ported to forged word and approval lines
+k3_round2::q9_forged_answers_do_not_release_accept_or_lift -> needs-gate-commands -> the replay ignores a forged line; ported to forged word and approval lines
+probe_k3_fixes::the_replay_ignores_forged_review_answers_and_a_valid_one_uses_its_message -> needs-gate-commands -> the replay ignores a forged line; ported to forged word and approval lines
+a73_hooks::an_older_log_replays_to_the_same_states -> kept -> an older log still verifies
+hardening::a_rolled_back_log_is_refused_whatever_way_it_was_rolled_back -> kept -> log integrity
+hardening::the_human_can_accept_a_rollback_on_purpose_and_it_is_logged -> kept -> log integrity
+kind_bind::a_claim_binds_the_kind_of_the_token_and_prints_the_head_and_the_brief -> needs-verify-commands -> a token is one use, bound to its key and kind
+kind_bind::a_claim_is_refused_for_a_missing_pass_a_spent_token_another_role_and_a_changed_file -> needs-verify-commands -> a token is one use, bound to its key and kind
+kind_bind::a_bound_agent_is_refused_the_commands_that_hand_out_tokens_and_another_kinds_token -> needs-verify-commands -> a token is one use, bound to its key and kind
+kind_bind::a_binding_ends_when_its_token_is_spent_dropped_or_the_run_changes -> needs-verify-commands -> a token is one use, bound to its key and kind
+kind_bind::a_claim_with_a_judge_token_binds_its_kind_and_prints_the_head -> needs-gate-commands -> a token is one use, bound to its key and kind
+judge_guard::judge_guard_a_pass_written_by_hand_is_not_taken -> needs-gate-commands -> a token is one use, bound to its key and kind
+judge_guard::judge_guard_a_pass_written_for_another_token_is_not_taken -> needs-gate-commands -> a token is one use, bound to its key and kind
+judge_guard::judge_guard_a_payload_with_no_agent_type_gets_no_pass_and_the_judge_is_refused -> needs-gate-commands -> a token is one use, bound to its key and kind
+judge_guard::judge_guard_another_agent_type_gets_no_pass -> needs-gate-commands -> a token is one use, bound to its key and kind
+judge_guard::judge_guard_a_changed_installed_role_file_refuses_the_judge -> needs-gate-commands -> a token is one use, bound to its key and kind
+token_stable::a_token_is_gone_after_its_report_and_after_its_unit_landed -> needs-verify-commands -> a token is one use, bound to its key and kind
+token_stable::a_kept_token_is_dropped_when_its_work_closes_without_a_report -> needs-verify-commands -> a token is one use, bound to its key and kind
+review_tokens::a_token_of_one_kind_is_refused_for_another -> needs-verify-commands -> a token is one use, bound to its key and kind
+controls::bf_next_shows_the_token_of_every_open_directive_every_time -> needs-verify-commands -> a token is one use, bound to its key and kind
+attacks::t5_a_hand_written_receipt_is_rejected -> needs-verify-commands -> a receipt is sealed and bound to the files it ran on
+attacks::t5_a_receipt_for_other_content_is_rejected -> needs-verify-commands -> a receipt is sealed and bound to the files it ran on
+attacks::t5_a_command_that_changes_the_files_gets_no_receipt -> needs-verify-commands -> a receipt is sealed and bound to the files it ran on
+hardening::a_fake_program_first_on_the_callers_path_cannot_make_a_check_pass -> needs-verify-commands -> a receipt is sealed and bound to the files it ran on
+hardening::git_variables_from_the_caller_cannot_move_the_content_hash -> needs-verify-commands -> a receipt is sealed and bound to the files it ran on
+hardening::leading_zeros_are_not_ids_and_a_copied_receipt_is_not_a_second_receipt -> needs-verify-commands -> a receipt is sealed and bound to the files it ran on
+hardening::a_check_cannot_plant_a_git_hook_or_edit_the_git_config -> needs-verify-commands -> a receipt is sealed and bound to the files it ran on
+hardening::a_check_script_cannot_write_under_the_records_folder_at_run_time -> needs-verify-commands -> a receipt is sealed and bound to the files it ran on
+review_evidence::a_changed_records_hash_on_a_sealed_review_receipt_is_refused_by_verify -> needs-verify-commands -> a receipt is sealed and bound to the files it ran on
+fixture_sandbox::a_default_fixture_with_the_switch_off_runs_checks_without_the_sandbox -> kept -> the check runner's sandbox
+fixture_sandbox::a_fixture_with_checks_and_the_switch_off_runs_checks_without_the_sandbox -> kept -> the check runner's sandbox
+fixture_sandbox::a_workspace_with_the_switch_off_runs_checks_without_the_sandbox -> kept -> the check runner's sandbox
+fixture_sandbox::a_sandboxed_fixture_runs_checks_under_the_sandbox -> kept -> the check runner's sandbox
+fixture_sandbox::a_sandboxed_fixture_with_checks_runs_checks_under_the_sandbox -> kept -> the check runner's sandbox
+fixture_sandbox::a_sandboxed_workspace_runs_checks_under_the_sandbox -> kept -> the check runner's sandbox
+fixture_sandbox::the_shipped_fixture_runs_checks_under_the_sandbox -> kept -> the check runner's sandbox
+fixture_sandbox::a_default_fixture_with_the_switch_all_runs_checks_under_the_sandbox -> kept -> the check runner's sandbox
+fixture_sandbox::a_fixture_with_checks_and_the_switch_all_runs_checks_under_the_sandbox -> kept -> the check runner's sandbox
+fixture_sandbox::a_workspace_with_the_switch_all_runs_checks_under_the_sandbox -> kept -> the check runner's sandbox
+fixture_sandbox::required_sandbox_is_met -> kept -> the check runner's sandbox
+sandbox_probe::record_list_starts_no_probe -> kept -> the check runner's sandbox
+sandbox_probe::checks_propose_starts_no_probe -> kept -> the check runner's sandbox
+sandbox_probe::a_command_that_runs_git_starts_exactly_one_probe -> kept -> the check runner's sandbox
+sandbox_probe::a_command_that_runs_git_with_the_sandbox_off_starts_no_probe -> kept -> the check runner's sandbox
+sandbox_probe::doctor_prints_the_same_with_the_probe_taken_or_not -> kept -> the check runner's sandbox
+sandbox_probe::git_runs_under_the_sandbox_when_the_policy_asks -> kept -> the check runner's sandbox
+sandbox_probe::git_runs_outside_the_sandbox_when_the_policy_turns_it_off -> kept -> the check runner's sandbox
+controls::a_check_cannot_read_the_key_or_write_the_records_but_an_ordinary_script_passes -> kept -> the check runner's sandbox
+src/evidence.rs::an_output_tail_is_cut_on_a_character_boundary -> kept -> receipt output
+src/evidence.rs::the_variable_only_shortens_the_limit -> kept -> receipt output
+hardening::the_key_is_not_in_the_project_tree_and_the_state_folder_is_off_limits -> needs-guard-shrink -> the guard keeps the log, the state and the keys closed
+hardening::a_link_into_the_state_folder_is_not_read_or_written_for_the_caller -> needs-guard-shrink -> the guard keeps the log, the state and the keys closed
+hardening::a_folder_that_only_starts_with_the_project_path_is_not_inside_it -> needs-guard-shrink -> the guard keeps the log, the state and the keys closed
+hardening::an_empty_or_relative_state_variable_never_puts_the_key_inside_the_project -> needs-guard-shrink -> the guard keeps the log, the state and the keys closed
+hardening::a_missing_empty_unsigned_or_planted_table_denies_instead_of_allowing -> needs-guard-shrink -> the guard keeps the log, the state and the keys closed
+hardening::the_guard_abstains_on_what_it_does_not_deny -> needs-guard-shrink -> the guard keeps the log, the state and the keys closed
+controls::the_state_folder_cannot_be_found_by_its_parent_or_by_variables -> needs-guard-shrink -> the guard keeps the log, the state and the keys closed
+controls::an_older_guard_table_put_back_is_not_trusted -> needs-guard-shrink -> the guard keeps the log, the state and the keys closed
+controls::a_named_project_is_the_only_project_the_guard_looks_at -> needs-guard-shrink -> the guard keeps the log, the state and the keys closed
+controls::the_guard_reads_bf_calls_literally_and_keeps_agents_out_of_the_transcripts -> needs-guard-shrink -> the guard keeps the log, the state and the keys closed
+controls::ordinary_reads_and_git_housekeeping_are_not_refused -> needs-guard-shrink -> the guard keeps the log, the state and the keys closed
+guard_bypass::the_human_turn_command_is_refused_behind_any_wrapper -> needs-guard-shrink -> agents cannot pose as the human or write what is closed
+guard_bypass::the_words_bf_and_human_turn_as_data_still_pass -> needs-guard-shrink -> agents cannot pose as the human or write what is closed
+guard_bypass::inline_code_is_judged_like_code_on_standard_input_for_the_human_turn_command -> needs-guard-shrink -> agents cannot pose as the human or write what is closed
+guard_bypass::a_write_target_that_could_land_in_a_protected_place_is_refused -> needs-guard-shrink -> agents cannot pose as the human or write what is closed
+guard_bypass::a_write_target_with_a_wildcard_that_cannot_reach_a_protected_place_passes -> needs-guard-shrink -> agents cannot pose as the human or write what is closed
+guard_bypass::a_variable_assigned_again_later_does_not_hide_a_protected_target -> needs-guard-shrink -> agents cannot pose as the human or write what is closed
+guard_bypass::code_for_an_interpreter_that_names_a_protected_file_from_the_main_checkout_is_refused -> needs-guard-shrink -> agents cannot pose as the human or write what is closed
+guard_harness_folders::the_table_carries_the_two_folders_and_their_real_paths_from_the_resolver -> needs-guard-shrink -> session and transcript folders, links, weight of the hook
+guard_harness_folders::a_home_that_is_itself_a_link_has_its_real_path_written_beside_the_folder -> needs-guard-shrink -> session and transcript folders, links, weight of the hook
+guard_harness_folders::a_write_into_the_session_folder_or_the_transcript_folder_is_refused_by_every_name -> needs-guard-shrink -> session and transcript folders, links, weight of the hook
+guard_harness_folders::claude_codes_memory_folder_is_open_and_a_transcript_or_a_new_session_folder_is_not -> needs-guard-shrink -> session and transcript folders, links, weight of the hook
+guard_harness_folders::a_link_made_elsewhere_to_the_harness_folder_is_followed -> needs-guard-shrink -> session and transcript folders, links, weight of the hook
+guard_harness_folders::a_dotdot_that_follows_a_link_climbs_from_the_links_target -> needs-guard-shrink -> session and transcript folders, links, weight of the hook
+guard_harness_folders::the_home_claude_being_a_link_is_matched_on_both_sides_and_after_a_retarget -> needs-guard-shrink -> session and transcript folders, links, weight of the hook
+guard_harness_folders::a_table_of_todays_form_denies_by_the_tilde_form_and_the_parts -> needs-guard-shrink -> session and transcript folders, links, weight of the hook
+guard_harness_folders::a_command_line_naming_either_folder_is_refused -> needs-guard-shrink -> session and transcript folders, links, weight of the hook
+guard_harness_folders::a_bf_call_that_assigns_exports_or_unsets_a_session_variable_is_refused -> needs-guard-shrink -> session and transcript folders, links, weight of the hook
+guard_harness_folders::every_other_call_writes_no_file -> needs-guard-shrink -> session and transcript folders, links, weight of the hook
+guard_harness_folders::the_hook_replays_no_log_and_reads_only_the_table_and_the_key -> needs-guard-shrink -> session and transcript folders, links, weight of the hook
+guard_harness_folders::with_a_state_variable_the_whole_hook_makes_no_lookup_and_opens_only_the_table_and_the_key -> needs-guard-shrink -> session and transcript folders, links, weight of the hook
+guard_harness_folders::with_no_state_variable_the_whole_hook_makes_one_lookup_and_files_the_pass_under_the_account_home -> needs-guard-shrink -> session and transcript folders, links, weight of the hook
+guard_writes::the_state_folder_is_still_off_limits_and_its_names_in_a_heredoc_are_not -> needs-guard-shrink -> the state folder stays closed
+guard_writes::code_that_writes_a_protected_path_is_still_refused_whatever_the_spelling -> needs-guard-shrink -> a closed path is closed in every spelling
+guard_cases::a_file_put_into_the_folder_of_a_protected_file_is_judged_where_it_lands -> needs-guard-shrink -> a closed path is closed in every spelling
+timing_kind_bind::timing_guard_bound_kind -> kept -> the guard stays fast
