@@ -50,6 +50,16 @@ other short word is a fact shown on the face of the item. Items of the kind prom
 `approve: rule, behaviour` in the head names other kinds. `[my pick]` marks the option the author proposes. More head
 lines: `crumbs: A | B`, `reasons: Wrong | Unclear`, `name: folder-name`, `string.<key>: text` (a word of the page, keys
 in template/strings.json), `fact.<word>: label`.
+
+The JSON form (a data file whose name ends in .json) is the one an engine hands over, so that a page shows exactly what
+the engine read and not a second reading of the text. It is the same content as data.json below DIR/NAME:
+  {"title": "...", "version": 2, "gate": "the question", "changes": ["..."],
+   "sections": [{"name": "...", "note": "...", "groups": [{"id": "J-1", "name": "...", "items": [
+     {"id": "N-1", "kind": "promise", "text": "One sentence.", "more": "...",
+      "options": [{"key": "a", "text": "first"}, {"key": "b", "text": "second", "pick": true}]}]}]}]}
+Head words (date, author, source, intro, crumbs, approve, reasons) are keys at the top; the facts of an item are its
+`facts`, a list of {"k": word, "label": text, "value": text}. The engine writes the file and runs `python3 build.py FILE.json --name NAME --out DIR`; the page is then
+DIR/NAME/index.html.
 """
 import argparse
 import base64

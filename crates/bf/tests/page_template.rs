@@ -77,6 +77,42 @@ fn a_data_file_builds_a_page_with_its_items_and_the_three_controls() {
     assert!(page.join("history.json").is_file() && page.join("preview.html").is_file());
 }
 
+const SAMPLE_JSON: &str = r#"{"title": "From the engine", "version": 2, "gate": "Which way?",
+ "changes": ["N-2 is new"],
+ "sections": [{"name": "First", "groups": [{"id": "J-1", "name": "Group", "items": [
+  {"id": "N-1", "kind": "promise", "text": "The first sentence.", "more": "Detail."},
+  {"id": "N-2", "kind": "note", "text": "The second.",
+   "options": [{"key": "a", "text": "one"}, {"key": "b", "text": "two", "pick": true}]}]}]}]}"#;
+
+#[test]
+fn a_page_is_built_from_the_json_an_engine_hands_over() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("handed.json");
+    fs::write(&data, SAMPLE_JSON).unwrap();
+    let out = dir.path().join("out");
+    let o = python("build.py", &[&data, Path::new("--out"), &out]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let page = out.join("from-the-engine");
+    let html = fs::read_to_string(page.join("index.html")).unwrap();
+    for word in ["Like this", "Not like this", "Note", "Unread only", "Mark all read"] {
+        assert!(html.contains(word), "the page carries `{word}`");
+    }
+    let built: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(page.join("data.json")).unwrap()).unwrap();
+    let items = &built["sections"][0]["groups"][0]["items"];
+    assert_eq!(items[0]["approve"], true, "a promise is an item to approve");
+    assert_eq!(items[1]["options"][1]["pick"], true, "the proposed option stays marked");
+    // The data a build writes is itself a data file: building from it again changes nothing the reader sees.
+    let again = dir.path().join("again");
+    let o = python("build.py", &[&page.join("data.json"), Path::new("--out"), &again]);
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    let second: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(again.join("from-the-engine/data.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(second["sections"], built["sections"]);
+}
+
 #[test]
 fn a_note_is_never_required() {
     let words: serde_json::Value = serde_json::from_str(
