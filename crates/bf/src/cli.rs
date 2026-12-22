@@ -38,6 +38,7 @@ mod review;
 mod run;
 mod status;
 mod stuck;
+pub(crate) mod table;
 mod test_mode;
 mod unit;
 mod view;
@@ -323,6 +324,10 @@ pub(crate) fn pretty(v: &Value) -> String {
 pub fn main_with(raw: Vec<String>) -> i32 {
     let mut args = Args::parse(&raw);
     let json_mode = args.has("json");
+    // A word of the old flow gets the one answer of the table before anything else is read or resolved.
+    if let Some(f) = table::old_answer(&args) {
+        return fail_code(&args, json_mode, f);
+    }
     // The harness ends a hook at its limit (5 s for the prompt hook): every lock the hook takes, from its
     // first step on, waits within one shared part of that limit.
     let cap = match args.pos.first().map(|x| x.as_str()) {
@@ -1554,6 +1559,10 @@ fn dispatch(args: &Args) -> R<()> {
     if args.has("help") || args.pos.iter().any(|x| x == "-h") {
         println!("{}", help::help_text());
         return Ok(());
+    }
+    // A word of the new flow, or one that changed its meaning, goes to its handler in the table.
+    if let Some(h) = table::handler(args) {
+        return h(args);
     }
     // A session that works on no intent opens none for its reads (D-51).
     if matches!(cmd, "status" | "next") && no_intent_ctx(args).is_some() && !worker_form(args) {

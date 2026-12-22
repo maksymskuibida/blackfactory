@@ -51,6 +51,9 @@ pub struct Fx {
     /// A copied lifecycle state's own transcript folder, inside the state's shared transcript root
     /// (see `Fx::state_copy`); None for every other fixture, whose transcripts lie beside the project.
     tr: Option<TempDir>,
+    /// Whether the fixture's `bf` calls run the engine as it is shipped: the old flow is off. A test of the
+    /// old flow leaves it false; a test of the one flow calls `Fx::new_flow`.
+    pub new_flow: bool,
 }
 
 /// An environment value that `Fx::bf_env` reads as "remove this variable from the call".
@@ -674,6 +677,7 @@ impl TemplateStore {
             root: base.join(kind.top()),
             state_base: base.join("state"),
             tr: None,
+            new_flow: false,
         };
         let old = fx.adopt_copy();
         (fx, old)
@@ -989,6 +993,7 @@ impl Fx {
             root: base.join("proj"),
             state_base: base.join("state"),
             tr: Some(tr),
+            new_flow: false,
         };
         // The state cache holds what the sealed log says, among it the working folder of the last human
         // turn, so a copy of a state built elsewhere would carry the build folder's path in it. The cache is
@@ -1422,6 +1427,12 @@ impl Fx {
         ]);
     }
 
+    /// The same fixture with the old flow switched off for its `bf` calls: the engine answers as it is shipped.
+    pub fn new_flow(mut self) -> Fx {
+        self.new_flow = true;
+        self
+    }
+
     pub fn bf_in(&self, dir: &Path, args: &[&str]) -> Out {
         self.bf_stdin(dir, args, "")
     }
@@ -1508,6 +1519,9 @@ impl Fx {
         }
         let mut c = Command::new(bin());
         c.env("BF_STATE_HOME", &self.state_base);
+        if self.new_flow {
+            c.env("BF_TEST_OLD_FLOW", "0");
+        }
         // The commands of these tests run as a child of the real harness when a developer runs them in
         // one: the session's id is neither read from the harness's files nor from its variables, unless
         // a test says so (C-3). The one seam of the resolver does it: the account's home is an empty

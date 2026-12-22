@@ -1,0 +1,9 @@
+# Strings of the rebuilt engine's one flow: the answer to a word of the old flow, and the usage text.
+
+"flow.old_command.refused" = "run `bf {command}`"
+"flow.old_command.because" = "the engine was rebuilt and this command is gone: it belonged to the old flow, which no longer runs"
+"flow.old_command.do_this.1" = "If this run was started on the old flow, its main session migrates the run: tell the human, and start the migration from that session."
+"flow.old_command.do_this.2" = "Run `bf help` for the commands of the rebuilt engine."
+"flow.old_command.worked_when" = "`bf help` prints the commands of the rebuilt engine."
+
+"flow.help.text" = "bf: the Black Factory engine\n\nIntents:  intent new <name> --quote <words>|list [--all]|use <name> --quote <words>|archive <name>|unarchive <name> | space new|list|use|archive|unarchive\nWord:     word --quote <words> [--gate <name>] [--change <ids>] [--seen]\nGates:    gate open <name> --kind design|look|final | gate approve <name> --quote <words> | gate list|show\nChanges:  verdict ask|give | decision add --important|--note\nProof:    verify start|record | evidence run|verify|attach\nTidy:     cleanup add|done|stays|list\nRecords:  ledger [--json] | status | progress | waiting | next | view | render | page set|list\nHooks:    hooks add|remove|list | hook <event> | human-turn | guard\nOld runs: oldrun start|done|aside|list\nSettings: judge mode normal|strict | policy | harness check | absent status\nProject:  init | repo add|list|sync | scan secrets|licences | log | head | doctor | audit | version | help\n\nEvery command that prints data takes --json. Exit codes: 0 done, 2 refused, 1 error.\nSee docs/engine.md."
