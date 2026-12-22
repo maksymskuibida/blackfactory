@@ -129,7 +129,7 @@ for sd in "$here"/skills/*/; do
 done
 for p in "$project/.claude" "$project/.claude/skills" ${skill_link_checks[@]+"${skill_link_checks[@]}"} \
          "$project/.claude/skills/factory-panel" "$project/.claude/hooks" "$project/.claude/agents" "$project/.claude/commands" \
-         "$project/.claude/commands/factory" "$project/.claude/ux" "$project/.claude/ux/drivers" "$project/.claude/settings.json"; do
+         "$project/.claude/commands/factory" "$project/.claude/settings.json"; do
   if [ -L "$p" ]; then
     refuse_link "$p" install.refuse.link.folder
   fi
@@ -295,87 +295,6 @@ remove_file() {
   fi
 }
 
-# render_all <output folder> <relative path below harness/claude> <source> ... : write each source to its output file,
-# in one python3 call, with the bullets of its "## Worker rules" section (or "## Worker rules of the conductor") taken
-# from worker-rules.toml, the rows that name the file. A line of prose in that section is kept after the bullets.
-# The output file of a source is named by the relative path with "/" turned into "__" (written into the output folder).
-render_all() {
-  local outdir="$1"
-  shift
-  [ $# -gt 0 ] || return 0
-  python3 - "$here/worker-rules.toml" "$outdir" "$@" <<'PYR'
-import sys, json, re
-data = sys.argv[1]
-outdir = sys.argv[2]
-jobs = [sys.argv[i:i + 2] for i in range(3, len(sys.argv), 2)]
-# worker-rules.toml has a fixed shape: [[rule]] tables of key = "string" and key = ["string", ...] (an array may span
-# lines), plus # comment lines. Read it with the standard library only, so that Python 3.9 works.
-def value(v):
-    return json.loads(re.sub(r",\s*\]", "]", v))
-rules, cur, pending = [], None, None
-for raw in open(data).read().split("\n"):
-    line = raw.strip()
-    if pending is not None:
-        pending[1] += " " + line
-        if pending[1].count("[") == pending[1].count("]"):
-            cur[pending[0]] = value(pending[1])
-            pending = None
-        continue
-    if not line or line.startswith("#"):
-        continue
-    if line == "[[rule]]":
-        cur = {}
-        rules.append(cur)
-        continue
-    k, _, v = line.partition("=")
-    k, v = k.strip(), v.strip()
-    if cur is None or not k:
-        sys.exit("worker-rules.toml: unexpected line: " + raw)
-    if v.startswith("[") and v.count("[") != v.count("]"):
-        pending = [k, v]
-    else:
-        cur[k] = value(v)
-for rel, src in jobs:
-    out = outdir + "/" + rel.replace("/", "__")
-    bullets = ["- " + r["text"] for r in rules if rel in r["files"]]
-    lines = open(src).read().split("\n")
-    res, i = [], 0
-    while i < len(lines):
-        line = lines[i]
-        res.append(line)
-        i += 1
-        if line in ("## Worker rules", "## Worker rules of the conductor"):
-            j = i
-            while j < len(lines) and not lines[j].startswith("## "):
-                j += 1
-            prose = [l for l in lines[i:j] if l.strip() and not l.startswith("- ")]
-            res.append("")
-            res.extend(bullets)
-            if prose:
-                res.append("")
-                res.extend(prose)
-            res.append("")
-            i = j
-    text = "\n".join(res)
-    if not text.endswith("\n"):
-        text += "\n"
-    text = text.replace("\n\n\n", "\n\n")
-    open(out, "w").write(text)
-PYR
-}
-
-rendered="$(mktemp -d)"
-trap 'rm -rf "$rendered"' EXIT
-
-# Render every file that carries worker rules (the skill and the role files) in one python3 call.
-render_args=()
-[ -f "$here/skills/factory/SKILL.md" ] && render_args+=("skills/factory/SKILL.md" "$here/skills/factory/SKILL.md")
-for a in "$here"/agents/*.md; do
-  [ -f "$a" ] || break
-  render_args+=("agents/$(basename "$a")" "$a")
-done
-render_all "$rendered" ${render_args[@]+"${render_args[@]}"}
-
 # Group one: every role file of the harness folder, then the count.
 say install.roles.heading
 agent_names=""
@@ -389,14 +308,16 @@ for a in "$here"/agents/*.md; do
   agent_names="$agent_names$(basename "$a")
 "
   agent_count=$((agent_count + 1))
-  install_file "$rendered/agents__$(basename "$a")" "$project/.claude/agents/$(basename "$a")"
+  install_file "$a" "$project/.claude/agents/$(basename "$a")"
 done
-# The 13 role files of the harness before the four: each one the project holds is taken out, with a .bak copy kept.
-# reviewer.md and verifier.md are among the four and were replaced above. Any other agent file of the project stays.
-for old_agent in builder design-reviewer designer fix-designer knowledge-writer lawyer legal-auditor repair-judge \
-                 rule-proposer security-auditor security-expert uiux-designer uiux-verifier; do
-  remove_file "$project/.claude/agents/$old_agent.md"
-done
+# Files of the earlier flow: every path in retired.txt (relative to .claude/) that the project still holds is taken out,
+# with a .bak copy kept. Any other file of the project stays.
+if [ -f "$here/retired.txt" ]; then
+  while IFS= read -r old_file; do
+    case "$old_file" in ""|"#"*) continue ;; esac
+    remove_file "$project/.claude/$old_file"
+  done < "$here/retired.txt"
+fi
 # A role file the project holds that the harness no longer has (for example one that was renamed) is named and left.
 if [ -d "$project/.claude/agents" ]; then
   for g in "$project"/.claude/agents/*.md; do
@@ -410,7 +331,7 @@ say install.roles.count count="$agent_count"
 
 # Group two: every skill folder of the harness with every file in it (the conductor's skill and the reference files
 # beside it, the scripts/ folders and the rest), the chat strings the conductor's skill reads, and the page template
-# it renders pages with. The conductor's folder comes first, and its SKILL.md is the rendered one.
+# it renders pages with. The main session's folder comes first.
 say install.skill.heading
 skill_files="$(cd "$here/skills" && find . -type f -not -name '.DS_Store' | sed 's|^\./||' | LC_ALL=C sort)"
 if [ -z "$skill_files" ]; then
@@ -421,11 +342,7 @@ else
 $(grep -v '^factory/' <<<"$skill_files" || true)"
   while IFS= read -r s; do
     [ -n "$s" ] || continue
-    if [ "$s" = "factory/SKILL.md" ]; then
-      install_file "$rendered/skills__factory__SKILL.md" "$project/.claude/skills/$s"
-    else
-      install_file "$here/skills/$s" "$project/.claude/skills/$s"
-    fi
+    install_file "$here/skills/$s" "$project/.claude/skills/$s"
   done <<EOF_SKILLS
 $skill_files
 EOF_SKILLS
@@ -459,38 +376,12 @@ for c in "$here"/commands/*.md; do
   command_names="$command_names /$(basename "$c" .md)"
 done
 
-# The hook scripts the settings fragment wires (the Stop hook that asks for a stale unit map).
+# The hook scripts. map-stale.sh is a stub that exits 0: a session started before the engine was rebuilt still
+# calls it from its loaded settings, and a missing file would be a hook error.
 for h in "$here"/hooks/*.sh; do
   [ -f "$h" ] || break
   install_file "$h" "$project/.claude/hooks/$(basename "$h")"
 done
-
-# The UI/UX contracts, checklist and driver guides the UI/UX roles read: every file of ux/, kept at .claude/ux/.
-ux_src="$here/ux"
-ux_dst="$project/.claude/ux"
-if [ -d "$ux_src" ]; then
-  ux_files="$(cd "$ux_src" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)"
-  while IFS= read -r f; do
-    [ -n "$f" ] || continue
-    install_file "$ux_src/$f" "$ux_dst/$f"
-  done <<EOF_UX
-$ux_files
-EOF_UX
-  # A file the installed folder holds that the harness no longer has is named and left.
-  if [ -d "$ux_dst" ]; then
-    while IFS= read -r g; do
-      [ -n "$g" ] || continue
-      case "$g" in *.bak) continue ;; esac
-      if ! grep -qxF -- "$g" <<<"$ux_files"; then
-        note "$(say install.row.left path=".claude/ux/$g" why="$(say install.row.left.agent)")"
-      fi
-    done <<EOF_UXOLD
-$(cd "$ux_dst" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)
-EOF_UXOLD
-  fi
-else
-  sayerr install.warning.no_ux
-fi
 
 panel_src="$here/panel"
 panel_dst="$project/.claude/skills/factory-panel"

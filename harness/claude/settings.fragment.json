@@ -9,73 +9,34 @@
       "Bash(bf progress *)",
       "Bash(bf log *)",
       "Bash(bf next *)",
-      "Bash(bf brief *)",
+      "Bash(bf waiting *)",
       "Bash(bf doctor *)",
       "Bash(bf view *)",
       "Bash(bf render *)",
-      "Bash(bf cost *)",
-      "Bash(bf stuck *)",
-      "Bash(bf questions *)",
-      "Bash(bf record get *)",
-      "Bash(bf record list *)",
-      "Bash(bf record put *)",
-      "Bash(bf id new *)",
-      "Bash(bf ledger check *)",
-      "Bash(bf ledger impact *)",
-      "Bash(bf plan check *)",
-      "Bash(bf report *)",
-      "Bash(bf ask *)",
-      "Bash(bf answer *)",
-      "Bash(bf evidence run *)",
-      "Bash(bf evidence attach *)",
-      "Bash(bf evidence verify *)",
-      "Bash(bf evidence fail *)",
-      "Bash(bf evidence unreachable *)",
-      "Bash(bf unit start *)",
-      "Bash(bf unit land *)",
-      "Bash(bf unit sync *)",
-      "Bash(bf unit scope *)",
-      "Bash(bf unit restore *)",
-      "Bash(bf unit format *)",
-      "Bash(bf unit owns *)",
-      "Bash(bf unit pause *)",
-      "Bash(bf unit resume *)",
-      "Bash(bf unit unblock *)",
-      "Bash(bf checkpoint close *)",
-      "Bash(bf checkpoint finding *)",
-      "Bash(bf checkpoint review *)",
-      "Bash(bf checkpoint fix *)",
-      "Bash(bf checkpoint wave-check *)",
-      "Bash(bf review token *)",
-      "Bash(bf review brief *)",
-      "Bash(bf review split *)",
-      "Bash(bf roles list *)",
-      "Bash(bf roles show *)",
-      "Bash(bf roles token *)",
-      "Bash(bf checks list *)",
-      "Bash(bf checks state *)",
-      "Bash(bf checks propose *)",
-      "Bash(bf checks wave *)",
-      "Bash(bf checks unit *)",
+      "Bash(bf ledger *)",
+      "Bash(bf absent *)",
       "Bash(bf gate open *)",
-      "Bash(bf gate status *)",
-      "Bash(bf amend open *)",
-      "Bash(bf amend title *)",
-      "Bash(bf amend revise *)",
-      "Bash(bf amend narrow *)",
-      "Bash(bf amend checkpoint *)",
-      "Bash(bf amend withdraw *)",
-      "Bash(bf page list *)",
+      "Bash(bf gate list *)",
+      "Bash(bf gate show *)",
+      "Bash(bf verdict ask *)",
+      "Bash(bf verdict give *)",
+      "Bash(bf decision add *)",
+      "Bash(bf verify start *)",
+      "Bash(bf verify run *)",
+      "Bash(bf verify record *)",
+      "Bash(bf verify show *)",
+      "Bash(bf cleanup add *)",
+      "Bash(bf cleanup done *)",
+      "Bash(bf cleanup stays *)",
+      "Bash(bf cleanup list *)",
+      "Bash(bf hooks list *)",
+      "Bash(bf harness check *)",
       "Bash(bf page set *)",
-      "Bash(bf map *)",
-      "Bash(bf preset list *)",
-      "Bash(bf preset fill *)",
-      "Bash(bf scan secrets *)",
-      "Bash(bf scan licences *)",
-      "Bash(bf uiux coverage *)",
-      "Bash(bf mockup attach *)",
-      "Bash(bf mockup check *)",
-      "Bash(bf policy diff *)",
+      "Bash(bf page list *)",
+      "Bash(bf oldrun list *)",
+      "Bash(bf oldrun facts *)",
+      "Bash(bf oldrun start *)",
+      "Bash(bf oldrun done *)",
       "Bash(git status *)",
       "Bash(git diff *)",
       "Bash(git log *)",
@@ -125,29 +86,32 @@
     "PermissionRequest": [
       {
         "hooks": [
-          { "type": "command", "command": "bf hook permission", "timeout": 5 }
+          {
+            "type": "command",
+            "command": "bf hook permission",
+            "timeout": 5
+          }
         ]
       }
     ],
     "Elicitation": [
       {
         "hooks": [
-          { "type": "command", "command": "bf hook elicitation", "timeout": 5 }
+          {
+            "type": "command",
+            "command": "bf hook elicitation",
+            "timeout": 5
+          }
         ]
       }
     ],
     "Stop": [
       {
         "hooks": [
-          { "type": "command", "command": "bf hook stop", "timeout": 30 }
-        ]
-      },
-      {
-        "hooks": [
           {
             "type": "command",
-            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/map-stale.sh\"",
-            "timeout": 10
+            "command": "bf hook stop",
+            "timeout": 30
           }
         ]
       }
@@ -156,7 +120,21 @@
       {
         "matcher": "AskUserQuestion",
         "hooks": [
-          { "type": "command", "command": "bf hook ask-answer", "timeout": 10 }
+          {
+            "type": "command",
+            "command": "bf hook ask-answer",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bf hook post-tool",
+            "timeout": 5
+          }
         ]
       }
     ],
@@ -164,7 +142,11 @@
       {
         "matcher": "idle_prompt",
         "hooks": [
-          { "type": "command", "command": "bf hook idle", "timeout": 5 }
+          {
+            "type": "command",
+            "command": "bf hook idle",
+            "timeout": 5
+          }
         ]
       }
     ],
@@ -172,7 +154,44 @@
       {
         "matcher": "startup|resume|clear|compact",
         "hooks": [
-          { "type": "command", "command": "bf hook start", "timeout": 10 }
+          {
+            "type": "command",
+            "command": "bf hook start",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bf hook subagent-stop",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bf hook pre-compact",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bf hook session-end",
+            "timeout": 5
+          }
         ]
       }
     ]
