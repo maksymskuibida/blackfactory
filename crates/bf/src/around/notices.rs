@@ -1,4 +1,4 @@
-//! The built-in notices before a command (spec 3.6, 5): the leak audit before a push to a public
+//! The built-in notices before a command : the leak audit before a push to a public
 //! repository, and cleanup before a command that makes a worktree, a clone, a copy or a build in a new
 //! place. A notice is a text. It never blocks, and nothing here can make the call it speaks of stop.
 //!
@@ -87,10 +87,11 @@ pub fn for_command(line: &str, cwd: &Path, facts: &dyn Facts) -> Vec<Notice> {
 
 fn join(base: &Path, d: &str) -> PathBuf {
     let d = d.trim_matches('"');
-    if let Some(rest) = d.strip_prefix("~/") {
-        return std::env::var_os("HOME")
-            .map(|h| PathBuf::from(h).join(rest))
-            .unwrap_or_else(|| base.join(d));
+    if d == "~" || d.starts_with("~/") {
+        // The account's home comes from the one resolver; with none, the word stays as written.
+        if let Some(p) = crate::session::home::resolve_tilde(d) {
+            return p;
+        }
     }
     if d.starts_with('/') {
         PathBuf::from(d)
@@ -475,11 +476,7 @@ mod tests {
         assert_eq!(ids(&n), vec!["cleanup"]);
         assert_eq!(n[0].target, "/w/app/../wt");
         assert!(n[0].text.contains("worktree"));
-        let n = for_command(
-            "git clone --depth 1 https://example.org/a/b.git",
-            Path::new("/w"),
-            &f,
-        );
+        let n = for_command("git clone --depth 1 ../src/b.git", Path::new("/w"), &f);
         assert_eq!(n[0].target, "/w/b");
         let n = for_command(
             "git clone git@example.org:a/c.git /tmp/cc",
