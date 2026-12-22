@@ -70,7 +70,7 @@ How strict the judge is (`normal` or `strict`) is held by the engine, not by a f
 
 ## Receipts
 
-Written only by the engine's check runner, sealed with the key in the state folder. A receipt for the final verification carries a free name, the intent, the verification and the repository it ran for, and needs no check record and no unit.
+Written only by the engine's check runner, sealed with the key in the state folder. A receipt for the final verification carries a free name, the intent, the verification and the repository it ran for, and is tied to no other record.
 
 | Field | Meaning |
 |---|---|
@@ -106,7 +106,7 @@ One event per line, each with `seq`, `at`, `kind`, `prev` and `h` (an HMAC under
 | `mode.set` | the judge mode |
 | `human.turn`, `message.used` | the human's message as the hook recorded it, and its use |
 
-The workspace log, `factory/spaces/log/events.jsonl`, holds the events that belong to no intent: the creations of spaces and intents, the rules and knowledge, and `oldrun.started`, `oldrun.done` and `oldrun.aside`.
+The workspace log, `factory/spaces/log/events.jsonl`, holds the events that belong to no intent: the creations of spaces and intents, the changes to the workspace's shared rules, and `oldrun.started`, `oldrun.done` and `oldrun.aside`.
 
 A decision is valid only when the replayed log accepts it. A `word.recorded` approves something only if its turn is a human turn, recorded after the gate's page link, and not used before. A line that anyone writes by hand into the log counts for nothing.
 

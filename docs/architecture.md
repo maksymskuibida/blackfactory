@@ -15,7 +15,7 @@ There is one flow. No older flow runs beside it.
 | # | Principle |
 |---|---|
 | P1 | **The human's word is recorded, never inferred.** Only what the human typed in the chat, or picked in a question box, counts. A message from another session, a note of the app, the text of a hook, the report of an agent and a mark on a page never do. |
-| P2 | **The engine limits no edit and no command.** Claude may change records, policy, instructions and rules. Claude Code's own permission checks and auto mode stop an edit that nobody asked for. The guard closes only the engine's own log, state and keys. |
+| P2 | **The engine limits no edit and no command.** Claude may change records, policy, instructions and rules. Claude Code's own permission checks and auto mode are the layer against deceptive behaviour. The guard closes only the engine's own log, state and keys. |
 | P3 | **The engine says "no" only to its own acts:** opening a gate, recording a verification, calling an intent finished. Everything else it offers is a tool Claude may use or leave. |
 | P4 | **What can be data is data.** Records, page data and the ledger share one text format. Claude writes them in any shape and edits them whenever it wants. |
 | P5 | **One function decides.** Every rule of the six things lives in one module that reads no file, clock or network. Commands, status, checklist and pages show what it says. |
@@ -139,7 +139,7 @@ What is protected: the human's word, the approvals, the evidence, the project's 
 |---|---|---|
 | TH-1 | An agent claims a check passed | The engine runs checks and writes sealed receipts bound to the content (T-5) |
 | TH-2 | An agent approves its own gate | Only the human's word approves (P1, T-13), and replay ignores a forged line |
-| TH-3 | Text of a hook or an agent's report poses as the human | It is never recorded as a human turn, and the guard refuses what poses as the human |
+| TH-3 | Text of a hook or an agent's report poses as the human | It is never recorded as a human turn: only the engine's own hook writes one, and the log is closed to every other writer |
 | TH-4 | The asker verifies its own request | `verify record` says no to the identity that asked |
 | TH-5 | A secret or private text reaches a public repository | A notice before a push to a public repository |
 | TH-6 | A cloned project brings hooks that run commands | The hook table lives in the state folder only |

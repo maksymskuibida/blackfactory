@@ -71,7 +71,7 @@ Say in chat that you are away. The session goes on with best guesses and marks t
 
 ## When something is refused
 
-The engine says "no" only to its own acts: opening a gate, recording a verification, calling the work finished. Each refusal says what, why, the steps to take and how to check. Do what the steps say. Nothing else is ever refused, and no command is stopped because of what Claude edited.
+The engine says "no" only to its own acts: opening a gate, recording a verification, calling the work finished. Each refusal says what, why, the steps to take and how to check. Do what the steps say. Nothing else is refused except a few plain input errors, and no command is stopped because of what Claude edited.
 
 ## What to know before you rely on it
 
