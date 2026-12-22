@@ -1,0 +1,5 @@
+# Strings of the verification of the light flow.
+
+"verify.content.no_head" = "The folder {dir} has no commit to verify."
+"verify.content.no_repo" = "The folder {dir} is not a git checkout."
+"verify.content.read_tree" = "Git could not read the files of the commit {commit}: {stderr}"
