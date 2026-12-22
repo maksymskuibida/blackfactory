@@ -1,0 +1,6 @@
+# Strings of the parts around the core: the hook table, the cleanup list, the harness check, and the
+# notices before a command. A notice is a reminder, never a refusal.
+
+"around.hooks.table.unreadable" = "The hook table cannot be read: {why}."
+"around.hooks.table.version" = "The hook table is of version {version}, which this engine does not read."
+"around.hooks.table.broken" = "The hook table does not parse: {why}."

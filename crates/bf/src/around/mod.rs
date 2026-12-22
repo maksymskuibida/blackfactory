@@ -3,6 +3,8 @@
 //! is a function over plain data; the commands and the dispatcher that call them are wired elsewhere.
 //! Nothing here adds a rule: a "no" of the engine comes only from the deciding function.
 
+pub mod actions;
 pub mod harness;
+pub mod hooktable;
 pub mod sizes;
 pub mod worktrees;
