@@ -370,6 +370,8 @@ fn the_installer_puts_the_four_files_and_every_skill_folder_in_place_and_hooks_e
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
         .filter(|n| n.ends_with(".md"))
+        // The migrator of an old run is a fifth agent file when the harness ships it.
+        .filter(|n| n != "migrator.md")
         .collect();
     md.sort();
     assert_eq!(

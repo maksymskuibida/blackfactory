@@ -98,6 +98,8 @@ fn role_files() -> Vec<(String, String)> {
         .unwrap()
         .map(|e| e.unwrap().path())
         .filter(|p| p.extension().is_some_and(|x| x == "md"))
+        // The migrator of an old run is a fifth agent file with its own text; it is not one of the four roles.
+        .filter(|p| p.file_stem().is_some_and(|s| s != "migrator"))
         .map(|p| {
             (
                 p.file_stem().unwrap().to_string_lossy().to_string(),
