@@ -25,6 +25,7 @@ pub mod evidence;
 pub mod failing;
 pub mod findings_message;
 pub mod fixscope;
+pub mod flow;
 pub mod gates;
 pub mod gitx;
 pub mod guard;
