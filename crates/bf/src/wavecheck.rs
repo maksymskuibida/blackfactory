@@ -941,7 +941,7 @@ fn write_records(p: &Project, value: &Value) -> R<()> {
     let kind = crate::schema::kind_by_name("check").unwrap();
     for r in p.list_records(Some(kind))? {
         if s(&r, "scope") == "wave" {
-            let _ = fs::remove_file(p.record_path(s(&r, "id"))?);
+            let _ = p.remove_record(s(&r, "id"));
         }
     }
     let source = value["source"].as_str().unwrap_or("override");

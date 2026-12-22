@@ -481,9 +481,7 @@ fn orphan_ids(p: &Project, unit: &str) -> R<std::collections::HashSet<String>> {
 
 fn drop_orphans(p: &Project, orphans: &std::collections::HashSet<String>) {
     for id in orphans {
-        if let Ok(path) = p.record_path(id) {
-            let _ = fs::remove_file(path);
-        }
+        let _ = p.remove_record(id);
     }
 }
 

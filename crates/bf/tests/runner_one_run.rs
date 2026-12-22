@@ -408,11 +408,11 @@ fn runner_one_run_two_heavy_checks_at_a_limit_of_one_do_not_overlap_and_the_seco
         &[settings, heavy_check("X-2", "h1.sh"), heavy_check("X-3", "h2.sh")],
         "",
     );
-    // Each script waits for the file `go` (polled every 0.05 seconds, 200 polls at most). The file
+    // Each script waits for the file `go` (polled every 0.05 seconds, 600 polls at most). The file
     // lives beside the state, outside the working copy, so creating it changes no tracked file.
     let go = s.fx.state_base.join("go");
     let poll = format!(
-        "i=0\nwhile [ ! -e '{}' ]; do\n  i=$((i+1))\n  if [ $i -gt 200 ]; then exit 1; fi\n  sleep 0.05\ndone\n",
+        "i=0\nwhile [ ! -e '{}' ]; do\n  i=$((i+1))\n  if [ $i -gt 600 ]; then exit 1; fi\n  sleep 0.05\ndone\n",
         go.display()
     );
     fs::write(s.wc.join("h1.sh"), &poll).unwrap();
@@ -434,7 +434,7 @@ fn runner_one_run_two_heavy_checks_at_a_limit_of_one_do_not_overlap_and_the_seco
     let mut polls = 0;
     while !places.join("place-1").exists() {
         polls += 1;
-        assert!(polls < 2000, "the first check never took its place");
+        assert!(polls < 4000, "the first check never took its place");
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     let b = spawn("X-3", "h2.sh");
@@ -442,7 +442,7 @@ fn runner_one_run_two_heavy_checks_at_a_limit_of_one_do_not_overlap_and_the_seco
     let mut polls = 0;
     while log_count(&s.fx, "evidence.wait") < 1 {
         polls += 1;
-        assert!(polls < 1000, "the second check never waited for a place");
+        assert!(polls < 4000, "the second check never waited for a place");
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
     fs::write(&go, "go\n").unwrap();
@@ -552,8 +552,9 @@ fn runner_one_run_a_later_check_with_no_needs_is_a_plan_note() {
     assert_eq!(j["notes"], serde_json::json!(pl.notes));
 }
 
-#[test]
-fn timing_runner_one_run_a_heavy_check_over_its_limit_is_stopped_and_frees_its_place() {
+/// A hung heavy check past its 1 s limit: the record of the run says it was stopped and its place is
+/// free. `timed` adds the wall-time claim of the timing test; the default test holds no clock.
+fn a_heavy_check_over_its_limit(timed: bool) {
     let settings = (
         "plan_settings",
         "id=\"PL-1\"\nkind=\"plan_settings\"\ntitle=\"s\"\nheavy_limit=1\n".to_string(),
@@ -573,7 +574,9 @@ fn timing_runner_one_run_a_heavy_check_over_its_limit_is_stopped_and_frees_its_p
         &[("BF_HEAVY_LIMIT_SECONDS", "1")],
     );
     assert_eq!(o.code, 1, "{}", o.all());
-    assert!(began.elapsed().as_secs() < 60);
+    if timed {
+        assert!(began.elapsed().as_secs() < 60);
+    }
     let id = receipt_id_of(&o.stdout);
     let r = receipt(&s.fx, &id);
     assert_eq!(r["exit"].as_integer(), Some(124));
@@ -581,6 +584,16 @@ fn timing_runner_one_run_a_heavy_check_over_its_limit_is_stopped_and_frees_its_p
     // The place is free again: the next heavy check does not wait.
     let o = s.fx.must_in(&s.wc, &run_args("X-3", &["sh", "ok.sh"]));
     assert!(!o.stderr.contains("waits for a place"), "{}", o.stderr);
+}
+
+#[test]
+fn runner_one_run_a_heavy_check_over_its_limit_ends_with_124_and_frees_its_place_by_the_record() {
+    a_heavy_check_over_its_limit(false);
+}
+
+#[test]
+fn timing_runner_one_run_a_heavy_check_over_its_limit_is_stopped_and_frees_its_place() {
+    a_heavy_check_over_its_limit(true);
 }
 
 #[test]

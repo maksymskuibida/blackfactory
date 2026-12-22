@@ -178,11 +178,11 @@ fn intent_logs_caller_data_with_a_name_key_never_breaks_the_flat_log() {
 #[test]
 fn intent_logs_a_shared_hold_is_not_handed_back_as_an_exclusive_one() {
     let (_fx, ps) = with_intents(&["alpha"]);
-    let shared = lock::intent_log_shared(&ps[0], "read").unwrap();
+    let shared = lock::raw::intent_log_shared(&ps[0], "read").unwrap();
     // Nothing to hold when no lock file exists yet; make the file exist and take it again.
     drop(shared);
     drop(lock::intent_log(&ps[0], "write").unwrap());
-    let shared = lock::intent_log_shared(&ps[0], "read").unwrap();
+    let shared = lock::raw::intent_log_shared(&ps[0], "read").unwrap();
     assert!(lock::intent_log(&ps[0], "write").is_err());
     drop(shared);
     assert!(lock::intent_log(&ps[0], "write").is_ok());

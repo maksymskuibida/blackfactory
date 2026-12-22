@@ -26,7 +26,7 @@ cargo nextest run --package=bf     # everything except documentation tests, fast
 Install nextest once with `cargo install cargo-nextest --locked` (or a prebuilt binary from
 https://nexte.st). Settings are in `.config/nextest.toml`; CI builds the test program once, packs it
 with `cargo nextest archive` and runs the packed program in separate jobs: the default suite less the
-browser tests (`--profile ci`), the browser tests (`--profile pages`), the timing tests (`--profile extended`)
+browser tests (`--profile ci`), the browser tests (`--profile pages`), the timing tests (`--profile timing`, on a release archive)
 and, in a job of their own, `cargo test --doc` (nextest does not run documentation tests).
 
 The browser tests run on a pull request or a push only when a path that can change a page changed: `views/`,
@@ -57,11 +57,10 @@ cargo nextest run --package=bf --profile extended  # extended suite, run at chec
 ```
 
 A test becomes a timing test in one of three ways: it lives in `tests/timing.rs`, its name begins
-with `timing_`, or `.config/nextest.toml` names it (both the default filter and the extended
-override). That file is the one place that says which tests are timing tests. Never run a timing
+with `timing_`, or `.config/nextest.toml` names it (the default filter, the extended override and the `timing` profile's default filter and overrides). That file is the one place that says which tests are timing tests. Never run a timing
 test or the extended suite while building a unit.
 
-The `extended` profile (and so the timing step of CI) retries a timing test twice, so one slow moment
+The `extended` and `timing` profiles (the CI job `timing` runs `timing`) retry a timing test twice, so one slow moment
 on a loaded machine does not hold a checkpoint. No other test is retried and no time limit changes. A
 test that fails every try still fails. A test that passed only on a retry is listed as `FLAKY` at the
 end of the run: treat that as a sign of a real slowdown and look at it.

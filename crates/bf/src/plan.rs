@@ -5,6 +5,7 @@ use crate::evidence;
 use crate::gitx;
 use crate::refusal::{refuse_owned, R};
 use crate::schema;
+use crate::statecache::{Asks, Cx};
 use crate::store::{s, str_list, Project};
 use crate::util;
 pub mod map;
@@ -99,6 +100,7 @@ impl Plan {
 }
 
 pub fn load(p: &Project) -> R<Plan> {
+    crate::loadstats::bump(crate::loadstats::Kind::PlanLoads, 1);
     let (recs, bad) = p.scan_records(None)?;
     let mut by: HashMap<&str, Vec<Value>> = HashMap::new();
     let mut ids: HashSet<String> = HashSet::new();
@@ -127,44 +129,178 @@ pub fn load(p: &Project) -> R<Plan> {
         };
         by.entry(k).or_default().push(r);
     }
+    // The loader's own reads of the log: the state and the log, as the helpers below fold them.
+    let st = events::replay(p).ok();
+    let log = events::load_log(p).ok();
     let mut plan = Plan {
         units: by.remove("unit").unwrap_or_default(),
         handoffs: by.remove("handoff").unwrap_or_default(),
         checkpoints: by.remove("checkpoint").unwrap_or_default(),
         checks: by.remove("check").unwrap_or_default(),
         settings,
-        approved_before_tests_rule: approved_before_tests_rule(p),
-        new_units: new_units_by_marked_approvals(p),
-        new_checks: new_checks_by_marked_approvals(p),
+        approved_before_tests_rule: approved_before_tests_rule(st.as_ref()),
+        new_units: new_units_by_marked_approvals(log.as_ref()),
+        new_checks: new_checks_by_marked_approvals(log.as_ref()),
         designed,
         wave: HashMap::new(),
         problems: vec![],
         notes: vec![],
         bad,
     };
-    finish(p, &mut plan, &ids, &[]);
+    finish_with(p, &mut plan, &ids, &[], st);
     Ok(plan)
 }
 
+/// The plan over records already read (the cached records of a command's context, C-49), the state and
+/// the marks of the log folded the same way: what `load` gives when the files hold those records and the
+/// log those events, with no read of either.
+pub fn load_from(
+    p: &Project,
+    recs: Vec<Value>,
+    bad: Vec<(String, String)>,
+    st: Option<&State>,
+    marks: &NewMarks,
+) -> Plan {
+    crate::loadstats::bump(crate::loadstats::Kind::PlanLoads, 1);
+    let mut by: HashMap<&str, Vec<Value>> = HashMap::new();
+    let mut ids: HashSet<String> = HashSet::new();
+    for r in &recs {
+        ids.insert(s(r, "id").to_string());
+    }
+    let ledger_kinds: HashSet<&str> = p.policy.ledger.kinds.iter().map(|x| x.as_str()).collect();
+    let designed: Vec<Value> = recs
+        .iter()
+        .filter(|r| ledger_kinds.contains(s(r, "kind")))
+        .cloned()
+        .collect();
+    let settings = recs
+        .iter()
+        .find(|r| s(r, "kind") == "plan_settings")
+        .cloned();
+    for r in recs {
+        let k = match s(&r, "kind") {
+            "unit" => "unit",
+            "handoff" => "handoff",
+            "checkpoint" => "checkpoint",
+            "check" => "check",
+            _ => continue,
+        };
+        by.entry(k).or_default().push(r);
+    }
+    let mut plan = Plan {
+        units: by.remove("unit").unwrap_or_default(),
+        handoffs: by.remove("handoff").unwrap_or_default(),
+        checkpoints: by.remove("checkpoint").unwrap_or_default(),
+        checks: by.remove("check").unwrap_or_default(),
+        settings,
+        approved_before_tests_rule: st
+            .map(|st| {
+                st.gates
+                    .iter()
+                    .rfind(|g| g.kind == "plan" && g.status == "approved")
+                    .map(|g| !g.tests_rule)
+                    .unwrap_or(false)
+            })
+            .unwrap_or(false),
+        new_units: marks.new_units.clone(),
+        new_checks: marks.new_checks.clone(),
+        designed,
+        wave: HashMap::new(),
+        problems: vec![],
+        notes: vec![],
+        bad,
+    };
+    finish_with(p, &mut plan, &ids, &[], st.cloned());
+    plan
+}
+
+/// What the human-approved amendments with the tests-rule marker made new, read from the events as
+/// `new_units_by_marked_approvals` and `new_checks_by_marked_approvals` read them from the log, but kept
+/// so that a tail of events extends it: a narrowing's changes are held until the approval that names them.
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct NewMarks {
+    narrowed: BTreeMap<String, Value>,
+    pub new_units: HashSet<String>,
+    pub new_checks: HashSet<String>,
+}
+
+impl NewMarks {
+    pub fn of(events: &[Value]) -> NewMarks {
+        let mut m = NewMarks::default();
+        m.extend(events);
+        m
+    }
+
+    pub fn extend(&mut self, events: &[Value]) {
+        for e in events {
+            match e["kind"].as_str() {
+                Some("amend.narrow") => {
+                    if let Some(a) = e["amend"].as_str() {
+                        self.narrowed.insert(
+                            a.to_string(),
+                            e.get("changes").cloned().unwrap_or(Value::Null),
+                        );
+                    }
+                }
+                Some("amend.approve") if e["tests_rule"].as_bool() == Some(true) => {
+                    let Some(changes) = e["amend"].as_str().and_then(|a| self.narrowed.get(a))
+                    else {
+                        continue;
+                    };
+                    for c in changes.as_array().into_iter().flatten() {
+                        let rec = &c["record"];
+                        let was = &c["was"];
+                        match s(rec, "kind") {
+                            "unit" => {
+                                let new = match c["how"].as_str() {
+                                    Some("new") => true,
+                                    Some("changed") => ["files", "text", "delivers"]
+                                        .iter()
+                                        .any(|f| rec.get(*f) != was.get(*f)),
+                                    _ => false,
+                                };
+                                if new {
+                                    self.new_units.insert(s(rec, "id").to_string());
+                                }
+                            }
+                            "check" => {
+                                let new = match c["how"].as_str() {
+                                    Some("new") => true,
+                                    Some("changed") => rec.get("command") != was.get("command"),
+                                    _ => false,
+                                };
+                                if new {
+                                    self.new_checks.insert(s(rec, "id").to_string());
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
 /// The plan gate was approved before gates carried the tests-rule marker, read from the log (F-151).
-fn approved_before_tests_rule(p: &Project) -> bool {
-    events::replay(p)
-        .map(|st| {
-            st.gates
-                .iter()
-                .rfind(|g| g.kind == "plan" && g.status == "approved")
-                .map(|g| !g.tests_rule)
-                .unwrap_or(false)
-        })
-        .unwrap_or(false)
+fn approved_before_tests_rule(st: Option<&State>) -> bool {
+    st.map(|st| {
+        st.gates
+            .iter()
+            .rfind(|g| g.kind == "plan" && g.status == "approved")
+            .map(|g| !g.tests_rule)
+            .unwrap_or(false)
+    })
+    .unwrap_or(false)
 }
 
 /// The units that a human-approved amendment with the tests-rule marker added, or changed in `files`,
 /// `text` or `delivers`, read from the log: the narrowing's `changes` and the marker of the approval. A
 /// change of `depends_on`, `checkpoint` or `estimate` alone never makes a unit new.
-fn new_units_by_marked_approvals(p: &Project) -> HashSet<String> {
+fn new_units_by_marked_approvals(log: Option<&events::Log>) -> HashSet<String> {
     let mut out = HashSet::new();
-    let Ok(log) = events::load_log(p) else {
+    let Some(log) = log else {
         return out;
     };
     let mut narrowed: HashMap<String, &Value> = HashMap::new();
@@ -204,9 +340,9 @@ fn new_units_by_marked_approvals(p: &Project) -> HashSet<String> {
 }
 
 /// The checks that a human-approved amendment with the tests-rule marker added, or changed in `command`.
-fn new_checks_by_marked_approvals(p: &Project) -> HashSet<String> {
+fn new_checks_by_marked_approvals(log: Option<&events::Log>) -> HashSet<String> {
     let mut out = HashSet::new();
-    let Ok(log) = events::load_log(p) else {
+    let Some(log) = log else {
         return out;
     };
     let mut narrowed: HashMap<String, &Value> = HashMap::new();
@@ -246,8 +382,9 @@ fn new_checks_by_marked_approvals(p: &Project) -> HashSet<String> {
 /// `load`, on the edited units, handoffs, checkpoints and checks instead of the files (R-64).
 /// `reopened` are the units the approval would send back to work: they count as not landed for the
 /// clash rule, and no other unit does (the plan in force passes an empty list).
-pub fn problems_of_edited(
+pub fn problems_of_edited_in<A: Asks>(
     p: &Project,
+    cx: &mut A,
     base: &Plan,
     units: Vec<Value>,
     checkpoints: Vec<Value>,
@@ -255,7 +392,7 @@ pub fn problems_of_edited(
     reopened: &[String],
 ) -> R<Vec<String>> {
     let mut ids: HashSet<String> = HashSet::new();
-    for r in p.list_records(None)? {
+    for r in cx.ask_records(None)? {
         ids.insert(s(&r, "id").to_string());
     }
     for r in units.iter().chain(&checkpoints).chain(&checks) {
@@ -289,12 +426,32 @@ pub fn problems_of_edited(
         notes: vec![],
         bad: base.bad.clone(),
     };
-    finish(p, &mut plan, &ids, reopened);
+    let st = cx.ask_state().ok();
+    finish_with(p, &mut plan, &ids, reopened, st);
     Ok(plan.problems)
 }
 
-fn finish(p: &Project, plan: &mut Plan, ids: &HashSet<String>, reopened: &[String]) {
-    let st = crate::events::replay(p).ok();
+/// The thin form of `problems_of_edited_in` for the callers not yet converted (`gates.rs`, `amend.rs`):
+/// it builds a context for the one call, cold from the files, and reads and writes no cache part.
+pub fn problems_of_edited(
+    p: &Project,
+    base: &Plan,
+    units: Vec<Value>,
+    checkpoints: Vec<Value>,
+    checks: Vec<Value>,
+    reopened: &[String],
+) -> R<Vec<String>> {
+    let mut cx = Cx::cold_from_files(p)?;
+    problems_of_edited_in(p, &mut cx, base, units, checkpoints, checks, reopened)
+}
+
+fn finish_with(
+    p: &Project,
+    plan: &mut Plan,
+    ids: &HashSet<String>,
+    reopened: &[String],
+    st: Option<State>,
+) {
     // Landed units are left out of the clash rule; with no log nothing counts as landed.
     let landed: HashSet<String> = match &st {
         Some(st) => plan

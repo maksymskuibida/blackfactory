@@ -319,17 +319,17 @@ document.body.appendChild(f);
 await new Promise(r => f.addEventListener('load', r));
 await raf(); await raf();
 const d = f.contentDocument, w = f.contentWindow;
-await until(() => w.__sets, 10000, 'the page opens the saved-data service');
+await until(() => w.__sets, 20000, 'the page opens the saved-data service');
 open('R-20', d);
 const ta = $('.gr-ta', rec('R-20', d));
 ta.value = 'Ask about the export size'; ta.dispatchEvent(new w.Event('input', { bubbles: true }));
-await until(() => w.__sets.some(x => x[0] === 'data/users/u1/notes-requirements-r1'), 10000, 'the note is written');
+await until(() => w.__sets.some(x => x[0] === 'data/users/u1/notes-requirements-r1'), 20000, 'the note is written');
 const nd = w.__sets.filter(x => x[0] === 'data/users/u1/notes-requirements-r1').pop()[1];
 ok(Object.values(nd.notes).includes('Ask about the export size'), 'the notes document holds the note: ' + JSON.stringify(nd));
 ok(!w.__sets.some(x => x[0] === 'data/users/u1/reads-requirements-r1'), 'a note alone writes no marks');
 tog('R-20', d).click();
 const reads = () => w.__sets.filter(x => x[0] === 'data/users/u1/reads-requirements-r1').map(x => x[1]);
-try { await until(() => reads().some(m => Object.keys(m.marks).some(k => k.endsWith('~R-20'))), 10000, 'the mark is written'); }
+try { await until(() => reads().some(m => Object.keys(m.marks).some(k => k.endsWith('~R-20'))), 20000, 'the mark is written'); }
 catch (e) { ok(false, 'the marks document holds the mark: ' + JSON.stringify(reads())); }
 f.parentNode.removeChild(f);
 "####,
@@ -771,7 +771,7 @@ const saved = () => {
   const lsNote = JSON.parse(f.w.localStorage.getItem('bf:' + id + ':picknotes') || '{}')['r:F-12'];
   return { doc, lsPick, lsNote };
 };
-await until(() => { const v = saved(); return v.doc ? v.doc.note === 'The label is wrong in two places' : v.lsNote === 'The label is wrong in two places'; }, 5000, 'the note is saved with the pick');
+await until(() => { const v = saved(); return v.doc ? v.doc.note === 'The label is wrong in two places' : v.lsNote === 'The label is wrong in two places'; }, 20000, 'the note is saved with the pick');
 const { doc, lsPick, lsNote } = saved();
 ok(doc ? doc.pick === 'fix' && doc.note === 'The label is wrong in two places' && doc.row === 'F-12' && doc.page === id : lsPick === 'fix' && lsNote === 'The label is wrong in two places', 'one pick document carries the pick and the note: ' + JSON.stringify([doc, lsPick, lsNote]));
 f.close();

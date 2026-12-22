@@ -911,7 +911,22 @@ impl Project {
         let clean = strip_nulls(rec.clone());
         let text = toml::to_string_pretty(&clean)?;
         util::atomic_write(&path, text.as_bytes())?;
+        crate::inputsgen::move_or_leave_due(&crate::inputsgen::inputs_path(self));
         Ok(())
+    }
+
+    /// Remove a record file and move the record generation after it (D-232). A file that is already
+    /// gone is not an error, and then nothing moves.
+    pub fn remove_record(&self, id: &str) -> R<bool> {
+        let path = self.record_path(id)?;
+        match fs::remove_file(&path) {
+            Ok(()) => {
+                crate::inputsgen::move_or_leave_due(&crate::inputsgen::inputs_path(self));
+                Ok(true)
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e.into()),
+        }
     }
 
     /// Write a record only if no file of that ID exists yet. Returns false when one does, and then
@@ -928,7 +943,10 @@ impl Project {
         let linked = fs::hard_link(&tmp, &path);
         let _ = fs::remove_file(&tmp);
         match linked {
-            Ok(()) => Ok(true),
+            Ok(()) => {
+                crate::inputsgen::move_or_leave_due(&crate::inputsgen::inputs_path(self));
+                Ok(true)
+            }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
             Err(e) => Err(e.into()),
         }
@@ -942,6 +960,7 @@ impl Project {
     /// Every record that can be read, and the files that cannot (name and error). One bad file
     /// never hides the others: status and doctor name it, and the plan check counts it as a problem.
     pub fn scan_records(&self, kind: Option<&Kind>) -> R<Scanned> {
+        crate::loadstats::bump(crate::loadstats::Kind::RecordScans, 1);
         let mut out: Vec<(String, u32, Value)> = Vec::new();
         let mut bad: Vec<(String, String)> = Vec::new();
         let dir = self.records_dir();
@@ -962,6 +981,7 @@ impl Project {
                     continue;
                 }
             }
+            crate::loadstats::bump(crate::loadstats::Kind::RecordFilesRead, 1);
             let parsed = fs::read_to_string(ent.path())
                 .map_err(|e| e.to_string())
                 .and_then(|s| {

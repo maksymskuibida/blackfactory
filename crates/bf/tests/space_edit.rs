@@ -3,6 +3,8 @@
 //! back every write the engine did not make with its text kept outside the project.
 
 mod common;
+#[path = "support/cpu_time.rs"]
+mod cpu_time;
 use bf::events;
 use bf::session::files::{self, SessionFile};
 use bf::spacefiles::{self, Change};
@@ -923,7 +925,9 @@ fn space_edit_log_prints_the_four_events_with_their_space_and_no_text_of_a_file(
 /// within the limits of T-3. A timing test: the space stands at the limit of D-65.
 mod timing {
     use super::*;
-    use std::time::Instant;
+
+    // Processor time, not wall time (R-120, D-240): it does not move with the load of the machine.
+    use super::cpu_time::{budget, measure, ms, stats};
 
     const RUNS: usize = 200;
     const MEDIAN_MS: f64 = 150.0;
@@ -1103,18 +1107,16 @@ mod timing {
                     h.write_all(b"extra\n").unwrap();
                 }
             }
-            let t = Instant::now();
-            let o = fx.bf_env(&fx.root, args, "", &[("BF_SESSION", "sess-t0")]);
-            times.push(t.elapsed().as_secs_f64() * 1000.0);
+            let (o, t) = measure(|| fx.bf_env(&fx.root, args, "", &[("BF_SESSION", "sess-t0")]));
+            times.push(ms(t));
             assert_eq!(o.code, 0, "{}", o.all());
         }
-        times.sort_by(|a, b| a.partial_cmp(b).unwrap());
-        (times[RUNS / 2], times[RUNS * 99 / 100])
+        stats(&mut times)
     }
 
     fn within(what: &str, (median, p99): (f64, f64)) {
-        assert!(median <= MEDIAN_MS, "{what}: median {median:.0} ms");
-        assert!(p99 <= P99_MS, "{what}: 99th percentile {p99:.0} ms");
+        budget(&format!("{what}: median"), median, MEDIAN_MS);
+        budget(&format!("{what}: 99th percentile"), p99, P99_MS);
     }
 
     #[test]
@@ -1141,12 +1143,7 @@ mod timing {
         let bare = fixture(named);
         let without = series(&bare, named, &["next", "--json"], false, false);
         within("next, none grown", with);
-        assert!(
-            with.0 <= without.0 + 5.0,
-            "readings: {:.0} ms with, {:.0} ms without",
-            with.0,
-            without.0
-        );
+        budget("readings: added median", with.0 - without.0, 5.0);
         // The second run on the default space: two of the five sessions tied to nothing.
         let fx = fixture("default");
         sessions(&fx, "default", 2);

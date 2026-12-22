@@ -60,21 +60,23 @@ impl Place {
     pub fn lock(self, p: &Project) -> R<crate::lock::EngineLock> {
         match self {
             Place::Intent => {
-                crate::lock::intent_log(p, &crate::strings::t("lock.step.write_run_log", &[]))
+                crate::lock::raw::intent_log(p, &crate::strings::t("lock.step.write_run_log", &[]))
             }
-            Place::Workspace => {
-                crate::lock::workspace(p, &crate::strings::t("lock.step.write_workspace_log", &[]))
-            }
+            Place::Workspace => crate::lock::raw::workspace(
+                p,
+                &crate::strings::t("lock.step.write_workspace_log", &[]),
+            ),
         }
     }
 
     /// A shared hold of this log's lock for a read.
     pub fn lock_shared(self, p: &Project) -> R<crate::lock::EngineLock> {
         match self {
-            Place::Intent => {
-                crate::lock::intent_log_shared(p, &crate::strings::t("lock.step.read_run_log", &[]))
-            }
-            Place::Workspace => crate::lock::workspace_shared(
+            Place::Intent => crate::lock::raw::intent_log_shared(
+                p,
+                &crate::strings::t("lock.step.read_run_log", &[]),
+            ),
+            Place::Workspace => crate::lock::raw::workspace_shared(
                 p,
                 &crate::strings::t("lock.step.read_workspace_log", &[]),
             ),
@@ -94,6 +96,10 @@ pub struct Head {
     /// SHA-256 of the policy the human accepted, and when (seconds since the epoch).
     pub policy_hash: Option<String>,
     pub policy_at: Option<u64>,
+    /// The sequence and hash of the last event that may change the guard table (D-232). A head with
+    /// none counts its count as the sequence.
+    pub input_seq: Option<u64>,
+    pub input_hash: Option<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -174,6 +180,8 @@ pub fn read_head_at(p: &Project, place: Place) -> Option<Head> {
         },
         policy_hash: v["policy_hash"].as_str().map(|s| s.to_string()),
         policy_at: v["policy_at"].as_u64(),
+        input_seq: v["input_seq"].as_u64(),
+        input_hash: v["input_hash"].as_str().map(|s| s.to_string()),
     })
 }
 
@@ -187,8 +195,14 @@ pub fn write_head_at(p: &Project, place: Place, h: &Head) -> R<()> {
         .iter()
         .map(|(k, r)| (k.clone(), json!({"branch": r.branch, "commit": r.commit})))
         .collect();
-    let v = json!({"count": h.count, "last_hash": h.last_hash, "repos": repos,
+    let mut v = json!({"count": h.count, "last_hash": h.last_hash, "repos": repos,
         "policy_hash": h.policy_hash, "policy_at": h.policy_at});
+    if let Some(n) = h.input_seq {
+        v["input_seq"] = json!(n);
+    }
+    if let Some(x) = &h.input_hash {
+        v["input_hash"] = json!(x);
+    }
     if let Some(dir) = place.head_path(p).parent() {
         fs::create_dir_all(dir)?;
     }
@@ -230,7 +244,7 @@ pub fn set_commits(p: &Project, commits: &[(String, String)]) -> R<()> {
     names.dedup();
     let mut locks = Vec::new();
     for n in names {
-        locks.push(crate::lock::repo(
+        locks.push(crate::lock::raw::repo(
             p,
             n,
             &crate::strings::t("lock.step.note_main_branch", &[]),
@@ -274,6 +288,7 @@ fn update_head_by(p: &Project, by: Option<String>, f: impl FnOnce(&mut Head) -> 
         crate::run::lock_repos(p, &p.repos, "lock.step.note_main_branch")?
     };
     let _lock = Place::Intent.lock(p)?;
+    let _hold = crate::loadstats::hold();
     let mut h = read_head(p).unwrap_or_default();
     let before = h.repos.clone();
     if f(&mut h) {
@@ -343,7 +358,7 @@ fn write_note_with(
     // The whole file is read and written again under its own lock, so two intents writing entries of
     // different repositories never lose each other's entry (D-55).
     let _file_lock =
-        crate::lock::main_note_file(p, &crate::strings::t("lock.step.note_main_branch", &[]))?;
+        crate::lock::raw::main_note_file(p, &crate::strings::t("lock.step.note_main_branch", &[]))?;
     let mut note = read_note(p);
     let mut changed = false;
     for (k, r) in after {
@@ -402,7 +417,7 @@ pub fn ensure_head(p: &Project) -> R<()> {
     if read_head(p).is_some() {
         return Ok(());
     }
-    let log = super::load_log(p)?;
+    let log = crate::statecache::loaded::log_whole(p)?;
     if log.chain_ok {
         write_head(
             p,

@@ -7,6 +7,7 @@
 
 use crate::events;
 use crate::refusal::{err, refuse, R};
+use crate::statecache::Cx;
 use crate::store::{s, str_list, Project};
 use crate::strings;
 use crate::util;
@@ -16,6 +17,7 @@ use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+#[derive(Clone)]
 pub struct Receipt {
     pub v: Value,
     pub seal_ok: bool,
@@ -154,15 +156,21 @@ fn seal_input(v: &Value) -> String {
 }
 
 /// A hash of the screen records as they are now: what a design-stage UI/UX judgment looked at.
+/// The thin form of C-66: it builds a context with no cache for its one call.
 pub fn screens_hash(p: &Project) -> R<String> {
-    let mut recs = p.list_records(crate::schema::kind_by_name("screen"))?;
+    screens_hash_cx(&mut Cx::uncached(p))
+}
+
+/// `screens_hash`, asking the command's context for the records.
+pub fn screens_hash_cx(cx: &mut Cx) -> R<String> {
+    let mut recs = cx.records(crate::schema::kind_by_name("screen"))?;
     recs.sort_by(|a, b| s(a, "id").cmp(s(b, "id")));
     let mut text: Vec<String> = recs
         .iter()
         .map(|r| format!("{}:{}", s(r, "id"), record_hash(r)))
         .collect();
     // The journeys too: a changed journey makes a design-stage UI/UX judgment stale.
-    let mut js = p.list_records(crate::schema::kind_by_name("journey"))?;
+    let mut js = cx.records(crate::schema::kind_by_name("journey"))?;
     js.sort_by(|a, b| s(a, "id").cmp(s(b, "id")));
     text.extend(
         js.iter()
@@ -223,14 +231,56 @@ fn put_out_line(cid: &str, by: &str, unit: &str, command: &str, wt: &Path) -> St
 }
 
 pub fn load_receipts(p: &Project) -> R<Vec<Receipt>> {
+    crate::loadstats::bump(crate::loadstats::Kind::ReceiptScans, 1);
+    let st = crate::events::replay(p).ok();
+    let rd = match fs::read_dir(p.receipts_dir()) {
+        Ok(r) => r,
+        Err(_) => return Ok(Vec::new()),
+    };
+    let mut paths: Vec<_> = rd.flatten().map(|e| e.path()).collect();
+    paths.sort();
+    let mut files = Vec::new();
+    for path in paths {
+        if let Some(v) = read_receipt_file(&path)? {
+            files.push(v);
+        }
+    }
+    Ok(receipts_from(p, files, st.as_ref(), |id| {
+        p.get_record(id).ok().flatten()
+    }))
+}
+
+/// One receipt file as a value: none when it is no `.toml` file, does not parse, or is a copy under
+/// another name (a receipt's id is its file name: a copy is not a second receipt).
+pub fn read_receipt_file(path: &Path) -> R<Option<Value>> {
+    if path.extension().and_then(|e| e.to_str()) != Some("toml") {
+        return Ok(None);
+    }
+    crate::loadstats::bump(crate::loadstats::Kind::ReceiptFilesRead, 1);
+    let text = fs::read_to_string(path)?;
+    let Ok(v) = toml::from_str::<Value>(&text) else {
+        return Ok(None);
+    };
+    if path.file_stem().and_then(|f| f.to_str()) != v.get("id").and_then(|x| x.as_str()) {
+        return Ok(None);
+    }
+    Ok(Some(v))
+}
+
+/// The receipts of receipt files already read, in the order given: each one's seal checked, and whether
+/// it is out of count (`stale`) judged from the state's floors and the check record `record_of` gives. A
+/// command's context calls it again over the cached files when the state or a record moved, and
+/// replaces one entry alone when one receipt file was written.
+pub fn receipts_from(
+    p: &Project,
+    files: Vec<Value>,
+    st: Option<&crate::events::State>,
+    mut record_of: impl FnMut(&str) -> Option<Value>,
+) -> Vec<Receipt> {
     let key = read_key(p);
     // Receipts that an approved amendment put out of count: for a re-opened check, those up to the
     // newest one on file when the amendment was approved.
-    let st = crate::events::replay(p).ok();
-    let floors = st
-        .as_ref()
-        .map(|st| st.reopen_floor.clone())
-        .unwrap_or_default();
+    let floors = st.map(|st| st.reopen_floor.clone()).unwrap_or_default();
     // The human's request that a check run again puts its receipts at that content out of count, up to the
     // newest one on file when the request was made.
     let mut rerun_floors: std::collections::HashMap<(String, String), u64> =
@@ -244,26 +294,9 @@ pub fn load_receipts(p: &Project) -> R<Vec<Receipt>> {
         }
     }
     let mut out = Vec::new();
-    let rd = match fs::read_dir(p.receipts_dir()) {
-        Ok(r) => r,
-        Err(_) => return Ok(out),
-    };
-    let mut paths: Vec<_> = rd.flatten().map(|e| e.path()).collect();
-    paths.sort();
     let mut checks: std::collections::HashMap<String, (String, String)> =
         std::collections::HashMap::new();
-    for path in paths {
-        if path.extension().and_then(|e| e.to_str()) != Some("toml") {
-            continue;
-        }
-        let text = fs::read_to_string(&path)?;
-        let Ok(v) = toml::from_str::<Value>(&text) else {
-            continue;
-        };
-        // A receipt's id is its file name: a copy under another name is not a second receipt.
-        if path.file_stem().and_then(|f| f.to_str()) != v.get("id").and_then(|x| x.as_str()) {
-            continue;
-        }
+    for v in files {
         let want = v.get("seal").and_then(|x| x.as_str()).unwrap_or("");
         let seal_ok = match &key {
             Some(k) => !want.is_empty() && seal(k, &v) == want,
@@ -273,8 +306,8 @@ pub fn load_receipts(p: &Project) -> R<Vec<Receipt>> {
         let attached = cid.starts_with(crate::checks::ATTACHED_PREFIX);
         let (hash, how) = checks
             .entry(cid.clone())
-            .or_insert_with(|| match p.get_record(&cid) {
-                Ok(Some(rec)) => (record_hash(&rec), s(&rec, "how").to_string()),
+            .or_insert_with(|| match record_of(&cid) {
+                Some(rec) => (record_hash(&rec), s(&rec, "how").to_string()),
                 _ if attached => ("attached".to_string(), "command".to_string()),
                 _ => (String::new(), String::new()),
             })
@@ -298,7 +331,7 @@ pub fn load_receipts(p: &Project) -> R<Vec<Receipt>> {
             how,
         });
     }
-    Ok(out)
+    out
 }
 
 fn next_receipt_id(p: &Project) -> String {
@@ -318,7 +351,7 @@ fn next_receipt_id(p: &Project) -> String {
     format!("rc-{:05}", max + 1)
 }
 
-pub(crate) fn write_receipt(p: &Project, mut v: Value) -> R<Value> {
+pub fn write_receipt(p: &Project, mut v: Value) -> R<Value> {
     let key = read_key(p).ok_or_else(|| {
         refuse(
             strings::t("sweep_core.evidence.write_receipt.1", &[]),
@@ -349,6 +382,8 @@ pub(crate) fn write_receipt(p: &Project, mut v: Value) -> R<Value> {
             Ok(mut f) => {
                 use std::io::Write;
                 f.write_all(text.as_bytes())?;
+                drop(f);
+                crate::inputsgen::move_or_leave_due(&crate::inputsgen::receipts_path(p));
                 return Ok(v);
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -524,7 +559,7 @@ pub fn run_at(
 
 /// The check the engine attached to a unit (R-76), as a record-shaped value: it has no record file, the
 /// list that applies to the unit says what it is.
-fn attached_record(p: &Project, check_id: &str, unit: Option<&str>) -> R<Value> {
+fn attached_record(cx: &mut Cx, check_id: &str, unit: Option<&str>) -> R<Value> {
     let Some(u) = unit else {
         return Err(refuse(
             strings::t(
@@ -536,9 +571,10 @@ fn attached_record(p: &Project, check_id: &str, unit: Option<&str>) -> R<Value> 
             strings::t("sweep_core.evidence.attached_record.4", &[]),
         ));
     };
-    let st = events::replay(p)?;
-    let pl = crate::plan::load(p)?;
-    match crate::checks::attached_by_id(p, &pl, &st, u, check_id) {
+    let p = &cx.project().clone();
+    let st = cx.state()?.clone();
+    let pl = cx.plan()?;
+    match crate::checks::attached_by_id(p, pl, &st, u, check_id) {
         Some(a) => Ok(json!({"id": check_id, "kind": "check", "how": "command",
             "command": a.command, "heavy": a.heavy, "scope": "unit"})),
         None => Err(refuse(
@@ -575,36 +611,55 @@ fn earlier_runs<'a>(
         .collect()
 }
 
+/// The receipts as they stand now: the context is brought forward first, since another run may have
+/// written one since it was asked, and the repeat and order rules read the receipts as they lie.
+fn fresh_receipts(cx: &mut Cx) -> R<&[Receipt]> {
+    cx.renew()?;
+    cx.receipts()
+}
+
 /// True when the command already ran for the check on the content now in `top` and passed: the engine
 /// need not run it again (R-32).
+/// The thin form of C-66: it builds a context with no cache for its one call.
 pub fn passed_on_content(p: &Project, check_id: &str, argv: &[String], top: &Path) -> R<bool> {
-    let content = p.content_hash(top)?;
-    let receipts = load_receipts(p)?;
-    Ok(earlier_runs(&receipts, check_id, &argv.join(" "), &content)
+    passed_on_content_cx(&mut Cx::uncached(p), check_id, argv, top)
+}
+
+/// `passed_on_content`, asking the command's context for the receipts.
+pub fn passed_on_content_cx(cx: &mut Cx, check_id: &str, argv: &[String], top: &Path) -> R<bool> {
+    let content = cx.project().content_hash(top)?;
+    let receipts = fresh_receipts(cx)?;
+    Ok(earlier_runs(receipts, check_id, &argv.join(" "), &content)
         .iter()
         .any(|r| r.passes()))
 }
 
 /// The number the next run of this command has on the content now in `top`: the runs recorded plus one.
+/// The thin form of C-66: it builds a context with no cache for its one call.
 pub fn next_attempt(p: &Project, check_id: &str, argv: &[String], top: &Path) -> R<u64> {
-    let content = p.content_hash(top)?;
-    let receipts = load_receipts(p)?;
-    Ok(earlier_runs(&receipts, check_id, &argv.join(" "), &content).len() as u64 + 1)
+    next_attempt_cx(&mut Cx::uncached(p), check_id, argv, top)
+}
+
+/// `next_attempt`, asking the command's context for the receipts.
+pub fn next_attempt_cx(cx: &mut Cx, check_id: &str, argv: &[String], top: &Path) -> R<u64> {
+    let content = cx.project().content_hash(top)?;
+    let receipts = fresh_receipts(cx)?;
+    Ok(earlier_runs(receipts, check_id, &argv.join(" "), &content).len() as u64 + 1)
 }
 
 /// R-57: the same command on the same content as a recorded run is refused, unless it is stated as
 /// a deliberate repeat with the number of the attempt (one more than the runs recorded) and a reason.
 fn refuse_repeat(
-    p: &Project,
+    cx: &mut Cx,
     check_id: &str,
     argv: &[String],
     content: &str,
     repeat: Repeat,
     unit: Option<&str>,
 ) -> R<()> {
-    let receipts = load_receipts(p)?;
+    let receipts = fresh_receipts(cx)?;
     let command = argv.join(" ");
-    let n = earlier_runs(&receipts, check_id, &command, content).len() as u64;
+    let n = earlier_runs(receipts, check_id, &command, content).len() as u64;
     let unit_flag = unit
         .map(|u| strings::t("sweep_core.evidence.refuse_repeat.11", &[("u", u)]))
         .unwrap_or_default();
@@ -678,6 +733,8 @@ fn refuse_repeat(
     }
 }
 
+/// The thin form of C-66: it builds a context with no cache for its one call, until the callers of it
+/// take the command's context.
 pub fn run_with(
     p: &Project,
     check_id: &str,
@@ -686,13 +743,26 @@ pub fn run_with(
     top: &Path,
     repeat: Repeat,
 ) -> R<Value> {
-    run_in(p, check_id, unit, argv, top, repeat, false)
+    run_with_cx(&mut Cx::uncached(p), check_id, unit, argv, top, repeat)
 }
 
-/// `run_with`; `inner` is one folder's run of a check that runs in several repository copies of a
+/// `run_with`, asking the command's context: it holds no engine lock of its own, and each read of the
+/// receipts brings the context forward first.
+pub fn run_with_cx(
+    cx: &mut Cx,
+    check_id: &str,
+    unit: Option<&str>,
+    argv: &[String],
+    top: &Path,
+    repeat: Repeat,
+) -> R<Value> {
+    run_in(cx, check_id, unit, argv, top, repeat, false)
+}
+
+/// `run_with_cx`; `inner` is one folder's run of a check that runs in several repository copies of a
 /// checkpoint, whose order (R-33) was judged once for the checkpoint's folder.
 fn run_in(
-    p: &Project,
+    cx: &mut Cx,
     check_id: &str,
     unit: Option<&str>,
     argv: &[String],
@@ -700,6 +770,7 @@ fn run_in(
     repeat: Repeat,
     inner: bool,
 ) -> R<Value> {
+    let p = &cx.project().clone();
     if argv.is_empty() {
         return Err(refuse(
             strings::t("sweep_core.evidence.run_with.1", &[]),
@@ -709,7 +780,7 @@ fn run_in(
         ));
     }
     let chk = if check_id.starts_with(crate::checks::ATTACHED_PREFIX) {
-        attached_record(p, check_id, unit)?
+        attached_record(cx, check_id, unit)?
     } else {
         p.require_record(check_id)?
     };
@@ -738,12 +809,15 @@ fn run_in(
     let full_suite = LANDING_RUN.load(std::sync::atomic::Ordering::SeqCst)
         && check_id.starts_with(crate::checks::ATTACHED_PREFIX)
         && unit.is_some_and(|u| {
-            let (Ok(st), Ok(pl)) = (events::replay(p), crate::plan::load(p)) else {
+            let Ok(st) = cx.state().cloned() else {
                 return false;
             };
-            crate::checks::attached_by_id(p, &pl, &st, u, check_id)
+            let Ok(pl) = cx.plan() else {
+                return false;
+            };
+            crate::checks::attached_by_id(p, pl, &st, u, check_id)
                 .is_some_and(|a| a.kind == "suite")
-                && listed_command(p, &pl, &st, u, check_id).as_deref() == Some(argv)
+                && listed_command(p, pl, &st, u, check_id).as_deref() == Some(argv)
         });
     // Under the landing acceptance the command that runs is the list's, so that is the one tested.
     let operator = if full_suite {
@@ -763,15 +837,15 @@ fn run_in(
         ));
     }
     {
-        let st = events::replay(p)?;
+        let st = cx.state()?;
         let mut drafts = vec![chk.clone()];
         if let Some(u) = unit {
             drafts.extend(p.get_record(u)?);
         }
         for d in &drafts {
-            if let Some(a) = crate::gates::unapproved_change(&st, d) {
+            if let Some(a) = crate::gates::unapproved_change(st, d) {
                 return Err(crate::gates::draft_refusal(
-                    &st,
+                    st,
                     &crate::strings::t("cli.amend.draft_what.run_evidence", &[("check", check_id)]),
                     s(d, "id"),
                     &a,
@@ -809,7 +883,7 @@ fn run_in(
     let top = top.to_path_buf();
     let before = p.content_hash(&top)?;
     if !inner {
-        refuse_out_of_order(p, &chk, check_id, unit, &before)?;
+        refuse_out_of_order(cx, &chk, check_id, unit, &before)?;
     }
     // The mockup check runs in the engine's own process and is not a repeat: it runs again on a new
     // snapshot or new states with the content unchanged, and its receipt says what it ran on (R-25).
@@ -822,7 +896,7 @@ fn run_in(
         }
         return Ok(v);
     }
-    refuse_repeat(p, check_id, argv, &before, repeat, unit)?;
+    refuse_repeat(cx, check_id, argv, &before, repeat, unit)?;
     // A command check whose command is exactly a scan runs in the engine's process: the sandbox keeps
     // the sealing key from the command a worker passes, so the scan could not write its own receipt there.
     if let Some(sub) = crate::scan::scan_sub(argv) {
@@ -838,11 +912,16 @@ fn run_in(
     // `repos` names, each with its own receipt, and one receipt for the checkpoint's folder says whether
     // every run passed.
     if !inner && !check_id.starts_with(crate::checks::ATTACHED_PREFIX) {
-        let pl = crate::plan::load(p)?;
-        if let Some(k) = crate::checkrepos::checkpoint_of_folder(p, &pl, &top) {
-            let dirs = crate::checkrepos::folders(p, &pl, &k, &chk)?;
+        let dirs = {
+            let pl = cx.plan()?;
+            match crate::checkrepos::checkpoint_of_folder(p, pl, &top) {
+                Some(k) => Some(crate::checkrepos::folders(p, pl, &k, &chk)?),
+                None => None,
+            }
+        };
+        if let Some(dirs) = dirs {
             if dirs != [top.clone()] {
-                return run_folders(p, check_id, unit, argv, &top, &before, &dirs, repeat);
+                return run_folders(cx, check_id, unit, argv, &top, &before, &dirs, repeat);
             }
         }
     }
@@ -856,8 +935,8 @@ fn run_in(
     let (mut server, mut cache_note) = cache_server(p, s(&chk, "scope"), unit, &top, limit);
     let mut key = run_key_with(p, argv, &before, &top, server.is_some());
     if repeat.is_none() {
-        let receipts = load_receipts(p)?;
-        if let Some(src) = find_run(&receipts, &key) {
+        let receipts = fresh_receipts(cx)?;
+        if let Some(src) = find_run(receipts, &key) {
             let src = src.v.clone();
             drop(server);
             return counted_receipt(p, check_id, unit, &src, &key);
@@ -878,7 +957,7 @@ fn run_in(
     }
     // R-63: a heavy check takes a place first and waits its turn; the wait is no attempt.
     let _place = if heavy {
-        take_place(p, check_id, unit)?
+        take_place_cx(cx, check_id, unit)?
     } else {
         None
     };
@@ -890,8 +969,8 @@ fn run_in(
         if fresh.is_some() != key.sandbox.ends_with("compile-cache") {
             key = run_key_with(p, argv, &before, &top, fresh.is_some());
             if repeat.is_none() {
-                let receipts = load_receipts(p)?;
-                if let Some(src) = find_run(&receipts, &key) {
+                let receipts = fresh_receipts(cx)?;
+                if let Some(src) = find_run(receipts, &key) {
                     let src = src.v.clone();
                     drop(fresh);
                     return counted_receipt(p, check_id, unit, &src, &key);
@@ -1020,7 +1099,7 @@ fn run_in(
 /// already ran on its content for this check runs again as a stated repeat.
 #[allow(clippy::too_many_arguments)]
 fn run_folders(
-    p: &Project,
+    cx: &mut Cx,
     check_id: &str,
     unit: Option<&str>,
     argv: &[String],
@@ -1029,6 +1108,7 @@ fn run_folders(
     dirs: &[std::path::PathBuf],
     repeat: Repeat,
 ) -> R<Value> {
+    let p = &cx.project().clone();
     let started = std::time::Instant::now();
     let default_reason = strings::t("check_repos.folders.reason", &[]);
     let reason = match repeat {
@@ -1039,7 +1119,7 @@ fn run_folders(
     for d in dirs {
         let n = next_attempt(p, check_id, argv, d)?;
         let rep = (n > 1).then_some((n, reason.as_str()));
-        runs.push(run_in(p, check_id, unit, argv, d, rep, true)?);
+        runs.push(run_in(cx, check_id, unit, argv, d, rep, true)?);
     }
     let failed = runs.iter().find(|r| r["exit"].as_i64() != Some(0));
     let exit = failed.map(|r| r["exit"].clone()).unwrap_or(json!(0));
@@ -1321,7 +1401,7 @@ fn counted_receipt(
 /// R-33: a check every unit must pass is refused while one before it in the list has no passing
 /// receipt on the content; a check that `needs` others is refused while one of them has none.
 fn refuse_out_of_order(
-    p: &Project,
+    cx: &mut Cx,
     chk: &Value,
     check_id: &str,
     unit: Option<&str>,
@@ -1332,19 +1412,20 @@ fn refuse_out_of_order(
     if needs.is_empty() && !attached {
         return Ok(());
     }
-    let receipts = load_receipts(p)?;
+    let p = &cx.project().clone();
+    let receipts = fresh_receipts(cx)?.to_vec();
     let earlier: Option<String> = if attached {
         match unit {
             Some(u) => {
-                let st = events::replay(p)?;
-                let pl = crate::plan::load(p)?;
+                let st = cx.state()?.clone();
+                let pl = cx.plan()?;
                 if LANDING_RUN.load(std::sync::atomic::Ordering::SeqCst) {
                     // A landing run puts the list's own suite command where a unit's named tests stand.
-                    let list = crate::checks::attached_for_unit(p, &pl, &st, u).0;
+                    let list = crate::checks::attached_for_unit(p, pl, &st, u).0;
                     let at = list.iter().position(|a| a.id() == check_id);
                     at.and_then(|at| {
                         list.iter().take(at).find(|a| {
-                            let want = listed_command(p, &pl, &st, u, &a.id())
+                            let want = listed_command(p, pl, &st, u, &a.id())
                                 .unwrap_or_else(|| a.command.clone())
                                 .join(" ");
                             !receipts.iter().any(|r| {
@@ -1357,7 +1438,7 @@ fn refuse_out_of_order(
                     })
                     .map(|a| a.id())
                 } else {
-                    crate::checks::earlier_unpassed(p, &pl, &st, &receipts, u, check_id, content)
+                    crate::checks::earlier_unpassed(p, pl, &st, &receipts, u, check_id, content)
                         .map(|a| a.id())
                 }
             }
@@ -1554,8 +1635,16 @@ fn epoch() -> u64 {
 
 /// Take a place for a heavy check, waiting in turn when the plan's limit is reached. None when the plan
 /// states no limit. A waiting check is served before one that came later.
+///
+/// The thin form of C-66: it builds a context with no cache for its one call.
 pub fn take_place(p: &Project, check_id: &str, unit: Option<&str>) -> R<Option<Place>> {
-    let Some(limit) = crate::plan::load(p)?.heavy_limit() else {
+    take_place_cx(&mut Cx::uncached(p), check_id, unit)
+}
+
+/// `take_place`, asking the command's context for the plan.
+pub fn take_place_cx(cx: &mut Cx, check_id: &str, unit: Option<&str>) -> R<Option<Place>> {
+    let p = &cx.project().clone();
+    let Some(limit) = cx.plan()?.heavy_limit() else {
         return Ok(None);
     };
     let dir = places_dir(p);
@@ -2108,6 +2197,8 @@ pub struct Judgment<'a> {
     pub kind: Option<&'a str>,
 }
 
+/// The thin form of C-66: it builds a context with no cache for its one call, until the callers of it
+/// take the command's context.
 pub fn attach(
     p: &Project,
     check_id: &str,
@@ -2115,6 +2206,18 @@ pub fn attach(
     unit: Option<&str>,
     j: &Judgment,
 ) -> R<Value> {
+    attach_cx(&mut Cx::uncached(p), check_id, file, unit, j)
+}
+
+/// `attach`, asking the command's context for the state and the plan.
+pub fn attach_cx(
+    cx: &mut Cx,
+    check_id: &str,
+    file: &Path,
+    unit: Option<&str>,
+    j: &Judgment,
+) -> R<Value> {
+    let p = &cx.project().clone();
     // Resolved again now: a link that leads into the state folder is refused.
     let resolved = p.safe_input(file)?;
     let file = resolved.as_path();
@@ -2189,7 +2292,7 @@ pub fn attach(
         let is_step = s(&chk, "named") == "built-uiux-verification"
             && crate::uiux::parse_step(says).is_some();
         if matches!(j.outcome, Some("met") | Some("failed")) && !is_step {
-            refuse_audit_mark(p, &chk, &strings::t("sweep_core.evidence.attach.28", &[]))?;
+            refuse_audit_mark(cx, &chk, &strings::t("sweep_core.evidence.attach.28", &[]))?;
         }
         if s(&chk, "how") != "agent" {
             return Err(refuse(
@@ -2212,7 +2315,7 @@ pub fn attach(
             .map(|c| c.stage == crate::checks::Stage::Design)
             .unwrap_or(false);
         // A design review has its own rules for the token, the hold of open findings and the park.
-        let st = events::replay(p)?;
+        let st = cx.state()?.clone();
         review = crate::checks::review::on_attach(
             p,
             &st,
@@ -2228,7 +2331,7 @@ pub fn attach(
             // the verifier's token for a checkpoint check; the reviewer's for a unit's own check; the
             // token of a built-stage role of the check's family on that checkpoint or unit. A builder
             // holds none of them, so it cannot settle a check for its own unit.
-            let pl = crate::plan::load(p)?;
+            let pl = cx.plan()?;
             let family_roles = |design: bool| -> Vec<&'static str> {
                 crate::roles::ROLES
                     .iter()
@@ -2255,7 +2358,7 @@ pub fn attach(
                     .filter(|k| str_list(k, "checks").iter().any(|c| c == check_id))
                 {
                     keys.push(format!("{}:verifier", s(k, "id")));
-                    if crate::ckaudit::is_source(&pl, s(k, "id"), check_id) {
+                    if crate::ckaudit::is_source(pl, s(k, "id"), check_id) {
                         keys.push(crate::ckaudit::token_key(s(k, "id"), check_id));
                     }
                     for r in family_roles(false) {
@@ -2365,6 +2468,8 @@ pub fn attach(
 /// `bf evidence fail|unreachable <check> --reason ...`: the verifier records that a check ran and
 /// does not match (`fail`) or could not be run (`unreachable`). A sealed record bound to the content,
 /// never a pass.
+///
+/// The thin form of C-66: it builds a context with no cache for its one call.
 pub fn outcome(
     p: &Project,
     check_id: &str,
@@ -2372,6 +2477,18 @@ pub fn outcome(
     reason: &str,
     unit: Option<&str>,
 ) -> R<Value> {
+    outcome_cx(&mut Cx::uncached(p), check_id, kind, reason, unit)
+}
+
+/// `outcome`, asking the command's context for the plan of an audit's refusal.
+pub fn outcome_cx(
+    cx: &mut Cx,
+    check_id: &str,
+    kind: &str,
+    reason: &str,
+    unit: Option<&str>,
+) -> R<Value> {
+    let p = &cx.project().clone();
     let chk = p.require_record(check_id)?;
     if s(&chk, "kind") != "check" {
         return Err(refuse(
@@ -2392,7 +2509,7 @@ pub fn outcome(
         )?;
     }
     if kind == "fail" {
-        refuse_audit_mark(p, &chk, &strings::t("sweep_core.evidence.outcome.10", &[]))?;
+        refuse_audit_mark(cx, &chk, &strings::t("sweep_core.evidence.outcome.10", &[]))?;
     }
     if reason.trim().is_empty() {
         return Err(refuse(
@@ -2567,7 +2684,21 @@ pub const JUDGEMENTS: [&str; 3] = ["flaky", "failure", "other"];
 /// check that failed and then passed on a deliberate repeat at the same content. Flaky and other count
 /// the pass (flaky is flagged on the receipt); a failure stands as a `fail` receipt, so the check goes
 /// to the checkpoint fix.
+///
+/// The thin form of C-66: it builds a context with no cache for its one call.
 pub fn judge(p: &Project, check_id: &str, judgement: &str, reason: &str, top: &Path) -> R<Value> {
+    judge_cx(&mut Cx::uncached(p), check_id, judgement, reason, top)
+}
+
+/// `judge`, asking the command's context for the receipts.
+pub fn judge_cx(
+    cx: &mut Cx,
+    check_id: &str,
+    judgement: &str,
+    reason: &str,
+    top: &Path,
+) -> R<Value> {
+    let p = &cx.project().clone();
     if !JUDGEMENTS.contains(&judgement) {
         return Err(refuse(
             strings::t(
@@ -2597,7 +2728,7 @@ pub fn judge(p: &Project, check_id: &str, judgement: &str, reason: &str, top: &P
         ));
     }
     let content = p.content_hash(top)?;
-    let receipts = load_receipts(p)?;
+    let receipts = fresh_receipts(cx)?;
     let here: Vec<&Receipt> = receipts
         .iter()
         .filter(|r| r.check() == check_id && r.content() == content)
@@ -2739,19 +2870,19 @@ pub fn review_receipt(p: &Project, check_id: &str, content: &str, says: &str) ->
 
 /// An audit source of a checkpoint takes no met or failed mark from a worker: the engine writes its receipt
 /// from the auditor's report (R-77). A check that is no audit source is not touched.
-fn refuse_audit_mark(p: &Project, chk: &Value, what: &str) -> R<()> {
-    let pl = crate::plan::load(p)?;
+fn refuse_audit_mark(cx: &mut Cx, chk: &Value, what: &str) -> R<()> {
+    let pl = cx.plan()?;
     let id = s(chk, "id");
-    if !crate::ckaudit::is_source_anywhere(&pl, id) {
+    if !crate::ckaudit::is_source_anywhere(pl, id) {
         return Ok(());
     }
     let k = pl
         .checkpoints
         .iter()
         .map(|k| s(k, "id"))
-        .find(|k| crate::ckaudit::is_source(&pl, k, id))
+        .find(|k| crate::ckaudit::is_source(pl, k, id))
         .unwrap_or("");
-    let role = crate::ckaudit::role_of(&pl, id);
+    let role = crate::ckaudit::role_of(pl, id);
     let sub = [("what", what), ("check", id), ("k", k), ("role", role)];
     Err(crate::refusal::refuse_owned(
         crate::strings::t("ck_audit_order.refuse.mark.what", &sub),
@@ -2982,17 +3113,24 @@ pub fn verify(
     Ok((v.rows, v.ok))
 }
 
+/// The thin form of C-66: it builds a context with no cache for its one call.
 pub fn verify_full(p: &Project, unit: Option<&str>, checkpoint: Option<&str>) -> R<Verified> {
+    verify_full_cx(&mut Cx::uncached(p), unit, checkpoint)
+}
+
+/// `verify_full`, asking the command's context for the receipts, the state and the plan.
+pub fn verify_full_cx(cx: &mut Cx, unit: Option<&str>, checkpoint: Option<&str>) -> R<Verified> {
+    let p = &cx.project().clone();
     // A checkpoint's scope wins when both are given.
     let unit = if checkpoint.is_some() { None } else { unit };
-    let receipts = load_receipts(p)?;
-    let floors_st = crate::events::replay(p).unwrap_or_default();
+    let receipts = cx.receipts()?.to_vec();
+    let floors_st = cx.state().cloned().unwrap_or_default();
     let mut current: Option<(String, Vec<String>)> = None; // content hash and the checks in scope
     let mut pass_marks: Vec<PassAfterFailure> = Vec::new();
     let mut unmet: Vec<(String, String)> = Vec::new();
     if let Some(u) = unit {
         let dir = p.copy_dir(u);
-        let st = crate::events::replay(p)?;
+        let st = cx.state()?.clone();
         // A landed unit's working copy is removed: its content is what its `unit.land` event recorded.
         let landed = st
             .units
@@ -3006,8 +3144,8 @@ pub fn verify_full(p: &Project, unit: Option<&str>, checkpoint: Option<&str>) ->
                 p.content_hash(&top)?
             }
         };
-        let pl = crate::plan::load(p)?;
-        let needs = unit_landing_needs(p, &pl, &st, &receipts, u, &content);
+        let pl = cx.plan()?;
+        let needs = unit_landing_needs(p, pl, &st, &receipts, u, &content);
         for n in &needs {
             match n.met {
                 Some(pass) => pass_marks.extend(pass_after_failure(&receipts, &n.id, pass)),

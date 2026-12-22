@@ -420,8 +420,9 @@ fn r2_5_the_holder_of_a_place_names_the_space_and_the_intent() {
 
 // ---- r2.6 ------------------------------------------------------------------------------------------
 
-#[test]
-fn r2_6_the_sessions_lock_waits_with_a_limit_names_its_holder_and_is_listed() {
+/// The move that meets the held `sessions.lock`, refused after the wait limit and let through once the
+/// lock is let go; `timed` also checks that the refusal came only after the wait limit.
+fn the_move_meets_the_held_sessions_lock(timed: bool) {
     let w = TwoIntents::new();
     let pa = w.project("default", "alpha");
     // The session has the notice and then the human's answer, so its move on those words is allowed.
@@ -444,8 +445,11 @@ fn r2_6_the_sessions_lock_waits_with_a_limit_names_its_holder_and_is_listed() {
     let env = [("BF_SESSION", "waiting-one"), ("BF_LOCK_WAIT_MS", "300")];
     let t = std::time::Instant::now();
     let o = w.bf_env(&args, &env);
+    let took = t.elapsed();
     assert_eq!(o.code, 2, "{}", o.all());
-    assert!(t.elapsed() >= std::time::Duration::from_millis(250), "refused before the wait limit");
+    if timed {
+        assert!(took >= std::time::Duration::from_millis(250), "refused before the wait limit");
+    }
     assert!(o.all().contains("tie or move a session"), "{}", o.all());
     assert!(o.all().contains("did not finish in time"), "{}", o.all());
     assert!(
@@ -461,6 +465,16 @@ fn r2_6_the_sessions_lock_waits_with_a_limit_names_its_holder_and_is_listed() {
     assert_eq!(o.code, 0, "{}", o.all());
     let f = files::read(&pa, "waiting-one").unwrap().unwrap();
     assert_eq!(f.intent.as_deref(), Some("gamma"));
+}
+
+#[test]
+fn r2_6_the_sessions_lock_waits_with_a_limit_names_its_holder_and_is_listed() {
+    the_move_meets_the_held_sessions_lock(false);
+}
+
+#[test]
+fn timing_r2_6_the_sessions_lock_refuses_only_after_its_wait_limit() {
+    the_move_meets_the_held_sessions_lock(true);
 }
 
 #[test]

@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 
 /// A stay or a release: when, in which session, and how (`message` or `ask`).
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Act {
     pub at: String,
     pub session: String,
@@ -18,7 +18,7 @@ pub struct Act {
 }
 
 /// The run's flag, as the replay of the log leaves it.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Flag {
     pub on: bool,
     pub since: String,

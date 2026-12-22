@@ -1,28 +1,31 @@
 //! Timing tests. T-1: queries and state changes on 1,000 records. T-11: gate pages.
 //! T-12: the guard hook. They print medians and fail only on gross regressions:
 //! the thresholds are several times the design targets because the machine may be busy.
+//! A budget timing measures processor time (C-60, D-240), not wall time, and fails over its limit
+//! only in a release build; in a debug build it prints its time and passes. The wall-time test here
+//! is `k11_...`, which checks a wait.
 //! Run with `cargo test --package=bf timing:: -- --nocapture --test-threads=1` to see the numbers
 //! (the test files are one program, so a file is selected by its test path, not by `--test`).
 
 mod common;
 use common::*;
+#[path = "support/cpu_time.rs"]
+mod cpu_time;
+use cpu_time::{budget, measure, ms, stats};
 use std::fs;
 use std::time::Instant;
 
-fn stats(v: &mut [f64]) -> (f64, f64) {
-    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    (
-        v[v.len() / 2],
-        v[((v.len() as f64 - 1.0) * 0.99).round() as usize],
-    )
+/// The processor time of one call of the engine through the fixture, in milliseconds.
+fn cpu_ms<T>(f: impl FnOnce() -> T) -> (T, f64) {
+    let (v, d) = measure(f);
+    (v, ms(d))
 }
 
 fn time_cmd(fx: &Fx, args: &[&str], n: usize) -> (f64, f64) {
     let mut v = Vec::new();
     for _ in 0..n {
-        let t = Instant::now();
-        let o = fx.bf(args);
-        v.push(t.elapsed().as_secs_f64() * 1000.0);
+        let (o, t) = cpu_ms(|| fx.bf(args));
+        v.push(t);
         assert!(o.code == 0 || o.code == 2, "{args:?}: {}", o.all());
     }
     stats(&mut v)
@@ -90,11 +93,8 @@ fn t1_queries_and_state_changes_on_1000_records() {
     for (name, a) in &queries {
         let (m, p99) = time_cmd(&fx, a, 15);
         println!("  {name:<26} median {m:>7.1} ms   p99 {p99:>7.1} ms");
-        assert!(m < 250.0, "{name}: median {m:.1} ms is a gross regression");
-        assert!(
-            p99 < 1000.0,
-            "{name}: p99 {p99:.1} ms is a gross regression"
-        );
+        budget(&format!("{name}: median"), m, 250.0);
+        budget(&format!("{name}: p99"), p99, 1000.0);
     }
 
     // State changes: design target median 150 ms, p99 500 ms. Failing thresholds: 5x.
@@ -111,15 +111,16 @@ fn t1_queries_and_state_changes_on_1000_records() {
             ),
         )
         .unwrap();
-        let t = Instant::now();
-        let o = fx.bf(&[
-            "record",
-            "put",
-            "requirement",
-            "--file",
-            f.to_str().unwrap(),
-        ]);
-        put.push(t.elapsed().as_secs_f64() * 1000.0);
+        let (o, t) = cpu_ms(|| {
+            fx.bf(&[
+                "record",
+                "put",
+                "requirement",
+                "--file",
+                f.to_str().unwrap(),
+            ])
+        });
+        put.push(t);
         assert_eq!(o.code, 0, "{}", o.all());
     }
     let (m, p99) = stats(&mut put);
@@ -127,12 +128,12 @@ fn t1_queries_and_state_changes_on_1000_records() {
         "  {:<26} median {m:>7.1} ms   p99 {p99:>7.1} ms",
         "record put"
     );
-    assert!(m < 750.0 && p99 < 2500.0, "record put: {m:.1} / {p99:.1}");
+    budget("record put: median", m, 750.0);
+    budget("record put: p99", p99, 2500.0);
     let mut turn = Vec::new();
     for i in 0..15 {
-        let t = Instant::now();
-        let o = fx.human(&format!("message {i}"));
-        turn.push(t.elapsed().as_secs_f64() * 1000.0);
+        let (o, t) = cpu_ms(|| fx.human(&format!("message {i}")));
+        turn.push(t);
         assert_eq!(o.code, 0);
     }
     let (m, p99) = stats(&mut turn);
@@ -140,15 +141,16 @@ fn t1_queries_and_state_changes_on_1000_records() {
         "  {:<26} median {m:>7.1} ms   p99 {p99:>7.1} ms",
         "human-turn"
     );
-    assert!(m < 750.0 && p99 < 2500.0, "human-turn: {m:.1} / {p99:.1}");
-    let t = Instant::now();
-    fx.must(&["gate", "open", "architecture"]);
-    let ms = t.elapsed().as_secs_f64() * 1000.0;
+    budget("human-turn: median", m, 750.0);
+    budget("human-turn: p99", p99, 2500.0);
+    let ((), gate_ms) = cpu_ms(|| {
+        fx.must(&["gate", "open", "architecture"]);
+    });
     println!(
-        "  {:<26} once         {ms:>7.1} ms (snapshots 300 records)",
+        "  {:<26} once         {gate_ms:>7.1} ms (snapshots 300 records)",
         "gate open"
     );
-    assert!(ms < 2500.0);
+    budget("gate open", gate_ms, 2500.0);
 }
 
 #[test]
@@ -159,14 +161,13 @@ fn t11_gate_pages_are_built_in_under_a_second() {
     for gate in ["requirements", "architecture", "plan"] {
         let mut v = Vec::new();
         for _ in 0..5 {
-            let t = Instant::now();
-            let o = fx.must(&["view", "gate", gate]);
-            v.push(t.elapsed().as_secs_f64() * 1000.0);
+            let (o, t) = cpu_ms(|| fx.must(&["view", "gate", gate]));
+            v.push(t);
             assert!(o.stdout.contains("\"contract\": 1"));
         }
         let (m, _) = stats(&mut v);
         println!("  gate {gate:<14} median {m:>7.1} ms");
-        assert!(m < 1000.0, "gate {gate}: {m:.1} ms");
+        budget(&format!("gate {gate}"), m, 1000.0);
     }
 }
 
@@ -189,9 +190,8 @@ fn t12_the_guard_hook_is_fast() {
         let payload = c.to_string();
         let mut v = Vec::new();
         for _ in 0..60 {
-            let t = Instant::now();
-            let o = fx.bf_stdin(&fx.root, &["guard"], &payload);
-            v.push(t.elapsed().as_secs_f64() * 1000.0);
+            let (o, t) = cpu_ms(|| fx.bf_stdin(&fx.root, &["guard"], &payload));
+            v.push(t);
             assert_eq!(o.code, 0);
         }
         let (m, p99) = stats(&mut v);
@@ -199,14 +199,8 @@ fn t12_the_guard_hook_is_fast() {
             "  call {i} ({})   median {m:>6.1} ms   p99 {p99:>6.1} ms",
             c["tool_name"]
         );
-        assert!(
-            m < 100.0,
-            "guard median {m:.1} ms is a gross regression (target 30)"
-        );
-        assert!(
-            p99 < 400.0,
-            "guard p99 {p99:.1} ms is a gross regression (target 100)"
-        );
+        budget("guard median (target 30)", m, 100.0);
+        budget("guard p99 (target 100)", p99, 400.0);
     }
 }
 
@@ -257,16 +251,15 @@ fn t12_the_guard_stays_fast_with_twenty_intents_of_which_five_build() {
     let fx = Fx::new();
     let mut v = Vec::new();
     for _ in 0..60 {
-        let t = Instant::now();
-        let o = fx.bf_stdin(&root, &["guard"], &payload);
-        v.push(t.elapsed().as_secs_f64() * 1000.0);
+        let (o, t) = cpu_ms(|| fx.bf_stdin(&root, &["guard"], &payload));
+        v.push(t);
         assert_eq!(o.code, 0, "{}", o.all());
         assert!(!o.stdout.contains("deny"), "{}", o.stdout);
     }
     let (m, p99) = stats(&mut v);
     println!("  20 intents, 5 build   median {m:>6.1} ms   p99 {p99:>6.1} ms");
-    assert!(m < 100.0, "guard median {m:.1} ms with 20 intents");
-    assert!(p99 < 400.0, "guard p99 {p99:.1} ms with 20 intents");
+    budget("guard median with 20 intents", m, 100.0);
+    budget("guard p99 with 20 intents", p99, 400.0);
 }
 
 #[test]
@@ -287,16 +280,15 @@ fn t4_the_guard_stays_fast_on_a_long_heredoc_and_a_long_command() {
         let payload = serde_json::json!({"tool_name": "Bash", "tool_input": {"command": cmd}, "cwd": fx.root.to_string_lossy()}).to_string();
         let mut v = Vec::new();
         for _ in 0..20 {
-            let t = Instant::now();
-            let o = fx.bf_stdin(&fx.root, &["guard"], &payload);
-            v.push(t.elapsed().as_secs_f64() * 1000.0);
+            let (o, t) = cpu_ms(|| fx.bf_stdin(&fx.root, &["guard"], &payload));
+            v.push(t);
             assert_eq!(o.code, 0);
             assert!(!o.stdout.contains("deny"), "{}", o.stdout);
         }
         let (m, p99) = stats(&mut v);
         println!("  T-4 long command  median {m:>6.1} ms   p99 {p99:>6.1} ms");
-        assert!(m < 100.0, "guard median {m:.1} ms on a long command");
-        assert!(p99 < 400.0, "guard p99 {p99:.1} ms on a long command");
+        budget("guard median on a long command", m, 100.0);
+        budget("guard p99 on a long command", p99, 400.0);
     }
 }
 
@@ -326,14 +318,13 @@ fn t12_a_line_of_two_hundred_kilobytes_of_brace_groups_is_refused_well_inside_a_
             } else {
                 vec!["guard"]
             };
-            let t = Instant::now();
-            let o = fx.bf_stdin(&root, &args, &p.to_string());
-            let ms = t.elapsed().as_secs_f64() * 1000.0;
+            let (o, took) = cpu_ms(|| fx.bf_stdin(&root, &args, &p.to_string()));
             assert_eq!(o.code, 0, "{}", o.all());
             assert!(o.stdout.contains("deny"), "{agent:?}: {}", o.stdout);
-            assert!(
-                ms < 1000.0,
-                "{agent:?} root={with_root}: a line of 200 KB of brace groups took {ms:.0} ms"
+            budget(
+                &format!("{agent:?} root={with_root}: a line of 200 KB of brace groups"),
+                took,
+                1000.0,
             );
         }
     }
@@ -395,16 +386,17 @@ fn t12_a_long_tangled_line_is_answered_inside_the_hooks_limit() {
                     } else {
                         vec!["guard"]
                     };
-                    let t = Instant::now();
-                    let o = fx.bf_stdin(&root, &args, &p.to_string());
-                    let s = t.elapsed().as_secs_f64();
+                    let (o, took) = cpu_ms(|| fx.bf_stdin(&root, &args, &p.to_string()));
                     assert_eq!(o.code, 0, "{}", o.all());
                     assert_eq!(o.stdout.trim().lines().count(), 1, "{}", o.stdout);
                     assert!(o.stdout.contains("deny"), "{}", o.stdout);
-                    assert!(
-                        s < 4.5,
-                        "{agent:?} root={with_root} absent={absent}: a line of {} bytes took {s:.1} s",
-                        line.len()
+                    budget(
+                        &format!(
+                            "{agent:?} root={with_root} absent={absent}: a line of {} bytes",
+                            line.len()
+                        ),
+                        took,
+                        4500.0,
                     );
                 }
             }
@@ -474,10 +466,10 @@ fn t13_status_on_a_long_log_stays_quick() {
     assert_eq!(fx.bf(&["log", "--verify"]).code, 0);
     let (med, p99) = time_cmd(&fx, &["status"], 5);
     println!("status on a 20,000-event log: median {med:.0} ms, p99 {p99:.0} ms");
-    assert!(med < 1500.0, "status took {med:.0} ms");
+    budget("status", med, 1500.0);
     let (med, _) = time_cmd(&fx, &["next"], 3);
     println!("next on a 20,000-event log: median {med:.0} ms");
-    assert!(med < 1500.0, "next took {med:.0} ms");
+    budget("next", med, 1500.0);
 }
 
 /// K-11 r2.6: the prompt hook is ended by the harness after 5 s, so every lock it takes waits within
@@ -646,10 +638,9 @@ fn timing_guard_twenty_intents() {
                 }
                 let env_ref: Vec<(&str, &str)> =
                     env.iter().map(|(k, x)| (*k, x.as_str())).collect();
-                let t = Instant::now();
-                let o = fx.bf_env(&root, &["guard"], payload, &env_ref);
                 // The setup of the call is not the hook's time: only the call is timed.
-                v.push(t.elapsed().as_secs_f64() * 1000.0);
+                let (o, t) = cpu_ms(|| fx.bf_env(&root, &["guard"], payload, &env_ref));
+                v.push(t);
                 assert_eq!(o.code, 0, "{}", o.all());
                 // The timed call is the one it should be: the decision is the expected one, and the
                 // accept call files its pass and removes the 19 old ones, not an early deny or abstain.
@@ -676,8 +667,8 @@ fn timing_guard_twenty_intents() {
             println!(
                 "  {name:<18} state variable {state_var:<5} median {m:>6.1} ms   p99 {p99:>6.1} ms"
             );
-            assert!(m < 100.0, "{name}: guard median {m:.1} ms with 20 intents");
-            assert!(p99 < 400.0, "{name}: guard p99 {p99:.1} ms with 20 intents");
+            budget(&format!("{name}: guard median with 20 intents"), m, 100.0);
+            budget(&format!("{name}: guard p99 with 20 intents"), p99, 400.0);
         }
     }
 }
@@ -694,21 +685,50 @@ fn t14_map_stale_on_a_long_log_takes_a_few_milliseconds() {
     assert_eq!(fx.bf(&["map", "stale"]).code, 0);
     let mut v = Vec::new();
     for _ in 0..15 {
-        let t = Instant::now();
-        let o = fx.bf(&["map", "stale"]);
-        v.push(t.elapsed().as_secs_f64() * 1000.0);
+        let (o, t) = cpu_ms(|| fx.bf(&["map", "stale"]));
+        v.push(t);
         assert_eq!(o.code, 0, "{}", o.all());
     }
     let (med, p99) = stats(&mut v);
     println!("map stale on a 20,000-event log: median {med:.0} ms, p99 {p99:.0} ms");
-    assert!(med < 100.0, "map stale took {med:.0} ms");
+    budget("map stale", med, 100.0);
     // A few events after the cache: still only the tail is read.
     fx.must(&["unit", "start", "U-1"]);
-    let t = Instant::now();
-    assert_eq!(fx.bf(&["map", "stale"]).code, 1);
-    let ms = t.elapsed().as_secs_f64() * 1000.0;
-    println!("map stale after an append: {ms:.0} ms");
-    assert!(ms < 150.0, "map stale after an append took {ms:.0} ms");
+    let (o, after) = cpu_ms(|| fx.bf(&["map", "stale"]));
+    assert_eq!(o.code, 1);
+    println!("map stale after an append: {after:.0} ms");
+    budget("map stale after an append", after, 150.0);
+}
+
+/// R-120 acceptance 7: a budget timing runs and prints its processor time in either kind of build, and
+/// fails over its limit only in a release build. A measured time set over its limit is tried in the
+/// kind of build this test runs in, and in each kind by `budget_in`.
+#[test]
+fn the_budget_fails_over_its_limit_only_in_a_release_build() {
+    let (_, cpu) = cpu_ms(fx_free_work);
+    assert!(cpu >= 0.0);
+    // A limit set below the measured time, tried in both kinds of build.
+    let limit = (cpu / 2.0).min(cpu - 0.001).max(0.0);
+    cpu_time::budget_in(false, "a debug build prints and passes", cpu + 1.0, limit);
+    let release = std::panic::catch_unwind(|| {
+        cpu_time::budget_in(true, "a release build fails", cpu + 1.0, limit)
+    });
+    assert!(release.is_err(), "a release build must fail over its limit");
+    cpu_time::budget_in(true, "a release build passes under", 1.0, 2.0);
+    // The build this test runs in.
+    let here = std::panic::catch_unwind(|| budget("this build", cpu + 1.0, limit));
+    assert_eq!(here.is_err(), !cfg!(debug_assertions));
+}
+
+/// A little work that spends processor time in a child process.
+fn fx_free_work() {
+    let (o, d) = cpu_time::output_cpu(
+        std::process::Command::new("sh").args(["-c", "i=0; while [ $i -lt 2000 ]; do i=$((i+1)); done"]),
+        "",
+    )
+    .unwrap();
+    assert!(o.status.success());
+    println!("  a child of the helper: {d:?} of processor time");
 }
 
 /// T-15: a put of 30 record files in one call takes at most a fifth of the wall time of 30 puts of one

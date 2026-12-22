@@ -293,21 +293,12 @@ pub fn wait_line(
     line
 }
 
-/// Test seam: hold the turn open at a named point until the process's input ends.
-pub(crate) fn hold_point(name: &str, k: &str) {
-    if std::env::var("BF_HOLD_AT").is_ok_and(|v| v == name) {
-        eprintln!("{}", t("land_merge.hold.line", &[("checkpoint", k)]));
-        let mut sink = Vec::new();
-        let _ = std::io::Read::read_to_end(&mut std::io::stdin(), &mut sink);
-    }
-}
-
 fn run_turn(p: &Project, units: &[String], k: &str, marked: &mut bool) -> R<Value> {
     // The units the command named: only these are merged. `unit` is the first of them and stands in the
     // answer's `unit` field; `who` names them all in a lock reason or a refusal.
     let unit = units[0].as_str();
     let who = names(units);
-    hold_point("land-before-lock", k);
+    super::hold_point("land-before-lock", k);
     let eng = lock::engine(
         p,
         &strings::t("sweep_core.run_land.run_turn.1", &[("unit", &who)]),
@@ -459,7 +450,7 @@ fn run_turn(p: &Project, units: &[String], k: &str, marked: &mut bool) -> R<Valu
     // The check, once, with only the turn's lock held.
     drop(eng);
     gitx::memo::unlocked(&top);
-    hold_point("land-turn", k);
+    super::hold_point("land-turn", k);
     let mut landed: Vec<(Ready, String, String)> = Vec::new();
     let mut blamed: Vec<(Ready, Failed)> = Vec::new();
     if !merged.is_empty() {

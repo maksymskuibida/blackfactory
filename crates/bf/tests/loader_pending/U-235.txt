@@ -1,0 +1,7 @@
+# Files not yet converted by U-235 (C-66). Each line is a path under crates/bf/src, or path::function for a thin form.
+session.rs
+session/current.rs
+session/files.rs
+session/notice.rs
+absent.rs
+turn_spool.rs

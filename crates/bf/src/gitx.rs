@@ -595,6 +595,8 @@ fn workdir_hash_fresh(dir: &Path, exclude_factory: bool) -> R<String> {
 use std::time::SystemTime;
 
 fn content_hash_with(top: &Path, exclude_factory: bool) -> R<String> {
+    crate::loadstats::bump(crate::loadstats::Kind::ContentHashes, 1);
+    crate::loadstats::bump(crate::loadstats::Kind::GitCalls, 3);
     let gitdir = git_dir_of(top).ok_or_else(|| {
         err(strings::t(
             "sweep_core.gitx.content_hash_with.1",

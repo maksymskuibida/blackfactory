@@ -94,6 +94,42 @@ fn is_switch(kind: &str) -> bool {
     kind == "session.switched"
 }
 
+/// The head of a decision's row: whether the event used a picked fix's words, the sequence of the message
+/// it names and its quoted words. None when the event is no decision (a mark of a used message, an event
+/// that names no message, or one with no quote that is no switch).
+fn row_head(ev: &Value) -> Option<(bool, u64, &str)> {
+    let kind = ev["kind"].as_str().unwrap_or("");
+    // A mark of a used message is no decision: it never shows as a row.
+    if kind == "message.used" {
+        return None;
+    }
+    // A fix the human picked findings for names its words in `human` (R-30).
+    let picked = kind == "checkpoint.fix.open" && ev["human"]["turn"].is_u64();
+    let tseq = ev["turn"]
+        .as_u64()
+        .or_else(|| ev["message"].as_u64())
+        .or_else(|| ev["human"]["turn"].as_u64().filter(|_| picked))?;
+    let quote = if picked {
+        ev["human"]["quote"].as_str().unwrap_or("")
+    } else {
+        ev["quote"].as_str().unwrap_or("")
+    };
+    if quote.is_empty() && !is_switch(kind) {
+        return None;
+    }
+    Some((picked, tseq, quote))
+}
+
+/// Whether an event is a decision the audit view may show as a row: the test `rows` makes before it builds one.
+pub fn is_row_event(ev: &Value) -> bool {
+    row_head(ev).is_some()
+}
+
+/// The sequence of the message a row event names, none for an event that is no row event.
+pub fn row_turn(ev: &Value) -> Option<u64> {
+    row_head(ev).map(|(_, t, _)| t)
+}
+
 /// Every decision of the log that belongs to the scope, newest first, as fields.
 pub fn rows(events: &[Value], scope: &Scope) -> Vec<Value> {
     let mut turns: HashMap<u64, &Value> = HashMap::new();
@@ -107,27 +143,9 @@ pub fn rows(events: &[Value], scope: &Scope) -> Vec<Value> {
     let mut out = Vec::new();
     for ev in events.iter().rev() {
         let kind = ev["kind"].as_str().unwrap_or("");
-        // A mark of a used message is no decision: it never shows as a row.
-        if kind == "message.used" {
-            continue;
-        }
-        // A fix the human picked findings for names its words in `human` (R-30).
-        let picked = kind == "checkpoint.fix.open" && ev["human"]["turn"].is_u64();
-        let Some(tseq) = ev["turn"]
-            .as_u64()
-            .or_else(|| ev["message"].as_u64())
-            .or_else(|| ev["human"]["turn"].as_u64().filter(|_| picked))
-        else {
+        let Some((picked, tseq, quote)) = row_head(ev) else {
             continue;
         };
-        let quote = if picked {
-            ev["human"]["quote"].as_str().unwrap_or("")
-        } else {
-            ev["quote"].as_str().unwrap_or("")
-        };
-        if quote.is_empty() && !is_switch(kind) {
-            continue;
-        }
         // A creation, an archiving or an unarchiving of the registry stores the whole message with
         // the quote, since the message lies in the log of another place.
         if let Some(text) = ev["message"].as_str() {

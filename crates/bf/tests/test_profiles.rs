@@ -108,3 +108,20 @@ fn every_assertion_can_fail() {
     wrong.push(("page_extra".to_string(), "just text".to_string()));
     assert_eq!(problems(&wrong).len(), 1);
 }
+
+/// The profiles of `.config/nextest.toml` and what each is for; the file must hold exactly these.
+const PROFILES: [&str; 6] = ["default", "landing", "pages", "ci", "extended", "timing"];
+
+#[test]
+fn the_nextest_file_lists_exactly_the_known_profiles() {
+    let text = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.config/nextest.toml")).unwrap();
+    let mut seen: Vec<&str> = text
+        .lines()
+        .filter_map(|l| l.strip_prefix("[profile.")?.strip_suffix(']'))
+        .filter(|n| !n.contains('.'))
+        .collect();
+    seen.sort();
+    let mut want = PROFILES.to_vec();
+    want.sort();
+    assert_eq!(seen, want);
+}

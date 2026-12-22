@@ -2,9 +2,10 @@
 //! report sent again completes it or says it is taken, and another report needs a token that is not spent.
 
 mod common;
+#[path = "support/cpu_time.rs"]
+mod cpu_time;
 use common::*;
 use std::fs;
-use std::time::Instant;
 
 const FINDING: &str = r#"[{"title":"Spelling of the greeting","severity":"medium","where":"src/hello.txt:1","action":"Fix the spelling"}]"#;
 
@@ -201,16 +202,16 @@ fn timing_report_with_no_check_answers_in_good_time() {
     for _ in 0..7 {
         let fx = started();
         let t = fx.take_token("U-1", "builder");
-        let start = Instant::now();
-        let o = built(&fx, &t, &[]);
-        ms.push(start.elapsed().as_secs_f64() * 1000.0);
+        let (o, took) = cpu_time::measure(|| built(&fx, &t, &[]));
+        ms.push(cpu_time::ms(took));
         assert_eq!(o.code, 0, "{}", o.all());
     }
     ms.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let median = ms[ms.len() / 2];
     let p99 = ms[ms.len() - 1];
     println!("T-9 report: median {median:.0} ms, p99 {p99:.0} ms (target 150 / 500)");
-    assert!(median < 750.0 && p99 < 2500.0, "{ms:?}");
+    cpu_time::budget("T-9 report: median", median, 750.0);
+    cpu_time::budget("T-9 report: p99", p99, 2500.0);
 }
 
 fn open_findings(fx: &Fx) -> usize {
