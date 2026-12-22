@@ -173,19 +173,3 @@ fn before_the_plan_gate_an_unanswered_question_is_still_a_plan_problem() {
         o.all()
     );
 }
-
-/// Every markdown file of the factory skill, joined.
-fn skill_all() -> String {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/skills/factory");
-    let mut names: Vec<_> = fs::read_dir(&dir)
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|x| x == "md"))
-        .collect();
-    names.sort();
-    names
-        .iter()
-        .map(|p| fs::read_to_string(p).unwrap())
-        .collect::<Vec<_>>()
-        .join("\n")
-}

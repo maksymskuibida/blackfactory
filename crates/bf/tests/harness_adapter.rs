@@ -23,22 +23,6 @@ fn string_of(file: &str, key: &str) -> Option<String> {
     doc.get(key).and_then(|v| v.as_str()).map(String::from)
 }
 
-/// Every file of the skill: its loop and its reference files, as one text.
-fn skill() -> String {
-    let dir = repo("harness/claude/skills/factory");
-    let mut names: Vec<_> = fs::read_dir(dir)
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|x| x == "md"))
-        .collect();
-    names.sort();
-    names
-        .iter()
-        .map(|p| fs::read_to_string(p).unwrap())
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 // ---- the installer -----------------------------------------------------------------------------
 
 struct Run {

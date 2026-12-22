@@ -22,28 +22,6 @@ fn paragraph<'a>(text: &'a str, needle: &str) -> &'a str {
         .unwrap_or_else(|| panic!("no paragraph with `{needle}`"))
 }
 
-/// True when the text names a record by its ID: one to three capital letters, a hyphen and digits,
-/// such as `R-15`, `D-34` or `TH-6`.
-fn names_a_record_id(text: &str) -> Option<String> {
-    let text = text.replace("SHA-256", "the hash");
-    let b: Vec<char> = text.chars().collect();
-    for i in 0..b.len() {
-        if i > 0 && b[i - 1].is_ascii_alphanumeric() {
-            continue;
-        }
-        let letters = b[i..].iter().take_while(|c| c.is_ascii_uppercase()).count();
-        if !(1..=3).contains(&letters) {
-            continue;
-        }
-        let j = i + letters;
-        if b.get(j) == Some(&'-') && b.get(j + 1).is_some_and(|c| c.is_ascii_digit()) {
-            let digits = b[j + 1..].iter().take_while(|c| c.is_ascii_digit()).count();
-            return Some(b[i..j + 1 + digits].iter().collect());
-        }
-    }
-    None
-}
-
 #[test]
 fn records_md_lists_the_new_fields() {
     let t = read("docs/records.md");

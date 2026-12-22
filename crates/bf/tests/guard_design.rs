@@ -276,11 +276,6 @@ fn the_three_kinds_of_brief_hold_the_section() {
     );
 }
 
-fn harness_file(path: &str) -> String {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    fs::read_to_string(root.join("harness/claude").join(path)).unwrap()
-}
-
 /// `resolve` is shared by every guard rule: the engine-call reading sees `bf` through the same rustup forms.
 #[test]
 fn the_engine_calls_are_read_through_every_rustup_form() {

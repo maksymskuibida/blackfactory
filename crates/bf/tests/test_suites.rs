@@ -83,10 +83,6 @@ fn the_timing_profile_holds_only_the_timing_tests_each_alone_and_retried() {
     assert!(t.contains("threads-required = \"num-test-threads\"") && t.contains("retries = 2"));
 }
 
-fn role(name: &str) -> String {
-    fs::read_to_string(repo().join(format!("harness/claude/agents/{name}.md"))).unwrap()
-}
-
 /// The sync's builder reads the rule in the engine's own report text of the sync, since no agent
 /// file holds a kind-specific rule any more.
 #[test]

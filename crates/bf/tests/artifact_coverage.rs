@@ -654,40 +654,6 @@ fn result_of(root: &Path, skill: &str) -> String {
     out
 }
 
-/// The words with which a skill names a part in prose, where it does not name it as `part` or
-/// `--part`: `(row, part, words)`. The parts of an idea, a requirement, a target, a unit, a checkpoint and
-/// a check are worded as a sentence in the skills of their kinds.
-const IN_WORDS: &[(&str, &str, &[&str])] = &[
-    ("record:idea", "problem", &["problem"]),
-    ("record:idea", "user", &["user"]),
-    ("record:idea", "measures", &["success measures"]),
-    ("record:idea", "left_out", &["what v1 leaves out"]),
-    ("record:idea", "risks", &["risks"]),
-    ("record:requirement", "acceptance", &["acceptance lines"]),
-    (
-        "record:requirement",
-        "decision_link",
-        &["decisions behind it"],
-    ),
-    ("record:target", "measure", &["how it is measured"]),
-    ("record:unit", "tests", &["named tests"]),
-    ("record:checkpoint", "proves", &["what each proves"]),
-    ("record:check", "how", &["the exact command"]),
-    ("record:check", "proves", &["the IDs each proves"]),
-];
-
-/// Whether the text under `## Result` names the part of the row: as `part`, as the flag `--part`, or
-/// in the words the table above gives.
-fn names_part(result: &str, row: &Row, part: &str) -> bool {
-    let words = IN_WORDS
-        .iter()
-        .filter(|(r, p, _)| *r == row.name && *p == part)
-        .flat_map(|(_, _, w)| w.iter());
-    result.contains(&format!("`{part}`"))
-        || result.contains(&format!("--{part}"))
-        || words.into_iter().any(|w| result.contains(w))
-}
-
 /// The skills of a kind that hold its method and its result: its batch without the shared skill.
 fn own_skills(kind: &str) -> Vec<&'static str> {
     kinds::get(kind)
@@ -697,28 +663,6 @@ fn own_skills(kind: &str) -> Vec<&'static str> {
         .map(|s| s.name)
         .filter(|s| *s != "bf-commands")
         .collect()
-}
-
-/// Parts of a row that the writing kind's skills do not name under their `## Result`.
-fn unnamed_parts(root: &Path) -> Vec<String> {
-    let mut out = Vec::new();
-    for row in ROWS.iter().filter(|r| !r.parts.is_empty()) {
-        for writer in row.writers {
-            let results: Vec<String> = own_skills(writer)
-                .iter()
-                .map(|s| result_of(root, s))
-                .collect();
-            for part in row.parts {
-                if !results.iter().any(|r| names_part(r, row, part.name)) {
-                    out.push(format!(
-                        "unnamed: the row {} has the part `{}`, which no `## Result` of the skills of {writer} names",
-                        row.name, part.name
-                    ));
-                }
-            }
-        }
-    }
-    out
 }
 
 /// The parts a skill lists as `` - `name`: ... `` under its `## Result` that no row of an artifact
@@ -770,23 +714,4 @@ fn every_writer_of_a_row_is_a_kind_of_the_table_and_every_row_has_a_writer_but_t
             assert!(row.name.starts_with("space:"), "{}", row.name);
         }
     }
-}
-
-/// A copy of the skills with one `## Result` changed.
-fn skills_with(skill: &str, f: impl FnOnce(String) -> String) -> tempfile::TempDir {
-    let tmp = tempfile::tempdir().unwrap();
-    let from = repo().join("harness/claude/skills");
-    let to = tmp.path().join("harness/claude/skills");
-    for e in fs::read_dir(&from).unwrap().map(|e| e.unwrap()) {
-        let md = e.path().join("SKILL.md");
-        if md.is_file() {
-            let dir = to.join(e.file_name());
-            fs::create_dir_all(&dir).unwrap();
-            fs::copy(&md, dir.join("SKILL.md")).unwrap();
-        }
-    }
-    let p = to.join(skill).join("SKILL.md");
-    let text = fs::read_to_string(&p).unwrap();
-    fs::write(p, f(text)).unwrap();
-    tmp
 }
