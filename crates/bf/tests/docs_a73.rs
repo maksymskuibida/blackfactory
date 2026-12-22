@@ -55,21 +55,3 @@ fn the_engine_document_names_unit_sync() {
     let doc = read("docs/engine.md");
     has(&doc, "engine.md", &["unit sync", "unit.sync"]);
 }
-
-#[test]
-fn the_skill_names_the_commands_and_what_still_goes_to_the_human() {
-    let skill = skill_all();
-    has(
-        &skill,
-        "SKILL.md",
-        &[
-            "unit format",
-            "unit pause",
-            "unit sync",
-            "park at the round or attempt limit",
-            "extension verdict",
-            "protected place",
-            "confirmed block",
-        ],
-    );
-}

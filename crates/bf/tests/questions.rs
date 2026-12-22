@@ -194,27 +194,6 @@ mod questions {
     }
 
     #[test]
-    fn the_conductors_instructions_name_the_stage_page_and_write_no_time() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../harness/claude/skills/factory/asking.md");
-        let text = std::fs::read_to_string(&dir)
-            .unwrap_or_else(|e| panic!("the asking instructions {dir:?} cannot be read: {e}"));
-        assert!(text.contains("questions-<stage>.html"), "render name missing");
-        assert!(
-            text.contains("bf page set <name> <url>") && text.contains("`questions-<stage>`"),
-            "record name missing"
-        );
-        assert!(
-            !text.contains("--out .bf/pages/questions.html"),
-            "the old page name is still rendered"
-        );
-        // No step writes a time into the page.
-        for bad in ["answered_at", "date -u", "date +", "\"time\":"] {
-            assert!(!text.contains(bad), "{bad} writes a time");
-        }
-    }
-
-    #[test]
     fn no_skill_file_names_the_old_bare_questions_page() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/skills");
         let mut stack = vec![dir];

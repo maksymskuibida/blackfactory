@@ -191,68 +191,6 @@ fn the_script_counts_a_row_for_each_kind_on_the_base_harness_and_names_the_commi
 }
 
 #[test]
-fn the_after_count_runs_the_claim_and_counts_the_skills_its_head_lists_and_the_default_commit_is_the_repositorys() {
-    let t = table();
-    // The repository's own harness is the new one: the claim compares its agent files with the engine's copy.
-    let harness = repo().join("harness");
-    let got = must_count(&harness, &tool("kinds.toml"), &["--at", "after"]);
-    assert_eq!(got["at"].as_str(), Some("after"));
-    // With no `--commit`, the line is the head of the repository the harness lies in.
-    let c = got["commit"].as_str().unwrap();
-    assert!(c.len() == 40 && c.chars().all(|ch| ch.is_ascii_hexdigit()), "{c}");
-    let rows = got["kind"].as_table().unwrap();
-    assert_eq!(rows.len(), 17);
-    for k in kind_rows(&t) {
-        let name = k["name"].as_str().unwrap();
-        let row = &rows[name];
-        assert!(n(row, "agent_lines") > 0, "{name}: {row}");
-        assert_eq!(row["agent"].as_str(), k["agent_after"].as_str(), "{name}");
-        // The skills are the shared one first and then some of the kind's batch: the head of a stage designer
-        // lists the skills of the stage the brief is for, so not all of the batch.
-        let want: Vec<&str> = kinds::get(name).unwrap().batch.iter().map(|s| s.name).collect();
-        let have: Vec<&str> = row["skills"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
-        assert_eq!(have.first(), Some(&"bf-commands"), "{name}");
-        assert!(have.iter().all(|h| want.contains(h)), "{name}: {have:?} not in {want:?}");
-        assert!(n(row, "skills_lines") > 0, "{name}: {row}");
-        assert_eq!(
-            n(row, "total"),
-            n(row, "agent_lines") + n(row, "skills_lines") + n(row, "brief_lines"),
-            "{name}"
-        );
-        if k.contains_key("reason") {
-            assert_eq!(n(row, "brief_lines"), 0, "{name}");
-            assert!(row.get("claim").is_none(), "{name}");
-        } else {
-            assert!(n(row, "brief_lines") > 0, "{name}: {row}");
-            // A kind with a brief names the claim the count was taken after.
-            let claim: Vec<&str> =
-                k["claim_after"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
-            assert_eq!(row["claim"].as_str(), Some(format!("bf roles claim {}", claim.join(" ")).as_str()), "{name}");
-        }
-    }
-}
-
-#[test]
-fn a_brief_counted_after_the_claim_holds_the_head_and_the_base_brief_does_not() {
-    // The same piece of work counted on both sides: the base brief has no head, and the after brief, taken
-    // after the claim, holds the head that names the kind's skills, so it is longer.
-    let t = table();
-    let dir = tempfile::tempdir().unwrap();
-    old_harness(dir.path());
-    let before = must_count(dir.path(), &tool("kinds.toml"), &["--commit", "abc"]);
-    let after = must_count(&repo().join("harness"), &tool("kinds.toml"), &["--at", "after", "--commit", "abc"]);
-    for k in kind_rows(&t) {
-        let name = k["name"].as_str().unwrap();
-        if k.contains_key("reason") {
-            continue;
-        }
-        assert!(n(&after["kind"][name], "brief_lines") > n(&before["kind"][name], "brief_lines"), "{name}");
-    }
-    let c = &after["conductor"];
-    assert!(n(c, "files") > 0 && n(c, "skills_lines") > 0, "{c}");
-}
-
-#[test]
 fn the_table_names_the_after_command_and_claim_of_each_kind_with_a_brief() {
     let t = table();
     for r in kind_rows(&t) {

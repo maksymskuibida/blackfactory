@@ -755,12 +755,6 @@ fn extra_parts(root: &Path) -> Vec<String> {
 }
 
 #[test]
-fn the_skill_of_each_writing_kind_names_the_parts_of_its_rows_under_its_result() {
-    let found = unnamed_parts(&repo());
-    assert!(found.is_empty(), "{}", found.join("\n"));
-}
-
-#[test]
 fn a_skill_names_no_part_that_the_table_lacks_for_the_kind_that_writes_it() {
     let found = extra_parts(&repo());
     assert!(found.is_empty(), "{}", found.join("\n"));
@@ -795,52 +789,4 @@ fn skills_with(skill: &str, f: impl FnOnce(String) -> String) -> tempfile::TempD
     let text = fs::read_to_string(&p).unwrap();
     fs::write(p, f(text)).unwrap();
     tmp
-}
-
-#[test]
-fn a_part_of_a_row_that_its_skill_drops_from_the_result_is_found() {
-    for (skill, part, line) in [
-        (
-            "threat-model",
-            "mitigation",
-            "- `mitigation`: where the design carries it.",
-        ),
-        ("rule-proposal", "touches", "- `touches`:"),
-        ("code-knowledge", "traps", "- `traps`:"),
-    ] {
-        let t = skills_with(skill, |s| {
-            s.lines()
-                .filter(|l| !l.trim_start().starts_with(line))
-                .collect::<Vec<_>>()
-                .join("\n")
-        });
-        let found = unnamed_parts(t.path());
-        assert!(
-            found
-                .iter()
-                .any(|f| f.contains(&format!("has the part `{part}`"))),
-            "{skill}: {found:?}"
-        );
-    }
-    // A part moved out of `## Result` is not named under it.
-    let t = skills_with("threat-model", |s| {
-        s.replace("## Result", "## Elsewhere").to_string() + "\n## Result\nNothing.\n"
-    });
-    assert!(!unnamed_parts(t.path()).is_empty());
-}
-
-#[test]
-fn a_part_that_a_skill_names_and_the_table_lacks_is_found() {
-    let t = skills_with("threat-model", |s| {
-        s.replace(
-            "- `attack`: how it is done;",
-            "- `attack`: how it is done;\n- `fallout`: what follows;",
-        )
-    });
-    let found = extra_parts(t.path());
-    assert_eq!(found.len(), 1, "{found:?}");
-    assert!(
-        found[0].contains("`fallout`") && found[0].contains("security-expert"),
-        "{found:?}"
-    );
 }

@@ -7,7 +7,7 @@ This folder holds everything Black Factory needs inside Claude Code. The engine 
 | `skills/factory/SKILL.md` | The main session, the one the human types in: the six fixed things, how to talk to the human, gates, when they are away. Used as `/factory`. |
 | `skills/factory/commands.md`, `skills/factory/job-template.md` | Every `bf` command in one line, and the file a main session writes for each job it gives a conductor. |
 | `skills/conductor/SKILL.md` | A conductor: runs one job under the main session and comes back with a verified result. |
-| `agents/` | The agent files: the verifier, the judge of edits to promises and the migrator of an old run. |
+| `agents/` | The agent files: the verifier, the judge of edits to promises. The migrator of an old run is added with the old-run support. |
 | `retired.txt` | The files of the earlier flow. The installer takes out each one a project still holds, and `bf harness check` names them. |
 | `settings.fragment.json` | The hooks and permission rules a project needs. |
 | `hooks/map-stale.sh` | A stub that does nothing. A session started before the engine was rebuilt still calls it. |

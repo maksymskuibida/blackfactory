@@ -257,30 +257,3 @@ fn a_finding_with_a_gate_and_no_unit_is_put_and_one_with_neither_is_refused() {
     );
     assert_eq!(o.code, 2, "{}", o.all());
 }
-
-/// R-43: the conductor's instructions say that an amendment names its new records too.
-#[test]
-fn amend_stages_the_conductor_instructions_say_an_amendment_names_its_new_records() {
-    let skill = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../harness/claude/skills/factory/amendments.md");
-    let text = fs::read_to_string(skill).unwrap();
-    assert!(
-        text.contains("An amendment names its new records"),
-        "the sentence is missing"
-    );
-}
-
-/// R-102: the commit after `bf amend approve` adds a workspace's records by name, and the boards come first.
-#[test]
-fn amend_stages_the_commit_adds_by_name_and_the_boards_are_shown_before_the_approval() {
-    let skill = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../harness/claude/skills/factory/amendments.md");
-    let text = fs::read_to_string(skill).unwrap();
-    for s in [
-        "`factory/spaces/<space>/intents/<intent>/`",
-        "`factory/spaces/log/events.jsonl` by name, never `git add -A`",
-        "Show the boards of the amendment's UI/UX stage first",
-    ] {
-        assert!(text.contains(s), "amendments.md lacks: {s}");
-    }
-}

@@ -40,44 +40,6 @@ fn has(text: &str, what: &str, needles: &[&str]) {
 }
 
 #[test]
-fn the_skill_names_each_new_demand() {
-    // The conductor's skill now holds the routing and the roles table; the stage methods moved to the
-    // kind skills (design-idea, design-plan) that the briefs list.
-    let skill = skill_all();
-    has(
-        &skill,
-        "the skill",
-        &[
-            "while `design-uiux-verification` is on, the UI/UX verifier judges the screens",
-            "--outcome met",
-            "--token",
-            "before `bf plan check`",
-            "`bf roles list`",
-            "| implementer | builder, designer, uiux-designer, fix-designer, knowledge-writer, security-expert, lawyer, rule-proposer |",
-            "| reviewer | reviewer, design-reviewer, security-auditor, legal-auditor |",
-            "| verifier | verifier, uiux-verifier |",
-            "| judge | repair-judge, findings-judge, release-judge |",
-            "bf amend withdraw <A-n> --reason",
-            "it works in the main checkout",
-        ],
-    );
-    assert!(
-        !skill.contains("withdraws the earlier one"),
-        "the skill still states the replaced rule"
-    );
-    has(
-        &read("harness/claude/skills/design-idea/SKILL.md"),
-        "design-idea",
-        &["a product with no market says so in one sentence"],
-    );
-    has(
-        &read("harness/claude/skills/design-plan/SKILL.md"),
-        "design-plan",
-        &["needs its own record with `named`, listed by the last checkpoint"],
-    );
-}
-
-#[test]
 fn the_documents_state_the_corrected_rules() {
     has(
         &read("docs/engine.md"),
@@ -88,21 +50,6 @@ fn the_documents_state_the_corrected_rules() {
         &read("docs/using.md"),
         "using.md",
         &["Stopping a run needs every required check proven or switched off"],
-    );
-}
-
-#[test]
-fn the_skill_forbids_the_conductor_to_use_a_token() {
-    let skill = skill_all();
-    has(
-        &skill,
-        "the skill",
-        &[
-            "You only pass each token to the agent of its kind",
-            "Never settle a check, attach an outcome, file a review or file a report with a token, in any role's name",
-            "relaying its own result and findings unchanged",
-            "The engine cannot tell you from a worker here, so this rule rests on you alone",
-        ],
     );
 }
 

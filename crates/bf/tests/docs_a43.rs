@@ -59,67 +59,6 @@ fn the_architecture_document_names_the_audit_roles_and_the_finding_outcomes() {
 }
 
 #[test]
-fn the_conductors_checkpoint_file_names_the_audit_action_and_the_human_filing() {
-    let ck = read("harness/claude/skills/factory/checkpoint.md");
-    has(
-        &ck,
-        "checkpoint.md",
-        &[
-            "audit-checkpoint",
-            "--human",
-            "--fix-quote",
-            "--fix-findings",
-            "the same message",
-        ],
-    );
-    assert!(ck.lines().count() <= 200, "T-7");
-}
-
-#[test]
-fn the_verifiers_files_no_longer_attach_an_outcome_to_a_checkpoints_agent_check() {
-    // The old verifier file held these sentences in one place. The role file now claims the kind and reads
-    // the skill its brief lists: the skill holds the audit-round rule, the conductor's checkpoint file holds
-    // the directive `audit-checkpoint`, and the exact report form of the round (`--token ... --findings -`)
-    // is the brief's, so it is no longer asserted in a harness file.
-    let v = read("harness/claude/agents/verifier.md");
-    let skill = read("harness/claude/skills/verify-checks/SKILL.md");
-    for t in [&v, &skill] {
-        assert!(
-            !t.contains("bf evidence attach <check> <file> --outcome"),
-            "the verifier is told to attach an outcome"
-        );
-    }
-    has(
-        &skill,
-        "verify-checks/SKILL.md",
-        &[
-            "Run only the command checks the brief names",
-            "Attach no outcome to it",
-            "read the brief with `bf brief <K> --role verifier --check <X>` and report the findings the brief's form gives",
-        ],
-    );
-    has(
-        &read("harness/claude/skills/factory/checkpoint.md"),
-        "checkpoint.md",
-        &["`audit-checkpoint`"],
-    );
-    has(
-        &v,
-        "verifier.md",
-        &[
-            "`bf roles claim --token <token>`",
-            "Run each command check only through `bf evidence run`",
-        ],
-    );
-    for rel in [
-        "harness/claude/agents/verifier.md",
-        "harness/claude/skills/verify-checks/SKILL.md",
-    ] {
-        assert!(read(rel).lines().count() <= 200, "T-7 {rel}");
-    }
-}
-
-#[test]
 fn the_documents_hold_no_em_dash_in_what_this_unit_added() {
     for f in ["docs/engine.md", "docs/architecture.md"] {
         let t = read(f);

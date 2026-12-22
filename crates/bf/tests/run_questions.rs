@@ -189,27 +189,3 @@ fn skill_all() -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
-
-#[test]
-fn the_skill_names_the_questions_and_the_directive_actions_and_help_lists_the_commands() {
-    let skill = skill_all();
-    for n in [
-        "answer-wave-checks",
-        "answer-unit-checks",
-        "review-checkpoint",
-        "`wave-check` (engine",
-        "decide-checkpoint-review",
-        "decide-low-findings",
-        "decide-checkpoint-fix",
-        "decide-wave-check",
-        "bf checks wave|unit question",
-        "its reviewer and its fix builder",
-    ] {
-        assert!(skill.contains(n), "the skill should contain `{n}`");
-    }
-    let fx = Fx::new();
-    let help = fx.bf(&["help"]).stdout;
-    for n in ["checkpoint finding|review|fix|sync", "unit scope"] {
-        assert!(help.contains(n), "bf help should list `{n}`:\n{help}");
-    }
-}

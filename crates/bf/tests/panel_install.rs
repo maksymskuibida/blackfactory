@@ -312,135 +312,8 @@ fn the_guard_refuses_writes_into_the_installed_panel_and_allows_reading() {
     assert_ne!(d, "deny", "{why}");
 }
 
-/// D-140: the installer renders all worker-rules files in one python3 call; the installed tree and the
-/// standard output are the same as those of the installer before that change, kept as a fixture copy.
 #[test]
-fn the_batch_render_installs_the_same_tree_and_prints_the_same_output_as_the_per_file_render() {
-    let old = Harness::new();
-    let new = Harness::new();
-    let fixture =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/install_before_batch_render.sh");
-    fs::copy(&fixture, old.script()).unwrap();
-    let (_t1, p_old) = project();
-    let (_t2, p_new) = project();
-    let o_old = install(&old, &[], &p_old);
-    let o_new = install(&new, &[], &p_new);
-    assert_eq!(o_old.code, 0, "{}", o_old.all());
-    assert_eq!(o_new.code, 0, "{}", o_new.all());
-    // The lines the later installer adds on purpose (S-22, U-35); each is named here and nothing else is left out:
-    // the four group headings, the count of role files, the chat strings file, and the command files with
-    // their summary line (they came after the fixture installer).
-    let headings: Vec<String> = [
-        "install.roles.heading",
-        "install.skill.heading",
-        "install.settings.heading",
-        "install.panel.heading",
-    ]
-    .iter()
-    .map(|k| {
-        let doc: toml::Table = toml::from_str(
-            &fs::read_to_string(
-                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness/claude/strings/install.toml"),
-            )
-            .unwrap(),
-        )
-        .unwrap();
-        doc[*k].as_str().unwrap().to_string()
-    })
-    .collect();
-    // The skill folders other than the conductor's and the panel's: the installer of today installs every folder
-    // under `skills/` (C-42), which the fixture installer did not (it installed `skills/factory/` only).
-    let other_skill = |path: &str| {
-        path.contains(".claude/skills/")
-            && !path.contains(".claude/skills/factory/")
-            && !path.contains(".claude/skills/factory-panel")
-    };
-    let added_by_design = |l: &str| {
-        other_skill(l)
-            || headings.iter().any(|h| h == l)
-            || l.ends_with(" role files installed")
-            || l.contains("chat.toml")
-            || l.contains(".claude/commands/")
-            || l.starts_with("Commands installed:")
-    };
-    // The one change of order by design: the role files are group one, before the skill's files (S-22). The
-    // lines are compared in their order, with the role files' rows first in both outputs.
-    let norm = |text: &str, p: &Path| {
-        // The project and the state folder both lie under the project's parent folder.
-        let text = text.replace(p.parent().unwrap().to_str().unwrap(), "<tmp>");
-        let lines: Vec<&str> = text
-            .lines()
-            .filter(|l| {
-                !added_by_design(l)
-                    && !l.contains(".claude/ux/")
-                    && !l.contains(".claude/hooks/")
-            })
-            .collect();
-        let (roles, rest): (Vec<&str>, Vec<&str>) =
-            lines.into_iter().partition(|l| l.contains(".claude/agents/"));
-        // The conductor's skill files are listed in the byte order of their names today, so that `SKILL.md`
-        // comes first; the fixture installer listed them in the order of the shell's glob. The rows are compared
-        // as a set, after the other rows.
-        let (mut factory, rest): (Vec<&str>, Vec<&str>) = rest
-            .into_iter()
-            .partition(|l| l.contains(".claude/skills/factory/"));
-        factory.sort();
-        roles
-            .into_iter()
-            .chain(rest)
-            .chain(factory)
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
-    // The warnings about the `bf` program on the PATH differ with the machine and in their wording; both
-    // outputs are read without them, and nothing else on standard error is left out.
-    let warn_free = |text: &str| {
-        text.lines()
-            .filter(|l| !l.starts_with("warning: 'bf' is not on your PATH") && !l.starts_with("warning: the "))
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
-    let n_old = norm(&o_old.stdout, &p_old);
-    assert_eq!(n_old, norm(&o_new.stdout, &p_new));
-    assert!(n_old.lines().filter(|l| l.contains(".claude/agents/")).count() > 0, "{n_old}");
-    assert_eq!(
-        norm(&warn_free(&o_old.stderr), &p_old),
-        norm(&warn_free(&o_new.stderr), &p_new)
-    );
-    let root = |p: &Path| p.join(".claude");
-    let (a, b) = (files_below(&root(&p_old)), files_below(&root(&p_new)));
-    let b: Vec<_> = b
-        .into_iter()
-        .filter(|f| {
-            !f.starts_with("commands/")
-                && !other_skill(&format!(".claude/{f}"))
-                && !f.starts_with("ux/")
-                && !f.starts_with("hooks/")
-                && f != "skills/factory/chat.toml"
-        })
-        .collect();
-    assert_eq!(a, b);
-    assert!(a.iter().any(|f| f.starts_with("agents/")), "{a:?}");
-    for f in &a {
-        let mut x = fs::read(root(&p_old).join(f)).unwrap();
-        let mut y = fs::read(root(&p_new).join(f)).unwrap();
-        if f == "settings.json" {
-            // It names the state folder, which lies under each project's own parent folder.
-            let cut = |b: Vec<u8>, p: &Path| {
-                String::from_utf8(b)
-                    .unwrap()
-                    .replace(p.parent().unwrap().to_str().unwrap(), "<tmp>")
-                    .into_bytes()
-            };
-            x = cut(x, &p_old);
-            y = cut(y, &p_new);
-        }
-        assert!(x == y, "installed file differs: {f}");
-    }
-}
-
-#[test]
-fn the_map_stop_hook_is_installed_once_and_the_projects_own_hooks_stay() {
+fn the_map_hook_is_a_stub_and_the_projects_own_hooks_stay() {
     let h = Harness::new();
     let (_tmp, p) = project();
     fs::create_dir_all(p.join(".claude")).unwrap();
@@ -464,6 +337,7 @@ fn the_map_stop_hook_is_installed_once_and_the_projects_own_hooks_stay() {
         .map(|x| x["command"].as_str().unwrap().to_string())
         .collect();
     assert!(cmds.contains(&"echo mine".to_string()), "{cmds:?}");
-    assert_eq!(cmds.iter().filter(|c| c.contains("map-stale.sh")).count(), 1, "{cmds:?}");
+    // The engine no longer asks for the map hook: the stub only answers sessions that still hold the old entry.
+    assert_eq!(cmds.iter().filter(|c| c.contains("map-stale.sh")).count(), 0, "{cmds:?}");
     assert_eq!(cmds.iter().filter(|c| c.as_str() == "bf hook stop").count(), 1, "{cmds:?}");
 }

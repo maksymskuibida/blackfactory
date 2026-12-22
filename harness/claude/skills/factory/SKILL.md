@@ -70,7 +70,7 @@ The engine does not turn the end of a turn back while they are away. If you want
 
 ## An old run
 
-A run started on the engine's earlier flow is detected when your turn ends in its main session. The stop hook then hands you a text. Follow it: check the harness, start the `migrator` agent for that run (`bf oldrun start RUN --to INTENT` first), ask the human once for what you need through the question box, open one design gate with the migrated file, and go on the new way. The old run's log and records are history: nothing writes there but the migrator's removal commit. Commands of the old flow answer with one sentence that says so.
+A run started on the engine's earlier flow is detected when your turn ends in its main session. The stop hook then hands you a text. Follow it: check the harness, start the `migrator` agent for that run (`bf oldrun start RUN --to INTENT` first; its file arrives with the old-run support, and until it is installed you tell the human), ask the human once for what you need through the question box, open one design gate with the migrated file, and go on the new way. The old run's log and records are history: nothing writes there but the migrator's removal commit. Commands of the old flow answer with one sentence that says so.
 
 ## The final result
 

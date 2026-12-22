@@ -83,40 +83,6 @@ fn the_timing_profile_holds_only_the_timing_tests_each_alone_and_retried() {
     assert!(t.contains("threads-required = \"num-test-threads\"") && t.contains("retries = 2"));
 }
 
-#[test]
-fn every_role_file_that_runs_checks_has_the_busy_machine_rule() {
-    let dir = repo().join("harness/claude/agents");
-    let mut seen = 0;
-    for e in fs::read_dir(&dir).unwrap() {
-        let p = e.unwrap().path();
-        let text = fs::read_to_string(&p).unwrap();
-        if text.contains("bf evidence") {
-            seen += 1;
-            let name = p.display();
-            assert!(
-                text.contains("start no background command that waits in a loop"),
-                "{name} does not forbid waiting"
-            );
-            // The rule on a busy machine stands once in `bf-commands` (D-249), never in an agent file.
-            assert!(
-                !text.contains("load of the machine"),
-                "{name} holds the rule on a busy machine"
-            );
-        }
-    }
-    assert!(seen >= 1, "expected the verifier to name the engine");
-    let shared =
-        fs::read_to_string(repo().join("harness/claude/skills/bf-commands/SKILL.md")).unwrap();
-    assert!(
-        shared.contains("The load of the machine is a warning only"),
-        "bf-commands lacks the rule on a busy machine"
-    );
-    assert!(
-        shared.contains("No sleep, poll or retry loop"),
-        "bf-commands does not forbid waiting on the load"
-    );
-}
-
 fn role(name: &str) -> String {
     fs::read_to_string(repo().join(format!("harness/claude/agents/{name}.md"))).unwrap()
 }
@@ -131,26 +97,6 @@ fn the_sync_report_text_has_the_rule_for_a_sync_builder() {
         "the engine runs the sync's checks when you report",
     ] {
         assert!(text.contains(want), "the sync's report text lacks: {want}");
-    }
-}
-
-#[test]
-fn the_reviewers_role_file_has_the_rule_for_the_review_of_a_sync() {
-    let text = fs::read_to_string(repo().join("harness/claude/skills/review-unit/SKILL.md")).unwrap();
-    assert!(
-        !role("reviewer").contains("Reviewing a sync"),
-        "the reviewer's agent file holds no kind's rule"
-    );
-    for want in [
-        "Reviewing a sync: list its checks and the content they ran on",
-        "bf evidence verify --checkpoint <K>",
-        "confirm they are the brief's sync checks and pass on the current content",
-        "a sync check missing or failing is a finding",
-    ] {
-        assert!(
-            text.contains(want),
-            "the review skill lacks: {want}"
-        );
     }
 }
 

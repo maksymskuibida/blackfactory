@@ -243,40 +243,24 @@ fn the_stop_map_hook_answers_for_the_intent_the_session_is_tied_to_not_the_curre
     assert_eq!(stop_map(&fx, at), "");
 }
 
+/// The script is a stub that stays only so that a session started before the swap sees no hook error: it
+/// reads its input and says nothing, whatever the project and the session.
 #[test]
-fn the_stop_hook_script_calls_the_engine_and_otherwise_does_nothing() {
+fn the_stop_hook_script_is_a_stub_that_does_nothing() {
     let fx = Fx::tiny_project();
     fx.start_test_run();
     tie(&fx, "conductor", Some("default"), Some("first"), true);
-    tie(&fx, "other", Some("default"), Some("first"), false);
     let bin_dir = PathBuf::from(env!("CARGO_BIN_EXE_bf"))
         .parent()
         .unwrap()
         .to_path_buf();
     let path = format!("{}:/usr/bin:/bin", bin_dir.display());
     let st = fx.state_base.clone();
-    let body = |id: &str, active: &str| format!(r#"{{"session_id":"{id}","stop_hook_active":{active}}}"#);
-    let (code, out) = hook(&fx.root, &body("conductor", "false"), &path, &st);
-    assert_eq!(code, 0);
-    let v: serde_json::Value = serde_json::from_str(out.trim()).expect(&out);
-    assert_eq!(v["decision"], "block");
-    assert!(v["reason"].as_str().unwrap().contains("Refresh the unit map"));
-    // A session that is not the conductor, and a payload with no session, hear nothing.
-    assert_eq!(hook(&fx.root, &body("other", "false"), &path, &st), (0, String::new()));
+    let body = r#"{"session_id":"conductor","stop_hook_active":false}"#;
+    assert_eq!(hook(&fx.root, body, &path, &st), (0, String::new()));
     assert_eq!(hook(&fx.root, "{}", &path, &st), (0, String::new()));
-    // Already blocked once this turn: let the turn end.
-    for s in [body("conductor", "true"), r#"{"session_id":"conductor","stop_hook_active": true}"#.to_string()] {
-        assert_eq!(hook(&fx.root, &s, &path, &st), (0, String::new()));
-    }
-    // No bf on the path.
-    let (c, o) = hook(&fx.root, &body("conductor", "false"), "/usr/bin:/bin", &st);
-    assert_eq!((c, o.as_str()), (0, ""));
-    // Not a factory project.
     let tmp = tempfile::TempDir::new().unwrap();
-    assert_eq!(hook(tmp.path(), &body("conductor", "false"), &path, &st), (0, String::new()));
-    // A fresh map.
-    fx.must(&["page", "set", "map", URL]);
-    assert_eq!(hook(&fx.root, &body("conductor", "false"), &path, &st), (0, String::new()));
+    assert_eq!(hook(tmp.path(), body, "/usr/bin:/bin", &st), (0, String::new()));
 }
 
 fn data(fx: &Fx) -> serde_json::Value {

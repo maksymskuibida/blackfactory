@@ -258,7 +258,7 @@ fn a_release_build_stand_in_installs_and_the_output_has_its_groups_in_order() {
         })
         .count();
     assert!(
-        r.out.contains(&format!("  {roles_n} role files installed")),
+        r.out.contains(&format!("  {roles_n} agent files installed")),
         "{}",
         r.out
     );
@@ -412,12 +412,7 @@ fn the_installer_puts_the_four_files_and_every_skill_folder_in_place_and_hooks_e
             "{name}"
         );
     }
-    assert!(folders >= 20, "{folders} skill folders");
-    assert!(proj_file(
-        &r,
-        ".claude/skills/design-consistency/scripts/consistency.py"
-    )
-    .is_file());
+    assert_eq!(folders, 2, "the factory skill and the conductor skill");
     // The guard's entry holds every tool.
     let settings: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(proj_file(&r, ".claude/settings.json")).unwrap())
@@ -550,159 +545,3 @@ fn every_line_the_installer_prints_is_a_key_of_its_strings_file() {
 }
 
 // ---- the skill ---------------------------------------------------------------------------------
-
-#[test]
-fn the_skill_holds_the_rule_acting_on_the_hook_notice() {
-    let s = skill();
-    assert!(s.contains("**Acting on the hook's notice.**"));
-    for want in [
-        "ask the human one question",
-        "no intent as your pick or a default, also when only one is open",
-        "`bf intent use <name> --quote \"<words>\"` only on the human's answer",
-        "create the intent on those words",
-        "`cli.refusal.tie_before_notice`",
-        "ask for the idea",
-        "offer to bring one back by its name",
-        "opened through the harness's own start",
-        "in the session the human opens by the step you gave them",
-        "is the words that move it, so run it on them and ask no intent question first",
-    ] {
-        assert!(s.contains(want), "the skill lacks `{want}`");
-    }
-}
-
-#[test]
-fn the_skill_never_ties_on_the_message_the_notice_came_with() {
-    let s = skill();
-    assert!(s.contains("Never tie the session on the words of the message the notice came with"));
-    assert!(s.contains("is tied to a space or an intent only on the human's own words"));
-    assert!(s.contains("`choose-intent`") || s.contains("`chat.session.choose_intent`"));
-}
-
-#[test]
-fn the_choose_intent_key_is_in_the_harness_strings_and_no_copy_is_in_the_skill() {
-    let copy = string_of("chat.toml", "chat.session.choose_intent").expect("the key");
-    assert!(!copy.trim().is_empty());
-    let s = skill();
-    assert!(s.contains("`chat.session.choose_intent`"));
-    assert!(
-        !s.contains(copy.split('{').next().unwrap().trim()),
-        "the question's copy is in the skill"
-    );
-    // The line names no default and no pick.
-    let low = copy.to_lowercase();
-    assert!(!low.contains("default") && !low.contains("recommend"));
-}
-
-#[test]
-fn the_skill_uses_do_not_make_current_only_on_the_human_words() {
-    let s = skill();
-    assert!(s.contains("**Setting and changing the intent.**"));
-    let rule = s
-        .lines()
-        .find(|l| l.contains("--do-not-make-current"))
-        .expect("the rule");
-    assert!(rule.contains("only when their words say"), "{rule}");
-    assert_eq!(s.matches("--do-not-make-current").count(), 1);
-}
-
-#[test]
-fn the_skill_asks_for_named_words_after_no_id_needs_name_and_the_notice_question_after_tie_before_notice(
-) {
-    let s = skill();
-    let line_with = |k: &str| {
-        s.lines()
-            .find(|l| l.contains(k) && l.contains("show the refusal"))
-            .unwrap_or_else(|| panic!("no line for {k}"))
-            .to_string()
-    };
-    let a = line_with("`cli.refusal.no_id_needs_name`");
-    assert!(
-        a.contains("four parts")
-            && (a.contains("names the intent") || a.contains("name the intent")),
-        "the line of no_id_needs_name lacks the four parts or the intent's name: {a}"
-    );
-    assert!(a.contains("the word space"), "{a}");
-    let b = line_with("`cli.refusal.tie_before_notice`");
-    assert!(b.contains("four parts"), "{b}");
-    assert!(b.contains("tie only on the answer"), "{b}");
-    // The notice's question is the line of `chat.session.choose_intent`, said before any tie.
-    let acting = s
-        .lines()
-        .find(|l| l.contains("**Acting on the hook's notice.**"))
-        .expect("the rule");
-    assert!(acting.contains("`chat.session.choose_intent`"), "{acting}");
-}
-
-#[test]
-fn the_skill_moves_a_new_session_to_the_space_only_on_a_request_that_names_it_with_the_word_space()
-{
-    let s = skill();
-    assert!(s.contains("`bf space use <space> --quote`"));
-    assert!(s.contains("run `bf space use <space> --quote` only on their words"));
-    assert!(s.contains("with the word space beside it"));
-    assert!(s.contains("never run `bf space edit`"));
-    assert!(s.contains("the harness's own start"));
-    assert!(s.contains("hand the human the step to open a new session"));
-}
-
-#[test]
-fn the_skill_holds_every_named_rule_and_named_line_of_c24() {
-    let s = skill();
-    for rule in [
-        "**A workspace with no intent.**",
-        "**A new space.**",
-        "**The space's files are not yours.**",
-        "**Asking again.**",
-    ] {
-        assert!(s.contains(rule), "the skill lacks {rule}");
-    }
-    // The conductor mark and the count of the session's own work stay in the skill, in their words.
-    assert!(s.contains("carries the conductor mark"));
-    assert!(s.contains("Your own work is counted for the intent your session is tied to"));
-    for line in [
-        "chat.session.first_lines",
-        "chat.intent.question",
-        "chat.intent.answer.part",
-        "chat.intent.answer.new",
-        "chat.intent.ask_idea",
-        "chat.decision.ask_words",
-        "chat.session.move_words",
-        "chat.space.change_session.words",
-        "chat.space.change_session.start",
-        "chat.space.change_session.step",
-        "chat.page.link",
-        "chat.others.wait",
-    ] {
-        assert!(s.contains(&format!("`{line}`")), "the skill lacks {line}");
-    }
-    assert!(s.contains("`bf space edit diff`"));
-}
-
-#[test]
-fn the_designers_skills_name_the_heavy_tests_decision_and_each_units_tests() {
-    let a = read("harness/claude/skills/design-architecture/SKILL.md");
-    assert!(a.contains("Record the decision about heavy tests first"));
-    let p = read("harness/claude/skills/design-plan/SKILL.md");
-    assert!(p.contains("Name each unit's tests"));
-}
-
-#[test]
-fn every_skill_file_and_role_file_is_at_most_200_lines() {
-    // Every folder of every skill, at any depth, and the agents folder: a Markdown file is held to the limit.
-    let mut stack = vec![repo("harness/claude/skills"), repo("harness/claude/agents")];
-    let mut seen = 0;
-    while let Some(dir) = stack.pop() {
-        for e in fs::read_dir(&dir).unwrap() {
-            let p = e.unwrap().path();
-            if p.is_dir() {
-                stack.push(p);
-            } else if p.extension().is_some_and(|x| x == "md") {
-                let n = fs::read_to_string(&p).unwrap().lines().count();
-                assert!(n <= 200, "{} has {n} lines", p.display());
-                seen += 1;
-            }
-        }
-    }
-    assert!(seen > 30, "only {seen} instruction files found");
-}

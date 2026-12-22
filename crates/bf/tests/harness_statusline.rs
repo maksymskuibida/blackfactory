@@ -166,32 +166,3 @@ fn the_help_text_names_scan_preset_and_uiux_coverage() {
         assert!(h.contains(needle), "{needle}\n{h}");
     }
 }
-
-#[test]
-fn the_engine_document_and_the_harness_name_the_three_commands() {
-    // The conductor's skill and lawyer.md no longer name them: the engine document and the settings
-    // fragment (the forms the guard allows) hold all three, and each kind's skill names the ones it uses.
-    for file in ["docs/engine.md", "harness/claude/settings.fragment.json"] {
-        let t = fs::read_to_string(repo(file)).unwrap();
-        for n in ["bf preset", "bf scan", "bf uiux coverage"] {
-            assert!(t.contains(n), "{file} should contain `{n}`");
-        }
-    }
-    for (file, n) in [
-        (
-            "harness/claude/skills/verify-uiux/SKILL.md",
-            "bf uiux coverage",
-        ),
-        (
-            "harness/claude/skills/legal-design/SKILL.md",
-            "fill the preset for it",
-        ),
-    ] {
-        let t = fs::read_to_string(repo(file)).unwrap();
-        assert!(t.contains(n), "{file} should contain `{n}`");
-    }
-    for file in ["docs/first-run.md", "harness/claude/README.md"] {
-        let t = fs::read_to_string(repo(file)).unwrap();
-        assert!(t.contains("status line"), "{file}");
-    }
-}

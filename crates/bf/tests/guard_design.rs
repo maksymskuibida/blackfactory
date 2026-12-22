@@ -281,32 +281,6 @@ fn harness_file(path: &str) -> String {
     fs::read_to_string(root.join("harness/claude").join(path)).unwrap()
 }
 
-#[test]
-fn the_design_skills_hold_the_sentences() {
-    let d = harness_file("skills/design-architecture/SKILL.md");
-    for s in [
-        "You design only",
-        "you measure nothing and build no prototype",
-        "name the gap in your report",
-    ] {
-        assert!(d.contains(s), "design-architecture lacks `{s}`");
-    }
-    let c = harness_file("skills/factory/amendments.md");
-    assert!(
-        c.contains("start an investigator for that one question"),
-        "amendments.md lacks the investigator sentence"
-    );
-    let r = harness_file("skills/review-design/SKILL.md");
-    for s in [
-        "is checked against that code and those receipts",
-        "You run no build tool, no suite and no check, and you copy no checkout",
-        "Do not repeat a measurement a receipt already holds",
-        "When a claim has no measurement, file a finding that names the claim",
-    ] {
-        assert!(r.contains(s), "review-design lacks `{s}`");
-    }
-}
-
 /// `resolve` is shared by every guard rule: the engine-call reading sees `bf` through the same rustup forms.
 #[test]
 fn the_engine_calls_are_read_through_every_rustup_form() {
