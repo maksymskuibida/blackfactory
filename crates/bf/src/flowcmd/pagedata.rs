@@ -179,7 +179,7 @@ mod tests {
         };
         let text = render(&g);
         let page = parse("gate-d1.md", &text).unwrap();
-        let from_page = promise_set(&[page.clone()]).unwrap();
+        let from_page = promise_set(std::slice::from_ref(&page)).unwrap();
         let from_records =
             promise_set(&[parse("a", REC).unwrap(), parse("b", REC2).unwrap()]).unwrap();
         let ids = |s: &[crate::flow::fingerprint::Promise]| {
