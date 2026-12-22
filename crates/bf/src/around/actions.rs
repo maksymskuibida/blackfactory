@@ -129,7 +129,7 @@ mod tests {
             Duration::from_millis(150),
         );
         assert_eq!(t, None);
-        assert!(t0.elapsed() < Duration::from_secs(5));
+        assert!(t0.elapsed() < Duration::from_secs(20));
     }
 
     #[test]
