@@ -230,7 +230,17 @@ fn the_release_artifact_ignores_every_knob() {
     let exe = Path::new(&path);
     for (point, stage) in POINTS {
         let (o, stats, out) = at_point(exe, point, stage);
-        assert_eq!(o.code, 0, "crashed or failed at {point}: {}{}", o.stdout, o.stderr);
+        // The commands that reach these points belong to the old flow, which the release build no
+        // longer has: it answers them with one sentence and exit 2, and never reaches the point.
+        // Either way it must not crash, hold or write a stats file.
+        let gone =
+            o.code == 2 && format!("{}{}", o.stdout, o.stderr).contains("this command is gone");
+        assert!(
+            o.code == 0 || gone,
+            "crashed or failed at {point}: {}{}",
+            o.stdout,
+            o.stderr
+        );
         assert!(!o.stderr.contains(HELD), "held at {point}: {}", o.stderr);
         assert!(!stats.exists(), "the release build wrote a stats file at {point}");
         assert!(
