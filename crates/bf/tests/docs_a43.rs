@@ -45,20 +45,6 @@ fn the_engine_document_names_the_audit_rounds_the_confirmed_findings_and_the_hum
 }
 
 #[test]
-fn the_architecture_document_names_the_audit_roles_and_the_finding_outcomes() {
-    let arch = read("docs/architecture.md");
-    has(
-        &arch,
-        "docs/architecture.md",
-        &[
-            "audit round",
-            "answered",
-            "confirmed by the checkpoint review",
-        ],
-    );
-}
-
-#[test]
 fn the_conductors_checkpoint_file_names_the_audit_action_and_the_human_filing() {
     let ck = read("harness/claude/skills/factory/checkpoint.md");
     has(

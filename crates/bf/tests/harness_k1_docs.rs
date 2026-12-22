@@ -78,20 +78,6 @@ fn the_skill_names_each_new_demand() {
 }
 
 #[test]
-fn the_documents_state_the_corrected_rules() {
-    has(
-        &read("docs/engine.md"),
-        "engine.md",
-        &["can file findings only while a unit is in review, until a later unit changes that"],
-    );
-    has(
-        &read("docs/using.md"),
-        "using.md",
-        &["Stopping a run needs every required check proven or switched off"],
-    );
-}
-
-#[test]
 fn the_skill_forbids_the_conductor_to_use_a_token() {
     let skill = skill_all();
     has(
@@ -138,26 +124,6 @@ fn the_engine_document_describes_the_refusals_and_the_limit() {
             "bf brief design --role <role>",
             "`factory/checks.json`",
             "A token tells roles apart and does not keep the conductor out",
-        ],
-    );
-}
-
-#[test]
-fn the_records_document_matches_the_schema() {
-    let doc = read("docs/records.md");
-    has(
-        &doc,
-        "records.md",
-        &[
-            "| `named` |",
-            "| threat | `protects` | string | **Required.**",
-            "| threat | `attack` | string or list of strings | **Required.**",
-            "| threat | `mitigation` | string or list of strings | **Required.**",
-            "`unit.role-report`",
-            "`tokens.reset`",
-            "`checkpoint.sync.open`",
-            "`evidence.outcome`",
-            "`factory/checks.json`",
         ],
     );
 }

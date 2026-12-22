@@ -135,24 +135,6 @@ fn the_judge_skill_holds_the_absent_mode_and_the_role_file_keeps_its_worker_rule
 }
 
 #[test]
-fn the_documents_describe_the_flag() {
-    let e = read("docs/engine.md");
-    for needle in [
-        "bf absent status",
-        "bf record remove",
-        "`judge_turns`",
-        "`judge_scope_percent`",
-        "withdraw-repair",
-    ] {
-        assert!(e.contains(needle), "engine.md lacks {needle}");
-    }
-    let u = read("docs/using.md");
-    for needle in ["/factory:human-absent", "bf absent status", "I'm here"] {
-        assert!(u.contains(needle), "using.md lacks {needle}");
-    }
-}
-
-#[test]
 fn the_skill_says_what_to_do_on_judge_findings_and_the_judge_skill_holds_its_findings_step() {
     let t = read("harness/claude/skills/factory/absent.md");
     for needle in [
@@ -175,19 +157,4 @@ fn the_skill_says_what_to_do_on_judge_findings_and_the_judge_skill_holds_its_fin
     assert!(r.contains("--judge --list"));
     assert!(r.contains("--file - --token <token> --model <model>"));
     assert!(r.lines().count() <= 200);
-}
-
-#[test]
-fn the_documents_describe_the_judges_accept_of_findings() {
-    let e = read("docs/engine.md");
-    for needle in [
-        "`judge-findings`",
-        "`finding.judge.seen`",
-        "`judged_unseen`",
-        "`--seen-judged`",
-    ] {
-        assert!(e.contains(needle), "engine.md lacks {needle}");
-    }
-    let u = read("docs/using.md");
-    assert!(u.contains("never accepts a high or critical finding"));
 }

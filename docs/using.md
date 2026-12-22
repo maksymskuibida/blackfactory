@@ -45,7 +45,7 @@ harness/claude/install.sh /path/to/your/project              # project folder
 harness/claude/install.sh --workspace /path/to/workspace     # workspace
 ```
 
-It copies the skills (`factory` for the main session, `conductor` for a conductor), the agent files and the page template into that folder's `.claude/`, takes out the files of the earlier flow (keeping a `.bak` copy of each), and adds the hooks and permission rules to `.claude/settings.json`. It touches nothing outside the folder and is safe to run again. The hooks and rules are explained in `harness/claude/README.md`. `bf harness check` tells you when a folder's `.claude` differs from what the engine ships, and changes nothing.
+It copies the skills (`factory` for the main session, `conductor` for a conductor, and the knowledge skills a worker can load), the UI/UX guides, the agent files and the page tool into that folder's `.claude/`, takes out the files of the earlier flow (keeping a `.bak` copy of each), and adds the hooks and permission rules to `.claude/settings.json`. It touches nothing outside the folder and is safe to run again. The hooks and rules are explained in `harness/claude/README.md`. `bf harness check` tells you when a folder's `.claude` differs from what the engine ships, and changes nothing.
 
 **A session in a git worktree of the workspace.** The engine acts on the main checkout, the same records, log and human turns, as if the session ran there. The session runs the worktree's own committed `.claude/` instructions, so install into the worktree too, or commit the new instructions and bring them into its branch.
 

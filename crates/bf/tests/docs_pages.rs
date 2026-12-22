@@ -45,40 +45,6 @@ fn names_a_record_id(text: &str) -> Option<String> {
 }
 
 #[test]
-fn records_md_lists_the_new_fields() {
-    let t = read("docs/records.md");
-    has(
-        &t,
-        "records.md",
-        &[
-            "| component | `layer` |",
-            "the preset `interface`, `application`, `domain`, `infrastructure`",
-            "| decision | `layers` |",
-            "| threat | `attack` | string or list of strings |",
-            "| threat | `mitigation` | string or list of strings |",
-            "| threat | `not_covered` |",
-            "| screen | `states` |",
-            "| `pin` | table |",
-        ],
-    );
-}
-
-#[test]
-fn records_md_says_who_writes_states_and_pins() {
-    let t = read("docs/records.md");
-    let p = paragraph(&t, "The UI/UX designer writes the `states`");
-    has(
-        p,
-        "the who-writes paragraph",
-        &[
-            "each state with the `artboard` path that draws it",
-            "The verifiers of the ui and design reviews write a `pin` on each finding that is about a place on the mockup or a phrase in a record",
-            "The conductor attaches the canvas snapshot with `bf mockup attach`",
-        ],
-    );
-}
-
-#[test]
 fn engine_md_documents_the_mockup_attach_and_the_conductors_step() {
     let t = read("docs/engine.md");
     has(

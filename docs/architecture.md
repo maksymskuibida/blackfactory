@@ -81,7 +81,9 @@ The harness installs its hooks once. The dispatcher reads one small table (`bf h
 | Judge | A one-shot agent that gets the two texts of an edited promise and nothing else. Agent file `judge` |
 | Migrator | Writes an old run in the new shape. Agent file `migrator` |
 
-Each instruction file states its goal, what is fixed and what is the reader's call, and stays at most 200 lines. The model and effort of every role is the human's setting, and no file names one, except that the migrator's file sets its own by the owner's word.
+The two skills and the agent files state their goal, what is fixed and what is the reader's call. Every instruction file stays at most 200 lines. The model and effort of every role is the human's setting, and no file names one, except that the migrator's file sets its own because that agent needs a strong model.
+
+The craft knowledge of earlier work (how to design, review, build, verify and audit well, and the UI/UX guides) is kept as skills that a worker can load when it wants them. Nobody is told to follow them. Each of the two skills carries one short list of them.
 
 ## 8. Old runs
 
