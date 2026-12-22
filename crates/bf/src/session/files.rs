@@ -34,6 +34,14 @@ pub struct SessionFile {
     pub unknown_counted: bool,
     #[serde(default)]
     pub saved_at: u64,
+    /// When the session first met the engine in this project, in seconds. Nought: the file is older than
+    /// this field, so the time is not known.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub first_seen: u64,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 /// A place a session works: a space and an intent, or a space and no intent.
@@ -128,6 +136,7 @@ pub fn update<T>(p: &Project, id: &str, body: impl FnOnce(&mut SessionFile) -> R
         let before = existing.clone();
         let mut f = existing.unwrap_or_else(|| SessionFile {
             conductor: in_marked_list(p, id),
+            first_seen: util::now_secs(),
             ..SessionFile::default()
         });
         let r = body(&mut f)?;
@@ -280,6 +289,7 @@ fn settle_new_locked(p: &Project, id: &str) -> R<SessionFile> {
         }
         let f = SessionFile {
             conductor: in_marked_list(p, id),
+            first_seen: util::now_secs(),
             ..SessionFile::default()
         };
         write(p, id, &f)?;

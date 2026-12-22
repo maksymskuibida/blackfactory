@@ -501,6 +501,49 @@ fn a_new_session_is_given_a_file_tied_to_nothing_with_no_event() {
 }
 
 #[test]
+fn a_new_session_file_records_when_the_session_first_met_the_engine() {
+    let fx = Fx::new();
+    let p = fx.project();
+    let t0 = bf::util::now_secs();
+    let f = files::settle_new(&p, "sess-fs").unwrap();
+    assert!(f.first_seen >= t0 && f.first_seen <= bf::util::now_secs());
+    // Later calls and later writes keep the first time.
+    let again = files::settle_new(&p, "sess-fs").unwrap();
+    assert_eq!(again.first_seen, f.first_seen);
+    files::update(&p, "sess-fs", |f| {
+        f.unknown_counted = true;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        files::read(&p, "sess-fs").unwrap().unwrap().first_seen,
+        f.first_seen
+    );
+    // A session that has no file yet gets the time from an update too.
+    files::update(&p, "sess-fs2", |_| Ok(())).unwrap();
+    let g = files::read(&p, "sess-fs2").unwrap();
+    assert!(g.unwrap().first_seen >= t0);
+}
+
+#[test]
+fn a_session_file_of_an_older_build_has_no_first_time_and_keeps_none() {
+    let fx = Fx::new();
+    let p = fx.project();
+    let path = files::path(&p, "sess-old").unwrap();
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, r#"{"space":null,"intent":null,"conductor":false,"transcripts":{},"saved_at":5}"#).unwrap();
+    assert_eq!(files::read(&p, "sess-old").unwrap().unwrap().first_seen, 0);
+    files::update(&p, "sess-old", |f| {
+        f.unknown_counted = true;
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(files::read(&p, "sess-old").unwrap().unwrap().first_seen, 0);
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(!text.contains("first_seen"), "{text}");
+}
+
+#[test]
 fn a_session_file_of_an_older_build_with_a_mark_is_read_and_the_mark_ignored() {
     let fx = Fx::new();
     let p = fx.project();
