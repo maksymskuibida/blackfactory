@@ -1,8 +1,8 @@
 //! `bf record put [<kind>] --file <a> --file <b> ...`: the put of many files in one call (C-34, R-108,
 //! TH-33). A single put is the same code with one file.
 //!
-//! The call runs in two phases under one call of `lock_records` and one call of `events::require_chain`
-//! (and, for a put from a working copy, one call of `events::replay`):
+//! The call runs in two phases under one call of `lock_records` and one ask of the command's context for
+//! the sound state of the log (and, for a put from a working copy, one ask for the replayed state):
 //!
 //! - the check phase runs, for each file, every check a put of that file alone makes, and refuses two
 //!   files of one ID; a refusal names the file and its field, and nothing is written;

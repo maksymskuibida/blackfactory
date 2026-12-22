@@ -1117,7 +1117,7 @@ fn run_folders(
     };
     let mut runs: Vec<Value> = Vec::new();
     for d in dirs {
-        let n = next_attempt(p, check_id, argv, d)?;
+        let n = next_attempt_cx(cx, check_id, argv, d)?;
         let rep = (n > 1).then_some((n, reason.as_str()));
         runs.push(run_in(cx, check_id, unit, argv, d, rep, true)?);
     }
