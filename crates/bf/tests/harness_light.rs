@@ -12,7 +12,8 @@ const STAND_IN_BF: &str = concat!(
     "/tests/fixtures/standin_bf_release.sh"
 );
 
-/// The skill folders the harness ships for the one flow.
+/// The two skills that tell a session what to do. Every other skill folder holds knowledge a worker loads when
+/// it wants it, and tells nobody to follow it.
 const SKILLS: [&str; 2] = ["conductor", "factory"];
 
 const MODEL_WORDS: [&str; 5] = ["opus", "sonnet", "haiku", "fable", "claude-"];
@@ -41,22 +42,21 @@ fn files_below(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// Every instruction file the harness ships for the one flow: the skill files. The agent files join them when
-/// the agent files of the earlier flow are replaced.
+/// Every instruction file the harness ships for the one flow: the skill files and the guides in `ux`. The agent
+/// files join them when the agent files of the earlier flow are replaced.
 fn instruction_files() -> Vec<PathBuf> {
     let mut v = files_below(&repo("harness/claude/skills"));
+    v.extend(files_below(&repo("harness/claude/ux")));
     v.retain(|p| p.extension().is_some_and(|e| e == "md"));
     v
 }
 
-/// The files that state a role or a skill: the skill files and the agent files, not the reference tables.
+/// The files that tell a session what to do: the skills of the main session and of the conductor. The agent
+/// files join them when they are replaced.
 fn role_files() -> Vec<PathBuf> {
-    instruction_files()
-        .into_iter()
-        .filter(|p| {
-            let n = p.file_name().unwrap().to_string_lossy().to_string();
-            n != "commands.md" && n != "job-template.md"
-        })
+    SKILLS
+        .iter()
+        .map(|s| repo(&format!("harness/claude/skills/{s}/SKILL.md")))
         .collect()
 }
 
@@ -70,22 +70,46 @@ fn retired() -> Vec<String> {
 }
 
 #[test]
-fn the_harness_ships_the_two_skills_and_no_file_of_the_earlier_flow() {
-    let skills = repo("harness/claude/skills");
-    let mut names: Vec<String> = fs::read_dir(&skills)
-        .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().to_string())
-        .collect();
-    names.sort();
-    assert_eq!(names, SKILLS, "the skills folder holds the two skills only");
+fn the_harness_ships_the_two_skills_the_knowledge_skills_and_no_file_of_the_earlier_flow_procedure()
+{
+    for s in SKILLS {
+        assert!(
+            repo(&format!("harness/claude/skills/{s}/SKILL.md")).is_file(),
+            "{s}"
+        );
+    }
     for r in retired() {
         assert!(
             !repo("harness/claude").join(&r).exists(),
             "{r} is retired and must not be shipped"
         );
     }
-    assert!(!repo("harness/claude/ux").exists());
     assert!(!repo("harness/claude/worker-rules.toml").exists());
+}
+
+#[test]
+fn a_knowledge_skill_has_a_name_and_a_description_and_tells_nobody_to_follow_it() {
+    let skills = repo("harness/claude/skills");
+    for e in fs::read_dir(&skills).unwrap() {
+        let dir = e.unwrap().path();
+        let name = dir.file_name().unwrap().to_string_lossy().to_string();
+        if SKILLS.contains(&name.as_str()) {
+            continue;
+        }
+        let t = fs::read_to_string(dir.join("SKILL.md")).unwrap();
+        assert!(t.starts_with("---\nname: "), "{name} has no front matter");
+        assert!(
+            t.contains(&format!("name: {name}\n")),
+            "{name}: the name differs"
+        );
+        assert!(t.contains("\ndescription: "), "{name} has no description");
+        assert!(
+            !t.to_lowercase()
+                .replace("a rule you must follow", "")
+                .contains("you must follow"),
+            "{name} tells the reader to follow it"
+        );
+    }
 }
 
 #[test]
@@ -153,7 +177,7 @@ fn the_files_hold_no_em_dash_home_path_or_address() {
 #[test]
 fn the_commands_table_names_every_command_the_skills_tell_the_reader_to_run() {
     let table = fs::read_to_string(repo("harness/claude/skills/factory/commands.md")).unwrap();
-    for p in role_files() {
+    for p in instruction_files() {
         let t = fs::read_to_string(&p).unwrap();
         for part in t.split('`').skip(1).step_by(2) {
             let words: Vec<&str> = part.split_whitespace().collect();
@@ -285,4 +309,57 @@ fn the_install_takes_out_an_old_install_keeps_a_backup_and_a_second_run_changes_
             || l.trim_start().starts_with("removed")),
         "a second run reports a change:\n{out2}"
     );
+}
+
+#[test]
+fn the_page_tool_is_installed_beside_the_main_session_skill_and_the_old_template_is_taken_out() {
+    let dir = tempfile::tempdir().unwrap();
+    // A copy of the harness that holds a page tool, so the test does not depend on which files the repository
+    // holds at this point.
+    let harness = dir.path().join("harness");
+    assert!(Command::new("cp")
+        .arg("-R")
+        .arg(repo("harness/claude"))
+        .arg(&harness)
+        .status()
+        .unwrap()
+        .success());
+    fs::create_dir_all(harness.join("page/template")).unwrap();
+    fs::write(harness.join("page/build.py"), "# build\n").unwrap();
+    fs::write(harness.join("page/marks.py"), "# marks\n").unwrap();
+    fs::write(harness.join("page/template/shell.html"), "<html></html>\n").unwrap();
+    let project = dir.path().join("p");
+    fs::create_dir_all(project.join(".claude/skills/factory")).unwrap();
+    fs::write(
+        project.join(".claude/skills/factory/page.html"),
+        "old template\n",
+    )
+    .unwrap();
+    assert!(Command::new("git")
+        .args(["init", "-q", "-b", "main"])
+        .current_dir(&project)
+        .status()
+        .unwrap()
+        .success());
+    let home = dir.path().join("home");
+    fs::create_dir_all(&home).unwrap();
+    let o = Command::new("bash")
+        .arg(harness.join("install.sh"))
+        .arg(&project)
+        .env("HOME", &home)
+        .env("BF_STATE_HOME", home.join("state"))
+        .env("BF_INSTALL_BUILD_COMMAND", "true")
+        .env("BF_INSTALL_BIN", STAND_IN_BF)
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&o.stdout).to_string();
+    assert_eq!(o.status.code(), Some(0), "{out}");
+    let page = project.join(".claude/skills/factory/page");
+    for f in ["build.py", "marks.py", "template/shell.html"] {
+        assert!(page.join(f).is_file(), "{f} is not installed");
+    }
+    assert!(!project.join(".claude/skills/factory/page.html").exists());
+    assert!(project
+        .join(".claude/skills/factory/page.html.bak")
+        .exists());
 }

@@ -129,7 +129,7 @@ for sd in "$here"/skills/*/; do
 done
 for p in "$project/.claude" "$project/.claude/skills" ${skill_link_checks[@]+"${skill_link_checks[@]}"} \
          "$project/.claude/skills/factory-panel" "$project/.claude/hooks" "$project/.claude/agents" "$project/.claude/commands" \
-         "$project/.claude/commands/factory" "$project/.claude/settings.json"; do
+         "$project/.claude/commands/factory" "$project/.claude/ux" "$project/.claude/ux/drivers" "$project/.claude/settings.json"; do
   if [ -L "$p" ]; then
     refuse_link "$p" install.refuse.link.folder
   fi
@@ -351,12 +351,18 @@ if [ -f "$here/strings/chat.toml" ]; then
   install_file "$here/strings/chat.toml" "$project/.claude/skills/factory/chat.toml"
 fi
 
-# The page template is the joined page that views/dev/build.py writes from the shell and the parts, never the
-# shell or a part.
-tpl="$repo_root/views/templates/page.html"
-if [ ! -f "$tpl" ]; then tpl=""; fi
-if [ -n "$tpl" ]; then
-  install_file "$tpl" "$project/.claude/skills/factory/page.html"
+# The page tool: the template and the two scripts that build a page from its data and write its read marks.
+# Every file of page/ is kept at .claude/skills/factory/page/.
+page_src="$here/page"
+page_dst="$project/.claude/skills/factory/page"
+if [ -d "$page_src" ]; then
+  page_files="$(cd "$page_src" && find . -type f -not -name '*.pyc' -not -path '*/__pycache__/*' | sed 's|^\./||' | LC_ALL=C sort)"
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    install_file "$page_src/$f" "$page_dst/$f"
+  done <<EOF_PAGE
+$page_files
+EOF_PAGE
 else
   sayerr install.warning.no_template
 fi
@@ -382,6 +388,33 @@ for h in "$here"/hooks/*.sh; do
   [ -f "$h" ] || break
   install_file "$h" "$project/.claude/hooks/$(basename "$h")"
 done
+
+# The UI/UX contracts, checklist and driver guides the UI/UX roles read: every file of ux/, kept at .claude/ux/.
+ux_src="$here/ux"
+ux_dst="$project/.claude/ux"
+if [ -d "$ux_src" ]; then
+  ux_files="$(cd "$ux_src" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)"
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    install_file "$ux_src/$f" "$ux_dst/$f"
+  done <<EOF_UX
+$ux_files
+EOF_UX
+  # A file the installed folder holds that the harness no longer has is named and left.
+  if [ -d "$ux_dst" ]; then
+    while IFS= read -r g; do
+      [ -n "$g" ] || continue
+      case "$g" in *.bak) continue ;; esac
+      if ! grep -qxF -- "$g" <<<"$ux_files"; then
+        note "$(say install.row.left path=".claude/ux/$g" why="$(say install.row.left.agent)")"
+      fi
+    done <<EOF_UXOLD
+$(cd "$ux_dst" && find . -type f | sed 's|^\./||' | LC_ALL=C sort)
+EOF_UXOLD
+  fi
+else
+  sayerr install.warning.no_ux
+fi
 
 panel_src="$here/panel"
 panel_dst="$project/.claude/skills/factory-panel"

@@ -4,8 +4,6 @@
 
 mod common;
 use common::*;
-use std::fs;
-use std::path::Path;
 
 fn actions(fx: &Fx) -> Vec<String> {
     fx.must(&["next", "--json"]).json()["directives"]

@@ -49,6 +49,32 @@ Everything else you decide. Do not report progress: the ledger is read. Each tim
 
 Sessions suit long work the human may want to watch or nudge. Agents suit the rest. A worker owns its change up to the merge. You hear messages only between turns, so keep turns short. If the job needs a reminder of your own (for example "check the build folder is gone"), register it with `bf hooks add`.
 
+## Lessons kept from earlier work
+
+Each one cost the human something once. Use them as advice, and drop one when the situation is plainly different.
+
+- Wait for a worker only through the notice that its agent ended. Start no background command that waits in a loop, and never wait for a task's output with an `until` loop. Start independent workers in one message so they run in parallel.
+- Never tell a cold reviewer what to leave out of its review, and never file a result in another role's name.
+- Use absolute paths, because a `cd` does not carry. A test or command check runs without a window, and nothing it runs may show on the human's screen. Machine load is a warning, never a reason to skip a check; before an extended suite check the load and ask the human one short question. When a timing check fails a second time, put the choice to the human. A command that the shell cut short left no receipt: run it again, and call it blocked only after two cuts.
+- Never do a step for a worker that a guard or a permission refused that worker. Tell the human. Never disguise a command that was refused.
+- Keep the cap on work in flight that the human gave. Do not throw away a fix that has built work unasked.
+- When a designer or reviewer names a fact it lacks, start a lookup for that one question. Never ask a designer to measure, build or test. Relay an advisor's answer word for word with its model.
+- A missing legal or threat record is no proof that an audit is empty. Propose a security audit when work changes a part a threat protects, adds a permission, a grant or a guard rule, or handles secrets or input from outside. Never propose a security check off. Propose the legal checks off only when the markets record lists no market, no outside code and no personal data, and the human decides.
+- Start the UI/UX verification from the first built part that has screens, not the last.
+- Put the gotchas that the work states into one file for whoever writes the code knowledge.
+- When the human is away, put the notice into the prompt of a worker whose brief was written before.
+- Propose a rule only from evidence (refusals that cost turns, findings that came back), and one rule for a family of them.
+
+## Knowledge you can load
+
+Skills that hold craft knowledge from earlier work. Nobody is told to follow them: load one when you want it, or point a worker at it.
+
+- Design: `design-idea`, `design-requirements`, `design-architecture`, `design-plan`, `design-uiux`, `design-consistency`, `legal-design`.
+- Review and repair: `review-design` (one file for each kind of document), `review-unit`, `fix-design`.
+- Build and verify: `build-unit`, `code-knowledge`, `verify-checks`, `verify-uiux`.
+- Audit: `threat-model`, `audit-security`, `audit-legal`.
+- UI/UX guides in `.claude/ux/`: the journey and report contracts, the accessibility checklist and one driver guide for each platform.
+
 ## The report
 
 One message. The outcome first. Then what was changed (with links), what the verifier ran and saw, what you decided on your own, what is left on the disk with sizes, and the risks.

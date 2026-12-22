@@ -36,10 +36,11 @@
 "install.commands" = "Commands installed:{names} (type one alone in a message to tell the engine that you are absent; see docs/using.md)."
 "install.bf_found" = "bf found at {path}."
 "install.records_untouched" = "Nothing of the factory's records was changed."
+"install.warning.no_ux" = "  warning    no ux folder found in harness/claude/ux/; the UI/UX contracts are not installed"
 "install.next" = "Next: commit the new files in the workspace, start Claude Code in the workspace folder (not in a code repository) and type /factory, then say what you want built. An older run that this folder holds is migrated when its main session ends a turn."
 "install.next.project" = "Next: cd into the project, run 'bf init --name <project>', commit the new files, start Claude Code there, type /factory, then say what you want built."
 
-"install.warning.no_template" = "  warning    no page template found in views/templates/; pages cannot be rendered until .claude/skills/factory/page.html exists"
+"install.warning.no_template" = "  warning    no page tool found in harness/claude/page/; pages cannot be built until it is installed"
 "install.warning.no_panel" = "  warning    no panel found in harness/claude/panel/; the panel is not installed"
 "install.warning.not_installed" = "warning: {count} file(s) could not be installed; each is named above as 'not installed'."
 "install.warning.no_bf" = "warning: 'bf' is not on your PATH. The hooks call it by name. Put {path} on your PATH."

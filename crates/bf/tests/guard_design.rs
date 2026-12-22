@@ -7,7 +7,6 @@ use bf::strings::t;
 use common::Fx;
 use serde_json::{json, Value};
 use std::fs;
-use std::path::Path;
 
 const ROOT: &str = "/nonexistent-root";
 const TYPES: &[&str] = &["designer", "design-reviewer", "uiux-designer"];

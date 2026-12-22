@@ -7,6 +7,7 @@ This folder holds everything Black Factory needs inside Claude Code. The engine 
 | `skills/factory/SKILL.md` | The main session, the one the human types in: the six fixed things, how to talk to the human, gates, when they are away. Used as `/factory`. |
 | `skills/factory/commands.md`, `skills/factory/job-template.md` | Every `bf` command in one line, and the file a main session writes for each job it gives a conductor. |
 | `skills/conductor/SKILL.md` | A conductor: runs one job under the main session and comes back with a verified result. |
+| `skills/<name>/` (all the others), `ux/` | Knowledge a worker can load when it wants it: how to design, review, build, verify and audit well, and the UI/UX contracts, checklist and one driver guide for each platform. Nobody is told to follow them. `ux/` is installed as `.claude/ux/`. |
 | `agents/` | The agent files: the verifier, the judge of edits to promises. The migrator of an old run is added with the old-run support. |
 | `retired.txt` | The files of the earlier flow. The installer takes out each one a project still holds, and `bf harness check` names them. |
 | `settings.fragment.json` | The hooks and permission rules a project needs. |
@@ -16,7 +17,7 @@ This folder holds everything Black Factory needs inside Claude Code. The engine 
 | `strings/install.toml`, `strings/chat.toml` | The installer's lines, and the copy of the question asked when the hook's notice is in front of the main session. |
 | `install.sh` | Builds the engine by `cargo build --release --locked -p bf`, refuses a test build, copies the above into a project's `.claude/` and merges the settings. |
 
-Every instruction file states its goal, what is fixed and what is the reader's call, and stays at most 200 lines. No file names a model, except the migrator's: the model and effort of each role is the human's setting.
+Every instruction file stays at most 200 lines. The two skills and the agent files state their goal, what is fixed and what is the reader's call. No file names a model, except the migrator's: the model and effort of each role is the human's setting.
 
 Before it copies anything, the installer runs the built binary's `bf --version --json` and installs only when it exits 0 and `test_seam` is `false`. `BF_INSTALL_BUILD_COMMAND` and `BF_INSTALL_BIN` name another build command and binary, for tests with a stand-in.
 
