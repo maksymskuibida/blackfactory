@@ -142,12 +142,18 @@ pub fn read(state: &Path) -> Read {
         Ok(t) => t,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Read::Missing,
         Err(e) => {
-            return Read::Ignored(t("around.hooks.table.unreadable", &[("why", &e.to_string())]))
+            return Read::Ignored(t(
+                "around.hooks.table.unreadable",
+                &[("why", &e.to_string())],
+            ))
         }
     };
     match serde_json::from_str::<Table>(&text) {
         Ok(tb) if tb.version == VERSION => Read::Table(tb),
-        Ok(tb) => Read::Ignored(t("around.hooks.table.version", &[("version", &tb.version.to_string())])),
+        Ok(tb) => Read::Ignored(t(
+            "around.hooks.table.version",
+            &[("version", &tb.version.to_string())],
+        )),
         Err(e) => Read::Ignored(t("around.hooks.table.broken", &[("why", &e.to_string())])),
     }
 }
