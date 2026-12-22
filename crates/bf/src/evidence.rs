@@ -5,6 +5,8 @@
 //! matters, including the content hash the command ran on. A receipt written by
 //! hand has no valid seal and is ignored everywhere.
 
+pub mod free;
+
 use crate::events;
 use crate::refusal::{err, refuse, R};
 use crate::statecache::Cx;
@@ -147,6 +149,15 @@ fn seal_input(v: &Value) -> String {
             .collect::<String>()
         // R-32: what makes two runs the same run, and the receipt a counted one stands for.
         + &["repos", "folder", "counted_from", "load", "cores", "folders", "runs"]
+            .iter()
+            .map(|k| match f(k) {
+                h if h.is_empty() => String::new(),
+                h => format!("\x1f{k}={h}"),
+            })
+            .collect::<String>()
+        // A verifier's receipt names the intent, the verification and the repository it was made for;
+        // sealed only when present, so older receipts keep their seals and a receipt cannot be moved.
+        + &["intent", "verification", "repo"]
             .iter()
             .map(|k| match f(k) {
                 h if h.is_empty() => String::new(),
@@ -312,7 +323,11 @@ pub fn receipts_from(
                 _ => (String::new(), String::new()),
             })
             .clone();
-        let stale = hash.is_empty()
+        // A verifier's receipt has no check record on purpose: its name is free and its sealed
+        // verification and content say what it counts for.
+        let free = !s(&v, "verification").is_empty();
+        let stale = !free
+            && (hash.is_empty()
             || (!attached && s(&v, "check_hash") != hash)
             || floors
                 .get(&cid)
@@ -323,7 +338,7 @@ pub fn receipts_from(
                 && rerun_floors
                     .get(&(cid.clone(), s(&v, "content_hash").to_string()))
                     .map(|f| receipt_number(s(&v, "id")).unwrap_or(0) <= *f)
-                    .unwrap_or(false));
+                    .unwrap_or(false)));
         out.push(Receipt {
             v,
             seal_ok,
@@ -362,7 +377,10 @@ pub fn write_receipt(p: &Project, mut v: Value) -> R<Value> {
     })?;
     fs::create_dir_all(p.receipts_dir())?;
     // A check the engine attached to a unit has no record; the receipt's sealed command says what ran.
-    if !s(&v, "check").starts_with(crate::checks::ATTACHED_PREFIX) {
+    // A verifier's receipt has a free name, not a record's: no record is looked up for it.
+    if !s(&v, "check").starts_with(crate::checks::ATTACHED_PREFIX)
+        && s(&v, "verification").is_empty()
+    {
         if let Some(rec) = p.get_record(s(&v, "check"))? {
             v["check_hash"] = json!(record_hash(&rec));
         }

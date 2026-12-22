@@ -1,0 +1,216 @@
+//! A verifier's receipt: a command run under a free name, with no check record and no unit, sealed with the
+//! verification, the intent and the repository it was made for.
+
+mod common;
+use bf::evidence::free::{run, FreeRun};
+use bf::evidence::{self, Receipt};
+use bf::refusal::Fail;
+use bf::statecache::Cx;
+use common::*;
+use std::fs;
+
+fn words(a: &[&str]) -> Vec<String> {
+    a.iter().map(|s| s.to_string()).collect()
+}
+
+fn ask<'a>(name: &'a str, argv: &'a [String], dir: &'a std::path::Path) -> FreeRun<'a> {
+    FreeRun {
+        name,
+        intent: "intent-one",
+        verification: "V-1",
+        repo: "main",
+        argv,
+        dir,
+    }
+}
+
+fn receipt_named(p: &bf::store::Project, id: &str) -> Receipt {
+    evidence::load_receipts(p)
+        .unwrap()
+        .into_iter()
+        .find(|r| r.id() == id)
+        .unwrap_or_else(|| panic!("receipt {id} not found"))
+}
+
+fn refused(r: Result<serde_json::Value, Fail>) -> String {
+    match r {
+        Err(Fail::Refused(r)) => format!("{} {}", r.refused, r.because),
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_command_under_a_free_name_writes_a_sealed_receipt_that_counts() {
+    let fx = Fx::new();
+    let p = fx.project();
+    let argv = words(&["true"]);
+    let v = run(&mut Cx::uncached(&p), &ask("unit-tests", &argv, &fx.root)).unwrap();
+    let r = receipt_named(&p, v["id"].as_str().unwrap());
+    assert!(r.seal_ok, "a receipt the engine wrote has a good seal");
+    assert!(!r.stale, "a free name has no check record and is not stale");
+    assert!(r.passes());
+    assert_eq!(r.check(), "unit-tests");
+    assert_eq!(r.v["verification"], "V-1");
+    assert_eq!(r.v["intent"], "intent-one");
+    assert_eq!(r.v["repo"], "main");
+    assert_eq!(r.content(), p.content_hash(&fx.root).unwrap());
+    assert!(r.v["unit"].is_null() || r.v.get("unit").is_none());
+}
+
+#[test]
+fn a_failing_command_is_a_receipt_that_does_not_pass() {
+    let fx = Fx::new();
+    let p = fx.project();
+    let argv = words(&["false"]);
+    let v = run(&mut Cx::uncached(&p), &ask("fails", &argv, &fx.root)).unwrap();
+    let r = receipt_named(&p, v["id"].as_str().unwrap());
+    assert!(r.seal_ok);
+    assert!(!r.passes());
+    assert_eq!(r.v["exit"], 1);
+}
+
+#[test]
+fn the_seal_covers_the_verification_the_intent_and_the_repository() {
+    let fx = Fx::new();
+    let p = fx.project();
+    let argv = words(&["true"]);
+    let v = run(&mut Cx::uncached(&p), &ask("sealed", &argv, &fx.root)).unwrap();
+    let id = v["id"].as_str().unwrap().to_string();
+    let path = p.receipts_dir().join(format!("{id}.toml"));
+    let text = fs::read_to_string(&path).unwrap();
+    for (field, was, now) in [
+        ("verification", "V-1", "V-2"),
+        ("intent", "intent-one", "intent-two"),
+        ("repo", "main", "other"),
+    ] {
+        let line = format!("{field} = \"{was}\"");
+        assert!(text.contains(&line), "{field} is in the file");
+        fs::write(&path, text.replace(&line, &format!("{field} = \"{now}\""))).unwrap();
+        assert!(
+            !receipt_named(&p, &id).seal_ok,
+            "a receipt moved to another {field} loses its seal"
+        );
+    }
+    fs::write(&path, &text).unwrap();
+    assert!(receipt_named(&p, &id).seal_ok);
+}
+
+#[test]
+fn a_receipt_sealed_before_the_new_fields_still_verifies() {
+    let fx = Fx::new();
+    let p = fx.project();
+    let key = evidence::read_key(&p).expect("the fixture has a sealing key");
+    let old = serde_json::json!({
+        "type": "run", "check": "C-1", "unit": "U-1", "command": "true", "exit": 0,
+        "content_hash": "abc", "output_hash": "def", "at": "now", "program": "/bin/sh",
+    });
+    let mut same = old.clone();
+    same["verification"] = serde_json::json!("");
+    same["repo"] = serde_json::json!("");
+    assert_eq!(
+        evidence::seal(&key, &old),
+        evidence::seal(&key, &same),
+        "empty new fields are not sealed, so an older seal is the same"
+    );
+    let mut with = old.clone();
+    with["verification"] = serde_json::json!("V-1");
+    assert_ne!(evidence::seal(&key, &old), evidence::seal(&key, &with));
+}
+
+#[test]
+fn a_command_that_changes_the_files_gets_no_receipt() {
+    let fx = Fx::new();
+    let p = fx.project();
+    let argv = words(&["sh", "-c", "echo made > made-by-the-command.txt"]);
+    let said = refused(run(&mut Cx::uncached(&p), &ask("writes", &argv, &fx.root)));
+    assert!(said.contains("writes"), "{said}");
+    assert!(said.contains("changed the files"), "{said}");
+    assert!(
+        evidence::load_receipts(&p).unwrap().is_empty(),
+        "no receipt is written for a run that changed the content"
+    );
+}
+
+#[test]
+fn a_shell_operator_is_refused_and_so_are_an_empty_name_and_no_command() {
+    let fx = Fx::new();
+    let p = fx.project();
+    let both = words(&["true", "&&", "true"]);
+    assert!(refused(run(&mut Cx::uncached(&p), &ask("ops", &both, &fx.root))).contains("&&"));
+    let one = words(&["true"]);
+    assert!(refused(run(&mut Cx::uncached(&p), &ask("two words", &one, &fx.root))).contains("two words"));
+    assert!(refused(run(&mut Cx::uncached(&p), &ask("", &one, &fx.root))).contains("empty"));
+    let none: Vec<String> = Vec::new();
+    assert!(refused(run(&mut Cx::uncached(&p), &ask("nothing", &none, &fx.root))).contains("no command"));
+}
+
+#[test]
+fn a_hand_written_receipt_is_ignored() {
+    let fx = Fx::new();
+    let p = fx.project();
+    let content = p.content_hash(&fx.root).unwrap();
+    let forged = format!(
+        "id = \"rc-00042\"\ntype = \"run\"\ncheck = \"unit-tests\"\nintent = \"intent-one\"\nverification = \"V-1\"\nrepo = \"main\"\ncommand = \"true\"\nexit = 0\ncontent_hash = \"{content}\"\noutput_hash = \"00\"\nbytes = 0\nat = \"2026-01-01T00:00:00Z\"\n"
+    );
+    fs::create_dir_all(p.receipts_dir()).unwrap();
+    let path = p.receipts_dir().join("rc-00042.toml");
+    fs::write(&path, &forged).unwrap();
+    let r = receipt_named(&p, "rc-00042");
+    assert!(!r.seal_ok && !r.passes(), "a receipt with no seal counts for nothing");
+    fs::write(&path, format!("{forged}seal = \"{}\"\n", "ab".repeat(32))).unwrap();
+    let r = receipt_named(&p, "rc-00042");
+    assert!(!r.seal_ok && !r.passes(), "a made-up seal is no better");
+}
+
+#[test]
+fn a_receipt_for_other_content_is_not_the_content_now() {
+    let fx = Fx::new();
+    let p = fx.project();
+    let argv = words(&["true"]);
+    let v = run(&mut Cx::uncached(&p), &ask("early", &argv, &fx.root)).unwrap();
+    fs::write(fx.root.join("later.txt"), "a file made after the run\n").unwrap();
+    let r = receipt_named(&p, v["id"].as_str().unwrap());
+    assert!(r.seal_ok);
+    assert_ne!(
+        r.content(),
+        p.content_hash(&fx.root).unwrap(),
+        "the receipt is bound to the files it ran on, and the files have changed"
+    );
+}
+
+#[test]
+fn a_copied_receipt_is_not_a_second_receipt() {
+    let fx = Fx::new();
+    let p = fx.project();
+    let argv = words(&["true"]);
+    let v = run(&mut Cx::uncached(&p), &ask("once", &argv, &fx.root)).unwrap();
+    let id = v["id"].as_str().unwrap();
+    let dir = p.receipts_dir();
+    fs::copy(dir.join(format!("{id}.toml")), dir.join("rc-00009.toml")).unwrap();
+    assert_eq!(
+        evidence::load_receipts(&p).unwrap().len(),
+        1,
+        "a receipt's id is its file name"
+    );
+}
+
+#[test]
+fn a_command_cannot_plant_a_git_hook_or_edit_the_git_config() {
+    if !bf::sandbox::available() {
+        return;
+    }
+    let fx = Fx::sandboxed();
+    let p = fx.project();
+    let hook = fx.root.join(".git/hooks/post-commit");
+    let config = fx.root.join(".git/config");
+    let before = fs::read_to_string(&config).unwrap();
+    let line = format!(
+        "echo planted > {} ; echo '[alias] x = y' >> {}",
+        hook.display(),
+        config.display()
+    );
+    let argv = words(&["sh", "-c", &line]);
+    let _ = run(&mut Cx::uncached(&p), &ask("plants", &argv, &fx.root));
+    assert!(!hook.exists(), "the sandbox keeps a command out of .git/hooks");
+    assert_eq!(fs::read_to_string(&config).unwrap(), before);
+}
