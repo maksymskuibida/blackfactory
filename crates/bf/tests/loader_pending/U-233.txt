@@ -1,2 +1,8 @@
 # Files not yet converted by U-233 (C-66). Each line is a path under crates/bf/src, or path::function for a thin form.
-intents.rs
+# The summary of an intent the command is not placed at is derived through it.
+intents.rs::derive_at
+# The tests take the words of the human and move a session through them.
+intents.rs::decide_on
+intents.rs::judge_move
+intents.rs::mark_used
+intents.rs::move_session

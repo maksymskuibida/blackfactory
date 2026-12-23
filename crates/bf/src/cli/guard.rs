@@ -6,16 +6,21 @@
 
 use super::{read_stdin, Args};
 use crate::guard;
+use crate::hook::MakeCx;
 use crate::refusal::R;
 use std::path::PathBuf;
 
-pub(crate) fn cmd_guard(args: &Args) -> R<()> {
+pub(crate) fn cmd_guard(args: &Args, make_cx: &MakeCx) -> R<()> {
     let root = args
         .flag("root")
         .map(|x| x.to_string())
         .or_else(|| std::env::var("BF_ROOT").ok());
     if !args.has(&guard::JUDGE_ARG[2..]) {
-        let o = guard::run_hook_isolated(&read_stdin(), root.as_deref());
+        let input = read_stdin();
+        let o = guard::run_hook_isolated(&input, root.as_deref());
+        crate::shellparse::keep_readings();
+        // A notice rides on an allowed call: it is said, and it never refuses.
+        let o = crate::hook::around::with_notice(&o, root.as_deref(), &input, make_cx);
         println!("{o}");
         return Ok(());
     }

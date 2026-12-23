@@ -1,5 +1,5 @@
-//! The programs checks start. When the plan gate is approved the engine records, for each command
-//! check, where its program is found (on the policy's check PATH) and a hash of that file. Before a
+//! The programs checks start. At the first run of each command check the engine records where its
+//! program is found (on the policy's check PATH) and a hash of that file. Before a
 //! check runs, the program is looked up again. A program that moved or whose file changed does not stop
 //! the check (an upgrade is ordinary); the change is recorded in the receipt and printed, and the new
 //! state becomes the recorded one. (Only the first word of the command is covered.)
@@ -77,33 +77,9 @@ pub fn locate(p: &Project, word: &str) -> Option<Value> {
     entry(p, word)
 }
 
-fn first_word(check: &Value) -> Option<String> {
-    match check.get("command") {
-        Some(Value::String(c)) => c.split_whitespace().next().map(|w| w.to_string()),
-        Some(Value::Array(a)) => a.first().and_then(|w| w.as_str()).map(|w| w.to_string()),
-        _ => None,
-    }
-}
-
-/// Record the program of every command check. Called when the plan gate is approved and when the
-/// human accepts the programs as they are now.
-pub fn record_all(p: &Project) -> R<()> {
-    let mut out = json!({});
-    for c in p.list_records(crate::schema::kind_by_name("check"))? {
-        if s(&c, "how") != "command" {
-            continue;
-        }
-        if let Some(e) = first_word(&c).and_then(|w| entry(p, &w)) {
-            out[s(&c, "id")] = e;
-        }
-    }
-    util::atomic_write(&path_file(p), serde_json::to_string(&out)?.as_bytes())?;
-    Ok(())
-}
-
-/// Before a check runs: the program it starts is compared with the one recorded at the plan gate.
+/// Before a check runs: the program it starts is compared with the one recorded before.
 /// Returns a note when it changed (moved, or different contents); never refuses. A check with no record
-/// yet (added after the plan was approved) is recorded now. The new state replaces the old one, so a
+/// yet is recorded now. The new state replaces the old one, so a
 /// change is noted once, in the receipt of the first run after it.
 pub fn verify(p: &Project, check_id: &str, word: &str) -> R<Option<String>> {
     let mut all = read(p);

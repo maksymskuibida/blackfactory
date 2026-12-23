@@ -1,0 +1,377 @@
+//! Who runs a command or makes a call, and whether that is somebody under another: an agent, or a session that
+//! the log records as started by another session, or a session that stands on the cleanup list with a maker.
+//! Every other session is taken for a lead, also one the engine cannot place. This can be wrong, and nothing is
+//! built around it.
+
+use crate::around::cleanup;
+use crate::gates;
+use crate::statecache::Cx;
+use serde_json::Value;
+
+/// A caller. An empty text is something the engine does not know.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Who {
+    pub session: String,
+    /// The agent's id; empty for a session.
+    pub agent: String,
+    /// The agent's type; empty for a session.
+    pub role: String,
+}
+
+impl Who {
+    /// The session with this id, or nobody known for none.
+    pub fn session(id: Option<&str>) -> Who {
+        Who {
+            session: id.unwrap_or("").to_string(),
+            ..Who::default()
+        }
+    }
+
+    /// The caller a hook's payload names.
+    pub fn of_payload(payload: &Value) -> Who {
+        let text = |k: &str| payload[k].as_str().unwrap_or("").to_string();
+        Who {
+            session: text("session_id"),
+            agent: text("agent_id"),
+            role: text("agent_type"),
+        }
+    }
+
+    /// The caller the guard named for a command.
+    pub fn of_caller(c: &crate::guard::caller::Caller) -> Who {
+        Who {
+            session: c.session.clone(),
+            agent: c.agent.clone(),
+            role: c.agent_type.clone(),
+        }
+    }
+}
+
+/// Whether a line of the log holds a message of the session, or the note on its first one, and whether another
+/// session sent it. The prompt hook leaves such a line in the log of the intent the session is tied to, or in the
+/// workspace log, also for a message it does not take as the human's.
+fn sent_by_another(line: &Value, session: &str) -> Option<bool> {
+    if line["session"].as_str() != Some(session) {
+        return None;
+    }
+    let text = line["text"].as_str().unwrap_or("");
+    match line["kind"].as_str()? {
+        "human.turn" => Some(gates::text_of_another_session(text)),
+        "human.turn.rejected" => {
+            Some(line["by_session"] == true || gates::text_of_another_session(text))
+        }
+        "absent.session" => Some(line["nested"] == true),
+        _ => None,
+    }
+}
+
+/// Who sent the first message of a session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum First {
+    /// Another session: it started this one.
+    Session,
+    /// The human, or a script whose brief the engine cannot tell from the human's words.
+    Human,
+    /// No log holds a message of either.
+    Unknown,
+}
+
+/// The sender of the first message of a session, in any of the logs. A later message never changes it: a brief that a
+/// person pastes into a session of their own places nobody. A notification or a text of the harness is no message of
+/// anybody. `marked` says of a recorded message whether the transcript names another session as its sender: the hook
+/// runs before that row is written.
+fn first_sender(lines: &[Value], session: &str, marked: &dyn Fn(&Value) -> bool) -> First {
+    let sent: Vec<(&str, &Value, bool)> = lines
+        .iter()
+        .filter_map(|l| Some((at(l), l, sent_by_another(l, session)?)))
+        .filter(|(_, l, by_session)| *by_session || l["kind"] == "human.turn")
+        .collect();
+    let Some(first) = sent.iter().map(|(at, ..)| *at).min() else {
+        return First::Unknown;
+    };
+    let mut firsts = sent.iter().filter(|(at, ..)| *at == first);
+    match firsts.any(|(_, l, by_session)| *by_session || marked(l)) {
+        true => First::Session,
+        false => First::Human,
+    }
+}
+
+fn at(line: &Value) -> &str {
+    line["at"].as_str().unwrap_or("")
+}
+
+/// Whether a log holds a line of `listed` from before the first one of `maker`: whoever was there first was not made
+/// by the other. The logs give whole seconds, and at the same second the listed one counts as first, so that a doubt
+/// binds nobody.
+fn was_there_first(lines: &[Value], listed: &str, maker: &str) -> bool {
+    let first = |session: &str| {
+        let of = |l: &&Value| {
+            ["session", "who", "by"].iter().any(|k| {
+                let name = l[*k].as_str().unwrap_or("");
+                // An act of an agent is one of its session.
+                name.split('/').next() == Some(session)
+            })
+        };
+        lines.iter().filter(of).map(at).min()
+    };
+    match (first(listed), first(maker)) {
+        (Some(listed), Some(maker)) => listed <= maker,
+        (listed, _) => listed.is_some(),
+    }
+}
+
+/// An entry of a cleanup list that names a session and its maker.
+#[derive(Clone, Debug)]
+struct Made {
+    at: String,
+    session: String,
+    maker: String,
+    /// The guard named the maker's own session as the one that wrote the entry: no agent of it, and no doubt.
+    sure: bool,
+    /// The maker's own session marked the entry done.
+    done: bool,
+}
+
+/// The entries of one log that name a session, in its order.
+fn made_in(log: &[Value]) -> Vec<Made> {
+    let text = |l: &Value, k: &str| l[k].as_str().unwrap_or("").to_string();
+    let of_kind = |kind: &'static str| log.iter().filter(move |l| l["kind"] == kind);
+    of_kind(cleanup::ADDED)
+        .filter(|l| l["thing"] == "session")
+        .map(|l| {
+            let by = text(l, "by");
+            let maker = match by.split('/').next() {
+                Some(session) if !session.is_empty() => session.to_string(),
+                _ => text(l, "who"),
+            };
+            let key = text(l, "key");
+            Made {
+                at: text(l, "at"),
+                session: text(l, "target"),
+                sure: !maker.is_empty() && by == maker,
+                done: !maker.is_empty()
+                    && of_kind(cleanup::REMOVED)
+                        .any(|d| text(d, "key") == key && text(d, "by") == maker),
+                maker,
+            }
+        })
+        .collect()
+}
+
+/// Whether the session is under another, by the entries of the cleanup lists in the order of their time: another one
+/// started it, or an entry names its maker. The entry counts also once it is done, because the session was made all the
+/// same.
+///
+/// No rule binds the human's own session, so a session whose first message reads as the human's is placed only by an
+/// entry that its maker's own session wrote, not an agent of it, and has not marked done. A script that starts a worker
+/// with its brief leaves such a message.
+///
+/// Two entries place nobody at all. One is of a maker that was itself under another by then: a worker cannot put the
+/// lead under itself. The other lists a session that was there before its maker (`there_first`): a second session of
+/// the human may list the first one, and does not bind it.
+fn placed(
+    made: &[Made],
+    session: &str,
+    first: &dyn Fn(&str) -> First,
+    there_first: &dyn Fn(&str, &str) -> bool,
+) -> bool {
+    let human = match first(session) {
+        First::Session => return true,
+        First::Human => true,
+        First::Unknown => false,
+    };
+    made.iter().enumerate().any(|(i, m)| {
+        m.session == session
+            && !m.maker.is_empty()
+            && m.maker != session
+            && (!human || (m.sure && !m.done))
+            && !there_first(session, &m.maker)
+            && !placed(&made[..i], &m.maker, first, there_first)
+    })
+}
+
+/// Whether the caller is under another. A worker is usually tied to no intent, and its intent may be archived by
+/// now, so the workspace log and the log of every intent are read: ask this only when the answer changes something.
+/// A log that does not read places nobody. Of the cleanup lists only the sealed entries count.
+pub fn under_another(cx: &mut Cx, who: &Who) -> bool {
+    if !who.agent.is_empty() {
+        return true;
+    }
+    if who.session.is_empty() {
+        return false;
+    }
+    let mut lines = cx.workspace_lines().unwrap_or_default();
+    // The key of an entry is one of its own log, so each log is read by itself.
+    let mut made = made_in(&lines);
+    let intents: Vec<(String, String)> = cx
+        .registry()
+        .map(|r| r.intents.keys().cloned().collect())
+        .unwrap_or_default();
+    for (space, name) in intents {
+        let Ok(mut other) = cx.of_intent(&space, &name) else {
+            continue;
+        };
+        // The log of a run of the old flow places nobody.
+        if crate::hook::shape::of(other.project()) == crate::hook::shape::Shape::Old {
+            continue;
+        }
+        let log = other.log_lines().unwrap_or_default();
+        made.extend(made_in(&log));
+        lines.extend(log);
+    }
+    let p = cx.project();
+    let first = |session: &str| {
+        first_sender(&lines, session, &|line| {
+            let text = |k: &str| line[k].as_str().unwrap_or("");
+            gates::sent_by_another_session(p, session, text("prompt_id"), text("text"))
+        })
+    };
+    made.sort_by(|a, b| a.at.cmp(&b.at));
+    let there_first = |listed: &str, maker: &str| was_there_first(&lines, listed, maker);
+    placed(&made, &who.session, &first, &there_first)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn started_by_another(lines: &[Value], session: &str, marked: &dyn Fn(&Value) -> bool) -> bool {
+        first_sender(lines, session, marked) == First::Session
+    }
+
+    /// An entry that `by` wrote, as the guard named it, or nobody for a slash alone.
+    fn entry(key: &str, by: &str, session: &str) -> Value {
+        serde_json::json!({"kind": "cleanup.added", "thing": "session", "key": key, "target": session,
+            "who": by.split('/').next(), "by": by})
+    }
+
+    #[test]
+    fn only_the_first_message_of_a_session_says_that_another_started_it() {
+        let brief = "Task (from the session that started this one):\n\nBuild it.";
+        let line = |kind: &str, at: &str, text: &str| serde_json::json!({"kind": kind, "at": at, "session": "w", "text": text});
+        let no = |_: &Value| false;
+        let started = line("human.turn.rejected", "2026-01-01T00:00:01Z", brief);
+        let later = line("human.turn", "2026-01-01T00:00:02Z", "go on");
+        assert!(started_by_another(
+            &[later.clone(), started.clone()],
+            "w",
+            &no
+        ));
+        assert!(!started_by_another(
+            std::slice::from_ref(&started),
+            "x",
+            &no
+        ));
+        let first = line("human.turn", "2026-01-01T00:00:00Z", "hello");
+        assert!(!started_by_another(&[first, started, later], "w", &no));
+        assert!(!started_by_another(&[], "w", &no));
+    }
+
+    #[test]
+    fn a_first_message_that_another_session_sent_places_the_session_and_one_of_the_harness_does_not(
+    ) {
+        let no = |_: &Value| false;
+        let rejected = |text: &str| serde_json::json!({"kind": "human.turn.rejected", "at": "1", "session": "w", "text": text});
+        let sent =
+            "<cross-session-message from-session=\"lead\">\nBuild it.\n</cross-session-message>";
+        assert!(started_by_another(&[rejected(sent)], "w", &no));
+        for own in [
+            "<task-notification>\ndone\n</task-notification>",
+            "<system-reminder>\nx\n</system-reminder>",
+            "",
+        ] {
+            assert!(!started_by_another(&[rejected(own)], "w", &no), "{own}");
+        }
+        let mut row = rejected("Build it.");
+        row["by_session"] = serde_json::json!(true);
+        assert!(started_by_another(&[row], "w", &no));
+        // A recorded message is asked of the transcript, and only the first one.
+        let turn = |at: &str| serde_json::json!({"kind": "human.turn", "at": at, "session": "w", "text": "Build it."});
+        assert!(started_by_another(&[turn("1")], "w", &|_| true));
+        assert!(!started_by_another(&[turn("1"), turn("2")], "w", &|l| l
+            ["at"]
+            == "2"));
+    }
+
+    #[test]
+    fn an_entry_of_the_cleanup_list_places_a_session_unless_its_maker_is_under_another() {
+        let none = |_: &str| First::Unknown;
+        let is = |lines: &[Value], session: &str, first: &dyn Fn(&str) -> First| {
+            placed(&made_in(lines), session, first, &|_, _| false)
+        };
+        let one = [entry("C-1", "lead", "w")];
+        assert!(is(&one, "w", &none));
+        assert!(!is(&one, "lead", &none));
+        // A session does not place itself, and an entry with no maker or of another kind places nobody.
+        assert!(!is(
+            &[entry("C-1", "w", "w"), entry("C-2", "", "w")],
+            "w",
+            &none
+        ));
+        let mut other = entry("C-1", "lead", "w");
+        other["thing"] = serde_json::json!("process");
+        assert!(!is(&[other], "w", &none));
+        // A worker names the lead: it was under another by then, by an entry or by its brief.
+        let back = [entry("C-1", "lead", "w"), entry("C-2", "w", "lead")];
+        assert!(is(&back, "w", &none));
+        assert!(!is(&back, "lead", &none));
+        let brief = |s: &str| match s {
+            "w" => First::Session,
+            _ => First::Unknown,
+        };
+        assert!(!is(&back[1..], "lead", &brief));
+        assert!(is(&[], "w", &brief));
+    }
+
+    #[test]
+    fn a_session_whose_first_message_reads_as_the_humans_is_placed_only_by_a_sure_and_open_entry() {
+        let is =
+            |lines: &[Value], first: First| placed(&made_in(lines), "w", &|_| first, &|_, _| false);
+        // The maker reads as unknown or human here, and is under nobody.
+        let done = |key: &str, by: &str| serde_json::json!({"kind": "cleanup.removed", "key": key, "by": by});
+        let sure = entry("C-1", "lead", "w");
+        let mut untold = entry("C-1", "", "w");
+        untold["who"] = serde_json::json!("lead");
+        let mut older = untold.clone();
+        older.as_object_mut().unwrap().remove("by");
+        let by_agent = entry("C-1", "lead/a1", "w");
+        assert!(is(std::slice::from_ref(&sure), First::Human));
+        for doubt in [&untold, &older, &by_agent] {
+            assert!(!is(std::slice::from_ref(doubt), First::Human), "{doubt}");
+            assert!(is(std::slice::from_ref(doubt), First::Unknown), "{doubt}");
+        }
+        // Done by the maker's own session frees it. Done by anybody else, or another entry's end, does not.
+        assert!(!is(&[sure.clone(), done("C-1", "lead")], First::Human));
+        assert!(is(&[sure.clone(), done("C-1", "lead")], First::Unknown));
+        for other in [
+            done("C-1", ""),
+            done("C-1", "w"),
+            done("C-1", "lead/a1"),
+            done("C-2", "lead"),
+        ] {
+            assert!(is(&[sure.clone(), other], First::Human));
+        }
+    }
+
+    #[test]
+    fn a_session_that_was_there_before_its_maker_is_not_placed_by_it() {
+        let line = |key: &str, session: &str, at: &str| serde_json::json!({key: session, "at": at});
+        let lines = [
+            line("session", "main", "2026-01-01T00:00:01Z"),
+            line("session", "second", "2026-01-01T00:00:05Z"),
+            line("session", "beside", "2026-01-01T00:00:05Z"),
+            line("by", "acts/a1", "2026-01-01T00:00:03Z"),
+            line("who", "second", "2026-01-01T00:00:09Z"),
+            line("target", "silent", "2026-01-01T00:00:00Z"),
+        ];
+        let first = |listed: &str, maker: &str| was_there_first(&lines, listed, maker);
+        assert!(first("main", "second") && first("acts", "second"));
+        assert!(!first("second", "main") && !first("second", "acts"));
+        // In the same second the listed one counts as first, whichever it is.
+        assert!(first("beside", "second") && first("second", "beside"));
+        // An entry that names a session is no line of it.
+        assert!(!first("silent", "main"));
+        let made = made_in(&[entry("C-1", "second", "main")]);
+        assert!(!placed(&made, "main", &|_| First::Unknown, &first));
+    }
+}

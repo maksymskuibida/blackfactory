@@ -1,0 +1,22 @@
+# `bf decision add`: filing a decision that was made without the human.
+"flowcmd.decision.added.important" = "Filed {id}. It is important, so it goes in front of the human on the open list."
+"flowcmd.decision.added.note" = "Filed {id}. It is a note, so it goes behind a fold."
+"flowcmd.decision.missing.because" = "a decision needs {part}, and it was empty"
+"flowcmd.decision.missing.do_this.1" = "Run the command again and give {part}."
+"flowcmd.decision.missing.refused" = "file the decision"
+"flowcmd.decision.missing.worked_when" = "`bf decision add` prints the id of the decision."
+"flowcmd.decision.part.redo_cost" = "what a redo would cost"
+"flowcmd.decision.part.undo" = "how to undo it"
+"flowcmd.decision.part.what" = "what was decided"
+"flowcmd.decision.part.why" = "why it was decided"
+
+"flowcmd.decision.weight.refused" = "record a decision"
+"flowcmd.decision.weight.because" = "a decision is important or a note, and the command says neither or both"
+"flowcmd.decision.weight.do_this.1" = "Give exactly one of `--important` and `--note`."
+"flowcmd.decision.weight.worked_when" = "`bf decision add` prints the id of the decision."
+
+"flowcmd.decision.redone_unknown.refused" = "record {id} as redone"
+"flowcmd.decision.redone_unknown.because" = "the human did not ask to redo it, or it is recorded redone already"
+"flowcmd.decision.redone_unknown.do_this.1" = "Read the open list on the page of a gate and name an entry that says a redo was asked."
+"flowcmd.decision.redone_unknown.worked_when" = "`bf decision redone` says the entry waits for the human again."
+"flowcmd.decision.redone" = "{id} is redone and waits for the human again."

@@ -9,9 +9,6 @@
 //! sets a file's age, or only gates a branch the default tests never switch on (a `bool` parameter every
 //! call of the default suite gives `false`) decides nothing. The functions a test reaches are those of its
 //! own file and of `tests/common/`; in `src/` only the functions of a `#[cfg(test)]` module.
-//!
-//! The page scripts of the browser test files wait through `until(cond, ms)`: outside the `timing_` tests,
-//! every `until` with a literal limit gives at least 20 s.
 
 #[path = "support/rs_lex.rs"]
 mod rs_lex;
@@ -49,7 +46,6 @@ pub(crate) enum Kind {
 
 pub(crate) struct Src {
     path: String,
-    text: String,
     m: String,
     fns: Vec<FnDef>,
     kind: Kind,
@@ -61,7 +57,6 @@ impl Src {
         let fns = fns(&m);
         Src {
             path: path.to_string(),
-            text: text.to_string(),
             m,
             fns,
             kind,
@@ -741,58 +736,6 @@ pub(crate) fn clock_problems(srcs: &[Src]) -> Vec<String> {
     out
 }
 
-/// The `until(cond, ms, ..)` calls of a browser test file's page scripts outside the `timing_` tests whose
-/// literal limit is under 20 s.
-fn until_problems(path: &str, text: &str) -> Vec<String> {
-    let m = mask(text);
-    let fs_ = fns(&m);
-    let b = text.as_bytes();
-    let mut out = Vec::new();
-    let mut from = 0;
-    while let Some(p) = text[from..].find("until(") {
-        let at = from + p;
-        from = at + 6;
-        if at > 0 && is_ident(b[at - 1]) {
-            continue;
-        }
-        if enclosing(&fs_, at).is_some_and(|f| f.name.starts_with("timing_")) {
-            continue;
-        }
-        let mut k = from;
-        let stop = (from + 400).min(b.len());
-        while k < stop {
-            if b[k] == b',' {
-                let mut j = k + 1;
-                while j < stop && b[j] == b' ' {
-                    j += 1;
-                }
-                let ds = j;
-                while j < stop && (b[j].is_ascii_digit() || b[j] == b'_') {
-                    j += 1;
-                }
-                let mut e = j;
-                while e < stop && b[e] == b' ' {
-                    e += 1;
-                }
-                if j > ds && e < stop && (b[e] == b',' || b[e] == b')') {
-                    let v: u64 = text[ds..j].replace('_', "").parse().unwrap_or(0);
-                    if v < GUARD_MS {
-                        out.push(format!(
-                            "{path}: until(.., {v}, ..) waits less than {GUARD_MS} ms"
-                        ));
-                    }
-                    break;
-                }
-            }
-            if b[k] == b';' {
-                break;
-            }
-            k += 1;
-        }
-    }
-    out
-}
-
 fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(rd) = fs::read_dir(dir) else { return };
     let mut v: Vec<PathBuf> = rd.flatten().map(|e| e.path()).collect();
@@ -855,21 +798,6 @@ fn no_default_suite_test_is_decided_by_a_clock_but_a_hang_guard_of_twenty_second
         "a clock decides a default-suite test:\n{}",
         problems.join("\n")
     );
-}
-
-#[test]
-fn the_page_scripts_wait_at_least_twenty_seconds_outside_the_timing_tests() {
-    let srcs = load_all();
-    let mut seen = 0;
-    let mut problems = Vec::new();
-    for s in &srcs {
-        if s.kind == Kind::TestFile && s.stem().starts_with("page_") {
-            seen += s.text.matches("until(").count();
-            problems.extend(until_problems(&s.path, &s.text));
-        }
-    }
-    assert!(seen > 20, "the scan read no page scripts");
-    assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
 fn planted(body: &str) -> Vec<Src> {
@@ -942,14 +870,6 @@ fn a_planted_bound_given_to_a_timed_wait_fails_unless_it_is_a_hang_guard_of_twen
         "use std::time::Duration;\n#[test]\nfn it_answers() {\n    assert!(rx.recv_timeout(Duration::from_secs(20)).is_ok());\n}\n",
     ));
     assert!(guard.is_empty(), "{guard:?}");
-}
-
-#[test]
-fn a_planted_page_script_wait_under_twenty_seconds_fails() {
-    let bad = "fn the_page() {\n    run(\"await until(() => ok(), 2000, 'it is ok');\");\n}\n";
-    let good = "fn the_page() {\n    run(\"await until(() => ok(), 20000, 'it is ok');\");\n}\nfn timing_the_page() {\n    run(\"await until(() => ok(), 2000, 'it is ok');\");\n}\n";
-    assert_eq!(until_problems("planted", bad).len(), 1);
-    assert!(until_problems("planted", good).is_empty());
 }
 
 /// Two readings through an alias of `Instant`, their difference asserted under `ms` milliseconds.

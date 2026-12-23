@@ -167,9 +167,8 @@ impl Look {
     }
 
     /// Writes the memo, atomically, when an entry was added, changed or dropped.
-    pub(super) fn finish(&self, space: &str) {
-        // A test lets a file be written here, between the read of the bytes and the memo's write.
-        crate::run::hold_point("look.stamps", space);
+    pub(super) fn finish(&self) {
+        hold_for_a_test();
         let Ok(fresh) = self.fresh.lock() else { return };
         if *fresh == self.old {
             return;
@@ -177,5 +176,20 @@ impl Look {
         let body = body_of(&fresh);
         let tag = util::hmac_sha256_hex(self.key.as_bytes(), body.as_bytes());
         let _ = util::atomic_write(&self.file, format!("{tag}\n{body}").as_bytes());
+    }
+}
+
+/// The one point where a test holds a look: between the read of the files and the write of the memo. A test
+/// build that finds `BF_HOLD_AT=look.stamps` names the point on standard error and waits until its input ends.
+/// Any other build has nothing here.
+fn hold_for_a_test() {
+    #[cfg(feature = "test_seam")]
+    {
+        const POINT: &str = "look.stamps";
+        if std::env::var("BF_HOLD_AT").is_ok_and(|v| v == POINT) {
+            eprintln!("{POINT}");
+            let mut rest = Vec::new();
+            let _ = std::io::Read::read_to_end(&mut std::io::stdin(), &mut rest);
+        }
     }
 }

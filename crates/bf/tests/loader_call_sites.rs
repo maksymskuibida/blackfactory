@@ -62,16 +62,13 @@ const ASKS: [&str; 9] = [
     "turns",
 ];
 /// The bodies of the raw loaders themselves: (file under `src`, function).
-const LOADER_BODIES: [(&str, &str); 11] = [
+const LOADER_BODIES: [(&str, &str); 8] = [
     ("events.rs", "replay"),
     ("events.rs", "require_chain"),
     ("events.rs", "load_log"),
     ("events.rs", "load_workspace_log"),
     ("events.rs", "load_log_at"),
-    ("plan.rs", "load"),
     ("evidence.rs", "load_receipts"),
-    ("store.rs", "list_records"),
-    ("store.rs", "scan_records"),
     ("intents.rs", "load"),
     ("summary.rs", "read"),
 ];
@@ -720,7 +717,7 @@ fn glob_names(g: &[String]) -> Vec<String> {
         v
     } else if ends(g, &["statecache"]) {
         strs(&["Cx"])
-    } else if let Some(q) = ["plan", "events", "evidence", "summary"]
+    } else if let Some(q) = ["events", "evidence", "summary"]
         .into_iter()
         .find(|q| ends(g, &[q]))
     {
@@ -1607,10 +1604,7 @@ fn a_raw_loader_below_the_command_is_refused_with_file_and_line() {
     assert_eq!(r.len(), 1, "{r:?}");
     assert!(r[0].starts_with("x.rs:2:"), "{r:?}");
     for call in [
-        "plan::load(p)",
         "evidence::load_receipts(p)",
-        "p.list_records(k)",
-        "p.scan_records(k)",
         "Registry::load(p)",
         "summary::read(p, a, b)",
         "events::load_log(p)",
@@ -1631,7 +1625,7 @@ fn a_raw_loader_is_allowed_in_its_own_places() {
     assert!(bad("x.rs", src, &pend_form("x.rs", "g")).len() == 1);
     let body = "pub fn replay(p: &Project) {\n    let s = load_log(p);\n}\n";
     assert!(bad("events.rs", body, &Pending::default()).is_empty());
-    let in_comment = "fn f() {\n    // events::replay(p)\n    let s = \"plan::load(p)\";\n}\n";
+    let in_comment = "fn f() {\n    // events::replay(p)\n    let s = \"evidence::load_receipts(p)\";\n}\n";
     assert!(bad("x.rs", in_comment, &Pending::default()).is_empty());
     let test_mod = "#[cfg(test)]\nmod t {\n    fn f(p: &Project) { events::replay(p); }\n}\n";
     assert!(bad("x.rs", test_mod, &Pending::default()).is_empty());
@@ -1955,7 +1949,7 @@ fn a_glob_import_of_a_module_of_the_rules_counts_its_names_as_imported() {
         "use crate::lock::*;\nfn f(p: &Project) {\n    let _l = tokens(p, \"x\");\n}\n",
         "use crate::lock::raw::*;\nfn f(p: &Project) {\n    let _l = workspace(p, \"x\");\n}\n",
         "use crate::lock::raw::*;\nfn f(p: &Project) {\n    let _l = intent_log_shared(p, \"x\");\n}\n",
-        "use crate::plan::*;\nfn f(p: &Project) {\n    let _s = load(p);\n}\n",
+        "use crate::evidence::*;\nfn f(p: &Project) {\n    let _s = load_receipts(p);\n}\n",
         "use crate::events::*;\nfn f(p: &Project) {\n    let _s = replay(p);\n}\n",
         "use crate::events::*;\nfn f(p: &Project) {\n    let _s = require_chain(p);\n}\n",
         "use crate::statecache::*;\nfn f(p: &Project) {\n    let _c = Cx::new(p);\n}\n",
@@ -1967,7 +1961,7 @@ fn a_glob_import_of_a_module_of_the_rules_counts_its_names_as_imported() {
         assert!(r[0].starts_with("x.rs:3:"), "{r:?}");
     }
     // the same names are allowed where the qualified calls are
-    let imp = "use crate::plan::*;\nfn f(p: &Project) {\n    let _s = load(p);\n}\n";
+    let imp = "use crate::evidence::*;\nfn f(p: &Project) {\n    let _s = load_receipts(p);\n}\n";
     assert!(bad("statecache/loaded.rs", imp, &none).is_empty());
     assert!(bad("x.rs", imp, &pend_file("x.rs")).is_empty());
     assert!(bad("x.rs", imp, &pend_form("x.rs", "f")).is_empty());
@@ -1978,7 +1972,7 @@ fn a_glob_import_of_a_module_of_the_rules_counts_its_names_as_imported() {
     let other = "use crate::other::*;\nfn f(p: &Project) {\n    engine(p, \"x\");\n    let _s = load(p);\n}\n";
     assert!(bad("x.rs", other, &none).is_empty());
     let own =
-        "use crate::plan::*;\nfn load(p: &Project) {}\nfn f(p: &Project) {\n    load(p);\n}\n";
+        "use crate::evidence::*;\nfn load_receipts(p: &Project) {}\nfn f(p: &Project) {\n    load_receipts(p);\n}\n";
     assert!(bad("x.rs", own, &none).is_empty());
     let own_lock =
         "use crate::lock::*;\nfn engine(p: &Project) {}\nfn f(p: &Project) {\n    engine(p);\n}\n";
@@ -1995,8 +1989,8 @@ fn a_pub_use_of_a_lock_function_a_raw_loader_or_the_context_is_refused_outside_i
         "pub use crate::lock::raw::*;\n",
         "pub use crate::lock::*;\n",
         "pub use crate::lock::guards::engine;\n",
-        "pub use crate::plan::load;\n",
-        "pub use crate::plan::*;\n",
+        "pub use crate::evidence::load_receipts;\n",
+        "pub use crate::evidence::*;\n",
         "pub use crate::events::{replay, Event};\n",
         "pub use crate::events::replay as rp;\n",
         "pub use crate::statecache::Cx as C;\n",
@@ -2035,8 +2029,8 @@ fn imported_and_renamed_names_are_caught_like_qualified_ones() {
         "use crate::lock::raw as r;\nfn f(p: &Project) {\n    let _l = r::workspace(p, \"x\");\n}\n",
         "use crate::lock::{raw, engine};\nfn f(p: &Project) {\n    let _l = raw::engine(p, \"x\");\n}\n",
         // rule 1: imported or renamed raw loaders
-        "use crate::plan::{self, load};\nfn f(p: &Project) {\n    let _s = load(p);\n}\n",
-        "use crate::plan as pl;\nfn f(p: &Project) {\n    let _s = pl::load(p);\n}\n",
+        "use crate::evidence::{self, load_receipts};\nfn f(p: &Project) {\n    let _s = load_receipts(p);\n}\n",
+        "use crate::evidence as pl;\nfn f(p: &Project) {\n    let _s = pl::load_receipts(p);\n}\n",
         "use crate::events::replay as rp;\nfn f(p: &Project) {\n    let _s = rp(p);\n}\n",
         "use crate::events::{replay, Event};\nfn f(p: &Project) {\n    let _s = replay(p);\n}\n",
         "use crate::summary::{self as sm};\nfn f(p: &Project) {\n    let _s = sm::read(p, a, b);\n}\n",
@@ -2055,7 +2049,7 @@ fn imported_and_renamed_names_are_caught_like_qualified_ones() {
     let public = "pub(crate) use crate::evidence::load_receipts as lr;\nfn f(p: &Project) {\n    let _s = lr(p);\n}\n";
     assert_eq!(bad("x.rs", public, &none).len(), 2);
     // the same imports are allowed in the places the plain calls are allowed
-    let imp = "use crate::plan::load;\nfn f(p: &Project) {\n    let _s = load(p);\n}\n";
+    let imp = "use crate::evidence::load_receipts;\nfn f(p: &Project) {\n    let _s = load_receipts(p);\n}\n";
     assert!(bad("statecache/loaded.rs", imp, &none).is_empty());
     assert!(bad("x.rs", imp, &pend_file("x.rs")).is_empty());
     assert!(bad("x.rs", imp, &pend_form("x.rs", "f")).is_empty());
@@ -2113,8 +2107,6 @@ fn a_glob_import_of_every_module_that_owns_a_raw_loader_counts_its_names() {
         "use crate::summary::*;\nfn f(p: &Project) {\n    let _s = read(p, \"a\", \"b\");\n}\n",
         "use crate::evidence::*;\nfn f(p: &Project) {\n    let _s = load_receipts(p);\n}\n",
         "use crate::intents::*;\nfn f(p: &Project) {\n    let _s = Registry::load(p);\n}\n",
-        "use crate::store::*;\nfn f(p: &Project) {\n    let _s = Project::list_records(p);\n}\n",
-        "use crate::store::*;\nfn f(p: &Project) {\n    let _s = Project::scan_records(p);\n}\n",
     ];
     for src in cases {
         let r = bad("x.rs", src, &none);
@@ -2133,7 +2125,6 @@ fn a_glob_import_of_every_module_that_owns_a_raw_loader_counts_its_names() {
         "pub use crate::summary::*;\n",
         "pub use crate::evidence::*;\n",
         "pub use crate::intents::*;\n",
-        "pub use crate::store::*;\n",
     ] {
         let r = bad("x.rs", src, &none);
         assert_eq!(r.len(), 1, "{src}: {r:?}");

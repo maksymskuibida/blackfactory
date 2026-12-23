@@ -4,43 +4,16 @@
 export const READS = {
   status: ['status', '--json'],
   progress: ['progress', '--json'],
-  records: ['record', 'list', '--json'],
   waiting: ['waiting', '--json'],
+  ledger: ['ledger', '--json'],
+  cleanup: ['cleanup', 'list', '--no-size', '--json'],
+  // Measures sizes on disk: run when the person opens the Cleanup tab, never on a poll.
+  cleanupSizes: ['cleanup', 'list', '--json'],
 } as const
-
-// The page kinds `bf view` builds. A view is read by kind and an optional record ID.
-export const VIEW_KINDS = [
-  'index',
-  'gate',
-  'questions',
-  'ledger',
-  'plan',
-  'run',
-  'checkpoint',
-  'coverage',
-] as const
-
-export type ViewKind = (typeof VIEW_KINDS)[number]
-
-const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
-
-export function viewArgs(kind: ViewKind, id?: string): string[] {
-  return id === undefined ? ['view', kind, '--json'] : ['view', kind, id, '--json']
-}
 
 // Whether an argument list (without the engine's name) is one of the reads above.
 export function isRead(args: readonly string[]): boolean {
-  for (const fixed of Object.values(READS)) {
-    if (same(args, fixed)) return true
-  }
-  if (args[0] !== 'view') return false
-  if (args[args.length - 1] !== '--json') return false
-  const middle = args.slice(1, -1)
-  if (middle.length < 1 || middle.length > 2) return false
-  const kind = middle[0] as ViewKind
-  if (!VIEW_KINDS.includes(kind)) return false
-  const id = middle[1]
-  return id === undefined || ID.test(id)
+  return Object.values(READS).some(fixed => same(args, fixed))
 }
 
 function same(a: readonly string[], b: readonly string[]): boolean {

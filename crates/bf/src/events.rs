@@ -6,37 +6,39 @@
 //! State is never stored: it is always replayed from the log. The one replay remembered, of the
 //! workspace log, is used only while the log still begins with the very bytes it was made from (`memo`).
 
+mod before_the_key;
+pub(crate) mod copies;
 pub mod head;
+pub mod hooklog;
+pub mod kinds;
 mod memo;
 pub(crate) mod parts;
+pub mod rebuild;
+pub mod rulefile;
 pub(crate) mod sidecar;
+pub mod takein;
+pub mod told;
 pub mod workspace;
 
 pub use head::{
-    create_head, ensure_head, read_head, read_head_at, read_note, set_commits, update_head,
-    write_head, write_head_at, write_note, write_note_accepted, Head, Place, RepoHead,
+    create_head, ensure_head, read_head, read_head_at, read_note, update_head, write_head,
+    write_head_at, write_note, write_note_accepted, Head, Place, RepoHead,
 };
 pub use workspace::{replay_workspace, workspace_count, WorkspaceState};
 
-/// See `memo::seed_workspace`.
-pub fn seed_workspace_memo(p: &Project) {
-    memo::seed_workspace(p);
-}
-
 pub(crate) use crate::decisions::decision_turn_ok;
-pub use crate::decisions::{caution, check_decision, Decide, Words};
+pub use crate::decisions::{Decide, Words};
 
-use crate::refusal::{refuse, R};
+use crate::lock::raw;
+use crate::refusal::R;
+use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings;
 use crate::util;
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::fs;
 use std::io::Write;
-
-/// The gates of the design phase: a test-mode grant may satisfy these before a run starts.
-pub const DESIGN_GATES: &[&str] = &["idea", "requirements", "ui", "architecture", "plan"];
 
 #[derive(Clone)]
 pub struct Log {
@@ -180,7 +182,8 @@ pub(crate) mod remembered {
     const TAIL: u64 = 512;
 
     /// What the files looked like when a log was read.
-    #[derive(Clone, PartialEq, Eq, Debug)]
+    /// It holds the key, so it cannot be printed.
+    #[derive(Clone, PartialEq, Eq)]
     pub(crate) struct Stamp {
         path: PathBuf,
         pub(super) len: u64,
@@ -297,12 +300,6 @@ pub(crate) mod remembered {
     }
 }
 
-/// How many log loads this thread asked for and how many really read a file (a test build only).
-#[cfg(feature = "test_seam")]
-pub fn load_counts() -> (u64, u64) {
-    remembered::counts()
-}
-
 /// The appends of a process that is about to end. The stop hook ends its process while `bf next` may
 /// still run on a thread of it; before it does, it closes the appends here: one that is writing finishes,
 /// and one that comes after waits until the process ends, so a log line is never cut by the end.
@@ -349,21 +346,6 @@ pub mod ending {
             }
             None
         }
-
-        /// Close the gate and wait, up to `limit`, until no write is under way. Whether none is.
-        pub fn close(&self, limit: Duration) -> bool {
-            self.closed.store(true, SeqCst);
-            let start = Instant::now();
-            loop {
-                if self.writing.load(SeqCst) == 0 {
-                    return true;
-                }
-                if start.elapsed() >= limit {
-                    return false;
-                }
-                std::thread::sleep(Duration::from_millis(5));
-            }
-        }
     }
 
     static GATE: Gate = Gate::new();
@@ -374,56 +356,6 @@ pub mod ending {
     pub(crate) fn enter() -> super::R<Writing<'static>> {
         GATE.enter(AFTER_CLOSE)
             .ok_or_else(|| crate::refusal::from_key("events.ending.closed", &[]))
-    }
-
-    /// Close the appends of this process before it ends; waits up to `limit` for one under way.
-    pub fn close(limit: Duration) -> bool {
-        GATE.close(limit)
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        #[test]
-        fn a_close_waits_for_the_write_under_way_and_no_write_starts_after_it() {
-            let gate = Gate::new();
-            let w = gate.enter(Duration::ZERO).expect("open gate");
-            assert!(
-                !gate.close(Duration::from_millis(30)),
-                "a write under way keeps the close waiting"
-            );
-            drop(w);
-            assert!(gate.close(Duration::from_millis(30)));
-            assert!(gate.enter(Duration::from_millis(60)).is_none());
-        }
-
-        #[test]
-        fn timing_a_write_after_the_close_waits_its_limit_before_it_is_refused() {
-            let gate = Gate::new();
-            assert!(gate.close(Duration::from_millis(30)));
-            let t = Instant::now();
-            assert!(gate.enter(Duration::from_millis(60)).is_none());
-            assert!(
-                t.elapsed() >= Duration::from_millis(60),
-                "a late write waits"
-            );
-        }
-
-        #[test]
-        fn a_close_ends_the_wait_of_a_write_on_another_thread() {
-            let gate = std::sync::Arc::new(Gate::new());
-            let g = gate.clone();
-            let (tx, rx) = std::sync::mpsc::channel();
-            let w = std::thread::spawn(move || {
-                let _w = g.enter(Duration::ZERO).unwrap();
-                tx.send(()).unwrap();
-                std::thread::sleep(Duration::from_millis(50));
-            });
-            rx.recv().unwrap();
-            assert!(gate.close(Duration::from_secs(20)));
-            w.join().unwrap();
-        }
     }
 }
 
@@ -458,6 +390,21 @@ pub(crate) fn read_log_bytes(p: &Project, place: Place) -> R<Vec<u8>> {
     }
 }
 
+/// The lines of a log on the disk that cannot be read, an unfinished last one included: sealing the log anew leaves
+/// them out.
+fn damaged_lines(p: &Project, place: Place) -> R<Vec<String>> {
+    let (text, _) = whole_text(p, place)?;
+    let text = String::from_utf8_lossy(&text);
+    let is_bad =
+        |l: &&str| !l.trim().is_empty() && serde_json::from_str::<Map<String, Value>>(l).is_err();
+    let mut out: Vec<String> = text.lines().filter(is_bad).map(str::to_string).collect();
+    let tail = text.rsplit('\n').next().unwrap_or("");
+    if !tail.trim().is_empty() && !out.iter().any(|l| l == tail) {
+        out.push(tail.to_string());
+    }
+    Ok(out)
+}
+
 /// The log that `text` holds, every line checked, and compared with a head already read (its count and
 /// last hash): the one read together with the bytes under the log's lock.
 pub(crate) fn log_from_bytes_with(
@@ -480,11 +427,17 @@ pub(crate) fn log_from_bytes_with(
     let key = p.read_key();
     let mut chain_ok = true;
     let mut chain_error = None;
+    let mut unread: Vec<usize> = Vec::new();
     if key.is_none() && !body.trim().is_empty() {
         chain_ok = false;
         chain_error = Some(strings::t("sweep_core.events.load_log_unlocked.1", &[]).to_string());
     }
     let want_name = place.seal_name(p);
+    let path = place.log_path(p);
+    let shown = path
+        .strip_prefix(&p.root)
+        .unwrap_or(&path)
+        .to_string_lossy();
     let lines: Vec<&str> = body.lines().collect();
     let parsed = parse_lines(&lines, key.as_deref());
     // The lines were parsed on this thread's behalf: they count for the hold open on it, if any.
@@ -511,7 +464,7 @@ pub(crate) fn log_from_bytes_with(
                     chain_ok = false;
                     chain_error = Some(strings::t(
                         "sweep_core.events.load_log_unlocked.2",
-                        &[("v1", &(i + 1).to_string())],
+                        &[("v1", &(i + 1).to_string()), ("log", &shown)],
                     ));
                 }
                 // The name inside the seal: a line whose name is not the place it lies in is
@@ -534,6 +487,7 @@ pub(crate) fn log_from_bytes_with(
                 events.push(Value::Object(m));
             }
             None => {
+                unread.push(i + 1);
                 if chain_ok {
                     chain_ok = false;
                     chain_error = Some(strings::t(
@@ -543,6 +497,12 @@ pub(crate) fn log_from_bytes_with(
                 }
             }
         }
+    }
+    // The numbers alone: anybody who may push can have written such a line.
+    if let Some(why) = chain_error.as_mut().filter(|_| !unread.is_empty()) {
+        let (n, lines) = (unread.len().to_string(), rebuild::ranges(&unread));
+        let of = [("n", n.as_str()), ("lines", lines.as_str())];
+        *why = format!("{why}; {}", strings::t("rebuild.unread_lines", &of));
     }
     // Compare with the head kept outside the project.
     let mut head_error = None;
@@ -561,7 +521,7 @@ pub(crate) fn log_from_bytes_with(
             {
                 head_error = Some(strings::t(
                     "sweep_core.events.load_log_unlocked.5",
-                    &[("count", &count.to_string())],
+                    &[("count", &count.to_string()), ("log", &shown)],
                 ));
             }
         }
@@ -638,10 +598,6 @@ pub enum Tail {
     /// The log was rotated, rewritten or cut short since the cache, or its head and bytes disagree:
     /// the caller takes the cold path, `load_whole`.
     NotExtending,
-}
-
-fn tail_refused(what: String) -> crate::refusal::Fail {
-    crate::refusal::from_key("events.tail.refused", &[("what", &what)])
 }
 
 /// The warm path (C-48): under the log's shared lock read the head file and the bytes after the cached
@@ -756,10 +712,13 @@ fn check_after_sized(
             if i == 0 {
                 return Ok(None);
             }
-            return Err(tail_refused(strings::t(
-                "events.tail.changed",
-                &[("seq", &(from.count + i as u64 + 1).to_string())],
-            )));
+            return Err(damaged(
+                place,
+                &strings::t(
+                    "events.tail.changed",
+                    &[("seq", &(from.count + i as u64 + 1).to_string())],
+                ),
+            ));
         };
         let seq = from.count + i as u64 + 1;
         let prev_ok = m.get("prev").and_then(|v| v.as_str()) == Some(prev.as_str());
@@ -769,10 +728,10 @@ fn check_after_sized(
         let seq_ok = m.get("seq").and_then(|v| v.as_u64()) == Some(seq);
         let named = m.get(head::PLACE_KEY).and_then(|v| v.as_str());
         if !(self_ok && seq_ok && prev_ok && named == want_name.as_deref()) {
-            return Err(tail_refused(strings::t(
-                "events.tail.changed",
-                &[("seq", &seq.to_string())],
-            )));
+            return Err(damaged(
+                place,
+                &strings::t("events.tail.changed", &[("seq", &seq.to_string())]),
+            ));
         }
         prev = m
             .get("h")
@@ -903,76 +862,39 @@ pub fn load_whole(p: &Project, place: Place) -> R<Log> {
     Ok(log)
 }
 
-/// The event with sequence `seq`, found in its closed part or in the open part, so a position a receipt
-/// or a page names reads after a rotation. The line is returned only when its seal holds (the HMAC with
-/// the key over its own `prev`, its sequence and the place it names), and a closed part is taken from the
-/// `log.rotated` events that name it, from the open part's first line back, and read only when its length
-/// and SHA-256 are the ones the event carries. None when no part holds it, and also when the line or the
-/// part does not check: a caller that must tell a forged event from a missing one takes `load_whole`.
-pub fn event_at(p: &Project, place: Place, seq: u64) -> R<Option<Value>> {
-    use std::io::{BufRead, BufReader};
-    if seq == 0 {
-        return Ok(None);
-    }
-    let Some(key) = p.read_key() else {
-        return Ok(None);
-    };
-    let _guard = place.lock_shared(p).ok();
-    let _hold = crate::loadstats::hold();
-    let file = match fs::File::open(place.log_path(p)) {
-        Ok(f) => f,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e.into()),
-    };
-    let mut reader = BufReader::new(file);
-    let mut line = String::new();
-    let mut read = 0u64;
-    let got = reader.read_line(&mut line)?;
-    read += got as u64;
-    let first_line = line.clone();
-    let base = parts::first_seq_of(line.as_bytes());
-    let in_open = base.is_some_and(|b| b <= seq);
-    let found = match base {
-        Some(base) if base <= seq => {
-            let mut hit = None;
-            let mut cur = line;
-            for _ in base..seq {
-                cur.clear();
-                let got = reader.read_line(&mut cur)?;
-                read += got as u64;
-                if got == 0 {
-                    break;
-                }
-            }
-            if !cur.is_empty() {
-                hit = sealed_line(p, place, &key, &cur, seq);
-            }
-            hit
-        }
-        _ => None,
-    };
-    // The open part has no cached length: every byte of it read here lies before one.
-    crate::loadstats::bump_at(crate::loadstats::Kind::LogBytesBeforeCached, place, read);
-    if found.is_some() || in_open {
-        return Ok(found);
-    }
-    Ok(parts::event_in_parts(p, place, seq, &key, &first_line))
+/// Each line of a text as the log of this place may hold it, blank ones left out: the object, or none, and whether this
+/// machine's key sealed that line for this place on the line that it names. None on a machine without the key.
+pub(crate) fn seals_of(p: &Project, place: Place, text: &str) -> Option<Vec<(Value, bool)>> {
+    let key = p.read_key()?;
+    let name = place.seal_name(p);
+    let lines: Vec<&str> = text.lines().collect();
+    let sealed = parse_lines(&lines, Some(&key)).into_iter().map(|line| {
+        let Some((m, holds)) = line else {
+            return (Value::Null, false);
+        };
+        let named = m.get(head::PLACE_KEY).and_then(Value::as_str);
+        let is_good = holds && named == name.as_deref();
+        (Value::Object(m), is_good)
+    });
+    Some(sealed.collect())
 }
 
-/// The event a line holds when it is the one with sequence `seq` and its seal holds: the HMAC with the key
-/// over its own `prev`, its place name and its sequence, as `check_tail` checks a line.
-pub(crate) fn sealed_line(
-    p: &Project,
-    place: Place,
-    key: &str,
-    line: &str,
-    seq: u64,
-) -> Option<Value> {
-    crate::loadstats::hold_parsed(1);
-    let v: Value = serde_json::from_str(line.trim_end()).ok()?;
-    let prev = v.get("prev")?.as_str()?.to_string();
-    let (mut evs, _) = check_tail(p, place, line.trim_end(), key, seq.checked_sub(1)?, &prev)?;
-    evs.pop().filter(|e| e["seq"].as_u64() == Some(seq))
+/// The text of a log as it lies on the disk, the closed parts and the open one put together, and where each of them
+/// begins in it.
+pub(crate) fn whole_text(p: &Project, place: Place) -> R<(Vec<u8>, Vec<usize>)> {
+    let _guard = place.lock_shared(p).ok();
+    let open = read_log_bytes(p, place)?;
+    let closed = parts::read_closed(p, place, &open);
+    let mut starts = Vec::new();
+    let mut at = 0;
+    for (_, bytes) in &closed.parts {
+        starts.push(at);
+        at += bytes.as_ref().map_or(0, Vec::len);
+    }
+    starts.push(at);
+    let mut text = closed.bytes();
+    text.extend_from_slice(&open[closed.skip_in_open(&open)..]);
+    Ok((text, starts))
 }
 
 /// The steps that must take the whole check, `load_whole`, whatever a cache holds (D-229): each calls it
@@ -981,9 +903,6 @@ pub const WHOLE_CHECK_STEPS: &[&str] = &[
     "bf log --verify",
     "bf doctor",
     "bf gate approve",
-    "bf gate reject",
-    "bf checkpoint close",
-    "bf run stop",
     "bf log rotate",
 ];
 
@@ -1001,12 +920,7 @@ pub fn is_whole_check_step(words: &[&str]) -> bool {
 /// it for them (U-240): one `load_whole`, refused with the texts of `require_chain` when the log's chain
 /// or its head does not hold.
 pub fn require_whole_workspace(p: &Project) -> R<()> {
-    let log = load_whole(p, Place::Workspace)?;
-    refuse_unsound(
-        log.chain_ok,
-        log.chain_error.as_deref(),
-        log.head_error.as_deref(),
-    )
+    refuse_damaged(Place::Workspace, &load_whole(p, Place::Workspace)?)
 }
 
 /// One slot for each line that is not blank: the object the line holds and whether its hash is the one
@@ -1061,11 +975,164 @@ fn parse_lines(lines: &[&str], key: Option<&str>) -> Vec<Option<(Map<String, Val
     })
 }
 
+/// The kind of the first line of an intent's log (the one flow).
+pub const INTENT_BEGUN: &str = "intent.begun";
+
+/// In `head.accept`: the last seal of the log that the human replaced with the one that stood there, and the newest
+/// commit of the remote's state branch whose lines were here then, or a list with those of all branches that were asked.
+/// The history up to them is no witness any more.
+pub const REPLACED: &str = "replaced";
+pub const REPLACED_AT: &str = "replaced_at";
+
+/// The commits that the line of a taking names, one or a list. Anything that is no whole id of a commit is left out: on a
+/// machine without the key nobody vouches for the line, and what it holds goes to git.
+pub(crate) fn commits_named(line: &Value) -> Vec<String> {
+    let all = match &line[REPLACED_AT] {
+        Value::Array(all) => all.iter().collect(),
+        one => vec![one],
+    };
+    let is_id = |s: &&str| {
+        matches!(s.len(), 40 | 64) && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    };
+    let texts = all.into_iter().filter_map(Value::as_str);
+    texts.filter(is_id).map(str::to_string).collect()
+}
+
+/// In `head.accept`: the message whose words took the log, by its name in the spool, in the line of each log that was
+/// taken and in the one that rests on the words. That one says nothing of what it replaced: the others do.
+pub const TAKING: &str = "taking";
+/// In `head.accept`: the text of each line that could not be read. It is in the log nowhere else.
+pub const DAMAGED: &str = "damaged";
+/// In `rulefile.accepted`: the human took a log in which this machine's key had not sealed this text.
+pub const TAKEN: &str = "taken";
+
+/// An entry of the hook table was set: the whole entry, as the table holds it, in `entry`. Workspace log. When it was
+/// set on the human's word, `word` holds `quote`, `message`, `log` and `turn`.
+/// Numbers: `word.turn`, the message in the log that `word.log` names.
+pub const HOOK_ADDED: &str = "hook.added";
+/// An entry was taken out or ended: the whole entry in `entry`, its `id` and `why`. Workspace log. With
+/// `word`, as above.
+/// Numbers: `word.turn`, the message in the log that `word.log` names.
+pub const HOOK_REMOVED: &str = "hook.removed";
+/// The lead named one more session that sets rules, and took one off again. Workspace log.
+pub const SETTER_ADDED: &str = "hook.setter.added";
+pub const SETTER_DROPPED: &str = "hook.setter.dropped";
+/// A duty was set, dropped, and shown with a record or a piece of evidence. The intent's log.
+pub const DUTY_ADDED: &str = "duty.added";
+pub const DUTY_DROPPED: &str = "duty.dropped";
+pub const DUTY_PROVED: &str = "duty.proved";
+/// A job was handed back with `bf job handback`: the lines on its duties as they were written. The intent's log.
+pub const HANDED_BACK: &str = "job.handback";
+/// A check that ran on a remote machine, as Claude recorded it. The intent's log.
+pub const REMOTE_CHECK: &str = "check.remote";
+
+/// The one list of the lines of the lead's tools, and of the state folder, a joined log and the rule files. The
+/// replay reads past them: they decide nothing, use no message and count as no work of the factory. Of the
+/// lead's tools, a line that sets or takes off a rule on the human's word names the message in `word.turn`, in the
+/// log that `word.log` names. That is its only number of a line, and neither field may stand at the top of the line:
+/// the replay would count the message as used. What the other kinds name is said at each below.
+pub const LEAD_KINDS: &[&str] = &[
+    HOOK_ADDED,
+    HOOK_REMOVED,
+    SETTER_ADDED,
+    SETTER_DROPPED,
+    DUTY_ADDED,
+    DUTY_DROPPED,
+    DUTY_PROVED,
+    HANDED_BACK,
+    REMOTE_CHECK,
+    STATE_CARRIED,
+    LOG_JOINED,
+    WAITING_TAKEN,
+    STATE_BRANCH,
+    LINE_TAKEN_OUT,
+    RULEFILE_ACCEPTED,
+    RULEFILE_PROPOSED,
+    RULEFILE_ASKED,
+    RULEFILE_JUDGED,
+    RULEFILE_CLOSED,
+];
+
+// The sealed lines of the state folder, of a joined log and of the rule files. All but `log.joined` go to the workspace
+// log.
+// A field that holds the number (`seq`) of a line says so here, because a sync that joins two logs moves those
+// numbers.
+// None of these lines may carry a field named `turn` or `batch`: the replay reads those as the use of a message.
+
+/// It stands where a taking took a line out that had no good seal, so that the others keep their numbers. It says nothing.
+/// No numbers.
+pub const LINE_TAKEN_OUT: &str = "log.taken_out";
+/// The state folder of a machine from before these lines was carried over, once. `hooks`: how many entries.
+/// No numbers.
+pub const STATE_CARRIED: &str = "state.carried";
+/// A sync joined two sides that both hold a message of the human. It stands in the joined log itself, the log of an
+/// intent. `sessions`: the sessions of both sides.
+/// Numbers: `first` and `last`, the moved lines in the same log.
+pub const LOG_JOINED: &str = "log.joined";
+/// A sync took in a waiting branch. `branch`: its name. `commit`: the whole hash of the commit it stood at. Workspace
+/// log. No number of a line.
+pub const WAITING_TAKEN: &str = "waiting.taken";
+/// The branch that carries the factory's state, in `branch`, as the sync of a machine with the key found it. The first
+/// sync writes it, and the next one after the branch changed. The newest line holds. Workspace log. No number of a line.
+pub const STATE_BRANCH: &str = "state.branch";
+/// A text of a rule file that is in force. `path`: from the top of the factory's repository. `text`: the whole
+/// text, absent when the accepted change deleted the file. `sha256`: the hash of the text, absent with it.
+/// `from`: where it comes from, one word: `first` (first sight), `engine` (a text this engine ships), `verdict`
+/// or `human`.
+/// `message_log`: the log that holds the human's message the text rests on (`space/intent`, or `workspace`), and
+/// `message_at`, when it was recorded, with `from` = `verdict` or `human`. `session`: who recorded that word, with
+/// `from` = `human`. `changed`: true where a first sight came only at the end of a turn that had changed the file. `link`: where the file led, when it was accepted as a link to another file. `sight`: one name for all lines of a first sight, which has a line without a text for a rule
+/// folder and for a file that is not there.
+/// Numbers: `message`, that message in the log that `message_log` names, and `judged`, the line `rulefile.judged`
+/// in the same log, with `from` = `verdict` only.
+///
+/// A text that starts with a NUL byte stands for something that is no text: `raw:` and the hash of a file that is no
+/// text or too large, or `link:` and where a link leads that leads to no file.
+pub const RULEFILE_ACCEPTED: &str = "rulefile.accepted";
+/// A change that no verdict covers, kept before the accepted text goes back. `id`: `RP-1` and on. `path`.
+/// `old` and `new`: both texts, absent where there is no file. `old_sha256`, `new_sha256`. `session`. `why`: the
+/// judge's sentence, when there is one. `left_sha256`: the text that stayed in the file, where that is not `old`.
+/// No numbers; the `id` is counted by the engine.
+pub const RULEFILE_PROPOSED: &str = "rulefile.proposed";
+/// The judge is asked about changes of rule files. `who`: who asked. `pairs`: for each file `path`, `old_sha256`,
+/// `new_sha256` and, for a proposal, its `proposal` id. `quote`. `token_hash`: the hash of the one-use token.
+/// `message_log`: the log that holds the quoted message (`space/intent`, or `workspace`).
+/// `message_at`: when the message was recorded.
+/// Numbers: `message`, the quoted message in the log that `message_log` names.
+pub const RULEFILE_ASKED: &str = "rulefile.asked";
+/// The judge's answer, or a refused try. `who`: who answered. `answers`: for each file `path`, `old_sha256`,
+/// `new_sha256`, `asked` (true or false), `why` and, for a proposal, its `proposal` id. `refused`: why a try was
+/// refused, and then no `answers`.
+/// Numbers: `ask`, the line `rulefile.asked` in the same log.
+pub const RULEFILE_JUDGED: &str = "rulefile.judged";
+/// A word of the human closed entries about rule files. They show in every intent, so the line that closes them
+/// lies in the workspace log. `ids`: the entries. `word_log`: the log of the word (`space/intent`).
+/// `message_log` and `message_at`: the log of the human's message and when it was recorded.
+/// Numbers: `word`, the line `word.recorded` in the log that `word_log` names, and `message`, the human's message in
+/// the log that `message_log` names. An id `RP-1` in `ids` follows its
+/// proposal when a sync gives that a new one.
+pub const RULEFILE_CLOSED: &str = "rulefile.closed";
+
+/// The field of a line that a sync moved: the seal it had first. No number.
+pub const FIRST_SEAL: &str = "first_h";
+/// The field of a line that a sync moved: the lines from elsewhere that were put before it, as a list of ranges
+/// `{"from", "to"}`, both ends included. Numbers: both, in the log the line lies in.
+pub const PUT_BEFORE: &str = "put_before";
+/// The field of `verify.started` and of `verdict.asked` that holds the SHA-256 of the act's token. No number.
+pub const TOKEN_HASH: &str = "token_hash";
+/// The field of `intent.archived` that holds how many lines the intent's log had then: the tokens given out up to
+/// there are over. The number of a line, in the log of the intent that the line names.
+pub const INTENT_LINES: &str = "intent_lines";
+
 /// Every event kind this version adds to the list (C-4): spaces, intents, sessions, rules, the
 /// changes of a space's files, code knowledge, costs and fix designs. A kind of today is not here.
 pub const NEW_KINDS: &[&str] = &[
     "space.created",
     "space.archived",
+    // What the commands of an old run said about it (`bf oldrun`).
+    "oldrun.started",
+    "oldrun.done",
+    "oldrun.aside",
     "space.unarchived",
     "space.edit.listed",
     "space.edit.accepted",
@@ -1093,102 +1160,38 @@ pub const NEW_KINDS: &[&str] = &[
     "policy.accepted",
     "checks.inherited",
     "link.checked",
+    "cleanup.added",
+    "cleanup.removed",
+    "cleanup.stays",
+    "policy.noticed",
+    HOOK_ADDED,
+    HOOK_REMOVED,
+    SETTER_ADDED,
+    SETTER_DROPPED,
+    DUTY_ADDED,
+    DUTY_DROPPED,
+    DUTY_PROVED,
+    HANDED_BACK,
+    REMOTE_CHECK,
+    // The human took the workspace log as it stands, in a session that works on no intent.
+    "head.accept",
+    STATE_CARRIED,
+    LOG_JOINED,
+    WAITING_TAKEN,
+    STATE_BRANCH,
+    LINE_TAKEN_OUT,
+    RULEFILE_ACCEPTED,
+    RULEFILE_PROPOSED,
+    RULEFILE_ASKED,
+    RULEFILE_JUDGED,
+    RULEFILE_CLOSED,
 ];
-
-/// The event kinds that change what the unit map shows: a unit's state, a checkpoint's state or the
-/// plan. A kind that moves only a pause mark, a cost, a base commit, a hold or a setting of the run is
-/// left out: the map draws none of them (a test holds the list to what the map draws).
-/// A record put changes the plan without an event of its own before the plan is approved, and
-/// afterwards only through an amendment, so the amendment's events stand for it.
-pub const MAP_EVENTS: &[&str] = &[
-    "unit.start",
-    "unit.report",
-    "unit.land",
-    "unit.park",
-    "unit.release",
-    "unit.unblock",
-    "unit.order",
-    "unit.finding.accept",
-    "checkpoint.close",
-    "checkpoint.sync",
-    "checkpoint.sync.open",
-    "checkpoint.sync.built",
-    "checkpoint.sync.reviewed",
-    "checkpoint.sync.park",
-    "checkpoint.sync.block",
-    "checkpoint.sync.unblock",
-    "checkpoint.sync.release",
-    "checkpoint.sync.abort",
-    "checkpoint.fix.open",
-    "checkpoint.fix.built",
-    "checkpoint.fix.blocked",
-    "checkpoint.fix.park",
-    "checkpoint.fix.release",
-    "checkpoint.fix.abort",
-    "checkpoint.fix.done",
-    "checkpoint.review.open",
-    "checkpoint.review.done",
-    "checkpoint.review.release",
-    "amend.checkpoint",
-    "amend.checkpoint.clear",
-    "amend.approve",
-    "amend.withdraw",
-];
-
-/// Whether an event of this kind changes what the unit map shows.
-pub fn changes_map(kind: &str) -> bool {
-    MAP_EVENTS.contains(&kind)
-}
-
-/// The revision of the live map page: a page published with this revision redraws itself from the data
-/// rows a push writes into its database. A page recorded with an older revision (or none) is republished
-/// whole instead. It equals `MAP_LIVE_REV` in `views/templates/parts/map.html`; a test holds the two together.
-pub const MAP_LIVE_REV: u64 = 2;
-
-/// The log position an event brings the unit map up to, when it is a "map updated" event. This is the one
-/// place that says which events count: a publish of the `map` page (it covers its own position) and a
-/// data push (`map.pushed`, it covers the position its data was built at). The map is behind when a
-/// `MAP_EVENTS` event comes after the highest such position. To add another way of updating the map,
-/// add its kind here.
-pub fn map_updated_at(ev: &Value, seq: u64) -> Option<u64> {
-    match ev["kind"].as_str()? {
-        "page.published"
-            if ev["name"].as_str() == Some("map")
-                && !ev["url"].as_str().unwrap_or("").is_empty() =>
-        {
-            Some(seq)
-        }
-        "map.pushed" => Some(ev["covers"].as_u64().unwrap_or(0).min(seq)),
-        _ => None,
-    }
-}
-
-/// Set when this process appended an event that changes the map.
-static MAP_TOUCHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Whether this process appended an event that changes the map since the last call.
-pub fn take_map_touched() -> bool {
-    MAP_TOUCHED.swap(false, std::sync::atomic::Ordering::SeqCst)
-}
 
 /// Where an event is appended: to the log of an intent, or to the workspace log.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Scope {
     Intent { space: String, intent: String },
     Workspace,
-}
-
-impl Scope {
-    /// The scope of the intent a context names, or the workspace when it names none.
-    pub fn of(ctx: &crate::session::Ctx) -> Scope {
-        match &ctx.intent {
-            Some(i) => Scope::Intent {
-                space: ctx.space.clone(),
-                intent: i.clone(),
-            },
-            None => Scope::Workspace,
-        }
-    }
 }
 
 /// One event to append: its kind and its fields.
@@ -1256,48 +1259,17 @@ pub fn append_many(p: &Project, items: Vec<(String, Value)>) -> R<Vec<Value>> {
 fn refuse_used_message(log: &Log, items: &[(String, Value)]) -> R<()> {
     let mut replayed: Option<State> = None;
     for (kind, data) in items {
-        if kind == "message.used"
-            || !crate::decisions::judges_event(kind, data)
-            || data.get("log").is_some()
-            || data.get("simulated").and_then(|s| s.as_bool()) == Some(true)
-        {
+        if !crate::decisions::judges_turn(kind) || data.get("log").is_some() {
             continue;
         }
-        // Every field the replay passes to `decision_turn_ok`: the event's own `turn`, and the `human.turn`
-        // of a fix opened by a pick (K-11 finding f1.1).
-        let cited = [
-            data.get("turn"),
-            data.get("human").and_then(|h| h.get("turn")),
-        ];
-        for turn in cited.into_iter().flatten().filter_map(|t| t.as_u64()) {
-            let marked = log
-                .events
-                .iter()
-                .any(|e| e["kind"] == "message.used" && e["turn"].as_u64() == Some(turn));
-            // A decision of this log that already used the turn is found by the replay of the log as
-            // loaded under the lock (K-11 finding r6.2): the check and the append are one step.
-            // The message a batch of one command settles several findings with is free to that batch's
-            // own events; any other event of the log that cites it has used it.
-            let own = crate::decisions::batch_turn() == Some(turn);
-            let used = if own {
-                marked
-                    || log.events.iter().any(|e| {
-                        e["batch"].as_u64() != Some(turn)
-                            && [e.get("turn"), e.get("human").and_then(|h| h.get("turn"))]
-                                .into_iter()
-                                .flatten()
-                                .any(|t| t.as_u64() == Some(turn))
-                            && crate::decisions::judges_event(e["kind"].as_str().unwrap_or(""), e)
-                    })
-            } else {
-                marked || {
-                    let st = replayed.get_or_insert_with(|| replay_log(log));
-                    st.turns.iter().any(|t| t.seq == turn && t.used)
-                }
-            };
-            if used {
-                return Err(crate::refusal::from_key("decisions.quote_used", &[]));
-            }
+        let Some(turn) = data["turn"].as_u64() else {
+            continue;
+        };
+        // A decision of this log that already used the turn is found by the replay of the log as loaded
+        // under the lock (K-11 finding r6.2): the check and the append are one step.
+        let st = replayed.get_or_insert_with(|| replay_log(log));
+        if st.turns.iter().any(|t| t.seq == turn && t.used) {
+            return Err(crate::refusal::from_key("decisions.quote_used", &[]));
         }
     }
     Ok(())
@@ -1305,7 +1277,7 @@ fn refuse_used_message(log: &Log, items: &[(String, Value)]) -> R<()> {
 
 /// The event kinds that change no part of the guard table (C-48, D-232): a closed list, so a kind that
 /// is added counts as a guard input until a test of the table says otherwise.
-pub const NO_GUARD_INPUT_KINDS: &[&str] = &["human.turn.rejected", "cost.recorded"];
+pub const NO_GUARD_INPUT_KINDS: &[&str] = &["human.turn.rejected"];
 
 /// Whether an event of this kind, marked quiet or not, may change the guard table.
 pub fn is_guard_input(kind: &str, quiet: bool) -> bool {
@@ -1329,13 +1301,6 @@ impl Item {
             quiet: false,
         }
     }
-    pub fn quiet_turn(data: Value) -> Item {
-        Item {
-            kind: "human.turn".to_string(),
-            data,
-            quiet: true,
-        }
-    }
 }
 
 /// The answer of the append section.
@@ -1348,103 +1313,23 @@ pub enum Appended {
     NotExtending,
 }
 
-/// The work an append leaves for the end of the command (C-48).
-struct Due {
-    p: Project,
-    summary: bool,
-    holds: bool,
-    /// The guard table renewal after an append failed and waits for the end of the command.
-    guard: bool,
-    /// The state the context folded to after its last append, and the head it stands at: the summary is
-    /// written from it with no read of the log.
-    state: Option<(State, u64, String)>,
-}
+/// The projects whose guard table an append could not renew: the end of the command tries again (C-48).
+static GUARD_DUE: std::sync::Mutex<Vec<Project>> = std::sync::Mutex::new(Vec::new());
 
-static DUE: std::sync::Mutex<Vec<Due>> = std::sync::Mutex::new(Vec::new());
-
-fn leave_due(p: &Project, summary: bool, holds: bool, guard: bool) {
-    let mut d = DUE.lock().unwrap_or_else(|e| e.into_inner());
-    match d.iter_mut().find(|x| {
-        x.p.log_path() == p.log_path() && x.p.workspace_log_path() == p.workspace_log_path()
-    }) {
-        Some(x) => {
-            x.summary |= summary;
-            x.holds |= holds;
-            x.guard |= guard;
-            // A later append makes the state handed before it older than the log.
-            x.state = None;
-        }
-        None => d.push(Due {
-            p: p.clone(),
-            summary,
-            holds,
-            guard,
-            state: None,
-        }),
+pub(crate) fn leave_guard_due(p: &Project) {
+    let mut due = GUARD_DUE.lock().unwrap_or_else(|e| e.into_inner());
+    if !due.iter().any(|x| x.guard_path() == p.guard_path()) {
+        due.push(p.clone());
     }
 }
 
-/// Hand the state a context folded to, and the head it stands at, to the after-append work its append left
-/// due, so the end of the command writes the summary from it and reads no log. The last one handed is the
-/// one kept; none is kept when no work is due for this log.
-pub fn hand_state(p: &Project, st: State, at: &CachedHead) {
-    let mut d = DUE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(x) = d.iter_mut().find(|x| {
-        x.p.log_path() == p.log_path() && x.p.workspace_log_path() == p.workspace_log_path()
-    }) {
-        if x.summary {
-            x.state = Some((st, at.count, at.last_hash.clone()));
-        }
-    }
-}
-
-/// The after-append work, once per command: the summary write and the observation of holds that the
-/// short appends of the command left due (C-48), the counter moves that failed after a write that was
-/// durable (`inputsgen::settle_due`), and a guard renewal that failed after an append: the events are
+/// The after-append work, once per command: a guard renewal that failed after an append. The events are
 /// durable by then, so the failure is the command's late failure, returned here and never as a failed
-/// append. Called by `cli::run_command` after the command, also after an error.
-///
-/// A command that ends the process with `std::process::exit` skips it. None of those sites appends
-/// through the short section at this checkpoint: the section (`append_items_at`) has no production caller
-/// but `Cx`, and `Cx` has none before the arms that build the context (U-237), which must route an exit
-/// through this function; the base path does its after-append work inline.
+/// append. Called by `cli::run_command` after the command.
 pub fn after_command() -> R<()> {
-    let mut late: R<()> = Ok(());
-    let due: Vec<Due> = std::mem::take(&mut *DUE.lock().unwrap_or_else(|e| e.into_inner()));
-    for d in due {
-        if d.summary {
-            match &d.state {
-                // Written only while the head is the one the state was folded to; otherwise nothing is
-                // written and the next reader of the summary builds it.
-                Some((st, count, hash)) => {
-                    crate::summary::write_from_state(&d.p, st, (*count, hash.as_str()));
-                }
-                None => {
-                    if let Ok(log) = load_log(&d.p) {
-                        if log.chain_ok && log.head_error.is_none() {
-                            crate::summary::write_after_append(&d.p, &log);
-                        }
-                    }
-                }
-            }
-        }
-        if d.holds {
-            let _ = crate::run::observe_holds(&d.p);
-        }
-        if d.guard {
-            if let Err(e) = d.p.write_guard() {
-                if late.is_ok() {
-                    late = Err(e);
-                }
-            }
-        }
-    }
-    if let Err(e) = crate::inputsgen::settle_due() {
-        if late.is_ok() {
-            late = Err(e.into());
-        }
-    }
-    late
+    let due: Vec<Project> =
+        std::mem::take(&mut *GUARD_DUE.lock().unwrap_or_else(|e| e.into_inner()));
+    due.iter().map(|p| p.write_guard()).fold(Ok(()), R::and)
 }
 
 fn quiet_refused(kind: &str) -> crate::refusal::Fail {
@@ -1472,7 +1357,7 @@ pub fn append_many_at_known(
             quiet: false,
         })
         .collect();
-    match append_core(p, place, items, known, None)? {
+    match append_core(p, place, items, known, None, OnDamage::Refuse, None)? {
         Appended::Done(v) => Ok(v),
         Appended::NotExtending => Ok(Vec::new()),
     }
@@ -1487,24 +1372,248 @@ pub fn append_items_at(
     items: Vec<Item>,
     cached: &CachedHead,
 ) -> R<Appended> {
-    append_core(p, place, items, None, Some(cached))
+    append_core(p, place, items, None, Some(cached), OnDamage::Refuse, None)
+}
+
+/// The same for a context, which renews the guard table with what it holds: `owed` says whether that is due.
+pub(crate) fn append_items_owing(
+    p: &Project,
+    place: Place,
+    items: Vec<Item>,
+    cached: &CachedHead,
+    owed: &std::cell::Cell<bool>,
+) -> R<Appended> {
+    let on_damage = OnDamage::Refuse;
+    append_core(p, place, items, None, Some(cached), on_damage, Some(owed))
 }
 
 /// Whether any item judged by a message of the log needs the log's events for its check.
 fn needs_log_events(items: &[Item]) -> bool {
     items.iter().any(|i| {
         i.kind != "message.used"
-            && crate::decisions::judges_event(&i.kind, &i.data)
+            && crate::decisions::judges_turn(&i.kind)
             && i.data.get("log").is_none()
             && i.data.get("simulated").and_then(|s| s.as_bool()) != Some(true)
-            && [
-                i.data.get("turn"),
-                i.data.get("human").and_then(|h| h.get("turn")),
-            ]
-            .into_iter()
-            .flatten()
-            .any(|t| t.as_u64().is_some())
+            && i.data.get("turn").is_some_and(|t| t.as_u64().is_some())
     })
+}
+
+/// The message that takes the logs, by its number, when it lies in the workspace log or waits for it: a session that works
+/// on no intent names one on the command, and its messages go there. None when the intent's log has words of this session.
+fn words_in_the_workspace(cx: &Cx, quote: &str, faults: &mut [told::Fault]) -> R<Option<u64>> {
+    let p = cx.project();
+    let Some(me) = crate::decisions::asking_session() else {
+        return Ok(None);
+    };
+    let own = |e: &Value| e["kind"] == "human.turn" && e["session"] == me.as_str();
+    let of = |q: &Project, place: Place| -> R<Log> {
+        Ok(with_waiting(
+            q,
+            &settled_log(q, place, &load_whole(q, place)?)?,
+        ))
+    };
+    let in_the_intent = of(p, Place::Intent)?;
+    if in_the_intent.events.iter().any(own) {
+        return Ok(None);
+    }
+    let mut w = p.clone();
+    w.layout.intent = None;
+    let then = of(&w, Place::Workspace)?;
+    if !then.events.iter().any(own) {
+        return Ok(None);
+    }
+    let (_, st) = crate::intents::turns_in(&w, &then, None);
+    let kind = crate::decisions::Kind::Release;
+    let (turn, _) =
+        crate::decisions::decide_turn(&mut cx.at(&w), &st, 0, Decide::Approve, kind, quote)?;
+    told::words_take_a_log(p, &st, turn, faults)?;
+    told::answers(p, &message_of(&then, turn), faults)?;
+    append_core(
+        &w,
+        Place::Workspace,
+        Vec::new(),
+        None,
+        None,
+        OnDamage::Write,
+        None,
+    )?;
+    Ok(Some(turn))
+}
+
+/// What an append does with a log that does not verify: a line of it was changed, or lines that its recorded head
+/// counts are gone from the file, for now, as in the middle of a rebase of the state, or for good, as after a rollback.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum OnDamage {
+    /// Write nothing. A line behind a broken one rests on something nobody can check, and it would be lost when the
+    /// good copy of the file is put back.
+    Refuse,
+    /// Write all the same: the human takes the log as it stands, and their message is needed for that. The same step
+    /// seals the whole log anew.
+    Write,
+}
+
+/// The field of a taking that holds what the lines without a good seal said, and the mark `true` on an older word of the
+/// human that a new key left without one.
+pub const UNSEALED: &str = "unsealed";
+
+/// Which of these lines count. Each has a good seal for this log, stands there for the first time, and behind no line that
+/// was written after it. A line that an engine of before wrote behind a damaged log can have a smaller number than the one
+/// before, and then its time says so. A copy, or a line put elsewhere, is none.
+pub(crate) fn lines_that_hold(p: &Project, place: Place, key: &str, events: &[Value]) -> Vec<bool> {
+    let mut seals = Seals::new(key);
+    let name = place.seal_name(p);
+    let (mut seen, mut last, mut newest) = (BTreeSet::new(), 0, String::new());
+    let each = events.iter().map(|e| {
+        let named = e[head::PLACE_KEY].as_str() == name.as_deref();
+        let first = e[FIRST_SEAL].as_str().or(e["h"].as_str()).unwrap_or("");
+        let (seq, at) = (
+            e["seq"].as_u64().unwrap_or(0),
+            e["at"].as_str().unwrap_or(""),
+        );
+        let holds = named && seals.hold(e) && (seq > last || at >= newest.as_str());
+        if !holds || !seen.insert(first.to_string()) {
+            return false;
+        }
+        last = last.max(seq);
+        if at > newest.as_str() {
+            newest = at.to_string();
+        }
+        true
+    });
+    each.collect()
+}
+
+/// The lines that say what a log or an intent is. They give no leave and rest on no word, and without them the log could not
+/// be read as what it is, so a taking keeps them, each with these fields alone. Anything else on such a line, a text that
+/// it accepts for one, would be a right that the line does not have.
+const KEPT: &[(&str, &[&str])] = &[
+    (INTENT_BEGUN, &["format"]),
+    ("project.init", &["project"]),
+    ("intent.created", &["space", "intent"]),
+    ("space.created", &["space"]),
+];
+
+/// What a taking keeps of a line without a good seal, or none when it takes the line out. A line that begins a log is one
+/// only where it is the `first`. A name that no space and no intent can have is made by nobody but a forger.
+pub(crate) fn kept_of(e: &Value, first: bool) -> Option<Value> {
+    let kind = e["kind"].as_str()?;
+    let (_, fields) = KEPT.iter().find(|(k, _)| *k == kind)?;
+    if !first && matches!(kind, INTENT_BEGUN | "project.init") {
+        return None;
+    }
+    let is_name = |k: &str| {
+        e[k].as_str()
+            .is_some_and(crate::store::layout::name_rule_ok)
+    };
+    let mut names = ["space", "intent"]
+        .into_iter()
+        .filter(|k| fields.contains(k));
+    if !names.all(is_name) {
+        return None;
+    }
+    let mut out = json!({"kind": kind, "at": e["at"].as_str().unwrap_or("")});
+    for field in fields.iter().filter(|k| !e[**k].is_null()) {
+        out[*field] = e[*field].clone();
+    }
+    // A strict judge stays strict. A line that nobody sealed makes none less strict.
+    if e["judge_mode"] == "strict" && kind == INTENT_BEGUN {
+        out["judge_mode"] = json!("strict");
+    }
+    Some(out)
+}
+
+/// The lines of a log as a taking leaves them, and what the others said. Every line that counts keeps its number, because
+/// other lines, here and in other logs, name it by that. A line that does not count is taken out, and an empty one stands
+/// where a number would be missing. So a taking turns no line without a good seal into one that counts. The lines from before
+/// a new key was made have none through no fault of theirs, and stay. Nothing new can rest on a word of the human
+/// among them.
+fn settled(p: &Project, place: Place, key: &str, events: &[Value]) -> R<(Vec<Value>, Vec<String>)> {
+    let holds = lines_that_hold(p, place, key, events);
+    let old = before_the_key::lines_of(p, place)?;
+    let name = place.seal_name(p);
+    let mut out: Vec<Value> = Vec::new();
+    let (mut kept, mut taken_out) = (VecDeque::new(), Vec::new());
+    for (i, (e, holds)) in events.iter().zip(holds).enumerate() {
+        let mut e = e.clone();
+        if !holds && i >= old {
+            taken_out.push(e.to_string());
+            kept.extend(kept_of(&e, out.is_empty() && kept.is_empty()));
+            continue;
+        }
+        if !holds && e["kind"] == "human.turn" {
+            e[UNSEALED] = json!(true);
+        }
+        let number = e["seq"].as_u64().unwrap_or(0) as usize;
+        if holds || number <= out.len() + events.len() {
+            while out.len() + 1 < number {
+                let empty = || json!({"kind": LINE_TAKEN_OUT, "at": e["at"]});
+                out.push(kept.pop_front().unwrap_or_else(empty));
+            }
+        }
+        out.push(e);
+    }
+    out.extend(kept);
+    // The number of a line at the end that was taken out is not given to another one.
+    while out.len() < events.len() {
+        let at = events.last().map_or(Value::Null, |e| e["at"].clone());
+        out.push(json!({"kind": LINE_TAKEN_OUT, "at": at}));
+    }
+    for (i, e) in out.iter_mut().enumerate() {
+        e["seq"] = json!(i as u64 + 1);
+        if let Some(name) = &name {
+            e[head::PLACE_KEY] = json!(name);
+        }
+    }
+    Ok((out, taken_out))
+}
+
+/// The log as a taking leaves it, for a judge of the words that take it.
+fn settled_log(p: &Project, place: Place, log: &Log) -> R<Log> {
+    let mut log = log.clone();
+    if let Some(key) = p.read_key() {
+        log.events = settled(p, place, &key, &log.events)?.0;
+    }
+    Ok(log)
+}
+
+/// Whether there is a workspace log, or was one that the head still knows.
+pub fn workspace_is_known(p: &Project) -> bool {
+    p.workspace_log_path().is_file() || told::gone(p, Place::Workspace).is_some()
+}
+
+/// Whether a log holds fewer events than its recorded head counts.
+fn is_short(p: &Project, place: Place, log: &Log) -> bool {
+    log.head_error.is_some()
+        && read_head_at(p, place).is_some_and(|h| (log.events.len() as u64) < h.count)
+}
+
+/// The "no" to a log that does not verify, or nothing when it does.
+fn refuse_damaged(place: Place, log: &Log) -> R<()> {
+    refuse_unsound(
+        place,
+        log.chain_ok,
+        log.chain_error.as_deref(),
+        log.head_error.as_deref(),
+    )
+}
+
+/// Whether these lines still go behind the damage of this log: the human's messages, which the hooks and any command that
+/// finds one waiting write, and what they do to the absent flag, in the log of an intent that lost no line. A human who
+/// comes back has to be able to end the flag while that log is damaged. The workspace log holds no flag, and takes nothing.
+fn words_may_go(p: &Project, place: Place, log: &Log, items: &[(String, Value)]) -> bool {
+    place == Place::Intent
+        && !is_short(p, place, log)
+        && items.iter().all(|(kind, _)| kind.starts_with("absent."))
+}
+
+/// Refuse now when the log of this place would take no line. Every append refuses by itself. A command that changes
+/// files, or writes to another log, before its line asks here first, so that it does nothing by halves. A machine
+/// without the key cannot check a log, and its commands say so themselves.
+pub fn require_writable(p: &Project, place: Place) -> R<()> {
+    if crate::reader::is_reader(p) {
+        return Ok(());
+    }
+    refuse_damaged(place, &load_log_at(p, place)?)
 }
 
 fn append_core(
@@ -1513,27 +1622,29 @@ fn append_core(
     items: Vec<Item>,
     known: Option<&Log>,
     cached: Option<&CachedHead>,
+    on_damage: OnDamage,
+    owed: Option<&std::cell::Cell<bool>>,
 ) -> R<Appended> {
     if let Some(bad) = items.iter().find(|i| i.quiet && i.kind != "human.turn") {
         return Err(quiet_refused(&bad.kind));
     }
     let log_path = place.log_path(p);
+    // The engine writes nothing to a run of the old flow, whatever command asks: its log is history, and
+    // `bf oldrun` takes it over.
+    if place == Place::Intent
+        && crate::hook::shape::of_log(&log_path) == crate::hook::shape::Shape::Old
+    {
+        return Err(crate::refusal::from_key("events.old_run", &[]));
+    }
+    if crate::reader::is_reader(p) {
+        return Err(crate::reader::no_write(p));
+    }
     if let Some(dir) = log_path.parent() {
         fs::create_dir_all(dir)?;
     }
     let lock = place.lock(p)?;
     let hold = crate::loadstats::hold();
-    let key = p.read_key().ok_or_else(|| {
-        refuse(
-            strings::t("sweep_core.events.append_many_at.1", &[]),
-            strings::t("sweep_core.events.append_many_at.2", &[]),
-            &[
-                &strings::t("sweep_core.events.append_many_at.3", &[]),
-                &strings::t("sweep_core.events.append_many_at.4", &[]),
-            ],
-            strings::t("sweep_core.events.append_many_at.5", &[]),
-        )
-    })?;
+    let key = p.read_key().ok_or_else(|| crate::reader::no_write(p))?;
     // The base the new lines go after: the whole log read as before, or only the tail after a cached head.
     let mut whole: Option<Log> = None;
     let (count0, last0, valid0, file0, healthy) = match cached {
@@ -1544,7 +1655,10 @@ fn append_core(
             match check_after_sized(p, place, from, &key, read)? {
                 None => return Ok(Appended::NotExtending),
                 Some((t, file_len)) => {
-                    if needs_log_events(&items) || crate::turn_spool::has_pending(p) {
+                    if place == Place::Workspace
+                        || needs_log_events(&items)
+                        || crate::turn_spool::has_pending(p)
+                    {
                         // The checks that need every event of the log read it, once, inside the section.
                         let l = load_log_unlocked(p, place)?;
                         let r = (
@@ -1592,25 +1706,44 @@ fn append_core(
         }
     };
     let warm = whole.is_none();
+    // Behind a damaged log a line gets the number that it keeps when the human takes the log.
+    let is_empty = count0 == 0;
+    let count0 = match &whole {
+        Some(l) if !healthy => settled(p, place, &key, &l.events)?.0.len() as u64,
+        _ => count0,
+    };
     let plain: Vec<(String, Value)> = items
         .iter()
         .map(|i| (i.kind.clone(), i.data.clone()))
         .collect();
     if let Some(l) = &whole {
+        if on_damage == OnDamage::Refuse && !healthy && !words_may_go(p, place, l, &plain) {
+            // A drain alone leaves the human's messages in the spool: the next one finds them there.
+            if plain.is_empty() {
+                return Ok(Appended::Done(Vec::new()));
+            }
+            refuse_damaged(place, l)?;
+        }
         refuse_used_message(l, &plain)?;
     }
     // The human's messages the prompt hook wrote to the spool and not yet to this log go first, under
     // the same lock: a message keeps its place before anything written after it.
+    // What the state folder still owes the workspace log goes with the next line that is written to it.
+    let due = match &whole {
+        Some(l) if place == Place::Workspace && healthy => hooklog::due(p, l, &plain),
+        _ => hooklog::Due::default(),
+    };
     let (spooled, spooled_done) = match &whole {
         Some(l) => crate::turn_spool::pending_for(p, place, &key, l),
         None => (Vec::new(), Vec::new()),
     };
     let own = items.len();
-    let mut quiets: Vec<bool> = vec![false; spooled.len()];
+    let mut quiets: Vec<bool> = vec![false; spooled.len() + due.items.len()];
     quiets.extend(items.iter().map(|i| i.quiet));
     let mut items: Vec<(String, Value)> = spooled
         .iter()
         .map(|(_, k, d)| (k.clone(), d.clone()))
+        .chain(due.items.iter().cloned())
         .chain(plain)
         .collect();
     let spooled_n = items.len() - own;
@@ -1620,19 +1753,15 @@ fn append_core(
         }
         return Ok(Appended::Done(Vec::new()));
     }
-    if let Some(b) = crate::decisions::batch_turn() {
-        for (_, data) in items.iter_mut() {
-            let cites = [
-                data.get("turn"),
-                data.get("human").and_then(|h| h.get("turn")),
-            ]
-            .into_iter()
-            .flatten()
-            .any(|t| t.as_u64() == Some(b));
-            if cites {
-                data["batch"] = json!(b);
-            }
-        }
+    // The first line of an intent's log says its format, whichever command appends first.
+    let mut begun = 0usize;
+    if place == Place::Intent
+        && is_empty
+        && items.first().map(|i| i.0.as_str()) != Some(INTENT_BEGUN)
+    {
+        items.insert(0, (INTENT_BEGUN.to_string(), json!({"format": 1})));
+        quiets.insert(0, false);
+        begun = 1;
     }
     let items = items;
     // From here to the head the files change: a process that is ending lets this part finish and
@@ -1656,12 +1785,6 @@ fn append_core(
             // The flat place's lines hold no name: a caller's own `_in` would fail its name check.
             m.remove(head::PLACE_KEY);
         }
-        // The event that begins a wait holds the hash of what the human is shown (C-10, TH-6).
-        if place == Place::Intent {
-            if let Some(h) = crate::waits::begin_hash(kind, data) {
-                m.insert("shown_hash".into(), json!(h));
-            }
-        }
         m.insert("seq".into(), json!(count0 + 1 + n as u64));
         m.insert("at".into(), json!(util::now()));
         m.insert("kind".into(), json!(kind));
@@ -1678,9 +1801,9 @@ fn append_core(
     }
     let h = prev;
     let kinds: Vec<String> = items.iter().map(|x| x.0.clone()).collect();
-    if kinds.iter().any(|k| changes_map(k)) {
-        MAP_TOUCHED.store(true, std::sync::atomic::Ordering::SeqCst);
-    }
+    let is_due: BTreeSet<usize> = (0..due.items.len())
+        .map(|i| begun + spooled.len() + i)
+        .collect();
     // The last event that may change the guard table (D-232).
     let input = stored
         .iter()
@@ -1714,7 +1837,19 @@ fn append_core(
     }
     // The head moves with the log, but only while the two agree: a log that has been rolled back
     // must not be able to drag the head along with it.
-    if healthy {
+    // Lines from elsewhere that nobody took in yet stand before the new ones. The head then stays where it is, so
+    // that they are taken in with everything that rests on them, and are not passed over.
+    let mut foreign = read_head_at(p, place).is_some_and(|h| h.count < count0);
+    if healthy && place == Place::Workspace {
+        if let Some(l) = &whole {
+            let new: Vec<Value> = stored.iter().cloned().map(Value::Object).collect();
+            let mut all = l.events.clone();
+            all.extend(new.iter().cloned());
+            // The lines are written. A quick copy that could not be is made by the taking in of the same lines.
+            foreign |= hooklog::follow(p, &all, &new, &due).is_err();
+        }
+    }
+    if healthy && !foreign {
         let old_head = read_head_at(p, place);
         let old_known = old_head.is_some();
         let old = old_head.unwrap_or_default();
@@ -1742,61 +1877,48 @@ fn append_core(
         )?;
     }
     drop(writing);
-    let mut summary_due = false;
     if healthy && !warm {
-        if let Some(log) = whole {
-            // The log already read, with the new lines as a load would read them back: no second read
-            // of the file, by the summary (D-63) or by the next load of this process.
-            let old_count = log.events.len() as u64;
-            let old_last = log.last_hash.clone();
-            let mut full = log;
-            let checked = check_tail(p, place, &line, &key, old_count, &old_last);
-            match &checked {
-                Some((evs, last)) => {
-                    full.events.extend(evs.iter().cloned());
-                    full.last_hash = last.clone();
-                }
-                None => full
-                    .events
-                    .extend(stored.iter().cloned().map(Value::Object)),
-            }
-            full.valid_len += line.len();
-            full.file_len = full.valid_len;
-            if checked.is_some() {
+        if let Some(mut full) = whole {
+            // The log already read, with the new lines as a load would read them back: the next load of
+            // this process reads no file.
+            let old_count = full.events.len() as u64;
+            let old_last = full.last_hash.clone();
+            if let Some((evs, last)) = check_tail(p, place, &line, &key, old_count, &old_last) {
+                full.events.extend(evs);
+                full.last_hash = last;
+                full.valid_len += line.len();
+                full.file_len = full.valid_len;
                 remembered::keep_written(p, place, &full);
             }
-            if place == Place::Intent {
-                if cached.is_some() {
-                    summary_due = true;
-                } else {
-                    crate::summary::write_after_append(p, &full);
-                }
-            }
         }
-    } else if healthy && place == Place::Intent {
-        summary_due = true;
     }
     drop(hold);
     drop(lock);
+    if healthy && foreign {
+        // A caller that holds a lock which ranks after the workspace's leaves it to the next command.
+        let _ = takein::run(p);
+    }
+    // What was due is no work of this session.
+    let kinds: Vec<String> = kinds
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| !is_due.contains(i))
+        .map(|(_, k)| k)
+        .collect();
     // The conductor mark is set once the log's lock is let go, so the renewal of the guard table, which
     // takes the workspace lock that ranks before it, is not refused (D-51, D-53).
     crate::session::note_event_kinds(p, &kinds);
-    let holds_due = place == Place::Intent && kinds.iter().any(|k| can_change_hold(k));
-    if cached.is_some() {
-        // A short append leaves the summary and the hold observation for the end of the command.
-        // An append that moved `input_seq` renews the guard table, outside the lock. The events are
-        // durable: a failed renewal is left due for the end of the command and never read as a failed
-        // append, which a retrying caller would write twice.
-        let guard_failed = input.is_some() && p.write_guard().is_err();
-        if summary_due || holds_due || guard_failed {
-            leave_due(p, summary_due, holds_due, guard_failed);
-        }
-    } else if holds_due {
-        // After an event that can start or end a hold, the engine logs the change (never after a hold event).
-        let _ = crate::run::observe_holds(p);
+    let renews = cached.is_some() && input.is_some();
+    if let Some(owed) = owed.filter(|_| renews) {
+        owed.set(true);
+    } else if renews && p.write_guard().is_err() {
+        // An append that moved `input_seq` renews the guard table, outside the lock. The events are durable:
+        // a failed renewal is left due for the end of the command and never read as a failed append, which
+        // a retrying caller would write twice.
+        leave_guard_due(p);
     }
     // A caller with events of its own gets its own events back; a drain alone gets the messages it wrote.
-    let skip = if own == 0 { 0 } else { spooled_n };
+    let skip = begun + if own == 0 { 0 } else { spooled_n };
     Ok(Appended::Done(
         stored.into_iter().skip(skip).map(Value::Object).collect(),
     ))
@@ -1813,6 +1935,8 @@ pub struct Turn {
     pub transcript: String,
     /// The session the hook saw the message in; empty for an older record.
     pub session: String,
+    /// The id the harness gave the prompt; empty for an older record.
+    pub prompt: String,
     /// The space and the intent the session worked on when the message was written; empty for an
     /// older record or a session tied to nothing (D-52).
     pub space: String,
@@ -1834,1073 +1958,122 @@ pub struct Turn {
     pub no_id: bool,
     /// The session carried the conductor mark when the message was recorded (D-51).
     pub conductor: bool,
+    /// The line had no good seal when a log was taken after a new key was made (`UNSEALED`). It decides nothing new.
+    pub unsealed: bool,
+    /// The question this message answers, when the human picked it in a question box. Claude wrote it, so it is
+    /// never a word of the human: it only says what the answer is about.
+    pub asked: String,
+    /// The human picked this message in a question box.
+    pub picked: bool,
 }
 
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-pub struct Gate {
-    pub id: String,
-    pub kind: String,
-    pub refr: Option<String>,
-    pub round: u32,
-    pub open_seq: u64,
-    pub open_at: String,
-    pub status: String,
-    pub simulated: bool,
-    pub decided_seq: Option<u64>,
-    pub turn: Option<u64>,
-    pub note: String,
-    /// The words of the human's message that were taken as the decision.
-    pub quote: String,
-    /// The whole message of the human that the decision rests on.
-    pub message: String,
-    /// A visible caution about the message (see `caution`); empty when there is none.
-    pub caution: String,
-    /// What the transcript said about the human's message when it was recorded (information only).
-    pub transcript: String,
-    pub snapshot: Value,
-    /// The gate was opened by an engine that marks the tests rule (R-62, F-151).
-    pub tests_rule: bool,
-    /// For a round the engine closed because an approved amendment changed its records: that
-    /// amendment's ID (status `superseded`). Empty otherwise.
-    pub superseded_by: String,
-}
-
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-pub struct Run {
-    pub id: String,
-    pub start_seq: u64,
-    pub start_at: String,
-    pub test_mode: bool,
-    pub ended: bool,
-    pub simulated_used: bool,
-    /// The checks switched off for this run, with the reason for each: the project default when the
-    /// run started, then what the human confirmed for this run.
-    pub checks_off: BTreeMap<String, String>,
-    /// The wave checks this run uses, as the human confirmed them: `{source, checks}` where `source` is
-    /// `default`, `override` or `none`. None until the human decides at the plan stage.
-    pub wave: Option<Value>,
-    /// The checks every unit must pass in this run: `{mode, checks}` where `mode` is `project`,
-    /// `override` or `none`. None until the human decides at the plan stage.
-    pub unit_checks: Option<Value>,
-}
-
-/// A proposal about the wave checks or the checks every unit must pass, shown to the human before they
-/// are asked. `topic` is `wave` or `unitchecks`.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-pub struct SettingProposal {
-    pub seq: u64,
-    pub topic: String,
-    /// `run`, `default` (wave checks only) or `both`.
-    pub scope: String,
-    pub value: Value,
-    pub run: String,
-    pub used: bool,
-}
-
-/// A wave check run: for a checkpoint and a wave, the content it ran on and how it ended.
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub struct WaveRun {
-    pub checkpoint: String,
-    pub wave: u32,
-    pub content: String,
-    /// `running`, `passed`, `failed` or `stale` (units landed while it ran, so it counts for nothing).
-    pub state: String,
-    pub failed: Vec<Value>,
-    pub start_seq: u64,
-    pub start_at: String,
-    pub receipts: Vec<String>,
-}
-
-/// One change of the check settings: a check name and, when it is switched off, the reason.
-/// `None` switches the check on.
-pub type CheckChange = (String, Option<String>);
-
-/// A proposal of check settings that was shown to the human before they were asked.
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-pub struct CheckProposal {
-    pub seq: u64,
-    /// `run`, `default` or `both`.
-    pub scope: String,
-    pub changes: Vec<CheckChange>,
-    /// The run that was active when the proposal was made; empty when none.
-    pub run: String,
-    /// True once a setting recorded it: a proposal is confirmed only once.
-    pub used: bool,
-}
-
-pub fn changes_to_json(c: &[CheckChange]) -> Value {
-    Value::Array(
-        c.iter()
-            .map(|(n, r)| json!({"check": n, "off": r}))
-            .collect(),
-    )
-}
-
-pub fn changes_from_json(v: &Value) -> Vec<CheckChange> {
-    v.as_array()
-        .map(|a| {
-            a.iter()
-                .map(|x| {
-                    (
-                        x["check"].as_str().unwrap_or("").to_string(),
-                        x["off"].as_str().map(|s| s.to_string()),
-                    )
-                })
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-pub fn apply_changes(off: &mut BTreeMap<String, String>, changes: &[CheckChange]) {
-    for (n, r) in changes {
-        if crate::checks::by_name(n).is_none() {
-            continue;
+impl Turn {
+    /// What the message is about, for a check of names: its text, with the question it answers before it.
+    pub fn about(&self) -> String {
+        if !self.picked {
+            return self.text.clone();
         }
-        match r {
-            Some(r) if !r.trim().is_empty() => {
-                off.insert(n.clone(), r.clone());
-            }
-            Some(_) => {}
-            None => {
-                off.remove(n);
-            }
-        }
+        [self.asked.as_str(), &self.text].join("\n")
     }
 }
 
-/// A grant of files beyond a unit's list, as the log has it (R-84).
+/// What the replay of an intent's log leaves: whether the log is whole, the human's messages and which
+/// of them decided something, the human-absent flag and the published pages. The gates, verdicts,
+/// verifications and the lists of the intent are read from the log's events by `flowcmd::events`.
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub struct ScopeGrant {
-    pub n: u32,
-    pub seq: u64,
-    pub at: String,
-    /// `{path, why, patch}` for each file.
-    pub files: Vec<Value>,
-    /// `{path, mark}` for each marked file.
-    pub marks: Vec<Value>,
-    /// The log position of the request this grant answers.
-    pub request: u64,
-    /// The human's words and the time, when the grant was withdrawn.
-    pub withdrawn: Option<(String, String)>,
-    /// Whether the unit was sent back to undo changes the grant allowed.
-    pub undo: bool,
-}
-
-/// An open request of a builder for files beyond its unit's list.
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub struct ScopeReq {
-    pub seq: u64,
-    pub at: String,
-    pub from: String,
-    pub files: Vec<Value>,
-}
-
-/// Everything the log says about a unit's files beyond its list.
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub struct ScopeSt {
-    pub open: Option<ScopeReq>,
-    pub grants: Vec<ScopeGrant>,
-    /// Requests refused as an extension or by a hard rule: `{seq, at, refusal, files}`.
-    pub refused: Vec<Value>,
-}
-
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub struct UnitSt {
-    pub state: String,
-    pub rounds: u32,
-    pub started_at: String,
-    pub last_seq: u64,
-    pub last_at: String,
-    pub cost: f64,
-    pub parked_reason: String,
-    /// Failing check runs and blocked reports since the unit last went to review or was released.
-    pub attempts: u32,
-    /// The state before it was blocked or parked, so a release can put it back to work.
-    pub prev_state: String,
-    /// Whether the unit's park is a parked review (its round limit, or a park while it was in review): only
-    /// then are its findings the human's to accept (R-71, R-95).
-    pub parked_in_review: bool,
-    pub landed_hash: String,
-    pub landed_run: String,
-    /// The amendment that last sent this unit back to work.
-    pub reopened_by: String,
-    /// The commit of the checkpoint branch the unit's branch was cut from.
-    pub base_commit: String,
-    pub notes: Vec<String>,
-    /// The note of the report that last blocked the unit; empty when that report had none.
-    pub blocked_note: String,
-    /// Every review round: number, the content it judged, its commit and what it covered.
-    pub review_rounds: Vec<Value>,
-    /// Paused by the human (`unit.pause`), until `unit.resume`.
-    pub paused: bool,
-    /// Set when a blocked unit is to be reconsidered (A-73).
-    pub reconsider: bool,
-    /// The finding IDs of the unit's reviews that are neither fixed nor accepted (D-91).
-    pub open_findings: Vec<String>,
-    /// The log position of the report that closed the unit's latest review round; 0 while none did.
-    pub review_seq: u64,
-    /// The level each finding of the unit's reports was filed with, as its report event kept it (D-98).
-    /// A finding of a report that kept none has no entry.
-    pub finding_levels: BTreeMap<String, String>,
-    /// The review round whose report filed each finding of the unit.
-    pub finding_rounds: BTreeMap<String, u32>,
-}
-
-/// A finding the human accepted in their own words, of a unit's review or of a checkpoint fix's review (D-91).
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub struct Accepted {
-    /// `unit` or `fix`.
-    pub scope: String,
-    /// The unit, or the checkpoint of the fix.
-    pub subject: String,
-    /// The finding's ID for a unit; empty for a fix.
-    pub id: String,
-    /// For a fix: the review round and the finding's number inside it, from 1.
-    pub round: u32,
-    pub index: u32,
-    /// The finding's level (its severity); empty when the log does not say.
-    pub level: String,
-    /// The log position of the human's message, its words as quoted, and the log position of the accept.
-    pub turn: u64,
-    pub quote: String,
-    pub seq: u64,
-    /// For a fix: the log position of the opening of the fix the accept was given for, so an accept can
-    /// never be taken for a finding of another fix. 0 for a unit.
-    pub fix_open: u64,
-    /// `judge` when the judge accepted the finding (R-75); empty for the human's own accept. The quote of
-    /// such an accept is the judge's reason, and `turn` is 0.
-    pub by: String,
-    /// The log position of the judge's verdict that the accept stands on; 0 for the human's.
-    pub judge_seq: u64,
-}
-
-/// A grant of files to a checkpoint fix: for each file its path, the reason and the patch the reviewer saw.
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub struct FixGrant {
-    pub files: Vec<String>,
-    pub reasons: Vec<String>,
-    pub patches: Vec<String>,
-    pub seq: u64,
-}
-
-/// One repository of an open sync: where the checkpoint branch stood before, the main branch's commit
-/// being taken in, and the files left in conflict (none when the merge was clean).
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-pub struct SyncRepo {
-    pub repo: String,
-    pub main: String,
-    pub before: String,
-    pub files: Vec<String>,
-    pub merge: String,
-    /// Patterns of the files the resolver may change here: what either side changed since the merge
-    /// base, and new test files beside them.
-    pub allowed: Vec<String>,
-}
-
-/// A sync of the main branch into a checkpoint that stopped at a conflict, while agents resolve it.
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub struct SyncOpen {
-    pub checkpoint: String,
-    pub repos: Vec<SyncRepo>,
-    /// `resolve` (a builder works), `review` (a reviewer judges), `blocked` (the conductor judges the
-    /// resolver's reason, U-103) or `parked` (the human decides).
-    pub phase: String,
-    pub rounds: u32,
-    pub reason: String,
-    pub findings: Vec<Value>,
-    pub open_seq: u64,
-    /// The seq of the event that parked the sync last; 0 while it never parked.
-    pub park_seq: u64,
-    /// The newest receipt on file when the sync started: receipts after it count for the joined content.
-    pub floor: u64,
-    /// The checkpoint checks that failed on the joined content when the sync opened.
-    pub failed: Vec<Value>,
-    /// How many times the conductor put the resolver back to work since the human's last own act (U-103).
-    pub unblocks: u32,
-    /// The seq of the resolver's blocked report that left the sync in `blocked`; 0 while it is not.
-    pub block_seq: u64,
-    /// The seq of the conductor's `wait` judgment of that blocked report; 0 with none.
-    pub wait_seq: u64,
-}
-
-/// A checkpoint fix that was aborted.
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub struct CkFixAbort {
-    pub checkpoint: String,
-    /// The (round, number) of each finding the aborted fix was opened for.
-    pub ids: Vec<(u32, u32)>,
-    pub seq: u64,
-    /// The folder under the evidence folder that holds the work the fix left; empty when none was saved.
-    pub saved: String,
-}
-
-/// A fix of a checkpoint that failed a check or drew findings: a builder works in the checkpoint's own
-/// working copy, a reviewer judges it, and the checkpoint's checks run again.
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub struct CkFixOpen {
-    pub checkpoint: String,
-    /// `check` (a check failed) or `review` (the checkpoint review filed findings).
-    pub source: String,
-    /// `fix` (a builder works), `review` (a reviewer judges), `parked` or `gap` (the human decides).
-    pub phase: String,
-    /// Review rounds that ended in findings.
-    pub rounds: u32,
-    /// Failing check runs and blocked reports since the fix opened or was released.
-    pub attempts: u32,
-    pub reason: String,
-    /// The notes of the builder's blocked reports over checks marked `unreachable` (D-110): the fix stayed
-    /// in its phase, and each report counted as an attempt.
-    pub blocked_notes: Vec<String>,
-    /// What is missing, when the fix is a plan gap.
-    pub missing: Vec<String>,
-    /// The findings the builder has to fix now.
-    pub findings: Vec<Value>,
-    /// The failing checks the builder has to fix now: check, command, exit, tail.
-    pub failed: Vec<Value>,
-    /// Patterns of the files the fix may change, and the test folders where it may add new test files.
-    pub allowed: Vec<String>,
-    pub test_dirs: Vec<String>,
-    pub units: Vec<String>,
-    /// Where each repository's checkpoint branch stood when the fix opened: (repository, commit).
-    pub before: Vec<(String, String)>,
-    /// The content of the checkpoint when the fix opened.
-    pub content: String,
-    pub open_seq: u64,
-    /// The seq of the latest event that parked the fix; 0 while it was never parked.
-    pub park_seq: u64,
-    /// The seq of the event that put the fix in `gap`; 0 while it is not.
-    pub gap_seq: u64,
-    /// The seq of the event right after which the fix went from `gap` back to `fix`; 0 when it never did (R-81).
-    pub gap_left: u64,
-    /// What set the fix off, as the opening event recorded it: the failed checks, or the findings.
-    pub origin_failed: Vec<Value>,
-    pub origin_findings: Vec<Value>,
-    /// The round and the number inside the round (from 1) of each finding the fix was opened for. Empty for
-    /// a fix opened before the pairs were recorded, and for a fix that no review finding opened.
-    pub origin_ids: Vec<(u32, u32)>,
-    /// Every review round: number, the content it judged, the commits, what it covered, its outcome.
-    pub rounds_log: Vec<Value>,
-    /// The findings of every earlier round, with the round they were filed in.
-    pub history: Vec<Value>,
-    /// The wave a wave fix is for; 0 for every other fix.
-    pub wave: u32,
-    /// The opening event cites a human turn of its own (a pick with words).
-    pub own_turn: bool,
-    /// The files the fix's builder asked for, while the phase is `scope`: `{path, why, patch}` each.
-    pub request: Vec<Value>,
-    /// Files granted to this fix, in order.
-    pub grants: Vec<FixGrant>,
-    /// Requests refused: `{seq, files, refusal}`.
-    pub refused: Vec<Value>,
-    /// The folder of the saved work this fix started from; empty when it started clean.
-    pub from_saved: String,
-    /// The (review round, log position of its report) of each review round of this fix.
-    pub round_seqs: Vec<(u32, u64)>,
-    /// Whether the fix is parked (or `low`) by its review's findings: only then are they the human's to
-    /// accept. A fix parked by a failing attempt or by `checkpoint.fix.park` is not (R-71, R-95).
-    pub parked_in_review: bool,
-    /// The findings of this fix's review the human accepted, and the earlier words kept from a fix of the
-    /// same checkpoint that was aborted.
-    pub accepted: Vec<Accepted>,
-    /// The words the human gave to an earlier, aborted fix of the same checkpoint: kept to be shown, never
-    /// counted for a finding of this fix (its review rounds and numbers are its own).
-    pub inherited: Vec<Accepted>,
-    /// Opened under the engine that leaves its findings answered when it ends (R-78, D-160).
-    pub confirm: bool,
-    /// The findings the human sent to this fix while it waited, with their ids (`r<round>.<number>` or
-    /// `<K>-FF-<round>.<number>`) and values (R-79).
-    pub added: Vec<(String, Value)>,
-    /// The ids of the findings the human filed that joined this fix while it was open: outside the stored
-    /// design of the fix (R-81, D-170).
-    pub outside_design: Vec<String>,
-    /// How many times the builder reported the fix built (R-40): a fix with one is a built fix, whose abort
-    /// needs the human's words.
-    pub built: u32,
-    /// The seq of the latest report of the builder or the reviewer of this fix.
-    pub work_seq: u64,
-    /// The seq of the latest listing of what an abort would lose; the words of an abort come after it (R-40).
-    pub abort_listed: u64,
-    /// The findings the human accepted or declined while the fix was open and that the fix had taken (R-57,
-    /// D-27): `{id, fate, finding, had_commits, seq}` each.
-    pub decided: Vec<Value>,
-    /// The step of the fix's design (R-64): `work` while the fix designer works, `ask` while a design with
-    /// the word `ask` waits for the human's yes, empty when there is none (a fix with no design step, or
-    /// one whose design said `go` or was approved).
-    pub design_step: String,
-    /// The latest design stored for the fix: `{word, why, items, marked, seq}`; Null before one is reported.
-    pub design: Value,
-    /// How many designs were reported for this fix.
-    pub designs: u32,
-    /// The seq of the latest design event, or of the event that sent the design back: the human's words
-    /// that approve or turn down a design come after it.
-    pub design_seq: u64,
-    /// The words that turned a design down and sent it back to the fix designer, with the log position.
-    pub design_words: Vec<(u64, String)>,
-}
-
-/// A hold the engine logged for a checkpoint: `marked`, `question` or `wave`, what it names, and the seq
-/// of the event that started it.
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
-pub struct CkHold {
-    pub cause: String,
-    pub detail: String,
-    pub seq: u64,
-    /// A `marked` hold whose marks are all `unreachable` (D-110): the human's words still count.
-    pub unreachable_only: bool,
-    /// A `marked` hold for which the engine opens no fix (`ckfix::opens_fix`: a mark is `unreachable`, or the
-    /// failed check is switched off), so its failed marks go to the human at once.
-    pub no_fix: bool,
-}
-
-/// The human's request that checks of a checkpoint run again, in their own words (`--person-asked`). From its
-/// seq on, a receipt written up to `receipt_floor` and a round opened before it no longer settle the check at
-/// `content`; a result recorded after it does.
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
-pub struct Rerun {
-    pub seq: u64,
-    pub checkpoint: String,
-    pub checks: Vec<String>,
-    /// The round sources the checks map to: empty for the checkpoint review, the check id for an audit.
-    pub sources: Vec<String>,
-    pub content: String,
-    pub receipt_floor: u64,
-    pub turn: u64,
-    pub quote: String,
-    pub at: String,
-}
-
-/// The human's accept of a blocked check of a checkpoint, in their own words (D-110).
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
-pub struct CheckAccept {
-    pub seq: u64,
-    pub content: String,
-    pub mark: String,
-    pub reason: String,
-    pub turn: u64,
-    pub quote: String,
-    /// The human skipped the check (`bf checkpoint check <K> --skip`): it holds at any content, and `content`
-    /// is empty.
-    pub skipped: bool,
-}
-
-/// Whether a failed mark of checkpoint `k` at `content` can be put to the human: its fix was turned down (the
-/// content is declined) or is parked. Until then the engine opens or keeps the check's fix and gives no
-/// `decide-check`, so no words count for the accept (D-110). An `unreachable` mark needs no fix.
-pub fn failed_mark_offered(st: &State, k: &str, content: &str) -> bool {
-    st.ck_declined.contains(&format!("{k}@{content}"))
-        || st.ck_holds.get(k).is_some_and(|h| h.cause == "marked" && h.no_fix)
-        // A parked or low fix of any checkpoint: `ckfix::maybe_open` opens nothing while one stands.
-        || st
-            .ck_fix
-            .as_ref()
-            .is_some_and(|f| matches!(f.phase.as_str(), "parked" | "low"))
-}
-
-/// A reason the human is not being asked about a checkpoint's findings. Each carries what a refusal names.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub enum Hold {
-    /// A sync of main into this checkpoint is open (any phase, parked included).
-    Sync { checkpoint: String },
-    /// A checkpoint fix of this checkpoint is at work (open and not parked, the gap phase included).
-    Fix { checkpoint: String },
-    /// These checks of the checkpoint are marked failed or unreachable at its content.
-    Marked {
-        checkpoint: String,
-        checks: Vec<String>,
-    },
-    /// A worker's question on the checkpoint is unanswered.
-    Question { checkpoint: String, id: String },
-    /// A wave check holds the checkpoint's close.
-    Wave { checkpoint: String, reason: String },
-    /// `bf next` returns before its checkpoints: the latest plan gate of the run is open or not approved.
-    Run { checkpoint: String, gate: RunHold },
-    /// The budget cap is reached: `bf next` refuses.
-    Budget { checkpoint: String },
-}
-
-/// The state of the run in which `bf next` returns before it reaches the checkpoints: the latest plan gate of
-/// the active run is not approved.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub enum RunHold {
-    /// The plan gate is open and waits for the human's decision.
-    Open { gate: String },
-    /// The plan gate is rejected or was never opened.
-    NotOpen { rejected: bool },
-}
-
-/// `Some` while the latest plan gate of the active run is open, rejected or not yet opened. `bf next` returns
-/// before its checkpoint loop exactly then, and `hold` reads the same function.
-pub fn run_hold(st: &State) -> Option<RunHold> {
-    st.active_run()?;
-    match st.latest_gate("plan", None) {
-        Some(g) if g.status == "approved" => None,
-        Some(g) if g.status == "open" => Some(RunHold::Open { gate: g.id.clone() }),
-        Some(g) if g.status == "rejected" => Some(RunHold::NotOpen { rejected: true }),
-        // A round superseded by an amendment, or none: the plan gate is not open and not approved.
-        Some(_) | None => Some(RunHold::NotOpen { rejected: false }),
-    }
-}
-
-impl Hold {
-    /// The checkpoint the hold is of (for a sync or a fix, that of the sync or the fix).
-    pub fn checkpoint(&self) -> &str {
-        match self {
-            Hold::Sync { checkpoint }
-            | Hold::Fix { checkpoint }
-            | Hold::Marked { checkpoint, .. }
-            | Hold::Question { checkpoint, .. }
-            | Hold::Wave { checkpoint, .. }
-            | Hold::Run { checkpoint, .. }
-            | Hold::Budget { checkpoint } => checkpoint,
-        }
-    }
-    /// The hold in words, for a refusal ("because ...").
-    pub fn because(&self) -> String {
-        match self {
-            Hold::Sync { checkpoint } => strings::t(
-                "sweep_core.events.because.1",
-                &[("checkpoint", &checkpoint.to_string())],
-            ),
-            Hold::Fix { checkpoint } => strings::t(
-                "sweep_core.events.because.2",
-                &[("checkpoint", &checkpoint.to_string())],
-            ),
-            Hold::Marked { checkpoint, checks } => strings::t(
-                "sweep_core.events.because.3",
-                &[
-                    ("checkpoint", &checkpoint.to_string()),
-                    ("v2", &checks.join(", ").to_string()),
-                ],
-            ),
-            Hold::Question { checkpoint, id } => strings::t(
-                "sweep_core.events.because.4",
-                &[
-                    ("checkpoint", &checkpoint.to_string()),
-                    ("id", &id.to_string()),
-                ],
-            ),
-            Hold::Wave { checkpoint, reason } => strings::t(
-                "sweep_core.events.because.5",
-                &[
-                    ("checkpoint", &checkpoint.to_string()),
-                    ("reason", &reason.to_string()),
-                ],
-            ),
-            Hold::Run { gate, .. } => match gate {
-                RunHold::Open { gate } => strings::t(
-                    "sweep_core.events.because.6",
-                    &[("gate", &gate.to_string())],
-                ),
-                RunHold::NotOpen { rejected: true } => {
-                    strings::t("sweep_core.events.because.7", &[]).to_string()
-                }
-                RunHold::NotOpen { rejected: false } => {
-                    strings::t("sweep_core.events.because.8", &[]).to_string()
-                }
-            },
-            Hold::Budget { .. } => strings::t("sweep_core.events.because.9", &[]).to_string(),
-        }
-    }
-    /// The hold in words of the past, for the note of an ignored event.
-    pub fn during(&self) -> String {
-        match self {
-            Hold::Sync { checkpoint } => strings::t(
-                "sweep_core.events.during.1",
-                &[("checkpoint", &checkpoint.to_string())],
-            ),
-            Hold::Fix { .. } => strings::t("sweep_core.events.during.2", &[]).to_string(),
-            Hold::Marked { checkpoint, checks } => strings::t(
-                "sweep_core.events.during.3",
-                &[
-                    ("checkpoint", &checkpoint.to_string()),
-                    ("v2", &checks.join(", ").to_string()),
-                ],
-            ),
-            Hold::Question { checkpoint, id } => strings::t(
-                "sweep_core.events.during.4",
-                &[
-                    ("checkpoint", &checkpoint.to_string()),
-                    ("id", &id.to_string()),
-                ],
-            ),
-            Hold::Wave { checkpoint, reason } => strings::t(
-                "sweep_core.events.during.5",
-                &[
-                    ("checkpoint", &checkpoint.to_string()),
-                    ("reason", &reason.to_string()),
-                ],
-            ),
-            Hold::Run { gate, .. } => match gate {
-                RunHold::Open { gate } => {
-                    strings::t("sweep_core.events.during.6", &[("gate", &gate.to_string())])
-                }
-                RunHold::NotOpen { .. } => {
-                    strings::t("sweep_core.events.during.7", &[]).to_string()
-                }
-            },
-            Hold::Budget { .. } => strings::t("sweep_core.events.during.8", &[]).to_string(),
-        }
-    }
-}
-
-/// A finding of a checkpoint review that the human accepted, or declined with a reason.
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub struct CkSettled {
-    pub checkpoint: String,
-    pub round: u32,
-    /// The finding's number inside its round, from 1.
-    pub index: u32,
-    /// `accepted` or `declined`.
-    pub fate: String,
-    pub reason: String,
-    /// `judge` when the judge accepted it (R-75); empty for the human's own act.
-    pub by: String,
-}
-
-/// An approved amendment that answers findings of checkpoint reviews (R-38): when the units it re-opened
-/// or added have landed, the next review of each checkpoint judges those findings on the new content.
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub struct AmendPending {
-    pub amend: String,
-    /// The findings it answers, `K-1/r1.2`.
-    pub answers: Vec<String>,
-    /// The units it re-opened or added.
-    pub units: Vec<String>,
-    pub done: bool,
-}
-
-/// The replay of R-38 after each event: an amendment whose units have all landed again leaves the findings
-/// it answers as answered by a finished fix would be, for the next review of the checkpoint to confirm.
-fn amend_ready(st: &mut State, seq: u64) {
-    if st.amend_pending.iter().all(|a| a.done) {
-        return;
-    }
-    let landed: Vec<usize> = st
-        .amend_pending
-        .iter()
-        .enumerate()
-        .filter(|(_, a)| {
-            !a.done
-                && a.units
-                    .iter()
-                    .all(|u| st.units.get(u).is_some_and(|x| x.state == "landed"))
-        })
-        .map(|(i, _)| i)
-        .collect();
-    for i in landed {
-        st.amend_pending[i].done = true;
-        let a = st.amend_pending[i].clone();
-        let mut by_k: BTreeMap<String, Vec<(u32, u32)>> = BTreeMap::new();
-        for id in &a.answers {
-            let Some((k, rest)) = id.split_once('/') else {
-                continue;
-            };
-            let pair = rest
-                .strip_prefix('r')
-                .and_then(|x| x.split_once('.'))
-                .and_then(|(r, n)| Some((r.parse::<u32>().ok()?, n.parse::<u32>().ok()?)));
-            if let Some(pair) = pair {
-                by_k.entry(k.to_string()).or_default().push(pair);
-            }
-        }
-        for (k, ids) in by_k {
-            st.ck_answers.push(CkFixDone {
-                id: a.amend.clone(),
-                checkpoint: k,
-                units: a.units.clone(),
-                ids,
-                seq,
-                confirm: true,
-                ..Default::default()
-            });
-        }
-    }
-}
-
-/// A checkpoint fix that was reviewed clean and whose checks passed again.
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub struct CkFixDone {
-    pub id: String,
-    pub checkpoint: String,
-    pub source: String,
-    pub files: Vec<String>,
-    pub units: Vec<String>,
-    /// File -> the units whose file lists hold it.
-    pub by_file: Value,
-    /// File -> its mark (`format only`, R-58); Null for a fix recorded before marks were kept.
-    pub marks: Value,
-    pub rounds_log: Vec<Value>,
-    /// The findings each of the fix's review rounds filed, `{round, findings}` (S-7).
-    pub history: Vec<Value>,
-    /// The log position of the opening of the fix, which an accept of its findings carries as `fix_open`.
-    pub open_seq: u64,
-    pub origin_failed: Vec<Value>,
-    pub origin_findings: Vec<Value>,
-    /// The (round, number) pairs the fix was opened for; empty for a fix recorded before they were kept.
-    pub ids: Vec<(u32, u32)>,
-    /// The latest review round of the checkpoint that had reported when the fix opened.
-    pub from_round: u32,
-    pub seq: u64,
-    /// Opened under the engine that leaves its findings answered (R-78): a fix with no `confirm` is a fix
-    /// of today, and its findings are fixed when it ends.
-    pub confirm: bool,
-    /// Where each repository's checkpoint branch stood when the fix opened and when it ended.
-    pub before: Vec<(String, String)>,
-    pub after: Vec<(String, String)>,
-    /// The findings the human decided while the fix was open (R-57, D-27).
-    pub decided: Vec<Value>,
-}
-
-/// What one round of a source said of the answered findings, as the replay keeps it (R-78).
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub struct CkConfirm {
-    pub checkpoint: String,
-    pub round: u32,
-    pub source: String,
-    pub seq: u64,
-    /// The ids (`r<round>.<number>`) the round named confirmed.
-    pub confirmed: Vec<String>,
-    /// The ids the round named still open.
-    pub still_open: Vec<String>,
-}
-
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub struct Amend {
-    pub id: String,
-    /// One sentence in plain words that says what the amendment is; empty when none was given (older logs).
-    pub title: String,
-    pub ids: Vec<String>,
-    pub impact: Value,
-    pub keep: Vec<String>,
-    pub waive: Vec<String>,
-    pub reasons: Value,
-    /// `open`, `narrowed`, `approved` or `withdrawn`.
-    pub status: String,
-    /// For a withdrawn amendment: why.
-    pub withdrawn_why: String,
-    /// The log position of its latest narrowing or revision: an approval needs a human message after it.
-    pub changed_seq: u64,
-    /// The log position where it was opened: words of the human written before it cannot lift its rule.
-    pub opened_seq: u64,
-    /// Opened with the plan repair mark (R-41).
-    pub repair: bool,
-    /// The checkpoint insertions and splits asked for inside it, in order (R-64). They take effect
-    /// only when the human approves the amendment.
-    pub ops: Vec<Value>,
-    /// The records those operations change or create, with their old and new numbers.
-    pub touched: Vec<String>,
-    /// What the human approved, ID -> {h, unit}: the hash of each record of the set as it stood at the
-    /// approval. `None` for an approval recorded before the content was kept.
-    pub approved: Option<BTreeMap<String, Value>>,
-    /// Everything that differed from the last approved content when the amendment was narrowed: the
-    /// list the page shows and the fingerprint covers. Empty until it is narrowed.
-    pub changes: Vec<Value>,
-    /// The fingerprint of the latest narrowing (its `set_hash`).
-    pub fingerprint: String,
-    /// Opened from a fix design's marked item (D-30, R-64): never judged.
-    pub from_design: bool,
-    /// The human's for good: it once had a verdict `ask` or a failed judge, or was opened `from_design`.
-    pub human_only: bool,
-    /// The judge's verdict on its latest judged narrowing: verdict, reasons, model, seq, fingerprint.
-    pub verdict: Option<Value>,
-    /// The judge's turns, one for each token: `{fingerprint, seq, at}`.
-    pub judge_turns: Vec<Value>,
-    /// The failed judge's turn, if one failed: `{fingerprint, reason, seq}`.
-    pub failed: Option<Value>,
-    /// Approved by the judge with no human message (counted on replay).
-    pub judged: bool,
-    /// The human said they saw the judge's approval or `ask`.
-    pub seen: bool,
-    /// The open findings of checkpoint reviews it answers, `K-1/r1.2` (R-38).
-    pub answers: Vec<String>,
-}
-
-/// A closed checkpoint: where it closed in the log, the content it closed on, and whether it was merged.
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-pub struct Closed {
-    pub seq: u64,
-    pub hash: String,
-    pub merged: bool,
-    /// Whether the close event recorded which checks were off and which IDs they left unproven.
-    /// A close from before that was recorded is judged by the settings of the latest run.
-    pub recorded: bool,
-    /// The run the checkpoint closed in.
-    pub run: String,
-    /// The names of the checks that were switched off when the checkpoint closed.
-    pub off: Vec<String>,
-    /// The IDs left unproven at the close because every check that proves them was off, with those names.
-    pub waived: BTreeMap<String, Vec<String>>,
-    /// Repository -> the commit the checkpoint branch stood at when the close was recorded (TH-8).
-    pub tips: BTreeMap<String, String>,
-}
-
-/// A counted fix opening by the human's words: (checkpoint, turn, quote, the findings as (round, number)).
-pub type CkPick = (String, u64, String, Vec<(u32, u32)>);
-
-/// One `mockup.attached` event: the snapshot's hash, the canvas link and the time (C-31, D-66).
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct MockupAttach {
-    pub seq: u64,
-    pub hash: String,
-    pub canvas: String,
-    pub at: String,
-}
-
-/// Maps with a key that is no string, kept as a list of pairs, since JSON has no such key.
-pub(crate) mod pairs {
-    use serde::{Deserialize, Deserializer, Serialize, Serializer};
-
-    pub fn serialize<S, M, K, V>(m: &M, s: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-        for<'a> &'a M: IntoIterator<Item = (&'a K, &'a V)>,
-        K: Serialize,
-        V: Serialize,
-    {
-        s.collect_seq(m)
-    }
-
-    pub fn deserialize<'de, D, M, K, V>(d: D) -> Result<M, D::Error>
-    where
-        D: Deserializer<'de>,
-        M: FromIterator<(K, V)>,
-        K: Deserialize<'de>,
-        V: Deserialize<'de>,
-    {
-        Ok(Vec::<(K, V)>::deserialize(d)?.into_iter().collect())
-    }
-}
-
-#[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct State {
-    /// Every snapshot attach, in log order; the last one is the current snapshot.
-    pub mockups: Vec<MockupAttach>,
-    /// The human's words that settled an unreadable canvas: (the words, seq). Each used up one human
-    /// message (R-26, TH-5). One counts only while no snapshot was attached after it.
-    pub mockup_unreadable: Vec<(String, u64, String)>,
-    /// The seq of each `mockup.hold`: the engine's note that the ui gate was refused for a missing
-    /// snapshot. A settling needs a human turn after the latest one (F-157).
-    pub mockup_holds: Vec<u64>,
     pub chain_ok: bool,
     pub chain_error: Option<String>,
     pub head_error: Option<String>,
     pub words_approve: Vec<String>,
     pub words_refuse: Vec<String>,
+    pub words_harmless: Vec<String>,
     pub event_count: usize,
     pub turns: Vec<Turn>,
-    pub gates: Vec<Gate>,
-    pub runs: Vec<Run>,
-    pub units: BTreeMap<String, UnitSt>,
-    pub amends: Vec<Amend>,
-    /// ID -> (log position of the approval, {h, unit}): the content the latest approved amendment
-    /// covering the ID approved.
-    pub approved_content: BTreeMap<String, (u64, Value)>,
-    /// Log positions of the `designer.lift`, `review.finding.accept` and `design-review.release`
-    /// events that count: each cites a valid, unused message of the human with the quote, written after
-    /// the work it answers (the amendment's opening or the stage's gate before, the park). The readers
-    /// of the design review and of the designer rule take these and no other.
-    pub answers: std::collections::BTreeSet<u64>,
-    /// Review subject -> log position of its latest park.
-    pub review_parks: BTreeMap<String, u64>,
-    pub pending_grants: Vec<u64>,
-    pub closed: BTreeMap<String, Closed>,
-    /// (repository, unit or checkpoint ID) -> the commit the engine last left that branch at: the base
-    /// at a unit's start, the result of each landing and of each sync, the head at a close (TH-8, D-54).
-    #[serde(with = "pairs")]
-    pub tips: BTreeMap<(String, String), String>,
-    /// Repository -> the commit of its main branch the intent started from, set at its first working
-    /// copy and never changed (D-55).
-    pub base: BTreeMap<String, String>,
-    pub cost: f64,
-    /// How many reports of work carried no cost (D-58): the spends of unknown cost.
-    pub unknown_costs: u64,
-    /// Check ID -> highest receipt number that no longer counts (an amendment re-opened the work).
-    pub reopen_floor: BTreeMap<String, u64>,
-    /// Check ID -> the amendment whose approval set its floor (the latest to raise it).
-    pub reopen_by: BTreeMap<String, String>,
-    /// Events of the human's messages, recorded or rejected (`human.turn`, `human.turn.rejected`).
+    /// How many messages of the human the log holds, recorded or rejected.
     pub human_events: usize,
-    /// Another log of the workspace (its own, or another intent's) holds a message of the human: the hook
-    /// that records them is loaded, though this log holds none (J17). Set by `replay` only when this log
-    /// holds work and no message.
+    /// The workspace log holds a message of the human since the intent was created.
     pub human_elsewhere: bool,
-    /// Where each page was published: name -> (url, when). The latest event for a name wins.
-    pub pages: BTreeMap<String, (String, String)>,
-    /// The log position at which the page named `map` was last published, if it ever was.
-    pub map_published_seq: Option<u64>,
-    /// The position of the latest event that changes what the unit map shows (`MAP_EVENTS`).
-    pub map_changed_seq: u64,
-    /// The `MAP_LIVE_REV` the latest publish of the `map` page was recorded with (0: none or older).
-    pub map_live_rev: u64,
-    /// Events from a conductor at work: anything but the project's start, the human's messages and
-    /// the acceptance of the policy or the log.
+    /// How many events tell of work, and not of the start of the project, a message or the flag.
     pub work_events: usize,
-    /// Design gates the human skipped: (kind, the words, seq). Only `ui` can be skipped.
-    pub skipped: Vec<(String, String, u64)>,
-    /// Legal records the human accepted: (record, the words, seq). Each used up one human message.
-    pub legal_accepts: Vec<(String, String, u64)>,
-    /// Where each checkpoint branch took the main branch in: (checkpoint, repository, main's commit).
-    pub synced: Vec<(String, String, String)>,
-    /// A sync that stopped at a conflict and is being resolved.
-    pub sync_open: Option<SyncOpen>,
-    /// A checkpoint fix being worked on.
-    pub ck_fix: Option<CkFixOpen>,
-    /// Every checkpoint fix that was finished, in log order.
-    pub ck_fixes: Vec<CkFixDone>,
-    /// Every fix design stored, in log order: `{checkpoint, word, marked, seq}` (R-64, H-27).
-    pub ck_designs: Vec<Value>,
-    /// The answers of approved amendments to findings (R-38), kept apart from the fixes: an answer is no
-    /// fix, and no fix is numbered or listed for it.
-    pub ck_answers: Vec<CkFixDone>,
-    /// The approved amendments that name findings they answer and wait for their units to land (R-38).
-    pub amend_pending: Vec<AmendPending>,
-    /// Checkpoint -> the fix review rounds it had, over all its fixes: the round of a `<K>-FF-<round>.<number>`.
-    pub ck_fix_rounds: BTreeMap<String, u32>,
-    /// `<checkpoint>@<content>` of fixes the human turned down: no fix opens for that content again.
-    pub ck_declined: Vec<String>,
-    /// The seq of the latest event that ended, aborted or parked a checkpoint fix, of any checkpoint; 0 when none.
-    pub ck_end_seq: u64,
-    /// The seq of the latest approval of an amendment; 0 when none. A fix in `gap` can be released once
-    /// an amendment was approved after the gap (FU-83).
-    pub amend_approved_seq: u64,
-    /// Checkpoint -> the hold the engine logged for it (a marked check, an unanswered question, a wave
-    /// check), with the seq it started at. Kept by `checkpoint.hold`.
-    pub ck_holds: BTreeMap<String, CkHold>,
-    /// (checkpoint, check) -> the human's accept of a check marked failed or unreachable, for the content
-    /// it names (D-110). A change of the content ends it.
-    #[serde(with = "pairs")]
-    pub check_accepts: BTreeMap<(String, String), CheckAccept>,
-    /// Findings of checkpoint reviews that the human accepted or declined, in log order.
-    pub ck_settled: Vec<CkSettled>,
-    /// Every checkpoint review round that reported: (checkpoint, round, seq of the report).
-    pub ck_round_done: Vec<(String, u32, u64)>,
-    /// The source of each review round: (checkpoint, round) -> the check id of an audit, empty for the review.
-    #[serde(with = "pairs")]
-    pub ck_round_source: HashMap<(String, u32), String>,
-    /// The seqs of the filings the replay counted.
-    pub ck_human_seqs: std::collections::HashSet<u64>,
-    /// The seqs of the aborting `checkpoint.review.done` events the replay ignored (K-11 finding f1.1).
-    pub ck_abort_ignored: std::collections::HashSet<u64>,
-    /// Checkpoint -> the (round, number) of the human findings filed with a fix that no fix holds yet (R-81).
-    pub ck_human_wait: BTreeMap<String, Vec<(u32, u32)>>,
-    /// Checkpoint -> the seq of the first `unit.start` of a unit of it: the floor of the words a finding of the
-    /// human may be filed from.
-    pub ck_first_start: BTreeMap<String, u64>,
-    /// The audit sources that confirm nothing now: (checkpoint, check id) of a check switched off for the run or
-    /// no longer listed by the checkpoint. Filled by `replay` from the plan, never by the log (R-78).
-    pub ck_unconfirming: std::collections::HashSet<(String, String)>,
-    /// What each round that reported said of the answered findings, in log order (R-78).
-    pub ck_confirms: Vec<CkConfirm>,
-    /// Every checkpoint fix that was aborted: (checkpoint, the findings it was opened for as (round, number),
-    /// seq of the abort).
-    pub ck_fix_aborts: Vec<CkFixAbort>,
-    /// The fix openings of review findings by the human's words that the replay counted: the seq of the
-    /// opening to (checkpoint, turn, quote, the findings as (round, number)). A fix reopened after an abort
-    /// for the same findings may keep these words by citing one of them (R-71).
-    pub ck_picks: HashMap<u64, CkPick>,
-    /// Checkpoint ->the review round the human released it at: reviews before it no longer count towards
-    /// the number of reviews a checkpoint may have.
-    pub ck_review_floor: BTreeMap<String, u32>,
-    /// Checkpoint -> the review round that is open now (opened, not yet reported).
-    pub ck_review_open: BTreeMap<String, u32>,
-    /// Checkpoints whose latest review round reported parked and that the human has not released.
-    pub ck_review_parked: std::collections::BTreeSet<String>,
-    /// Checkpoint -> the reviews of a parked checkpoint the human asked for in their own words (D-26).
-    pub ck_asks: BTreeMap<String, u32>,
-    /// The human's requests that checks of a checkpoint run again (`--person-asked`), in log order.
-    pub ck_reruns: Vec<Rerun>,
-    /// Events that were well-formed but not valid, e.g. a simulated approval outside a test run.
+    /// Page name -> (its address, when it was published).
+    pub pages: BTreeMap<String, (String, String)>,
+    /// What the replay did not take in, one sentence each.
     pub ignored: Vec<String>,
-    /// The messages a `message.used` mark took while nothing else had used them: the message's number
-    /// and the mark's kind of decision, thing and hash. A resend of that same decision may complete it
-    /// (D-52).
+    /// The messages a decision of the registry marked used, with what it was: (decision, thing, hash).
     pub marked_first: BTreeMap<u64, (String, String, String)>,
-    pub last_at: String,
-    /// The project default: checks switched off, with the reason for each.
-    pub checks_default: BTreeMap<String, String>,
-    /// Proposals of check settings shown to the human, in log order.
-    pub checks_proposals: Vec<CheckProposal>,
-    /// The project's default wave checks, kept by the engine: `{enabled, checks}`. None when the project
-    /// has no default.
-    pub wave_default: Option<Value>,
-    /// Proposals about the wave checks and the checks every unit must pass, in log order.
-    pub setting_proposals: Vec<SettingProposal>,
-    /// The latest wave check run of each checkpoint and wave.
-    #[serde(with = "pairs")]
-    pub wave_runs: BTreeMap<(String, u32), WaveRun>,
-    /// Unit -> its open request, its grants and its refused requests.
-    pub scope: BTreeMap<String, ScopeSt>,
-    /// Record ID -> the amendment whose narrowing of an unseen `ask` or failed judge changed it, kept
-    /// when that amendment is withdrawn, until its `amend.judge.seen` (D-91).
-    pub asked: BTreeMap<String, String>,
-    /// The amendments the judge approved that the human has not yet said they saw, in log order.
-    pub judged_unseen: Vec<String>,
-    /// Every finding the human accepted on a parked unit review or a checkpoint-fix review, in log order.
-    pub accepted: Vec<Accepted>,
-    /// Orders between units set after the plan was made: `{unit, after, path, seq}`.
-    pub orders: Vec<Value>,
-    /// The run's human-absent flag (R-72, D-94).
+    /// The human-absent flag.
     pub absent: crate::absent::Flag,
-    /// The sessions the log marks as started by another session, and every session the hook has seen.
+    /// The sessions started by another session: their messages move no flag.
     pub absent_nested: std::collections::BTreeSet<String>,
+    /// The sessions whose first mark was read.
     pub absent_known: std::collections::BTreeSet<String>,
-    /// The repairs the judge approved while the run's human-absent flag was on (D-97).
-    pub judged_absent: std::collections::BTreeSet<String>,
-    /// The judge's tokens, verdicts and accepts of findings, with the accepts the human has not seen (R-75).
-    pub judged_findings: crate::judge::findings::Judged,
-    pub judged_releases: crate::judge::release::Judged,
-    /// The level of each finding of a checkpoint review round, as its report event filed it: (checkpoint,
-    /// round) -> the severities in the order of the findings. They never change.
-    #[serde(with = "pairs")]
-    pub ck_levels: HashMap<(String, u32), Vec<String>>,
+    /// The log positions of the words the replay took as the human's.
+    pub human_words: std::collections::BTreeSet<u64>,
+    /// Where the flag moved or was kept: the log position, and whether it is on from there.
+    pub absent_moves: BTreeMap<u64, bool>,
+    /// Where the newest gate was opened and where the page of each gate was linked.
+    pub flow_positions: crate::flowcmd::events::Positions,
+    /// The ids the harness gave the prompts of the human's messages.
+    pub prompts: std::collections::BTreeSet<String>,
+    /// The lines that a moved message did not know, because a sync put them before it: by the position of the message.
+    #[serde(default)]
+    pub unknown_to: BTreeMap<u64, Vec<(u64, u64)>>,
+    /// The words of the human that said something of the absent flag.
+    #[serde(default)]
+    pub absent_words: std::collections::BTreeSet<u64>,
+    /// The highest number of each kind of entry the engine numbers.
+    pub flow_numbers: crate::flowcmd::numbered::Numbers,
 }
 
 impl State {
-    /// The snapshot attached last: it is the current one.
-    pub fn current_mockup(&self) -> Option<&MockupAttach> {
-        self.mockups.last()
+    /// The lines that this line, or the message it names, did not know.
+    fn unknown_for(&self, ev: &Value) -> Vec<(u64, u64)> {
+        let mut unknown = crate::flowcmd::events::put_before(ev);
+        let of = ev["turn"].as_u64().and_then(|t| self.unknown_to.get(&t));
+        unknown.extend(of.into_iter().flatten());
+        unknown
     }
-    /// The seq of the latest hold noted since the last snapshot attach, if any.
-    pub fn mockup_hold_seq(&self) -> Option<u64> {
-        let last_attach = self.mockups.last().map(|a| a.seq).unwrap_or(0);
-        self.mockup_holds
-            .iter()
-            .rev()
-            .copied()
-            .find(|q| *q > last_attach)
+
+    /// Whether one of these lines set, kept or ended the absent flag.
+    fn absence_set_in(&self, ranges: &[(u64, u64)]) -> bool {
+        ranges.iter().any(|(from, to)| {
+            self.absent_words.range(from..=to).next().is_some()
+                || self.absent_moves.range(from..=to).next().is_some()
+        })
     }
-    /// The human's words that settled the canvas as unreadable, while no snapshot was attached after them.
-    pub fn mockup_unreadable_words(&self) -> Option<&str> {
-        let last_attach = self.mockups.last().map(|a| a.seq).unwrap_or(0);
-        self.mockup_unreadable
-            .iter()
-            .rev()
-            .find(|(_, q, _)| *q > last_attach)
-            .map(|(w, _, _)| w.as_str())
+
+    /// The position the human's message must lie after to move the absent flag: the last line that set, kept or
+    /// ended it, but for the lines in `hides`, which the message did not know. Zero for a word that moves no flag.
+    pub fn absence_before(&self, acts: &[crate::flow::decide::Act], hides: &[(u64, u64)]) -> u64 {
+        let moves =
+            |a: &crate::flow::decide::Act| matches!(a, crate::flow::decide::Act::SetAbsent { .. });
+        if !acts.iter().any(moves) {
+            return 0;
+        }
+        let known = |seq: &&u64| !hides.iter().any(|(from, to)| (from..=to).contains(seq));
+        let by_word = self.absent_words.iter().rev().find(known);
+        let by_hook = self.absent_moves.keys().rev().find(known);
+        by_word.max(by_hook).copied().unwrap_or(0)
     }
-    /// The time the words of `mockup_unreadable_words` were recorded.
-    pub fn mockup_unreadable_at(&self) -> Option<&str> {
-        let last_attach = self.mockups.last().map(|a| a.seq).unwrap_or(0);
-        self.mockup_unreadable
-            .iter()
-            .rev()
-            .find(|(_, q, _)| *q > last_attach)
-            .map(|(_, _, at)| at.as_str())
+
+    /// Whether an act that sets the judge or the absent flag comes too late: the message of `turn` was written before
+    /// the setting was made that stands now, but for what it did not know. The other acts of its line count all the same.
+    pub fn too_late(
+        &self,
+        act: &crate::flow::decide::Act,
+        turn: u64,
+        hides: &[(u64, u64)],
+    ) -> bool {
+        use crate::flow::decide::Act;
+        let one = std::slice::from_ref(act);
+        match act {
+            Act::LoosenMode => self.flow_positions.after_hiding(one, hides) >= turn,
+            Act::SetAbsent { .. } => self.absence_before(one, hides) >= turn,
+            _ => false,
+        }
     }
-    pub fn active_run(&self) -> Option<&Run> {
-        self.runs.iter().rev().find(|r| !r.ended)
-    }
-    pub fn gate(&self, id: &str) -> Option<&Gate> {
-        self.gates.iter().find(|g| g.id == id)
-    }
-    pub fn latest_gate(&self, kind: &str, refr: Option<&str>) -> Option<&Gate> {
-        self.gates
-            .iter()
-            .rev()
-            .find(|g| g.kind == kind && g.refr.as_deref() == refr)
-    }
-    /// A gate kind counts as passed when its latest round is approved.
-    /// The words the human gave to skip this gate, if they did.
+
     /// One line of information when the factory has been at work and not one message of the human has
     /// been recorded or rejected since the project started: the hook that records them is not loaded.
     pub fn human_turns_note(&self) -> Option<String> {
@@ -2910,66 +2083,25 @@ impl State {
             None
         }
     }
-    pub fn skipped_words(&self, kind: &str) -> Option<&str> {
-        self.skipped
-            .iter()
-            .find(|(k, _, _)| k == kind)
-            .map(|(_, q, _)| q.as_str())
-    }
-    pub fn gate_passed(&self, kind: &str, refr: Option<&str>) -> bool {
-        self.latest_gate(kind, refr)
-            .map(|g| g.status == "approved")
-            .unwrap_or(false)
-    }
-    /// The log position the map was published at, when a map page is recorded and an event that changes
-    /// the map came after it. A project that never recorded a map is never behind.
-    pub fn map_behind(&self) -> Option<u64> {
-        self.map_published_seq
-            .filter(|published| self.map_changed_seq > *published)
-    }
-
-    pub fn unit_state(&self, id: &str) -> &str {
-        self.units.get(id).map(|u| u.state.as_str()).unwrap_or("")
-    }
-    pub fn run_has_simulated(&self) -> bool {
-        self.runs.iter().any(|r| r.simulated_used)
-    }
-    /// The newest human turn after `after_seq` that nothing has used yet.
-    pub fn unused_turn_after(&self, after_seq: u64) -> Option<&Turn> {
-        self.turns
-            .iter()
-            .rev()
-            .find(|t| t.seq > after_seq && !t.used)
-    }
 }
 
 pub fn replay(p: &Project) -> R<State> {
     crate::loadstats::bump(crate::loadstats::Kind::Replays, 1);
     let log = load_log(p)?;
-    let mut f = Fold::new(&Words {
-        approve: p.policy.human.approval_words.clone(),
-        refuse: p.policy.human.refusal_words.clone(),
-    });
-    f.st.chain_ok = log.chain_ok;
-    f.st.chain_error = log.chain_error.clone();
-    f.st.head_error = log.head_error.clone();
-    f.run(&log.events);
-    let mut st = f.into_state();
+    let mut st = replay_log_with(&log, &Words::of(&p.policy.human));
     derive(p, &mut st);
     Ok(st)
 }
 
-/// The passes that run again over a folded state: `mark_unconfirming` from the plan, and `human_elsewhere`
-/// from the workspace state, with no read of the workspace log as text (C-49, D-228).
+/// The pass that runs again over a folded state: `human_elsewhere` from the workspace state, with no read
+/// of the workspace log as text (C-49, D-228).
 pub fn derive(p: &Project, st: &mut State) {
-    mark_unconfirming(p, st);
     if st.work_events > 0 && st.human_events == 0 {
         st.human_elsewhere = human_elsewhere(p);
     }
 }
 
-/// The pass of `derive` that needs no plan: `human_elsewhere`, answered from the workspace state a
-/// command's context holds.
+/// The same, answered from the workspace state a command's context holds.
 pub fn derive_human_with(p: &Project, st: &mut State, ws: &WorkspaceState) {
     if st.work_events > 0 && st.human_events == 0 {
         st.human_elsewhere = human_elsewhere_with(p, ws);
@@ -2998,475 +2130,18 @@ fn human_elsewhere_with(p: &Project, ws: &WorkspaceState) -> bool {
     ws.human_elsewhere(p.space(), p.intent())
 }
 
-/// Whether `mark_unconfirming` needs the plan: only a log with a fix that waits for an audit does.
-pub fn marks_need_plan(st: &State) -> bool {
-    st.ck_fixes
-        .iter()
-        .chain(st.ck_answers.iter())
-        .any(|d| d.confirm)
-}
-
-/// R-78: a source that is switched off now, or whose check the checkpoint no longer lists, confirms nothing, so
-/// the findings it would have confirmed read as fixed. Read from the plan at the time of the replay.
-fn mark_unconfirming(p: &Project, st: &mut State) {
-    thread_local! {
-        static BUSY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    }
-    // Only a log with a fix that waits for an audit needs the plan; loading it replays the log again, which
-    // must not mark again.
-    if !marks_need_plan(st) || BUSY.with(|b| b.get()) {
-        return;
-    }
-    BUSY.with(|b| b.set(true));
-    let loaded = crate::statecache::loaded::plan_for_replay(p);
-    BUSY.with(|b| b.set(false));
-    let Ok(pl) = loaded else {
-        return;
-    };
-    mark_unconfirming_with(st, &pl);
-}
-
-/// The marking of `mark_unconfirming` over a plan in hand.
-pub fn mark_unconfirming_with(st: &mut State, pl: &crate::plan::Plan) {
-    let pairs: std::collections::HashSet<(String, String)> = st
-        .ck_round_source
-        .iter()
-        .filter(|(_, src)| crate::ckreview::is_audit(src))
-        .map(|((k, _), src)| (k.clone(), src.clone()))
-        .collect();
-    for (k, src) in pairs {
-        let off = pl
-            .checks
-            .iter()
-            .any(|r| crate::store::s(r, "id") == src && crate::enforce::is_off(st, r));
-        // The audit of an ask of the review is no check of the plan: it confirms while the review is on, and
-        // with the review switched off it is offered no more, so it confirms nothing.
-        let gone = if src == crate::ckreview::ASK_SOURCE {
-            !crate::ckreview::required(st)
-        } else {
-            off || !crate::ckaudit::sources(pl, &k).contains(&src)
-        };
-        if gone {
-            st.ck_unconfirming.insert((k, src));
-        }
-    }
-}
-
 pub fn replay_log(log: &Log) -> State {
     let h = crate::store::HumanPol::default();
-    replay_log_with(
-        log,
-        &Words {
-            approve: h.approval_words,
-            refuse: h.refusal_words,
-        },
-    )
+    replay_log_with(log, &Words::of(&h))
 }
 
-pub(crate) fn id_pairs(v: &Value) -> Vec<(u32, u32)> {
-    v.as_array()
-        .into_iter()
-        .flatten()
-        .map(|x| {
-            (
-                x["round"].as_u64().unwrap_or(0) as u32,
-                x["index"].as_u64().unwrap_or(0) as u32,
-            )
-        })
-        .collect()
-}
-
-/// The latest request of the human that the check `check` of `k` run again at `content`.
-pub fn rerun_of<'a>(st: &'a State, k: &str, check: &str, content: &str) -> Option<&'a Rerun> {
-    st.ck_reruns
-        .iter()
-        .rev()
-        .find(|r| r.checkpoint == k && r.content == content && r.checks.iter().any(|c| c == check))
-}
-
-/// The latest request of the human that names the round source `source` of `k` (empty for the checkpoint
-/// review, the check id for an audit) at `content`.
-pub fn rerun_of_source<'a>(
-    st: &'a State,
-    k: &str,
-    source: &str,
-    content: &str,
-) -> Option<&'a Rerun> {
-    st.ck_reruns.iter().rev().find(|r| {
-        r.checkpoint == k && r.content == content && r.sources.iter().any(|c| c == source)
-    })
-}
-
-/// The seq of the report of a checkpoint's review round (the latest one, when it reported more than once);
-/// 0 when none.
-pub fn round_report_seq(st: &State, k: &str, round: u32) -> u64 {
-    st.ck_round_done
-        .iter()
-        .filter(|(c, r, _)| c == k && *r == round)
-        .map(|(_, _, q)| *q)
-        .max()
-        .unwrap_or(0)
-}
-
-/// The opening by the human's words that a fix of these findings may reopen with: the latest opening of the
-/// checkpoint that the replay counted and that names any of them, when it names them all and an abort of them
-/// all came after it. One abort pays for one reopen, because a reopen is itself a counted opening.
-pub fn reusable_pick<'a>(st: &'a State, k: &str, ids: &[(u32, u32)]) -> Option<(u64, &'a CkPick)> {
-    if ids.is_empty() {
-        return None;
-    }
-    let (seq, c) = st
-        .ck_picks
-        .iter()
-        .filter(|(_, c)| c.0 == k && ids.iter().any(|x| c.3.contains(x)))
-        .max_by_key(|(seq, _)| **seq)?;
-    let covered = ids.iter().all(|x| c.3.contains(x));
-    let ended = st
-        .ck_fix_aborts
-        .iter()
-        .any(|a| a.checkpoint == k && a.seq > *seq && ids.iter().all(|x| a.ids.contains(x)));
-    (covered && ended).then_some((*seq, c))
-}
-
-/// The seq of the latest event that put these findings (round, number) of a checkpoint to the human: for
-/// each, the later of the report of its round and the abort of the latest fix opened for it. A fix recorded
-/// without finding ids is not matched to its abort. The latest over all the findings; 0 when none.
-pub fn put_to_human_seq(st: &State, k: &str, ids: &[(u32, u32)]) -> u64 {
-    ids.iter()
-        .map(|id| {
-            let abort = st
-                .ck_fix_aborts
-                .iter()
-                .filter(|a| a.checkpoint == k && a.ids.contains(id))
-                .map(|a| a.seq)
-                .max()
-                .unwrap_or(0);
-            abort.max(round_report_seq(st, k, id.0))
-        })
-        .max()
-        .unwrap_or(0)
-}
-
-/// The one bound of the human decisions on a checkpoint finding (accept, decline, a pick to fix, the release
-/// of a parked review, the release of a parked fix). `None` while a checkpoint fix opened before
-/// `opened_before` is at work (open and not parked, the gap phase counts as at work), whatever it was opened
-/// for and whichever checkpoint it is of: then the human is not asked. Otherwise the later of `base` and the
-/// latest end, abort or park of a checkpoint fix. Commands pass `u64::MAX` as `opened_before`; the replay
-/// passes the seq of the event it judges. One rule for the command and for the replay.
-pub fn decision_bound(st: &State, k: &str, base: u64, opened_before: u64) -> Result<u64, Hold> {
-    decision_bound_in(st, k, base, opened_before, false)
-}
-
-/// `decision_bound` for the human's accept or decline of one finding while a fix of `k` is at work (R-57):
-/// the fix is no hold then, every other hold stays, and the words must come after the fix opened.
-pub fn decision_bound_mid_fix(
-    st: &State,
-    k: &str,
-    base: u64,
-    opened_before: u64,
-) -> Result<u64, Hold> {
-    let opened = st
-        .ck_fix
-        .as_ref()
-        .filter(|f| f.checkpoint == k)
-        .map(|f| f.open_seq)
-        .unwrap_or(0);
-    decision_bound_in(st, k, base.max(opened), opened_before, true)
-}
-
-fn decision_bound_in(
-    st: &State,
-    k: &str,
-    base: u64,
-    opened_before: u64,
-    skip_fix: bool,
-) -> Result<u64, Hold> {
-    match hold_in(st, k, opened_before, skip_fix) {
-        Some(Hold::Marked { .. }) if st.ck_holds.get(k).is_some_and(|h| h.unreachable_only) => {
-            Ok(base.max(st.ck_end_seq))
-        }
-        Some(h) => Err(h),
-        None => Ok(base.max(st.ck_end_seq)),
-    }
-}
-
-/// Whether a fix in `gap` can be released: some amendment was approved after the gap (FU-83). The rule is
-/// that an approval happened since, not which records it changed; the release still needs the human's words.
-pub fn gap_closed(st: &State, f: &CkFixOpen) -> bool {
-    f.phase == "gap" && st.amend_approved_seq > f.gap_seq
-}
-
-/// The bound of the release of a parked fix of `k`: `decision_bound`, except that the marks the fix exists to
-/// repair do not hold it. A fix opened for failed checks parks while those checks are still marked; the
-/// release sends it back to repair them and decides no finding, so those same marks cannot be what stops it.
-/// A mark of a check the fix was not opened for still holds the release. One rule for the command and the
-/// replay.
-pub fn release_bound(st: &State, k: &str, base: u64, opened_before: u64) -> Result<u64, Hold> {
-    // A fix in `gap` counts as at work for every other decision; its release is the human's answer to the
-    // gap, so it is no hold of its own, and the words must come after the amendment that closed the gap.
-    if let Some(f) = st
-        .ck_fix
-        .as_ref()
-        .filter(|f| f.checkpoint == k && f.phase == "gap")
-    {
-        let base = base.max(f.gap_seq).max(st.amend_approved_seq);
-        return match decision_bound_in(st, k, base, opened_before, true) {
-            // The marks the fix was opened to repair do not hold its release, as for a parked fix.
-            Err(Hold::Marked { checks, .. })
-                if !checks.is_empty() && fix_repairs(st, k, &checks) =>
-            {
-                Ok(base.max(st.ck_end_seq))
-            }
-            r => r,
-        };
-    }
-    match decision_bound(st, k, base, opened_before) {
-        Err(Hold::Marked { checks, .. }) if !checks.is_empty() && fix_repairs(st, k, &checks) => {
-            Ok(base.max(st.ck_end_seq))
-        }
-        r => r,
-    }
-}
-
-/// Whether the open fix of `k` was opened for, or now works on, every one of `checks`.
-fn fix_repairs(st: &State, k: &str, checks: &[String]) -> bool {
-    let Some(f) = st.ck_fix.as_ref().filter(|f| f.checkpoint == k) else {
-        return false;
-    };
-    checks.iter().all(|c| {
-        f.origin_failed
-            .iter()
-            .chain(f.failed.iter())
-            .any(|x| x["check"].as_str() == Some(c.as_str()))
-    })
-}
-
-/// The one predicate for "the human is not being asked about the findings of checkpoint `k`": a sync of main
-/// into any checkpoint is open (every phase); any checkpoint fix opened before `opened_before` is at work
-/// (open and not parked, the gap phase included); or the engine logged a hold of `k` (a check marked, a
-/// worker's question unanswered, a wave check holding the close, the budget cap reached); or the latest plan
-/// gate of the run is not approved (`run_hold`, where `bf next` returns before its checkpoints). `bf next` and
-/// the five decisions share it.
-pub fn hold(st: &State, k: &str, opened_before: u64) -> Option<Hold> {
-    hold_in(st, k, opened_before, false)
-}
-
-fn hold_in(st: &State, k: &str, opened_before: u64, skip_fix: bool) -> Option<Hold> {
-    if let Some(gate) = run_hold(st) {
-        return Some(Hold::Run {
-            checkpoint: k.to_string(),
-            gate,
-        });
-    }
-    if let Some(so) = st.sync_open.as_ref() {
-        return Some(Hold::Sync {
-            checkpoint: so.checkpoint.clone(),
-        });
-    }
-    if let Some(f) = st.ck_fix.as_ref().filter(|_| !skip_fix) {
-        if f.open_seq < opened_before && !matches!(f.phase.as_str(), "parked" | "low") {
-            return Some(Hold::Fix {
-                checkpoint: f.checkpoint.clone(),
-            });
-        }
-    }
-    let h = st.ck_holds.get(k)?;
-    let checkpoint = k.to_string();
-    match h.cause.as_str() {
-        "marked" => Some(Hold::Marked {
-            checkpoint,
-            checks: h
-                .detail
-                .split(',')
-                .filter(|c| !c.is_empty())
-                .map(|c| c.to_string())
-                .collect(),
-        }),
-        "question" => Some(Hold::Question {
-            checkpoint,
-            id: h.detail.clone(),
-        }),
-        "wave" => Some(Hold::Wave {
-            checkpoint,
-            reason: h.detail.clone(),
-        }),
-        "budget" => Some(Hold::Budget { checkpoint }),
-        _ => None,
-    }
-}
-
-/// The bound of the words that switch the checkpoint review off for the run: for each checkpoint in `open`
-/// (the checkpoints not closed that have an open critical, high or medium finding) the bound of a decision on
-/// its findings, with the proposal's seq as base. A hold of any of them refuses, naming the checkpoint whose
-/// decision it holds; otherwise the latest bound. The command and the replay both use it.
-pub fn review_off_bound(
-    st: &State,
-    open: &[String],
-    proposal: u64,
-    opened_before: u64,
-) -> Result<u64, (String, Hold)> {
-    let mut bound = proposal;
-    for k in open.iter().filter(|k| !st.closed.contains_key(*k)) {
-        bound =
-            bound.max(decision_bound(st, k, proposal, opened_before).map_err(|h| (k.clone(), h))?);
-    }
-    Ok(bound)
-}
-
-/// Whether the checkpoint review is required now.
-pub fn ckreview_required_now(st: &State) -> bool {
-    crate::ckreview::required(st)
-}
-
-/// Whether the checkpoint review is required if `changes` were recorded in `scope` now.
-pub fn review_required_after(st: &mut State, scope: &str, changes: &[CheckChange]) -> bool {
-    let old_default = st.checks_default.clone();
-    let old_run = st
-        .runs
-        .iter()
-        .rev()
-        .find(|r| !r.ended)
-        .map(|r| r.checks_off.clone());
-    if scope == "default" || scope == "both" {
-        apply_changes(&mut st.checks_default, changes);
-    }
-    if scope == "run" || scope == "both" {
-        if let Some(r) = st.runs.iter_mut().rev().find(|r| !r.ended) {
-            apply_changes(&mut r.checks_off, changes);
-        }
-    }
-    let after = crate::ckreview::required(st);
-    st.checks_default = old_default;
-    if let (Some(old), Some(r)) = (old_run, st.runs.iter_mut().rev().find(|r| !r.ended)) {
-        r.checks_off = old;
-    }
-    after
-}
-
-/// The checkpoints not closed that have a critical, high or medium finding no one has settled, from the
-/// rounds the replay keeps.
-fn open_blocking_checkpoints(
-    st: &State,
-    rounds: &HashMap<(String, u32), Vec<Value>>,
-) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for ((k, round), findings) in rounds {
-        if st.closed.contains_key(k) || out.contains(k) {
-            continue;
-        }
-        if findings.iter().enumerate().any(|(i, f)| {
-            crate::ckreview::blocking(f) && crate::ckconfirm::holds(st, k, *round, i, f)
-        }) {
-            out.push(k.clone());
-        }
-    }
-    out.sort();
-    out
-}
-
-/// Whether the checkpoint has a critical, high or medium finding in the rounds the replay keeps that no one
-/// has settled or fixed. Human rounds are not counted, as in `ckreview::parked`.
-fn has_open_blocking(st: &State, rounds: &HashMap<(String, u32), Vec<Value>>, k: &str) -> bool {
-    rounds.iter().any(|((c, round), findings)| {
-        c == k
-            && !st
-                .ck_round_source
-                .get(&(k.to_string(), *round))
-                .is_some_and(|src| crate::ckreview::is_human(src))
-            && findings.iter().enumerate().any(|(i, f)| {
-                crate::ckreview::blocking(f) && crate::ckreview::fate(st, k, *round, i, f).is_none()
-            })
-    })
-}
-
-/// The one bound of the words that release a parked sync (`release`: the later of its park and the latest
-/// end of a hold) or record a sync resolved by hand (the later of its opening and the latest end). Words
-/// written before it cannot decide. The commands and the replay both use it.
-pub fn sync_bound(st: &State, so: &SyncOpen, release: bool) -> u64 {
-    let from = if release {
-        so.park_seq.max(so.wait_seq)
-    } else {
-        so.open_seq
-    };
-    from.max(st.ck_end_seq)
-}
-
-/// The `opened_before` of a review release's replay: the fix the release itself opened is the event just
-/// before it, for the same checkpoint, with source `review` and no human turn of its own; only that fix is
-/// set aside. Any other open fix counts.
-fn release_opened_before(st: &State, k: &str, seq: u64) -> u64 {
-    match st.ck_fix.as_ref() {
-        Some(f)
-            if f.open_seq + 1 == seq
-                && f.checkpoint == k
-                && f.source == "review"
-                && !f.own_turn =>
-        {
-            seq.saturating_sub(1)
-        }
-        _ => seq,
-    }
-}
-
-/// Whether an event of this kind can start or end a hold: the engine looks at the holds after it.
-pub fn can_change_hold(kind: &str) -> bool {
-    matches!(
-        kind,
-        "evidence.run"
-            | "evidence.outcome"
-            | "question.asked"
-            | "question.answered"
-            | "wave.check.run"
-            | "unit.land"
-            | "checkpoint.fix.done"
-            | "checkpoint.fix.abort"
-            | "checkpoint.fix.open"
-            | "checkpoint.sync"
-            | "checkpoint.sync.abort"
-            | "checkpoint.sync.open"
-            | "amend.approve"
-            | "gate.open"
-            | "gate.approve"
-            | "gate.reject"
-            | "gate.superseded"
-    )
-}
-
-/// What a fold keeps beside the state between two events: the tables of its loop and the event before.
-#[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
-struct Aux {
-    turn_ix: HashMap<u64, usize>,
-    /// The review rounds that ended with findings (their findings), the rounds a report opened a fix for,
-    /// and whether the log recorded the way any fix of review findings was opened.
-    #[serde(with = "pairs")]
-    ck_rounds: HashMap<(String, u32), Vec<Value>>,
-    report_used: std::collections::HashSet<(String, u32)>,
-    marked_seen: bool,
-    parked_rounds: std::collections::HashSet<(String, u32)>,
-    /// Checkpoints whose latest review round reported parked and that no release has freed.
-    park_held: std::collections::HashSet<String>,
-    was_gap: Option<String>,
-    /// One message of the human that settles several findings (R-30).
-    batch_seen: std::collections::HashSet<u64>,
-    /// The last event folded.
-    prev: Option<Value>,
-}
-
-/// The state and the aux before the last event, which reads the one after it, and that event.
-#[derive(Clone, serde::Serialize, serde::Deserialize)]
-struct PreLast {
-    st: Value,
-    aux: Value,
-    last: Value,
-}
-
-/// The replay of a log as a fold over its events: events appended later extend it, and the derived passes
-/// of `replay` run on a copy of the folded state (C-49, D-228).
+/// The replay of a log as a fold over its events: events appended later extend it, and `derive` runs on a
+/// copy of the folded state (C-49, D-228).
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Fold {
     pub st: State,
-    aux: Aux,
-    pre_last: Option<PreLast>,
+    /// The log position of a message -> its place in `st.turns`.
+    turn_ix: HashMap<u64, usize>,
 }
 
 impl Fold {
@@ -3475,3180 +2150,179 @@ impl Fold {
             st: State {
                 words_approve: words.approve.clone(),
                 words_refuse: words.refuse.clone(),
+                words_harmless: words.harmless.clone(),
                 ..Default::default()
             },
-            aux: Aux::default(),
-            pre_last: None,
+            turn_ix: HashMap::new(),
         }
     }
 
     /// Take the events after the ones folded. The state is what a fold over all of them gives.
-    pub fn extend(&mut self, events: &[Value]) -> Result<(), String> {
-        let Some(pl) = self.pre_last.take() else {
-            self.run(events);
-            return Ok(());
-        };
-        let st: State = serde_json::from_value(pl.st).map_err(|e| e.to_string())?;
-        let aux: Aux = serde_json::from_value(pl.aux).map_err(|e| e.to_string())?;
-        self.st = st;
-        self.aux = aux;
-        let mut all = Vec::with_capacity(events.len() + 1);
-        all.push(pl.last);
-        all.extend_from_slice(events);
-        self.run(&all);
-        Ok(())
+    pub fn extend(&mut self, events: &[Value]) {
+        for ev in events {
+            self.take(ev);
+        }
     }
 
-    /// The state the fold gives, before the derived passes.
+    /// The state the fold gives, before the derived pass.
     pub fn into_state(self) -> State {
         self.st
     }
 
-    /// A copy of the state the fold gives, for the derived passes to work on.
+    /// A copy of the state the fold gives, for the derived pass to work on.
     pub fn state(&self) -> State {
         self.st.clone()
     }
 
-    fn run(&mut self, events: &[Value]) {
-        let mut st = std::mem::take(&mut self.st);
-        let Aux {
-            mut turn_ix,
-            mut ck_rounds,
-            mut report_used,
-            mut marked_seen,
-            mut parked_rounds,
-            mut park_held,
-            mut was_gap,
-            mut batch_seen,
-            prev: carried,
-        } = std::mem::take(&mut self.aux);
-        let mut pre_last: Option<PreLast> = None;
-        let mut batch_restore: Vec<usize> = Vec::new();
-        let prev_of = |ix: usize| -> Option<&Value> {
-            if ix == 0 {
-                carried.as_ref()
-            } else {
-                events.get(ix - 1)
-            }
-        };
-        for (ix, ev) in events.iter().enumerate() {
-            for i in batch_restore.drain(..) {
-                st.turns[i].used = true;
-            }
-            // The one event that reads the event after it: the fold cannot be extended past it without
-            // taking it again, so the state before it is kept when it is the last (D-228).
-            if ix + 1 == events.len() && ev["kind"].as_str() == Some("checkpoint.fix.open") {
-                let aux = Aux {
-                    turn_ix: turn_ix.clone(),
-                    ck_rounds: ck_rounds.clone(),
-                    report_used: report_used.clone(),
-                    marked_seen,
-                    parked_rounds: parked_rounds.clone(),
-                    park_held: park_held.clone(),
-                    was_gap: was_gap.clone(),
-                    batch_seen: batch_seen.clone(),
-                    prev: prev_of(ix).cloned(),
-                };
-                if let (Ok(sv), Ok(av)) = (serde_json::to_value(&st), serde_json::to_value(&aux)) {
-                    pre_last = Some(PreLast {
-                        st: sv,
-                        aux: av,
-                        last: ev.clone(),
-                    });
+    fn take(&mut self, ev: &Value) {
+        let st = &mut self.st;
+        st.event_count += 1;
+        let seq = ev["seq"].as_u64().unwrap_or(0);
+        let at = ev["at"].as_str().unwrap_or("");
+        let sv = |k: &str| ev.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let kind = ev["kind"].as_str().unwrap_or("");
+        match kind {
+            "human.turn" | "human.turn.rejected" => st.human_events += 1,
+            INTENT_BEGUN | "project.init" | "head.accept" => {}
+            k if k.starts_with("absent.") => {}
+            k if LEAD_KINDS.contains(&k) => {}
+            _ => st.work_events += 1,
+        }
+        match kind {
+            "human.turn" => {
+                self.turn_ix.insert(seq, st.turns.len());
+                let hides = crate::flowcmd::events::put_before(ev);
+                if !hides.is_empty() {
+                    st.unknown_to.insert(seq, hides);
                 }
+                // A turn recorded with a wrapper that marks text written by a program or another session
+                // (an older build recorded some) can never decide anything.
+                let machine = crate::gates::recorded_text_is_host(&sv("text"));
+                // One prompt that two hooks delivered is one message: the second line decides nothing.
+                let prompt = sv("prompt_id");
+                let again = !prompt.is_empty() && !st.prompts.insert(prompt.clone());
+                st.turns.push(Turn {
+                    seq,
+                    text: sv("text"),
+                    at: at.to_string(),
+                    used: machine || again,
+                    transcript: sv("transcript"),
+                    session: sv("session"),
+                    prompt,
+                    space: sv("space"),
+                    intent: sv("intent"),
+                    count: ev["count"].as_u64().unwrap_or(0),
+                    mark: ev["mark"].as_bool().unwrap_or(false),
+                    notice: ev["notice"].as_bool().unwrap_or(false),
+                    after_notice: ev["after_notice"].as_bool().unwrap_or(false),
+                    no_id: sv("session").is_empty()
+                        && ev.get("notice").is_some_and(|n| n.is_boolean()),
+                    conductor: ev["conductor"].as_bool().unwrap_or(false),
+                    unsealed: ev[UNSEALED] == true,
+                    asked: crate::gates::question_of(ev),
+                    picked: ev["picked"].is_array(),
+                });
+                crate::absent::replay_turn(st, seq);
             }
-            st.event_count += 1;
-            if let Some(b) = ev["batch"].as_u64() {
-                let cited = [ev.get("turn"), ev.get("human").and_then(|h| h.get("turn"))];
-                for t in cited.into_iter().flatten().filter_map(|t| t.as_u64()) {
-                    if t != b {
-                        continue;
-                    }
-                    if let Some(&i) = turn_ix.get(&t) {
-                        if st.turns[i].used && batch_seen.contains(&b) {
-                            st.turns[i].used = false;
-                            batch_restore.push(i);
-                        } else if !st.turns[i].used {
-                            batch_seen.insert(b);
-                        }
-                    }
+            // The newer word about the absence stays: a moved line does not change what the lines set that a sync put
+            // before it. Its message is used all the same.
+            "absent.set" | "absent.stay" | "absent.release"
+                if st.absence_set_in(&st.unknown_for(ev)) =>
+            {
+                if let Some(&i) = ev["turn"].as_u64().and_then(|t| self.turn_ix.get(&t)) {
+                    st.turns[i].used = true;
                 }
             }
-            let seq = ev["seq"].as_u64().unwrap_or(0);
-            // A fix that the last event took out of `gap` is marked, so the replay can tell the moment (R-81).
-            if let Some(o) = st.ck_fix.as_mut() {
-                if was_gap.as_deref() == Some(o.checkpoint.as_str()) && o.phase == "fix" {
-                    o.gap_left = prev_of(ix).map_or(0, |e| e["seq"].as_u64().unwrap_or(0));
+            "absent.session" | "absent.set" | "absent.stay" | "absent.release" => {
+                crate::absent::replay(st, &self.turn_ix, ev, seq, at);
+            }
+            // A decision of the registry, a tie or a move marked the message used in its own log (D-52).
+            "message.used" => {
+                if let Some(&i) = ev["turn"].as_u64().and_then(|t| self.turn_ix.get(&t)) {
+                    if !st.turns[i].used {
+                        st.marked_first
+                            .insert(st.turns[i].seq, (sv("decision"), sv("thing"), sv("hash")));
+                    }
+                    st.turns[i].used = true;
                 }
             }
-            was_gap = st
-                .ck_fix
-                .as_ref()
-                .filter(|o| o.phase == "gap")
-                .map(|o| o.checkpoint.clone());
-            let at = ev["at"].as_str().unwrap_or("").to_string();
-            let sv = |k: &str| ev.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
-            st.last_at = at.clone();
-            if let Some(u) = ev.get("unit").and_then(|v| v.as_str()) {
-                if let Some(us) = st.units.get_mut(u) {
-                    us.last_seq = seq;
-                    us.last_at = at.clone();
+            "page.published" => {
+                if !sv("name").is_empty() && !sv("url").is_empty() {
+                    st.pages.insert(sv("name"), (sv("url"), at.to_string()));
                 }
             }
-            match ev["kind"].as_str().unwrap_or("") {
-                "human.turn" | "human.turn.rejected" => st.human_events += 1,
-                "project.init" | "head.accept" | "policy.accept" | "policy.listed"
-                | "checks.inherited" => {}
-                k if k.starts_with("absent.") => {}
-                _ => st.work_events += 1,
+            // The one without a message says of its own log that it was taken, and the message lies elsewhere.
+            "head.accept" if ev["turn"].is_null() => {}
+            "head.accept" => {
+                let tseq = ev["turn"].as_u64().unwrap_or(0);
+                if decision_turn_ok(
+                    kind,
+                    st,
+                    &self.turn_ix,
+                    tseq,
+                    0,
+                    seq,
+                    &sv("quote"),
+                    Decide::Approve,
+                ) {
+                    st.turns[self.turn_ix[&tseq]].used = true;
+                }
             }
-            let kind = ev["kind"].as_str().unwrap_or("");
-            if changes_map(kind) {
-                st.map_changed_seq = seq;
-            }
-            if let Some(upto) = map_updated_at(ev, seq) {
-                st.map_published_seq = Some(st.map_published_seq.unwrap_or(0).max(upto));
-            }
-            match kind {
-                "human.turn" => {
-                    turn_ix.insert(seq, st.turns.len());
-                    // A turn recorded with a wrapper that marks text written by a program or another session
-                    // (an older build recorded some) can never decide anything.
-                    let machine = crate::gates::recorded_text_is_host(&sv("text"));
-                    st.turns.push(Turn {
-                        seq,
-                        text: sv("text"),
-                        at: at.clone(),
-                        used: machine,
-                        transcript: sv("transcript"),
-                        session: sv("session"),
-                        space: sv("space"),
-                        intent: sv("intent"),
-                        count: ev["count"].as_u64().unwrap_or(0),
-                        mark: ev["mark"].as_bool().unwrap_or(false),
-                        notice: ev["notice"].as_bool().unwrap_or(false),
-                        after_notice: ev["after_notice"].as_bool().unwrap_or(false),
-                        no_id: sv("session").is_empty()
-                            && ev.get("notice").is_some_and(|n| n.is_boolean()),
-                        conductor: ev["conductor"].as_bool().unwrap_or(false),
-                    });
-                    crate::absent::replay_turn(&mut st, seq);
-                }
-                k if crate::decisions::replays(k) => {
-                    match crate::decisions::replay(&mut st, &turn_ix, ev, seq, &at) {
-                        crate::decisions::Flow::Skip => continue,
-                        crate::decisions::Flow::Done => {}
-                    }
-                }
-                "gate.open" => {
-                    st.gates.push(Gate {
-                        id: sv("gate"),
-                        kind: sv("gate_kind"),
-                        refr: ev
-                            .get("ref")
-                            .and_then(|v| v.as_str())
-                            .map(|s| s.to_string()),
-                        round: ev["round"].as_u64().unwrap_or(1) as u32,
-                        open_seq: seq,
-                        open_at: at.clone(),
-                        status: "open".into(),
-                        simulated: false,
-                        decided_seq: None,
-                        turn: None,
-                        note: String::new(),
-                        quote: String::new(),
-                        message: String::new(),
-                        caution: String::new(),
-                        transcript: String::new(),
-                        snapshot: ev.get("snapshot").cloned().unwrap_or(Value::Null),
-                        tests_rule: ev["tests_rule"].as_bool().unwrap_or(false),
-                        superseded_by: String::new(),
-                    });
-                }
-                "gate.superseded" => {
-                    // Taken only for an open round and an amendment approved before it: the approval and
-                    // this event are written together.
-                    let gid = sv("gate");
-                    let aid = sv("amend");
-                    let approved = st
-                        .amends
-                        .iter()
-                        .any(|a| a.id == aid && a.status == "approved");
-                    match st.gates.iter_mut().find(|g| g.id == gid) {
-                        Some(g) if g.status == "open" && approved => {
-                            g.status = "superseded".into();
-                            g.decided_seq = Some(seq);
-                            g.superseded_by = aid;
-                        }
-                        _ => st.ignored.push(strings::t(
-                            "sweep_core.events.replay_log_with.superseded",
-                            &[("seq", &seq.to_string()), ("gid", &gid)],
-                        )),
-                    }
-                }
-                "gate.approve" | "gate.reject" => {
-                    let approve = ev["kind"] == "gate.approve";
-                    let gid = sv("gate");
-                    let simulated = ev["simulated"].as_bool().unwrap_or(false);
-                    let Some(gi) = st.gates.iter().position(|g| g.id == gid) else {
-                        st.ignored.push(strings::t(
-                            "sweep_core.events.replay_log_with.1",
-                            &[("seq", &seq.to_string()), ("gid", &gid.to_string())],
-                        ));
-                        continue;
-                    };
-                    if st.gates[gi].status != "open" {
-                        st.ignored.push(strings::t(
-                            "sweep_core.events.replay_log_with.2",
-                            &[("seq", &seq.to_string()), ("gid", &gid.to_string())],
-                        ));
-                        continue;
-                    }
-                    // A run hold that stood just before the approval of the plan gate ends with it.
-                    let run_hold_before = run_hold(&st).is_some();
-                    if simulated {
-                        // Valid only inside a granted test run that is still active, or, for the design
-                        // gates, under a test-mode grant that is waiting for its run to start.
-                        let rid = sv("run");
-                        let design = DESIGN_GATES.contains(&st.gates[gi].kind.as_str());
-                        let by_run = st
-                            .runs
-                            .iter()
-                            .any(|r| r.id == rid && r.test_mode && !r.ended && r.start_seq < seq);
-                        let by_grant = rid.is_empty()
-                            && design
-                            && ev
-                                .get("grant")
-                                .and_then(|v| v.as_u64())
-                                .map(|g| st.pending_grants.contains(&g))
-                                .unwrap_or(false);
-                        if !(approve && (by_run || by_grant)) {
-                            st.ignored.push(strings::t(
-                                "sweep_core.events.replay_log_with.3",
-                                &[("seq", &seq.to_string()), ("gid", &gid.to_string())],
-                            ));
-                            continue;
-                        }
-                        if let Some(r) = st.runs.iter_mut().find(|r| r.id == rid) {
-                            r.simulated_used = true;
-                        }
-                        let g = &mut st.gates[gi];
-                        g.status = "approved".into();
-                        g.simulated = true;
-                        g.decided_seq = Some(seq);
-                    } else {
-                        let tseq = ev["turn"].as_u64().unwrap_or(0);
-                        let open_seq = st.gates[gi].open_seq;
-                        if !decision_turn_ok(
-                            kind,
-                            &st,
-                            &turn_ix,
-                            tseq,
-                            open_seq,
-                            seq,
-                            &sv("quote"),
-                            if approve {
-                                Decide::Approve
-                            } else {
-                                Decide::Reject
-                            },
-                        ) {
-                            st.ignored.push(strings::t(
-                                "sweep_core.events.replay_log_with.4",
-                                &[("seq", &seq.to_string()), ("gid", &gid.to_string())],
-                            ));
-                            continue;
-                        }
-                        st.turns[turn_ix[&tseq]].used = true;
-                        let message = st.turns[turn_ix[&tseq]].text.clone();
-                        let tcheck = st.turns[turn_ix[&tseq]].transcript.clone();
-                        let g = &mut st.gates[gi];
-                        g.message = message;
-                        g.transcript = tcheck;
-                        g.status = if approve {
-                            "approved".into()
-                        } else {
-                            "rejected".into()
-                        };
-                        g.decided_seq = Some(seq);
-                        g.turn = Some(tseq);
-                        g.note = sv("note");
-                        g.quote = sv("quote");
-                        g.caution = caution(
-                            &g.message,
-                            if approve {
-                                Decide::Approve
-                            } else {
-                                Decide::Reject
-                            },
-                            &Words {
-                                approve: st.words_approve.clone(),
-                                refuse: st.words_refuse.clone(),
-                            },
-                        );
-                    }
-                    if approve
-                        && run_hold_before
-                        && st.gates[gi].kind == "plan"
-                        && st.gates[gi].status == "approved"
-                    {
-                        st.ck_end_seq = seq;
-                    }
-                }
-                // A decision of the registry, a tie or a move marked the message used in its own log (D-52).
-                "message.used" => {
-                    if let Some(&i) = ev["turn"].as_u64().and_then(|t| turn_ix.get(&t)) {
-                        if !st.turns[i].used {
-                            st.marked_first
-                                .insert(st.turns[i].seq, (sv("decision"), sv("thing"), sv("hash")));
-                        }
-                        st.turns[i].used = true;
-                    }
-                }
-                "testmode.grant" => {
-                    let tseq = ev["turn"].as_u64().unwrap_or(0);
-                    if !decision_turn_ok(
+            "word.recorded" => {
+                // One human turn, with every act it carried. The command stored the position the turn must
+                // lie after (the page of the gate, or the opening of the list it answers); a line with none
+                // counts for nothing.
+                let tseq = ev["turn"].as_u64().unwrap_or(0);
+                // The log itself says where the page was linked and the list was shown: a line that names
+                // an earlier position counts no more than one that names the right one.
+                let acts = crate::flowcmd::events::acts_in(ev);
+                let unknown = st.unknown_for(ev);
+                // An act that comes too late is passed over alone, as the deciding function does.
+                let mut in_time = acts.clone();
+                in_time.retain(|a| !st.too_late(a, tseq, &unknown));
+                let after = ev["after"]
+                    .as_u64()
+                    .unwrap_or(u64::MAX)
+                    .max(st.flow_positions.after_hiding(&in_time, &unknown));
+                let some_left = acts.is_empty() || !in_time.is_empty();
+                if some_left
+                    && decision_turn_ok(
                         kind,
-                        &st,
-                        &turn_ix,
-                        tseq,
-                        0,
-                        seq,
-                        &sv("quote"),
-                        Decide::Grant,
-                    ) {
-                        st.ignored.push(strings::t(
-                            "sweep_core.events.replay_log_with.5",
-                            &[("seq", &seq.to_string())],
-                        ));
-                        continue;
-                    }
-                    st.turns[turn_ix[&tseq]].used = true;
-                    match ev.get("run").and_then(|v| v.as_str()) {
-                        Some(rid) => {
-                            if let Some(r) = st.runs.iter_mut().find(|r| r.id == rid && !r.ended) {
-                                r.test_mode = true;
-                            }
-                        }
-                        None => st.pending_grants.push(seq),
-                    }
-                }
-                "run.start" => {
-                    let mut test_mode = false;
-                    if let Some(g) = ev.get("grant").and_then(|v| v.as_u64()) {
-                        if let Some(i) = st.pending_grants.iter().position(|x| *x == g) {
-                            st.pending_grants.remove(i);
-                            test_mode = true;
-                        }
-                    }
-                    st.runs.push(Run {
-                        id: sv("run"),
-                        start_seq: seq,
-                        start_at: at.clone(),
-                        test_mode,
-                        ended: false,
-                        simulated_used: false,
-                        checks_off: st.checks_default.clone(),
-                        wave: None,
-                        unit_checks: None,
-                    });
-                }
-                "wave.propose" | "unitchecks.propose" => {
-                    st.setting_proposals.push(SettingProposal {
-                        seq,
-                        topic: if ev["kind"] == "wave.propose" {
-                            "wave"
-                        } else {
-                            "unitchecks"
-                        }
-                        .into(),
-                        scope: sv("scope"),
-                        value: ev["value"].clone(),
-                        run: st
-                            .runs
-                            .iter()
-                            .rev()
-                            .find(|r| !r.ended)
-                            .map(|r| r.id.clone())
-                            .unwrap_or_default(),
-                        used: false,
-                    });
-                }
-                "wave.set" | "unitchecks.set" => {
-                    let topic = if ev["kind"] == "wave.set" {
-                        "wave"
-                    } else {
-                        "unitchecks"
-                    };
-                    let tseq = ev["turn"].as_u64().unwrap_or(0);
-                    let pseq = ev["proposal"].as_u64().unwrap_or(0);
-                    let active = st
-                        .runs
-                        .iter()
-                        .rev()
-                        .find(|r| !r.ended)
-                        .map(|r| r.id.clone())
-                        .unwrap_or_default();
-                    let prop = st.setting_proposals.iter().find(|x| x.seq == pseq).cloned();
-                    let ok = prop
-                        .as_ref()
-                        .map(|x| {
-                            x.topic == topic
-                                && x.scope == sv("scope")
-                                && x.value == ev["value"]
-                                && !x.used
-                                && !st
-                                    .setting_proposals
-                                    .iter()
-                                    .any(|y| y.topic == topic && y.seq > x.seq && y.seq < tseq)
-                                && (x.scope == "default" || (!active.is_empty() && x.run == active))
-                        })
-                        .unwrap_or(false)
-                        && decision_turn_ok(
-                            kind,
-                            &st,
-                            &turn_ix,
-                            tseq,
-                            pseq,
-                            seq,
-                            &sv("quote"),
-                            Decide::Approve,
-                        );
-                    if !ok {
-                        st.ignored.push(strings::t(
-                            "sweep_core.events.replay_log_with.6",
-                            &[("seq", &seq.to_string()), ("topic", topic)],
-                        ));
-                        continue;
-                    }
-                    st.turns[turn_ix[&tseq]].used = true;
-                    if let Some(x) = st.setting_proposals.iter_mut().find(|x| x.seq == pseq) {
-                        x.used = true;
-                    }
-                    let scope = sv("scope");
-                    let value = ev["value"].clone();
-                    if topic == "wave" {
-                        if scope == "default" || scope == "both" {
-                            st.wave_default = Some(json!({
-                                "enabled": value["source"] != "none",
-                                "checks": value["checks"],
-                            }));
-                        }
-                        if scope == "run" || scope == "both" {
-                            if let Some(r) = st.runs.iter_mut().rev().find(|r| !r.ended) {
-                                r.wave = Some(value);
-                            }
-                        }
-                    } else if let Some(r) = st.runs.iter_mut().rev().find(|r| !r.ended) {
-                        r.unit_checks = Some(value);
-                    }
-                }
-                "wave.check.start" => {
-                    let key = (sv("checkpoint"), ev["wave"].as_u64().unwrap_or(0) as u32);
-                    st.wave_runs.insert(
-                        key.clone(),
-                        WaveRun {
-                            checkpoint: key.0,
-                            wave: key.1,
-                            content: sv("content"),
-                            state: "running".into(),
-                            start_seq: seq,
-                            start_at: at.clone(),
-                            ..Default::default()
-                        },
-                    );
-                }
-                "wave.check.run" => {
-                    let key = (sv("checkpoint"), ev["wave"].as_u64().unwrap_or(0) as u32);
-                    let w = st.wave_runs.entry(key.clone()).or_insert_with(|| WaveRun {
-                        checkpoint: key.0.clone(),
-                        wave: key.1,
-                        ..Default::default()
-                    });
-                    w.content = sv("content");
-                    w.state = sv("state");
-                    w.failed = ev["failed"].as_array().cloned().unwrap_or_default();
-                    w.receipts = crate::store::str_list(ev, "receipts");
-                }
-                "checks.propose" => {
-                    st.checks_proposals.push(CheckProposal {
-                        seq,
-                        scope: sv("scope"),
-                        changes: changes_from_json(&ev["changes"]),
-                        run: st
-                            .runs
-                            .iter()
-                            .rev()
-                            .find(|r| !r.ended)
-                            .map(|r| r.id.clone())
-                            .unwrap_or_default(),
-                        used: false,
-                    });
-                }
-                // The check settings a new intent started from, copied from its space's default when the
-                // intent was created (R-18). Written by the engine; it holds no decision of its own.
-                "checks.inherited" => {
-                    if let Some(off) = ev["off"].as_object() {
-                        for (n, r) in off {
-                            st.checks_default
-                                .insert(n.clone(), r.as_str().unwrap_or("").to_string());
-                        }
-                    }
-                }
-                "checks.set" => {
-                    let tseq = ev["turn"].as_u64().unwrap_or(0);
-                    let pseq = ev["proposal"].as_u64().unwrap_or(0);
-                    let changes = changes_from_json(&ev["changes"]);
-                    let prop = st.checks_proposals.iter().find(|x| x.seq == pseq).cloned();
-                    // Switching the checkpoint review off ends the hold of every open finding: its words are
-                    // bound like the other decisions.
-                    let mut bound = pseq;
-                    if prop.is_some() && ckreview_required_now(&st) {
-                        let scope = sv("scope");
-                        if !review_required_after(&mut st, &scope, &changes) {
-                            let open = open_blocking_checkpoints(&st, &ck_rounds);
-                            match review_off_bound(&st, &open, pseq, seq) {
-                                Ok(b) => bound = b,
-                                Err((_, h)) => {
-                                    st.ignored.push(strings::t(
-                                        "sweep_core.events.replay_log_with.7",
-                                        &[
-                                            ("seq", &seq.to_string()),
-                                            ("during", &h.during().to_string()),
-                                        ],
-                                    ));
-                                    continue;
-                                }
-                            }
-                        }
-                    }
-                    let ok = prop
-                        .as_ref()
-                        .map(|x| {
-                            let active = st
-                                .runs
-                                .iter()
-                                .rev()
-                                .find(|r| !r.ended)
-                                .map(|r| r.id.clone())
-                                .unwrap_or_default();
-                            x.scope == sv("scope")
-                                && x.changes == changes
-                                && !x.used
-                                && !st
-                                    .checks_proposals
-                                    .iter()
-                                    .any(|y| y.seq > x.seq && y.seq < tseq)
-                                && (x.scope == "default" || (!active.is_empty() && x.run == active))
-                        })
-                        .unwrap_or(false)
-                        && decision_turn_ok(
-                            kind,
-                            &st,
-                            &turn_ix,
-                            tseq,
-                            bound,
-                            seq,
-                            &sv("quote"),
-                            Decide::Approve,
-                        );
-                    if !ok {
-                        st.ignored.push(strings::t(
-                            "sweep_core.events.replay_log_with.8",
-                            &[("seq", &seq.to_string())],
-                        ));
-                        continue;
-                    }
-                    st.turns[turn_ix[&tseq]].used = true;
-                    if let Some(x) = st.checks_proposals.iter_mut().find(|x| x.seq == pseq) {
-                        x.used = true;
-                    }
-                    let scope = sv("scope");
-                    if scope == "default" || scope == "both" {
-                        apply_changes(&mut st.checks_default, &changes);
-                    }
-                    if scope == "run" || scope == "both" {
-                        if let Some(r) = st.runs.iter_mut().rev().find(|r| !r.ended) {
-                            apply_changes(&mut r.checks_off, &changes);
-                        }
-                    }
-                }
-                "run.stop" => {
-                    let rid = sv("run");
-                    if let Some(r) = st.runs.iter_mut().find(|r| r.id == rid) {
-                        r.ended = true;
-                    }
-                }
-                "unit.start" => {
-                    let ck = unit_start_checkpoint(ev);
-                    if !ck.is_empty() {
-                        st.ck_first_start.entry(ck.clone()).or_insert(seq);
-                    }
-                    if !sv("repo").is_empty() && !sv("base_commit").is_empty() {
-                        st.tips.insert((sv("repo"), sv("unit")), sv("base_commit"));
-                    }
-                    if !sv("repo").is_empty()
-                        && !ck.is_empty()
-                        && !sv("checkpoint_commit").is_empty()
-                    {
-                        st.tips
-                            .insert((sv("repo"), ck.clone()), sv("checkpoint_commit"));
-                    }
-                    if !sv("repo").is_empty() && !sv("main_base").is_empty() {
-                        st.base.entry(sv("repo")).or_insert_with(|| sv("main_base"));
-                    }
-                    let u = st.units.entry(sv("unit")).or_default();
-                    u.state = "running".into();
-                    u.base_commit = sv("base_commit");
-                    u.started_at = at.clone();
-                    u.last_seq = seq;
-                    u.last_at = at.clone();
-                }
-                "branch.tip" => {
-                    if !sv("repo").is_empty() && !sv("id").is_empty() && !sv("commit").is_empty() {
-                        st.tips.insert((sv("repo"), sv("id")), sv("commit"));
-                    }
-                }
-                "unit.report" => {
-                    let u = st.units.entry(sv("unit")).or_default();
-                    let to = sv("to");
-                    if matches!(to.as_str(), "blocked" | "parked") && u.state != to {
-                        u.prev_state = u.state.clone();
-                    }
-                    if to == "parked" {
-                        u.parked_in_review = sv("from") == "review";
-                    }
-                    u.state = to.clone();
-                    if ev["result"] == "findings" {
-                        u.rounds += 1;
-                    }
-                    if ev["result"] == "blocked" {
-                        u.attempts += 1;
-                    }
-                    if matches!(to.as_str(), "review" | "reviewed") {
-                        u.attempts = 0;
-                    }
-                    let c = ev["cost"].as_f64().unwrap_or(0.0);
-                    if ev["cost"].as_f64().is_none() {
-                        st.unknown_costs += 1;
-                    }
-                    u.cost += c;
-                    st.cost += c;
-                    let note = sv("note");
-                    if to == "blocked" {
-                        u.blocked_note = note.clone();
-                    }
-                    if !note.is_empty() {
-                        u.notes.push(note);
-                    }
-                    if ev["result"] == "findings" {
-                        for f in ev["findings"].as_array().into_iter().flatten() {
-                            if let Some(id) = f.as_str() {
-                                if !u.open_findings.iter().any(|o| o == id) {
-                                    u.open_findings.push(id.to_string());
-                                }
-                                // The level the report filed it with (D-98): a report that kept none leaves none.
-                                if let Some(l) = ev["levels"][id].as_str() {
-                                    u.finding_levels.insert(id.to_string(), l.to_string());
-                                }
-                                u.finding_rounds.insert(
-                                    id.to_string(),
-                                    ev["round"].as_u64().unwrap_or(0) as u32,
-                                );
-                            }
-                        }
-                    } else if ev["from"] == "fixing" {
-                        // The builder's `fixed` report marks every open finding of the unit fixed.
-                        u.open_findings.clear();
-                    }
-                    if ev.get("round").is_some() {
-                        u.review_seq = seq;
-                        u.review_rounds.push(json!({
-                            "round": ev["round"], "content": ev["content"], "head": ev["head"],
-                            "covered": ev["covered"], "result": ev["result"],
-                        }));
-                    }
-                    u.last_seq = seq;
-                    u.last_at = at.clone();
-                }
-                "unit.scope.request" => {
-                    let u = st.units.entry(sv("unit")).or_default();
-                    u.attempts += 1;
-                    let c = ev["cost"].as_f64().unwrap_or(0.0);
-                    u.cost += c;
-                    u.last_seq = seq;
-                    u.last_at = at.clone();
-                    st.cost += c;
-                    st.scope.entry(sv("unit")).or_default().open = Some(ScopeReq {
-                        seq,
-                        at: at.clone(),
-                        from: sv("from"),
-                        files: ev["files"].as_array().cloned().unwrap_or_default(),
-                    });
-                }
-                "unit.scope.grant" => {
-                    let sc = st.scope.entry(sv("unit")).or_default();
-                    sc.open = None;
-                    let n = sc.grants.len() as u32 + 1;
-                    sc.grants.push(ScopeGrant {
-                        n,
-                        seq,
-                        at: at.clone(),
-                        files: ev["files"].as_array().cloned().unwrap_or_default(),
-                        marks: ev["marks"].as_array().cloned().unwrap_or_default(),
-                        request: ev["request"].as_u64().unwrap_or(0),
-                        withdrawn: None,
-                        undo: false,
-                    });
-                    let c = ev["cost"].as_f64().unwrap_or(0.0);
-                    st.cost += c;
-                    if let Some(u) = st.units.get_mut(&sv("unit")) {
-                        u.cost += c;
-                        u.last_seq = seq;
-                        u.last_at = at.clone();
-                    }
-                }
-                "unit.scope.refused" => {
-                    // A hard refusal never opened a request, so it counts here; an extension's request
-                    // was counted when it was made.
-                    let hard = sv("refusal") == "hard";
-                    let sc = st.scope.entry(sv("unit")).or_default();
-                    sc.open = None;
-                    sc.refused.push(json!({
-                        "seq": seq, "at": at, "refusal": sv("refusal"), "files": ev["files"],
-                    }));
-                    let u = st.units.entry(sv("unit")).or_default();
-                    if u.state != "blocked" {
-                        u.prev_state = u.state.clone();
-                    }
-                    u.state = "blocked".into();
-                    // The refusal replaces any older note; it carries its own note or none.
-                    u.blocked_note = sv("note");
-                    if hard {
-                        u.attempts += 1;
-                        let c = ev["cost"].as_f64().unwrap_or(0.0);
-                        u.cost += c;
-                        st.cost += c;
-                    }
-                    u.last_seq = seq;
-                    u.last_at = at.clone();
-                }
-                "unit.scope.revert" => {
-                    let tseq = ev["turn"].as_u64().unwrap_or(0);
-                    if !decision_turn_ok(
-                        kind,
-                        &st,
-                        &turn_ix,
-                        tseq,
-                        0,
-                        seq,
-                        &sv("quote"),
-                        Decide::Approve,
-                    ) {
-                        st.ignored.push(strings::t(
-                            "sweep_core.events.replay_log_with.9",
-                            &[("seq", &seq.to_string())],
-                        ));
-                        continue;
-                    }
-                    st.turns[turn_ix[&tseq]].used = true;
-                    let n = ev["n"].as_u64().unwrap_or(0) as u32;
-                    let to = sv("to");
-                    if let Some(g) = st
-                        .scope
-                        .get_mut(&sv("unit"))
-                        .and_then(|sc| sc.grants.iter_mut().find(|g| g.n == n))
-                    {
-                        g.withdrawn = Some((sv("quote"), at.clone()));
-                        g.undo = !to.is_empty();
-                    }
-                    if !to.is_empty() {
-                        if let Some(u) = st.units.get_mut(&sv("unit")) {
-                            if u.state != "landed" {
-                                u.state = to;
-                                u.last_seq = seq;
-                                u.last_at = at.clone();
-                            }
-                        }
-                    }
-                }
-                "unit.role-report" => {
-                    // The cost a role reports counts in the total, and for a unit also in the unit's.
-                    let c = ev["cost"].as_f64().unwrap_or(0.0);
-                    if ev["cost"].as_f64().is_none() {
-                        st.unknown_costs += 1;
-                    }
-                    st.cost += c;
-                    if let Some(u) = st.units.get_mut(&sv("unit")) {
-                        u.cost += c;
-                    }
-                }
-                "cost.recorded" => {
-                    // The engine's own reading of a cost (C-9): a new reading adds what it found over the
-                    // one before it, replaces a cost passed by hand once, and ends the unknown it settles.
-                    let c =
-                        ev["delta"].as_f64().unwrap_or(0.0) - ev["hand"].as_f64().unwrap_or(0.0);
-                    st.cost += c;
-                    if let Some(u) = st.units.get_mut(&sv("unit")) {
-                        u.cost += c;
-                    }
-                    if ev["was_unknown"] == true {
-                        st.unknown_costs = st.unknown_costs.saturating_sub(1);
-                    }
-                    if ev["counts_unknown"] == true {
-                        st.unknown_costs += 1;
-                    }
-                }
-                "mockup.attached" => {
-                    st.mockups.push(MockupAttach {
-                        seq,
-                        hash: sv("hash"),
-                        canvas: sv("canvas"),
-                        at: at.clone(),
-                    });
-                }
-                "mockup.hold" => {
-                    st.mockup_holds.push(seq);
-                }
-                "mockup.unreadable" => {
-                    let tseq = ev["turn"].as_u64().unwrap_or(0);
-                    let Some(hold) = st.mockup_hold_seq() else {
-                        st.ignored.push(crate::strings::t(
-                            "sweep_core.join.canvas_no_hold",
-                            &[("seq", &seq.to_string())],
-                        ));
-                        continue;
-                    };
-                    if !decision_turn_ok(
-                        kind,
-                        &st,
-                        &turn_ix,
-                        tseq,
-                        hold,
-                        seq,
-                        &sv("quote"),
-                        Decide::Approve,
-                    ) {
-                        st.ignored.push(crate::strings::t(
-                            "sweep_core.join.canvas_no_turn",
-                            &[("seq", &seq.to_string())],
-                        ));
-                        continue;
-                    }
-                    st.turns[turn_ix[&tseq]].used = true;
-                    st.mockup_unreadable.push((sv("quote"), seq, at.clone()));
-                }
-                "unit.land" => {
-                    if !sv("repo").is_empty()
-                        && !sv("checkpoint").is_empty()
-                        && !sv("tip").is_empty()
-                    {
-                        st.tips.insert((sv("repo"), sv("checkpoint")), sv("tip"));
-                    }
-                    let u = st.units.entry(sv("unit")).or_default();
-                    u.state = "landed".into();
-                    u.landed_hash = sv("hash");
-                    u.landed_run = sv("run");
-                    u.last_seq = seq;
-                    u.last_at = at.clone();
-                }
-                "evidence.run" => {
-                    if let Some(u) = st.units.get_mut(&sv("unit")) {
-                        if ev["exit"].as_i64().unwrap_or(0) != 0
-                            && matches!(u.state.as_str(), "running" | "fixing")
-                        {
-                            u.attempts += 1;
-                        }
-                    }
-                }
-                "checkpoint.sync.open" => {
-                    let tseq = ev["turn"].as_u64().unwrap_or(0);
-                    if !decision_turn_ok(
-                        kind,
-                        &st,
-                        &turn_ix,
-                        tseq,
-                        0,
-                        seq,
-                        &sv("quote"),
-                        Decide::Approve,
-                    ) {
-                        st.ignored.push(strings::t(
-                            "sweep_core.events.replay_log_with.10",
-                            &[("seq", &seq.to_string())],
-                        ));
-                        continue;
-                    }
-                    st.turns[turn_ix[&tseq]].used = true;
-                    st.sync_open = Some(SyncOpen {
-                        checkpoint: sv("checkpoint"),
-                        repos: ev["repos"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .map(|r| SyncRepo {
-                                repo: r["repo"].as_str().unwrap_or("").to_string(),
-                                main: r["main"].as_str().unwrap_or("").to_string(),
-                                before: r["before"].as_str().unwrap_or("").to_string(),
-                                files: crate::store::str_list(r, "files"),
-                                merge: r["merge"].as_str().unwrap_or("").to_string(),
-                                allowed: crate::store::str_list(r, "allowed"),
-                            })
-                            .collect(),
-                        phase: "resolve".into(),
-                        rounds: 0,
-                        reason: String::new(),
-                        findings: vec![],
-                        open_seq: seq,
-                        park_seq: 0,
-                        floor: ev["receipt_floor"].as_u64().unwrap_or(0),
-                        failed: ev["failed"].as_array().cloned().unwrap_or_default(),
-                        unblocks: 0,
-                        block_seq: 0,
-                        wait_seq: 0,
-                    });
-                }
-                "checkpoint.sync.built" => {
-                    if let Some(o) = st.sync_open.as_mut() {
-                        o.phase = "review".into();
-                    }
-                }
-                "checkpoint.sync.reviewed" => {
-                    if let Some(o) = st.sync_open.as_mut() {
-                        o.rounds += 1;
-                        o.phase = sv("to");
-                        if o.phase == "parked" {
-                            o.park_seq = seq;
-                        }
-                        o.reason = sv("reason");
-                        o.findings = ev["findings"].as_array().cloned().unwrap_or_default();
-                    }
-                }
-                "checkpoint.sync.park" => {
-                    if let Some(o) = st.sync_open.as_mut() {
-                        o.phase = "parked".into();
-                        o.park_seq = seq;
-                        o.reason = sv("reason");
-                    }
-                }
-                "checkpoint.sync.block" => {
-                    if let Some(o) = st.sync_open.as_mut() {
-                        o.phase = "blocked".into();
-                        o.block_seq = seq;
-                        o.wait_seq = 0;
-                        o.reason = sv("reason");
-                    }
-                }
-                "checkpoint.sync.unblock" => {
-                    if let Some(o) = st.sync_open.as_mut().filter(|o| o.phase == "blocked") {
-                        if sv("judgment") == "fixed" {
-                            o.phase = "resolve".into();
-                            o.unblocks += 1;
-                            o.reason.clear();
-                            o.wait_seq = 0;
-                        } else {
-                            o.wait_seq = seq;
-                        }
-                    }
-                }
-                "checkpoint.sync.release" => {
-                    let tseq = ev["turn"].as_u64().unwrap_or(0);
-                    let bound = st
-                        .sync_open
-                        .as_ref()
-                        .map(|o| sync_bound(&st, o, true))
-                        .unwrap_or(0);
-                    if !decision_turn_ok(
-                        kind,
-                        &st,
-                        &turn_ix,
-                        tseq,
-                        bound,
-                        seq,
-                        &sv("quote"),
-                        Decide::Approve,
-                    ) {
-                        st.ignored.push(strings::t(
-                            "sweep_core.events.replay_log_with.11",
-                            &[("seq", &seq.to_string())],
-                        ));
-                        continue;
-                    }
-                    st.turns[turn_ix[&tseq]].used = true;
-                    if let Some(o) = st.sync_open.as_mut() {
-                        o.phase = "resolve".into();
-                        o.rounds = 0;
-                        o.unblocks = 0;
-                        o.reason.clear();
-                    }
-                }
-                "checkpoint.sync.abort" => {
-                    if st.sync_open.take().is_some() {
-                        st.ck_end_seq = seq;
-                    }
-                }
-                "checkpoint.hold" => {
-                    let k = sv("checkpoint");
-                    let cause = sv("cause");
-                    if cause.is_empty() {
-                        // The end of a hold made only by `unreachable` marks moves no cut-off (D-110).
-                        if st.ck_holds.remove(&k).is_some_and(|h| !h.unreachable_only) {
-                            st.ck_end_seq = seq;
-                        }
-                    } else {
-                        let started = st.ck_holds.get(&k).map(|h| h.seq).unwrap_or(seq);
-                        // A hold that was more than `unreachable` marks and now is only those ends the part that
-                        // decided nothing: the cut-off moves to this moment (D-110).
-                        let now_only = ev["unreachable_only"].as_bool().unwrap_or(false);
-                        if now_only && st.ck_holds.get(&k).is_some_and(|h| !h.unreachable_only) {
-                            st.ck_end_seq = seq;
-                        }
-                        // A hold for which no fix opens any more ends the part that was not put to the human.
-                        let now_no_fix = ev["no_fix"].as_bool().unwrap_or(false);
-                        if now_no_fix && st.ck_holds.get(&k).is_some_and(|h| !h.no_fix) {
-                            st.ck_end_seq = seq;
-                        }
-                        st.ck_holds.insert(
-                            k,
-                            CkHold {
-                                cause,
-                                detail: sv("detail"),
-                                seq: started,
-                                unreachable_only: ev["unreachable_only"].as_bool().unwrap_or(false),
-                                no_fix: ev["no_fix"].as_bool().unwrap_or(false),
-                            },
-                        );
-                    }
-                }
-                "checkpoint.check.accept" => {
-                    let k = sv("checkpoint");
-                    let tseq = ev["turn"].as_u64().unwrap_or(0);
-                    let checks = crate::store::str_list(ev, "checks");
-                    let bound = st
-                        .ck_holds
-                        .get(&k)
-                        .filter(|h| h.cause == "marked")
-                        .filter(|h| {
-                            let named: Vec<&str> = h.detail.split(',').collect();
-                            !checks.is_empty() && checks.iter().all(|c| named.contains(&c.as_str()))
-                        })
-                        // The words count only after the hold started and after the latest end of a fix: a
-                        // failed mark is offered to the human when its fix is gone, not when it was made.
-                        .map(|h| h.seq.max(st.ck_end_seq));
-                    let marks_ev = ev["marks"].as_array().cloned().unwrap_or_default();
-                    let offered = marks_ev.iter().all(|m| {
-                        m["mark"].as_str() == Some("unreachable")
-                            || failed_mark_offered(&st, &k, &sv("content_hash"))
-                    });
-                    let marked_hold =
-                        offered && matches!(hold(&st, &k, seq), Some(Hold::Marked { .. }));
-                    let Some(bound) = bound
-                        .filter(|_| marked_hold && !st.closed.contains_key(&k) && !st.absent.on)
-                    else {
-                        st.ignored.push(crate::strings::t(
-                            "check_accept.ignored.hold",
-                            &[("seq", &seq.to_string())],
-                        ));
-                        continue;
-                    };
-                    if !decision_turn_ok(
-                        kind,
-                        &st,
-                        &turn_ix,
-                        tseq,
-                        bound,
-                        seq,
-                        &sv("quote"),
-                        Decide::Approve,
-                    ) {
-                        st.ignored.push(crate::strings::t(
-                            "check_accept.ignored.turn",
-                            &[("seq", &seq.to_string())],
-                        ));
-                        continue;
-                    }
-                    st.turns[turn_ix[&tseq]].used = true;
-                    let marks = ev["marks"].as_array().cloned().unwrap_or_default();
-                    for c in &checks {
-                        let m = marks
-                            .iter()
-                            .find(|m| m["check"].as_str() == Some(c.as_str()));
-                        st.check_accepts.insert(
-                            (k.clone(), c.clone()),
-                            CheckAccept {
-                                seq,
-                                content: sv("content_hash"),
-                                mark: m.and_then(|m| m["mark"].as_str()).unwrap_or("").to_string(),
-                                reason: m
-                                    .and_then(|m| m["reason"].as_str())
-                                    .unwrap_or("")
-                                    .to_string(),
-                                turn: tseq,
-                                quote: sv("quote"),
-                                skipped: false,
-                            },
-                        );
-                    }
-                }
-                "checkpoint.check.flaky" => {
-                    let k = sv("checkpoint");
-                    let tseq = ev["turn"].as_u64().unwrap_or(0);
-                    let bound = crate::rerun::words_bound(&st, &k);
-                    if crate::store::str_list(ev, "checks").is_empty()
-                        || st.closed.contains_key(&k)
-                        || st.absent.on
-                        || !decision_turn_ok(
-                            "checkpoint.check.flaky",
-                            &st,
-                            &turn_ix,
-                            tseq,
-                            bound,
-                            seq,
-                            &sv("quote"),
-                            Decide::Approve,
-                        )
-                    {
-                        st.ignored.push(crate::strings::t(
-                            "ckflaky.ignored",
-                            &[("seq", &seq.to_string())],
-                        ));
-                        continue;
-                    }
-                    st.turns[turn_ix[&tseq]].used = true;
-                }
-                "checkpoint.check.human_skip" => {
-                    let k = sv("checkpoint");
-                    let tseq = ev["turn"].as_u64().unwrap_or(0);
-                    let checks = crate::store::str_list(ev, "checks");
-                    let bound = crate::rerun::words_bound(&st, &k);
-                    if checks.is_empty()
-                        || st.closed.contains_key(&k)
-                        || st.absent.on
-                        || !decision_turn_ok(
-                            "checkpoint.check.human_skip",
-                            &st,
-                            &turn_ix,
-                            tseq,
-                            bound,
-                            seq,
-                            &sv("quote"),
-                            Decide::Approve,
-                        )
-                    {
-                        st.ignored.push(crate::strings::t(
-                            "ckskip.ignored",
-                            &[("seq", &seq.to_string())],
-                        ));
-                        continue;
-                    }
-                    st.turns[turn_ix[&tseq]].used = true;
-                    for c in &checks {
-                        st.check_accepts.insert(
-                            (k.clone(), c.clone()),
-                            CheckAccept {
-                                seq,
-                                content: String::new(),
-                                mark: "skipped".to_string(),
-                                reason: String::new(),
-                                turn: tseq,
-                                quote: sv("quote"),
-                                skipped: true,
-                            },
-                        );
-                    }
-                }
-                "checkpoint.sync" => {
-                    // A sync that agents resolved was asked for in the human's words when it opened.
-                    let via_open = ev["via_open"].as_bool().unwrap_or(false);
-                    if !via_open {
-                        let tseq = ev["turn"].as_u64().unwrap_or(0);
-                        // The start of a sync is the human's request itself (no bound); a sync resolved by hand
-                        // takes only words written after it opened.
-                        let bound = st
-                            .sync_open
-                            .as_ref()
-                            .filter(|o| o.checkpoint == sv("checkpoint"))
-                            .map(|o| sync_bound(&st, o, false))
-                            .unwrap_or(0);
-                        if !decision_turn_ok(
-                            kind,
-                            &st,
-                            &turn_ix,
-                            tseq,
-                            bound,
-                            seq,
-                            &sv("quote"),
-                            Decide::Approve,
-                        ) {
-                            st.ignored.push(strings::t(
-                                "sweep_core.events.replay_log_with.12",
-                                &[("seq", &seq.to_string())],
-                            ));
-                            continue;
-                        }
-                        st.turns[turn_ix[&tseq]].used = true;
-                    }
-                    if st
-                        .sync_open
-                        .as_ref()
-                        .map(|o| o.checkpoint == sv("checkpoint"))
-                        .unwrap_or(false)
-                    {
-                        st.sync_open = None;
-                        st.ck_end_seq = seq;
-                    }
-                    for r in ev["repos"].as_array().into_iter().flatten() {
-                        if let Some(t) = r["tip"].as_str().filter(|t| !t.is_empty()) {
-                            st.tips.insert(
-                                (
-                                    r["repo"].as_str().unwrap_or("").to_string(),
-                                    sv("checkpoint"),
-                                ),
-                                t.to_string(),
-                            );
-                        }
-                        st.synced.push((
-                            sv("checkpoint"),
-                            r["repo"].as_str().unwrap_or("").to_string(),
-                            r["main"].as_str().unwrap_or("").to_string(),
-                        ));
-                    }
-                    // No receipt floor is raised here. A receipt names the content it ran at, so a sync that
-                    // changes the content already puts the old receipts out of count by that hash. A sync that
-                    // leaves the content as it was must not: the audit and the checkpoint review still count
-                    // their round at that content as done, so nothing could produce a new receipt. The event
-                    // still carries `reopen_checks` and `receipt_floor`; replay ignores them here.
-                }
-                "checkpoint.fix.open" => {
-                    let ck = sv("checkpoint");
-                    let source = sv("source");
-                    let ids_all = id_pairs(&ev["finding_ids"]);
-                    let findings_all = ev["findings"].as_array().cloned().unwrap_or_default();
-                    // The human findings that waited for a fix and this opening takes (R-81) are judged apart: the
-                    // other findings meet the rules of the way the fix was opened, as before.
-                    let mut human_taken: Vec<(u32, u32)> = Vec::new();
-                    let mut ids_named = ids_all.clone();
-                    let mut findings_named = findings_all.clone();
-                    if source != "check" && source != "wave" && ids_all.len() == findings_all.len()
-                    {
-                        let waiting = st.ck_human_wait.get(&ck).cloned().unwrap_or_default();
-                        let (mut rest_ids, mut rest_findings) = (Vec::new(), Vec::new());
-                        for ((r, i), f) in ids_all.iter().zip(&findings_all) {
-                            let own = waiting.contains(&(*r, *i))
-                                && ck_rounds
-                                    .get(&(ck.clone(), *r))
-                                    .and_then(|l| l.get((*i as usize).wrapping_sub(1)))
-                                    == Some(f);
-                            if own {
-                                human_taken.push((*r, *i));
-                            } else {
-                                rest_ids.push((*r, *i));
-                                rest_findings.push(f.clone());
-                            }
-                        }
-                        ids_named = rest_ids;
-                        findings_named = rest_findings;
-                    }
-                    let mut report_round: Option<(String, u32)> = None;
-                    let why: Option<&str> = if source == "check" || source == "wave" {
-                        if !findings_named.is_empty() || !ids_named.is_empty() {
-                            Some(&strings::t("sweep_core.events.replay_log_with.13", &[]))
-                        } else {
-                            None
-                        }
-                    } else {
-                        // Every source that is not a failed check or a wave is a fix of review findings, and is
-                        // judged as one: a source no honest path writes has no way to be justified.
-                        match ev.get("opened_by") {
-                            None => {
-                                if marked_seen {
-                                    Some(&strings::t("sweep_core.events.replay_log_with.14", &[]))
-                                } else {
-                                    None
-                                }
-                            }
-                            Some(v) => match v.as_str().unwrap_or("") {
-                                "pick" => {
-                                    if ev["human"]["turn"].as_u64().is_some() {
-                                        None
-                                    } else {
-                                        Some(&strings::t(
-                                            "sweep_core.events.replay_log_with.15",
-                                            &[],
-                                        ))
-                                    }
-                                }
-                                "low" => {
-                                    // Each finding the event names is looked up in the round the replay recorded.
-                                    let recorded_low = |r: u32, i: u32| {
-                                        i >= 1
-                                            && ck_rounds
-                                                .get(&(ck.clone(), r))
-                                                .and_then(|l| l.get(i as usize - 1))
-                                                .map(|f| f["severity"].as_str() == Some("low"))
-                                                .unwrap_or(false)
-                                    };
-                                    if !findings_named.is_empty()
-                                        && findings_named
-                                            .iter()
-                                            .all(|f| f["severity"].as_str() == Some("low"))
-                                        && !ids_named.is_empty()
-                                        && ids_named.iter().all(|(r, i)| recorded_low(*r, *i))
-                                    {
-                                        None
-                                    } else {
-                                        Some(&strings::t(
-                                            "sweep_core.events.replay_log_with.16",
-                                            &[],
-                                        ))
-                                    }
-                                }
-                                "release" => {
-                                    let next = events.get(ix + 1);
-                                    let ok = next
-                                        .filter(|n| {
-                                            n["kind"].as_str() == Some("checkpoint.review.release")
-                                                && n["checkpoint"].as_str() == Some(ck.as_str())
-                                        })
-                                        .map(|n| {
-                                            let base = round_report_seq(
-                                                &st,
-                                                &ck,
-                                                n["after_round"].as_u64().unwrap_or(0) as u32,
-                                            );
-                                            let nseq = n["seq"].as_u64().unwrap_or(0);
-                                            if n["by"].as_str() == Some(crate::judge::findings::BY)
-                                            {
-                                                return decision_bound(&st, &ck, base, seq).is_ok()
-                                                    && crate::judge::release::backs(
-                                                        &st, n, nseq, &ck, "review",
-                                                    );
-                                            }
-                                            match decision_bound(&st, &ck, base, seq) {
-                                                Ok(b) => decision_turn_ok(
-                                                    kind,
-                                                    &st,
-                                                    &turn_ix,
-                                                    n["turn"].as_u64().unwrap_or(0),
-                                                    b,
-                                                    n["seq"].as_u64().unwrap_or(0),
-                                                    n["quote"].as_str().unwrap_or(""),
-                                                    Decide::Approve,
-                                                ),
-                                                Err(_) => false,
-                                            }
-                                        })
-                                        .unwrap_or(false);
-                                    if ok {
-                                        None
-                                    } else {
-                                        Some(&strings::t(
-                                            "sweep_core.events.replay_log_with.17",
-                                            &[],
-                                        ))
-                                    }
-                                }
-                                "report" => {
-                                    if ids_named.is_empty() {
-                                        if crate::ckreview::required(&st) {
-                                            Some(&strings::t(
-                                                "sweep_core.events.replay_log_with.18",
-                                                &[],
-                                            ))
-                                        } else {
-                                            None
-                                        }
-                                    } else {
-                                        let round = ids_named[0].0;
-                                        let key = (ck.clone(), round);
-                                        if ids_named.iter().any(|i| i.0 != round) {
-                                            Some(&strings::t(
-                                                "sweep_core.events.replay_log_with.19",
-                                                &[],
-                                            ))
-                                        } else {
-                                            match ck_rounds.get(&key) {
-                                                None => Some(&strings::t(
-                                                    "sweep_core.events.replay_log_with.20",
-                                                    &[],
-                                                )),
-                                                Some(list) if *list != findings_named => {
-                                                    Some(&strings::t(
-                                                        "sweep_core.events.replay_log_with.21",
-                                                        &[],
-                                                    ))
-                                                }
-                                                Some(_) if report_used.contains(&key) => {
-                                                    Some(&strings::t(
-                                                        "sweep_core.events.replay_log_with.22",
-                                                        &[],
-                                                    ))
-                                                }
-                                                Some(_) if parked_rounds.contains(&key) => {
-                                                    Some(&strings::t(
-                                                        "sweep_core.events.replay_log_with.23",
-                                                        &[],
-                                                    ))
-                                                }
-                                                Some(_)
-                                                    if !prev_of(ix)
-                                                        .map(|d| {
-                                                            d["kind"].as_str()
-                                                                == Some("checkpoint.review.done")
-                                                                && d["checkpoint"].as_str()
-                                                                    == Some(ck.as_str())
-                                                                && d["round"].as_u64()
-                                                                    == Some(round as u64)
-                                                        })
-                                                        .unwrap_or(false) =>
-                                                {
-                                                    Some(&strings::t(
-                                                        "sweep_core.events.replay_log_with.24",
-                                                        &[],
-                                                    ))
-                                                }
-                                                Some(_) => {
-                                                    report_round = Some(key);
-                                                    None
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                "audit" => {
-                                    // One fix after the audits: each finding it names is a blocking finding of a
-                                    // round of an audit source, as the replay recorded it.
-                                    let ok = !ids_named.is_empty()
-                                        && ids_named.len() == findings_named.len()
-                                        && ids_named.iter().zip(findings_named.iter()).all(
-                                            |((r, i), f)| {
-                                                *i >= 1
-                                                    && matches!(
-                                                        f["severity"].as_str(),
-                                                        Some("critical" | "high" | "medium")
-                                                    )
-                                                    && ck_rounds
-                                                        .get(&(ck.clone(), *r))
-                                                        .and_then(|l| l.get(*i as usize - 1))
-                                                        == Some(f)
-                                            },
-                                        );
-                                    if ok {
-                                        None
-                                    } else {
-                                        Some(&strings::t(
-                                            "sweep_core.events.replay_log_with.25",
-                                            &[],
-                                        ))
-                                    }
-                                }
-                                "human" => {
-                                    // A fix opened for the human findings that wait: it holds at least one, and
-                                    // every other finding it names is a blocking finding of an audit's round.
-                                    let ok = !human_taken.is_empty()
-                                        && ids_named.len() == findings_named.len()
-                                        && ids_named.iter().zip(findings_named.iter()).all(
-                                            |((r, i), f)| {
-                                                *i >= 1
-                                                    && crate::ckreview::blocking(f)
-                                                    && st
-                                                        .ck_round_source
-                                                        .get(&(ck.clone(), *r))
-                                                        .is_some_and(|x| {
-                                                            crate::ckreview::is_audit(x)
-                                                        })
-                                                    && ck_rounds
-                                                        .get(&(ck.clone(), *r))
-                                                        .and_then(|l| l.get(*i as usize - 1))
-                                                        == Some(f)
-                                            },
-                                        );
-                                    if ok {
-                                        None
-                                    } else {
-                                        marked_seen = true;
-                                        st.ignored.push(crate::strings::t(
-                                            "human_fix.ignored.open",
-                                            &[("seq", &seq.to_string()), ("k", &ck)],
-                                        ));
-                                        continue;
-                                    }
-                                }
-                                "reopen" => {
-                                    // A fix reopened after an abort for the same findings keeps the human's
-                                    // earlier words (R-71): it cites no turn of its own, only the latest opening
-                                    // of these findings that the replay counted, which an abort has ended since;
-                                    // one abort pays for one reopen. It meets every hold a pick meets.
-                                    let named = ids_named.clone();
-                                    let quote = ev["human"]["quote"].as_str().unwrap_or("");
-                                    let base = put_to_human_seq(&st, &ck, &named);
-                                    let held = decision_bound(&st, &ck, base, seq).is_err()
-                                        || st.ck_fix.is_some()
-                                        || st.sync_open.is_some();
-                                    let ok = !held
-                                        && ev["human"]["turn"].is_null()
-                                        && reusable_pick(&st, &ck, &named).is_some_and(|(e, c)| {
-                                            ev["human"]["earlier"].as_u64() == Some(e)
-                                                && c.2 == quote
-                                        });
-                                    if ok {
-                                        None
-                                    } else {
-                                        marked_seen = true;
-                                        st.ignored.push(crate::strings::t(
-                                            "accept.events.ignored.reopen",
-                                            &[("seq", &seq.to_string())],
-                                        ));
-                                        continue;
-                                    }
-                                }
-                                "judge" => {
-                                    // The judge's `fix` while the human is absent (R-75): each finding it names is a
-                                    // finding of its round as recorded, and the verdict backs every one.
-                                    let same = !ids_named.is_empty()
-                                        && ids_named.len() == findings_named.len()
-                                        && ids_named.iter().zip(findings_named.iter()).all(
-                                            |((r, i), f)| {
-                                                *i >= 1
-                                                    && ck_rounds
-                                                        .get(&(ck.clone(), *r))
-                                                        .and_then(|l| l.get(*i as usize - 1))
-                                                        == Some(f)
-                                            },
-                                        );
-                                    let base = put_to_human_seq(&st, &ck, &ids_named);
-                                    let free = decision_bound(&st, &ck, base, seq).is_ok()
-                                        && st.ck_fix.is_none()
-                                        && st.sync_open.is_none();
-                                    let named: Vec<(String, String)> = ids_named
-                                        .iter()
-                                        .map(|(r, i)| {
-                                            let level = st
-                                                .ck_levels
-                                                .get(&(ck.clone(), *r))
-                                                .and_then(|l| l.get((*i as usize).wrapping_sub(1)))
-                                                .cloned()
-                                                .unwrap_or_default();
-                                            (format!("r{r}.{i}"), level)
-                                        })
-                                        .collect();
-                                    if same
-                                        && free
-                                        && ev["human"].is_null()
-                                        && crate::judge::findings::fix_counts(
-                                            &mut st, ev, seq, &ck, &named, false,
-                                        )
-                                    {
-                                        None
-                                    } else {
-                                        marked_seen = true;
-                                        st.ignored.push(crate::strings::t(
-                                            "judge_findings.ignored.fix",
-                                            &[("seq", &seq.to_string())],
-                                        ));
-                                        continue;
-                                    }
-                                }
-                                _ => Some(&strings::t("sweep_core.events.replay_log_with.26", &[])),
-                            },
-                        }
-                    };
-                    if ev.get("opened_by").is_some() {
-                        marked_seen = true;
-                    }
-                    // The turn an opening cites is judged first (its own notes keep their words); a way that is not
-                    // justified then ignores the event before the turn counts as used.
-                    let mut cited: Option<u64> = None;
-                    if let Some(tseq) = ev["human"]["turn"].as_u64() {
-                        let quote = ev["human"]["quote"].as_str().unwrap_or("").to_string();
-                        let ids = ids_named.clone();
-                        let base = put_to_human_seq(&st, &sv("checkpoint"), &ids);
-                        let bound = match decision_bound(&st, &sv("checkpoint"), base, seq) {
-                            Ok(b) => b,
-                            Err(h) => {
-                                st.ignored.push(strings::t(
-                                    "sweep_core.events.replay_log_with.27",
-                                    &[
-                                        ("seq", &seq.to_string()),
-                                        ("during", &h.during().to_string()),
-                                    ],
-                                ));
-                                continue;
-                            }
-                        };
-                        if !decision_turn_ok(
-                            kind,
-                            &st,
-                            &turn_ix,
-                            tseq,
-                            bound,
-                            seq,
-                            &quote,
-                            Decide::Approve,
-                        ) {
-                            st.ignored.push(strings::t(
-                                "sweep_core.events.replay_log_with.28",
-                                &[("seq", &seq.to_string())],
-                            ));
-                            continue;
-                        }
-                        cited = Some(tseq);
-                    }
-                    if let Some(w) = why {
-                        st.ignored.push(strings::t(
-                            "sweep_core.events.replay_log_with.29",
-                            &[("seq", &seq.to_string()), ("w", w)],
-                        ));
-                        continue;
-                    }
-                    if let Some(tseq) = cited {
-                        st.turns[turn_ix[&tseq]].used = true;
-                    }
-                    if let Some(key) = report_round {
-                        report_used.insert(key);
-                    }
-                    if !human_taken.is_empty() {
-                        if let Some(w) = st.ck_human_wait.get_mut(&ck) {
-                            w.retain(|x| !human_taken.contains(x));
-                        }
-                    }
-                    let heads: Vec<(String, String)> = ev["before"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .map(|r| {
-                            (
-                                r["repo"].as_str().unwrap_or("").to_string(),
-                                r["head"].as_str().unwrap_or("").to_string(),
-                            )
-                        })
-                        .collect();
-                    let findings = ev["findings"].as_array().cloned().unwrap_or_default();
-                    let counted_from = match ev["opened_by"].as_str() {
-                        Some("pick") => ev["human"]["turn"]
-                            .as_u64()
-                            .map(|t| (t, ev["human"]["quote"].as_str().unwrap_or("").to_string())),
-                        Some("reopen") => ev["human"]["earlier"]
-                            .as_u64()
-                            .and_then(|e| st.ck_picks.get(&e))
-                            .map(|c| (c.1, c.2.clone())),
-                        _ => None,
-                    };
-                    if let Some((t, q)) = counted_from {
-                        st.ck_picks
-                            .insert(seq, (sv("checkpoint"), t, q, ids_named.clone()));
-                    }
-                    // A fix at work is not a parked review: the human's pick or reopen, or the fix a release
-                    // opens, ends the review's park until that fix ends.
-                    st.ck_review_parked.remove(&sv("checkpoint"));
-                    st.ck_fix = Some(CkFixOpen {
-                        checkpoint: sv("checkpoint"),
-                        source: sv("source"),
-                        phase: "fix".into(),
-                        history: if findings.is_empty() {
-                            vec![]
-                        } else {
-                            vec![json!({"round": 0, "findings": findings})]
-                        },
-                        origin_findings: findings.clone(),
-                        origin_ids: ev["finding_ids"]
-                            .as_array()
-                            .into_iter()
-                            .flatten()
-                            .map(|x| {
-                                (
-                                    x["round"].as_u64().unwrap_or(0) as u32,
-                                    x["index"].as_u64().unwrap_or(0) as u32,
-                                )
-                            })
-                            .collect(),
-                        origin_failed: ev["failed"].as_array().cloned().unwrap_or_default(),
-                        findings,
-                        failed: ev["failed"].as_array().cloned().unwrap_or_default(),
-                        allowed: crate::store::str_list(ev, "allowed"),
-                        test_dirs: crate::store::str_list(ev, "test_dirs"),
-                        units: crate::store::str_list(ev, "units"),
-                        before: heads,
-                        content: sv("content"),
-                        open_seq: seq,
-                        wave: ev["wave"].as_u64().unwrap_or(0) as u32,
-                        own_turn: ev["human"]["turn"].as_u64().is_some(),
-                        from_saved: sv("from_saved"),
-                        confirm: ev["confirm"].as_bool().unwrap_or(false),
-                        design_step: if ev["design"].as_bool() == Some(true) {
-                            "work".into()
-                        } else {
-                            String::new()
-                        },
-                        design: Value::Null,
-                        // The human's earlier words on the same findings of this checkpoint stay with the
-                        // fix reopened after an abort (R-71).
-                        inherited: st
-                            .accepted
-                            .iter()
-                            .filter(|a| a.scope == "fix" && a.subject == sv("checkpoint"))
-                            .filter(|a| {
-                                !sv("from_saved").is_empty()
-                                    || ids_named.contains(&(a.round, a.index))
-                            })
-                            .cloned()
-                            .collect(),
-                        ..Default::default()
-                    });
-                }
-                "checkpoint.fix.design"
-                | "checkpoint.fix.design.approve"
-                | "checkpoint.fix.design.redo" => {
-                    if let Err(cause) =
-                        crate::ckfix::design::replay(&mut st, &turn_ix, kind, ev, seq)
-                    {
-                        st.ignored.push(cause);
-                        continue;
-                    }
-                }
-                "checkpoint.fix.built" => {
-                    if let Some(o) = st.ck_fix.as_mut() {
-                        o.built += 1;
-                        o.work_seq = seq;
-                        // New work ends a settled review: the next review round judges it.
-                        if let Some(last) = o.rounds_log.last_mut() {
-                            last["accepted"] = json!(false);
-                        }
-                        o.phase = "review".into();
-                        o.failed.clear();
-                        o.request.clear();
-                    }
-                }
-                "checkpoint.fix.attempt" => {
-                    if let Some(o) = st.ck_fix.as_mut() {
-                        o.attempts += 1;
-                        o.phase = sv("to");
-                        o.parked_in_review = false;
-                        if matches!(o.phase.as_str(), "parked" | "low") {
-                            o.park_seq = seq;
-                            st.ck_end_seq = seq;
-                        }
-                        o.reason = sv("reason");
-                        o.failed = ev["failed"].as_array().cloned().unwrap_or_default();
-                        o.findings.clear();
-                    }
-                }
-                "checkpoint.fix.reviewed" => {
-                    if let Some(o) = st.ck_fix.as_mut() {
-                        o.work_seq = seq;
-                        // The fix review rounds of a checkpoint count on across all its fixes, aborted ones
-                        // included, so the id `<K>-FF-<round>.<number>` of a finding never repeats in the checkpoint.
-                        let ck_round = {
-                            let n = st.ck_fix_rounds.entry(o.checkpoint.clone()).or_insert(0);
-                            *n += 1;
-                            *n
-                        };
-                        o.rounds_log.push(json!({
-                        "round": ev["round"], "ck_round": ck_round, "content": ev["content"], "heads": ev["heads"],
-                        "covered": ev["covered"], "result": ev["result"],
-                    }));
-                        o.round_seqs
-                            .push((ev["round"].as_u64().unwrap_or(0) as u32, seq));
-                        if sv("result") == "findings" {
-                            o.rounds += 1;
-                            o.phase = sv("to");
-                            o.parked_in_review = matches!(o.phase.as_str(), "parked" | "low");
-                            if matches!(o.phase.as_str(), "parked" | "low") {
-                                o.park_seq = seq;
-                                st.ck_end_seq = seq;
-                            }
-                            o.reason = sv("reason");
-                            o.findings = ev["findings"].as_array().cloned().unwrap_or_default();
-                            o.history
-                                .push(json!({"round": ev["round"], "ck_round": ck_round,
-                            "findings": o.findings}));
-                        }
-                    }
-                }
-                "checkpoint.fix.blocked" => {
-                    if let Some(o) = st
-                        .ck_fix
-                        .as_mut()
-                        .filter(|o| o.checkpoint == sv("checkpoint"))
-                    {
-                        o.attempts += 1;
-                        o.blocked_notes.push(sv("note"));
-                    }
-                }
-                "checkpoint.fix.park" => {
-                    if let Some(o) = st.ck_fix.as_mut() {
-                        o.phase = "parked".into();
-                        o.parked_in_review = false;
-                        o.park_seq = seq;
-                        st.ck_end_seq = seq;
-                        o.reason = sv("reason");
-                    }
-                }
-                "checkpoint.fix.gap" => {
-                    if let Some(o) = st.ck_fix.as_mut() {
-                        o.phase = "gap".into();
-                        o.gap_seq = seq;
-                        o.reason = sv("reason");
-                        o.missing = crate::store::str_list(ev, "missing");
-                    }
-                }
-                "checkpoint.fix.release" => {
-                    let tseq = ev["turn"].as_u64().unwrap_or(0);
-                    let Some(parked_at) = st
-                        .ck_fix
-                        .as_ref()
-                        .filter(|f| {
-                            matches!(f.phase.as_str(), "parked" | "low") || gap_closed(&st, f)
-                        })
-                        .map(|f| {
-                            if f.phase == "gap" {
-                                f.gap_seq
-                            } else {
-                                f.park_seq
-                            }
-                        })
-                    else {
-                        st.ignored.push(strings::t(
-                            "sweep_core.events.replay_log_with.30",
-                            &[("seq", &seq.to_string())],
-                        ));
-                        continue;
-                    };
-                    let bound = match release_bound(&st, &sv("checkpoint"), parked_at, seq) {
-                        Ok(b) => b,
-                        Err(h) => {
-                            st.ignored.push(strings::t(
-                                "sweep_core.events.replay_log_with.31",
-                                &[
-                                    ("seq", &seq.to_string()),
-                                    ("during", &h.during().to_string()),
-                                ],
-                            ));
-                            continue;
-                        }
-                    };
-                    if sv("by") == crate::judge::findings::BY {
-                        // The judge's `release` of a parked fix while the human is absent (R-75).
-                        let ck = sv("checkpoint");
-                        let parked = st.ck_fix.as_ref().is_some_and(|f| f.phase == "parked");
-                        if !parked || !crate::judge::release::counts(&mut st, ev, seq, &ck, "fix") {
-                            st.ignored.push(crate::strings::t(
-                                "judge_release.ignored.act",
-                                &[("seq", &seq.to_string())],
-                            ));
-                            continue;
-                        }
-                    } else if !decision_turn_ok(
-                        kind,
-                        &st,
-                        &turn_ix,
-                        tseq,
-                        bound,
-                        seq,
-                        &sv("quote"),
-                        Decide::Approve,
-                    ) {
-                        st.ignored.push(strings::t(
-                            "sweep_core.events.replay_log_with.32",
-                            &[("seq", &seq.to_string())],
-                        ));
-                        continue;
-                    } else {
-                        st.turns[turn_ix[&tseq]].used = true;
-                    }
-                    if let Some(o) = st.ck_fix.as_mut() {
-                        // A fix with no work left that has commits goes on to its review when it is released (R-57);
-                        // one with none is ended by the event written with the release.
-                        let to =
-                            if ev["to"].as_str() == Some("review") && crate::ckfix::none_left(o) {
-                                "review"
-                            } else {
-                                "fix"
-                            };
-                        // From the low findings, every open finding of the fix's review goes into the fix (R-79).
-                        if o.phase == "low" {
-                            let items = crate::ckfix::open_ids(o);
-                            crate::ckfix::take_in(o, items);
-                        }
-                        o.phase = to.into();
-                        o.rounds = 0;
-                        o.attempts = 0;
-                        o.reason.clear();
-                        o.missing.clear();
-                    }
-                }
-                "checkpoint.fix.add" if ev["human"].as_bool() == Some(true) => {
-                    // The human findings that wait for a fix join the open one with no turn of their own (R-81).
-                    let prev = prev_of(ix);
-                    if let Err(cause) =
-                        crate::ckhuman::replay_add(&mut st, &ck_rounds, ev, seq, prev)
-                    {
-                        st.ignored.push(cause);
-                        continue;
-                    }
-                }
-                "checkpoint.fix.add" => {
-                    let ck = sv("checkpoint");
-                    let tseq = ev["turn"].as_u64().unwrap_or(0);
-                    let Some(fx) = st.ck_fix.clone().filter(|f| {
-                        f.checkpoint == ck && matches!(f.phase.as_str(), "low" | "parked")
-                    }) else {
-                        st.ignored.push(strings::t(
-                            "sweep_core.events.replay_log_with.33",
-                            &[("seq", &seq.to_string()), ("ck", &ck.to_string())],
-                        ));
-                        continue;
-                    };
-                    let pairs = id_pairs(&ev["finding_ids"]);
-                    let mut items: Vec<(String, Value)> = Vec::new();
-                    let mut bad: Option<String> = None;
-                    for (r, i) in &pairs {
-                        let id = format!("r{r}.{i}");
-                        match ck_rounds
-                            .get(&(ck.clone(), *r))
-                            .and_then(|l| l.get((*i as usize).wrapping_sub(1)))
-                        {
-                            Some(v)
-                                if !fx.origin_ids.contains(&(*r, *i))
-                                    && crate::ckreview::fate(&st, &ck, *r, *i as usize - 1, v)
-                                        .is_none() =>
-                            {
-                                items.push((id, v.clone()))
-                            }
-                            _ => bad = Some(id),
-                        }
-                    }
-                    let open = crate::ckfix::open_ids(&fx);
-                    // An id of the old form `f<round>.<number>` names the same finding of this fix (R-79).
-                    let fix_ids: Vec<String> = ev["fix_findings"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .map(|x| {
-                            crate::ckfix::canon(Some(&fx), &ck, x["id"].as_str().unwrap_or(""))
-                        })
-                        .collect();
-                    for (x, id) in ev["fix_findings"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .zip(&fix_ids)
-                    {
-                        let id = id.clone();
-                        match open.iter().find(|o| o.0 == id) {
-                            Some((_, v)) if *v == x["finding"] => items.push((id, v.clone())),
-                            _ => bad = Some(id),
-                        }
-                    }
-                    if let Some(id) = bad {
-                        st.ignored.push(strings::t(
-                            "sweep_core.events.replay_log_with.34",
-                            &[("seq", &seq.to_string()), ("id", &id.to_string())],
-                        ));
-                        continue;
-                    }
-                    if items.is_empty() {
-                        st.ignored.push(strings::t(
-                            "sweep_core.events.replay_log_with.35",
-                            &[("seq", &seq.to_string())],
-                        ));
-                        continue;
-                    }
-                    let mut base = put_to_human_seq(&st, &ck, &pairs);
-                    for id in &fix_ids {
-                        let round = crate::ckfix::resolve(&fx, id).map(|x| x.0).unwrap_or(0);
-                        for (r, q) in &fx.round_seqs {
-                            if *r == round {
-                                base = base.max(*q);
-                            }
-                        }
-                    }
-                    let bound = match decision_bound(&st, &ck, base, seq) {
-                        Ok(b) => b,
-                        Err(h) => {
-                            st.ignored.push(strings::t(
-                                "sweep_core.events.replay_log_with.36",
-                                &[
-                                    ("seq", &seq.to_string()),
-                                    ("during", &h.during().to_string()),
-                                ],
-                            ));
-                            continue;
-                        }
-                    };
-                    let _ = bound;
-                    if sv("by") == crate::judge::findings::BY {
-                        // The judge's `fix` while the human is absent (R-75): no human turn is used.
-                        let named: Vec<(String, String)> = items
-                            .iter()
-                            .map(|(id, v)| {
-                                let level = match id
-                                    .strip_prefix('r')
-                                    .and_then(|x| x.split_once('.'))
-                                {
-                                    Some((r, i)) => st
-                                        .ck_levels
-                                        .get(&(ck.clone(), r.parse().unwrap_or(0)))
-                                        .and_then(|l| {
-                                            l.get(i.parse::<usize>().unwrap_or(0).wrapping_sub(1))
-                                        })
-                                        .cloned()
-                                        .unwrap_or_default(),
-                                    None => v["severity"].as_str().unwrap_or("").to_string(),
-                                };
-                                (id.clone(), level)
-                            })
-                            .collect();
-                        if !crate::judge::findings::fix_counts(&mut st, ev, seq, &ck, &named, false)
-                        {
-                            st.ignored.push(crate::strings::t(
-                                "judge_findings.ignored.fix",
-                                &[("seq", &seq.to_string())],
-                            ));
-                            continue;
-                        }
-                    } else if !decision_turn_ok(
-                        kind,
-                        &st,
-                        &turn_ix,
-                        tseq,
-                        bound,
-                        seq,
-                        &sv("quote"),
-                        Decide::Approve,
-                    ) {
-                        st.ignored.push(strings::t(
-                            "sweep_core.events.replay_log_with.37",
-                            &[("seq", &seq.to_string())],
-                        ));
-                        continue;
-                    } else {
-                        st.turns[turn_ix[&tseq]].used = true;
-                    }
-                    if let Some(o) = st.ck_fix.as_mut() {
-                        crate::ckfix::take_in(o, items);
-                        o.phase = "fix".into();
-                        o.reason.clear();
-                    }
-                }
-                "checkpoint.finding.settle" => {
-                    let tseq = ev["turn"].as_u64().unwrap_or(0);
-                    let fate = sv("fate");
-                    let ids = id_pairs(&ev["ids"]);
-                    let base = put_to_human_seq(&st, &sv("checkpoint"), &ids);
-                    // A finding decided while a fix of the checkpoint is at work (R-57): no hold, and the words
-                    // come after the fix opened.
-                    let mid = ev["mid_fix"].as_bool() == Some(true)
-                        && st
-                            .ck_fix
-                            .as_ref()
-                            .is_some_and(|o| o.checkpoint == sv("checkpoint"));
-                    // A fix that waits for the human (parked, or in its low step) is open too: a finding decided then
-                    // leaves it, whatever the event carries, so a log written before this was read has it leave too.
-                    // The bound it has stays: the words after the park.
-                    let waiting = st.ck_fix.as_ref().is_some_and(|o| {
-                        o.checkpoint == sv("checkpoint")
-                            && matches!(o.phase.as_str(), "parked" | "low")
-                    });
-                    let bound = match if mid {
-                        decision_bound_mid_fix(&st, &sv("checkpoint"), base, seq)
-                    } else {
-                        decision_bound(&st, &sv("checkpoint"), base, seq)
-                    } {
-                        Ok(b) => b,
-                        Err(h) => {
-                            st.ignored.push(strings::t(
-                                "sweep_core.events.replay_log_with.38",
-                                &[
-                                    ("seq", &seq.to_string()),
-                                    ("during", &h.during().to_string()),
-                                ],
-                            ));
-                            continue;
-                        }
-                    };
-                    if fate == "declined" && sv("reason").trim().is_empty() {
-                        st.ignored.push(strings::t(
-                            "sweep_core.events.replay_log_with.39",
-                            &[("seq", &seq.to_string())],
-                        ));
-                        continue;
-                    }
-                    let by_judge = sv("by") == crate::judge::findings::BY;
-                    if by_judge {
-                        // The judge's accept counts only on its verdict, its token and the flag (R-75, D-98):
-                        // no human turn is used.
-                        let ck = sv("checkpoint");
-                        let named: Vec<(String, String)> = ids
-                            .iter()
-                            .map(|(r, i)| {
-                                let level = st
-                                    .ck_levels
-                                    .get(&(ck.clone(), *r))
-                                    .and_then(|l| l.get((*i as usize).wrapping_sub(1)))
-                                    .cloned()
-                                    .unwrap_or_default();
-                                (format!("r{r}.{i}"), level)
-                            })
-                            .collect();
-                        if fate != "accepted"
-                            || !crate::judge::findings::counts(&mut st, ev, seq, &ck, &named)
-                        {
-                            st.ignored.push(crate::strings::t(
-                                "judge_findings.ignored.settle",
-                                &[("seq", &seq.to_string())],
-                            ));
-                            continue;
-                        }
-                    } else if !decision_turn_ok(
-                        kind,
-                        &st,
-                        &turn_ix,
-                        tseq,
-                        bound,
-                        seq,
-                        &sv("quote"),
-                        Decide::Approve,
-                    ) || !matches!(fate.as_str(), "accepted" | "declined")
-                    {
-                        st.ignored.push(strings::t(
-                            "sweep_core.events.replay_log_with.40",
-                            &[("seq", &seq.to_string())],
-                        ));
-                        continue;
-                    } else {
-                        st.turns[turn_ix[&tseq]].used = true;
-                    }
-                    for id in ev["ids"].as_array().into_iter().flatten() {
-                        let pair = (
-                            id["round"].as_u64().unwrap_or(0) as u32,
-                            id["index"].as_u64().unwrap_or(0) as u32,
-                        );
-                        if let Some(w) = st.ck_human_wait.get_mut(&sv("checkpoint")) {
-                            w.retain(|x| *x != pair);
-                        }
-                        st.ck_settled.push(CkSettled {
-                            checkpoint: sv("checkpoint"),
-                            round: id["round"].as_u64().unwrap_or(0) as u32,
-                            index: id["index"].as_u64().unwrap_or(0) as u32,
-                            fate: fate.clone(),
-                            reason: sv("reason"),
-                            by: if by_judge { sv("by") } else { String::new() },
-                        });
-                    }
-                    if mid || waiting {
-                        if let Some(o) = st.ck_fix.as_mut() {
-                            // An event with no `had_commits` is one an older engine wrote while the fix waited: the
-                            // log shows commits only for a fix that was built, so that is what it is read as.
-                            let had = ev["had_commits"]
-                                .as_bool()
-                                .unwrap_or(waiting && !mid && o.built > 0);
-                            crate::ckfix::decide_in(o, &ids, &fate, had, seq);
-                        }
-                    }
-                    // The park ends when no blocking finding is left open.
-                    if !has_open_blocking(&st, &ck_rounds, &sv("checkpoint")) {
-                        st.ck_review_parked.remove(&sv("checkpoint"));
-                    }
-                }
-                "checkpoint.finding.resolve" => {
-                    // The human's word that a finding of theirs is resolved: it needs no hold and no decision
-                    // turn, only their words after the first unit started (as an edit does).
-                    if let Err(cause) = crate::ckhuman::judge_resolve(&st, &ck_rounds, ev, seq) {
-                        st.ignored.push(cause);
-                        continue;
-                    }
-                    let ck = sv("checkpoint");
-                    let ids = id_pairs(&ev["ids"]);
-                    for (r, i) in &ids {
-                        if let Some(w) = st.ck_human_wait.get_mut(&ck) {
-                            w.retain(|x| x != &(*r, *i));
-                        }
-                        st.ck_settled.push(CkSettled {
-                            checkpoint: ck.clone(),
-                            round: *r,
-                            index: *i,
-                            fate: "resolved".to_string(),
-                            reason: sv("reason"),
-                            by: String::new(),
-                        });
-                    }
-                    // The finding leaves a fix it waits in, as a decided one does (R-57).
-                    let mid = ev["mid_fix"].as_bool() == Some(true)
-                        && st.ck_fix.as_ref().is_some_and(|o| o.checkpoint == ck);
-                    let waiting = st.ck_fix.as_ref().is_some_and(|o| {
-                        o.checkpoint == ck && matches!(o.phase.as_str(), "parked" | "low")
-                    });
-                    if mid || waiting {
-                        if let Some(o) = st.ck_fix.as_mut() {
-                            let had = ev["had_commits"].as_bool().unwrap_or(false);
-                            crate::ckfix::decide_in(o, &ids, "resolved", had, seq);
-                        }
-                    }
-                    if !has_open_blocking(&st, &ck_rounds, &ck) {
-                        st.ck_review_parked.remove(&ck);
-                    }
-                }
-                "checkpoint.review.release" => {
-                    let tseq = ev["turn"].as_u64().unwrap_or(0);
-                    let base = round_report_seq(
-                        &st,
-                        &sv("checkpoint"),
-                        ev["after_round"].as_u64().unwrap_or(0) as u32,
-                    );
-                    // Only the fix this release itself opened (the event just before it) is set aside.
-                    let before = release_opened_before(&st, &sv("checkpoint"), seq);
-                    let bound = match decision_bound(&st, &sv("checkpoint"), base, before) {
-                        Ok(b) => b,
-                        Err(h) => {
-                            st.ignored.push(strings::t(
-                                "sweep_core.events.replay_log_with.41",
-                                &[
-                                    ("seq", &seq.to_string()),
-                                    ("during", &h.during().to_string()),
-                                ],
-                            ));
-                            continue;
-                        }
-                    };
-                    if sv("by") == crate::judge::findings::BY {
-                        // The judge's `release` while the human is absent (R-75): no human turn is used.
-                        let ck = sv("checkpoint");
-                        if !crate::judge::release::counts(&mut st, ev, seq, &ck, "review") {
-                            st.ignored.push(crate::strings::t(
-                                "judge_release.ignored.act",
-                                &[("seq", &seq.to_string())],
-                            ));
-                            continue;
-                        }
-                    } else if !decision_turn_ok(
-                        kind,
-                        &st,
-                        &turn_ix,
-                        tseq,
-                        bound,
-                        seq,
-                        &sv("quote"),
-                        Decide::Approve,
-                    ) {
-                        st.ignored.push(strings::t(
-                            "sweep_core.events.replay_log_with.42",
-                            &[("seq", &seq.to_string())],
-                        ));
-                        continue;
-                    } else {
-                        st.turns[turn_ix[&tseq]].used = true;
-                    }
-                    st.ck_review_parked.remove(&sv("checkpoint"));
-                    park_held.remove(&sv("checkpoint"));
-                    st.ck_review_floor.insert(
-                        sv("checkpoint"),
-                        ev["after_round"].as_u64().unwrap_or(0) as u32,
-                    );
-                }
-                "checkpoint.check.rerun" => {
-                    let k = sv("checkpoint");
-                    let tseq = ev["turn"].as_u64().unwrap_or(0);
-                    let checks = crate::store::str_list(ev, "checks");
-                    // Each request takes words written after the checkpoint's previous request and after its
-                    // first unit started: one message asks once.
-                    let bound = crate::rerun::words_bound(&st, &k);
-                    if checks.is_empty()
-                        || st.closed.contains_key(&k)
-                        || !decision_turn_ok(
-                            "checkpoint.check.rerun",
-                            &st,
-                            &turn_ix,
-                            tseq,
-                            bound,
-                            seq,
-                            &sv("quote"),
-                            Decide::Approve,
-                        )
-                    {
-                        st.ignored.push(crate::strings::t(
-                            "rerun.ignored",
-                            &[("seq", &seq.to_string())],
-                        ));
-                        continue;
-                    }
-                    st.turns[turn_ix[&tseq]].used = true;
-                    st.ck_reruns.push(Rerun {
-                        seq,
-                        checkpoint: k,
-                        checks,
-                        sources: crate::store::str_list(ev, "sources"),
-                        content: sv("content"),
-                        receipt_floor: ev["receipt_floor"].as_u64().unwrap_or(0),
-                        turn: tseq,
-                        quote: sv("quote"),
-                        at: sv("at"),
-                    });
-                }
-                "checkpoint.review.ask" => {
-                    let tseq = ev["turn"].as_u64().unwrap_or(0);
-                    let base = round_report_seq(
-                        &st,
-                        &sv("checkpoint"),
-                        ev["after_round"].as_u64().unwrap_or(0) as u32,
-                    );
-                    let bound = match decision_bound(&st, &sv("checkpoint"), base, seq) {
-                        Ok(b) => b,
-                        Err(h) => {
-                            st.ignored.push(strings::t(
-                                "sweep_core.events.replay_log_with.43",
-                                &[
-                                    ("seq", &seq.to_string()),
-                                    ("during", &h.during().to_string()),
-                                ],
-                            ));
-                            continue;
-                        }
-                    };
-                    if !decision_turn_ok(
-                        kind,
-                        &st,
-                        &turn_ix,
-                        tseq,
-                        bound,
-                        seq,
-                        &sv("quote"),
-                        Decide::Approve,
-                    ) {
-                        st.ignored.push(strings::t(
-                            "sweep_core.events.replay_log_with.44",
-                            &[("seq", &seq.to_string())],
-                        ));
-                        continue;
-                    }
-                    st.turns[turn_ix[&tseq]].used = true;
-                    *st.ck_asks.entry(sv("checkpoint")).or_insert(0) += 1;
-                }
-                "checkpoint.review.open" => {
-                    st.ck_review_open
-                        .insert(sv("checkpoint"), ev["round"].as_u64().unwrap_or(0) as u32);
-                    st.ck_round_source.insert(
-                        (sv("checkpoint"), ev["round"].as_u64().unwrap_or(0) as u32),
-                        sv("source"),
-                    );
-                }
-                "checkpoint.finding.edit" => {
-                    match crate::ckhuman::judge_edit(&st, &ck_rounds, ev, seq) {
-                        Err(cause) => {
-                            st.ignored.push(cause);
-                            continue;
-                        }
-                        Ok((r, i)) => {
-                            if let Some(f) = ck_rounds
-                                .get_mut(&(sv("checkpoint"), r))
-                                .and_then(|l| l.get_mut(i))
-                            {
-                                crate::ckhuman::apply_edit(f, ev);
-                            }
-                            st.ck_human_seqs.insert(seq);
-                        }
-                    }
-                }
-                "checkpoint.finding.human" => {
-                    let k = sv("checkpoint");
-                    let n = ev["round"].as_u64().unwrap_or(0) as u32;
-                    match crate::ckhuman::judge(&st, &ck_rounds, ev, seq) {
-                        Err(cause) => {
-                            st.ignored.push(cause);
-                            continue;
-                        }
-                        Ok(_) => {
-                            st.ck_human_seqs.insert(seq);
-                        }
-                    }
-                    st.ck_round_source
-                        .insert((k.clone(), n), crate::ckhuman::SOURCE.to_string());
-                    if ev["fix"].as_bool().unwrap_or(false) {
-                        let count = ev["findings"].as_array().map_or(0, |l| l.len()) as u32;
-                        st.ck_human_wait
-                            .entry(k.clone())
-                            .or_default()
-                            .extend((1..=count).map(|i| (n, i)));
-                    }
-                    st.ck_round_done.push((k.clone(), n, seq));
-                    ck_rounds.insert(
-                        (k, n),
-                        ev["findings"].as_array().cloned().unwrap_or_default(),
-                    );
-                }
-                "checkpoint.review.done" => {
-                    st.ck_review_open.remove(&sv("checkpoint"));
-                    if ev["parked"].as_bool().unwrap_or(false) {
-                        st.ck_review_parked.insert(sv("checkpoint"));
-                        park_held.insert(sv("checkpoint"));
-                    } else {
-                        st.ck_review_parked.remove(&sv("checkpoint"));
-                        park_held.remove(&sv("checkpoint"));
-                    }
-                    if matches!(sv("result").as_str(), "clean" | "findings") {
-                        let n = ev["round"].as_u64().unwrap_or(0) as u32;
-                        let source = st
-                            .ck_round_source
-                            .get(&(sv("checkpoint"), n))
-                            .cloned()
-                            .unwrap_or_else(|| sv("source"));
-                        st.ck_confirms.push(CkConfirm {
-                            checkpoint: sv("checkpoint"),
-                            round: n,
-                            source,
-                            seq,
-                            confirmed: crate::store::str_list(ev, "confirmed"),
-                            still_open: ev["still_open"]
-                                .as_array()
-                                .into_iter()
-                                .flatten()
-                                .map(|x| x["id"].as_str().unwrap_or("").to_string())
-                                .collect(),
-                        });
-                    }
-                    if ev["supersedes"].as_bool().unwrap_or(false) {
-                        let (k, n) = (sv("checkpoint"), ev["round"].as_u64().unwrap_or(0) as u32);
-                        ck_rounds.retain(|(c, r), _| !(*c == k && *r < n));
-                    }
-                    // A round the human ended in their own words uses those words up.
-                    // The words are judged as the abort judged them (K-11 finding r6.1): an abort that cites
-                    // a used turn or words that are not an approval is ignored.
-                    if ev["aborted_by_human"].as_bool().unwrap_or(false) {
-                        let tseq = ev["turn"].as_u64().unwrap_or(0);
-                        if !decision_turn_ok(
-                            kind,
-                            &st,
-                            &turn_ix,
-                            tseq,
-                            st.ck_end_seq,
-                            seq,
-                            &sv("quote"),
-                            Decide::Approve,
-                        ) {
-                            st.ignored.push(strings::t(
-                                "sweep_core.events.replay_log_with.45",
-                                &[("seq", &seq.to_string())],
-                            ));
-                            st.ck_abort_ignored.insert(seq);
-                            continue;
-                        }
-                        st.turns[turn_ix[&tseq]].used = true;
-                    }
-                    let key = (sv("checkpoint"), ev["round"].as_u64().unwrap_or(0) as u32);
-                    if sv("result") == "findings" {
-                        st.ck_levels.insert(
-                            key.clone(),
-                            ev["findings"]
-                                .as_array()
-                                .into_iter()
-                                .flatten()
-                                .map(|f| f["severity"].as_str().unwrap_or("").to_string())
-                                .collect(),
-                        );
-                    }
-                    if ev["parked"].as_bool().unwrap_or(false) {
-                        parked_rounds.insert(key.clone());
-                    } else {
-                        parked_rounds.remove(&key);
-                    }
-                    if sv("result") == "findings" {
-                        ck_rounds
-                            .insert(key, ev["findings"].as_array().cloned().unwrap_or_default());
-                    } else {
-                        ck_rounds.remove(&key);
-                    }
-                    st.ck_round_done.push((
-                        sv("checkpoint"),
-                        ev["round"].as_u64().unwrap_or(0) as u32,
-                        seq,
-                    ));
-                }
-                "checkpoint.fix.abort.listed" => {
-                    if let Some(o) = st
-                        .ck_fix
-                        .as_mut()
-                        .filter(|o| o.checkpoint == sv("checkpoint"))
-                    {
-                        o.abort_listed = seq;
-                    }
-                }
-                "checkpoint.fix.abort" => {
-                    // A fix with a built round is aborted only in the human's words, written after the list of
-                    // what the abort loses was shown (R-40).
-                    // An abort written before the engine logged the list (no listing, no turn) is a plain abort,
-                    // so that an older log replays as it was written.
-                    if let Some(o) = st.ck_fix.as_ref().filter(|o| {
-                        o.built > 0 && (o.abort_listed != 0 || ev.get("turn").is_some())
-                    }) {
-                        let bound = o.work_seq.max(o.abort_listed);
-                        let tseq = ev["turn"].as_u64().unwrap_or(0);
-                        if o.abort_listed == 0
-                            || o.work_seq > o.abort_listed
-                            || !decision_turn_ok(
-                                kind,
-                                &st,
-                                &turn_ix,
-                                tseq,
-                                bound,
-                                seq,
-                                &sv("quote"),
-                                Decide::Approve,
-                            )
-                        {
-                            st.ignored.push(crate::strings::t(
-                                "ck_fix_rounds.ignored.abort",
-                                &[("seq", &seq.to_string())],
-                            ));
-                            continue;
-                        }
-                        st.turns[turn_ix[&tseq]].used = true;
-                    }
-                    if let Some(o) = st.ck_fix.take() {
-                        // A fix that ends without fixing leaves a held park standing.
-                        if park_held.contains(&o.checkpoint)
-                            && has_open_blocking(&st, &ck_rounds, &o.checkpoint)
-                        {
-                            st.ck_review_parked.insert(o.checkpoint.clone());
-                        }
-                        st.ck_end_seq = seq;
-                        // The human findings the fix held or was to take are open again, with no wait (R-81).
-                        st.ck_human_wait.remove(&o.checkpoint);
-                        st.ck_fix_aborts.push(CkFixAbort {
-                            checkpoint: o.checkpoint.clone(),
-                            ids: o.origin_ids.clone(),
-                            seq,
-                            saved: sv("saved"),
-                        });
-                        // An abort of a fix opened for a failed check marks no content declined: the check
-                        // can be fixed again (R-70).
-                        if o.source != "check" {
-                            st.ck_declined
-                                .push(format!("{}@{}", o.checkpoint, o.content));
-                        }
-                    }
-                }
-                "checkpoint.fix.done" => {
-                    if let Some(o) = st.ck_fix.take() {
-                        st.ck_end_seq = seq;
-                        let n = st
-                            .ck_fixes
-                            .iter()
-                            .filter(|f| f.checkpoint == o.checkpoint)
-                            .count()
-                            + 1;
-                        st.ck_fixes.push(CkFixDone {
-                            id: format!("{}-fix-{n}", o.checkpoint),
-                            checkpoint: o.checkpoint.clone(),
-                            source: o.source.clone(),
-                            files: crate::store::str_list(ev, "files"),
-                            units: crate::store::str_list(ev, "units"),
-                            by_file: ev["by_file"].clone(),
-                            marks: ev["marks"].clone(),
-                            rounds_log: o.rounds_log.clone(),
-                            history: o.history.clone(),
-                            open_seq: o.open_seq,
-                            origin_failed: o.origin_failed.clone(),
-                            origin_findings: o.origin_findings.clone(),
-                            ids: {
-                                let mut ids = o.origin_ids.clone();
-                                if !ids.is_empty() || o.origin_findings.is_empty() {
-                                    for (id, _) in o.added.iter().filter(|a| a.0.starts_with('r')) {
-                                        if let Some((r, i)) = id[1..].split_once('.') {
-                                            if let (Ok(r), Ok(i)) =
-                                                (r.parse::<u32>(), i.parse::<u32>())
-                                            {
-                                                if !ids.contains(&(r, i)) {
-                                                    ids.push((r, i));
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                ids
-                            },
-                            from_round: st
-                                .ck_round_done
-                                .iter()
-                                .filter(|(c, _, q)| *c == o.checkpoint && *q < o.open_seq)
-                                .map(|(_, r, _)| *r)
-                                .max()
-                                .unwrap_or(0),
-                            seq,
-                            confirm: o.confirm,
-                            before: o.before.clone(),
-                            decided: o.decided.clone(),
-                            after: ev["after"]
-                                .as_array()
-                                .into_iter()
-                                .flatten()
-                                .map(|h| {
-                                    (
-                                        h["repo"].as_str().unwrap_or("").to_string(),
-                                        h["head"].as_str().unwrap_or("").to_string(),
-                                    )
-                                })
-                                .collect(),
-                        });
-                        // A fix whose every item is marked for a change of the plan answers no finding: they
-                        // stay open for an amendment or the human, and no fix opens for this content again.
-                        if ev["design_marked"].as_bool() == Some(true) {
-                            if let Some(last) = st.ck_fixes.last_mut() {
-                                last.ids.clear();
-                                last.origin_findings.clear();
-                            }
-                            st.ck_declined
-                                .push(format!("{}@{}", o.checkpoint, o.content));
-                        }
-                        if park_held.contains(&o.checkpoint)
-                            && has_open_blocking(&st, &ck_rounds, &o.checkpoint)
-                        {
-                            st.ck_review_parked.insert(o.checkpoint.clone());
-                        }
-                    }
-                }
-                "page.published" => {
-                    if !sv("name").is_empty() && !sv("url").is_empty() {
-                        st.pages.insert(sv("name"), (sv("url"), at.clone()));
-                        if sv("name") == "map" {
-                            st.map_live_rev = ev["live_rev"].as_u64().unwrap_or(0);
-                        }
-                    }
-                }
-                "gate.skip" => {
-                    let tseq = ev["turn"].as_u64().unwrap_or(0);
-                    if !decision_turn_ok(
-                        kind,
-                        &st,
-                        &turn_ix,
-                        tseq,
-                        0,
-                        seq,
-                        &sv("quote"),
-                        Decide::Approve,
-                    ) || sv("gate_kind") != "ui"
-                    {
-                        st.ignored.push(strings::t(
-                            "sweep_core.events.replay_log_with.46",
-                            &[("seq", &seq.to_string())],
-                        ));
-                        continue;
-                    }
-                    st.turns[turn_ix[&tseq]].used = true;
-                    st.skipped.push((sv("gate_kind"), sv("quote"), seq));
-                }
-                "legal.accept" => {
-                    let tseq = ev["turn"].as_u64().unwrap_or(0);
-                    if !decision_turn_ok(
-                        kind,
-                        &st,
-                        &turn_ix,
-                        tseq,
-                        0,
-                        seq,
-                        &sv("quote"),
-                        Decide::Approve,
-                    ) || sv("record").is_empty()
-                    {
-                        st.ignored.push(strings::t(
-                            "sweep_core.events.replay_log_with.47",
-                            &[("seq", &seq.to_string())],
-                        ));
-                        continue;
-                    }
-                    st.turns[turn_ix[&tseq]].used = true;
-                    st.legal_accepts.push((sv("record"), sv("quote"), seq));
-                }
-                // The human's answers to a design review and the designer lift: each uses up the message it
-                // cites, so no other decision can take the same words. One that cites no valid turn and
-                // quote is ignored, as for every other decision of the human.
-                // A record an approved amendment covered before it existed was put after the approval: the
-                // content put is bound to the approval from here on.
-                "amend.bind" => {
-                    let id = sv("id");
-                    if crate::gates::approved_missing(&st, &id) {
-                        let mut e = json!({"h": sv("content_h")});
-                        if !sv("unit").is_empty() {
-                            e["unit"] = json!(sv("unit"));
-                        }
-                        st.approved_content.insert(id, (seq, e));
-                    }
-                }
-                "design-review.park" => {
-                    st.review_parks.insert(sv("subject"), seq);
-                }
-                "designer.lift" | "review.finding.accept" | "design-review.release" => {
-                    let tseq = ev["turn"].as_u64().unwrap_or(0);
-                    // The bound each command applies: a release answers the park, a lift answers the
-                    // work it lifts. (The bound of an accept, the latest review of the kind, is read
-                    // from the receipts by the review's own readers.)
-                    let after = match kind {
-                        "design-review.release" => {
-                            st.review_parks.get(&sv("subject")).copied().unwrap_or(0)
-                        }
-                        "designer.lift" => {
-                            let subject = sv("subject");
-                            match st.amends.iter().find(|a| a.id == subject) {
-                                Some(a) => a.opened_seq,
-                                None => {
-                                    let order = crate::gates::DESIGN_ORDER;
-                                    let i = order.iter().position(|k| *k == subject).unwrap_or(0);
-                                    order[..i]
-                                        .iter()
-                                        .filter_map(|k| st.latest_gate(k, None))
-                                        .filter(|g| g.status == "approved")
-                                        .filter_map(|g| g.decided_seq)
-                                        .max()
-                                        .unwrap_or(0)
-                                }
-                            }
-                        }
-                        _ => 0,
-                    };
-                    if !decision_turn_ok(
-                        kind,
-                        &st,
-                        &turn_ix,
+                        st,
+                        &self.turn_ix,
                         tseq,
                         after,
                         seq,
                         &sv("quote"),
-                        Decide::Approve,
-                    ) {
-                        st.ignored.push(strings::t(
-                            "sweep_core.events.replay_log_with.48",
-                            &[("seq", &seq.to_string()), ("kind", kind)],
-                        ));
-                        continue;
-                    }
-                    st.turns[turn_ix[&tseq]].used = true;
-                    st.answers.insert(seq);
-                }
-                "unit.release"
-                    if sv("by") == crate::judge::findings::BY
-                        && ev["release"].as_bool() == Some(true) =>
+                        crate::flowcmd::events::decide_of(&acts),
+                    )
                 {
-                    // The judge's `release` of a parked or blocked unit while the human is absent (R-75).
-                    let unit = sv("unit");
-                    let waits = st
-                        .units
-                        .get(&unit)
-                        .is_some_and(|u| matches!(u.state.as_str(), "parked" | "blocked"));
-                    if !waits
-                        || !matches!(sv("to").as_str(), "fixing" | "review" | "running")
-                        || !crate::judge::release::counts(&mut st, ev, seq, &unit, "unit")
-                    {
-                        st.ignored.push(crate::strings::t(
-                            "judge_release.ignored.act",
-                            &[("seq", &seq.to_string())],
-                        ));
-                        continue;
-                    }
-                    if let Some(u) = st.units.get_mut(&unit) {
-                        u.state = sv("to");
-                        u.rounds = 0;
-                        u.attempts = 0;
-                        u.parked_reason.clear();
-                        u.last_seq = seq;
-                        u.last_at = at.clone();
-                    }
-                }
-                "unit.release" if sv("by") == crate::judge::findings::BY => {
-                    // The judge's `fix` on a unit parked in review (R-75): every finding it names is open on the
-                    // unit, the verdict sends each to a fix and keeps none for the human.
-                    let unit = sv("unit");
-                    let ok_state = st
-                        .units
-                        .get(&unit)
-                        .is_some_and(|u| u.state == "parked" && u.parked_in_review);
-                    let named: Vec<(String, String)> = crate::store::str_list(ev, "findings")
-                        .into_iter()
-                        .map(|id| {
-                            let level = st
-                                .units
-                                .get(&unit)
-                                .and_then(|u| u.finding_levels.get(&id))
-                                .cloned()
-                                .unwrap_or_default();
-                            (id, level)
-                        })
-                        .collect();
-                    let all_open = st.units.get(&unit).is_some_and(|u| {
-                        named.iter().all(|(id, _)| u.open_findings.contains(id))
-                            && u.open_findings
-                                .iter()
-                                .all(|id| named.iter().any(|(n, _)| n == id))
-                    });
-                    if !ok_state
-                        || !all_open
-                        || sv("to") != "fixing"
-                        || !crate::judge::findings::fix_counts(
-                            &mut st, ev, seq, &unit, &named, true,
-                        )
-                    {
-                        st.ignored.push(crate::strings::t(
-                            "judge_findings.ignored.unit_release",
-                            &[("seq", &seq.to_string())],
-                        ));
-                        continue;
-                    }
-                    if let Some(u) = st.units.get_mut(&unit) {
-                        u.state = "fixing".into();
-                        u.rounds = 0;
-                        u.attempts = 0;
-                        u.parked_reason.clear();
-                        u.last_seq = seq;
-                        u.last_at = at.clone();
-                    }
-                }
-                "unit.release" => {
-                    let tseq = ev["turn"].as_u64().unwrap_or(0);
-                    if !decision_turn_ok(
-                        kind,
-                        &st,
-                        &turn_ix,
-                        tseq,
-                        0,
-                        seq,
-                        &sv("quote"),
-                        Decide::Approve,
-                    ) {
-                        st.ignored.push(strings::t(
-                            "sweep_core.events.replay_log_with.49",
-                            &[("seq", &seq.to_string())],
-                        ));
-                        continue;
-                    }
-                    st.turns[turn_ix[&tseq]].used = true;
-                    if let Some(u) = st.units.get_mut(&sv("unit")) {
-                        if matches!(u.state.as_str(), "parked" | "blocked") {
-                            u.state = sv("to");
-                            u.rounds = 0;
-                            u.attempts = 0;
-                            u.parked_reason.clear();
-                            u.last_seq = seq;
-                            u.last_at = at.clone();
+                    let turn = &mut st.turns[self.turn_ix[&tseq]];
+                    turn.used = true;
+                    let session = turn.session.clone();
+                    st.human_words.insert(seq);
+                    st.flow_positions.counted(&in_time, &unknown);
+                    // "Absent" and "back" in a word move the one flag the typed command moves.
+                    if let Some(on) = crate::flowcmd::events::absent_of(ev) {
+                        let moves = |a: &crate::flow::decide::Act| {
+                            matches!(a, crate::flow::decide::Act::SetAbsent { .. })
+                        };
+                        if in_time.iter().any(moves) && !st.absence_set_in(&unknown) {
+                            crate::absent::by_word(st, on, session, seq, at);
                         }
+                        st.absent_words.insert(seq);
                     }
+                } else {
+                    st.ignored.push(strings::t(
+                        "flowcmd.word.ignored",
+                        &[("seq", &seq.to_string())],
+                    ));
                 }
-                "unit.unblock" => {
-                    // Only a `fixed` judgment moves the unit; rounds, attempts and the state it was
-                    // blocked from stay, so a later loop still meets the park.
-                    match st
-                        .units
-                        .get_mut(&sv("unit"))
-                        .filter(|u| u.state == "blocked")
-                    {
-                        Some(u) => {
-                            if sv("judgment") == "fixed" {
-                                u.state = sv("to");
-                                u.last_seq = seq;
-                                u.last_at = at.clone();
-                            }
-                        }
-                        None => st.ignored.push(crate::strings::t(
-                            "unblock.ignored",
-                            &[("seq", &seq.to_string())],
-                        )),
-                    }
-                }
-                "unit.park" => {
-                    let u = st.units.entry(sv("unit")).or_default();
-                    if u.state != "parked" {
-                        u.prev_state = u.state.clone();
-                        u.parked_in_review = u.state == "review";
-                    }
-                    u.state = "parked".into();
-                    u.parked_reason = sv("reason");
-                    u.last_seq = seq;
-                    u.last_at = at.clone();
-                }
-                "checkpoint.close" => {
-                    let k = sv("checkpoint");
-                    st.ck_human_wait.remove(&k);
-                    let merged = ev["merged"].as_bool().unwrap_or(false);
-                    for t in ev["tips"].as_array().into_iter().flatten() {
-                        let (r, c) = (
-                            t["repo"].as_str().unwrap_or("").to_string(),
-                            t["commit"].as_str().unwrap_or("").to_string(),
-                        );
-                        if !r.is_empty() && !c.is_empty() {
-                            st.tips.insert((r.clone(), k.clone()), c.clone());
-                            st.closed.entry(k.clone()).or_default().tips.insert(r, c);
-                        }
-                    }
-                    let e = st.closed.entry(k).or_default();
-                    if e.seq == 0 {
-                        e.seq = seq;
-                        e.hash = sv("hash");
-                        if let Some(un) = ev.get("unproven_off").and_then(|v| v.as_array()) {
-                            e.recorded = true;
-                            e.run = sv("run");
-                            e.off = crate::store::str_list(ev, "off_names");
-                            for o in un {
-                                let id = o["id"].as_str().unwrap_or("").to_string();
-                                let names = o["checks"]
-                                    .as_array()
-                                    .map(|a| {
-                                        a.iter()
-                                            .filter_map(|x| x.as_str().map(String::from))
-                                            .collect()
-                                    })
-                                    .unwrap_or_default();
-                                e.waived.insert(id, names);
-                            }
-                        }
-                    }
-                    e.merged = e.merged || merged;
-                }
-                "amend.open" => st.amends.push(Amend {
-                    id: sv("amend"),
-                    title: sv("title"),
-                    ids: crate::store::str_list(ev, "ids"),
-                    impact: ev.get("impact").cloned().unwrap_or(Value::Null),
-                    keep: crate::store::str_list(ev, "impact_ids"),
-                    waive: vec![],
-                    reasons: Value::Null,
-                    status: "open".into(),
-                    withdrawn_why: String::new(),
-                    changed_seq: seq,
-                    opened_seq: seq,
-                    repair: ev["repair"].as_bool().unwrap_or(false),
-                    answers: crate::store::str_list(ev, "answers"),
-                    ops: vec![],
-                    touched: vec![],
-                    approved: None,
-                    changes: vec![],
-                    from_design: ev["from_design"].as_bool().unwrap_or(false)
-                        || ev["from_design"].as_str().is_some_and(|d| !d.is_empty()),
-                    human_only: ev["from_design"].as_bool().unwrap_or(false)
-                        || ev["from_design"].as_str().is_some_and(|d| !d.is_empty()),
-                    ..Default::default()
-                }),
-                "amend.checkpoint" => {
-                    let id = sv("amend");
-                    if let Some(a) = st
-                        .amends
-                        .iter_mut()
-                        .find(|a| a.id == id && matches!(a.status.as_str(), "open" | "narrowed"))
-                    {
-                        if ev["replace"].as_bool().unwrap_or(false) {
-                            a.ops.clear();
-                        }
-                        if let Some(op) = ev.get("op") {
-                            a.ops.push(op.clone());
-                        }
-                        a.touched = crate::store::str_list(ev, "touched");
-                        a.status = "open".into();
-                        a.changed_seq = seq;
-                    }
-                }
-                "amend.checkpoint.clear" => {
-                    let id = sv("amend");
-                    if let Some(a) = st
-                        .amends
-                        .iter_mut()
-                        .find(|a| a.id == id && matches!(a.status.as_str(), "open" | "narrowed"))
-                    {
-                        a.ops.clear();
-                        a.touched = vec![];
-                        a.status = "open".into();
-                        a.changed_seq = seq;
-                    }
-                }
-                "amend.title" => {
-                    let id = sv("amend");
-                    if let Some(a) = st
-                        .amends
-                        .iter_mut()
-                        .find(|a| a.id == id && matches!(a.status.as_str(), "open" | "narrowed"))
-                    {
-                        a.title = sv("title");
-                    }
-                }
-                "amend.withdraw" => {
-                    let id = sv("amend");
-                    if let Some(a) = st
-                        .amends
-                        .iter_mut()
-                        .find(|a| a.id == id && matches!(a.status.as_str(), "open" | "narrowed"))
-                    {
-                        a.status = "withdrawn".into();
-                        a.withdrawn_why = sv("reason");
-                    }
-                }
-                "amend.revise" => {
-                    let id = sv("amend");
-                    if let Some(a) = st
-                        .amends
-                        .iter_mut()
-                        .find(|a| a.id == id && matches!(a.status.as_str(), "open" | "narrowed"))
-                    {
-                        a.ids = crate::store::str_list(ev, "ids");
-                        if ev.get("answers").is_some() {
-                            a.answers = crate::store::str_list(ev, "answers");
-                        }
-                        a.impact = ev.get("impact").cloned().unwrap_or(Value::Null);
-                        a.keep = crate::store::str_list(ev, "impact_ids");
-                        a.waive = vec![];
-                        a.reasons = Value::Null;
-                        a.changes = vec![];
-                        a.status = "open".into();
-                        a.changed_seq = seq;
-                    }
-                }
-                "amend.narrow" => {
-                    let id = sv("amend");
-                    if let Some(a) = st
-                        .amends
-                        .iter_mut()
-                        .find(|a| a.id == id && a.status != "approved")
-                    {
-                        a.keep = crate::store::str_list(ev, "keep");
-                        a.waive = crate::store::str_list(ev, "waive");
-                        a.reasons = ev.get("reasons").cloned().unwrap_or(Value::Null);
-                        a.changes = ev
-                            .get("changes")
-                            .and_then(|c| c.as_array())
-                            .cloned()
-                            .unwrap_or_default();
-                        a.status = "narrowed".into();
-                        a.changed_seq = seq;
-                        a.fingerprint = sv("set_hash");
-                    }
-                }
-                "checkpoint.fix.scope.request" => {
-                    let ck = sv("checkpoint");
-                    match st.ck_fix.as_mut() {
-                        Some(o) if o.checkpoint == ck && o.phase == "fix" => {
-                            o.phase = "scope".into();
-                            o.request = ev["files"].as_array().cloned().unwrap_or_default();
-                        }
-                        _ => st.ignored.push(crate::strings::t(
-                            "events.k2.ignored.fix_scope_request",
-                            &[("seq", &seq.to_string())],
-                        )),
-                    }
-                }
-                "checkpoint.fix.scope.grant" => {
-                    let ck = sv("checkpoint");
-                    match st.ck_fix.as_mut() {
-                        Some(o) if o.checkpoint == ck && o.phase == "scope" => {
-                            let files = ev["files"].as_array().cloned().unwrap_or_default();
-                            let text = |k: &str| -> Vec<String> {
-                                files
-                                    .iter()
-                                    .map(|f| f[k].as_str().unwrap_or("").to_string())
-                                    .collect()
-                            };
-                            o.grants.push(FixGrant {
-                                files: text("path"),
-                                reasons: text("why"),
-                                patches: text("patch"),
-                                seq,
-                            });
-                            o.request.clear();
-                            o.phase = "fix".into();
-                        }
-                        _ => st.ignored.push(crate::strings::t(
-                            "events.k2.ignored.fix_scope_grant",
-                            &[("seq", &seq.to_string())],
-                        )),
-                    }
-                }
-                "checkpoint.fix.scope.refuse" => {
-                    let ck = sv("checkpoint");
-                    match st.ck_fix.as_mut() {
-                        Some(o) if o.checkpoint == ck && o.phase == "scope" => {
-                            o.refused.push(json!({
-                                "seq": seq, "files": ev["files"], "refusal": sv("refusal"),
-                            }));
-                            o.request.clear();
-                            o.phase = "fix".into();
-                        }
-                        _ => st.ignored.push(crate::strings::t(
-                            "events.k2.ignored.fix_scope_refuse",
-                            &[("seq", &seq.to_string())],
-                        )),
-                    }
-                }
-                "checkpoint.fix.finding.settle" => {
-                    crate::accept::replay_fix(&mut st, &turn_ix, ev, seq);
-                }
-                "unit.finding.accept" => {
-                    crate::accept::replay_unit(&mut st, &turn_ix, ev, seq);
-                }
-                "unit.scope.resume" => crate::scope::wait::replay(&mut st, ev, seq, &at),
-                "unit.pause" | "unit.resume" => crate::run::pause::replay(&mut st, ev, seq, &at),
-                "unit.order" => crate::scope::order::replay(&mut st, ev, seq, &at),
-                "unit.sync" => crate::run::unit_sync::replay(&mut st, ev, seq, &at),
-                "tokens.reset" => {
-                    let tseq = ev["turn"].as_u64().unwrap_or(0);
-                    if decision_turn_ok(
-                        kind,
-                        &st,
-                        &turn_ix,
-                        tseq,
-                        0,
-                        seq,
-                        &sv("quote"),
-                        Decide::Approve,
-                    ) {
-                        st.turns[turn_ix[&tseq]].used = true;
-                    }
-                }
-                "policy.accept" => {
-                    let tseq = ev["turn"].as_u64().unwrap_or(0);
-                    if decision_turn_ok(
-                        kind,
-                        &st,
-                        &turn_ix,
-                        tseq,
-                        0,
-                        seq,
-                        &sv("quote"),
-                        Decide::Approve,
-                    ) {
-                        st.turns[turn_ix[&tseq]].used = true;
-                    }
-                }
-                "head.accept" => {
-                    let tseq = ev["turn"].as_u64().unwrap_or(0);
-                    if decision_turn_ok(
-                        kind,
-                        &st,
-                        &turn_ix,
-                        tseq,
-                        0,
-                        seq,
-                        &sv("quote"),
-                        Decide::Approve,
-                    ) {
-                        st.turns[turn_ix[&tseq]].used = true;
-                    }
-                }
-                _ => {}
             }
-            crate::run::pause::after_event(&mut st, kind, ev);
-            crate::scope::reconsider::after_event(&mut st, kind, ev, seq, &at);
-            amend_ready(&mut st, seq);
+            _ => {}
         }
-        for i in batch_restore.drain(..) {
-            st.turns[i].used = true;
-        }
-        let prev = events.last().cloned().or_else(|| carried.clone());
-        self.st = st;
-        self.aux = Aux {
-            turn_ix,
-            ck_rounds,
-            report_used,
-            marked_seen,
-            parked_rounds,
-            park_held,
-            was_gap,
-            batch_seen,
-            prev,
-        };
-        self.pre_last = pre_last;
+        st.flow_positions.take(ev);
+        st.flow_numbers.take(ev);
     }
 }
 
@@ -6657,27 +2331,8 @@ pub fn replay_log_with(log: &Log, words: &Words) -> State {
     f.st.chain_ok = log.chain_ok;
     f.st.chain_error = log.chain_error.clone();
     f.st.head_error = log.head_error.clone();
-    f.run(&log.events);
+    f.extend(&log.events);
     f.into_state()
-}
-
-/// The records the narrowing of an `ask` or a failed judge lists as changed belong to the amendment's
-/// `asked` entry until its `amend.judge.seen`; a withdrawn amendment keeps them (F-213).
-pub(crate) fn keep_asked(st: &mut State, amend: &str) {
-    let ids: Vec<String> = st
-        .amends
-        .iter()
-        .find(|a| a.id == amend)
-        .map(|a| {
-            a.changes
-                .iter()
-                .filter_map(|c| c["id"].as_str().map(String::from))
-                .collect()
-        })
-        .unwrap_or_default();
-    for id in ids {
-        st.asked.insert(id, amend.to_string());
-    }
 }
 
 /// Refuse when the log's hash chain is broken.
@@ -6690,6 +2345,7 @@ pub fn require_chain(p: &Project) -> R<State> {
 /// The refusal of `require_chain` for a state already folded (asked of a command's context, C-66).
 pub fn require_sound(st: &State) -> R<()> {
     refuse_unsound(
+        Place::Intent,
         st.chain_ok,
         st.chain_error.as_deref(),
         st.head_error.as_deref(),
@@ -6697,81 +2353,128 @@ pub fn require_sound(st: &State) -> R<()> {
 }
 
 /// The refusal for a log whose chain is broken or whose head does not match.
-fn refuse_unsound(chain_ok: bool, chain_error: Option<&str>, head_error: Option<&str>) -> R<()> {
-    if !chain_ok {
-        return Err(refuse(
-            strings::t("sweep_core.events.require_chain.1", &[]),
-            strings::t(
-                "sweep_core.events.require_chain.2",
-                &[("v1", chain_error.unwrap_or_default())],
-            ),
-            &[
-                &strings::t("sweep_core.events.require_chain.3", &[]),
-                &strings::t("sweep_core.events.require_chain.4", &[]),
-                &strings::t("sweep_core.events.require_chain.5", &[]),
-            ],
-            strings::t("sweep_core.events.require_chain.6", &[]),
-        ));
+fn refuse_unsound(
+    place: Place,
+    chain_ok: bool,
+    chain_error: Option<&str>,
+    head_error: Option<&str>,
+) -> R<()> {
+    let why = match chain_ok {
+        true => head_error,
+        false => Some(chain_error.unwrap_or_default()),
+    };
+    why.map_or(Ok(()), |why| Err(damaged(place, why)))
+}
+
+/// The one text of every "no" that rests on a log which does not verify. It names the ways on: the file is put back, the
+/// human takes the log, or the work goes on in another session.
+pub fn damaged(place: Place, why: &str) -> crate::refusal::Fail {
+    let of = match place {
+        Place::Workspace => "workspace",
+        Place::Intent => "intent",
+    };
+    let text = |part: &str| strings::t(&format!("events.damaged_log.{part}.{of}"), &[]);
+    crate::refusal::from_key(
+        "events.damaged_log",
+        &[
+            ("which", &text("which")),
+            ("why", why),
+            ("elsewhere", &text("elsewhere")),
+        ],
+    )
+}
+
+/// The log as it would stand with the messages that wait in the spool written after it.
+fn with_waiting(p: &Project, log: &Log) -> Log {
+    let mut then = log.clone();
+    for mut e in crate::turn_spool::spooled_for(p, log) {
+        e["seq"] = json!(then.events.len() as u64 + 1);
+        then.events.push(e);
     }
-    if let Some(e) = head_error {
-        return Err(refuse(
-            strings::t("sweep_core.events.require_chain.7", &[]),
-            strings::t("sweep_core.events.require_chain.8", &[("e", e)]),
-            &[
-                &strings::t("sweep_core.events.require_chain.9", &[]),
-                &strings::t("sweep_core.events.require_chain.10", &[]),
-                &strings::t("sweep_core.events.require_chain.11", &[]),
-            ],
-            strings::t("sweep_core.events.require_chain.12", &[]),
-        ));
-    }
-    Ok(())
+    then
+}
+
+/// The line of a message, by the number that a replay of this log gives it.
+fn message_of(log: &Log, turn: u64) -> Value {
+    let at = turn as usize - 1;
+    log.events.get(at).cloned().unwrap_or_default()
 }
 
 /// `bf head accept`: the human takes the log as it now stands. The whole log is chained again under
 /// the current key and the head is set to its end. Receipts sealed with a key that is gone must be run again.
-pub fn accept_head(p: &Project, quote: &str) -> R<Value> {
-    let log = load_log(p)?;
-    let st = replay_log(&log);
-    let t = crate::decisions::decide_turn(
-        p,
-        &st,
-        0,
-        Decide::Approve,
-        crate::decisions::Kind::Release,
-        quote,
-    )?;
-    let key = p.read_key().ok_or_else(|| {
-        refuse(
-            strings::t("sweep_core.events.accept_head.1", &[]),
-            strings::t("sweep_core.events.accept_head.2", &[]),
-            &[
-                &strings::t("sweep_core.events.accept_head.3", &[]),
-                &strings::t("sweep_core.events.accept_head.4", &[]),
-            ],
-            strings::t("sweep_core.events.accept_head.5", &[]),
-        )
-    })?;
+pub fn accept_head(cx: &Cx, quote: &str) -> R<Value> {
+    let p = cx.project();
+    let _kept = crate::gitx::remember();
+    // The log of a run of the old flow is history: nothing here reads it as this flow's, or writes it again.
+    let is_old = crate::hook::shape::of_log(&p.log_path()) == crate::hook::shape::Shape::Old;
+    if is_old && told::first_line_unread(p)?.is_none() {
+        return Err(crate::refusal::from_key("events.old_run", &[]));
+    }
+    let mut faults = told::faults_to_take(p)?;
+    let judge = |log: &Log, faults: &[told::Fault]| {
+        let kind = crate::decisions::Kind::Release;
+        let st = replay_log(log);
+        let turn =
+            crate::decisions::decide_turn(&mut cx.at(p), &st, 0, Decide::Approve, kind, quote)?;
+        told::words_take_a_log(p, &st, turn.0, faults)?;
+        R::Ok(turn)
+    };
+    let mut log = load_log(p)?;
+    let was = replaced_by(p, Place::Intent, &log, false);
+    // The words take away what stands behind the last line break when they are written, so it is read before.
+    let mut damaged = damaged_lines(p, Place::Intent)?;
+    // A log that is shorter than its head takes no message, so the words that accept it wait in the spool. They
+    // are judged there first: a message that decides nothing keeps its place until the file is put back.
+    let elsewhere = words_in_the_workspace(cx, quote, &mut faults)?;
+    if elsewhere.is_some() {
+        // They were judged there.
+    } else if is_short(p, Place::Intent, &log) {
+        let then = with_waiting(p, &settled_log(p, Place::Intent, &log)?);
+        let turn = judge(&then, &faults)?.0;
+        told::answers(p, &message_of(&then, turn), &mut faults)?;
+        append_core(
+            p,
+            Place::Intent,
+            Vec::new(),
+            None,
+            None,
+            OnDamage::Write,
+            None,
+        )?;
+        log = load_log(p)?;
+    } else {
+        let log = settled_log(p, Place::Intent, &log)?;
+        let turn = judge(&log, &faults)?.0;
+        told::answers(p, &message_of(&log, turn), &mut faults)?;
+    }
+    let turn = match elsewhere {
+        Some(turn) => turn,
+        None => judge(&settled_log(p, Place::Intent, &log)?, &faults)?.0,
+    };
+    let key = p.read_key().ok_or_else(|| crate::reader::no_write(p))?;
     let _repo_locks = if crate::lock::repo_held() {
         Vec::new()
     } else {
-        crate::run::lock_repos(p, &p.repos, "lock.step.note_main_branch")?
+        head::lock_repos(p, &p.repos, "lock.step.note_main_branch")?
     };
+    // The workspace log is one of the logs a command needs whole, so it is taken in the same step. Its lock
+    // ranks before the lock of the intent's log.
+    let text_of = |place: Place| {
+        let one = faults.iter().find(|f| f.place == place);
+        one.map(told::Fault::text)
+    };
+    let workspace = accept_workspace(p, &key, text_of(Place::Workspace))?;
     let lock = Place::Intent.lock(p)?;
     let hold = crate::loadstats::hold();
-    let mut prev = String::new();
-    let mut out = String::new();
-    for (i, e) in log.events.iter().enumerate() {
-        let mut m = e.as_object().cloned().unwrap_or_default();
-        m.insert("seq".into(), json!(i as u64 + 1));
-        m.insert("prev".into(), json!(prev));
-        let h = event_hash(&key, &prev, &m);
-        m.insert("h".into(), json!(h));
-        prev = h;
-        out.push_str(&serde_json::to_string(&Value::Object(m))?);
-        out.push('\n');
-    }
-    util::atomic_write(&p.log_path(), out.as_bytes())?;
+    let more = damaged_lines(p, Place::Intent)?;
+    damaged.extend(
+        more.into_iter()
+            .filter(|l| !damaged.contains(l))
+            .collect::<Vec<_>>(),
+    );
+    let (settled_events, unsealed) = settled(p, Place::Intent, &key, &log.events)?;
+    log.events = settled_events;
+    let prev = chain_again(p, Place::Intent, &log, &key)?;
     let old = read_head(p).unwrap_or_default();
     // The human also accepts where each repository's main branch stands now, under the branch name
     // the config files give.
@@ -6799,94 +2502,339 @@ pub fn accept_head(p: &Project, quote: &str) -> R<Value> {
     )?;
     drop(hold);
     drop(lock);
-    let ev = append(
-        p,
-        "head.accept",
-        json!({"turn": t.0, "quote": quote, "events": log.events.len(), "head_was": old.count, "problem": log.head_error.or(log.chain_error)}),
-    )?;
-    Ok(json!({"accepted": true, "events": log.events.len() + 1, "event": ev["seq"]}))
+    let mut line = json!({"turn": turn, "quote": quote, "events": log.events.len(), "head_was": old.count,
+        "problem": text_of(Place::Intent).or(log.head_error).or(log.chain_error),
+        "workspace_events": workspace.as_ref().map(|w| w.events),
+        "workspace_problem": workspace.as_ref().map(|w| w.problem.clone())});
+    join_fields(&mut line, was);
+    if !damaged.is_empty() {
+        line[DAMAGED] = json!(damaged);
+    }
+    if !unsealed.is_empty() {
+        line[UNSEALED] = json!(unsealed);
+    }
+    if elsewhere.is_some() {
+        line["log"] = json!(head::WORKSPACE_WORD);
+    }
+    let ev = append(p, "head.accept", line)?;
+    damaged.extend(workspace.iter().flat_map(|w| w.damaged.clone()));
+    Ok(
+        json!({"accepted": true, "problems": faults.iter().map(told::Fault::text).collect::<Vec<_>>(),
+        "events": log.events.len() + 1, "event": ev["seq"],
+        "workspace_events": workspace.as_ref().map(|w| w.events),
+        DAMAGED: damaged.len(),
+        "rules_taken": workspace.as_ref().map(|w| w.rules.clone()).unwrap_or_default(),
+        "hooks_ended": workspace.map(|w| w.ended).unwrap_or_default()}),
+    )
 }
 
-/// The checkpoint a `unit.start` belongs to: its `checkpoint` field, or for an event written before that
-/// field existed the id at the end of its `base` (the checkpoint branch, such as `bf/K-8`).
-fn unit_start_checkpoint(ev: &Value) -> String {
-    if let Some(c) = ev["checkpoint"].as_str().filter(|c| !c.is_empty()) {
-        return c.to_string();
+/// Write the log of a place again with every line sealed under `key`, and give the last hash.
+fn chain_again(p: &Project, place: Place, log: &Log, key: &str) -> R<String> {
+    let mut prev = String::new();
+    let mut out = String::new();
+    for (i, e) in log.events.iter().enumerate() {
+        let mut m = e.as_object().cloned().unwrap_or_default();
+        m.insert("seq".into(), json!(i as u64 + 1));
+        m.insert("prev".into(), json!(prev));
+        let h = event_hash(key, &prev, &m);
+        m.insert("h".into(), json!(h));
+        prev = h;
+        out.push_str(&serde_json::to_string(&Value::Object(m))?);
+        out.push('\n');
     }
-    let base = ev["base"].as_str().unwrap_or("");
-    let tail = base.rsplit('/').next().unwrap_or("");
-    match tail.strip_prefix("K-") {
-        Some(n) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => tail.to_string(),
-        _ => String::new(),
+    util::atomic_write(&place.log_path(p), out.as_bytes())?;
+    Ok(prev)
+}
+
+/// What is wrong with the workspace log, or none when it verifies or does not exist.
+pub fn workspace_problem(p: &Project) -> R<Option<String>> {
+    if !workspace_is_known(p) {
+        return Ok(None);
     }
+    let log = load_log_at(p, Place::Workspace)?;
+    Ok(log.chain_error.or(log.head_error))
+}
+
+/// The one line that `bf status` gives when the workspace log does not verify. None on a machine that cannot check it,
+/// which says so itself.
+pub fn workspace_line(p: &Project) -> Option<String> {
+    if crate::reader::is_reader(p) {
+        return None;
+    }
+    let why = match workspace_problem(p) {
+        Ok(why) => {
+            let why = why?;
+            told::spoke();
+            why
+        }
+        Err(e) => e.to_string(),
+    };
+    Some(strings::t("events.workspace_log.status", &[("why", &why)]))
+}
+
+/// `bf head accept` in a session that works on no intent: the human takes the workspace log alone, with words of
+/// that session, which lie in the workspace log. The logs of the intents are taken in a session of each.
+pub fn accept_workspace_log(cx: &Cx, quote: &str) -> R<Value> {
+    let p = cx.project();
+    let mut faults = told::faults_to_take(p)?;
+    // A log that does not verify takes no message, so the words wait in the spool and are judged there first.
+    let log = load_whole(p, Place::Workspace)?;
+    let then = with_waiting(p, &settled_log(p, Place::Workspace, &log)?);
+    let (place, st) = crate::intents::turns_in(p, &then, None);
+    let kind = crate::decisions::Kind::Release;
+    let (turn, _) =
+        crate::decisions::decide_turn(&mut cx.at(p), &st, 0, Decide::Approve, kind, quote)?;
+    told::words_take_a_log(p, &st, turn, &faults)?;
+    told::answers(p, &message_of(&then, turn), &mut faults)?;
+    let Some(key) = p.read_key() else {
+        return Err(crate::reader::no_write(p));
+    };
+    let TakenLog {
+        events,
+        problem,
+        ended,
+        rules,
+        damaged,
+    } = {
+        // The words lie in the log before it is sealed anew.
+        append_core(
+            p,
+            Place::Workspace,
+            Vec::new(),
+            None,
+            None,
+            OnDamage::Write,
+            None,
+        )?;
+        accept_workspace(p, &key, faults.first().map(told::Fault::text))?.unwrap_or_default()
+    };
+    append_to(
+        p,
+        &Scope::Workspace,
+        Event::new(
+            "head.accept",
+            json!({"turn": turn, "log": place, "quote": quote, "events": events, "problem": problem, TAKING: true}),
+        ),
+    )?;
+    Ok(
+        json!({"accepted": true, "problems": faults.iter().map(told::Fault::text).collect::<Vec<_>>(),
+        "workspace_events": events, "hooks_ended": ended,
+        DAMAGED: damaged.len(), "rules_taken": rules}),
+    )
+}
+
+/// The workspace log as the human took it.
+#[derive(Default)]
+struct TakenLog {
+    events: usize,
+    /// What was wrong with it.
+    problem: String,
+    /// The entries of the hook table that were ended, each with what it ran.
+    ended: Vec<String>,
+    /// The rule files whose accepted text this machine's key had not sealed.
+    rules: Vec<String>,
+    /// The text of each line that could not be read.
+    damaged: Vec<String>,
+}
+
+/// Tells the lines that a key sealed itself, each against the `prev` that it names. A line that stands there twice
+/// counts once.
+struct Seals<'a> {
+    key: &'a str,
+    seen: BTreeSet<String>,
+}
+
+impl<'a> Seals<'a> {
+    fn new(key: &'a str) -> Seals<'a> {
+        Seals {
+            key,
+            seen: BTreeSet::new(),
+        }
+    }
+
+    fn hold(&mut self, e: &Value) -> bool {
+        let seal = e["h"].as_str().unwrap_or("");
+        let prev = e["prev"].as_str().unwrap_or("");
+        let line = e.as_object().cloned().unwrap_or_default();
+        event_hash(self.key, prev, &line) == seal && self.seen.insert(seal.to_string())
+    }
+}
+
+/// How many lines from the start of a log are good: each sealed by this machine's key on the one before.
+pub(crate) fn good_lines(p: &Project, events: &[Value]) -> usize {
+    let Some(key) = p.read_key() else {
+        return 0;
+    };
+    let (mut seals, mut prev) = (Seals::new(&key), "");
+    let good = events.iter().take_while(|e| {
+        let follows = e["prev"].as_str() == Some(prev) && seals.hold(e);
+        prev = e["h"].as_str().unwrap_or("");
+        follows
+    });
+    good.count()
+}
+
+/// Whether this machine's key sealed any of these lines.
+fn any_line_holds(p: &Project, events: &[Value]) -> bool {
+    p.read_key().is_some_and(|key| {
+        let mut seals = Seals::new(&key);
+        events.iter().any(|e| seals.hold(e))
+    })
+}
+
+fn join_fields(line: &mut Value, more: Value) {
+    if let (Some(line), Value::Object(more)) = (line.as_object_mut(), more) {
+        line.extend(more);
+    }
+}
+
+/// What a `head.accept` line says of the log it replaces.
+fn replaced_by(p: &Project, place: Place, log: &Log, was_told: bool) -> Value {
+    let seal = log.events.last().and_then(|e| e["h"].as_str());
+    let mut out = json!({});
+    if let Some(seal) = seal {
+        out[REPLACED] = json!(seal);
+    }
+    match crate::remote::witness::commits_known(p, place, was_told).as_slice() {
+        [] => {}
+        [one] => out[REPLACED_AT] = json!(one),
+        all => out[REPLACED_AT] = json!(all),
+    }
+    out
+}
+
+/// Take the workspace log as it stands when it does not verify, as after `bf init --new-key`: how many events
+/// it holds and what was wrong. A workspace log that verifies, or that does not exist, is left alone.
+fn accept_workspace(p: &Project, key: &str, told: Option<String>) -> R<Option<TakenLog>> {
+    if !workspace_is_known(p) {
+        return Ok(None);
+    }
+    let _lock = Place::Workspace.lock(p)?;
+    let _hold = crate::loadstats::hold();
+    let mut log = load_log_unlocked(p, Place::Workspace)?;
+    let Some(problem) = log.chain_error.clone().or(log.head_error.clone()) else {
+        return Ok(None);
+    };
+    let problem = told.unwrap_or(problem);
+    // Every line gets this machine's seal below. An entry that would run something here on the strength of that
+    // seal alone is ended in the same write.
+    let copy = crate::around::hooktable::read_copy(&p.state_dir());
+    let (last_hash, taken) = seal_log_anew(
+        p,
+        Place::Workspace,
+        key,
+        &mut log,
+        problem,
+        copy.as_ref(),
+        (&Value::Null, false),
+    )?;
+    // The copies first: a command cut off in between leaves a log that still has to be taken.
+    hooklog::write_copy(p, &log.events)?;
+    rulefile::write_copies(p, &log.events)?;
+    let old = read_head_at(p, Place::Workspace).unwrap_or_default();
+    write_head_at(
+        p,
+        Place::Workspace,
+        &Head {
+            count: log.events.len() as u64,
+            last_hash,
+            ..old
+        },
+    )?;
+    Ok(Some(taken))
+}
+
+/// Seal every line of a log anew under this machine's key, and end it with the lines that say what that did. Gives the
+/// last seal. The lock of the log is held.
+fn seal_log_anew(
+    p: &Project,
+    place: Place,
+    key: &str,
+    log: &mut Log,
+    problem: String,
+    copy: Option<&crate::around::hooktable::QuickCopy>,
+    (taking, was_told): (&Value, bool),
+) -> R<(String, TakenLog)> {
+    // An entry that would run something here on the strength of that seal alone is ended in the same write.
+    let (mut taken, mut more) = (TakenLog::default(), Vec::new());
+    if place == Place::Workspace {
+        let (ended, ends) = hooklog::unproven(&log.events, key, copy);
+        let (rules, texts) = rulefile::unproven(p, &log.events, key);
+        more.extend(ends.into_iter().chain(texts));
+        (taken.ended, taken.rules) = (ended, rules);
+    }
+    // The line that rests on the human's words may lie in another log, so this one says it here.
+    let mut line = json!({"events": log.events.len(), "problem": problem});
+    join_fields(&mut line, replaced_by(p, place, log, was_told));
+    if !taking.is_null() {
+        line[TAKING] = taking.clone();
+    }
+    taken.damaged = damaged_lines(p, place)?;
+    if !taken.damaged.is_empty() {
+        line[DAMAGED] = json!(taken.damaged);
+    }
+    let (events, unsealed) = settled(p, place, key, &log.events)?;
+    log.events = events;
+    if !unsealed.is_empty() {
+        line[UNSEALED] = json!(unsealed);
+    }
+    more.push(("head.accept".to_string(), line));
+    for (kind, mut line) in more {
+        line["kind"] = json!(kind);
+        line["at"] = json!(util::now());
+        if let Some(name) = place.seal_name(p) {
+            line[head::PLACE_KEY] = json!(name);
+        }
+        log.events.push(line);
+    }
+    let last_hash = chain_again(p, place, log, key)?;
+    (taken.events, taken.problem) = (log.events.len(), problem);
+    Ok((last_hash, taken))
+}
+
+/// Take a log on a machine whose state folder still has to be made again: nothing but the log is written.
+/// Its lock is held.
+/// `was_told` says whether the "no" to it named the good lines that the human gives up.
+fn seal_anew(
+    p: &Project,
+    place: Place,
+    key: &str,
+    problem: &str,
+    taking: &Value,
+    was_told: bool,
+) -> R<TakenLog> {
+    let mut log = load_whole(p, place)?;
+    let problem = problem.to_string();
+    let sealed = seal_log_anew(p, place, key, &mut log, problem, None, (taking, was_told));
+    sealed.map(|(_, taken)| taken)
+}
+
+/// The place, among the messages that wait for the rebuild, of the one whose words take the logs as they stand.
+fn judge_the_taking(cx: &Cx, waiting: &[Value], quote: &str, faults: &[told::Fault]) -> R<u64> {
+    let log = Log {
+        events: waiting.to_vec(),
+        chain_ok: true,
+        chain_error: None,
+        head_error: None,
+        last_hash: String::new(),
+        valid_len: 0,
+        file_len: 0,
+    };
+    let kind = crate::decisions::Kind::Release;
+    // Nothing can say yet who wrote the policy, so it takes no words away and adds none that take a log.
+    let mut p = cx.project().clone();
+    p.policy = crate::store::programs::unchecked(&p.policy);
+    let p = &p;
+    let st = replay_log_with(&log, &Words::of(&p.policy.human));
+    let (turn, _) =
+        crate::decisions::decide_turn(&mut cx.at(p), &st, 0, Decide::Approve, kind, quote)?;
+    told::words_take_a_log(p, &st, turn, faults)?;
+    Ok(turn)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A parked fix of K-1 opened for `opened_for`, with `marked` marked failed.
-    fn parked_with_marks(opened_for: &[&str], marked: &str) -> State {
-        let mut st = State {
-            ck_fix: Some(CkFixOpen {
-                checkpoint: "K-1".into(),
-                source: "check".into(),
-                phase: "parked".into(),
-                park_seq: 5,
-                origin_failed: opened_for.iter().map(|c| json!({"check": c})).collect(),
-                ..Default::default()
-            }),
-            ..Default::default()
-        };
-        st.ck_holds.insert(
-            "K-1".into(),
-            CkHold {
-                cause: "marked".into(),
-                detail: marked.into(),
-                seq: 3,
-                unreachable_only: false,
-                no_fix: false,
-            },
-        );
-        st
-    }
-
-    #[test]
-    fn the_marks_a_parked_fix_repairs_do_not_hold_its_release() {
-        let st = parked_with_marks(&["X-2"], "X-2");
-        assert_eq!(release_bound(&st, "K-1", 5, u64::MAX), Ok(5));
-        // Every other decision on the findings is still held by the mark.
-        assert!(matches!(
-            decision_bound(&st, "K-1", 5, u64::MAX),
-            Err(Hold::Marked { .. })
-        ));
-    }
-
-    #[test]
-    fn a_mark_the_fix_was_not_opened_for_still_holds_its_release() {
-        let st = parked_with_marks(&["X-2"], "X-2,X-3");
-        assert!(matches!(
-            release_bound(&st, "K-1", 5, u64::MAX),
-            Err(Hold::Marked { .. })
-        ));
-        let st = parked_with_marks(&[], "X-2");
-        assert!(matches!(
-            release_bound(&st, "K-1", 5, u64::MAX),
-            Err(Hold::Marked { .. })
-        ));
-    }
-
-    #[test]
-    fn a_unit_start_without_a_checkpoint_field_still_gives_the_floor_of_the_human_words() {
-        let log = log_of(&[
-            ("human.turn", json!({"text":"before"})),
-            ("unit.start", json!({"unit":"U-1","base":"bf/K-8"})),
-            ("human.turn", json!({"text":"after"})),
-        ]);
-        let st = replay_log(&log);
-        assert_eq!(crate::ckhuman::words_floor(&st, "K-8"), Some(2));
-        assert_eq!(crate::ckhuman::words_floor(&st, "K-9"), None);
-    }
 
     fn ev(seq: u64, prev: &str, kind: &str, extra: Value) -> Value {
         let mut m = extra.as_object().cloned().unwrap_or_default();
@@ -6918,109 +2866,86 @@ mod tests {
         }
     }
 
-    #[test]
-    fn scope_refusal_replaces_an_older_blocked_note() {
-        let log = log_of(&[
-            (
-                "unit.report",
-                json!({"unit":"U-1","from":"running","to":"blocked","result":"blocked","note":"old note"}),
-            ),
-            (
-                "unit.scope.refused",
-                json!({"unit":"U-1","refusal":"hard","files":["a"]}),
-            ),
-        ]);
-        let st = replay_log(&log);
-        let u = &st.units["U-1"];
-        assert_eq!(u.state, "blocked");
-        assert_eq!(u.blocked_note, "");
+    fn replay_log(log: &Log) -> State {
+        let h = crate::store::HumanPol::default();
+        replay_log_with(log, &Words::of(&h))
+    }
+
+    /// A line of the one flow's word: a turn, its quote, the position it must lie after, one approval.
+    fn word_line(turn: u64, quote: &str, after: u64, gate: &str) -> (&'static str, Value) {
+        let act = json!({"act": "approve_gate", "gate": gate, "except": []});
+        (
+            "word.recorded",
+            json!({"turn": turn, "quote": quote, "after": after, "acts": [act]}),
+        )
     }
 
     #[test]
-    fn simulated_approval_outside_test_run_counts_for_nothing() {
+    fn a_word_counts_only_from_a_later_unused_turn_that_holds_the_quote() {
         let log = log_of(&[
+            ("human.turn", json!({"text":"I approve it early"})),
             (
-                "gate.open",
-                json!({"gate":"plan-r1","gate_kind":"plan","round":1}),
+                "gate.opened",
+                json!({"gate":"plan","gate_kind":"design","snapshot":[],"shown":[]}),
+            ),
+            ("page.published", json!({"name":"gate-plan","url":"u"})),
+            // From before the page, then words that are not in the message, then a turn that is none.
+            word_line(1, "I approve it early", 2, "plan"),
+            ("human.turn", json!({"text":"I approve the plan."})),
+            word_line(5, "I approve everything", 2, "plan"),
+            word_line(2, "I approve the plan", 0, "plan"),
+            word_line(99, "I approve the plan", 0, "plan"),
+            word_line(5, "I approve the plan", 2, "plan"),
+        ]);
+        let st = replay_log(&log);
+        assert_eq!(st.human_words.iter().copied().collect::<Vec<_>>(), [9]);
+        assert_eq!(st.ignored.len(), 4, "{:?}", st.ignored);
+        assert!(!st.turns[0].used && st.turns[1].used);
+    }
+
+    #[test]
+    fn a_turn_makes_one_word_and_no_second() {
+        let opened = |gate: &str| {
+            let line = json!({"gate":gate,"gate_kind":"design","snapshot":[],"shown":[]});
+            ("gate.opened", line)
+        };
+        let log = log_of(&[
+            opened("a"),
+            ("page.published", json!({"name":"gate-a","url":"u"})),
+            opened("b"),
+            ("page.published", json!({"name":"gate-b","url":"u"})),
+            ("human.turn", json!({"text":"I approve it"})),
+            word_line(5, "I approve it", 0, "a"),
+            word_line(5, "I approve it", 0, "b"),
+        ]);
+        let st = replay_log(&log);
+        assert_eq!(st.human_words.iter().copied().collect::<Vec<_>>(), [6]);
+        assert_eq!(st.ignored.len(), 1);
+    }
+
+    #[test]
+    fn a_simulated_word_counts_for_nothing_with_or_without_a_run() {
+        let simulated = |turn: Option<u64>| {
+            let act = json!({"act": "approve_gate", "gate": "plan", "except": []});
+            let mut line =
+                json!({"simulated": true, "run": "run-1", "quote": "", "after": 0, "acts": [act]});
+            if let Some(turn) = turn {
+                line["turn"] = json!(turn);
+            }
+            ("word.recorded", line)
+        };
+        let log = log_of(&[
+            ("human.turn", json!({"text":"Tell me about the plan"})),
+            (
+                "testmode.grant",
+                json!({"run":"run-1","turn":1,"quote":"Tell me about the plan"}),
             ),
             ("run.start", json!({"run":"run-1"})),
-            (
-                "gate.approve",
-                json!({"gate":"plan-r1","simulated":true,"run":"run-1"}),
-            ),
+            simulated(None),
+            simulated(Some(1)),
         ]);
         let st = replay_log(&log);
-        assert_eq!(st.gate("plan-r1").unwrap().status, "open");
-        assert_eq!(st.ignored.len(), 1);
-        assert!(!st.gate_passed("plan", None));
-    }
-
-    #[test]
-    fn real_approval_needs_a_later_unused_turn() {
-        let log = log_of(&[
-            ("human.turn", json!({"text":"early"})),
-            (
-                "gate.open",
-                json!({"gate":"plan-r1","gate_kind":"plan","round":1}),
-            ),
-            (
-                "gate.approve",
-                json!({"gate":"plan-r1","turn":1,"quote":"early"}),
-            ),
-            ("human.turn", json!({"text":"approve"})),
-            (
-                "gate.approve",
-                json!({"gate":"plan-r1","turn":4,"quote":"approve"}),
-            ),
-        ]);
-        let st = replay_log(&log);
-        assert_eq!(st.gate("plan-r1").unwrap().status, "approved");
-        assert_eq!(st.ignored.len(), 1, "{:?}", st.ignored);
-        assert_eq!(st.gate("plan-r1").unwrap().turn, Some(4));
-    }
-
-    #[test]
-    fn a_turn_approves_only_once() {
-        let log = log_of(&[
-            (
-                "gate.open",
-                json!({"gate":"a-r1","gate_kind":"a","round":1}),
-            ),
-            (
-                "gate.open",
-                json!({"gate":"b-r1","gate_kind":"b","round":1}),
-            ),
-            ("human.turn", json!({"text":"approve"})),
-            (
-                "gate.approve",
-                json!({"gate":"a-r1","turn":3,"quote":"approve"}),
-            ),
-            (
-                "gate.approve",
-                json!({"gate":"b-r1","turn":3,"quote":"approve"}),
-            ),
-        ]);
-        let st = replay_log(&log);
-        assert!(st.gate_passed("a", None) && !st.gate_passed("b", None));
-    }
-
-    #[test]
-    fn grant_marks_run_as_test_mode() {
-        let log = log_of(&[
-            ("human.turn", json!({"text":"yes, test run"})),
-            ("testmode.grant", json!({"turn":1,"quote":"yes, test run"})),
-            ("run.start", json!({"run":"run-1","grant":2})),
-            (
-                "gate.open",
-                json!({"gate":"plan-r1","gate_kind":"plan","round":1}),
-            ),
-            (
-                "gate.approve",
-                json!({"gate":"plan-r1","simulated":true,"run":"run-1"}),
-            ),
-        ]);
-        let st = replay_log(&log);
-        assert!(st.gate_passed("plan", None));
-        assert!(st.run_has_simulated());
+        assert!(st.human_words.is_empty(), "{:?}", st.human_words);
+        assert!(st.ignored.len() >= 2, "{:?}", st.ignored);
     }
 }

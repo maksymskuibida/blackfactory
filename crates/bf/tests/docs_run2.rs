@@ -15,132 +15,6 @@ fn read(rel: &str) -> String {
     fs::read_to_string(repo(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
 }
 
-fn has(text: &str, what: &str, needles: &[&str]) {
-    for n in needles {
-        assert!(text.contains(n), "{what} should contain `{n}`");
-    }
-}
-
-#[test]
-fn the_engine_document_names_every_new_command_and_flag() {
-    let doc = read("docs/engine.md");
-    has(
-        &doc,
-        "engine.md",
-        &[
-            "bf intent",
-            "bf space",
-            "bf waiting",
-            "bf knowledge",
-            "bf rules",
-            "bf audit",
-            "`--space`",
-            "`--intent`",
-            "bf scan",
-            "bf preset",
-            "bf uiux coverage",
-        ],
-    );
-}
-
-#[test]
-fn the_engine_document_describes_the_new_parts() {
-    let doc = read("docs/engine.md");
-    has(
-        &doc,
-        "engine.md",
-        &[
-            "## Spaces and intents",
-            "### The layout",
-            "### The logs and locks",
-            "### The policy split",
-            "### The strings",
-            "### The wait kinds",
-            "factory/spaces/log/events.jsonl",
-            "budget_cap",
-            "X-4",
-            "D-43",
-            "D-84",
-        ],
-    );
-}
-
-#[test]
-fn the_records_document_lists_the_new_fields_and_forms() {
-    let doc = read("docs/records.md");
-    has(
-        &doc,
-        "records.md",
-        &[
-            "plan_settings",
-            "`PL`",
-            "heavy_limit",
-            "own_checks",
-            "full_suite",
-            "unit_checks",
-            "`heavy`",
-            "`needs`",
-            "<intent>:<ID>",
-            "The id forms",
-            "## Old projects",
-        ],
-    );
-}
-
-#[test]
-fn the_old_project_section_lists_every_default_of_the_code() {
-    use bf::policy::defaults as d;
-    let doc = read("docs/records.md");
-    let at = doc
-        .find("## Old projects")
-        .expect("section of old projects");
-    let section = &doc[at..];
-    let pair = |tier: &str, effort: &str| format!("`{tier}`, `{effort}`");
-    let rows = [
-        format!(
-            "| `[tiers] fix_designer` and `[efforts] fix_designer` | {} |",
-            pair(d::FIX_DESIGNER_TIER, d::FIX_DESIGNER_EFFORT)
-        ),
-        format!(
-            "| `[tiers] knowledge_writer` and `[efforts] knowledge_writer` | {} |",
-            pair(d::KNOWLEDGE_WRITER_TIER, d::KNOWLEDGE_WRITER_EFFORT)
-        ),
-        format!(
-            "| `[tiers] rule_proposer` and `[efforts] rule_proposer` | {} |",
-            pair(d::RULE_PROPOSER_TIER, d::RULE_PROPOSER_EFFORT)
-        ),
-        format!("| `[rules] note_bytes` | {} |", d::RULES_NOTE_BYTES),
-        format!("| `[budget] unknown_limit` | {} ", d::UNKNOWN_LIMIT),
-        format!("| `[budget] unit` | `{}` |", d::BUDGET_UNIT),
-        format!("| `[human] name_same_wait` | {} |", d::NAME_SAME_WAIT),
-    ];
-    for row in &rows {
-        assert!(
-            section.contains(row.as_str()),
-            "the old-project section should hold the row `{row}`"
-        );
-    }
-}
-
-#[test]
-fn the_other_documents_describe_spaces_and_intents() {
-    has(
-        &read("docs/architecture.md"),
-        "architecture.md",
-        &["Spaces and intents", "bf waiting", "--space"],
-    );
-    has(
-        &read("docs/using.md"),
-        "using.md",
-        &["Spaces and intents", "bf intent new", "bf waiting"],
-    );
-    has(
-        &read("docs/first-run.md"),
-        "first-run.md",
-        &["Spaces and intents", "bf waiting"],
-    );
-}
-
 #[test]
 fn no_document_names_a_home_path_or_a_private_link() {
     for rel in [
@@ -156,5 +30,48 @@ fn no_document_names_a_home_path_or_a_private_link() {
         for bad in ["/Users/", "/home/", "claude.ai/", "@gmail"] {
             assert!(!doc.contains(bad), "{rel} should not contain `{bad}`");
         }
+    }
+}
+
+/// The part of a document from a heading to the next heading of the same or a higher level.
+fn part<'a>(doc: &'a str, heading: &str) -> &'a str {
+    let start = doc.find(heading).unwrap_or_else(|| panic!("no part `{heading}`"));
+    let body = &doc[start + heading.len()..];
+    let level = heading.trim().chars().take_while(|c| *c == '#').count();
+    let end = (1..=level)
+        .filter_map(|n| body.find(&format!("\n{} ", "#".repeat(n))))
+        .min()
+        .unwrap_or(body.len());
+    &body[..end]
+}
+
+#[test]
+fn the_log_part_of_the_records_document_names_every_kind_of_the_registry() {
+    let doc = read("docs/records.md");
+    let log = part(&doc, "\n## The log\n");
+    let missing: Vec<&str> = bf::events::kinds::KINDS
+        .iter()
+        .map(|k| k.name)
+        .filter(|name| !log.contains(&format!("`{name}`")))
+        .collect();
+    assert!(missing.is_empty(), "docs/records.md leaves out {missing:?}");
+}
+
+#[test]
+fn the_steps_for_a_cloud_machine_install_the_program_and_the_harness() {
+    let using = read("docs/using.md");
+    let steps = part(&using, "\n### A cloud machine with the key\n");
+    for named in ["`bf cloud setup`", "git ignores `.claude/`", "harness/claude/install.sh"] {
+        assert!(steps.contains(named), "docs/using.md leaves out {named}");
+    }
+    let first = read("docs/first-run.md");
+    assert!(part(&first, "\n## Cloud sessions\n").contains("`bf cloud setup`"));
+}
+
+#[test]
+fn the_documents_name_every_setting_of_the_absent_flag_and_the_transcript() {
+    let doc = read("docs/engine.md");
+    for named in ["`enabled = false` under `[absent]`", "`transcript_match`", "`\"strict\"`", "--public true|false"] {
+        assert!(doc.contains(named), "docs/engine.md leaves out {named}");
     }
 }

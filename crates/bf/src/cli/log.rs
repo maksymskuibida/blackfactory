@@ -2,13 +2,23 @@
 
 use super::{out, project_unchecked, Args};
 use crate::events;
+use crate::hook::MakeCx;
 use crate::refusal::{from_key, R};
+use crate::statecache::Cx;
 use crate::strings;
 use serde_json::{json, Value};
 
-pub(crate) fn cmd_log(args: &Args) -> R<()> {
-    super::refuse_no_intent(args)?;
+pub(crate) fn cmd_log(args: &Args, make_cx: &MakeCx) -> R<()> {
+    super::refuse_no_intent(args, make_cx)?;
     let p = project_unchecked(args)?;
+    let mut cx = make_cx(&p);
+    if p.layout.has_intent() && crate::reader::is_reader(&p) {
+        super::refuse_unknown(&mut cx, "log")?;
+    }
+    // Checking a log takes the key. A reader never calls a log broken for the lack of it.
+    if args.has("verify") && crate::reader::is_reader(&p) {
+        return Err(from_key("reader.verify", &[]));
+    }
     if args.has("verify") && args.has("all") {
         return verify_all(args, &p);
     }
@@ -18,16 +28,15 @@ pub(crate) fn cmd_log(args: &Args) -> R<()> {
         .as_ref()
         .is_some_and(|c| c.intent.is_none() && !c.from_flags());
     if outside && !args.has("verify") && !args.has("whole") {
-        return workspace_view(args, &p);
+        return workspace_view(args, &cx);
     }
     if args.has("verify") {
         // The whole check: the closed parts, the snapshot files and every link, for the intent's log
         // and for the workspace log (C-48).
         let log = events::load_whole(&p, events::Place::Intent)?;
-        let ws = if p.workspace_log_path().is_file() {
-            Some(events::load_whole(&p, events::Place::Workspace)?)
-        } else {
-            None
+        let ws = match events::workspace_is_known(&p) {
+            true => Some(events::load_whole(&p, events::Place::Workspace)?),
+            false => None,
         };
         let bad = |l: &events::Log| !l.chain_ok || l.head_error.is_some();
         let error = |l: &events::Log| l.chain_error.clone().or(l.head_error.clone());
@@ -51,11 +60,12 @@ pub(crate) fn cmd_log(args: &Args) -> R<()> {
             ),
         });
         if !ok {
+            events::told::after_a_command(&p, true);
             std::process::exit(2);
         }
         return Ok(());
     }
-    let log = events::load_log(&p)?;
+    let log = cx.log()?;
     // One event whole, with every field, over several lines (R-52).
     if args.has("whole") {
         let want = args
@@ -69,7 +79,7 @@ pub(crate) fn cmd_log(args: &Args) -> R<()> {
             .and_then(|n| log.events.iter().find(|e| e["seq"] == n));
         return match found {
             Some(e) => {
-                println!("{}", super::data_pretty(args, e));
+                println!("{}", super::data_pretty(args, &unchecked(&p, e)));
                 Ok(())
             }
             None => Err(from_key("cli.log.whole_none", &[("number", &want)])),
@@ -82,32 +92,31 @@ pub(crate) fn cmd_log(args: &Args) -> R<()> {
     let skip = log.events.len().saturating_sub(n);
     let evs: Vec<&Value> = log.events.iter().skip(skip).collect();
     if args.has("json") {
-        // An event is printed whole only with its flag (S-26).
-        let short: Vec<Value> = evs
-            .iter()
-            .map(|e| crate::amend::shorten_event(e).0)
-            .collect();
-        println!("{}", super::data_pretty(args, &json!(short)));
+        let evs: Vec<Value> = evs.into_iter().map(|e| unchecked(&p, e)).collect();
+        println!("{}", super::data_pretty(args, &json!(evs)));
     } else {
         super::print_context_line(args);
-        let mut shortened = false;
         for e in evs {
-            let (mut m, cut) = crate::amend::shorten_event(e);
+            let mut m = e.clone();
             if let Some(o) = m.as_object_mut() {
-                for k in ["prev", "h", "snapshot", "impact"] {
+                for k in ["prev", "h"] {
                     o.remove(k);
                 }
             }
-            if cut {
-                shortened = true;
-            }
-            println!("{}", crate::amend::event_line(&m, cut));
-        }
-        if shortened {
-            println!("{}", strings::t("cli.log.whole_hint", &[]));
+            let line = serde_json::to_string(&m)?;
+            println!("{}", crate::reader::mark(&p, &line));
         }
     }
     Ok(())
+}
+
+/// An event as the data form prints it: as it is, or with `checked: false` where its seal cannot be checked.
+fn unchecked(p: &crate::store::Project, e: &Value) -> Value {
+    let mut e = e.clone();
+    if !crate::reader::holds_key(p) {
+        e["checked"] = json!(false);
+    }
+    e
 }
 
 /// `bf log --verify --all`: every intent's log and the workspace log, each against its own head.
@@ -120,7 +129,7 @@ fn verify_all(args: &Args, p: &crate::store::Project) -> R<()> {
             events::load_whole(&q, events::Place::Intent)?,
         ));
     }
-    if p.workspace_log_path().is_file() {
+    if events::workspace_is_known(p) {
         rows.push((
             events::head::WORKSPACE_WORD.to_string(),
             events::load_whole(p, events::Place::Workspace)?,
@@ -161,6 +170,7 @@ fn verify_all(args: &Args, p: &crate::store::Project) -> R<()> {
             .join("\n")
     });
     if any_bad {
+        events::told::after_a_command(p, true);
         std::process::exit(2);
     }
     Ok(())
@@ -172,8 +182,9 @@ const EDIT_FIELDS: [&str; 7] = ["seq", "at", "kind", "space", "paths", "path", "
 
 /// The workspace log, each event with the space it names and a space-file change event with no text of
 /// a file.
-fn workspace_view(args: &Args, p: &crate::store::Project) -> R<()> {
-    let log = events::load_workspace_log(p)?;
+fn workspace_view(args: &Args, cx: &Cx) -> R<()> {
+    let p = cx.project();
+    let log = cx.workspace_log()?;
     let n = args
         .flag("tail")
         .and_then(|x| x.parse::<usize>().ok())
@@ -204,11 +215,13 @@ fn workspace_view(args: &Args, p: &crate::store::Project) -> R<()> {
         })
         .collect();
     if args.has("json") {
+        let evs: Vec<Value> = evs.iter().map(|e| unchecked(p, e)).collect();
         println!("{}", super::data_pretty(args, &json!(evs)));
     } else {
         super::print_context_line(args);
         for e in &evs {
-            println!("{}", serde_json::to_string(&cleaned(e)).unwrap_or_default());
+            let line = serde_json::to_string(&cleaned(e)).unwrap_or_default();
+            println!("{}", crate::reader::mark(p, &line));
         }
     }
     Ok(())

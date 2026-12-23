@@ -39,22 +39,8 @@ pub fn t(key: &str, values: &[(&str, &str)]) -> String {
     }
 }
 
-/// The filled text of a key whose values are blocks of lines (a diff, an output tail, a diff stat):
-/// the values are put in as they are, line breaks included. For briefs written to files, never for
-/// a sentence of the terminal.
-pub fn t_raw(key: &str, values: &[(&str, &str)]) -> String {
-    match raw(key) {
-        Some(text) => fill_with(text, values, false),
-        None => String::new(),
-    }
-}
-
 /// A text with its named places filled; `{{` and `}}` write a literal brace.
 pub fn fill(text: &str, values: &[(&str, &str)]) -> String {
-    fill_with(text, values, true)
-}
-
-fn fill_with(text: &str, values: &[(&str, &str)], clean_values: bool) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
@@ -76,11 +62,7 @@ fn fill_with(text: &str, values: &[(&str, &str)], clean_values: bool) -> String 
                     name.push(n);
                 }
                 if let Some((_, v)) = values.iter().find(|(n, _)| *n == name) {
-                    if clean_values {
-                        out.push_str(&clean(v));
-                    } else {
-                        out.push_str(v);
-                    }
+                    out.push_str(&clean(v));
                 }
             }
             _ => out.push(c),

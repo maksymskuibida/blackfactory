@@ -16,4 +16,3 @@
 "worktree.doctor.instructions.more" = "{files} and {more} more"
 
 # A file the engine writes for the caller into a worktree's copy of the workspace's own folders.
-"worktree.safe_output.why" = "a git worktree's copy of the workspace's factory/ or .bf/, which the engine never reads"

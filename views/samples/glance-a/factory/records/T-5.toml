@@ -1,8 +1,0 @@
-id = "T-5"
-kind = "target"
-title = "The audit trail holds every change for seven years."
-label = "high"
-links = [
-    "C-18",
-]
-measure = "No gap in seven years"

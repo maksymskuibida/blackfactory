@@ -6,6 +6,12 @@
 "around.hooks.table.broken" = "The hook table does not parse: {why}."
 
 "around.notice.leak.public" = "This reaches a public repository. Audit the change for leaks before it is pushed: names of people or private projects, home paths, e-mail addresses, tokens, text copied from private notes."
-"around.notice.leak.unknown" = "This may reach a public repository. Audit the change for leaks first."
+"around.notice.leak.unknown" = "This may reach a public repository. Audit the change for leaks first. Say which it is with `public = true` or `public = false`, on the repository in factory/workspace.toml, or in factory/config.toml where the project has no workspace file."
 "around.notice.cleanup" = "This puts {kind} at {target} on the disk. Add it to the cleanup list now with `bf cleanup add {kind} {target} --why \"...\"`, and take it off when it is gone."
 "around.notice.cleanup.nowhere" = "This puts {kind} on the disk. Add it to the cleanup list now with `bf cleanup add {kind} <where> --why \"...\"`, and take it off when it is gone."
+
+"around.ledger.written" = "The ledger as data is in {path}."
+"around.ledger.not_yet" = "There is no ledger file yet at {path}."
+
+# The list of records of the old kind, which the panel still reads.
+"around.records.none" = "There are no records of the old kind. The records of an intent are the text files in its `records` folder."

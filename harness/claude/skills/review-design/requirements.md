@@ -1,6 +1,6 @@
 # Review of the requirements
 
-Read `SKILL.md` of this folder first. This part judges the requirement records of the design, or of an amendment's requirements stage, with the journeys that go with them.
+Read `SKILL.md` of this folder first. This part judges the requirement records of the design, or of the requirements stage of a change to an approved design, with the journeys that go with them.
 
 ## What to check
 
@@ -15,15 +15,15 @@ Read `SKILL.md` of this folder first. This part judges the requirement records o
 ## Order
 
 1. The output of the consistency script.
-2. The requirements method as the brief names it (the designer's requirements skill).
+2. The requirements method as your request names it (`design-requirements`).
 3. The human's answers to the stage's questions.
 4. The requirement records, one ID at a time, then their journeys.
 5. The idea and the decisions the requirements link to.
 
-## Commands
+## Tools
 
-- The commands of `SKILL.md`.
-- In an amendment, `bf record get <ID>` for each changed record shows it before and after as the brief gives it; judge only the amendment's set and what it touches.
+- The tools of `SKILL.md`.
+- In a change to an approved design, read each changed record before and after; judge only the changed set and what it touches.
 
 ## A finding holds
 

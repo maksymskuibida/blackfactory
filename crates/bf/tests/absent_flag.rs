@@ -1,7 +1,7 @@
 //! The human-absent flag (U-67, R-72, D-93, D-94): set only by the human's own command in a conductor
 //! session of the run, released only by their yes there, and kept in the run's log.
 
-mod common;
+use crate::common;
 use common::*;
 use serde_json::{json, Value};
 
@@ -59,7 +59,7 @@ fn context_text(o: &Out) -> String {
 
 #[test]
 fn command_alone_in_a_conductor_session_sets_the_flag() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     assert!(!on(&fx));
     let o = say(&fx, "s1", CMD);
     assert!(on(&fx));
@@ -68,15 +68,18 @@ fn command_alone_in_a_conductor_session_sets_the_flag() {
     assert!(st["since"].is_string());
     assert!(kinds(&fx).contains(&"absent.set".to_string()));
     let h = human_text(&o);
-    assert!(h.contains("say `I'm here`"), "the set message says how it ends: {h}");
+    assert!(h.contains("in any words") && h.contains("`I'm here`"), "the set message says how it ends: {h}");
     assert!(h.contains("permission mode"), "default mode asks: {h}");
-    assert!(h.contains("checkpoint"), "it names the checkpoint in hand: {h}");
+    assert!(h.contains("approval of a gate"), "it names what still waits: {h}");
+    for gone in ["checkpoint", "amendment", "unit plan"] {
+        assert!(!h.contains(gone), "{gone}: {h}");
+    }
     assert!(context_text(&o).contains("bf next"));
 }
 
 #[test]
 fn what_is_not_the_humans_command_sets_nothing() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     send(&fx, "a", CMD, json!({"agent_type": "builder"}));
     say(&fx, "b", &format!("<cross-session-message from=\"x\">{CMD}</cross-session-message>"));
     say(&fx, "c", &format!("{BRIEF}\n{CMD}"));
@@ -87,7 +90,7 @@ fn what_is_not_the_humans_command_sets_nothing() {
 
 #[test]
 fn a_session_started_by_another_session_sets_and_marks_nothing() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     say(&fx, "nested", BRIEF);
     say(&fx, "nested", CMD);
     assert!(!on(&fx));
@@ -95,13 +98,13 @@ fn a_session_started_by_another_session_sets_and_marks_nothing() {
     assert!(on(&fx));
     let o = say(&fx, "nested", "hello there");
     assert!(status(&fx)["returning"].as_array().unwrap().is_empty());
-    assert!(human_text(&o).contains("conductor session"));
+    assert!(human_text(&o).contains("main session"));
     assert!(!human_text(&o).contains("I'm here"));
 }
 
 #[test]
 fn im_here_releases_at_once_also_as_the_first_message() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     say(&fx, "s1", CMD);
     let o = say(&fx, "s1", "I'm here");
     assert!(!on(&fx), "I'm here as the first message releases");
@@ -112,7 +115,7 @@ fn im_here_releases_at_once_also_as_the_first_message() {
 
 #[test]
 fn the_typographic_apostrophe_releases_as_the_first_message() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     say(&fx, "s1", CMD);
     say(&fx, "s1", "I\u{2019}M HERE!");
     assert!(!on(&fx));
@@ -120,7 +123,7 @@ fn the_typographic_apostrophe_releases_as_the_first_message() {
 
 #[test]
 fn a_non_word_first_message_asks_and_a_following_word_releases() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     say(&fx, "s1", CMD);
     let o = say(&fx, "s1", "what is going on");
     assert!(on(&fx));
@@ -132,7 +135,7 @@ fn a_non_word_first_message_asks_and_a_following_word_releases() {
 
 #[test]
 fn a_message_holding_the_set_command_does_not_release() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     say(&fx, "s1", CMD);
     say(&fx, "s1", &format!("I'm here {CMD}"));
     assert!(on(&fx));
@@ -142,7 +145,7 @@ fn a_message_holding_the_set_command_does_not_release() {
 
 #[test]
 fn a_nested_sessions_word_does_not_release() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     say(&fx, "nested", BRIEF);
     say(&fx, "main", CMD);
     assert!(on(&fx));
@@ -168,27 +171,27 @@ fn append_release(fx: &Fx, session: &str, text: &str) {
 #[test]
 fn replay_applies_the_same_rule_to_a_recorded_release() {
     // A release for a first-message word stands.
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     say(&fx, "s1", CMD);
     let o = say(&fx, "s1", "I'm here");
     assert!(!on(&fx), "{}", o.all());
     let doctor = fx.bf(&["doctor"]).all();
     assert!(!doctor.contains("is not valid"), "no ignored event: {doctor}");
     // A release cited for a turn that is no word is ignored.
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     say(&fx, "s1", CMD);
     say(&fx, "s1", "hello");
     append_release(&fx, "s1", "hello");
     assert!(on(&fx));
     // A release cited for a nested session's word is ignored.
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     say(&fx, "nested", BRIEF);
     say(&fx, "main", CMD);
     say(&fx, "nested", "I'm here");
     append_release(&fx, "nested", "I'm here");
     assert!(on(&fx));
     // A release cited for a word of another session is ignored.
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     say(&fx, "s1", CMD);
     say(&fx, "s2", "hello");
     append_release(&fx, "s1", "hello");
@@ -198,14 +201,14 @@ fn replay_applies_the_same_rule_to_a_recorded_release() {
 #[test]
 fn the_release_word_has_its_forms_and_nothing_else_releases() {
     for word in ["I\u{2019}m here.", "i'm here", "  I AM HERE!  ", "im here", "I\u{2019}m  here..."] {
-        let fx = Fx::new();
+        let fx = Fx::new().light();
         say(&fx, "s1", CMD);
         say(&fx, "s1", "hello");
         say(&fx, "s1", word);
         assert!(!on(&fx), "{word:?} releases");
     }
     for word in ["yes", "I'm here now", "I'm not here", "stay absent", "ok, I'm here"] {
-        let fx = Fx::new();
+        let fx = Fx::new().light();
         say(&fx, "s1", CMD);
         say(&fx, "s1", "hello");
         let o = say(&fx, "s1", word);
@@ -217,7 +220,7 @@ fn the_release_word_has_its_forms_and_nothing_else_releases() {
 
 #[test]
 fn a_new_conductor_session_releases_it() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     say(&fx, "s1", CMD);
     say(&fx, "s2", "I am back, tell me more");
     assert!(on(&fx));
@@ -226,19 +229,19 @@ fn a_new_conductor_session_releases_it() {
 }
 
 #[test]
-fn the_question_is_shown_to_the_human_and_the_conductor_on_every_message() {
-    let fx = Fx::new();
+fn every_message_while_away_says_how_the_flag_ends_and_asks_nothing() {
+    let fx = Fx::new().light();
     say(&fx, "s1", CMD);
     for text in ["first", "second"] {
         let o = say(&fx, "s1", text);
-        assert!(human_text(&o).contains("Say `I'm here`"));
-        assert!(context_text(&o).contains("Ask nothing"));
+        assert!(human_text(&o).contains("`I'm here`"));
+        assert!(context_text(&o).contains("Never ask them"));
     }
 }
 
 #[test]
 fn the_command_again_is_a_stay_that_clears_the_marks() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     say(&fx, "s1", CMD);
     say(&fx, "s1", "hello");
     assert!(!status(&fx)["returning"].as_array().unwrap().is_empty());
@@ -253,7 +256,7 @@ fn the_command_again_is_a_stay_that_clears_the_marks() {
 
 #[test]
 fn a_hand_written_set_for_another_or_a_nested_session_is_ignored() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     say(&fx, "nested", BRIEF);
     say(&fx, "nested", CMD);
     say(&fx, "main", "hello");
@@ -273,7 +276,7 @@ fn a_hand_written_set_for_another_or_a_nested_session_is_ignored() {
 
 #[test]
 fn a_session_mark_is_written_once_and_never_changes() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     say(&fx, "s1", "hello");
     say(&fx, "s1", BRIEF);
     say(&fx, "s1", CMD);
@@ -289,7 +292,7 @@ fn a_session_mark_is_written_once_and_never_changes() {
 
 #[test]
 fn with_the_switch_off_the_command_sets_nothing() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     fx.set_policy("[guard]", "[absent]\nenabled = false\n\n[guard]");
     let o = say(&fx, "s1", CMD);
     assert!(!on(&fx));
@@ -298,7 +301,7 @@ fn with_the_switch_off_the_command_sets_nothing() {
 
 #[test]
 fn the_signed_table_carries_the_flag() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     say(&fx, "s1", CMD);
     say(&fx, "s1", "hello");
     let t: Value =
@@ -312,7 +315,7 @@ fn the_signed_table_carries_the_flag() {
 
 #[test]
 fn no_subcommand_sets_the_flag() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     let o = fx.refused(&["absent", "set"]);
     assert!(o.all().contains("bf absent status"));
     assert!(!on(&fx));
@@ -322,7 +325,7 @@ fn no_subcommand_sets_the_flag() {
 /// while a new `yes` releases nothing.
 #[test]
 fn a_recorded_yes_release_from_an_older_engine_still_counts_on_replay() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     say(&fx, "s1", CMD);
     say(&fx, "s1", "hello");
     say(&fx, "s1", "yes");
@@ -359,4 +362,27 @@ fn a_recorded_yes_release_from_an_older_engine_still_counts_on_replay() {
     assert_eq!(status(&fx)["last_release"]["by"], "message");
     let doctor = fx.bf(&["doctor"]).all();
     assert!(!doctor.contains("is not valid"), "no ignored event: {doctor}");
+}
+
+#[test]
+fn the_human_never_says_twice_that_they_are_back() {
+    let fx = Fx::new().light();
+    say(&fx, "s1", CMD);
+    let words = "I'm back, what happened?";
+    let o = say(&fx, "s1", words);
+    assert!(on(&fx), "only the release word alone ends the flag in the hook");
+    let context = context_text(&o);
+    assert!(context.contains("--back"), "the hook names the command that records them: {context}");
+    for text in [context, human_text(&o)] {
+        assert!(!text.contains("Say `I'm here`"), "the human is asked to type again: {text}");
+    }
+    // What the hook says to run ends the flag on the words as they stand.
+    let word = fx.bf_env(
+        &fx.root,
+        &["word", "--quote", words, "--back"],
+        "",
+        &[("CLAUDE_CODE_SESSION_ID", "s1")],
+    );
+    assert_eq!(word.code, 0, "{}", word.all());
+    assert!(!on(&fx));
 }

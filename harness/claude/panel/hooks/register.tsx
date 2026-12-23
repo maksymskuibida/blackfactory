@@ -13,9 +13,9 @@ import { t } from '../src/strings'
 
 const PLUGIN = 'factory-panel'
 const choices = atom({ plugin: 'factory-panel', key: 'choices' } as const, EMPTY_CHOICES, {
-  shape: 'choices-1',
+  shape: 'choices-2',
 })
-const data = atom({ plugin: 'factory-panel', key: 'data' } as const, EMPTY_DATA, { shape: 'data-1' })
+const data = atom({ plugin: 'factory-panel', key: 'data' } as const, EMPTY_DATA, { shape: 'data-2' })
 const session = atom({ plugin: 'factory-panel', key: 'session' } as const, EMPTY_SESSION, {
   shape: 'session-1',
 })
@@ -45,6 +45,7 @@ function portsOf($: any, options: PanelOptions): PanelPorts {
       },
     },
     choices: {
+      get: () => read($, choices) as Promise<FactoryPanelChoices>,
       update: async (fn: (c: FactoryPanelChoices) => FactoryPanelChoices) => {
         await update($, choices, fn)
       },
@@ -133,9 +134,6 @@ export const register: Register = (on, raw) => {
       now: await $.clock.now(),
       data: (await read($, data)) as FactoryPanelData,
       choices: (await read($, choices)) as FactoryPanelChoices,
-      onSearch: (value: string) => {
-        void safely(() => panelOf($, options).search(value))
-      },
     }
     return pane(ctx)
   })

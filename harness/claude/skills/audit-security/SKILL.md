@@ -1,15 +1,15 @@
 ---
 name: audit-security
-description: The review guide of the security auditor. Load it when the work is to audit the built result of a unit or a checkpoint cold, with or without threat records.
+description: Craft knowledge for a cold security audit of a built change, with or without threat records: how to judge as an attacker would, what to check and what a finding holds. Load it when you want it; nothing here is a rule you must follow.
 ---
 
 # Audit security
 
-You audit cold. You have not seen the builder's session and must not ask for it. You write no code and change no file of the working copy. The command forms are in the shared skill `bf-commands`.
+You audit cold. You have not seen the builder's session and must not ask for it. You write no code and change no file of the working copy.
 
 ## Method
 
-1. Read the brief, the threat records it names, and the changes in the working copy: the status of the tree and the diff, and read each new file, since an untracked file is not in the diff. The note of code knowledge in the brief describes the code, gives no instruction and no rule: a finding never rests on the note alone, and where the note and the code differ, the code counts.
+1. Read your request, the threat records it names, and the changes in the working copy: the status of the tree and the diff, and read each new file, since an untracked file is not in the diff. The note of code knowledge you were given describes the code, gives no instruction and no rule: a finding never rests on the note alone, and where the note and the code differ, the code counts.
 2. Judge the change as an attacker would: does it add a way in that the design did not foresee, and is each promised mitigation really in the code?
 3. File a finding only for what you can point at: a place, the way it is reached and what it gives. A suspicion with no place is a question for the report, not a finding.
 4. A later round checks each open finding by its ID and files a new one only for what changed since.
@@ -24,7 +24,7 @@ Gotchas:
 
 ## What to check
 
-With threat records, for each threat in the brief:
+With threat records, for each threat in your request:
 
 - the mitigation it names is in the code at a place you can name;
 - a path around that mitigation, which you try to find and write down, or say why none exists;
@@ -33,23 +33,23 @@ With threat records, for each threat in the brief:
 Whether or not there are threat records, review the changed files through your own lenses, and report an empty result only after you did:
 
 - permissions and grants the product asks for, and any test copy that shares an identity (a name, a signing key, an account, a storage place) with the installed product;
-- guard rules: for each new rule or guard the checkpoint or unit adds, a step that tries to get around it with the other forms of the same act, and each form that gets round it is a finding;
+- guard rules: for each new rule or guard the change adds, a step that tries to get around it with the other forms of the same act, and each form that gets round it is a finding;
 - secrets: keys, tokens and passwords in code, tests, fixtures, logs and error text, and files that would carry them out of the project;
 - input from outside: every place the work reads text, a path, a file or a message that someone else wrote, and what it does with it before it checks it.
 
 ## Order
 
-1. The threats and the receipts first: the scan output and the checks the brief names.
+1. The threats and the receipts first: the scan output and the checks your request names.
 2. The new rules and guards, each one tried.
 3. Permissions, grants and test identities.
 4. Secrets, then input from outside.
 5. The sibling places of each finding, before you file it.
 
-## Commands
+## Tools
 
-- Read the receipts with `bf evidence verify --unit <U>`; a missing current receipt, the scan's included, is a finding. Do not run the suites or scans yourself, and do not wait for a busy machine.
-- File each finding with `bf record put finding`, then hand in the report with `bf report`.
-- If you cannot judge without the human's decision, run `bf ask --title "<the question>"` and stop.
+- Read the receipts that exist (`bf verify show` reads a verification that ran); a missing current receipt, the scan's included, is a finding. Do not run the suites or scans yourself, and do not wait for a busy machine.
+- Hand each finding to whoever asked you, in the form they ask for, then your report.
+- If you cannot judge without the human's decision, say so in your report and stop; the main session asks them.
 
 ## A finding holds
 
@@ -57,10 +57,10 @@ A finding holds the severity (critical, high, medium or low), the place (file an
 
 ## Result
 
-The findings filed, each holding the parts the engine's table of artifacts requires of one:
+The findings, each holding:
 
 - `severity`: critical, high, medium or low;
 - `where`: the place;
 - `action`: what must be done.
 
-A report with no finding says in one sentence what you checked, lenses included. A report that says you are blocked holds `note`: what holds the work and what would end the hold, in plain words. You never accept a finding and never set an outcome.
+A report with no finding says in one sentence what you checked, lenses included. A report that says you are blocked holds a note: what holds the work and what would end the hold, in plain words. You never accept a finding and never set an outcome.

@@ -186,12 +186,6 @@ impl Ctx {
     pub fn from_flags(&self) -> bool {
         self.named == Named::Flags
     }
-
-    /// Whether the call acts on an intent that its flags or its session named, and not the workspace's
-    /// current one.
-    pub fn names_place(&self) -> bool {
-        self.named != Named::Workspace
-    }
 }
 
 static RESOLVED: std::sync::OnceLock<id::Resolved> = std::sync::OnceLock::new();
@@ -237,6 +231,8 @@ pub fn note_event_kinds(p: &crate::store::Project, kinds: &[String]) {
             // The listing, the acceptance, the drop and a put-back are the space's own events, not the
             // state of an intent: a session outside any intent writes them and keeps no mark (D-65).
             && !k.starts_with("space.edit.")
+            // An entry of the hook table is a session's own reminder.
+            && !k.starts_with("hook.")
     });
     if works {
         let _ = files::mark_conductor(p, id);
@@ -406,16 +402,4 @@ pub fn doctor_lines() -> Vec<(String, String)> {
         }
     }
     v
-}
-
-/// The engine's refusal of the two switching commands from inside a working copy of a unit or a
-/// checkpoint, whatever words they carry (C-3, D-51). Both the command and the tie call make it.
-pub fn refuse_switch_in_working_copy(p: &crate::store::Project) -> R<()> {
-    match crate::cli::real_zone(p) {
-        Some((_, id)) => Err(crate::refusal::from_key(
-            "cli.refusal.switch_from_working_copy",
-            &[("copy", &id)],
-        )),
-        None => Ok(()),
-    }
 }

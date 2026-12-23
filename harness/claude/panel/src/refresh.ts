@@ -1,9 +1,8 @@
-import type { FactoryPanelData } from '../types'
-import { buildList, buildModel } from './model'
-import type { RawReads } from './model'
+import type { FactoryPanelData, FactoryPanelModel } from '../types'
+import { bareModel, buildModel, parseCleanup, parseStatus } from './model'
 import { createReader } from './reader'
 import type { ReadFailure, RunPort } from './reader'
-import { READS, viewArgs } from './reads'
+import { READS } from './reads'
 
 // What the refresh needs from the outside. It runs the engine's reads through `run`, tells time
 // through `now` and keeps what it learned through `data`. Nothing else.
@@ -25,25 +24,24 @@ export const EMPTY_DATA: FactoryPanelData = {
   error: '',
   failed: false,
   readAt: 0,
-  events: 0,
-  views: {
-    waves: [],
-    edges: [],
-    planState: 'none',
-    runState: 'none',
-    gateStates: {},
-    want: { tab: 'overview', record: null },
-    planSections: {},
-    gateSections: {},
-    receipts: {},
-  },
+  sizes: {},
 }
 
 export type RefreshOutcome = 'read' | 'unchanged' | 'failed' | 'busy'
 
-// One refresh per session. `full` reads status, progress, records and the index page; `poll` reads
-// status and the list of what waits, and reads the rest only when the engine's event count changed.
-// A read in flight is shared by every call, so two triggers never run the engine twice at once.
+// What makes a poll read the rest again: another intent, a new event, or another list of what waits.
+function mark(m: { space: string; intent: string; events: number; waiting: string[] }): string {
+  return JSON.stringify([m.space, m.intent, m.events, m.waiting])
+}
+
+// Sizes belong to the keys of one intent's list.
+function sizesFor(d: FactoryPanelData, m: FactoryPanelModel): FactoryPanelData['sizes'] {
+  return d.model !== null && d.model.space === m.space && d.model.intent === m.intent ? d.sizes : {}
+}
+
+// One refresh per session. `full` reads everything; `poll` reads the status and reads the rest only
+// when the engine's event count (or the intent, or what waits) changed. A read in flight is shared by
+// every call, so two triggers never run the engine twice at once.
 let busy = false
 
 export function createRefresh(ports: RefreshPorts) {
@@ -61,27 +59,7 @@ export function createRefresh(ports: RefreshPorts) {
     return 'failed'
   }
 
-  async function readRest(status: unknown, events: number): Promise<RefreshOutcome> {
-    const reader = createReader(ports.run, ports.bf())
-    const [progress, records, waiting, index] = await Promise.all([
-      reader.read(READS.progress),
-      reader.read(READS.records),
-      reader.read(READS.waiting),
-      reader.read(viewArgs('index')),
-    ])
-    // A failed read of the list keeps the last good card: nothing reads clear by mistake.
-    for (const r of [progress, records, waiting]) {
-      if (!r.ok) return fail(r)
-    }
-    const raw: RawReads = {
-      status,
-      progress: progress.ok ? progress.json : null,
-      records: records.ok ? records.json : null,
-      waiting: waiting.ok ? waiting.json : null,
-      // The index page only adds the engine's titles: without it the panel still draws.
-      index: index.ok ? index.json : null,
-    }
-    const model = buildModel(raw)
+  async function keep(model: FactoryPanelModel): Promise<void> {
     const at = await ports.now()
     await ports.data.update(d => ({
       ...d,
@@ -91,14 +69,29 @@ export function createRefresh(ports: RefreshPorts) {
       error: '',
       failed: false,
       readAt: at,
-      events,
+      sizes: sizesFor(d, model),
     }))
-    return 'read'
   }
 
-  function eventsOf(status: unknown): number {
-    const n = (status as { events?: unknown } | null)?.events
-    return typeof n === 'number' ? n : 0
+  async function readRest(status: unknown): Promise<RefreshOutcome> {
+    // With no intent chosen the engine refuses the reads of one intent: the status is all there is.
+    if (parseStatus(status).intent === '') {
+      await keep(bareModel(status))
+      return 'read'
+    }
+    const reader = createReader(ports.run, ports.bf())
+    const [progress, waiting, ledger, cleanup] = await Promise.all([
+      reader.read(READS.progress),
+      reader.read(READS.waiting),
+      reader.read(READS.ledger),
+      reader.read(READS.cleanup),
+    ])
+    if (!progress.ok) return fail(progress)
+    if (!waiting.ok) return fail(waiting)
+    if (!ledger.ok) return fail(ledger)
+    if (!cleanup.ok) return fail(cleanup)
+    await keep(buildModel({ status, progress: progress.json, waiting: waiting.json, ledger: ledger.json, cleanup: cleanup.json }))
+    return 'read'
   }
 
   async function run(mode: 'full' | 'poll'): Promise<RefreshOutcome> {
@@ -108,31 +101,39 @@ export function createRefresh(ports: RefreshPorts) {
       const reader = createReader(ports.run, ports.bf())
       const status = await reader.read(READS.status)
       if (!status.ok) return await fail(status)
-      const events = eventsOf(status.json)
       if (mode === 'poll') {
-        const before = await ports.data.get()
-        if (before.model !== null && before.events === events && !before.failed) {
-          // What waits in the other intents changes without this intent's count moving, so the list
-          // is read on each poll; a failed read keeps the last good card.
-          const waiting = await reader.read(READS.waiting)
-          const at = await ports.now()
-          if (waiting.ok) {
-            const m = before.model
-            const list = buildList(waiting.json, m.space, m.intent)
-            const moved = JSON.stringify(list) !== JSON.stringify(m.list)
-            // Reading the count is a read: the stamp moves, the model stays unless the list moved.
-            await ports.data.update(d => ({ ...d, readAt: at, model: moved && d.model !== null ? { ...d.model, list } : d.model }))
-          } else {
-            // The list could not be read: say so, keep the last good card and leave the stamp alone.
-            return await fail(waiting)
-          }
+        const before = (await ports.data.get()).model
+        const failed = (await ports.data.get()).failed
+        const now = parseStatus(status.json)
+        if (before !== null && !failed && mark(before) === mark(now)) {
+          // The status is fresh: its lines follow the disk even when no event was written.
+          await keep({ ...before, ...now })
           return 'unchanged'
         }
       }
-      return await readRest(status.json, events)
+      return await readRest(status.json)
     } finally {
       busy = false
     }
+  }
+
+  // The cleanup list with the sizes on disk, for the person who opened the Cleanup tab.
+  async function sizes(): Promise<void> {
+    const model = (await ports.data.get()).model
+    if (model === null || model.intent === '') return
+    const r = await createReader(ports.run, ports.bf()).read(READS.cleanupSizes)
+    if (!r.ok) {
+      await fail(r)
+      return
+    }
+    const cleanup = parseCleanup(r.json)
+    const measured: FactoryPanelData['sizes'] = {}
+    for (const e of cleanup.entries) if (e.size !== null) measured[e.key] = e.size
+    await ports.data.update(d => {
+      // An answer for an intent the session has left is dropped.
+      if (d.model === null || d.model.space !== model.space || d.model.intent !== model.intent) return d
+      return { ...d, model: { ...d.model, cleanup }, sizes: measured }
+    })
   }
 
   return {
@@ -140,6 +141,7 @@ export function createRefresh(ports: RefreshPorts) {
     full: () => run('full'),
     // On the interval while the pane or the status line is on screen.
     poll: () => run('poll'),
+    sizes,
   }
 }
 

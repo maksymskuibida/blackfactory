@@ -1,7 +1,0 @@
-# Files not yet converted by U-223 (C-66). Each line is a path under crates/bf/src, or path::function for a thin form.
-wavecheck.rs
-waits.rs
-rerun.rs
-repaircopy.rs
-cost.rs
-copyplace.rs

@@ -4,7 +4,9 @@
 //! gate say the same. The engine writes it again whenever a gate is opened; a session never edits it.
 //! The words of the section come from the strings, none from here.
 
+use crate::flow::page::{Item, Page};
 use crate::strings::t;
+use serde_json::{json, Map, Value};
 use std::collections::BTreeSet;
 
 /// One line of the open list or of the notes: an entry with its facts.
@@ -18,15 +20,86 @@ pub struct Entry {
     pub parts: Vec<(String, String)>,
 }
 
+/// The longest id of an item, as the records and the page template take it.
+const ID_MAX: usize = 80;
+
+/// The id of a row the engine makes: the id of what the row is about, behind the name of its list, so that
+/// it never meets the id of the thing itself. An id that gets too long, or that holds a sign an id may not
+/// hold, ends in a short hash of what it stands for.
+pub fn row_id(list: &str, id: &str) -> String {
+    let whole = format!("{list}.{id}");
+    if crate::flow::page::id_ok(&whole) {
+        return whole;
+    }
+    let hash = &crate::util::sha256_hex(whole.as_bytes())[..8];
+    let head: String = whole
+        .chars()
+        .map(
+            |c| match c.is_ascii_alphanumeric() || "_-.:@+".contains(c) {
+                true => c,
+                false => '-',
+            },
+        )
+        .take(ID_MAX - 9)
+        .collect();
+    format!("{head}~{hash}")
+}
+
+/// An id as the page builds an address from it: ids that differ only in signs are one address.
+pub fn slug(id: &str) -> String {
+    let mut out = String::new();
+    for c in id.chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+        } else if !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    out
+}
+
+/// Give a row of `rows` whose id is in `used` already an id of its own, and note every id as used. The page
+/// takes an address once, and a record may hold an item with the id of an entry. `used` holds addresses
+/// ([`slug`]). A row that gets another id shows its own as a fact: that is the id `bf word` takes.
+pub fn set_apart(used: &mut BTreeSet<String>, list: &str, rows: &mut [Entry]) {
+    for e in rows {
+        let own = e.id.clone();
+        let mut n = 1;
+        while !used.insert(slug(&e.id)) {
+            e.id = match n {
+                1 => row_id(list, &own),
+                _ => row_id(list, &format!("{own}.{n}")),
+            };
+            n += 1;
+        }
+        if e.id != own {
+            e.parts.insert(0, ("id".into(), own));
+        }
+    }
+}
+
 /// What the page data of a gate holds.
 pub struct GateData<'a> {
     pub name: &'a str,
     pub kind: &'a str,
     pub round: u64,
+    /// What the human must see before they approve, at the top of the page; empty when there is nothing.
+    pub caution: &'a str,
     /// The records as given: (file name, text).
     pub records: &'a [(String, String)],
     pub open: &'a [Entry],
     pub notes: &'a [Entry],
+    /// The ids of the promises in the snapshot of the gate: what an approval covers.
+    pub promises: &'a BTreeSet<String>,
+    /// Sections the engine writes itself, after the open list and before the records (the final gate's).
+    pub extra: &'a [Section],
+}
+
+/// A section of the page that the engine writes itself.
+pub struct Section {
+    pub name: String,
+    pub note: String,
+    pub entries: Vec<Entry>,
 }
 
 /// The text of a record from its first section or item on: its title and head lines are the page's own.
@@ -63,7 +136,8 @@ fn approve_kinds(text: &str) -> Vec<String> {
 }
 
 fn entry(out: &mut String, e: &Entry) {
-    out.push_str(&format!("- {} | {} | {}\n", e.id, e.kind, e.sentence));
+    let sentence = e.sentence.replace('\n', "\n  ");
+    out.push_str(&format!("- {} | {} | {sentence}\n", e.id, e.kind));
     for (name, text) in &e.parts {
         if text.trim().is_empty() {
             continue;
@@ -74,6 +148,28 @@ fn entry(out: &mut String, e: &Entry) {
             out.push_str(&format!("    {more}\n"));
         }
     }
+}
+
+/// The facts of the engine's own entries, each with the key of its label.
+const FACTS: [(&str, &str); 8] = [
+    ("id", "flowcmd.page.fact.id"),
+    ("was", "flowcmd.page.fact.was"),
+    ("was-part", "flowcmd.page.fact.was_part"),
+    ("now", "flowcmd.page.fact.now"),
+    ("now-part", "flowcmd.page.fact.now_part"),
+    ("why", "flowcmd.page.fact.why"),
+    ("who", "flowcmd.page.fact.who"),
+    ("cost", "flowcmd.page.fact.cost"),
+];
+
+/// The lines under the title: what the gate is, and the caution when there is one.
+fn intro(g: &GateData, vals: &[(&str, &str)]) -> String {
+    [t("flowcmd.page.intro", vals), g.caution.to_string()]
+        .iter()
+        .filter(|s| !s.is_empty())
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The page data of a gate as text of the record format.
@@ -98,24 +194,13 @@ pub fn render(g: &GateData) -> String {
             kinds.into_iter().collect::<Vec<_>>().join(", ")
         ));
     }
-    out.push_str(&format!("intro: {}\n", t("flowcmd.page.intro", &vals)));
+    out.push_str(&format!("intro: {}\n", intro(g, &vals)));
     out.push_str(&format!(
         "gate-question: {}\n",
         t("flowcmd.page.question", &vals)
     ));
-    for f in ["was", "now", "why", "who", "cost"] {
-        out.push_str(&format!(
-            "fact.{f}: {}\n",
-            t(&format!("flowcmd.page.fact.{f}"), &[])
-        ));
-    }
-    for (_, text) in g.records {
-        let b = body(text);
-        if !b.trim().is_empty() {
-            out.push('\n');
-            out.push_str(b.trim_end());
-            out.push('\n');
-        }
+    for (f, key) in FACTS {
+        out.push_str(&format!("fact.{f}: {}\n", t(key, &[])));
     }
     out.push_str(&format!("\n## {}\n", t("flowcmd.page.open.title", &[])));
     let note = if g.open.is_empty() {
@@ -127,6 +212,30 @@ pub fn render(g: &GateData) -> String {
     for e in g.open {
         entry(&mut out, e);
     }
+    for s in g.extra {
+        out.push_str(&format!("\n## {}\n", s.name));
+        if !s.note.is_empty() {
+            out.push_str(&format!("note: {}\n", s.note));
+        }
+        out.push('\n');
+        for e in &s.entries {
+            entry(&mut out, e);
+        }
+    }
+    for (_, text) in g.records {
+        let b = body(text);
+        if b.trim().is_empty() {
+            continue;
+        }
+        out.push('\n');
+        // Items that stand before the first section of a record would fall into the open list, so they
+        // get a section of their own.
+        if !b.starts_with("## ") {
+            out.push_str(&format!("## {}\n\n", t("flowcmd.page.records.title", &[])));
+        }
+        out.push_str(b.trim_end());
+        out.push('\n');
+    }
     if !g.notes.is_empty() {
         out.push_str(&format!("\n## {}\n", t("flowcmd.page.notes.title", &[])));
         out.push_str(&format!("note: {}\n\n", t("flowcmd.page.notes.note", &[])));
@@ -135,6 +244,313 @@ pub fn render(g: &GateData) -> String {
         }
     }
     out
+}
+
+/// The parts of an item the page template shows as one text; `code`, `picture` and `link` are lists, and every
+/// other part is a fact.
+const FIELDS: [&str; 6] = ["quote", "more", "problem", "options", "undo", "state"];
+
+/// The text of a promise as a snapshot keeps it, cut into its sentence and its parts, each on one line.
+fn promise_lines(text: &str) -> (String, Vec<String>) {
+    let mut lines = text.lines();
+    let first = lines.next().unwrap_or("");
+    let sentence = match first.strip_prefix("- ").map(|r| r.splitn(3, '|')) {
+        Some(mut cells) => cells.nth(2).unwrap_or(first).trim().to_string(),
+        None => first.trim().to_string(),
+    };
+    let mut parts: Vec<String> = Vec::new();
+    for line in lines.filter(|l| !l.trim().is_empty()) {
+        let deeper = line.starts_with("    ");
+        match parts.last_mut().filter(|_| deeper) {
+            Some(last) => {
+                last.push(' ');
+                last.push_str(line.trim());
+            }
+            None => parts.push(line.trim().to_string()),
+        }
+    }
+    (sentence, parts)
+}
+
+/// One item as the template's JSON form holds it: its id, kind and sentence, the parts the template knows
+/// by name, and the rest as facts. A line that is no `name: text` part joins the detail.
+fn item_json(id: &str, kind: &str, sentence: &str, parts: &[(String, String)]) -> Value {
+    let mut o = Map::new();
+    o.insert("id".into(), json!(id));
+    o.insert("kind".into(), json!(kind));
+    o.insert("text".into(), json!(sentence));
+    let mut facts: Vec<Value> = Vec::new();
+    for (name, text) in parts {
+        if text.trim().is_empty() {
+            continue;
+        }
+        let field = if name.is_empty() {
+            "more"
+        } else {
+            name.as_str()
+        };
+        match field {
+            // A page may show several of each, so they are lists.
+            "link" | "picture" | "code" => {
+                let one = match field {
+                    "code" => text.clone(),
+                    _ => text.replace('\n', " "),
+                };
+                if let Some(list) = o.entry(field).or_insert_with(|| json!([])).as_array_mut() {
+                    list.push(json!(one));
+                }
+            }
+            _ if FIELDS.contains(&field) => {
+                let between = if field == "options" { " | " } else { "\n" };
+                let text = text.replace('\n', between);
+                let joined = match o.get(field).and_then(|v| v.as_str()) {
+                    Some(old) => [old, text.as_str()].join(between),
+                    None => text,
+                };
+                o.insert(field.into(), json!(joined));
+            }
+            // Both texts of a change: the sentence, then each part of the promise on a line of its own.
+            "was" | "now" if kind == "change" => {
+                let (first, rest) = promise_lines(text);
+                facts.push(json!({"k": field, "value": first}));
+                let part = [field, "part"].join("-");
+                facts.extend(rest.iter().map(|l| json!({"k": part, "value": l})));
+            }
+            _ => facts.push(json!({"k": name, "value": text})),
+        }
+    }
+    if !facts.is_empty() {
+        o.insert("facts".into(), Value::Array(facts));
+    }
+    Value::Object(o)
+}
+
+/// An item of a record as the page gets it: the code with its indentation, and a mark on what an approval covers.
+fn record_item(it: &Item, promises: &BTreeSet<String>) -> Value {
+    let mut v = item_json(&it.id, &it.kind, &it.sentence, &it.parts);
+    let code: Vec<&String> = it.code.iter().filter(|c| !c.trim().is_empty()).collect();
+    if !code.is_empty() {
+        v["code"] = json!(code);
+    }
+    if promises.contains(&it.id) {
+        v["approve"] = json!(true);
+    }
+    v
+}
+
+/// A heading of the page while it is put together: its note, and its groups or its items.
+#[derive(Default)]
+struct Part {
+    name: String,
+    note: String,
+    groups: Vec<Part>,
+    items: Vec<Value>,
+}
+
+/// The part of that name, made at the end when there is none. The sections of several records that carry one
+/// name are one section of the page.
+fn part_named<'a>(parts: &'a mut Vec<Part>, name: &str) -> &'a mut Part {
+    let at = parts.iter().position(|p| p.name == name);
+    let at = at.unwrap_or_else(|| {
+        parts.push(Part {
+            name: name.to_string(),
+            ..Part::default()
+        });
+        parts.len() - 1
+    });
+    &mut parts[at]
+}
+
+fn add_note(to: &mut String, note: &str) {
+    if note.is_empty() || to.as_str() == note {
+        return;
+    }
+    if !to.is_empty() {
+        to.push(' ');
+    }
+    to.push_str(note);
+}
+
+/// The sections of the records in the order they first appear, with their notes, groups and items.
+fn record_sections(pages: &[Page], promises: &BTreeSet<String>) -> Vec<Value> {
+    let mut order: Vec<Part> = Vec::new();
+    for page in pages {
+        // Items before the first section stand in a section of their own, which comes first.
+        let loose = t("flowcmd.page.records.title", &[]);
+        if page.items.iter().any(|i| i.section.is_empty()) {
+            part_named(&mut order, &loose);
+        }
+        for h in &page.sections {
+            let s = part_named(&mut order, &h.name);
+            add_note(&mut s.note, &h.note);
+            for g in &h.groups {
+                add_note(&mut part_named(&mut s.groups, &g.name).note, &g.note);
+            }
+        }
+        for it in &page.items {
+            let name = if it.section.is_empty() {
+                &loose
+            } else {
+                &it.section
+            };
+            let s = part_named(&mut order, name);
+            part_named(&mut s.groups, &it.group)
+                .items
+                .push(record_item(it, promises));
+        }
+    }
+    order
+        .into_iter()
+        .map(|mut s| {
+            // Items that stand in no group come before the groups.
+            s.groups.sort_by_key(|g| !g.name.is_empty());
+            let groups: Vec<Value> = s
+                .groups
+                .into_iter()
+                .map(|g| {
+                    let (id, name) = group_of(&g.name);
+                    json!({"id": id, "name": name, "note": g.note, "items": g.items})
+                })
+                .collect();
+            json!({"name": s.name, "note": s.note, "groups": groups})
+        })
+        .collect()
+}
+
+/// The group heading `J-1 Name` as an id and a name; a heading with no id has the empty id.
+pub fn group_of(heading: &str) -> (String, String) {
+    let mut words = heading.splitn(2, ' ');
+    let first = words.next().unwrap_or("");
+    let rest = words.next().unwrap_or("");
+    let is_id = first.split_once('-').is_some_and(|(a, b)| {
+        (1..=6).contains(&a.len())
+            && a.chars().all(|c| c.is_ascii_alphabetic())
+            && b.chars().next().is_some_and(|c| c.is_ascii_digit())
+            && b.chars().all(|c| c.is_ascii_digit() || c == '.')
+    });
+    if is_id && !rest.is_empty() {
+        (first.to_string(), rest.to_string())
+    } else {
+        (String::new(), heading.to_string())
+    }
+}
+
+/// The head lines of a record that have a place of their own on the page, or say something to the engine only.
+const HEAD: [&str; 12] = [
+    "version",
+    "name",
+    "intro",
+    "gate-question",
+    "approve",
+    "date",
+    "author",
+    "source",
+    "crumbs",
+    "reasons",
+    "rules",
+    "title",
+];
+
+/// The page data of a gate as the engine read it, in the JSON form the page template takes: the open list
+/// first, then the sections of the records as parsed, then the notes. The text form and this one hold the
+/// same items, so the page and the snapshot of the gate say the same.
+pub fn render_json(g: &GateData, pages: &[Page]) -> Value {
+    let round = g.round.to_string();
+    let vals = [
+        ("name", g.name),
+        ("kind", g.kind),
+        ("round", round.as_str()),
+    ];
+    let mut labels = Map::new();
+    let mut strings = Map::new();
+    let mut facts: Vec<Value> = Vec::new();
+    for (key, val) in pages.iter().flat_map(|p| p.head.iter()) {
+        if let Some(word) = key.strip_prefix("fact.") {
+            labels.entry(word).or_insert_with(|| json!(val));
+        } else if let Some(word) = key.strip_prefix("string.") {
+            strings.entry(word).or_insert_with(|| json!(val));
+        } else if !HEAD.contains(&key.as_str()) && !val.is_empty() {
+            let fact = json!({"label": key, "value": val});
+            if !facts.contains(&fact) {
+                facts.push(fact);
+            }
+        }
+    }
+    // The engine's own words for the facts of its own entries.
+    for (f, key) in FACTS {
+        labels.insert(f.into(), json!(t(key, &[])));
+    }
+    let entries = |list: &[Entry]| -> Vec<Value> {
+        list.iter()
+            .map(|e| item_json(&e.id, &e.kind, &e.sentence, &e.parts))
+            .collect()
+    };
+    let mut sections: Vec<Value> = Vec::new();
+    let open_note = if g.open.is_empty() {
+        t("flowcmd.page.open.none", &[])
+    } else {
+        t("flowcmd.page.open.note", &[])
+    };
+    let groups = if g.open.is_empty() {
+        json!([])
+    } else {
+        json!([{"id": "", "name": "", "items": entries(g.open)}])
+    };
+    sections.push(json!({
+        "name": t("flowcmd.page.open.title", &[]),
+        "note": open_note,
+        "groups": groups,
+    }));
+    for s in g.extra {
+        let groups = if s.entries.is_empty() {
+            json!([])
+        } else {
+            json!([{"id": "", "name": "", "items": entries(&s.entries)}])
+        };
+        sections.push(json!({"name": s.name, "note": s.note, "groups": groups}));
+    }
+    sections.extend(record_sections(pages, g.promises));
+    if !g.notes.is_empty() {
+        sections.push(json!({
+            "name": t("flowcmd.page.notes.title", &[]),
+            "note": t("flowcmd.page.notes.note", &[]),
+            "folded": true,
+            "groups": [{"id": "", "name": "", "items": entries(g.notes)}],
+        }));
+    }
+    let mut out = Map::new();
+    out.insert("title".into(), json!(t("flowcmd.page.title", &vals)));
+    out.insert("version".into(), json!(g.round));
+    out.insert("name".into(), json!(format!("gate-{}", g.name)));
+    out.insert("intro".into(), json!(intro(g, &vals)));
+    out.insert("gate".into(), json!(t("flowcmd.page.question", &vals)));
+    out.insert("fact_labels".into(), Value::Object(labels));
+    // Which items an approval covers is said on each of them, never by kind: a kind that one record names in its
+    // `approve:` line can stand in another record that does not.
+    out.insert("approve".into(), json!([]));
+    let changes: Vec<&String> = pages.iter().flat_map(|p| p.changes.iter()).collect();
+    if !changes.is_empty() {
+        out.insert("changes".into(), json!(changes));
+    }
+    if !strings.is_empty() {
+        out.insert("strings".into(), Value::Object(strings));
+    }
+    if !facts.is_empty() {
+        out.insert("facts".into(), Value::Array(facts));
+    }
+    for key in ["date", "author", "source", "crumbs", "reasons"] {
+        let found = pages.iter().find_map(|p| {
+            p.head
+                .iter()
+                .find(|(k, _)| k == key)
+                .map(|(_, v)| v.clone())
+        });
+        if let Some(v) = found {
+            out.insert(key.into(), json!(v));
+        }
+    }
+    out.insert("sections".into(), Value::Array(sections));
+    Value::Object(out)
 }
 
 #[cfg(test)]
@@ -152,6 +568,10 @@ mod tests {
         ]
     }
 
+    fn promises() -> BTreeSet<String> {
+        ["N-1", "N-2", "N-5"].map(String::from).into()
+    }
+
     fn change() -> Entry {
         Entry {
             id: "chg-N-1".into(),
@@ -167,15 +587,40 @@ mod tests {
     }
 
     #[test]
+    fn a_row_whose_id_is_taken_gets_its_own_and_an_id_is_never_too_long() {
+        let long = "N-".to_string() + &"9".repeat(78);
+        let row = |id: &str| Entry {
+            id: id.into(),
+            ..change()
+        };
+        let mut used: BTreeSet<String> = ["D-1".to_string(), long.clone()].into();
+        let mut rows = vec![row("D-1"), row("D-2"), row("D-1"), row(&long), row(&long)];
+        set_apart(&mut used, "list", &mut rows);
+        let ids: BTreeSet<&str> = rows.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids.len(), 5, "{ids:?}");
+        assert!(ids.contains("list.D-1") && ids.contains("D-2") && ids.contains("list.D-1.2"));
+        assert!(ids.iter().all(|i| crate::flow::page::id_ok(i)), "{ids:?}");
+        let (one, two) = (row_id("cleanup", "old copy"), row_id("cleanup", "old/copy"));
+        assert!(
+            crate::flow::page::id_ok(&one) && one.starts_with("cleanup.old-copy~"),
+            "{one}"
+        );
+        assert_ne!(one, two);
+    }
+
+    #[test]
     fn the_page_data_parses_and_holds_the_same_promises_as_the_records() {
         let recs = records();
         let g = GateData {
+            caution: "",
             name: "d1",
             kind: "design",
             round: 2,
             records: &recs,
             open: &[change()],
             notes: &[],
+            extra: &[],
+            promises: &promises(),
         };
         let text = render(&g);
         let page = parse("gate-d1.md", &text).unwrap();
@@ -197,12 +642,15 @@ mod tests {
     fn the_open_list_is_a_section_with_each_entry_and_its_facts() {
         let recs = records();
         let g = GateData {
+            caution: "",
             name: "d1",
             kind: "design",
             round: 1,
             records: &recs,
             open: &[change()],
             notes: &[],
+            extra: &[],
+            promises: &promises(),
         };
         let page = parse("g.md", &render(&g)).unwrap();
         let e = page.items.iter().find(|i| i.id == "chg-N-1").unwrap();
@@ -224,12 +672,15 @@ mod tests {
             parts: vec![],
         };
         let g = GateData {
+            caution: "",
             name: "d1",
             kind: "look",
             round: 1,
             records: &recs,
             open: &[],
             notes: &[note],
+            extra: &[],
+            promises: &promises(),
         };
         let text = render(&g);
         assert!(text.contains("note: Nothing waits for your word."));
@@ -244,5 +695,161 @@ mod tests {
         assert!(b.starts_with("## Requirements"));
         assert!(!b.contains("# Design"));
         assert_eq!(body(REC2), "- N-5 | promise | Five.");
+    }
+    #[test]
+    fn the_open_list_stands_before_the_sections_of_the_records_in_both_forms() {
+        let recs = records();
+        let pages = vec![parse("a", REC).unwrap(), parse("b", REC2).unwrap()];
+        let g = GateData {
+            caution: "",
+            name: "d1",
+            kind: "design",
+            round: 1,
+            records: &recs,
+            open: &[change()],
+            notes: &[],
+            extra: &[],
+            promises: &promises(),
+        };
+        let text = render(&g);
+        let at = |needle: &str| text.find(needle).unwrap();
+        assert!(at("## Open list") < at("## Requirements"));
+        assert!(at("## Open list") < at("- N-5"));
+        // The items of a record that has no section do not fall into the open list.
+        let page = parse("g.md", &text).unwrap();
+        let five = page.items.iter().find(|i| i.id == "N-5").unwrap();
+        assert_eq!(five.section, "Records");
+        let json = render_json(&g, &pages);
+        let names: Vec<&str> = json["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["Open list", "Requirements", "Records"]);
+    }
+
+    #[test]
+    fn the_json_form_holds_every_item_with_its_parts_and_facts() {
+        let recs = records();
+        let pages = vec![parse("a", REC).unwrap(), parse("b", REC2).unwrap()];
+        let g = GateData {
+            caution: "",
+            name: "d1",
+            kind: "design",
+            round: 2,
+            records: &recs,
+            open: &[change()],
+            notes: &[],
+            extra: &[],
+            promises: &promises(),
+        };
+        let j = render_json(&g, &pages);
+        assert_eq!(j["version"], 2);
+        assert_eq!(j["name"], "gate-d1");
+        assert_eq!(j["approve"], json!([]), "the items say it, not the kinds");
+        assert_eq!(j["fact_labels"]["was"], "Approved text");
+        let items: Vec<&Value> = j["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|s| s["groups"].as_array().unwrap())
+            .flat_map(|g| g["items"].as_array().unwrap())
+            .collect();
+        let ids: Vec<&str> = items.iter().map(|i| i["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["chg-N-1", "N-1", "N-2", "N-5"]);
+        let chg = items[0];
+        assert_eq!(chg["kind"], "change");
+        let facts = chg["facts"].as_array().unwrap();
+        assert!(facts.contains(&json!({"k": "was", "value": "One."})));
+        assert!(facts.contains(&json!({"k": "was-part", "value": "more: detail"})));
+        assert!(facts.iter().any(|f| f["k"] == "cost"));
+        assert!(chg.get("undo").is_none(), "an empty part is left out");
+        assert_eq!(
+            items[1]["more"], "detail",
+            "a named part of the template stays a field"
+        );
+        assert!(items[1..].iter().all(|i| i["approve"] == true));
+        assert!(chg.get("approve").is_none());
+    }
+
+    #[test]
+    fn the_json_form_loses_nothing_of_a_record() {
+        const FULL: &str = "# Full\n\ndate: 2026-01-12\nowner: the team\nfact.when: Due\nstring.whyAsk: Why?\nchanges:\n- A line.\n\n## One\nnote: Of the section.\n\n### J-1 Group\nnote: Of the group.\n\n- N-1 | promise | One.\n  code:\n    if a:\n        b\n  link: a.example | A\n  link: b.example | B\n  options: a) first\n    b) second\n  when: Friday\n- N-9 | context | Nine.\n\n## Two\nnote: Nothing yet.\n";
+        let recs = vec![("full.md".to_string(), FULL.to_string())];
+        let g = GateData {
+            caution: "",
+            name: "d1",
+            kind: "design",
+            round: 1,
+            records: &recs,
+            open: &[],
+            notes: &[],
+            extra: &[],
+            promises: &promises(),
+        };
+        let j = render_json(&g, &[parse("full.md", FULL).unwrap()]);
+        let one = &j["sections"][1];
+        assert_eq!(one["note"], "Of the section.");
+        assert_eq!(one["groups"][0]["note"], "Of the group.");
+        assert_eq!(j["sections"][2]["note"], "Nothing yet.");
+        let items = &one["groups"][0]["items"];
+        assert_eq!(items[0]["code"], json!(["if a:\n    b"]));
+        assert_eq!(items[0]["link"], json!(["a.example | A", "b.example | B"]));
+        assert_eq!(items[0]["options"], "a) first | b) second");
+        assert_eq!(items[0]["facts"], json!([{"k": "when", "value": "Friday"}]));
+        assert_eq!(items[0]["approve"], true);
+        assert!(items[1].get("approve").is_none());
+        assert_eq!(j["changes"], json!(["A line."]));
+        assert_eq!(j["strings"]["whyAsk"], "Why?");
+        assert_eq!(j["fact_labels"]["when"], "Due");
+        assert_eq!(j["facts"], json!([{"label": "owner", "value": "the team"}]));
+    }
+
+    #[test]
+    fn a_row_whose_address_is_taken_gets_another_id_and_shows_its_own() {
+        let mut used: BTreeSet<String> = [slug("chg.N.1")].into();
+        let mut rows = [change()];
+        set_apart(&mut used, "list", &mut rows);
+        assert_eq!(rows[0].id, "list.chg-N-1");
+        assert_eq!(rows[0].parts[0], ("id".to_string(), "chg-N-1".to_string()));
+        let mut free = [Entry {
+            id: "D-1".into(),
+            ..change()
+        }];
+        set_apart(&mut used, "list", &mut free);
+        assert_eq!(free[0].id, "D-1");
+    }
+
+    #[test]
+    fn an_empty_open_list_is_a_section_with_a_note_and_no_group_in_the_json_form() {
+        let recs = records();
+        let pages = vec![parse("a", REC).unwrap()];
+        let g = GateData {
+            caution: "",
+            name: "d1",
+            kind: "look",
+            round: 1,
+            records: &recs,
+            open: &[],
+            notes: &[],
+            extra: &[],
+            promises: &promises(),
+        };
+        let j = render_json(&g, &pages);
+        let open = &j["sections"][0];
+        assert_eq!(open["name"], "Open list");
+        assert_eq!(open["note"], "Nothing waits for your word.");
+        assert_eq!(open["groups"], json!([]));
+    }
+
+    #[test]
+    fn a_group_heading_with_an_id_is_split_and_one_without_is_kept() {
+        assert_eq!(group_of("J-1 Rules"), ("J-1".into(), "Rules".into()));
+        assert_eq!(
+            group_of("Plain group"),
+            (String::new(), "Plain group".into())
+        );
+        assert_eq!(group_of("J-1"), (String::new(), "J-1".into()));
     }
 }

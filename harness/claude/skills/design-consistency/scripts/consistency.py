@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Report records of an intent that disagree with each other, one line each.
 
-Usage: bf record list --json | python3 consistency.py [--repo <workspace>]
+Usage: python3 consistency.py [--repo <checkout>] [--in <file>]
 
-It reads the `items` of `bf record list --json` on standard input (the tests give a
-fixture by path with `--in <file>`), only reads, and calls no program but `git show`.
-Standard library only, so the system python3 of any machine runs it.
+It reads JSON on standard input, or from `--in <file>`: an object whose `items` is a list of
+records (each with `id`, `kind`, `title` and its other fields), or the plain list. With `--repo`,
+and `space` and `intent` in the object, it also compares with the records of the last commit
+(`git show`, records kept as `.toml` files in the folder layout of the earlier flow). It only
+reads, and calls no program but `git show`. Standard library only, so the system python3 of any
+machine runs it.
 """
 import json
 import re

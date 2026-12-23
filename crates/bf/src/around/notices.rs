@@ -35,6 +35,8 @@ pub struct Notice {
     pub id: &'static str,
     /// What it speaks of, so it is told once: a repository folder or a place.
     pub target: String,
+    /// Told at every call, not once in a session.
+    pub every_time: bool,
     pub text: String,
 }
 
@@ -72,13 +74,21 @@ pub fn for_command(line: &str, cwd: &Path, facts: &dyn Facts) -> Vec<Notice> {
             got.push(n);
         }
         if facts.has_intent() {
-            if let Some(n) = cleanup(&w, &p, line, &at, facts) {
+            // `git -C dir` makes its worktree or clone from `dir`.
+            let from = if prog == "git" { &dir } else { &at };
+            if let Some(n) = cleanup(&w, &p, line, from, facts) {
                 got.push(n);
             }
         }
         for n in got {
-            if !out.iter().any(|o| o.id == n.id && o.target == n.target) {
-                out.push(n);
+            match out
+                .iter()
+                .position(|o| o.id == n.id && o.target == n.target)
+            {
+                None => out.push(n),
+                // The push of `git commit && git push` is the one that is told every time.
+                Some(i) if n.every_time && !out[i].every_time => out[i] = n,
+                Some(_) => {}
             }
         }
     }
@@ -131,6 +141,7 @@ fn leak_audit(w: &[String], dir: &Path, facts: &dyn Facts) -> Option<Notice> {
         ("gh", "pr", "create") | ("gh", "pr", "merge") | ("gh", "release", "create") => {
             (true, false)
         }
+        ("gh", "repo", "create") if w.iter().any(|a| a == "--push") => (true, false),
         _ => return None,
     };
     let key = dir.to_string_lossy().to_string();
@@ -138,11 +149,13 @@ fn leak_audit(w: &[String], dir: &Path, facts: &dyn Facts) -> Option<Notice> {
         Public::No => None,
         Public::Yes => Some(Notice {
             id: "leak-audit",
+            every_time: is_push,
             target: key,
             text: t("around.notice.leak.public", &[]),
         }),
         Public::Unknown if is_push && !is_commit => Some(Notice {
             id: "leak-audit",
+            every_time: true,
             target: key,
             text: t("around.notice.leak.unknown", &[]),
         }),
@@ -195,6 +208,13 @@ fn positionals<'a>(words: &'a [String], value_opts: &[&str]) -> Vec<&'a str> {
 
 fn cleanup(w: &[String], p: &Parsed, line: &str, at: &Path, facts: &dyn Facts) -> Option<Notice> {
     let prog = w.first()?.as_str();
+    // `npm --prefix dir install` installs in `dir`.
+    if matches!(prog, "npm" | "pnpm") && w.get(1).map(String::as_str) == Some("--prefix") {
+        let dir = join(at, w.get(2)?);
+        let mut rest = vec![prog.to_string()];
+        rest.extend(w.iter().skip(3).cloned());
+        return cleanup(&rest, p, line, &dir, facts);
+    }
     let sub = w.get(1).map(String::as_str).unwrap_or("");
     let rest: &[String] = if w.len() > 2 { &w[2..] } else { &[] };
     let make = |kind: &str, target: Option<PathBuf>| -> Notice {
@@ -208,6 +228,7 @@ fn cleanup(w: &[String], p: &Parsed, line: &str, at: &Path, facts: &dyn Facts) -
         Notice {
             id: "cleanup",
             target: key,
+            every_time: false,
             text,
         }
     };
@@ -244,10 +265,15 @@ fn cleanup(w: &[String], p: &Parsed, line: &str, at: &Path, facts: &dyn Facts) -
             Some(make("copy", Some(join(at, dest))))
         }
         ("cargo", "build" | "test" | "check" | "run" | "nextest" | "clippy" | "doc" | "bench") => {
-            if line.contains("CARGO_TARGET_DIR") || line.contains("--target-dir") {
-                return None;
+            match named_target(p, line) {
+                Named::Nowhere => new_place(facts, at, "target", "build"),
+                // A value only the shell can read: nothing true can be said of the place.
+                Named::Unread => None,
+                Named::At(value) => {
+                    let place = join(at, &value);
+                    (!facts.is_dir(&place)).then(|| make("build", Some(place)))
+                }
             }
-            new_place(facts, at, "target", "build")
         }
         ("npm" | "pnpm" | "yarn", "install" | "i" | "ci" | "add") => {
             new_place(facts, at, "node_modules", "build")
@@ -267,11 +293,53 @@ fn cleanup(w: &[String], p: &Parsed, line: &str, at: &Path, facts: &dyn Facts) -
         }
         ("docker", "build") => Some(make("other", None)),
         ("docker", "compose") if rest.first().map(String::as_str) == Some("up") => {
-            let _ = p;
             Some(make("other", None))
         }
         _ => None,
     }
+}
+
+/// Where a cargo command was told to build.
+enum Named {
+    Nowhere,
+    At(String),
+    Unread,
+}
+
+/// The target folder the command names, or the line set for it before it.
+fn named_target(p: &Parsed, line: &str) -> Named {
+    const ENV: &str = "CARGO_TARGET_DIR=";
+    let mut value = None;
+    let mut words = p.words.iter();
+    while let Some(w) = words.next() {
+        if let Some(v) = w.strip_prefix("--target-dir=") {
+            value = Some(v.to_string());
+        } else if w == "--target-dir" {
+            value = words.next().cloned();
+        } else if let Some(v) = w.strip_prefix(ENV) {
+            value.get_or_insert_with(|| v.to_string());
+        }
+    }
+    if value.is_none() && line.contains(ENV) {
+        value = shellparse::commands(line)
+            .iter()
+            .flat_map(|c| c.words.iter())
+            .filter_map(|w| w.strip_prefix(ENV))
+            .next_back()
+            .map(str::to_string);
+    }
+    let Some(v) = value.filter(|v| !v.is_empty()) else {
+        return Named::Nowhere;
+    };
+    let v = v
+        .strip_prefix("$HOME/")
+        .or_else(|| v.strip_prefix("${HOME}/"))
+        .map(|rest| format!("~/{rest}"))
+        .unwrap_or(v);
+    if v.contains(['$', '`']) {
+        return Named::Unread;
+    }
+    Named::At(v)
 }
 
 /// A build whose output place does not exist yet: the first build in a place, so the second one is silent.
@@ -284,15 +352,18 @@ fn new_place(facts: &dyn Facts, at: &Path, name: &str, kind: &str) -> Option<Not
     let place = at.join(name);
     Some(Notice {
         id: "cleanup",
+        every_time: false,
         target: place.to_string_lossy().to_string(),
         text: t_cleanup(kind, &place.to_string_lossy()),
     })
 }
 
 fn t_cleanup(kind: &str, target: &str) -> String {
+    // Quoted where it needs it, so the command in the notice can be run as it stands.
+    let target = crate::remote::shown_dir(target.as_ref());
     t(
         "around.notice.cleanup",
-        &[("kind", kind), ("target", target)],
+        &[("kind", kind), ("target", &target)],
     )
 }
 
@@ -374,6 +445,22 @@ mod tests {
 
     fn ids(v: &[Notice]) -> Vec<&'static str> {
         v.iter().map(|n| n.id).collect()
+    }
+
+    #[test]
+    fn a_build_into_a_new_target_folder_is_named_and_a_known_one_is_silent() {
+        let mut f = facts(Public::No);
+        for line in [
+            "CARGO_TARGET_DIR=/other/out cargo build",
+            "export CARGO_TARGET_DIR=/other/out && cargo test",
+            "cargo build --target-dir /other/out",
+        ] {
+            let n = for_command(line, Path::new("/w"), &f);
+            assert_eq!(n[0].target, "/other/out", "{line}");
+        }
+        f.dirs.insert("/other/out".into());
+        assert!(for_command("cargo build --target-dir=/other/out", Path::new("/w"), &f).is_empty());
+        assert!(for_command("CARGO_TARGET_DIR=$OUT cargo build", Path::new("/w"), &f).is_empty());
     }
 
     #[test]
@@ -520,7 +607,10 @@ mod tests {
 
     #[test]
     fn a_build_that_names_its_own_folder_is_no_new_place() {
-        let f = facts(Public::No);
+        let mut f = facts(Public::No);
+        let new = for_command("CARGO_TARGET_DIR=/x/t cargo build", Path::new("/w"), &f);
+        assert_eq!(ids(&new), vec!["cleanup"]);
+        f.dirs.insert(PathBuf::from("/x/t"));
         assert!(for_command("CARGO_TARGET_DIR=/x/t cargo build", Path::new("/w"), &f).is_empty());
         assert!(for_command("cargo build --target-dir /x/t", Path::new("/w"), &f).is_empty());
     }
@@ -582,5 +672,32 @@ mod tests {
             assert!(!s.contains('\u{2014}'), "{k}");
             assert!(!s.to_lowercase().contains("refus"), "{k}");
         }
+    }
+
+    #[test]
+    fn a_push_is_told_every_time_and_a_quoted_path_can_be_run() {
+        let f = facts(Public::Yes);
+        let push = for_command("git push", Path::new("/w"), &f);
+        assert!(push[0].every_time, "{push:?}");
+        let commit = for_command("git commit -m x", Path::new("/w"), &f);
+        assert!(!commit[0].every_time, "{commit:?}");
+        let tree = for_command("git -C app worktree add '../my tree'", Path::new("/w"), &f);
+        assert!(
+            tree.iter().any(|n| n.text.contains("'/w/app/../my tree'")),
+            "{tree:?}"
+        );
+    }
+
+    #[test]
+    fn a_commit_and_a_push_in_one_line_give_the_notice_of_the_push() {
+        let got = for_command(
+            "git commit -m x && git push",
+            Path::new("/w"),
+            &facts(Public::Yes),
+        );
+        assert!(
+            got.iter().any(|n| n.id == "leak-audit" && n.every_time),
+            "{got:?}"
+        );
     }
 }

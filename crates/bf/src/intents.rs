@@ -3,21 +3,28 @@
 //! replay of the workspace log, with the space `default` and the flat first intent of an old project
 //! present with no event (R-9). The inside of an intent stays with the parts that own it.
 
+use crate::around::waiting::{waiting, Wait};
 use crate::decisions::{self, Decide, Kind, Named, Thing};
-use crate::events::{self, Place};
+use crate::events::{self};
+use crate::flowcmd::gather::{gather_any, gather_log, Want};
+use crate::lock::guards;
+use crate::reader::own;
 use crate::refusal::{from_key, R};
 use crate::session::files::{self, Words};
+use crate::statecache::Cx;
 use crate::store::layout::{self, DEFAULT_SPACE, FIRST_INTENT};
 use crate::store::Project;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The state of an intent, derived from its own log and plan (D-18).
+/// The state of an intent, derived from its own facts: `Design` until the human approved a design
+/// gate, `Complete` when the intent is finished, `Old` for a run of the old flow.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
     Design,
     Building,
     Complete,
+    Old,
 }
 
 impl State {
@@ -26,6 +33,7 @@ impl State {
             State::Design => "design",
             State::Building => "building",
             State::Complete => "complete",
+            State::Old => "old",
         }
     }
 }
@@ -63,13 +71,14 @@ impl Registry {
     /// The registry a workspace state gives, with `default` and the flat first intent added: what `load`
     /// gives over the state it replays, for a command's context that holds the state already.
     pub fn from_state(p: &Project, ws: &events::WorkspaceState) -> R<Registry> {
-        if !ws.chain_ok || ws.head_error.is_some() {
+        // A reader cannot check the seals, so it takes the log as it reads.
+        if (!ws.chain_ok || ws.head_error.is_some()) && !crate::reader::is_reader(p) {
             let why = ws
                 .chain_error
                 .clone()
                 .or_else(|| ws.head_error.clone())
                 .unwrap_or_default();
-            return Err(from_key("cli.intents.log_broken", &[("why", &why)]));
+            return Err(events::damaged(events::Place::Workspace, &why));
         }
         let mut r = Registry::default();
         r.spaces
@@ -111,102 +120,62 @@ impl Registry {
     }
 }
 
-/// What an intent's own log and plan say about it.
+/// What an intent's own log says about it.
 #[derive(Clone, Debug)]
 pub struct Derived {
     pub state: State,
-    pub merged: bool,
     /// The kinds of what it waits for, from its own state.
     pub waits: Vec<String>,
-    /// The entries of what it waits for that its state alone gives, as data (C-10).
-    pub entries: Vec<Value>,
-    /// What the intent has spent, from its log.
-    pub cost: f64,
-    /// How many reports of work carried no cost (D-58).
-    pub unknown: u64,
 }
 
-fn number_of(id: &str) -> u64 {
-    id.rsplit('-')
-        .next()
-        .and_then(|n| n.parse().ok())
-        .unwrap_or(0)
+/// Derive the state of the intent `space`/`name` from its log, its records and the lines without a seal.
+pub fn derive(cx: &Cx, space: &str, name: &str) -> R<Derived> {
+    derive_at_cx(&mut cx.of_intent(space, name)?)
 }
 
-/// Derive the state of the intent `space`/`name` from its log and its plan (R-3, D-18).
-pub fn derive(p: &Project, space: &str, name: &str) -> R<Derived> {
-    let q = p.clone().with_intent(space, name)?;
-    let st = events::replay(&q)?;
-    derive_from(&q, &st)
+/// The same for the intent in hand.
+pub fn derive_at(q: &Project) -> R<Derived> {
+    derive_at_cx(&mut Cx::uncached(q))
 }
 
-/// The file name of a checkpoint record: the only records the state of an intent reads.
-pub fn is_checkpoint_file(name: &str) -> bool {
-    name.starts_with("K-") && name.ends_with(".toml")
-}
-
-/// The ids of the plan's checkpoints, read from the checkpoint files alone (no other record is
-/// opened), so the state costs the same however many records the plan holds.
-fn checkpoint_ids(q: &Project) -> Vec<String> {
-    let mut ids = Vec::new();
-    if let Ok(rd) = std::fs::read_dir(q.records_dir()) {
-        for e in rd.flatten() {
-            if !is_checkpoint_file(&e.file_name().to_string_lossy()) {
-                continue;
-            }
-            let v = std::fs::read_to_string(e.path())
-                .ok()
-                .and_then(|t| toml::from_str::<Value>(&t).ok());
-            if let Some(v) = v.filter(|v| crate::store::s(v, "kind") == "checkpoint") {
-                ids.push(crate::store::s(&v, "id").to_string());
-            }
-        }
-    }
-    ids
-}
-
-/// The same, from a state already replayed. `q` is the project with the intent in hand.
-pub fn derive_from(q: &Project, st: &events::State) -> R<Derived> {
-    let mut waits: Vec<String> = Vec::new();
-    if st.gates.iter().any(|g| g.status == "open") {
-        waits.push("gate".into());
-    }
-    if st.sync_open.is_some() {
-        waits.push("merge".into());
-    }
-    let entries: Vec<Value> = crate::waits::state_entries(q.space(), q.intent(), st)
-        .iter()
-        .map(|e| e.to_json())
-        .collect();
-    if !st.gate_passed("plan", None) {
+fn derive_at_cx(cx: &mut Cx) -> R<Derived> {
+    if crate::hook::shape::of(cx.project()) == crate::hook::shape::Shape::Old {
         return Ok(Derived {
-            state: State::Design,
-            merged: false,
-            waits,
-            entries,
-            cost: st.cost,
-            unknown: st.unknown_costs,
+            state: State::Old,
+            waits: Vec::new(),
         });
     }
-    let ids = checkpoint_ids(q);
-    let all_closed = !ids.is_empty() && ids.iter().all(|k| st.closed.contains_key(k));
-    let complete = all_closed && st.active_run().is_none();
-    let last = ids.iter().max_by_key(|k| number_of(k));
-    let merged = complete
-        && last
-            .and_then(|k| st.closed.get(k))
-            .is_some_and(|c| c.merged);
+    // One record that does not read must not take the whole list away. The log alone still says how far the intent is,
+    // and which promises changed is then not known.
+    let (mut g, unread) = match gather_any(cx, Want::default()) {
+        Ok(g) => (g, false),
+        Err(_) => (gather_log(cx)?, true),
+    };
+    let now = own::standing(cx, &mut g)?;
+    let on_human = waiting(&now, Vec::new());
+    let mut waits = Vec::new();
+    if on_human.iter().any(|w| matches!(w, Wait::Gate(_))) {
+        waits.push("gate".to_string());
+    }
+    if on_human.iter().any(|w| match w {
+        Wait::Change(_) => !unread,
+        Wait::Entry(_) => true,
+        _ => false,
+    }) {
+        waits.push("list".to_string());
+    }
+    if unread {
+        waits.push("records".to_string());
+    }
     Ok(Derived {
-        state: if complete {
+        state: if now.finished {
             State::Complete
-        } else {
+        } else if now.design_approved {
             State::Building
+        } else {
+            State::Design
         },
-        merged,
         waits,
-        entries,
-        cost: st.cost,
-        unknown: st.unknown_costs,
     })
 }
 
@@ -218,6 +187,8 @@ pub struct Said {
     pub log: String,
     pub seq: u64,
     pub text: String,
+    /// The question the message answers, when it was picked in a question box.
+    pub question: String,
     pub quote: String,
     /// The kind of decision the message was taken for and the thing it decides, as its mark holds
     /// them (D-52).
@@ -236,10 +207,10 @@ pub struct Said {
 /// hook message sent meanwhile is recorded within its wait. Dropped with the decision's words when no
 /// release came (a refusal).
 #[derive(Clone)]
-pub struct Hold(std::rc::Rc<std::cell::RefCell<Option<Held>>>);
+pub struct Hold(std::rc::Rc<std::cell::RefCell<Option<guards::Decision>>>);
 
 impl Hold {
-    fn new(held: Held) -> Hold {
+    fn new(held: guards::Decision) -> Hold {
         Hold(std::rc::Rc::new(std::cell::RefCell::new(Some(held))))
     }
 }
@@ -285,34 +256,39 @@ pub fn session_place(
 /// already used marked. Returns the log's name too. A message that only a mark of `resend` took, and that
 /// no decision of any log cites, is free again for that same decision: a resend completes it (D-52).
 pub fn turns_of(
-    p: &Project,
+    cx: &Cx,
     place: &Option<(String, Option<String>)>,
     resend: Option<(&str, &str, &str)>,
 ) -> R<(String, events::State)> {
-    let ws = events::load_workspace_log(p)?;
-    let words = events::Words {
-        approve: p.policy.human.approval_words.clone(),
-        refuse: p.policy.human.refusal_words.clone(),
+    let p = cx.project();
+    let ws = cx.workspace_log()?;
+    let Some((space, Some(intent))) = place else {
+        return Ok(turns_in(p, &ws, resend));
     };
-    let (name, st, own) = match place {
-        Some((space, Some(intent))) => {
-            let q = p.clone().with_intent(space, intent)?;
-            let log = events::load_log(&q)?;
-            let st = events::replay_log_with(&log, &words);
-            (format!("{space}/{intent}"), st, log.events)
-        }
-        _ => {
-            let st = events::replay_log_with(&ws, &words);
-            ("workspace".to_string(), st, Vec::new())
-        }
-    };
+    let q = p.clone().with_intent(space, intent)?;
+    let own = cx.at(&q).log()?;
+    let st = events::replay_log_with(&own, &events::Words::of(&p.policy.human));
+    let name = format!("{space}/{intent}");
     let mut used: BTreeSet<(String, u64)> = BTreeSet::new();
-    for ev in ws.events.iter().chain(own.iter()) {
+    for ev in ws.events.iter().chain(own.events.iter()) {
         if let Some(u) = used_mark(ev) {
             used.insert(u);
         }
     }
     Ok((name.clone(), mark_used_turns(st, &name, &used, resend)))
+}
+
+/// The same for the workspace log, read already.
+pub fn turns_in(
+    p: &Project,
+    ws: &events::Log,
+    resend: Option<(&str, &str, &str)>,
+) -> (String, events::State) {
+    let name = "workspace".to_string();
+    let st = events::replay_log_with(ws, &events::Words::of(&p.policy.human));
+    let used: BTreeSet<(String, u64)> = ws.events.iter().filter_map(used_mark).collect();
+    let st = mark_used_turns(st, &name, &used, resend);
+    (name, st)
 }
 
 /// The (log, message) pair an event marks used, if it marks one: a session switch or a move of the
@@ -357,10 +333,85 @@ pub fn mark_used_turns(
     st
 }
 
+/// What the newest used message that fits was taken for, as a sentence: looked for in the workspace log and in the log
+/// of every intent. None when no such message was used, or when the logs do not say for what.
+pub(crate) fn taken_for(cx: &Cx, fits: &dyn Fn(&events::Turn) -> bool) -> Option<String> {
+    let p = cx.project();
+    let ws = cx.workspace_log().ok()?;
+    let mut found: Option<(String, String)> = None;
+    let mut look = |st: &events::State, lines: &[Value]| {
+        for turn in st.turns.iter().filter(|t| t.used && fits(t)) {
+            if found.as_ref().is_some_and(|(at, _)| *at > turn.at) {
+                continue;
+            }
+            if let Some(what) = use_of(st, lines, turn.seq) {
+                found = Some((turn.at.clone(), what));
+            }
+        }
+    };
+    look(&turns_in(p, &ws, None).1, &ws.events);
+    for (space, intent) in layout::intents_of(&p.root) {
+        let Ok(q) = p.clone().with_intent(&space, &intent) else {
+            continue;
+        };
+        // The log of a run of the old flow is not replayed.
+        if !crate::hook::shape::writable(&q) {
+            continue;
+        }
+        if let Ok(log) = cx.at(&q).log() {
+            let words = events::Words::of(&p.policy.human);
+            look(&events::replay_log_with(&log, &words), &log.events);
+        }
+    }
+    found.map(|(_, what)| what)
+}
+
+/// What the message `seq` of a log was taken for, as a sentence: from its mark, else from the line that counted.
+fn use_of(st: &events::State, lines: &[Value], seq: u64) -> Option<String> {
+    let said = |key: &str, values: &[(&str, &str)]| {
+        Some(crate::strings::t(key, values)).filter(|s| !s.is_empty())
+    };
+    if let Some((decision, thing, _)) = st.marked_first.get(&seq) {
+        let (space, name) = match thing.strip_prefix("space:") {
+            Some(space) => (space, None),
+            None => match thing
+                .strip_prefix("intent:")
+                .unwrap_or(thing)
+                .split_once('/')
+            {
+                Some((space, name)) => (space, Some(name)),
+                None => (thing.as_str(), None),
+            },
+        };
+        let of = if name.is_some() { "intent" } else { "space" };
+        let values = [("space", space), ("name", name.unwrap_or_default())];
+        return said(&format!("decisions.used.{decision}.{of}"), &values);
+    }
+    let line = lines.iter().find(|l| {
+        let word = l["kind"] == "word.recorded";
+        let counted = !word
+            || l["seq"]
+                .as_u64()
+                .is_some_and(|n| st.human_words.contains(&n));
+        l["turn"].as_u64() == Some(seq) && counted
+    })?;
+    match line["kind"].as_str().unwrap_or("") {
+        "word.recorded" => {
+            let acts = crate::flowcmd::events::acts_in(line);
+            let acts: Vec<String> = acts.iter().map(crate::flowcmd::word::act_text).collect();
+            said("decisions.used.word", &[("acts", &acts.join(" "))])
+        }
+        "head.accept" => said("decisions.used.head", &[]),
+        "absent.set" | "absent.stay" => said("flowcmd.word.done.absent", &[]),
+        "absent.release" => said("flowcmd.word.done.back", &[]),
+        _ => None,
+    }
+}
+
 /// Judge the quoted words of a creation, an archiving or an unarchiving through the one judge.
 #[allow(clippy::too_many_arguments)]
 pub fn decide(
-    p: &Project,
+    cx: &mut Cx,
     ctx: &crate::session::Ctx,
     kind: Kind,
     quote: &str,
@@ -369,8 +420,8 @@ pub fn decide(
     about_space: bool,
     ambiguous: bool,
 ) -> R<Said> {
-    decide_on(
-        p,
+    decide_listed(
+        cx,
         ctx,
         kind,
         quote,
@@ -379,6 +430,7 @@ pub fn decide(
         about_space,
         ambiguous,
         None,
+        0,
     )
 }
 
@@ -397,7 +449,7 @@ pub fn decide_on(
     content: Option<&str>,
 ) -> R<Said> {
     decide_listed(
-        p,
+        &mut Cx::uncached(p),
         ctx,
         kind,
         quote,
@@ -410,56 +462,12 @@ pub fn decide_on(
     )
 }
 
-/// What a decision on proposed rules or on the retiring of rules tells the judge: the ids the command
-/// decides, every other id of the space, the things of the workspace that wait and whether the command
-/// decides all of them, in how many spaces they wait, and the log position of the newest event that
-/// listed one of the ids (R-26, D-67, TH-2).
-#[derive(Clone, Debug, Default)]
-pub struct RulesFacts {
-    pub read_as: Vec<Named>,
-    pub others: Vec<Named>,
-    pub waiting: Vec<String>,
-    pub decides_all: bool,
-    pub waiting_spaces: usize,
-    pub listed_count: u64,
-}
-
-/// The words that decide proposed rules or retire rules of a space, judged with what the command knows.
-pub fn decide_rules(
-    p: &Project,
-    ctx: &crate::session::Ctx,
-    quote: &str,
-    space: &str,
-    facts: &RulesFacts,
-) -> R<Said> {
-    decide_with(
-        p,
-        ctx,
-        Kind::Rules,
-        quote,
-        space,
-        None,
-        false,
-        false,
-        None,
-        0,
-        &|t: &mut Thing| {
-            t.read_as = facts.read_as.clone();
-            t.others = facts.others.clone();
-            t.waiting = facts.waiting.clone();
-            t.decides_all = facts.decides_all;
-            t.waiting_spaces = facts.waiting_spaces;
-            t.listed_count = facts.listed_count;
-        },
-    )
-}
-
 /// The same, for a thing the engine listed in the workspace log at event `listed_seq`: only a message
 /// recorded after that event decides it, and the message must be of the session that runs the command
 /// (the acceptance of a change of a space's files, D-52, D-65).
 #[allow(clippy::too_many_arguments)]
 pub fn decide_listed(
-    p: &Project,
+    cx: &mut Cx,
     ctx: &crate::session::Ctx,
     kind: Kind,
     quote: &str,
@@ -471,7 +479,7 @@ pub fn decide_listed(
     listed_seq: u64,
 ) -> R<Said> {
     decide_with(
-        p,
+        cx,
         ctx,
         kind,
         quote,
@@ -487,7 +495,7 @@ pub fn decide_listed(
 
 #[allow(clippy::too_many_arguments)]
 fn decide_with(
-    p: &Project,
+    cx: &mut Cx,
     ctx: &crate::session::Ctx,
     kind: Kind,
     quote: &str,
@@ -499,41 +507,68 @@ fn decide_with(
     listed_seq: u64,
     tweak: &dyn Fn(&mut Thing),
 ) -> R<Said> {
-    let place = session_place(p, ctx)?;
+    let p = &cx.project().clone();
+    let place = crate::oldrun::words_place(&p.root, session_place(p, ctx)?);
     let (decision, what) = mark_key(kind, space, intent);
     // The judge and the mark are one step under the lock of the log the message lies in, so no other
     // decision takes the same words between them (D-52).
     // The locks stay held until the decision's event is written, with the check that no decision cites
     // the message, so two resends of one decision never both complete (D-50, D-52).
-    let hold = Hold::new(hold_log_of(p, &place)?);
-    let (log, st) = turns_of(p, &place, Some((&decision, &what, content.unwrap_or(""))))?;
+    let hold = Hold::new(hold_log_of(cx, &place)?);
+    require_logs(p, &place)?;
+    let (log, st) = turns_of(cx, &place, Some((&decision, &what, content.unwrap_or(""))))?;
+    let st = decisions::only_typed(p, &st, quote)?;
     let mut thing = Thing::new(&st, quote.trim(), space, intent);
     thing.decide = Decide::Approve;
     thing.about_space = about_space;
     thing.unarchive_ambiguous = ambiguous;
     thing.session = Some(ctx.session_id.clone().unwrap_or_default());
     thing.listed_seq = listed_seq;
-    thing.intents_open = Registry::load(p)?
+    thing.intents_open = cx
+        .registry_now()?
         .intents
         .values()
         .filter(|i| !i.archived)
         .count();
     tweak(&mut thing);
-    let turn = decisions::judge(&thing, kind, quote)?;
+    let turn = decisions::judge(&thing, kind, quote)
+        .map_err(|no| decisions::say_what_used_it(cx, &st, kind, quote, no))?;
+    if !kind.in_intent() {
+        refuse_another_named(cx, &turn, &[intent.unwrap_or(space), space])?;
+    }
     let hash = content
         .map(str::to_string)
         .unwrap_or_else(|| crate::util::sha256_hex(turn.text.as_bytes()));
-    mark_used(p, &log, turn.seq, &decision, &what, &hash)?;
+    mark_used_cx(cx, &log, turn.seq, &decision, &what, &hash)?;
     Ok(Said {
         log,
         seq: turn.seq,
         text: turn.text,
+        question: turn.asked,
         quote: quote.trim().to_string(),
         decision,
         thing: what,
         hash,
         hold,
     })
+}
+
+/// Refuse an answer in a question box that names another intent or space of its question and not the one decided: "On lab" to "shall I
+/// work on shop, or on lab?" is no yes to shop.
+fn refuse_another_named(cx: &mut Cx, turn: &crate::events::Turn, decided: &[&str]) -> R<()> {
+    let says = |name: &str| decisions::holds_name(&turn.text, name);
+    if !turn.picked || decided.iter().any(|d| says(d)) {
+        return Ok(());
+    }
+    let reg = cx.registry_now()?;
+    let mut names = reg
+        .intents
+        .keys()
+        .flat_map(|(space, intent)| [intent, space]);
+    if let Some(other) = names.find(|n| says(n) && decisions::holds_name(&turn.asked, n)) {
+        return Err(from_key("decisions.turn.names_else", &[("other", other)]));
+    }
+    Ok(())
 }
 
 /// The kind of decision and the thing a mark holds for a decision of the registry.
@@ -569,22 +604,33 @@ fn scope_and_project(p: &Project, log: &str) -> R<(events::Scope, Project)> {
     })
 }
 
-type Held = (crate::lock::EngineLock, Option<crate::lock::EngineLock>);
-
 /// Hold the locks of the log a place's messages lie in: the workspace lock, then the intent's log lock.
-fn hold_log_of(p: &Project, place: &Option<(String, Option<String>)>) -> R<Held> {
-    let ws = crate::lock::workspace(p, &crate::strings::t("lock.step.write_workspace_log", &[]))?;
+fn hold_log_of(cx: &mut Cx, place: &Option<(String, Option<String>)>) -> R<guards::Decision> {
     let own = match place {
-        Some((space, Some(intent))) => {
-            let q = p.clone().with_intent(space, intent)?;
-            Some(crate::lock::intent_log(
-                &q,
-                &crate::strings::t("lock.step.write_run_log", &[]),
-            )?)
-        }
+        Some((space, Some(intent))) => Some(cx.project().clone().with_intent(space, intent)?),
         _ => None,
     };
-    Ok((ws, own))
+    locks_of(cx, own.as_ref())
+}
+
+fn locks_of(cx: &mut Cx, own: Option<&Project>) -> R<guards::Decision> {
+    guards::decision(
+        cx,
+        own,
+        &crate::strings::t("lock.step.write_workspace_log", &[]),
+        &crate::strings::t("lock.step.write_run_log", &[]),
+    )
+}
+
+/// Refuse a decision while the log it is written to, or the log its words lie in, does not verify. Asked before the
+/// words are judged: a message that waits for a damaged log is in no log yet, and nothing is changed by halves.
+fn require_logs(p: &Project, place: &Option<(String, Option<String>)>) -> R<()> {
+    events::require_writable(p, events::Place::Workspace)?;
+    if let Some((space, Some(intent))) = place {
+        let q = p.clone().with_intent(space, intent)?;
+        events::require_writable(&q, events::Place::Intent)?;
+    }
+    Ok(())
 }
 
 /// Mark the message a decision of the registry, a tie or a move used, in the log the message lies in, before
@@ -601,23 +647,27 @@ pub fn mark_used(
     thing: &str,
     content: &str,
 ) -> R<()> {
+    mark_used_cx(&mut Cx::uncached(p), log, seq, decision, thing, content)
+}
+
+/// The same for a command that has its context.
+pub fn mark_used_cx(
+    cx: &mut Cx,
+    log: &str,
+    seq: u64,
+    decision: &str,
+    thing: &str,
+    content: &str,
+) -> R<()> {
+    let p = &cx.project().clone();
     let (scope, q) = scope_and_project(p, log)?;
-    let _ws = crate::lock::workspace(p, &crate::strings::t("lock.step.write_workspace_log", &[]))?;
-    let _own = match scope {
-        events::Scope::Intent { .. } => Some(crate::lock::intent_log(
-            &q,
-            &crate::strings::t("lock.step.write_run_log", &[]),
-        )?),
-        events::Scope::Workspace => None,
+    let of_intent = matches!(scope, events::Scope::Intent { .. });
+    let _held = locks_of(cx, of_intent.then_some(&q))?;
+    let l = match of_intent {
+        true => cx.at(&q).log()?,
+        false => cx.workspace_log()?,
     };
-    let l = match scope {
-        events::Scope::Intent { .. } => events::load_log(&q)?,
-        events::Scope::Workspace => events::load_workspace_log(p)?,
-    };
-    let words = events::Words {
-        approve: p.policy.human.approval_words.clone(),
-        refuse: p.policy.human.refusal_words.clone(),
-    };
+    let words = events::Words::of(&p.policy.human);
     let st = events::replay_log_with(&l, &words);
     // A message the log does not hold has no hash; the mark is written as it was before.
     let turn = st.turns.iter().find(|t| t.seq == seq);
@@ -656,11 +706,26 @@ pub fn judge_move(
     in_space: &str,
     quote: &str,
 ) -> R<Said> {
+    judge_move_cx(&mut Cx::uncached(p), ctx, target, in_space, quote)
+}
+
+/// The same for a command that has its context.
+pub fn judge_move_cx(
+    cx: &mut Cx,
+    ctx: &crate::session::Ctx,
+    target: &Named,
+    in_space: &str,
+    quote: &str,
+) -> R<Said> {
+    let p = &cx.project().clone();
     let place = session_place(p, ctx)?;
     let (decision, what) = ("switch".to_string(), switch_thing(target, in_space));
     // Held to the decision's event, as a decision of the registry holds them (D-50, D-52).
-    let hold = Hold::new(hold_log_of(p, &place)?);
-    let (log, st) = turns_of(p, &place, Some((&decision, &what, "")))?;
+    let lies = crate::oldrun::words_place(&p.root, place.clone());
+    let hold = Hold::new(hold_log_of(cx, &lies)?);
+    require_logs(p, &lies)?;
+    let (log, st) = turns_of(cx, &lies, Some((&decision, &what, "")))?;
+    let st = decisions::only_typed(p, &st, quote)?;
     let from = place
         .as_ref()
         .and_then(|(_, i)| i.clone())
@@ -671,12 +736,15 @@ pub fn judge_move(
     // A tie of a session with no intent to an intent answers the notice (D-51); a move to a space is
     // not held by it, and neither is the move of a session already tied to an intent.
     thing.answer_needed = !target.space && from.is_empty();
-    let turn = decisions::judge(&thing, Kind::Switch, quote)?;
+    let turn = decisions::judge(&thing, Kind::Switch, quote)
+        .map_err(|no| decisions::say_what_used_it(cx, &st, Kind::Switch, quote, no))?;
+    refuse_another_named(cx, &turn, &[target.name.as_str(), in_space])?;
     Ok(Said {
         log,
         seq: turn.seq,
         hash: crate::util::sha256_hex(turn.text.as_bytes()),
         text: turn.text,
+        question: turn.asked,
         quote: quote.trim().to_string(),
         decision,
         thing: what,
@@ -687,7 +755,12 @@ pub fn judge_move(
 /// The fields every decision event of the registry holds: the message it rests on, the quote and the
 /// whole message.
 pub fn said_fields(said: &Said) -> Value {
-    json!({"log": said.log, "turn": said.seq, "quote": said.quote, "message": said.text})
+    let mut v =
+        json!({"log": said.log, "turn": said.seq, "quote": said.quote, "message": said.text});
+    if !said.question.is_empty() {
+        v["question"] = json!(said.question);
+    }
+    v
 }
 
 fn merge(mut a: Value, b: Value) -> Value {
@@ -733,16 +806,17 @@ pub struct Created {
 /// Create an intent on the human's quoted words. The head is written with a count of zero under the
 /// locks of the event that creates it, and the idea file once from the space's template (R-2, TH-9).
 pub fn create(
-    p: &Project,
+    cx: &mut Cx,
     ctx: &crate::session::Ctx,
     space: &str,
     name: &str,
     quote: &str,
     make_current: bool,
 ) -> R<Created> {
+    let p = &cx.project().clone();
     layout::check_space(space)?;
     layout::check_intent(space, name)?;
-    let reg = Registry::load(p)?;
+    let reg = cx.registry_now()?.clone();
     match reg.spaces.get(space) {
         None => return Err(from_key("cli.intents.no_such_space", &[("space", space)])),
         Some(s) if s.archived => {
@@ -757,11 +831,21 @@ pub fn create(
             &[("space", space), ("name", name)],
         ));
     }
-    let said = decide(p, ctx, Kind::Create, quote, space, Some(name), false, false)?;
+    let said = decide(
+        cx,
+        ctx,
+        Kind::Create,
+        quote,
+        space,
+        Some(name),
+        false,
+        false,
+    )?;
     let q = p.clone().with_intent(space, name)?;
-    let lock = crate::lock::workspace(p, &crate::strings::t("lock.step.write_workspace_log", &[]))?;
+    let mut held = guards::workspace(cx, &crate::strings::t("lock.step.write_workspace_log", &[]))?;
+    let cx = held.cx();
     // Another command may have taken the name while the words were judged.
-    if taken(&Registry::load(p)?) {
+    if taken(cx.registry()?) {
         return Err(from_key(
             "cli.intents.name_taken",
             &[("space", space), ("name", name)],
@@ -773,8 +857,8 @@ pub fn create(
         if info.archived {
             continue;
         }
-        if let Ok(d) = derive(p, s, i) {
-            if d.state != State::Design && !d.merged {
+        if let Ok(d) = derive(cx, s, i) {
+            if d.state == State::Building {
                 not_included.push((s.clone(), i.clone(), d.state.word().to_string()));
             }
         }
@@ -791,8 +875,6 @@ pub fn create(
             wrote_idea = true;
         }
     }
-    // The check settings of the space's default, kept in the intent's own log (R-18).
-    crate::policy::space::give_checks_default(p, space, name)?;
     let created = events::append_to(
         p,
         &events::Scope::Workspace,
@@ -807,8 +889,8 @@ pub fn create(
     // Every creation makes its intent the workspace's current one, with one event that rests on the
     // creation's own; the flag leaves the current intent as it was and writes none (D-51, D-69).
     if make_current {
-        crate::session::current::set(
-            p,
+        crate::session::current::set_cx(
+            cx,
             Some((space, name)),
             crate::session::current::Source::Event(
                 "intent.created",
@@ -817,8 +899,8 @@ pub fn create(
         )?;
     }
     // The new intent has its section, and its own folders are known to the guard (D-53).
-    let _ = p.write_guard();
-    drop(lock);
+    let _ = crate::guardtable::write(cx);
+    drop(held);
     Ok(Created {
         space: space.to_string(),
         name: name.to_string(),
@@ -828,59 +910,18 @@ pub fn create(
     })
 }
 
-/// The refusals that keep an intent from being archived: each unit between its start and its landing,
-/// and a checkpoint fix, a sync or a wave check at work.
-pub fn busy_parts(p: &Project, space: &str, name: &str) -> R<Vec<String>> {
-    let q = p.clone().with_intent(space, name)?;
-    let st = events::replay(&q)?;
-    Ok(busy_from(&st))
-}
-
-/// The same, from a state already replayed.
-pub fn busy_from(st: &events::State) -> Vec<String> {
-    let mut out = Vec::new();
-    for (id, u) in &st.units {
-        if !matches!(u.state.as_str(), "landed" | "parked" | "") {
-            out.push(crate::strings::t(
-                "cli.intents.busy_part.unit",
-                &[("id", id)],
-            ));
-        }
-    }
-    if let Some(f) = &st.ck_fix {
-        out.push(crate::strings::t(
-            "cli.intents.busy_part.fix",
-            &[("id", &f.checkpoint)],
-        ));
-    }
-    if let Some(s) = &st.sync_open {
-        out.push(crate::strings::t(
-            "cli.intents.busy_part.sync",
-            &[("id", &s.checkpoint)],
-        ));
-    }
-    for w in st.wave_runs.values() {
-        if w.state == "running" {
-            out.push(crate::strings::t(
-                "cli.intents.busy_part.wave",
-                &[("id", &w.checkpoint), ("wave", &w.wave.to_string())],
-            ));
-        }
-    }
-    out
-}
-
 /// Archive an intent on the human's quoted words: it closes, its role tokens and the session files
 /// tied to it go, nothing else is touched (R-7, TH-7).
 pub fn archive(
-    p: &Project,
+    cx: &mut Cx,
     ctx: &crate::session::Ctx,
     space: &str,
     name: &str,
     quote: &str,
     cleared: &mut bool,
 ) -> R<Said> {
-    let reg = Registry::load(p)?;
+    let p = &cx.project().clone();
+    let reg = cx.registry_now()?.clone();
     let Some(info) = reg.intent(space, name) else {
         return Err(from_key(
             "cli.intents.unknown",
@@ -894,7 +935,7 @@ pub fn archive(
         ));
     }
     let said = decide(
-        p,
+        cx,
         ctx,
         Kind::Archive,
         quote,
@@ -904,30 +945,28 @@ pub fn archive(
         false,
     )?;
     {
-        let _lock =
-            crate::lock::workspace(p, &crate::strings::t("lock.step.write_workspace_log", &[]))?;
-        // The quiet point is judged under the lock of the event that archives.
-        let busy = busy_parts(p, space, name)?;
-        if !busy.is_empty() {
-            return Err(from_key(
-                "cli.intents.busy",
-                &[("name", name), ("parts", &busy.join("; "))],
-            ));
-        }
+        let mut held =
+            guards::workspace(cx, &crate::strings::t("lock.step.write_workspace_log", &[]))?;
+        let cx = held.cx();
+        let q = p.clone().with_intent(space, name)?;
+        let lines = events::read_head(&q).map_or(0, |h| h.count);
         let archived = events::append_to(
             p,
             &events::Scope::Workspace,
             events::Event::new(
                 "intent.archived",
-                merge(said_fields(&said), json!({"space": space, "intent": name})),
+                merge(
+                    said_fields(&said),
+                    json!({"space": space, "intent": name, (events::INTENT_LINES): lines}),
+                ),
             ),
         )?;
         // Archiving the current intent leaves none current and picks no other (D-51).
         if crate::session::current::read_in(&p.state_dir())
             .is_some_and(|(s, i)| s == space && i == name)
         {
-            crate::session::current::set(
-                p,
+            crate::session::current::set_cx(
+                cx,
                 None,
                 crate::session::current::Source::Event(
                     "intent.archived",
@@ -937,11 +976,14 @@ pub fn archive(
             *cleared = true;
         }
         said.release();
-        let q = p.clone().with_intent(space, name)?;
-        let _ = crate::util::atomic_write(&q.tokens_path(), b"{}");
+        // An engine of before kept the text of tokens in this file.
+        if q.tokens_path().exists() {
+            let _ = crate::util::atomic_write(&q.tokens_path(), b"{}");
+        }
         drop_sessions_of(p, space, name);
+        crate::around::duties::drop_quick(p, space, name);
         // The section of an archived intent is dropped, so its working copies are closed (D-53).
-        let _ = p.write_guard();
+        let _ = crate::guardtable::write(cx);
     }
     Ok(said)
 }
@@ -976,13 +1018,14 @@ pub fn archived_spaces_of(reg: &Registry, name: &str) -> Vec<String> {
 /// Unarchive an intent on the human's quoted words. The space is named by the flag, or is the only
 /// space where an archived intent of that name lies. Returns the space the intent is in.
 pub fn unarchive(
-    p: &Project,
+    cx: &mut Cx,
     ctx: &crate::session::Ctx,
     space: Option<&str>,
     name: &str,
     quote: &str,
 ) -> R<(String, Said)> {
-    let reg = Registry::load(p)?;
+    let p = &cx.project().clone();
+    let reg = cx.registry_now()?.clone();
     let lies = archived_spaces_of(&reg, name);
     let space = match space {
         Some(s) => s.to_string(),
@@ -1015,7 +1058,7 @@ pub fn unarchive(
         return Err(from_key("cli.intents.space_archived", &[("space", &space)]));
     }
     let said = decide(
-        p,
+        cx,
         ctx,
         Kind::Unarchive,
         quote,
@@ -1024,8 +1067,8 @@ pub fn unarchive(
         false,
         lies.len() > 1,
     )?;
-    let _lock =
-        crate::lock::workspace(p, &crate::strings::t("lock.step.write_workspace_log", &[]))?;
+    let mut held = guards::workspace(cx, &crate::strings::t("lock.step.write_workspace_log", &[]))?;
+    let cx = held.cx();
     events::append_to(
         p,
         &events::Scope::Workspace,
@@ -1034,7 +1077,7 @@ pub fn unarchive(
             merge(said_fields(&said), json!({"space": space, "intent": name})),
         ),
     )?;
-    let _ = p.write_guard();
+    let _ = crate::guardtable::write(cx);
     Ok((space, said))
 }
 
@@ -1042,6 +1085,17 @@ pub fn unarchive(
 /// session's own call: every tie takes words (D-51).
 pub fn move_session(
     p: &Project,
+    ctx: &crate::session::Ctx,
+    space: &str,
+    intent: Option<&str>,
+    said: &Said,
+) -> R<()> {
+    move_session_cx(&mut Cx::uncached(p), ctx, space, intent, said)
+}
+
+/// The same for a command that has its context.
+pub fn move_session_cx(
+    cx: &mut Cx,
     ctx: &crate::session::Ctx,
     space: &str,
     intent: Option<&str>,
@@ -1055,8 +1109,8 @@ pub fn move_session(
         space: space.to_string(),
         intent: intent.map(str::to_string),
     };
-    files::switch_with(
-        p,
+    files::switch_with_cx(
+        cx,
         id,
         &to,
         Some(Words {
@@ -1072,9 +1126,4 @@ pub fn move_session(
     // The move is the decision's last event.
     said.release();
     Ok(())
-}
-
-/// The place of a log in the head module's terms, for a caller that appends.
-pub fn workspace_place() -> Place {
-    Place::Workspace
 }

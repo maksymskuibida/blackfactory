@@ -1,6 +1,6 @@
-//! K-11 checkpoint review round 3 probe: a message that moved a session is used, so it decides
+//! A message that moved a session is used, so it decides
 //! nothing else afterwards (D-52: a gate and a switch each take a message of their own).
-mod common;
+use crate::common;
 use common::*;
 use serde_json::json;
 use std::io::Write;
@@ -34,6 +34,13 @@ fn say(fx: &Fx, session: &str, text: &str) -> Out {
 #[test]
 fn probe_k11_r3_words_used_by_a_switch_approve_no_gate_of_the_intent_left() {
     let fx = Fx::new();
+    let records = fx.root.join("factory/records");
+    std::fs::create_dir_all(&records).unwrap();
+    std::fs::write(
+        records.join("idea.md"),
+        "# Idea\n\n## Promises\n\n- N-1 | promise | It answers.\n",
+    )
+    .unwrap();
     let sid = "sess-probe-switch";
     let by = |args: &[&str]| fx.bf_env(&fx.root, args, "", &[("BF_SESSION", sid)]);
     // A second intent, made on the human's words; the session is moved to it.
@@ -47,7 +54,9 @@ fn probe_k11_r3_words_used_by_a_switch_approve_no_gate_of_the_intent_left() {
     say(&fx, sid, words);
     let o = by(&["intent", "use", "first", "--quote", words]);
     assert_eq!(o.code, 0, "{}", o.all());
-    let o = by(&["gate", "open", "idea"]);
+    let o = by(&["gate", "open", "idea", "--kind", "design"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let o = by(&["page", "set", "gate-idea", "https://example.com/pages/idea"]);
     assert_eq!(o.code, 0, "{}", o.all());
     // One message, used by a switch to beta.
     let words = "Yes, approved. Move to beta.";
@@ -66,6 +75,13 @@ fn probe_k11_r3_words_used_by_a_switch_approve_no_gate_of_the_intent_left() {
 #[test]
 fn probe_k11_r3_words_used_by_a_creation_approve_no_gate_of_the_intent_in_hand() {
     let fx = Fx::new();
+    let records = fx.root.join("factory/records");
+    std::fs::create_dir_all(&records).unwrap();
+    std::fs::write(
+        records.join("idea.md"),
+        "# Idea\n\n## Promises\n\n- N-1 | promise | It answers.\n",
+    )
+    .unwrap();
     let sid = "sess-probe-create";
     let by = |args: &[&str]| fx.bf_env(&fx.root, args, "", &[("BF_SESSION", sid)]);
     say(&fx, sid, "Hello.");
@@ -73,7 +89,9 @@ fn probe_k11_r3_words_used_by_a_creation_approve_no_gate_of_the_intent_in_hand()
     say(&fx, sid, words);
     let o = by(&["intent", "use", "first", "--quote", words]);
     assert_eq!(o.code, 0, "{}", o.all());
-    let o = by(&["gate", "open", "idea"]);
+    let o = by(&["gate", "open", "idea", "--kind", "design"]);
+    assert_eq!(o.code, 0, "{}", o.all());
+    let o = by(&["page", "set", "gate-idea", "https://example.com/pages/idea"]);
     assert_eq!(o.code, 0, "{}", o.all());
     // One message, used by the creation of beta, which lies in the log of first.
     let words = "Yes, approved. Please start new work, beta.";

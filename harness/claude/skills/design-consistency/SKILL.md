@@ -1,6 +1,6 @@
 ---
 name: design-consistency
-description: Run the consistency script over the records of an intent and read what it reports. Use after every edit of a record and before every report of a designer, and first in every design review.
+description: A script that finds records of one design that disagree with each other (broken links, missing dependencies, cycles, long titles, stale quotes), and how to read what it reports. Load it when you want it, after you edit records or before you review them; nothing here is a rule you must follow.
 ---
 
 # Design consistency
@@ -9,19 +9,21 @@ Records go out of step after an edit: a link names an ID that is gone, a compone
 
 ## When to run it
 
-- After every edit of a record, before you edit the next one.
-- Before every report of your work, and fix what it names first.
+- After an edit of a record, before you edit the next one.
+- Before you report your work, and fix what it names first.
 - As a design reviewer, run it before you read anything else and read its lines to know what is already reported; file none of them.
 
 ## How to run it
 
-One pipe, from the workspace. The engine hands the records on standard input, so no file is written and you read no drafts folder.
+The script reads the records as JSON on standard input, or from a file with `--in <file>`: an object whose `items` is a list of records (each with `id`, `kind`, `title` and its other fields), or the plain list.
 
 ```
-bf record list --json | python3 .claude/skills/design-consistency/scripts/consistency.py --repo .
+python3 .claude/skills/design-consistency/scripts/consistency.py --in records.json
 ```
 
-`--repo <workspace>` adds the two checks that read the last commit with `git show`. Leave it off outside a workspace. The script only reads: it writes no file, makes no network call and opens no window. It uses the system `python3` and nothing else.
+The records of the one flow are text (`- ID | kind | One sentence.`), so write them out as JSON first, with a few lines of your own. When you cannot, the table below still works as a checklist to read by eye.
+
+`--repo <checkout>` adds the two checks that read the last commit with `git show`. They need `space` and `intent` in the JSON and the records kept as `.toml` files in the folder layout of the earlier flow, so leave `--repo` off otherwise and search for old titles and removed IDs by hand. The script only reads: it writes no file, makes no network call and opens no window. It uses the system `python3` and nothing else.
 
 ## How to read the output
 
@@ -37,6 +39,10 @@ One line per fault, and nothing at all when the records agree. It exits with 0 w
 | `gone-id` | Any prose field of a record (text, acceptance, options, mitigations and the like) names an ID that was in the last commit and is gone now. | Remove the mention or point it at the record that replaced it. |
 
 A `long-title` line on a record you did not write is not yours to fix. A finding's title is set by its author.
+
+## Before you change a record that others name
+
+Search every kind of record for its ID, its number, its old title and the words of the thing, not only the kind you expect. Keep one change small enough to read, and never leave a record half changed.
 
 ## After the fixes
 

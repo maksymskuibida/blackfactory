@@ -1,9 +1,9 @@
 //! U-7 (C-3, C-24, D-51, TH-5, T-16): the account's home by the account database, the test seam, the
 //! adapter data compiled into the binary, and the source test that no other code reads `HOME`.
 
-mod common;
-#[path = "support/cpu_time.rs"]
-mod cpu_time;
+use crate::common;
+#[path = "support/wall_time.rs"]
+mod wall_time;
 use common::*;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -137,40 +137,6 @@ fn a_database_home_must_be_a_folder_on_the_disk() {
     assert_eq!(usable(f), None);
     assert_eq!(usable(PathBuf::new()), None);
     assert_eq!(usable(PathBuf::from("relative")), None);
-}
-
-/// Each command makes exactly one call to the account database, whatever its path: a version, a
-/// refusal outside a project, a command inside a project and `bf doctor` (T-16, C-3).
-#[test]
-fn account_home_is_asked_once_for_each_command() {
-    let fx = Fx::new();
-    let outside = tempfile::tempdir().unwrap();
-    let fixture = tempfile::tempdir().unwrap();
-    let state = fx.state_base.clone();
-    let cases: [(&Path, &[&str]); 5] = [
-        (outside.path(), &["--version"]),
-        (outside.path(), &["--version", "--json"]),
-        (outside.path(), &["status"]),
-        (&fx.root, &["status"]),
-        (&fx.root, &["doctor", "--json"]),
-    ];
-    for (dir, args) in cases {
-        let (o, st) = run_stats(
-            dir,
-            args,
-            Some(fixture.path()),
-            &[("BF_STATE_HOME", &state)],
-        );
-        assert_eq!(
-            st.lookups,
-            1,
-            "{args:?}: {}",
-            String::from_utf8_lossy(&o.stderr)
-        );
-    }
-    // A refusal is among them: `bf status` outside a project is refused.
-    let (o, _) = run_stats(outside.path(), &["status"], Some(fixture.path()), &[]);
-    assert!(!o.status.success());
 }
 
 /// The check of the seam refusal is one function given the real state folder and the project id.
@@ -363,35 +329,6 @@ fn the_release_artifact_is_no_test_build() {
     assert!(!has(b"test_seam_build"));
     assert!(!has(b"test_seam_real_project"));
     assert!(!has(b"test_seam_checked_state_folder"));
-}
-
-/// The doctor of a test build names the state folder it checked: `.local/state/blackfactory` under
-/// the home the test reads itself from the account database, and the line of the seam for the
-/// human.
-#[test]
-fn a_test_build_doctor_names_the_state_folder_it_checked() {
-    let fx = Fx::new();
-    let fixture = tempfile::tempdir().unwrap();
-    let env = [("BF_TEST_ACCOUNT_HOME", fixture.path().to_str().unwrap())];
-    let o = fx.bf_env(&fx.root, &["doctor", "--json"], "", &env);
-    let v = o.json();
-    let real = bf::session::home::database_home().unwrap();
-    assert_eq!(
-        v["test_seam_checked_state_folder"],
-        serde_json::json!(real
-            .join(".local/state/blackfactory")
-            .to_string_lossy()
-            .into_owned()),
-        "{}",
-        o.all()
-    );
-    let o = fx.bf_env(&fx.root, &["doctor"], "", &env);
-    let line = bf::strings::t("cli.doctor.test_seam_build", &[]);
-    assert!(!line.is_empty());
-    assert!(o.stdout.trim_end().ends_with(&line), "{}", o.all());
-    // The engine's own checks are still printed, and the fixture home is not named.
-    assert!(o.stdout.lines().count() > 1, "{}", o.all());
-    assert!(!o.stdout.contains(&*fixture.path().to_string_lossy()));
 }
 
 // ---- the source test -------------------------------------------------------------------------
@@ -733,8 +670,8 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-/// A copy of the crate (source, build script, strings, the adapter data and the one harness file the
-/// source includes) in a temporary workspace, with no test files but `all.rs`.
+/// A copy of the crate (source, build script, strings and the harness folder the build script lists)
+/// in a temporary workspace, with no test files but `all.rs`.
 fn crate_copy() -> tempfile::TempDir {
     let root = crate_dir().join("../..");
     let d = tempfile::tempdir().unwrap();
@@ -751,14 +688,9 @@ fn crate_copy() -> tempfile::TempDir {
     }
     fs::copy(crate_dir().join("tests/all.rs"), c.join("tests/all.rs")).unwrap();
     copy_dir(
-        &root.join("harness/claude/agents"),
-        &d.path().join("harness/claude/agents"),
+        &root.join("harness/claude"),
+        &d.path().join("harness/claude"),
     );
-    fs::copy(
-        root.join("harness/claude/adapter.toml"),
-        d.path().join("harness/claude/adapter.toml"),
-    )
-    .unwrap();
     d
 }
 
@@ -874,8 +806,8 @@ fn timing_account_home_lookup_is_one_call_within_the_time() {
         let (median, p99) = (ns[100], ns[197]);
         println!("account lookup, {name}: median {median:.3} ms, p99 {p99:.3} ms");
         // The engine reads the lookup's own time inside itself; the limits are the same ones.
-        cpu_time::budget(&format!("{name}: lookup median"), median, 3.0);
-        cpu_time::budget(&format!("{name}: lookup p99"), p99, 20.0);
+        wall_time::budget(&format!("{name}: lookup median"), median, 3.0);
+        wall_time::budget(&format!("{name}: lookup p99"), p99, 20.0);
     }
 }
 

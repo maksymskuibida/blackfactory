@@ -1,7 +1,7 @@
 //! The git worktrees of a repository as `git worktree list --porcelain` prints them, and which of them no
 //! cleanup entry names ("nobody's"). The text is parsed here; running git is the caller's.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Worktree {
@@ -53,30 +53,42 @@ pub fn parse_porcelain(text: &str) -> Vec<Worktree> {
     out
 }
 
-fn norm(p: &Path) -> String {
-    let s = p.to_string_lossy();
-    let t = s.trim_end_matches('/');
-    if t.is_empty() {
-        "/".into()
-    } else {
-        t.to_string()
+/// A path with `.`, `..` and a closing slash taken out, by its words alone.
+pub(crate) fn norm(p: &Path) -> String {
+    let mut out = std::path::PathBuf::new();
+    for c in p.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    out.to_string_lossy().into_owned()
+}
+
+/// The path with its links resolved, as far as it is on the disk; the rest as written.
+fn resolved(p: &Path) -> String {
+    let p = PathBuf::from(norm(p));
+    let there = p
+        .ancestors()
+        .find_map(|a| Some((a.canonicalize().ok()?, a)));
+    match there.and_then(|(real, a)| Some(real.join(p.strip_prefix(a).ok()?))) {
+        Some(x) => norm(&x),
+        None => norm(&p),
     }
 }
 
-/// The worktrees that no entry names. The main worktree (the first) is never nobody's. A path is named
-/// when an entry's path is it or is inside it. Paths are compared as written, so the caller passes
-/// resolved paths on both sides.
+/// The worktrees that no entry names. The main worktree (the first) is never nobody's. A worktree is named
+/// only by an entry for the worktree itself: an entry for a folder inside it names that folder alone. Links
+/// are resolved on both sides, since git lists a worktree by its real path.
 pub fn nobodys<'a>(all: &'a [Worktree], named: &[PathBuf]) -> Vec<&'a Worktree> {
-    let named: Vec<String> = named.iter().map(|p| norm(p)).collect();
+    let named: Vec<String> = named.iter().map(|p| resolved(p)).collect();
     all.iter()
         .skip(1)
         .filter(|w| !w.bare)
-        .filter(|w| {
-            let p = norm(&w.path);
-            !named
-                .iter()
-                .any(|n| *n == p || n.starts_with(&format!("{p}/")))
-        })
+        .filter(|w| !named.contains(&resolved(&w.path)))
         .collect()
 }
 
@@ -120,7 +132,7 @@ worktree /tmp/gone\nHEAD dddd\nbranch refs/heads/x\nprunable gitdir file points 
     }
 
     #[test]
-    fn an_entry_below_a_worktree_names_it() {
+    fn an_entry_below_a_worktree_does_not_name_it() {
         let w = parse_porcelain(SAMPLE);
         let named = vec![PathBuf::from("/tmp/two/target"), PathBuf::from("/tmp/gone")];
         let n = nobodys(&w, &named);
@@ -128,6 +140,16 @@ worktree /tmp/gone\nHEAD dddd\nbranch refs/heads/x\nprunable gitdir file points 
             .iter()
             .map(|x| x.path.to_string_lossy().to_string())
             .collect();
-        assert_eq!(paths, vec!["/work/app/.claude/worktrees/one"]);
+        assert_eq!(paths, vec!["/work/app/.claude/worktrees/one", "/tmp/two"]);
+    }
+
+    #[test]
+    fn a_path_written_with_steps_back_names_the_same_worktree() {
+        let w = parse_porcelain(SAMPLE);
+        let left = nobodys(
+            &w,
+            &[PathBuf::from("/work/app/sub/../.claude/worktrees/one")],
+        );
+        assert!(!left.iter().any(|w| w.path.ends_with("one")), "{left:?}");
     }
 }

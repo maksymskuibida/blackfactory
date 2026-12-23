@@ -10,8 +10,7 @@ pub mod edit;
 pub mod layers;
 pub mod rules;
 
-pub use edit::{look, look_quiet, look_state};
-pub use layers::brief_sections;
+pub use edit::{look, look_cx, look_quiet, look_state};
 
 use crate::events::{self, Event, Scope};
 use crate::refusal::{from_key, R};
@@ -125,45 +124,6 @@ pub fn accepted_text_of(
     let want = a.get(rel)?;
     let bytes = std::fs::read(seen_dir(p, space).join(&want.hash)).ok()?;
     (util::sha256_hex(&bytes) == want.hash).then_some(bytes)
-}
-
-/// The accepted text of a layer, empty when the layer has none (a missing file is an empty layer).
-pub fn layer_text(p: &Project, space: &str, layer: &str) -> String {
-    layer_path(layer)
-        .and_then(|rel| accepted_text(p, space, &rel))
-        .map(|b| String::from_utf8_lossy(&b).into_owned())
-        .unwrap_or_default()
-}
-
-/// The regular files that lie in the folders of a space, with their sizes, walked without following
-/// a link. A missing folder is empty. Links and files that are not regular are left out here.
-pub fn files_on_disk(p: &Project, space: &str) -> Vec<(String, u64)> {
-    let root = space_dir(p, space);
-    let mut out = Vec::new();
-    for f in FOLDERS {
-        walk(&root, &root.join(f), &mut out);
-    }
-    out.sort();
-    out
-}
-
-fn walk(root: &Path, dir: &Path, out: &mut Vec<(String, u64)>) {
-    let Ok(rd) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for e in rd.flatten() {
-        let path = e.path();
-        let Ok(m) = std::fs::symlink_metadata(&path) else {
-            continue;
-        };
-        if m.is_dir() {
-            walk(root, &path, out);
-        } else if m.is_file() {
-            if let Ok(rel) = path.strip_prefix(root) {
-                out.push((rel.to_string_lossy().replace('\\', "/"), m.len()));
-            }
-        }
-    }
 }
 
 /// One change to a file in force: new bytes, or `None` to remove the file.
@@ -294,6 +254,7 @@ pub fn write(
     check_limit(p, space, changes)?;
     let root = space_dir(p, space);
     let seen = seen_dir(p, space);
+    events::require_writable(p, events::Place::Workspace)?;
     // Every refusal runs before the first byte is written: the folders of each change, a removal's
     // included, and the folder of the kept texts (D-65).
     for c in changes {
@@ -351,18 +312,6 @@ pub fn new_space_copy(p: &Project) -> Vec<Change> {
         .filter_map(|l| {
             let rel = layer_path(l)?;
             accepted_text(p, from, &rel).map(|b| Change::put(&rel, b))
-        })
-        .collect()
-}
-
-/// What a space holds, for `bf space show`: each layer with whether it is empty.
-pub fn layer_rows(p: &Project, space: &str) -> Vec<(String, bool)> {
-    let acc = accepted(p, space).unwrap_or_default();
-    LAYERS
-        .iter()
-        .map(|l| {
-            let rel = layer_path(l).unwrap_or_default();
-            (l.to_string(), acc.get(&rel).is_none_or(|a| a.size == 0))
         })
         .collect()
 }

@@ -3,7 +3,7 @@
 //! write the engine did not make is found whatever its size and its change time, and the look leaves
 //! the state a full replay of the log gives.
 
-mod common;
+use crate::common;
 use bf::events;
 use bf::loadstats::{get_at, Kind};
 use bf::spacefiles::{self, Change};
@@ -140,6 +140,21 @@ fn a_memo_with_a_forged_entry_or_a_changed_byte_is_not_used() {
     assert_eq!(fs::read_to_string(&memo).unwrap(), again);
 }
 
+/// A look that comes right after a write keeps no stamp of the file, so a rewrite in the same moment, which
+/// could show the same times, is still found by the next look.
+#[test]
+fn a_file_rewritten_right_after_the_look_is_read_and_put_back_by_the_next_look() {
+    let fx = Fx::new();
+    accept(&fx, SPACE, "documents/stamp1.md", "aaaa\n");
+    spacefiles::look(&fx.project());
+    let file = in_force(&fx, SPACE, "documents/stamp1.md");
+    rewrite_same_size(&file, "bbbb\n");
+    assert!(put_backs(&fx).is_empty());
+    spacefiles::look(&fx.project());
+    assert_eq!(fs::read_to_string(&file).unwrap(), "aaaa\n");
+    assert_eq!(put_backs(&fx).len(), 1);
+}
+
 #[test]
 fn a_file_rewritten_while_the_look_runs_is_read_and_put_back_by_the_next_look() {
     let fx = Fx::new();
@@ -158,7 +173,7 @@ fn a_file_rewritten_while_the_look_runs_is_read_and_put_back_by_the_next_look() 
     let mut err = BufReader::new(child.stderr.take().unwrap());
     let mut held = String::new();
     err.read_line(&mut held).unwrap();
-    assert!(held.contains(SPACE), "{held}");
+    assert!(held.contains("look.stamps"), "{held}");
     // The look has read the file and waits before it writes its memo.
     let file = in_force(&fx, SPACE, "documents/stamp1.md");
     rewrite_same_size(&file, "bbbb\n");
@@ -255,7 +270,7 @@ fn one_look_replays_the_workspace_log_once() {
     assert_eq!(put_backs(&fx).len(), 4);
 }
 
-/// R-111 acceptance 2: one look of the workspace is one walk of file facts, whatever the number of
+/// One look of the workspace is one walk of file facts, whatever the number of
 /// spaces, and a workspace with no space has none.
 #[test]
 fn one_look_counts_one_walk_of_file_facts_on_known_files() {

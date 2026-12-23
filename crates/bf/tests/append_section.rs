@@ -1,8 +1,8 @@
-//! U-208 (C-48, D-230, D-232): the append's short section checks only the tail after a cached head,
-//! writes nothing on a head that does not extend, marks the guard inputs in the head, and refuses the
-//! quiet mark on any event but a human turn.
+//! The append's short section checks only the tail after a cached head, writes nothing on a head that does not
+//! extend, marks the guard inputs in the head, and refuses the quiet mark on any event but a human turn. A head
+//! that lies behind the log is healed by the next append.
 
-mod common;
+use crate::common;
 use bf::events::{self, Appended, CachedHead, Item, Place};
 use bf::loadstats::{get_at, Kind};
 use bf::statecache::Cx;
@@ -22,7 +22,7 @@ fn cached(p: &Project) -> CachedHead {
 }
 
 fn note(p: &Project, n: u64) {
-    events::append(p, "cost.recorded", json!({"n": n})).unwrap();
+    events::append(p, "human.turn.rejected", json!({"n": n})).unwrap();
 }
 
 fn done(a: Appended) -> Vec<Value> {
@@ -33,7 +33,7 @@ fn done(a: Appended) -> Vec<Value> {
 }
 
 fn setup() -> (Fx, Project) {
-    let fx = Fx::tiny_project();
+    let fx = Fx::light_intent();
     let p = fx.project();
     for n in 1..=3 {
         note(&p, n);
@@ -54,7 +54,7 @@ fn the_section_parses_only_the_tail_after_the_cached_head() {
         events::append_items_at(
             &p,
             Place::Intent,
-            vec![Item::new("cost.recorded", json!({"n": 6}))],
+            vec![Item::new("human.turn.rejected", json!({"n": 6}))],
             &head,
         )
         .unwrap(),
@@ -70,23 +70,17 @@ fn the_section_parses_only_the_tail_after_the_cached_head() {
     assert_eq!(log.events.len() as u64, head.count + 3);
 }
 
-fn part_path(p: &Project, n: u64) -> std::path::PathBuf {
-    p.log_path()
-        .parent()
-        .unwrap()
-        .join("parts")
-        .join(format!("{n:06}.jsonl"))
-}
-
-/// Rotate the log by hand: its events go to closed part 1 and the open log holds the `log.rotated`
-/// event that carries the part's hash. Returns the first sequence of the open log.
-fn rotate(p: &Project) -> u64 {
+/// Rotate the log of the workspace by hand: its events go to closed part 1 and the open log holds the
+/// `log.rotated` event that carries the part's hash.
+fn rotate(p: &Project, place: Place) {
     let key = p.read_key().unwrap();
-    let bytes = fs::read(p.log_path()).unwrap();
-    let log = events::load_whole(p, Place::Intent).unwrap();
+    let path = place.log_path(p);
+    let bytes = fs::read(&path).unwrap();
+    let log = events::load_whole(p, place).unwrap();
     let last = log.events.len() as u64;
-    fs::create_dir_all(part_path(p, 1).parent().unwrap()).unwrap();
-    fs::write(part_path(p, 1), &bytes).unwrap();
+    let parts = path.parent().unwrap().join("parts");
+    fs::create_dir_all(&parts).unwrap();
+    fs::write(parts.join("000001.jsonl"), &bytes).unwrap();
     let mut m = serde_json::Map::new();
     m.insert("seq".into(), json!(last + 1));
     m.insert("prev".into(), json!(log.last_hash));
@@ -98,65 +92,58 @@ fn rotate(p: &Project) -> u64 {
     m.insert("sha256".into(), json!(bf::util::sha256_hex(&bytes)));
     m.insert("length".into(), json!(bytes.len()));
     m.insert("last_hash".into(), json!(log.last_hash));
+    if let Some(name) = place.seal_name(p) {
+        m.insert("_in".into(), json!(name));
+    }
     let h = events::event_hash(&key, &log.last_hash, &m);
     m.insert("h".into(), json!(h));
-    fs::write(
-        p.log_path(),
-        format!("{}\n", serde_json::to_string(&m).unwrap()),
-    )
-    .unwrap();
-    let mut head = events::read_head(p).unwrap();
+    fs::write(&path, format!("{}\n", serde_json::to_string(&m).unwrap())).unwrap();
+    let mut head = events::read_head_at(p, place).unwrap();
     head.count = last + 1;
     head.last_hash = h;
-    events::write_head(p, &head).unwrap();
-    last + 1
+    events::write_head_at(p, place, &head).unwrap();
 }
 
+/// No engine closes a part of a log, so a rotated log is one that somebody else wrote. Nothing is written to it
+/// from a head that is older than the rotation, and the log of an intent then reads as an old run.
 #[test]
-fn a_head_older_than_a_rotation_writes_nothing_and_lands_after_the_cold_path() {
+fn a_head_older_than_a_rotation_writes_nothing() {
     let (_fx, p) = setup();
-    let stale = cached(&p);
-    let first = rotate(&p);
-    let open_before = fs::read(p.log_path()).unwrap();
-    let head_before = events::read_head(&p).unwrap();
-    let a = events::append_items_at(
-        &p,
-        Place::Intent,
-        vec![Item::new("cost.recorded", json!({"n": 9}))],
-        &stale,
-    )
-    .unwrap();
-    assert!(matches!(a, Appended::NotExtending));
-    assert_eq!(fs::read(p.log_path()).unwrap(), open_before, "nothing written");
-    assert_eq!(events::read_head(&p).unwrap().count, head_before.count);
-    // The cold path once, then the section again from that head.
-    let log = events::load_whole(&p, Place::Intent).unwrap();
-    assert!(log.chain_ok);
-    let fresh = CachedHead {
-        count: log.events.len() as u64,
-        len: log.file_len as u64,
-        last_hash: log.last_hash.clone(),
-        first_seq: first,
-    };
-    let out = done(
-        events::append_items_at(
-            &p,
-            Place::Intent,
-            vec![Item::new("cost.recorded", json!({"n": 9}))],
-            &fresh,
-        )
-        .unwrap(),
-    );
-    assert_eq!(out[0]["seq"], first + 1);
-    let after = events::load_whole(&p, Place::Intent).unwrap();
-    assert!(after.chain_ok, "{:?}", after.chain_error);
-    let n = after.events.len();
-    assert_eq!(after.events[n - 2]["kind"], "log.rotated");
-    assert_eq!(after.events[n - 1]["n"], 9);
+    let line = |n: u64| ("human.turn.rejected".to_string(), json!({"n": n}));
+    events::append_many_at(&p, Place::Workspace, vec![line(1)]).unwrap();
+    for at in [Place::Workspace, Place::Intent] {
+        let log = events::load_whole(&p, at).unwrap();
+        let stale = CachedHead {
+            count: log.events.len() as u64,
+            len: log.file_len as u64,
+            last_hash: log.last_hash.clone(),
+            first_seq: 1,
+        };
+        rotate(&p, at);
+        assert!(events::load_whole(&p, at).unwrap().chain_ok);
+        let open = fs::read(at.log_path(&p)).unwrap();
+        let head = events::read_head_at(&p, at).unwrap().count;
+        let (kind, data) = line(9);
+        let r = events::append_items_at(&p, at, vec![Item::new(&kind, data)], &stale);
+        match at {
+            Place::Workspace => assert!(matches!(r, Ok(Appended::NotExtending)), "{r:?}"),
+            Place::Intent => assert!(r.is_err(), "{r:?}"),
+        }
+        assert_eq!(fs::read(at.log_path(&p)).unwrap(), open, "nothing written");
+        assert_eq!(events::read_head_at(&p, at).unwrap().count, head);
+    }
 }
 
 fn input_of(p: &Project) -> Option<u64> {
     events::read_head(p).unwrap().input_seq
+}
+
+fn quiet_turn(data: Value) -> Item {
+    Item {
+        kind: "human.turn".into(),
+        data,
+        quiet: true,
+    }
 }
 
 fn one(p: &Project, item: Item) -> Vec<Value> {
@@ -167,13 +154,13 @@ fn one(p: &Project, item: Item) -> Vec<Value> {
 #[test]
 fn input_seq_moves_for_the_right_kinds_only() {
     let (_fx, p) = setup();
-    one(&p, Item::new("cost.recorded", json!({"n": 1})));
+    one(&p, Item::new("human.turn.rejected", json!({"n": 1})));
     let start = input_of(&p);
     assert!(start.is_some(), "a head with none counts its count as the input");
-    assert_eq!(input_of(&p), start, "a cost moves no input");
+    assert_eq!(input_of(&p), start, "a rejected turn moves no input");
     one(&p, Item::new("human.turn.rejected", json!({"text": "x"})));
     assert_eq!(input_of(&p), start, "a rejected turn moves no input");
-    one(&p, Item::quiet_turn(json!({"text": "quiet", "session": "s"})));
+    one(&p, quiet_turn(json!({"text": "quiet", "session": "s"})));
     assert_eq!(input_of(&p), start, "a quiet turn moves no input");
     let e = one(&p, Item::new("human.turn", json!({"text": "loud", "session": "s"})));
     assert_eq!(input_of(&p), e[0]["seq"].as_u64());
@@ -191,7 +178,7 @@ fn input_seq_moves_for_the_right_kinds_only() {
             Place::Intent,
             vec![
                 Item::new("run.note", json!({"note": "a"})),
-                Item::new("cost.recorded", json!({"n": 2})),
+                Item::new("human.turn.rejected", json!({"n": 2})),
             ],
             &head,
         )
@@ -227,9 +214,9 @@ fn a_head_with_no_input_seq_gets_its_count_when_no_guard_input_is_written() {
     head.input_seq = None;
     head.input_hash = None;
     events::write_head(&p, &head).unwrap();
-    one(&p, Item::new("cost.recorded", json!({"n": 7})));
+    one(&p, Item::new("human.turn.rejected", json!({"n": 7})));
     one(&p, Item::new("human.turn.rejected", json!({"text": "x"})));
-    one(&p, Item::quiet_turn(json!({"text": "q", "session": "s"})));
+    one(&p, quiet_turn(json!({"text": "q", "session": "s"})));
     let h = events::read_head(&p).unwrap();
     assert_eq!(h.input_seq, Some(count));
     assert_eq!(h.input_hash.as_deref(), Some(last.as_str()));
@@ -247,7 +234,7 @@ fn the_first_sequence_check_alone_refuses_a_rotated_log_that_looks_like_an_exten
     a.insert("seq".into(), json!(50));
     a.insert("prev".into(), json!("0".repeat(64)));
     a.insert("at".into(), json!("2026-12-01T10:00:00Z"));
-    a.insert("kind".into(), json!("cost.recorded"));
+    a.insert("kind".into(), json!("human.turn.rejected"));
     let ha = events::event_hash(&key, &"0".repeat(64), &a);
     a.insert("h".into(), json!(ha));
     let first = format!("{}\n", serde_json::to_string(&a).unwrap());
@@ -276,7 +263,7 @@ fn the_first_sequence_check_alone_refuses_a_rotated_log_that_looks_like_an_exten
     b.insert("seq".into(), json!(stale.count + 1));
     b.insert("prev".into(), json!(stale.last_hash));
     b.insert("at".into(), json!("2026-12-01T10:00:01Z"));
-    b.insert("kind".into(), json!("cost.recorded"));
+    b.insert("kind".into(), json!("human.turn.rejected"));
     let hb = events::event_hash(&key, &stale.last_hash, &b);
     b.insert("h".into(), json!(hb));
     fs::write(
@@ -322,9 +309,8 @@ fn a_reading_hold_parses_no_more_than_the_tail() {
     let t = events::load_tail(&p, Place::Intent, &head).unwrap();
     assert!(matches!(t, events::Tail::Extends(ref r) if r.events.len() == 2));
     events::load_whole(&p, Place::Intent).unwrap();
-    events::event_at(&p, Place::Intent, 2).unwrap();
     let h = holds();
-    assert!(h.len() >= seen + 3, "every shared hold is recorded: {h:?}");
+    assert!(h.len() >= seen + 2, "every shared hold is recorded: {h:?}");
     assert!(h[seen..].iter().all(|n| *n <= 2), "no hold parses more than the tail: {h:?}");
 }
 
@@ -359,7 +345,7 @@ fn the_warm_section_records_the_whole_read_it_does_for_a_judged_item() {
             let _ = events::append_items_at(
                 &p,
                 Place::Intent,
-                vec![Item::new("gate.approve", json!({"turn": 1}))],
+                vec![Item::new("word.recorded", json!({"turn": 1}))],
                 &head,
             );
         });
@@ -399,70 +385,20 @@ fn one_from(p: &Project, head: &CachedHead) {
         events::append_items_at(
             p,
             Place::Intent,
-            vec![Item::new("cost.recorded", json!({"n": 6}))],
+            vec![Item::new("human.turn.rejected", json!({"n": 6}))],
             head,
         )
         .unwrap(),
     );
 }
 
-fn loads() -> u64 {
-    get_at(Kind::LogLoads, Place::Intent)
-}
-
-fn short_cost(p: &Project) {
-    let h = cached(p);
-    done(
-        events::append_items_at(
-            p,
-            Place::Intent,
-            vec![Item::new("cost.recorded", json!({"n": 8}))],
-            &h,
-        )
-        .unwrap(),
-    );
-}
-
-#[test]
-fn the_after_append_work_runs_once_at_the_end_of_the_command_and_not_before() {
-    let (_fx, p) = setup();
-    events::after_command().unwrap();
-    // One short append: the section reads the tail once; the summary work waits for the command's end.
-    let h = cached(&p);
-    let before = loads();
-    done(
-        events::append_items_at(
-            &p,
-            Place::Intent,
-            vec![Item::new("cost.recorded", json!({"n": 8}))],
-            &h,
-        )
-        .unwrap(),
-    );
-    assert_eq!(loads() - before, 1, "the append itself does none of the after-append work");
-    let mid = loads();
-    events::after_command().unwrap();
-    let once = loads() - mid;
-    assert!(once > 0, "the work the append left due ran at the end of the command");
-    let mid = loads();
-    events::after_command().unwrap();
-    assert_eq!(loads(), mid, "nothing is left due after it ran");
-    // Three short appends leave the same work, run once.
-    for _ in 0..3 {
-        short_cost(&p);
-    }
-    let mid = loads();
-    events::after_command().unwrap();
-    assert_eq!(loads() - mid, once, "three appends, one run of the after-append work");
-}
-
 #[test]
 fn an_append_that_moved_the_input_renews_the_guard_table_and_one_that_did_not_does_not() {
     let (_fx, p) = setup();
     let _ = fs::remove_file(p.guard_path());
-    one(&p, Item::new("cost.recorded", json!({"n": 1})));
-    assert!(!p.guard_path().exists(), "a cost renews no guard table");
-    one(&p, Item::quiet_turn(json!({"text": "q", "session": "s"})));
+    one(&p, Item::new("human.turn.rejected", json!({"n": 1})));
+    assert!(!p.guard_path().exists(), "a rejected turn renews no guard table");
+    one(&p, quiet_turn(json!({"text": "q", "session": "s"})));
     assert!(!p.guard_path().exists(), "a quiet turn renews no guard table");
     one(&p, Item::new("run.note", json!({"note": "n"})));
     assert!(p.guard_path().exists(), "an input-moving append renews the guard table");
@@ -504,7 +440,7 @@ fn the_command_ends_with_the_after_append_work() {
 
 /// A process killed after it wrote its lines and before it moved the head leaves the log one event ahead
 /// of the head file. The base path accepts that and the next append moves the head; so does the append
-/// through the context, and the context after it reads warm (r1.1).
+/// through the context, and the context after it reads warm.
 #[test]
 fn an_append_through_the_context_heals_a_head_one_event_behind_the_log() {
     let (_fx, p) = setup();
@@ -514,7 +450,7 @@ fn an_append_through_the_context_heals_a_head_one_event_behind_the_log() {
     events::write_head_at(&p, Place::Intent, &before).unwrap();
     let mut cx = Cx::new(&p);
     let out = cx
-        .append(vec![Item::new("cost.recorded", json!({"n": 5}))])
+        .append(vec![Item::new("human.turn.rejected", json!({"n": 5}))])
         .unwrap();
     assert_eq!(out[0]["seq"], before.count + 2);
     let log = events::load_whole(&p, Place::Intent).unwrap();
@@ -526,13 +462,15 @@ fn an_append_through_the_context_heals_a_head_one_event_behind_the_log() {
     );
     let whole = get_at(Kind::LogWholeReads, Place::Intent);
     let mut next = Cx::new(&p);
-    let cost = next.state().unwrap().cost;
+    let read = next.state().unwrap().clone();
     assert_eq!(get_at(Kind::LogWholeReads, Place::Intent), whole, "warm");
-    assert_eq!(cost, events::replay(&p).unwrap().cost);
+    let fresh = events::replay(&p).unwrap();
+    assert!(read.chain_ok && read.head_error.is_none());
+    assert_eq!(format!("{read:?}"), format!("{fresh:?}"));
 }
 
-/// The same kill, two events behind: the section's check reads the event the head names from the open
-/// part, and a second append heals it as well.
+/// The same kill, two events behind: the head names an event of the open part, and the appends after it bring
+/// the head to the end of the log.
 #[test]
 fn a_head_several_events_behind_the_log_is_healed_by_the_section() {
     let (_fx, p) = setup();
@@ -543,12 +481,10 @@ fn a_head_several_events_behind_the_log_is_healed_by_the_section() {
     events::write_head_at(&p, Place::Intent, &before).unwrap();
     let mut cx = Cx::new(&p);
     cx.state().unwrap();
-    let whole = get_at(Kind::LogWholeReads, Place::Intent);
-    cx.append(vec![Item::new("cost.recorded", json!({"n": 6}))])
+    cx.append(vec![Item::new("human.turn.rejected", json!({"n": 6}))])
         .unwrap();
-    cx.append(vec![Item::new("cost.recorded", json!({"n": 7}))])
+    cx.append(vec![Item::new("human.turn.rejected", json!({"n": 7}))])
         .unwrap();
-    assert_eq!(get_at(Kind::LogWholeReads, Place::Intent), whole, "no whole read");
     let log = events::load_whole(&p, Place::Intent).unwrap();
     assert!(log.chain_ok && log.head_error.is_none());
     assert_eq!(

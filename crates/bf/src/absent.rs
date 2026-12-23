@@ -4,6 +4,7 @@
 use crate::adapter::DATA;
 use crate::events::{self, State};
 use crate::refusal::R;
+use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::{raw, t};
 use serde_json::{json, Value};
@@ -34,6 +35,21 @@ pub struct Flag {
 /// Whether the run's flag is on.
 pub fn is_on(st: &State) -> bool {
     st.absent.on
+}
+
+/// Whether the guard table says that the flag of the intent in hand is off. Every append that can move the
+/// flag renews the table. No table, or none with a row for the intent, says nothing.
+pub fn off_by_the_table(p: &Project) -> bool {
+    let table: Option<Value> = std::fs::read_to_string(p.guard_path())
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok());
+    table
+        .as_ref()
+        .and_then(|t| t["sections"].as_array())
+        .into_iter()
+        .flatten()
+        .find(|s| s["space"] == p.space() && s["intent"] == p.intent())
+        .is_some_and(|s| s["absent"]["on"] == json!(false))
 }
 
 /// Whether the flag is returning in this session.
@@ -85,7 +101,7 @@ fn was_release_word(text: &str) -> bool {
     !word.is_empty() && t.to_lowercase() == word.to_lowercase()
 }
 
-fn nested_form(prompt: &str) -> bool {
+pub(crate) fn nested_form(prompt: &str) -> bool {
     let p = prompt.trim_start();
     DATA.nested_forms.iter().any(|f| p.starts_with(f))
 }
@@ -120,6 +136,27 @@ fn turn_of(
     (tseq < seq && !t.used && !session.is_empty() && t.session == session).then_some(i)
 }
 
+/// The flag as a word of the human moves it. It is the same flag the typed command and the release words
+/// move, so either way sets it, either way ends it, and the status shows it.
+pub fn by_word(st: &mut State, on: bool, session: String, seq: u64, at: &str) {
+    if on == st.absent.on {
+        return;
+    }
+    st.absent.on = on;
+    st.absent.returning.clear();
+    if on {
+        st.absent.since = at.to_string();
+        st.absent.since_seq = seq;
+        st.absent.session = session;
+    } else {
+        st.absent.last_release = Some(Act {
+            at: at.to_string(),
+            session,
+            by: "message".into(),
+        });
+    }
+}
+
 /// The replay of the events of the flag.
 pub fn replay(st: &mut State, ix: &HashMap<u64, usize>, ev: &Value, seq: u64, at: &str) {
     let sv = |k: &str| ev.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
@@ -147,9 +184,8 @@ pub fn replay(st: &mut State, ix: &HashMap<u64, usize>, ev: &Value, seq: u64, at
                 return;
             }
             st.turns[ix[&tseq]].used = true;
-            crate::judge::findings::close_open_turns(st);
-            crate::judge::release::close_open_turns(st);
             st.absent.on = true;
+            st.absent_moves.insert(seq, true);
             st.absent.since = at.to_string();
             st.absent.since_seq = seq;
             st.absent.session = session;
@@ -177,6 +213,7 @@ pub fn replay(st: &mut State, ix: &HashMap<u64, usize>, ev: &Value, seq: u64, at
                 st.turns[ix[&tseq]].used = true;
             }
             st.absent.returning.clear();
+            st.absent_moves.insert(seq, true);
             st.absent.last_stay = Some(Act {
                 at: at.to_string(),
                 session,
@@ -209,9 +246,8 @@ pub fn replay(st: &mut State, ix: &HashMap<u64, usize>, ev: &Value, seq: u64, at
             if by == "message" {
                 st.turns[ix[&tseq]].used = true;
             }
-            crate::judge::findings::close_open_turns(st);
-            crate::judge::release::close_open_turns(st);
             st.absent.on = false;
+            st.absent_moves.insert(seq, false);
             st.absent.returning.clear();
             st.absent.last_release = Some(Act {
                 at: at.to_string(),
@@ -231,6 +267,10 @@ pub struct Say {
 }
 
 impl Say {
+    /// Every text, for the output of a command, which Claude reads and the human may.
+    pub fn all(&self) -> Vec<String> {
+        [self.human.as_slice(), self.conductor.as_slice()].concat()
+    }
     pub fn is_empty(&self) -> bool {
         self.human.is_empty() && self.conductor.is_empty()
     }
@@ -262,40 +302,15 @@ pub(crate) fn legacy_question() -> String {
 
 fn asked(say: &mut Say) {
     say.human.push(release_question());
-    say.conductor.push(t(
-        "absent.ask.conductor",
-        &[("question", &release_question())],
-    ));
+    say.conductor.push(t("absent.ask.conductor", &[]));
 }
 
-fn set_say(p: &Project, st: &State, payload: &Value, say: &mut Say) {
+fn set_say(p: &Project, payload: &Value, say: &mut Say) {
     say.human.push(t("absent.set.human", &[]));
     if let Some(mode) = payload.get("permission_mode").and_then(|v| v.as_str()) {
         if DATA.ask_modes.contains(&mode) {
             say.human.push(t("absent.set.mode", &[("mode", mode)]));
         }
-    }
-    let open: Vec<String> = st
-        .amends
-        .iter()
-        .filter(|a| matches!(a.status.as_str(), "open" | "narrowed"))
-        .map(|a| a.id.clone())
-        .collect();
-    if !open.is_empty() {
-        say.human
-            .push(t("absent.set.amendments", &[("list", &open.join(", "))]));
-    }
-    let hand = crate::plan::load(p).ok().and_then(|pl| {
-        pl.checkpoints
-            .iter()
-            .map(|k| crate::store::s(k, "id").to_string())
-            .find(|k| !st.closed.contains_key(k))
-    });
-    match hand {
-        Some(k) => say
-            .human
-            .push(t("absent.set.checkpoint", &[("checkpoint", &k)])),
-        None => say.human.push(t("absent.set.no_checkpoint", &[])),
     }
     let unreached = crate::hooks::unreached_list(p);
     if !unreached.is_empty() {
@@ -303,9 +318,6 @@ fn set_say(p: &Project, st: &State, payload: &Value, say: &mut Say) {
             .push(t("absent.set.unreached", &[("events", &unreached)]));
     }
     say.human.push(t("absent.set.waits", &[]));
-    if p.policy.absent.judge_findings {
-        say.human.push(t("judge_findings_flow.set.human", &[]));
-    }
     say.human.push(t("absent.set.limits", &[]));
     say.conductor.push(t("absent.set.conductor", &[]));
 }
@@ -327,19 +339,15 @@ pub fn turn_changes_guard(st: &State) -> bool {
     is_on(st)
 }
 
-/// The turn's part of the flag, called by the hook after it recorded or rejected the payload.
-pub fn on_turn(p: &Project, payload: &Value, recorded: bool, turn_ev: &Value) -> R<Say> {
-    on_turn_with(p, payload, recorded, turn_ev).map(|(say, _)| say)
-}
-
 /// `on_turn`, and whether the guard table still has to be renewed for the turn: the turn changed what
 /// the table holds and this part did not renew it itself.
 pub fn on_turn_with(
-    p: &Project,
+    cx: &mut Cx,
     payload: &Value,
     recorded: bool,
     turn_ev: &Value,
 ) -> R<(Say, bool)> {
+    let p = &cx.project().clone();
     let mut say = Say::default();
     let session = payload
         .get("session_id")
@@ -356,7 +364,7 @@ pub fn on_turn_with(
             .and_then(|v| v.as_str())
             .unwrap_or(""),
     );
-    let mut st = events::replay(p)?;
+    let mut st = cx.state_now()?.clone();
     let mut wrote = false;
     if !session.is_empty() && !st.absent_known.contains(&session) {
         events::append(
@@ -365,7 +373,7 @@ pub fn on_turn_with(
             json!({"session": session, "nested": nested_form(prompt)}),
         )?;
         wrote = true;
-        st = events::replay(p)?;
+        st = cx.state_now()?.clone();
     }
     let cmd = is_command(prompt);
     let nested = st.absent_nested.contains(&session);
@@ -396,9 +404,8 @@ pub fn on_turn_with(
         } else if !is_on(&st) {
             events::append(p, "absent.set", json!({"session": session, "turn": tseq}))?;
             wrote = true;
-            let st2 = events::replay(p)?;
-            if is_on(&st2) {
-                set_say(p, &st2, payload, &mut say);
+            if is_on(cx.state_now()?) {
+                set_say(p, payload, &mut say);
             }
         } else {
             events::append(
@@ -422,123 +429,21 @@ pub fn on_turn_with(
                 json!({"session": session, "by": "message", "turn": tseq}),
             )?;
             wrote = true;
-            clear_briefs(p)?;
             say.human.push(t("absent.release.human", &[]));
-            let unseen = st.judged_findings.unseen.len();
-            if unseen > 0 {
-                say.human.push(t(
-                    "judge_findings_flow.release.unseen",
-                    &[("count", &unseen.to_string())],
-                ));
-            }
             say.conductor.push(t("absent.release.conductor", &[]));
         } else {
             asked(&mut say);
         }
     }
     if wrote {
-        p.write_guard()?;
+        crate::guardtable::write(cx)?;
     }
     Ok((say, recorded && !wrote && turn_changes_guard(&st)))
-}
-
-/// The engine's instruction for the briefs, as the marked block that goes on top of a brief.
-pub fn brief_block() -> String {
-    format!(
-        "{}\n## {}\n\n{}\n{}\n\n",
-        t("absent_briefs.begin", &[]),
-        t("absent_briefs.title", &[]),
-        t("absent_briefs.instruction", &[]),
-        t("absent_briefs.end", &[])
-    )
 }
 
 /// The instruction alone, for `bf next`.
 pub fn instruction() -> String {
     t("absent_briefs.instruction", &[])
-}
-
-/// Puts the block at the top of each named brief that lacks it (R-74). Nothing else of a brief changes.
-pub fn stamp_briefs(paths: &[std::path::PathBuf]) -> R<()> {
-    let begin = t("absent_briefs.begin", &[]);
-    let block = brief_block();
-    for path in paths {
-        let Ok(text) = std::fs::read_to_string(path) else {
-            continue;
-        };
-        if text.starts_with(&begin) {
-            continue;
-        }
-        crate::util::atomic_write(path, format!("{block}{text}").as_bytes())?;
-    }
-    Ok(())
-}
-
-/// Takes the block out of every brief of the run: the brief is as it was written. Only whole blocks
-/// go (R-74): the begin line, the title line right after it and the first later end line, with no
-/// begin line between. Any other marker text stays as it is.
-pub fn clear_briefs(p: &Project) -> R<()> {
-    let begin = t("absent_briefs.begin", &[]);
-    let end = t("absent_briefs.end", &[]);
-    let title = format!("## {}", t("absent_briefs.title", &[]));
-    let Ok(rd) = std::fs::read_dir(p.briefs_dir()) else {
-        return Ok(());
-    };
-    for e in rd.flatten() {
-        let path = e.path();
-        if path.extension().and_then(|x| x.to_str()) != Some("md") {
-            continue;
-        }
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            continue;
-        };
-        if !text.contains(&begin) {
-            continue;
-        }
-        let out = without_whole_blocks(&text, &begin, &title, &end);
-        if out != text {
-            crate::util::atomic_write(&path, out.as_bytes())?;
-        }
-    }
-    Ok(())
-}
-
-/// The text without its whole blocks, read line by line.
-fn without_whole_blocks(text: &str, begin: &str, title: &str, end: &str) -> String {
-    let lines: Vec<&str> = text.split_inclusive('\n').collect();
-    let body = |l: &str| l.strip_suffix('\n').map(str::to_string);
-    let mut out = String::new();
-    let mut i = 0;
-    while i < lines.len() {
-        let whole = body(lines[i]).as_deref() == Some(begin)
-            && lines.get(i + 1).and_then(|l| body(l)).as_deref() == Some(title);
-        let mut close = None;
-        if whole {
-            for (j, l) in lines.iter().enumerate().skip(i + 2) {
-                let l = l.strip_suffix('\n').unwrap_or(l);
-                if l == begin {
-                    break;
-                }
-                if l == end {
-                    close = Some(j);
-                    break;
-                }
-            }
-        }
-        match close {
-            Some(j) => {
-                i = j + 1;
-                if lines.get(i).copied() == Some("\n") {
-                    i += 1;
-                }
-            }
-            None => {
-                out.push_str(lines[i]);
-                i += 1;
-            }
-        }
-    }
-    out
 }
 
 /// The flag as data, for `bf absent status`.

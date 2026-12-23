@@ -1,0 +1,137 @@
+# The words of `bf hooks add|remove|list|setter`: the hook table of a project, kept in its state folder.
+
+"around.hooks.cmd.lock" = "the hook table"
+"around.hooks.cmd.by_terminal" = "terminal"
+"around.hooks.cmd.added" = "Added {id}."
+"around.hooks.cmd.added.role" = "A role is the name of a subagent type. The main session has none, so this entry never speaks to it."
+"around.hooks.stopped" = "The command of the hook entry {id} ran past the hook's time and was stopped."
+"around.hooks.cmd.removed" = "Removed {id}."
+"around.hooks.cmd.list.none" = "The hook table has no entries."
+"around.hooks.cmd.list.ignored" = "{why} The engine ignores it, so no entry runs."
+
+"around.hooks.cmd.line" = "{id}: {action} on {event}{when}; {scope}; {end}{intent}. Added {at} by {by}."
+"around.hooks.cmd.action.reminder" = "remind with \"{text}\""
+"around.hooks.cmd.action.notice" = "show the notice \"{text}\""
+"around.hooks.cmd.action.engine" = "run the engine action {name}"
+"around.hooks.cmd.action.command" = "run the command `{argv}`"
+"around.hooks.cmd.when.tool" = " for the tool {tool}"
+"around.hooks.cmd.when.match" = " for a command that matches `{pattern}`"
+"around.hooks.cmd.scope.everyone" = "for everyone"
+"around.hooks.cmd.scope.session" = "for session {id}"
+"around.hooks.cmd.scope.role" = "for the role {role}"
+"around.hooks.cmd.end.once" = "ends once it has fired"
+"around.hooks.cmd.end.gate" = "ends when the gate {name} is approved"
+"around.hooks.cmd.end.always" = "never ends"
+"around.hooks.cmd.intent" = ", for the intent {intent}"
+
+"around.hooks.cmd.refuse.sub.refused" = "run `bf hooks {given}`"
+"around.hooks.cmd.refuse.sub.because" = "the hook table has four subcommands: `add`, `remove`, `list` and `setter`"
+"around.hooks.cmd.refuse.sub.do_this.1" = "Run `bf hooks list` to read the table, `bf hooks add <event> ...` to add an entry, `bf hooks remove <id>` to take one out or `bf hooks setter add <session>` to name a session that sets rules."
+"around.hooks.cmd.refuse.sub.worked_when" = "`bf hooks list` prints the entries of the table."
+
+"around.hooks.cmd.refuse.no_event.refused" = "add an entry with no event"
+"around.hooks.cmd.refuse.no_event.because" = "an entry says which hook event it answers, and none was given"
+"around.hooks.cmd.refuse.no_event.do_this.1" = "Name one event after `add`: {events}."
+"around.hooks.cmd.refuse.no_event.worked_when" = "`bf hooks add <event> ...` prints the id of the new entry."
+
+"around.hooks.cmd.refuse.event.refused" = "add an entry for the event `{given}`"
+"around.hooks.cmd.refuse.event.because" = "the engine knows no hook event of that name"
+"around.hooks.cmd.refuse.event.do_this.1" = "Use one of these events: {events}."
+"around.hooks.cmd.refuse.event.worked_when" = "`bf hooks add <event> ...` prints the id of the new entry."
+
+"around.hooks.cmd.refuse.no_action.refused" = "add an entry with no action"
+"around.hooks.cmd.refuse.no_action.because" = "an entry does one thing, and none was named"
+"around.hooks.cmd.refuse.no_action.do_this.1" = "Give exactly one of `--reminder <text>`, `--notice <text>` (before a tool only), `--refuse <text>` (before a tool only), `--engine <name>` or `--command <line>`."
+"around.hooks.cmd.refuse.no_action.worked_when" = "`bf hooks add <event> --reminder <text>` prints the id of the new entry."
+
+"around.hooks.cmd.refuse.many_actions.refused" = "add an entry with more than one action"
+"around.hooks.cmd.refuse.many_actions.because" = "an entry does one thing; two actions are two entries"
+"around.hooks.cmd.refuse.many_actions.do_this.1" = "Keep one of `--reminder`, `--notice`, `--refuse`, `--engine` and `--command`, and add the other in an entry of its own."
+"around.hooks.cmd.refuse.many_actions.worked_when" = "`bf hooks add <event> --reminder <text>` prints the id of the new entry."
+
+"around.hooks.cmd.refuse.scope.refused" = "add an entry with the scope `{given}`"
+"around.hooks.cmd.refuse.scope.because" = "a scope is `everyone`, `session:<id>` or `role:<name>`, and a name holds letters, digits, `-` and `_`, the one of a role also `:`"
+"around.hooks.cmd.refuse.scope.do_this.1" = "Give `--scope everyone`, `--scope session:<id>` or `--scope role:<name>`."
+"around.hooks.cmd.refuse.scope.worked_when" = "`bf hooks list` shows the scope of the new entry."
+
+"around.hooks.cmd.refuse.end.refused" = "add an entry that ends as `{given}`"
+"around.hooks.cmd.refuse.end.because" = "an entry ends `once`, at a gate as `gate:<name>`, or `always`"
+"around.hooks.cmd.refuse.end.do_this.1" = "Give `--end once`, `--end gate:<name>` or `--end always`."
+"around.hooks.cmd.refuse.end.worked_when" = "`bf hooks list` shows when the new entry ends."
+
+"around.hooks.cmd.refuse.mute_event.refused" = "add a reminder or a notice on the event `{event}`"
+"around.hooks.cmd.refuse.mute_event.because" = "the answer to that event carries no text to Claude, so the text would never be read"
+"around.hooks.cmd.refuse.mute_event.do_this.1" = "Use `--engine` or `--command` on that event, or put the reminder on an event that carries text, such as `stop`, `start` or `prompt`."
+"around.hooks.cmd.refuse.mute_event.worked_when" = "`bf hooks add <event> ...` prints the id of the new entry."
+
+"around.hooks.cmd.refuse.notice_event.refused" = "add a notice on an event other than `pre-tool`"
+"around.hooks.cmd.refuse.notice_event.because" = "a notice is shown when a matching command is about to run, so it belongs to `pre-tool` only"
+"around.hooks.cmd.refuse.notice_event.do_this.1" = "Add the notice on `pre-tool`, or use `--reminder` for this event."
+"around.hooks.cmd.refuse.notice_event.worked_when" = "`bf hooks add pre-tool --notice <text>` prints the id of the new entry."
+
+"around.hooks.cmd.refuse.empty_text.refused" = "add an entry with no text"
+"around.hooks.cmd.refuse.empty_text.because" = "an empty text says nothing to Claude"
+"around.hooks.cmd.refuse.empty_text.do_this.1" = "Give the text after `--reminder`, `--notice` or `--refuse`. A refusal says what is off limits and why."
+"around.hooks.cmd.refuse.empty_text.worked_when" = "`bf hooks add <event> --reminder <text>` prints the id of the new entry."
+
+"around.hooks.cmd.refuse.text_long.refused" = "add a text of {count} characters"
+"around.hooks.cmd.refuse.text_long.because" = "the text of an entry holds at most {max} characters"
+"around.hooks.cmd.refuse.text_long.do_this.1" = "Shorten the text to {max} characters or fewer."
+"around.hooks.cmd.refuse.text_long.worked_when" = "`bf hooks add <event> --reminder <text>` prints the id of the new entry."
+
+"around.hooks.cmd.refuse.engine_name.refused" = "add the engine action `{given}`"
+"around.hooks.cmd.refuse.engine_name.because" = "the engine has a fixed set of actions and none has that name"
+"around.hooks.cmd.refuse.engine_name.do_this.1" = "Use one of these names after `--engine`: {names}."
+"around.hooks.cmd.refuse.engine_name.worked_when" = "`bf hooks add <event> --engine <name>` prints the id of the new entry."
+
+"around.hooks.cmd.refuse.empty_command.refused" = "add a command action with no command"
+"around.hooks.cmd.refuse.empty_command.because" = "an empty command runs nothing"
+"around.hooks.cmd.refuse.empty_command.do_this.1" = "Give the command line after `--command`."
+"around.hooks.cmd.refuse.empty_command.worked_when" = "`bf hooks add <event> --command <line>` prints the id of the new entry."
+
+"around.hooks.cmd.refuse.command_long.refused" = "add a command of {count} characters"
+"around.hooks.cmd.refuse.command_long.because" = "a command line holds at most {max} characters"
+"around.hooks.cmd.refuse.command_long.do_this.1" = "Put the work in a script and give its short command line."
+"around.hooks.cmd.refuse.command_long.worked_when" = "`bf hooks add <event> --command <line>` prints the id of the new entry."
+
+"around.hooks.cmd.refuse.table_full.refused" = "add an entry to the hook table"
+"around.hooks.cmd.refuse.table_full.because" = "the table already holds its most, {max} entries"
+"around.hooks.cmd.refuse.table_full.do_this.1" = "Read the table with `bf hooks list` and take out an entry that is no longer needed with `bf hooks remove <id>`."
+"around.hooks.cmd.refuse.table_full.worked_when" = "`bf hooks add <event> ...` prints the id of the new entry."
+
+"around.hooks.cmd.refuse.bad_match.refused" = "add an entry that matches `{given}`"
+"around.hooks.cmd.refuse.bad_match.because" = "a tool name holds letters, digits and `_ - * : .`, joined by `|`, a command pattern holds at least one word, and a path pattern is relative and has no `..`"
+"around.hooks.cmd.refuse.bad_match.do_this.1" = "Give a tool such as `--tool Bash` or `--tool \"Write|Edit\"`, a command pattern such as `--match \"git push *\"`, or a path pattern such as `--path src/parser`."
+"around.hooks.cmd.refuse.bad_match.worked_when" = "`bf hooks add <event> ...` prints the id of the new entry."
+
+"around.hooks.cmd.refuse.open_match.refused" = "add an entry that matches the command `{given}`"
+"around.hooks.cmd.refuse.open_match.because" = "a pattern is compared word by word from the name of the program on, so one that begins with `*` does not find a text further on in the command, and the entry could miss what it is meant for"
+"around.hooks.cmd.refuse.open_match.do_this.1" = "Begin the pattern with the name of the program, such as `--match \"git push *\"`, and add one entry for each program."
+"around.hooks.cmd.refuse.open_match.do_this.2" = "For every shell command, use `--tool Bash` without `--match`. For the files that a tool writes, use `--path`."
+"around.hooks.cmd.refuse.open_match.worked_when" = "`bf hooks add <event> ...` prints the id of the new entry."
+
+"around.hooks.cmd.refuse.dead_match.refused" = "add an entry that matches the command `{given}`"
+"around.hooks.cmd.refuse.dead_match.because" = "each command of a line is compared by itself, from the bare name of its program on: without its folder, what stands before the program, the options of `git` before its subcommand and any redirect. Written so, the pattern holds something that is left out, or a sign that parts commands or begins a remark, such as `&`, `;`, `(` or `#`. Where a command has such a sign in quotes, `*` in its place fits it"
+"around.hooks.cmd.refuse.dead_match.do_this.1" = "Use what is compared of it, one entry for each command that you mean: {forms}."
+"around.hooks.cmd.refuse.dead_match.worked_when" = "`bf hooks add <event> ...` prints the id of the new entry."
+
+"around.hooks.cmd.refuse.dead_match_no_form.refused" = "add an entry that matches the command `{given}`"
+"around.hooks.cmd.refuse.dead_match_no_form.because" = "each command of a line is compared by itself, from the bare name of its program on: without its folder, what stands before the program, the options of `git` before its subcommand and any redirect. Written so, the pattern holds something that is left out, or a sign that parts commands or begins a remark, such as `&`, `;`, `(` or `#`. Where a command has such a sign in quotes, `*` in its place fits it"
+"around.hooks.cmd.refuse.dead_match_no_form.do_this.1" = "Begin the pattern with the bare name of the program, such as `--match \"git push *\"`. For every shell command, use `--tool Bash` without `--match`."
+"around.hooks.cmd.refuse.dead_match_no_form.worked_when" = "`bf hooks add <event> ...` prints the id of the new entry."
+
+"around.hooks.cmd.refuse.match_event.refused" = "match a tool, a command or a path on the event `{event}`"
+"around.hooks.cmd.refuse.match_event.because" = "only the events of a tool call have a tool, a command and a path to match"
+"around.hooks.cmd.refuse.match_event.do_this.1" = "Leave out `--tool`, `--match` and `--path`, or use one of `pre-tool`, `post-tool`, `permission` and `ask-answer`."
+"around.hooks.cmd.refuse.match_event.worked_when" = "`bf hooks add <event> ...` prints the id of the new entry."
+
+"around.hooks.cmd.refuse.no_id.refused" = "remove an entry with no id"
+"around.hooks.cmd.refuse.no_id.because" = "the command needs the id of the entry to take out"
+"around.hooks.cmd.refuse.no_id.do_this.1" = "Read the ids with `bf hooks list`, then run `bf hooks remove <id>`."
+"around.hooks.cmd.refuse.no_id.worked_when" = "`bf hooks remove <id>` says the entry is removed."
+
+"around.hooks.cmd.refuse.unknown_id.refused" = "remove the entry `{id}`"
+"around.hooks.cmd.refuse.unknown_id.because" = "the hook table has no entry with the id `{id}`"
+"around.hooks.cmd.refuse.unknown_id.do_this.1" = "Read the ids with `bf hooks list`, then run `bf hooks remove <id>` with one of them."
+"around.hooks.cmd.refuse.unknown_id.worked_when" = "`bf hooks remove <id>` says the entry is removed."
+

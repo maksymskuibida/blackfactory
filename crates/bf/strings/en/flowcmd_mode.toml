@@ -1,0 +1,11 @@
+# `bf judge mode`: the mode of the judge.
+"flowcmd.mode.current.normal" = "The judge mode is normal: the judge says whether an edit of a promise is a fix or a change."
+"flowcmd.mode.current.strict" = "The judge mode is strict: every edit of a promise counts as a change at once."
+"flowcmd.mode.set.done" = "The judge mode is now {mode}."
+"flowcmd.mode.set.refused" = "set the judge mode to {mode}"
+"flowcmd.mode.set.worked_when" = "`bf judge mode` prints the mode now in force."
+
+"flowcmd.mode.unknown.refused" = "set the judge mode `{given}`"
+"flowcmd.mode.unknown.because" = "there is no judge mode of that name"
+"flowcmd.mode.unknown.do_this.1" = "Give `normal` or `strict`."
+"flowcmd.mode.unknown.worked_when" = "`bf judge mode` prints the mode now in force."

@@ -1,19 +1,6 @@
 # The human-absent flag in the briefs and where the conductor and the human look (R-74, R-72, D-97, U-71).
 
-"absent_briefs.begin" = "<!-- bf:human-absent:begin -->"
-"absent_briefs.end" = "<!-- bf:human-absent:end -->"
-"absent_briefs.title" = "The human is absent (engine instruction)"
-"absent_briefs.instruction" = "Work up to the next human stop without waiting for anyone.\nAsk nothing that waits for an answer.\nTake the path that needs no decision of the human; if there is none, record the question with `bf ask`, report blocked and stop, so that other work goes on.\nChange no design record and propose no design change; note it for the human's return.\nAsk for no access, permission or sign-in."
+"absent_briefs.instruction" = "Go on with the work without waiting for anyone.\nAsk nothing that waits for an answer.\nWhere a choice is the human's, take the best guess that can be taken back, mark it as a guess, and put what is important on their list with `bf decision add --important`.\nLeave a step that cannot be undone or that needs the human's word, note it, and do the other work.\nBuild a guess that changes a promise on a branch of its own, and do not merge it.\nAsk for no access, permission or sign-in."
 
-"absent_briefs.next.waits_at" = "only steps of the human are left; the run waits at {step}"
 "absent_briefs.next.line" = "human absent since {since} (set in session {session}); {instruction}"
-"absent_briefs.next.returning" = "the flag is returning in: {sessions}"
-"absent_briefs.next.waits" = "(waits for the human)"
 
-"absent_briefs.status.line" = "human absent: since {since}, set in session {session}; returning in: {sessions}"
-"absent_briefs.status.none" = "no session"
-
-"absent_briefs.view.row_title" = "Human-absent flag"
-"absent_briefs.view.row_body" = "On since {since}, set in session {session}; returning in: {sessions}."
-"absent_briefs.view.hint" = "Shown while the flag is on"
-"absent_briefs.view.judged_mark" = "judged while the human was absent"

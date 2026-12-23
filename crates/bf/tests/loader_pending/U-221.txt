@@ -1,3 +1,0 @@
-# Files not yet converted by U-221 (C-66). Each line is a path under crates/bf/src, or path::function for a thin form.
-ckfix.rs
-ckfix/design.rs

@@ -2,7 +2,7 @@
 //! that today's replay gives, with the A-73 fields at rest. These assertions hold after every A-73
 //! unit has landed, since an older log must replay unchanged (D-82).
 
-mod common;
+use crate::common;
 use common::*;
 use serde_json::{json, Map, Value};
 use std::fs;
@@ -111,57 +111,20 @@ fn old_log(fx: &Fx) {
 
 #[test]
 fn an_older_log_replays_to_the_same_states() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     old_log(&fx);
     let st = bf::events::replay(&fx.project()).unwrap();
     assert!(st.chain_ok, "{:?}", st.chain_error);
     assert!(st.ignored.is_empty(), "{:?}", st.ignored);
-    let at = |id: &str| {
-        let u = &st.units[id];
-        (u.state.clone(), u.rounds, u.attempts, u.prev_state.clone())
-    };
-    let t = |s: &str, r: u32, a: u32, p: &str| (s.to_string(), r, a, p.to_string());
-    println!(
-        "{:?}",
-        st.units
-            .iter()
-            .map(|(k, u)| (
-                k.clone(),
-                u.state.clone(),
-                u.rounds,
-                u.attempts,
-                u.prev_state.clone()
-            ))
-            .collect::<Vec<_>>()
-    );
-    assert_eq!(at("U-a"), t("blocked", 0, 1, "running"));
-    assert_eq!(at("U-b"), t("blocked", 0, 1, "running"));
-    assert_eq!(at("U-c"), t("running", 0, 0, ""));
-    assert_eq!(at("U-d"), t("parked", 1, 0, "fixing"));
-    assert_eq!(st.units["U-c"].reopened_by, "A-1");
-    assert_eq!(st.units["U-d"].parked_reason, "idle for 61 minutes");
-    assert_eq!(st.scope["U-b"].refused.len(), 1);
-}
-
-#[test]
-fn the_new_fields_stay_at_rest() {
-    let fx = Fx::new();
-    old_log(&fx);
-    let st = bf::events::replay(&fx.project()).unwrap();
-    assert_eq!(st.units.len(), 4);
-    for (id, u) in &st.units {
-        assert!(!u.paused, "{id} is paused");
-        assert!(!u.reconsider, "{id} is to be reconsidered");
-    }
-    assert!(st.orders.is_empty());
-}
-
-#[test]
-fn pause_and_resume_refuse_with_the_four_parts_without_a_run() {
-    let fx = Fx::new();
-    for sub in ["pause", "resume"] {
-        let o = fx.bf(&["unit", sub, "U-a"]);
-        assert_ne!(o.code, 0, "{sub}: {}", o.all());
-        assert_four_parts(&o.all());
-    }
+    // What the run did is read from its log by the reader of old runs, with the same outcome as ever.
+    let log = fs::File::open(fx.project().log_path()).unwrap();
+    let none: Option<std::io::Empty> = None;
+    let f = bf::oldrun::facts::read("run", std::io::BufReader::new(log), none, "first");
+    assert_eq!(f.log.unreadable_lines, 0);
+    let names = |l: &[bf::oldrun::facts::Unit]| l.iter().map(|u| u.unit.clone()).collect::<Vec<_>>();
+    println!("{:?}", f.units);
+    // The approved amendment opened the landed unit again.
+    assert!(f.units.landed.is_empty());
+    assert_eq!(names(&f.units.started_not_landed), ["U-a", "U-b", "U-c"]);
+    assert_eq!(names(&f.units.parked), ["U-d"]);
 }

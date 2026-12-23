@@ -103,7 +103,7 @@ fn old_tree(top: &Path, exclude_factory: bool) -> String {
 fn the_hash_equals_the_old_sequences_tree_with_exclude_factory() {
     let (_d, top) = repo();
     let want = old_tree(&top, true);
-    assert_eq!(bf::gitx::content_hash(&top).unwrap(), want);
+    assert_eq!(bf::gitx::workdir_hash(&top, true).unwrap(), want);
 }
 
 #[test]
@@ -148,7 +148,7 @@ fn the_hash_with_exclude_factory_makes_three_git_calls() {
     bf::gitx::configure(&script.to_string_lossy(), &path, false, "", "");
     let want = old_tree(&top, true);
     fs::write(&log, "").unwrap();
-    let got = bf::gitx::content_hash(&top).unwrap();
+    let got = bf::gitx::workdir_hash(&top, true).unwrap();
     assert_eq!(got, want);
     let calls: Vec<String> = fs::read_to_string(&log)
         .unwrap()

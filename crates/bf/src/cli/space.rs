@@ -4,10 +4,12 @@
 
 use super::{out, start_dir, Args};
 use crate::decisions::Named;
-use crate::intents::{self, Registry};
+use crate::hook::MakeCx;
+use crate::intents;
 use crate::refusal::{from_key, R};
 use crate::session::Ctx;
 use crate::spaces;
+use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::{self, t};
 use crate::summary::{self, SpaceRow};
@@ -16,25 +18,24 @@ use serde_json::{json, Value};
 mod edit;
 mod show;
 
-pub(crate) fn cmd_space(args: &Args) -> R<()> {
+pub(crate) fn cmd_space(args: &Args, make_cx: &MakeCx) -> R<()> {
     let sub = args.pos.get(1).map(|x| x.as_str()).unwrap_or("");
     if sub == "edit" {
-        return edit::cmd_edit(args);
+        return edit::cmd_edit(args, make_cx);
     }
     if sub == "show" {
-        return show::cmd_show(args);
+        return show::cmd_show(args, make_cx);
     }
     let p = Project::discover_workspace(&start_dir(args))?;
-    // Opened for the workspace, the command still runs under the fence of a working copy (R-4).
-    super::enforce_zone(&p, args)?;
     let ctx = args.context()?;
     let _ = crate::session::settle(&p, &ctx);
+    let cx = &mut make_cx(&p);
     match sub {
-        "new" => cmd_new(args, &p, &ctx),
-        "list" => cmd_list(args, &p, &ctx),
-        "use" => cmd_use(args, &p, &ctx),
-        "archive" => cmd_archive(args, &p, &ctx),
-        "unarchive" => cmd_unarchive(args, &p, &ctx),
+        "new" => cmd_new(args, cx, &ctx),
+        "list" => cmd_list(args, cx, &ctx),
+        "use" => cmd_use(args, cx, &ctx),
+        "archive" => cmd_archive(args, cx, &ctx),
+        "unarchive" => cmd_unarchive(args, cx, &ctx),
         _ => Err(from_key("cli.spaces.usage", &[])),
     }
 }
@@ -54,9 +55,10 @@ fn quote_line(said: &intents::Said) -> String {
     t("cli.decision.quote", &[("quote", &said.quote)])
 }
 
-fn cmd_new(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
+fn cmd_new(args: &Args, cx: &mut Cx, ctx: &Ctx) -> R<()> {
+    let p = &cx.project().clone();
     let name = name_arg(args)?;
-    let c = spaces::create(p, ctx, &name, &quote_of(args))?;
+    let c = spaces::create(cx, ctx, &name, &quote_of(args))?;
     let shown: Vec<String> = c
         .folders
         .iter()
@@ -82,21 +84,21 @@ fn cmd_new(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
 fn row_json(r: &SpaceRow, current: bool) -> Value {
     json!({
         "name": r.name, "archived": r.archived, "design": r.design, "building": r.building,
-        "complete": r.complete, "cap": r.cap, "spend": r.spend, "spend_known": r.spend.is_some(),
-        "policy_waits": r.policy_waits, "change_waits": r.change_waits, "current": current,
+        "complete": r.complete, "change_waits": r.change_waits, "current": current,
     })
 }
 
-fn cmd_list(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
+fn cmd_list(args: &Args, cx: &mut Cx, ctx: &Ctx) -> R<()> {
+    let p = &cx.project().clone();
     let all = args.has("all");
-    let rows = summary::spaces(p)?;
+    let rows = summary::spaces(cx)?;
     let current = |r: &SpaceRow| !ctx.no_space && ctx.space == r.name;
     let mut shown: Vec<&SpaceRow> = rows.iter().filter(|r| !r.archived).collect();
     if all {
         shown.extend(rows.iter().filter(|r| r.archived));
     }
     let v = json!({"spaces": shown.iter().map(|r| row_json(r, current(r))).collect::<Vec<_>>(),
-        "all": all});
+        "all": all, "checked": crate::reader::holds_key(p)});
     out(args, &v, || {
         let mut table = vec![vec![
             String::new(),
@@ -104,8 +106,6 @@ fn cmd_list(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
             t("cli.spaces.col.design", &[]),
             t("cli.spaces.col.building", &[]),
             t("cli.spaces.col.complete", &[]),
-            t("cli.spaces.col.cap", &[]),
-            t("cli.spaces.col.spend", &[]),
             String::new(),
         ]];
         for r in &shown {
@@ -117,23 +117,15 @@ fn cmd_list(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
             } else {
                 String::new()
             };
-            let cap = match r.cap {
-                Some(c) => format!("{c}"),
-                None => t("cli.spaces.no_cap", &[]),
-            };
-            let spend = match r.spend {
-                Some(s) => format!("{s}"),
-                None => t("cli.spaces.spend_unknown", &[]),
-            };
             let mut words: Vec<String> = Vec::new();
             if r.archived {
                 words.push(t("cli.spaces.archived", &[]));
             }
-            if r.policy_waits {
-                words.push(t("cli.spaces.policy_waits", &[]));
-            }
             if r.change_waits {
                 words.push(t("cli.spaces.change_waits", &[]));
+            }
+            if crate::reader::is_reader(p) {
+                words.push(t("reader.unchecked", &[]));
             }
             table.push(vec![
                 mark,
@@ -141,8 +133,6 @@ fn cmd_list(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
                 r.design.to_string(),
                 r.building.to_string(),
                 r.complete.to_string(),
-                cap,
-                spend,
                 words.join(", "),
             ]);
         }
@@ -155,7 +145,8 @@ fn cmd_list(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
     Ok(())
 }
 
-fn cmd_use(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
+fn cmd_use(args: &Args, cx: &mut Cx, ctx: &Ctx) -> R<()> {
+    let p = &cx.project().clone();
     let name = name_arg(args)?;
     // Every move to a space takes the human's own words, in every session (D-51).
     if ctx.session_id.is_none() {
@@ -167,7 +158,7 @@ fn cmd_use(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
             &[("name", &name)],
         ));
     }
-    let reg = Registry::load(p)?;
+    let reg = cx.registry_now()?.clone();
     match reg.spaces.get(&name) {
         None => return Err(from_key("cli.spaces.unknown", &[("name", &name)])),
         Some(s) if s.archived => {
@@ -177,9 +168,9 @@ fn cmd_use(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
     }
     let before = intents::session_place(p, ctx)?;
     let quote = quote_of(args);
-    let said = intents::judge_move(p, ctx, &Named::space(&name), &name, &quote)?;
+    let said = intents::judge_move_cx(cx, ctx, &Named::space(&name), &name, &quote)?;
     // A move to a space has no intent, so the session's call takes it on words only.
-    intents::move_session(p, ctx, &name, None, &said)?;
+    intents::move_session_cx(cx, ctx, &name, None, &said)?;
     let open: Vec<String> = reg
         .of_space(&name)
         .into_iter()
@@ -222,9 +213,9 @@ fn cmd_use(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
     Ok(())
 }
 
-fn cmd_archive(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
+fn cmd_archive(args: &Args, cx: &mut Cx, ctx: &Ctx) -> R<()> {
     let name = name_arg(args)?;
-    let said = spaces::archive(p, ctx, &name, &quote_of(args))?;
+    let said = spaces::archive(cx, ctx, &name, &quote_of(args))?;
     let v = json!({"archived": {"space": name}, "quote": said.quote, "message": said.text});
     out(args, &v, || {
         [
@@ -236,9 +227,9 @@ fn cmd_archive(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
     Ok(())
 }
 
-fn cmd_unarchive(args: &Args, p: &Project, ctx: &Ctx) -> R<()> {
+fn cmd_unarchive(args: &Args, cx: &mut Cx, ctx: &Ctx) -> R<()> {
     let name = name_arg(args)?;
-    let said = spaces::unarchive(p, ctx, &name, &quote_of(args))?;
+    let said = spaces::unarchive(cx, ctx, &name, &quote_of(args))?;
     let v = json!({"unarchived": {"space": name}, "quote": said.quote, "message": said.text});
     out(args, &v, || {
         [

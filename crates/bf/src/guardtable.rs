@@ -8,8 +8,9 @@
 //! count and hash equal that intent's head, signs the whole file and gives it the next number under the
 //! same hold. A table that does not verify is built from the logs, section by section.
 
+use crate::lock::guards;
 use crate::refusal::R;
-use crate::schema;
+use crate::statecache::Cx;
 use crate::store::layout;
 use crate::store::Project;
 use crate::strings::t;
@@ -17,50 +18,23 @@ use crate::util;
 use serde_json::{json, Value};
 use std::fs;
 
+/// The commands the table refuses by their words. The one flow refuses only the call that speaks as the human.
+fn deny_commands() -> serde_json::Value {
+    let rows = vec![
+        serde_json::json!({"words": ["bf", "human-turn"], "reason": t("guard_intents.deny.human_turn", &[])}),
+    ];
+    serde_json::Value::Array(rows)
+}
+
 /// The version of the table's form: a section for each intent.
 pub const TABLE_VERSION: u64 = 2;
 
 impl Project {
     /// The paths no agent may write: the list the signed table holds and the automatic sync reads.
     pub fn protected_paths(&self) -> Vec<String> {
-        let mut protected: Vec<String> = vec![
-            "factory/".into(),
-            ".bf/".into(),
-            ".claude/settings.json".into(),
-            ".claude/settings.local.json".into(),
-            ".claude/skills/factory-panel/".into(),
-            ".git/hooks/".into(),
-            ".git/config".into(),
-        ];
-        protected.extend(self.policy.guard.protected_extra.iter().cloned());
-        protected
-    }
-
-    /// The paths no agent may write, delete or move, and none may run a file of but the scripts of a skill:
-    /// the installed agent files (`.claude/agents/`), skills (`.claude/skills/`), hooks (`.claude/hooks/`)
-    /// and slash commands (`.claude/commands/`) of the project, which only the human's install writes
-    /// (TH-25, D-247). The signed table holds them beside `protected`, for every project, whichever harness
-    /// is installed there; they stay out of `protected_paths`, which `run/unit_sync.rs` and `run/land.rs`
-    /// read, because this protection is the guard's alone.
-    pub fn protected_write_paths(&self) -> Vec<String> {
-        vec![
-            ".claude/agents/".into(),
-            ".claude/skills/".into(),
-            ".claude/hooks/".into(),
-            ".claude/commands/".into(),
-        ]
-    }
-
-    /// The bindings of the intents in `live` whose token still holds the same hash in that intent's token
-    /// store: the agents the guard judges by a kind (D-198).
-    fn bindings_of(&self, live: &[(String, String)]) -> Vec<Value> {
-        let mut out: Vec<Value> = Vec::new();
-        for (space, intent) in live {
-            if let Ok(q) = self.clone().with_intent(space, intent) {
-                out.extend(crate::guard::bind::live_bindings(&q));
-            }
-        }
-        out
+        // The one flow closes the signed table's folder and the engine's logs, receipts and evidence; the
+        // rest of the project is free.
+        layout::engine_places(&self.root)
     }
 
     /// The path of the guard table's number counter.
@@ -97,9 +71,9 @@ impl Project {
 
     /// The intents that exist and are not archived, in the registry's order. With a registry that
     /// cannot be read the folders decide.
-    fn live_intents(&self) -> Vec<(String, String)> {
+    fn live_intents(&self, cx: &mut Cx) -> Vec<(String, String)> {
         let all = layout::intents_of(&self.root);
-        match crate::intents::Registry::load(self) {
+        match cx.registry() {
             Ok(reg) => all
                 .into_iter()
                 .filter(|(s, i)| {
@@ -123,85 +97,30 @@ impl Project {
 
     /// The section of one intent, built from that intent's state: its working copies by path, space and
     /// intent, the files each may write, and its human-absent entry (R-12, D-53).
-    fn build_section(&self, space: &str, intent: &str) -> R<Value> {
+    fn build_section(&self, cx: &mut Cx, space: &str, intent: &str) -> R<Value> {
         let q = self.clone().with_intent(space, intent)?;
         // The head is read first, then the state: an append writes its line before it moves the head, so
         // the rows are never older than the stamp, and a stamp left behind by an append meanwhile makes
         // the next renewal build the section again, never stale rows that read as current (TH-7). No lock
         // of the log is held across the replay: each load takes it only for its read of the file.
         let (count, hash) = q.head_of(space, intent);
-        let state = crate::events::replay(&q).ok();
-        let mut worktrees: Vec<Value> = Vec::new();
-        let units = q
-            .list_records(schema::kind_by_name("unit"))
-            .unwrap_or_default();
-        let cps = q
-            .list_records(schema::kind_by_name("checkpoint"))
-            .unwrap_or_default();
-        let pl = crate::plan::load(&q).ok();
-        for u in &units {
-            let id = u["id"].as_str().unwrap_or("");
-            let active = state
-                .as_ref()
-                .and_then(|s| s.units.get(id))
-                .map(|us| !matches!(us.state.as_str(), "landed" | "parked"))
-                .unwrap_or(false);
-            if !active {
-                continue;
-            }
-            worktrees.push(json!({
-                "kind": "unit",
-                "id": id,
+        // The log of a run of the old flow is never replayed by the one flow: its section names no copy
+        // and no flag.
+        if crate::hook::shape::of(&q) == crate::hook::shape::Shape::Old {
+            return Ok(json!({
                 "space": space,
                 "intent": intent,
-                "path": q.copy_dir(id).to_string_lossy(),
-                "branch": q.unit_branch(id),
-                // The record's list plus the grants of the run log (R-84).
-                "files": match state.as_ref() {
-                    Some(s) => json!(crate::scope::unit_files(s, u)),
-                    None => u["files"].clone(),
-                },
+                "count": count,
+                "hash": hash,
+                "state": q.layout.intent_state(&q.state_dir()).to_string_lossy(),
+                "worktrees": [],
+                "absent": {"on": false, "returning": [], "deny_tools": []},
             }));
         }
-        for k in &cps {
-            let id = k["id"].as_str().unwrap_or("");
-            // While a sync of the main branch into this checkpoint waits for its resolver, the resolver
-            // may write exactly the conflicted files here (and report); nothing else changes in a
-            // checkpoint's working copy.
-            let sync_files: Vec<String> = state
-                .as_ref()
-                .and_then(|s| s.sync_open.as_ref())
-                .filter(|o| o.checkpoint == id && o.phase == "resolve")
-                .map(crate::run::sync_allowed)
-                .unwrap_or_default();
-            // The audits of this checkpoint and the role each directive names: that role reports the audit
-            // from here with `--check` and its token, whether or not it has a role of its own (the verifier).
-            let audits: Vec<Value> = pl
-                .as_ref()
-                .map(|pl| {
-                    crate::ckaudit::sources(pl, id)
-                        .into_iter()
-                        .map(|c| json!({"check": c, "role": crate::ckaudit::role_of(pl, &c)}))
-                        .collect()
-                })
-                .unwrap_or_default();
-            worktrees.push(json!({
-                "kind": "checkpoint",
-                "id": id,
-                "space": space,
-                "intent": intent,
-                "audits": audits,
-                "path": q.copy_dir(id).to_string_lossy(),
-                "branch": q.checkpoint_branch(id),
-                "files": sync_files,
-                "sync": state
-                    .as_ref()
-                    .and_then(|s| s.sync_open.as_ref())
-                    .map(|o| o.checkpoint == id && matches!(o.phase.as_str(), "resolve" | "review"))
-                    .unwrap_or(false),
-            }));
-        }
-        let absent = match state.as_ref() {
+        let here = self.layout.has_intent() && self.space() == space && self.intent() == intent;
+        let mut other = (!here).then(|| cx.at(&q));
+        let state = other.as_mut().unwrap_or(cx).state_now().ok();
+        let absent = match state {
             Some(s) => json!({
                 "on": crate::absent::is_on(s),
                 "returning": s.absent.returning.keys().collect::<Vec<_>>(),
@@ -217,7 +136,6 @@ impl Project {
             "count": count,
             "hash": hash,
             "state": q.layout.intent_state(&q.state_dir()).to_string_lossy(),
-            "worktrees": worktrees,
             "absent": absent,
         }))
     }
@@ -267,14 +185,18 @@ impl Project {
     /// Rewrite `.bf/guard.json`. Called by every command that changes state, and at a tie and a switch of
     /// a session. It takes the workspace lock first and reads the last table only then (TH-7).
     pub fn write_guard(&self) -> R<()> {
-        let _hold = crate::lock::workspace(self, &t("guard_intents.table.lock_step", &[]))?;
+        write(&mut Cx::uncached(self))
+    }
+
+    /// The table, with the workspace lock held by the caller's context.
+    fn write_table(&self, cx: &mut Cx) -> R<()> {
         let last = self.last_table();
         let acting: Option<(String, String)> = self
             .layout
             .intent
             .as_ref()
             .map(|i| (self.layout.space.clone(), i.clone()));
-        let live = self.live_intents();
+        let live = self.live_intents(cx);
         let mut sections: Vec<Value> = Vec::new();
         let mut entries: Vec<Value> = Vec::new();
         // The `.bf/work` folders of the worktrees that hold a copy a worktree session made: a path below
@@ -317,9 +239,9 @@ impl Project {
                     }
                 }
             }
-            sections.push(self.build_section(space, intent).unwrap_or_else(|_| {
+            sections.push(self.build_section(cx, space, intent).unwrap_or_else(|_| {
                 json!({"space": space, "intent": intent, "count": 0, "hash": "",
-                    "state": "", "worktrees": [], "absent": {"on": false, "returning": [], "deny_tools": []}})
+                    "state": "", "absent": {"on": false, "returning": [], "deny_tools": []}})
             }));
         }
         // Each table is newer than the last: the guard refuses a signed table older than the counter
@@ -335,19 +257,9 @@ impl Project {
             "root": self.root.to_string_lossy(),
             "allow": self.policy.guard.allow,
             "protected": self.protected_paths(),
-            "protected_write": self.protected_write_paths(),
-            "new_harness": crate::roles::kinds::new_harness(self),
-            "tokens": self.policy.roles.tokens,
-            "kinds": crate::guard::bind::kind_rows(),
-            "bindings": self.bindings_of(&live),
             "work_prefix": self.work_root().to_string_lossy(),
             "work_prefixes": work_prefixes,
-            "deny_commands": [
-                {"words": ["bf", "human-turn"], "reason": t("guard_intents.deny.human_turn", &[])},
-                {"words": ["git", "push"], "reason": t("guard_intents.deny.push", &[])},
-                {"words": ["git", "update-ref"], "reason": t("guard_intents.deny.update_ref", &[])},
-                {"words": ["git", "merge"], "reason": t("guard_intents.deny.merge", &[]), "outside_units_only": true}
-            ],
+            "deny_commands": deny_commands(),
             "command_tools": self.policy.guard.command_tools,
             "input_tools": self.policy.guard.input_tools,
             "transcript_root": self.transcript_root(),
@@ -355,7 +267,6 @@ impl Project {
             "gen": gen,
             "state_dir": self.state_dir().to_string_lossy(),
             "state_id": self.config.project_id,
-            "places_dir": crate::evidence::places_dir(self).to_string_lossy(),
             "sections": sections,
             "intents": entries,
             "sessions": self.session_rows(),
@@ -379,11 +290,18 @@ impl Project {
     }
 }
 
+/// `Project::write_guard` for a command that has its context: the state of the intent in hand is not read again.
+pub fn write(cx: &mut Cx) -> R<()> {
+    let p = cx.project().clone();
+    let mut hold = guards::workspace(cx, &t("guard_intents.table.lock_step", &[]))?;
+    p.write_table(hold.cx())
+}
+
 /// The harness's session folder and transcript folder as the signed table carries them (C-6, D-51): each
 /// as an absolute folder resolved by the one resolver of C-3 and, beside it, its real path, and the names
 /// of the two session variables. With no home for the account no folder is written, and the guard then
 /// denies by the `~` form and the parts below the home alone.
-fn harness_folders() -> Value {
+pub(crate) fn harness_folders() -> Value {
     let one = |kind: &str, path: &str| -> Option<Value> {
         let abs = crate::session::home::resolve_tilde(path)?;
         let real = fs::canonicalize(&abs).unwrap_or_else(|_| abs.clone());

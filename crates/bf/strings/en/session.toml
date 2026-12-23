@@ -6,11 +6,6 @@
 "cli.refusal.with_context" = "{refused} ({context})"
 
 # The names a status line draws: the session's space and intent, then the progress (S-23).
-"cli.progress.names" = "{space}/{intent}"
-"cli.progress.no_space" = "no space"
-"cli.progress.no_intent" = "no intent"
-"cli.progress.unreadable" = "state unreadable"
-"cli.progress.separator" = " · "
 
 # A session id that fails the rule for a name (D-51, TH-10).
 "cli.refusal.session_id_form.refused" = "run the command with this session's id"
@@ -101,29 +96,8 @@
 "cli.doctor.session_keep_file" = "keep {name} while its process runs ({why})"
 
 # The two switching commands run from a working copy (C-3, D-51).
-"cli.refusal.switch_from_working_copy.refused" = "move this session from the working copy of {copy}"
-"cli.refusal.switch_from_working_copy.because" = "the commands that tie or move a session are refused from inside a working copy, whatever words they carry, and nothing was written"
-"cli.refusal.switch_from_working_copy.do_this.1" = "Ask the human, or the conductor in the project folder, to run the command there."
-"cli.refusal.switch_from_working_copy.worked_when" = "The command runs from the project folder."
 
 # The state folder cannot serve the command (D-48, C-3, S-20).
-"cli.refusal.state_key_missing.bf_state_home.refused" = "run the command on this project"
-"cli.refusal.state_key_missing.bf_state_home.because" = "the state folder {folder}, chosen by BF_STATE_HOME, holds no key for this project whose log exists, so nothing was written and no key was made"
-"cli.refusal.state_key_missing.bf_state_home.do_this.1" = "Ask the human to run the command where BF_STATE_HOME and XDG_STATE_HOME are set as their own terminal has them, and to send it again."
-"cli.refusal.state_key_missing.bf_state_home.worked_when" = "`bf doctor` reports the key as ok."
-"cli.refusal.state_key_missing.xdg_state_home.refused" = "run the command on this project"
-"cli.refusal.state_key_missing.xdg_state_home.because" = "the state folder {folder}, chosen by XDG_STATE_HOME, holds no key for this project whose log exists, so nothing was written and no key was made"
-"cli.refusal.state_key_missing.xdg_state_home.do_this.1" = "Ask the human to run the command where BF_STATE_HOME and XDG_STATE_HOME are set as their own terminal has them, and to send it again."
-"cli.refusal.state_key_missing.xdg_state_home.worked_when" = "`bf doctor` reports the key as ok."
-"cli.refusal.state_key_missing.home_differs.refused" = "run the command on this project"
-"cli.refusal.state_key_missing.home_differs.because" = "the state folder {folder}, chosen by the account's home, holds no key for this project whose log exists, and HOME points elsewhere: today's engine kept the state in {second}; nothing was written and no key was made"
-"cli.refusal.state_key_missing.home_differs.do_this.1" = "Ask the human to set BF_STATE_HOME to {second} in their own terminal's profile, or to move that folder to {folder}, and to send the command again."
-"cli.refusal.state_key_missing.home_differs.worked_when" = "`bf doctor` reports the key as ok."
-"cli.refusal.state_key_not_on_machine.refused" = "run the command on this project"
-"cli.refusal.state_key_not_on_machine.because" = "no key of this project is on this machine in the state folder {folder}, chosen by the account's home, as on a fresh clone or after a lost state folder; nothing was written and no key was made"
-"cli.refusal.state_key_not_on_machine.do_this.1" = "Ask the human to copy the project's state folder from the machine or the backup where it lies into {folder}, and to send the command again."
-"cli.refusal.state_key_not_on_machine.do_this.2" = "Only when that state folder is lost, ask the human to run `bf init`, which makes a new key there, and then `bf head accept --quote \"<their words>\"`, after which the old receipts are run again."
-"cli.refusal.state_key_not_on_machine.worked_when" = "`bf doctor` reports the key as ok."
 "cli.refusal.state_folder_none.refused" = "run the command with no state folder"
 "cli.refusal.state_folder_none.because" = "the account database gives no home for this user id and neither BF_STATE_HOME nor XDG_STATE_HOME is set, so there is no state folder; nothing was written"
 "cli.refusal.state_folder_none.do_this.1" = "Ask the human to set BF_STATE_HOME to a folder for the state, and to send the command again."
@@ -133,8 +107,8 @@
 # A command that needs an intent, run by a session tied to nothing or to a space and no intent (D-51).
 "cli.refusal.session_no_intent.refused" = "run `bf {command}` in this session"
 "cli.refusal.session_no_intent.because" = "this session works on no intent, and the engine ties nothing on its own, so the command acts on none and wrote nothing"
-"cli.refusal.session_no_intent.do_this.1" = "If you are the conductor, ask the human which open intent to choose (`bf status` lists them), and tie the session on their answer: `bf intent use <name> --quote \"<their words>\"`."
-"cli.refusal.session_no_intent.do_this.2" = "Or, as the conductor, when the human's words describe new work, create the intent on those words: `bf intent new <name> --quote \"<their words>\"`."
-"cli.refusal.session_no_intent.do_this.3" = "Or, as the conductor, when every intent is archived, ask the human which one to bring back and unarchive it by its name on their words."
-"cli.refusal.session_no_intent.do_this.4" = "If you are a worker, never tie the session or create an intent. First report blocked to your conductor with `bf report <subject> --role <your role> --result blocked --token <your token>` and say in it that the session works on no intent. Only when that report is refused, or when you are the design reviewer or a stage agent of an amendment, who have no such report, stop and say in your final answer that the session works on no intent."
-"cli.refusal.session_no_intent.worked_when" = "The command runs in an intent the human's words tied the session to."
+"cli.refusal.session_no_intent.do_this.1" = "If you are a conductor, a verifier or another worker, add `--intent <name>` to the command: your job names the intent. Never tie the session or create an intent."
+"cli.refusal.session_no_intent.do_this.2" = "If you are the main session, ask the human which open intent to choose (`bf status` lists them), and tie the session on their answer: `bf intent use <name> --quote \"<their words>\"`."
+"cli.refusal.session_no_intent.do_this.3" = "Or, as the main session, when the human's words describe new work, create the intent on those words: `bf intent new <name> --quote \"<their words>\"`."
+"cli.refusal.session_no_intent.do_this.4" = "Or, as the main session, when every intent is archived, ask the human which one to bring back, and unarchive it by its name on their words."
+"cli.refusal.session_no_intent.worked_when" = "The command runs in the intent that `--intent` names, or in the one the human's words tied the session to."

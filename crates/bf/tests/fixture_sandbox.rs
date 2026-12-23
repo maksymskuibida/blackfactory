@@ -3,7 +3,7 @@
 //! reads the probe first, so it never asserts a sandbox this process cannot have (a nested
 //! `sandbox-exec` inside an engine-run check may not start).
 
-mod common;
+use crate::common;
 use common::*;
 
 /// The receipt's `sandbox` value expected when the fixture asks for the sandbox: `sandbox-exec` where

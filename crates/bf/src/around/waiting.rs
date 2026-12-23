@@ -1,0 +1,151 @@
+//! What waits for the human, as typed entries. The checklist is Claude's list; this is the human's: same facts,
+//! only what the human can act on. An item of the ledger with the part `waits: you` is one of them.
+
+use crate::flow::decide::{Open, Standing};
+use crate::strings::t;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Wait {
+    /// A gate whose page is linked waits for the human's word.
+    Gate(String),
+    /// A gate whose page has no recorded link yet.
+    GateNoLink(String),
+    /// A change: keep it or redo it.
+    Change(String),
+    /// An entry of the open list.
+    Entry(String),
+    /// An item of Claude's ledger that says it waits for the human.
+    Ledger { id: String, sentence: String },
+}
+
+/// Whether an item of the ledger says it waits for the human: the part `waits` reads `you`.
+pub fn waits_for_you(parts: &[(String, String)]) -> bool {
+    parts
+        .iter()
+        .any(|(k, v)| k == "waits" && v.trim().eq_ignore_ascii_case("you"))
+}
+
+/// Gates, then changes, then entries of the open list, then the ledger items. A redo asked waits for Claude
+/// and is not listed. A run set aside is one of the entries.
+pub fn waiting(s: &Standing, ledger: Vec<Wait>) -> Vec<Wait> {
+    let mut out = Vec::new();
+    for g in &s.gates {
+        // A gate that has the human's word and does not count waits for Claude, who opens it again.
+        // One whose opening counts no more is Claude's to open again.
+        if !g.is_open() {
+            continue;
+        }
+        out.push(if g.page_linked {
+            Wait::Gate(g.name.clone())
+        } else {
+            Wait::GateNoLink(g.name.clone())
+        });
+    }
+    for o in &s.open_list {
+        match o {
+            // A redo that was asked for waits for Claude.
+            Open::Change(id) if s.open_changes.iter().any(|c| c.redo && c.id == *id) => {}
+            Open::Change(id) => out.push(Wait::Change(id.clone())),
+            Open::Entry(id) => out.push(Wait::Entry(id.clone())),
+            Open::Redo(_) => {}
+        }
+    }
+    out.extend(ledger);
+    out
+}
+
+/// One sentence for an entry.
+pub fn sentence(w: &Wait) -> String {
+    match w {
+        Wait::Gate(g) => t("around.wait.gate", &[("gate", g)]),
+        Wait::GateNoLink(g) => t("around.wait.gate.nolink", &[("gate", g)]),
+        Wait::Change(id) => t("around.wait.change", &[("id", id)]),
+        Wait::Entry(id) => t("around.wait.entry", &[("id", id)]),
+        Wait::Ledger { id, sentence } => {
+            t("around.wait.ledger", &[("id", id), ("sentence", sentence)])
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::flow::decide::{decide, Content, Ev, GateKind, Input, JudgeMode, RepoContent};
+    use crate::flow::page::parse;
+
+    fn stand(events: &[Ev]) -> Standing {
+        let content = Content {
+            repos: vec![RepoContent {
+                repo: "r".into(),
+                commit: "c".into(),
+                files_hash: "h".into(),
+            }],
+            clean: true,
+        };
+        decide(&Input {
+            events,
+            promises: &[],
+            content: &content,
+            mode: JudgeMode::Normal,
+        })
+    }
+
+    const LEDGER: &str = "# Ledger\n\n## Work\n\n- L-1 | task | Pick the colour.\n  waits: you\n- L-2 | task | Write the test.\n  waits: claude\n- L-3 | task | Confirm the name.\n  waits:  You \n";
+
+    #[test]
+    fn a_ledger_item_with_waits_you_is_listed() {
+        let page = parse("ledger.md", LEDGER).unwrap();
+        let mine = page.items.iter().filter(|i| waits_for_you(&i.parts));
+        assert_eq!(
+            mine.map(|i| i.id.as_str()).collect::<Vec<_>>(),
+            ["L-1", "L-3"]
+        );
+        let item = Wait::Ledger {
+            id: "L-1".into(),
+            sentence: "Pick the colour.".into(),
+        };
+        assert_eq!(sentence(&item), "L-1: Pick the colour.");
+    }
+
+    #[test]
+    fn nothing_waits_on_an_empty_standing() {
+        assert!(waiting(&stand(&[]), Vec::new()).is_empty());
+    }
+
+    #[test]
+    fn open_gates_entries_and_ledger_items_wait_in_that_order() {
+        let events = [
+            Ev::GateOpened {
+                gate: "design".into(),
+                kind: GateKind::Design,
+                snapshot: vec![],
+                shown: vec![],
+            },
+            Ev::Decision {
+                id: "D-1".into(),
+                important: true,
+            },
+        ];
+        let item = Wait::Ledger {
+            id: "L-1".into(),
+            sentence: "Pick the colour.".into(),
+        };
+        let w = waiting(&stand(&events), vec![item]);
+        assert_eq!(w[0], Wait::GateNoLink("design".into()));
+        assert_eq!(w[1], Wait::Entry("D-1".into()));
+        assert!(matches!(w[2], Wait::Ledger { .. }));
+    }
+
+    #[test]
+    fn every_entry_has_a_sentence_from_the_strings() {
+        for w in [
+            Wait::Gate("g".into()),
+            Wait::GateNoLink("g".into()),
+            Wait::Change("P".into()),
+            Wait::Entry("E".into()),
+        ] {
+            let s = sentence(&w);
+            assert!(!s.is_empty() && !s.contains('{'), "{w:?}: {s}");
+        }
+    }
+}

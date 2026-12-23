@@ -1,7 +1,7 @@
 {
   "name": "factory-panel",
-  "version": "0.1.0",
-  "description": "A pane beside the chat in the Claude desktop app that shows where a Black Factory run stands and what waits on the human. It reads only through the engine's read commands.",
+  "version": "0.2.0",
+  "description": "A pane beside the chat in the Claude desktop app that shows where a Black Factory intent stands and what waits on the human. It reads only through the engine's read commands.",
   "types": "./types/index.d.ts",
   "userConfig": {
     "panel": {

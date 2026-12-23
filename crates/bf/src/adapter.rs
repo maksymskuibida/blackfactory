@@ -8,6 +8,14 @@ pub struct ToolField {
     pub field: &'static str,
 }
 
+/// A tool call that starts a session on another machine: the tool and, when `field` is set, the input
+/// field that says so, with one of `values`, or any text when `values` is empty.
+pub struct RemoteTool {
+    pub tool: &'static str,
+    pub field: &'static str,
+    pub values: &'static [&'static str],
+}
+
 /// One of the harness's hooks that the engine answers with its hook command (R-74, D-96).
 pub struct HookEvent {
     /// The engine's name of the event: the argument of the hook command.
@@ -60,6 +68,10 @@ pub struct Data {
     pub command_tools: &'static [ToolField],
     /// The tools that type into an app or send a message to a session.
     pub input_tools: &'static [ToolField],
+    /// The tool calls that start a session on another machine.
+    pub remote_session_tools: &'static [RemoteTool],
+    /// The command lines that do, as word patterns (`around::hooktable::words_fit`).
+    pub remote_session_commands: &'static [&'static str],
     /// The hooks of the harness other than the tool hook and the prompt hook.
     pub hook_events: &'static [HookEvent],
 }

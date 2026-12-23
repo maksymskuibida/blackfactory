@@ -6,9 +6,6 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-/// The time one path may take.
-pub const DEFAULT_CAP: Duration = Duration::from_secs(3);
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Size {
     pub bytes: u64,
@@ -103,6 +100,8 @@ mod tests {
     use super::*;
     use std::io::Write;
 
+    const CAP: Duration = Duration::from_secs(3);
+
     fn dir(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("bf-sizes-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -118,7 +117,7 @@ mod tests {
 
     #[test]
     fn a_missing_path_has_no_size() {
-        assert_eq!(disk_use(Path::new("/nonexistent-bf-x"), DEFAULT_CAP), None);
+        assert_eq!(disk_use(Path::new("/nonexistent-bf-x"), CAP), None);
     }
 
     #[test]
@@ -126,7 +125,7 @@ mod tests {
         let d = dir("tree");
         put(&d.join("a/one"), 100_000);
         put(&d.join("a/b/two"), 50_000);
-        let s = disk_use(&d, DEFAULT_CAP).unwrap();
+        let s = disk_use(&d, CAP).unwrap();
         assert!(!s.partial);
         assert!(s.bytes >= 150_000, "{}", s.bytes);
         assert!(s.bytes < 150_000 + 200_000, "{}", s.bytes);
@@ -139,7 +138,7 @@ mod tests {
         let big = dir("link-big");
         put(&big.join("huge"), 2_000_000);
         std::os::unix::fs::symlink(&big, d.join("to-big")).unwrap();
-        let s = disk_use(&d, DEFAULT_CAP).unwrap();
+        let s = disk_use(&d, CAP).unwrap();
         assert!(s.bytes < 100_000, "{}", s.bytes);
     }
 
@@ -160,7 +159,7 @@ mod tests {
         put(&d.join("small/f"), 10);
         put(&d.join("big/f"), 300_000);
         let paths = vec![d.join("big"), d.join("nothing"), d.join("small")];
-        let r = measure_all(&paths, 3, DEFAULT_CAP);
+        let r = measure_all(&paths, 3, CAP);
         assert!(r[0].unwrap().bytes > r[2].unwrap().bytes);
         assert_eq!(r[1], None);
     }

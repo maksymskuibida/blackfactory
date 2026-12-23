@@ -5,6 +5,7 @@
 
 use crate::refusal::R;
 use crate::store::Project;
+use crate::store::Repo;
 use crate::util;
 use serde_json::{json, Value};
 use std::fs;
@@ -111,15 +112,6 @@ pub struct RepoHead {
     /// The intent (`space/intent`) whose merge or sync put the commit there; none when the project's
     /// start or the human's acceptance did (D-55).
     pub by: Option<String>,
-}
-
-impl Head {
-    pub fn commit_of(&self, repo: &str) -> Option<String> {
-        self.repos.get(repo).and_then(|r| r.commit.clone())
-    }
-    pub fn set_commit(&mut self, repo: &str, commit: Option<String>) {
-        self.repos.entry(repo.to_string()).or_default().commit = commit;
-    }
 }
 
 /// The head of the intent in hand.
@@ -235,42 +227,19 @@ pub fn create_head(p: &Project) -> R<()> {
     Ok(())
 }
 
-/// Record where repositories' main branches stand in the head, under each repository's lock (the
-/// note of the main branch, D-55) and then the log's lock, so an append at the same moment cannot
-/// write an old value back. Each pair is a repository name and a commit.
-pub fn set_commits(p: &Project, commits: &[(String, String)]) -> R<()> {
-    let mut names: Vec<&str> = commits.iter().map(|(r, _)| r.as_str()).collect();
-    names.sort();
-    names.dedup();
-    let mut locks = Vec::new();
-    for n in names {
-        locks.push(crate::lock::raw::repo(
-            p,
-            n,
-            &crate::strings::t("lock.step.note_main_branch", &[]),
-        )?);
-    }
-    let by = p
-        .layout
-        .has_intent()
-        .then(|| format!("{}/{}", p.space(), p.intent()));
-    update_head_by(p, by, |h| {
-        for (repo, commit) in commits {
-            // The note never goes back: a commit read before the lock was taken may be older than
-            // what another intent's merge wrote meanwhile, and that one stays (D-55).
-            let older = h.commit_of(repo).is_some_and(|cur| {
-                cur != *commit
-                    && p.repos
-                        .iter()
-                        .find(|r| &r.name == repo)
-                        .is_some_and(|r| crate::gitx::is_ancestor(&r.path, commit, &cur))
-            });
-            if !older {
-                h.set_commit(repo, Some(commit.clone()));
-            }
-        }
-        true
-    })
+/// The locks of several repositories, taken in the order of their lock files' names. Held
+/// until the guards are dropped, for one step only.
+pub(super) fn lock_repos(
+    p: &Project,
+    repos: &[Repo],
+    step_key: &str,
+) -> R<Vec<crate::lock::EngineLock>> {
+    let mut by_lock: Vec<&Repo> = repos.iter().collect();
+    by_lock.sort_by_key(|r| p.repo_lock_path(&r.name));
+    by_lock
+        .iter()
+        .map(|r| crate::lock::raw::repo(p, &r.name, &crate::strings::t(step_key, &[])))
+        .collect()
 }
 
 /// Change the head under the log's lock: read it, let `f` change it, and write it back when `f`
@@ -285,7 +254,7 @@ fn update_head_by(p: &Project, by: Option<String>, f: impl FnOnce(&mut Head) -> 
     let _repo_locks = if crate::lock::repo_held() {
         Vec::new()
     } else {
-        crate::run::lock_repos(p, &p.repos, "lock.step.note_main_branch")?
+        lock_repos(p, &p.repos, "lock.step.note_main_branch")?
     };
     let _lock = Place::Intent.lock(p)?;
     let _hold = crate::loadstats::hold();
@@ -366,9 +335,11 @@ fn write_note_with(
         if was.map(|w| (&w.branch, &w.commit)) == Some((&r.branch, &r.commit)) {
             continue;
         }
+        // Another branch is no older place of the same one.
+        let same_branch = note.get(k).is_some_and(|n| n.branch == r.branch);
         let older = monotone
             && match (note.get(k).and_then(|n| n.commit.clone()), &r.commit) {
-                (Some(cur), Some(new)) if &cur != new => p
+                (Some(cur), Some(new)) if &cur != new && same_branch => p
                     .repos
                     .iter()
                     .find(|x| &x.name == k)

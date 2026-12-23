@@ -3,7 +3,7 @@
 //! git starts exactly one, and git still runs under the sandbox when the policy asks for it. The probes
 //! are counted through the test build's `BF_TEST_PROBE_LOG` (C-3).
 
-mod common;
+use crate::common;
 use common::*;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -33,35 +33,35 @@ fn run_counted(fx: &Fx, args: &[&str], name: &str) -> (Out, usize) {
 }
 
 #[test]
-fn record_list_starts_no_probe() {
-    let fx = Fx::tiny_project_sandboxed();
-    let (o, n) = run_counted(&fx, &["record", "list", "--json"], "list");
+fn a_list_of_the_gates_starts_no_probe() {
+    let fx = Fx::sandboxed();
+    let (o, n) = run_counted(&fx, &["gate", "list", "--json"], "list");
     assert_eq!(o.code, 0, "{}", o.all());
-    assert_eq!(n, 0, "`bf record list` started the sandbox probe");
+    assert_eq!(n, 0, "`bf gate list` started the sandbox probe");
 }
 
 #[test]
-fn checks_propose_starts_no_probe() {
+fn a_list_of_the_decisions_starts_no_probe() {
     let fx = Fx::with_checks_sandboxed();
-    let (o, n) = run_counted(&fx, &["checks", "propose", "--scope", "default"], "propose");
+    let (o, n) = run_counted(&fx, &["decision", "list", "--json"], "decisions");
     assert_eq!(o.code, 0, "{}", o.all());
-    assert_eq!(n, 0, "`bf checks propose` started the sandbox probe");
+    assert_eq!(n, 0, "`bf decision list` started the sandbox probe");
 }
 
 #[test]
 fn a_command_that_runs_git_starts_exactly_one_probe() {
     let fx = Fx::sandboxed();
-    let (o, n) = run_counted(&fx, &["status", "--json"], "status");
+    let (o, n) = run_counted(&fx, &["repo", "list", "--json"], "repos");
     assert_eq!(o.code, 0, "{}", o.all());
-    assert!(o.json()["main"]["tip"].as_str().unwrap().len() >= 40);
-    assert_eq!(n, 1, "`bf status` runs git several times and probes once");
+    assert!(o.items()[0]["tip"].as_str().unwrap().len() >= 40);
+    assert_eq!(n, 1, "`bf repo list` runs git several times and probes once");
 }
 
 #[test]
 fn a_command_that_runs_git_with_the_sandbox_off_starts_no_probe() {
     let fx = Fx::sandboxed();
     fx.set_policy("sandbox = true", "sandbox = false");
-    let (o, n) = run_counted(&fx, &["status", "--json"], "status-off");
+    let (o, n) = run_counted(&fx, &["repo", "list", "--json"], "repos-off");
     assert_eq!(o.code, 0, "{}", o.all());
     assert_eq!(n, 0, "the sandbox switched off is never asked about");
 }
@@ -72,6 +72,20 @@ fn sandbox_line(text: &str) -> String {
         .find(|l| l.contains("sandbox"))
         .unwrap_or_default()
         .to_string()
+}
+
+/// The text with the free disk space blanked: the disk fills and empties between two runs.
+fn without_free_space(text: &str) -> String {
+    text.lines()
+        .map(|l| match l.split_once(" GB are free on the disk") {
+            Some((head, tail)) => {
+                let head = head.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+                format!("{head}N GB are free on the disk{tail}")
+            }
+            None => l.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 #[test]
@@ -90,7 +104,10 @@ fn doctor_prints_the_same_with_the_probe_taken_or_not() {
         "the doctor's sandbox line disagrees with the probe: {line}"
     );
     let (second, _) = run_counted(&fx, &["doctor"], "doctor-again");
-    assert_eq!(first.stdout, second.stdout);
+    assert_eq!(
+        without_free_space(&first.stdout),
+        without_free_space(&second.stdout)
+    );
     assert_eq!(first.code, second.code);
     let json = fx.bf(&["doctor", "--json"]).json();
     let note = json["checks"]
@@ -189,8 +206,8 @@ fn git_runs_under_the_sandbox_when_the_policy_asks() {
     }
     let fx = Fx::sandboxed();
     let log = writing_git(&fx);
-    let o = fx.must(&["status", "--json"]);
-    assert!(o.json()["main"]["tip"].as_str().unwrap().len() >= 40);
+    let o = fx.must(&["repo", "list", "--json"]);
+    assert!(o.items()[0]["tip"].as_str().unwrap().len() >= 40);
     let w = writes(&log);
     assert!(!w.is_empty(), "the engine ran no git");
     assert!(
@@ -205,8 +222,8 @@ fn git_runs_outside_the_sandbox_when_the_policy_turns_it_off() {
     let log = writing_git(&fx);
     fx.set_policy("sandbox = true", "sandbox = false");
     fs::write(&log, "").unwrap();
-    let o = fx.must(&["status", "--json"]);
-    assert!(o.json()["main"]["tip"].as_str().unwrap().len() >= 40);
+    let o = fx.must(&["repo", "list", "--json"]);
+    assert!(o.items()[0]["tip"].as_str().unwrap().len() >= 40);
     let w = writes(&log);
     assert!(!w.is_empty(), "the engine ran no git");
     assert!(w.iter().all(|l| l == "allowed"), "{w:?}");

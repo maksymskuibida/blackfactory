@@ -2,6 +2,7 @@
 name = "bf"
 description = "Black Factory engine: records, ledger, evidence and gates for agent-built software"
 version.workspace = true
+repository.workspace = true
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
@@ -41,3 +42,9 @@ bf = { path = ".", features = ["test_seam"] }
 
 [build-dependencies]
 toml = "0.9"
+serde_json = "1"
+sha2 = "0.10"
+
+# The proofs of `src/flow/proofs.rs` are compiled only by the proof tool Kani, which sets this name.
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }

@@ -1,6 +1,6 @@
 //! U-6: the scan runner. Stand-in tools (small shell scripts) take the place of the outside scanners.
 
-mod common;
+use crate::common;
 use common::Fx;
 use serde_json::Value;
 use std::fs;
@@ -18,23 +18,13 @@ fn tool(dir: &Path, name: &str, body: &str) {
 
 /// A project whose check PATH starts with a folder of stand-in tools.
 fn fx_with_tools() -> (Fx, PathBuf) {
-    let fx = Fx::new();
+    let fx = Fx::light_intent();
     let bin = fx.root.parent().unwrap().join("standins");
     fs::create_dir_all(&bin).unwrap();
     fx.set_policy(
         "/usr/bin:/bin:/usr/sbin:/sbin",
         &format!("{}:/usr/bin:/bin:/usr/sbin:/sbin", bin.display()),
     );
-    for (id, sub, name) in [
-        ("X-70", "secrets", "secret-scan"),
-        ("X-71", "licences", "dependency-licence-check"),
-    ] {
-        let t = format!(
-            "id=\"{id}\"\nkind=\"check\"\ntitle=\"{name}\"\nhow=\"command\"\ncommand=\"bf scan {sub}\"\nproves=[\"R-1\"]\nscope=\"checkpoint\"\nnamed=\"{name}\"\n"
-        );
-        let o = fx.put("check", &t);
-        assert_eq!(o.code, 0, "{}", o.all());
-    }
     (fx, bin)
 }
 
@@ -184,7 +174,7 @@ fn permissive_licences_pass() {
 }
 
 #[test]
-fn strong_copyleft_and_unknown_become_legal_findings() {
+fn strong_copyleft_and_unknown_become_findings_that_name_the_packages() {
     let (fx, bin) = fx_with_tools();
     lockfile(&fx, "package-lock.json");
     tool(
@@ -196,12 +186,15 @@ fn strong_copyleft_and_unknown_become_legal_findings() {
     assert_eq!(v["ok"], false, "{v}");
     let f = v["findings"].as_array().unwrap();
     assert_eq!(f.len(), 3, "{v}");
-    let l = fx.must(&["legal", "list", "--json"]).json();
-    assert_eq!(l["findings"].as_array().unwrap().len(), 3);
-    // Run again: the same findings are reused, not filed twice.
-    fx.must(&["scan", "licences"]);
-    let l = fx.must(&["legal", "list", "--json"]).json();
-    assert_eq!(l["findings"].as_array().unwrap().len(), 3);
+    let of = |licence: &str| f.iter().find(|x| x["licence"] == licence).unwrap();
+    assert_eq!(of("GPL-3.0")["class"], "refused", "{v}");
+    assert_eq!(of("GPL-3.0")["names"][0], "left 1.0.0", "{v}");
+    assert_eq!(of("UNKNOWN")["class"], "unknown", "{v}");
+    // The receipt that proves the check says the same.
+    let rc = all_receipts(&fx);
+    for name in ["left 1.0.0", "right 2.1.0", "dual 1.0.0"] {
+        assert!(rc.contains(name), "{name} is not named: {rc}");
+    }
 }
 
 #[test]

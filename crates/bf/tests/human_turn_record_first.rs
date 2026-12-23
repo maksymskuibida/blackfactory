@@ -2,7 +2,7 @@
 //! after it are skipped when the hook's budget is spent and caught up later, and a message whose hook was
 //! stopped before the write is named as such by every command given `--quote`.
 
-mod common;
+use crate::common;
 use common::*;
 use serde_json::{json, Value};
 use std::fs;
@@ -25,6 +25,14 @@ fn hook(fx: &Fx, session: &str, text: &str, env: &[(&str, &str)]) -> Out {
     let o = fx.bf_env(&fx.root, &["human-turn"], &payload(fx, session, text), env);
     assert_eq!(o.code, 0, "the hook exits 0: {}", o.all());
     o
+}
+
+/// The same with the id the host gives a prompt.
+fn with_id(fx: &Fx, text: &str) {
+    let mut v: Value = serde_json::from_str(&payload(fx, "s1", text)).unwrap();
+    v["prompt_id"] = json!(format!("p-{}", text.len()));
+    let o = fx.bf_stdin(&fx.root, &["human-turn"], &v.to_string());
+    assert_eq!(o.code, 0, "{}", o.all());
 }
 
 /// The texts of the `human.turn` events of the intent's log.
@@ -60,15 +68,17 @@ fn spool(fx: &Fx, prefix: &str) -> Vec<String> {
 
 #[test]
 fn the_message_is_written_while_a_reader_holds_the_log() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     let p = fx.project();
     // A long reader (as `bf status` on a large log) holds the log; the hook's own lock waits are capped.
     let held = bf::lock::intent_log(&p, "hold the log as a long reader would").unwrap();
     hook(&fx, "s1", "Ship the first unit.", &[]);
+    // A prompt with an id, by which a second copy is told later.
+    with_id(&fx, "Ship the second unit.");
     // Not in the log yet: in the spool, durable, with the steps after it still due.
     assert!(!turns(&fx).contains(&"Ship the first unit.".to_string()));
-    assert_eq!(spool(&fx, "turn-").len(), 1);
-    assert_eq!(spool(&fx, "follow-").len(), 1);
+    assert_eq!(spool(&fx, "turn-").len(), 2);
+    assert_eq!(spool(&fx, "follow-").len(), 2);
     drop(held);
     // The next command that reads the steps of the run writes the message first.
     fx.must(&["next"]);
@@ -81,11 +91,12 @@ fn the_message_is_written_while_a_reader_holds_the_log() {
 /// The prompt hook returns under its time limit while a reader holds the log.
 #[test]
 fn timing_the_message_is_written_while_a_reader_holds_the_log_within_the_hook_limit() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     let p = fx.project();
     let held = bf::lock::intent_log(&p, "hold the log as a long reader would").unwrap();
     let t = Instant::now();
-    hook(&fx, "s1", "Ship the first unit.", &[]);
+    // The id of the prompt starts no look at the log before the message is written.
+    with_id(&fx, "Ship the first unit.");
     let took = t.elapsed();
     drop(held);
     assert!(
@@ -99,7 +110,7 @@ fn timing_the_message_is_written_while_a_reader_holds_the_log_within_the_hook_li
 /// check of the same wait is `timing.rs` k11).
 #[test]
 fn with_the_workspace_lock_held_the_message_is_kept_and_its_steps_stay_due_until_the_next_command() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     let p = fx.project();
     let held = bf::lock::workspace(&p, "hold the workspace lock").unwrap();
     hook(&fx, "sess-capped", "hello there", &[("BF_TEST_UNTIED", "1")]);
@@ -122,7 +133,7 @@ fn with_the_workspace_lock_held_the_message_is_kept_and_its_steps_stay_due_until
 
 #[test]
 fn a_spooled_message_keeps_its_place_before_later_events() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     let p = fx.project();
     let held = bf::lock::intent_log(&p, "hold the log").unwrap();
     hook(&fx, "s1", "First words.", &[]);
@@ -138,13 +149,17 @@ fn a_spooled_message_keeps_its_place_before_later_events() {
 
 #[test]
 fn skipped_steps_after_the_record_are_caught_up() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     // The budget is spent before any step after the record: the message is kept, nothing else runs.
     hook(&fx, "s1", CMD, &[("BF_TEST_HOOK_BUDGET_SPENT", "1")]);
     assert!(!turns(&fx).contains(&CMD.to_string()));
     assert!(!kinds(&fx).contains(&"absent.set".to_string()));
     assert_eq!(spool(&fx, "turn-").len(), 1);
     assert_eq!(spool(&fx, "follow-").len(), 1);
+    // Who asks for the flag now is told what the human typed, not what was before.
+    let other = Fx::new().light();
+    hook(&other, "s1", CMD, &[("BF_TEST_HOOK_BUDGET_SPENT", "1")]);
+    assert_eq!(other.must(&["absent", "status", "--json"]).json()["on"], true);
     // The end of the conductor's turn catches up: the message is written and the flag is set once.
     let stop = json!({
         "session_id": "s1",
@@ -172,7 +187,7 @@ fn skipped_steps_after_the_record_are_caught_up() {
 
 #[test]
 fn a_follow_note_that_does_not_match_the_record_is_put_aside() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     hook(&fx, "s1", "Just a plain message.", &[("BF_TEST_HOOK_BUDGET_SPENT", "1")]);
     let dir = fx.state_dir().join("turns");
     let name = spool(&fx, "follow-").pop().unwrap();
@@ -203,28 +218,19 @@ fn stopped_hook_mark(fx: &Fx, session: &str) {
     .unwrap();
 }
 
-/// A change of the policy the human is asked to accept.
-fn changed_policy(fx: &Fx) {
-    let pol = fx.root.join("factory/policy.toml");
-    let t = fs::read_to_string(&pol).unwrap();
-    assert!(t.contains("[guard]"));
-    fs::write(&pol, t.replace("[guard]", "[absent]\nenabled = true\n\n[guard]")).unwrap();
-    fx.must(&["policy", "diff"]);
-}
-
 #[test]
 fn a_lost_message_is_named_and_no_older_message_stands_in() {
-    let fx = Fx::new();
-    changed_policy(&fx);
-    fx.human("Yes, I accept the new policy.");
+    let fx = Fx::new().light();
+    fx.human("Yes, start the second intent.");
     // The human's next message is lost: its hook was stopped before it wrote it.
     stopped_hook_mark(&fx, "0b6f1c3e-aaaa-bbbb-cccc-1234567890ab");
     // The words of the older message are not taken in its place, and the refusal says why.
     let o = fx.bf(&[
-        "policy",
-        "accept",
+        "intent",
+        "new",
+        "second",
         "--quote",
-        "Yes, I accept the new policy.",
+        "Yes, start the second intent.",
     ]);
     assert_ne!(o.code, 0, "{}", o.all());
     let all = o.all();
@@ -232,21 +238,21 @@ fn a_lost_message_is_named_and_no_older_message_stands_in() {
     assert!(all.contains("send their message again"), "{all}");
     assert!(!all.contains("is not in the human's message"), "{all}");
     // The human sends it again: the newer message replaces the lost one and its words are taken.
-    fx.human("Yes, I accept the new policy, again.");
+    fx.human("Yes, start the second intent, again.");
     fx.must(&[
-        "policy",
-        "accept",
+        "intent",
+        "new",
+        "second",
         "--quote",
-        "Yes, I accept the new policy, again.",
+        "Yes, start the second intent, again.",
     ]);
 }
 
 #[test]
 fn words_not_in_the_message_still_read_as_not_matching() {
-    let fx = Fx::new();
-    changed_policy(&fx);
-    fx.human("Yes, I accept the new policy.");
-    let o = fx.bf(&["policy", "accept", "--quote", "words the human never typed"]);
+    let fx = Fx::new().light();
+    fx.human("Yes, start the second intent.");
+    let o = fx.bf(&["intent", "new", "second", "--quote", "words the human never typed"]);
     assert_ne!(o.code, 0, "{}", o.all());
     assert!(!o.all().contains("has no record"), "{}", o.all());
 }
@@ -320,7 +326,7 @@ fn long_log(fx: &Fx, n: usize, pad: usize) {
 /// returns well within the harness's limit and its message is kept.
 #[test]
 fn timing_the_hook_on_a_large_workspace_stays_well_under_its_limit() {
-    let fx = Fx::new();
+    let fx = Fx::light_intent();
     let dir = fx.root.join("factory/records");
     fs::create_dir_all(&dir).unwrap();
     for i in 1..=2000 {
@@ -352,7 +358,7 @@ fn timing_the_hook_on_a_large_workspace_stays_well_under_its_limit() {
 
 #[test]
 fn a_tampered_spooled_message_is_never_written_and_reads_as_lost() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     let p = fx.project();
     let held = bf::lock::intent_log(&p, "hold the log").unwrap();
     hook(&fx, "s1", "Words the human typed.", &[]);
@@ -368,14 +374,14 @@ fn a_tampered_spooled_message_is_never_written_and_reads_as_lost() {
     assert!(spool(&fx, "turn-").is_empty());
     assert!(spool(&fx, "follow-").is_empty());
     // A command that takes the human's words says the last message has no record.
-    let o = fx.bf(&["policy", "accept", "--quote", "Words nobody typed."]);
+    let o = fx.bf(&["intent", "new", "second", "--quote", "Words nobody typed."]);
     assert_ne!(o.code, 0, "{}", o.all());
     assert!(o.all().contains("has no record"), "{}", o.all());
 }
 
 #[test]
 fn a_message_already_in_the_log_is_not_written_twice() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     let p = fx.project();
     let held = bf::lock::intent_log(&p, "hold the log").unwrap();
     hook(&fx, "s1", "Only once, please.", &[]);
@@ -396,7 +402,7 @@ fn a_message_already_in_the_log_is_not_written_twice() {
 
 #[test]
 fn a_left_file_does_not_raise_the_workspace_count_of_a_message() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     let untied = [("BF_TEST_UNTIED", "1")];
     let p = fx.project();
     // The first message of a session tied to no intent waits in the spool while the workspace log is held.

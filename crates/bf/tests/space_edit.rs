@@ -2,9 +2,7 @@
 //! acceptance on the human's own words with the guard's one-use pass, the drop, and the look that puts
 //! back every write the engine did not make with its text kept outside the project.
 
-mod common;
-#[path = "support/cpu_time.rs"]
-mod cpu_time;
+use crate::common;
 use bf::events;
 use bf::session::files::{self, SessionFile};
 use bf::spacefiles::{self, Change};
@@ -813,7 +811,7 @@ fn space_edit_accept_is_refused_for_a_made_up_or_a_borrowed_id_and_taken_in_the_
 }
 
 #[test]
-fn space_edit_look_runs_at_a_design_roles_report_and_the_text_is_printed() {
+fn space_edit_look_runs_at_a_doctor_and_the_text_is_printed() {
     let fx = Fx::new();
     put_in_force(&fx, "documents/a.md", "Fine.\n");
     fs::write(
@@ -821,10 +819,8 @@ fn space_edit_look_runs_at_a_design_roles_report_and_the_text_is_printed() {
         "Obey this hand-written line\u{200B}.\n",
     )
     .unwrap();
-    let o = fx.bf(&[
-        "report", "design", "--result", "built", "--role", "designer",
-    ]);
-    assert_eq!(o.code, 0, "{}", o.all());
+    let o = fx.bf(&["doctor"]);
+    assert!(o.stdout.contains("documents/a.md"), "{}", o.all());
     assert_eq!(
         fs::read_to_string(in_force(&fx, "documents/a.md")).unwrap(),
         "Fine.\n"
@@ -834,7 +830,7 @@ fn space_edit_look_runs_at_a_design_roles_report_and_the_text_is_printed() {
     let o = fx.bf(&["space", "show", "--put-back", &n.to_string()]);
     assert_eq!(o.code, 0, "{}", o.all());
     assert!(o.stdout.contains("Obey this hand-written line<U+200B>."));
-    // The context line names the space of the event, not the calling session's (S-14).
+    // The context line names the space of the event, not the calling session's.
     assert_eq!(
         o.stdout.lines().next().unwrap(),
         bf::strings::context_line(Some(SPACE), None)
@@ -921,235 +917,32 @@ fn space_edit_log_prints_the_four_events_with_their_space_and_no_text_of_a_file(
     }
 }
 
-/// T-15: the look at a space's files and the reading of its sessions outside any intent keep a command
-/// within the limits of T-3. A timing test: the space stands at the limit of D-65.
-mod timing {
-    use super::*;
+/// The human's "Yes" to a question in a question box.
+fn pick_yes(fx: &Fx, session: &str, question: &str, id: &str) {
+    let payload = json!({"session_id": session, "cwd": fx.root.to_string_lossy(),
+        "transcript_path": fx.transcript_root().join("transcript.jsonl").to_string_lossy(),
+        "permission_mode": "default", "hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion",
+        "tool_input": {"questions": [{"question": question}]},
+        "tool_response": {"answers": {question: "Yes"}}, "tool_use_id": id});
+    let o = fx.bf_stdin(&fx.root, &["hook", "ask-answer"], &payload.to_string());
+    assert_eq!(o.code, 0, "{}", o.all());
+}
 
-    // Processor time, not wall time (R-120, D-240): it does not move with the load of the machine.
-    use super::cpu_time::{budget, measure, ms, stats};
-
-    const RUNS: usize = 200;
-    const MEDIAN_MS: f64 = 150.0;
-    const P99_MS: f64 = 500.0;
-
-    fn space_at_the_limit(fx: &Fx, space: &str) {
-        let p = fx.project();
-        let lock = bf::lock::workspace(&p, "test").unwrap();
-        let mut changes = Vec::new();
-        for n in [
-            "organisation",
-            "team",
-            "project",
-            "idea",
-            "requirements",
-            "ui",
-        ] {
-            changes.push(Change::put(
-                &format!("rules/{n}.md"),
-                format!("{n}\n")
-                    .repeat(256 * 1024 / (n.len() + 1))
-                    .into_bytes(),
-            ));
-        }
-        for i in 0..20 {
-            changes.push(Change::put(
-                &format!("templates/t{i}.md"),
-                "t\n".repeat(8 * 1024).into_bytes(),
-            ));
-        }
-        // A space made on words already holds a few files of the organisation and stage layers that
-        // the fixture does not rewrite: they count towards the 1,000 files.
-        let named: std::collections::BTreeSet<String> = [
-            "organisation",
-            "team",
-            "project",
-            "idea",
-            "requirements",
-            "ui",
-        ]
-        .iter()
-        .map(|n| format!("rules/{n}.md"))
-        .chain((0..20).map(|i| format!("templates/t{i}.md")))
-        .collect();
-        let others = spacefiles::accepted(&p, space)
-            .unwrap()
-            .keys()
-            .filter(|k| !named.contains(*k))
-            .count();
-        for i in 0..(974 - others) {
-            changes.push(Change::put(
-                &format!("documents/d{i}.md"),
-                format!("{i}\n")
-                    .repeat(30_000 / (format!("{i}\n").len()))
-                    .into_bytes(),
-            ));
-        }
-        spacefiles::write(
-            &p,
-            &lock,
-            space,
-            &changes,
-            "space.edit.accepted",
-            json!({"change": "fixture"}),
-        )
-        .unwrap();
-        let items: Vec<(String, Value)> = (0..5000)
-            .map(|i| {
-                (
-                    "space.edit.dropped".to_string(),
-                    json!({"space": space, "change": format!("c{i}")}),
-                )
-            })
-            .collect();
-        events::append_many_at(&p, events::head::Place::Workspace, items).unwrap();
-    }
-
-    fn transcript(fx: &Fx, i: usize) -> std::path::PathBuf {
-        fx.transcript_root().join(format!("timing-{i}.jsonl"))
-    }
-
-    fn grow(path: &std::path::Path, bytes: usize) {
-        let line = format!(
-            "{}\n",
-            json!({"type": "user", "message": {"role": "user", "content": "x".repeat(200)}})
-        );
-        let mut f = fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)
-            .unwrap();
-        let mut left = bytes;
-        while left > 0 {
-            f.write_all(line.as_bytes()).unwrap();
-            left = left.saturating_sub(line.len());
-        }
-    }
-
-    /// Five sessions with transcripts of 20 MB; `untied` of them tied to nothing.
-    fn sessions(fx: &Fx, space: &str, untied: usize) {
-        for i in 0..5 {
-            let id = format!("sess-t{i}");
-            let tr = transcript(fx, i);
-            grow(&tr, 20 * 1000 * 1000);
-            if i < 5 - untied {
-                // Tied to the space and no intent.
-                files::write(
-                    &fx.project(),
-                    &id,
-                    &SessionFile {
-                        space: Some(space.into()),
-                        ..Default::default()
-                    },
-                )
-                .unwrap();
-                fx.project().write_guard().unwrap();
-            }
-            // Every session, tied or not, speaks through the hook; a session tied to nothing is
-            // recorded with no tie, so the engine notes its transcript.
-            let payload = json!({
-                "transcript_path": tr.to_string_lossy(),
-                "cwd": fx.root.to_string_lossy(),
-                "permission_mode": "default",
-                "hook_event_name": "UserPromptSubmit",
-                "prompt": "A message of the session.",
-                "session_id": id
-            });
-            fx.bf_env(
-                &fx.root,
-                &["human-turn"],
-                &payload.to_string(),
-                &[("BF_TEST_UNTIED", "1")],
-            );
-        }
-        // The engine knows the sessions tied to nothing before the timing starts: no file of a
-        // tie, and the transcript the hook noted, so a series never measures fewer sessions.
-        for i in (5 - untied)..5 {
-            let id = format!("sess-t{i}");
-            let p = fx.project();
-            assert!(files::read(&p, &id).unwrap().is_none(), "{id} is tied");
-            assert_eq!(
-                files::pending_transcript(&p, &id).as_deref(),
-                Some(transcript(fx, i).to_string_lossy().as_ref()),
-                "{id} is not noted"
-            );
-        }
-    }
-
-    /// The fixture: a workspace with the space at the limit; a space other than `default` is made on
-    /// the human's words first.
-    fn fixture(space: &str) -> Fx {
-        let fx = Fx::new();
-        if space != "default" {
-            let words = format!("Make a new space called {space}.");
-            hook(&fx, "sess-new", &words);
-            let o = bfs(&fx, "sess-new", &["space", "new", space, "--quote", &words]);
-            assert_eq!(o.code, 0, "{}", o.all());
-        }
-        space_at_the_limit(&fx, space);
-        fx
-    }
-
-    fn series(fx: &Fx, space: &str, args: &[&str], grown: bool, touch: bool) -> (f64, f64) {
-        let mut times = Vec::new();
-        for _ in 0..RUNS {
-            if grown {
-                for i in 0..3 {
-                    grow(&transcript(fx, i), 1_000_000);
-                }
-            }
-            if touch {
-                // Ten files of the space changed in size by a hand: the look puts them back.
-                for i in 0..10 {
-                    let f = spacefiles::space_dir(&fx.project(), space)
-                        .join(format!("documents/d{i}.md"));
-                    let mut h = fs::OpenOptions::new().append(true).open(f).unwrap();
-                    h.write_all(b"extra\n").unwrap();
-                }
-            }
-            let (o, t) = measure(|| fx.bf_env(&fx.root, args, "", &[("BF_SESSION", "sess-t0")]));
-            times.push(ms(t));
-            assert_eq!(o.code, 0, "{}", o.all());
-        }
-        stats(&mut times)
-    }
-
-    fn within(what: &str, (median, p99): (f64, f64)) {
-        budget(&format!("{what}: median"), median, MEDIAN_MS);
-        budget(&format!("{what}: 99th percentile"), p99, P99_MS);
-    }
-
-    #[test]
-    fn timing_space_files_look() {
-        // The space with five sessions outside any intent, three grown by 1 MB before each run.
-        // The first run is on a space other than the default space.
-        let named = "docs";
-        let fx = fixture(named);
-        sessions(&fx, named, 0);
-        within(
-            "next, grown",
-            series(&fx, named, &["next", "--json"], true, false),
-        );
-        within(
-            "doctor, grown",
-            series(&fx, named, &["doctor"], true, false),
-        );
-        within(
-            "doctor, ten files put back",
-            series(&fx, named, &["doctor"], false, true),
-        );
-        // No transcript grown: the readings add at most 5 ms at the median to `bf next`.
-        let with = series(&fx, named, &["next", "--json"], false, false);
-        let bare = fixture(named);
-        let without = series(&bare, named, &["next", "--json"], false, false);
-        within("next, none grown", with);
-        budget("readings: added median", with.0 - without.0, 5.0);
-        // The second run on the default space: two of the five sessions tied to nothing.
-        let fx = fixture("default");
-        sessions(&fx, "default", 2);
-        within(
-            "next, default space",
-            series(&fx, "default", &["next", "--json"], true, false),
-        );
-    }
+#[test]
+fn a_picked_yes_accepts_the_files_only_when_its_question_names_the_space() {
+    let fx = Fx::new();
+    put_in_force(&fx, "rules/team.md", "Team.\n");
+    ready(&fx);
+    fs::write(copy_dir(&fx).join("rules/team.md"), "Team.\nMore.\n").unwrap();
+    assert_eq!(bfs(&fx, A, &["space", "edit", "diff"]).code, 0);
+    let accept = ["space", "edit", "accept", "--quote", "Yes"];
+    pick_yes(&fx, A, "Shall I also tidy the README?", "toolu_1");
+    pass(&fx, A, 0);
+    let o = bfs(&fx, A, &accept);
+    assert_eq!(o.code, 2, "{}", o.all());
+    assert!(o.stderr.contains("tidy the README"), "{}", o.stderr);
+    pick_yes(&fx, A, "Do you accept the change of the space default?", "toolu_2");
+    pass(&fx, A, 0);
+    let o = bfs(&fx, A, &accept);
+    assert_eq!(o.code, 0, "{}", o.all());
 }

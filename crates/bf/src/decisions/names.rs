@@ -23,10 +23,11 @@ fn is_mark(c: char) -> bool {
         | 0x200D | 0x20D0..=0x20FF | 0x3099..=0x309A | 0xFE00..=0xFE0F | 0xFE20..=0xFE2F)
 }
 
+/// A dash that joins letters into one word. The two long ones of a sentence part words, so they end a name.
 fn is_dash(c: char) -> bool {
     matches!(
         c,
-        '-' | '\u{2010}'..='\u{2015}' | '\u{2212}' | '\u{FE58}' | '\u{FE63}' | '\u{FF0D}'
+        '-' | '\u{2010}'..='\u{2012}' | '\u{2212}' | '\u{FE58}' | '\u{FE63}' | '\u{FF0D}'
     )
 }
 
@@ -53,6 +54,11 @@ fn quote_like(c: char) -> bool {
             | '<'
             | '>'
     )
+}
+
+/// Where in `text` (as chars) the name stands as a whole word: where each place begins and ends.
+pub fn name_places(text: &[char], name: &str) -> Vec<(usize, usize)> {
+    occurrences(text, &chars_lower(name.trim()))
 }
 
 /// Where in `text` (as chars) the whole-word occurrences of `name` begin and end.
@@ -98,6 +104,61 @@ fn chars_lower(s: &str) -> Vec<char> {
 pub fn holds_name(text: &str, name: &str) -> bool {
     let t: Vec<char> = text.chars().collect();
     !occurrences(&t, &chars_lower(name.trim())).is_empty()
+}
+
+/// The names that exist, for reading which of them a text holds where one word joins several.
+pub struct Known(std::collections::BTreeSet<String>);
+
+impl Known {
+    pub fn new(names: impl IntoIterator<Item = String>) -> Known {
+        Known(names.into_iter().map(|n| n.to_lowercase()).collect())
+    }
+
+    /// The ids one word joins with slashes or dashes: "N-1/N-2", "N-1/2" and "N-1-N-3" name both ends. A word that
+    /// is an id itself stays whole, and so does a path.
+    fn joined(&self, word: &str) -> Option<Vec<String>> {
+        if self.0.contains(&word.to_lowercase()) {
+            return Some(vec![word.to_string()]);
+        }
+        for (i, c) in word.char_indices() {
+            let (left, right) = (&word[..i], &word[i + c.len_utf8()..]);
+            if !matches!(c, '/' | '-') || !self.0.contains(&left.to_lowercase()) {
+                continue;
+            }
+            let letters = left.rfind('-').map_or("", |d| &left[..=d]);
+            let short = right.starts_with(|x: char| x.is_ascii_digit());
+            let rest = self.joined(right).or_else(|| {
+                let long = [letters, right].concat();
+                short.then(|| self.joined(&long)).flatten()
+            });
+            // After a slash the first is named, whatever follows. A dash may belong to a longer word.
+            let rest = rest.or_else(|| (c == '/').then(|| vec![right.to_string()]));
+            if let Some(rest) = rest {
+                return Some([vec![left.to_string()], rest].concat());
+            }
+        }
+        // The first may be no name that exists: each piece then has to look like an id.
+        let pieces: Vec<&str> = word.split('/').collect();
+        let ids = pieces
+            .iter()
+            .all(|p| p.contains(|c: char| c.is_ascii_digit()));
+        (pieces.len() > 1 && ids).then(|| pieces.into_iter().map(str::to_string).collect())
+    }
+
+    /// Whether the text holds one of these ways to write a name.
+    pub fn holds(&self, text: &str, ways: &[String]) -> bool {
+        let apart: String = text
+            .split_inclusive(char::is_whitespace)
+            .map(|w| {
+                let bare = w.trim_matches(|c: char| !c.is_alphanumeric());
+                match self.joined(bare).filter(|ids| ids.len() > 1) {
+                    Some(ids) => ids.join(" ") + " ",
+                    None => w.to_string(),
+                }
+            })
+            .collect();
+        ways.iter().any(|x| holds_name(&apart, x))
+    }
 }
 
 fn space_before(t: &[char], start: usize) -> bool {
@@ -255,9 +316,60 @@ pub fn says_to_use(text: &str, name: &str, how: Instruction) -> bool {
         })
 }
 
+/// Does a question of a question box ask to use the intent or the space `name`, as in shall I work on first? What
+/// stands after the opening of the question is read like an instruction the human types.
+pub fn asks_to_use(question: &str, name: &str, space: bool, how: Instruction) -> bool {
+    let openings = phrases("decisions.tie_words.ask");
+    let space_word = phrases("decisions.tie_words.space");
+    let session = phrases("decisions.tie_words.session");
+    question.split_inclusive(['?', '.', '!', '\n']).any(|s| {
+        let Some(s) = s.strip_suffix('?') else {
+            return false;
+        };
+        let mut w = clause_words(s);
+        strip_front(&mut w, &openings);
+        // Which session is said is no part of the instruction: shall I switch this session to shop?
+        for p in &session {
+            if let Some(k) = w.windows(p.len()).position(|x| x == p.as_slice()) {
+                w.drain(k..k + p.len());
+            }
+        }
+        if space {
+            w.retain(|x| !space_word.contains(&vec![x.clone()]));
+        }
+        says_to_use(&w.join(" "), name, how)
+    })
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{says_to_use, Instruction};
+    use super::{asks_to_use, says_to_use, Instruction};
+
+    #[test]
+    fn a_question_asks_to_use_an_intent_only_when_it_says_so() {
+        let asks = |q: &str| asks_to_use(q, "shop", false, Instruction::Use);
+        assert!(asks("Shall I work on shop?"));
+        assert!(asks(
+            "The tests pass. Do you want me to switch to the intent shop now?"
+        ));
+        assert!(!asks("Shall I show the status of shop?"));
+        assert!(!asks("Is shop done?"));
+        assert!(asks("Continue with shop?"));
+        assert!(asks("Shall I switch this session to shop?"));
+        assert!(!asks("Work on shop stopped. Shall I go on?"));
+        assert!(asks_to_use(
+            "Shall I bring back shop?",
+            "shop",
+            false,
+            Instruction::BringBack
+        ));
+        assert!(asks_to_use(
+            "Shall I move to the space shop?",
+            "shop",
+            true,
+            Instruction::Use
+        ));
+    }
 
     #[test]
     fn an_instruction_to_use_an_intent_is_read_as_one() {

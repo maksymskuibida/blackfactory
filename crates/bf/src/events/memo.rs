@@ -133,17 +133,14 @@ impl Body {
 
 /// The policy's approval and refusal words, which the messages of the log are read with.
 fn words_of(p: &Project) -> super::Words {
-    super::Words {
-        approve: p.policy.human.approval_words.clone(),
-        refuse: p.policy.human.refusal_words.clone(),
-    }
+    super::Words::of(&p.policy.human)
 }
 
 /// The hash of the words the turns of the workspace log are read with: a changed policy throws the memo away.
 fn words_hash(p: &Project) -> String {
     let h = &p.policy.human;
     util::sha256_hex(
-        serde_json::to_string(&(&h.approval_words, &h.refusal_words))
+        serde_json::to_string(&(&h.approval_words, &h.refusal_words, &h.harmless_phrases))
             .unwrap_or_default()
             .as_bytes(),
     )
@@ -162,20 +159,11 @@ pub fn workspace_state_at(p: &Project) -> R<(WorkspaceState, Option<CachedHead>)
     workspace_state(p, Mode::Write)
 }
 
-/// Leave a memo of the empty workspace log in the state folder of a project made now, which has no log
-/// file yet: the one case in which a memo is written for a log that does not exist. A project made
-/// before has none, and a command that only reads it writes no file.
-pub fn seed_workspace(p: &Project) {
-    let _ = workspace_state(p, Mode::Seed);
-}
-
 /// What a replay may write.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     /// A memo, once the workspace log file exists.
     Write,
-    /// A memo, the log file existing or not.
-    Seed,
     /// No file.
     Peek,
 }
@@ -187,7 +175,6 @@ pub fn peek_workspace(p: &Project) -> R<WorkspaceState> {
 
 fn workspace_state(p: &Project, mode: Mode) -> R<(WorkspaceState, Option<CachedHead>)> {
     let write = mode != Mode::Peek;
-    let seed = mode == Mode::Seed;
     let place = Place::Workspace;
     let key = p.read_key();
     let words = words_hash(p);
@@ -202,7 +189,7 @@ fn workspace_state(p: &Project, mode: Mode) -> R<(WorkspaceState, Option<CachedH
                 let grew = !t.events.is_empty();
                 fold_events(&mut st, &t.events, t.head.count, &words_of(p));
                 if grew && write {
-                    remember(p, &mac, &t.head, &first_hash, &words, &st, seed);
+                    remember(p, &mac, &t.head, &first_hash, &words, &st);
                 }
                 return Ok((st, Some(t.head)));
             }
@@ -221,21 +208,11 @@ fn workspace_state(p: &Project, mode: Mode) -> R<(WorkspaceState, Option<CachedH
         };
         if let Some(k) = key.as_deref().filter(|_| write) {
             let mac = util::HmacKey::new(k.as_bytes());
-            remember(p, &mac, &head, &first_hash, &words, &st, seed);
+            remember(p, &mac, &head, &first_hash, &words, &st);
         }
         at = Some(head);
     }
     Ok((st, at))
-}
-
-/// The cached head a whole read of the workspace log ends at, for a caller that read it itself.
-pub(crate) fn head_of_whole(p: &Project, log: &super::Log) -> CachedHead {
-    CachedHead {
-        count: log.events.len() as u64,
-        len: log.valid_len as u64,
-        last_hash: log.last_hash.clone(),
-        first_seq: first_event(p).0,
-    }
 }
 
 /// The sequence and the hash of the first event of the open workspace log: what a memo records of where
@@ -283,13 +260,12 @@ fn remember(
     first_hash: &str,
     words: &str,
     st: &WorkspaceState,
-    seed: bool,
 ) {
     // No state folder is made for a memo. A log with no event is remembered too (its head is a count of
     // zero), so the second ask of a command is served by the memo and not by another whole read; but
-    // only when the workspace log file exists, or when the project is made now (`seed`): a project made
-    // before has no such file and gets no memo, so a command that only reads it writes no file there.
-    if !p.state_dir().is_dir() || !(seed || Place::Workspace.log_path(p).is_file()) {
+    // only when the workspace log file exists: a project with no such file gets no memo, so a command that
+    // only reads it writes no file there.
+    if !p.state_dir().is_dir() || !Place::Workspace.log_path(p).is_file() {
         return;
     }
     let Ok(body) = serde_json::to_vec(&Body::of(st, head, first_hash, words)) else {

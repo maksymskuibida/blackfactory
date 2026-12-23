@@ -4,11 +4,12 @@ This page takes you from nothing to a running factory on a project of your own. 
 
 ## 1. How it works in one minute
 
-You give an idea and make the design decisions. The factory builds the product on its own and proves, checkpoint by checkpoint, that what you designed is what got built.
+You say what you want and make the design decisions. A Claude Code session plans and orders the work itself, and the engine (`bf`) remembers the few things that must stay honest, so that no session or agent forgets one.
 
-- **Design phase.** Five gates, in order: idea and evaluation, requirements, UI design, architecture, delivery plan. At each one you read a page and say in chat whether you approve.
-- **Build phase.** Agents build, review and verify unit by unit. The engine (`bf`) decides what happens next and refuses anything unproven. You are called only for the human steps the plan names, or when a unit is stuck.
-- **Records.** Everything is stored as small files in `factory/`, in git: inside your project, or in a workspace of its own (section 3). The engine's secrets live outside, in a state folder (section 9).
+- **Design.** The main session, the one you type in, works the design out in its own order and gives you a page with read marks. You say what to change. When you approve, the promises on the page are fixed.
+- **Build.** The main session builds, alone or through conductors it starts. Nothing in the engine fixes the order, the split or the checks. You are asked only for what it cannot decide.
+- **Verification.** Someone who did not build it checks the result against the promises, with proof for each. Nothing is shown to you as done without it.
+- **Records.** Everything is stored as small text files, in git, inside your project or in a workspace of its own (section 3). The engine's secrets live outside, in a state folder (section 9).
 
 ## 2. Build the engine
 
@@ -32,13 +33,12 @@ There are two layouts. Pick one before you start.
 
 | | Project folder | Workspace |
 |---|---|---|
-| Where the factory's files live | In the code repository: `factory/` (records, receipts, the log) and `.claude/` are committed with your code | In a folder of its own, normally a private repository, that points at one or more code repositories |
+| Where the factory's files live | In the code repository: `factory/` and `.claude/` are committed with your code | In a folder of its own, normally a private repository, that points at one or more code repositories |
 | Where Claude Code runs | In the project | In the workspace folder, the root that holds `factory/` and `.claude/` |
-| Where the code lives | The project itself | In repositories inside the workspace folder (`./app`, ignored by the workspace's git) or beside it |
 | What the code repositories get | The factory's files | Nothing but branches and commits |
-| Use it for | A private project with one repository that you do not mind carrying the factory's files | A public project, a project with several repositories, or any code history you want to keep free of factory files |
+| Use it for | A private project with one repository | A public project, several repositories, or any code history you want free of factory files |
 
-In a workspace, nothing but branches and commits is written into the code repositories: no `factory/`, no `.claude/`, no `.gitignore` entry. The factory's records, its log and the harness files stay in the workspace. A unit's working copy is a git worktree of its code repository under `.bf/work/` in the workspace.
+Say whether each code repository is public, so that you get a leak notice before a push: `public = true` or `public = false` on the repository in `factory/workspace.toml`, or in `factory/config.toml` in a project folder. `bf repo add NAME PATH --public true` writes it for you.
 
 Install the harness into the folder that holds the factory, never into a code repository of a workspace:
 
@@ -47,235 +47,136 @@ harness/claude/install.sh /path/to/your/project              # project folder
 harness/claude/install.sh --workspace /path/to/workspace     # workspace
 ```
 
-It copies the conductor skill, the three worker roles and the page template into that folder's `.claude/`, and adds to `.claude/settings.json` two hooks and two permission rules that keep Claude out of the engine's state folder. It keeps a `.bak` copy of anything it changes, touches nothing outside the folder, and is safe to run again. The hooks and rules are explained in `harness/claude/README.md`.
+It copies the skills (`factory` for the main session, `conductor` for a conductor, and the knowledge skills a worker can load), the UI/UX guides, the agent files and the page tool into that folder's `.claude/`, takes out the files that the factory wrote for the earlier flow (keeping a `.bak` copy of each, and leaving a file of your own with such a name), and adds the hooks and permission rules to `.claude/settings.json`. It touches nothing outside the folder and is safe to run again. It sets the status line (`bf progress`) when the project has none and keeps an existing one. The hooks and rules are explained in `harness/claude/README.md`. `bf harness check` tells you when a folder's `.claude` differs from what the engine ships, and changes nothing.
 
-**A session in a git worktree of the workspace.** Claude Code may start a session in a git worktree of the workspace (the desktop app does, under `.claude/worktrees/`). The engine then acts on the main checkout, the same records, log, human turns and code repositories, as if the session ran there. The worktree's own copy of `factory/` is never read, and nobody can change it. The session runs the worktree's own `.claude/` instructions, the committed ones: when you install the harness again, `bf doctor` in the worktree lists the files that differ, and you install into the worktree too (`harness/claude/install.sh --workspace <worktree>`) or commit the new instructions and bring them into its branch.
+**A session in a git worktree of the workspace.** The engine acts on the main checkout, the same records, log and human turns, as if the session ran there. The session runs the worktree's own committed `.claude/` instructions, so install into the worktree too, or commit the new instructions and bring them into its branch. The worktree's own `factory/` copy is never read. `bf doctor` lists the instruction files that differ from the main checkout.
 
 ## 4. Start
 
-Run `bf init` from a shell where the tools your project's checks need (`python3`, `cargo`, `node`) are on the `PATH`: checks run with the `PATH` captured then, in `[exec] path` of `factory/policy.toml`. `bf doctor` lists folders of that `PATH` inside the project or your home folder, as information.
+1. Get the project ready. It must be a git repository with one commit. Each code repository of a workspace needs one commit on its main branch and a `.gitignore` of its own. A receipt is bound to a hash of every file that is not ignored, so add build output (`target/`, `node_modules/`, `__pycache__/`) to `.gitignore`.
+2. Run `bf init` from a shell where the tools your project's checks need (`python3`, `cargo`, `node`) are on the `PATH`. It creates `factory/`, the derived folder `.bf/` (added to `.gitignore`) and the state folder. For a project folder: commit, install, `bf init --name <project>`, commit again, then start. For a workspace: `bf init --workspace --name <name>` (it also makes the folder a git repository if it is not one), add each code repository with `bf repo add`, install, commit.
+3. A workspace may have a remote of its own. Keep it private, because `bf sync` pushes the factory's own files there: the records, the jobs, the rules and the log, which quotes your words. It pushes the whole branch, so other commits on that branch go too, and it names them first. The session runs the command, after each piece of work and at least every 20 minutes when sessions on other machines take part. The one place the engine runs it by itself is the end of a turn on a cloud machine that has the key (section 9). `bf repo add` hides the code repository's folder from the workspace's git, so nothing of it is committed into the workspace. A code repository beside the workspace works too, but then the code is not in what you see. The engine reaches a code repository's own remote only through `bf repo sync [name]`, which only moves the main branch forward, so nobody runs `git fetch` and `git merge --ff-only` by hand. `bf repo list` shows the repositories.
+4. Start Claude Code in the folder that holds `factory/` and `.claude/settings.json`, not the folder above and not a code repository. In another folder the hooks never load and none of your messages are recorded. Type `/factory` and describe what you want.
+5. The main session starts an intent on your words (`bf intent new NAME --quote "<your words>"`), asks what it cannot settle itself and goes on from there.
 
-**Project folder.** The order matters: commit, install, `bf init`, commit again, start.
+## 5. The design gate
 
-1. The project is a git repository with at least one commit. Its `.gitignore` lists your build output (`target/`, `node_modules/`, `__pycache__/`): a receipt is bound to a hash of every file that is not ignored, so a stray build folder voids it.
-2. Install the harness (section 3), then:
-   ```bash
-   cd /path/to/your/project
-   bf init --name myproject
-   ```
-   This creates `factory/`, `.bf/` (derived files, added to `.gitignore`) and the state folder, and accepts the policy as it is.
-3. Commit the new files (`.claude/`, `factory/` and `.gitignore`), so that the factory begins on a quiet project:
-   ```bash
-   git add -A && git commit -m "Add Black Factory"
-   ```
-   `bf status` then prints one `note:` line saying the main branch moved on by a commit the engine did not make. It is information, not an error.
-4. Start Claude Code in the project folder and type `/factory`.
+A design reaches you as a page. Design and result pages are private artifact pages, so they need a Claude app with the artifact feature. Without it, you get the same content in chat. Each item is one sentence, with the detail behind a fold, and a read mark you press when you have read it. Filters show what needs you, what is unread and what changed. Read rows are hidden, and a "Show" button in the bar brings them back. Your marks and notes help the session. They are never your approval.
 
-**Workspace.**
+You approve in chat, in your own words. The engine records your message once, with the words it took as the decision, and every act the message holds:
 
-1. Every code repository is a git repository with at least one commit on its main branch and its own `.gitignore` for build output. In a workspace nothing is left out of the receipt hash.
-2. Make the workspace. `bf init --workspace` makes the folder a git repository too:
-   ```bash
-   mkdir myapp-factory && cd myapp-factory
-   bf init --workspace --name myapp
-   ```
-3. Put each code repository inside the workspace folder (clone it, or move an existing one) and point the workspace at it. `bf repo add` takes the path, absolute or relative to the workspace, and the branch it is merged into, which defaults to the one checked out; it also writes the folder's name into the workspace's `.git/info/exclude`, so the workspace's git ignores it and nothing of the code repository is ever committed into the workspace:
-   ```bash
-   git clone <url> app          # or: mv /path/to/app ./app
-   bf repo add app ./app
-   bf repo list
-   ```
-   A code repository outside the workspace works too (`bf repo add app ../app`), but then you open Claude Code in the workspace and the code is not in what you see. The recommended layout keeps both under one root.
-4. Install the harness into the workspace (section 3), then commit it:
-   ```bash
-   harness/claude/install.sh --workspace /path/to/myapp-factory
-   git add -A && git commit -m "Add Black Factory"
-   ```
-   You may give the workspace a private remote; the engine never touches it. The engine reaches a code repository's own remote only to bring its main branch in (`bf repo sync`), by fast-forward, so you never run `git fetch` and `git merge --ff-only` for it. If you want to be asked once first, set `sync = "ask"` under `[repo]` in the space's policy.
-5. Start Claude Code **in the workspace folder** (the root that holds `factory/` and `.claude/settings.json`, not the folder above it) and type `/factory`. If you open it elsewhere the hooks never load and none of your messages are recorded; the conductor notices and tells you.
+| You say | It means |
+|---|---|
+| "Yes, build it." | The design gate is approved as it stands |
+| "Yes, except N-7." | Everything but N-7 is approved, and N-7 stays open |
+| "Seen. Keep the guesses." | The list for you was seen, and the open changes are approved by id |
+| "Change N-3 to ..." | The session edits the promise and shows you the changed lines |
 
-Then, in either layout, describe your idea in one message. The conductor takes it from there. In a workspace with several repositories the plan says which repository each unit changes.
+**A yes must not hold a no.** The engine reads your whole message. When it holds a word such as "not", "redo", "wait" or "later", it approves nothing as a whole. Phrases such as "no problem" and "no changes needed" are no such words. It approves the rest only when it also holds a yes and the session names each part you left out by its id: "Yes, but redo N-1" approves everything but N-1. "Redo N-1" alone approves nothing. When the engine cannot take your message as a yes, the session asks you once more: answer with the approval alone, and send other wishes in a message of their own. The words are lists in `factory/policy.toml`, so you can add the ones you use. On a machine that came to the project later, added words of refusal count at once and the rest only once you asked for that change.
 
-## 5. The five gates
+A question approves nothing. A message from another session, an agent's report or the text of a hook is never your word. The gate page and `bf gate show` print the words the engine took as the decision, and the whole message.
 
-At every gate the same things happen:
+After your word, the promises are fixed. Any later edit to the text of a promise is judged: a `fix` (a wrong name, a clearer sentence with the same meaning) is a note, and a `change` comes back to you and is open until you answer it with Keep or Redo. Work goes on meanwhile as a marked guess.
 
-1. The conductor drafts the stage's records.
-2. If it needs decisions only you can make, it first publishes a **questions page**. You answer there and write "done" in chat.
-3. It then publishes the **gate page**. You read it and reply in chat in your own words: approve, or say what to change.
-4. On "change", it revises, and the page for the next round shows what changed.
+### Changing the rules
 
-The engine asks you only once the page of that round is published. If an amendment you approve changes what an open round shows, the engine closes that round and the next round comes with a new page, so you never approve an older page.
+The rule files are the policy, the file `rules.md` in the folder of each space, the factory repository's instruction file, its rules folder and the paths on the line `rules:` in the head of `factory/policy.md`. The engine keeps the text you accepted of each one. The section of the policy on the way of building is not watched.
 
-The questions and gate pages are published as private pages through the Claude app's artifact feature, which needs a Claude app that supports it. Without it the conductor asks in chat instead and you answer there. On a page, each item has a read mark, and filters show what needs you, what is unread and what changed. The page never takes the decision. You give it in chat.
+- **Ask for a change in your own words.** The session makes the edit and asks a one-shot judge agent whether your words ask for it (`bf verdict ask --rule <path> --quote <your words>`). The judge gets both texts and your whole message. An asked change becomes the accepted text and travels with the sync.
+- **A change you did not ask for goes back.** At the end of the turn that made it, the engine restores the accepted text and keeps the change as a proposal on your list. Keep, or saying you saw the list, closes it and leaves the accepted text.
+- **A session proposes a rule when it sees one worth keeping** (`bf rule propose`). It stands on your list with the reason and with where it would hold, the whole factory or one space by its name, and the rule file is unchanged. A session proposes the change or the end of a rule in the same way. Ask for it in your own words, and the judge puts it in force. Keep closes it without effect. At the end of an intent the session is asked to look for such rules once more. A rule for one intent only is the main session's own: it holds at once, stands on your list, and your word changes it or takes it out.
+- **A change you make by hand between turns stays in the file** and shows once on your list with both texts. The engine and the sync go on with the accepted text until you say Keep and name it.
+- **A change that a sync brings without a verdict** becomes a proposal too.
+- **Running sessions are told once** that the rules changed, at their next step.
+- **What the engine does not take back:** a change that makes the file no text or larger than 256 KB, a linked folder, or a file turned into a link. It shows it on your list, never accepts it, and keeps using the accepted text. The rule files tell every session not to change them unasked, and Claude Code's own permission checks guard that rule.
 
-| Gate | What you read | What you decide |
-|---|---|---|
-| 1. Idea and evaluation | The problem, the user, success measures, what v1 leaves out, risks, first market and legal notes | Go, go with changes, or stop |
-| 2. Requirements | Requirements with IDs and acceptance statements; user journeys for a product with an interface | That this is what gets built. From here every ID is tracked to done |
-| 3. UI design | Screens, their states, the journeys. For a product with no interface the conductor asks whether to skip it, and you say so in your own words | The look and the flows |
-| 4. Architecture | Components, decisions with what was rejected, measurable targets, threats | Structure, targets and security posture |
-| 5. Delivery plan | Units as waves, handoffs, checkpoints and the IDs each proves, human steps, estimate, budget | Start building. The plan is frozen from here: later changes need an amendment you approve |
+## 6. Building
 
-## 6. Answering and approving
+The main session decides how: it may build alone or write a job file for a conductor, a session under it that runs a job and comes back with a verified result. Gates that you or the session propose may show you working pieces on the way. The ledger, a file the session keeps, says where the work stands. `bf next` prints what may have been forgotten, and `bf status`, `bf waiting` and `bf progress` answer from the same standing. They give no orders.
 
-- **Questions.** Pick an option or write a note. Proposals are shown but never preselected. Then type `done` in the chat.
-- **Approving.** Type it yourself, in the chat of the session that is running the factory, and say it plainly: "Approved." or "Looks good, go ahead." A message from another session, an agent or the page does not count, and neither does a question ("is this ready?" approves nothing). One message decides one thing, so approve each gate in its own message.
-- **The quote.** The conductor reads your message and passes the words it took as the decision. The engine stores the quote and your whole message and shows both on the gate page ("Decided on the words", "The human's whole message") and in `bf gate status`. If your message also holds a word that can mean no ("wait", "change"), a caution appears beside it. Read them. If they are not what you meant, tell the conductor in chat.
-- **Changing.** Say what to change, in one sentence that says no to the current version: "No, change the second requirement to ...". Nothing is approved until you say so.
-- If the engine refuses a decision, the conductor tells you why. The usual cause is that your message did not reach this session, or that it mixed yes and no words.
-- **Correcting the factory.** If you tell the conductor that something was done wrong, or that a rule should not apply, it files the correction at once, in your own words: `bf rules propose --human --file <f> --quote "<your words>"`. The correction waits for your accept or decline like every proposed rule (`bf rules proposals` shows it with your words), and holds no work.
-- **Standing targets.** You can set targets that hold for every plan of a space: add a `[targets]` section to the space's policy file with `plan_wave_width` (at least that many units to a wave), `unit_estimate` (no unit larger) and `amendment_units` (an amendment changes no more units). `bf plan check`, the plan gate and `bf amend approve` refuse a plan that misses one, and no agent may change the bound. You accept the change with `bf policy accept` and your own words, as for any policy change.
+## 7. When you are away
 
-## 7. What runs unattended
+Pick a permission mode that does not ask before you leave: a tool that asks waits for you. Then say in chat that you are away, or type `/human-absent`. The session goes on with best guesses and marks them. A guess that changes a promise is built on its own branch and not merged. A step that cannot be undone, or would be expensive to redo, waits for you, and only the work that hangs on it waits. The engine does not stop the session at the end of a turn while you are away. While the flag is on, the engine answers a permission prompt with no and declines a request of a tool server, so that no prompt waits for you. If the session wants a reminder at the end of a turn, it registers it in the hook table (`bf hooks add`), where every registered hook is listed.
 
-After you approve the delivery plan, the conductor runs a loop: ask `bf next`, start the workers it names (builder, reviewer, verifier), land finished units, close checkpoints. When several units are reviewed and ready, `bf next` offers them as one landing with one command, and the conductor lands them together so the suite runs once. A landing never takes in a unit it was not told to land: the engine lists the other ready units and the command that lands them. You can leave. It stops only for:
+Say when you are back. `I'm here` as your whole message ends the flag at once, and in any other words the session records it for you, so you never say it twice. The first thing you then see is the list: each important decision made without you, with what, why, how to take it back and what a redo costs, and Keep or Redo for each. The final gate does not open while a changed promise waits for your answer, and its page shows the rest of the list.
 
-- a human step the plan marks as stopping the run (you test something by hand, you confirm a result),
-- a parked or blocked unit, or a failed or unreachable check, that needs a decision (only that unit or checkpoint waits; the rest goes on),
-- a question one of the workers put to you: it shows up in chat with its options, only that unit waits, and your answer reaches the worker in its next brief,
-- the budget cap,
-- the end of the run, after the last checkpoint closes. Stopping a run needs every required check proven or switched off, so a run that is given up has its checks switched off first (you say so in chat, with a reason for each). Each checkpoint's verifier is the verification of what it proves, and `bf ledger check` is the final test.
+Some things still stop a session while you are away: the harness's own usage limit and sign-in, a prompt inside a browser page or another app, the sign-in window of a tool server, and a harness that hands an event to no hook. Try the flag once while you are present.
 
-A checkpoint either stops and waits for you or has no stop. The plan page shows, for every checkpoint, whether a stop is proposed and one sentence on why; approving the plan approves those stops, and you change one by rejecting the gate with your words (the next round shows the change). If the conductor session ends, open Claude Code in the same folder and say "continue the build" (or "continue the <project> build", or `/factory`): a new session knows nothing, reads the state from the engine, tells you in a few lines where things stand and goes on, including a questions page it had already published. Restarting it is your part for now; a supervisor that does it for you is not built yet. If you set a budget cap in `factory/policy.toml` (`[budget] cap`), the conductor reports the cost of every piece of work and the engine refuses new work at the cap.
+To stop for the day, just stop. The state is in `factory/` and the state folder, and `/factory` resumes it. A new session knows nothing and reads the state from the engine.
 
-**How the workers hand in records.** A worker reserves the IDs of a step in one call, `bf id new <kind> --count <n>`, writes all its drafts and puts them in one `bf record put` with a `--file` for each. The call checks every file before it writes any, so one bad draft writes nothing, and it is quicker than one call for each record. A record is put alone only when the next step needs the engine to hold it first. In a project with the new harness the engine also takes a role's artifact only with its required parts (a requirement with its acceptance and a decision link, a blocked report with its note, and so on), and a refusal names the missing part. A knowledge writer's note has seven parts and says what it read (`--full` or `--read <path>`); `bf knowledge show` lists the entries whose files changed since they were read as stale.
+## 8. The final verification and the result page
 
-When a landing fails, the unit's builder is told which tests failed, which receipt and output file hold the failure and, where the engine can build it, the command that runs only those tests.
+`bf verify start` prints the brief and a one-use token for the verifier. By default the verifier is a separate session you can watch, and an agent when you say so. It is never the one that asked for the verification. It works in a clean checkout of the content, runs its checks through the engine so each receipt is sealed and bound to the files it ran on, and writes one result for each promise with the proof.
 
-### Take in work that landed on main during a run
+The final gate opens only when a design gate was approved earlier, no edited promise lacks a verdict, no change is open, a current passing verification exists and the folder is a clean checkout of what was verified. The result page shows what was built, the proof for each promise, who verified, the list of what was decided without you, and what the work left on your disk with its size. The merge itself is not the engine's business. The engine merges and pushes nothing of a code repository. The session asks you before it merges onto a main branch, and you may merge in your own terminal. In a project folder the factory shares the repository with your code, so there `bf sync` pushes the checked-out branch with the commits on it. The final gate keeps the commits, so what is merged later can be compared with what you approved.
 
-When the main branch gets commits the run lacks, the conductor says so in one line and does nothing until you ask.
-Say "take main in" (pull into your local main branch first if the work is on the remote) at a quiet point: the open checkpoint is the latest one and no unit is mid-flight.
-The conductor lets running units land, then runs `bf checkpoint sync <K> --quote "<your words>"`. That one sentence is your whole part.
-The factory then merges the main branch into the checkpoint, and its own agents resolve any conflict.
-It runs the checkpoint's checks on the joined code, repairs what fails, and has a reviewer read the result before the sync counts.
-No unit starts until it is settled, and landed units keep their receipts.
-You hear about it only if it parks (too many rounds, or the resolver is blocked): then you say whether to release it or abort.
-Prefer to merge yourself? Run `git merge <main branch>` in `.bf/work/<K>` (or `.bf/work/<K>/<repo>`), resolve, commit, then tell the conductor, which runs the command with `--resolved`.
+**What your yes covers.** Exactly the files and the promises that the page showed. Your yes is recorded and the gate does not count when something changed since the page was made, when a later verification is under way or failed, when you leave something out ("yes, except N-7"), or when you ask for a redo. The status says why. The session settles it, verifies again where that is needed, and brings you a new page. What changes after a yes that counted takes nothing back.
 
-### Leave the run alone: the human-absent flag
-
-Use this when you leave the run for a night or until the next stop that needs you.
-
-1. **Pick the permission mode.** A tool that asks before it runs waits for you. Switch the session to a mode that does not ask; the engine names the mode when it sets the flag.
-2. **Send the command.** In the run's conductor session, type `/factory:human-absent` (or `/human-absent`, whichever the app offers) alone in a message. The conductor cannot send it for you, and a longer message sets nothing. The hook tells you on screen what the flag does and what waits for you. An open amendment waits for you, since no plan repair can open while one is open.
-3. **What goes on.** The conductor follows `bf next`, the engine answers no to every question, plan-mode approval, access request and permission prompt, turns an early stop back, and puts its instruction at the top of every brief. When the engine needs longer than the stop hook's limit to read the next steps, the stop is turned back once with the plain instruction to run `bf next`. The judge may reshuffle the unit plan inside strict checks, and no design record changes. A conductor may put back to work a unit whose builder's reason for a block it judges fixed, at most twice for each unit.
-4. **What waits.** A gate, a checkpoint's stop, a word to push or to sync, the release of a parked review or fix, a fix design that asks, the say on a finding the judge kept, and the accept of a high or critical finding. When only these are left, the run waits there and `bf next` names the step.
-5. **Come back.** Say `I'm here` in a conductor session of the run to end the flag at once. Any other message is answered, and the conductor ends with one line that asks for the word; ignore it to stay absent. Then it reports what was done, what waits and every repair judged while you were away. Say that you saw them with `bf amend seen`.
-   While you are away the judge decides the low and medium findings of a review that waits for you, with a reason of its own: it accepts them, sends them to a fix, or keeps them for you. It never accepts a high or critical finding, and what it keeps stays yours. The judge may also put back to work a parked or blocked unit, a parked review or a parked fix, at most twice for each in one absence. The conductor must start the judge whenever `bf next` offers it. Read what it accepted on `bf status`, on the run page, on the checkpoint page or in the unit's row, and in the conductor's report after you come back; each stays listed until you say you saw it. An accept stands like your own: to change it, ask for an amendment. The policy's `judge_findings` in `[absent]` turns this off, and `judge_fix` turns off only the sending to a fix.
-6. **The flag is the run's.** It is released in any conductor session of the run, survives a resume or a compaction, and does not hang on the session that set it. A message in a session that another session started changes nothing.
-
-What still stops a run: the harness's own usage limit and sign-in, a prompt inside a browser page or another app, a sign-in window of a tool server, and a harness that hands an event to no hook. The command is kept from agents as far as the guarded tools reach; a tool that no list of the adapter or the policy names, and an agent that you gave control of the app and that types into its prompt, are not guarded. Try the flag once while you are present, and read `bf absent status` for the hook events the harness never called.
-
-## 8. Test runs
-
-A test run completes a whole factory run without you approving each gate. It is for trying the factory on a toy project.
-
-1. Say in chat that you grant a test run, in a sentence that speaks of a test run (the engine refuses a grant that does not).
-2. The conductor runs `bf test-mode grant` with your words as the quote.
-3. The conductor drafts the records of every stage, then starts the run (`bf run start`), then opens and approves each gate in order with a record marked **simulated**. The order and the not-empty rules hold in a test run too, and skipping the UI gate still needs your own words.
-
-A simulated approval counts for nothing outside a granted run, and a run that contains one can never be merged onto `main`. Never use it on work you intend to ship.
+**When the work is finished.** When the last final gate is approved and nothing on the cleanup list is left without a reason to stay. Opening a final gate again, or a new entry on the cleanup list, makes it unfinished until that is settled.
 
 ## 9. Where things are
 
-| Where | What |
-|---|---|
-| `factory/` (in the project folder or the workspace, tracked) | Requirements, design parts, units, checkpoints, receipts, the run log, and in a workspace `workspace.toml` naming the code repositories. One file each |
-| `factory/policy.toml` | Model tier by kind of work, round limits, budget cap, the `PATH` checks run with, the words the engine reads. Only you edit it, and a change counts only after you accept it with `bf policy accept` (section 12) |
-| `.bf/` (in the project folder or the workspace, ignored by git) | Drafts, briefs, built pages, the signed guard table and the units' working copies (`.bf/work/<unit>`; a checkpoint over several repositories has `.bf/work/<checkpoint>/<repo>`) |
-| `.claude/skills/factory/`, `.claude/agents/` | The conductor's instructions, the page template, builder, reviewer, verifier |
-| `~/.local/state/blackfactory/<project id>/` | The state folder: the key that seals receipts and the log, the log's head, the accepted copy of the policy, the role tokens. Outside the project. If `BF_STATE_HOME` or `XDG_STATE_HOME` is set, it is under that instead |
+- **The records of an intent:** `factory/spaces/<space>/intents/<intent>/records/` (a project folder with one intent uses `factory/`). Every command that reads them prints the folder. Edit that copy, whichever checkout you are in.
+- **What the engine writes:** `data/` beside the records (page data of each gate, the ledger as JSON) and the log `log/events.jsonl`.
+- **Work for other machines:** `jobs/` and `handbacks/` beside the records. `bf sync` carries the factory's own files to the remote and back, and `bf job list` shows what came back.
+- **The policy:** `factory/policy.md`, a rule file. A change you asked for is accepted and stands on your list, and one you did not ask for goes back (section 5, "Changing the rules").
+- **A machine without the key:** a fresh clone has no key and no `BF_PROJECT_KEY`, so it is a reader. You can read the records, the status and the checklist there, add a decision or a cleanup entry that is marked as not sealed, build, and hand back through files. The acts that need a seal stay with a machine that has the key.
+- **The engine's state:** a folder outside the project (`$BF_STATE_HOME`, else `$XDG_STATE_HOME/blackfactory`, else `~/.local/state/blackfactory`) with the key that seals the log, and quick copies of what the log says. The guard keeps every session out of it, and nobody edits it by hand. Do not delete it: it holds the key that seals the log and receipts. A cloned project has no key there, so without the key from the environment (below) old receipts cannot be verified and the checks must be run again.
 
-Do not edit `factory/` or the state folder by hand. The engine and the guard hook refuse it, and an edited record is not a record of what happened.
+### A cloud machine with the key
 
-## 10. Merging the result
+The main session and the verifier can run on a cloud machine that is thrown away after use. Every such machine also needs `bf` itself, because the hooks call it by name: without it no message of yours is recorded. Start the project on your lasting machine first. For a project that exists, `bf init` writes no key file while the variable is set. A new project started with the variable set gets a key of its own in a file, and on a cloud machine that key is lost with the disk.
 
-Checkpoints are stacked in plan order: each builds on the one before, so a run flows through all of them and you merge once, at the end. Closing a checkpoint (`bf checkpoint close`) leaves the work on a local branch `bf/K-1`, `bf/K-2` and so on, in each code repository it touched. Nothing reaches the main branch and nothing is pushed until you decide. You have two ways to merge:
+1. **Copy the key.** It is the file `key` in the state folder, `~/.local/state/blackfactory/<project id>/key`, and `project_id` stands in `factory/config.toml`. Run one command in your own terminal, not in Claude Code, so that the key is never shown:
+   - macOS: `pbcopy < ~/.local/state/blackfactory/<project id>/key`
+   - Linux with Wayland: `wl-copy < ~/.local/state/blackfactory/<project id>/key`
+   - Linux with X11: `xclip -selection clipboard < ~/.local/state/blackfactory/<project id>/key`
+2. **Put it into one cloud environment**, as a secret named `BF_PROJECT_KEY`. Use that environment for the main session and the verifier only.
+3. **Give builders and conductors an environment without it.** A program that reads its own environment sees the secret, and the engine cannot stop that. They build and hand back as a reader does.
+4. **Install `bf` in the setup step of each environment**, with the key or without. Run `bf cloud setup` on your lasting machine and paste the script it prints into the setup step. When it says that no release could be downloaded, use the script of `bf cloud setup --from-source`, which needs `cargo` there.
+5. **Make sure that the instructions and hooks arrive.** Run `git check-ignore .claude/settings.json` in the folder that holds `factory/`.
+   - It prints nothing: git carries `.claude/`. Commit it, and it arrives with the repository.
+   - It prints the path: git ignores `.claude/`, so a cloud machine gets no hooks. Take the ignore rule out and commit the folder, or add the installer to the setup step, after the script of step 4 and once the repository is there. It builds the engine first, so it needs `cargo` and `python3`:
+     ```bash
+     git clone --branch v<version> <url of this repository> /tmp/blackfactory
+     env -u BF_PROJECT_KEY /tmp/blackfactory/harness/claude/install.sh <folder that holds factory/>
+     ```
+     `bf version` prints the version. The harness has to be the one of the `bf` you install, so without a release check out the commit that the script of `--from-source` names.
+6. **Check** in a session there with `bf doctor`: it says whether the key is right and where it comes from. `bf harness check` says whether the instructions and hooks are the ones of this engine.
 
-- Ask the conductor in chat to merge. It opens a step gate for the last checkpoint, you say merge, and it runs `bf checkpoint close K-<last> --merge`, which brings every earlier checkpoint and merges in every repository involved (each main checkout must be on its main branch).
-- Merge it yourself in your own terminal, for example `git merge --no-ff bf/K-<last>` in each code repository.
+On a machine that came to the project later, such as this one, a setting of `factory/policy.toml` that could ask less of you or let a check do more counts only once you asked for it. `bf doctor` names the settings that do not count.
 
-The engine refuses its own merge after a test run, and complains if a merge brings in commits of a test run or of a unit that never landed. Do not merge the branch of a test run.
+With the key, such a machine can do what your lasting machine does.
 
-## 11. Looking at status
+- When it starts with an empty state folder, it builds it again from the log at the start of a session.
+- At the end of each turn it runs the sync when the remote lacks something. The state branch must be named for that: run `bf sync` once on the right branch.
+- A session that may not push to the state branch runs `bf sync --waiting`. Its commits wait on a branch of their own, and the next sync of a machine with the key takes them in.
+- Give the right to push to the state branch only to those you trust with the factory's state. Without the key nobody can add a line to a log, but they can shorten or replace what a new machine starts from. The machine that already works with the key keeps the record and refuses such a log.
+- What was never pushed is lost with the machine: lines and messages, and a token, whose act is then started again.
+- A final gate is approved against the checkout it was opened from. When that machine or folder is gone, or the folder is not clean, your yes counts when it is recorded in another checkout that is clean and holds the same files. Otherwise ask for the gate to be opened again, and say yes to that one.
 
-```bash
-bf status            # where the run stands
-bf gate status       # which gates are open or approved, and the words that decided them
-bf log               # the append-only event log
-bf next              # what would start next
-bf repo list         # in a workspace: the code repositories and where each main branch stands
-bf repo sync [name]  # bring a main branch in from its remote by fast-forward (the conductor does this for you; a diverged branch is named and left alone)
-bf ledger check      # every designed part with no unit, check or evidence
-bf ledger impact R-3 # everything linked to R-3
-bf doctor            # checks the key, the log, the guard table and the plan
-```
+The key is never written to a file or printed, and the engine takes the variable out of the processes it starts. A key file on a machine wins over the variable.
 
-Add `--json` for data. To get a page, render one: `bf render run --template .claude/skills/factory/page.html --out run.html`, then open the file.
+## 10. Looking at status
 
-## 12. When something is refused
+`bf status` shows where the intent stands, `bf waiting` what waits for you, `bf progress` the line the status bar shows, `bf ledger --json` the ledger with what waits for you and the checklist, and `bf hooks list` every registered hook. In the Claude desktop app, the panel shows the same. `bf doctor` checks the key, the log and the engine's own health, and `bf harness check` compares the folder's `.claude` with what the engine ships. `bf log --verify` checks the log, which is append-only. The page of a gate is built from the file that `bf gate open` writes, with the page tool the installer puts at `.claude/skills/factory/page/build.py`. `--json` prints data where a command offers it. `bf repo list` and `bf repo sync [name]` show and update the code repositories.
 
-Every refusal has four parts: what was refused, why, numbered steps, and how to tell it worked. Do the steps. The common ones:
+## 11. When something is refused
 
-- **No human message followed the gate, or `bf status` says no message of yours has been recorded.** Claude Code was most likely opened in the wrong folder, so the hooks never loaded. Open it in the folder that holds `factory/` and `.claude/settings.json` (for a workspace, the workspace root), then say "continue the build".
-- **The policy file differs from the one you accepted.** Every command stops. Read the change with `bf policy diff`. If you agree, tell the conductor in chat and it runs `bf policy accept` with your words. If not, put the old file back. Only you decide this.
-- **A check failed or is unreachable.** The verifier recorded why (`bf next` shows it). Fix the cause or amend the plan, then the verifier runs the check again. On macOS checks run in a sandbox with no network (a check may still use a local Unix socket in its own working copy and in `/tmp/bf-*` folders) and a short list of environment variables. A check that needs the network or more variables is allowed by setting `[exec] network = true` or `[exec] env = [...]` in `factory/policy.toml`, which you then accept with `bf policy accept`.
-- **The log does not match its head, or the main branch moved without the engine.** `bf doctor` and `bf status` say where. Only you decide to keep things as they are: tell the conductor in chat, and it runs `bf head accept` with your words. An ordinary commit of yours on the main branch is only a note, and blocks nothing; the engine objects only when work from a unit that never landed, or from a test run, reached it. Receipts of a cloned project must be run again.
-- **A checkpoint rests a decision on a design review alone.** `bf plan check` and `bf run start` refuse such a plan, and `bf doctor` names an approved plan that has it (`checkpoint proofs`). A design review judges the design, not what was built, so it never settles a checkpoint and the checkpoint could not close. Add a check on the built content that proves the decision, in a plan repair; `bf next` and the refusal of `bf checkpoint close` give the steps.
-- **A checkpoint's working copy holds edits nobody committed.** The reviewer's report is refused because the content changed, and `bf doctor` and `bf next` name the files. The conductor runs `bf repair copy <K>`: it logs every file and its hash, then puts the copy back to its last commit. A copy in the middle of a merge is yours: run `git merge --abort` in it first.
-- **A worker's artifact misses a part.** The engine takes a record, a report, a note or a proposal from a role only with the parts its row of the artifact table names, and the refusal names the part and what it asks. The worker adds the part and hands it in again; you do nothing. This binds only in a project with the new harness.
-- **A gate will not open.** Gates open in order (idea, requirements, UI, architecture, plan) and only with their records in place. For a product with no interface, tell the conductor in your own words to skip the UI gate.
+The engine says "no" only to its own acts: opening a gate, recording a verification, calling an intent finished, a hand-back that lacks a firm duty and gives no reason, and a few plain input errors. It stops a command only where a lead put something off limits for the sessions and agents under it, and the answer says who set that rule and how to ask for a change. Each refusal says what, why, the steps to take and how to check. Do what the steps say. A refusal of a decision usually means the message did not reach the session: Claude Code was opened in the wrong folder and the hooks never loaded. Open it in the folder that holds `factory/` and `.claude/settings.json` and say "continue the build". A command of the earlier flow answers in one sentence that it is gone.
 
-## 13. When a unit is parked
+## 12. Clean up
 
-A unit is parked when it passes its limit of review rounds (`max_rounds`) or of failed attempts in a row (`max_attempts`); it is blocked when its builder says it cannot go on. The conductor tells you which unit and why, and the rest of the run carries on.
+The cleanup list holds everything the work put on the disk: worktrees, build folders, copies, clones, sessions and processes. `bf cleanup list` shows it with sizes, and names git worktrees that no entry covers. The work is not called finished while an entry is left without a reason to stay. The final page shows what is left and its size.
 
-1. Read the unit's open findings: `bf record list --kind finding`, and `bf record get F-1` for one.
-2. Decide, then tell the conductor in chat. To let the unit try again, say so in your own words: the conductor runs `bf unit release U-3` with your words as the quote, and rounds and attempts start again.
-3. Or re-plan the unit through an amendment (`bf amend open <ID>`): once you approve it, the engine re-opens the units, checkpoints and checks it touches and nothing else. Or raise `max_rounds` or `max_attempts` in `factory/policy.toml` and accept the change. Or accept a finding of the parked unit: say so in chat, with your reason or the record that will follow the finding up, and the conductor runs `bf unit accept U-3 F-1 --reason "<your reason>" --follow-up <ID> --quote "<your words>"` (either flag or both; the conductor writes neither for you). Editing a finding's `outcome` by hand does not accept it: the engine refuses it.
+## 13. Runs of the earlier flow
 
-While an amendment holds a checkpoint insertion, split or merge, the unit map and the amendment page already show the plan as it will read after you approve it, with each new, renumbered or moved checkpoint and unit marked as not approved yet. Nothing is written until you approve.
+A run started on an earlier engine is detected when its main session ends a turn. The session is told to check the harness (`bf harness check`), start the `migrator` agent for that run, ask you once for what is needed, and continue the new way. The agent reads the old run and never changes its log. It writes the design afresh: promises that name the old approved ids they stand on, a ledger of what is built, in flight and left, and a cleanup list. You approve the migrated design once, at one design gate. A rule you accepted in the old run and that no rule file in force holds comes to your list as a proposal: ask for it and it is in force, or close it and it stays out. The agent may remove the old record files once the new ones are written and checked and a second agent has compared them with the old run, in one commit that a revert brings back. `bf oldrun list` names every old run with its state.
 
 ## 14. What the factory checks, and what it leaves to Claude Code
 
-The engine makes sure every designed part is built and proven and nothing is skipped. It refuses to land a unit, close a checkpoint or finish a run until each part has a receipt it wrote itself, it freezes approved records, and it stores your decisions with your own words. It is the way to make sure nothing is forgotten. It is not a cage.
-
-Claude Code's own permission checks are the layer against deceptive behaviour, and they stay on: the guard hook only refuses what the factory must protect (the log, receipts, gates, policy, other units' files) and otherwise leaves every permission prompt to Claude Code.
-
-How it works, in plain terms:
-
-- **Approval is the conductor's reading of your words.** That is how it works. The engine checks that the quote is in your message and is not a question, and shows the quote and your whole message on the gate page, so you can see what was taken.
-- **Checks run the unit's own code.** On macOS the engine runs them in a sandbox (no network except Unix sockets in its working copy and `/tmp/bf-*`, no access to the state folder, no writes to `factory/` or other working copies). Elsewhere they run unsandboxed and the receipt says so. What a check proves rests on the check being a good one.
-- **The cost of a piece of work is the number the conductor reports.**
-- **The engine's state folder is protected from the guarded tools and by permission rules, not from an unrestricted shell.** An agent that already has full shell access under your account can reach it. If you want separation beyond Claude Code's checks, use Claude Code's sandbox and a host where only you can merge.
-- **Moving the main branch** by git is noticed and the engine waits for you; only a host's branch protection prevents it.
-
-The full table is in [engine.md](engine.md), section "What the engine does not stop".
+The engine remembers six things and checks them: your word, the promises you approved and every edit of them, the final verification, the one design gate, the absent flag with the list for you, and cleanup. Everything else is the session's call. Nothing limits what it edits or runs, but a change of a rule file that you did not ask for is taken back. Claude Code's own permission checks and auto mode stay on and are the layer against deceptive behaviour. The factory does not claim to stop a determined agent. The state folder is closed to the guarded tools and by permission rules, not against an unrestricted shell under the same account. For real separation use Claude Code's sandbox and a host where only you merge. A script that poses as you is one of the things the engine cannot see: [engine.md](engine.md#known-limits) lists all known limits. A receipt proves what its command ran, so a check is only as good as the code it runs.
 
 ## 15. What is not built yet
 
-- Plugins, including plugin patches, and the approved plugin set check.
-- The supervisor command that runs workers unattended without a watching session. Today the conductor session is the driver.
-- Opening pull requests. The plan can mark a checkpoint for one, and nothing acts on it yet.
-- Harnesses other than Claude Code, and hosts other than local git.
-- The UI/UX mode, the security and legal roles, and the operations phase (deploy, observe).
-- Team work: one person per project. Records that are not in git.
-- One unit that changes two repositories: a unit names one repository.
-
-## 16. Spaces and intents
-
-Work is grouped in **spaces**, and each piece of work is an **intent** inside one. A new workspace has the space `default`. Every project, new or old, starts with one intent, `first`, in `default`; a session is tied to it only on your words (`bf intent use first --quote ...`). A first message such as `use intent first` or `work on first` ties the session at once; a message that only mentions an intent while it describes work makes the agent ask which intent you mean. `bf intent new` makes a further intent beside it. A project from before spaces works as it did.
-
-```bash
-bf space new docs --quote "<your words>"      # a new space
-bf intent new login --quote "<your words>"    # a new intent; the session moves to it
-bf intent list                                # the open intents of your space, or of every space when you are in none (--all-spaces for every space, --all for archived ones)
-bf waiting                                    # every step that waits for you, by space and intent
-bf audit                                      # each decision your words made
-bf rules proposals                            # rules the factory proposes from what it learned
-bf knowledge show                             # the note of code knowledge, with its commit
-```
-
-Creating, moving and archiving need your own words in chat, naming the target; the conductor passes them with `--quote`. Use `--space` and `--intent` to ask about one without moving. See [engine.md](engine.md).
+Plugins, an unattended supervisor, opening pull requests from the engine, other harnesses and other code hosts, team work, records outside git, and the operations phase (deploy and observe), which has no design yet. The final page shows when the verifier's session was first seen, and the engine checks nothing about it.

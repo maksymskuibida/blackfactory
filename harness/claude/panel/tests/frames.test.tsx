@@ -8,8 +8,8 @@ import { tokens } from '../src/tokens'
 import { PANE, engine, paneProps } from './support'
 
 // The frames run (D-70): mounts the built panel on reads and prints each state as text at the widths
-// 40, 64 and 120: every visible label with its strings key, every tag, every row of the card and the
-// target of every link. `frames/run.sh` fills `frames/captures.ts` with reads captured from the built
+// 40, 64 and 120: each tab, every visible label with its strings key, every tag and every row of what
+// waits. `frames/run.sh` fills `frames/captures.ts` with reads captured from the built
 // engine; with none, the states come from the fixtures.
 
 const WIDTHS = [40, 64, 120] as const
@@ -40,52 +40,51 @@ function statesOfRun(): Record<string, Scenario> {
   const out: Record<string, Scenario> = {}
   for (const name of names) {
     const c = captures[name]!
+    // The fixtures answer the progress line and what waits from the status.
     const progress = (c.progress as { line?: string } | null)?.line ?? ''
-    const records = (c.records as { items?: Record<string, unknown>[] } | null)?.items ?? []
+    const waiting = (c.waiting as { waiting?: string[] } | null)?.waiting ?? []
     out[name] = {
-      status: c.status as Record<string, unknown>,
-      progress,
-      records,
-      index: (c.index ?? {}) as Record<string, unknown>,
-      waiting: c.waiting as Record<string, unknown>,
+      status: { ...(c.status as Record<string, unknown>), progress, waiting },
+      ledger: (c.ledger ?? {}) as Record<string, unknown>,
+      cleanup: (c.cleanup ?? {}) as Record<string, unknown>,
     }
   }
   return out
 }
 
-type Row = { index: number; texts: string[]; links: string[] }
-type Frame = { texts: string[]; links: string[]; buttons: string[]; rows: Row[]; band: string }
+type Row = { index: number; texts: string[] }
+type Frame = { texts: string[]; buttons: string[]; rows: Row[]; band: string }
 
-// The texts and link targets under one element, in the order they are drawn.
-function walk(node: any, texts: string[], links: string[]) {
+// The texts under one element, in the order they are drawn.
+function walk(node: any, texts: string[]) {
   if (node === null || typeof node !== 'object') return
-  if (node.type === 'Link') links.push(String(node.props?.href))
   if (node.type === 'Text') {
     const s = (node.children ?? []).filter((c: unknown) => typeof c === 'string').join('').trim()
     if (s !== '') texts.push(s)
     return
   }
-  for (const c of node.children ?? []) walk(c, texts, links)
+  for (const c of node.children ?? []) walk(c, texts)
 }
 
 const BAND = { plugin: 'factory-panel', component: 'AbovePrompt', requestId: 'band' } as const
+const TABS = ['overview', 'ledger', 'cleanup'] as const
 
-async function frame($: any, columns: number): Promise<Frame> {
+async function frame($: any, columns: number, tab: (typeof TABS)[number]): Promise<Frame> {
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: paneProps(columns) })
+  // With no intent chosen there are no tabs.
+  if (await ui.find({ key: `tab:${tab}` })) await ui.press({ key: `tab:${tab}` })
   const texts: string[] = (await ui.findAll({ type: 'Text' })).map((x: { text?: string }) => (x.text ?? '').trim()).filter((x: string) => x !== '')
-  const links: string[] = (await ui.findAll({ type: 'Link' })).map((l: any) => String(l.props.href))
   const buttons: string[] = (await ui.findAll({ type: 'Button' }))
     .map((b: any) => String(b.props.label ?? ''))
     .filter((x: string) => x !== '')
-  // The card of what waits, row by row: each row of the card is one box with its own key.
+  // What waits, row by row: each row is one box with its own key.
   const rows: Row[] = []
   for (let i = 0; ; i++) {
     const box = await ui.find({ key: `wait-row-${i}` })
     if (!box) break
     const rt: string[] = []
-    const rl: string[] = []
-    walk(box, rt, rl)
-    rows.push({ index: i + 1, texts: rt, links: rl })
+    walk(box, rt)
+    rows.push({ index: i + 1, texts: rt })
   }
   await ui.unmount()
   // The one-row band above the prompt, at the same width.
@@ -96,85 +95,27 @@ async function frame($: any, columns: number): Promise<Frame> {
   })
   const band: string = ((await bandUi.find({ key: 'open-panel' }))?.text ?? '').trim()
   await bandUi.unmount()
-  return { texts, links, buttons, rows, band }
+  return { texts, buttons, rows, band }
 }
 
-function print(state: string, columns: number, f: Frame) {
-  const lines = [`== frame ${state} width ${columns}`]
-  lines.push(
-    columns < 48
-      ? 'layout narrow: one column, the names wrapped, each row of the card on two lines'
-      : 'layout wide: the tag and the names on one line, the sentence and the link under them',
-  )
+function print(state: string, columns: number, tab: string, f: Frame) {
+  const lines = [`== frame ${state} width ${columns} tab ${tab}`]
+  lines.push(columns < 48 ? 'layout narrow: one column, the header stacked' : 'layout wide: the header in one row')
   for (const t of f.texts) lines.push(`text [${keyOf(t)}] ${t}`)
   for (const b of f.buttons) lines.push(`button [${keyOf(b)}] ${b}`)
-  for (const l of f.links) lines.push(`link -> ${l}`)
   lines.push(`card rows ${f.rows.length}`)
-  for (const r of f.rows) {
-    const parts = r.texts.map(t => `[${keyOf(t)}] ${t}`).join(' | ')
-    lines.push(`row ${r.index}: ${parts} | link -> ${r.links.length > 0 ? r.links.join(', ') : 'none'}`)
-  }
+  for (const r of f.rows) lines.push(`row ${r.index}: ${r.texts.map(t => `[${keyOf(t)}] ${t}`).join(' | ')}`)
   lines.push(`band [${keyOf(f.band)}] ${f.band}`)
   console.log(lines.join('\n'))
 }
 
-// What each built-in state must show; a captured state is only printed.
-const EXPECT: Record<string, (t: string[], links: string[], buttons: string[]) => void> = {
-  empty: t => {
-    expect(t).toContain(en.waitingNone)
-    expect(t).toContain(en.contextSpace)
-    expect(t).toContain(en.contextIntent)
-  },
-  'space-change': (t, l) => {
-    expect(t).toContain(en.waitingNone)
-    expect(t.some(x => x.startsWith('2 changed files of default'))).toBe(true)
-    expect(l).toContain('https://example.invalid/space-default')
-  },
-  filled: (t, l) => {
-    expect(t).toContain(en.waitingThisSession)
-    expect(t).toContain('2 proposed rules wait in default')
-    expect(l).toContain('https://example.invalid/rules-default')
-  },
-  'three-intents': (t, l) => {
-    expect(t).toContain(en.waitGate)
-    expect(t).toContain(en.waitWorkerQuestion)
-    expect(t).toContain(en.waitParked)
-    expect(t).not.toContain(en.waitingNone)
-    expect(t.indexOf('default / first')).toBeLessThan(t.indexOf('default / second'))
-    expect(l).toContain('https://example.invalid/gate-ui-r1')
-    expect(l).toContain('https://example.invalid/questions-U-3')
-  },
-  'amendment-waits': t => {
-    expect(t).toContain(en.waitAmendment)
-    expect(t).not.toContain(en.waitingNone)
-  },
-  hold: t => {
-    expect(t.filter(x => x === en.waitBudgetCap)).toHaveLength(3)
-    expect(t).not.toContain(en.waitingNone)
-  },
-  'unknown-kind': t => {
-    expect(t).toContain('Do the new thing')
-    expect(t).not.toContain(en.waitingNone)
-    // No tag is made of the unknown kind's name, and none of another kind stands in its place.
-    expect(t.some(x => x.toLowerCase().includes('brand'))).toBe(false)
-    expect(t.filter(x => x === en.waitGate)).toHaveLength(1)
-  },
-  'merge-gate': t => {
-    expect(t).toContain(en.waitGate)
-    expect(t).toContain(en.waitGateMerge)
-  },
-  'no-intent': t => {
-    expect(t).toContain(en.contextNoIntent)
-    expect(t).toContain(en.waitWorkerQuestion)
-  },
-  'many-rows': (t, _l, b) => {
-    expect(t).toContain('Decide gate 4')
-    expect(t).not.toContain('Decide gate 5')
-    expect(b).toContain('Show 2 more')
-  },
-  'session-last-in-engine-order': t => {
-    expect(t.indexOf('default / first')).toBeLessThan(t.indexOf('default / aaa'))
-  },
+// What each built-in state must show on its three tabs; a captured state is only printed.
+const EXPECT: Record<string, Partial<Record<(typeof TABS)[number], string[]>>> = {
+  'gate-waits': { overview: [en.waitsOnYou, en.gateWaits], ledger: [en.ledgerEmpty], cleanup: ['C-1'] },
+  quiet: { overview: [en.nothingWaits, en.nothingLeft, en.gateApproved], cleanup: [en.cleanupEmpty] },
+  full: { overview: ['L-1: Pick a name.', en.gateNoLink], ledger: ['Where the work stands'], cleanup: [en.cleanupNobodys, '/work/forgotten'] },
+  finished: { overview: ['finished'] },
+  'no-intent': { overview: [en.contextNoIntent] },
 }
 
 for (const [state, scenario] of Object.entries(statesOfRun())) {
@@ -182,22 +123,17 @@ for (const [state, scenario] of Object.entries(statesOfRun())) {
     engine(on, scenario)
     await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
     for (const columns of WIDTHS) {
-      const f = await frame($, columns)
-      print(state, columns, f)
-      expect(f.texts.length).toBeGreaterThan(0)
-      expect(f.band).not.toBe('')
-      if (Object.keys(captures).length === 0) {
-        EXPECT[state]?.(f.texts, f.links, f.buttons)
-        const own = (scenario.waiting as { entries?: unknown[] } | undefined)?.entries ?? []
-        // One printed row for each row of the card, and the band says nothing waits for an empty list only.
-        expect(f.rows.length).toBe(Math.min(own.length, 5))
-        if (own.length === 0) {
-          expect(f.band).toContain(en.nothingWaits)
-          // The Now card and the card of what waits agree: no open gate beside the empty line.
-          expect(f.texts).not.toContain(en.waitsOnYou)
-        }
-        if (state === 'hold') expect(f.band).not.toContain(en.nothingWaits)
-        if (state === 'three-intents') expect(f.rows[0]!.links).toEqual(['https://example.invalid/gate-ui-r1'])
+      for (const tab of TABS) {
+        const f = await frame($, columns, tab)
+        print(state, columns, tab, f)
+        expect(f.texts.length).toBeGreaterThan(0)
+        expect(f.band).not.toBe('')
+        if (Object.keys(captures).length > 0) continue
+        for (const word of EXPECT[state]?.[tab] ?? []) expect(f.texts).toContain(word)
+        const own = (scenario.status.waiting as string[] | undefined) ?? []
+        // One printed row for each thing that waits, on the overview.
+        if (tab === 'overview') expect(f.rows.length).toBe(own.length)
+        if (state === 'quiet') expect(f.band).toContain(en.nothingWaits)
       }
     }
   })
@@ -232,24 +168,11 @@ test('frames print the contrast of each tone from the tokens file', () => {
   expect(contrast('#000000', '#FFFFFF')).toBeGreaterThan(20)
 })
 
-test('a value from a record is printed as the text it is', async ($, on) => {
-  const s = frameStates()['empty']!
-  s.waiting = {
-    ...s.waiting,
-    entries: [
-      {
-        space: 'default',
-        intent: 'first',
-        kind: 'gate',
-        variant: '',
-        sentence: '<b>bold</b> **x** [a](b)',
-        link: '',
-        fields: {},
-      },
-    ],
-  }
+test('a sentence of the engine is printed as the text it is', async ($, on) => {
+  const s = frameStates()['quiet']!
+  s.status = { ...s.status, waiting: ['<b>bold</b> **x** [a](b)'] }
   engine(on, s)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  const f = await frame($, 64)
+  const f = await frame($, 64, 'overview')
   expect(f.texts).toContain('<b>bold</b> **x** [a](b)')
 })

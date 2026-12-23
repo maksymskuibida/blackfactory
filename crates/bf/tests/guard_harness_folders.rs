@@ -3,7 +3,7 @@
 //! hook is allowed. Every home here is a fixture home given by the test seam of C-3 (`BF_TEST_ACCOUNT_HOME`),
 //! so no test writes into the developer's real session folder or state folder.
 
-mod common;
+use crate::common;
 use common::*;
 use serde_json::{json, Value};
 use std::fs;
@@ -46,7 +46,7 @@ fn edit_table(fx: &Fx, f: impl FnOnce(&mut Value)) {
 }
 
 fn world() -> World {
-    let fx = Fx::tiny_project();
+    let fx = Fx::light_intent();
     let tmp = tempfile::tempdir().unwrap();
     let base = fs::canonicalize(tmp.path()).unwrap();
     let home = base.join("home");
@@ -83,37 +83,24 @@ fn world() -> World {
     w
 }
 
-/// A command of the engine that renews the signed table, run under the fixture home.
+/// The signed table written again under the fixture home, the way the engine of the one flow writes it.
+/// Each test is its own process, so the variables set here reach no other test.
 fn renew(w: &World) {
-    let n = fs::read_dir(w.elsewhere.clone()).unwrap().count();
-    let f = w.elsewhere.join(format!("rec{n}.toml"));
-    fs::write(
-        &f,
-        format!("id=\"R-{}\"\nkind=\"requirement\"\ntitle=\"x {n}\"\n", 900 + n),
-    )
-    .unwrap();
-    fs::remove_file(&f).ok();
-    let g = w.fx.root.parent().unwrap().join(format!("renew{n}.toml"));
-    fs::write(
-        &g,
-        format!("id=\"R-{}\"\nkind=\"requirement\"\ntitle=\"x {n}\"\n", 900 + n),
-    )
-    .unwrap();
-    let o = w.fx.bf_env(
-        &w.fx.root,
-        &["record", "put", "requirement", "--file", g.to_str().unwrap()],
-        "",
-        &[("BF_TEST_ACCOUNT_HOME", w.home.to_str().unwrap())],
-    );
-    assert_eq!(o.code, 0, "{}", o.all());
-    fs::remove_file(&g).ok();
+    let before = std::env::var_os("BF_TEST_ACCOUNT_HOME");
+    std::env::set_var("BF_TEST_ACCOUNT_HOME", &w.home);
+    let written = w.fx.project().write_guard();
+    match before {
+        Some(v) => std::env::set_var("BF_TEST_ACCOUNT_HOME", v),
+        None => std::env::remove_var("BF_TEST_ACCOUNT_HOME"),
+    }
+    written.unwrap();
 }
 
 fn table(w: &World) -> Value {
     serde_json::from_str(&fs::read_to_string(w.fx.root.join(".bf/guard.json")).unwrap()).unwrap()
 }
 
-/// The guard's answer to a payload: the decision word and its reason.
+/// The answer of the guard of the one flow to a payload: the decision word and its reason.
 fn ask(w: &World, payload: Value) -> (String, String) {
     let o = w.fx.bf_env(
         &w.fx.root,
@@ -273,6 +260,7 @@ fn claude_codes_memory_folder_is_open_and_a_transcript_or_a_new_session_folder_i
     let mem = s(&p.join("memory"));
     for cmd in [
         format!("cat {mem}/MEMORY.md"),
+        format!("cat {mem}/*"),
         format!("echo x >> {mem}/MEMORY.md"),
         format!("mkdir -p {mem}/topics"),
     ] {
@@ -284,7 +272,6 @@ fn claude_codes_memory_folder_is_open_and_a_transcript_or_a_new_session_folder_i
         format!("cp {mem}/MEMORY.md {}", s(&p.join("s2.jsonl"))),
         format!("mkdir {}", s(&p.join("s9"))),
         format!("rm -rf {}", s(&p)),
-        format!("cat {mem}/*"),
     ] {
         let (d, why) = shell_call(&w, &w.fx.root, &cmd);
         assert_eq!(d, "deny", "{cmd}");
@@ -358,27 +345,44 @@ fn a_table_of_todays_form_denies_by_the_tilde_form_and_the_parts() {
 
 // ------------------------------------------------------------------ command lines
 
+/// A write there would pose as the human; a read poses as nobody, and a session that looks at its workers
+/// reads those files.
 #[test]
-fn a_command_line_naming_either_folder_is_refused() {
+fn a_command_line_that_writes_in_either_folder_is_refused_and_a_read_passes() {
     let w = world();
     let sess = s(&w.home.join(".claude/sessions"));
     let lnk = w.elsewhere.join("lnk");
     symlink(w.home.join(".claude"), &lnk).unwrap();
     for cmd in [
         format!("echo x > {sess}/1.json"),
-        format!("cat {sess}/1.json"),
         "cp a ~/.claude/sessions/1.json".to_string(),
-        "ls ~/.CLAUDE/SESSIONS".to_string(),
         "touch ~/.claude/projects/p/t.jsonl".to_string(),
         format!("echo x > {}/sessions/2.json", lnk.display()),
         format!("rm {}/x/../.claude/sessions/1.json", w.home.display()),
+        format!("sed -i s/a/b/ {sess}/1.json"),
+        format!("D={sess}; echo x > $D/1.json"),
     ] {
         let (d, why) = shell_call(&w, &w.fx.root, &cmd);
         assert_eq!(d, "deny", "{cmd}");
         assert!(why.contains("harness"), "{cmd}: {why}");
     }
-    for cmd in ["ls", "git status", "echo hello > out.txt"] {
-        let (d, why) = shell_call(&w, &w.fx.root, cmd);
+    // A folder above them goes with all it holds.
+    for cmd in ["rm -rf ~/.claude".to_string(), format!("mv {} /tmp/x", s(&w.home))] {
+        let (d, _) = shell_call(&w, &w.fx.root, &cmd);
+        assert_eq!(d, "deny", "{cmd}");
+    }
+    for cmd in [
+        "ls".to_string(),
+        "git status".to_string(),
+        "echo hello > out.txt".to_string(),
+        format!("cat {sess}/1.json"),
+        "ls ~/.CLAUDE/SESSIONS".to_string(),
+        "tail -5 ~/.claude/projects/p/t.jsonl".to_string(),
+        "grep -rn needle ~/.claude/projects | head".to_string(),
+        "cp ~/.claude/projects/p/t.jsonl /tmp/t.jsonl".to_string(),
+        "python3 -c \"print(open('/home/x/.claude/projects/p/t.jsonl').read())\"".to_string(),
+    ] {
+        let (d, why) = shell_call(&w, &w.fx.root, &cmd);
         assert_ne!(d, "deny", "{cmd}: {why}");
     }
 }
@@ -408,65 +412,7 @@ fn a_bf_call_that_assigns_exports_or_unsets_a_session_variable_is_refused() {
     }
 }
 
-#[test]
-fn intent_use_and_space_use_are_denied_from_a_working_copy_and_to_a_subagent() {
-    let w = world();
-    let wc = w.fx.root.join(".bf/work/U-1");
-    fs::create_dir_all(&wc).unwrap();
-    edit_table(&w.fx, |t| {
-        t["worktrees"] = json!([{"kind": "unit", "id": "U-1", "path": s(&wc), "files": ["src/hello.txt"],
-            "space": "default", "intent": "first", "branch": "bf/U-1"}]);
-    });
-    for cmd in [
-        "bf intent use other --quote hello",
-        "bf space use alpha --quote hello",
-    ] {
-        // From a working copy.
-        let (d, _) = shell_call(&w, &wc, cmd);
-        assert_eq!(d, "deny", "from a copy: {cmd}");
-        // By a subagent, in the main checkout.
-        for agent in ["builder", "reviewer", "verifier", "designer"] {
-            let (d, why) = ask(
-                &w,
-                json!({"tool_name": "Bash", "session_id": "s-main", "agent_type": agent,
-                    "tool_input": {"command": cmd}, "cwd": s(&w.fx.root)}),
-            );
-            assert_eq!(d, "deny", "{agent}: {cmd}");
-            assert!(why.contains("use"), "{why}");
-        }
-        // The session itself, with no agent type, is left to the engine's own rule.
-        let (d, why) = shell_call(&w, &w.fx.root, cmd);
-        assert_ne!(d, "deny", "{cmd}: {why}");
-    }
-}
-
 // ------------------------------------------------------------------ an edit copy
-
-#[test]
-fn a_spaces_edit_copy_is_free_to_a_session_tied_to_no_intent_and_closed_to_a_tied_one() {
-    let w = world();
-    edit_table(&w.fx, |t| {
-        t["sessions"] = json!([
-            {"id": "tied", "space": "default", "intent": null, "conductor": false},
-            {"id": "mark", "space": "default", "intent": null, "conductor": true},
-            {"id": "intent", "space": "default", "intent": "first", "conductor": false},
-            {"id": "other", "space": "alpha", "intent": null, "conductor": false},
-        ]);
-    });
-    let file = s(&w.fx.root.join(".bf/spaces/default/edit/rules.toml"));
-    let who = |id: &str| {
-        ask(
-            &w,
-            json!({"tool_name": "Write", "session_id": id,
-                "tool_input": {"file_path": file}, "cwd": s(&w.fx.root)}),
-        )
-        .0
-    };
-    for id in ["tied", "mark", "other", "unknown"] {
-        assert_ne!(who(id), "deny", "{id}");
-    }
-    assert_eq!(who("intent"), "deny");
-}
 
 // ------------------------------------------------------------------ the pass of an acceptance
 
@@ -512,10 +458,11 @@ fn an_accept_call_files_one_sealed_pass_under_the_session_id_and_removes_the_old
 #[test]
 fn every_other_call_writes_no_file() {
     let w = world();
+    // `bf status` as a text prints a list for the human, so the guard names its caller. The data form has none.
     let dir = pass_dir(&w);
     let before = names(&state_dir(&w.fx));
     for cmd in [
-        "bf status",
+        "bf status --json",
         "bf space list",
         "ls",
         "bf space edit status",
@@ -617,12 +564,15 @@ fn with_a_state_variable_the_whole_hook_makes_no_lookup_and_opens_only_the_table
     std::env::set_var("BF_TEST_ACCOUNT_HOME", &w.home);
     std::env::set_var("BF_STATE_HOME", &w.fx.state_base);
     std::env::set_var("HOME", &w.moved);
+    // Building the fixture may have asked (the table names the harness's folders under `~`): the hook
+    // itself asks nothing.
+    let before = bf::session::home::lookup_count();
     let out = hook_calls(&w);
     for (name, o) in &out {
         assert_eq!(denied(o), *name != "accept", "{name}: {o}");
         assert!(*name == "accept" || o.contains("harness"), "{name}: {o}");
     }
-    assert_eq!(bf::session::home::lookup_count(), 0);
+    assert_eq!(bf::session::home::lookup_count(), before);
     let sd = state_dir(&w.fx);
     assert!(
         sd.join("space-edit-passes/s-main.json").is_file(),

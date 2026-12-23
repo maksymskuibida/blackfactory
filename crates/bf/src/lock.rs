@@ -4,7 +4,6 @@
 
 use crate::refusal::{err, R};
 use crate::store::Project;
-use crate::strings;
 use std::fs;
 
 pub mod guards;
@@ -137,10 +136,6 @@ impl Drop for WaitCap {
 /// waited for; the steps after it wait within this.
 pub const HOOK_WAIT_MS: u64 = crate::turn_spool::HOOK_WAIT_MS;
 
-fn take(p: &Project, name: &str, what: &str, ms: u64) -> R<EngineLock> {
-    take_at(p.engine_lock_file(name), what, ms)
-}
-
 fn open_lock_file(path: &std::path::Path) -> R<fs::File> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
@@ -171,6 +166,7 @@ fn waited_out(what: &str) -> crate::refusal::Fail {
 /// Wait for the file lock up to `ms`, then refuse with today's refusal (no line about the holder).
 fn wait_for(file: &fs::File, shared: bool, what: &str, ms: u64) -> R<()> {
     let start = std::time::Instant::now();
+    let mut waited = false;
     loop {
         let r = if shared {
             file.try_lock_shared()
@@ -178,8 +174,15 @@ fn wait_for(file: &fs::File, shared: bool, what: &str, ms: u64) -> R<()> {
             file.try_lock()
         };
         match r {
-            Ok(()) => return Ok(()),
+            Ok(()) => {
+                // Whoever was waited for may have changed the repository meanwhile.
+                if waited {
+                    crate::gitx::forget();
+                }
+                return Ok(());
+            }
             Err(fs::TryLockError::WouldBlock) => {
+                waited = true;
                 if start.elapsed().as_millis() as u64 >= ms {
                     return Err(waited_out(what));
                 }
@@ -394,38 +397,6 @@ fn ordered_ex(
     }))
 }
 
-/// The step lock of a log's rotation (D-237, C-57): `rotate.lock` in the folder of the log's state, an
-/// operating system file lock the system lets go when its holder dies, with the bounded wait, the
-/// refusal and the holder note of every engine lock, ranked before the engine lock.
-pub fn rotation(p: &Project, place: crate::events::Place, what: &str) -> R<EngineLock> {
-    ordered(p, Rank::Step, rotation_path(p, place), what, false)
-}
-
-fn rotation_path(p: &Project, place: crate::events::Place) -> std::path::PathBuf {
-    // A flat first intent keeps its state in the workspace's own folder, so the workspace log's lock
-    // has a name of its own there.
-    let name = match place {
-        crate::events::Place::Intent => "rotate.lock",
-        crate::events::Place::Workspace => "workspace.rotate.lock",
-    };
-    place.head_path(p).with_file_name(name)
-}
-
-/// Take the intent's engine lock, waiting for it up to the set time; refuse cleanly when the time
-/// passes. The operating system frees the lock if its holder dies, so waiting cannot hang on a crash.
-///
-/// This form stays only until U-238 removes the thin forms; a new caller takes the guards of
-/// `lock::guards`, which renew the context under the lock (D-244, F-724).
-pub fn engine(p: &Project, what: &str) -> R<EngineLock> {
-    ordered(
-        p,
-        Rank::Engine,
-        p.engine_lock_file("engine.lock"),
-        what,
-        false,
-    )
-}
-
 /// The lock of one code repository's git writes: a working copy added or removed, a branch made or
 /// deleted, a merge onto the main branch and the note of the main branch. Held for one step only.
 pub fn repo(p: &Project, repo: &str, what: &str) -> R<EngineLock> {
@@ -437,17 +408,6 @@ pub fn repo(p: &Project, repo: &str, what: &str) -> R<EngineLock> {
 /// a repository that ranks before it (the order goes by name).
 pub fn repo_held() -> bool {
     HELD.with(|h| h.borrow().iter().any(|(r, _, _, _)| *r == Rank::Repo))
-}
-
-/// The lock of the one file of the note of the main branch (D-55). It is a leaf: nothing else is taken
-/// while it is held, so it never breaks the order of the other locks, and it serves a write of the
-/// whole file from any intent, whichever repositories' locks the caller holds.
-pub fn main_note_file(p: &Project, what: &str) -> R<EngineLock> {
-    take_at(
-        p.workspace_lock_path("locks/main-note.lock"),
-        what,
-        wait_ms(),
-    )
 }
 
 /// A leaf lock of the state folder (the lock of the session files, the lock of the conductor list): it
@@ -491,197 +451,4 @@ pub fn workspace(p: &Project, what: &str) -> R<EngineLock> {
 /// `lock::guards`, which renew the context under the lock (D-244, F-724).
 pub fn intent_log(p: &Project, what: &str) -> R<EngineLock> {
     ordered(p, Rank::Log, p.engine_lock_file("log.lock"), what, false)
-}
-
-/// A short lock around a read and write of the role-token file, so two writers cannot lose each
-/// other's change.
-pub fn tokens(p: &Project) -> R<EngineLock> {
-    take(
-        p,
-        "tokens.lock",
-        &strings::t("sweep_core.lock.tokens.1", &[]),
-        wait_ms().max(10_000),
-    )
-}
-
-/// A lock around the whole report on one unit, from the taken check to the last write, so two identical
-/// reports sent at once never run together (R-34). A second one waits its turn and then finds the first taken.
-///
-/// This form stays only until U-238 removes the thin forms; a new caller takes the guards of
-/// `lock::guards`, which renew the context under the lock (D-244, F-724).
-pub fn unit_report(p: &Project, unit: &str) -> R<EngineLock> {
-    take_at(
-        p.intent_lock_path(&format!("unit-report-{}.lock", turn_stem(unit))),
-        &crate::strings::t("report.lock.subject_unit", &[("unit", unit)]),
-        wait_ms(),
-    )
-}
-
-/// The mark the engine writes in the intent's folder before it makes a checkpoint branch, naming the
-/// branch, so a start cut between the branch and its working copy still knows the branch is its own.
-fn branch_mark_path(p: &Project, branch: &str) -> std::path::PathBuf {
-    p.intent_lock_path(&format!("branch-made-{}.mark", turn_stem(branch)))
-}
-
-/// Record that the engine of this intent is about to make `branch`.
-pub fn branch_made(p: &Project, branch: &str) -> R<()> {
-    let path = branch_mark_path(p, branch);
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    fs::write(path, branch)?;
-    Ok(())
-}
-
-/// Remove the mark of `branch` once its working copy exists.
-pub fn branch_mark_clear(p: &Project, branch: &str) {
-    let _ = fs::remove_file(branch_mark_path(p, branch));
-}
-
-/// Whether this intent's engine recorded that it made `branch`.
-pub fn branch_is_made(p: &Project, branch: &str) -> bool {
-    fs::read_to_string(branch_mark_path(p, branch))
-        .map(|t| t.trim() == branch)
-        .unwrap_or(false)
-}
-
-/// The file name of a checkpoint's turn lock and mark: the checkpoint's ID with every character that is
-/// no letter, digit, `-` or `_` made a `_`.
-fn turn_stem(k: &str) -> String {
-    k.chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect()
-}
-
-/// Open the lock of a checkpoint's landing turn for a test or a take, creating the file.
-fn turn_file(p: &Project, k: &str) -> R<fs::File> {
-    let path = p.engine_lock_file(&format!("land-{}.lock", turn_stem(k)));
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    Ok(fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(path)?)
-}
-
-/// Take the lock that holds a checkpoint's landing turn, without waiting: `None` when a turn of that
-/// checkpoint is running. The operating system frees it if the process dies.
-///
-/// This form stays only until U-238 removes the thin forms; a new caller takes the guards of
-/// `lock::guards`, which renew the context under the lock (D-244, F-724).
-pub fn turn(p: &Project, k: &str) -> R<Option<EngineLock>> {
-    let file = turn_file(p, k)?;
-    match file.try_lock() {
-        Ok(()) => Ok(Some(EngineLock::bare(file))),
-        Err(fs::TryLockError::WouldBlock) => Ok(None),
-        Err(fs::TryLockError::Error(e)) => Err(err(crate::strings::t(
-            "land_merge.lock.error",
-            &[("e", &e.to_string())],
-        ))),
-    }
-}
-
-/// Whether a landing turn of the checkpoint is running now: one test of its lock.
-pub fn turn_open(p: &Project, k: &str) -> bool {
-    match turn_file(p, k) {
-        Ok(file) => matches!(file.try_lock(), Err(fs::TryLockError::WouldBlock)),
-        Err(_) => false,
-    }
-}
-
-/// The mark a turn writes beside its lock file before its first merge: the commit each repository's
-/// checkpoint branch stands on and the units of the turn.
-pub fn turn_mark(p: &Project, k: &str) -> std::path::PathBuf {
-    p.engine_lock_file(&format!("land-{}.mark", turn_stem(k)))
-}
-
-/// Held while a report runs checks (R-34): `bf status` and `bf next` read it to say the report is being
-/// taken. The operating system frees the lock if the process dies, and the check's name goes with it.
-pub struct Taking {
-    _lock: EngineLock,
-    note: std::path::PathBuf,
-}
-
-/// Set while this process holds a `Taking` guard: the note is written only then.
-static TAKING_HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-impl Drop for Taking {
-    fn drop(&mut self) {
-        TAKING_HELD.store(false, std::sync::atomic::Ordering::SeqCst);
-        let _ = fs::remove_file(&self.note);
-    }
-}
-
-fn taking_lock_path(p: &Project, id: &str) -> std::path::PathBuf {
-    p.intent_lock_path(&format!("report-{}.lock", turn_stem(id)))
-}
-
-fn taking_note_path(p: &Project, id: &str) -> std::path::PathBuf {
-    p.intent_lock_path(&format!("report-{}.check", turn_stem(id)))
-}
-
-/// Mark the report of `id` as being taken; `None` when another report of it already is.
-pub fn taking(p: &Project, id: &str) -> R<Option<Taking>> {
-    let lock_path = taking_lock_path(p, id);
-    if let Some(dir) = lock_path.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    let file = fs::OpenOptions::new()
-        .create(true)
-        .write(true)
-        .truncate(false)
-        .open(lock_path)?;
-    match file.try_lock() {
-        Ok(()) => {
-            TAKING_HELD.store(true, std::sync::atomic::Ordering::SeqCst);
-            Ok(Some(Taking {
-                _lock: EngineLock::bare(file),
-                note: taking_note_path(p, id),
-            }))
-        }
-        Err(fs::TryLockError::WouldBlock) => Ok(None),
-        Err(fs::TryLockError::Error(e)) => Err(err(crate::strings::t(
-            "report.lock.cannot",
-            &[("e", &e.to_string())],
-        ))),
-    }
-}
-
-/// Say which check the report of `id` runs now. Does nothing unless this process holds the report's mark.
-pub fn taking_check(p: &Project, id: &str, check: &str) {
-    if TAKING_HELD.load(std::sync::atomic::Ordering::SeqCst) && taking_lock_path(p, id).exists() {
-        let _ = fs::write(taking_note_path(p, id), check);
-    }
-}
-
-/// The check the report of `id` runs now, when a report of it is being taken: one test of its lock.
-pub fn taking_open(p: &Project, id: &str) -> Option<String> {
-    let file = fs::OpenOptions::new()
-        .write(true)
-        .open(taking_lock_path(p, id))
-        .ok()?;
-    match file.try_lock() {
-        Err(fs::TryLockError::WouldBlock) => {
-            Some(fs::read_to_string(taking_note_path(p, id)).unwrap_or_default())
-        }
-        _ => None,
-    }
-}
-
-/// The path of the lock of a unit's report, for the rank-typed form.
-fn unit_report_path(p: &Project, unit: &str) -> std::path::PathBuf {
-    p.intent_lock_path(&format!("unit-report-{}.lock", turn_stem(unit)))
-}
-
-/// The path of the lock of a checkpoint's landing turn, for the rank-typed form.
-fn turn_path(p: &Project, k: &str) -> std::path::PathBuf {
-    p.engine_lock_file(&format!("land-{}.lock", turn_stem(k)))
 }

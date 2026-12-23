@@ -5,8 +5,8 @@
 #   sh frames/run.sh [captures-dir]
 #
 # captures-dir holds one folder for each state, named for the state, with the output of each read
-# command the panel runs: status.json, progress.json, records.json and waiting.json (index.json is
-# optional). Without it the states come from the panel's own fixtures.
+# command the panel runs: status.json, progress.json and waiting.json, and ledger.json and
+# cleanup.json when the state has an intent. Without it the states come from the panel's own fixtures.
 #
 # The run copies the panel to a scratch folder, writes the captures there as the data the panel reads
 # and runs the plugin test runner on the copy with the frames test alone. It reads captures only and
@@ -45,7 +45,7 @@ done
 if [ -n "$dir" ]; then
   out="$scratch/panel/frames/captures.ts"
   {
-    echo "export type Capture = { status: unknown; progress: unknown; records: unknown; waiting: unknown; index: unknown }"
+    echo "export type Capture = { status: unknown; progress: unknown; waiting: unknown; ledger: unknown; cleanup: unknown }"
     echo "export const captures: Record<string, Capture> = {"
     for d in "$dir"/*/; do
       name=$(basename "$d")
@@ -53,8 +53,11 @@ if [ -n "$dir" ]; then
         *[!A-Za-z0-9._-]*) echo "refused: the state name $name holds a character outside letters, digits and . _ -" >&2; exit 2 ;;
       esac
       printf '  "%s": {\n' "$name"
-      for k in status progress records waiting index; do
-        if [ -f "$d/$k.json" ]; then
+      for k in status progress waiting ledger cleanup; do
+        # With no intent the status line's command prints nothing.
+        if [ "$k" = progress ] && [ -f "$d/$k.json" ] && [ ! -s "$d/$k.json" ]; then
+          printf '    %s: null,\n' "$k"
+        elif [ -f "$d/$k.json" ]; then
           if ! is_json "$d/$k.json"; then
             echo "refused: $d$k.json is not JSON" >&2
             exit 2
@@ -62,8 +65,8 @@ if [ -n "$dir" ]; then
           printf '    %s: ' "$k"
           cat "$d/$k.json"
           echo ','
-        elif [ "$k" = index ]; then
-          echo '    index: null,'
+        elif [ "$k" = ledger ] || [ "$k" = cleanup ]; then
+          printf '    %s: null,\n' "$k"
         else
           echo "refused: $d$k.json is missing" >&2
           exit 2

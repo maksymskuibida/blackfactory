@@ -1,7 +1,300 @@
-# Strings of the group `help`: keys are quoted and flat, `"cli.help.some.key" = "text"`.
-# Filled by the unit that owns this group (D-62).
+# The help of one command: `"help.of.<command>"`. Each form of the command is a line that starts with `bf`, and the
+# lines below it, set in by two spaces, say what it does. `cli/help.rs` picks the forms of a sub-command by the words
+# they start with, so a form names one sub-command and no list of them.
 
-"help.text" = "bf: the Black Factory engine\n\nState:    init | record put|get|list (put: --file f | --dir folder) | id new | ledger check|impact | plan check\nRun:      run start|stop | status | progress | log | next | brief | report | unit start|land|release|pause|resume|sync\nProof:    evidence run|attach|verify|fail|unreachable | checkpoint close\nFixes:    checkpoint finding|review|fix|sync | unit scope|restore|format | repair copy <K> [--dry-run]|<U or K> --move\nReview:   review token <kind>|brief <kind>|split <A-n> --stage <s>=<IDs>|finding <gate or A-n> --accept <F-ids> --quote <words>|release <gate or A-n> --quote <words>\nHumans:   gate open|approve|reject|status | human-turn | hook <event> | test-mode grant\nChecks:   checks list|state|propose|set | checks wave|unit question|propose|set|state | checkpoint wave-check\nRoles:    roles list|show|token\nPages:    view <kind> [<id>] | render <kind> [<id>] --template <file> --out <file>; kinds: index|ledger|plan|run|coverage|map|workspace|space|rules | gate [<gate id or kind>] | questions <stage or U-n> | checkpoint <K-n> | amendment <A-n>\nMockup:   mockup attach <file> --canvas <link> | mockup settle --quote <words> | mockup check\nIntents:  intent new <name> --quote <words>|list [--all] [--all-spaces]|use <name> --quote <words>|archive <name> --quote <words>|unarchive <name> --quote <words> | space new|list|use|archive|unarchive | waiting | audit\nRules:    rules propose|proposals|list|accept|decline|retire | policy [diff|accept --quote <words>] | head accept --quote <words> | absent status\nProject:  repo add|list|sync | page set|list | hand-in [idea --file <f>] | map stale|data|pushed | knowledge put|refresh|show | legal finding|questions|list | version | help\nMore:     ask | answer | questions | amend open [--repair]|revise|checkpoint before|after|split <K-n> <U-n>...|merge <K-n> <K-m> [--title <t>]|narrow|approve|withdraw | cost | stuck | doctor [--perf] | clean [--dry-run] | guard\n\nEvery command that prints data takes --json. Exit codes: 0 done, 2 refused, 1 error.\nSee docs/engine.md."
-"help.scan" = "`bf scan secrets|licences` runs a scan of the code as a check's command and writes the check's receipt."
-"help.preset" = "`bf preset list|fill` lists the legal presets and fills one with values into a draft."
-"help.uiux_coverage" = "`bf uiux coverage <check>` prints the state of every step of a UI/UX verification, read only."
+"help.of.intent" = """
+bf intent new NAME --quote "WORDS" [--do-not-make-current]
+  Start an intent on the human's words. The session works on it from then on.
+  One message of the human starts one intent.
+  --do-not-make-current leaves the current intent of the workspace as it is.
+bf intent list [--all] [--all-spaces]
+  The intents and what each waits for. --all also lists the archived ones.
+bf intent use NAME --quote "WORDS"
+  Work on an intent in this session, on the human's words.
+bf intent archive NAME --quote "WORDS"
+  Close an intent on the human's words. Nothing of it is deleted.
+bf intent unarchive NAME --quote "WORDS"
+  Bring an archived intent back on the human's words."""
+
+"help.of.space" = """
+bf space new NAME --quote "WORDS"
+  Make a space, a group of intents, on the human's words.
+bf space list [--all]
+  The spaces. --all also lists the archived ones.
+bf space show
+  The space the session works in.
+bf space use NAME --quote "WORDS"
+  Move the session to a space, on the human's words.
+bf space archive NAME --quote "WORDS"
+  Close a space on the human's words.
+bf space unarchive NAME --quote "WORDS"
+  Bring an archived space back on the human's words.
+bf space edit
+  Make a copy of the space's rules, templates and documents to edit.
+bf space edit diff
+  List what the copy changes.
+bf space edit accept --quote "WORDS"
+  Put the listed change in force, on the human's words.
+bf space edit drop
+  Remove the copy and change nothing."""
+
+"help.of.word" = """
+bf word --quote "WORDS" [--gate NAME [--except IDS]] [--change IDS] [--seen] [--keep IDS] [--redo IDS] [--absent|--back] [--loosen-judge]
+  Record one message of the human once, with every act it holds. IDS is a list with commas.
+  --gate approves a gate, and --except leaves the named promises of it open.
+  --change approves changes. --keep and --redo answer entries of the open list, and --seen says that the list was seen.
+  --absent and --back say that the human is away or back. --loosen-judge lets the judge be less strict."""
+
+"help.of.gate" = """
+bf gate open NAME --kind design|look|final [--file PATH] [--dir NAME=PATH]
+  Open a gate: keep a snapshot of the promises and write the data of its page.
+  --file names the record to show, and a final gate takes none. --dir names the folder of another repository.
+bf gate approve NAME --quote "WORDS"
+  Approve a gate on the human's words.
+bf gate list
+  The gates and their state.
+bf gate show NAME
+  One gate: its snapshot, the link of its page and its approval."""
+
+"help.of.verdict" = """
+bf verdict ask
+  List the edited promises without a verdict and give the judge's token.
+bf verdict ask --rule PATH --quote "WORDS" [--proposal ID]
+  Ask whether the human's words ask for the change of a rule file.
+bf verdict give --token T --file FILE
+  The judge's answer, one line for each edit. --file - reads it from standard input."""
+
+"help.of.change" = """
+bf change file ID --undo TEXT --redo-cost TEXT
+  Say how to take back an open change and what a redo costs."""
+
+"help.of.decision" = """
+bf decision add --important --what TEXT --why TEXT --undo TEXT --redo-cost TEXT
+  Put a decision in front of the human.
+bf decision add --note --what TEXT --why TEXT
+  Note a decision that the human need not look at.
+bf decision list
+  What is open for the human now, and the notes.
+bf decision redone ID
+  Say that an entry the human asked to redo is redone."""
+
+"help.of.rule" = """
+bf rule propose --level space --text "RULE" --why TEXT [--space NAME]
+  Put a rule for every intent of a space on the list for the human. No rule file changes until the human asks for it.
+  It is the space the session works in, or the one that --space names. A space has one rule file, its rules.md.
+bf rule propose --level factory --text "RULE" --why TEXT [--file PATH]
+  The same for what every space must follow. --file names another rule file than CLAUDE.md.
+bf rule propose --level factory|space --change "RULE" --text "NEW WORDS" --why TEXT [--space NAME] [--file PATH]
+  Propose other words for a rule that stands there. Give the whole paragraph or list item as it stands.
+bf rule propose --level factory|space --remove "RULE" --why TEXT [--space NAME] [--file PATH]
+  Propose to take such a rule out.
+bf rule propose --level factory|space --new FILE --why TEXT [--space NAME] [--file PATH]
+  Propose a whole new text of the rule file.
+bf rule propose --level intent --text "RULE" --why TEXT
+  Set a rule for this intent only. It holds at once, and only the lead sets one.
+  In every form a - in place of one text, or of FILE, reads it from standard input."""
+
+"help.of.verify" = """
+bf verify start [--dir NAME=PATH]
+  Start the final verification: print the brief and the verifier's token.
+bf verify run --token T NAME [--dir PATH] [--repo NAME] -- COMMAND
+  Run one program, with no shell, and write a sealed receipt.
+bf verify record --token T --file FILE --dir PATH
+  Record the verifier's results. With several repositories give one --dir NAME=PATH for each.
+bf verify abandon ID --why TEXT
+  Give up a verification that was started and will not be recorded.
+bf verify show [ID]
+  Read a verification."""
+
+"help.of.duty" = """
+bf duty add NAME --for everyone|session:ID|role:AGENT --proof check|record|evidence --why TEXT [--firm] [--command COMMAND] [--quote "WORDS"]
+  Set what a worker shows before it hands work back.
+bf duty drop NAME --why TEXT [--quote "WORDS"]
+  Take a duty off.
+bf duty list
+  The duties, each with its proofs.
+bf duty run NAME [--repo NAME] [-- COMMAND]
+  Show a duty by running its check.
+bf duty prove NAME --file PATH [--job JOB]
+  Show a duty with a record or evidence."""
+
+"help.of.sync" = """
+bf sync
+  Commit the factory's own files, bring in what the remote has and push.
+bf sync --check
+  Say what the remote lacks and change nothing.
+bf sync --waiting
+  Push to the waiting branch of this machine.
+bf sync --solved COMMIT
+  Go on after a conflict that was settled in the files."""
+
+"help.of.job" = """
+bf job list
+  The jobs written for other sessions, with their state and hand-back.
+bf job show NAME
+  One job in full.
+bf job handback NAME [--reason DUTY=TEXT]... [--state WORD]
+  Hand a job back, with one line for each duty. A missing firm duty needs a reason."""
+
+"help.of.pulse" = """
+bf pulse
+  How the build is doing, in numbers.
+bf pulse record NAME passed|failed [--minutes N] [--repo NAME]
+  Record a check that ran on another machine. It proves nothing."""
+
+"help.of.watch" = """
+bf watch --wake time [--minutes N] [--slow-after N] [--remote]
+  Wait until something is slow, and at most 15 minutes unless --minutes names others.
+  It is for a session that nothing else wakes by the clock.
+bf watch --wake slow --every N [--minutes N] [--slow-after N] [--remote]
+  The same for a session that a scheduled task wakes every N minutes: it ends for a slow place alone.
+  It lives 100 minutes unless --minutes names others. That is just under a limit of two hours for background
+  commands: give another --minutes where this harness has another limit."""
+
+"help.of.cleanup" = """
+bf cleanup add KIND TARGET --why TEXT [--key KEY] [--remote]
+  Put a thing on the list of what is to be tidied. KIND is worktree, build, copy, clone, session, process or other.
+bf cleanup done KEY [--why TEXT]
+  Take an entry off the list.
+bf cleanup stays KEY --why TEXT
+  Mark that a thing stays.
+bf cleanup list [--no-size]
+  The list, with sizes."""
+
+"help.of.ledger" = """
+bf ledger [--json]
+  The ledger read back, with what waits for the human and the checklist."""
+
+"help.of.status" = """
+bf status [--json]
+  Where the session works and what the engine knows of the intent."""
+
+"help.of.progress" = """
+bf progress
+  The status line."""
+
+"help.of.waiting" = """
+bf waiting [--json]
+  What waits for the human."""
+
+"help.of.next" = """
+bf next [--json]
+  A checklist of what may have been forgotten, and the policy's advice."""
+
+"help.of.page" = """
+bf page set gate-NAME URL
+  Tell the engine the link of the page of a gate.
+bf page list
+  The links of the pages."""
+
+"help.of.hooks" = """
+bf hooks add EVENT --reminder TEXT [options]
+  Register a reminder. In its place --engine NAME runs an action of the engine and --command COMMAND a command.
+  Options: --tool NAME, --match PATTERN, --path GLOB, --scope everyone|session:ID|role:AGENT, --end always|once|gate:NAME.
+bf hooks add pre-tool --notice TEXT [options]
+  Give a notice before a matching call.
+bf hooks add pre-tool --refuse TEXT [options] [--quote "WORDS"]
+  Stop the matching calls of the sessions and agents under this one. It needs --tool, --match or --path.
+bf hooks remove ID [--why TEXT] [--quote "WORDS"]
+  Take an entry out. A refusal needs the reason.
+bf hooks list
+  Every entry.
+bf hooks setter add SESSION
+  Name one more session that may set rules for others.
+bf hooks setter drop SESSION
+  Take that name off."""
+
+"help.of.hook" = """
+bf hook EVENT
+  Called by the hooks of the harness. Do not run it by hand."""
+
+"help.of.human_turn" = """
+bf human-turn
+  Called by the hooks of the harness, to record a message of the human. Do not run it by hand."""
+
+"help.of.guard" = """
+bf guard
+  Called by the hooks of the harness before a tool runs. Do not run it by hand."""
+
+"help.of.oldrun" = """
+bf oldrun list
+  The runs started on the old flow and how far each is. RUN is SPACE/INTENT.
+bf oldrun start RUN --to INTENT
+  Say that a run is being moved to an intent.
+bf oldrun done RUN
+  Say that a run is moved.
+bf oldrun aside RUN --why TEXT
+  Say that a run is not moved.
+bf oldrun facts RUN [--json]
+  What the human approved in the run.
+bf oldrun check RUN --records DIR
+  Whether the new files account for every approved id of the run.
+bf oldrun readback RUN --records DIR [ITEM ...]
+  Each new item beside the approved text it stands on: all of them, or those named."""
+
+"help.of.judge" = """
+bf judge mode
+  How strict the judge is.
+bf judge mode strict
+  Take every edit of a promise as a change at once, with no judge.
+bf judge mode normal --quote "WORDS"
+  Go back to the judge, on the human's words."""
+
+"help.of.policy" = """
+bf policy [--all]
+  The start of the policy text, or all of it."""
+
+"help.of.harness" = """
+bf harness check
+  Compare the harness files of this folder with what the engine ships. It changes nothing."""
+
+"help.of.absent" = """
+bf absent status
+  Whether the human is away. Set or clear it with `bf word`."""
+
+"help.of.init" = """
+bf init [--workspace] [--name NAME] [--new-key]
+  Set up a project folder, or a workspace of several repositories.
+  --new-key is for a project whose key is lost."""
+
+"help.of.repo" = """
+bf repo add NAME PATH [--branch BRANCH] [--public true|false]
+  Add a code repository to the workspace. --public says whether strangers can read it.
+bf repo list
+  The code repositories.
+bf repo sync [NAME] [--quote "WORDS"]
+  Bring the code repositories up to date with their remotes."""
+
+"help.of.cloud" = """
+bf cloud setup [--from-source]
+  Print the script that puts the engine on a cloud machine. It does nothing else."""
+
+"help.of.scan" = """
+bf scan secrets
+  Look for secrets in the files and in the history.
+bf scan licences
+  Check the licences of the dependencies."""
+
+"help.of.log" = """
+bf log [--tail N]
+  The newest lines of the log.
+bf log --whole N
+  One line of the log in full.
+bf log --verify [--all]
+  Check the log."""
+
+"help.of.head" = """
+bf head accept --quote "WORDS"
+  Take a log that does not match its head as it stands, on the human's words."""
+
+"help.of.doctor" = """
+bf doctor [--perf]
+  Check the engine's own health, or its speed."""
+
+"help.of.audit" = """
+bf audit [--json]
+  Each decision made from the human's words, with the quote and the whole message."""
+
+"help.of.version" = """
+bf version [--json]
+  The version of the engine."""

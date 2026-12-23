@@ -33,6 +33,8 @@ struct Cmd {
     heredoc: Option<(String, bool)>,
     /// The targets of the output redirects (`>`, `>>`, `>|`, `&>`) of this command.
     redirs: Vec<String>,
+    /// The targets of the input redirects (`<`; `<>` counts as an output one) of this command.
+    reads: Vec<String>,
     /// The command whose output is piped into this one (`a | this`).
     pipe_from: Option<usize>,
     /// The text each process substitution (`<( )`) of this command writes, when it is text.
@@ -44,16 +46,16 @@ struct Cmd {
     /// The command line evaluates text as code at run time here: arithmetic (`$(( ))`, `(( ))`,
     /// `$[ ]`), a zsh parameter flag (`${(e)V}`) or a bash parameter operator (`${V@P}`).
     evaluates: bool,
-    /// The functions this command defines: an unquoted `name()` in command position, or the names
-    /// after an unquoted keyword `function`.
-    defines: Vec<String>,
-    /// The command has an input redirect, a heredoc or a here string.
-    reads_redirect: bool,
-    /// A command of no words right after a `)` or `))`: its redirects belong to that subshell or
-    /// arithmetic (`(cmd) 2>/dev/null`), not to a command of their own.
-    attached: bool,
     /// See `Parsed::frame`.
     frame: Vec<usize>,
+}
+
+impl Parsed {
+    /// Every word that may name a file the command reaches: its words, then the targets of its redirects.
+    pub fn named(&self) -> impl Iterator<Item = &String> {
+        let redirects = self.redirects.iter().chain(&self.reads);
+        self.words.iter().chain(redirects)
+    }
 }
 
 impl Cmd {
@@ -65,14 +67,12 @@ impl Cmd {
             via: None,
             heredoc: None,
             redirs: vec![],
+            reads: vec![],
             pipe_from: None,
             procs: vec![],
             group: false,
             group_word: None,
             evaluates: false,
-            defines: vec![],
-            reads_redirect: false,
-            attached: false,
             frame: Vec::new(),
         }
     }
@@ -116,44 +116,6 @@ pub fn basename(w: &str) -> &str {
 /// `/usr/local/bin/BF` as `bf`, and zsh's `=bf` (with `equals` set) is its path.
 pub fn is_engine(w: &str) -> bool {
     basename(w.strip_prefix('=').unwrap_or(w)).eq_ignore_ascii_case("bf")
-}
-
-/// Text with each `$NAME`, `${NAME}` and zsh `$=NAME`, `$~NAME`, `${=NAME}` replaced by `value(NAME)`
-/// where it gives one. `None` when nothing was replaced.
-pub fn substitute(w: &str, value: &dyn Fn(&str) -> Option<String>) -> Option<String> {
-    let b: Vec<char> = w.chars().collect();
-    let mut out = String::new();
-    let mut hit = false;
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == '$' {
-            let mut j = i + 1;
-            let brace = b.get(j) == Some(&'{');
-            if brace {
-                j += 1;
-            }
-            while matches!(b.get(j), Some('=' | '~' | '^')) {
-                j += 1;
-            }
-            let s = j;
-            while j < b.len() && (b[j].is_ascii_alphanumeric() || b[j] == '_') {
-                j += 1;
-            }
-            let name: String = b[s..j].iter().collect();
-            let closed = !brace || b.get(j) == Some(&'}');
-            if !name.is_empty() && closed {
-                if let Some(v) = value(&name) {
-                    out.push_str(&v);
-                    hit = true;
-                    i = if brace { j + 1 } else { j };
-                    continue;
-                }
-            }
-        }
-        out.push(b[i]);
-        i += 1;
-    }
-    hit.then_some(out)
 }
 
 /// What `printf FORMAT ARGS...` writes, for the conversions `%s`, `%b`, `%q`, `%c`, `%d`, `%i`, `%u`
@@ -276,16 +238,6 @@ fn ansi_c(b: &[char], mut i: usize) -> (String, bool, usize) {
     (text, unknown, i)
 }
 
-/// The index of the `-c` string of the shell at `words[i]`, as `shell_command_string` reads it.
-pub fn shell_string(words: &[String], i: usize) -> Option<usize> {
-    shell_command_string(words, i)
-}
-
-/// Is the program word a shell the parse reads `-c` and scripts for?
-pub fn is_shell(w: &str) -> bool {
-    SHELLS.contains(&basename(w))
-}
-
 /// The text a via phrase stands for, from the strings files.
 fn via_text(key: &str) -> String {
     crate::strings::t(&format!("guard.via.{key}"), &[])
@@ -300,6 +252,11 @@ fn is_assignment(w: &str) -> bool {
         }
         None => false,
     }
+}
+
+/// Whether a program is a shell, which runs the line it is given.
+pub fn is_shell(program: &str) -> bool {
+    SHELLS.contains(&basename(program))
 }
 
 const SHELLS: &[&str] = &[
@@ -318,6 +275,10 @@ pub fn bf_calls(cmd: &str) -> Vec<Call> {
 /// Every call of `bf` a shell would make when it runs `cmd`, and every `cargo run` whose words are read
 /// as the engine's (`cargo run -- unit unblock U-1` runs the engine built from this project).
 pub fn engine_calls(cmd: &str) -> Vec<Call> {
+    kept(|r| &mut r.calls, cmd, || read_calls(cmd))
+}
+
+fn read_calls(cmd: &str) -> Vec<Call> {
     let mut counter = 0usize;
     let mut cmds = Vec::new();
     parse(cmd, None, 0, &mut counter, &mut cmds);
@@ -381,40 +342,6 @@ pub fn sets_run_time_name(words: &[String]) -> bool {
             .is_some_and(|a| run_time(a)),
         _ => false,
     }
-}
-
-/// The functions the command line defines in its own shell: an unquoted `name()` in command position
-/// or names after an unquoted keyword `function`. A quoted `"function"`, a `name()` in a comment or a
-/// string, a body of a heredoc and the inside of a substitution define nothing here.
-pub fn defined_functions(cmd: &str) -> Vec<String> {
-    let mut counter = 0usize;
-    let mut cmds = Vec::new();
-    parse(cmd, None, 0, &mut counter, &mut cmds);
-    cmds.into_iter()
-        .filter(|c| c.via.is_none())
-        .flat_map(|c| c.defines)
-        .collect()
-}
-
-/// Is there a command with no program, only assignments, that has a redirect, a heredoc or a here
-/// string? zsh runs `$READNULLCMD` or `$NULLCMD` for it (`READNULLCMD=sh; <<< 'cmd'`).
-pub fn null_command_with_redirect(cmd: &str) -> bool {
-    let mut counter = 0usize;
-    let mut cmds = Vec::new();
-    parse(cmd, None, 0, &mut counter, &mut cmds);
-    cmds.iter().any(|c| {
-        c.words.iter().all(|w| is_assignment(w))
-            && !c.attached
-            && (c.reads_redirect || !c.redirs.is_empty() || c.heredoc.is_some())
-    })
-}
-
-/// Does the command line evaluate text as code at run time (see `Cmd::evaluates`)?
-pub fn evaluates_text(cmd: &str) -> bool {
-    let mut counter = 0usize;
-    let mut cmds = Vec::new();
-    parse(cmd, None, 0, &mut counter, &mut cmds);
-    cmds.iter().any(|c| c.evaluates)
 }
 
 /// Command lines a command hands to a shell or splits into a command of its own, read the same way:
@@ -502,12 +429,15 @@ fn handed_lines(words: &[String]) -> Vec<(String, String)> {
     out
 }
 
-/// The command of `bf evidence run <check> ... -- <command>`, when `words` (with `bf` first) is such a
-/// call: the words after the first `--`, read as the engine's parser reads the subcommand.
-pub fn evidence_command(words: &[String]) -> Option<Vec<String>> {
+/// The command of `bf verify run ... -- <command>`, `bf duty run ... -- <command>` or `bf evidence run <check> ... --
+/// <command>`, when `words` (with `bf` first) is such a call: the words after the first `--`, read as the engine's
+/// parser reads the subcommand.
+pub fn checked_command(words: &[String]) -> Option<Vec<String>> {
     let a = crate::cli::Args::parse(words.get(1..).unwrap_or(&[]));
-    (a.pos.first().map(|s| s.as_str()) == Some("evidence")
-        && a.pos.get(1).map(|s| s.as_str()) == Some("run")
+    (matches!(
+        a.pos.first().map(|s| s.as_str()),
+        Some("verify" | "duty" | "evidence")
+    ) && a.pos.get(1).map(|s| s.as_str()) == Some("run")
         && !a.rest.is_empty())
     .then_some(a.rest)
 }
@@ -875,6 +805,9 @@ pub struct Parsed {
     pub words: Vec<String>,
     /// The targets of the output redirects (`>`, `>>`, `>|`, `&>`).
     pub redirects: Vec<String>,
+    /// The files the command reads through an input redirect (`<`), and the names that the guard finds in a text
+    /// of the line. They are never written.
+    pub reads: Vec<String>,
     /// The body of a heredoc fed to the command.
     pub heredoc: Option<String>,
     /// The text the command reads on standard input when the line says what it is: a heredoc, a here
@@ -905,6 +838,10 @@ pub fn program_index(words: &[String]) -> Option<usize> {
 /// Every simple command a shell would run for `cmd`, in order, with the commands inside `$( )`,
 /// backticks, `sh -c '...'`, `eval` and a script fed to a shell read the same way.
 pub fn commands(cmd: &str) -> Vec<Parsed> {
+    kept(|r| &mut r.commands, cmd, || read_commands(cmd))
+}
+
+fn read_commands(cmd: &str) -> Vec<Parsed> {
     let mut counter = 0usize;
     let mut cmds = Vec::new();
     parse(cmd, None, 0, &mut counter, &mut cmds);
@@ -943,6 +880,7 @@ fn flatten_bound(
         out.push(Parsed {
             words: cmd.words.clone(),
             redirects: cmd.redirs.clone(),
+            reads: cmd.reads.clone(),
             heredoc: cmd.heredoc.as_ref().map(|(b, _)| b.clone()),
             input: cmd
                 .heredoc
@@ -1153,10 +1091,10 @@ fn collect(cmds: Vec<Cmd>, via: Option<&str>, depth: usize, calls: &mut Vec<Call
         }
         if engine {
             let words: Vec<String> = cmd.words[i..].to_vec();
-            // `bf evidence run <check> ... -- <command>`: the command after `--` is a command line of
-            // its own, read by the same rule. Flags may stand anywhere (`bf -C . evidence run`,
-            // `bf evidence --unit U-1 run`), as the engine's own parser reads them.
-            if let Some(rest) = evidence_command(&words) {
+            // `bf verify run ... -- <command>`: the command after `--` is a command line of
+            // its own, read by the same rule. Flags may stand anywhere (`bf -C . verify run`), as the
+            // engine's own parser reads them.
+            if let Some(rest) = checked_command(&words) {
                 let inner = vec![Cmd::of(rest)];
                 collect(inner, None, depth + 1, calls);
             }
@@ -1350,9 +1288,106 @@ fn resolve(words: &[String]) -> Option<(usize, Option<String>)> {
     }
 }
 
+thread_local! {
+    /// The most substitutions one parse may read, the ones it read, and whether any parse passed it.
+    static SUBSTITUTIONS: std::cell::Cell<(Option<usize>, usize, bool)> =
+        const { std::cell::Cell::new((None, 0, false)) };
+}
+
+/// Bound the parses of this thread from now on, or take the bound away with `None`. A parse that passes
+/// the bound stops reading, so what it returns is part of the line: the caller must refuse the line.
+pub(crate) fn limit_substitutions(limit: Option<usize>) {
+    SUBSTITUTIONS.with(|s| s.set((limit, 0, false)));
+}
+
+/// Whether a parse passed the bound since it was set.
+pub(crate) fn over_the_limit() -> bool {
+    SUBSTITUTIONS.with(|s| s.get().2)
+}
+
+fn past_the_limit() -> bool {
+    SUBSTITUTIONS.with(|s| {
+        let (limit, read, _) = s.get();
+        limit.is_some_and(|l| read > l)
+    })
+}
+
+/// One line as it was read: the text, the bound it was read under, whether it passed the bound, and what was found.
+struct Reading<T> {
+    text: String,
+    limit: Option<usize>,
+    passed: bool,
+    found: Vec<T>,
+}
+
+/// The readings of one guard call.
+#[derive(Default)]
+struct Readings {
+    calls: Vec<Reading<Call>>,
+    commands: Vec<Reading<Parsed>>,
+}
+
+/// How many lines of each kind are kept. A call has one line, and few more that are carried in it.
+const KEPT_LINES: usize = 8;
+
+thread_local! {
+    static READINGS: std::cell::RefCell<Option<Readings>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Read each line once on this thread from now on. Many checks of one guard call ask about the same line, and a
+/// reading depends on nothing but the text and the bound. Off outside a guard call.
+pub(crate) fn keep_readings() {
+    READINGS.with(|r| *r.borrow_mut() = Some(Readings::default()));
+}
+
+/// What `read` finds in the line, or what it found before. A line that passed the bound passes it again.
+fn kept<T: Clone>(
+    of: fn(&mut Readings) -> &mut Vec<Reading<T>>,
+    text: &str,
+    read: impl FnOnce() -> Vec<T>,
+) -> Vec<T> {
+    let (limit, count, over) = SUBSTITUTIONS.with(|s| s.get());
+    let before = READINGS.with(|r| {
+        let mut r = r.borrow_mut();
+        let mut lines = of(r.as_mut()?).iter();
+        let line = lines.find(|l| l.limit == limit && l.text == text)?;
+        Some((line.passed, line.found.clone()))
+    });
+    if let Some((passed, found)) = before {
+        SUBSTITUTIONS.with(|s| s.set((limit, count, over || passed)));
+        return found;
+    }
+    // Whether this line passes the bound is asked apart from the lines before it.
+    SUBSTITUTIONS.with(|s| s.set((limit, count, false)));
+    let found = read();
+    let passed = over_the_limit();
+    SUBSTITUTIONS.with(|s| s.set((limit, s.get().1, over || passed)));
+    READINGS.with(|r| {
+        if let Some(r) = r.borrow_mut().as_mut() {
+            let lines = of(r);
+            if lines.len() == KEPT_LINES {
+                lines.remove(0);
+            }
+            lines.push(Reading {
+                text: text.to_string(),
+                limit,
+                passed,
+                found: found.clone(),
+            });
+        }
+    });
+    found
+}
+
 /// Read `text` into simple commands, pushing them (and the commands inside `$( )` and backticks) onto
 /// `out`.
 fn parse(text: &str, via: Option<&str>, depth: usize, counter: &mut usize, out: &mut Vec<Cmd>) {
+    SUBSTITUTIONS.with(|s| {
+        let (limit, read, over) = s.get();
+        // Each line is counted by itself: a parse from the top starts again.
+        let read = if via.is_none() { 0 } else { read + 1 };
+        s.set((limit, read, over || limit.is_some_and(|l| read > l)));
+    });
     crate::loadstats::bump(crate::loadstats::Kind::GuardParseSteps, 1);
     // Code read from inside a command (`$( )`, backticks, a pattern's code) runs in a subshell.
     let nested = via.is_some();
@@ -1385,6 +1420,7 @@ fn parse_text(
     // Set after a redirect operator: `Some(true)` for an output redirect, `Some(false)` for an input one.
     let mut redir: Option<bool> = None;
     let mut redirs: Vec<String> = Vec::new();
+    let mut reads: Vec<String> = Vec::new();
     // `<<<`: the next word is the text fed to the command.
     let mut here_string = false;
     // The command that pipes into the one being read.
@@ -1400,9 +1436,7 @@ fn parse_text(
     let mut group_word: Option<usize> = None;
     // The word being read holds a quote or a backslash; the first word of the command did.
     let mut cur_quoted = false;
-    let mut first_quoted = false;
-    // Functions the command being read defines, and whether it reads an input redirect.
-    let mut defines: Vec<String> = Vec::new();
+    // Whether the command being read has an input redirect.
     let mut reads_redirect = false;
     // The last thing read closed a subshell or arithmetic: a redirect now belongs to it.
     let mut after_close = false;
@@ -1436,12 +1470,11 @@ fn parse_text(
                     Some(false) => {
                         if here_string {
                             bodies.insert(cmd_id, (format!("{w}\n"), true));
+                        } else {
+                            reads.push(w);
                         }
                     }
                     None => {
-                        if words.is_empty() {
-                            first_quoted = cur_quoted;
-                        }
                         after_close = false;
                         words.push(w)
                     }
@@ -1460,16 +1493,6 @@ fn parse_text(
             redir = None;
             dup = false;
             if !words.is_empty() || !redirs.is_empty() || evaluates || reads_redirect {
-                let attached = words.is_empty() && after_close;
-                // `function f [g] { ... }` with an unquoted keyword defines its names.
-                if words.first().is_some_and(|w| w == "function") && !first_quoted {
-                    defines.extend(
-                        words[1..]
-                            .iter()
-                            .take_while(|w| !matches!(w.as_str(), "{" | "()"))
-                            .cloned(),
-                    );
-                }
                 // zsh's short forms run a command in the same simple command: `if [[ x ]] cmd`,
                 // `while (( x )) { cmd }`, `coproc NAME { cmd; }`.
                 let mut parts = split_short_forms(std::mem::take(&mut words));
@@ -1480,7 +1503,6 @@ fn parse_text(
                         id: *counter,
                         via: via.map(|v| v.to_string()),
                         group,
-                        defines: std::mem::take(&mut defines),
                         frame: frame_now(&sub_frames),
                         ..Cmd::of(p)
                     });
@@ -1494,14 +1516,12 @@ fn parse_text(
                     via: via.map(|v| v.to_string()),
                     heredoc: None,
                     redirs: std::mem::take(&mut redirs),
+                    reads: std::mem::take(&mut reads),
                     pipe_from: pipe_in.take(),
                     procs: std::mem::take(&mut procs),
                     group,
                     group_word: gw,
                     evaluates,
-                    defines: std::mem::take(&mut defines),
-                    reads_redirect,
-                    attached,
                     frame: frame_now(&sub_frames),
                 });
             }
@@ -1509,15 +1529,13 @@ fn parse_text(
             group = false;
             group_word = None;
             evaluates = false;
-            defines.clear();
             reads_redirect = false;
-            first_quoted = false;
             cmd_id = *counter;
             *counter += 1;
         };
     }
 
-    while i < n {
+    while i < n && !past_the_limit() {
         let c = b[i];
         match c {
             '\\' => {
@@ -1847,17 +1865,6 @@ fn parse_text(
                     && words.first().is_some_and(|w| {
                         matches!(w.as_str(), "for" | "foreach" | "select" | "case")
                     });
-                if fn_def && in_word && words.is_empty() && !cur_quoted {
-                    // A real definition: an unquoted name in command position.
-                    defines.push(cur.clone());
-                }
-                if fn_def && !in_word && !first_quoted {
-                    // `name () {` and zsh's `name1 name2 () {`; `function name ()` is read by the
-                    // keyword.
-                    if words.first().is_some_and(|w| w != "function") {
-                        defines.extend(words.iter().cloned());
-                    }
-                }
                 if fn_def || array || list {
                     if !(fn_def || array) {
                         group = true;
@@ -2479,4 +2486,43 @@ fn balanced(b: &[char], start: usize) -> (String, usize) {
         i += 1;
     }
     (s, i)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_kept_reading_is_the_reading_and_passes_the_bound_again() {
+        let many = format!("echo {} && bf next", "$(echo a)".repeat(20));
+        let lines = [
+            "bf next && git push > out.txt",
+            "sh -c 'bf next' | cat",
+            many.as_str(),
+        ];
+        let read = |line: &str| format!("{:?} {:?}", engine_calls(line), commands(line).len());
+        for limit in [None, Some(5)] {
+            READINGS.with(|r| *r.borrow_mut() = None);
+            limit_substitutions(limit);
+            let fresh = lines.map(read);
+            keep_readings();
+            for _ in 0..2 {
+                for (line, fresh) in lines.iter().zip(&fresh) {
+                    limit_substitutions(limit);
+                    assert_eq!(&read(line), fresh);
+                    assert_eq!(over_the_limit(), limit.is_some() && *line == many);
+                }
+            }
+            // A line that stays inside the bound does not take back what an earlier one passed.
+            read(&many);
+            read(lines[0]);
+            assert_eq!(over_the_limit(), limit.is_some());
+        }
+        // The same line under another bound is read anew.
+        limit_substitutions(Some(5));
+        read(&many);
+        limit_substitutions(None);
+        read(&many);
+        assert!(!over_the_limit());
+    }
 }

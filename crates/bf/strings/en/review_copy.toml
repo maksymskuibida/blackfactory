@@ -1,4 +1,0 @@
-# Strings of the group `review_copy`: the reviewer's copy of a checkpoint is missing.
-"review_copy.missing.note" = "The review copy of {k} is missing ({copy}), although a review of it is open. Run `{command}` to make it again, then `bf next` to check."
-"review_copy.doctor.name" = "review copy"
-"review_copy.doctor.ok" = "every open review has its copy"

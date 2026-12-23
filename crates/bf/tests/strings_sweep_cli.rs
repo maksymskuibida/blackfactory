@@ -9,14 +9,6 @@ use std::path::{Path, PathBuf};
 /// Literals of the command layer that are not copy. Each is matched by its exact text.
 const EXCEPTIONS: &[(&str, &str)] = &[
     (
-        "required model:",
-        "the head of a message that a hook payload carries is data matched, never shown",
-    ),
-    (
-        "required model ",
-        "the head of a message that a hook payload carries is data matched, never shown",
-    ),
-    (
         "not an answer",
         "a line of the test seam that stands for a judge's garbled answer; the guard reads it as data and no human sees it",
     ),
@@ -25,16 +17,8 @@ const EXCEPTIONS: &[(&str, &str)] = &[
         "a line of the project's config data file that carries a field name, not copy",
     ),
     (
-        "{zone_id}:uiux-verifier",
-        "the key of a role's token, an identifier and not copy",
-    ),
-    (
         "\n[[repo]]\nname = {}\npath = {}\nmain_branch = {}\n",
         "the lines of a repository table in the workspace data file: field names of a data form",
-    ),
-    (
-        "{kind}-review",
-        "the name of a check of a design stage, an identifier and not copy",
     ),
 ];
 
@@ -394,7 +378,6 @@ fn keys_places_and_tests_are_not_found() {
     assert!(
         found("#[cfg(test)]\nmod tests { fn f() { println!(\"Done\"); } }\nfn g() {}").is_empty()
     );
-    assert!(found("fn f() { x.eq_ignore_ascii_case(\"required model:\"); }").is_empty());
 }
 
 #[test]

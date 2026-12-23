@@ -5,7 +5,9 @@
 //! the engine listed the thing, it is free for this use, and the content still has the hash its listing
 //! stored. The marks of D-52 and the names of the command are checked here and nowhere else.
 
-use super::names::{holds_name, holds_space, names_space_loosely, says_to_use, Instruction};
+use super::names::{
+    asks_to_use, holds_name, holds_space, names_space_loosely, says_to_use, Instruction, Known,
+};
 use super::{only_questions, Decide};
 use crate::events::{State, Turn};
 use crate::refusal::{from_key, R};
@@ -90,13 +92,6 @@ impl Named {
             alts: vec![],
         }
     }
-    /// An id with the other ways the words may write it.
-    pub fn id_with(name: &str, alts: Vec<String>) -> Named {
-        Named {
-            alts,
-            ..Named::id(name)
-        }
-    }
     pub fn space(name: &str) -> Named {
         Named {
             name: name.to_string(),
@@ -163,6 +158,11 @@ pub struct Thing<'a> {
     /// For a switch: the tie takes a session with no intent into an intent, or sets the current intent
     /// while none is current, so its words must be an answer to the notice (`after_notice`).
     pub answer_needed: bool,
+    /// For an answer picked in a question box: what the decision settles, each with the ways it may be named.
+    /// The question or the answer must name every one of them.
+    pub settles: Vec<Vec<String>>,
+    /// The caller judges the words of refusal in the message itself.
+    pub reads_refusal: bool,
 }
 
 impl<'a> Thing<'a> {
@@ -189,6 +189,8 @@ impl<'a> Thing<'a> {
             waiting_spaces: 0,
             listed_count: 0,
             answer_needed: false,
+            settles: vec![],
+            reads_refusal: false,
         }
     }
 }
@@ -201,10 +203,99 @@ fn refusal(stem: &str, values: &[(&str, &str)]) -> crate::refusal::Fail {
     from_key(&format!("decisions.turn.{stem}"), values)
 }
 
+/// What an answer in a question box must name for this decision, each with the ways it may be named.
+fn settled(thing: &Thing, kind: Kind) -> Vec<Vec<String>> {
+    let words = |key: &str| vec![t(key, &[]).split('|').map(str::to_string).collect()];
+    match kind {
+        _ if !thing.settles.is_empty() => thing.settles.clone(),
+        Kind::Create | Kind::Archive | Kind::Unarchive | Kind::SpaceFiles => {
+            vec![vec![thing.intent.clone().unwrap_or(thing.space.clone())]]
+        }
+        Kind::Policy => words("decisions.asked.sync"),
+        Kind::Release => words("decisions.asked.head"),
+        _ => Vec::new(),
+    }
+}
+
+/// Why an answer in a question box cannot decide, or none when it may. It is about its question and nothing else,
+/// so the two together name what is decided. Where only the question does, the answer has to be a yes.
+fn why_not_picked(thing: &Thing, kind: Kind, turn: &Turn) -> Option<crate::refusal::Fail> {
+    let settles = settled(thing, kind);
+    let about = turn.about();
+    let known = Known::new(settles.iter().flatten().cloned());
+    if let Some(ways) = settles.iter().find(|w| !known.holds(&about, w)) {
+        let name = ways.first().map(String::as_str).unwrap_or("");
+        return Some(refusal(
+            "asked_else",
+            &[("question", &shown(&turn.asked)), ("name", name)],
+        ));
+    }
+    let by_the_question = settles.iter().any(|w| !known.holds(&turn.text, w));
+    // A question that offers a redo beside something else is answered by the word, not by a yes to one of the two.
+    let redo = thing.decide == Decide::Reject && asks_for_a_redo(thing.st, turn);
+    let agrees = redo
+        || ((thing.reads_refusal || holds_a_yes(thing.st, turn)) && !offers_a_redo(thing, turn));
+    let refusing = by_the_question && !agrees;
+    refusing.then(|| {
+        refusal(
+            "asked_no",
+            &[
+                ("question", &shown(&turn.asked)),
+                ("answer", &shown(&turn.text)),
+            ],
+        )
+    })
+}
+
+/// Whether the human said yes in a question box to a question that asks to use, or to bring back, the target. A question
+/// that only mentions the name asks for nothing of the kind.
+fn agreed_to(st: &State, turn: &Turn, target: &Named, how: Instruction) -> bool {
+    turn.picked
+        && asks_to_use(&turn.asked, &target.name, target.space, how)
+        && holds_a_yes(st, turn)
+}
+
+/// Whether the question lets the human choose between a redo and something else.
+fn offers_a_redo(thing: &Thing, turn: &Turn) -> bool {
+    let holds = |key: &str| {
+        let words = t(key, &[]);
+        let mut all = words.split('|');
+        all.any(|w| holds_name(&turn.asked, w))
+    };
+    thing.decide == Decide::Reject && holds("decisions.asked.redo") && holds("decisions.asked.or")
+}
+
+/// Whether an answer asks for a redo. The word is one of refusal for an approval, and here it is the yes. Another word
+/// of refusal beside it takes it back.
+fn asks_for_a_redo(st: &State, turn: &Turn) -> bool {
+    let redo: Vec<String> = t("decisions.asked.redo", &[])
+        .split('|')
+        .map(str::to_string)
+        .collect();
+    let others: Vec<String> = st
+        .words_refuse
+        .iter()
+        .filter(|w| !redo.contains(&w.to_lowercase()))
+        .cloned()
+        .collect();
+    turn.text.split([',', ';', ':', '.', '!', '\n']).any(|c| {
+        super::first_hit(&super::without(c, &st.words_harmless), &others).is_none()
+            && redo
+                .iter()
+                .any(|r| super::first_hit(c, std::slice::from_ref(r)).is_some())
+    })
+}
+
+/// Whether an answer is a yes: it holds no word of refusal or of putting off, wherever it stands.
+fn holds_a_yes(st: &State, turn: &Turn) -> bool {
+    let text = super::without(&turn.text, &st.words_harmless);
+    super::first_hit(&text, &st.words_refuse).is_none()
+}
+
 /// The first reason a message with the quote cannot decide, or none when it may.
 fn why_not(thing: &Thing, kind: Kind, turn: &Turn) -> Option<crate::refusal::Fail> {
     let intent = thing.intent.as_deref().unwrap_or("");
-    if turn.used && super::batch_turn() != Some(turn.seq) {
+    if turn.used {
         return Some(from_key("decisions.quote_used", &[]));
     }
     // Of this intent: a turn with no intent is an older record and reads as the first intent's.
@@ -221,6 +312,11 @@ fn why_not(thing: &Thing, kind: Kind, turn: &Turn) -> Option<crate::refusal::Fai
         }
         if !turn.intent.is_empty() || turn.conductor {
             return Some(refusal("space_files_place", &[]));
+        }
+    }
+    if turn.picked {
+        if let Some(f) = why_not_picked(thing, kind, turn) {
+            return Some(f);
         }
     }
     // Proposed rules: the message was recorded after the log held the event that listed each of them.
@@ -326,11 +422,13 @@ pub fn judge(thing: &Thing, kind: Kind, quote: &str) -> R<Turn> {
     {
         return Err(refusal("tied_to_nothing", &[("space", &thing.space)]));
     }
+    let target = Named::id(thing.intent.as_deref().unwrap_or(&thing.id));
+    let agreed_back = agreed_to(st, turn, &target, Instruction::BringBack);
     // An unarchiving of an intent: the words hold the intent's name, and the space's name with the
     // word space beside it when an archived intent of that name lies in more than one space.
     if kind == Kind::Unarchive && !thing.about_space {
         let intent = thing.intent.as_deref().unwrap_or(&thing.id);
-        if !holds_name(&turn.text, intent) {
+        if !holds_name(&turn.text, intent) && !agreed_back {
             return Err(refusal(
                 "name_needed",
                 &[
@@ -339,7 +437,7 @@ pub fn judge(thing: &Thing, kind: Kind, quote: &str) -> R<Turn> {
                 ],
             ));
         }
-        if thing.unarchive_ambiguous && !holds_space(&turn.text, &thing.space) {
+        if thing.unarchive_ambiguous && !holds_space(&turn.about(), &thing.space) {
             return Err(refusal(
                 "name_needed",
                 &[
@@ -357,6 +455,7 @@ pub fn judge(thing: &Thing, kind: Kind, quote: &str) -> R<Turn> {
         && !thing.about_space
         && tied_nothing
         && !turn.after_notice
+        && !agreed_back
         && !says_to_use(&turn.text, back, Instruction::BringBack)
     {
         return Err(from_key(
@@ -422,8 +521,9 @@ pub fn judge(thing: &Thing, kind: Kind, quote: &str) -> R<Turn> {
         }
     }
     // A message that names something else.
-    if let Some(other) = thing.others.iter().find(|o| o.held_loosely(&turn.text)) {
-        if !thing.read_as.iter().all(|n| n.held_loosely(&turn.text)) || thing.read_as.is_empty() {
+    let about = turn.about();
+    if let Some(other) = thing.others.iter().find(|o| o.held_loosely(&about)) {
+        if !thing.read_as.iter().all(|n| n.held_loosely(&about)) || thing.read_as.is_empty() {
             return Err(refusal("names_else", &[("other", &other.name)]));
         }
     }
@@ -449,17 +549,6 @@ pub fn judge(thing: &Thing, kind: Kind, quote: &str) -> R<Turn> {
         }
     }
     Ok(turn.clone())
-}
-
-/// What a switch of a session needs: the intent or the space it moves to.
-pub fn switch_turn(
-    st: &State,
-    session: &str,
-    from_intent: &str,
-    target: &Named,
-    quote: &str,
-) -> R<Turn> {
-    switch_turn_for(st, session, from_intent, target, quote, false)
 }
 
 /// The words of a tie or a switch: a message of the same session (of a message with no session id, for
@@ -513,7 +602,9 @@ pub fn switch_turn_for(
             keep(refusal("switch_question", &[]));
             continue;
         }
-        if !target.held(&tn.text) {
+        // In a question box the question may name the target, and the answer then holds the yes.
+        let by_the_question = agreed_to(st, tn, target, Instruction::Use);
+        if !target.held(&tn.text) && !by_the_question {
             keep(refusal(
                 "name_not_held",
                 &[("name", name), ("kind", &kindword)],
@@ -522,6 +613,7 @@ pub fn switch_turn_for(
         }
         if answer_needed
             && !tn.after_notice
+            && !by_the_question
             && (target.space || !says_to_use(&tn.text, name, Instruction::Use))
         {
             keep(from_key(
@@ -533,4 +625,15 @@ pub fn switch_turn_for(
         return Ok(tn.clone());
     }
     Err(best.unwrap_or_else(|| from_key("decisions.quote_absent", &[("message", "")])))
+}
+
+/// What a switch of a session needs: the intent or the space it moves to.
+pub fn switch_turn(
+    st: &State,
+    session: &str,
+    from_intent: &str,
+    target: &Named,
+    quote: &str,
+) -> R<Turn> {
+    switch_turn_for(st, session, from_intent, target, quote, false)
 }

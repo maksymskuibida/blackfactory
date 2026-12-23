@@ -8,10 +8,10 @@
 //! there at replay (a later unit).
 
 pub mod audit;
-mod names;
+pub(crate) mod names;
 mod turns;
 
-pub use names::{holds_name, holds_space, names_space_loosely};
+pub use names::{holds_name, holds_space, name_places, names_space_loosely};
 pub use turns::{judge, switch_turn, switch_turn_for, Kind, Named, Thing};
 // (Judging is defined below.)
 
@@ -20,16 +20,13 @@ use crate::refusal::{refuse_owned, R};
 use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings::{raw, t};
-use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 /// What a human act decides, which sets the words it must hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Decide {
     Approve,
     Reject,
-    /// A test-mode grant: an approval that also has to speak of a test run.
-    Grant,
 }
 
 /// The policy's word lists, as the engine reads a message.
@@ -37,6 +34,65 @@ pub enum Decide {
 pub struct Words {
     pub approve: Vec<String>,
     pub refuse: Vec<String>,
+    /// Phrases that are no refusal though they hold such a word.
+    pub harmless: Vec<String>,
+}
+
+impl Words {
+    pub fn of(human: &crate::policy::HumanPol) -> Words {
+        Words {
+            approve: human.approval_words.clone(),
+            refuse: human.refusal_words.clone(),
+            harmless: human.harmless_phrases.clone(),
+        }
+    }
+
+    /// The first word of refusal in a text, with the harmless phrases taken out of it before.
+    pub fn refusal_in(&self, text: &str) -> Option<String> {
+        first_hit(&without(text, &self.harmless), &self.refuse)
+    }
+}
+
+/// The text as the lists are compared with it: small letters, one kind of apostrophe, one space between words of a line.
+fn plain(text: &str) -> String {
+    let lower = text.replace('\u{2019}', "'").to_lowercase();
+    let mut out = String::with_capacity(lower.len());
+    for c in lower.chars() {
+        match c {
+            '\n' => out.push('\n'),
+            c if c.is_whitespace() => {
+                if !out.ends_with(' ') {
+                    out.push(' ');
+                }
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Where a phrase stands in a plain text with whole words. A sign between its words parts them: "no, changes needed"
+/// does not hold "no changes needed".
+fn phrase_at(text: &str, phrase: &str) -> Option<usize> {
+    let joins = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '\'');
+    text.match_indices(phrase).map(|(i, _)| i).find(|i| {
+        !joins(text[..*i].chars().next_back()) && !joins(text[i + phrase.len()..].chars().next())
+    })
+}
+
+/// A text without these phrases, the longest first. A sign stands in the place of each, so nothing new is joined.
+pub(crate) fn without(text: &str, phrases: &[String]) -> String {
+    let mut text = plain(text);
+    let mut phrases: Vec<String> = phrases.iter().map(|p| plain(p.trim())).collect();
+    // A phrase of signs alone says nothing, and the sign put in its place would be found again without end.
+    phrases.retain(|p| p.contains(char::is_alphanumeric));
+    phrases.sort_by_key(|p| std::cmp::Reverse(p.len()));
+    for p in &phrases {
+        while let Some(i) = phrase_at(&text, p) {
+            text.replace_range(i..i + p.len(), ",");
+        }
+    }
+    text
 }
 
 fn tokens_of(text: &str) -> Vec<String> {
@@ -49,20 +105,23 @@ fn tokens_of(text: &str) -> Vec<String> {
 }
 
 /// The first listed word (or phrase) found in the text.
-fn first_hit(text: &str, list: &[String]) -> Option<String> {
-    let lower = text.replace('\u{2019}', "'").to_lowercase();
+pub(crate) fn first_hit(text: &str, list: &[String]) -> Option<String> {
+    let lower = plain(text);
     let toks = tokens_of(text);
     for w in list {
         let w = w.to_lowercase();
         if w.contains(' ') {
-            if lower.contains(&w) {
+            if phrase_at(&lower, &w).is_some() {
                 return Some(w);
             }
         } else if toks.contains(&w) {
             return Some(w);
         }
     }
-    toks.iter().find(|t| t.ends_with("n't")).cloned()
+    // "isn't" and its like hold a "not", so they belong to a list that has that word and to no other.
+    let refuses = list.iter().any(|w| w.eq_ignore_ascii_case("not"));
+    let short = |t: &&String| refuses && t.ends_with("n't");
+    toks.iter().find(short).cloned()
 }
 
 /// The sentences of a message, each trimmed, with its closing punctuation.
@@ -91,14 +150,17 @@ pub(crate) fn only_questions(text: &str) -> bool {
 }
 
 /// A visible caution, never a refusal: the message also holds a word that points the other way
-/// ("the message also contains: not"). Shown beside the decision in `bf gate status` and on the gate
-/// page, so the human can see what the conductor read as a decision.
+/// ("the message also contains: not"). Shown with the approval and by
+/// `bf gate show`, so that whoever reads it sees what was read as a decision.
 pub fn caution(text: &str, kind: Decide, w: &Words) -> String {
-    let (list, what) = match kind {
-        Decide::Approve | Decide::Grant => (&w.refuse, "decisions.caution.can_mean_no"),
-        Decide::Reject => (&w.approve, "decisions.caution.can_mean_yes"),
+    let (hit, what) = match kind {
+        Decide::Approve => (w.refusal_in(text), "decisions.caution.can_mean_no"),
+        Decide::Reject => (
+            first_hit(text, &w.approve),
+            "decisions.caution.can_mean_yes",
+        ),
     };
-    match first_hit(text, list) {
+    match hit {
         Some(h) => t(
             "decisions.caution.line",
             &[("what", &t(what, &[])), ("word", &h)],
@@ -109,7 +171,7 @@ pub fn caution(text: &str, kind: Decide, w: &Words) -> String {
 
 /// The one judge of the human's words. `thing` is the human's whole message, `quote` the words the
 /// conductor took as the decision. The engine checks only what it can check: the quote is in the
-/// message, an approval is not a question, and a test-mode grant speaks of a test run. It does not
+/// message, and an approval is not a question. It does not
 /// decide what the human meant; the quote and the message are stored and shown (see `caution`).
 pub fn judge_words(thing: &str, kind: Decide, quote: &str) -> Result<(), String> {
     let q = quote.trim();
@@ -117,29 +179,17 @@ pub fn judge_words(thing: &str, kind: Decide, quote: &str) -> Result<(), String>
         return Err(t("decisions.judge.not_in_message", &[]));
     }
     match kind {
-        Decide::Approve | Decide::Grant => {
+        Decide::Approve => {
             if q.ends_with('?') {
                 return Err(t("decisions.judge.question_not_approval", &[]));
             }
             if only_questions(thing) {
                 return Err(t("decisions.judge.only_questions", &[]));
             }
-            if kind == Decide::Grant {
-                let lower = thing.to_lowercase();
-                if !(lower.contains("test") || lower.contains("simulat")) {
-                    return Err(t("decisions.judge.grant_needs_test", &[]));
-                }
-            }
             Ok(())
         }
         Decide::Reject => Ok(()),
     }
-}
-
-/// Is this message, with this quote, a decision of the given kind? Today's entry of the judge, kept
-/// for the callers that pass the word lists (the lists change nothing in the judging).
-pub fn check_decision(text: &str, quote: &str, kind: Decide, _w: &Words) -> Result<(), String> {
-    judge_words(text, kind, quote)
 }
 
 /// A decision is valid only if its turn exists, is unused, comes in the right place, and the quote
@@ -180,48 +230,6 @@ fn steps_of(stem: &str, n: usize) -> Vec<String> {
         .collect()
 }
 
-/// One message of the human that settles several findings at once (R-30, D-13, D-25): while a command
-/// holds it, the message it names may be used by each decision of that command, and the judge reads the
-/// ids of the whole message as what the words are read as.
-#[derive(Clone, Debug, Default)]
-pub struct Batch {
-    pub turn: u64,
-    /// The ids the words are read as, as an event stores them.
-    pub read_as: Vec<String>,
-    /// The same ids as the judge checks them in the words.
-    pub read_named: Vec<Named>,
-    pub others: Vec<Named>,
-}
-
-thread_local! {
-    static BATCH: std::cell::RefCell<Option<Batch>> = const { std::cell::RefCell::new(None) };
-}
-
-/// The log position of the message the command in hand settles several findings with, if any.
-pub fn batch_turn() -> Option<u64> {
-    BATCH.with(|b| b.borrow().as_ref().map(|x| x.turn))
-}
-
-fn batch_get() -> Option<Batch> {
-    BATCH.with(|b| b.borrow().clone())
-}
-
-/// The ids the words are read as, as an event stores them: those of the whole message, each naming its
-/// review (`K-1/r1.2`), while a command settles several findings with one message; else the command's own.
-pub fn read_as_stored(own: &[String]) -> Vec<String> {
-    batch_get()
-        .map(|b| b.read_as)
-        .unwrap_or_else(|| own.to_vec())
-}
-
-/// Run `f` with the message of `batch` open to every decision it takes.
-pub fn with_batch<T>(batch: Batch, f: impl FnOnce() -> T) -> T {
-    BATCH.with(|b| *b.borrow_mut() = Some(batch));
-    let r = f();
-    BATCH.with(|b| *b.borrow_mut() = None);
-    r
-}
-
 /// The session whose messages a quote check reads: the command's own session id, none for a command
 /// with no session id, which reads every message of the log as before (J17).
 pub(crate) fn asking_session() -> Option<String> {
@@ -233,7 +241,7 @@ pub(crate) fn asking_session() -> Option<String> {
 /// Is the message one of the asking session's? Every message is, for a command with no session id. A
 /// message another session recorded never decides for this one, and is never shown in its refusal.
 pub(crate) fn own_turn(t: &Turn) -> bool {
-    asking_session().is_none_or(|id| t.session == id)
+    !t.unsealed && asking_session().is_none_or(|id| t.session == id)
 }
 
 /// A command of a session that has no recorded message of its own, in a log that holds other sessions'
@@ -267,24 +275,23 @@ pub fn pick_turn(st: &State, after_seq: u64, kind: Decide, quote: &str) -> R<(u6
         ));
     }
     no_own_turn(st)?;
-    let open_batch = batch_turn();
     let mut candidates = st
         .turns
         .iter()
         .filter(|t| own_turn(t))
         .rev()
-        .filter(|t| t.seq > after_seq && (!t.used || open_batch == Some(t.seq)))
+        .filter(|t| t.seq > after_seq && !t.used)
         .peekable();
     if !candidates.clone().any(|t| t.text.contains(q)) {
         if only_others_hold(st, q) {
             return Err(crate::refusal::from_key("decisions.other_session", &[]));
         }
-        if st.turns.iter().filter(|t| own_turn(t)).any(|t| {
-            t.used
-                && open_batch != Some(t.seq)
-                && t.text.contains(q)
-                && !crate::gates::recorded_text_is_host(&t.text)
-        }) {
+        if st
+            .turns
+            .iter()
+            .filter(|t| own_turn(t))
+            .any(|t| t.used && t.text.contains(q) && !crate::gates::recorded_text_is_host(&t.text))
+        {
             return Err(refuse_owned(
                 t("decisions.quote_used.refused", &[]),
                 t("decisions.quote_used.because", &[]),
@@ -363,28 +370,10 @@ pub fn pick_turn(st: &State, after_seq: u64, kind: Decide, quote: &str) -> R<(u6
     Ok((t_.seq, t_.text.clone()))
 }
 
-/// How many intents wait with the same open gate kind as this one, this intent counted (D-57).
-pub fn same_gate_waiting(p: &Project, gate_kind: &str) -> usize {
-    same_waiting(p, |st| {
-        st.gates
-            .iter()
-            .any(|g| g.kind == gate_kind && g.status == "open")
-    })
-}
-
-/// How many intents hold a merge waiting for the human (a checkpoint sync that is open or parked),
-/// this intent counted.
-pub fn same_merge_waiting(p: &Project) -> usize {
-    same_waiting(p, |st| st.sync_open.is_some())
-}
-
-/// How many intents hold any of these findings open in a parked unit, this intent counted.
-pub fn same_finding_waiting(p: &Project, ids: &[String]) -> usize {
-    same_waiting(p, |st| {
-        st.units
-            .values()
-            .any(|u| u.open_findings.iter().any(|f| ids.contains(f)))
-    })
+/// How many intents of the one flow have a gate of this kind in front of the human, this intent counted. A run of
+/// the old flow is history and waits for nothing here.
+pub fn same_light_gate_waiting(p: &Project, kind: &str) -> usize {
+    same_waiting(p, |st| st.flow_positions.waits(kind))
 }
 
 /// This intent counted, plus every other intent whose own state satisfies `waits`.
@@ -397,6 +386,9 @@ fn same_waiting(p: &Project, waits: impl Fn(&State) -> bool) -> usize {
         let Ok(other) = p.clone().with_intent(&space, &intent) else {
             continue;
         };
+        if !crate::hook::shape::writable(&other) {
+            continue;
+        }
         if let Ok(st) = crate::statecache::loaded::replay_of_intent(&other) {
             if waits(&st) {
                 n += 1;
@@ -413,6 +405,10 @@ pub struct Judging {
     pub hashes: Option<(String, String)>,
     pub read_as: Vec<Named>,
     pub others: Vec<Named>,
+    /// What an answer of a question box must name, in its question or itself (`Thing::settles`).
+    pub settles: Vec<Vec<String>>,
+    /// The caller judges the words of refusal in the message itself, by what its command leaves out.
+    pub reads_refusal: bool,
 }
 
 impl Default for Judging {
@@ -422,22 +418,8 @@ impl Default for Judging {
             hashes: None,
             read_as: vec![],
             others: vec![],
-        }
-    }
-}
-
-impl Judging {
-    /// The ids a command settles, as what the words are read as, and every other id that exists, as
-    /// the ones the message may not name instead (D-52, TH-6).
-    pub fn for_ids<I: IntoIterator<Item = String>>(settles: &[String], all: I) -> Judging {
-        let others: std::collections::BTreeSet<String> = all
-            .into_iter()
-            .filter(|id| !id.is_empty() && !settles.contains(id))
-            .collect();
-        Judging {
-            read_as: settles.iter().map(|s| Named::id(s)).collect(),
-            others: others.iter().map(|s| Named::id(s)).collect(),
-            ..Judging::default()
+            settles: vec![],
+            reads_refusal: false,
         }
     }
 }
@@ -456,6 +438,10 @@ fn intent_of_message(p: &Project, quote: &str) -> Option<(String, String)> {
         let Ok(other) = p.clone().with_intent(&space, &intent) else {
             continue;
         };
+        // The log of a run of the old flow is not replayed.
+        if !crate::hook::shape::writable(&other) {
+            continue;
+        }
         if let Ok(st) = crate::statecache::loaded::replay_of_intent(&other) {
             if st.turns.iter().any(|t| own_turn(t) && t.text.contains(q)) {
                 return Some((space, intent));
@@ -465,42 +451,61 @@ fn intent_of_message(p: &Project, quote: &str) -> Option<(String, String)> {
     None
 }
 
+/// The "no" to a quote, with what its message decided already when that is the reason. The message may lie in another
+/// log than the one that was judged: the creation of an intent takes the session to the new one, whose log does not
+/// hold the words that made it. This only words a refusal, and no message is free again by it.
+pub(crate) fn say_what_used_it(
+    cx: &Cx,
+    st: &State,
+    kind: Kind,
+    quote: &str,
+    no: crate::refusal::Fail,
+) -> crate::refusal::Fail {
+    let q = quote.trim();
+    if q.is_empty() || !matches!(no, crate::refusal::Fail::Refused(_)) {
+        return no;
+    }
+    // A move with no session id takes only a message with none.
+    let own =
+        |t: &Turn| own_turn(t) && (kind != Kind::Switch || asking_session().is_some() || t.no_id);
+    // A free message with these words was refused for a reason of its own. One that has them in other letters is
+    // what the quote was meant to copy.
+    let meant = q.to_lowercase();
+    let free = |t: &Turn| own(t) && !t.used && t.text.to_lowercase().contains(&meant);
+    if st.turns.iter().any(free) {
+        return no;
+    }
+    let Some(what) = crate::intents::taken_for(cx, &|t| own(t) && t.text.contains(q)) else {
+        return no;
+    };
+    let mut no = crate::refusal::from_key("decisions.quote_used", &[]);
+    if let crate::refusal::Fail::Refused(r) = &mut no {
+        r.because = t(
+            "decisions.used.why",
+            &[("because", &r.because), ("what", &what)],
+        );
+    }
+    no
+}
+
 /// The one entry every command takes to choose the turn that decides a thing: today's choosing of
 /// `pick_turn` (its refusals keep their texts), then the one judge over a thing built from the
 /// project: the message is of this intent, free, after the engine asked, past the marks of a tie with
 /// no words and `[human] name_same_wait`. Returns (seq, text).
 pub fn decide_turn(
-    p: &Project,
+    cx: &mut Cx,
     st: &State,
     after_seq: u64,
     decide: Decide,
     kind: Kind,
     quote: &str,
 ) -> R<(u64, String)> {
-    decide_turn_in(p, st, after_seq, decide, kind, quote, Judging::default())
+    decide_turn_in(cx, st, after_seq, decide, kind, quote, Judging::default())
 }
 
-/// `decide_turn` for a step that waits in `same_wait` intents at once (this one counted).
-pub fn decide_turn_with(
-    p: &Project,
-    st: &State,
-    after_seq: u64,
-    decide: Decide,
-    kind: Kind,
-    quote: &str,
-    same_wait: usize,
-) -> R<(u64, String)> {
-    let j = Judging {
-        same_wait,
-        ..Judging::default()
-    };
-    decide_turn_in(p, st, after_seq, decide, kind, quote, j)
-}
-
-/// `decide_turn` with all the command knows of the thing. This is the thin form of C-66: it builds a
-/// context with no cache for its one call, until the callers of it take the command's context.
+/// `decide_turn` with all the command knows of the thing.
 pub fn decide_turn_in(
-    p: &Project,
+    cx: &mut Cx,
     st: &State,
     after_seq: u64,
     decide: Decide,
@@ -508,25 +513,8 @@ pub fn decide_turn_in(
     quote: &str,
     j: Judging,
 ) -> R<(u64, String)> {
-    let mut cx = Cx::uncached(p);
-    decide_turn_in_cx(&mut cx, st, after_seq, decide, kind, quote, j)
-}
-
-/// `decide_turn_in`, asking the command's context for the intents that are open.
-pub fn decide_turn_in_cx(
-    cx: &mut Cx,
-    st: &State,
-    after_seq: u64,
-    decide: Decide,
-    kind: Kind,
-    quote: &str,
-    mut j: Judging,
-) -> R<(u64, String)> {
     let p = &cx.project().clone();
-    if let Some(b) = batch_get() {
-        j.read_as = b.read_named;
-        j.others = b.others;
-    }
+    let st = &only_typed(p, st, quote)?;
     if let Err(e) = pick_turn(st, after_seq, decide, quote) {
         // Words recorded for another intent decide nothing here, and the refusal names that intent.
         let here = st
@@ -539,7 +527,7 @@ pub fn decide_turn_in_cx(
                 &[("intent", &intent), ("space", &space)],
             ));
         }
-        return Err(e);
+        return Err(say_what_used_it(cx, st, kind, quote, e));
     }
     let intent = (!p.intent().is_empty()).then(|| p.intent().to_string());
     let mut thing = Thing::new(st, quote.trim(), p.space(), intent.as_deref());
@@ -555,387 +543,49 @@ pub fn decide_turn_in_cx(
     }
     thing.read_as = j.read_as;
     thing.others = j.others;
-    let turn = judge(&thing, kind, quote)?;
+    thing.settles = j.settles;
+    thing.reads_refusal = j.reads_refusal;
+    let turn =
+        judge(&thing, kind, quote).map_err(|no| say_what_used_it(cx, st, kind, quote, no))?;
     Ok((turn.seq, turn.text))
 }
 
-/// What the replay of a decision event leaves for the loop of `replay_log_with`.
-pub(crate) enum Flow {
-    /// The event is taken in.
-    Done,
-    /// The event is ignored: the loop goes to the next one.
-    Skip,
+/// The state without the messages that hold the quote and that the harness marks as written by itself or sent by
+/// another session: they decide nothing, so an older message the human typed is taken in their place. With none left
+/// the refusal names the mark. Every way to take the human's words asks this before the judge, because the mark is
+/// often not there yet when the prompt hook runs.
+pub fn only_typed(p: &Project, st: &State, quote: &str) -> R<State> {
+    let mut out = st.clone();
+    let mut mark = None;
+    let holds = |t: &crate::events::Turn| !t.used && t.text.contains(quote.trim());
+    for turn in out.turns.iter_mut().filter(|t| holds(t)) {
+        let found = crate::gates::not_typed(p, &turn.session, &turn.prompt, &turn.text);
+        turn.used = found.is_some();
+        mark = found.or(mark);
+    }
+    match mark {
+        Some(mark) if !out.turns.iter().any(holds) => Err(crate::refusal::from_key(
+            "decisions.turn.not_typed",
+            &[("mark", &mark)],
+        )),
+        _ => Ok(out),
+    }
 }
 
-/// The kinds whose event the replay judges against the human's turn with `decision_turn_ok` (events.rs).
-/// The one list: the recheck under the log's lock (`events::refuse_used_message`) reads it through
-/// `judges_turn`, and `decision_turn_ok` asserts that its caller's kind is in it (K-11 finding r5.1, R-42).
+/// The kinds whose event the replay judges against the human's turn it cites. The one list: the recheck
+/// under the log's lock (`events::refuse_used_message`) reads it through `judges_turn`, and
+/// `decision_turn_ok` asserts that its caller's kind is in it (K-11 finding r5.1, R-42).
 pub(crate) const TURN_JUDGED_KINDS: &[&str] = &[
-    "gate.approve",
-    "gate.reject",
-    "testmode.grant",
-    "wave.set",
-    "unitchecks.set",
-    "checks.set",
-    "unit.scope.revert",
-    "checkpoint.sync.open",
-    "checkpoint.sync.release",
-    "checkpoint.check.accept",
-    "checkpoint.check.rerun",
-    "checkpoint.check.human_skip",
-    "checkpoint.check.flaky",
-    "checkpoint.sync",
-    "checkpoint.fix.open",
-    "checkpoint.fix.release",
-    "checkpoint.fix.design.approve",
-    "checkpoint.fix.design.redo",
-    "checkpoint.fix.abort",
-    "checkpoint.fix.add",
-    "checkpoint.finding.settle",
-    "checkpoint.fix.finding.settle",
-    "unit.finding.accept",
-    "checkpoint.review.release",
-    "checkpoint.review.ask",
-    "gate.skip",
-    "legal.accept",
-    "designer.lift",
-    "review.finding.accept",
-    "design-review.release",
-    "unit.release",
-    "tokens.reset",
-    "policy.accept",
+    "absent.set",
+    "absent.stay",
+    "absent.release",
     "head.accept",
-    "checkpoint.review.done",
-    "mockup.unreadable",
+    "word.recorded",
 ];
 
-/// Does the replay judge the human's turn this event cites? True for the kinds of `TURN_JUDGED_KINDS`
-/// and for the kinds `replays` takes.
+/// Does the replay judge the human's turn an event of this kind cites?
 pub(crate) fn judges_turn(kind: &str) -> bool {
-    TURN_JUDGED_KINDS.contains(&kind) || replays(kind)
-}
-
-/// Does the replay judge the human's turn this one event cites? The kinds of `judges_turn`, except that a
-/// review round's end judges a turn only when the human aborted it (K-11 finding r6.1).
-pub(crate) fn judges_event(kind: &str, data: &Value) -> bool {
-    if kind == "checkpoint.review.done" {
-        return data["aborted_by_human"].as_bool().unwrap_or(false);
-    }
-    // The abort of a fix with no built round cites no turn (R-40).
-    if kind == "checkpoint.fix.abort" {
-        return data.get("turn").is_some();
-    }
-    judges_turn(kind)
-}
-
-/// The kinds `replay` takes: the events of absence (U-67), the judge's events on amendments and on
-/// findings (U-74) and the approval of an amendment, by the human or by the judge.
-pub(crate) fn replays(kind: &str) -> bool {
-    matches!(
-        kind,
-        "absent.session"
-            | "absent.set"
-            | "absent.stay"
-            | "absent.release"
-            | "amend.judge"
-            | "amend.judge.token"
-            | "amend.judge.failed"
-            | "amend.judge.seen"
-            | "amend.approve"
-            | "finding.judge.token"
-            | "finding.judge"
-            | "finding.judge.failed"
-            | "finding.judge.seen"
-            | "release.judge.token"
-            | "release.judge"
-            | "release.judge.failed"
-    )
-}
-
-/// The one replay entry of the decision events: the loop of `replay_log_with` hands each event of
-/// `replays` kind here. The behaviour is the loop's own, moved as it was.
-pub(crate) fn replay(
-    st: &mut State,
-    turn_ix: &HashMap<u64, usize>,
-    ev: &Value,
-    seq: u64,
-    at: &String,
-) -> Flow {
-    let sv = |k: &str| ev.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
-    match ev["kind"].as_str().unwrap_or("") {
-        "absent.session" | "absent.set" | "absent.stay" | "absent.release" => {
-            let was_on = st.absent.on;
-            crate::absent::replay(st, turn_ix, ev, seq, at);
-            if was_on && !st.absent.on {
-                crate::judge::void_absent_turns(st);
-            }
-        }
-        "amend.judge" => {
-            let id = sv("amend");
-            let verdict = sv("verdict");
-            let fp = sv("fingerprint");
-            let ok = st.amends.iter().any(|a| {
-                a.id == id
-                    && a.status == "narrowed"
-                    && a.fingerprint == fp
-                    && !a.from_design
-                    && !a.human_only
-                    && crate::judge::turn_mode_ok(st, a, &fp)
-            }) && matches!(verdict.as_str(), "go" | "ask");
-            if !ok {
-                st.ignored.push(crate::strings::t(
-                    "events.k2.ignored.judge_verdict",
-                    &[("seq", &seq.to_string())],
-                ));
-                return Flow::Skip;
-            }
-            if let Some(a) = st.amends.iter_mut().find(|a| a.id == id) {
-                a.verdict = Some(json!({
-                    "verdict": verdict, "reasons": ev["reasons"], "model": ev["model"],
-                    "seq": seq, "fingerprint": fp,
-                }));
-            }
-            crate::judge::end_turn(st, &id, &fp, verdict == "go");
-        }
-        "amend.judge.token" => {
-            let id = sv("amend");
-            let mode = if sv("mode") == crate::judge::MODE_ABSENT && st.absent.on {
-                crate::judge::MODE_ABSENT
-            } else {
-                ""
-            };
-            if let Some(a) = st.amends.iter_mut().find(|a| a.id == id) {
-                let ids: Vec<String> = a
-                    .changes
-                    .iter()
-                    .filter_map(|c| c["id"].as_str().map(String::from))
-                    .collect();
-                a.judge_turns
-                    .push(json!({"fingerprint": sv("fingerprint"), "seq": seq,
-                    "at": at, "mode": mode, "limit": ev["limit"].as_u64().unwrap_or(0),
-                    "ids": ids}));
-            } else {
-                st.ignored.push(crate::strings::t(
-                    "events.k2.ignored.judge_token",
-                    &[("seq", &seq.to_string())],
-                ));
-            }
-        }
-        "amend.judge.failed" => {
-            let id = sv("amend");
-            let fp = sv("fingerprint");
-            if let Some(a) = st.amends.iter_mut().find(|a| a.id == id) {
-                a.failed = Some(json!({
-                    "fingerprint": fp, "reason": sv("reason"), "seq": seq,
-                }));
-                crate::judge::end_turn(st, &id, &fp, false);
-            } else {
-                st.ignored.push(crate::strings::t(
-                    "events.k2.ignored.judge_failed",
-                    &[("seq", &seq.to_string())],
-                ));
-            }
-        }
-        "amend.judge.seen" => {
-            let tseq = ev["turn"].as_u64().unwrap_or(0);
-            let mut ids: Vec<String> = crate::store::str_list(ev, "amends");
-            if ids.is_empty() {
-                ids.push(sv("amend"));
-            }
-            // The latest verdict or failure of any of them: the human's words come after it.
-            let mut after: Option<u64> = Some(0);
-            for id in &ids {
-                let one = st
-                    .amends
-                    .iter()
-                    .find(|a| a.id == *id)
-                    .map(|a| {
-                        [
-                            a.verdict.as_ref().and_then(|v| v["seq"].as_u64()),
-                            a.failed.as_ref().and_then(|v| v["seq"].as_u64()),
-                        ]
-                        .into_iter()
-                        .flatten()
-                        .max()
-                    })
-                    .unwrap_or(None);
-                after = match (after, one) {
-                    (Some(x), Some(y)) => Some(x.max(y)),
-                    _ => None,
-                };
-            }
-            let Some(after) = after else {
-                st.ignored.push(crate::strings::t(
-                    "events.k2.ignored.judge_seen_none",
-                    &[("seq", &seq.to_string())],
-                ));
-                return Flow::Skip;
-            };
-            if !decision_turn_ok(
-                ev["kind"].as_str().unwrap_or(""),
-                st,
-                turn_ix,
-                tseq,
-                after,
-                seq,
-                &sv("quote"),
-                Decide::Approve,
-            ) {
-                st.ignored.push(crate::strings::t(
-                    "events.k2.ignored.judge_seen_turn",
-                    &[("seq", &seq.to_string())],
-                ));
-                return Flow::Skip;
-            }
-            st.turns[turn_ix[&tseq]].used = true;
-            for id in &ids {
-                if let Some(a) = st.amends.iter_mut().find(|a| a.id == *id) {
-                    a.seen = true;
-                }
-                st.judged_unseen.retain(|x| x != id);
-                st.asked.retain(|_, a| a != id);
-            }
-        }
-        "amend.approve" => {
-            let id = sv("amend");
-            let tseq = ev["turn"].as_u64().unwrap_or(0);
-            let by_judge = sv("by") == "judge";
-            let changed = st
-                .amends
-                .iter()
-                .find(|a| a.id == id)
-                .map(|a| a.changed_seq)
-                .unwrap_or(0);
-            if by_judge {
-                // Counts only where the judge module says so (a stub that says no until its unit).
-                if !crate::judge::approve_counts(st, ev) {
-                    st.ignored.push(crate::strings::t(
-                        "events.k2.ignored.judge_approve",
-                        &[("seq", &seq.to_string())],
-                    ));
-                    return Flow::Skip;
-                }
-            } else if !decision_turn_ok(
-                ev["kind"].as_str().unwrap_or(""),
-                st,
-                turn_ix,
-                tseq,
-                changed,
-                seq,
-                &sv("quote"),
-                Decide::Approve,
-            ) {
-                st.ignored.push(crate::strings::t(
-                    "events.k2.ignored.amend_approve_turn",
-                    &[("seq", &seq.to_string())],
-                ));
-                return Flow::Skip;
-            }
-            if let Some(a) = st
-                .amends
-                .iter_mut()
-                .find(|a| a.id == id && a.status == "narrowed")
-            {
-                a.status = "approved".into();
-                st.amend_approved_seq = seq;
-                if by_judge {
-                    a.judged = true;
-                    a.seen = false;
-                    st.judged_unseen.push(id.clone());
-                    if st.absent.on {
-                        st.judged_absent.insert(id.clone());
-                    }
-                }
-                if let Some(c) = ev.get("content").and_then(|c| c.as_object()) {
-                    let m: BTreeMap<String, Value> =
-                        c.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-                    for (k, v) in &m {
-                        st.approved_content.insert(k.clone(), (seq, v.clone()));
-                    }
-                    a.approved = Some(m);
-                }
-                if !by_judge {
-                    st.turns[turn_ix[&tseq]].used = true;
-                }
-                // The findings it answers wait for the units it re-opens or adds to land again (R-38).
-                let answers = st
-                    .amends
-                    .iter()
-                    .find(|x| x.id == id)
-                    .map(|x| x.answers.clone())
-                    .unwrap_or_default();
-                if !answers.is_empty() {
-                    let mut units = crate::store::str_list(ev, "reopen_units");
-                    // A unit the amendment names or lists among its changes that has not landed is one it adds.
-                    if let Some(a) = st.amends.iter().find(|x| x.id == id) {
-                        let named = a.ids.iter().cloned().chain(
-                            a.changes
-                                .iter()
-                                .filter_map(|c| c["id"].as_str().map(String::from)),
-                        );
-                        for u in named.filter(|u| u.starts_with("U-")) {
-                            let landed = st.units.get(&u).is_some_and(|x| {
-                                matches!(x.state.as_str(), "landed" | "reviewed" | "review")
-                            });
-                            if !landed {
-                                units.push(u);
-                            }
-                        }
-                    }
-                    units.sort();
-                    units.dedup();
-                    st.amend_pending.push(crate::events::AmendPending {
-                        amend: id.clone(),
-                        answers,
-                        units,
-                        done: false,
-                    });
-                }
-                // The approved amendment re-opens what it touches: the units go back to work (what
-                // they landed stays in the log), the checkpoints open again, and the receipts for
-                // the changed checks that exist now stop counting.
-                for uid in crate::store::str_list(ev, "reopen_units") {
-                    if let Some(u) = st.units.get_mut(&uid) {
-                        if matches!(u.state.as_str(), "landed" | "reviewed" | "review") {
-                            u.state = "running".into();
-                        }
-                        u.rounds = 0;
-                        u.attempts = 0;
-                        u.reopened_by = id.clone();
-                        u.last_seq = seq;
-                        u.last_at = at.clone();
-                    }
-                }
-                crate::scope::unblock::replay(st, ev, &id, seq, at);
-                for k in crate::store::str_list(ev, "reopen_checkpoints") {
-                    st.closed.remove(&k);
-                }
-                let floor = ev["receipt_floor"].as_u64().unwrap_or(0);
-                for c in crate::store::str_list(ev, "reopen_checks") {
-                    let e = st.reopen_floor.entry(c.clone()).or_insert(0);
-                    if floor >= *e {
-                        st.reopen_by.insert(c, id.clone());
-                    }
-                    *e = (*e).max(floor);
-                }
-            }
-        }
-        "finding.judge.token" => crate::judge::findings::replay_token(st, ev, seq),
-        "finding.judge" => crate::judge::findings::replay_verdict(st, ev, seq),
-        "finding.judge.failed" => crate::judge::findings::replay_failed(st, ev, seq),
-        "finding.judge.seen" => crate::judge::findings::replay_seen(st, turn_ix, ev, seq),
-        "release.judge.token" => crate::judge::release::replay_token(st, ev, seq),
-        "release.judge" => crate::judge::release::replay_verdict(st, ev, seq),
-        "release.judge.failed" => crate::judge::release::replay_failed(st, ev, seq),
-        _ => {}
-    }
-    Flow::Done
-}
-
-/// The intents not archived: the count a message that carries a mark reads (K-11 finding r2.1).
-/// This is the thin form of C-66: it builds a context with no cache for its one call.
-pub fn intents_open(p: &Project) -> usize {
-    intents_open_cx(&mut Cx::uncached(p))
+    TURN_JUDGED_KINDS.contains(&kind)
 }
 
 /// `intents_open`, asking the command's context for the registry.
@@ -949,6 +599,47 @@ pub fn intents_open_cx(cx: &mut Cx) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_harmless_phrase_is_taken_out_only_as_it_stands_in_the_list() {
+        let words = Words::of(&crate::policy::HumanPol::default());
+        for fine in [
+            "No problem, go ahead.",
+            "Yes, no  changes needed.",
+            "Not bad!",
+            "Approve the changes",
+            "nothing to fix",
+            "Exchange items",
+        ] {
+            assert_eq!(words.refusal_in(fine), None, "{fine}");
+        }
+        for (text, word) in [
+            ("No. Problem: it is slow", "no"),
+            ("No, changes needed", "no"),
+            ("No\nproblem", "no"),
+            ("No problem, but not now", "not"),
+            ("Not badly made, no", "not"),
+            ("Please change  it", "change it"),
+            ("It needs changes", "needs changes"),
+            ("Fix N-1", "fix"),
+        ] {
+            assert_eq!(words.refusal_in(text).as_deref(), Some(word), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_harmless_phrase_with_no_letter_and_no_digit_is_passed_over() {
+        let human = crate::policy::HumanPol {
+            harmless_phrases: [",", " . ", "-", "no problem"].map(String::from).into(),
+            ..Default::default()
+        };
+        let words = Words::of(&human);
+        assert_eq!(words.refusal_in("Fine, no problem, go on."), None);
+        assert_eq!(
+            words.refusal_in("Fine, but not now.").as_deref(),
+            Some("not")
+        );
+    }
 
     /// The tie of the list (K-11 finding f1.2): a replay path that judges a turn for a kind outside the
     /// list stops at `decision_turn_ok`; a listed kind does not.
@@ -983,7 +674,5 @@ mod tests {
                 Decide::Approve
             ));
         }
-        assert!(judges_turn("checkpoint.fix.finding.settle"));
-        assert!(judges_turn("unit.finding.accept"));
     }
 }

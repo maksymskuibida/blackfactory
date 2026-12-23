@@ -1,5 +1,5 @@
 import type { Elements, RenderChildren } from 'claude-code'
-import type { FactoryPanelChoices, FactoryPanelData, FactoryPanelModel } from '../../types'
+import type { FactoryPanelChoices, FactoryPanelData } from '../../types'
 
 // The desktop surface's element table: the one surface the panel draws on.
 export type Ui = Elements['desktop']
@@ -16,21 +16,13 @@ export type Ctx = {
   now: number
   data: FactoryPanelData
   choices: FactoryPanelChoices
-  // The search field's change: the module keeps the text in the person's choices.
-  onSearch?: (value: string) => void
 }
 
-export type Width = 'narrow' | 'medium' | 'wide'
+export type Width = 'narrow' | 'wide'
 
-// One column under 48 columns, the steps in one row that wraps from 48, two columns from 80.
+// A narrow pane stacks what a wider one sets side by side.
 export function widthOf(cols: number): Width {
-  if (cols < 48) return 'narrow'
-  if (cols < 80) return 'medium'
-  return 'wide'
-}
-
-export function modelOf(ctx: Ctx): FactoryPanelModel | null {
-  return ctx.data.model
+  return cols < 48 ? 'narrow' : 'wide'
 }
 
 // Presses are handled by the module's ui.press hook, by the button's key.

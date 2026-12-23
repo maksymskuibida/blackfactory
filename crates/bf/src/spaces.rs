@@ -5,10 +5,11 @@
 
 use crate::decisions::Kind;
 use crate::events;
-use crate::intents::{decide, said_fields, Registry, Said};
+use crate::intents::{decide, said_fields, Said};
+use crate::lock::guards;
 use crate::refusal::{from_key, R};
+use crate::statecache::Cx;
 use crate::store::layout::{self, DEFAULT_SPACE};
-use crate::store::Project;
 use serde_json::json;
 use std::path::PathBuf;
 
@@ -20,15 +21,15 @@ pub struct Created {
 }
 
 /// Create a space on the human's quoted words.
-pub fn create(p: &Project, ctx: &crate::session::Ctx, name: &str, quote: &str) -> R<Created> {
+pub fn create(cx: &mut Cx, ctx: &crate::session::Ctx, name: &str, quote: &str) -> R<Created> {
+    let p = &cx.project().clone();
     layout::check_space(name)?;
-    if Registry::load(p)?.spaces.contains_key(name) {
+    if cx.registry_now()?.spaces.contains_key(name) {
         return Err(from_key("cli.spaces.name_taken", &[("name", name)]));
     }
-    let said = decide(p, ctx, Kind::Create, quote, name, None, true, false)?;
-    let _lock =
-        crate::lock::workspace(p, &crate::strings::t("lock.step.write_workspace_log", &[]))?;
-    if Registry::load(p)?.spaces.contains_key(name) {
+    let said = decide(cx, ctx, Kind::Create, quote, name, None, true, false)?;
+    let mut held = guards::workspace(cx, &crate::strings::t("lock.step.write_workspace_log", &[]))?;
+    if held.cx().registry()?.spaces.contains_key(name) {
         return Err(from_key("cli.spaces.name_taken", &[("name", name)]));
     }
     let mut l = p.layout.clone();
@@ -37,8 +38,7 @@ pub fn create(p: &Project, ctx: &crate::session::Ctx, name: &str, quote: &str) -
     for f in &folders {
         std::fs::create_dir_all(f)?;
     }
-    // The space's policy file is the default space's accepted copy, taken as accepted for the space
-    // by the same words (D-10, TH-6).
+    // The space's policy file takes its sections from the default space's file (D-10).
     let policy = crate::policy::space::write_new_space(p, name)?;
     let mut fields = said_fields(&said);
     fields["space"] = json!(name);
@@ -55,15 +55,19 @@ pub fn create(p: &Project, ctx: &crate::session::Ctx, name: &str, quote: &str) -
             events::Event::new("space.created", fields),
         )?;
     } else {
-        crate::spacefiles::write(p, &_lock, name, &copy, "space.created", fields)?;
+        crate::spacefiles::write(p, held.lock(), name, &copy, "space.created", fields)?;
+    }
+    if policy.is_some() {
+        crate::rulefiles::accept_own(p, &crate::policy::space::file_of(p, name))?;
     }
     said.release();
     Ok(Created { said, folders })
 }
 
 /// Archive a space on the human's quoted words.
-pub fn archive(p: &Project, ctx: &crate::session::Ctx, name: &str, quote: &str) -> R<Said> {
-    let reg = Registry::load(p)?;
+pub fn archive(cx: &mut Cx, ctx: &crate::session::Ctx, name: &str, quote: &str) -> R<Said> {
+    let p = &cx.project().clone();
+    let reg = cx.registry_now()?.clone();
     let Some(info) = reg.spaces.get(name) else {
         return Err(from_key("cli.spaces.unknown", &[("name", name)]));
     };
@@ -85,9 +89,8 @@ pub fn archive(p: &Project, ctx: &crate::session::Ctx, name: &str, quote: &str) 
             &[("name", name), ("intents", &open.join(", "))],
         ));
     }
-    let said = decide(p, ctx, Kind::Archive, quote, name, None, true, false)?;
-    let _lock =
-        crate::lock::workspace(p, &crate::strings::t("lock.step.write_workspace_log", &[]))?;
+    let said = decide(cx, ctx, Kind::Archive, quote, name, None, true, false)?;
+    let _held = guards::workspace(cx, &crate::strings::t("lock.step.write_workspace_log", &[]))?;
     let mut v = said_fields(&said);
     v["space"] = json!(name);
     events::append_to(
@@ -100,8 +103,9 @@ pub fn archive(p: &Project, ctx: &crate::session::Ctx, name: &str, quote: &str) 
 }
 
 /// Unarchive a space on the human's quoted words.
-pub fn unarchive(p: &Project, ctx: &crate::session::Ctx, name: &str, quote: &str) -> R<Said> {
-    let reg = Registry::load(p)?;
+pub fn unarchive(cx: &mut Cx, ctx: &crate::session::Ctx, name: &str, quote: &str) -> R<Said> {
+    let p = &cx.project().clone();
+    let reg = cx.registry_now()?.clone();
     match reg.spaces.get(name) {
         None => return Err(from_key("cli.spaces.unknown", &[("name", name)])),
         Some(i) if !i.archived => {
@@ -109,9 +113,8 @@ pub fn unarchive(p: &Project, ctx: &crate::session::Ctx, name: &str, quote: &str
         }
         _ => {}
     }
-    let said = decide(p, ctx, Kind::Unarchive, quote, name, None, true, false)?;
-    let _lock =
-        crate::lock::workspace(p, &crate::strings::t("lock.step.write_workspace_log", &[]))?;
+    let said = decide(cx, ctx, Kind::Unarchive, quote, name, None, true, false)?;
+    let _held = guards::workspace(cx, &crate::strings::t("lock.step.write_workspace_log", &[]))?;
     let mut v = said_fields(&said);
     v["space"] = json!(name);
     events::append_to(

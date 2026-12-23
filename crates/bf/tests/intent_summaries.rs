@@ -1,9 +1,9 @@
-//! U-18 (C-11, D-63, T-1, TH-9, TH-16): the sealed summary of each intent, written with the append,
-//! checked at the read by its seal, its names and its head, and rebuilt when any of them fails.
+//! U-18 (C-11, D-63, T-1, TH-9, TH-16): the sealed summary of each intent, written by the read that
+//! builds it, checked at the next read by its seal, its names and its head, and rebuilt when any of them fails.
 
-mod common;
-#[path = "support/cpu_time.rs"]
-mod cpu_time;
+use crate::common;
+#[path = "support/wall_time.rs"]
+mod wall_time;
 use common::*;
 use serde_json::json;
 use std::fs;
@@ -72,6 +72,11 @@ fn two() -> Fx {
     fx
 }
 
+/// The summary as a reader of another intent gets it.
+fn read(p: &Project, space: &str, name: &str) -> bf::refusal::R<summary::Summary> {
+    summary::read_stored(p, space, name).map(|(s, _)| s)
+}
+
 fn list_json(fx: &Fx) -> serde_json::Value {
     let o = bfs(fx, &["intent", "list", "--all", "--json"]);
     assert_eq!(o.code, 0, "{}", o.all());
@@ -81,7 +86,7 @@ fn list_json(fx: &Fx) -> serde_json::Value {
 #[test]
 fn intent_summaries_the_first_list_writes_a_sealed_summary_for_each_intent() {
     let fx = two();
-    assert!(file_of(&fx, "alpha").exists());
+    assert!(!file_of(&fx, "alpha").exists());
     list_json(&fx);
     for n in ["alpha", "beta"] {
         let v: serde_json::Value =
@@ -90,14 +95,15 @@ fn intent_summaries_the_first_list_writes_a_sealed_summary_for_each_intent() {
         assert_eq!(v["intent"], n);
         assert_eq!(v["state"], "design");
         assert!(v["seal"].as_str().unwrap().len() >= 32);
-        assert_eq!(v["waits"], json!([]));
+        assert_eq!(v["wait_kinds"], json!([]));
     }
 }
 
 #[test]
-fn intent_summaries_an_append_writes_the_summary_with_the_new_head() {
+fn intent_summaries_the_read_after_an_append_gives_and_writes_the_new_head() {
     let fx = two();
     let p = project(&fx);
+    list_json(&fx);
     events::append_to(
         &p,
         &Scope::Intent {
@@ -107,12 +113,12 @@ fn intent_summaries_an_append_writes_the_summary_with_the_new_head() {
         Event::new("cost.recorded", json!({"n": 1})),
     )
     .unwrap();
+    let s = read(&p, "default", "alpha").unwrap();
     let v: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(file_of(&fx, "alpha")).unwrap()).unwrap();
     assert_eq!(v["head_count"], events::read_head(&p).unwrap().count);
     let head = events::read_head(&p).unwrap();
     assert_eq!(v["head_hash"], head.last_hash.as_str());
-    let s = summary::read(&p, "default", "alpha").unwrap();
     assert_eq!(s.head_count, head.count);
 }
 
@@ -123,7 +129,6 @@ fn intent_summaries_a_summary_edited_by_hand_is_replayed_and_rewritten() {
     let f = file_of(&fx, "alpha");
     let mut v: serde_json::Value = serde_json::from_str(&fs::read_to_string(&f).unwrap()).unwrap();
     v["state"] = json!("complete");
-    v["merged"] = json!(true);
     let edited = v.to_string();
     fs::write(&f, &edited).unwrap();
     let l = list_json(&fx);
@@ -135,11 +140,10 @@ fn intent_summaries_a_summary_edited_by_hand_is_replayed_and_rewritten() {
         .unwrap()
         .clone();
     assert_eq!(a["state"], "design");
-    assert_eq!(a["merged"], false);
     assert_ne!(fs::read_to_string(&f).unwrap(), edited);
     let p = project(&fx);
     assert_eq!(
-        summary::read(&p, "default", "alpha").unwrap().state,
+        read(&p, "default", "alpha").unwrap().state,
         "design"
     );
 }
@@ -151,7 +155,7 @@ fn intent_summaries_a_summary_copied_from_another_intent_is_refused_by_its_seal(
     let a = fs::read_to_string(file_of(&fx, "alpha")).unwrap();
     fs::write(file_of(&fx, "beta"), &a).unwrap();
     let p = project(&fx);
-    let s = summary::read(&p, "default", "beta").unwrap();
+    let s = read(&p, "default", "beta").unwrap();
     assert_eq!(s.intent, "beta");
     let on_disk: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(file_of(&fx, "beta")).unwrap()).unwrap();
@@ -179,7 +183,7 @@ fn intent_summaries_a_missing_or_stale_summary_is_rebuilt() {
     )
     .unwrap();
     fs::write(file_of(&fx, "alpha"), &old).unwrap();
-    let s = summary::read(&p, "default", "alpha").unwrap();
+    let s = read(&p, "default", "alpha").unwrap();
     assert_eq!(s.head_count, events::read_head(&p).unwrap().count);
     assert_ne!(fs::read_to_string(file_of(&fx, "alpha")).unwrap(), old);
 }
@@ -212,138 +216,127 @@ fn timing_lists_twenty_intents() {
         .map(|i| file_of(&fx, &format!("work{i}")))
         .collect();
     for f in &files {
-        assert!(f.is_file(), "{f:?} was written with the creation");
-        fs::remove_file(f).unwrap();
+        let _ = fs::remove_file(f);
     }
-    let (_, took) = cpu_time::measure(|| list_json(&fx));
-    let rebuild = cpu_time::ms(took);
+    let (_, took) = wall_time::measure(|| list_json(&fx));
+    let rebuild = wall_time::ms(took);
     println!("rebuild of 20 summaries: {rebuild:.0} ms");
     assert!(files.iter().all(|f| f.is_file()), "every summary is back");
-    cpu_time::budget("rebuild of 20 summaries", rebuild, 5000.0);
+    wall_time::budget("rebuild of 20 summaries", rebuild, 5000.0);
     for args in [&["intent", "list"][..], &["space", "list"][..]] {
         let mut v = Vec::new();
         for _ in 0..200 {
-            let (o, took) = cpu_time::measure(|| bfs(&fx, args));
-            v.push(cpu_time::ms(took));
+            let (o, took) = wall_time::measure(|| bfs(&fx, args));
+            v.push(wall_time::ms(took));
             assert_eq!(o.code, 0, "{}", o.all());
         }
         let (med, p99) = stats(&mut v);
         println!("{args:?}: median {med:.0} ms, p99 {p99:.0} ms");
-        cpu_time::budget(&format!("{args:?} median"), med, 250.0);
-        cpu_time::budget(&format!("{args:?} p99"), p99, 1000.0);
+        wall_time::budget(&format!("{args:?} median"), med, 250.0);
+        wall_time::budget(&format!("{args:?} p99"), p99, 1000.0);
     }
 }
 
-#[test]
-fn intent_summaries_a_summary_stale_only_in_its_base_is_rebuilt() {
-    let fx = two();
-    list_json(&fx);
-    let p = project(&fx);
-    let before = summary::read(&p, "default", "alpha").unwrap();
-    // The note of a main branch moves with no change of the log's count or hash.
-    events::set_commits(&p, &[("main-repo".to_string(), "abc123".to_string())]).unwrap();
-    let after = summary::read(&p, "default", "alpha").unwrap();
-    assert_eq!(after.head_count, before.head_count);
-    assert_eq!(after.head_hash, before.head_hash);
-    assert_eq!(after.base.get("main-repo").map(String::as_str), Some("abc123"));
-    let on_disk: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(file_of(&fx, "alpha")).unwrap()).unwrap();
-    assert_eq!(on_disk["base"]["main-repo"], "abc123");
+
+// ---- the lists and the standing of an intent ----
+
+const DESIGN: &str = "# Design\n\n- N-1 | promise | The page loads in a second.\n";
+
+fn row(fx: &Fx) -> serde_json::Value {
+    let o = fx.must(&["intent", "list", "--json"]).json();
+    o["intents"][0].clone()
 }
 
-/// T-1 for the state changes: an append writes the summary and stays quick. A timing test.
-#[test]
-fn timing_append_writes_the_summary_quickly() {
-    let fx = two();
-    let p = project(&fx);
-    let mut v = Vec::new();
-    for n in 0..200 {
-        let t = cpu_time::thread_cpu();
-        events::append_to(
-            &p,
-            &Scope::Intent {
-                space: "default".into(),
-                intent: "alpha".into(),
-            },
-            Event::new("cost.recorded", json!({"n": n})),
-        )
-        .unwrap();
-        v.push(cpu_time::ms(cpu_time::thread_cpu().saturating_sub(t)));
-    }
-    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let (med, p99) = (v[100], v[198]);
-    println!("append with summary: median {med:.1} ms, p99 {p99:.1} ms");
-    cpu_time::budget("append median", med, 250.0);
-    cpu_time::budget("append p99", p99, 1000.0);
+fn write_design(fx: &Fx, text: &str) {
+    let dir = fx.project().records_dir();
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("design.md"), text).unwrap();
 }
 
-#[test]
-fn intent_summaries_a_record_changed_with_no_append_rebuilds_a_building_intent() {
-    let w = TwoIntents::new();
-    let p = w.project("default", "alpha");
-    let first = summary::read(&p, "default", "alpha").unwrap();
-    assert_eq!(first.state, "building");
-    assert!(!first.plan_stamp.is_empty());
-    let f = w
-        .root
-        .join("factory/spaces/default/intents/alpha/records/K-1.toml");
-    let mut text = fs::read_to_string(&f).unwrap();
-    text.push_str("\n# edited by hand, no event\n");
-    fs::write(&f, text).unwrap();
-    let second = summary::read(&p, "default", "alpha").unwrap();
-    assert_eq!(second.head_count, first.head_count);
-    assert_ne!(second.plan_stamp, first.plan_stamp);
-    let on_disk: serde_json::Value = serde_json::from_str(
-        &fs::read_to_string(w.root.join(".bf/intents/default/alpha/summary.json")).unwrap(),
-    )
-    .unwrap();
-    assert_eq!(on_disk["plan_stamp"], second.plan_stamp.as_str());
-    // A record that is no checkpoint is not what the state reads: it changes nothing.
-    fs::write(
-        w.root
-            .join("factory/spaces/default/intents/alpha/records/D-900.toml"),
-        "id=\"D-900\"\nkind=\"decision\"\n",
-    )
-    .unwrap();
-    assert_eq!(
-        summary::read(&p, "default", "alpha").unwrap().plan_stamp,
-        second.plan_stamp
-    );
+/// An intent whose design gate the human approved.
+fn designed() -> Fx {
+    let fx = Fx::light_intent();
+    write_design(&fx, DESIGN);
+    fx.must(&["gate", "open", "plan", "--kind", "design"]);
+    fx.must(&["page", "set", "gate-plan", "https://example.com/pages/plan"]);
+    assert_eq!(row(&fx)["waits"], json!(["gate"]));
+    fx.human("I approve the plan.");
+    fx.must(&["gate", "approve", "plan", "--quote", "I approve the plan"]);
+    fx
 }
 
-/// T-1 with building intents on a plan of 1,600 records: the stamp touches the checkpoint files only.
+/// A line of a machine without the key: it lies in a file of its own and not in the log.
+fn from_elsewhere(fx: &Fx, act: &str, data: serde_json::Value) {
+    let dir = fx.project().layout.intent_git().join("from");
+    fs::create_dir_all(&dir).unwrap();
+    let line = json!({"v": 1, "act": act, "at": "2026-01-01T00:00:00Z", "who": "s1", "machine": "m1", "data": data});
+    let file = dir.join("s1.m1.jsonl");
+    let before = fs::read_to_string(&file).unwrap_or_default();
+    fs::write(file, format!("{before}{line}\n")).unwrap();
+}
+
+/// What waits by the lists is what waits by `bf waiting`, after every change of a file that no line of the log tells.
 #[test]
-fn timing_lists_building_intents_with_many_records() {
-    let w = TwoIntents::new();
-    for i in ["alpha", "beta"] {
-        let dir = w
-            .root
-            .join("factory/spaces/default/intents")
-            .join(i)
-            .join("records");
-        for n in 1000..1800 {
-            fs::write(
-                dir.join(format!("D-{n}.toml")),
-                format!("id=\"D-{n}\"\nkind=\"decision\"\n"),
-            )
-            .unwrap();
-        }
+fn intent_summaries_the_lists_say_what_waits_from_the_records_and_the_lines_without_a_seal() {
+    let fx = designed();
+    let nothing = fx.must(&["waiting", "--json"]).json()["waiting"].clone();
+    assert_eq!(nothing, json!([]));
+    assert_eq!((&row(&fx)["state"], &row(&fx)["waits"]), (&json!("building"), &json!([])));
+    // A new promise is an open change, and the head of the log has not moved.
+    write_design(&fx, &format!("{DESIGN}- N-2 | promise | It works offline.\n"));
+    assert_eq!(row(&fx)["waits"], json!(["list"]));
+    // Once the human asked to take it back, it waits for Claude.
+    fx.must(&["next"]);
+    fx.human("Redo N-2.");
+    fx.must(&["word", "--quote", "Redo N-2", "--redo", "chg-N-2"]);
+    assert_eq!(row(&fx)["waits"], json!([]));
+    write_design(&fx, DESIGN);
+    assert_eq!(row(&fx)["waits"], json!([]));
+    let decision = json!({"important": true, "what": "One table.", "why": "Less code."});
+    from_elsewhere(&fx, "decision.added", decision);
+    assert_eq!(row(&fx)["waits"], json!(["list"]));
+}
+
+/// A record that does not read takes no list away, and the intent is not said to wait for a look at changes that
+/// nobody can know.
+#[test]
+fn intent_summaries_a_record_that_does_not_read_is_named_as_what_the_intent_waits_for() {
+    let fx = designed();
+    write_design(&fx, &format!("{DESIGN}- N-1 | promise | The same id again.\n"));
+    let r = row(&fx);
+    assert_eq!((&r["state"], &r["waits"]), (&json!("building"), &json!(["records"])));
+    let text = fx.must(&["intent", "list"]).stdout;
+    assert!(text.contains("a record that cannot be read"), "{text}");
+    write_design(&fx, DESIGN);
+    assert_eq!(row(&fx)["waits"], json!([]));
+}
+
+/// A folder of records that does not read is an error with its name. The promises in it are not taken for removed.
+#[test]
+fn intent_summaries_a_records_folder_that_does_not_read_is_named_and_removes_no_promise() {
+    use std::os::unix::fs::PermissionsExt;
+    let fx = designed();
+    let dir = fx.project().records_dir();
+    let more = dir.join("more");
+    // A link to itself does not read for anybody.
+    std::os::unix::fs::symlink(&more, &more).unwrap();
+    let check = || {
+        let o = fx.bf(&["status"]);
+        assert_ne!(o.code, 0, "{}", o.all());
+        assert!(o.all().contains(more.to_str().unwrap()), "{}", o.all());
+        assert_eq!(row(&fx)["waits"], json!(["records"]));
+    };
+    check();
+    fs::remove_file(&more).unwrap();
+    fs::create_dir(&more).unwrap();
+    fs::rename(dir.join("design.md"), more.join("design.md")).unwrap();
+    fx.must(&["status"]);
+    fs::set_permissions(&more, fs::Permissions::from_mode(0o000)).unwrap();
+    // The administrator reads every folder, so there is nothing to see then.
+    let closed = fs::read_dir(&more).is_err();
+    if closed {
+        check();
     }
-    let p = w.project("default", "alpha");
-    for i in ["alpha", "beta"] {
-        assert_eq!(summary::read(&p, "default", i).unwrap().state, "building");
-    }
-    let mut v = Vec::new();
-    for _ in 0..200 {
-        let t = cpu_time::thread_cpu();
-        for i in ["alpha", "beta"] {
-            summary::read(&p, "default", i).unwrap();
-        }
-        v.push(cpu_time::ms(cpu_time::thread_cpu().saturating_sub(t)));
-    }
-    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
-    let (med, p99) = (v[100], v[198]);
-    println!("two building intents, 1,600 records each: median {med:.1} ms, p99 {p99:.1} ms");
-    cpu_time::budget("building intents median", med, 50.0);
-    cpu_time::budget("building intents p99", p99, 200.0);
+    fs::set_permissions(&more, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(row(&fx)["waits"], json!([]));
 }

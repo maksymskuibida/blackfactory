@@ -20,13 +20,35 @@ static LOOKUP_NANOS: AtomicU64 = AtomicU64::new(0);
 
 static HOME: OnceLock<Option<PathBuf>> = OnceLock::new();
 
+/// The account's name, kept by the lookup of its home.
+static NAME: OnceLock<String> = OnceLock::new();
+
 /// The real home the account lookup gave, kept by the one `resolve` call (test seam build only).
 #[cfg(feature = "test_seam")]
 static REAL: OnceLock<Option<PathBuf>> = OnceLock::new();
 
 /// The account's home, asked of the account database once for each command (each process).
+#[cfg(not(feature = "test_seam"))]
 pub fn account_home() -> Option<PathBuf> {
     HOME.get_or_init(resolve).clone()
+}
+
+/// The same in a test build, where the fixture's home takes the real one's place: the lookup is still
+/// made once, and the variable is read at each call, so a setup that asked before the variable was set
+/// leaves no stale answer behind.
+#[cfg(feature = "test_seam")]
+pub fn account_home() -> Option<PathBuf> {
+    let real = HOME.get_or_init(resolve).clone();
+    match std::env::var_os("BF_TEST_ACCOUNT_HOME") {
+        Some(v) => absolute(PathBuf::from(v)),
+        None => real,
+    }
+}
+
+/// The name the account logs in with, from the same one lookup as its home.
+pub fn account_name() -> Option<String> {
+    let _ = account_home();
+    NAME.get().cloned()
 }
 
 /// The account database's answer alone, with no seam: the real home of the real user id. It asks
@@ -43,29 +65,15 @@ pub fn real_home() -> Option<PathBuf> {
     REAL.get().cloned().flatten()
 }
 
-/// The processor time of the calling thread in nanoseconds: the lookup's time is processor time, which
-/// the load of the machine does not move (R-120).
-#[cfg(feature = "test_seam")]
-fn thread_cpu_nanos() -> u64 {
-    let mut ts = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
-    // SAFETY: the pointer is to a live local.
-    unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
-    ts.tv_sec.max(0) as u64 * 1_000_000_000 + ts.tv_nsec.max(0) as u64
-}
-
 #[cfg(feature = "test_seam")]
 fn resolve() -> Option<PathBuf> {
-    let t = thread_cpu_nanos();
+    // Wall time: a lookup that waits for a directory service is what a caller would feel.
+    let t = std::time::Instant::now();
     let real = lookup();
-    LOOKUP_NANOS.store(thread_cpu_nanos().saturating_sub(t), Ordering::SeqCst);
+    let nanos = u64::try_from(t.elapsed().as_nanos()).unwrap_or(u64::MAX);
+    LOOKUP_NANOS.store(nanos, Ordering::SeqCst);
     let _ = REAL.set(real.clone());
-    match std::env::var_os("BF_TEST_ACCOUNT_HOME") {
-        Some(v) => absolute(PathBuf::from(v)),
-        None => real,
-    }
+    real
 }
 
 #[cfg(not(feature = "test_seam"))]
@@ -131,6 +139,10 @@ fn lookup() -> Option<PathBuf> {
             if rc != 0 || result.is_null() || pwd.pw_dir.is_null() {
                 return None;
             }
+            if !pwd.pw_name.is_null() {
+                let name = CStr::from_ptr(pwd.pw_name).to_string_lossy();
+                let _ = NAME.set(name.into_owned());
+            }
             let dir = CStr::from_ptr(pwd.pw_dir).to_bytes();
             return usable(PathBuf::from(OsStr::from_bytes(dir)));
         }
@@ -179,15 +191,4 @@ pub fn lookup_nanos() -> u64 {
 #[cfg(feature = "test_seam")]
 pub fn seam_set() -> bool {
     std::env::var_os("BF_TEST_ACCOUNT_HOME").is_some()
-}
-
-/// The folder `.local/state/blackfactory` under the `HOME` of the environment, only as text: where
-/// today's engine kept the state when `HOME` is set and is not the account's home. It is named in a
-/// refusal and never opened (D-48, R-9).
-pub fn env_home_state_text() -> Option<String> {
-    let h = std::env::var_os("HOME").map(PathBuf::from)?;
-    if h.as_os_str().is_empty() || !h.is_absolute() || Some(&h) == account_home().as_ref() {
-        return None;
-    }
-    Some(h.join(".local/state/blackfactory").display().to_string())
 }

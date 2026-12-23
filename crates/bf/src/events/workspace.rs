@@ -10,12 +10,6 @@ use crate::store::Project;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// The count of events in the workspace log, which a human turn stores to tell what came before it
-/// (D-52). A workspace with no log yet has a count of zero.
-pub fn workspace_count(p: &Project) -> R<u64> {
-    Ok(super::load_workspace_log(p)?.events.len() as u64)
-}
-
 /// One space as the workspace log last left it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpaceSt {
@@ -163,12 +157,6 @@ impl WorkspaceState {
     }
 }
 
-/// The kept decision events of the workspace log, each preceded by the message it names, so that
-/// `decisions::audit::rows` gives over them the rows of the whole log (C-48).
-pub fn workspace_decisions(p: &Project) -> R<Vec<serde_json::Value>> {
-    Ok(replay_workspace(p)?.decisions)
-}
-
 fn text(ev: &serde_json::Value, key: &str) -> String {
     ev[key].as_str().unwrap_or("").to_string()
 }
@@ -226,11 +214,6 @@ pub fn replay_workspace(p: &Project) -> R<WorkspaceState> {
 /// The same, with the cached head the state stands at, when the log is sound.
 pub(crate) fn replay_workspace_at(p: &Project) -> R<(WorkspaceState, Option<super::CachedHead>)> {
     super::memo::workspace_state_at(p)
-}
-
-/// The cached head a whole read of the workspace log ends at.
-pub(crate) fn head_of_whole(p: &Project, log: &super::Log) -> super::CachedHead {
-    super::memo::head_of_whole(p, log)
 }
 
 /// Fold events another append wrote (or a tail read) into a state, as the memo's warm path does: each
@@ -382,7 +365,9 @@ fn marks_turns(kind: &str, ev: &serde_json::Value) -> bool {
         "log.",
     ];
     ev.get("batch").is_some_and(|b| b.as_u64().is_some())
-        || !(kind == "human.turn.rejected" || PASSED_OVER.iter().any(|p| kind.starts_with(p)))
+        || !(kind == "human.turn.rejected"
+            || super::LEAD_KINDS.contains(&kind)
+            || PASSED_OVER.iter().any(|p| kind.starts_with(p)))
 }
 
 /// Settle `turns` and `marked_first` as `events::replay_log_with` gives them over the workspace log with
@@ -474,4 +459,10 @@ fn fold_extras(st: &mut WorkspaceState, ev: &serde_json::Value, kind: &str) {
         }
         st.decisions.push(ev.clone());
     }
+}
+
+/// The count of events in the workspace log, which a human turn stores to tell what came before it
+/// (D-52). A workspace with no log yet has a count of zero.
+pub fn workspace_count(p: &Project) -> R<u64> {
+    Ok(super::load_workspace_log(p)?.events.len() as u64)
 }

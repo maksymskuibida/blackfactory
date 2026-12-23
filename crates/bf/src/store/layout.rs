@@ -3,7 +3,6 @@
 //! copy are named. Every other part asks for a path here and never joins one itself; a test reads
 //! the engine's code for joins of the factory folder and of `.bf` outside this component.
 
-use super::Project;
 use crate::refusal::{from_key, R};
 use std::fs;
 use std::io;
@@ -19,13 +18,8 @@ pub const RESERVED_SPACES: [&str; 2] = ["log", "seen"];
 /// Names an intent of the default space may not take, whether or not the workspace is an old
 /// project (TH-10).
 pub const RESERVED_DEFAULT_INTENTS: [&str; 1] = [FIRST_INTENT];
-/// The reserved names as one constant: the first list is for a space, the second for an intent of
-/// the default space.
-pub const RESERVED: (&[&str], &[&str]) = (&RESERVED_SPACES, &RESERVED_DEFAULT_INTENTS);
 /// The longest name of a space or an intent.
 pub const NAME_MAX: usize = 40;
-/// The longest session id and repository name.
-pub const ID_MAX: usize = 64;
 
 const FACTORY: &str = "factory";
 const DOT_BF: &str = ".bf";
@@ -88,44 +82,6 @@ pub fn check_intent(space: &str, name: &str) -> R<()> {
     Ok(())
 }
 
-/// The form of a session id and of a repository name: letters, digits, dashes and underscores,
-/// one to 64 characters, never one that starts with a dot (so never `..`).
-fn id_form_ok(name: &str) -> bool {
-    !name.is_empty()
-        && name.len() <= ID_MAX
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
-}
-
-/// A session id, from the harness's session file, from a variable or from the hook's payload:
-/// letters, digits and dashes, at most 64 characters.
-pub fn check_session_id(id: &str) -> R<()> {
-    let ok = !id.is_empty()
-        && id.len() <= ID_MAX
-        && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
-    if ok {
-        Ok(())
-    } else {
-        Err(bad_name(id, "layout.name.session.form"))
-    }
-}
-
-/// The repository name given to `bf knowledge`, before any path is built from it.
-pub fn check_repo_name(name: &str) -> R<()> {
-    if id_form_ok(name) {
-        Ok(())
-    } else {
-        Err(bad_name(name, "layout.name.repo.form"))
-    }
-}
-
-/// The path, relative to a space's folder, of the file of git object ids that lies beside a repository's
-/// code knowledge note (D-203): `code/<repo>.files.toml`. The name is checked by `check_repo_name`.
-pub fn code_ids_rel(repo: &str) -> String {
-    format!("code/{repo}.files.toml")
-}
-
 // ---- roots and paths ----
 
 /// Where a command acts: the workspace root, and the space and the intent in hand.
@@ -174,7 +130,9 @@ pub fn workspace_file(root: &Path) -> PathBuf {
 pub fn workspace_above(start: &Path) -> Option<PathBuf> {
     start
         .ancestors()
-        .find(|d| workspace_file(d).is_file() && config_file(d).is_file())
+        .find(|d| {
+            crate::missing::is_file(workspace_file(d)) && crate::missing::is_file(config_file(d))
+        })
         .map(|d| d.to_path_buf())
 }
 // ---- git worktrees of a workspace ----
@@ -202,10 +160,10 @@ fn main_of_gitdir(gitdir: &Path) -> Option<PathBuf> {
 pub fn linked_worktree(path: &Path) -> Option<Linked> {
     for d in path.ancestors() {
         let dot = d.join(".git");
-        if dot.is_dir() {
+        if crate::missing::is_dir(&dot) {
             return None;
         }
-        if dot.is_file() {
+        if crate::missing::is_file(&dot) {
             let main = main_of_gitdir(&super::read_gitdir_file(&dot)?)?;
             return Some(Linked {
                 top: d.to_path_buf(),
@@ -228,6 +186,25 @@ pub enum Checkout {
         copy: PathBuf,
         root: PathBuf,
     },
+}
+
+/// The folder that is, for `start`, the same place as the project folder `root`: the one in the linked worktree
+/// that `start` lies in, and else `root` itself. The engine keeps its record in the main checkout, but a session
+/// in a worktree runs the `.claude` folder of the worktree.
+pub fn own_checkout(start: &Path, root: &Path) -> PathBuf {
+    let real = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let copy = linked_worktree(&real(start)).and_then(|l| {
+        let root = real(root);
+        // A project that lies in the worktree itself is one of its own.
+        if root.starts_with(&l.top) {
+            return None;
+        }
+        // `components` leaves out the separator that a join with an empty path adds.
+        let copy = l.top.join(root.strip_prefix(&l.main).ok()?);
+        Some(copy.components().collect::<PathBuf>())
+    });
+    copy.filter(|c| c.is_dir())
+        .unwrap_or_else(|| root.to_path_buf())
 }
 
 /// The project id a workspace folder's config file names, `None` when it names none.
@@ -287,39 +264,6 @@ pub fn checkout_of(start: &Path) -> Checkout {
     }
 }
 
-/// The worktree's copy of the workspace `root` that this process runs in, if it runs in one: the
-/// place where a role of a worktree session writes its hand-ins (drafts, pages, the idea), since the
-/// host refuses a hand-written file of a worktree session in the main checkout (J17).
-pub fn session_copy(root: &Path) -> Option<PathBuf> {
-    let cwd = fs::canonicalize(std::env::current_dir().ok()?).ok()?;
-    match checkout_of(&cwd) {
-        Checkout::Main {
-            copy, root: main, ..
-        } if fs::canonicalize(&main).ok()? == fs::canonicalize(root).ok()? => Some(copy),
-        _ => None,
-    }
-}
-
-/// Is a path below a workspace's `.bf/` folder one of the hand-in folders: the shared drafts and pages,
-/// or the drafts and pages of an intent (`intents/<space>/<intent>/drafts|pages/...`)? A worktree's copy
-/// of these folders takes a worktree session's hand-ins (J17); every other part of `.bf/` stays the
-/// engine's.
-pub fn is_hand_in_rel(rel: &Path) -> bool {
-    let parts: Vec<String> = rel
-        .components()
-        .map(|c| c.as_os_str().to_string_lossy().to_string())
-        .collect();
-    let open = |s: &str| s == "drafts" || s == "pages";
-    if parts.iter().any(|p| p == "..") {
-        return false;
-    }
-    match parts.as_slice() {
-        [first, _, ..] if open(first) => true,
-        [i, _, _, f, _, ..] if i == "intents" && open(f) => true,
-        _ => false,
-    }
-}
-
 /// A path as the engine reads it: a path inside a worktree's copy of a workspace is the same place in
 /// the main checkout; every other path is itself.
 pub fn as_in_main(path: &Path) -> PathBuf {
@@ -369,11 +313,12 @@ pub fn worktree_copies(root: &Path) -> Vec<PathBuf> {
 
 /// The installed instructions of the harness in a workspace folder: the places under `.claude/` that
 /// the installer writes. A worktree's copy is compared with the main checkout's by these.
-pub const INSTALLED: [&str; 7] = [
+pub const INSTALLED: [&str; 8] = [
     "settings.json",
     "skills/factory",
     "skills/factory-panel",
     "agents",
+    "rules/factory.md",
     "commands",
     "hooks",
     "ux",
@@ -441,7 +386,7 @@ pub fn find_roots(start: &Path) -> Option<(PathBuf, PathBuf)> {
     if let Some(dir) = workspace_above(start) {
         let t = start
             .ancestors()
-            .find(|d| d.join(".git").exists())
+            .find(|d| crate::missing::exists(d.join(".git")))
             .map(|d| d.to_path_buf())
             .unwrap_or_else(|| dir.clone());
         return Some((dir, t));
@@ -449,10 +394,10 @@ pub fn find_roots(start: &Path) -> Option<(PathBuf, PathBuf)> {
     let mut top: Option<PathBuf> = None;
     for dir in start.ancestors() {
         let dot = dir.join(".git");
-        if top.is_none() && dot.exists() {
+        if top.is_none() && crate::missing::exists(&dot) {
             top = Some(dir.to_path_buf());
         }
-        if dot.is_file() {
+        if crate::missing::is_file(&dot) {
             if let Some(gd) = super::read_gitdir_file(&dot) {
                 if let Some(main) = super::main_root_from_gitdir(&gd) {
                     if config_file(&main).is_file() {
@@ -462,7 +407,7 @@ pub fn find_roots(start: &Path) -> Option<(PathBuf, PathBuf)> {
             }
             continue;
         }
-        if config_file(dir).is_file() {
+        if crate::missing::is_file(config_file(dir)) {
             let t = top.unwrap_or_else(|| dir.to_path_buf());
             return Some((dir.to_path_buf(), t));
         }
@@ -472,6 +417,14 @@ pub fn find_roots(start: &Path) -> Option<(PathBuf, PathBuf)> {
 /// The project folder above `start` by the one rule of discovery.
 pub fn project_root(start: &Path) -> Option<PathBuf> {
     find_roots(start).map(|(r, _)| r)
+}
+/// The advisor's text of the one flow, which the engine prints and does not enforce.
+pub fn advice_file(root: &Path) -> PathBuf {
+    root.join(FACTORY).join("policy.md")
+}
+/// The lead's list of what costs time in a build. The engine reads its open lines and nothing else.
+pub fn slowness_file(root: &Path) -> PathBuf {
+    root.join(FACTORY).join("slowness.md")
 }
 pub fn policy_file(root: &Path) -> PathBuf {
     root.join(FACTORY).join("policy.toml")
@@ -487,6 +440,23 @@ pub fn workspace_log(root: &Path) -> PathBuf {
 /// The path of the flat first intent's log, for a folder that may not be a workspace yet.
 pub fn flat_log_file(root: &Path) -> PathBuf {
     root.join(FACTORY).join("log/events.jsonl")
+}
+/// The places below a workspace folder that only the engine writes, as paths from it: its private folder,
+/// the flat run's log, receipts and evidence, the workspace's log, and the same three folders of each run
+/// that lies on the disk.
+pub fn engine_places(root: &Path) -> Vec<String> {
+    let three = |at: &str| ["log/", "receipts/", "evidence/"].map(|f| format!("{at}{f}"));
+    let mut out = vec![format!("{DOT_BF}/"), format!("{FACTORY}/spaces/log/")];
+    out.extend(three(&format!("{FACTORY}/")));
+    for (space, intent) in intents_of(root) {
+        if (space.as_str(), intent.as_str()) != (DEFAULT_SPACE, FIRST_INTENT) {
+            out.extend(three(&format!(
+                "{FACTORY}/spaces/{space}/intents/{intent}/"
+            )));
+        }
+    }
+    out.sort();
+    out
 }
 /// The workspace's folder of private files.
 pub fn workspace_bf(root: &Path) -> PathBuf {
@@ -559,14 +529,6 @@ pub fn split_work_path(root: &Path, path: &Path) -> Option<WorkSplit> {
     })
 }
 
-/// The working copy a directory lies in, from the path alone: the id of the copy and the intent that
-/// owns it. A flag or a session file never moves it. A copy that a worktree session's command made lies
-/// below that worktree's `.bf/work`, at the same place as in the main checkout, and is read by that place.
-pub fn copy_of(root: &Path, cwd: &Path) -> Option<(Option<(String, String)>, String)> {
-    let s = split_work_path(root, cwd).or_else(|| split_work_path(root, &as_in_main(cwd)))?;
-    Some((s.owner, s.id?))
-}
-
 /// The same place as `path`, a path below the workspace `root` of the main checkout, in a worktree's
 /// copy `copy` of that workspace.
 pub fn same_place_in(root: &Path, copy: &Path, path: &Path) -> Option<PathBuf> {
@@ -608,13 +570,14 @@ pub fn workspace_head(state_dir: &Path) -> PathBuf {
     state_dir.join("workspace.head.json")
 }
 
-/// The intents of a workspace as D-48 lays them out: a `factory/records/` folder is the intent
-/// `default/first`, and each folder under `factory/spaces/<space>/intents/` is one; nothing else
+/// The intents of a workspace as D-48 lays them out: a `factory/records/` folder or a
+/// `factory/log/events.jsonl` file is the intent `default/first`, and each folder under `factory/spaces/<space>/intents/` is one; nothing else
 /// under `factory/spaces/` counts. Sorted. A folder never seen reads as empty.
 pub fn intents_of(root: &Path) -> Vec<(String, String)> {
     let factory = root.join(FACTORY);
     let mut out = Vec::new();
-    if factory.join("records").is_dir() {
+    // Its log is enough: git takes the folder of the records away with the last file in it.
+    if factory.join("records").is_dir() || factory.join("log/events.jsonl").is_file() {
         out.push((DEFAULT_SPACE.to_string(), FIRST_INTENT.to_string()));
     }
     let spaces_dir = factory.join("spaces");
@@ -632,7 +595,12 @@ pub fn intents_of(root: &Path) -> Vec<(String, String)> {
     out
 }
 
-/// The folders a new project of today's engine starts with, relative to its root.
+/// The folders of a new project of the one flow, which holds no intent yet.
+pub fn empty_folders(root: &Path) -> Vec<PathBuf> {
+    vec![root.join(FACTORY).join("spaces"), root.join(DOT_BF)]
+}
+
+/// The folders a project of the old flow starts with.
 pub fn init_folders(root: &Path) -> Vec<PathBuf> {
     ["records", "receipts", "evidence", "log"]
         .iter()
@@ -709,9 +677,6 @@ impl Layout {
     pub fn workspace_bf(&self) -> PathBuf {
         workspace_bf(&self.root)
     }
-    pub fn workspace_state(&self, state_dir: &Path) -> PathBuf {
-        state_dir.to_path_buf()
-    }
 
     // The three roots of a space.
     pub fn space_git(&self) -> PathBuf {
@@ -760,30 +725,23 @@ impl Layout {
     pub fn receipts_dir(&self) -> PathBuf {
         self.intent_git().join("receipts")
     }
-    pub fn evidence_dir(&self) -> PathBuf {
-        self.intent_git().join("evidence")
-    }
     pub fn log_file(&self) -> PathBuf {
         self.intent_git().join("log/events.jsonl")
     }
+    /// The jobs Claude writes for other sessions, and what they hand back.
+    pub fn jobs_dir(&self) -> PathBuf {
+        self.intent_git().join("jobs")
+    }
+    pub fn handbacks_dir(&self) -> PathBuf {
+        self.intent_git().join("handbacks")
+    }
     pub fn idea_file(&self) -> PathBuf {
         self.intent_git().join("idea.md")
-    }
-    /// The mirror of the default check settings: the flat intent's own file, else the space's.
-    pub fn checks_mirror(&self) -> PathBuf {
-        if self.is_flat() {
-            self.workspace_git().join("checks.json")
-        } else {
-            self.space_git().join("checks.json")
-        }
     }
 
     // The private files of the intent under `.bf/`.
     pub fn drafts_dir(&self) -> PathBuf {
         self.intent_bf().join("drafts")
-    }
-    pub fn briefs_dir(&self) -> PathBuf {
-        self.intent_bf().join("briefs")
     }
     pub fn pages_dir(&self) -> PathBuf {
         self.intent_bf().join("pages")
@@ -802,10 +760,6 @@ impl Layout {
                 .join(self.intent_name())
         }
     }
-    /// The working copy of a unit or a checkpoint.
-    pub fn work_copy(&self, id: &str) -> PathBuf {
-        self.work_dir().join(id)
-    }
 
     // The files of the intent in the state folder.
     pub fn head_file(&self, state_dir: &Path) -> PathBuf {
@@ -815,17 +769,7 @@ impl Layout {
         self.intent_state(state_dir).join("tokens.json")
     }
     pub fn programs_file(&self, state_dir: &Path) -> PathBuf {
-        self.intent_state(state_dir).join("programs.json")
-    }
-
-    /// The name of a branch of the intent in hand: the flat intent keeps `<prefix><id>`, every other
-    /// intent holds `<prefix><space>/<intent>/<id>`, so two intents never share a branch (R-11).
-    pub fn branch(&self, prefix: &str, id: &str) -> String {
-        if self.is_flat() {
-            format!("{prefix}{id}")
-        } else {
-            format!("{prefix}{}/{}/{id}", self.space, self.intent_name())
-        }
+        self.intent_state(state_dir).join("check-programs.json")
     }
 }
 
@@ -869,85 +813,4 @@ pub fn list_names(dir: &Path) -> R<Vec<String>> {
     }
 }
 
-/// The text of a file the engine has never seen: empty when it does not exist.
-pub fn read_or_empty(path: &Path) -> R<String> {
-    match fs::read_to_string(path) {
-        Ok(t) => Ok(t),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
-        Err(e) => Err(e.into()),
-    }
-}
-
-/// The text of a file that may be known: `None` when it never was, a refusal when `known` and it is
-/// gone (a policy file with an accepted copy, a log with a head, a file the engine wrote).
-pub fn read_known(path: &Path, known: bool) -> R<Option<String>> {
-    match fs::read_to_string(path) {
-        Ok(t) => Ok(Some(t)),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            if known {
-                Err(from_key(
-                    "layout.gone",
-                    &[("path", &path.to_string_lossy())],
-                ))
-            } else {
-                Ok(None)
-            }
-        }
-        Err(e) => Err(e.into()),
-    }
-}
-
-/// Whether a branch the engine is about to create stands in the repository as a local branch or as a
-/// branch of a remote. A failure of git is an error, never "not taken".
-pub fn branch_taken(repo: &Path, branch: &str) -> R<bool> {
-    let o = crate::gitx::run(
-        repo,
-        &[
-            "for-each-ref",
-            "--format=%(refname)",
-            "refs/heads",
-            "refs/remotes",
-        ],
-        &[],
-    )?;
-    if !o.ok {
-        return Err(from_key(
-            "layout.branch.lookup",
-            &[("repo", &repo.to_string_lossy())],
-        ));
-    }
-    let local = format!("refs/heads/{branch}");
-    let tail = format!("/{branch}");
-    Ok(o.stdout.lines().any(|l| {
-        l == local
-            || (l.starts_with("refs/remotes/")
-                && l.ends_with(&tail)
-                && l["refs/remotes/".len()..].contains('/'))
-    }))
-}
-
-/// A command about to create `branch` is refused when it already stands and the engine did not make
-/// it for this intent (`ours` false); nothing is built on a foreign branch (R-11).
-pub fn refuse_foreign_branch(repo: &Path, branch: &str, ours: bool) -> R<()> {
-    if !ours && branch_taken(repo, branch)? {
-        return Err(from_key("layout.branch.foreign", &[("branch", branch)]));
-    }
-    Ok(())
-}
-
 // ---- canvas snapshots (C-31, D-66) ----
-
-/// The folder of snapshot files.
-pub fn snapshots_dir(p: &Project) -> PathBuf {
-    p.factory().join("mockups")
-}
-
-/// The file of the snapshot with this hash, or `None` unless the hash is 64 lower-case hex digits, so no
-/// other text can ever name a path (TH-6).
-pub fn snapshot_path(p: &Project, hash: &str) -> Option<PathBuf> {
-    let ok = hash.len() == 64
-        && hash
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-    ok.then(|| snapshots_dir(p).join(format!("{hash}.json")))
-}

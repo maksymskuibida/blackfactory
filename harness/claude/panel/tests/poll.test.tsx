@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { everyState, waitEntry, waitingOf } from '../fixtures/factory'
+import { full } from '../fixtures/factory'
 import { BAND_FOR_TESTS, PANE, bandProps, engine, paneProps, statusCalls } from './support'
 
 const COMMAND_ONLY = { options: { panel: 'command' } } as const
@@ -10,9 +10,13 @@ function restCalls(calls: string[]): number {
 }
 
 async function begin($: any, on: any) {
-  const env = engine(on, everyState())
+  const env = engine(on, full())
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   return env
+}
+
+function change(world: any, over: Record<string, unknown>) {
+  if (typeof world.scenario !== 'string') world.scenario.status = { ...world.scenario.status, ...over }
 }
 
 test('nothing is polled while the pane is not placed and the status line is not on screen', COMMAND_ONLY, async ($, on) => {
@@ -26,16 +30,13 @@ test('with the status line on screen the engine runs one status read per interva
   const { world, clock } = await begin($, on)
   const ui = await $.ui.mount({ ...BAND_FOR_TESTS, surface: 'desktop', props: bandProps() })
   const rest = restCalls(world.calls)
-  const otherRest = world.calls.filter(c => c !== 'status --json' && c !== 'waiting --json').length
   await clock.advance(5_000)
   expect(statusCalls(world)).toBe(2)
   await clock.advance(5_000)
   expect(statusCalls(world)).toBe(3)
   await clock.advance(15_000)
   expect(statusCalls(world)).toBe(6)
-  // The count never changed: only the list of what waits was read, once for each poll.
-  expect(restCalls(world.calls)).toBe(rest + 5)
-  expect(world.calls.filter(c => c !== 'status --json' && c !== 'waiting --json').length).toBe(otherRest)
+  expect(restCalls(world.calls)).toBe(rest)
   await ui.unmount()
 })
 
@@ -43,66 +44,28 @@ test('the rest is read once when the event count changed', COMMAND_ONLY, async (
   const { world, clock } = await begin($, on)
   const ui = await $.ui.mount({ ...BAND_FOR_TESTS, surface: 'desktop', props: bandProps() })
   const rest = restCalls(world.calls)
-  if (world.scenario !== 'not-factory' && world.scenario !== 'no-engine') {
-    world.scenario.status = { ...world.scenario.status, events: 999 }
-  }
+  change(world, { events: 999 })
   await clock.advance(5_000)
   expect(restCalls(world.calls)).toBe(rest + 4)
   await clock.advance(5_000)
-  // The next poll finds the count the same and reads the list alone.
-  expect(restCalls(world.calls)).toBe(rest + 5)
+  expect(restCalls(world.calls)).toBe(rest + 4)
   await ui.unmount()
 })
 
-test('a poll reads the list of what waits, and a change of that list alone changes the card', COMMAND_ONLY, async ($, on) => {
+test('a poll of the pane follows the status, and never measures sizes', COMMAND_ONLY, async ($, on) => {
   const { world, clock } = await begin($, on)
   await $.command.run({ command: 'factory-panel', args: '' } as never)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: paneProps(64) })
-  const waits = () => world.calls.filter(c => c === 'waiting --json').length
-  const before = waits()
-  const rest = restCalls(world.calls)
+  await ui.press({ key: 'tab:cleanup' })
+  const sized = () => world.calls.filter(c => c === 'cleanup list --json').length
+  expect(sized()).toBe(1)
+  change(world, { events: 999 })
+  await clock.advance(30_000)
+  expect(sized()).toBe(1)
+  await ui.press({ key: 'tab:overview' })
+  change(world, { waiting: ['A new thing waits.'] })
   await clock.advance(5_000)
-  // The count did not change: the list is read, nothing else is.
-  expect(waits()).toBe(before + 1)
-  expect(restCalls(world.calls)).toBe(rest + 1)
-  expect(await ui.find({ key: 'wait-row-0' })).toBe(undefined)
-  if (world.scenario !== 'not-factory' && world.scenario !== 'no-engine') {
-    world.scenario.waiting = waitingOf([waitEntry('default', 'other', 'gate', 'Decide the gate of another intent')])
-  }
-  await clock.advance(5_000)
-  expect(waits()).toBe(before + 2)
-  expect((await ui.find({ key: 'wait-row-0' }))?.key).toBe('wait-row-0')
-  await ui.unmount()
-})
-
-test('a changed event count reads the plan and run views again for the open tab and record', { ...COMMAND_ONLY, timeoutMs: 30000 }, async ($, on) => {
-  const { world, clock } = await begin($, on)
-  await $.command.run({ command: 'factory-panel', args: '' } as never)
-  const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: paneProps(64) })
-  await ui.press({ key: 'tabs:plan' })
-  const count = (what: string) => world.calls.filter(c => c === what).length
-  const plans = count('view plan --json')
-  const runs = count('view run --json')
-  // The count did not change: the views are not read again.
-  await clock.advance(5_000)
-  expect(count('view plan --json')).toBe(plans)
-  if (world.scenario !== 'not-factory' && world.scenario !== 'no-engine') {
-    world.scenario.status = { ...world.scenario.status, events: 999 }
-  }
-  await clock.advance(5_000)
-  expect([plans, count('view plan --json')]).toEqual([plans, plans + 1])
-  expect(count('view run --json')).toBe(runs + 1)
-  await clock.advance(5_000)
-  expect(count('view plan --json')).toBe(plans + 1)
-  // A record open on a unit: its receipts are read again on the next change.
-  const keys = (await ui.findAll({ type: 'Button' })).map((b: { key?: string }) => b.key ?? '')
-  await ui.press({ key: keys.find((k: string) => k.startsWith('open:U-1@'))! })
-  const afterOpen = count('view run --json')
-  if (world.scenario !== 'not-factory' && world.scenario !== 'no-engine') {
-    world.scenario.status = { ...world.scenario.status, events: 1000 }
-  }
-  await clock.advance(5_000)
-  expect(count('view run --json')).toBe(afterOpen + 1)
+  expect(await ui.find({ type: 'Text', text: 'A new thing waits.' })).toBeDefined()
   await ui.unmount()
 })
 

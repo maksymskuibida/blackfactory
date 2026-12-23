@@ -12,6 +12,11 @@ use std::path::PathBuf;
 /// field holds the SHA-256 and the length of the snapshot's bytes.
 pub(crate) const FILE_FIELDS: [&str; 3] = ["snapshot_file", "changes_file", "content_file"];
 
+/// Whether an event names a snapshot file.
+pub(crate) fn names_a_file(ev: &Value) -> bool {
+    FILE_FIELDS.iter().any(|f| ev.get(f).is_some())
+}
+
 /// The folder of the snapshot files of a place's log.
 pub(crate) fn dir(p: &Project, place: Place) -> PathBuf {
     place

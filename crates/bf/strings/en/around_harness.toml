@@ -1,0 +1,23 @@
+# `bf harness check`: what is installed in the project's `.claude` folder against what this engine ships.
+
+"harness.current" = "The harness in {dir} is current: {files} files and {hooks} hooks match what this engine ships."
+"harness.not_current" = "The harness in {dir} is not current."
+"harness.missing" = "Missing: {path}"
+"harness.differs" = "Differs from the shipped file: {path}"
+"harness.retired" = "Belongs to an older harness and must be gone: {path}"
+"harness.hook_missing" = "Hook not wired: {event} runs `{command}` for {matcher}."
+"harness.hook_short" = "The time limit of the hook for {event} ({command}) is {have} s and must be at least {want} s"
+"harness.matcher.any" = "every use"
+"harness.allow_missing" = "Permission rule missing: {rule}"
+"harness.status_line_missing" = "The status line is not `{command}`."
+"harness.settings_unreadable" = "`settings.json` is missing or cannot be read, so no hook or permission rule counts as installed."
+"harness.nothing_changed" = "The check changed nothing. To bring this folder up to date, run `harness/claude/install.sh {dir}` in the engine's source folder."
+"harness.reload" = "A running session picks up changed hooks, permission rules, the status line, skills and agent files without a restart. A renamed skill needs one, and the desktop panel needs `/reload-plugins`."
+"harness.deny_missing" = "Deny rule missing: {rule}"
+"harness.status_line_kept" = "The project keeps a status line of its own."
+"harness.start" = "The harness in {dir} is out of date. Run `bf harness check` there to see what differs and what to do."
+
+"harness.refuse.what" = "run `bf harness` with this subcommand"
+"harness.refuse.why" = "only `bf harness check` exists: it compares the project's `.claude` folder with what this engine ships and changes nothing"
+"harness.refuse.step" = "Run `bf harness check` to see what is missing, what differs and what must be gone."
+"harness.refuse.worked" = "`bf harness check` prints whether the harness is current, then each difference on a line of its own."

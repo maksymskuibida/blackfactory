@@ -9,8 +9,19 @@
 //!   is lost and the fingerprint still covers it.
 //! - Prose lines outside items are ignored.
 //!
-//! It stops only where silence would hide a promise: a tab in the indentation, a line that looks like an
-//! item (`- ` or two bars) but lacks an id, a kind or a sentence, and an id the page cannot be marked by.
+//! It stops only where silence would hide a promise or words of one:
+//! - a tab in the indentation;
+//! - a line that looks like an item (`- ` or two bars) but lacks its dash, an id, a kind or a sentence; before
+//!   the first section, where a plain bullet is prose, only a `- ` line that holds a bar or a line with two bars
+//!   that is no head line;
+//! - an indented `- ID | kind | ...`, outside the parts whose text is copied from elsewhere
+//!   ([`COPIED_PARTS`]);
+//! - an item's words that stand outside it: a line at the left edge right under the item's lines, and an
+//!   indented `name: text` below a line at the left edge, whose item is missing;
+//! - an id the page cannot be marked by.
+//!
+//! The lines under the head line `changes:` are text and never stop it.
+//!
 //! The stop is an input error that names the file and the line; it is not a rule of the flow.
 //!
 //! A promise is an item of kind `promise`, or of a kind that the head line `approve:` names. Its id is
@@ -20,10 +31,13 @@ use super::fingerprint::{self, Promise};
 use std::collections::HashMap;
 
 /// The longest id, and what an id may hold: a mark is stored in a document named after the item.
-const ID_MAX: usize = 80;
+pub const ID_MAX: usize = 80;
 
 /// The kind of item that is a promise without being named by `approve:`.
 pub const PROMISE_KIND: &str = "promise";
+
+/// The parts whose further lines are copied text and may hold anything, a line that looks like an item too.
+const COPIED_PARTS: [&str; 4] = ["code", "quote", "more", "steps"];
 
 /// One item: `- ID | kind | Sentence.` and what is indented under it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,6 +48,9 @@ pub struct Item {
     /// The parts under the item in file order: lower-case name and text. A line that is no `name: text` is a
     /// part with the name `""`. Lines indented deeper than a part continue it, joined by a line break.
     pub parts: Vec<(String, String)>,
+    /// The text of each `code` part with its line breaks and indentation, in order. The part of that name holds
+    /// the same words trimmed, which is what the fingerprint covers.
+    pub code: Vec<String>,
     /// The line of the item in its file, counted from one.
     pub line: usize,
     /// The `##` section and the `###` group the item stands in, as written (empty before the first).
@@ -41,13 +58,28 @@ pub struct Item {
     pub group: String,
 }
 
+/// A `##` section or a `###` group of a file: its heading as written and its note.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Heading {
+    pub name: String,
+    pub note: String,
+    /// The line of the heading in its file, counted from one.
+    pub line: usize,
+    /// The groups of a section, in order. A group holds none.
+    pub groups: Vec<Heading>,
+}
+
 /// One parsed file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Page {
     pub file: String,
     pub title: String,
-    /// The head lines in file order, keys in lower case.
+    /// The head lines in file order, keys in lower case; what follows `string.` stays as written.
     pub head: Vec<(String, String)>,
+    /// The lines under `changes:`, in order.
+    pub changes: Vec<String>,
+    /// The sections in file order, also one that holds no item.
+    pub sections: Vec<Heading>,
     pub items: Vec<Item>,
 }
 
@@ -58,9 +90,14 @@ pub enum Fault {
     TabIndent,
     /// A line that looks like an item but lacks an id, a kind or a sentence.
     BadItemLine { text: String },
+    /// An indented line that looks like an item. It would be read as text of the item above it.
+    IndentedItem { text: String },
+    /// A line that belongs to an item but stands outside it: the end of a sentence at the left edge, or an
+    /// indented part below such a line.
+    CutOff { text: String },
     /// An id the page cannot be marked by.
     BadId { id: String },
-    /// A promise id that is used twice (the second place is the error, the first is named).
+    /// An id that is used twice (the second place is the error, the first is named).
     DuplicateId {
         id: String,
         first_file: String,
@@ -100,6 +137,12 @@ fn part_of(text: &str) -> Option<(&str, &str)> {
     ok.then_some((name, rest.trim()))
 }
 
+/// The start of a head line that sets a word of the page. The keys after it are written in both cases.
+const STRING_KEY: &str = "string.";
+
+/// The part whose lines keep their indentation.
+const CODE: &str = "code";
+
 /// The key of a head line (`approve: rule`): a letter, then letters, digits, dots and dashes.
 fn head_of(text: &str) -> Option<(String, &str)> {
     let (key, rest) = text.split_once(':')?;
@@ -107,7 +150,21 @@ fn head_of(text: &str) -> Option<(String, &str)> {
     let first = chars.next()?;
     let ok = first.is_ascii_alphabetic()
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-');
-    ok.then(|| (key.to_ascii_lowercase(), rest.trim()))
+    ok.then(|| {
+        let mut low = key.to_ascii_lowercase();
+        if low.starts_with(STRING_KEY) {
+            low = [STRING_KEY, &key[STRING_KEY.len()..]].concat();
+        }
+        (low, rest.trim())
+    })
+}
+
+/// Adds a note to the ones a heading holds.
+fn add_note(to: &mut String, note: &str) {
+    if !to.is_empty() {
+        to.push(' ');
+    }
+    to.push_str(note);
 }
 
 /// Parse one file. `file` is only a name for the errors.
@@ -121,6 +178,8 @@ pub fn parse(file: &str, text: &str) -> Result<Page, ParseError> {
         file: file.to_string(),
         title: String::new(),
         head: Vec::new(),
+        changes: Vec::new(),
+        sections: Vec::new(),
         items: Vec::new(),
     };
     let mut in_section = false;
@@ -132,13 +191,25 @@ pub fn parse(file: &str, text: &str) -> Result<Page, ParseError> {
     let mut current: Option<usize> = None;
     let mut open_part: Option<usize> = None;
     let mut open_indent = 0usize;
+    // Inside a `code` part: the indentation of its first deeper line, and the empty lines since the last one.
+    let mut code_base: Option<usize> = None;
+    let mut blanks = 0usize;
+    // The line above belongs to an item, so a left-edge line right under it goes on with the item's words.
+    let mut touches_item = false;
+    // A line of prose stands at the left edge since the last heading or item: an indented `name: text` below it
+    // is a part whose item is missing.
+    let mut under_prose = false;
     for (i, raw) in text.split('\n').enumerate() {
         let n = i + 1;
         let line = raw.trim_end();
         if line.trim().is_empty() {
             in_changes = false;
+            blanks += 1;
+            touches_item = false;
             continue;
         }
+        let gap = std::mem::take(&mut blanks);
+        let under_item = std::mem::take(&mut touches_item);
         let indent = line.len() - line.trim_start_matches(' ').len();
         let body = line.trim();
         if line[indent..].starts_with('\t') {
@@ -153,21 +224,36 @@ pub fn parse(file: &str, text: &str) -> Result<Page, ParseError> {
             }
             if let Some(g) = body.strip_prefix("### ") {
                 group = g.trim().to_string();
+                if let Some(s) = page.sections.last_mut() {
+                    s.groups.push(Heading {
+                        name: group.clone(),
+                        line: n,
+                        ..Heading::default()
+                    });
+                }
                 current = None;
                 open_part = None;
+                under_prose = false;
                 continue;
             }
             if let Some(sec) = body.strip_prefix("## ") {
                 in_section = true;
                 section = sec.trim().to_string();
+                page.sections.push(Heading {
+                    name: section.clone(),
+                    line: n,
+                    ..Heading::default()
+                });
                 group.clear();
                 current = None;
                 open_part = None;
+                under_prose = false;
                 in_changes = false;
                 continue;
             }
             if let Some(rest) = body.strip_prefix("- ") {
                 if !in_section && in_changes {
+                    page.changes.push(rest.trim().to_string());
                     continue;
                 }
                 let cells: Vec<&str> = rest.splitn(3, '|').map(str::trim).collect();
@@ -185,20 +271,25 @@ pub fn parse(file: &str, text: &str) -> Result<Page, ParseError> {
                         kind: cells[1].to_string(),
                         sentence: cells[2].to_string(),
                         parts: Vec::new(),
+                        code: Vec::new(),
                         line: n,
                         section: section.clone(),
                         group: group.clone(),
                     });
                     current = Some(page.items.len() - 1);
                     open_part = None;
+                    under_prose = false;
+                    touches_item = true;
                     continue;
                 }
-                if in_section {
+                // Before the first section a plain bullet is prose, and one with a bar is an item cut short.
+                if in_section || rest.contains('|') {
                     return Err(fail(n, Fault::BadItemLine { text: clip(body) }));
                 }
                 continue;
             }
-            if body.matches('|').count() >= 2 && in_section {
+            let no_head = !in_changes && head_of(body).is_none();
+            if body.matches('|').count() >= 2 && (in_section || no_head) {
                 // An item whose dash was forgotten would drop out of the promise set without a word.
                 return Err(fail(n, Fault::BadItemLine { text: clip(body) }));
             }
@@ -210,23 +301,63 @@ pub fn parse(file: &str, text: &str) -> Result<Page, ParseError> {
                     }
                 }
             }
+            if under_item {
+                return Err(fail(n, Fault::CutOff { text: clip(body) }));
+            }
+            // A note right under a heading belongs to the heading.
+            if let Some(note) = body.strip_prefix("note:").filter(|_| current.is_none()) {
+                if let Some(s) = page.sections.last_mut() {
+                    let to = match s.groups.last_mut() {
+                        Some(g) => &mut g.note,
+                        None => &mut s.note,
+                    };
+                    add_note(to, note.trim());
+                }
+            }
             // Anything else at the left edge is prose of the record and belongs to no item.
+            under_prose = in_section || !page.items.is_empty();
             current = None;
             open_part = None;
             continue;
         }
         // An indented line: a part of the item above, or more text for the part above.
+        let copied = open_part.filter(|_| indent > open_indent).is_some_and(|p| {
+            current.is_some_and(|c| COPIED_PARTS.contains(&page.items[c].parts[p].0.as_str()))
+        });
+        let change_line = in_changes && !in_section;
+        if !copied && !change_line && body.starts_with("- ") && body.matches('|').count() >= 2 {
+            return Err(fail(n, Fault::IndentedItem { text: clip(body) }));
+        }
         let Some(item) = current.map(|c| &mut page.items[c]) else {
+            if under_prose && part_of(body).is_some() {
+                return Err(fail(n, Fault::CutOff { text: clip(body) }));
+            }
             continue;
         };
+        touches_item = true;
         if let Some(pi) = open_part.filter(|_| indent > open_indent) {
             let part = &mut item.parts[pi].1;
             part.push('\n');
             part.push_str(body);
+            if item.parts[pi].0 == CODE {
+                let from = *code_base.get_or_insert(indent);
+                if let Some(code) = item.code.last_mut() {
+                    if !code.is_empty() {
+                        code.push_str(&"\n".repeat(gap + 1));
+                    }
+                    code.push_str(&line[from.min(indent)..]);
+                }
+            }
             continue;
         }
         match part_of(body) {
-            Some((name, val)) => item.parts.push((name.to_string(), val.to_string())),
+            Some((name, val)) => {
+                if name == CODE {
+                    item.code.push(val.to_string());
+                    code_base = None;
+                }
+                item.parts.push((name.to_string(), val.to_string()));
+            }
             None => item.parts.push((String::new(), body.to_string())),
         }
         open_part = Some(item.parts.len() - 1);
@@ -265,32 +396,28 @@ fn is_promise(item: &Item, named: &[String]) -> bool {
     kind == PROMISE_KIND || named.contains(&kind)
 }
 
-/// The promise set of the records: every promise of every page with its fingerprint, sorted by id. An id
-/// that two items share is an error when one of them is a promise (the later place is named, with the first).
-/// Items that are no promise may share an id across records; the first one stands.
+/// The promise set of the records: every promise of every page with its fingerprint, sorted by id. An id is
+/// unique in the intent, whatever the kind of its item: one that stands twice is an error (the later place is
+/// named, with the first). A mark and a page name an item by its id alone.
 pub fn promise_set(pages: &[Page]) -> Result<Vec<Promise>, ParseError> {
-    let mut seen: HashMap<&str, (&str, usize, bool)> = HashMap::new();
+    let mut seen: HashMap<&str, (&str, usize)> = HashMap::new();
     let mut out: Vec<Promise> = Vec::new();
     for page in pages {
         let named = page.approved_kinds();
         for item in &page.items {
-            let promise = is_promise(item, &named);
-            if let Some(&(file, line, was)) = seen.get(item.id.as_str()) {
-                if promise || was {
-                    return Err(ParseError {
-                        file: page.file.clone(),
-                        line: item.line,
-                        fault: Fault::DuplicateId {
-                            id: item.id.clone(),
-                            first_file: file.to_string(),
-                            first_line: line,
-                        },
-                    });
-                }
-                continue;
+            if let Some(&(file, line)) = seen.get(item.id.as_str()) {
+                return Err(ParseError {
+                    file: page.file.clone(),
+                    line: item.line,
+                    fault: Fault::DuplicateId {
+                        id: item.id.clone(),
+                        first_file: file.to_string(),
+                        first_line: line,
+                    },
+                });
             }
-            seen.insert(&item.id, (&page.file, item.line, promise));
-            if promise {
+            seen.insert(&item.id, (&page.file, item.line));
+            if is_promise(item, &named) {
                 out.push(Promise {
                     id: item.id.clone(),
                     fp: fingerprint::fingerprint(item),
@@ -310,6 +437,21 @@ mod tests {
     use super::*;
 
     const SAMPLE: &str = "# Title\n\nversion: 2\napprove: rule, Behaviour\nchanges:\n- N-9 | promise | A change line, not an item.\n\n## 1. First\nnote: A note.\n\nSome prose that belongs to no item.\n\n### J-1 Group\n\n- N-1 | promise | One.\n  quote: the words\n    that go on\n  more: detail\n  free text with no name\n- N-2 | rule | Two.\n- N-3 | behaviour | Three, named by approve.\n- N-4 | context | Four.\n\n## 2. Second\n- N-5 | promise | Five | with a bar.\n";
+
+    #[test]
+    fn notes_change_lines_and_the_indentation_of_code_are_kept() {
+        let p = parse("a.md", SAMPLE).unwrap();
+        assert_eq!(p.changes, ["N-9 | promise | A change line, not an item."]);
+        assert_eq!(p.sections[0].note, "A note.");
+        assert_eq!(p.sections[0].groups[0].name, "J-1 Group");
+        let text = "# T\nstring.whyAsk: Why?\n\n## S\n### G\nnote: Of the group.\n- N-1 | promise | One.\n  code:\n    if a:\n        b\n\n    c\n  link: a | A\n  link: b | B\n\n## Empty\nnote: Nothing yet.\n";
+        let p = parse("a.md", text).unwrap();
+        assert_eq!(p.head, [("string.whyAsk".to_string(), "Why?".to_string())]);
+        assert_eq!(p.sections[0].groups[0].note, "Of the group.");
+        assert_eq!(p.sections[1].name, "Empty");
+        assert_eq!(p.items[0].code, ["if a:\n    b\n\nc"]);
+        assert_eq!(p.items[0].parts[0].1, "\nif a:\nb\nc");
+    }
 
     #[test]
     fn a_page_is_read_into_head_items_and_parts() {
@@ -389,6 +531,94 @@ mod tests {
         .unwrap();
         assert!(p.items[0].parts.is_empty());
         assert!(p.items[1].parts.is_empty());
+    }
+
+    /// The line a text stops at, with the fault.
+    fn stops(text: &str) -> (usize, Fault) {
+        let e = parse("r.md", text).expect_err(text);
+        (e.line, e.fault)
+    }
+
+    #[test]
+    fn an_indented_item_stops_the_parse_outside_copied_text() {
+        let item = "- N-2 | promise | Two.";
+        for text in [
+            format!("## S\n- N-1 | promise | One.\n  {item}\n"),
+            format!("## S\n- N-1 | promise | One.\n  when: Friday\n    {item}\n"),
+            format!("## S\n- N-1 | promise | One.\n  quote: words\n  {item}\n"),
+            format!("## S\n### G\n  {item}\n"),
+            format!("# T\n  {item}\n## S\n"),
+        ] {
+            let (_, fault) = stops(&text);
+            assert!(matches!(fault, Fault::IndentedItem { .. }), "{text}");
+        }
+        for part in COPIED_PARTS {
+            let text = format!("## S\n- N-1 | promise | One.\n  {part}: x\n    {item}\n");
+            let p = parse("r.md", &text).expect(part);
+            assert_eq!(p.items[0].parts[0].1, format!("x\n{item}"));
+        }
+        // A bullet with fewer bars is text of the item.
+        assert!(parse("r.md", "## S\n- N-1 | promise | One.\n  - a | b\n").is_ok());
+    }
+
+    #[test]
+    fn words_of_an_item_at_the_left_edge_stop_the_parse() {
+        // The end of the sentence, and the end of a part.
+        let (line, fault) = stops("## S\n- N-1 | promise | One that\ngoes on.\n  quote: q\n");
+        assert_eq!(line, 3);
+        assert!(matches!(fault, Fault::CutOff { .. }));
+        let (line, _) = stops("## S\n- N-1 | promise | One.\n  more: a\nb\n");
+        assert_eq!(line, 4);
+        // A part below a paragraph that ended the item. Other indented words belong to the paragraph.
+        let (line, fault) = stops("## S\n- N-1 | promise | One.\n\nProse.\n  quote: q\n");
+        assert_eq!(line, 5);
+        assert!(matches!(fault, Fault::CutOff { .. }));
+        let list = "## S\n- N-1 | promise | One.\n\nThese hold:\n  - a list\n  - of prose\n";
+        assert!(parse("r.md", list).unwrap().items[0].parts.is_empty());
+        // A part below prose with no item at all: its item is missing.
+        assert_eq!(stops("## S\nN-1 One.\n  quote: q\n").0, 3);
+        // Prose after an empty line, and prose with its own indented words, stay prose.
+        assert!(parse("r.md", "## S\n- N-1 | promise | One.\n\nProse.\n").is_ok());
+        assert!(parse("r.md", "## S\nProse.\n  more words\n").is_ok());
+        // A heading or an item starts over.
+        assert!(parse(
+            "r.md",
+            "## S\nProse.\n\n- N-1 | promise | One.\n  quote: q\n"
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn an_item_cut_short_before_the_first_section_stops_the_parse() {
+        let (line, fault) = stops("# T\n- N-3 | promise\n## S\n");
+        assert_eq!(line, 2);
+        assert!(matches!(fault, Fault::BadItemLine { .. }));
+        // A forgotten dash, with parts below it or without.
+        for text in [
+            "# T\nN-1 | promise | One.\n",
+            "N-1 | promise | One: two.\n  quote: q\n## S\n",
+        ] {
+            assert!(matches!(stops(text).1, Fault::BadItemLine { .. }), "{text}");
+        }
+        // A head line may hold bars, and in the list of changes every line is text.
+        for text in [
+            "# T\noptions: a | b | c\n## S\n",
+            "# T\nchanges:\n- N-3 | reworded\n  - N-4 | promise | gone\nN-5 | promise | moved\n\n## S\n",
+        ] {
+            assert!(parse("r.md", text).is_ok(), "{text}");
+        }
+    }
+
+    #[test]
+    fn an_id_that_stands_twice_is_an_error_for_every_kind() {
+        let a = parse("a.md", "## S\n- C-1 | context | x\n").unwrap();
+        let b = parse("b.md", "## S\n\n- C-1 | note | y\n").unwrap();
+        let e = promise_set(&[a.clone(), b]).unwrap_err();
+        assert_eq!((e.file.as_str(), e.line), ("b.md", 3));
+        assert!(matches!(e.fault, Fault::DuplicateId { first_line: 2, .. }));
+        let twice = parse("a.md", "## S\n- C-1 | context | x\n- C-1 | context | x\n").unwrap();
+        assert_eq!(promise_set(&[twice]).unwrap_err().line, 3);
+        assert!(promise_set(&[a]).unwrap().is_empty());
     }
 
     #[test]

@@ -1,12 +1,12 @@
 //! U-207 (C-48, R-113 acceptances 2, 3 and 6, R-124 acceptance 5): the warm read of a log's tail after a
 //! cached head, the cold read across closed parts and snapshot files, and the refusals between them.
 
-mod common;
+use crate::common;
 use bf::events::{self, CachedHead, Place, Tail};
 use bf::loadstats::{get_at, Kind};
 use bf::store::Project;
 use common::*;
-use serde_json::{json, Value};
+use serde_json::json;
 use std::fs;
 
 fn say(p: &Project, n: u64) {
@@ -32,7 +32,7 @@ fn extends(t: Tail) -> events::TailRead {
 }
 
 fn setup() -> (Fx, Project) {
-    let fx = Fx::tiny_project();
+    let fx = Fx::light_intent();
     let p = fx.project();
     for n in 1..=3 {
         say(&p, n);
@@ -234,11 +234,8 @@ fn the_whole_read_walks_the_closed_parts_and_the_open_part() {
     assert_eq!(log.valid_len, open_len, "the length of the open part");
     assert!(get_at(Kind::LogBytesClosed, Place::Intent) > before);
     // Every position still reads: in the closed part and in the open one.
-    let two: Value = events::event_at(&p, Place::Intent, 2).unwrap().unwrap();
-    assert_eq!(two["seq"], 2);
-    let last = events::event_at(&p, Place::Intent, base + 2).unwrap().unwrap();
-    assert_eq!(last["data"]["n"].as_u64().or(last["n"].as_u64()), Some(7));
-    assert!(events::event_at(&p, Place::Intent, base + 3).unwrap().is_none());
+    assert_eq!(log.events[1]["seq"], 2);
+    assert_eq!(log.events.last().unwrap()["n"], 7);
 }
 
 #[test]
@@ -487,9 +484,6 @@ fn the_list_of_whole_check_steps_names_every_signed_step() {
         "bf log --verify",
         "bf doctor",
         "bf gate approve",
-        "bf gate reject",
-        "bf checkpoint close",
-        "bf run stop",
         "bf log rotate",
     ] {
         assert!(events::WHOLE_CHECK_STEPS.contains(&step), "{step}");
@@ -497,7 +491,7 @@ fn the_list_of_whole_check_steps_names_every_signed_step() {
 }
 
 /// A head file behind the checked tail that names an event of the log is accepted, as the base path
-/// accepts it; one that names another hash, or lies ahead of the log, is not (r1.1).
+/// accepts it; one that names another hash, or lies ahead of the log, is not.
 #[test]
 fn a_head_that_names_an_event_of_the_log_is_accepted_and_one_that_does_not_is_not() {
     let (_fx, p) = setup();
@@ -555,54 +549,4 @@ fn a_head_that_names_an_event_of_the_log_is_accepted_and_one_that_does_not_is_no
             "the cold path reports the head error at {count}"
         );
     }
-}
-
-// ---- event_at takes its parts from the log.rotated events and checks the seal (r1.9) ----
-
-#[test]
-fn event_at_does_not_read_a_part_file_that_no_log_rotated_event_names() {
-    let (_fx, p) = setup();
-    rotate(&p);
-    seal_after(&p, 7);
-    assert!(events::event_at(&p, Place::Intent, 2).unwrap().is_some());
-    // Part 1 is named by the open part's first line; the same bytes under the number 9 are named by none.
-    fs::rename(part_path(&p, 1), part_path(&p, 9)).unwrap();
-    assert!(events::event_at(&p, Place::Intent, 2).unwrap().is_none());
-}
-
-#[test]
-fn event_at_gives_none_for_a_line_of_the_open_part_that_was_changed_in_place() {
-    let (_fx, p) = setup();
-    let (_, last) = rotate(&p);
-    seal_after(&p, 7);
-    assert!(events::event_at(&p, Place::Intent, last + 2).unwrap().is_some());
-    let text = fs::read_to_string(p.log_path()).unwrap();
-    let changed = text.replacen("\"n\":7", "\"n\":8", 1);
-    assert_ne!(text, changed);
-    fs::write(p.log_path(), changed).unwrap();
-    assert!(events::event_at(&p, Place::Intent, last + 2).unwrap().is_none());
-    // Not a hole in the log: the line before it, the `log.rotated` event, still reads.
-    assert!(events::event_at(&p, Place::Intent, last + 1).unwrap().is_some());
-}
-
-#[test]
-fn event_at_gives_none_for_a_part_whose_bytes_are_not_the_ones_its_event_sealed() {
-    let (_fx, p) = setup();
-    rotate(&p);
-    seal_after(&p, 7);
-    let part = part_path(&p, 1);
-    let good = fs::read(&part).unwrap();
-    // The same length, other bytes: only the SHA-256 comparison tells it from the sealed part.
-    let mut swapped = good.clone();
-    let at = swapped.iter().position(|b| b.is_ascii_lowercase()).unwrap();
-    swapped[at] = if swapped[at] == b'z' { b'y' } else { swapped[at] + 1 };
-    fs::write(&part, &swapped).unwrap();
-    assert!(events::event_at(&p, Place::Intent, 2).unwrap().is_none());
-    // A longer part is not the sealed one either.
-    let mut spaced = good.clone();
-    spaced.insert(0, b' ');
-    fs::write(&part, &spaced).unwrap();
-    assert!(events::event_at(&p, Place::Intent, 2).unwrap().is_none());
-    fs::write(&part, &good).unwrap();
-    assert_eq!(events::event_at(&p, Place::Intent, 2).unwrap().unwrap()["seq"], 2);
 }

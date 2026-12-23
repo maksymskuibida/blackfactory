@@ -62,7 +62,8 @@ export function classify(out: RunResult): ReadResult {
     }
     const because = text(refusal.because)
     const refused = text(refusal.refused)
-    return { ok: false, reason: 'failed', message: because || refused || out.stderr.trim() }
+    const error = text(refusal.error)
+    return { ok: false, reason: 'failed', message: because || refused || error || out.stderr.trim() }
   }
   const message = out.stderr.trim() || out.stdout.trim()
   return { ok: false, reason: 'failed', message: message.slice(0, 400) }

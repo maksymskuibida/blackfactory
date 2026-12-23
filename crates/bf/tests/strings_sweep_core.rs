@@ -22,53 +22,33 @@ use std::path::{Path, PathBuf};
 
 /// The folders of the sweep, under `src/`.
 const DIRS: &[&str] = &[
-    "run",
-    "scope",
-    "checks",
-    "roles",
     "store",
     "events",
     "session",
     "spacefiles",
-    "ckfix",
-    "view",
 ];
 
 /// The files of the sweep, under `src/`.
 const FILES: &[&str] = &[
-    "amend",
-    "checks",
-    "ckfix",
-    "ckreview",
     "doctor",
-    "enforce",
     "events",
     "evidence",
     "gates",
     "gitx",
     "guard",
-    "ledger",
-    "legal",
     "lib",
     "lock",
     "main",
-    "plan",
-    "preset",
     "programs",
     "refusal",
-    "roles",
     "run",
     "sandbox",
     "scan",
-    "schema",
-    "scope",
     "shellparse",
     "statusline",
     "store",
     "strings",
-    "uiux",
     "util",
-    "wavecheck",
     "session",
     "adapter",
     "spaces",
@@ -76,12 +56,8 @@ const FILES: &[&str] = &[
     "decisions",
     "guardtable",
     "policy",
-    "cost",
-    "waits",
     "summary",
     "spacefiles",
-    "knowledge",
-    "rules",
 ];
 
 /// The reviewed list of literals that are no text shown to a human although they read as one: the
@@ -104,46 +80,6 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
         "a word of the approval vocabulary that the human's words are matched against",
     ),
     (
-        "scope.rs",
-        "instruction file",
-        "a mark kept in a record of the scope, compared and not shown as a sentence",
-    ),
-    (
-        "scope.rs",
-        "new source file",
-        "a mark kept in a record of the scope, compared and not shown as a sentence",
-    ),
-    (
-        "scope.rs",
-        "source file after three",
-        "a mark kept in a record of the scope, compared and not shown as a sentence",
-    ),
-    (
-        "scope/fmtproof.rs",
-        "format only",
-        "the mark of a format-only change, a value of a record field",
-    ),
-    (
-        "uiux.rs",
-        "WCAG 2.2 level AA",
-        "the default accessibility standard, a value of a record field",
-    ),
-    (
-        "uiux.rs",
-        "accessibility standard",
-        "the title that the decision record is looked up by",
-    ),
-    (
-        "ckreview.rs",
-        "built and run",
-        "a word of the report vocabulary for how an area was probed, a value of a record field",
-    ),
-    (
-        "ckreview.rs",
-        "probed with a test of its own",
-        "a word of the report vocabulary for how an area was probed, a value of a record field",
-    ),
-    (
         "gitx.rs",
         "user.name=Black Factory",
         "the git configuration the engine passes to git",
@@ -159,29 +95,14 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
         "a line of the test seam's probe file, read by tests and never shown",
     ),
     (
-        "run/land.rs",
-        "Land ",
-        "the start of the engine's own merge subject, written and parsed back by one constant (F-1151)",
-    ),
-    (
         "scan.rs",
         " OR ",
         "the operator that joins licence names in an SPDX expression, data and not wording",
     ),
     (
-        "ckreview.rs",
-        "{k}\n{result}\nreviewer\n{}\n{}",
-        "the input of a digest of a review round, hashed and never shown",
-    ),
-    (
         "summary.rs",
         "summary\n{body}",
         "the input of a digest of a summary, hashed and never shown",
-    ),
-    (
-        "scope.rs",
-        "{f}diff\n{}\n{f}\n",
-        "the input of a digest of a diff, hashed and never shown",
     ),
     (
         "policy.rs",
@@ -191,7 +112,7 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
 ];
 
 /// The most exceptions the list may hold. A new text moves into a key; it is not added here.
-const MAX_EXCEPTIONS: usize = 20;
+const MAX_EXCEPTIONS: usize = 9;
 
 /// A string literal of the source: where it starts and ends (the quotes and a `r`/`b` prefix included)
 /// and what is between the quotes.
@@ -788,6 +709,11 @@ fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// The files of the sweep: (the path relative to `src/`, its source).
+/// The sweep reads at least this many files, and the code asks for at least this many keys of the sweep: both
+/// stand close below what the engine has, so a sweep that stops seeing part of the engine fails.
+const FILES_AT_LEAST: usize = 45;
+const KEYS_AT_LEAST: usize = 230;
+
 fn swept() -> Vec<(String, String)> {
     let src = src_dir();
     let mut paths: Vec<PathBuf> = FILES.iter().map(|f| src.join(format!("{f}.rs"))).collect();
@@ -823,7 +749,7 @@ fn excepted(file: &str, text: &str) -> bool {
 #[test]
 fn no_literal_that_a_human_reads_stands_outside_strings() {
     let files = swept();
-    assert!(files.len() > 60, "the sweep reads the engine's files");
+    assert!(files.len() >= FILES_AT_LEAST, "the sweep reads the engine's files: {}", files.len());
     let mut found = Vec::new();
     for (rel, src) in &files {
         if rel == "strings.rs" {
@@ -840,6 +766,203 @@ fn no_literal_that_a_human_reads_stands_outside_strings() {
         "text of the engine outside the strings ({}), each to move into a key of strings/en/sweep_core.toml:\n{}",
         found.len(),
         found.join("\n")
+    );
+}
+
+/// The rest of the engine: every file under `src/` that the lists above do not name, without `cli/` and
+/// `cli.rs`, which `strings_sweep_cli.rs` reads, and the two generators of the tests in `flow/`.
+fn rest() -> Vec<(String, String)> {
+    let src = src_dir();
+    let mut paths = Vec::new();
+    rs_files(&src, &mut paths);
+    paths.sort();
+    let named: BTreeSet<String> = swept().into_iter().map(|(rel, _)| rel).collect();
+    paths
+        .into_iter()
+        .filter_map(|p| {
+            let rel = p.strip_prefix(&src).ok()?.to_string_lossy().into_owned();
+            let other = rel == "cli.rs"
+                || rel.starts_with("cli/")
+                || rel == "flow/bounded.rs"
+                || rel == "flow/joined.rs"
+                || rel == "flow/gen.rs"
+                || rel == "flow/props.rs"
+                || named.contains(&rel);
+            (!other).then(|| fs::read_to_string(&p).ok().map(|t| (rel, t)))?
+        })
+        .collect()
+}
+
+/// At least this many files stand in the rest: close below what the engine has.
+const REST_AT_LEAST: usize = 78;
+
+/// The literals of the rest that no human reads as a sentence of the engine: the file, the literals, and why.
+/// One that is not in its file any more fails the test.
+const DATA: &[(&str, &[&str], &str)] = &[
+    (
+        "around/notices.rs",
+        &[".venv"],
+        "the folder a tool makes when its command names none",
+    ),
+    (
+        "around/sizes.rs",
+        &["{:.1} GB", "{:.0} MB", "{:.0} KB"],
+        "a number with the sign of its unit",
+    ),
+    (
+        "failing.rs",
+        &[" failed after"],
+        "a part of the output of a test runner, matched and never shown",
+    ),
+    (
+        "flowcmd/pagedata.rs",
+        &[
+            "version: {}\n",
+            "name: gate-{}\n",
+            "approve: {}\n",
+            "intro: {}\n",
+            "gate-question: {}\n",
+            "fact.{f}: {}\n",
+            "note: {note}\n\n",
+            "note: {}\n",
+            "note: {}\n\n",
+        ],
+        "a field of the source of a page, which a program reads",
+    ),
+    (
+        "guard/absent.rs",
+        &["do shell script"],
+        "words of a script language, matched in a command",
+    ),
+    (
+        "hook/around.rs",
+        &["sync {url}"],
+        "the name of the notice of one remote, kept in the state and never shown",
+    ),
+    (
+        "oldrun/check.rs",
+        &["not carried"],
+        "a value that a record of the migration holds, matched against the file",
+    ),
+    (
+        "oldrun/facts.rs",
+        &["settled by judge"],
+        "a state that a record of the old engine holds, matched against the file",
+    ),
+    (
+        "remote/mod.rs",
+        &["cp -- {} {copy}"],
+        "a command that a printed step puts before another one",
+    ),
+    (
+        "remote/sync.rs",
+        &[
+            "git -C {} {words}",
+            "git -C {dir} push -u {to} {name}",
+            "diff HEAD -- {}",
+            "diff {base} {tip} -- {file}",
+            "log {base}..{tip} -- {file}",
+            "diff {tip} {head} -- {}",
+            "diff {base} -- {}",
+            "diff {tip} -- {file}",
+            "show {tip}:",
+            "show {of}:",
+    "reset {before}",
+            "reset {base} -- {shown}",
+            "reset {base}",
+            "fetch --unshallow {}",
+            "diff HEAD {commit}",
+            "push {} --delete {}",
+            "reset --soft {base}",
+            "git -C {top} check-ignore -v {file}",
+        ],
+        "a git command for the human to copy, shown as a command",
+    ),
+    (
+        "verify/content.rs",
+        &["{sub} without git\n", "{path} gone\n"],
+        "the input of a hash of the files, never shown",
+    ),
+];
+
+#[test]
+fn no_literal_that_a_human_reads_stands_in_the_rest_of_the_engine() {
+    let files = rest();
+    assert!(
+        files.len() >= REST_AT_LEAST,
+        "the sweep reads the rest of the engine: {}",
+        files.len()
+    );
+    let mut found = Vec::new();
+    for (rel, src) in &files {
+        let known = DATA.iter().find(|(f, _, _)| f == rel).map(|(_, l, _)| *l);
+        let mut unseen: BTreeSet<&str> = known.into_iter().flatten().copied().collect();
+        for (line, text) in flagged(src) {
+            if known.is_some_and(|l| l.contains(&text.as_str())) {
+                unseen.remove(text.as_str());
+            } else {
+                found.push(format!("{rel}:{line}: {text:?}"));
+            }
+        }
+        assert!(
+            unseen.is_empty(),
+            "{rel}: listed and no longer there: {unseen:?}"
+        );
+    }
+    assert!(
+        found.is_empty(),
+        "text of the engine outside the strings ({}), each to move into a key of strings/en:\n{}",
+        found.len(),
+        found.join("\n")
+    );
+    for (f, _, why) in DATA {
+        assert!(files.iter().any(|(rel, _)| rel == f), "{f} is not swept");
+        assert!(why.len() > 20, "{f} has no reason");
+    }
+}
+
+/// The keys the source asks for by name in a call of the strings.
+fn named_keys(src: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for call in ["t(", "from_key(", "raw(", "info("] {
+        for (at, _) in src.match_indices(call) {
+            if src[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_') {
+                continue;
+            }
+            let rest = src[at + call.len()..].trim_start();
+            if let Some(key) = rest.strip_prefix('"').and_then(|r| r.split('"').next()) {
+                if is_key(key) {
+                    out.push(key.to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The whole engine asks for at least this many keys by name.
+const NAMED_AT_LEAST: usize = 1120;
+
+#[test]
+fn every_key_a_call_names_anywhere_in_the_engine_has_a_text() {
+    let src = src_dir();
+    let mut paths = Vec::new();
+    rs_files(&src, &mut paths);
+    let mut asked = BTreeSet::new();
+    for p in &paths {
+        asked.extend(named_keys(&fs::read_to_string(p).unwrap()));
+    }
+    // A refusal is asked for by the stem of its parts.
+    let has = |k: &str| {
+        let stem = format!("{k}.");
+        strings::raw(k).is_some() || strings::keys().any(|x| x.starts_with(&stem))
+    };
+    let missing: Vec<&String> = asked.iter().filter(|k| !has(k)).collect();
+    assert!(missing.is_empty(), "keys with no text: {missing:?}");
+    assert!(
+        asked.len() >= NAMED_AT_LEAST,
+        "the engine asks for its texts by key: {}",
+        asked.len()
     );
 }
 
@@ -944,67 +1067,22 @@ fn the_planted_short_and_multi_line_texts_are_found() {
     assert_eq!(flagged(quiet), vec![]);
 }
 
-/// The keys whose values are blocks of lines (a diff, an output tail, a diff stat), with the file
-/// that asks for each (F-1150).
-const BLOCK_KEYS: &[(&str, &str, &str)] = &[
-    ("ckfix.rs", "sweep_core.ckfix.limited.1", "v1"),
-    ("ckfix.rs", "sweep_core.ckfix.brief.6", "v4"),
-    ("ckfix.rs", "sweep_core.ckfix.brief.15", "v3"),
-    ("ckfix.rs", "sweep_core.ckfix.brief.16", "v2"),
-    ("run/sync.rs", "sweep_core.run_sync.brief_sync.3", "v1"),
-    ("run/sync.rs", "sweep_core.run_sync.brief_sync.11", "v4"),
-    ("ckreview.rs", "sweep_core.ckreview.brief.32", "v2"),
-    ("ckreview.rs", "sweep_core.ckreview.brief.17", "stat"),
-    ("ckfix/design.rs", "fix_design.designer.failed", "tail"),
-    (
-        "roles/design.rs",
-        "sweep_core.roles_design.brief_kind.before_after",
-        "before",
-    ),
-    ("run/brief.rs", "sweep_core.run_brief.brief_file.9", "note"),
-    ("run/brief.rs", "sweep_core.run_brief.brief_file.34", "v3"),
-    ("run/brief.rs", "sweep_core.run_brief.brief_file.35", "v5"),
-    (
-        "run/roles.rs",
-        "sweep_core.run_roles.brief_checkpoint.14",
-        "v1",
-    ),
-    ("ckfix.rs", "sweep_core.ckfix.brief.17", "v4"),
-    ("ckfix.rs", "sweep_core.ckfix.brief.14", "v5"),
-    ("run/brief.rs", "sweep_core.run_brief.brief_file.10", "said"),
-    ("run/brief.rs", "sweep_core.run_brief.brief_file.32", "v4"),
-    ("run/brief.rs", "sweep_core.run_brief.brief_file.33", "v4"),
-    ("run/brief.rs", "run_brief.handoff_draft", "line"),
-    ("run/sync.rs", "sweep_core.run_sync.brief_sync.19", "v3"),
-    ("ckreview.rs", "sweep_core.ckreview.brief.33", "v6"),
-    ("ckfix.rs", "fix_sources.item", "action"),
-    ("ckfix.rs", "human_fix.brief.item", "action"),
-    ("run/brief.rs", "briefs_roles.findings.item", "action"),
-    ("ckreview.rs", "sweep_core.ckreview.report_lines.1", "v3"),
-    ("ckreview.rs", "sweep_core.ckreview.report_lines.2", "v2"),
-];
 
-/// Whether the nearest call of `t(` or `t_raw(` before `before` is the raw one. The key's quote may
-/// stand on the next line (rustfmt lays long calls out that way). None when there is no such call.
-fn nearest_call_is_raw(before: &str) -> Option<bool> {
-    let mut best: Option<(usize, bool)> = None;
-    for (pat, raw) in [("t_raw(", true), ("t(", false)] {
-        let mut end = before.len();
-        while let Some(i) = before[..end].rfind(pat) {
-            let lone = before[..i]
-                .chars()
-                .next_back()
-                .is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
-            if lone && before[i + pat.len()..].trim_start().starts_with('"') {
-                if best.is_none_or(|(at, _)| i > at) {
-                    best = Some((i, raw));
-                }
-                break;
-            }
-            end = i;
+/// Whether a call of `t(` stands before `before` with its key first. The key's quote may stand on the next line
+/// (rustfmt lays long calls out that way).
+fn in_a_sentence_call(before: &str) -> bool {
+    let mut end = before.len();
+    while let Some(i) = before[..end].rfind("t(") {
+        let lone = before[..i]
+            .chars()
+            .next_back()
+            .is_none_or(|c| !(c.is_alphanumeric() || c == '_'));
+        if lone && before[i + 2..].trim_start().starts_with('"') {
+            return true;
         }
+        end = i;
     }
-    best.map(|(_, raw)| raw)
+    false
 }
 
 /// The values built with a line break in `src` that are filled through the sentence helper.
@@ -1044,15 +1122,11 @@ fn line_break_values_filled_through_t(src: &str) -> Vec<String> {
                 if !lead.ends_with(',') || !lead.trim_end_matches(',').ends_with('"') {
                     continue;
                 }
-                match nearest_call_is_raw(before) {
-                    Some(true) => {}
-                    Some(false) => found.push(format!(
-                        "{name} holds a line break and is filled through strings::t"
-                    )),
-                    None => found.push(format!(
-                        "{name} holds a line break and no sentence call was found for it"
-                    )),
-                }
+                found.push(if in_a_sentence_call(before) {
+                    format!("{name} holds a line break and is filled through strings::t")
+                } else {
+                    format!("{name} holds a line break and no sentence call was found for it")
+                });
             }
         }
     }
@@ -1073,181 +1147,18 @@ fn a_value_built_with_a_line_break_is_never_filled_through_the_sentence_helper()
 fn the_line_break_guard_sees_a_call_whose_key_stands_on_the_next_line() {
     let planted = "fn f() {\n    let note = format!(\"{}\\n{}\", 1, 2);\n    md.push_str(&strings::t(\n        \"k.b\",\n        &[(\"v\", &note)],\n    ));\n}\n";
     assert_eq!(line_break_values_filled_through_t(planted).len(), 1);
-    let raw = planted.replace("strings::t(", "strings::t_raw(");
-    assert!(line_break_values_filled_through_t(&raw).is_empty());
     let no_call =
         "fn f() {\n    let note = format!(\"{}\\n{}\", 1, 2);\n    other(&[(\"v\", &note)]);\n}\n";
     assert_eq!(line_break_values_filled_through_t(no_call).len(), 1);
 }
 
-#[test]
-fn the_rules_of_a_brief_stand_on_their_own_lines() {
-    let text = strings::t(
-        "sweep_core.run_brief.brief_file.29",
-        &[
-            ("v1", "/work/U-1"),
-            ("rule_list", "The list of files is a recommendation."),
-            ("unit", "U-1"),
-        ],
-    );
-    assert!(text
-        .contains("\n- The list of files is a recommendation.\n- A file you changed by mistake"));
-}
 
-#[test]
-fn a_probe_and_a_fate_keep_their_lines_in_a_review_brief() {
-    let probe = strings::t_raw(
-        "sweep_core.ckreview.report_lines.1",
-        &[
-            ("v1", "a"),
-            ("v2", "m"),
-            ("v3", "first\nsecond"),
-            ("v4", "p"),
-        ],
-    );
-    assert!(probe.contains("first\nsecond"));
-    let fate = strings::t_raw("sweep_core.ckreview.fate_text.4", &[("why", "one\ntwo")]);
-    assert!(fate.contains("one\ntwo"));
-}
 
-#[test]
-fn the_earlier_rounds_of_a_review_brief_fill_the_fate_from_the_raw_form() {
-    // Rendering needs a whole checkpoint state (rounds, settled findings, a human's answer), so
-    // this reads the source: `fate_text_raw` goes in as a function pointer, which BLOCK_KEYS and
-    // the raw-call guards never see (F-1180).
-    let src = swept()
-        .into_iter()
-        .find(|(rel, _)| rel == "ckreview.rs")
-        .map(|(_, src)| src)
-        .expect("ckreview.rs is swept");
-    let key = src
-        .find("\"sweep_core.ckreview.brief.33\"")
-        .expect("the earlier-rounds finding line");
-    let opener = &src[..key];
-    assert!(
-        opener.trim_end().ends_with("strings::t_raw("),
-        "brief.33 must be filled through strings::t_raw"
-    );
-    let call = &src[key..];
-    let call = &call[..call.find("));").expect("the call ends")];
-    let v7 = &call[call.find("(\"v7\"").expect("brief.33 fills v7")..];
-    assert!(
-        v7.contains("&fate_text_raw("),
-        "v7 of brief.33 must come from fate_text_raw, which keeps the human's lines"
-    );
-    assert!(src.contains("fate_text_with(st, k, round, index, f, strings::t_raw)"));
-}
 
-/// The names bound to a `t_raw` result in `src` that are filled again through the sentence helper.
-fn raw_results_filled_through_t(src: &str) -> Vec<String> {
-    let mut found = Vec::new();
-    {
-        let mut raw_names = Vec::new();
-        for (at, _) in src.match_indices("let ") {
-            let head: String = src[at + 4..].chars().take(160).collect();
-            let name: String = head
-                .trim_start_matches("mut ")
-                .chars()
-                .take_while(|c| c.is_alphanumeric() || *c == '_')
-                .collect();
-            let stmt = head.split(';').next().unwrap_or("");
-            if !name.is_empty() && stmt.contains("t_raw(") {
-                raw_names.push(name);
-            }
-        }
-        for name in raw_names {
-            let needle = format!("&{name}");
-            for (at, _) in src.match_indices(&needle) {
-                let after = src[at + needle.len()..].chars().next().unwrap_or(' ');
-                if after.is_alphanumeric() || after == '_' {
-                    continue;
-                }
-                let before = &src[..at];
-                // Only a value of a call counts: `("place", &name`.
-                let lead = before.trim_end();
-                if !lead.ends_with(',') || !lead.trim_end_matches(',').ends_with('"') {
-                    continue;
-                }
-                match nearest_call_is_raw(before) {
-                    Some(true) => {}
-                    Some(false) => found.push(format!(
-                        "{name} holds a raw block and is filled again through strings::t"
-                    )),
-                    None => found.push(format!(
-                        "{name} holds a raw block and no sentence call was found for it"
-                    )),
-                }
-            }
-        }
-    }
-    found
-}
 
-#[test]
-fn a_raw_result_is_never_filled_again_through_the_sentence_helper() {
-    // `let x = ... t_raw(...)` then `&x` as a value of a `t(` call would clean the lines away again.
-    for (rel, src) in swept() {
-        let found = raw_results_filled_through_t(&src);
-        assert!(found.is_empty(), "{rel}: {found:?}");
-    }
-}
 
-#[test]
-fn the_raw_guard_sees_a_call_whose_key_stands_on_the_next_line() {
-    let planted = "fn f() {\n    let block = strings::t_raw(\"k.a\", &[]);\n    md.push_str(&strings::t(\n        \"k.b\",\n        &[(\"v\", &block)],\n    ));\n}\n";
-    assert_eq!(raw_results_filled_through_t(planted).len(), 1);
-    let fine = planted.replace("strings::t(", "strings::t_raw(");
-    assert!(raw_results_filled_through_t(&fine).is_empty());
-    let no_call =
-        "fn f() {\n    let block = strings::t_raw(key, &[]);\n    other(&[(\"v\", &block)]);\n}\n";
-    assert_eq!(raw_results_filled_through_t(no_call).len(), 1);
-}
 
-#[test]
-fn the_note_of_a_blocked_report_keeps_its_lines_in_the_look_again_section() {
-    let note = strings::t_raw(
-        "sweep_core.run_brief.brief_file.9",
-        &[("note", "first line\nsecond line")],
-    );
-    let section = strings::t_raw(
-        "sweep_core.run_brief.brief_file.10",
-        &[("said", &note), ("list", "files"), ("unit", "U-1")],
-    );
-    assert!(section.contains("first line\nsecond line"));
-    // The sentence helper would join them: the call in the code must not use it.
-    let once_more = strings::t(
-        "sweep_core.run_brief.brief_file.10",
-        &[("said", &note), ("list", "files"), ("unit", "U-1")],
-    );
-    assert!(!once_more.contains("first line\nsecond line"));
-}
 
-#[test]
-fn every_raw_call_in_the_swept_code_is_a_listed_block_key() {
-    // Every `t_raw("key", ...)` call is found in the source, so a new one cannot go unchecked, and
-    // the terminal has none: a raw value goes only into a file.
-    let listed: BTreeSet<&str> = BLOCK_KEYS.iter().map(|(_, k, _)| *k).collect();
-    let mut found = BTreeSet::new();
-    for (rel, src) in swept() {
-        for (at, m) in src.match_indices("t_raw(") {
-            let rest = src[at + m.len()..].trim_start();
-            if let Some(body) = rest.strip_prefix('"') {
-                let key = body.split('"').next().unwrap_or("").to_string();
-                assert!(
-                    listed.contains(key.as_str()),
-                    "{rel}: {key} is filled through t_raw but is not in BLOCK_KEYS"
-                );
-                found.insert(key);
-            }
-        }
-    }
-    for k in &listed {
-        assert!(
-            found.contains(*k),
-            "{k} is listed but no code uses t_raw for it"
-        );
-    }
-}
 
 #[test]
 fn a_two_line_value_keeps_its_words_apart_on_the_terminal() {
@@ -1263,61 +1174,8 @@ fn a_two_line_value_keeps_its_words_apart_on_the_terminal() {
     assert_eq!(strings::clean("a\rb"), "a b");
     assert_eq!(strings::clean("a\tb"), "a b");
     assert_eq!(strings::clean("a\r\nb"), "a  b");
-    let raw = strings::t_raw("fix_design.designer.failed", &[("tail", "x\ny")]);
-    assert!(raw.contains("x\ny"));
 }
 
-#[test]
-fn a_block_of_lines_keeps_its_line_breaks_in_a_brief() {
-    let diff = "diff --git a/x b/x\n-old\n+new\n";
-    // The helper keeps the lines; a sentence's own helper strips them.
-    for (_, key, name) in BLOCK_KEYS {
-        let kept = strings::t_raw(key, &[(name, diff)]);
-        assert!(kept.contains(diff), "{key}: the lines are not kept");
-        let stripped = strings::t(key, &[(name, diff)]);
-        assert!(
-            !stripped.contains(diff),
-            "{key}: the sentence helper kept them"
-        );
-    }
-    // The code asks for each of these keys through the raw helper, at every call.
-    let files = swept();
-    for (file, key, _) in BLOCK_KEYS {
-        let src = &files
-            .iter()
-            .find(|(rel, _)| rel == file)
-            .unwrap_or_else(|| panic!("{file} is not swept"))
-            .1;
-        let quoted = format!("\"{key}\"");
-        let calls: Vec<usize> = src.match_indices(&quoted).map(|(at, _)| at).collect();
-        assert!(!calls.is_empty(), "{file} does not ask for {key}");
-        for at in calls {
-            let head = &src[at.saturating_sub(60)..at];
-            assert!(
-                head.trim_end().ends_with("t_raw("),
-                "{file}: {key} is filled with a value of many lines and must use strings::t_raw"
-            );
-        }
-    }
-}
-
-#[test]
-fn what_the_engine_parses_back_stays_in_code() {
-    let files = swept();
-    let src = |f: &str| &files.iter().find(|(rel, _)| rel == f).unwrap().1;
-    // The landing commit subject: the writer and the reader share one prefix.
-    let land = src("run/land.rs");
-    assert!(land.contains("const LAND_PREFIX"));
-    assert!(land.contains("{LAND_PREFIX}"));
-    assert!(land.contains("strip_prefix(LAND_PREFIX)"));
-    // The finding id is built in code, as the code that compares ids builds it.
-    assert!(src("ckreview.rs").contains("format!(\"r{r}.{i}\")"));
-    // The default policy is a template of code: the file holds no key for it.
-    assert!(!strings::keys().any(|k| k.contains("default_policy_text")));
-    let parsed: Result<toml::Value, _> =
-        toml::from_str(&bf::policy::default_policy_text("/bin", "git"));
-    assert!(parsed.is_ok(), "the default policy parses");
-}
 
 #[test]
 fn the_tail_of_tests_in_a_source_is_not_read() {
@@ -1352,24 +1210,7 @@ fn every_key_the_code_asks_for_has_a_text_and_every_new_key_is_asked_for() {
         unused.is_empty(),
         "keys of the sweep that no code asks for: {unused:?}"
     );
-    assert!(asked.len() > 1000, "the sweep moved its texts into keys");
-}
-
-#[test]
-fn the_moved_texts_keep_their_wording() {
-    assert_eq!(
-        strings::t("sweep_core.ledger.refuse_if_gaps.1", &[]),
-        "close the ledger"
-    );
-    assert_eq!(
-        strings::t("sweep_core.amend.refuse_if_uncovered.1", &[("aid", "A-7")]),
-        "approve A-7"
-    );
-    assert_eq!(
-        strings::t("sweep_core.store.record_path.3", &[]),
-        "Use an ID made of a kind prefix, a dash and a number, for example R-1 or TH-2."
-    );
-    assert_eq!(strings::t("sweep_core.view.label.1", &[]), "Decisions");
+    assert!(asked.len() >= KEYS_AT_LEAST, "the sweep moved its texts into keys: {}", asked.len());
 }
 
 #[test]

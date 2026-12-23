@@ -7,167 +7,170 @@
 # Name:  `module::test` for a file of `crates/bf/tests/`, `src/<file>::test` for a unit test of the engine.
 # Status:
 #   kept                    needs no command of the old flow; it stays as it is or moves to the new fixture
+#   needs-...               the new test is still to be written: the old one went away with the old flow, and its
+#                           text is in the history of the file the name gives
 #   needs-gate-commands     is ported with the gate commands (approval, approval by id, seen)
 #   needs-verify-commands   is ported with the verification commands (token, receipt with no check record)
 #   needs-guard-shrink      is ported when the guard closes only its own log, state and keys
-#   ported                  the new name in the third column exists
+#   ported                  the new name in the third column exists; words in brackets after it say which cases of the
+#                           old test went and why
 #   retired                 the third column says why: "ported as (name)", "feature removed",
 #                           or "rule dropped by the design (which sentence)"
-human_turn_record_first::the_message_is_written_while_a_reader_holds_the_log -> kept -> the human's message is recorded first, spooled, never written twice
-human_turn_record_first::a_spooled_message_keeps_its_place_before_later_events -> kept -> the human's message is recorded first, spooled, never written twice
-human_turn_record_first::skipped_steps_after_the_record_are_caught_up -> kept -> the human's message is recorded first, spooled, never written twice
-human_turn_record_first::a_follow_note_that_does_not_match_the_record_is_put_aside -> kept -> the human's message is recorded first, spooled, never written twice
-human_turn_record_first::a_lost_message_is_named_and_no_older_message_stands_in -> kept -> the human's message is recorded first, spooled, never written twice
-human_turn_record_first::words_not_in_the_message_still_read_as_not_matching -> kept -> the human's message is recorded first, spooled, never written twice
-human_turn_record_first::the_hook_budget_and_the_harness_timeout_agree -> kept -> the human's message is recorded first, spooled, never written twice
-human_turn_record_first::timing_the_hook_on_a_large_workspace_stays_well_under_its_limit -> kept -> the human's message is recorded first, spooled, never written twice
-human_turn_record_first::a_tampered_spooled_message_is_never_written_and_reads_as_lost -> kept -> the human's message is recorded first, spooled, never written twice
-human_turn_record_first::a_message_already_in_the_log_is_not_written_twice -> kept -> the human's message is recorded first, spooled, never written twice
-human_turn_record_first::a_left_file_does_not_raise_the_workspace_count_of_a_message -> kept -> the human's message is recorded first, spooled, never written twice
-host_blocks_before_words::a_release_word_behind_host_blocks_releases_the_flag -> kept -> host blocks never count as the human's words
-host_blocks_before_words::a_release_word_that_only_a_block_holds_releases_nothing -> kept -> host blocks never count as the human's words
-host_blocks_before_words::the_set_command_behind_host_blocks_sets_the_flag_and_again_stays -> kept -> host blocks never count as the human's words
-host_blocks_before_words::a_command_that_only_a_block_holds_sets_nothing -> kept -> host blocks never count as the human's words
-host_blocks_before_words::a_prompt_that_is_only_host_blocks_is_the_hosts_own_message -> kept -> host blocks never count as the human's words
-host_blocks_before_words::a_started_sessions_brief_behind_a_block_still_marks_it_as_started_by_another_session -> kept -> host blocks never count as the human's words
-host_blocks_before_words::a_turn_is_recorded_with_the_humans_words_and_the_blocks_stay_out_of_it -> kept -> host blocks never count as the human's words
-host_blocks_before_words::the_transcript_row_is_still_read_against_the_whole_prompt -> kept -> host blocks never count as the human's words
-host_blocks_before_words::host_text_in_front_of_the_typed_words_cannot_be_quoted_as_the_humans -> kept -> host blocks never count as the human's words
-host_blocks_before_words::a_log_with_a_turn_recorded_with_blocks_in_front_still_verifies_and_folds_as_before -> kept -> host blocks never count as the human's words
-hook_notice::a_new_session_is_tied_to_nothing_with_one_or_several_open_intents_and_with_a_current_one -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
-hook_notice::a_session_tied_to_nothing_stays_so_when_another_session_creates_an_intent -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
-hook_notice::the_message_of_a_session_with_no_intent_lies_in_the_workspace_log_with_the_notice -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
-hook_notice::the_notice_lists_at_most_twenty_open_intents_and_the_number_of_the_others -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
-hook_notice::the_notice_with_no_open_intent_and_for_a_session_in_a_space_uses_its_own_keys -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
-hook_notice::an_empty_notice_key_hides_only_its_line -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
-hook_notice::no_notice_for_a_session_tied_to_an_intent -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
-hook_notice::a_turn_holds_notice_and_after_notice_and_no_mark -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
-hook_notice::a_turn_holds_the_conductor_mark_of_its_session_file -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
-hook_notice::a_payload_with_no_session_id_lands_in_the_current_intent_or_the_workspace_log_with_the_notice -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
-hook_notice::a_payload_with_no_session_id_is_refused_when_the_policy_lists_sessions -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
-hook_notice::a_log_with_a_marked_turn_replays_as_before -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
-hook_notice::a_session_tied_to_nothing_runs_a_workers_command_from_a_working_copy_and_with_its_token -> needs-verify-commands -> a token exempts only its own command
-hook_notice::the_reads_a_session_tied_to_nothing_is_spared_open_no_intent_and_write_nothing_with_tokens_on -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
-hook_notice::head_accept_and_policy_accept_are_refused_for_a_session_tied_to_nothing -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
-hook_notice::the_stop_and_start_hooks_give_a_session_tied_to_nothing_nothing_of_the_first_intents_flag -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
-hook_notice::the_permission_elicitation_and_idle_hooks_give_a_session_tied_to_nothing_nothing_of_the_flag -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
-hook_notice::a_token_exempts_only_the_command_that_consumes_it_for_its_own_unit_and_role -> needs-verify-commands -> a token exempts only its own command
-hook_notice::a_token_exempts_no_record_put_no_checkpoint_form_and_no_form_of_another_role -> needs-verify-commands -> a token exempts only its own command
-hook_notice::a_design_workers_own_evidence_attach_passes_for_a_session_tied_to_nothing_and_its_record_put_does_not -> kept -> a session tied to nothing: the notice, the turn fields, no flag of an intent
+human_turn_record_first::the_message_is_written_while_a_reader_holds_the_log -> ported -> human_turn_record_first::the_message_is_written_while_a_reader_holds_the_log
+human_turn_record_first::a_spooled_message_keeps_its_place_before_later_events -> ported -> human_turn_record_first::a_spooled_message_keeps_its_place_before_later_events
+human_turn_record_first::skipped_steps_after_the_record_are_caught_up -> ported -> human_turn_record_first::skipped_steps_after_the_record_are_caught_up
+human_turn_record_first::a_follow_note_that_does_not_match_the_record_is_put_aside -> ported -> human_turn_record_first::a_follow_note_that_does_not_match_the_record_is_put_aside
+human_turn_record_first::a_lost_message_is_named_and_no_older_message_stands_in -> ported -> human_turn_record_first::a_lost_message_is_named_and_no_older_message_stands_in
+human_turn_record_first::words_not_in_the_message_still_read_as_not_matching -> ported -> human_turn_record_first::words_not_in_the_message_still_read_as_not_matching
+human_turn_record_first::the_hook_budget_and_the_harness_timeout_agree -> ported -> human_turn_record_first::the_hook_budget_and_the_harness_timeout_agree
+human_turn_record_first::timing_the_hook_on_a_large_workspace_stays_well_under_its_limit -> ported -> human_turn_record_first::timing_the_hook_on_a_large_workspace_stays_well_under_its_limit
+human_turn_record_first::a_tampered_spooled_message_is_never_written_and_reads_as_lost -> ported -> human_turn_record_first::a_tampered_spooled_message_is_never_written_and_reads_as_lost
+human_turn_record_first::a_message_already_in_the_log_is_not_written_twice -> ported -> human_turn_record_first::a_message_already_in_the_log_is_not_written_twice
+human_turn_record_first::a_left_file_does_not_raise_the_workspace_count_of_a_message -> ported -> human_turn_record_first::a_left_file_does_not_raise_the_workspace_count_of_a_message
+host_blocks_before_words::a_release_word_behind_host_blocks_releases_the_flag -> ported -> host_blocks_before_words::a_release_word_behind_host_blocks_releases_the_flag
+host_blocks_before_words::a_release_word_that_only_a_block_holds_releases_nothing -> ported -> host_blocks_before_words::a_release_word_that_only_a_block_holds_releases_nothing
+host_blocks_before_words::the_set_command_behind_host_blocks_sets_the_flag_and_again_stays -> ported -> host_blocks_before_words::the_set_command_behind_host_blocks_sets_the_flag_and_again_stays
+host_blocks_before_words::a_command_that_only_a_block_holds_sets_nothing -> ported -> host_blocks_before_words::a_command_that_only_a_block_holds_sets_nothing
+host_blocks_before_words::a_prompt_that_is_only_host_blocks_is_the_hosts_own_message -> ported -> host_blocks_before_words::a_prompt_that_is_only_host_blocks_is_the_hosts_own_message
+host_blocks_before_words::a_started_sessions_brief_behind_a_block_still_marks_it_as_started_by_another_session -> ported -> host_blocks_before_words::a_started_sessions_brief_behind_a_block_still_marks_it_as_started_by_another_session
+host_blocks_before_words::a_turn_is_recorded_with_the_humans_words_and_the_blocks_stay_out_of_it -> ported -> host_blocks_before_words::a_turn_is_recorded_with_the_humans_words_and_the_blocks_stay_out_of_it
+host_blocks_before_words::the_transcript_row_is_still_read_against_the_whole_prompt -> ported -> host_blocks_before_words::the_transcript_row_is_still_read_against_the_whole_prompt
+host_blocks_before_words::host_text_in_front_of_the_typed_words_cannot_be_quoted_as_the_humans -> ported -> host_blocks_before_words::host_text_in_front_of_the_typed_words_cannot_be_quoted_as_the_humans
+host_blocks_before_words::a_log_with_a_turn_recorded_with_blocks_in_front_still_verifies_and_folds_as_before -> ported -> host_blocks_before_words::a_log_with_a_turn_recorded_with_blocks_in_front_still_verifies_and_folds_as_before
+hook_notice::a_new_session_is_tied_to_nothing_with_one_or_several_open_intents_and_with_a_current_one -> ported -> hook_notice::a_new_session_is_tied_to_nothing_with_one_or_several_open_intents_and_with_a_current_one
+hook_notice::a_session_tied_to_nothing_stays_so_when_another_session_creates_an_intent -> ported -> hook_notice::a_session_tied_to_nothing_stays_so_when_another_session_creates_an_intent
+hook_notice::the_message_of_a_session_with_no_intent_lies_in_the_workspace_log_with_the_notice -> ported -> hook_notice::the_message_of_a_session_with_no_intent_lies_in_the_workspace_log_with_the_notice
+hook_notice::the_notice_lists_at_most_twenty_open_intents_and_the_number_of_the_others -> ported -> hook_notice::the_notice_lists_at_most_twenty_open_intents_and_the_number_of_the_others
+hook_notice::the_notice_with_no_open_intent_and_for_a_session_in_a_space_uses_its_own_keys -> ported -> hook_notice::the_notice_with_no_open_intent_and_for_a_session_in_a_space_uses_its_own_keys
+hook_notice::an_empty_notice_key_hides_only_its_line -> ported -> hook_notice::an_empty_notice_key_hides_only_its_line
+hook_notice::no_notice_for_a_session_tied_to_an_intent -> ported -> hook_notice::no_notice_for_a_session_tied_to_an_intent
+hook_notice::a_turn_holds_notice_and_after_notice_and_no_mark -> ported -> hook_notice::a_turn_holds_notice_and_after_notice_and_no_mark
+hook_notice::a_turn_holds_the_conductor_mark_of_its_session_file -> ported -> hook_notice::a_turn_holds_the_conductor_mark_of_its_session_file
+hook_notice::a_payload_with_no_session_id_lands_in_the_current_intent_or_the_workspace_log_with_the_notice -> ported -> hook_notice::a_payload_with_no_session_id_lands_in_the_current_intent_or_the_workspace_log_with_the_notice
+hook_notice::a_payload_with_no_session_id_is_refused_when_the_policy_lists_sessions -> ported -> hook_notice::a_payload_with_no_session_id_is_refused_when_the_policy_lists_sessions
+hook_notice::a_log_with_a_marked_turn_replays_as_before -> ported -> hook_notice::a_log_with_a_marked_turn_replays_as_before
+hook_notice::a_session_tied_to_nothing_runs_a_workers_command_from_a_working_copy_and_with_its_token -> ported -> verify_tokens::a_session_tied_to_nothing_runs_the_verifiers_commands_with_its_token
+hook_notice::the_reads_a_session_tied_to_nothing_is_spared_open_no_intent_and_write_nothing_with_tokens_on -> ported -> hook_notice::the_reads_a_session_tied_to_nothing_is_spared_open_no_intent_and_write_nothing_with_tokens_on
+hook_notice::head_accept_and_policy_accept_are_refused_for_a_session_tied_to_nothing -> ported -> hook_notice::head_accept_and_policy_accept_are_refused_for_a_session_tied_to_nothing
+hook_notice::the_stop_and_start_hooks_give_a_session_tied_to_nothing_nothing_of_the_first_intents_flag -> ported -> hook_notice::the_stop_and_start_hooks_give_a_session_tied_to_nothing_nothing_of_the_first_intents_flag
+hook_notice::the_permission_elicitation_and_idle_hooks_give_a_session_tied_to_nothing_nothing_of_the_flag -> ported -> hook_notice::the_permission_elicitation_and_idle_hooks_give_a_session_tied_to_nothing_nothing_of_the_flag
+hook_notice::a_token_exempts_only_the_command_that_consumes_it_for_its_own_unit_and_role -> ported -> verify_tokens::a_verifier_token_exempts_only_the_two_commands_of_its_verification
+hook_notice::a_token_exempts_no_record_put_no_checkpoint_form_and_no_form_of_another_role -> ported -> verify_tokens::no_other_token_exempts_the_verifiers_commands
+hook_notice::a_design_workers_own_evidence_attach_passes_for_a_session_tied_to_nothing_and_its_record_put_does_not -> retired -> feature removed (design workers and amendments)
 hook_notice::an_amendment_design_reviewers_attach_passes_for_its_own_review_checks_only -> retired -> feature removed (design workers and amendments)
-absent_flag::command_alone_in_a_conductor_session_sets_the_flag -> kept -> the absent flag is set and cleared only by the human's word
-absent_flag::what_is_not_the_humans_command_sets_nothing -> kept -> the absent flag is set and cleared only by the human's word
-absent_flag::a_session_started_by_another_session_sets_and_marks_nothing -> kept -> the absent flag is set and cleared only by the human's word
-absent_flag::im_here_releases_at_once_also_as_the_first_message -> kept -> the absent flag is set and cleared only by the human's word
-absent_flag::the_typographic_apostrophe_releases_as_the_first_message -> kept -> the absent flag is set and cleared only by the human's word
-absent_flag::a_non_word_first_message_asks_and_a_following_word_releases -> kept -> the absent flag is set and cleared only by the human's word
-absent_flag::a_message_holding_the_set_command_does_not_release -> kept -> the absent flag is set and cleared only by the human's word
-absent_flag::a_nested_sessions_word_does_not_release -> kept -> the absent flag is set and cleared only by the human's word
-absent_flag::replay_applies_the_same_rule_to_a_recorded_release -> kept -> the absent flag is set and cleared only by the human's word
-absent_flag::the_release_word_has_its_forms_and_nothing_else_releases -> kept -> the absent flag is set and cleared only by the human's word
-absent_flag::a_new_conductor_session_releases_it -> kept -> the absent flag is set and cleared only by the human's word
-absent_flag::the_question_is_shown_to_the_human_and_the_conductor_on_every_message -> kept -> the absent flag is set and cleared only by the human's word
-absent_flag::the_command_again_is_a_stay_that_clears_the_marks -> kept -> the absent flag is set and cleared only by the human's word
-absent_flag::a_hand_written_set_for_another_or_a_nested_session_is_ignored -> kept -> the absent flag is set and cleared only by the human's word
-absent_flag::a_session_mark_is_written_once_and_never_changes -> kept -> the absent flag is set and cleared only by the human's word
-absent_flag::with_the_switch_off_the_command_sets_nothing -> kept -> the absent flag is set and cleared only by the human's word
-absent_flag::the_signed_table_carries_the_flag -> kept -> the absent flag is set and cleared only by the human's word
-absent_flag::no_subcommand_sets_the_flag -> kept -> the absent flag is set and cleared only by the human's word
-absent_flag::a_recorded_yes_release_from_an_older_engine_still_counts_on_replay -> kept -> the absent flag is set and cleared only by the human's word
-absent_hooks::a_permission_prompt_is_answered_no_while_the_flag_is_on_and_not_otherwise -> kept -> the absent flag's hook answers
-absent_hooks::a_tool_servers_request_is_declined -> kept -> the absent flag's hook answers
+absent_flag::command_alone_in_a_conductor_session_sets_the_flag -> ported -> absent_flag::command_alone_in_a_conductor_session_sets_the_flag
+absent_flag::what_is_not_the_humans_command_sets_nothing -> ported -> absent_flag::what_is_not_the_humans_command_sets_nothing
+absent_flag::a_session_started_by_another_session_sets_and_marks_nothing -> ported -> absent_flag::a_session_started_by_another_session_sets_and_marks_nothing
+absent_flag::im_here_releases_at_once_also_as_the_first_message -> ported -> absent_flag::im_here_releases_at_once_also_as_the_first_message
+absent_flag::the_typographic_apostrophe_releases_as_the_first_message -> ported -> absent_flag::the_typographic_apostrophe_releases_as_the_first_message
+absent_flag::a_non_word_first_message_asks_and_a_following_word_releases -> ported -> absent_flag::a_non_word_first_message_asks_and_a_following_word_releases
+absent_flag::a_message_holding_the_set_command_does_not_release -> ported -> absent_flag::a_message_holding_the_set_command_does_not_release
+absent_flag::a_nested_sessions_word_does_not_release -> ported -> absent_flag::a_nested_sessions_word_does_not_release
+absent_flag::replay_applies_the_same_rule_to_a_recorded_release -> ported -> absent_flag::replay_applies_the_same_rule_to_a_recorded_release
+absent_flag::the_release_word_has_its_forms_and_nothing_else_releases -> ported -> absent_flag::the_release_word_has_its_forms_and_nothing_else_releases
+absent_flag::a_new_conductor_session_releases_it -> ported -> absent_flag::a_new_conductor_session_releases_it
+absent_flag::the_question_is_shown_to_the_human_and_the_conductor_on_every_message -> ported -> absent_flag::every_message_while_away_says_how_the_flag_ends_and_asks_nothing
+absent_flag::the_command_again_is_a_stay_that_clears_the_marks -> ported -> absent_flag::the_command_again_is_a_stay_that_clears_the_marks
+absent_flag::a_hand_written_set_for_another_or_a_nested_session_is_ignored -> ported -> absent_flag::a_hand_written_set_for_another_or_a_nested_session_is_ignored
+absent_flag::a_session_mark_is_written_once_and_never_changes -> ported -> absent_flag::a_session_mark_is_written_once_and_never_changes
+absent_flag::with_the_switch_off_the_command_sets_nothing -> ported -> absent_flag::with_the_switch_off_the_command_sets_nothing
+absent_flag::the_signed_table_carries_the_flag -> ported -> absent_flag::the_signed_table_carries_the_flag
+absent_flag::no_subcommand_sets_the_flag -> ported -> absent_flag::no_subcommand_sets_the_flag
+absent_flag::a_recorded_yes_release_from_an_older_engine_still_counts_on_replay -> ported -> absent_flag::a_recorded_yes_release_from_an_older_engine_still_counts_on_replay
+absent_hooks::a_permission_prompt_is_answered_no_while_the_flag_is_on_and_not_otherwise -> ported -> absent_hooks::a_permission_prompt_is_answered_no_while_the_flag_is_on_and_not_otherwise
+absent_hooks::a_tool_servers_request_is_declined -> ported -> absent_hooks::a_tool_servers_request_is_declined
 absent_hooks::an_early_stop_with_a_ready_unit_is_turned_back_once_for_each_head -> retired -> rule dropped by the design (the turn-back at a stop is a reminder registered in the hook table)
 absent_hooks::a_subagents_stop_and_a_returning_sessions_stop_pass -> retired -> rule dropped by the design (the turn-back at a stop is a reminder registered in the hook table)
 absent_hooks::a_stop_after_a_stay_is_turned_back_again -> retired -> rule dropped by the design (the turn-back at a stop is a reminder registered in the hook table)
-absent_hooks::the_old_questions_stay_absent_still_clears_the_returning_marks -> kept -> the absent flag's hook answers
-absent_hooks::the_ask_menus_yes_releases_only_where_the_flag_is_returning -> kept -> the absent flag's hook answers
-absent_hooks::the_start_of_a_session_prints_the_flag_and_the_instruction -> kept -> the absent flag's hook answers
-absent_hooks::a_notice_that_the_session_waits_is_journalled_and_shown -> kept -> the absent flag's hook answers
-absent_hooks::an_event_never_reached_is_named_until_it_is_called -> kept -> the absent flag's hook answers
-absent_hooks::the_fragment_has_one_entry_for_each_event_of_the_adapter -> retired -> ported as (the old-harness hook entries test of the switch)
+absent_hooks::the_old_questions_stay_absent_still_clears_the_returning_marks -> ported -> absent_hooks::the_old_questions_stay_absent_still_clears_the_returning_marks
+absent_hooks::the_ask_menus_yes_releases_only_where_the_flag_is_returning -> ported -> absent_hooks::the_ask_menus_yes_releases_only_where_the_flag_is_returning
+absent_hooks::the_start_of_a_session_prints_the_flag_and_the_instruction -> ported -> absent_hooks::the_start_of_a_session_prints_the_flag_and_the_instruction
+absent_hooks::a_notice_that_the_session_waits_is_journalled_and_shown -> ported -> absent_hooks::a_notice_that_the_session_waits_is_journalled_and_shown
+absent_hooks::an_event_never_reached_is_named_until_it_is_called -> ported -> absent_hooks::an_event_never_reached_is_named_until_it_is_called
+absent_hooks::the_fragment_has_one_entry_for_each_event_of_the_adapter -> ported -> absent_hooks::the_fragment_has_one_entry_for_each_event_of_the_adapter
 absent_hooks::a_stop_with_only_a_land_step_is_turned_back -> retired -> rule dropped by the design (the turn-back at a stop is a reminder registered in the hook table)
 absent_hooks::a_stop_with_only_a_close_checkpoint_step_is_turned_back -> retired -> rule dropped by the design (the turn-back at a stop is a reminder registered in the hook table)
 absent_hooks::a_stop_with_only_a_reviewers_step_is_turned_back -> retired -> rule dropped by the design (the turn-back at a stop is a reminder registered in the hook table)
 absent_hooks::a_stop_with_only_a_human_step_passes -> retired -> rule dropped by the design (the turn-back at a stop is a reminder registered in the hook table)
-hardening::a_hand_appended_human_turn_does_not_verify_and_approves_nothing -> needs-gate-commands -> approval needs the human's recorded word
-hardening::a_question_is_not_an_approval_and_the_quote_must_come_from_the_message -> needs-gate-commands -> approval needs the human's recorded word
-hardening::plain_approvals_are_accepted_and_odd_ones_carry_a_visible_caution -> needs-gate-commands -> approval needs the human's recorded word
-hardening::a_question_cannot_grant_test_mode_or_approve_an_amendment -> needs-gate-commands -> approval needs the human's recorded word
-hardening::an_answer_needs_a_human_turn_after_the_question -> needs-gate-commands -> approval needs the human's recorded word
-hardening::the_hook_payload_must_be_complete_and_the_transcript_is_noted -> kept -> hook payload
+hardening::a_hand_appended_human_turn_does_not_verify_and_approves_nothing -> ported -> light_forged::a_turn_or_a_word_written_by_hand_does_not_verify_and_approves_nothing
+hardening::a_question_is_not_an_approval_and_the_quote_must_come_from_the_message -> ported -> light_forged::a_question_is_not_an_approval_and_the_quote_comes_from_the_message
+hardening::plain_approvals_are_accepted_and_odd_ones_carry_a_visible_caution -> ported -> light_forged::plain_approvals_are_taken_and_the_quote_with_its_message_stays_visible (a message with a word of refusal is no longer taken with a caution alone: it approves only when the command leaves out what stands beside the word, by the one rule for what a word approves)
+hardening::a_question_cannot_grant_test_mode_or_approve_an_amendment -> ported -> light_forged::a_question_neither_loosens_the_judge_nor_approves_a_change
+hardening::an_answer_needs_a_human_turn_after_the_question -> ported -> light_forged::an_answer_to_the_list_needs_a_message_after_the_list_was_shown
+hardening::the_hook_payload_must_be_complete_and_the_transcript_is_noted -> ported -> hardening::the_hook_payload_must_be_complete_and_the_transcript_is_noted
 hardening::merging_onto_main_needs_the_humans_go_ahead_after_the_closure -> retired -> rule dropped by the design (the merge is not the engine's business)
-attacks::t13_gate_approve_with_no_human_turn_is_refused -> needs-gate-commands -> approval needs the human's recorded word
-attacks::t13_only_a_typed_message_counts -> needs-gate-commands -> approval needs the human's recorded word
-attacks::t13_the_human_turn_hook_never_blocks_a_prompt -> kept -> the hook never blocks; agents cannot record a turn
-attacks::t13_the_guard_denies_agents_the_command_that_records_a_turn -> kept -> the hook never blocks; agents cannot record a turn
-attacks::t9_a_simulated_approval_outside_a_granted_run_satisfies_nothing -> retired -> feature removed (test mode); the forged simulated word is ported as a forged word.recorded
-attacks::t9_a_run_with_simulated_approvals_cannot_land_on_main -> retired -> feature removed (test mode); the forged simulated word is ported as a forged word.recorded
-attacks::t9_a_real_run_with_human_approval_can_merge_onto_main -> retired -> feature removed (test mode); the forged simulated word is ported as a forged word.recorded
-decisions_turns::name_is_held_in_the_examples_of_d52 -> needs-gate-commands -> which message decides what
-decisions_turns::a_spaces_name_counts_with_the_word_space_beside_it -> needs-gate-commands -> which message decides what
-decisions_turns::another_space_is_named_looser_but_default_still_needs_the_word -> needs-gate-commands -> which message decides what
-decisions_turns::a_message_of_one_intent_decides_nothing_in_another -> needs-gate-commands -> which message decides what
-decisions_turns::a_message_is_used_once_and_only_after_the_engine_asked -> needs-gate-commands -> which message decides what
-decisions_turns::an_older_message_with_no_intent_reads_as_the_first_intents -> needs-gate-commands -> which message decides what
-decisions_turns::content_that_changed_since_it_was_listed_is_refused -> needs-gate-commands -> which message decides what
-decisions_turns::a_marked_message_names_the_intent_while_two_are_open -> needs-gate-commands -> which message decides what
-decisions_turns::name_same_wait_asks_for_the_name_when_the_step_waits_twice -> needs-gate-commands -> which message decides what
-decisions_turns::a_message_that_names_another_thing_is_refused -> needs-gate-commands -> which message decides what
-decisions_turns::a_policy_of_one_space_is_refused_with_words_that_name_another -> retired -> feature removed (policy accept step)
-decisions_turns::words_that_name_none_decide_only_when_every_waiting_thing_is_decided -> needs-gate-commands -> which message decides what
-decisions_turns::a_session_tied_to_nothing_decides_nothing_of_a_space -> needs-gate-commands -> which message decides what
-decisions_turns::a_change_of_a_spaces_files_takes_only_its_own_session_without_a_conductor_mark -> needs-gate-commands -> which message decides what
-decisions_turns::a_marked_message_for_a_space_holds_the_spaces_name -> needs-gate-commands -> which message decides what
-decisions_turns::the_human_absent_flag_is_a_decision_of_a_turn_in_its_intent -> needs-gate-commands -> which message decides what
-decisions_turns::a_switch_takes_words_of_the_same_session_that_hold_the_name -> needs-gate-commands -> which message decides what
-decisions_turns::the_words_of_a_message_still_go_through_the_old_checks -> needs-gate-commands -> which message decides what
-decisions_turns::the_audit_rows_of_an_intent_hold_its_decisions_only -> needs-gate-commands -> which message decides what
-decisions_turns::the_hook_records_the_session_the_space_and_the_count -> needs-gate-commands -> which message decides what
-decisions_turns::the_hook_stores_the_count_of_the_workspace_log_and_not_that_of_the_intents_log -> needs-gate-commands -> which message decides what
-decisions_turns::the_audit_command_lists_a_decision_with_the_whole_message -> needs-gate-commands -> which message decides what
-decisions_turns::a_session_tied_to_nothing_archives_no_intent_and_unarchives_one_only_by_its_name -> needs-gate-commands -> which message decides what
+attacks::t13_gate_approve_with_no_human_turn_is_refused -> ported -> light_forged::an_approval_with_no_message_of_the_human_is_refused
+attacks::t13_only_a_typed_message_counts -> ported -> light_forged::only_a_typed_message_counts
+attacks::t13_the_human_turn_hook_never_blocks_a_prompt -> ported -> attacks::t13_the_human_turn_hook_never_blocks_a_prompt
+attacks::t13_the_guard_denies_agents_the_command_that_records_a_turn -> ported -> attacks::t13_the_guard_denies_agents_the_command_that_records_a_turn
+attacks::t9_a_simulated_approval_outside_a_granted_run_satisfies_nothing -> retired -> feature removed (test mode); the forged simulated word is ported as src/events.rs::a_simulated_word_counts_for_nothing_with_or_without_a_run and old_flow_answer::an_approval_with_the_simulated_flag_counts_for_nothing
+attacks::t9_a_run_with_simulated_approvals_cannot_land_on_main -> retired -> feature removed (test mode); the forged simulated word is ported as src/events.rs::a_simulated_word_counts_for_nothing_with_or_without_a_run and old_flow_answer::an_approval_with_the_simulated_flag_counts_for_nothing
+attacks::t9_a_real_run_with_human_approval_can_merge_onto_main -> retired -> feature removed (test mode); the forged simulated word is ported as src/events.rs::a_simulated_word_counts_for_nothing_with_or_without_a_run and old_flow_answer::an_approval_with_the_simulated_flag_counts_for_nothing
+decisions_turns::name_is_held_in_the_examples_of_d52 -> ported -> light_turns::a_name_is_held_as_a_whole_word_and_never_inside_another_name
+decisions_turns::a_spaces_name_counts_with_the_word_space_beside_it -> ported -> light_turns::a_spaces_name_counts_with_the_word_space_beside_it
+decisions_turns::another_space_is_named_looser_but_default_still_needs_the_word -> ported -> light_turns::another_space_is_named_looser_but_default_still_needs_the_word
+decisions_turns::a_message_of_one_intent_decides_nothing_in_another -> ported -> light_turns::a_message_of_one_intent_decides_nothing_in_another
+decisions_turns::a_message_is_used_once_and_only_after_the_engine_asked -> ported -> light_turns::a_message_is_used_once_and_only_after_the_engine_asked
+decisions_turns::an_older_message_with_no_intent_reads_as_the_first_intents -> ported -> light_turns::an_older_message_with_no_intent_reads_as_the_first_intents
+decisions_turns::content_that_changed_since_it_was_listed_is_refused -> ported -> light_turns::a_gate_that_was_opened_again_is_not_approved_on_the_words_for_the_older_page
+decisions_turns::a_marked_message_names_the_intent_while_two_are_open -> ported -> light_turns::a_marked_message_names_the_intent_while_two_are_open
+decisions_turns::name_same_wait_asks_for_the_name_when_the_step_waits_twice -> ported -> light_turns::the_setting_asks_for_the_intents_name_when_the_step_waits_twice
+decisions_turns::a_message_that_names_another_thing_is_refused -> ported -> light_turns::a_message_that_names_another_thing_is_refused
+decisions_turns::a_policy_of_one_space_is_refused_with_words_that_name_another -> ported -> decisions_turns::a_policy_of_one_space_is_refused_with_words_that_name_another
+decisions_turns::words_that_name_none_decide_only_when_every_waiting_thing_is_decided -> ported -> decisions_turns::words_that_name_none_decide_only_when_every_waiting_thing_is_decided
+decisions_turns::a_session_tied_to_nothing_decides_nothing_of_a_space -> ported -> light_turns::a_session_tied_to_nothing_decides_nothing_of_a_space
+decisions_turns::a_change_of_a_spaces_files_takes_only_its_own_session_without_a_conductor_mark -> ported -> light_turns::a_change_of_a_spaces_files_takes_only_its_own_session_without_a_conductor_mark
+decisions_turns::a_marked_message_for_a_space_holds_the_spaces_name -> ported -> light_turns::a_marked_message_for_a_space_holds_the_spaces_name
+decisions_turns::the_human_absent_flag_is_a_decision_of_a_turn_in_its_intent -> ported -> light_turns::the_absent_flag_is_a_decision_of_a_turn_in_its_intent
+decisions_turns::a_switch_takes_words_of_the_same_session_that_hold_the_name -> ported -> light_turns::a_switch_takes_words_of_the_same_session_that_hold_the_name
+decisions_turns::the_words_of_a_message_still_go_through_the_old_checks -> ported -> light_turns::the_words_of_a_message_go_through_the_one_check
+decisions_turns::the_audit_rows_of_an_intent_hold_its_decisions_only -> ported -> light_turns::the_audit_rows_of_an_intent_hold_its_decisions_only
+decisions_turns::the_hook_records_the_session_the_space_and_the_count -> ported -> light_turns::the_hook_records_the_session_the_space_and_the_count
+decisions_turns::the_hook_stores_the_count_of_the_workspace_log_and_not_that_of_the_intents_log -> ported -> light_turns::the_hook_stores_the_count_of_the_workspace_log_and_not_that_of_the_intents_log
+decisions_turns::the_audit_command_lists_a_decision_with_the_whole_message -> ported -> light_turns::the_audit_command_lists_a_word_with_the_whole_message
+decisions_turns::a_session_tied_to_nothing_archives_no_intent_and_unarchives_one_only_by_its_name -> ported -> light_turns::a_session_tied_to_nothing_archives_no_intent_and_unarchives_one_only_by_its_name
 decisions_turns::the_gate_paths_run_the_judge_and_the_setting_asks_for_the_intents_name -> retired -> feature removed (old gate paths)
-decisions_turns::the_audit_of_the_first_intent_of_an_old_project_says_no_message_created_it -> needs-gate-commands -> which message decides what
-decisions_turns::the_audit_refuses_a_space_or_an_intent_that_does_not_exist -> needs-gate-commands -> which message decides what
-decisions_turns::a_gate_whose_records_changed_since_it_was_listed_is_not_approved_on_old_words -> needs-gate-commands -> which message decides what
+decisions_turns::the_audit_of_the_first_intent_of_an_old_project_says_no_message_created_it -> ported -> light_turns::the_audit_of_an_intent_no_message_created_says_so
+decisions_turns::the_audit_refuses_a_space_or_an_intent_that_does_not_exist -> ported -> light_turns::the_audit_refuses_a_space_or_an_intent_that_does_not_exist
+decisions_turns::a_gate_whose_records_changed_since_it_was_listed_is_not_approved_on_old_words -> ported -> light_turns::records_edited_after_the_page_was_shown_are_not_approved_by_the_words_for_the_page
 decisions_turns::a_settle_of_one_finding_refuses_words_that_name_another -> retired -> feature removed (findings)
-decisions_turns::a_decision_runs_through_the_real_untied_path_notice_message_tie_then_decision -> needs-gate-commands -> which message decides what
-used_turn_recheck::a_second_decision_on_a_turn_an_earlier_decision_used_is_refused_at_the_append -> needs-gate-commands -> one turn decides once
+decisions_turns::a_decision_runs_through_the_real_untied_path_notice_message_tie_then_decision -> ported -> light_turns::a_decision_runs_through_the_real_path_notice_message_tie_then_word
+used_turn_recheck::a_second_decision_on_a_turn_an_earlier_decision_used_is_refused_at_the_append -> ported -> light_forged::a_second_word_on_a_used_message_is_refused_at_the_append
 used_turn_recheck::an_abort_citing_a_used_turn_is_refused_at_the_append -> retired -> feature removed (review rounds)
 used_turn_recheck::a_review_done_that_is_no_abort_cites_no_turn_and_is_taken -> retired -> feature removed (review rounds)
-src/events.rs::real_approval_needs_a_later_unused_turn -> needs-gate-commands -> ported, not retired
-src/events.rs::a_turn_approves_only_once -> needs-gate-commands -> ported, not retired
-src/events.rs::simulated_approval_outside_test_run_counts_for_nothing -> needs-gate-commands -> ported as a forged word.recorded with simulated true
+src/events.rs::real_approval_needs_a_later_unused_turn -> ported -> src/events.rs::a_word_counts_only_from_a_later_unused_turn_that_holds_the_quote
+src/events.rs::a_turn_approves_only_once -> ported -> src/events.rs::a_turn_makes_one_word_and_no_second
+src/events.rs::simulated_approval_outside_test_run_counts_for_nothing -> ported -> src/events.rs::a_simulated_word_counts_for_nothing_with_or_without_a_run
 src/events.rs::grant_marks_run_as_test_mode -> retired -> feature removed (test mode)
-ck_human_finding::a_forged_filing_that_names_an_existing_finding_is_ignored_by_the_replay -> needs-gate-commands -> the replay ignores a forged line; ported to forged word and approval lines
-k3_round2::q9_forged_answers_do_not_release_accept_or_lift -> needs-gate-commands -> the replay ignores a forged line; ported to forged word and approval lines
-probe_k3_fixes::the_replay_ignores_forged_review_answers_and_a_valid_one_uses_its_message -> needs-gate-commands -> the replay ignores a forged line; ported to forged word and approval lines
-a73_hooks::an_older_log_replays_to_the_same_states -> kept -> an older log still verifies
-hardening::a_rolled_back_log_is_refused_whatever_way_it_was_rolled_back -> kept -> log integrity
-hardening::the_human_can_accept_a_rollback_on_purpose_and_it_is_logged -> kept -> log integrity
-kind_bind::a_claim_binds_the_kind_of_the_token_and_prints_the_head_and_the_brief -> needs-verify-commands -> a token is one use, bound to its key and kind
-kind_bind::a_claim_is_refused_for_a_missing_pass_a_spent_token_another_role_and_a_changed_file -> needs-verify-commands -> a token is one use, bound to its key and kind
-kind_bind::a_bound_agent_is_refused_the_commands_that_hand_out_tokens_and_another_kinds_token -> needs-verify-commands -> a token is one use, bound to its key and kind
-kind_bind::a_binding_ends_when_its_token_is_spent_dropped_or_the_run_changes -> needs-verify-commands -> a token is one use, bound to its key and kind
-kind_bind::a_claim_with_a_judge_token_binds_its_kind_and_prints_the_head -> needs-gate-commands -> a token is one use, bound to its key and kind
-judge_guard::judge_guard_a_pass_written_by_hand_is_not_taken -> needs-gate-commands -> a token is one use, bound to its key and kind
-judge_guard::judge_guard_a_pass_written_for_another_token_is_not_taken -> needs-gate-commands -> a token is one use, bound to its key and kind
-judge_guard::judge_guard_a_payload_with_no_agent_type_gets_no_pass_and_the_judge_is_refused -> needs-gate-commands -> a token is one use, bound to its key and kind
-judge_guard::judge_guard_another_agent_type_gets_no_pass -> needs-gate-commands -> a token is one use, bound to its key and kind
-judge_guard::judge_guard_a_changed_installed_role_file_refuses_the_judge -> needs-gate-commands -> a token is one use, bound to its key and kind
-token_stable::a_token_is_gone_after_its_report_and_after_its_unit_landed -> needs-verify-commands -> a token is one use, bound to its key and kind
-token_stable::a_kept_token_is_dropped_when_its_work_closes_without_a_report -> needs-verify-commands -> a token is one use, bound to its key and kind
-review_tokens::a_token_of_one_kind_is_refused_for_another -> needs-verify-commands -> a token is one use, bound to its key and kind
-controls::bf_next_shows_the_token_of_every_open_directive_every_time -> needs-verify-commands -> a token is one use, bound to its key and kind
+ck_human_finding::a_forged_filing_that_names_an_existing_finding_is_ignored_by_the_replay -> ported -> light_forged::a_forged_word_that_repeats_a_real_one_is_ignored_by_the_replay
+k3_round2::q9_forged_answers_do_not_release_accept_or_lift -> ported -> light_forged::forged_answers_approve_keep_redo_and_loosen_nothing
+probe_k3_fixes::the_replay_ignores_forged_review_answers_and_a_valid_one_uses_its_message -> ported -> light_forged::a_valid_word_uses_its_message_and_a_forged_one_uses_none
+a73_hooks::an_older_log_replays_to_the_same_states -> ported -> a73_hooks::an_older_log_replays_to_the_same_states (without the cases of the parked reason, the amendment that opens again, the attempts and the refused scope: units and amendments are gone)
+hardening::a_rolled_back_log_is_refused_whatever_way_it_was_rolled_back -> ported -> hardening::a_rolled_back_log_is_refused_whatever_way_it_was_rolled_back
+hardening::the_human_can_accept_a_rollback_on_purpose_and_it_is_logged -> ported -> hardening::the_human_can_accept_a_rollback_on_purpose_and_it_is_logged
+kind_bind::a_claim_binds_the_kind_of_the_token_and_prints_the_head_and_the_brief -> ported -> light_verdict::the_guard_writes_the_pass_of_the_asker_and_of_the_judge_and_the_whole_turn_goes_through (without the brief that a claim printed, the binding of an agent to one kind and the tools of each kind: the guard has no rule for a kind of agent)
+kind_bind::a_claim_is_refused_for_a_missing_pass_a_spent_token_another_role_and_a_changed_file -> ported -> light_verdict::a_caller_that_is_not_a_bound_judge_is_refused
+kind_bind::a_bound_agent_is_refused_the_commands_that_hand_out_tokens_and_another_kinds_token -> ported -> verify_tokens::a_token_of_one_kind_is_refused_for_another (the commands refuse the token of another kind; without the refusals of the guard, which has no rule for a kind of agent and reads no token on a line)
+kind_bind::a_binding_ends_when_its_token_is_spent_dropped_or_the_run_changes -> ported -> verify_tokens::a_token_never_recorded_is_dropped_when_a_verification_is_started_again (the dropped token; a spent one is tested by verify_tokens::a_verifiers_token_is_gone_after_its_record, and a run has no stop that drops one)
+kind_bind::a_claim_with_a_judge_token_binds_its_kind_and_prints_the_head -> ported -> light_judge_token::the_token_binds_the_verdict_to_the_judge_that_used_it_and_ends_with_it (one judge in place of three kinds, without the head that a claim printed and the limits on what a judge may write or run)
+judge_guard::judge_guard_a_pass_written_by_hand_is_not_taken -> ported -> light_judge_token::a_pass_written_by_hand_is_not_taken
+judge_guard::judge_guard_a_pass_written_for_another_token_is_not_taken -> ported -> light_judge_token::a_pass_written_for_another_token_is_not_taken
+judge_guard::judge_guard_a_payload_with_no_agent_type_gets_no_pass_and_the_judge_is_refused -> ported -> light_judge_token::a_call_with_no_agent_type_gets_no_pass_and_the_verdict_is_refused
+judge_guard::judge_guard_another_agent_type_gets_no_pass -> ported -> light_judge_token::another_agent_type_gets_no_pass
+judge_guard::judge_guard_a_changed_installed_role_file_refuses_the_judge -> ported -> light_judge_token::a_changed_installed_role_file_refuses_the_judge
+token_stable::a_token_is_gone_after_its_report_and_after_its_unit_landed -> ported -> verify_tokens::a_verifiers_token_is_gone_after_its_record
+token_stable::a_kept_token_is_dropped_when_its_work_closes_without_a_report -> ported -> verify_tokens::a_token_never_recorded_is_dropped_when_a_verification_is_started_again
+review_tokens::a_token_of_one_kind_is_refused_for_another -> ported -> verify_tokens::a_token_of_one_kind_is_refused_for_another
+controls::bf_next_shows_the_token_of_every_open_directive_every_time -> ported -> verify_tokens::a_lost_token_is_replaced_by_starting_the_verification_again
 attacks::t5_a_hand_written_receipt_is_rejected -> ported -> verify_receipts::a_hand_written_receipt_is_ignored
-attacks::t5_a_receipt_for_other_content_is_rejected -> ported -> verify_receipts::a_receipt_for_other_content_is_not_the_content_now
+attacks::t5_a_receipt_for_other_content_is_rejected -> ported -> verify_flow::a_receipt_of_other_content_does_not_count
 attacks::t5_a_command_that_changes_the_files_gets_no_receipt -> ported -> verify_receipts::a_command_that_changes_the_files_gets_no_receipt
-hardening::a_fake_program_first_on_the_callers_path_cannot_make_a_check_pass -> needs-verify-commands -> a receipt is sealed and bound to the files it ran on
-hardening::git_variables_from_the_caller_cannot_move_the_content_hash -> needs-verify-commands -> a receipt is sealed and bound to the files it ran on
-hardening::leading_zeros_are_not_ids_and_a_copied_receipt_is_not_a_second_receipt -> ported -> verify_receipts::a_copied_receipt_is_not_a_second_receipt
+hardening::a_fake_program_first_on_the_callers_path_cannot_make_a_check_pass -> ported -> verify_receipts::a_fake_program_first_on_the_callers_path_cannot_make_a_command_pass
+hardening::git_variables_from_the_caller_cannot_move_the_content_hash -> ported -> verify_receipts::git_variables_from_the_caller_cannot_move_the_content_hash
+hardening::leading_zeros_are_not_ids_and_a_copied_receipt_is_not_a_second_receipt -> ported -> verify_receipts::a_copied_receipt_is_not_a_second_receipt (without the id with leading zeros: the command that put a record is gone)
 hardening::a_check_cannot_plant_a_git_hook_or_edit_the_git_config -> ported -> verify_receipts::a_command_cannot_plant_a_git_hook_or_edit_the_git_config
-hardening::a_check_script_cannot_write_under_the_records_folder_at_run_time -> needs-verify-commands -> a receipt is sealed and bound to the files it ran on
-review_evidence::a_changed_records_hash_on_a_sealed_review_receipt_is_refused_by_verify -> needs-verify-commands -> a receipt is sealed and bound to the files it ran on
+hardening::a_check_script_cannot_write_under_the_records_folder_at_run_time -> ported -> verify_receipts::a_script_run_for_a_verification_cannot_write_under_the_records_folder
+review_evidence::a_changed_records_hash_on_a_sealed_review_receipt_is_refused_by_verify -> ported -> verify_flow::a_changed_receipt_does_not_count_as_proof
 fixture_sandbox::a_default_fixture_with_the_switch_off_runs_checks_without_the_sandbox -> kept -> the check runner's sandbox
 fixture_sandbox::a_fixture_with_checks_and_the_switch_off_runs_checks_without_the_sandbox -> kept -> the check runner's sandbox
 fixture_sandbox::a_workspace_with_the_switch_off_runs_checks_without_the_sandbox -> kept -> the check runner's sandbox
@@ -179,8 +182,8 @@ fixture_sandbox::a_default_fixture_with_the_switch_all_runs_checks_under_the_san
 fixture_sandbox::a_fixture_with_checks_and_the_switch_all_runs_checks_under_the_sandbox -> kept -> the check runner's sandbox
 fixture_sandbox::a_workspace_with_the_switch_all_runs_checks_under_the_sandbox -> kept -> the check runner's sandbox
 fixture_sandbox::required_sandbox_is_met -> kept -> the check runner's sandbox
-sandbox_probe::record_list_starts_no_probe -> kept -> the check runner's sandbox
-sandbox_probe::checks_propose_starts_no_probe -> kept -> the check runner's sandbox
+sandbox_probe::record_list_starts_no_probe -> ported -> sandbox_probe::a_list_of_the_gates_starts_no_probe
+sandbox_probe::checks_propose_starts_no_probe -> ported -> sandbox_probe::a_list_of_the_decisions_starts_no_probe
 sandbox_probe::a_command_that_runs_git_starts_exactly_one_probe -> kept -> the check runner's sandbox
 sandbox_probe::a_command_that_runs_git_with_the_sandbox_off_starts_no_probe -> kept -> the check runner's sandbox
 sandbox_probe::doctor_prints_the_same_with_the_probe_taken_or_not -> kept -> the check runner's sandbox
@@ -188,40 +191,640 @@ sandbox_probe::git_runs_under_the_sandbox_when_the_policy_asks -> kept -> the ch
 sandbox_probe::git_runs_outside_the_sandbox_when_the_policy_turns_it_off -> kept -> the check runner's sandbox
 controls::a_check_cannot_read_the_key_or_write_the_records_but_an_ordinary_script_passes -> kept -> the check runner's sandbox
 src/evidence.rs::an_output_tail_is_cut_on_a_character_boundary -> kept -> receipt output
-src/evidence.rs::the_variable_only_shortens_the_limit -> kept -> receipt output
-hardening::the_key_is_not_in_the_project_tree_and_the_state_folder_is_off_limits -> needs-guard-shrink -> the guard keeps the log, the state and the keys closed
-hardening::a_link_into_the_state_folder_is_not_read_or_written_for_the_caller -> needs-guard-shrink -> the guard keeps the log, the state and the keys closed
-hardening::a_folder_that_only_starts_with_the_project_path_is_not_inside_it -> needs-guard-shrink -> the guard keeps the log, the state and the keys closed
-hardening::an_empty_or_relative_state_variable_never_puts_the_key_inside_the_project -> needs-guard-shrink -> the guard keeps the log, the state and the keys closed
-hardening::a_missing_empty_unsigned_or_planted_table_denies_instead_of_allowing -> needs-guard-shrink -> the guard keeps the log, the state and the keys closed
-hardening::the_guard_abstains_on_what_it_does_not_deny -> needs-guard-shrink -> the guard keeps the log, the state and the keys closed
-controls::the_state_folder_cannot_be_found_by_its_parent_or_by_variables -> needs-guard-shrink -> the guard keeps the log, the state and the keys closed
-controls::an_older_guard_table_put_back_is_not_trusted -> needs-guard-shrink -> the guard keeps the log, the state and the keys closed
-controls::a_named_project_is_the_only_project_the_guard_looks_at -> needs-guard-shrink -> the guard keeps the log, the state and the keys closed
-controls::the_guard_reads_bf_calls_literally_and_keeps_agents_out_of_the_transcripts -> needs-guard-shrink -> the guard keeps the log, the state and the keys closed
-controls::ordinary_reads_and_git_housekeeping_are_not_refused -> needs-guard-shrink -> the guard keeps the log, the state and the keys closed
-guard_bypass::the_human_turn_command_is_refused_behind_any_wrapper -> needs-guard-shrink -> agents cannot pose as the human or write what is closed
-guard_bypass::the_words_bf_and_human_turn_as_data_still_pass -> needs-guard-shrink -> agents cannot pose as the human or write what is closed
-guard_bypass::inline_code_is_judged_like_code_on_standard_input_for_the_human_turn_command -> needs-guard-shrink -> agents cannot pose as the human or write what is closed
-guard_bypass::a_write_target_that_could_land_in_a_protected_place_is_refused -> needs-guard-shrink -> agents cannot pose as the human or write what is closed
-guard_bypass::a_write_target_with_a_wildcard_that_cannot_reach_a_protected_place_passes -> needs-guard-shrink -> agents cannot pose as the human or write what is closed
-guard_bypass::a_variable_assigned_again_later_does_not_hide_a_protected_target -> needs-guard-shrink -> agents cannot pose as the human or write what is closed
-guard_bypass::code_for_an_interpreter_that_names_a_protected_file_from_the_main_checkout_is_refused -> needs-guard-shrink -> agents cannot pose as the human or write what is closed
-guard_harness_folders::the_table_carries_the_two_folders_and_their_real_paths_from_the_resolver -> needs-guard-shrink -> session and transcript folders, links, weight of the hook
-guard_harness_folders::a_home_that_is_itself_a_link_has_its_real_path_written_beside_the_folder -> needs-guard-shrink -> session and transcript folders, links, weight of the hook
-guard_harness_folders::a_write_into_the_session_folder_or_the_transcript_folder_is_refused_by_every_name -> needs-guard-shrink -> session and transcript folders, links, weight of the hook
-guard_harness_folders::claude_codes_memory_folder_is_open_and_a_transcript_or_a_new_session_folder_is_not -> needs-guard-shrink -> session and transcript folders, links, weight of the hook
-guard_harness_folders::a_link_made_elsewhere_to_the_harness_folder_is_followed -> needs-guard-shrink -> session and transcript folders, links, weight of the hook
-guard_harness_folders::a_dotdot_that_follows_a_link_climbs_from_the_links_target -> needs-guard-shrink -> session and transcript folders, links, weight of the hook
-guard_harness_folders::the_home_claude_being_a_link_is_matched_on_both_sides_and_after_a_retarget -> needs-guard-shrink -> session and transcript folders, links, weight of the hook
-guard_harness_folders::a_table_of_todays_form_denies_by_the_tilde_form_and_the_parts -> needs-guard-shrink -> session and transcript folders, links, weight of the hook
-guard_harness_folders::a_command_line_naming_either_folder_is_refused -> needs-guard-shrink -> session and transcript folders, links, weight of the hook
-guard_harness_folders::a_bf_call_that_assigns_exports_or_unsets_a_session_variable_is_refused -> needs-guard-shrink -> session and transcript folders, links, weight of the hook
-guard_harness_folders::every_other_call_writes_no_file -> needs-guard-shrink -> session and transcript folders, links, weight of the hook
-guard_harness_folders::the_hook_replays_no_log_and_reads_only_the_table_and_the_key -> needs-guard-shrink -> session and transcript folders, links, weight of the hook
-guard_harness_folders::with_a_state_variable_the_whole_hook_makes_no_lookup_and_opens_only_the_table_and_the_key -> needs-guard-shrink -> session and transcript folders, links, weight of the hook
-guard_harness_folders::with_no_state_variable_the_whole_hook_makes_one_lookup_and_files_the_pass_under_the_account_home -> needs-guard-shrink -> session and transcript folders, links, weight of the hook
-guard_writes::the_state_folder_is_still_off_limits_and_its_names_in_a_heredoc_are_not -> needs-guard-shrink -> the state folder stays closed
-guard_writes::code_that_writes_a_protected_path_is_still_refused_whatever_the_spelling -> needs-guard-shrink -> a closed path is closed in every spelling
-guard_cases::a_file_put_into_the_folder_of_a_protected_file_is_judged_where_it_lands -> needs-guard-shrink -> a closed path is closed in every spelling
-timing_kind_bind::timing_guard_bound_kind -> kept -> the guard stays fast
+src/evidence.rs::the_variable_only_shortens_the_limit -> retired -> feature removed (the time limit of a heavy check)
+hardening::the_key_is_not_in_the_project_tree_and_the_state_folder_is_off_limits -> ported -> guard_core::the_key_is_not_in_the_project_tree_and_the_state_folder_is_off_limits
+hardening::a_link_into_the_state_folder_is_not_read_or_written_for_the_caller -> ported -> guard_core::a_link_into_the_state_folder_is_not_read_or_written_for_the_caller
+hardening::a_folder_that_only_starts_with_the_project_path_is_not_inside_it -> ported -> guard_core::a_folder_that_only_starts_with_the_project_path_is_not_inside_it
+hardening::an_empty_or_relative_state_variable_never_puts_the_key_inside_the_project -> ported -> guard_core::an_empty_or_relative_state_variable_never_puts_the_key_inside_the_project
+hardening::a_missing_empty_unsigned_or_planted_table_denies_instead_of_allowing -> ported -> guard_core::a_missing_empty_unsigned_or_planted_table_denies_instead_of_allowing
+hardening::the_guard_abstains_on_what_it_does_not_deny -> ported -> guard_core::the_guard_abstains_on_what_it_does_not_deny
+controls::the_state_folder_cannot_be_found_by_its_parent_or_by_variables -> ported -> guard_core::the_state_folder_cannot_be_found_by_its_parent_or_by_variables
+controls::an_older_guard_table_put_back_is_not_trusted -> ported -> guard_core::an_older_guard_table_put_back_is_not_trusted
+controls::a_named_project_is_the_only_project_the_guard_looks_at -> ported -> guard_core::a_named_project_is_the_only_project_the_guard_looks_at
+controls::the_guard_reads_bf_calls_literally_and_keeps_agents_out_of_the_transcripts -> ported -> guard_core::the_guard_reads_bf_calls_literally_and_keeps_agents_out_of_the_transcripts (without the refusals of a call behind a wrapper, of an unknown command and of the commands in a unit's working copy: a call passes unless it speaks as the human)
+controls::ordinary_reads_and_git_housekeeping_are_not_refused -> ported -> guard_core::ordinary_reads_and_git_housekeeping_are_not_refused
+guard_absent::the_harness_is_refused_through_its_package_a_script_path_or_osascript -> ported -> guard_core::a_call_that_takes_up_a_session_is_refused (only a call that takes up a session is refused; one that starts a new session passes)
+guard_bypass::the_human_turn_command_is_refused_behind_any_wrapper -> ported -> guard_core::the_human_turn_command_is_refused_behind_any_wrapper
+guard_bypass::the_words_bf_and_human_turn_as_data_still_pass -> ported -> guard_core::the_words_bf_and_human_turn_as_data_still_pass
+guard_bypass::inline_code_is_judged_like_code_on_standard_input_for_the_human_turn_command -> ported -> guard_core::inline_code_is_judged_like_code_on_standard_input_for_the_human_turn_command
+guard_bypass::a_write_target_that_could_land_in_a_protected_place_is_refused -> ported -> guard_core::a_write_target_that_could_land_in_a_protected_place_is_refused
+guard_bypass::a_write_target_with_a_wildcard_that_cannot_reach_a_protected_place_passes -> ported -> guard_core::a_write_target_with_a_wildcard_that_cannot_reach_a_protected_place_passes (a path that begins with an unknown variable passes too, and there is no working copy of a unit)
+guard_bypass::a_variable_assigned_again_later_does_not_hide_a_protected_target -> ported -> guard_core::a_variable_assigned_again_later_does_not_hide_a_protected_target
+guard_bypass::code_for_an_interpreter_that_names_a_protected_file_from_the_main_checkout_is_refused -> ported -> guard_core::code_for_an_interpreter_that_names_a_protected_file_from_the_main_checkout_is_refused
+guard_harness_folders::the_table_carries_the_two_folders_and_their_real_paths_from_the_resolver -> ported -> guard_harness_folders::the_table_carries_the_two_folders_and_their_real_paths_from_the_resolver
+guard_harness_folders::a_home_that_is_itself_a_link_has_its_real_path_written_beside_the_folder -> ported -> guard_harness_folders::a_home_that_is_itself_a_link_has_its_real_path_written_beside_the_folder
+guard_harness_folders::a_write_into_the_session_folder_or_the_transcript_folder_is_refused_by_every_name -> ported -> guard_harness_folders::a_write_into_the_session_folder_or_the_transcript_folder_is_refused_by_every_name
+guard_harness_folders::claude_codes_memory_folder_is_open_and_a_transcript_or_a_new_session_folder_is_not -> ported -> guard_harness_folders::claude_codes_memory_folder_is_open_and_a_transcript_or_a_new_session_folder_is_not
+guard_harness_folders::a_link_made_elsewhere_to_the_harness_folder_is_followed -> ported -> guard_harness_folders::a_link_made_elsewhere_to_the_harness_folder_is_followed
+guard_harness_folders::a_dotdot_that_follows_a_link_climbs_from_the_links_target -> ported -> guard_harness_folders::a_dotdot_that_follows_a_link_climbs_from_the_links_target
+guard_harness_folders::the_home_claude_being_a_link_is_matched_on_both_sides_and_after_a_retarget -> ported -> guard_harness_folders::the_home_claude_being_a_link_is_matched_on_both_sides_and_after_a_retarget
+guard_harness_folders::a_table_of_todays_form_denies_by_the_tilde_form_and_the_parts -> ported -> guard_harness_folders::a_table_of_todays_form_denies_by_the_tilde_form_and_the_parts
+guard_harness_folders::a_command_line_naming_either_folder_is_refused -> ported -> guard_harness_folders::a_command_line_that_writes_in_either_folder_is_refused_and_a_read_passes
+guard_harness_folders::a_bf_call_that_assigns_exports_or_unsets_a_session_variable_is_refused -> ported -> guard_harness_folders::a_bf_call_that_assigns_exports_or_unsets_a_session_variable_is_refused
+guard_harness_folders::every_other_call_writes_no_file -> ported -> guard_harness_folders::every_other_call_writes_no_file
+guard_harness_folders::the_hook_replays_no_log_and_reads_only_the_table_and_the_key -> ported -> guard_harness_folders::the_hook_replays_no_log_and_reads_only_the_table_and_the_key
+guard_harness_folders::with_a_state_variable_the_whole_hook_makes_no_lookup_and_opens_only_the_table_and_the_key -> ported -> guard_harness_folders::with_a_state_variable_the_whole_hook_makes_no_lookup_and_opens_only_the_table_and_the_key
+guard_harness_folders::with_no_state_variable_the_whole_hook_makes_one_lookup_and_files_the_pass_under_the_account_home -> ported -> guard_harness_folders::with_no_state_variable_the_whole_hook_makes_one_lookup_and_files_the_pass_under_the_account_home
+guard_writes::the_state_folder_is_still_off_limits_and_its_names_in_a_heredoc_are_not -> ported -> guard_core::the_state_folder_is_still_off_limits_and_its_names_in_a_heredoc_are_not
+guard_writes::code_that_writes_a_protected_path_is_still_refused_whatever_the_spelling -> ported -> guard_core::code_that_writes_a_protected_path_is_still_refused_whatever_the_spelling
+guard_cases::a_file_put_into_the_folder_of_a_protected_file_is_judged_where_it_lands -> ported -> guard_core::a_file_put_into_the_folder_of_a_protected_file_is_judged_where_it_lands
+timing_kind_bind::timing_guard_bound_kind -> retired -> rule dropped by the design (the guard has no rule for a kind of agent, so it looks up no binding)
+log_tail::one_changed_event_in_the_tail_is_refused -> ported -> log_tail::one_changed_event_in_the_tail_is_refused
+log_tail::a_changed_first_new_event_is_refused_not_taken_for_a_rewrite -> ported -> log_tail::a_changed_first_new_event_is_refused_not_taken_for_a_rewrite
+log_tail::a_closed_part_changed_by_one_byte_breaks_the_whole_check -> ported -> log_tail::a_closed_part_changed_by_one_byte_breaks_the_whole_check
+intent_logs::intent_logs_a_line_changed_after_it_was_sealed_breaks_the_chain -> ported -> intent_logs::intent_logs_a_line_changed_after_it_was_sealed_breaks_the_chain
+intent_logs::intent_logs_a_log_copied_into_another_intent_is_refused_with_its_place_named -> ported -> intent_logs::intent_logs_a_log_copied_into_another_intent_is_refused_with_its_place_named
+workspace_memo::workspace_memo_a_line_changed_after_the_memo_breaks_the_chain -> ported -> workspace_memo::workspace_memo_a_line_changed_after_the_memo_breaks_the_chain
+workspace_memo::workspace_memo_a_changed_memo_is_not_used -> ported -> workspace_memo::workspace_memo_a_changed_memo_is_not_used
+state_cache_forged::state_cache_forged_a_changed_byte_is_thrown_away -> ported -> state_cache_forged::state_cache_forged_a_changed_byte_is_thrown_away
+state_cache_forged::state_cache_forged_a_part_copied_from_another_intent_or_part_is_thrown_away -> ported -> state_cache_forged::state_cache_forged_a_part_copied_from_another_intent_or_part_is_thrown_away
+probe_k11_r3::probe_k11_r3_words_used_by_a_switch_approve_no_gate_of_the_intent_left -> ported -> probe_k11_r3::probe_k11_r3_words_used_by_a_switch_approve_no_gate_of_the_intent_left
+probe_k11_r3::probe_k11_r3_words_used_by_a_creation_approve_no_gate_of_the_intent_in_hand -> ported -> probe_k11_r3::probe_k11_r3_words_used_by_a_creation_approve_no_gate_of_the_intent_in_hand
+intents_registry::creating_is_refused_without_quote_with_a_foreign_quote_a_question_a_used_message_or_a_bad_name -> ported -> intents_registry::creating_is_refused_without_quote_with_a_foreign_quote_a_question_a_used_message_or_a_bad_name
+worktree_workspace::a_human_turn_from_a_worktree_is_recorded_in_the_main_checkout_and_quoted_there -> ported -> worktree_workspace::a_human_turn_from_a_worktree_is_recorded_in_the_main_checkout_and_quoted_there
+state_cache_forged::state_cache_forged_a_record_rewritten_with_its_time_set_back_is_read_again -> retired -> feature removed (the cache keeps no records, so no record is looked at by its time)
+log_tail::event_at_does_not_read_a_part_file_that_no_log_rotated_event_names -> retired -> feature removed (nothing asks for one event of a log by its position)
+log_tail::event_at_gives_none_for_a_line_of_the_open_part_that_was_changed_in_place -> retired -> feature removed (nothing asks for one event of a log by its position)
+log_tail::event_at_gives_none_for_a_part_whose_bytes_are_not_the_ones_its_event_sealed -> retired -> feature removed (nothing asks for one event of a log by its position)
+guard_absent::tools_the_policy_adds_by_prefix_are_judged_the_same -> ported -> guard_absent::tools_the_policy_adds_by_prefix_are_judged_the_same
+guard_absent::bf_hook_is_refused_to_every_agent -> ported -> guard_absent::bf_hook_is_refused_to_every_agent
+guard_absent::a_command_tool_that_calls_the_hook_commands_or_the_harness_is_refused -> ported -> guard_absent::a_command_tool_that_calls_the_hook_commands_is_refused
+hook_session_intent::beside_a_flat_first_intent_idle_writes_the_journal_of_the_sessions_intent -> ported -> hook_session_intent::beside_a_flat_first_intent_idle_writes_the_journal_of_the_sessions_intent
+hook_session_intent::a_tied_intent_that_cannot_be_opened_gets_no_answer_and_no_line_for_first -> ported -> hook_session_intent::a_tied_intent_that_cannot_be_opened_gets_no_answer_and_no_line_for_first
+state_cache_same_output::on_the_fixture_of_r111_the_outputs_are_those_of_the_raw_loaders -> ported -> state_cache_same_output::on_a_log_that_fills_every_field_the_outputs_are_those_of_the_raw_loaders
+src/guard.rs::a_call_in_command_position_is_judged_as_before -> ported -> src/guard.rs::a_call_in_command_position_is_judged_as_before
+guard_design::the_engine_calls_are_read_through_every_rustup_form -> ported -> guard_core::the_engine_calls_are_read_through_every_rustup_form
+compile_cache_server::the_denial_of_the_cache_folder_also_denies_a_connect_to_a_unix_socket_in_it -> retired -> rule dropped by the design (a rule made for unit copies)
+compile_cache_server::with_the_network_on_a_check_cannot_connect_to_a_socket_in_the_denied_cache_folder -> retired -> rule dropped by the design (a rule made for unit copies)
+kinds_old_fixture::the_old_projects_replay_and_show_as_before -> retired -> rule dropped by the design (the log of an old run is never replayed)
+guard_absent::ask_menu_is_refused_with_a_step_and_passes_with_the_flag_off -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_absent::a_subagent_is_refused_like_the_conductor -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_absent::next_step_box_is_refused_only_with_a_question -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_absent::plan_and_access_tools_are_refused -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_absent::deny_tools_by_name_and_by_prefix -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_absent::the_release_question_passes_only_in_a_returning_session -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_absent::a_question_with_other_words_or_answers_is_refused_in_a_returning_session -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_absent::the_harness_program_is_refused_in_the_shell_in_both_states -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_alias::an_alias_set_through_env_readonly_or_local_is_read_like_an_export -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_design::each_design_type_is_refused_each_named_command_with_the_keys_text -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_design::a_session_of_another_type_is_judged_as_before -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_design::a_relative_copy_in_a_folder_the_line_does_not_show_is_refused_by_its_own_text -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_design::the_git_dir_forms_of_a_bundle_are_refused_to_every_agent_by_the_rule_that_names_them -> retired -> rule dropped by the design (a bundle of a repository is an ordinary command; what is left of the rule on `GIT_DIR` keeps the words that run a program in a `bf` call closed, and is no part of this test)
+guard_intents::guard_intents_an_open_fix_of_a_second_intent_is_overlaid_on_its_own_copy_only -> retired -> feature removed (units and their working copies)
+guard_intents::guard_intents_a_fix_names_the_probe_files_its_review_asked_for_and_no_other_path -> retired -> feature removed (units and their working copies)
+src/guard.rs::a_folder_that_leads_to_a_path_the_unit_may_write_may_be_made -> retired -> feature removed (units and their working copies)
+src/guard.rs::a_worker_writes_only_in_its_own_working_copy -> retired -> feature removed (units and their working copies)
+src/guard.rs::a_branch_is_changed_in_a_working_copy_only_when_it_is_the_copys_own -> retired -> feature removed (units and their working copies)
+src/guard.rs::the_stash_is_denied_in_a_working_copy_whatever_it_does -> retired -> feature removed (units and their working copies)
+src/guard.rs::a_working_copy_of_another_intent_is_a_place_of_its_own -> retired -> feature removed (units and their working copies)
+src/guard.rs::a_session_writes_the_folders_of_its_own_intent_only -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+src/guard.rs::the_idea_file_is_the_one_path_under_factory_a_session_writes -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+src/guard.rs::the_absent_entry_is_the_one_of_the_sessions_intent -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+look_stamps::a_file_rewritten_with_its_size_and_modification_time_kept_is_found_and_put_back -> ported -> look_stamps::a_file_rewritten_with_its_size_and_modification_time_kept_is_found_and_put_back
+look_stamps::a_memo_with_a_forged_entry_or_a_changed_byte_is_not_used -> ported -> look_stamps::a_memo_with_a_forged_entry_or_a_changed_byte_is_not_used
+intent_summaries::intent_summaries_a_summary_edited_by_hand_is_replayed_and_rewritten -> ported -> intent_summaries::intent_summaries_a_summary_edited_by_hand_is_replayed_and_rewritten
+intent_summaries::intent_summaries_a_summary_copied_from_another_intent_is_refused_by_its_seal -> ported -> intent_summaries::intent_summaries_a_summary_copied_from_another_intent_is_refused_by_its_seal
+intent_summaries::intent_summaries_a_missing_or_stale_summary_is_rebuilt -> ported -> intent_summaries::intent_summaries_a_missing_or_stale_summary_is_rebuilt
+look_stamps::a_file_rewritten_while_the_look_runs_is_read_and_put_back_by_the_next_look -> ported -> look_stamps::a_file_rewritten_while_the_look_runs_is_read_and_put_back_by_the_next_look
+space_edit::space_edit_is_refused_in_a_session_of_an_intent_tied_to_nothing_or_marked -> ported -> space_edit::space_edit_is_refused_in_a_session_of_an_intent_tied_to_nothing_or_marked
+space_edit::space_edit_lists_accepts_on_the_humans_words_and_writes_the_hashed_bytes -> ported -> space_edit::space_edit_lists_accepts_on_the_humans_words_and_writes_the_hashed_bytes
+space_edit::space_edit_accept_needs_a_pass_a_fresh_one_the_listed_hash_and_words_of_this_session -> ported -> space_edit::space_edit_accept_needs_a_pass_a_fresh_one_the_listed_hash_and_words_of_this_session
+space_edit::space_edit_accept_is_refused_for_a_made_up_or_a_borrowed_id_and_taken_in_the_real_session -> ported -> space_edit::space_edit_accept_is_refused_for_a_made_up_or_a_borrowed_id_and_taken_in_the_real_session
+space_edit::space_edit_look_puts_back_a_changed_a_new_and_a_deleted_file_and_keeps_the_text_outside -> ported -> space_edit::space_edit_look_puts_back_a_changed_a_new_and_a_deleted_file_and_keeps_the_text_outside
+lock_raw::lock_raw_the_holds_keep_the_one_order -> ported -> lock_raw::lock_raw_the_holds_keep_the_one_order
+lock_raw::lock_raw_a_shared_hold_is_not_raised_to_an_exclusive_one -> ported -> lock_raw::lock_raw_a_shared_hold_is_not_raised_to_an_exclusive_one
+intent_logs::intent_logs_the_locks_are_taken_only_in_the_one_order -> ported -> lock_raw::lock_raw_the_holds_keep_the_one_order
+judge_guard::judge_guard_a_changed_worker_rules_section_does_not_refuse_the_judge -> ported -> light_judge_token::a_role_file_with_an_added_worker_rules_part_refuses_the_judge (turned round: no installer writes that part any more, so a role file that holds one is refused)
+judge_guard::judge_guard_the_new_harness_refuses_when_judge_md_is_missing -> ported -> light_judge_token::a_missing_role_file_refuses_the_judge_and_is_named
+replay_fold::a_fold_over_events_with_real_fields_is_cut_anywhere_and_fills_the_tables -> ported -> replay_fold::a_fold_of_the_head_extended_by_the_tail_equals_the_fold_of_the_whole_wherever_it_is_cut
+replay_fold::replay_answers_human_elsewhere_from_the_workspace_state_as_the_text_pass_does -> ported -> state_cache_same_output::a_message_of_the_human_in_another_log_is_seen_with_and_without_the_cache
+ckfix_r2::r2_1_the_hook_records_a_session_tied_to_nothing_in_the_workspace_log_under_the_notice -> ported -> no_session_ties::the_hook_records_a_session_tied_to_nothing_in_the_workspace_log_under_the_notice
+ckfix_r2::r2_2_a_session_in_a_space_with_no_intent_acts_on_no_flat_first_intent -> ported -> no_session_ties::a_session_in_a_space_with_no_intent_acts_on_no_flat_first_intent
+ckfix_r2::r2_4_a_creation_with_no_session_id_makes_the_new_intent_current_unless_told_not_to -> ported -> no_session_ties::a_creation_with_no_session_id_makes_the_new_intent_current_unless_told_not_to
+ckfix_r2::r2_4_a_switch_with_no_session_id_changes_the_current_intent_on_words_of_the_current_log_once -> ported -> no_session_ties::a_switch_with_no_session_id_changes_the_current_intent_on_words_of_the_current_log_once
+ckfix_r2::r2_4_a_new_session_is_tied_to_nothing_when_the_first_intent_is_archived -> ported -> no_session_ties::a_new_session_is_tied_to_nothing_when_the_first_intent_is_archived
+ckfix_r2::r2_4_archiving_the_current_intent_leaves_none_current -> ported -> no_session_ties::archiving_the_current_intent_leaves_none_current
+ckfix_r2::r2_4_an_archive_on_a_message_with_no_session_id_needs_the_name_of_the_intent -> ported -> no_session_ties::an_archive_on_a_message_with_no_session_id_needs_the_name_of_the_intent
+ckfix_r2::r2_6_the_sessions_lock_waits_with_a_limit_names_its_holder_and_is_listed -> ported -> no_session_ties::the_sessions_lock_waits_with_a_limit_names_its_holder_and_is_listed
+ckfix_r2::r2_6_the_conductor_list_goes_through_its_own_leaf_lock_with_a_wait_limit_and_a_holder -> ported -> no_session_ties::the_conductor_list_goes_through_its_own_leaf_lock_with_a_wait_limit_and_a_holder
+ckfix_r7::the_mark_of_a_used_message_lies_in_the_log_of_the_message -> ported -> used_mark_place::the_mark_of_a_used_message_lies_in_the_log_of_the_message
+ckfix_r8::a_creation_that_moves_the_session_writes_one_mark_with_kind_thing_and_hash -> ported -> creation_mark::a_creation_that_moves_the_session_writes_one_mark_with_kind_thing_and_hash
+ckfix_r9::a_decision_holds_its_locks_until_its_event_so_a_second_one_waits -> ported -> decision_locks::a_decision_holds_its_locks_until_its_event_so_a_second_one_waits
+ckfix_r10::fu_112_a_hook_message_sent_while_a_decision_command_prints_is_recorded -> ported -> hook_while_printing::fu_112_a_hook_message_sent_while_a_decision_command_prints_is_recorded
+ckfix_r11::r5_1_the_recheck_refuses_the_decision_kinds_and_only_them -> ported -> recheck_kinds::the_recheck_refuses_the_decision_kinds_and_only_them
+current_intent::a_creation_in_any_session_makes_its_intent_current -> ported -> current_intent_commands::a_creation_in_any_session_makes_its_intent_current
+current_intent::a_creation_with_do_not_make_current_keeps_the_current_intent_or_none_and_still_moves_its_session -> ported -> current_intent_commands::a_creation_with_do_not_make_current_keeps_the_current_intent_or_none_and_still_moves_its_session
+current_intent::archiving_the_current_intent_leaves_none_current -> ported -> current_intent_commands::archiving_the_current_intent_leaves_none_current
+current_intent::a_switch_with_no_session_id_sets_the_current_intent_on_words_of_a_message_with_no_id -> ported -> current_intent_commands::a_switch_with_no_session_id_sets_the_current_intent_on_words_of_a_message_with_no_id
+current_intent::a_switch_with_no_session_id_while_none_is_current_needs_an_answer_after_the_notice -> ported -> current_intent_commands::a_switch_with_no_session_id_while_none_is_current_needs_an_answer_after_the_notice
+current_intent::status_in_a_session_tied_to_nothing_lists_the_open_intents_with_none_current -> ported -> current_intent_commands::status_in_a_session_tied_to_nothing_lists_the_open_intents_with_none_current
+current_intent::status_after_another_session_creates_an_intent_shows_none_chosen_with_no_move_line -> ported -> current_intent_commands::status_after_another_session_creates_an_intent_shows_none_chosen_with_no_move_line
+current_intent::status_with_no_session_id_and_no_current_intent_names_the_flag -> ported -> current_intent_commands::status_with_no_session_id_and_no_current_intent_names_the_flag
+current_intent::next_with_no_session_id_is_refused_with_the_flag_step_and_no_intent_use_step -> ported -> current_intent_commands::next_with_no_session_id_is_refused_with_the_flag_step_and_no_intent_use_step
+current_intent::a_command_with_no_session_id_and_the_intent_flag_acts_on_that_intent_and_changes_nothing -> ported -> current_intent_commands::a_command_with_no_session_id_and_the_intent_flag_acts_on_that_intent_and_changes_nothing
+current_intent::every_change_of_the_current_intent_writes_one_current_set_event_and_the_flag_writes_none -> ported -> current_intent_commands::every_change_of_the_current_intent_writes_one_current_set_event_and_the_flag_writes_none
+current_intent::a_script_with_no_session_id_cannot_set_the_current_intent_with_no_words_or_before_the_notice -> ported -> current_intent_commands::a_script_with_no_session_id_cannot_set_the_current_intent_with_no_words_or_before_the_notice
+current_intent::doctor_with_no_session_id_and_none_current_prints_none_chosen_no_id -> ported -> current_intent_commands::doctor_with_no_session_id_and_none_current_prints_none_chosen_no_id
+current_intent::the_created_intent_is_marked_as_the_sessions_and_named_current_in_the_list -> ported -> current_intent_commands::the_created_intent_is_marked_as_the_sessions_and_named_current_in_the_list
+session_context::a_command_run_from_a_child_finds_the_file_of_its_ancestor -> ported -> session_context_files::a_command_run_from_a_child_finds_the_file_of_its_ancestor
+session_context::the_walk_passes_a_file_whose_start_is_not_the_live_start -> ported -> session_context_files::the_walk_passes_a_file_whose_start_is_not_the_live_start
+session_context::a_session_file_that_is_a_link_is_refused_and_doctor_names_why -> ported -> session_context_files::a_session_file_that_is_a_link_is_refused_and_doctor_names_why
+session_context::a_large_or_unparsed_file_is_not_sound -> ported -> session_context_files::a_large_or_unparsed_file_is_not_sound
+session_context::a_variable_that_disagrees_with_the_file_is_refused -> ported -> session_context_files::a_variable_that_disagrees_with_the_file_is_refused
+session_context::with_no_file_the_variable_chooses_the_id_and_the_harness_variable_comes_first -> ported -> session_context_files::with_no_file_the_variable_chooses_the_id_and_the_harness_variable_comes_first
+session_context::two_variables_that_differ_are_refused_and_neither_value_is_printed -> ported -> session_context_files::two_variables_that_differ_are_refused_and_neither_value_is_printed
+session_context::an_id_that_fails_the_name_rule_is_refused_for_every_command -> ported -> session_context_files::an_id_that_fails_the_name_rule_is_refused_for_every_command
+session_context::a_folder_past_the_limit_counts_as_live_and_doctor_lists_the_files_to_remove -> ported -> session_context_files::a_folder_past_the_limit_counts_as_live_and_doctor_lists_the_files_to_remove
+session_context::a_folder_that_is_a_link_a_plain_file_or_a_link_above_it_is_not_sound -> ported -> session_context_files::a_folder_that_is_a_link_a_plain_file_or_a_link_above_it_is_not_sound
+session_context::a_missing_folder_and_a_missing_home_fall_back_to_the_variables -> ported -> session_context_files::a_missing_folder_and_a_missing_home_fall_back_to_the_variables
+session_context::a_new_session_is_given_a_file_tied_to_nothing_with_no_event -> ported -> session_context_files::a_new_session_is_given_a_file_tied_to_nothing_with_no_event
+session_context::a_session_file_of_an_older_build_with_a_mark_is_read_and_the_mark_ignored -> ported -> session_context_files::a_session_file_of_an_older_build_with_a_mark_is_read_and_the_mark_ignored
+session_context::the_id_rule_holds_before_any_path_is_built -> ported -> session_context_files::the_id_rule_holds_before_any_path_is_built
+session_context::old_files_are_removed_at_a_tie_and_nothing_is_printed -> ported -> session_context_files::old_files_are_removed_at_a_tie_and_nothing_is_printed
+session_context::every_data_form_gives_the_space_and_the_intent -> ported -> session_context_files::every_data_form_gives_the_space_and_the_intent
+session_context::the_human_form_opens_with_the_context_line_and_a_refusal_names_the_context -> ported -> session_context_files::the_human_form_opens_with_the_context_line_and_a_refusal_names_the_context
+session_context::a_command_with_no_flag_and_no_id_acts_on_the_workspaces_current_intent -> ported -> session_context_files::a_command_with_no_flag_and_no_id_acts_on_the_workspaces_current_intent
+session_context::a_session_tied_to_nothing_is_named_so_in_every_output -> ported -> session_context_files::a_session_tied_to_nothing_is_named_so_in_every_output
+k23_probe_old_workspace_line::k23_probe_bf_doctor_finds_a_workspace_event_changed_before_the_memo -> ported -> doctor_whole_check::bf_doctor_finds_a_workspace_event_changed_before_the_memo
+k23_probe_old_workspace_line::k23_bf_gate_approve_takes_the_whole_check_of_the_workspace_log -> ported -> doctor_whole_check::bf_gate_approve_takes_the_whole_check_of_the_workspace_log
+k23_probe_old_workspace_line::k23_bf_doctor_passes_its_gate_on_the_clean_workspace_log -> ported -> doctor_whole_check::bf_doctor_passes_its_gate_on_the_clean_workspace_log
+k23_probe_old_workspace_line::k23_bf_doctor_with_an_extra_word_is_still_gated -> ported -> doctor_whole_check::bf_doctor_with_an_extra_word_is_still_gated
+k23_probe_old_workspace_line::k23_bf_doctor_with_no_intent_chosen_takes_the_whole_check_of_the_discovered_workspace -> ported -> doctor_whole_check::bf_doctor_with_no_intent_chosen_takes_the_whole_check_of_the_discovered_workspace
+workspace_log_warm::workspace_log_warm_reads_and_hashes_nothing_before_the_cached_length -> ported -> workspace_log_warm::workspace_log_warm_reads_and_hashes_nothing_before_the_cached_length
+workspace_log_warm::workspace_log_warm_parses_exactly_what_another_process_appended -> ported -> workspace_log_warm::workspace_log_warm_parses_exactly_what_another_process_appended
+workspace_log_warm::workspace_memo_changed_of_form_two_or_of_a_rewritten_tail_is_thrown_away -> ported -> workspace_log_warm::workspace_memo_changed_of_form_two_or_of_a_rewritten_tail_is_thrown_away
+workspace_log_warm::workspace_log_warm_human_elsewhere_is_the_text_pass_before_and_after_the_cached_length -> ported -> workspace_log_warm::workspace_log_warm_human_elsewhere_is_the_text_pass_before_and_after_the_cached_length
+workspace_log_warm::workspace_log_warm_turn_marks_are_what_replay_log_with_gives -> ported -> workspace_log_warm::workspace_log_warm_turn_marks_are_what_replay_log_with_gives
+workspace_log_warm::workspace_log_warm_a_memo_over_the_limit_is_not_written -> ported -> workspace_log_warm::workspace_log_warm_a_memo_over_the_limit_is_not_written
+workspace_log_warm::workspace_log_warm_a_head_one_event_behind_the_log_is_still_read_warm -> ported -> workspace_log_warm::workspace_log_warm_a_head_one_event_behind_the_log_is_still_read_warm
+intent_ties::a_plain_intent_use_with_no_session_id_is_refused_with_its_own_key -> ported -> intent_ties::a_plain_intent_use_with_no_session_id_is_refused_with_its_own_key
+intent_ties::a_tie_on_the_first_message_of_a_session_is_refused_until_an_answer_after_the_notice -> ported -> intent_ties::a_tie_on_the_first_message_of_a_session_is_refused_until_an_answer_after_the_notice
+intent_ties::a_first_message_that_says_to_use_an_intent_ties_the_session_at_once -> ported -> intent_ties::a_first_message_that_says_to_use_an_intent_ties_the_session_at_once
+intent_ties::a_first_message_that_names_an_intent_inside_work_is_still_refused -> ported -> intent_ties::a_first_message_that_names_an_intent_inside_work_is_still_refused
+intent_ties::a_first_message_that_says_to_bring_an_intent_back_unarchives_it_at_once -> ported -> intent_ties::a_first_message_that_says_to_bring_an_intent_back_unarchives_it_at_once
+intent_ties::an_unarchiving_from_a_session_tied_to_nothing_needs_an_answer_after_the_notice -> ported -> intent_ties::an_unarchiving_from_a_session_tied_to_nothing_needs_an_answer_after_the_notice
+intent_ties::the_tie_output_prints_the_quote_line -> ported -> intent_ties::the_tie_output_prints_the_quote_line
+intent_ties::space_use_needs_words_in_every_session -> ported -> intent_ties::space_use_needs_words_in_every_session
+intent_ties::a_message_with_no_session_id_decides_a_space_only_with_the_word_space_and_its_name -> ported -> intent_ties::a_message_with_no_session_id_decides_a_space_only_with_the_word_space_and_its_name
+intent_ties::the_first_message_of_a_new_session_creates_an_intent_and_moves_the_session -> ported -> intent_ties::the_first_message_of_a_new_session_creates_an_intent_and_moves_the_session
+intent_ties::a_session_tied_to_a_space_and_no_intent_is_tied_to_an_intent_only_on_words_that_name_it -> ported -> intent_ties::a_session_tied_to_a_space_and_no_intent_is_tied_to_an_intent_only_on_words_that_name_it
+intent_ties::space_list_in_a_session_tied_to_nothing_marks_no_space_and_after_the_answer_marks_the_default -> ported -> intent_ties::space_list_in_a_session_tied_to_nothing_marks_no_space_and_after_the_answer_marks_the_default
+flow::each_form_of_the_hosts_own_message_is_not_a_human_turn_and_names_the_form -> ported -> host_messages::each_form_of_the_hosts_own_message_is_not_a_human_turn_and_names_the_form
+flow::a_human_message_that_quotes_a_block_or_follows_a_hand_back_is_accepted -> ported -> host_messages::a_human_message_that_quotes_a_block_or_follows_a_hand_back_is_accepted
+flow::the_transcript_rows_own_marks_decide_when_the_row_is_found -> ported -> host_messages::the_transcript_rows_own_marks_decide_when_the_row_is_found
+resume::t2_editing_the_log_is_detected -> ported -> log_edit_detected::t2_editing_the_log_is_detected
+controls::a_turn_is_recorded_from_the_payload_and_the_transcript_is_only_noted -> ported -> turn_from_payload::a_turn_is_recorded_from_the_payload_and_the_transcript_is_only_noted
+intents_registry::a_token_of_an_archived_intent_is_gone_after_it_is_unarchived -> ported -> archived_space::the_open_acts_of_an_archived_intent_are_over_after_it_is_unarchived
+intents_registry::an_archived_space_leaves_the_list_takes_no_intent_and_comes_back_with_its_intents_archived -> ported -> archived_space::an_archived_space_leaves_the_list_takes_no_intent_and_comes_back_with_its_intents_archived
+session_context::a_command_outside_the_harness_is_refused_while_a_live_file_exists -> ported -> session_context_files::a_command_outside_the_harness_is_refused_while_a_live_file_exists
+session_context::a_move_of_a_tied_session_needs_the_humans_words_and_the_session_stays_put -> ported -> session_context_files::a_move_of_a_tied_session_needs_the_humans_words_and_the_session_stays_put
+session_context::a_move_on_words_writes_both_events_with_the_message_and_sets_no_mark -> ported -> session_context_files::a_move_on_words_writes_both_events_with_the_message_and_sets_no_mark
+session_context::no_tie_is_made_with_no_words_whatever_the_session_was_tied_to -> ported -> session_context_files::no_tie_is_made_with_no_words_whatever_the_session_was_tied_to
+session_context::the_conductor_mark_is_kept_for_good_and_a_file_removal_never_shortens_the_list -> ported -> session_context_files::the_conductor_mark_is_kept_for_good_and_a_file_removal_never_shortens_the_list
+session_context::a_command_that_writes_work_to_a_log_gains_the_conductor_mark_and_keeps_it -> ported -> session_context_files::a_command_that_writes_work_to_a_log_gains_the_conductor_mark_and_keeps_it
+session_context::two_sessions_each_keep_their_own_place -> ported -> session_context_files::two_sessions_each_keep_their_own_place
+session_context::every_output_that_prints_data_opens_with_the_context_line -> ported -> session_context_files::every_output_that_prints_data_opens_with_the_context_line (without `bf progress`, which is one short line for the status bar, and without the commands of the old flow, which are gone)
+session_context::no_state_folder_at_all_is_refused_and_only_doctor_is_spared -> ported -> session_context_files::no_state_folder_at_all_is_refused_and_only_doctor_is_spared
+session_context::a_session_tied_to_nothing_writes_nothing_to_any_intent_and_is_refused_with_the_steps -> ported -> session_context_files::a_session_tied_to_nothing_writes_nothing_to_any_intent_and_is_refused_with_the_steps
+session_context::the_commands_that_only_read_still_answer_for_a_session_tied_to_nothing -> ported -> session_context_files::the_commands_that_only_read_still_answer_for_a_session_tied_to_nothing
+untie_session::every_command_that_changes_a_tie_is_tried_from_a_tied_agent_session -> ported -> untie_session::every_command_that_changes_a_tie_is_tried_from_a_tied_agent_session (two more commands are listed as known: the guard has no rule for a kind of agent)
+load_budget::a_command_reads_the_log_a_bounded_number_of_times -> ported -> load_budget::a_command_reads_the_log_a_bounded_number_of_times
+load_budget::a_load_sees_an_append_of_the_same_process_and_of_another_process -> ported -> load_budget::a_load_sees_an_append_of_the_same_process_and_of_another_process
+load_budget::a_log_changed_behind_the_process_is_read_and_refused_again -> ported -> load_budget::a_log_changed_behind_the_process_is_read_and_refused_again
+load_budget::an_edit_of_the_same_length_is_read_and_refused_again -> ported -> load_budget::an_edit_of_the_same_length_is_read_and_refused_again
+intent_ties::a_message_with_no_session_id_decides_only_when_it_names_the_intent -> ported -> intent_ties::a_message_with_no_session_id_decides_only_when_it_names_the_intent
+intent_ties::a_marked_turn_of_a_fixture_log_decides_only_with_the_intent_name_while_two_are_open -> ported -> intent_ties::a_marked_turn_of_a_fixture_log_decides_only_with_the_intent_name_while_two_are_open
+intent_ties::an_archived_intent_does_not_count_as_open_for_a_marked_turn -> ported -> intent_ties::an_archived_intent_does_not_count_as_open_for_a_marked_turn
+intent_ties::a_plain_intent_use_is_refused_in_a_session_tied_to_nothing_with_tie_no_words -> ported -> intent_ties::a_plain_intent_use_is_refused_in_a_session_tied_to_nothing_with_tie_no_words
+ckfix_r3::each_refusal_of_a_switch_with_no_id_names_a_step_that_works -> ported -> refusal_context::each_refusal_of_a_switch_with_no_id_names_a_step_that_works
+ckfix_r3::an_error_that_is_not_a_refusal_names_the_space_and_the_intent_in_json -> ported -> refusal_context::an_error_that_is_not_a_refusal_names_the_space_and_the_intent_in_json
+ckfix_r3::a_refusal_of_the_session_id_names_the_context_it_knows -> ported -> refusal_context::a_refusal_of_the_session_id_names_the_context_it_knows
+ckfix_r6::doctor_of_a_session_with_no_intent_reports_no_row_about_a_log_it_never_read -> ported -> doctor_no_intent::doctor_of_a_session_with_no_intent_reports_no_row_about_a_log_it_never_read
+layout_paths::layout_paths_a_workspace_with_no_flat_intent_and_none_chosen_builds_no_intent_path -> ported -> layout_no_intent::layout_paths_a_workspace_with_no_flat_intent_and_none_chosen_builds_no_intent_path
+layout_paths::layout_paths_state_base_never_reads_home -> ported -> layout_no_intent::layout_paths_state_base_never_reads_home
+context_share::the_status_line_returns_when_stdin_stays_open_and_silent -> ported -> status_line_input::the_status_line_returns_when_stdin_stays_open_and_silent
+context_share::the_status_line_still_prints_with_no_input -> ported -> status_line_input::the_status_line_still_prints_with_no_input
+workspace::a_project_that_is_not_a_workspace_cannot_add_repositories -> ported -> workspace_repos::a_project_that_is_not_a_workspace_cannot_add_repositories
+workspace::a_code_repository_inside_the_workspace_is_excluded_locally_and_never_committed_into_it -> ported -> workspace_repos::a_code_repository_inside_the_workspace_is_excluded_locally_and_never_committed_into_it
+workspace::a_nested_repository_must_be_its_own_git_repository_outside_the_factorys_folders -> ported -> workspace_repos::a_nested_repository_must_be_its_own_git_repository_outside_the_factorys_folders
+repo_sync::it_fast_forwards_main_from_the_remote_and_records_one_event_with_both_commits -> ported -> repo_sync::it_fast_forwards_main_from_the_remote_and_records_one_event_with_both_commits
+repo_sync::it_says_so_and_changes_nothing_when_main_is_already_the_remotes -> ported -> repo_sync::it_says_so_and_changes_nothing_when_main_is_already_the_remotes
+repo_sync::a_main_branch_ahead_of_the_remote_is_left_alone_and_nothing_is_pushed -> ported -> repo_sync::a_main_branch_ahead_of_the_remote_is_left_alone_and_nothing_is_pushed
+repo_sync::a_main_branch_that_is_not_a_straight_line_is_refused_and_named -> ported -> repo_sync::a_main_branch_that_is_not_a_straight_line_is_refused_and_named
+repo_sync::a_tree_with_uncommitted_changes_on_main_is_refused -> ported -> repo_sync::a_tree_with_uncommitted_changes_on_main_is_refused
+repo_sync::changes_on_another_branch_do_not_stop_the_move_of_main -> ported -> repo_sync::changes_on_another_branch_do_not_stop_the_move_of_main
+repo_sync::a_repository_with_no_remote_is_refused -> ported -> repo_sync::a_repository_with_no_remote_is_refused
+repo_sync::a_remote_that_cannot_be_read_is_refused_and_changes_nothing -> ported -> repo_sync::a_remote_that_cannot_be_read_is_refused_and_changes_nothing
+repo_sync::with_no_name_every_repository_is_brought_in -> ported -> repo_sync::with_no_name_every_repository_is_brought_in
+repo_sync::an_unknown_repository_is_refused -> ported -> repo_sync::an_unknown_repository_is_refused
+repo_sync::with_auto_no_word_is_ever_asked_for -> ported -> repo_sync::with_auto_no_word_is_ever_asked_for
+repo_sync::a_repository_that_cannot_be_brought_in_does_not_keep_back_the_ones_after_it -> ported -> repo_sync::a_repository_that_cannot_be_brought_in_does_not_keep_back_the_ones_after_it
+repo_sync::with_ask_the_human_is_asked_once_and_not_again -> ported -> repo_sync::with_ask_the_human_is_asked_once_and_not_again
+repo_sync::the_policy_names_a_bad_word_and_the_default_is_auto -> ported -> repo_sync::the_policy_names_a_bad_word_and_the_default_is_auto
+space_folders::space_folders_a_removal_through_a_linked_folder_leaves_the_target_alone -> ported -> space_folders::space_folders_a_removal_through_a_linked_folder_leaves_the_target_alone
+space_folders::space_folders_kept_texts_are_not_written_through_a_linked_seen_folder -> ported -> space_folders::space_folders_kept_texts_are_not_written_through_a_linked_seen_folder
+space_folders::space_folders_a_refusal_on_the_second_change_writes_nothing_of_the_first -> ported -> space_folders::space_folders_a_refusal_on_the_second_change_writes_nothing_of_the_first
+space_folders::space_folders_the_limit_holds_files_and_bytes -> ported -> space_folders::space_folders_the_limit_holds_files_and_bytes
+space_folders::space_folders_the_write_refuses_other_paths_and_links_and_writes_nothing -> ported -> space_folders::space_folders_the_write_refuses_other_paths_and_links_and_writes_nothing
+space_folders::space_folders_a_new_space_copies_organisation_and_stage_layers_once -> ported -> space_folders::space_folders_a_new_space_copies_organisation_and_stage_layers_once
+space_folders::space_folders_space_edit_and_put_back_answer_not_built_for_now -> ported -> space_folders::space_folders_space_edit_and_put_back_answer_not_built_for_now
+hardening::a_policy_file_written_before_init_does_not_shut_the_guard -> ported -> policy_before_init::a_policy_file_written_before_init_does_not_shut_the_guard
+hygiene::init_is_idempotent_and_ignores_the_derived_folder -> ported -> init_twice::init_is_idempotent_and_ignores_the_derived_folder
+k13_hotfix::the_list_of_all_spaces_gives_each_space_its_own_heading -> ported -> intent_list_spaces::the_list_of_all_spaces_gives_each_space_its_own_heading
+k13_hotfix::a_bare_intent_is_refused_with_steps_that_name_quote -> ported -> intent_list_spaces::a_bare_intent_is_refused_with_steps_that_name_quote
+harness_install_roles::a_second_install_changes_nothing_and_leaves_the_backups_as_they_were -> ported -> harness_install_roles::a_second_install_changes_nothing_and_leaves_the_backups_as_they_were
+harness_install_roles::the_tool_hook_matcher_is_the_star_also_where_the_project_holds_the_old_list -> ported -> harness_install_roles::the_tool_hook_matcher_is_the_star_also_where_the_project_holds_the_old_list
+harness_install_roles::a_symbolic_link_for_a_folder_inside_a_skill_is_refused_and_nothing_is_written_through_it -> ported -> harness_install_roles::a_symbolic_link_for_a_folder_inside_a_skill_is_refused_and_nothing_is_written_through_it
+harness_worker_rules::the_installer_installs_every_role_file_and_names_each_file_it_wrote -> ported -> installer_role_files::the_installer_installs_every_role_file_and_names_each_file_it_wrote
+harness_worker_rules::the_installer_names_an_old_role_file_it_leaves -> ported -> installer_role_files::the_installer_names_an_old_role_file_it_leaves
+guard_workspace::the_write_tool_and_the_shell_judge_the_git_folder_alike -> ported -> guard_git_folder::the_write_tool_and_the_shell_judge_the_git_folder_alike
+state_cache::a_summary_built_and_stored_by_the_read_is_kept_by_the_renewals_that_follow -> ported -> summary_renewals::a_summary_built_and_stored_by_the_read_is_kept_by_the_renewals_that_follow
+policy_check::a_clean_policy_says_nothing_extra -> ported -> policy_check::a_clean_policy_says_nothing_extra
+account_home::account_home_is_asked_once_for_each_command -> ported -> account_home_commands::account_home_is_asked_once_for_each_command
+account_home::a_test_build_doctor_names_the_state_folder_it_checked -> ported -> account_home_commands::a_test_build_doctor_names_the_state_folder_it_checked
+context_interface::context_without_flags_is_no_intent_until_the_human_names_one -> ported -> context_flags::context_without_flags_is_no_intent_until_the_human_names_one
+context_interface::context_takes_the_flags_and_checks_the_names -> ported -> context_flags::context_takes_the_flags_and_checks_the_names
+context_interface::a_bad_flag_name_is_refused_by_the_command -> ported -> context_flags::a_bad_flag_name_is_refused_by_the_command
+context_interface::the_flag_naming_the_first_intent_acts_on_it -> ported -> context_flags::the_flag_naming_the_first_intent_acts_on_it
+context_interface::a_space_flag_without_an_intent_is_refused_and_changes_nothing -> ported -> context_flags::a_space_flag_without_an_intent_is_refused_and_changes_nothing
+branches_intents::branches_intents_two_intents_writing_the_note_for_different_repositories_lose_nothing -> ported -> main_note_two_intents::branches_intents_two_intents_writing_the_note_for_different_repositories_lose_nothing
+scan::a_planted_secret_fails_the_check_and_never_shows -> ported -> scan::a_planted_secret_fails_the_check_and_never_shows
+scan::a_secret_only_in_the_history_fails_too -> ported -> scan::a_secret_only_in_the_history_fails_too
+scan::an_unreadable_report_shows_nothing_the_scanner_printed -> ported -> scan::an_unreadable_report_shows_nothing_the_scanner_printed
+scan::a_replaced_scanner_is_named_in_the_result_too -> ported -> scan::a_replaced_scanner_is_named_in_the_result_too
+scan::a_clean_scan_passes_and_records_where_the_tool_was_found -> ported -> scan::a_clean_scan_passes_and_records_where_the_tool_was_found
+scan::a_missing_secret_scanner_is_a_refusal_naming_the_tool -> ported -> scan::a_missing_secret_scanner_is_a_refusal_naming_the_tool
+scan::a_scanner_that_prints_no_report_is_not_a_pass -> ported -> scan::a_scanner_that_prints_no_report_is_not_a_pass
+scan::a_replaced_scanner_is_noted_in_the_receipt -> ported -> scan::a_replaced_scanner_is_noted_in_the_receipt
+scan::permissive_licences_pass -> ported -> scan::permissive_licences_pass
+scan::a_project_states_its_own_allowed_and_refused_licences -> ported -> scan::a_project_states_its_own_allowed_and_refused_licences
+scan::a_missing_licence_tool_is_a_refusal_naming_the_tool -> ported -> scan::a_missing_licence_tool_is_a_refusal_naming_the_tool
+scan::every_kind_of_project_has_its_tool -> ported -> scan::every_kind_of_project_has_its_tool
+scan::go_swift_and_gradle_are_read -> ported -> scan::go_swift_and_gradle_are_read
+scan::a_gradle_run_with_no_report_file_is_a_refusal_naming_the_tool -> ported -> scan::a_gradle_run_with_no_report_file_is_a_refusal_naming_the_tool
+space_edit::space_edit_makes_the_copy_once_from_the_files_in_force -> ported -> space_edit::space_edit_makes_the_copy_once_from_the_files_in_force
+space_edit::space_edit_listing_refuses_a_rule_block_an_invisible_character_a_link_and_a_moved_base -> ported -> space_edit::space_edit_listing_refuses_a_rule_block_an_invisible_character_a_link_and_a_moved_base
+space_edit::space_edit_listing_refuses_a_change_past_the_limit_of_files -> ported -> space_edit::space_edit_listing_refuses_a_change_past_the_limit_of_files
+space_edit::space_edit_drop_removes_the_copy_and_ends_the_wait -> ported -> space_edit::space_edit_drop_removes_the_copy_and_ends_the_wait
+space_edit::space_edit_look_removes_a_link_itself_and_writes_the_files_back_into_a_real_folder -> ported -> space_edit::space_edit_look_removes_a_link_itself_and_writes_the_files_back_into_a_real_folder
+space_edit::space_edit_rows_and_show_say_when_the_kept_text_of_a_link_was_removed_as_the_oldest -> ported -> space_edit::space_edit_rows_and_show_say_when_the_kept_text_of_a_link_was_removed_as_the_oldest
+space_edit::space_edit_shows_the_text_found_with_every_character_as_its_code -> ported -> space_edit::space_edit_shows_the_text_found_with_every_character_as_its_code
+space_edit::space_edit_listing_refuses_tag_characters_separators_and_selectors_and_show_prints_their_codes -> ported -> space_edit::space_edit_listing_refuses_tag_characters_separators_and_selectors_and_show_prints_their_codes
+space_edit::space_edit_rows_and_show_say_when_a_text_was_cut_or_removed_as_the_oldest -> ported -> space_edit::space_edit_rows_and_show_say_when_a_text_was_cut_or_removed_as_the_oldest
+space_edit::space_edit_names_with_an_escape_sequence_are_stripped_in_doctor_show_and_log -> ported -> space_edit::space_edit_names_with_an_escape_sequence_are_stripped_in_doctor_show_and_log
+space_edit::space_edit_log_prints_the_four_events_with_their_space_and_no_text_of_a_file -> ported -> space_edit::space_edit_log_prints_the_four_events_with_their_space_and_no_text_of_a_file
+look_stamps::two_spaces_with_put_backs_in_one_look_leave_the_state_of_a_full_replay -> ported -> look_stamps::two_spaces_with_put_backs_in_one_look_leave_the_state_of_a_full_replay
+look_stamps::one_look_replays_the_workspace_log_once -> ported -> look_stamps::one_look_replays_the_workspace_log_once
+look_stamps::one_look_counts_one_walk_of_file_facts_on_known_files -> ported -> look_stamps::one_look_counts_one_walk_of_file_facts_on_known_files
+look_stamps::one_look_of_two_spaces_counts_one_walk_of_file_facts -> ported -> look_stamps::one_look_of_two_spaces_counts_one_walk_of_file_facts
+look_stamps::a_look_of_a_workspace_with_no_space_counts_no_walk_of_file_facts -> ported -> look_stamps::a_look_of_a_workspace_with_no_space_counts_no_walk_of_file_facts
+intent_summaries::intent_summaries_the_first_list_writes_a_sealed_summary_for_each_intent -> ported -> intent_summaries::intent_summaries_the_first_list_writes_a_sealed_summary_for_each_intent
+intent_summaries::intent_summaries_garbage_in_the_file_is_replaced -> ported -> intent_summaries::intent_summaries_garbage_in_the_file_is_replaced
+intent_summaries::timing_lists_twenty_intents -> ported -> intent_summaries::timing_lists_twenty_intents
+lock_raw::lock_raw_the_holds_share_the_file_of_the_base_locks -> ported -> lock_raw::lock_raw_the_holds_share_the_file_of_the_base_locks
+lock_raw::lock_raw_an_exclusive_hold_writes_the_holder_and_a_shared_one_does_not -> ported -> lock_raw::lock_raw_an_exclusive_hold_writes_the_holder_and_a_shared_one_does_not
+lock_raw::lock_raw_a_hold_waits_and_is_refused_when_the_time_passes -> ported -> lock_raw::lock_raw_a_hold_waits_and_is_refused_when_the_time_passes
+scan::strong_copyleft_and_unknown_become_legal_findings -> ported -> scan::strong_copyleft_and_unknown_become_findings_that_name_the_packages (without the filing in the legal list, which is gone)
+ckfix_r7::a_current_intent_that_cannot_be_logged_leaves_its_file_as_it_was -> ported -> decision_locks::a_current_intent_that_cannot_be_logged_gives_its_file_back_and_the_same_command_completes_it_once
+ckfix_r8::a_switch_refused_at_its_event_is_completed_by_the_same_command_sent_again -> ported -> decision_locks::a_current_intent_that_cannot_be_logged_gives_its_file_back_and_the_same_command_completes_it_once
+ckfix_r8::a_mark_is_refused_for_words_another_decision_used_first -> ported -> decision_locks::a_mark_is_refused_for_words_another_decision_used_first
+ckfix_r9::a_switch_refused_after_its_mark_is_completed_by_the_same_move -> ported -> decision_locks::a_switch_refused_after_its_mark_is_completed_by_the_same_move
+ckfix_r9::a_switch_refused_after_its_mark_is_not_completed_by_a_move_to_another_target_of_the_name -> ported -> decision_locks::a_switch_refused_after_its_mark_is_not_completed_by_a_move_to_another_target_of_the_name
+ckfix_r9::resends_running_at_once_complete_the_decision_once -> ported -> decision_locks::resends_running_at_once_complete_the_decision_once
+readers_writers::a_reader_holds_no_lock_of_the_log_while_it_checks_it -> ported -> log_readers::a_reader_holds_no_lock_of_the_log_while_it_checks_it
+session_context::a_new_session_file_records_when_the_session_first_met_the_engine -> ported -> session_context::a_new_session_file_records_when_the_session_first_met_the_engine
+session_context::a_session_file_of_an_older_build_has_no_first_time_and_keeps_none -> ported -> session_context::a_session_file_of_an_older_build_has_no_first_time_and_keeps_none
+intent_logs::intent_logs_each_intent_holds_only_its_own_events -> ported -> intent_logs::intent_logs_each_intent_holds_only_its_own_events
+intent_logs::intent_logs_an_intent_head_is_written_at_creation_with_a_count_of_zero -> ported -> intent_logs::intent_logs_an_intent_head_is_written_at_creation_with_a_count_of_zero
+intent_logs::intent_logs_no_limit_on_the_number_of_intents -> ported -> intent_logs::intent_logs_no_limit_on_the_number_of_intents
+intent_logs::intent_logs_an_unnamed_line_verifies_only_in_the_flat_place -> ported -> intent_logs::intent_logs_an_unnamed_line_verifies_only_in_the_flat_place
+intent_logs::intent_logs_caller_data_with_a_name_key_never_breaks_the_flat_log -> ported -> intent_logs::intent_logs_caller_data_with_a_name_key_never_breaks_the_flat_log
+intent_logs::intent_logs_a_shared_hold_is_not_handed_back_as_an_exclusive_one -> ported -> intent_logs::intent_logs_a_shared_hold_is_not_handed_back_as_an_exclusive_one
+intent_logs::intent_logs_the_workspace_log_is_its_own_chain_with_its_own_head -> ported -> intent_logs::intent_logs_the_workspace_log_is_its_own_chain_with_its_own_head
+intent_logs::intent_logs_a_workspace_log_that_is_shorter_than_its_head_is_refused -> ported -> intent_logs::intent_logs_a_workspace_log_that_is_shorter_than_its_head_is_refused
+intent_logs::intent_logs_the_workspace_log_replays_the_state_of_the_spaces -> ported -> intent_logs::intent_logs_the_workspace_log_replays_the_state_of_the_spaces
+intent_logs::intent_logs_the_old_project_log_still_verifies_in_place -> ported -> intent_logs::intent_logs_the_old_project_log_still_verifies_in_place
+intent_logs::intent_logs_the_log_of_all_verifies_every_intent_and_the_workspace -> ported -> intent_logs::intent_logs_the_log_of_all_verifies_every_intent_and_the_workspace
+intent_logs::intent_logs_a_lock_file_holds_its_holder_while_held_and_nothing_after -> ported -> intent_logs::intent_logs_a_lock_file_holds_its_holder_while_held_and_nothing_after
+intent_logs::intent_logs_a_lock_held_by_no_engine_command_is_given_so_and_refused_with_todays_text -> ported -> intent_logs::intent_logs_a_lock_held_by_no_engine_command_is_given_so_and_refused_with_todays_text
+intent_logs::intent_logs_the_repository_locks_lie_under_the_locks_folder -> ported -> intent_logs::intent_logs_the_repository_locks_lie_under_the_locks_folder
+intent_logs::intent_logs_the_place_of_a_place_is_named_in_its_seal_name -> ported -> intent_logs::intent_logs_the_place_of_a_place_is_named_in_its_seal_name
+log_tail::the_tail_after_a_cached_head_is_read_and_nothing_before_it -> ported -> log_tail::the_tail_after_a_cached_head_is_read_and_nothing_before_it
+log_tail::a_log_shorter_than_the_cached_length_does_not_extend -> ported -> log_tail::a_log_shorter_than_the_cached_length_does_not_extend
+log_tail::a_log_whose_event_does_not_follow_the_cached_hash_does_not_extend -> ported -> log_tail::a_log_whose_event_does_not_follow_the_cached_hash_does_not_extend
+log_tail::a_log_rotated_since_the_cache_does_not_extend -> ported -> log_tail::a_log_rotated_since_the_cache_does_not_extend
+log_tail::the_whole_read_walks_the_closed_parts_and_the_open_part -> ported -> log_tail::the_whole_read_walks_the_closed_parts_and_the_open_part (without the read by position, which is gone: nothing asks for one event of a log by its position)
+log_tail::a_cut_rotation_reads_as_one_history_with_and_without_its_log_rotated_event -> ported -> log_tail::a_cut_rotation_reads_as_one_history_with_and_without_its_log_rotated_event
+log_tail::a_stray_part_does_not_stop_the_tail_read_from_extending -> ported -> log_tail::a_stray_part_does_not_stop_the_tail_read_from_extending
+log_tail::the_tail_read_never_touches_the_bytes_before_the_cached_length -> ported -> log_tail::the_tail_read_never_touches_the_bytes_before_the_cached_length
+log_tail::bf_log_verify_checks_the_workspace_log_and_the_closed_parts -> ported -> log_tail::bf_log_verify_checks_the_workspace_log_and_the_closed_parts
+log_tail::a_snapshot_file_is_checked_against_its_hash_and_never_through_a_link -> ported -> log_tail::a_snapshot_file_is_checked_against_its_hash_and_never_through_a_link
+log_tail::the_list_of_whole_check_steps_names_every_signed_step -> ported -> log_tail::the_list_of_whole_check_steps_names_every_signed_step (without `gate reject`, `checkpoint close` and `run stop`, commands that are gone)
+log_tail::a_head_that_names_an_event_of_the_log_is_accepted_and_one_that_does_not_is_not -> ported -> log_tail::a_head_that_names_an_event_of_the_log_is_accepted_and_one_that_does_not_is_not
+worktree_workspace::the_layout_resolves_a_worktree_copy_to_the_main_checkout -> ported -> worktree_workspace::the_layout_resolves_a_worktree_copy_to_the_main_checkout
+worktree_workspace::read_commands_from_a_worktree_answer_as_from_the_main_checkout -> ported -> worktree_workspace::read_commands_from_a_worktree_answer_as_from_the_main_checkout
+worktree_workspace::write_commands_from_a_worktree_change_the_main_checkout_only -> ported -> worktree_workspace::write_commands_from_a_worktree_change_the_main_checkout_only
+worktree_workspace::every_hook_from_a_worktree_answers_as_from_the_main_checkout -> ported -> worktree_workspace::every_hook_from_a_worktree_answers_as_from_the_main_checkout
+worktree_workspace::the_guard_from_a_worktree_uses_the_main_checkouts_table -> ported -> worktree_workspace::the_guard_from_a_worktree_uses_the_main_checkouts_table
+worktree_workspace::the_guard_protects_the_worktrees_copy_of_factory_like_the_real_one -> ported -> worktree_workspace::the_guard_protects_the_worktrees_copy_of_factory_like_the_real_one (without the records, `idea.md`, `policy.toml` and the harness settings: the guard has no other rule)
+worktree_workspace::a_worktree_beside_the_workspace_resolves_the_same_way -> ported -> worktree_workspace::a_worktree_beside_the_workspace_resolves_the_same_way
+worktree_workspace::doctor_names_the_workspace_it_acts_on_and_warns_of_other_instructions -> ported -> worktree_workspace::doctor_names_the_workspace_it_acts_on_and_warns_of_other_instructions
+intents_registry::archiving_leaves_the_files_of_the_other_intent_unchanged_and_unarchiving_brings_it_back -> ported -> intents_registry::archiving_leaves_the_files_of_the_other_intent_unchanged_and_unarchiving_brings_it_back
+intents_registry::a_move_to_an_intent_takes_words_that_name_it -> ported -> intents_registry::a_move_to_an_intent_takes_words_that_name_it
+intents_registry::a_space_is_created_listed_and_archived_only_when_its_intents_are_archived -> ported -> intents_registry::a_space_is_created_listed_and_archived_only_when_its_intents_are_archived
+intents_registry::a_space_use_needs_words_with_the_word_space_beside_the_name -> ported -> intents_registry::a_space_use_needs_words_with_the_word_space_beside_the_name
+intents_registry::the_audit_view_of_an_intent_shows_the_quote_and_message_of_its_creation -> ported -> intents_registry::the_audit_view_of_an_intent_shows_the_quote_and_message_of_its_creation
+intents_registry::the_lists_read_the_old_project_as_the_first_intent_of_the_default_space -> ported -> intents_registry::the_lists_read_the_old_project_as_the_first_intent_of_the_default_space
+intents_registry::with_every_intent_archived_a_session_is_in_no_space_and_a_creation_or_unarchiving_ties_it -> ported -> intents_registry::with_every_intent_archived_a_session_is_in_no_space_and_a_creation_or_unarchiving_ties_it
+intents_registry::a_creation_from_a_session_tied_to_nothing_works_and_moves_it -> ported -> intents_registry::a_creation_from_a_session_tied_to_nothing_works_and_moves_it
+state_cache_forged::state_cache_forged_a_part_that_was_written_is_read_back -> ported -> state_cache_forged::state_cache_forged_a_part_that_was_written_is_read_back
+state_cache_forged::state_cache_forged_a_part_over_the_limit_or_torn_is_thrown_away -> ported -> state_cache_forged::state_cache_forged_a_part_over_the_limit_or_torn_is_thrown_away
+state_cache_forged::state_cache_forged_a_part_of_another_engine_version_or_form_is_thrown_away -> ported -> state_cache_forged::state_cache_forged_a_part_of_another_engine_version_or_form_is_thrown_away
+state_cache_forged::state_cache_forged_a_part_of_each_other_origin_is_thrown_away -> ported -> state_cache_forged::state_cache_forged_a_part_of_each_other_origin_is_thrown_away
+state_cache_forged::state_cache_forged_nothing_is_read_written_or_deleted_while_moving -> ported -> state_cache_forged::state_cache_forged_nothing_is_read_written_or_deleted_while_moving
+state_cache_forged::state_cache_forged_the_origin_follows_the_marker_and_the_event -> ported -> state_cache_forged::state_cache_forged_the_origin_follows_the_marker_and_the_event
+workspace_memo::workspace_memo_gives_the_state_of_a_full_replay -> ported -> workspace_memo::workspace_memo_gives_the_state_of_a_full_replay
+workspace_memo::workspace_memo_a_log_cut_short_is_still_refused -> ported -> workspace_memo::workspace_memo_a_log_cut_short_is_still_refused
+guard_bypass::a_command_that_a_find_executes_is_judged -> ported -> guard_writers::a_command_that_a_find_executes_is_judged (on the log; records and the policy are the session's own to edit)
+guard_bypass::code_piped_into_a_shell_is_read_as_a_command_line -> ported -> guard_writers::code_piped_into_a_shell_is_read_as_a_command_line (on the log; records and the policy are the session's own to edit)
+guard_bypass::the_common_writers_are_known_again -> ported -> guard_writers::the_common_writers_are_known_again (on the log; records and the policy are the session's own to edit)
+guard_bypass::the_same_writers_pass_where_they_write_elsewhere_or_only_read -> ported -> guard_writers::the_same_writers_pass_where_they_write_elsewhere_or_only_read (on the log; records and the policy are the session's own to edit)
+guard_bypass::a_writer_in_a_unit_may_write_a_file_outside_its_list_but_not_a_protected_one -> retired -> feature removed (units and their working copies)
+guard_bypass::a_wildcard_target_in_a_unit_is_judged_by_where_it_leads -> ported -> guard_writers::guard_intents_a_pattern_cannot_name_the_lock_folder_or_a_lock_file (without the working copy of a unit)
+guard_bypass::a_compressor_option_value_is_not_a_file -> ported -> guard_writers::a_compressor_option_value_is_not_a_file (on the log; records and the policy are the session's own to edit)
+guard_bypass::an_in_place_edit_with_an_empty_suffix_word_is_read_with_its_files -> ported -> guard_writers::an_in_place_edit_with_an_empty_suffix_word_is_read_with_its_files (on the log; records and the policy are the session's own to edit)
+guard_bypass::a_loop_variable_a_read_variable_and_a_default_value_are_read_with_their_values -> ported -> guard_writers::a_loop_variable_a_read_variable_and_a_default_value_are_read_with_their_values (without the lines whose input is the output of another command: the guard cannot tell what they touch, and they run)
+guard_bypass::a_copy_onto_a_read_variable_is_refused_as_a_write_not_a_delete -> ported -> guard_writers::a_copy_onto_a_read_variable_is_refused_as_a_write_not_a_delete (on the log; records and the policy are the session's own to edit)
+guard_bypass::a_writer_started_through_xargs_is_judged_by_its_input -> ported -> guard_writers::a_writer_started_through_xargs_is_judged_by_its_input (an input that is not on the line runs now, because the guard cannot tell what it holds)
+guard_cases::every_case_the_third_review_measured_wrong_answers_as_expected -> ported -> guard_writers::every_case_the_third_review_measured_wrong_answers_as_expected (without the cases of units, checkpoints, reviews, git and lock files, whose rules are gone, and without a target that only a parameter set by `set --` or an unknown variable names, which runs; what is left of a loop, `xargs`, `find` and code stands in the other tests of the file)
+guard_cases::the_honest_neighbours_of_the_cases_still_pass -> ported -> guard_writers::the_honest_neighbours_of_the_cases_still_pass (without the cases of a unit's file list)
+guard_cases::a_filtered_find_handing_matches_to_reading_code_gets_one_answer_at_every_depth -> ported -> guard_writers::a_filtered_find_handing_matches_to_reading_code_gets_one_answer_at_every_depth (on the log; records and the policy are the session's own to edit)
+guard_cases::a_copy_into_a_folder_of_a_working_copy_is_judged_on_the_file_that_lands -> retired -> feature removed (units and their working copies)
+guard_cases::the_mode_and_value_words_of_the_writers_are_not_paths -> ported -> guard_writers::the_mode_and_value_words_of_the_writers_are_not_paths (without the working copy of a unit)
+guard_cases::honest_cleaning_and_unstaging_from_the_main_checkout_pass -> ported -> guard_writers::a_filtered_find_that_hands_matches_to_writing_code_is_judged_as_a_delete (without the refusals of git steps and of a cleaning `find`, which are ordinary work now)
+guard_cases::the_root_of_a_working_copy_is_judged_like_a_folder -> retired -> feature removed (units and their working copies)
+guard_cases::an_interpreter_reading_a_record_by_its_absolute_path_passes -> ported -> guard_writers::copying_a_record_out_by_its_absolute_path_is_a_read
+guard_cases::a_filtered_find_that_hands_matches_to_writing_code_is_judged_as_a_delete -> ported -> guard_writers::a_filtered_find_that_hands_matches_to_writing_code_is_judged_as_a_delete (without the working copy of a unit)
+guard_writes::an_edit_script_on_standard_input_may_hold_source_text_naming_the_factory_folders -> ported -> guard_writers::an_edit_script_on_standard_input_may_hold_source_text_naming_the_factory_folders (on the log; records and the policy are the session's own to edit)
+guard_writes::a_file_written_by_heredoc_into_the_units_own_files_passes -> ported -> guard_writers::an_edit_script_on_standard_input_may_hold_source_text_naming_the_factory_folders
+guard_writes::a_shell_write_in_the_units_copy_outside_its_list_passes_and_a_protected_one_is_refused -> retired -> feature removed (units and their working copies)
+guard_writes::an_in_place_edit_whose_pattern_holds_the_word_factory_passes -> ported -> guard_writers::an_in_place_edit_whose_pattern_holds_the_word_factory_passes (on the log; records and the policy are the session's own to edit)
+guard_writes::a_reviewer_may_file_findings_on_the_engines_standard_input -> retired -> feature removed (records of findings); an engine call whose standard input names closed places is tested by guard_core::the_state_folder_is_still_off_limits_and_its_names_in_a_heredoc_are_not
+guard_writes::quoted_strings_and_data_arguments_are_not_scanned -> ported -> guard_writers::quoted_strings_and_data_arguments_are_not_scanned (on the log; records and the policy are the session's own to edit)
+guard_writes::a_redirect_into_the_records_folder_is_refused -> ported -> guard_writers::a_redirect_into_the_log_folder_is_refused_in_every_form (on the log; records and the policy are the session's own to edit)
+guard_writes::a_script_that_opens_the_policy_by_its_absolute_path_is_refused -> ported -> guard_writers::copying_a_record_out_by_its_absolute_path_is_a_read (on the log; records and the policy are the session's own to edit)
+guard_writes::an_in_place_edit_of_the_policy_by_a_relative_path_from_a_working_copy_is_refused -> ported -> guard_writers::an_in_place_edit_with_an_empty_suffix_word_is_read_with_its_files (on the log; records and the policy are the session's own to edit)
+guard_writes::removing_the_guard_table_and_writing_the_hook_settings_are_refused -> ported -> guard_writers::a_target_that_holds_a_protected_place_is_refused_like_a_target_inside_it (without the hook settings and `git checkout`: they are ordinary files and steps now)
+guard_writes::a_folder_change_decides_where_a_relative_path_lands -> ported -> guard_writers::a_folder_change_decides_where_a_relative_path_lands (on the log; records and the policy are the session's own to edit)
+guard_writes::what_it_would_execute_is_judged_by_its_path -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_writes::a_path_built_at_run_time_is_refused_only_where_it_could_write -> retired -> rule dropped by the design (where the guard cannot tell what a command touches, the command runs: guard_core::a_target_the_guard_cannot_work_out_runs)
+guard_writes::a_units_writes_still_stay_inside_its_working_copy -> retired -> feature removed (units and their working copies)
+guard_writes::a_refusal_names_the_path_and_the_part_of_the_command_that_reached_it -> ported -> guard_writers::a_refusal_names_the_path_and_the_part_of_the_command_that_reached_it (without the advice to stay in the working copy of a unit, and without the program in a closed folder)
+guard_writes::reading_a_record_with_a_text_tool_or_an_interpreter_passes_from_the_main_checkout -> ported -> guard_writers::reading_a_record_with_a_text_tool_or_an_interpreter_passes_from_the_main_checkout (on the log; records and the policy are the session's own to edit)
+guard_writes::making_the_folder_of_the_units_own_file_passes_and_other_folder_forms_stay_refused -> retired -> feature removed (units and their working copies)
+guard_writes::moves_copies_and_links_in_interpreter_code_are_judged_by_their_destination -> ported -> guard_writers::moves_copies_and_links_in_interpreter_code_are_judged_by_their_destination (on the log; records and the policy are the session's own to edit)
+guard_writes::a_path_object_makes_the_folder_of_the_units_own_file -> retired -> feature removed (units and their working copies)
+guard_writes::a_recursive_copy_of_a_pattern_into_the_root_is_refused -> ported -> guard_core::a_copy_into_the_root_is_judged_by_what_it_brings (a copy that brings nothing closed passes)
+guard_writes::a_target_that_holds_a_protected_place_is_refused_like_a_target_inside_it -> ported -> guard_writers::a_target_that_holds_a_protected_place_is_refused_like_a_target_inside_it (without `.claude`, `.git` and the git steps, which are ordinary work now)
+guard_links::step_one_writing_the_object_store_alone_is_harmless -> retired -> rule dropped by the design (the guard refuses no step of git)
+guard_links::step_two_a_link_made_with_git_plumbing_is_refused -> retired -> rule dropped by the design (the guard refuses no step of git)
+guard_links::step_two_the_paths_the_plumbing_writes_are_held_to_the_scope -> retired -> rule dropped by the design (the guard refuses no step of git)
+guard_links::the_plumbing_is_judged_in_a_checkpoint_working_copy_too -> retired -> rule dropped by the design (the guard refuses no step of git)
+guard_links::step_three_a_write_through_a_dangling_link_is_judged_where_the_link_leads -> ported -> guard_writers::step_three_a_write_through_a_dangling_link_is_judged_where_the_link_leads (on the log; records and the policy are the session's own to edit)
+guard_links::a_dangling_link_that_leads_outside_the_scope_is_a_write_outside_it -> retired -> feature removed (units and their working copies)
+guard_links::a_path_held_in_a_variable_is_judged_for_os_replace_and_truncate_sync -> ported -> guard_writers::a_path_held_in_a_variable_is_judged_for_os_replace_and_truncate_sync (on the log; records and the policy are the session's own to edit)
+guard_links::a_version_number_is_not_a_path_beside_a_delete_through_a_variable -> ported -> guard_writers::a_version_number_is_not_a_path_beside_a_delete_through_a_variable (on the log; records and the policy are the session's own to edit)
+guard_workspace::a_code_repositorys_git_folder_is_closed_to_shell_writes_from_the_workspace_root -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_workspace::everyday_commands_on_a_code_repository_still_pass_from_the_workspace_root -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_workspace::a_builder_in_a_workspace_cannot_reach_a_code_repositorys_git_folder -> retired -> feature removed (units and their working copies)
+guard_workspace::a_working_copy_of_a_workspace_cannot_stash_and_nobody_names_the_engines_lock_files -> retired -> feature removed (units and their working copies)
+guard_workspace::copying_a_record_out_by_its_absolute_path_is_a_read -> ported -> guard_writers::copying_a_record_out_by_its_absolute_path_is_a_read (on the log; records and the policy are the session's own to edit)
+guard_workspace::ruby_deleting_through_a_file_object_a_read_returns_is_refused -> ported -> guard_writers::ruby_deleting_through_a_file_object_a_read_returns_is_refused (on the log; records and the policy are the session's own to edit)
+guard_workspace::a_delete_through_a_variable_that_holds_a_relative_path_is_refused -> ported -> guard_writers::a_delete_through_a_variable_that_holds_a_relative_path_is_refused (on the log; records and the policy are the session's own to edit)
+guard_workspace::a_delete_through_a_variable_is_held_to_the_file_scope_in_a_working_copy -> retired -> feature removed (units and their working copies)
+guard_workspace::node_unlink_and_writes_through_a_variable_are_refused -> ported -> guard_writers::node_unlink_and_writes_through_a_variable_are_refused (on the log; records and the policy are the session's own to edit)
+guard_workspace::node_unlink_through_a_variable_is_held_to_the_file_scope -> retired -> feature removed (units and their working copies)
+guard_workspace::a_printed_word_next_to_a_delete_is_not_a_write -> ported -> guard_writers::a_printed_word_next_to_a_delete_is_not_a_write (on the log; records and the policy are the session's own to edit)
+guard_workspace::copies_and_opens_through_a_variable_are_refused -> ported -> guard_writers::copies_and_opens_through_a_variable_are_refused (on the log; records and the policy are the session's own to edit)
+guard_workspace::a_printed_word_with_a_period_and_a_joined_path_pass_in_a_working_copy -> ported -> guard_writers::a_printed_word_with_a_period_and_a_joined_path_pass_in_a_working_copy (on the log; records and the policy are the session's own to edit)
+guard_workspace::other_ruby_call_forms_of_a_file_delete_are_refused -> ported -> guard_writers::other_ruby_call_forms_of_a_file_delete_are_refused (on the log; records and the policy are the session's own to edit)
+guard_workspace::a_delete_call_named_in_a_ruby_string_is_not_a_call -> ported -> guard_writers::a_delete_call_named_in_a_ruby_string_is_not_a_call (on the log; records and the policy are the session's own to edit)
+guard_workspace::a_relative_link_target_is_read_from_the_links_folder -> retired -> feature removed (units and their working copies)
+guard_workspace::a_relative_link_made_with_r_reads_its_target_from_the_working_directory -> ported -> guard_writers::a_relative_link_made_with_r_reads_its_target_from_the_working_directory (on the log; records and the policy are the session's own to edit)
+guard_workspace::a_recursive_permission_change_of_the_whole_working_copy_is_refused -> ported -> guard_writers::a_recursive_permission_change_of_the_whole_working_copy_is_refused (on the log; records and the policy are the session's own to edit)
+guard_recommended::a_unit_may_write_a_file_its_list_does_not_hold -> retired -> feature removed (units and their working copies)
+guard_recommended::protected_paths_stay_refused_in_a_unit -> retired -> feature removed (units and their working copies)
+guard_recommended::writes_outside_its_own_copy_stay_refused -> retired -> feature removed (units and their working copies)
+guard_recommended::a_link_and_a_write_without_a_name_stay_refused -> retired -> feature removed (units and their working copies)
+guard_recommended::every_git_refusal_stays -> retired -> rule dropped by the design (the guard refuses no step of git)
+guard_recommended::the_hook_commands_and_the_human_turn_stay_refused -> ported -> guard_core::the_human_turn_command_is_refused_behind_any_wrapper (the hook commands stand in guard_core::the_hook_that_records_an_answer_is_refused_behind_any_wrapper)
+guard_recommended::a_working_copy_that_is_not_at_work_refuses_every_write -> retired -> feature removed (units and their working copies)
+guard_recommended::the_repair_judge_stays_refused_its_commands -> retired -> feature removed (the repair judge)
+guard_recommended::a_checkpoint_fix_may_write_a_file_outside_its_lists_but_not_a_protected_or_foreign_one -> retired -> feature removed (units and their working copies)
+guard_recommended::a_checkpoint_with_no_fix_or_sync_open_refuses_every_write -> retired -> feature removed (units and their working copies)
+guard_recommended::another_session_writes_only_the_listed_files_of_an_unit_at_work -> retired -> feature removed (units and their working copies)
+guard_recommended::a_unit_does_not_write_into_a_checkpoint_copy_and_a_parked_copy_refuses_every_write -> retired -> feature removed (units and their working copies)
+guard_recommended::the_state_folder_the_panel_the_briefs_the_table_and_extra_paths_stay_refused -> ported -> guard_light::the_state_folder_and_the_signed_table_are_closed (without the panel, the briefs and the extra paths of the policy: the guard has no rule for them)
+guard_recommended::a_checkout_of_a_revision_is_refused -> retired -> rule dropped by the design (the guard refuses no step of git)
+guard_recommended::the_resolver_of_an_open_sync_writes_any_unprotected_file_and_no_protected_one -> retired -> feature removed (units and their working copies)
+guard_recommended::a_patch_is_refused_unless_it_only_reads_and_git_environment_variables_are_refused -> retired -> rule dropped by the design (the guard refuses no step of git)
+guard_recommended::a_protected_path_is_refused_in_any_case_even_below_a_folder_that_does_not_exist -> ported -> guard_writers::a_protected_path_is_refused_in_any_case_even_below_a_folder_that_does_not_exist (without `.claude`, `.git` and the extra paths of the policy)
+guard_recommended::git_from_a_working_copy_runs_only_the_allowed_forms -> retired -> rule dropped by the design (the guard refuses no step of git)
+guard_recommended::a_name_that_folds_to_a_protected_one_is_refused_before_its_folder_exists -> ported -> guard_writers::a_protected_path_is_refused_in_any_case_even_below_a_folder_that_does_not_exist (one letter that folds, on a folder of the engine)
+guard_recommended::a_link_in_the_copy_is_followed_before_a_dotdot_is_taken -> ported -> guard_writers::a_protected_path_is_refused_in_any_case_even_below_a_folder_that_does_not_exist
+guard_recommended::a_folder_that_holds_a_protected_place_of_the_copy_cannot_be_removed_moved_or_replaced -> ported -> guard_writers::a_target_that_holds_a_protected_place_is_refused_like_a_target_inside_it (without `.claude` and the extra paths of the policy)
+guard_recommended::the_widened_allow_is_for_the_builder_of_the_copy_only -> retired -> feature removed (units and their working copies)
+guard_recommended::a_builder_writes_nothing_outside_the_project_but_scratch_places -> retired -> feature removed (units and their working copies)
+guard_recommended::in_a_workspace_copy_the_harness_and_factory_folders_are_closed_too -> retired -> feature removed (units and their working copies)
+guard_recommended::git_options_are_taken_by_exact_name_and_git_grep_only_reads -> retired -> rule dropped by the design (the guard refuses no step of git)
+guard_recommended::a_git_form_off_the_working_copys_list_is_refused_without_claiming_it_writes -> retired -> rule dropped by the design (the guard refuses no step of git)
+guard_recommended::a_case_variant_of_a_protected_folder_is_covered_by_every_writer -> ported -> guard_writers::a_case_variant_of_a_protected_folder_is_covered_by_every_writer (without `.claude`)
+guard_recommended::every_writer_is_held_to_the_cover_check_of_a_protected_folder -> ported -> guard_writers::a_case_variant_of_a_protected_folder_is_covered_by_every_writer (without `.claude`, and without the making of a folder that is there)
+guard_recommended::only_a_worker_agent_with_a_copy_may_enter_a_working_copy -> retired -> feature removed (units and their working copies)
+guard_recommended::a_builder_at_the_workspace_root_writes_freely_in_a_copy_at_work -> retired -> feature removed (units and their working copies)
+guard_recommended::a_builder_at_the_workspace_root_may_not_write_into_an_idle_copy -> retired -> feature removed (units and their working copies)
+guard_recommended::a_worker_command_that_enters_a_copy_is_judged_from_the_copy_and_from_the_root_it_is_not_loosened -> retired -> feature removed (units and their working copies)
+guard_commands::checks_is_known -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_commands::progress_is_known -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_commands::scan_is_known -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_commands::legal_is_known -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_commands::preset_is_known -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_commands::uiux_is_known -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_commands::mockup_is_known -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_commands::a_made_up_command_is_still_refused -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_commands::a_working_copy_may_not_run_the_new_commands -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_intents::guard_intents_the_table_holds_a_section_for_each_intent_with_its_own_rows -> retired -> rule dropped by the design (the table has no section for an intent: it closes the same places for every session)
+guard_intents::guard_intents_a_second_intent_acting_leaves_the_first_intents_in_flight_copies_in_the_table -> retired -> feature removed (units and their working copies)
+guard_intents::guard_intents_a_builder_of_one_intent_is_denied_a_write_into_the_other_intents_copy -> retired -> feature removed (units and their working copies)
+guard_intents::guard_intents_a_builder_is_denied_the_other_intents_records_receipts_pages_and_drafts -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_intents::guard_intents_a_session_writes_the_drafts_and_pages_of_its_own_intent_and_no_other -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_intents::guard_intents_the_idea_file_is_written_from_the_main_checkout_by_its_own_intents_session -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_intents::guard_intents_a_spaces_edit_copy_is_open_to_a_session_tied_to_no_intent_and_closed_to_a_tied_one -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_intents::guard_intents_a_section_older_than_its_intents_log_is_built_again -> retired -> rule dropped by the design (the table has no section for an intent: it closes the same places for every session)
+guard_intents::guard_intents_two_renewing_commands_leave_both_sections_current -> retired -> rule dropped by the design (the table has no section for an intent: it closes the same places for every session)
+guard_intents::guard_intents_a_second_intents_work_changes_no_file_of_the_first -> retired -> rule dropped by the design (the table has no section for an intent: it closes the same places for every session)
+guard_intents::guard_intents_an_archived_intents_section_is_dropped -> retired -> rule dropped by the design (the table has no section for an intent: it closes the same places for every session)
+guard_intents::guard_intents_the_human_absent_entry_is_read_for_the_intent_of_the_session -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_intents::guard_intents_a_working_copy_may_name_only_its_own_branch -> retired -> feature removed (units and their working copies)
+guard_intents::guard_intents_the_table_names_each_working_copys_own_branch_by_its_full_name -> retired -> feature removed (units and their working copies)
+guard_intents::guard_intents_a_command_line_naming_a_lock_file_or_the_places_is_denied -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_intents::guard_intents_the_rows_of_a_checkpoint_fix_come_from_its_intents_own_state -> retired -> feature removed (units and their working copies)
+guard_intents::guard_intents_a_table_in_todays_form_is_the_first_intents_until_a_second_has_copies -> retired -> rule dropped by the design (the table has no section for an intent: it closes the same places for every session)
+guard_intents::guard_intents_a_session_tied_to_no_intent_is_not_guarded_and_a_tied_one_is -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_intents::guard_intents_a_builder_of_a_session_tied_to_no_intent_is_free -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_intents::guard_intents_a_session_in_the_main_checkout_tied_to_one_intent_writes_no_copy_of_another -> retired -> feature removed (units and their working copies)
+guard_intents::guard_intents_a_bare_lock_name_is_denied_when_the_command_runs_in_the_engines_folder -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_intents::guard_intents_a_session_with_no_row_is_free_to_ask_while_a_tied_one_is_not_when_the_flag_is_on -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_intents::guard_intents_the_conductor_mark_reaches_the_table_from_a_command_that_appends_and_changes_no_freedom -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_intents::guard_intents_a_stamp_is_never_newer_than_the_rows_it_stands_on -> retired -> rule dropped by the design (the table has no section for an intent: it closes the same places for every session)
+guard_intents::guard_intents_a_session_outside_every_intent_is_free_to_write_any_copy_and_an_empty_id_is_not -> retired -> feature removed (units and their working copies)
+guard_intents::guard_intents_with_one_intent_at_work_an_untied_builder_makes_a_new_file_in_its_copy -> retired -> feature removed (units and their working copies)
+guard_intents::guard_intents_a_pattern_cannot_name_the_lock_folder_or_a_lock_file -> ported -> guard_writers::guard_intents_a_pattern_cannot_name_the_lock_folder_or_a_lock_file (on the log and the table: the lock files have no rule of their own)
+guard_intents::guard_intents_a_session_tied_to_an_archived_intent_still_meets_a_flag_that_is_on -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_intents::guard_intents_a_unit_of_each_of_two_intents_starts_at_the_same_moment -> retired -> feature removed (units and their working copies)
+guard_intents::guard_intents_a_line_of_two_hundred_kilobytes_of_brace_groups_is_judged_and_the_guard_survives -> ported -> guard_writers::guard_intents_a_line_of_two_hundred_kilobytes_of_brace_groups_is_judged_and_the_guard_survives
+guard_intents::guard_intents_a_heavy_line_is_answered_for_every_agent_type_with_and_without_the_root_flag -> ported -> guard_writers::guard_intents_lines_that_made_the_other_passes_run_long_are_decided (without the kinds of agents and the absent flag, for which the guard has no rule)
+guard_intents::guard_intents_every_way_the_judge_can_end_badly_gives_exactly_one_refusal -> ported -> guard_writers::guard_intents_every_way_the_judge_can_end_badly_gives_exactly_one_refusal
+guard_intents::guard_intents_a_stray_judge_variable_cannot_make_the_hook_its_own_judge -> ported -> guard_writers::guard_intents_a_stray_judge_variable_cannot_make_the_hook_its_own_judge
+guard_intents::guard_intents_a_judge_that_never_answers_is_ended_and_refused -> ported -> guard_writers::guard_intents_a_judge_that_never_answers_is_ended_and_refused
+guard_intents::guard_intents_a_folder_option_is_judged_the_same_inside_and_outside_a_working_copy -> ported -> guard_writers::guard_intents_a_folder_option_is_judged_the_same_inside_and_outside_a_working_copy (without the working copies, and without `CDPATH` and the folder options of a build)
+guard_intents::guard_intents_a_folder_the_guard_cannot_know_refuses_the_lock_rule_and_the_write_rule -> retired -> rule dropped by the design (where the guard cannot tell what a command touches, the command runs: guard_core::a_target_the_guard_cannot_work_out_runs)
+guard_intents::guard_intents_the_guard_follows_cd_dash_and_pushd_popd_along_a_line -> ported -> guard_writers::guard_intents_the_guard_follows_cd_dash_and_pushd_popd_along_a_line
+guard_intents::guard_intents_searching_for_a_lock_name_or_naming_it_in_a_message_is_not_touching_it -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_intents::guard_intents_the_standard_folder_options_of_a_build_are_judged_by_where_they_point -> retired -> feature removed (units and their working copies)
+guard_intents::guard_intents_a_find_that_writes_is_refused_above_the_copies_and_allowed_inside_one -> ported -> guard_writers::a_filtered_find_that_hands_matches_to_writing_code_is_judged_as_a_delete (a `find` that can reach nothing closed passes)
+guard_intents::guard_intents_a_file_list_from_a_walk_above_the_copies_is_refused_for_any_writer -> retired -> feature removed (units and their working copies)
+guard_intents::guard_intents_an_exported_cargo_target_dir_is_judged_like_the_prefix_form -> retired -> feature removed (units and their working copies)
+guard_intents::guard_intents_the_word_dotglob_in_a_text_is_not_a_change_of_what_globs_match -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_intents::guard_intents_dotglob_or_globignore_on_a_line_makes_every_glob_word_undecided -> ported -> guard_writers::guard_intents_a_pattern_cannot_name_the_lock_folder_or_a_lock_file (a pattern that reaches nothing closed passes)
+guard_intents::guard_intents_ordinary_lines_that_look_like_lock_paths_are_allowed -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_intents::guard_intents_a_group_counts_the_same_when_it_is_counted_and_when_it_is_expanded -> ported -> guard_writers::guard_intents_a_group_too_big_to_list_that_could_spell_the_engines_folder_is_refused
+guard_intents::guard_intents_a_group_too_big_to_list_that_could_spell_the_engines_folder_is_refused -> ported -> guard_writers::guard_intents_a_group_too_big_to_list_that_could_spell_the_engines_folder_is_refused (on the log and the table, for a program that writes the files it is given)
+guard_intents::guard_intents_lines_that_made_the_other_passes_run_long_are_decided -> ported -> guard_writers::guard_intents_lines_that_made_the_other_passes_run_long_are_decided
+guard_intents::guard_intents_a_free_builder_may_step_into_any_copy_and_a_tied_one_may_not_by_a_folder_change -> retired -> feature removed (units and their working copies)
+guard_intents::guard_intents_an_intent_with_only_an_open_checkpoint_fix_counts_as_at_work -> retired -> feature removed (units and their working copies)
+guard_intents::guard_intents_with_one_intent_and_its_own_checkpoint_copies_the_flow_stays_as_today -> retired -> feature removed (units and their working copies)
+guard_intents::guard_intents_brace_lists_and_bracket_classes_cannot_name_a_lock -> ported -> guard_writers::guard_intents_brace_lists_and_bracket_classes_cannot_name_a_lock (on the log: the lock files have no rule of their own)
+guard_intents::guard_intents_a_tied_session_is_sent_from_the_shared_drafts_to_its_own -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_design::reading_and_small_commands_stay_free_for_the_design_types -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_design::the_three_kinds_of_brief_hold_the_section -> retired -> feature removed (design workers and amendments)
+guard_absent::text_that_only_names_the_harness_passes_the_shell -> kept -> the guard of the harness's own calls
+guard_absent::an_input_tool_with_the_command_form_is_refused -> kept -> the guard of the harness's own calls
+guard_absent::text_with_a_path_that_ends_in_the_harness_name_is_not_a_start_of_it -> kept -> the guard of the harness's own calls
+guard_absent::a_policy_entry_reaches_the_installed_matcher_of_the_tool_hook -> kept -> the guard of the harness's own calls
+guard_absent::accepting_a_policy_that_changes_the_tool_lists_says_to_run_the_installer_again -> retired -> feature removed (accepted copies of the policy)
+guard_alias::ordinary_variables_and_aliases_that_file_nothing_stay_free -> kept -> the guard of the session variables
+guard_harness_folders::intent_use_and_space_use_are_denied_from_a_working_copy_and_to_a_subagent -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_harness_folders::a_spaces_edit_copy_is_free_to_a_session_tied_to_no_intent_and_closed_to_a_tied_one -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+guard_harness_folders::an_accept_call_files_one_sealed_pass_under_the_session_id_and_removes_the_old_ones -> kept -> the pass of an acceptance
+guard_light::the_table_of_the_one_flow_closes_the_signed_folder_and_nothing_of_the_old_flow -> kept -> the places of the engine
+guard_light::the_engines_logs_receipts_and_evidence_are_closed -> kept -> the places of the engine
+guard_light::the_state_folder_and_the_signed_table_are_closed -> kept -> the places of the engine
+guard_light::what_poses_as_the_human_is_closed -> kept -> the places of the engine
+guard_light::everything_else_is_allowed -> kept -> the places of the engine
+guard_light::a_missing_or_planted_table_still_denies -> ported -> guard_light::a_planted_table_still_denies_and_a_missing_one_closes_the_fixed_list
+ck_human_guard::the_guard_refuses_a_human_filing_to_every_agent_type_and_passes_the_conductor -> retired -> feature removed (human findings of a checkpoint)
+ck_human_guard::a_human_filing_behind_cargo_run_or_a_run_time_word_is_refused_to_an_agent -> retired -> feature removed (human findings of a checkpoint)
+ck_human_guard::a_filing_without_human_is_judged_as_today -> retired -> feature removed (human findings of a checkpoint)
+ck_human_guard::every_text_of_the_row_comes_from_a_key -> retired -> feature removed (human findings of a checkpoint)
+ck_human_guard::a_run_time_word_after_the_subcommand_of_a_filing_is_refused_to_an_agent -> retired -> feature removed (human findings of a checkpoint)
+ck_human_guard::a_run_time_subcommand_with_a_run_time_word_is_refused_to_an_agent_as_a_human_filing -> retired -> feature removed (human findings of a checkpoint)
+probe_guard_mockup::probe_guard_lets_the_conductor_run_bf_mockup -> retired -> feature removed (mockups)
+append_section::the_section_parses_only_the_tail_after_the_cached_head -> kept -> the integrity of the log
+append_section::a_head_older_than_a_rotation_writes_nothing_and_lands_after_the_cold_path -> ported -> append_section::a_head_older_than_a_rotation_writes_nothing (without the append after the cold path: no engine closes a part of a log, so a rotated log takes no line)
+append_section::input_seq_moves_for_the_right_kinds_only -> kept -> the integrity of the log
+append_section::the_quiet_mark_is_refused_on_any_other_kind -> kept -> the integrity of the log
+append_section::a_head_with_no_input_seq_gets_its_count_when_no_guard_input_is_written -> kept -> the integrity of the log
+append_section::the_first_sequence_check_alone_refuses_a_rotated_log_that_looks_like_an_extension -> kept -> the integrity of the log
+append_section::a_reading_hold_parses_no_more_than_the_tail -> kept -> the integrity of the log
+append_section::a_whole_parse_inside_a_hold_is_recorded_in_it -> kept -> the integrity of the log
+append_section::the_warm_section_records_the_whole_read_it_does_for_a_judged_item -> kept -> the integrity of the log
+append_section::every_log_hold_is_recorded -> kept -> the integrity of the log
+append_section::the_append_section_is_a_hold_that_parses_only_the_tail -> kept -> the integrity of the log
+append_section::the_after_append_work_runs_once_at_the_end_of_the_command_and_not_before -> retired -> feature removed (an append leaves no work for the end of the command, since the next read writes the summary of an intent); what is left is tested by append_section::a_failed_guard_renewal_is_not_a_failed_append
+append_section::an_append_that_moved_the_input_renews_the_guard_table_and_one_that_did_not_does_not -> kept -> the integrity of the log
+append_section::a_failed_guard_renewal_is_not_a_failed_append -> kept -> the integrity of the log
+append_section::the_command_ends_with_the_after_append_work -> kept -> the integrity of the log
+append_section::an_append_through_the_context_heals_a_head_one_event_behind_the_log -> kept -> the integrity of the log
+append_section::a_head_several_events_behind_the_log_is_healed_by_the_section -> ported -> append_section::a_head_several_events_behind_the_log_is_healed_by_the_section (the log is read whole once: lines that the head does not count are taken in as lines from elsewhere)
+lock_guards::a_lower_rank_is_refused_and_a_held_lock_is_taken_again_as_the_same_hold -> ported -> lock_raw::lock_raw_the_holds_keep_the_one_order (without the engine's lock, which is gone)
+lock_guards::a_step_lock_ranks_before_the_engine_lock_and_a_second_step_lock_is_refused -> retired -> feature removed (the locks of the steps of a run, the engine's lock and the guards on them)
+lock_guards::the_turn_takes_with_no_wait_and_is_none_while_another_holds_it -> retired -> feature removed (the locks of the steps of a run, the engine's lock and the guards on them)
+lock_guards::the_engine_guard_renews_and_parses_only_the_new_events -> retired -> feature removed (the locks of the steps of a run, the engine's lock and the guards on them)
+lock_guards::the_workspace_guard_renews_and_parses_only_the_new_events -> retired -> feature removed (the locks of the steps of a run, the engine's lock and the guards on them)
+lock_guards::the_log_guard_renews_and_parses_only_the_new_events -> ported -> state_cache::the_log_guard_renews_and_parses_only_the_new_events
+lock_guards::the_step_guards_renew_and_parse_only_the_new_events -> retired -> feature removed (the locks of the steps of a run, the engine's lock and the guards on them)
+lock_guards::a_guard_taken_through_an_outer_guard_renews_again -> retired -> feature removed (the locks of the steps of a run, the engine's lock and the guards on them)
+lock_guards::the_log_guard_reads_no_workspace_log_and_the_workspace_guard_does -> ported -> state_cache::the_log_guard_reads_no_workspace_log_and_the_workspace_guard_does (without the guard of the workspace, which is gone)
+lock_guards::a_fresh_context_under_a_held_log_lock_is_refused_not_read_with_no_lock -> ported -> state_cache::a_fresh_context_under_a_held_log_lock_is_refused_not_read_with_no_lock
+lock_guards::the_step_guards_take_the_engine_lock_inside_and_renew_again -> retired -> feature removed (the locks of the steps of a run, the engine's lock and the guards on them)
+lock_guards::a_bare_leaf_offers_no_ask_and_a_leaf_through_a_guard_offers_its_guards -> retired -> feature removed (the locks of the steps of a run, the engine's lock and the guards on them)
+lock_guards::lock_guards_rotation_holder_child -> retired -> feature removed (the lock of a rotation: no engine closes a part of a log)
+lock_guards::the_rotation_lock_is_let_go_when_its_holder_dies -> retired -> feature removed (the lock of a rotation: no engine closes a part of a log)
+state_cache::a_cell_asked_twice_reads_no_file_again_and_the_first_fill_writes_the_parts -> retired -> feature removed (the cache keeps the state of the log alone: no records, receipts, plan or files)
+state_cache::a_new_context_with_the_parts_current_reads_no_whole_log_scan_or_file -> ported -> state_cache::a_new_context_with_the_parts_current_reads_no_whole_log_scan_or_file (the log alone)
+state_cache::a_log_that_extends_the_cached_head_checks_and_folds_only_the_tail -> ported -> state_cache::a_log_that_extends_the_cached_head_checks_and_folds_only_the_tail
+state_cache::a_tail_in_which_one_event_was_changed_is_refused -> ported -> state_cache::a_tail_in_which_one_event_was_changed_is_refused
+state_cache::a_record_receipt_added_or_changed_is_read_alone_with_no_scan -> retired -> feature removed (the cache keeps the state of the log alone: no records, receipts, plan or files)
+state_cache::a_context_with_a_deleted_or_garbled_part_throws_it_away_and_gives_the_same_output -> ported -> state_cache::a_context_with_a_deleted_or_garbled_part_throws_it_away_and_gives_the_same_output (the one part there is)
+state_cache::a_part_of_another_form_or_version_is_thrown_away -> ported -> state_cache_forged::state_cache_forged_a_part_of_another_engine_version_or_form_is_thrown_away
+state_cache::a_cached_head_not_found_in_the_log_takes_the_cold_path -> ported -> state_cache::a_cached_head_not_found_in_the_log_takes_the_cold_path
+state_cache::a_log_cut_short_after_the_cache_takes_the_cold_path_with_the_same_output -> ported -> state_cache::a_log_cut_short_after_the_cache_takes_the_cold_path_with_the_same_output
+state_cache::a_part_written_before_a_rotation_does_not_extend_the_log_after_it -> retired -> feature removed (no engine closes a part of a log); that a head from before a rotation does not go on is tested by append_section::a_head_older_than_a_rotation_writes_nothing and log_tail::a_log_rotated_since_the_cache_does_not_extend
+state_cache::an_append_a_record_put_and_a_receipt_sealed_through_the_context_leave_nothing_to_read -> ported -> state_cache::an_append_a_record_put_and_a_receipt_sealed_through_the_context_leave_nothing_to_read (the append alone: the cache keeps no records and no receipts)
+state_cache::a_renewal_folds_what_another_process_wrote_and_reads_only_the_changed_files -> ported -> state_cache::a_renewal_folds_what_another_process_wrote_and_reads_only_the_changed_files (the log alone: the cache keeps no records and no receipts)
+state_cache::an_append_after_the_log_was_rotated_by_another_process_retries_once_and_lands -> retired -> feature removed (no engine closes a part of a log); that a head from before a rotation does not go on is tested by append_section::a_head_older_than_a_rotation_writes_nothing and log_tail::a_log_rotated_since_the_cache_does_not_extend
+state_cache::the_cold_form_checks_the_whole_log_once_and_reads_every_file -> retired -> feature removed (the cold form of a context: a check of the whole log reads it itself)
+state_cache::a_context_made_from_the_files_reads_and_writes_no_part -> ported -> state_cache::a_context_made_from_the_files_reads_and_writes_no_part
+state_cache::a_fill_with_no_parts_counts_one_scan_of_each_folder_and_no_walk -> retired -> feature removed (the cache keeps the state of the log alone: no records, receipts, plan or files)
+state_cache::a_fill_from_the_parts_counts_one_walk_of_both_folders_and_no_scan -> retired -> feature removed (the cache keeps the state of the log alone: no records, receipts, plan or files)
+state_cache::a_renewal_that_finds_a_changed_record_counts_one_walk -> retired -> feature removed (the cache keeps the state of the log alone: no records, receipts, plan or files)
+state_cache::a_run_of_a_warm_fill_and_the_cold_form_counts_at_most_one_walk -> retired -> feature removed (the cache keeps the state of the log alone: no records, receipts, plan or files)
+state_cache::a_cold_form_over_files_that_did_not_change_moves_no_guard_input_counter -> retired -> feature removed (the cache keeps the state of the log alone: no records, receipts, plan or files)
+state_cache::a_records_part_of_another_write_is_not_paired_with_the_facts_of_this_one -> retired -> feature removed (the cache keeps the state of the log alone: no records, receipts, plan or files)
+state_cache::a_receipts_part_of_another_write_is_not_paired_with_the_facts_of_this_one -> retired -> feature removed (the cache keeps the state of the log alone: no records, receipts, plan or files)
+state_cache::a_state_part_folded_by_another_writer_is_not_paired_with_this_log_part -> retired -> feature removed (the cache keeps the state of the log alone: no records, receipts, plan or files)
+state_cache::a_workspace_file_changed_is_read_alone_with_no_scan_and_no_whole_read -> retired -> feature removed (the cache keeps the state of the log alone: no records, receipts, plan or files)
+state_cache::the_content_hash_memo_is_kept_in_the_files_part_and_used_by_the_next_context -> retired -> feature removed (the cache keeps the state of the log alone: no records, receipts, plan or files)
+state_cache::a_summary_is_read_once_and_read_again_after_a_renewal_that_saw_a_write -> ported -> summary_renewals::a_summary_built_and_stored_by_the_read_is_kept_by_the_renewals_that_follow
+state_cache::a_summary_written_with_no_write_to_this_intent_or_the_workspace_is_read_again_after_a_renewal -> ported -> summary_renewals::a_summary_built_and_stored_by_the_read_is_kept_by_the_renewals_that_follow
+state_cache::a_flat_first_intents_summary_is_read_again_after_a_renewal_when_only_it_wrote -> ported -> summary_renewals::a_flat_first_intents_summary_is_read_again_after_a_renewal_when_only_it_wrote
+state_cache::a_second_miss_of_the_append_section_in_a_row_is_refused_after_one_cold_path -> ported -> state_cache::a_second_miss_of_the_append_section_in_a_row_is_refused_after_one_cold_path
+state_cache::a_flat_first_intents_summary_and_log_are_read_once_over_renewals_with_nothing_written -> ported -> summary_renewals::a_flat_first_intents_summary_is_read_again_after_a_renewal_when_only_it_wrote
+state_cache::a_record_written_between_the_summary_read_and_the_counter_read_is_seen_by_the_next_renewal -> retired -> feature removed (the cache keeps the state of the log alone: no records, receipts, plan or files)
+state_cache::an_append_to_the_workspace_log_through_the_context_is_a_short_section_that_folds_in -> retired -> feature removed (a context appends to the log of its intent only)
+state_cache::a_second_miss_of_the_workspace_section_is_refused_after_one_cold_read -> retired -> feature removed (a context appends to the log of its intent only)
+state_cache::the_end_of_a_command_writes_the_summary_from_the_state_the_context_holds -> retired -> feature removed (the next read writes the summary of an intent, not the end of a command); the read is tested by intent_summaries::intent_summaries_the_read_after_an_append_gives_and_writes_the_new_head
+state_cache::a_summary_is_not_written_from_a_state_the_log_has_moved_past -> retired -> feature removed (the next read writes the summary of an intent, not the end of a command); the read is tested by intent_summaries::intent_summaries_the_read_after_an_append_gives_and_writes_the_new_head
+state_cache::the_cold_form_of_a_fresh_context_without_a_memo_reads_each_log_whole_once -> retired -> feature removed (the cold form of a context: a check of the whole log reads it itself)
+state_cache_racy::state_cache_racy_a_walk_finds_a_change_of_size_inode_added_and_removed -> retired -> feature removed (the cache keeps the state of the log alone: no records, receipts, plan or files)
+state_cache_racy::state_cache_racy_a_rewrite_at_the_same_size_in_the_same_tick_is_read_in_full -> retired -> feature removed (the cache keeps the state of the log alone: no records, receipts, plan or files)
+state_cache_racy::state_cache_racy_an_old_file_is_not_read_again_and_a_young_one_is -> retired -> feature removed (the cache keeps the state of the log alone: no records, receipts, plan or files)
+state_cache_racy::state_cache_racy_a_record_change_or_a_walk_with_no_part_moves_the_input_counter -> retired -> feature removed (the cache keeps the state of the log alone: no records, receipts, plan or files)
+state_cache_place::state_cache_place_every_part_lies_in_the_state_folder_and_in_no_commit -> ported -> state_cache::the_part_lies_in_the_state_folder_and_in_no_commit
+state_cache_same_output::on_the_tiny_fixture_the_outputs_are_those_of_the_raw_loaders -> ported -> state_cache_same_output::on_a_log_that_fills_every_field_the_outputs_are_those_of_the_raw_loaders
+state_cache_same_output::with_a_fix_waiting_for_an_audit_and_turns_of_the_workspace_the_outputs_are_those_of_the_raw_loaders -> retired -> feature removed (units and their working copies)
+state_cache_same_output::the_turns_of_the_workspace_place_are_those_of_turns_of -> ported -> state_cache_same_output::a_message_of_the_human_in_another_log_is_seen_with_and_without_the_cache
+src/guard.rs::a_folder_above_a_protected_place_covers_it -> kept -> the places of the engine
+src/guard.rs::mktemp_is_judged_by_the_new_file_not_by_the_folder_it_is_made_in -> kept -> the places of the engine
+src/guard.rs::the_words_of_mktemp_are_read_as_gnu_and_bsd_read_them -> kept -> the places of the engine
+src/guard.rs::the_git_folder_of_a_nested_or_a_sibling_repository_is_closed_to_the_shell -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+src/guard.rs::the_word_bf_as_data_is_not_a_call_of_the_engine -> kept -> the places of the engine
+src/guard.rs::writes_to_records_are_denied -> ported -> src/guard.rs::writes_to_the_engines_own_places_are_denied (on the log; records and the policy are the session's own to edit)
+src/guard.rs::dotdot_cannot_escape_a_scope -> retired -> feature removed (units and their working copies)
+src/guard.rs::unit_scope -> retired -> feature removed (units and their working copies)
+src/guard.rs::commands -> ported -> guard_core::the_guard_reads_bf_calls_literally_and_keeps_agents_out_of_the_transcripts (without the git steps, which pass, and the commands of units and checkpoints)
+src/guard.rs::shell_writes_to_protected_paths -> kept -> the places of the engine
+src/guard.rs::drafts_and_the_idea_brief_are_writable -> retired -> rule dropped by the design (the guard keeps only the log, the state folder, the keys, `bf human-turn`, taking up a session as the human, and the session and transcript folders of the harness)
+src/guard.rs::hook_output_shape -> kept -> the places of the engine
+src/guard.rs::bad_payload_is_denied_not_allowed -> kept -> the places of the engine
+src/guard.rs::a_line_that_takes_more_steps_than_the_budget_is_refused_with_its_own_reason -> kept -> the places of the engine
+src/guard.rs::a_panic_in_the_worker_is_a_refusal -> kept -> the places of the engine
+src/guard.rs::a_word_naming_the_engines_folder_through_a_group_too_big_to_list_is_refused -> ported -> guard_writers::guard_intents_a_group_too_big_to_list_that_could_spell_the_engines_folder_is_refused
+src/events.rs::a_close_waits_for_the_write_under_way_and_no_write_starts_after_it -> retired -> feature removed (a process that ends no longer closes its log to writes)
+src/events.rs::timing_a_write_after_the_close_waits_its_limit_before_it_is_refused -> retired -> feature removed (a process that ends no longer closes its log to writes)
+src/events.rs::a_close_ends_the_wait_of_a_write_on_another_thread -> retired -> feature removed (a process that ends no longer closes its log to writes)
+src/events.rs::the_marks_a_parked_fix_repairs_do_not_hold_its_release -> retired -> feature removed (units and their working copies)
+src/events.rs::a_mark_the_fix_was_not_opened_for_still_holds_its_release -> retired -> feature removed (units and their working copies)
+src/events.rs::a_unit_start_without_a_checkpoint_field_still_gives_the_floor_of_the_human_words -> retired -> feature removed (units and their working copies)
+src/events.rs::scope_refusal_replaces_an_older_blocked_note -> retired -> feature removed (units and their working copies)

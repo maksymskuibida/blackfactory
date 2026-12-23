@@ -1,6 +1,0 @@
-# Strings of the group `rules_correction` (C-46, D-214): the correction form of a rule proposal, which the
-# conductor files in the human's own words. Keys are quoted and flat.
-
-"cli.rules.correction.need_quote" = "the human's words the correction is tied to, with `--quote \"<their words>\"`"
-"cli.rules.correction.filed" = "{count} correction filed in the space {space}: {ids}. It is tied to the human's words: \"{quote}\". It waits for the human's accept or decline and holds no work."
-"cli.rules.correction.shown" = "  the human's correction, in their words: \"{quote}\""

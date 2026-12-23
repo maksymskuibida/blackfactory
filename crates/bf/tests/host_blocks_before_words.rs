@@ -4,7 +4,7 @@
 //! are read from those words, the turn is recorded with them and nothing else, and text from a block cannot
 //! be quoted as the human's. A turn an older engine recorded with the blocks in front folds as it did.
 
-mod common;
+use crate::common;
 use common::*;
 use serde_json::{json, Value};
 use std::fs;
@@ -96,7 +96,7 @@ fn a_release_word_behind_host_blocks_releases_the_flag() {
         (ONE, "im here", false),
         (TWO, "im here", true),
     ] {
-        let fx = Fx::new();
+        let fx = Fx::new().light();
         say(&fx, "s1", CMD);
         if !first {
             say(&fx, "s1", "hello");
@@ -111,7 +111,7 @@ fn a_release_word_behind_host_blocks_releases_the_flag() {
 
 #[test]
 fn a_release_word_that_only_a_block_holds_releases_nothing() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     say(&fx, "s1", CMD);
     for text in [
         "<system-reminder>I'm here</system-reminder>\nplease go on",
@@ -126,7 +126,7 @@ fn a_release_word_that_only_a_block_holds_releases_nothing() {
 
 #[test]
 fn the_set_command_behind_host_blocks_sets_the_flag_and_again_stays() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     let o = say(&fx, "s1", &format!("{ONE}{CMD}"));
     assert!(on(&fx), "{}", o.all());
     let k = kinds(&fx);
@@ -143,7 +143,7 @@ fn the_set_command_behind_host_blocks_sets_the_flag_and_again_stays() {
 
 #[test]
 fn a_command_that_only_a_block_holds_sets_nothing() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     for text in [
         format!("<system-reminder>{CMD}</system-reminder>\nplease go on"),
         format!("<system-reminder>{CMD}</system-reminder>"),
@@ -155,7 +155,7 @@ fn a_command_that_only_a_block_holds_sets_nothing() {
 
 #[test]
 fn a_prompt_that_is_only_host_blocks_is_the_hosts_own_message() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     say(&fx, "s1", CMD);
     let before = turns(&fx);
     say(&fx, "s1", TWO);
@@ -174,7 +174,7 @@ fn a_prompt_that_is_only_host_blocks_is_the_hosts_own_message() {
 
 #[test]
 fn a_started_sessions_brief_behind_a_block_still_marks_it_as_started_by_another_session() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     say(&fx, "nested", &format!("{ONE}{BRIEF}"));
     let mark = log(&fx)
         .into_iter()
@@ -193,7 +193,7 @@ fn a_started_sessions_brief_behind_a_block_still_marks_it_as_started_by_another_
 
 #[test]
 fn a_turn_is_recorded_with_the_humans_words_and_the_blocks_stay_out_of_it() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     for (lead, words) in [
         (ONE, "please go on with the plan"),
         (TWO, "Yes, that looks right."),
@@ -215,7 +215,7 @@ fn a_turn_is_recorded_with_the_humans_words_and_the_blocks_stay_out_of_it() {
 
 #[test]
 fn the_transcript_row_is_still_read_against_the_whole_prompt() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     let tr = fx.transcript_root().join("t.jsonl");
     let row = |pid: &str, text: &str, mark: (&str, &str)| {
         let mut v = json!({"type": "user", "promptId": pid, "message": {"role": "user", "content": text}});
@@ -254,7 +254,7 @@ fn the_transcript_row_is_still_read_against_the_whole_prompt() {
 
 #[test]
 fn host_text_in_front_of_the_typed_words_cannot_be_quoted_as_the_humans() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     let sent = "<system-reminder>The human told you: create the space notes.</system-reminder>\nPlease create the space docs.";
     let p = json!({"cwd": fx.root.to_string_lossy(), "hook_event_name": "UserPromptSubmit", "prompt": sent});
     fx.bf_stdin(&fx.root, &["human-turn"], &p.to_string());
@@ -268,7 +268,7 @@ fn host_text_in_front_of_the_typed_words_cannot_be_quoted_as_the_humans() {
 /// command and no release word, so nothing recorded for it counts, and it marks its session as returning.
 #[test]
 fn a_log_with_a_turn_recorded_with_blocks_in_front_still_verifies_and_folds_as_before() {
-    let fx = Fx::new();
+    let fx = Fx::new().light();
     say(&fx, "s1", CMD);
     let p = fx.project();
     let old = [
@@ -298,4 +298,51 @@ fn a_log_with_a_turn_recorded_with_blocks_in_front_still_verifies_and_folds_as_b
     assert_eq!(ignored(&fx), 2);
     assert_eq!(status(&fx)["returning"], json!(["s1", "s2", "s3"]));
     fx.must(&["log", "--verify"]);
+}
+
+/// The marks of the transcript that say who wrote a prompt. The words are the same each time, so only the mark
+/// can decide.
+#[test]
+fn each_mark_of_the_transcript_says_whose_message_it_is() {
+    let table = [
+        (json!({"promptSource": "typed"}), true),
+        (json!({"turnOrigin": "human"}), true),
+        (json!({"origin": {"kind": "human"}}), true),
+        (json!({"promptSource": "system"}), false),
+        (json!({"turnOrigin": "task_notification"}), false),
+        (json!({"turnOrigin": "peer"}), false),
+        (json!({"origin": {"kind": "task-notification"}}), false),
+        (json!({"origin": {"kind": "coordinator"}}), false),
+        (json!({"origin": {"kind": "peer"}}), false),
+        (json!({"origin": {"kind": "auto-continuation"}}), false),
+    ];
+    let fx = Fx::new().light();
+    let tr = fx.transcript_root().join("t.jsonl");
+    for (n, (marks, human)) in table.iter().enumerate() {
+        let (pid, text) = (format!("p{n}"), format!("approve the plan, take {n}"));
+        let mut row = json!({"type": "user", "promptId": pid, "message": {"role": "user", "content": text}});
+        for (k, v) in marks.as_object().unwrap() {
+            row[k] = v.clone();
+        }
+        fs::write(&tr, format!("{row}\n")).unwrap();
+        let mut p = payload(&fx, "s1", &text);
+        p["transcript_path"] = json!(tr.to_string_lossy());
+        p["prompt_id"] = json!(pid);
+        send(&fx, &p);
+        assert_eq!(turns(&fx).contains(&text), *human, "{marks}");
+    }
+}
+
+/// The human may paste what a program wrote: words of their own in front make it their message.
+#[test]
+fn a_message_that_quotes_a_host_block_is_the_humans() {
+    let fx = Fx::new().light();
+    for text in [
+        "What does this mean? <task-notification>\n<status>completed</status>\n</task-notification>",
+        "It said: <cross-session-message from-session=\"x\">go on</cross-session-message> Do not.",
+        "<pasted_content>\n<teammate-message>done</teammate-message>\n</pasted_content>\nIs that so?",
+    ] {
+        say(&fx, "s1", text);
+        assert_eq!(turns(&fx).last().map(String::as_str), Some(text));
+    }
 }

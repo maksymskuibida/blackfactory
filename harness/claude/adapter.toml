@@ -67,6 +67,7 @@ access_tools = [
 # with no field: every text of its input). The guard judges the text as it judges a shell command.
 command_tools = [
   { tool = "mcp__terminal__run_in_terminal", field = "command" },
+  { tool = "Monitor", field = "command" },
 ]
 
 # The tools that type into an app or send a message to a session, or start one. The guard refuses a
@@ -84,6 +85,25 @@ input_tools = [
   { tool = "mcp__ccd_session__hand_off_to_session" },
 ]
 
+# What starts a session on another machine, where this machine's files are not. Before such a call the
+# engine says so when the remote lacks something of the factory's state. `tool` and, when set, the input
+# `field` with one of `values` (any text without `values`); a command line by its words, `*` for any.
+remote_session_tools = [
+  { tool = "mcp__ccd_session__move_to_cloud" },
+  { tool = "mcp__claude-code-remote__create_session" },
+  { tool = "Agent", field = "isolation", values = ["remote"] },
+  { tool = "mcp__ccd_session__start_session", field = "target", values = ["cloud", "ssh"] },
+  { tool = "mcp__ccd_session__start_session", field = "host" },
+]
+remote_session_commands = [
+  "claude --remote *",
+  "claude --remote=* *",
+  "claude --cloud *",
+  "ssh * claude* *",
+  "ssh * */claude* *",
+  "ssh * * claude* *",
+]
+
 # The harness's other hooks, each called as the engine's hook command with the event's name (R-74, D-96):
 # what would wait for the human and has no tool call. `event` is the engine's name, `harness` the harness's
 # name of the hook, `matcher` what the harness filters its calls by (empty: none), `timeout` the seconds the
@@ -95,7 +115,7 @@ input_tools = [
 hook_events = [
   { event = "permission", harness = "PermissionRequest", matcher = "", timeout = 5, answer = '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"deny","message":"<text>","interrupt":false}}}' },
   { event = "elicitation", harness = "Elicitation", matcher = "", timeout = 5, answer = '{"hookSpecificOutput":{"hookEventName":"Elicitation","action":"decline"}}' },
-  { event = "stop", harness = "Stop", matcher = "", timeout = 30, answer = '{"decision":"block","reason":"<text>"}' },
+  { event = "stop", harness = "Stop", matcher = "", timeout = 60, answer = '{"decision":"block","reason":"<text>"}' },
   { event = "ask-answer", harness = "PostToolUse", matcher = "AskUserQuestion", timeout = 10, answer = '{"systemMessage":"<human>","hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"<text>"}}' },
   { event = "idle", harness = "Notification", matcher = "idle_prompt", timeout = 5, answer = "" },
   { event = "start", harness = "SessionStart", matcher = "startup|resume|clear|compact", timeout = 10, answer = '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"<text>"}}' },

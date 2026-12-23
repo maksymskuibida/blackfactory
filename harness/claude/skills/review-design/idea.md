@@ -1,6 +1,6 @@
 # Review of the idea
 
-Read `SKILL.md` of this folder first. This part judges the idea record and the idea file of the factory folder before the go decision. It holds today's idea check and adds nothing to it.
+Read `SKILL.md` of this folder first. This part judges the idea record and the idea file before the go decision. It holds today's idea check and adds nothing to it.
 
 ## What to check
 
@@ -12,15 +12,15 @@ Read `SKILL.md` of this folder first. This part judges the idea record and the i
 ## Order
 
 1. The output of the consistency script.
-2. The idea method as the brief names it (the designer's idea skill).
+2. The idea method as your request names it (`design-idea`).
 3. The human's answers to the idea questions.
 4. The idea record and the idea file, one ID at a time.
 5. No earlier stage exists, so there are no earlier records to read.
 
-## Commands
+## Tools
 
-- The commands of `SKILL.md`: the script as one pipe, `bf record get <ID>`, `bf record put finding`, `bf evidence attach`.
-- Read the idea file with the Read tool at the path the brief gives.
+- The tools of `SKILL.md`: the script, one record by ID, the findings list and the one-sentence verdict.
+- Read the idea file at the path your request gives.
 
 ## A finding holds
 

@@ -1,0 +1,154 @@
+# The rules a lead sets with the refusing entries of the hook table, and who may set them.
+
+"around.limits.what.tool" = "the tool {value}"
+"around.limits.what.command" = "a command that matches `{value}`"
+"around.limits.what.path" = "a write to a file that matches `{value}`"
+"around.limits.what.and" = " with "
+"around.limits.line" = "{id}: stops {what}; {scope}; {end}{intent}. Why: {why} Set {at} by {by}."
+"around.limits.line.unread" = "{id}: would stop {what}, and stops nothing, because it holds a field this engine does not know; {scope}; {end}{intent}. Why: {why} Set {at} by {by}."
+"around.limits.added.path" = "The path is matched on the file that a tool writes. What a shell command writes is not seen."
+"around.limits.off" = "{id} (it stopped {what})"
+"around.limits.ended.gate" = "the gate {gate} was approved"
+"around.limits.ended.once" = "it stopped one call, and it was set for one"
+
+"around.limits.no.refused" = "run this call: {what} is off limits here"
+"around.limits.no.because" = "{why} This is the rule {id}, set {at} by {by}. It is a rule of the lead and not of the engine."
+"around.limits.no.do_this.1" = "Go on with work that stays inside the rule, and do not work around it."
+"around.limits.no.do_this.2" = "If the rule is in your way, ask whoever started you to change it or take it off: name {id} and say what you need. The human's own word in this chat takes it off too: `bf hooks remove {id} --why \"..\" --quote \"their words\"`."
+"around.limits.no.worked_when" = "`bf hooks list` no longer shows {id}, and the same call runs."
+
+"around.limits.refuse.why.refused" = "take off the rule {id} with no reason"
+"around.limits.refuse.why.because" = "a rule for others is taken off with one sentence of why, which the log keeps"
+"around.limits.refuse.why.do_this.1" = "Run `bf hooks remove {id} --why \"..\"`."
+"around.limits.refuse.why.worked_when" = "`bf hooks remove` says that {id} is removed."
+
+"around.limits.refuse.gate.refused" = "add a refusing entry that ends at a gate with no intent"
+"around.limits.refuse.gate.because" = "a gate belongs to an intent, and with none the entry would never end"
+"around.limits.refuse.gate.do_this.1" = "Name the intent with `--intent <name>`, or give `--end always` and take the entry off yourself."
+"around.limits.refuse.gate.worked_when" = "`bf hooks list` shows the gate and the intent of the new entry."
+
+"around.setters.by.session" = "session {session}"
+"around.setters.by.agent" = "agent {agent} of session {session}"
+"around.setters.by.untold" = "someone the engine could not tell"
+"around.setters.by.word" = "{who} on the human's word"
+"around.setters.added" = "Session {session} may set rules for others."
+"around.setters.dropped" = "Session {session} no longer sets rules for others."
+
+"around.setters.refuse.below.refused" = "set or take off a rule for others"
+"around.setters.refuse.below.because" = "only the main session does that, or a session it names, and you work under another session or agent"
+"around.setters.refuse.below.do_this.1" = "Ask whoever started you: say which rule you want set, changed or taken off, and why."
+"around.setters.refuse.below.do_this.2" = "If the human asked for it in this chat, run the command again with `--quote \"their words\"`."
+"around.setters.refuse.below.worked_when" = "`bf hooks list` or `bf duty list` shows the rule as you asked for it."
+
+"around.setters.refuse.name.refused" = "say which session sets rules"
+"around.setters.refuse.name.because" = "only the main session names one, and you work under another session or agent"
+"around.setters.refuse.name.do_this.1" = "Ask the main session to run the command, and say why that session should set rules."
+"around.setters.refuse.name.worked_when" = "`bf hooks list` shows the session."
+
+"around.setters.refuse.untold.refused" = "say which session sets rules"
+"around.setters.refuse.untold.because" = "only the main session names one, and the engine cannot tell who asks: the guard names the caller, and it named none for this call"
+"around.setters.refuse.untold.do_this.1" = "Run the command from the main session in Claude Code, typed out in the line and not from a script."
+"around.setters.refuse.untold.worked_when" = "`bf hooks list` shows the session."
+
+"around.setters.refuse.sub.refused" = "run `bf hooks setter {given}`"
+"around.setters.refuse.sub.because" = "a session is named with `add` and taken off with `drop`"
+"around.setters.refuse.sub.do_this.1" = "Run `bf hooks setter add <session>` or `bf hooks setter drop <session>`."
+"around.setters.refuse.sub.worked_when" = "`bf hooks list` shows who may set rules."
+
+"around.setters.refuse.session.refused" = "name `{given}` as a session that sets rules"
+"around.setters.refuse.session.because" = "the command takes the id of a session: letters, digits, `-` and `_`. An agent cannot be named"
+"around.setters.refuse.session.do_this.1" = "Give the id of the session alone."
+"around.setters.refuse.session.worked_when" = "`bf hooks list` shows the session."
+
+"around.setters.refuse.unknown.refused" = "take the name off session {session}"
+"around.setters.refuse.unknown.because" = "that session was not named to set rules"
+"around.setters.refuse.unknown.do_this.1" = "Read the named sessions with `bf hooks list`."
+"around.setters.refuse.unknown.worked_when" = "`bf hooks setter drop <session>` says that the session no longer sets rules."
+
+"around.setters.refuse.renamed.refused" = "take off {rule}"
+"around.setters.refuse.renamed.because" = "a sync gave another entry that had the id {rule} a new one, and this session has not read the list since then"
+"around.setters.refuse.renamed.do_this.1" = "Read what stands under {rule} now with `bf hooks list` in the main session, and take off the entry that is meant."
+"around.setters.refuse.renamed.do_this.2" = "To take it off with the human's words, tell them which ids changed and ask again after that."
+"around.setters.refuse.renamed.worked_when" = "The command says which entry it took off."
+
+"around.setters.refuse.early.refused" = "take off the rule {rule} with these words"
+"around.setters.refuse.early.because" = "the human wrote them before the rule was set, so they are not about it"
+"around.setters.refuse.early.do_this.1" = "Ask the human about {rule}, and quote the answer."
+"around.setters.refuse.early.worked_when" = "The command takes the words and says that {rule} is taken off."
+
+"around.limits.set" = "{id} (it stops {what})"
+"around.limits.answer" = "\"{quote}\" to the question \"{question}\""
+"around.limits.set_on_word" = "Set on the human's word {quote} by {by}: {rule}."
+"around.limits.off_on_word" = "Taken off on the human's word {quote} by {by}: {rule}."
+
+# Words that join the names of several rules, and words that may stand between a name and the word
+# that takes it off.
+"around.setters.joins" = "and|or|und|oder|et|ou|y|o|та|і|й|або|чи"
+"around.setters.articles" = "the|this|that|die|das|den|la|le|el|це|цю"
+# Words that take a rule off for a part, for later or not at all.
+"around.setters.limits" = "only|except|unless|until|if|whether|when|once|before|after|back|by mistake|accidentally|nur|außer|erst|wenn|ob|bevor|seulement|sauf|si|quand|avant|après|solo|excepto|cuando|antes|después|тільки|лише|якщо|чи|коли|перш ніж|після"
+"around.setters.kinds" = "duty|rule|pflicht|regel|обов'язок|правило"
+
+# Words of a sentence that says a rule stays, beside the policy's words of refusal.
+"around.setters.stays" = "keep|keeps|stay|stays|remain|remains|leave|bleibt|bleiben|behalte|behalten|niemand|garder|garde|reste|personne|mantener|queda|nadie|ні|не|ніхто|ніколи|залиш|залишити|залишається|почекай|зачекай|стій"
+
+"around.setters.refuse.unnamed.refused" = "take off the rule {rule} with these words"
+"around.setters.refuse.unnamed.because" = "the sentence that is quoted does not name {rule}, and the engine does not guess what it is about"
+"around.setters.refuse.unnamed.do_this.1" = "Quote the sentence that names {rule} and says that it goes, or ask the human for one. The name of a duty counts beside the word duty or rule."
+"around.setters.refuse.unnamed.worked_when" = "The command takes the words and says that {rule} is taken off."
+
+"around.setters.refuse.doubt.refused" = "change a rule with these words"
+"around.setters.refuse.doubt.because" = "the message they stand in holds a word that can mean no, not yet or only in part, and the engine does not guess"
+"around.setters.refuse.doubt.do_this.1" = "Read the whole message again: it may say that the rule stays as it is."
+"around.setters.refuse.doubt.do_this.2" = "Else ask the human for one message that says only what is to change, or ask whoever started you to change it."
+"around.setters.refuse.doubt.worked_when" = "`bf hooks list` or `bf duty list` shows the rule as the human wants it."
+
+"around.setters.refuse.doubt_off.refused" = "take off the rule {rule} with these words"
+"around.setters.refuse.doubt_off.because" = "the message they stand in holds a word that can mean no, not yet or only in part, and the engine does not guess"
+"around.setters.refuse.doubt_off.do_this.1" = "Read the whole message again: it may say that {rule} stays as it is."
+"around.setters.refuse.doubt_off.do_this.2" = "Else ask the human whether {rule} may go, and quote a message that says only that, such as \"Take {named} off\", or ask whoever started you to take it off."
+"around.setters.refuse.doubt_off.worked_when" = "The command takes the words and says that {rule} is taken off."
+
+"around.setters.refuse.no_session.refused" = "take the human's words from a caller with no session"
+"around.setters.refuse.no_session.because" = "the words count in the session they were typed in, and the engine cannot tell which one asks"
+"around.setters.refuse.no_session.do_this.1" = "Run the command from the session in Claude Code in which the human wrote, typed out in the line."
+"around.setters.refuse.no_session.worked_when" = "The command takes the words and the rule is changed."
+
+"around.setters.refuse.itself.refused" = "name your own session as one that sets rules"
+"around.setters.refuse.itself.because" = "the main session sets rules already, and a named session can name nobody"
+"around.setters.refuse.itself.do_this.1" = "Set the rule: nothing has to be named for it."
+"around.setters.refuse.itself.worked_when" = "`bf hooks list` shows the rule."
+
+"around.setters.refuse.newer.refused" = "take off a rule with these words"
+"around.setters.refuse.newer.because" = "the human wrote something newer that names the same rule and does not take it off"
+"around.setters.refuse.newer.do_this.1" = "Ask the human again, and quote the answer."
+"around.setters.refuse.newer.worked_when" = "The command takes the words and says that the rule is taken off."
+
+"around.setters.refuse.no_off.refused" = "take off the rule {rule} with these words"
+"around.setters.refuse.no_off.because" = "no word that takes a rule off stands right beside the name {rule}. The engine reads no further into a sentence. The words are `removal_words` in the policy file"
+"around.setters.refuse.no_off.do_this.1" = "Ask the human whether {rule} may go, and quote a sentence such as \"Take {named} off\" or \"{named} can go\"."
+"around.setters.refuse.no_off.do_this.2" = "When the human writes in another language, ask them to add its words to `removal_words` in the policy file."
+"around.setters.refuse.no_off.worked_when" = "The command takes the words and says that {rule} is taken off."
+
+"around.setters.refuse.part.refused" = "set a rule with a part of a sentence"
+"around.setters.refuse.part.because" = "words cut out of a sentence can say the opposite of it"
+"around.setters.refuse.part.do_this.1" = "Quote the whole sentence of the human."
+"around.setters.refuse.part.worked_when" = "`bf hooks list` or `bf duty list` shows the new rule."
+
+# A duty in a sentence that takes it off.
+"around.setters.named.duty" = "the duty {rule}"
+
+"around.setters.refuse.picked.refused" = "take off the rule {rule} with an answer that does not name it"
+"around.setters.refuse.picked.because" = "an answer picked in a question box takes off only the rule that the answer itself names, and the question does not count for it: {question}"
+"around.setters.refuse.picked.do_this.1" = "Ask the human again with an answer such as \"Take {named} off\" among the options, or let them type it."
+"around.setters.refuse.picked.worked_when" = "The command takes the words and says that {rule} is taken off."
+
+"around.setters.refuse.asks.refused" = "take off the rule {rule} with a message that asks something"
+"around.setters.refuse.asks.because" = "the message holds a question mark, and a question takes no rule off"
+"around.setters.refuse.asks.do_this.1" = "Answer the human, and ask for one message that says it plainly, such as \"Take {named} off\"."
+"around.setters.refuse.asks.worked_when" = "The command takes the words and says that {rule} is taken off."
+
+"around.setters.refuse.other.refused" = "take off the rule {rule} with a message that takes off another rule too"
+"around.setters.refuse.other.because" = "one message of the human takes one rule off"
+"around.setters.refuse.other.do_this.1" = "Ask the human for one message for each rule, such as \"Take {named} off\"."
+"around.setters.refuse.other.worked_when" = "The command takes the words and says that {rule} is taken off."

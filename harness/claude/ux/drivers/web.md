@@ -8,11 +8,11 @@ For screens whose `interface` is `web`. Command-line tools only.
 - Playwright (its command line, with a browser installed; an npx package is enough)
 - `curl` (to wait for the page to answer)
 
-Check with `command -v node npx curl` and `npx --no-install playwright --version`. When one is missing, run `bf evidence unreachable <check> --reason "<tool> missing for web screen <S-id>"`. Never pass.
+Check with `command -v node npx curl` and `npx --no-install playwright --version`. When one is missing, settle the check as unreachable, with the reason "<tool> missing for web screen <S-id>". Never pass.
 
 ## Start the product
 
-Start it as the brief or the project's README says (a dev server command), in the background, from the working copy. Wait until `curl -sf <url>` answers, with a fixed number of tries. If it never answers, the step is unreachable.
+Start it as your request or the project's README says (a dev server command), in the background, from the working copy. Wait until `curl -sf <url>` answers, with a fixed number of tries. If it never answers, the step is unreachable.
 
 ## Act
 
@@ -22,7 +22,7 @@ Write a small Playwright script in the scratch folder (outside the built product
 
 - `npx playwright screenshot <url> <scratch>/<id>.png` for a plain page, or `page.screenshot` in the script for a state after actions.
 - The page's accessibility tree (`page.accessibility.snapshot()` or `ariaSnapshot`) written to a text file, for the accessibility result.
-- Attach one file per step with the step evidence command.
+- Keep one file per step as its evidence.
 
 ## Stop
 

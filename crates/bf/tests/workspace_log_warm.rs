@@ -1,10 +1,7 @@
-//! U-209 (C-48, R-113 acceptance 7): the warm path of the workspace log. A command with the memo current
-//! reads and hashes no byte before the cached length, parses only the events after it, throws a memo that
-//! is changed, of another form or of a rewritten log away, and answers `human_elsewhere` and the kept
-//! decision rows as the whole log does.
+//! The remembered part of the workspace log: only what was appended after it is read, and a changed part is
+//! thrown away.
 
-mod common;
-use bf::decisions::audit::{rows, Scope};
+use crate::common;
 use bf::events::{self, Place, WorkspaceState};
 use bf::loadstats::{get_at, Kind};
 use bf::store::Project;
@@ -62,18 +59,20 @@ fn full(p: &Project) -> WorkspaceState {
     events::workspace::replay_log(&events::load_workspace_log(p).unwrap())
 }
 
-fn big() -> (Fx, Project) {
+/// A log of 20,000 events and the few that `bf init` wrote, with the count of them all.
+fn big() -> (Fx, Project, u64) {
     let fx = Fx::new();
     let p = fx.project();
+    let made = events::workspace::workspace_count(&p).unwrap();
     filler(&p, 0, 20_000);
-    (fx, p)
+    (fx, p, made + 20_000)
 }
 
 #[test]
 fn workspace_log_warm_reads_and_hashes_nothing_before_the_cached_length() {
-    let (fx, p) = big();
+    let (fx, p, count) = big();
     let cold = events::replay_workspace(&p).unwrap();
-    assert_eq!(cold.count, 20_000);
+    assert_eq!(cold.count, count);
     assert!(memo(&fx).is_file());
     let whole = get_at(Kind::LogWholeReads, Place::Workspace);
     let before = get_at(Kind::LogBytesBeforeCached, Place::Workspace);
@@ -87,7 +86,7 @@ fn workspace_log_warm_reads_and_hashes_nothing_before_the_cached_length() {
 
 #[test]
 fn workspace_log_warm_parses_exactly_what_another_process_appended() {
-    let (_fx, p) = big();
+    let (_fx, p, count) = big();
     events::replay_workspace(&p).unwrap();
     let mut at = 20_000;
     for n in [1usize, 10, 100] {
@@ -101,7 +100,7 @@ fn workspace_log_warm_parses_exactly_what_another_process_appended() {
             n as u64
         );
         assert_eq!(get_at(Kind::LogWholeReads, Place::Workspace), whole);
-        assert_eq!(st.count, at as u64);
+        assert_eq!(st.count, count + (at as u64 - 20_000));
         // The one after it parses none.
         let parsed = get_at(Kind::LogEventsAfterHead, Place::Workspace);
         events::replay_workspace(&p).unwrap();
@@ -227,62 +226,8 @@ fn workspace_log_warm_human_elsewhere_is_the_text_pass_before_and_after_the_cach
     assert!(st.human_elsewhere("a", "three"));
 }
 
-#[test]
-fn workspace_log_warm_kept_decisions_give_rows_the_rows_of_the_whole_log() {
-    let fx = Fx::new();
-    let p = fx.project();
-    let mut ts = Vec::new();
-    for (i, (s, it)) in [("a", "one"), ("a", "two"), ("b", "one")].iter().enumerate() {
-        filler(&p, i * 30, 30);
-        ts.push(turn(&p, &format!("words {i}"), s, it));
-    }
-    events::replay_workspace(&p).unwrap();
-    let decide = |t: u64, kind: &str, space: &str, intent: &str| {
-        put(
-            &p,
-            vec![(
-                kind,
-                json!({"turn": t, "quote": "yes", "space": space, "intent": intent, "log": "workspace",
-                       "gate": "G-1"}),
-            )],
-        );
-    };
-    decide(ts[0], "space.archived", "a", "");
-    decide(ts[1], "intent.archived", "a", "two");
-    created(&p, "a", "three", ts[0]);
-    // After the cached length: a decision on a turn before it, and a new turn with its decision.
-    events::replay_workspace(&p).unwrap();
-    decide(ts[2], "space.archived", "b", "");
-    let t4 = turn(&p, "later", "a", "one");
-    decide(t4, "intent.unarchived", "a", "one");
-    let st = events::replay_workspace(&p).unwrap();
-    same(&st, &full(&p));
-    let kept = events::workspace::workspace_decisions(&p).unwrap();
-    let whole = events::load_workspace_log(&p).unwrap().events;
-    let mut scopes = Vec::new();
-    for (s, i) in [("a", "one"), ("a", "two"), ("a", "three"), ("b", "one")] {
-        scopes.push(Scope::Intent {
-            space: s.into(),
-            intent: i.into(),
-        });
-    }
-    for s in ["a", "b"] {
-        scopes.push(Scope::Space { space: s.into() });
-    }
-    let mut any = false;
-    for sc in &scopes {
-        let a = rows(&kept, sc);
-        any |= !a.is_empty();
-        assert_eq!(a, rows(&whole, sc), "{sc:?}");
-    }
-    assert!(any, "the fixture gave no row at all");
-}
-
 fn words(p: &Project) -> events::Words {
-    events::Words {
-        approve: p.policy.human.approval_words.clone(),
-        refuse: p.policy.human.refusal_words.clone(),
-    }
+    events::Words::of(&p.policy.human)
 }
 
 type Marks = (Vec<(u64, String, bool)>, Vec<(u64, (String, String, String))>);
@@ -374,7 +319,7 @@ fn workspace_log_warm_a_memo_over_the_limit_is_not_written() {
 }
 
 /// A kill between the line write and the head write leaves the workspace log one event ahead of its head
-/// file: the warm read accepts that, as the base path does, and stays warm (r1.1).
+/// file: the warm read accepts that, as the base path does, and stays warm.
 #[test]
 fn workspace_log_warm_a_head_one_event_behind_the_log_is_still_read_warm() {
     let fx = Fx::new();

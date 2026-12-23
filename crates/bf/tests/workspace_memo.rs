@@ -1,7 +1,7 @@
 //! T-15: the replay of the workspace log remembered between commands. It gives the state a full replay
 //! gives, and it never hides a line changed after it was made.
 
-mod common;
+use crate::common;
 use common::*;
 use serde_json::json;
 use std::fs;

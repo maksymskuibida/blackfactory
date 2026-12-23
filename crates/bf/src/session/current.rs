@@ -10,6 +10,7 @@
 
 use crate::events::{self, Event, Scope};
 use crate::refusal::R;
+use crate::statecache::Cx;
 use crate::store::Project;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -35,10 +36,15 @@ pub fn read_in(state_dir: &Path) -> Option<(String, String)> {
 /// The workspace's current intent: what the file names, when that intent exists and is not archived.
 /// None on every project that holds no record, an old one included (D-51).
 pub fn workspace_current(p: &Project) -> R<Option<(String, String)>> {
-    let Some((space, intent)) = read_in(&p.state_dir()) else {
+    workspace_current_cx(&mut Cx::uncached(p))
+}
+
+/// The same for a command that has its context.
+pub fn workspace_current_cx(cx: &mut Cx) -> R<Option<(String, String)>> {
+    let Some((space, intent)) = read_in(&cx.project().state_dir()) else {
         return Ok(None);
     };
-    let reg = crate::intents::Registry::load(p)?;
+    let reg = cx.registry_now()?;
     Ok(reg
         .intent(&space, &intent)
         .is_some_and(|i| !i.archived)
@@ -63,7 +69,7 @@ pub fn of_root(root: &Path) -> Option<(String, String)> {
 }
 
 /// Write the file: the new current intent, or none. The caller holds the workspace lock.
-fn write(p: &Project, to: Option<(&str, &str)>) -> R<()> {
+pub(crate) fn write(p: &Project, to: Option<(&str, &str)>) -> R<()> {
     let v = match to {
         Some((s, i)) => json!({"space": s, "intent": i}),
         None => json!({"space": Value::Null, "intent": Value::Null}),
@@ -88,11 +94,16 @@ pub enum Source<'a> {
 /// Set the current intent, or none, and write the one `intent.current.set` event for it, at one step
 /// under the workspace lock the caller holds (D-51).
 pub fn set(p: &Project, to: Option<(&str, &str)>, source: Source) -> R<()> {
+    set_cx(&mut Cx::uncached(p), to, source)
+}
+
+/// The same for a command that has its context.
+pub fn set_cx(cx: &mut Cx, to: Option<(&str, &str)>, source: Source) -> R<()> {
     // The file and its event change together or not at all: an event that cannot be written gives the
     // file back as it was.
     if let Source::Words(said, _) = &source {
-        crate::intents::mark_used(
-            p,
+        crate::intents::mark_used_cx(
+            cx,
             &said.log,
             said.seq,
             &said.decision,
@@ -100,6 +111,7 @@ pub fn set(p: &Project, to: Option<(&str, &str)>, source: Source) -> R<()> {
             &said.hash,
         )?;
     }
+    let p = cx.project();
     let file = file_in(&p.state_dir());
     let old = std::fs::read(&file).ok();
     write(p, to)?;

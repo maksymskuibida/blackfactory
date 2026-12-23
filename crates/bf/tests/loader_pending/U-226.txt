@@ -1,5 +1,3 @@
 # Files not yet converted by U-226 (C-66). Each line is a path under crates/bf/src, or path::function for a thin form.
-roles.rs
-roles/design.rs
-judge.rs
-guardtable.rs
+# The end of an append renews the table, and so do steps that run before a command has a context.
+guardtable.rs::write_guard

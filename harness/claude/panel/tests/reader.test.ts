@@ -1,8 +1,8 @@
 import { expect, test } from 'claude-code/testing'
 
-import { NOT_A_FACTORY_ANSWER, answer, everyState, waitEntry, waitingOf } from '../fixtures/factory'
+import { NOT_A_FACTORY_ANSWER, answer, full, noIntent } from '../fixtures/factory'
 import { createReader, ReadRefused } from '../src/reader'
-import { isRead, viewArgs } from '../src/reads'
+import { READS, isRead } from '../src/reads'
 import { createRefresh, EMPTY_DATA } from '../src/refresh'
 import type { FactoryPanelData } from '../types'
 
@@ -17,14 +17,14 @@ test('the reader refuses any argument list that is not in reads.ts', async () =>
     ['next', '--json'],
     ['status'],
     ['status', '--json', '--extra'],
-    ['record', 'put', 'unit'],
-    ['record', 'list'],
-    ['gate', 'approve', 'plan-r1'],
-    ['view', 'nothing', '--json'],
-    ['view', 'gate', 'a b', '--json'],
-    ['view', 'gate', '$(id)', '--json'],
-    ['view', 'gate', 'x', 'y', '--json'],
-    ['render', 'index', '--json'],
+    ['record', 'list', '--json'],
+    ['view', 'index', '--json'],
+    ['ledger'],
+    ['cleanup', 'add', 'worktree', 'x'],
+    ['cleanup', 'done', 'C-1', '--json'],
+    ['cleanup', 'stays', 'C-1', '--json'],
+    ['cleanup', 'list'],
+    ['gate', 'approve', 'design'],
     [],
   ]
   for (const args of refused) {
@@ -38,13 +38,7 @@ test('the reader refuses any argument list that is not in reads.ts', async () =>
     expect(thrown instanceof ReadRefused).toBe(true)
   }
   expect(seen.length).toBe(0)
-  for (const args of [
-    ['status', '--json'],
-    ['progress', '--json'],
-    ['record', 'list', '--json'],
-    viewArgs('index'),
-    viewArgs('checkpoint', 'K-2'),
-  ]) {
+  for (const args of Object.values(READS)) {
     expect(isRead(args)).toBe(true)
     const r = await reader.read(args)
     expect(r.ok).toBe(true)
@@ -52,9 +46,10 @@ test('the reader refuses any argument list that is not in reads.ts', async () =>
   expect(seen.map(a => a.join(' '))).toEqual([
     'bf status --json',
     'bf progress --json',
-    'bf record list --json',
-    'bf view index --json',
-    'bf view checkpoint K-2 --json',
+    'bf waiting --json',
+    'bf ledger --json',
+    'bf cleanup list --no-size --json',
+    'bf cleanup list --json',
   ])
 })
 
@@ -93,16 +88,16 @@ test('the reader says which failure it is', async () => {
   expect(badName.ok).toBe(false)
 })
 
-function harness(scenario = everyState()) {
+function harness(scenario = full()) {
   let data: FactoryPanelData = { ...EMPTY_DATA }
   let clock = 1000
   const calls: string[] = []
   let fail = false
-  let failWaiting = false
+  let failLedger = false
   const refresh = createRefresh({
     run: async argv => {
       calls.push(argv.slice(1).join(' '))
-      if (fail || (failWaiting && argv[1] === 'waiting')) return { exitCode: 1, stdout: '', stderr: 'the engine broke' }
+      if (fail || (failLedger && argv[1] === 'ledger')) return { exitCode: 1, stdout: '', stderr: 'the engine broke' }
       return answer(scenario, argv)
     },
     now: async () => clock,
@@ -127,25 +122,27 @@ function harness(scenario = everyState()) {
     failing(v: boolean) {
       fail = v
     },
-    failingWaiting(v: boolean) {
-      failWaiting = v
+    failingLedger(v: boolean) {
+      failLedger = v
     },
   }
 }
 
-test('a poll whose read of the waiting list fails shows the error and keeps the last good card', async () => {
+const ALL = ['status --json', 'progress --json', 'waiting --json', 'ledger --json', 'cleanup list --no-size --json']
+
+test('a poll whose read of the ledger fails shows the error and keeps the last good view', async () => {
   const h = harness()
-  h.scenario.waiting = waitingOf([waitEntry('default', 'other', 'gate', 'Decide the gate of another intent')])
   await h.refresh.full()
   const readAt = h.data.readAt
   h.tick(5000)
-  h.failingWaiting(true)
+  h.failingLedger(true)
+  h.scenario.status = { ...h.scenario.status, events: 121 }
   expect(await h.refresh.poll()).toBe('failed')
   expect(h.data.failed).toBe(true)
   expect(h.data.error).toBe('the engine broke')
   expect(h.data.readAt).toBe(readAt)
-  expect(h.data.model?.list.entries.map(e => e.intent)).toEqual(['other'])
-  h.failingWaiting(false)
+  expect(h.data.model?.ledger?.title).toBe('Where the work stands')
+  h.failingLedger(false)
   expect(await h.refresh.poll()).toBe('read')
   expect(h.data.failed).toBe(false)
   expect(h.data.error).toBe('')
@@ -154,31 +151,51 @@ test('a poll whose read of the waiting list fails shows the error and keeps the 
 test('a full read runs the five reads and builds the model', async () => {
   const h = harness()
   expect(await h.refresh.full()).toBe('read')
-  expect(h.calls).toEqual(['status --json', 'progress --json', 'record list --json', 'waiting --json', 'view index --json'])
+  expect(h.calls).toEqual(ALL)
   expect(h.data.phase).toBe('ready')
   expect(h.data.folder).toBe('factory')
-  expect(h.data.model?.project).toBe('tinylist')
+  expect(h.data.model?.intent).toBe('first')
+  expect(h.data.model?.cleanup.nobodys).toEqual(['/work/forgotten'])
   expect(h.data.readAt).toBe(1000)
 })
 
-test('a poll reads the rest only when the event count changed, and the list of what waits each time', async () => {
+test('a poll reads the rest only when the event count or what waits changed', async () => {
   const h = harness()
   await h.refresh.full()
   h.calls.length = 0
   h.tick(5000)
+  h.scenario.status = { ...h.scenario.status, checklist: ['One thing is left.'] }
   expect(await h.refresh.poll()).toBe('unchanged')
-  expect(h.calls).toEqual(['status --json', 'waiting --json'])
+  expect(h.calls).toEqual(['status --json'])
   expect(h.data.readAt).toBe(6000)
-  // The list changed in another intent while this intent's count stayed: the card follows.
-  expect(h.data.model?.list.entries).toHaveLength(0)
-  h.scenario.waiting = waitingOf([waitEntry('default', 'other', 'gate', 'Decide the gate of another intent')])
-  expect(await h.refresh.poll()).toBe('unchanged')
-  expect(h.data.model?.list.entries.map(e => e.intent)).toEqual(['other'])
+  // The status is fresh: its lines follow even with the count the same.
+  expect(h.data.model?.checklist).toEqual(['One thing is left.'])
+  expect(h.data.model?.ledger?.title).toBe('Where the work stands')
   h.scenario.status = { ...h.scenario.status, events: 121 }
   h.calls.length = 0
   expect(await h.refresh.poll()).toBe('read')
-  expect(h.calls).toEqual(['status --json', 'progress --json', 'record list --json', 'waiting --json', 'view index --json'])
-  expect(h.data.events).toBe(121)
+  expect(h.calls).toEqual(ALL)
+  expect(h.data.model?.events).toBe(121)
+  h.scenario.status = { ...h.scenario.status, waiting: [] }
+  h.calls.length = 0
+  expect(await h.refresh.poll()).toBe('read')
+  expect(h.calls).toEqual(ALL)
+})
+
+test('with no intent chosen only the status is read, until one is chosen', async () => {
+  const h = harness(noIntent())
+  expect(await h.refresh.full()).toBe('read')
+  expect(h.calls).toEqual(['status --json'])
+  expect(h.data.failed).toBe(false)
+  expect(h.data.model?.intent).toBe('')
+  await h.refresh.sizes()
+  expect(h.calls).toEqual(['status --json'])
+  h.scenario.status = full().status
+  h.scenario.ledger = full().ledger
+  h.scenario.cleanup = full().cleanup
+  h.calls.length = 0
+  expect(await h.refresh.poll()).toBe('read')
+  expect(h.calls).toEqual(ALL)
 })
 
 test('a failed read keeps the last good model and carries the engine message', async () => {
@@ -188,7 +205,7 @@ test('a failed read keeps the last good model and carries the engine message', a
   expect(await h.refresh.full()).toBe('failed')
   expect(h.data.failed).toBe(true)
   expect(h.data.error).toBe('the engine broke')
-  expect(h.data.model?.project).toBe('tinylist')
+  expect(h.data.model?.intent).toBe('first')
   h.failing(false)
   expect(await h.refresh.full()).toBe('read')
   expect(h.data.failed).toBe(false)
@@ -225,7 +242,7 @@ test('a folder that is no factory and a missing engine are told apart', async ()
 test('a read that rejects after a good read keeps the last good view', async () => {
   let data: FactoryPanelData = { ...EMPTY_DATA }
   let reject = false
-  const scenario = everyState()
+  const scenario = full()
   const refresh = createRefresh({
     run: async argv => {
       if (reject) throw new Error('timed out after 20000 ms')
@@ -246,7 +263,7 @@ test('a read that rejects after a good read keeps the last good view', async () 
   expect(data.folder).toBe('factory')
   expect(data.failed).toBe(true)
   expect(data.error).toBe('timed out after 20000 ms')
-  expect(data.model?.project).toBe('tinylist')
+  expect(data.model?.intent).toBe('first')
 
   // Even a start failure after a good read leaves the last good view in place.
   reject = false
@@ -266,7 +283,7 @@ test('a read that rejects after a good read keeps the last good view', async () 
   })
   await gone.full()
   expect(data.folder).toBe('factory')
-  expect(data.model?.project).toBe('tinylist')
+  expect(data.model?.intent).toBe('first')
 })
 
 test('a read that times out is a failed read, not a missing engine', async () => {

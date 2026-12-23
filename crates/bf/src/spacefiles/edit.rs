@@ -8,7 +8,9 @@ use super::{
     Change, MAX_BYTES, MAX_FILES,
 };
 use crate::events::{self, Event, Scope};
+use crate::lock::guards;
 use crate::refusal::{from_key, R};
+use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings;
 use crate::strings::t;
@@ -64,8 +66,8 @@ fn found_dir(p: &Project, space: &str) -> PathBuf {
     state_of(p, space).join("found")
 }
 
-fn lock(p: &Project) -> R<crate::lock::EngineLock> {
-    crate::lock::workspace(p, &t("lock.step.write_workspace_log", &[]))
+fn lock(cx: &mut Cx) -> R<guards::Workspace<'_>> {
+    guards::workspace(cx, &t("lock.step.write_workspace_log", &[]))
 }
 
 fn in_scope(rel: &str) -> bool {
@@ -345,14 +347,15 @@ fn scoped(acc: &BTreeMap<String, Accepted>) -> BTreeMap<String, Accepted> {
 }
 
 /// `bf space edit`: make the space's one edit copy from the files in force when none exists.
-pub fn make_copy(p: &Project, space: &str) -> R<Value> {
-    let _l = lock(p)?;
+pub fn make_copy(cx: &mut Cx, space: &str) -> R<Value> {
+    let p = &cx.project().clone();
+    let mut held = lock(cx)?;
     if has_copy(p, space) {
         let at = read_base(p, space).map(|b| b.0).unwrap_or_default();
         let st = events::workspace::replay_workspace(p)?;
         return Ok(json!({"made": false, "at": at, "listed": st.waiting.contains_key(space)}));
     }
-    look_quiet(p);
+    look_quiet(held.cx());
     let acc = scoped(&accepted(p, space)?);
     let dir = edit_dir(p, space);
     std::fs::create_dir_all(&dir)?;
@@ -611,23 +614,23 @@ fn changes_of(deltas: &[Delta]) -> Vec<Change> {
 }
 
 /// The intents of the space that build.
-pub fn building_intents(p: &Project, space: &str) -> Vec<String> {
-    let Ok(reg) = crate::intents::Registry::load(p) else {
+pub fn building_intents(cx: &mut Cx, space: &str) -> Vec<String> {
+    let Ok(reg) = cx.registry_now().cloned() else {
         return Vec::new();
     };
     reg.of_space(space)
         .into_iter()
         .filter(|(_, i)| !i.archived)
         .filter(|(n, _)| {
-            crate::intents::derive(p, space, n)
+            crate::intents::derive(cx, space, n)
                 .is_ok_and(|d| d.state == crate::intents::State::Building)
         })
         .map(|(n, _)| n)
         .collect()
 }
 
-fn listed_event(p: &Project, space: &str) -> R<Option<(u64, String)>> {
-    let log = events::load_workspace_log(p)?;
+fn listed_event(cx: &Cx, space: &str) -> R<Option<(u64, String)>> {
+    let log = cx.workspace_log()?;
     Ok(log
         .events
         .iter()
@@ -642,9 +645,10 @@ fn listed_event(p: &Project, space: &str) -> R<Option<(u64, String)>> {
 }
 
 /// `bf space edit diff`: the whole difference of the edit copy, listed with its hash.
-pub fn diff(p: &Project, space: &str) -> R<Value> {
-    let _l = lock(p)?;
-    look_quiet(p);
+pub fn diff(cx: &mut Cx, space: &str) -> R<Value> {
+    let p = &cx.project().clone();
+    let mut held = lock(cx)?;
+    look_quiet(held.cx());
     let mut s = scan_copy(p, space)?;
     refuse_odd(&s)?;
     let acc = accepted(p, space)?;
@@ -652,8 +656,8 @@ pub fn diff(p: &Project, space: &str) -> R<Value> {
     read_files(p, space, &mut s)?;
     refuse_odd(&s)?;
     let deltas = deltas_of(p, space, &acc, &s);
-    let rows = put_back_rows(p, space);
-    let building = building_intents(p, space);
+    let rows = put_back_rows_cx(held.cx(), space);
+    let building = building_intents(held.cx(), space);
     if deltas.is_empty() {
         return Ok(json!({"none": true, "files": [], "building": building, "put_back": rows}));
     }
@@ -747,10 +751,13 @@ fn take_pass(p: &Project, ctx: &crate::session::Ctx) -> R<()> {
 }
 
 /// `bf space edit accept`: write exactly the bytes the listing hashed, on the human's own words.
-pub fn accept(p: &Project, ctx: &crate::session::Ctx, space: &str, quote: &str) -> R<Value> {
+pub fn accept(cx: &mut Cx, ctx: &crate::session::Ctx, space: &str, quote: &str) -> R<Value> {
+    let p = &cx.project().clone();
+    // Before the pass is spent.
+    events::require_writable(p, events::Place::Workspace)?;
     take_pass(p, ctx)?;
-    let _l = lock(p)?;
-    look_quiet(p);
+    let mut held = lock(cx)?;
+    look_quiet(held.cx());
     let mut s = scan_copy(p, space)?;
     refuse_odd(&s)?;
     let st = events::workspace::replay_workspace(p)?;
@@ -772,9 +779,9 @@ pub fn accept(p: &Project, ctx: &crate::session::Ctx, space: &str, quote: &str) 
         let (files, bytes) = super::totals_after(&acc, &changes);
         return Err(limit_refusal(files, bytes, true));
     }
-    let (seq, _) = listed_event(p, space)?.unwrap_or((0, String::new()));
+    let (seq, _) = listed_event(held.cx(), space)?.unwrap_or((0, String::new()));
     let said = crate::intents::decide_listed(
-        p,
+        held.cx(),
         ctx,
         crate::decisions::Kind::SpaceFiles,
         quote,
@@ -786,11 +793,18 @@ pub fn accept(p: &Project, ctx: &crate::session::Ctx, space: &str, quote: &str) 
         seq,
     )
     .map_err(elsewhere)?;
-    let building = building_intents(p, space);
+    let building = building_intents(held.cx(), space);
     let map: BTreeMap<&str, &str> = deltas.iter().map(|d| (d.path.as_str(), d.word)).collect();
     let fields = json!({"change": waiting.change, "log": said.log, "turn": said.seq,
         "quote": said.quote, "files": map});
-    let w = super::write(p, &_l, space, &changes, "space.edit.accepted", fields)?;
+    let w = super::write(
+        p,
+        held.lock(),
+        space,
+        &changes,
+        "space.edit.accepted",
+        fields,
+    )?;
     remove_copy(p, space);
     said.release();
     let files: Vec<Value> = deltas
@@ -819,11 +833,13 @@ fn elsewhere(f: crate::refusal::Fail) -> crate::refusal::Fail {
 }
 
 /// `bf space edit drop`: remove the edit copy and end the wait, with no words, because nothing in force changes.
-pub fn drop_copy(p: &Project, space: &str) -> R<Value> {
-    let _l = lock(p)?;
+pub fn drop_copy(cx: &mut Cx, space: &str) -> R<Value> {
+    let p = &cx.project().clone();
+    let _held = lock(cx)?;
     if !has_copy(p, space) {
         return Ok(json!({"dropped": false}));
     }
+    events::require_writable(p, events::Place::Workspace)?;
     let st = events::workspace::replay_workspace(p)?;
     let change = st
         .waiting
@@ -1171,23 +1187,30 @@ fn keep_found(p: &Project, space: &str, hash: &str, bytes: &[u8]) {
 /// events it appended to the workspace log (none when nothing differs), or `None` when the log had
 /// moved on since `log` was read, so the caller must read it again.
 fn look_space(
-    p: &Project,
+    cx: &mut Cx,
     space: &str,
     acc: &BTreeMap<String, Accepted>,
     log: &events::Log,
 ) -> R<Option<Vec<Value>>> {
+    let p = &cx.project().clone();
+    // A log that does not verify cannot say which text was accepted, and it takes no line that would tell of a file
+    // put back. The files wait as they are until the log is put right, and the next look finds them.
+    let is_damaged = !log.chain_ok || log.head_error.is_some();
+    if is_damaged && !crate::reader::is_reader(p) {
+        return Ok(Some(Vec::new()));
+    }
     // The look made with no lock may use the memo of stamps; the look under the lock never does.
     let memo = stamps::Look::open(p, &state_of(p, space));
     let first = scan_in_force(p, space, acc, None, memo.as_ref());
     if let Some(m) = &memo {
-        m.finish(space);
+        m.finish();
     }
     if first.is_empty() {
         return Ok(Some(Vec::new()));
     }
     // Something differs: do it again under the workspace lock, against the accepted hashes now. The
     // log is read again only when it is not the length it was read at.
-    let _l = lock(p)?;
+    let _held = lock(cx)?;
     let same = std::fs::metadata(events::head::Place::Workspace.log_path(p))
         .map(|m| m.len() as usize == log.file_len)
         .unwrap_or(false);
@@ -1240,19 +1263,24 @@ fn look_space(
 /// `bf space show` and in `bf doctor` (H-11, T-15). It puts back every write the engine did not make and
 /// gives the lines of the writes put back since each space's latest accepted change.
 pub fn look(p: &Project) -> Vec<String> {
-    look_state(p).0
+    look_cx(&mut Cx::uncached(p))
+}
+
+/// The same for a command that has its context.
+pub fn look_cx(cx: &mut Cx) -> Vec<String> {
+    look_inner(cx, true).0
 }
 
 /// The look for a caller that wants the files put back and no lines about it: the rows of the writes
 /// put back are not built.
-pub fn look_quiet(p: &Project) {
-    look_inner(p, false);
+pub fn look_quiet(cx: &mut Cx) {
+    look_inner(cx, false);
 }
 
 /// The look, with the state of the workspace log as it stands after it, so a caller that needs the
 /// state does not read and replay the log again.
 pub fn look_state(p: &Project) -> (Vec<String>, Option<events::workspace::WorkspaceState>) {
-    look_inner(p, true)
+    look_inner(&mut Cx::uncached(p), true)
 }
 
 /// Adds the events a look appended, as stored, to the look's log and applies them onto its state, with
@@ -1297,9 +1325,10 @@ fn adopt(
     true
 }
 
-fn look_inner(p: &Project, rows: bool) -> (Vec<String>, Option<events::workspace::WorkspaceState>) {
+fn look_inner(cx: &mut Cx, rows: bool) -> (Vec<String>, Option<events::workspace::WorkspaceState>) {
+    let p = &cx.project().clone();
     // One read of the workspace log serves the state and the rows, unless the look wrote to it.
-    let Ok(mut log) = events::load_workspace_log(p) else {
+    let Ok(mut log) = cx.workspace_log() else {
         return (Vec::new(), None);
     };
     let mut st = events::workspace::replay_log(&log);
@@ -1315,7 +1344,7 @@ fn look_inner(p: &Project, rows: bool) -> (Vec<String>, Option<events::workspace
         }
         if stale {
             // The log moved on, or an earlier look failed half way: take it as it stands.
-            if let Ok(fresh) = events::load_workspace_log(p) {
+            if let Ok(fresh) = cx.workspace_log() {
                 log = fresh;
                 st = events::workspace::replay_log(&log);
             }
@@ -1326,13 +1355,13 @@ fn look_inner(p: &Project, rows: bool) -> (Vec<String>, Option<events::workspace
             walked = true;
             crate::loadstats::bump(crate::loadstats::Kind::FileFactWalks, 1);
         }
-        match look_space(p, space, &acc, &log) {
+        match look_space(cx, space, &acc, &log) {
             Ok(Some(ev)) => stale = !adopt(p, &mut log, &mut st, ev),
             _ => stale = true,
         }
     }
     if stale {
-        if let Ok(fresh) = events::load_workspace_log(p) {
+        if let Ok(fresh) = cx.workspace_log() {
             log = fresh;
             st = events::workspace::replay_log(&log);
         }
@@ -1350,10 +1379,56 @@ fn look_inner(p: &Project, rows: bool) -> (Vec<String>, Option<events::workspace
 
 /// The writes put back since a space's latest accepted change, from the events that hold them.
 pub fn put_back_rows(p: &Project, space: &str) -> Vec<Value> {
-    let Ok(log) = events::load_workspace_log(p) else {
+    put_back_rows_cx(&mut Cx::uncached(p), space)
+}
+
+/// The same for a command that has its context.
+pub fn put_back_rows_cx(cx: &mut Cx, space: &str) -> Vec<Value> {
+    let p = cx.project();
+    let Ok(log) = cx.workspace_log() else {
         return Vec::new();
     };
     put_back_rows_in(p, space, &log)
+}
+
+/// The files of a space that the human's word took away and that did not come back.
+pub fn removed_by_word(cx: &Cx, space: &str) -> R<BTreeSet<String>> {
+    let log = cx.workspace_log()?;
+    let mut out = BTreeSet::new();
+    let edits = log.events.iter().filter(|e| e["space"] == space);
+    for e in edits.filter(|e| e["kind"] == "space.edit.accepted") {
+        for path in e["hashes"].as_object().into_iter().flat_map(|h| h.keys()) {
+            out.remove(path);
+        }
+        let gone = e["removed"].as_array().into_iter().flatten();
+        out.extend(gone.filter_map(|x| x.as_str()).map(str::to_string));
+    }
+    Ok(out)
+}
+
+/// A text put back: its path, the number of its line in the workspace log, and the text where it is whole.
+pub type PutBack = (String, u64, Option<Vec<u8>>);
+
+/// Each text put back since a space's latest accepted change. The text is missing on a machine that did not put it back, and where it was cut or removed.
+pub fn put_back_texts(cx: &Cx, space: &str) -> R<Vec<PutBack>> {
+    let p = cx.project();
+    let log = cx.workspace_log()?;
+    let rows = put_back_rows_in(p, space, &log);
+    let mut out = Vec::new();
+    for row in rows {
+        let word = row["word"].as_str().unwrap_or("");
+        if !matches!(word, "changed" | "new") {
+            continue;
+        }
+        let seq = row["n"].as_u64().unwrap_or(0);
+        let line = log.events.iter().find(|e| e["seq"].as_u64() == Some(seq));
+        let hash = line.and_then(|e| e["hash"].as_str()).unwrap_or("");
+        let whole = row["cut"] == false && row["removed"] == false;
+        let bytes = whole.then(|| std::fs::read(found_dir(p, space).join(hash)).ok());
+        let path = row["path"].as_str().unwrap_or("").to_string();
+        out.push((path, seq, bytes.flatten()));
+    }
+    Ok(out)
 }
 
 /// The same, from a workspace log already loaded.
@@ -1442,10 +1517,11 @@ pub fn row_line(r: &Value) -> String {
 }
 
 /// One write put back, printed from its event and its kept text (`bf space show --put-back <n>`).
-pub fn put_back(p: &Project, n: &str) -> R<Value> {
+pub fn put_back(cx: &Cx, n: &str) -> R<Value> {
+    let p = cx.project();
     let no_event = || from_key("cli.refusal.put_back.no_event", &[("n", n.trim())]);
     let num: u64 = n.trim().parse().map_err(|_| no_event())?;
-    let log = events::load_workspace_log(p)?;
+    let log = cx.workspace_log()?;
     let ev = log
         .events
         .iter()

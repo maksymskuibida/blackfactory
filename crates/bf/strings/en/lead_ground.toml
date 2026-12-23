@@ -1,0 +1,46 @@
+# The ground of the lead's tools: the lines of the checklist on the way of building, the watch and the rules, and
+# the words of the hook table for a refusing entry, a path and the event of the watch.
+
+"around.check.way" = "how this gets built: not agreed and not waived"
+"around.check.unwatched" = "a build runs with no watch"
+"around.check.rule.off_limits" = "Off limits by {id}{whom}: {what}. Why: {why}"
+"around.check.rule.duty" = "Show the duty {name} before you hand back{whom}. It is a reminder. Why: {why}"
+"around.check.rule.duty_firm" = "Show the duty {name} before you hand back{whom}. It is firm. Why: {why}"
+"around.check.rule.role" = ", for the role {role}"
+"around.check.rules_below" = "For the sessions and agents under you:"
+"around.check.rules_set.one" = "One rule is set for others. It is listed by {commands}. Take it off when it did its work."
+"around.check.rules_set" = "{n} rules are set for others. They are listed by {commands}. Take off each one that did its work."
+"around.check.handback.reason" = "The hand-back of {job} gives a reason in place of a proof for: {duties}."
+"around.check.handback.untold" = "The engine could not tell who handed back {job}."
+"around.check.handback.unsealed" = "The duties in the hand-back of {job} have no sealed line behind them, so nothing here held it. Look at them yourself."
+"around.check.handback.no_duties" = "The hand-back of {job} lists no duties, and some apply to it."
+"around.check.taken_off_untold" = "Taken off by someone the engine could not tell: {rules}."
+
+"around.hooks.cmd.action.refuse" = "stop the call with \"{text}\""
+"around.hooks.cmd.when.path" = " for a file that matches `{pattern}`"
+
+"around.hooks.cmd.refuse.refuse_event.refused" = "add a refusing entry on an event other than `pre-tool`"
+"around.hooks.cmd.refuse.refuse_event.because" = "a call can be stopped only before it runs"
+"around.hooks.cmd.refuse.refuse_event.do_this.1" = "Add the refusing entry on `pre-tool`, or use a reminder for this event."
+"around.hooks.cmd.refuse.refuse_event.worked_when" = "`bf hooks list` shows the new entry."
+
+"around.hooks.cmd.refuse.refuse_match.refused" = "add a refusing entry that matches every call"
+"around.hooks.cmd.refuse.refuse_match.because" = "a refusing entry names the tool, the command or the file it is about, and none was given"
+"around.hooks.cmd.refuse.refuse_match.do_this.1" = "Name at least one of the tool, the command pattern and the path pattern."
+"around.hooks.cmd.refuse.refuse_match.worked_when" = "`bf hooks list` shows the new entry with what it matches."
+
+"around.hooks.cmd.refuse.watch_action.refused" = "add an engine action on the event `watch`"
+"around.hooks.cmd.refuse.watch_action.because" = "the watch takes commands, whose lines are slow places, and reminders, which come with its report"
+"around.hooks.cmd.refuse.watch_action.do_this.1" = "Use `--command <line>` or `--reminder <text>` on that event, or put the engine action on another one."
+"around.hooks.cmd.refuse.watch_action.worked_when" = "`bf hooks list` shows the new entry."
+
+"around.hooks.cmd.refuse.pulse_event.refused" = "add the engine action `pulse` on the event `{event}`"
+"around.hooks.cmd.refuse.pulse_event.because" = "the pulse hands over its line at the end of a turn"
+"around.hooks.cmd.refuse.pulse_event.do_this.1" = "Add it on the event `stop`."
+"around.hooks.cmd.refuse.pulse_event.worked_when" = "`bf hooks list` shows the new entry on `stop`."
+
+"around.setters.refuse.contested.refused" = "change this rule now"
+"around.setters.refuse.contested.because" = "more than one caller runs this command at the moment, one of them is an agent, and the engine cannot tell which of them you are"
+"around.setters.refuse.contested.do_this.1" = "If you are the lead, wait until the other command has ended and run yours again."
+"around.setters.refuse.contested.do_this.2" = "If you work for the lead, ask it to change the rule."
+"around.setters.refuse.contested.worked_when" = "The command says what it changed."

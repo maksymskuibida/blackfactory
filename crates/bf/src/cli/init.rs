@@ -27,10 +27,43 @@ pub(crate) fn cmd_init(args: &Args) -> R<()> {
         return Err(crate::refusal::from_key("cli.init.not_a_repository", &[]));
     }
     let existed = crate::store::layout::config_file(&dir).is_file();
-    for d in crate::store::layout::init_folders(&dir) {
+    // A project that is already here and whose key this machine does not hold never gets a second key
+    // silently: a new one is made only when asked for by name.
+    let new_key = args.has("new-key");
+    if existed && !new_key {
+        let found = Project::discover_workspace(&dir);
+        if let Some(p) = found
+            .ok()
+            .filter(|p| !p.config.project_id.is_empty() && crate::reader::is_reader(p))
+        {
+            out(args, &json!({"initialised": false, "reader": true}), || {
+                crate::reader::init_text(&p)
+            });
+            return Ok(());
+        }
+    }
+    if existed && crate::key::variable_is_set() {
+        refuse_second_key(&dir, new_key)?;
+    }
+    // The one flow makes no intent that nobody asked for: `bf intent new` makes the first one.
+    let empty = !existed;
+    // A run of the old flow is history: nothing is made in it and its head is not written.
+    let old_run = crate::oldrun::is_old(
+        &dir,
+        crate::store::layout::DEFAULT_SPACE,
+        crate::store::layout::FIRST_INTENT,
+    );
+    let folders = if empty || old_run || !crate::store::layout::detect_flat(&dir) {
+        crate::store::layout::empty_folders(&dir)
+    } else {
+        crate::store::layout::init_folders(&dir)
+    };
+    for d in folders {
         fs::create_dir_all(d)?;
     }
     let project_id = util::random_hex(8)?;
+    // A policy that is there before this machine has a key names the programs of another one.
+    let from_elsewhere = crate::store::layout::policy_file(&dir).exists();
     if !existed {
         let name = args.flag("name").map(|x| x.to_string()).unwrap_or_else(|| {
             dir.file_name()
@@ -88,40 +121,102 @@ pub(crate) fn cmd_init(args: &Args) -> R<()> {
         n.push_str(".bf/\n");
         fs::write(&gi, n)?;
     }
-    let p = Project::discover(&dir)?;
-    // The state folder, outside the project tree, owner only: the key and the log head.
-    p.ensure_state()?;
-    if !existed {
-        events::append(&p, "project.init", json!({"project": p.config.project}))?;
-        // A project made now starts with a memo of its empty workspace log (C-48).
-        events::seed_workspace_memo(&p);
-    } else {
-        events::ensure_head(&p)?;
+    if empty {
+        return finish_empty(args, &dir, from_elsewhere);
     }
+    let mut p = Project::discover_workspace(&dir)?;
+    // A project with no flat first intent, or with one of the old flow, has no log of its own to put right.
+    if old_run || !p.layout.has_intent() {
+        note_programs(&p, from_elsewhere)?;
+        let key_made = p.ensure_state()?;
+        if new_key && key_made {
+            events::rebuild::not_after_a_new_key(&p)?;
+        }
+        // What the policy may set is known only now, and the guard's table is made from it.
+        p.reload_policy()?;
+        p.write_guard()?;
+        let _ = p.ensure_excludes()?;
+        said(args, &p, existed, new_key && key_made);
+        return Ok(());
+    }
+    // The state folder, outside the project tree, owner only: the key and the log head.
+    note_programs(&p, from_elsewhere)?;
+    let key_made = p.ensure_state()?;
+    if new_key && key_made {
+        events::rebuild::not_after_a_new_key(&p)?;
+    }
+    // What the policy may set is known only now, and the guard's table is made from it.
+    p.reload_policy()?;
+    events::ensure_head(&p)?;
     // The first policy of a project on this machine is accepted by `bf init`; a later change on disk is
-    // the human's to accept with `bf policy accept`.
+    // accepted on the human's words, as for every rule file.
     // The main branch as it stands now is where the engine starts counting.
     events::update_head(&p, |h| record_repo_heads(&p, h))?;
-    let mut p = p;
-    if p.policy_state == crate::store::PolicyState::NeverAccepted {
-        p.store_accepted_policy()?;
-        p.reload_policy()?;
-    }
     p.write_guard()?;
     // A workspace whose code repositories live inside it keeps them out of its own git repository.
     let _ = p.ensure_excludes()?;
+    said(args, &p, existed, new_key && key_made);
+    Ok(())
+}
+
+/// Note this machine's programs before it gets a key for a project whose policy is there already, and anew where they
+/// were noted before.
+fn note_programs(p: &Project, from_elsewhere: bool) -> R<()> {
+    if (from_elsewhere && p.read_key().is_none()) || crate::store::programs::is_noted(p) {
+        crate::store::programs::note(p)?;
+    }
+    Ok(())
+}
+
+/// The end of `bf init` for a new project of the one flow: the state folder with the key, the first line of
+/// the workspace's log and the guard table. No intent is made.
+fn finish_empty(args: &Args, dir: &Path, from_elsewhere: bool) -> R<()> {
+    let mut p = Project::discover_workspace(dir)?;
+    note_programs(&p, from_elsewhere)?;
+    p.ensure_state()?;
+    p.reload_policy()?;
+    events::append_many_at(
+        &p,
+        events::Place::Workspace,
+        vec![(
+            "project.init".to_string(),
+            json!({"project": p.config.project, (events::hooklog::NOTHING_TO_CARRY): true}),
+        )],
+    )?;
+    p.write_guard()?;
+    // A workspace whose code repositories live inside it keeps them out of its own git repository.
+    let _ = p.ensure_excludes()?;
+    said(args, &p, false, false);
+    Ok(())
+}
+
+fn said(args: &Args, p: &Project, existed: bool, new_key: bool) {
     out(
         args,
-        &json!({"initialised": !existed, "root": dir.to_string_lossy(), "project": p.config.project}),
+        &json!({"initialised": !existed, "root": p.root.to_string_lossy(), "project": p.config.project}),
         || {
-            if existed {
+            if new_key && existed {
+                crate::strings::t("reader.init.new_key", &[])
+            } else if existed {
                 crate::strings::t("cli.init.refreshed", &[])
             } else {
                 crate::strings::t("cli.init.initialised", &[("project", &p.config.project)])
             }
         },
     );
-    Ok(())
+}
+
+/// While the variable holds a key, no key file is written for a project that exists: the file would win over the
+/// variable on this machine alone. A project with a key file, or whose id is there and that asks for no new key,
+/// writes none anyway.
+fn refuse_second_key(dir: &Path, new_key: bool) -> R<()> {
+    let text = fs::read_to_string(crate::store::layout::config_file(dir))?;
+    let id = crate::reader::project_id(&text);
+    let state = id.as_ref().and_then(|_| Project::state_dir_of_root(dir));
+    if state.is_some_and(|s| crate::key::file_is_there(&s)) || (id.is_some() && !new_key) {
+        return Ok(());
+    }
+    Err(crate::refusal::from_key("key.init.variable", &[]))
 }
 
 /// Note, for every repository that has none yet, the branch to watch and where it stands now.

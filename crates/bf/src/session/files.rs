@@ -8,6 +8,7 @@
 use super::id::valid_id;
 use crate::events::{self, Event, Scope};
 use crate::refusal::{from_key, R};
+use crate::statecache::Cx;
 use crate::store::Project;
 use crate::strings;
 use crate::util;
@@ -109,25 +110,6 @@ pub fn write(p: &Project, id: &str, f: &SessionFile) -> R<()> {
     Ok(())
 }
 
-/// The ids of every session file in the state folder.
-pub fn ids(p: &Project) -> Vec<String> {
-    let mut out = Vec::new();
-    if let Ok(rd) = fs::read_dir(sessions_dir(p)) {
-        for e in rd.flatten() {
-            let path = e.path();
-            if path.extension().and_then(|x| x.to_str()) == Some("json") {
-                if let Some(id) = path.file_stem().and_then(|x| x.to_str()) {
-                    if valid_id(id) {
-                        out.push(id.to_string());
-                    }
-                }
-            }
-        }
-    }
-    out.sort();
-    out
-}
-
 /// Run `body` on the session's file under the lock of the session files and write the file back when
 /// it changed. A session with no file is given an empty one first (C-9).
 pub fn update<T>(p: &Project, id: &str, body: impl FnOnce(&mut SessionFile) -> R<T>) -> R<T> {
@@ -145,52 +127,6 @@ pub fn update<T>(p: &Project, id: &str, body: impl FnOnce(&mut SessionFile) -> R
         }
         Ok(r)
     })
-}
-
-/// Record the path of the session's own transcript, which the message hook gives (C-9).
-/// The hook writes no session file and changes none (D-51): the path of the session's transcript is
-/// kept in a note of its own, which the reading of the session's cost follows.
-pub fn note_transcript(p: &Project, id: &str, path: &str) -> R<()> {
-    if !valid_id(id) {
-        return Ok(());
-    }
-    if pending_transcript(p, id).as_deref() == Some(path) {
-        return Ok(());
-    }
-    let dir = p.state_dir().join("transcript-paths");
-    fs::create_dir_all(&dir)?;
-    util::atomic_write(&dir.join(id), path.as_bytes())?;
-    Ok(())
-}
-
-/// The transcript path of every session the hook noted one for: the only transcripts the cost count
-/// looks beside (a session's own folder holds its subagents' transcripts).
-pub fn noted_transcripts(p: &Project) -> Vec<String> {
-    let mut out = Vec::new();
-    if let Ok(rd) = fs::read_dir(p.state_dir().join("transcript-paths")) {
-        for e in rd.flatten() {
-            if let Ok(t) = fs::read_to_string(e.path()) {
-                let t = t.trim();
-                if !t.is_empty() {
-                    out.push(t.to_string());
-                }
-            }
-        }
-    }
-    out.sort();
-    out.dedup();
-    out
-}
-
-/// The transcript path the hook noted for a session that had no file then.
-pub fn pending_transcript(p: &Project, id: &str) -> Option<String> {
-    if !valid_id(id) {
-        return None;
-    }
-    fs::read_to_string(p.state_dir().join("transcript-paths").join(id))
-        .ok()
-        .map(|t| t.trim().to_string())
-        .filter(|t| !t.is_empty())
 }
 
 /// Hold the lock of the session files while `body` runs. It is a leaf lock of the state folder: it waits
@@ -227,13 +163,14 @@ fn place_json(place: &Option<Place>) -> Value {
 /// Write `session.switched` to the log the session leaves and to the one it enters (once when they
 /// are the same), each with the log and the number of the message used.
 fn write_switched(
-    p: &Project,
+    cx: &mut Cx,
     id: &str,
     from: &Option<Place>,
     to: &Option<Place>,
     words: &Option<Words>,
     key: Option<(&str, &str, &str)>,
 ) -> R<()> {
+    let p = &cx.project().clone();
     let data = json!({
         "session": id,
         "from": place_json(from),
@@ -241,6 +178,22 @@ fn write_switched(
         "log": words.as_ref().map(|w| w.log.clone()),
         "message": words.as_ref().map(|w| w.number),
     });
+    // The log a session with no intent leaves is the workspace log, where its messages lay (D-52).
+    // An old run takes no line, and neither does a log that does not verify: what would go to one of them goes to the
+    // workspace log. A session has to reach an intent whose log is damaged, or its human could never take that log.
+    let kept = |s: Scope| -> R<Scope> {
+        let Scope::Intent { space, intent } = &s else {
+            return Ok(s);
+        };
+        let q = p.clone().with_intent(space, intent)?;
+        let takes_a_line = !crate::oldrun::is_old(&p.root, space, intent)
+            && events::require_writable(&q, events::Place::Intent).is_ok();
+        Ok(if takes_a_line { s } else { Scope::Workspace })
+    };
+    let (a, b) = (kept(scope_of(to))?, kept(scope_of(from))?);
+    if [&a, &b].contains(&&Scope::Workspace) {
+        events::require_writable(p, events::Place::Workspace)?;
+    }
     // The message is marked used in its own log first, then the decision is written (D-52).
     if let Some(w) = words {
         // One mark for one message: a creation that moves the session already marked it (D-52).
@@ -252,10 +205,8 @@ fn write_switched(
             })
             .unwrap_or_default();
         let (d, th, h) = key.unwrap_or(("switch", thing.as_str(), ""));
-        crate::intents::mark_used(p, &w.log, w.number, d, th, h)?;
+        crate::intents::mark_used_cx(cx, &w.log, w.number, d, th, h)?;
     }
-    // The log a session with no intent leaves is the workspace log, where its messages lay (D-52).
-    let (a, b) = (scope_of(to), scope_of(from));
     events::append_to(p, &a, Event::new("session.switched", data.clone()))?;
     if a != b {
         events::append_to(p, &b, Event::new("session.switched", data))?;
@@ -298,14 +249,6 @@ fn settle_new_locked(p: &Project, id: &str) -> R<SessionFile> {
     })
 }
 
-/// Tie or move a session to a place. `words` is the message the judge of words used for it, with its
-/// log and number: every tie and every move is made on the human's words, so with none the call is
-/// refused and nothing is written, and the engine writes no `session.switched` event with no message
-/// (D-51, D-52).
-pub fn switch(p: &Project, id: &str, to: &Place, words: Option<Words>) -> R<SessionFile> {
-    switch_with(p, id, to, words, None)
-}
-
 /// The same, with the kind of decision and the thing the message's mark holds when a decision of the
 /// registry already took the message (a creation that moves the session).
 pub fn switch_with(
@@ -315,19 +258,30 @@ pub fn switch_with(
     words: Option<Words>,
     key: Option<(&str, &str, &str)>,
 ) -> R<SessionFile> {
-    let f = switch_locked(p, id, to, words, key)?;
-    renew_table(p);
-    Ok(f)
+    switch_with_cx(&mut Cx::uncached(p), id, to, words, key)
 }
 
-fn switch_locked(
-    p: &Project,
+/// The same for a command that has its context.
+pub fn switch_with_cx(
+    cx: &mut Cx,
     id: &str,
     to: &Place,
     words: Option<Words>,
     key: Option<(&str, &str, &str)>,
 ) -> R<SessionFile> {
-    super::refuse_switch_in_working_copy(p)?;
+    let f = switch_locked(cx, id, to, words, key)?;
+    let _ = crate::guardtable::write(cx);
+    Ok(f)
+}
+
+fn switch_locked(
+    cx: &mut Cx,
+    id: &str,
+    to: &Place,
+    words: Option<Words>,
+    key: Option<(&str, &str, &str)>,
+) -> R<SessionFile> {
+    let p = &cx.project().clone();
     locked(p, || {
         let cur = read(p, id)?.unwrap_or_default();
         let from = cur.place();
@@ -348,13 +302,10 @@ fn switch_locked(
                 ),
             });
         };
-        // The work up to the switch counts for the place the session leaves (C-9, D-58).
-        let mut cur = cur;
-        let _ = crate::cost::read_session(p, id, &mut cur);
         let mut f = cur;
         f.space = Some(to.space.clone());
         f.intent = to.intent.clone();
-        write_switched(p, id, &from, &Some(to.clone()), &Some(words), key)?;
+        write_switched(cx, id, &from, &Some(to.clone()), &Some(words), key)?;
         write(p, id, &f)?;
         remove_old(p);
         Ok(read(p, id)?.unwrap_or(f))
@@ -395,7 +346,7 @@ fn in_marked_list(p: &Project, id: &str) -> bool {
 /// never cleared, and a read of the file takes the list into account, so a file written at the same
 /// moment by another command cannot lose it.
 pub fn mark_conductor(p: &Project, id: &str) -> R<()> {
-    let lock = crate::lock::state_leaf(
+    let lock = crate::lock::raw::state_leaf(
         p,
         "marked.lock",
         &strings::t("sweep_core.session_files.mark_conductor.1", &[]),
@@ -433,12 +384,6 @@ pub fn remove_old(p: &Project) {
             .and_then(|t| now.duration_since(t).ok())
             .is_some_and(|d| d.as_secs() > OLD_SECONDS);
         if old && e.path().extension().and_then(|x| x.to_str()) == Some("json") {
-            // The work of a session counts before its file goes (C-9, D-51).
-            if let Some(id) = e.path().file_stem().and_then(|x| x.to_str()) {
-                if let Ok(Some(mut f)) = read(p, id) {
-                    let _ = crate::cost::read_session(p, id, &mut f);
-                }
-            }
             let _ = fs::remove_file(e.path());
         }
     }
